@@ -9,8 +9,19 @@ PID_FILE="$RUNTIME_DIR/.auto-r.pid"
 LOG_FILE="$RUNTIME_DIR/auto-r.log"
 PORT="${PORT:-4173}"
 SERVER_FILE="$PROJECT_ROOT/apps/api/src/server.mjs"
+DATABASE_URL="${DATABASE_URL:-postgresql://auto_r:auto_r_local@127.0.0.1:54329/auto_r}"
 
 mkdir -p "$RUNTIME_DIR"
+
+if ! command -v docker >/dev/null 2>&1; then
+  echo "Docker is required to run the local PostgreSQL database. Install Docker Desktop and try again."
+  exit 1
+fi
+
+if ! docker info >/dev/null 2>&1; then
+  echo "Docker Desktop is not running. Start Docker Desktop, wait until it is ready, then run ./start-auto-r.sh again."
+  exit 1
+fi
 
 is_auto_r_process() {
   local process_id="$1"
@@ -66,6 +77,23 @@ fi
 
 echo "Starting Auto R..."
 cd "$PROJECT_ROOT"
+docker compose up -d postgres >/dev/null
+
+database_ready=false
+for _ in {1..40}; do
+  if docker compose exec -T postgres pg_isready -U auto_r -d auto_r >/dev/null 2>&1; then
+    database_ready=true
+    break
+  fi
+  sleep 0.5
+done
+
+if [[ "$database_ready" != "true" ]]; then
+  echo "PostgreSQL did not become ready. Run: docker compose logs postgres"
+  exit 1
+fi
+
+export DATABASE_URL
 nohup node "$SERVER_FILE" >> "$LOG_FILE" 2>&1 &
 new_pid="$!"
 echo "$new_pid" > "$PID_FILE"
@@ -74,6 +102,7 @@ for _ in {1..30}; do
   if curl -fsS "http://127.0.0.1:$PORT/api/state" >/dev/null 2>&1; then
     echo "Auto R started successfully."
     echo "Open: http://localhost:$PORT/#overview"
+    echo "Database: PostgreSQL on 127.0.0.1:54329"
     echo "Log: $LOG_FILE"
     exit 0
   fi

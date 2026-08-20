@@ -3,7 +3,11 @@ const $$ = (selector) => [...document.querySelectorAll(selector)];
 
 let state = null;
 let systemStatus = null;
+let projects = [];
+let activeProjectId = null;
 let evidenceFilter = "all";
+let projectFilter = "all";
+let projectSearch = "";
 let toastTimer = null;
 
 const evidenceLabels = {
@@ -75,6 +79,20 @@ async function api(path, options = {}) {
   return payload;
 }
 
+function projectApi(path) {
+  const separator = path.includes("?") ? "&" : "?";
+  return `${path}${separator}projectId=${encodeURIComponent(activeProjectId)}`;
+}
+
+function lines(value) {
+  return String(value ?? "").split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+}
+
+function localDateTimeValue(date = new Date()) {
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
+}
+
 function setBusy(button, busy, label = "Working...") {
   if (!button) return;
   if (busy) {
@@ -91,6 +109,11 @@ function renderOverview() {
   $("#projectName").textContent = state.project.name;
   $("#privacyBadge").textContent = state.project.privacy;
   $("#sandboxWarning").textContent = state.meta.warning;
+  $("#projectNoticeTitle").textContent = state.project.mode === "public-sandbox"
+    ? "Public Simulation Sandbox"
+    : "Private Local Research Project";
+  $("#projectRecordId").textContent = state.project.id;
+  $("#resetButton").hidden = state.project.mode !== "public-sandbox";
   $("#cycleNumber").textContent = String(state.project.cycle).padStart(2, "0");
   $("#projectObjective").textContent = state.project.objective;
   $("#projectConstraints").innerHTML = state.project.constraints
@@ -103,11 +126,80 @@ function renderOverview() {
   $("#metricAwaiting").textContent = state.metrics.awaitingResultCount;
 
   const hasOpenCandidates = state.metrics.openCandidateCount > 0;
-  $("#generateButton").disabled = hasOpenCandidates;
-  $("#generateButtonSecondary").disabled = hasOpenCandidates;
-  const generationLabel = hasOpenCandidates ? "Review Current Candidates First" : "Generate Next Candidates";
+  const hasHypotheses = state.hypotheses.length > 0;
+  $("#generateButton").disabled = hasOpenCandidates || !hasHypotheses;
+  $("#generateButtonSecondary").disabled = hasOpenCandidates || !hasHypotheses;
+  const generationLabel = !hasHypotheses
+    ? "Hypotheses Required"
+    : hasOpenCandidates
+      ? "Review Current Candidates First"
+      : "Generate Next Candidates";
   $("#generateButton").textContent = generationLabel;
-  $("#generateButtonSecondary").textContent = hasOpenCandidates ? "Candidates Await Review" : "Generate Candidates";
+  $("#generateButtonSecondary").textContent = !hasHypotheses
+    ? "Hypotheses Required"
+    : hasOpenCandidates
+      ? "Candidates Await Review"
+      : "Generate Candidates";
+}
+
+function renderProjectSelector() {
+  const select = $("#projectSelector");
+  const activeProjects = projects.filter((project) => project.status === "active");
+  select.innerHTML = activeProjects.map((project) => `
+    <option value="${escapeHtml(project.id)}">${escapeHtml(project.name)}</option>
+  `).join("");
+  select.value = activeProjectId;
+}
+
+function renderProjects() {
+  const activeCount = projects.filter((project) => project.status === "active").length;
+  const archivedCount = projects.length - activeCount;
+  $("#activeProjectCount").textContent = activeCount;
+  $("#archivedProjectCount").textContent = archivedCount;
+  $("#totalProjectCount").textContent = projects.length;
+
+  const query = projectSearch.trim().toLowerCase();
+  const visibleProjects = projects.filter((project) => {
+    const matchesStatus = projectFilter === "all" || project.status === projectFilter;
+    const matchesSearch = !query
+      || project.name.toLowerCase().includes(query)
+      || project.objective.toLowerCase().includes(query);
+    return matchesStatus && matchesSearch;
+  });
+
+  $("#projectTableBody").innerHTML = visibleProjects.map((project) => {
+    const isPublic = project.mode === "public-sandbox";
+    const isArchived = project.status === "archived";
+    const isCurrent = project.id === activeProjectId;
+    const openAction = isArchived
+      ? ""
+      : isCurrent
+        ? '<span class="project-current">Current</span>'
+        : `<button class="table-action" data-project-action="open" data-project-id="${escapeHtml(project.id)}" type="button">Open</button>`;
+    const lifecycleActions = isPublic
+      ? '<span class="protected-label">Protected</span>'
+      : isArchived
+        ? `<button class="table-action" data-project-action="restore" data-project-id="${escapeHtml(project.id)}" type="button">Restore</button>
+           <button class="table-action table-action-danger" data-project-action="delete" data-project-id="${escapeHtml(project.id)}" type="button">Delete</button>`
+        : `<button class="table-action" data-project-action="archive" data-project-id="${escapeHtml(project.id)}" type="button">Archive</button>`;
+
+    return `
+      <tr class="${isArchived ? "is-archived" : ""}">
+        <td>
+          <strong>${escapeHtml(project.name)}</strong>
+          <small>${escapeHtml(project.objective)}</small>
+        </td>
+        <td><span class="project-type">${isPublic ? "Public Sandbox" : "Private Local"}</span></td>
+        <td><span class="project-status status-${escapeHtml(project.status)}">${isArchived ? "Archived" : "Active"}</span></td>
+        <td>${project.evidenceCount}</td>
+        <td>${project.cycle}</td>
+        <td><time datetime="${escapeHtml(project.updatedAt)}">${escapeHtml(formatTime(project.updatedAt))}</time></td>
+        <td><div class="project-row-actions">${openAction}${lifecycleActions}</div></td>
+      </tr>`;
+  }).join("");
+
+  $("#projectTableEmpty").hidden = visibleProjects.length > 0;
+  $(".project-table").hidden = visibleProjects.length === 0;
 }
 
 function renderSystemStatus() {
@@ -141,6 +233,15 @@ function renderEvidence() {
     (a, b) => new Date(b.availableToSystemAt) - new Date(a.availableToSystemAt)
   );
 
+  if (!sorted.length) {
+    $("#evidenceList").innerHTML = `
+      <div class="ledger-empty">
+        <strong>No evidence recorded</strong>
+        <span>Use Add Evidence to create the first append-only record for this project.</span>
+      </div>`;
+    return;
+  }
+
   $("#evidenceList").innerHTML = sorted.map((item) => `
     <article class="evidence-card">
       <span class="evidence-type type-${escapeHtml(item.type)}">${escapeHtml(evidenceLabels[item.type] || item.type)}</span>
@@ -148,7 +249,10 @@ function renderEvidence() {
         <h3>${escapeHtml(item.title)}</h3>
         <p>${escapeHtml(item.summary)}</p>
         <div class="evidence-meta">
-          <span>${escapeHtml(item.source)}</span>
+          <span>${escapeHtml(item.sourceTitle || item.source)}</span>
+          <span>${escapeHtml(item.evidenceBasis || "reported")}</span>
+          <span>Observed ${escapeHtml(formatTime(item.observedAt))}</span>
+          <span>Recorded ${escapeHtml(formatTime(item.recordedAt || item.availableToSystemAt))}</span>
           <span>Available to system ${escapeHtml(formatTime(item.availableToSystemAt))}</span>
           <span>Cycle ${escapeHtml(item.cycle)}</span>
         </div>
@@ -161,6 +265,14 @@ function renderEvidence() {
 function renderHypotheses() {
   const hypothesisCount = state.hypotheses.length;
   $("#hypothesisCount").textContent = `${hypothesisCount} active ${hypothesisCount === 1 ? "hypothesis" : "hypotheses"}`;
+  if (!hypothesisCount) {
+    $("#hypothesisGrid").innerHTML = `
+      <div class="ledger-empty">
+        <strong>No hypotheses recorded</strong>
+        <span>Hypothesis authoring and evidence linking are the next platform stage.</span>
+      </div>`;
+    return;
+  }
   $("#hypothesisGrid").innerHTML = [...state.hypotheses]
     .sort((a, b) => b.confidence - a.confidence)
     .map((item) => `
@@ -291,6 +403,7 @@ function renderCycleOptions() {
 }
 
 function renderAll() {
+  renderProjects();
   renderOverview();
   renderSystemStatus();
   renderEvidence();
@@ -305,7 +418,7 @@ async function generateCandidates(event) {
   const button = event.currentTarget;
   setBusy(button, true, "Generating candidates...");
   try {
-    state = await api("/api/candidates/generate", { method: "POST" });
+    state = await api(projectApi("/api/candidates/generate"), { method: "POST" });
     renderAll();
     showToast("Three complementary candidates are ready for researcher review.");
     location.hash = "#candidates";
@@ -321,7 +434,7 @@ async function approveCandidate(event) {
   const button = event.currentTarget;
   setBusy(button, true, "Approving...");
   try {
-    state = await api(`/api/candidates/${encodeURIComponent(button.dataset.id)}/approve`, { method: "POST" });
+    state = await api(projectApi(`/api/candidates/${encodeURIComponent(button.dataset.id)}/approve`), { method: "POST" });
     renderAll();
     showToast("Researcher approval recorded. The experiment is awaiting a result.");
   } catch (error) {
@@ -336,7 +449,7 @@ async function rejectCandidate(event) {
   if (reason === null) return;
   setBusy(button, true, "Recording...");
   try {
-    state = await api(`/api/candidates/${encodeURIComponent(button.dataset.id)}/reject`, {
+    state = await api(projectApi(`/api/candidates/${encodeURIComponent(button.dataset.id)}/reject`), {
       method: "POST",
       body: JSON.stringify({ reason })
     });
@@ -367,7 +480,7 @@ async function submitResult(event) {
   const experimentId = $("#resultExperimentId").value;
   const outcome = $('#resultForm input[name="outcome"]:checked').value;
   try {
-    state = await api(`/api/experiments/${encodeURIComponent(experimentId)}/result`, {
+    state = await api(projectApi(`/api/experiments/${encodeURIComponent(experimentId)}/result`), {
       method: "POST",
       body: JSON.stringify({
         outcome,
@@ -389,13 +502,206 @@ async function resetSandbox() {
   const confirmed = window.confirm("Reset the public sandbox? Candidates and results created in this demo will be cleared.");
   if (!confirmed) return;
   try {
-    state = await api("/api/reset", { method: "POST" });
+    state = await api(projectApi("/api/reset"), { method: "POST" });
     evidenceFilter = "all";
     $$(".filter").forEach((button) => button.classList.toggle("active", button.dataset.filter === "all"));
     renderAll();
     showToast("The public sandbox was restored to its initial research state.");
   } catch (error) {
     showToast(error.message);
+  }
+}
+
+async function refreshProjects() {
+  const payload = await api("/api/projects");
+  projects = payload.projects;
+  renderProjectSelector();
+  renderProjects();
+}
+
+async function loadProject(projectId) {
+  activeProjectId = projectId;
+  $("#projectSelector").disabled = true;
+  try {
+    state = await api(projectApi("/api/state"));
+    evidenceFilter = "all";
+    $$(".filter").forEach((button) => button.classList.toggle("active", button.dataset.filter === "all"));
+    renderProjectSelector();
+    renderAll();
+  } finally {
+    $("#projectSelector").disabled = false;
+  }
+}
+
+async function switchProject(event) {
+  try {
+    await loadProject(event.currentTarget.value);
+    showToast(`Opened ${state.project.name}.`);
+  } catch (error) {
+    showToast(error.message);
+    renderProjectSelector();
+  }
+}
+
+function openProjectDialog() {
+  $("#projectForm").reset();
+  $("#projectDialog").showModal();
+  $("#newProjectName").focus();
+}
+
+async function handleProjectAction(event) {
+  const button = event.target.closest("[data-project-action]");
+  if (!button) return;
+  const project = projects.find((item) => item.id === button.dataset.projectId);
+  if (!project) return;
+
+  const action = button.dataset.projectAction;
+  if (action === "delete") {
+    openDeleteProjectDialog(project);
+    return;
+  }
+
+  setBusy(button, true, action === "open" ? "Opening..." : "Working...");
+  try {
+    if (action === "open") {
+      await loadProject(project.id);
+      location.hash = "#overview";
+      showToast(`Opened ${project.name}.`);
+      return;
+    }
+
+    if (action === "archive") {
+      await api(`/api/projects/${encodeURIComponent(project.id)}/archive`, { method: "POST" });
+      await refreshProjects();
+      if (activeProjectId === project.id) {
+        const fallback = projects.find((item) => item.mode === "public-sandbox" && item.status === "active")
+          || projects.find((item) => item.status === "active");
+        if (fallback) await loadProject(fallback.id);
+      }
+      showToast(`${project.name} was archived and is now read-only.`);
+      return;
+    }
+
+    if (action === "restore") {
+      await api(`/api/projects/${encodeURIComponent(project.id)}/restore`, { method: "POST" });
+      await refreshProjects();
+      showToast(`${project.name} was restored.`);
+    }
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+function openDeleteProjectDialog(project) {
+  $("#deleteProjectId").value = project.id;
+  $("#deleteProjectName").textContent = project.name;
+  $("#deleteEvidenceCount").textContent = project.evidenceCount;
+  $("#deleteHypothesisCount").textContent = project.hypothesisCount;
+  $("#deleteExperimentCount").textContent = project.experimentCount;
+  $("#deleteAuditCount").textContent = project.auditEventCount;
+  $("#deleteProjectConfirmation").value = "";
+  $("#confirmDeleteProjectButton").disabled = true;
+  $("#deleteProjectDialog").showModal();
+  $("#deleteProjectConfirmation").focus();
+}
+
+function updateDeleteConfirmation() {
+  $("#confirmDeleteProjectButton").disabled = $("#deleteProjectConfirmation").value !== $("#deleteProjectName").textContent;
+}
+
+async function submitProjectDeletion(event) {
+  event.preventDefault();
+  const submitButton = event.submitter;
+  const projectId = $("#deleteProjectId").value;
+  const project = projects.find((item) => item.id === projectId);
+  if (!project) return;
+
+  setBusy(submitButton, true, "Deleting project...");
+  try {
+    await api(`/api/projects/${encodeURIComponent(projectId)}`, {
+      method: "DELETE",
+      body: JSON.stringify({ confirmationName: $("#deleteProjectConfirmation").value })
+    });
+    $("#deleteProjectDialog").close();
+    await refreshProjects();
+    showToast(`${project.name} and its local research records were permanently deleted.`);
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(submitButton, false);
+  }
+}
+
+async function submitProject(event) {
+  event.preventDefault();
+  const submitButton = event.submitter;
+  setBusy(submitButton, true, "Creating project...");
+  try {
+    state = await api("/api/projects", {
+      method: "POST",
+      body: JSON.stringify({
+        name: $("#newProjectName").value,
+        objective: $("#newProjectObjective").value,
+        constraints: lines($("#newProjectConstraints").value),
+        successCriteria: lines($("#newProjectSuccess").value),
+        budgetNotes: $("#newProjectBudget").value,
+        safetyConstraints: lines($("#newProjectSafety").value),
+        stopConditions: lines($("#newProjectStop").value)
+      })
+    });
+    activeProjectId = state.project.id;
+    await refreshProjects();
+    $("#projectDialog").close();
+    renderAll();
+    showToast("Private research project created in PostgreSQL.");
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(submitButton, false);
+  }
+}
+
+function openEvidenceDialog() {
+  $("#evidenceForm").reset();
+  const now = localDateTimeValue();
+  $("#evidenceObservedAt").value = now;
+  $("#evidenceAvailableAt").value = now;
+  $("#evidenceConfidence").value = "80";
+  $("#evidenceConfidenceValue").textContent = "80%";
+  $("#evidenceDialog").showModal();
+  $("#evidenceTitle").focus();
+}
+
+async function submitEvidence(event) {
+  event.preventDefault();
+  const submitButton = event.submitter;
+  setBusy(submitButton, true, "Appending evidence...");
+  try {
+    state = await api(`/api/projects/${encodeURIComponent(activeProjectId)}/evidence`, {
+      method: "POST",
+      body: JSON.stringify({
+        type: $("#evidenceType").value,
+        title: $("#evidenceTitle").value,
+        summary: $("#evidenceSummary").value,
+        sourceType: $("#evidenceSourceType").value,
+        sourceTitle: $("#evidenceSourceTitle").value,
+        sourceLocator: $("#evidenceSourceLocator").value,
+        evidenceBasis: $("#evidenceBasis").value,
+        confidence: Number($("#evidenceConfidence").value) / 100,
+        observedAt: new Date($("#evidenceObservedAt").value).toISOString(),
+        availableToSystemAt: new Date($("#evidenceAvailableAt").value).toISOString()
+      })
+    });
+    await refreshProjects();
+    $("#evidenceDialog").close();
+    renderAll();
+    showToast("Evidence and its audit event were appended to PostgreSQL.");
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(submitButton, false);
   }
 }
 
@@ -421,8 +727,52 @@ function setupNavigation() {
 }
 
 async function init() {
+  $("#generateButton").addEventListener("click", generateCandidates);
+  $("#generateButtonSecondary").addEventListener("click", generateCandidates);
+  $("#resetButton").addEventListener("click", resetSandbox);
+  $("#cycleFilter").addEventListener("change", renderTimeline);
+  $("#resultForm").addEventListener("submit", submitResult);
+  $("#projectForm").addEventListener("submit", submitProject);
+  $("#evidenceForm").addEventListener("submit", submitEvidence);
+  $("#deleteProjectForm").addEventListener("submit", submitProjectDeletion);
+  $("#projectSelector").addEventListener("change", switchProject);
+  $("#newProjectButton").addEventListener("click", openProjectDialog);
+  $("#newProjectManagerButton").addEventListener("click", openProjectDialog);
+  $("#addEvidenceButton").addEventListener("click", openEvidenceDialog);
+  $("#projectTableBody").addEventListener("click", handleProjectAction);
+  $("#deleteProjectConfirmation").addEventListener("input", updateDeleteConfirmation);
+  $("#projectSearch").addEventListener("input", (event) => {
+    projectSearch = event.currentTarget.value;
+    renderProjects();
+  });
+  $("#projectFilters").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-project-filter]");
+    if (!button) return;
+    projectFilter = button.dataset.projectFilter;
+    $$('[data-project-filter]').forEach((item) => item.classList.toggle("active", item === button));
+    renderProjects();
+  });
+  $("#evidenceConfidence").addEventListener("input", (event) => {
+    $("#evidenceConfidenceValue").textContent = `${event.currentTarget.value}%`;
+  });
+  $$('[data-close-dialog]').forEach((button) => button.addEventListener("click", () => {
+    $(`#${button.dataset.closeDialog}`).close();
+  }));
+  $("#evidenceFilters").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-filter]");
+    if (!button) return;
+    evidenceFilter = button.dataset.filter;
+    $$(".filter").forEach((item) => item.classList.toggle("active", item === button));
+    renderEvidence();
+  });
+  setupNavigation();
+
   try {
-    state = await api("/api/state");
+    await refreshProjects();
+    const publicProject = projects.find((project) => project.mode === "public-sandbox");
+    activeProjectId = publicProject?.id || projects[0]?.id;
+    if (!activeProjectId) throw new Error("No research projects are available");
+    state = await api(projectApi("/api/state"));
     try {
       systemStatus = await api("/api/system/status");
     } catch {
@@ -433,25 +783,11 @@ async function init() {
         agent: { status: "not-configured", label: "Not configured" }
       };
     }
+    renderProjectSelector();
     renderAll();
   } catch (error) {
     showToast(`Unable to load the research state: ${error.message}`);
   }
-
-  $("#generateButton").addEventListener("click", generateCandidates);
-  $("#generateButtonSecondary").addEventListener("click", generateCandidates);
-  $("#resetButton").addEventListener("click", resetSandbox);
-  $("#cycleFilter").addEventListener("change", renderTimeline);
-  $("#resultForm").addEventListener("submit", submitResult);
-  $$(".dialog-close, .cancel-dialog").forEach((button) => button.addEventListener("click", () => $("#resultDialog").close()));
-  $("#evidenceFilters").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-filter]");
-    if (!button) return;
-    evidenceFilter = button.dataset.filter;
-    $$(".filter").forEach((item) => item.classList.toggle("active", item === button));
-    renderEvidence();
-  });
-  setupNavigation();
 }
 
 init();

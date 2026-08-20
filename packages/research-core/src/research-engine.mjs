@@ -26,9 +26,10 @@ export function computeCandidateScore(factors) {
 
 function nextTimestamp(state) {
   const serial = (state.meta?.eventSerial ?? 0) + 1;
-  state.meta = { ...(state.meta ?? {}), eventSerial: serial };
-  const seconds = String(serial).padStart(2, "0");
-  return `2026-08-19T09:00:${seconds}+10:00`;
+  const previous = Date.parse(state.meta?.lastTimestamp || "") || 0;
+  const timestamp = new Date(Math.max(Date.now(), previous + 1)).toISOString();
+  state.meta = { ...(state.meta ?? {}), eventSerial: serial, lastTimestamp: timestamp };
+  return timestamp;
 }
 
 function appendEvent(state, event) {
@@ -253,9 +254,15 @@ export function recordExperimentResult(state, experimentId, payload) {
     title: `Result for ${candidate.name}`,
     summary: `${experiment.result.notes}${observedYield == null ? "" : `; simulated observed yield ${observedYield}%`}`,
     source: `Experiment record ${experiment.id}`,
+    sourceType: "experiment",
+    sourceTitle: `Experiment record ${experiment.id}`,
+    sourceLocator: experiment.id,
+    evidenceBasis: "observed",
+    provenance: { experimentId: experiment.id, candidateId: candidate.id },
     confidence: payload.outcome === "inconclusive" ? 0.55 : 0.88,
     immutable: true,
     observedAt: experiment.completedAt,
+    recordedAt: experiment.completedAt,
     availableToSystemAt: experiment.completedAt,
     linkedHypotheses: [hypothesis.id]
   };

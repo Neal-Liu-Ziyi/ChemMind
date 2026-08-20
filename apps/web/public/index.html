@@ -24,18 +24,19 @@
         </a>
 
         <nav class="nav" aria-label="Research workbench navigation">
-          <a class="nav-link active" href="#overview" data-view-label="Command Center"><span>01</span>Command Center</a>
-          <a class="nav-link" href="#evidence"><span>02</span>Evidence Ledger</a>
-          <a class="nav-link" href="#hypotheses"><span>03</span>Hypotheses</a>
-          <a class="nav-link" href="#candidates"><span>04</span>Experiment Decisions</a>
-          <a class="nav-link" href="#agent"><span>05</span>Agent Runs</a>
-          <a class="nav-link" href="#timeline"><span>06</span>Research Replay</a>
+          <a class="nav-link" href="#projects"><span>01</span>Projects</a>
+          <a class="nav-link active" href="#overview" data-view-label="Command Center"><span>02</span>Command Center</a>
+          <a class="nav-link" href="#evidence"><span>03</span>Evidence Ledger</a>
+          <a class="nav-link" href="#hypotheses"><span>04</span>Hypotheses</a>
+          <a class="nav-link" href="#candidates"><span>05</span>Experiment Decisions</a>
+          <a class="nav-link" href="#agent"><span>06</span>Agent Runs</a>
+          <a class="nav-link" href="#timeline"><span>07</span>Research Replay</a>
         </nav>
 
         <div class="sidebar-note">
           <span class="pulse-dot"></span>
           <div>
-            <strong>Local Sandbox</strong>
+            <strong>Local PostgreSQL</strong>
             <p>Unpublished data stays on this device</p>
           </div>
         </div>
@@ -51,12 +52,66 @@
             <p class="workspace-breadcrumb">PROJECT / <span id="activeModuleLabel">COMMAND CENTER</span></p>
             <h1 id="projectName">Loading research state...</h1>
           </div>
+          <div class="project-switcher">
+            <label for="projectSelector">Active project</label>
+            <select id="projectSelector" aria-label="Select active research project"></select>
+            <button id="newProjectButton" class="secondary-button" type="button">New Project</button>
+          </div>
           <div class="topbar-actions">
             <span id="apiStatus" class="system-status status-pending"><i></i> API checking</span>
             <span id="agentTopStatus" class="system-status status-offline"><i></i> Agent not configured</span>
             <span id="privacyBadge" class="privacy-badge">Local Mode</span>
           </div>
         </header>
+
+        <section id="projects" class="section content-section workspace-view">
+          <div class="section-heading workspace-heading">
+            <div>
+              <p class="eyebrow">Research workspace control</p>
+              <h2>Projects</h2>
+              <p>Open active work, archive completed private projects, or permanently remove an archived project after explicit confirmation.</p>
+            </div>
+            <button id="newProjectManagerButton" class="primary-button" type="button">New Project</button>
+          </div>
+
+          <div class="project-summary" aria-label="Project totals">
+            <span><strong id="activeProjectCount">--</strong> Active</span>
+            <span><strong id="archivedProjectCount">--</strong> Archived</span>
+            <span><strong id="totalProjectCount">--</strong> Total</span>
+          </div>
+
+          <div class="project-management-toolbar">
+            <div id="projectFilters" class="filter-group" role="group" aria-label="Filter projects by status">
+              <button class="filter active" data-project-filter="all" type="button">All</button>
+              <button class="filter" data-project-filter="active" type="button">Active</button>
+              <button class="filter" data-project-filter="archived" type="button">Archived</button>
+            </div>
+            <label class="project-search">
+              <span>Search projects</span>
+              <input id="projectSearch" type="search" placeholder="Search by name or objective" autocomplete="off" />
+            </label>
+          </div>
+
+          <div class="project-table-shell">
+            <table class="project-table">
+              <thead>
+                <tr>
+                  <th scope="col">Project</th>
+                  <th scope="col">Type</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Evidence</th>
+                  <th scope="col">Cycle</th>
+                  <th scope="col">Updated</th>
+                  <th scope="col"><span class="visually-hidden">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody id="projectTableBody"></tbody>
+            </table>
+            <div id="projectTableEmpty" class="project-table-empty" hidden>
+              No projects match this view.
+            </div>
+          </div>
+        </section>
 
         <section id="overview" class="section workspace-view active-view">
           <div class="section-heading workspace-heading">
@@ -74,7 +129,7 @@
           <div class="sandbox-warning" aria-label="Sandbox data notice">
             <span class="warning-icon">!</span>
             <div>
-              <strong>Public Simulation Sandbox</strong>
+              <strong id="projectNoticeTitle">Public Simulation Sandbox</strong>
               <p id="sandboxWarning">This data validates the research loop and does not represent a real chemical finding.</p>
             </div>
             <span class="immutable-label">Append-only evidence | Never overwritten</span>
@@ -87,7 +142,7 @@
                   <span class="panel-kicker">ACTIVE OBJECTIVE</span>
                   <h3>Research Goal</h3>
                 </div>
-                <span class="record-id">PRJ-PUBLIC-001</span>
+                <span id="projectRecordId" class="record-id">PRJ-PUBLIC-001</span>
               </div>
               <p id="projectObjective" class="objective-copy"></p>
               <div class="constraint-list" id="projectConstraints"></div>
@@ -104,7 +159,7 @@
               <div class="capability-list">
                 <div><span><i class="capability-dot online"></i>REST API</span><strong id="apiCapability">Checking</strong></div>
                 <div><span><i class="capability-dot online"></i>Decision Engine</span><strong id="engineCapability">Local rule engine</strong></div>
-                <div><span><i class="capability-dot online"></i>Research State</span><strong id="storageCapability">Local JSON ledger</strong></div>
+                <div><span><i class="capability-dot online"></i>Research State</span><strong id="storageCapability">PostgreSQL</strong></div>
                 <div><span><i class="capability-dot offline"></i>AI Agent</span><strong id="agentCapability">Not configured</strong></div>
               </div>
             </article>
@@ -153,12 +208,16 @@
               <h2>Evidence Ledger</h2>
               <p>Separates literature, observations, failures, and unknowns while preserving provenance and availability time.</p>
             </div>
-            <div id="evidenceFilters" class="filter-group" role="group" aria-label="Filter by evidence type">
-              <button class="filter active" data-filter="all" type="button">All</button>
-              <button class="filter" data-filter="literature" type="button">Literature</button>
-              <button class="filter" data-filter="success" type="button">Success</button>
-              <button class="filter" data-filter="failure" type="button">Failure</button>
-              <button class="filter" data-filter="unknown" type="button">Unknown</button>
+            <div class="ledger-actions">
+              <div id="evidenceFilters" class="filter-group" role="group" aria-label="Filter by evidence type">
+                <button class="filter active" data-filter="all" type="button">All</button>
+                <button class="filter" data-filter="literature" type="button">Literature</button>
+                <button class="filter" data-filter="success" type="button">Success</button>
+                <button class="filter" data-filter="failure" type="button">Failure</button>
+                <button class="filter" data-filter="unknown" type="button">Unknown</button>
+                <button class="filter" data-filter="observation" type="button">Observation</button>
+              </div>
+              <button id="addEvidenceButton" class="primary-button" type="button">Add Evidence</button>
             </div>
           </div>
           <div id="evidenceList" class="evidence-list"></div>
@@ -263,7 +322,7 @@
             <span class="path-arrow">-&gt;</span>
             <div><strong>Rule Engine</strong><small>Deterministic</small></div>
             <span class="path-arrow">-&gt;</span>
-            <div><strong>JSON Ledger</strong><small>Local persistence</small></div>
+            <div><strong>PostgreSQL</strong><small>Auditable persistence</small></div>
           </article>
         </section>
 
@@ -283,15 +342,15 @@
         </section>
 
         <footer class="footer">
-          <span>Auto R Prototype | Schema v0.1</span>
-          <span>Public sandbox only</span>
+          <span>Auto R Prototype | Schema v0.2</span>
+          <span>Project-backed local research</span>
         </footer>
       </main>
     </div>
 
     <dialog id="resultDialog" class="result-dialog">
       <form id="resultForm" method="dialog">
-        <button class="dialog-close" type="button" aria-label="Close">x</button>
+        <button class="dialog-close" type="button" data-close-dialog="resultDialog" aria-label="Close">x</button>
         <p class="eyebrow">Experiment result</p>
         <h2>Submit Experiment Result</h2>
         <p id="resultExperimentName" class="dialog-description"></p>
@@ -327,8 +386,157 @@
         </label>
 
         <div class="dialog-actions">
-          <button class="ghost-button cancel-dialog" type="button">Cancel</button>
+          <button class="ghost-button" type="button" data-close-dialog="resultDialog">Cancel</button>
           <button class="primary-button" type="submit">Add to Evidence Ledger</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="projectDialog" class="result-dialog form-dialog">
+      <form id="projectForm">
+        <button class="dialog-close" type="button" data-close-dialog="projectDialog" aria-label="Close">x</button>
+        <p class="eyebrow">Private research workspace</p>
+        <h2>Create Research Project</h2>
+        <p class="dialog-description">Define the boundaries that every later decision must respect.</p>
+
+        <div class="form-grid">
+          <label class="field-label form-span-2">
+            Project Name
+            <input id="newProjectName" type="text" maxlength="120" required />
+          </label>
+          <label class="field-label form-span-2">
+            Research Objective
+            <textarea id="newProjectObjective" rows="3" required></textarea>
+          </label>
+          <label class="field-label">
+            Constraints (one per line)
+            <textarea id="newProjectConstraints" rows="4" required></textarea>
+          </label>
+          <label class="field-label">
+            Success Criteria (one per line)
+            <textarea id="newProjectSuccess" rows="4" required></textarea>
+          </label>
+          <label class="field-label">
+            Safety Boundaries (one per line)
+            <textarea id="newProjectSafety" rows="4" required></textarea>
+          </label>
+          <label class="field-label">
+            Stop Conditions (one per line)
+            <textarea id="newProjectStop" rows="4" required></textarea>
+          </label>
+          <label class="field-label form-span-2">
+            Budget Notes (optional)
+            <input id="newProjectBudget" type="text" maxlength="1000" />
+          </label>
+        </div>
+
+        <div class="dialog-actions">
+          <button class="ghost-button" type="button" data-close-dialog="projectDialog">Cancel</button>
+          <button class="primary-button" type="submit">Create Project</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="evidenceDialog" class="result-dialog form-dialog">
+      <form id="evidenceForm">
+        <button class="dialog-close" type="button" data-close-dialog="evidenceDialog" aria-label="Close">x</button>
+        <p class="eyebrow">Append-only research record</p>
+        <h2>Add Evidence</h2>
+        <p class="dialog-description">This record cannot be edited or deleted after submission.</p>
+
+        <div class="form-grid">
+          <label class="field-label">
+            Evidence Type
+            <select id="evidenceType" required>
+              <option value="literature">Literature</option>
+              <option value="observation">Observation</option>
+              <option value="success">Success</option>
+              <option value="failure">Failure</option>
+              <option value="unknown">Unknown</option>
+            </select>
+          </label>
+          <label class="field-label">
+            Evidence Basis
+            <select id="evidenceBasis" required>
+              <option value="reported">Reported by source</option>
+              <option value="observed">Directly observed</option>
+              <option value="inferred">Research inference</option>
+            </select>
+          </label>
+          <label class="field-label form-span-2">
+            Title
+            <input id="evidenceTitle" type="text" maxlength="240" required />
+          </label>
+          <label class="field-label form-span-2">
+            Evidence Summary
+            <textarea id="evidenceSummary" rows="4" required></textarea>
+          </label>
+          <label class="field-label">
+            Source Type
+            <select id="evidenceSourceType" required>
+              <option value="literature">Literature</option>
+              <option value="experiment">Experiment</option>
+              <option value="dataset">Dataset</option>
+              <option value="researcher-note">Researcher note</option>
+              <option value="instrument">Instrument</option>
+              <option value="system">System inference</option>
+            </select>
+          </label>
+          <label class="field-label">
+            Source Title
+            <input id="evidenceSourceTitle" type="text" maxlength="500" required />
+          </label>
+          <label class="field-label form-span-2">
+            Source Locator (optional)
+            <input id="evidenceSourceLocator" type="text" maxlength="1000" placeholder="DOI, URL, notebook page, dataset row, or experiment ID" />
+          </label>
+          <label class="field-label">
+            Observed At
+            <input id="evidenceObservedAt" type="datetime-local" required />
+          </label>
+          <label class="field-label">
+            Available to System At
+            <input id="evidenceAvailableAt" type="datetime-local" required />
+          </label>
+          <label class="field-label form-span-2">
+            Confidence <output id="evidenceConfidenceValue" for="evidenceConfidence">80%</output>
+            <input id="evidenceConfidence" type="range" min="0" max="100" value="80" step="1" />
+          </label>
+        </div>
+
+        <div class="dialog-actions">
+          <button class="ghost-button" type="button" data-close-dialog="evidenceDialog">Cancel</button>
+          <button class="primary-button" type="submit">Append Evidence</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="deleteProjectDialog" class="result-dialog delete-project-dialog">
+      <form id="deleteProjectForm">
+        <button class="dialog-close" type="button" data-close-dialog="deleteProjectDialog" aria-label="Close">x</button>
+        <p class="eyebrow destructive-eyebrow">Permanent deletion</p>
+        <h2>Delete Archived Project</h2>
+        <p class="dialog-description">This removes the project and all of its local research records from PostgreSQL. It cannot be undone.</p>
+
+        <div class="delete-project-warning">
+          <strong id="deleteProjectName"></strong>
+          <dl>
+            <div><dt>Evidence</dt><dd id="deleteEvidenceCount">0</dd></div>
+            <div><dt>Hypotheses</dt><dd id="deleteHypothesisCount">0</dd></div>
+            <div><dt>Experiments</dt><dd id="deleteExperimentCount">0</dd></div>
+            <div><dt>Audit events</dt><dd id="deleteAuditCount">0</dd></div>
+          </dl>
+        </div>
+
+        <input id="deleteProjectId" type="hidden" />
+        <label class="field-label">
+          Type the exact project name to confirm
+          <input id="deleteProjectConfirmation" type="text" autocomplete="off" required />
+        </label>
+
+        <div class="dialog-actions">
+          <button class="ghost-button" type="button" data-close-dialog="deleteProjectDialog">Cancel</button>
+          <button id="confirmDeleteProjectButton" class="destructive-button" type="submit" disabled>Permanently Delete</button>
         </div>
       </form>
     </dialog>

@@ -3,5 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Planned shared API and research-state contracts"
+  "description": "Shared API and research-state contracts",
+  "exports": {
+    ".": "./src/research-contracts.mjs"
+  }
 }

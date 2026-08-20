@@ -11,8 +11,12 @@
   "scripts": {
     "start": "node apps/api/src/server.mjs",
     "start:api": "node apps/api/src/server.mjs",
+    "db:start": "docker compose up -d postgres",
+    "db:stop": "docker compose stop postgres",
+    "db:logs": "docker compose logs -f postgres",
     "test": "node --test",
-    "test:core": "node --test packages/research-core/test/*.test.mjs"
+    "test:core": "node --test packages/research-core/test/*.test.mjs",
+    "test:integration": "RUN_DATABASE_TESTS=1 node --test tests/postgres-integration.test.mjs"
   },
   "engines": {
     "node": ">=20"

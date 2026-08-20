@@ -3,7 +3,8 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { handleApiRequest } from "./routes/research-routes.mjs";
-import { ensureRuntimeState } from "./repositories/research-state-repository.mjs";
+import { initializeResearchRepository } from "./repositories/research-state-repository.mjs";
+import { closeDatabase } from "./repositories/database.mjs";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const webPublicDir = path.join(projectRoot, "apps", "web", "public");
@@ -49,12 +50,17 @@ async function serveWeb(res, pathname) {
   }
 }
 
-await ensureRuntimeState();
+try {
+  await initializeResearchRepository();
+} catch (error) {
+  console.error(`Auto R could not initialize PostgreSQL: ${error.message}`);
+  process.exit(1);
+}
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   if (url.pathname.startsWith("/api/")) {
-    return handleApiRequest(req, res, url.pathname);
+    return handleApiRequest(req, res, url);
   }
   return serveWeb(res, url.pathname);
 });
@@ -62,3 +68,13 @@ const server = http.createServer(async (req, res) => {
 server.listen(port, "127.0.0.1", () => {
   console.log(`Auto R Research Workbench is running at http://localhost:${port}`);
 });
+
+async function shutdown() {
+  server.close(async () => {
+    await closeDatabase();
+    process.exit(0);
+  });
+}
+
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);
