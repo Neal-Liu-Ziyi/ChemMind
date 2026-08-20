@@ -46,7 +46,7 @@ Open `Programs` to create and manage Chemistry research directions. Open `Projec
 - The default `Chemistry Research` Program is protected and cannot be archived or deleted.
 - A custom Program can be archived only after every active Project in it has been archived. Archiving a Program never changes its Projects or research records.
 - Restore the Program before restoring one of its archived Projects.
-- Permanent Program deletion is available only when the Program is archived and contains zero Projects and zero Program documents. Exact-name confirmation is required.
+- Permanent Program deletion is available only when the Program is archived and contains no Projects, Program documents, Landscape claims, or Opportunities. Exact-name confirmation is required.
 
 - The public simulation sandbox is protected. It can be opened or reset, but not archived or deleted.
 - Active private projects can be archived. Archived projects remain visible in `Projects`, become read-only, and can be restored later.
@@ -84,6 +84,21 @@ The original PDF remains the source of truth. Page text and coordinates are deri
 
 Literature V1 uses lexical PostgreSQL search only. It has no OCR, embeddings, semantic search, RAG, GraphRAG, Agentic RAG, or language-model summarization. Scanned PDFs are preserved but marked `OCR Required`; complex tables, schemes, and molecular structure images are not interpreted reliably. If the original PDF is ever missing while extracted pages remain in PostgreSQL, the UI labels the source as missing: search results are retained for recovery, but Open Page and new Evidence are blocked until the PDF is restored or the stale unreferenced record is deleted and re-uploaded.
 
+## Research Landscape And Opportunity Backlog V1
+
+Open `Landscape` to work at Program scope even when no Project is currently active. Landscape claims record a `Theme`, `Known Result`, `Competing Approach`, `Conflict`, `Gap`, or `Constraint`. Every claim requires at least one supporting or opposing private Evidence record from a Project in the same Program; public simulation Evidence is excluded.
+
+Only an active `Gap` can create an Opportunity. The Opportunity inherits the gap's Evidence relationships by reference and follows the researcher-controlled flow:
+
+```text
+Draft -> Under Review -> Prioritized -> Project Created
+  \---------- researcher may close before promotion
+```
+
+`Create Project` is available only after prioritization. The researcher must define the objective, constraints, success criteria, safety boundaries, stop conditions, and confirm the exact Opportunity title. PostgreSQL then creates the Project and preserves an immutable snapshot of the Opportunity, source gap, Evidence references, and approved Project boundary. No model writes Landscape claims, assigns priority, or creates Projects automatically.
+
+Projects whose Evidence grounds a Program Landscape claim cannot be permanently deleted, and Projects created from an Opportunity retain their origin provenance. Archive remains available as the safe lifecycle action.
+
 ## Reaction Dataset V1
 
 Open `Reaction Dataset` inside an active private project to append structured reaction records. Each record must reference an existing Evidence Ledger entry from the same project, so a row used for later modeling retains its scientific source.
@@ -102,7 +117,7 @@ Experiment results from the existing candidate workflow currently append Evidenc
 - `apps/web`: browser interface. The static HTML entry is in `public`; browser JavaScript and CSS source are in `src`.
 - `apps/api`: Node.js REST API, PostgreSQL migrations, services, and repositories.
 - `apps/agent`: planned model and tool orchestration boundary. No AI agent is connected yet.
-- `packages/research-core`: deterministic evidence, hypothesis, candidate, and research-cycle logic.
+- `packages/research-core`: deterministic evidence, hypothesis, candidate, Opportunity transition, origin-snapshot, and research-cycle logic.
 - `packages/chemistry`: reserved for chemistry validation, structure encoding, and safety capabilities.
 - `packages/contracts`: shared project, evidence, hypothesis, reaction, and literature validation contracts.
 - `data/fixtures`: version-controlled simulated public seed data.
@@ -116,7 +131,7 @@ See `docs/architecture.md` for ownership boundaries and the current request flow
 ## Current Boundaries
 
 - Reaction names, conditions, and results in the sandbox are simulated and do not constitute real chemical findings.
-- PostgreSQL now stores private projects, lifecycle status, append-only evidence, versioned hypotheses, structured reaction records, literature metadata and page text, evidence relationships, provenance timestamps, and audit events.
+- PostgreSQL now stores private projects, lifecycle status, append-only evidence, versioned hypotheses, structured reaction records, Program literature, Landscape claims, Opportunity review history, immutable promotion snapshots, provenance timestamps, and audit events.
 - The current version does not call external models, literature services, chemistry tools, or laboratory instruments.
 - Unpublished data belongs in a private project, not in the public simulation sandbox.
 - The current implementation shares source identity across Projects but does not yet inherit hypotheses, datasets, or conclusions between Projects. Cross-project knowledge return belongs to a later roadmap stage.

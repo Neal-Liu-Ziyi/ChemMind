@@ -2,9 +2,9 @@
 
 This document is the living implementation order for Auto R. Update it in the same commit as every milestone that changes a module status, dependency, or capability boundary.
 
-**Last updated:** 2026-08-20
-**Current milestone:** Program Shared Literature and Cross-project Evidence V1 complete
-**Next delivery gate:** Research Landscape claims and Opportunity Backlog items are persisted, Evidence-grounded, reviewable, and promotable to a new Project with researcher confirmation.
+**Last updated:** 2026-08-21
+**Current milestone:** Research Landscape and Opportunity Backlog V1 complete
+**Next delivery gate:** Projects can declare explicit parent, child, follow-up, or parallel relationships; selected records are inherited by reference; approved results can return to the Program without rewriting provenance.
 **Current capability boundary:** No external model, semantic retrieval, OCR, chemistry validator, predictive model, or laboratory adapter is connected.
 
 ## Status Rules
@@ -28,7 +28,7 @@ This document is the living implementation order for Auto R. Update it in the sa
 | 06 | Literature Ingestion V1.1 | Complete | V1 ingestion plus document archive, restore, reference-aware deletion, local file cleanup, storage reconciliation, and lifecycle audit events. | `apps/api`, `apps/web`, `runtime/uploads` |
 | 07 | Research Program Management V1 | Complete | Global Program -> Project context, dedicated Program management, explicit project ownership, counts, archive, restore, protected deletion, and lifecycle audit events. | `apps/api`, `apps/web`, PostgreSQL |
 | 08 | Program Shared Literature and Cross-project Evidence V1 | Complete | Store one Program-owned source file, link it to multiple projects, and preserve project-specific Evidence with source-level provenance and reference-aware deletion. | `apps/api`, `apps/web`, `packages/contracts` |
-| 09 | Research Landscape and Opportunity Backlog V1 | Planned | Capture themes, known results, conflicts, gaps, and constraints; convert evidence-grounded gaps into reviewed opportunities that can be promoted to projects. | `packages/research-core`, `apps/api`, `apps/web` |
+| 09 | Research Landscape and Opportunity Backlog V1 | Complete | Capture themes, known results, conflicts, gaps, and constraints; convert evidence-grounded gaps into reviewed opportunities that can be promoted to projects. | `packages/research-core`, `apps/api`, `apps/web` |
 | 10 | Project Relations, Selective Inheritance, and Knowledge Return V1 | Planned | Model parent, child, follow-up, and parallel projects; inherit selected records by reference; return approved results to the Program without copying provenance. | `apps/api`, `packages/research-core`, `apps/web` |
 | 11 | Chemistry Encoding V1 | Planned | Validate and canonicalize SMILES and reaction structures, record validation failures, and derive deterministic descriptors or fingerprints with tool-version provenance. | `packages/chemistry` |
 | 12 | Modeling Dataset V1 | Planned | Produce leakage-aware feature/target snapshots from validated reactions with reproducible train/test cutoffs. | `packages/research-core`, future modeling package |
@@ -78,7 +78,9 @@ The numbered engineering modules above map to nine product stages. A later stage
 
 **Goal:** turn Program-level evidence into a reviewable map of what is known and what may be worth testing next.
 
-`Research Landscape` and `Opportunity Backlog` are two submodules of the same stage, not separate roadmap priorities. Landscape records themes, known results, competing approaches, conflicts, gaps, and constraints. Opportunity items reference those gaps and move through `draft -> under-review -> prioritized -> promoted-to-project -> closed`.
+`Research Landscape` and `Opportunity Backlog` are two submodules of the same stage, not separate roadmap priorities. Landscape records themes, known results, competing approaches, conflicts, gaps, and constraints. Opportunity items reference those gaps and move through `draft -> under-review -> prioritized -> promoted-to-project`; the researcher may instead close an item before promotion.
+
+**Delivered:** Program-level Landscape and Backlog workspace, claim/Evidence contracts, same-Program and private-Evidence guards, gap-derived Opportunities, deterministic review transitions, append-only status history, researcher-confirmed Project creation, immutable origin snapshots, and reference-aware Project/Program deletion protection.
 
 **Completion gate:** every Landscape claim and Opportunity has traceable supporting or opposing Evidence; promoting an Opportunity creates a project with an immutable origin snapshot and requires researcher confirmation.
 
@@ -208,6 +210,7 @@ Program-shared sources must precede Landscape and cross-project knowledge flow s
 
 | Date | Change |
 | --- | --- |
+| 2026-08-21 | Completed Research Landscape and Opportunity Backlog V1 with Evidence-grounded Program claims, gap-derived Opportunities, controlled review states, researcher-confirmed Project promotion, immutable origin snapshots, lifecycle protection, PostgreSQL integration coverage, and responsive browser verification. No model-generated claims are in scope. |
 | 2026-08-20 | Completed Program Shared Literature and Cross-project Evidence V1 with one Program-owned PDF, explicit Project links, cross-project discovery and search, Project-specific Evidence provenance, SHA-256 reuse, safe migration, and reference-aware deletion. |
 | 2026-08-20 | Completed Research Program Management V1 with global Program -> Project context, an independent Programs view, safe archive and restore rules, protected permanent deletion, lifecycle persistence, integration tests, and responsive browser verification. |
 | 2026-08-20 | Agreed the nine-stage Chemistry-first product sequence, reclassified Research Program Management V1 as in progress until global context and lifecycle gates pass, and moved the experiment feedback loop before semantic retrieval, RAG, and Agent orchestration. |

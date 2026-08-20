@@ -19,6 +19,12 @@ let evidenceFilter = "all";
 let projectFilter = "all";
 let programFilter = "all";
 let projectSearch = "";
+let programLandscape = {
+  claims: [],
+  opportunities: [],
+  availableEvidence: [],
+  metrics: { claimCount: 0, gapCount: 0, opportunityCount: 0, prioritizedCount: 0 }
+};
 let toastTimer = null;
 let reactionComponentCounter = 0;
 let literatureDocuments = [];
@@ -70,6 +76,23 @@ const reactionRoles = {
   base: "Base",
   additive: "Additive",
   solvent: "Solvent"
+};
+
+const landscapeClaimTypes = {
+  theme: "Theme",
+  "known-result": "Known Result",
+  "competing-approach": "Competing Approach",
+  conflict: "Conflict",
+  gap: "Gap",
+  constraint: "Constraint"
+};
+
+const opportunityStatuses = {
+  draft: "Draft",
+  "under-review": "Under Review",
+  prioritized: "Prioritized",
+  "promoted-to-project": "Project Created",
+  closed: "Closed"
 };
 
 const factorLabels = {
@@ -414,12 +437,16 @@ function renderProgramTable() {
     if (program.protected) {
       lifecycleAction = '<span class="protected-label">Protected</span>';
     } else if (archived) {
-      const deletionTitle = program.projectCount
-        ? "Delete every project before deleting this Program"
+      const hasRetainedRecords = program.projectCount
+        || program.literatureCount
+        || program.landscapeCount
+        || program.opportunityCount;
+      const deletionTitle = hasRetainedRecords
+        ? "Delete is blocked while Projects, literature, Landscape claims, or Opportunities remain"
         : "Permanently delete this empty Program";
       lifecycleAction = `
         <button class="table-action" data-program-action="restore" data-program-id="${escapeHtml(program.id)}" type="button">Restore</button>
-        <button class="table-action table-action-danger" data-program-action="delete" data-program-id="${escapeHtml(program.id)}" type="button" title="${deletionTitle}" ${program.projectCount ? "disabled" : ""}>Delete</button>`;
+        <button class="table-action table-action-danger" data-program-action="delete" data-program-id="${escapeHtml(program.id)}" type="button" title="${deletionTitle}" ${hasRetainedRecords ? "disabled" : ""}>Delete</button>`;
     } else {
       const archiveTitle = program.activeProjectCount
         ? "Archive every active project before archiving this Program"
@@ -453,7 +480,11 @@ function renderContextHeader() {
       && project.status === "active"
   );
   $("#activeProgramBreadcrumb").textContent = (activeProgram?.name || "NO ACTIVE PROGRAM").toUpperCase();
-  if (activeProject) {
+  const programLevelView = (location.hash || "#overview") === "#landscape";
+  if (programLevelView && activeProgram) {
+    $("#projectName").textContent = `${activeProgram.name} Landscape`;
+    $("#privacyBadge").textContent = "Program scope | Local PostgreSQL";
+  } else if (activeProject) {
     $("#projectName").textContent = activeProject.name;
     $("#privacyBadge").textContent = activeProject.privacy;
   } else {
@@ -468,6 +499,97 @@ function renderContextHeader() {
     link.classList.toggle("context-disabled", disabled);
     link.setAttribute("aria-disabled", String(disabled));
   });
+}
+
+function landscapeEvidenceMarkup(link) {
+  return `
+    <div class="landscape-evidence-link relation-${escapeHtml(link.relationship)}">
+      <span>${escapeHtml(link.relationship)}</span>
+      <div>
+        <strong>${escapeHtml(link.evidenceTitle)}</strong>
+        <small>${escapeHtml(link.evidenceProjectName)} | ${escapeHtml(link.rationale)}</small>
+      </div>
+    </div>`;
+}
+
+function opportunityActionMarkup(opportunity, editable) {
+  if (!editable || ["closed", "promoted-to-project"].includes(opportunity.status)) {
+    return opportunity.status === "promoted-to-project" && opportunity.promotedProjectId
+      ? `<button class="table-action" type="button" data-opportunity-action="open-project" data-opportunity-id="${escapeHtml(opportunity.id)}">Open Project</button>`
+      : "";
+  }
+  const primary = opportunity.status === "draft"
+    ? `<button class="table-action" type="button" data-opportunity-action="review" data-opportunity-id="${escapeHtml(opportunity.id)}">Submit for Review</button>`
+    : opportunity.status === "under-review"
+      ? `<button class="table-action" type="button" data-opportunity-action="prioritize" data-opportunity-id="${escapeHtml(opportunity.id)}">Prioritize</button>`
+      : opportunity.status === "prioritized"
+        ? `<button class="primary-button compact-action" type="button" data-opportunity-action="promote" data-opportunity-id="${escapeHtml(opportunity.id)}">Create Project</button>`
+        : "";
+  return `${primary}<button class="table-action" type="button" data-opportunity-action="close" data-opportunity-id="${escapeHtml(opportunity.id)}">Close</button>`;
+}
+
+function renderLandscape() {
+  const activeProgram = programs.find((program) => program.id === activeProgramId);
+  const editable = activeProgram?.status === "active";
+  const metrics = programLandscape.metrics || {};
+  $("#landscapeClaimCount").textContent = metrics.claimCount || 0;
+  $("#landscapeGapCount").textContent = metrics.gapCount || 0;
+  $("#opportunityCount").textContent = metrics.opportunityCount || 0;
+  $("#opportunityPrioritizedCount").textContent = metrics.prioritizedCount || 0;
+  $("#landscapeEvidenceCount").textContent = `${programLandscape.availableEvidence.length} available Evidence`;
+  $("#addLandscapeClaimButton").disabled = !editable || !programLandscape.availableEvidence.length;
+  $("#addLandscapeClaimButton").title = !editable
+    ? "Restore the Program before adding Landscape claims"
+    : programLandscape.availableEvidence.length
+      ? "Add an Evidence-grounded Program claim"
+      : "Record private Project Evidence in this Program first";
+
+  if (!programLandscape.claims.length) {
+    $("#landscapeClaimList").innerHTML = `
+      <div class="landscape-empty">
+        <strong>No Landscape claims yet</strong>
+        <span>${programLandscape.availableEvidence.length
+          ? "Add a theme, known result, conflict, gap, or constraint grounded in Program Evidence."
+          : "Create Evidence in a private Project before building the Program Landscape."}</span>
+      </div>`;
+  } else {
+    $("#landscapeClaimList").innerHTML = programLandscape.claims.map((claim) => `
+      <article class="landscape-claim claim-${escapeHtml(claim.claimType)}">
+        <div class="landscape-record-heading">
+          <span class="landscape-type">${escapeHtml(landscapeClaimTypes[claim.claimType] || claim.claimType)}</span>
+          <time datetime="${escapeHtml(claim.createdAt)}">${escapeHtml(formatTime(claim.createdAt))}</time>
+        </div>
+        <h4>${escapeHtml(claim.title)}</h4>
+        <p>${escapeHtml(claim.statement)}</p>
+        <div class="landscape-evidence-list">${claim.evidenceLinks.map(landscapeEvidenceMarkup).join("")}</div>
+        ${claim.claimType === "gap" && editable ? `
+          <div class="landscape-record-actions">
+            <span>${claim.opportunityCount} ${claim.opportunityCount === 1 ? "Opportunity" : "Opportunities"}</span>
+            <button class="table-action" type="button" data-landscape-action="opportunity" data-claim-id="${escapeHtml(claim.id)}">Create Opportunity</button>
+          </div>` : ""}
+      </article>`).join("");
+  }
+
+  if (!programLandscape.opportunities.length) {
+    $("#opportunityList").innerHTML = `
+      <div class="landscape-empty">
+        <strong>No Opportunities in review</strong>
+        <span>Create one from an Evidence-grounded gap in the Landscape.</span>
+      </div>`;
+  } else {
+    $("#opportunityList").innerHTML = programLandscape.opportunities.map((opportunity) => `
+      <article class="opportunity-record status-${escapeHtml(opportunity.status)}">
+        <div class="landscape-record-heading">
+          <span class="opportunity-status">${escapeHtml(opportunityStatuses[opportunity.status] || opportunity.status)}</span>
+          <time datetime="${escapeHtml(opportunity.updatedAt)}">${escapeHtml(formatTime(opportunity.updatedAt))}</time>
+        </div>
+        <h4>${escapeHtml(opportunity.title)}</h4>
+        <p class="opportunity-question">${escapeHtml(opportunity.researchQuestion)}</p>
+        <small>Source gap: ${escapeHtml(opportunity.sourceClaimTitle)}</small>
+        <div class="opportunity-provenance">${opportunity.evidenceLinks.length} Evidence ${opportunity.evidenceLinks.length === 1 ? "reference" : "references"} | ${opportunity.statusHistory.length} status events</div>
+        <div class="opportunity-actions">${opportunityActionMarkup(opportunity, editable)}</div>
+      </article>`).join("");
+  }
 }
 
 function renderProjects() {
@@ -964,6 +1086,7 @@ function renderCycleOptions() {
 function renderAll() {
   renderPrograms();
   renderProjects();
+  renderLandscape();
   renderOverview();
   renderSystemStatus();
   renderEvidence();
@@ -1089,6 +1212,23 @@ async function refreshPrograms() {
   renderProjects();
 }
 
+async function refreshLandscape() {
+  if (!activeProgramId) {
+    programLandscape = {
+      claims: [],
+      opportunities: [],
+      availableEvidence: [],
+      metrics: { claimCount: 0, gapCount: 0, opportunityCount: 0, prioritizedCount: 0 }
+    };
+    renderLandscape();
+    return;
+  }
+  programLandscape = await api(
+    `/api/programs/${encodeURIComponent(activeProgramId)}/landscape`
+  );
+  renderLandscape();
+}
+
 async function refreshLiterature() {
   if (!activeProjectId) {
     literatureDocuments = [];
@@ -1114,6 +1254,7 @@ async function loadProject(projectId) {
     state = await api(projectApi("/api/state"));
     activeProgramId = state.project.programId;
     renderPrograms();
+    await refreshLandscape();
     await refreshLiterature();
     evidenceFilter = "all";
     $$(".filter").forEach((button) => button.classList.toggle("active", button.dataset.filter === "all"));
@@ -1128,6 +1269,7 @@ async function switchProgramContext(programId, { notify = true } = {}) {
   const program = programs.find((item) => item.id === programId && item.status === "active");
   if (!program) throw new Error("Only an active research program can become the current context");
   activeProgramId = program.id;
+  await refreshLandscape();
   const currentProject = projects.find(
     (project) => project.id === activeProjectId
       && project.programId === program.id
@@ -1145,7 +1287,7 @@ async function switchProgramContext(programId, { notify = true } = {}) {
     literatureSearchResults = [];
     renderPrograms();
     renderProjects();
-    if (!["#programs", "#projects"].includes(location.hash)) location.hash = "#projects";
+    if (!["#programs", "#projects", "#landscape"].includes(location.hash)) location.hash = "#projects";
   }
   if (notify) {
     showToast(nextProject
@@ -2284,13 +2426,214 @@ function handleHypothesisAction(event) {
   if (button.dataset.hypothesisAction === "history") openHypothesisHistory(hypothesis);
 }
 
+function openLandscapeClaimDialog() {
+  if (!programLandscape.availableEvidence.length) {
+    showToast("Record private Project Evidence in this Program before adding a Landscape claim.");
+    return;
+  }
+  $("#landscapeClaimForm").reset();
+  $("#landscapeEvidenceId").innerHTML = programLandscape.availableEvidence.map((evidence) => `
+    <option value="${escapeHtml(evidence.id)}">${escapeHtml(evidence.title)} | ${escapeHtml(evidence.projectName)}</option>
+  `).join("");
+  $("#landscapeClaimDialog").showModal();
+  $("#landscapeClaimType").focus();
+}
+
+async function submitLandscapeClaim(event) {
+  event.preventDefault();
+  const submitButton = event.submitter;
+  setBusy(submitButton, true, "Appending claim...");
+  try {
+    programLandscape = await api(
+      `/api/programs/${encodeURIComponent(activeProgramId)}/landscape/claims`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          claimType: $("#landscapeClaimType").value,
+          title: $("#landscapeClaimTitle").value,
+          statement: $("#landscapeClaimStatement").value,
+          evidenceLinks: [{
+            evidenceId: $("#landscapeEvidenceId").value,
+            relationship: $("#landscapeEvidenceRelationship").value,
+            rationale: $("#landscapeEvidenceRationale").value
+          }]
+        })
+      }
+    );
+    $("#landscapeClaimDialog").close();
+    await refreshPrograms();
+    renderLandscape();
+    showToast("The Evidence-grounded claim was added to the Program Landscape.");
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(submitButton, false);
+  }
+}
+
+function openOpportunityDialog(claim) {
+  $("#opportunityForm").reset();
+  $("#opportunitySourceClaimId").value = claim.id;
+  $("#opportunitySourceClaim").textContent = `Source gap: ${claim.title}`;
+  $("#opportunityTitle").value = claim.title;
+  $("#opportunityResearchQuestion").value = claim.statement;
+  $("#opportunityDialog").showModal();
+  $("#opportunityTitle").focus();
+  $("#opportunityTitle").select();
+}
+
+async function submitOpportunity(event) {
+  event.preventDefault();
+  const submitButton = event.submitter;
+  setBusy(submitButton, true, "Adding draft...");
+  try {
+    programLandscape = await api(
+      `/api/programs/${encodeURIComponent(activeProgramId)}/opportunities`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          sourceClaimId: $("#opportunitySourceClaimId").value,
+          title: $("#opportunityTitle").value,
+          researchQuestion: $("#opportunityResearchQuestion").value,
+          rationale: $("#opportunityRationale").value
+        })
+      }
+    );
+    $("#opportunityDialog").close();
+    await refreshPrograms();
+    renderLandscape();
+    showToast("A draft Opportunity was added for researcher review.");
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(submitButton, false);
+  }
+}
+
+function openOpportunityPromotionDialog(opportunity) {
+  $("#opportunityPromotionForm").reset();
+  $("#promotionOpportunityId").value = opportunity.id;
+  $("#promotionOpportunityTitle").textContent = opportunity.title;
+  $("#promotionProjectName").value = opportunity.title;
+  $("#promotionProjectObjective").value = opportunity.researchQuestion;
+  $("#opportunityPromotionDialog").showModal();
+  $("#promotionProjectName").focus();
+}
+
+async function submitOpportunityPromotion(event) {
+  event.preventDefault();
+  const submitButton = event.submitter;
+  const opportunityId = $("#promotionOpportunityId").value;
+  setBusy(submitButton, true, "Creating project...");
+  try {
+    const payload = await api(
+      `/api/programs/${encodeURIComponent(activeProgramId)}/opportunities/${encodeURIComponent(opportunityId)}/promote`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          confirmationTitle: $("#promotionConfirmationTitle").value,
+          name: $("#promotionProjectName").value,
+          objective: $("#promotionProjectObjective").value,
+          constraints: lines($("#promotionProjectConstraints").value),
+          successCriteria: lines($("#promotionProjectSuccess").value),
+          budgetNotes: $("#promotionProjectBudget").value,
+          safetyConstraints: lines($("#promotionProjectSafety").value),
+          stopConditions: lines($("#promotionProjectStop").value)
+        })
+      }
+    );
+    programLandscape = payload.landscape;
+    $("#opportunityPromotionDialog").close();
+    await refreshProjects();
+    await refreshPrograms();
+    await loadProject(payload.project.id);
+    location.hash = "#overview";
+    showToast("The prioritized Opportunity created a Project with an immutable origin snapshot.");
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(submitButton, false);
+  }
+}
+
+function handleLandscapeAction(event) {
+  const button = event.target.closest("[data-landscape-action]");
+  if (!button) return;
+  const claim = programLandscape.claims.find((item) => item.id === button.dataset.claimId);
+  if (claim && button.dataset.landscapeAction === "opportunity") {
+    openOpportunityDialog(claim);
+  }
+}
+
+async function handleOpportunityAction(event) {
+  const button = event.target.closest("[data-opportunity-action]");
+  if (!button) return;
+  const opportunity = programLandscape.opportunities.find(
+    (item) => item.id === button.dataset.opportunityId
+  );
+  if (!opportunity) return;
+  const action = button.dataset.opportunityAction;
+  if (action === "promote") {
+    openOpportunityPromotionDialog(opportunity);
+    return;
+  }
+  if (action === "open-project") {
+    try {
+      const promotedProject = projects.find((project) => project.id === opportunity.promotedProjectId);
+      if (promotedProject?.status === "archived") {
+        location.hash = "#projects";
+        showToast(`${promotedProject.name} is archived. Restore it from Projects before reopening it.`);
+      } else {
+        await loadProject(opportunity.promotedProjectId);
+        location.hash = "#overview";
+      }
+    } catch (error) {
+      showToast(error.message);
+    }
+    return;
+  }
+  const nextStatus = action === "review"
+    ? "under-review"
+    : action === "prioritize"
+      ? "prioritized"
+      : action === "close"
+        ? "closed"
+        : null;
+  if (!nextStatus) return;
+  if (nextStatus === "closed" && !window.confirm(`Close ${opportunity.title}? This status is final in V1.`)) {
+    return;
+  }
+  setBusy(button, true, nextStatus === "closed" ? "Closing..." : "Updating...");
+  try {
+    programLandscape = await api(
+      `/api/programs/${encodeURIComponent(activeProgramId)}/opportunities/${encodeURIComponent(opportunity.id)}/status`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          status: nextStatus,
+          note: nextStatus === "under-review"
+            ? "Researcher submitted the Opportunity for review."
+            : nextStatus === "prioritized"
+              ? "Researcher confirmed this Opportunity as a priority."
+              : "Researcher closed the Opportunity."
+        })
+      }
+    );
+    renderLandscape();
+    showToast(`${opportunity.title} is now ${opportunityStatuses[nextStatus]}.`);
+  } catch (error) {
+    showToast(error.message);
+    setBusy(button, false);
+  }
+}
+
 function setupNavigation() {
   const sections = $$(".workspace-view[id]");
   const links = $$(".nav-link");
   const activateView = () => {
     const requestedId = (location.hash || "#overview").slice(1);
     const requestedTarget = sections.find((section) => section.id === requestedId) || $("#overview");
-    const requiresProject = !["programs", "projects"].includes(requestedTarget.id);
+    const requiresProject = !["programs", "projects", "landscape"].includes(requestedTarget.id);
     const target = requiresProject && !activeProjectId ? $("#projects") : requestedTarget;
     const targetHash = `#${target.id}`;
     if (target !== requestedTarget) history.replaceState(null, "", targetHash);
@@ -2301,6 +2644,7 @@ function setupNavigation() {
       || activeLink?.textContent.replace(/^\d+\s*/, "").trim()
       || "Command Center";
     $("#activeModuleLabel").textContent = label.toUpperCase();
+    renderContextHeader();
     target.scrollTop = 0;
   };
 
@@ -2328,6 +2672,9 @@ async function init() {
   $("#resultForm").addEventListener("submit", submitResult);
   $("#projectForm").addEventListener("submit", submitProject);
   $("#programForm").addEventListener("submit", submitProgram);
+  $("#landscapeClaimForm").addEventListener("submit", submitLandscapeClaim);
+  $("#opportunityForm").addEventListener("submit", submitOpportunity);
+  $("#opportunityPromotionForm").addEventListener("submit", submitOpportunityPromotion);
   $("#deleteProgramForm").addEventListener("submit", submitProgramDeletion);
   $("#evidenceForm").addEventListener("submit", submitEvidence);
   $("#hypothesisForm").addEventListener("submit", submitHypothesis);
@@ -2347,6 +2694,7 @@ async function init() {
   $("#newProjectManagerButton").addEventListener("click", openProjectDialog);
   $("#newProgramButton").addEventListener("click", openProgramDialog);
   $("#newProgramManagerButton").addEventListener("click", openProgramDialog);
+  $("#addLandscapeClaimButton").addEventListener("click", openLandscapeClaimDialog);
   $("#addEvidenceButton").addEventListener("click", openEvidenceDialog);
   $("#addHypothesisButton").addEventListener("click", () => openHypothesisDialog());
   $("#addReactionButton").addEventListener("click", openReactionDialog);
@@ -2386,6 +2734,8 @@ async function init() {
   $("#hypothesisGrid").addEventListener("click", handleHypothesisAction);
   $("#projectTableBody").addEventListener("click", handleProjectAction);
   $("#programTableBody").addEventListener("click", handleProgramAction);
+  $("#landscapeClaimList").addEventListener("click", handleLandscapeAction);
+  $("#opportunityList").addEventListener("click", handleOpportunityAction);
   $("#deleteProjectConfirmation").addEventListener("input", updateDeleteConfirmation);
   $("#deleteProgramConfirmation").addEventListener("input", updateDeleteProgramConfirmation);
   $("#deleteLiteratureConfirmation").addEventListener("input", updateLiteratureDeleteConfirmation);
@@ -2453,6 +2803,7 @@ async function init() {
     state = await api(projectApi("/api/state"));
     activeProgramId = state.project.programId;
     renderPrograms();
+    await refreshLandscape();
     await refreshLiterature();
     try {
       systemStatus = await api("/api/system/status");

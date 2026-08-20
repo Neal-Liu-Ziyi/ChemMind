@@ -17,7 +17,7 @@ Browser -> apps/web -> apps/api/routes -> apps/api/services
 - `apps/api/src/services` coordinates use cases and domain operations.
 - `apps/api/src/repositories` owns PostgreSQL access, migrations, and transaction boundaries.
 - `apps/agent` will own model orchestration and tool execution. It is currently a planned boundary only.
-- `packages/research-core` owns deterministic research-domain behavior and has no HTTP or storage dependency.
+- `packages/research-core` owns deterministic research-domain behavior, including Opportunity transitions and Project-origin snapshot construction, and has no HTTP or storage dependency.
 - `packages/chemistry` will own deterministic chemistry validation, molecular feature generation, and safety checks.
 - `packages/contracts` owns shared project, evidence, hypothesis, reaction, and literature input contracts.
 - `runtime` contains local uploads, logs, and generated outputs and must not be committed.
@@ -38,6 +38,12 @@ Browser -> apps/web -> apps/api/routes -> apps/api/services
 - `project_literature_links` records which Projects have adopted a Program document without copying the PDF or its extracted pages.
 - `literature_pages` stores Program-owned append-only page text and compact text-item coordinates for lexical retrieval.
 - `literature_evidence_spans` identifies the Program, Project, shared document, page, quotation, and one append-only Project Evidence record.
+- `landscape_claims` stores Program-level themes, known results, competing approaches, conflicts, gaps, and constraints.
+- `landscape_claim_evidence_links` stores append-only supporting or opposing relationships to private Evidence in the same Program.
+- `research_opportunities` stores the current researcher-reviewed backlog state for one Landscape gap.
+- `opportunity_evidence_links` preserves the source gap's Evidence relationships by reference rather than copying Evidence.
+- `opportunity_status_events` stores the append-only review history.
+- `opportunity_project_promotions` stores one immutable Project-origin snapshot after confirmed promotion.
 - `audit_events` stores the append-only research replay.
 - `research_program_events` stores Program creation, archive, restore, and deletion-boundary lifecycle history.
 - `research_workspaces` temporarily retains a compatibility copy of hypotheses and stores candidates and experiments as JSONB while those later contracts are being designed.
@@ -46,6 +52,22 @@ Browser -> apps/web -> apps/api/routes -> apps/api/services
 Original PDF bytes remain in ignored `runtime/uploads/literature`; their Program identity, status, extracted pages, Project links, and provenance belong in PostgreSQL. Document archive and restore mutate only Program-level lifecycle metadata and append a Project audit event. Document deletion is allowed only when no Project link and no `literature_evidence_spans` reference exists and the researcher confirms the exact title. Permanent Project deletion cascades only its links and Project-owned records; the shared file remains while another Project or Evidence record depends on it.
 
 The storage maintenance job runs at API startup and can be triggered from Settings. It first loads every database-referenced literature path, then stops without deleting if PostgreSQL is unavailable or any referenced file is missing. When the reference set is complete, it removes only managed orphan PDFs under the expected shard layout and removes a shard directory only after it is empty. This makes cleanup automatic while preserving a fail-safe boundary around incomplete state and unrelated user files. Semantic retrieval, `pgvector`, GraphRAG, and agent orchestration are not implemented in this milestone.
+
+## Program Insight Boundary
+
+Research Landscape and Opportunity Backlog V1 adds a deterministic, researcher-controlled Program synthesis flow:
+
+```text
+Private Project Evidence
+  -> supporting/opposing Landscape claim
+  -> active gap
+  -> draft Opportunity with inherited Evidence references
+  -> researcher review
+  -> prioritized Opportunity
+  -> confirmed Project boundary + immutable origin snapshot
+```
+
+The API transaction verifies that Evidence belongs to the Program, excludes public simulation Evidence, and requires an active Program. Status events and Evidence relationships are append-only. Promotion creates the Project, workspace, Project audit event, Program event, status transition, and origin snapshot in one PostgreSQL transaction. A referenced Evidence-owning Project and a promoted Project are protected from permanent deletion so Program provenance cannot be orphaned.
 
 ## Local Settings Boundary
 

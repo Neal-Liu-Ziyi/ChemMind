@@ -3,6 +3,10 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  assertOpportunityTransition,
+  buildOpportunityOriginSnapshot
+} from "../../../../packages/research-core/src/program-insights.mjs";
+import {
   databaseStatus,
   initializeDatabase,
   query,
@@ -52,11 +56,77 @@ function mapProgram(row) {
     activeProjectCount: Number(row.active_project_count || 0),
     literatureCount: Number(row.literature_count || 0),
     evidenceCount: Number(row.evidence_count || 0),
+    landscapeCount: Number(row.landscape_count || 0),
+    opportunityCount: Number(row.opportunity_count || 0),
     protected: row.id === DEFAULT_PROGRAM_ID,
     archivedAt: row.archived_at ? iso(row.archived_at) : null,
     archivedBy: row.archived_by,
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at)
+  };
+}
+
+function mapLandscapeEvidenceLink(row) {
+  return {
+    id: row.id,
+    evidenceId: row.evidence_id,
+    evidenceTitle: row.evidence_title,
+    evidenceType: row.evidence_type,
+    evidenceSummary: row.evidence_summary,
+    evidenceProjectId: row.evidence_project_id,
+    evidenceProjectName: row.evidence_project_name,
+    relationship: row.relationship,
+    rationale: row.rationale,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapLandscapeClaim(row, evidenceLinks = []) {
+  return {
+    id: row.id,
+    programId: row.program_id,
+    claimType: row.claim_type,
+    title: row.title,
+    statement: row.statement,
+    status: row.status,
+    createdBy: row.created_by,
+    createdAt: iso(row.created_at),
+    retiredAt: row.retired_at ? iso(row.retired_at) : null,
+    evidenceLinks: evidenceLinks
+      .filter((link) => link.claim_id === row.id)
+      .map(mapLandscapeEvidenceLink),
+    opportunityCount: Number(row.opportunity_count || 0)
+  };
+}
+
+function mapOpportunity(row, evidenceLinks = [], statusEvents = []) {
+  return {
+    id: row.id,
+    programId: row.program_id,
+    sourceClaimId: row.source_claim_id,
+    sourceClaimTitle: row.source_claim_title,
+    title: row.title,
+    researchQuestion: row.research_question,
+    rationale: row.rationale,
+    status: row.status,
+    promotedProjectId: row.promoted_project_id,
+    promotedProjectName: row.promoted_project_name,
+    createdBy: row.created_by,
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at),
+    evidenceLinks: evidenceLinks
+      .filter((link) => link.opportunity_id === row.id)
+      .map(mapLandscapeEvidenceLink),
+    statusHistory: statusEvents
+      .filter((event) => event.opportunity_id === row.id)
+      .map((event) => ({
+        id: event.id,
+        previousStatus: event.previous_status,
+        status: event.status,
+        note: event.note,
+        createdBy: event.created_by,
+        createdAt: iso(event.created_at)
+      }))
   };
 }
 
@@ -478,7 +548,9 @@ export async function listPrograms() {
       (SELECT COUNT(*)::integer
        FROM evidence_records evidence
        JOIN projects evidence_project ON evidence_project.id = evidence.project_id
-       WHERE evidence_project.program_id = program.id) AS evidence_count
+       WHERE evidence_project.program_id = program.id) AS evidence_count,
+      (SELECT COUNT(*)::integer FROM landscape_claims claim WHERE claim.program_id = program.id) AS landscape_count,
+      (SELECT COUNT(*)::integer FROM research_opportunities opportunity WHERE opportunity.program_id = program.id) AS opportunity_count
     FROM research_programs program
     LEFT JOIN projects project ON project.program_id = program.id
     GROUP BY program.id
@@ -510,7 +582,8 @@ export async function createProgram(programInput) {
   });
   const result = await query(
     `SELECT p.*, 0::integer AS project_count, 0::integer AS active_project_count,
-      0::integer AS literature_count, 0::integer AS evidence_count
+      0::integer AS literature_count, 0::integer AS evidence_count,
+      0::integer AS landscape_count, 0::integer AS opportunity_count
      FROM research_programs p WHERE p.id = $1`,
     [id]
   );
@@ -528,7 +601,9 @@ async function getProgram(programId, client = null) {
       (SELECT COUNT(*)::integer
        FROM evidence_records evidence
        JOIN projects evidence_project ON evidence_project.id = evidence.project_id
-       WHERE evidence_project.program_id = program.id) AS evidence_count
+       WHERE evidence_project.program_id = program.id) AS evidence_count,
+      (SELECT COUNT(*)::integer FROM landscape_claims claim WHERE claim.program_id = program.id) AS landscape_count,
+      (SELECT COUNT(*)::integer FROM research_opportunities opportunity WHERE opportunity.program_id = program.id) AS opportunity_count
      FROM research_programs program
      LEFT JOIN projects project ON project.program_id = program.id
      WHERE program.id = $1
@@ -621,6 +696,9 @@ export async function deleteProgram(programId, confirmationName) {
     if (Number(program.literature_count) > 0) {
       throw new Error("A research program with literature documents cannot be permanently deleted");
     }
+    if (Number(program.landscape_count) > 0 || Number(program.opportunity_count) > 0) {
+      throw new Error("A research program with Landscape or Opportunity records cannot be permanently deleted");
+    }
     if (confirmationName !== program.name) {
       throw new Error("Research program name confirmation does not match");
     }
@@ -628,6 +706,396 @@ export async function deleteProgram(programId, confirmationName) {
     await client.query("DELETE FROM research_programs WHERE id = $1", [programId]);
     return { deleted: true, programId, name: program.name };
   });
+}
+
+async function lockActiveProgram(client, programId) {
+  const result = await client.query(
+    "SELECT * FROM research_programs WHERE id = $1 FOR UPDATE",
+    [programId]
+  );
+  if (!result.rowCount) throw new Error("Research program not found");
+  if (result.rows[0].status !== "active") {
+    throw new Error("Archived research programs are read-only");
+  }
+  return result.rows[0];
+}
+
+async function assertEvidenceBelongsToProgram(client, programId, evidenceIds) {
+  const uniqueIds = [...new Set(evidenceIds)];
+  const result = await client.query(
+    `SELECT evidence.id, project.program_id, project.mode
+     FROM evidence_records evidence
+     JOIN projects project ON project.id = evidence.project_id
+     WHERE evidence.id = ANY($1::text[])`,
+    [uniqueIds]
+  );
+  if (result.rowCount !== uniqueIds.length) throw new Error("Evidence record not found");
+  if (result.rows.some((row) => row.program_id !== programId)) {
+    throw new Error("Landscape Evidence must belong to the same research program");
+  }
+  if (result.rows.some((row) => row.mode === "public-sandbox")) {
+    throw new Error("Public simulation Evidence cannot ground a private Program Landscape");
+  }
+}
+
+export async function getProgramLandscape(programId) {
+  const program = await getProgram(programId);
+  const [claimResult, claimLinkResult, opportunityResult, opportunityLinkResult, statusResult, evidenceResult] = await Promise.all([
+    query(
+      `SELECT claim.*,
+        (SELECT COUNT(*)::integer FROM research_opportunities opportunity WHERE opportunity.source_claim_id = claim.id) AS opportunity_count
+       FROM landscape_claims claim
+       WHERE claim.program_id = $1
+       ORDER BY claim.created_at DESC, claim.id`,
+      [programId]
+    ),
+    query(
+      `SELECT link.*, evidence.title AS evidence_title, evidence.type AS evidence_type,
+        evidence.summary AS evidence_summary, project.id AS evidence_project_id,
+        project.name AS evidence_project_name
+       FROM landscape_claim_evidence_links link
+       JOIN evidence_records evidence ON evidence.id = link.evidence_id
+       JOIN projects project ON project.id = evidence.project_id
+       WHERE link.program_id = $1
+       ORDER BY link.created_at, link.id`,
+      [programId]
+    ),
+    query(
+      `SELECT opportunity.*, claim.title AS source_claim_title,
+        project.name AS promoted_project_name
+       FROM research_opportunities opportunity
+       JOIN landscape_claims claim ON claim.id = opportunity.source_claim_id
+       LEFT JOIN projects project ON project.id = opportunity.promoted_project_id
+       WHERE opportunity.program_id = $1
+       ORDER BY
+         CASE opportunity.status
+           WHEN 'prioritized' THEN 1
+           WHEN 'under-review' THEN 2
+           WHEN 'draft' THEN 3
+           WHEN 'promoted-to-project' THEN 4
+           ELSE 5
+         END,
+         opportunity.updated_at DESC`,
+      [programId]
+    ),
+    query(
+      `SELECT link.*, evidence.title AS evidence_title, evidence.type AS evidence_type,
+        evidence.summary AS evidence_summary, project.id AS evidence_project_id,
+        project.name AS evidence_project_name
+       FROM opportunity_evidence_links link
+       JOIN evidence_records evidence ON evidence.id = link.evidence_id
+       JOIN projects project ON project.id = evidence.project_id
+       WHERE link.program_id = $1
+       ORDER BY link.created_at, link.id`,
+      [programId]
+    ),
+    query(
+      `SELECT * FROM opportunity_status_events
+       WHERE program_id = $1 ORDER BY created_at, id`,
+      [programId]
+    ),
+    query(
+      `SELECT evidence.id, evidence.title, evidence.summary, evidence.type,
+        evidence.confidence, evidence.evidence_basis, evidence.available_to_system_at,
+        project.id AS project_id, project.name AS project_name
+       FROM evidence_records evidence
+       JOIN projects project ON project.id = evidence.project_id
+       WHERE project.program_id = $1 AND project.mode <> 'public-sandbox'
+       ORDER BY evidence.available_to_system_at DESC, evidence.id`,
+      [programId]
+    )
+  ]);
+  const claims = claimResult.rows.map((row) => mapLandscapeClaim(row, claimLinkResult.rows));
+  const opportunities = opportunityResult.rows.map(
+    (row) => mapOpportunity(row, opportunityLinkResult.rows, statusResult.rows)
+  );
+  return {
+    program: mapProgram(program),
+    claims,
+    opportunities,
+    availableEvidence: evidenceResult.rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      summary: row.summary,
+      type: row.type,
+      confidence: Number(row.confidence),
+      evidenceBasis: row.evidence_basis,
+      availableToSystemAt: iso(row.available_to_system_at),
+      projectId: row.project_id,
+      projectName: row.project_name
+    })),
+    metrics: {
+      claimCount: claims.length,
+      gapCount: claims.filter((claim) => claim.claimType === "gap" && claim.status === "active").length,
+      opportunityCount: opportunities.length,
+      prioritizedCount: opportunities.filter((opportunity) => opportunity.status === "prioritized").length
+    }
+  };
+}
+
+export async function createLandscapeClaim(programId, claimInput) {
+  const claimId = makeId("LCL");
+  await withTransaction(async (client) => {
+    const program = await lockActiveProgram(client, programId);
+    await assertEvidenceBelongsToProgram(
+      client,
+      programId,
+      claimInput.evidenceLinks.map((link) => link.evidenceId)
+    );
+    await client.query(
+      `INSERT INTO landscape_claims (
+        id, program_id, claim_type, title, statement, created_by, created_at
+      ) VALUES ($1, $2, $3, $4, $5, 'researcher', NOW())`,
+      [claimId, programId, claimInput.claimType, claimInput.title, claimInput.statement]
+    );
+    for (const link of claimInput.evidenceLinks) {
+      await client.query(
+        `INSERT INTO landscape_claim_evidence_links (
+          id, program_id, claim_id, evidence_id, relationship, rationale,
+          created_by, created_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, 'researcher', NOW())`,
+        [makeId("LCE"), programId, claimId, link.evidenceId, link.relationship, link.rationale]
+      );
+    }
+    await insertProgramEvent(
+      client,
+      program,
+      "landscape-claim-created",
+      "Evidence-grounded Landscape claim created",
+      `${claimInput.title} was added to the Program Research Landscape.`,
+      { claimId, claimType: claimInput.claimType, evidenceCount: claimInput.evidenceLinks.length }
+    );
+  });
+  return getProgramLandscape(programId);
+}
+
+export async function createResearchOpportunity(programId, opportunityInput) {
+  const opportunityId = makeId("OPP");
+  await withTransaction(async (client) => {
+    const program = await lockActiveProgram(client, programId);
+    const claimResult = await client.query(
+      `SELECT * FROM landscape_claims
+       WHERE id = $1 AND program_id = $2 FOR SHARE`,
+      [opportunityInput.sourceClaimId, programId]
+    );
+    if (!claimResult.rowCount) throw new Error("Landscape claim not found");
+    const claim = claimResult.rows[0];
+    if (claim.claim_type !== "gap") {
+      throw new Error("Only a Landscape gap can become an Opportunity");
+    }
+    if (claim.status !== "active") {
+      throw new Error("A retired Landscape gap cannot become an Opportunity");
+    }
+    const links = await client.query(
+      `SELECT * FROM landscape_claim_evidence_links
+       WHERE claim_id = $1 ORDER BY created_at, id`,
+      [claim.id]
+    );
+    if (!links.rowCount) throw new Error("A Landscape gap requires Evidence before it can become an Opportunity");
+    await client.query(
+      `INSERT INTO research_opportunities (
+        id, program_id, source_claim_id, title, research_question, rationale,
+        status, created_by, created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, 'draft', 'researcher', NOW(), NOW())`,
+      [
+        opportunityId,
+        programId,
+        claim.id,
+        opportunityInput.title,
+        opportunityInput.researchQuestion,
+        opportunityInput.rationale
+      ]
+    );
+    for (const link of links.rows) {
+      await client.query(
+        `INSERT INTO opportunity_evidence_links (
+          id, program_id, opportunity_id, evidence_id, relationship, rationale, created_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, NOW())`,
+        [
+          makeId("OEL"),
+          programId,
+          opportunityId,
+          link.evidence_id,
+          link.relationship,
+          `Inherited by reference from Landscape gap: ${link.rationale}`
+        ]
+      );
+    }
+    await client.query(
+      `INSERT INTO opportunity_status_events (
+        id, program_id, opportunity_id, previous_status, status, note
+      ) VALUES ($1, $2, $3, NULL, 'draft', $4)`,
+      [makeId("OSE"), programId, opportunityId, "Created from an Evidence-grounded Landscape gap."]
+    );
+    await insertProgramEvent(
+      client,
+      program,
+      "opportunity-created",
+      "Opportunity added to backlog",
+      `${opportunityInput.title} was created from ${claim.title}.`,
+      { opportunityId, sourceClaimId: claim.id, status: "draft" }
+    );
+  });
+  return getProgramLandscape(programId);
+}
+
+export async function changeResearchOpportunityStatus(programId, opportunityId, statusInput) {
+  await withTransaction(async (client) => {
+    const program = await lockActiveProgram(client, programId);
+    const result = await client.query(
+      `SELECT * FROM research_opportunities
+       WHERE id = $1 AND program_id = $2 FOR UPDATE`,
+      [opportunityId, programId]
+    );
+    if (!result.rowCount) throw new Error("Research opportunity not found");
+    const opportunity = result.rows[0];
+    assertOpportunityTransition(opportunity.status, statusInput.status);
+    await client.query(
+      `UPDATE research_opportunities SET status = $3, updated_at = NOW()
+       WHERE id = $1 AND program_id = $2`,
+      [opportunityId, programId, statusInput.status]
+    );
+    await client.query(
+      `INSERT INTO opportunity_status_events (
+        id, program_id, opportunity_id, previous_status, status, note
+      ) VALUES ($1, $2, $3, $4, $5, $6)`,
+      [
+        makeId("OSE"),
+        programId,
+        opportunityId,
+        opportunity.status,
+        statusInput.status,
+        statusInput.note || "Researcher confirmed the backlog status transition."
+      ]
+    );
+    await insertProgramEvent(
+      client,
+      program,
+      "opportunity-status-changed",
+      "Opportunity review status changed",
+      `${opportunity.title} moved from ${opportunity.status} to ${statusInput.status}.`,
+      { opportunityId, previousStatus: opportunity.status, status: statusInput.status }
+    );
+  });
+  return getProgramLandscape(programId);
+}
+
+export async function promoteResearchOpportunity(programId, opportunityId, promotionInput) {
+  let projectId;
+  await withTransaction(async (client) => {
+    const program = await lockActiveProgram(client, programId);
+    const result = await client.query(
+      `SELECT opportunity.*, claim.title AS source_claim_title,
+        claim.statement AS source_claim_statement
+       FROM research_opportunities opportunity
+       JOIN landscape_claims claim ON claim.id = opportunity.source_claim_id
+       WHERE opportunity.id = $1 AND opportunity.program_id = $2
+       FOR UPDATE OF opportunity`,
+      [opportunityId, programId]
+    );
+    if (!result.rowCount) throw new Error("Research opportunity not found");
+    const opportunity = result.rows[0];
+    if (opportunity.status !== "prioritized") {
+      throw new Error("Prioritize the Opportunity before creating a Project");
+    }
+    if (promotionInput.confirmationTitle !== opportunity.title) {
+      throw new Error("Opportunity title confirmation does not match");
+    }
+    projectId = makeId("PRJ");
+    const createdAt = new Date();
+    const project = {
+      id: projectId,
+      ...promotionInput,
+      programId,
+      subtitle: "Private project promoted from Opportunity Backlog",
+      mode: "private-research",
+      privacy: "Private | Local PostgreSQL",
+      cycle: 0
+    };
+    delete project.confirmationTitle;
+    await insertProject(client, project, { createdAt, updatedAt: createdAt });
+    await client.query(
+      `INSERT INTO research_workspaces (
+        project_id, meta, hypotheses, candidates, experiments, revision
+      ) VALUES ($1, $2::jsonb, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, 0)`,
+      [projectId, JSON.stringify({
+        schemaVersion: "0.6.0",
+        fixture: false,
+        origin: { type: "research-opportunity", opportunityId },
+        warning: "Private project data is stored in local PostgreSQL. The origin snapshot is immutable; no AI agent or external service is connected."
+      })]
+    );
+    const evidenceResult = await client.query(
+      `SELECT link.evidence_id, link.relationship, link.rationale,
+        evidence.title AS evidence_title, evidence.project_id AS evidence_project_id
+       FROM opportunity_evidence_links link
+       JOIN evidence_records evidence ON evidence.id = link.evidence_id
+       WHERE link.opportunity_id = $1 ORDER BY link.created_at, link.id`,
+      [opportunityId]
+    );
+    const originSnapshot = buildOpportunityOriginSnapshot({
+      promotedAt: createdAt,
+      opportunity: {
+        id: opportunity.id,
+        title: opportunity.title,
+        researchQuestion: opportunity.research_question,
+        rationale: opportunity.rationale,
+        sourceClaimId: opportunity.source_claim_id,
+        sourceClaimTitle: opportunity.source_claim_title,
+        sourceClaimStatement: opportunity.source_claim_statement
+      },
+      evidenceLinks: evidenceResult.rows.map((link) => ({
+        evidenceId: link.evidence_id,
+        evidenceTitle: link.evidence_title,
+        evidenceProjectId: link.evidence_project_id,
+        relationship: link.relationship,
+        rationale: link.rationale
+      })),
+      project
+    });
+    await client.query(
+      `INSERT INTO opportunity_project_promotions (
+        id, program_id, opportunity_id, project_id, origin_snapshot, created_at
+      ) VALUES ($1, $2, $3, $4, $5::jsonb, $6)`,
+      [makeId("OPR"), programId, opportunityId, projectId, JSON.stringify(originSnapshot), createdAt]
+    );
+    await client.query(
+      `UPDATE research_opportunities
+       SET status = 'promoted-to-project', promoted_project_id = $3, updated_at = $4
+       WHERE id = $1 AND program_id = $2`,
+      [opportunityId, programId, projectId, createdAt]
+    );
+    await client.query(
+      `INSERT INTO opportunity_status_events (
+        id, program_id, opportunity_id, previous_status, status, note, created_at
+      ) VALUES ($1, $2, $3, 'prioritized', 'promoted-to-project', $4, $5)`,
+      [makeId("OSE"), programId, opportunityId, `Created Project ${project.name}.`, createdAt]
+    );
+    await insertAuditEvent(client, projectId, {
+      id: makeId("EVT"),
+      cycle: 0,
+      timestamp: createdAt,
+      type: "project-created-from-opportunity",
+      title: "Project created from prioritized Opportunity",
+      detail: `${project.name} preserves an immutable origin snapshot from ${opportunity.title}.`,
+      entityType: "project",
+      entityId: projectId,
+      actorType: "researcher",
+      payload: { opportunityId, sourceClaimId: opportunity.source_claim_id }
+    });
+    await insertProgramEvent(
+      client,
+      program,
+      "opportunity-promoted",
+      "Prioritized Opportunity created a Project",
+      `${opportunity.title} created ${project.name} after researcher confirmation.`,
+      { opportunityId, projectId }
+    );
+  });
+  return {
+    landscape: await getProgramLandscape(programId),
+    project: (await loadState(projectId)).project
+  };
 }
 
 export async function loadState(projectId = PUBLIC_PROJECT_ID) {
@@ -1271,6 +1739,13 @@ export async function deleteProject(projectId, confirmationName) {
         (SELECT COUNT(*)::integer FROM hypotheses h WHERE h.project_id = p.id) AS hypothesis_count,
         (SELECT COUNT(*)::integer FROM reaction_records r WHERE r.project_id = p.id) AS reaction_count,
         (SELECT COUNT(*)::integer FROM project_literature_links link WHERE link.project_id = p.id) AS literature_count,
+        (SELECT COUNT(*)::integer
+         FROM landscape_claim_evidence_links link
+         JOIN evidence_records evidence ON evidence.id = link.evidence_id
+         WHERE evidence.project_id = p.id) AS landscape_reference_count,
+        (SELECT COUNT(*)::integer
+         FROM opportunity_project_promotions promotion
+         WHERE promotion.project_id = p.id) AS opportunity_origin_count,
         COALESCE(jsonb_array_length(w.experiments), 0) AS experiment_count
        FROM projects p
        LEFT JOIN research_workspaces w ON w.project_id = p.id
@@ -1285,6 +1760,12 @@ export async function deleteProject(projectId, confirmationName) {
     }
     if (project.status !== "archived") {
       throw new Error("Archive the project before permanently deleting it");
+    }
+    if (Number(project.landscape_reference_count) > 0) {
+      throw new Error("This project cannot be deleted because Program Landscape claims reference its Evidence");
+    }
+    if (Number(project.opportunity_origin_count) > 0) {
+      throw new Error("This project cannot be deleted because its Opportunity origin snapshot is part of Program provenance");
     }
     if (confirmationName !== project.name) {
       throw new Error("Project name confirmation does not match");

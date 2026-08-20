@@ -1,6 +1,8 @@
 import {
   addProjectEvidence,
   addProjectReaction,
+  addResearchLandscapeClaim,
+  addResearchOpportunity,
   addHypothesisEvidenceLink,
   addProjectHypothesis,
   archiveResearchProject,
@@ -15,17 +17,20 @@ import {
   getProjectAuditEvents,
   getProjectHypothesisHistory,
   getResearchPrograms,
+  getResearchProgramLandscape,
   getResearchProjects,
   getResearchState,
   getSystemStatus,
   openLocalStorageFolder,
   permanentlyDeleteResearchProject,
   permanentlyDeleteResearchProgram,
+  promoteOpportunityToProject,
   resetResearchState,
   restoreResearchProject,
   restoreResearchProgram,
   reviseProjectHypothesis,
-  submitExperimentResult
+  submitExperimentResult,
+  updateResearchOpportunityStatus
 } from "../services/research-service.mjs";
 import { ContractValidationError } from "../../../../packages/contracts/src/research-contracts.mjs";
 import {
@@ -122,6 +127,73 @@ export async function handleApiRequest(req, res, url) {
 
     if (req.method === "POST" && pathname === "/api/programs") {
       return json(res, 201, await createResearchProgram(await readBody(req)));
+    }
+
+    const programLandscapeMatch = pathname.match(/^\/api\/programs\/([^/]+)\/landscape$/);
+    if (req.method === "GET" && programLandscapeMatch) {
+      return json(
+        res,
+        200,
+        await getResearchProgramLandscape(decodeURIComponent(programLandscapeMatch[1]))
+      );
+    }
+
+    const programLandscapeClaimsMatch = pathname.match(
+      /^\/api\/programs\/([^/]+)\/landscape\/claims$/
+    );
+    if (req.method === "POST" && programLandscapeClaimsMatch) {
+      return json(
+        res,
+        201,
+        await addResearchLandscapeClaim(
+          decodeURIComponent(programLandscapeClaimsMatch[1]),
+          await readBody(req)
+        )
+      );
+    }
+
+    const programOpportunitiesMatch = pathname.match(
+      /^\/api\/programs\/([^/]+)\/opportunities$/
+    );
+    if (req.method === "POST" && programOpportunitiesMatch) {
+      return json(
+        res,
+        201,
+        await addResearchOpportunity(
+          decodeURIComponent(programOpportunitiesMatch[1]),
+          await readBody(req)
+        )
+      );
+    }
+
+    const opportunityStatusMatch = pathname.match(
+      /^\/api\/programs\/([^/]+)\/opportunities\/([^/]+)\/status$/
+    );
+    if (req.method === "POST" && opportunityStatusMatch) {
+      return json(
+        res,
+        200,
+        await updateResearchOpportunityStatus(
+          decodeURIComponent(opportunityStatusMatch[1]),
+          decodeURIComponent(opportunityStatusMatch[2]),
+          await readBody(req)
+        )
+      );
+    }
+
+    const opportunityPromotionMatch = pathname.match(
+      /^\/api\/programs\/([^/]+)\/opportunities\/([^/]+)\/promote$/
+    );
+    if (req.method === "POST" && opportunityPromotionMatch) {
+      return json(
+        res,
+        201,
+        await promoteOpportunityToProject(
+          decodeURIComponent(opportunityPromotionMatch[1]),
+          decodeURIComponent(opportunityPromotionMatch[2]),
+          await readBody(req)
+        )
+      );
     }
 
     const programArchiveMatch = pathname.match(/^\/api\/programs\/([^/]+)\/archive$/);
@@ -507,6 +579,8 @@ export async function handleApiRequest(req, res, url) {
           "Research project not found",
           "Research program not found",
           "Hypothesis not found",
+          "Landscape claim not found",
+          "Research opportunity not found",
           "Evidence record not found",
           "Literature document not found",
           "Literature page not found"

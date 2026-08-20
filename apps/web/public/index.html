@@ -36,14 +36,15 @@
         <nav class="nav" aria-label="Research workbench navigation">
           <a class="nav-link" href="#programs"><span>01</span>Programs</a>
           <a class="nav-link" href="#projects"><span>02</span>Projects</a>
-          <a class="nav-link active" href="#overview" data-view-label="Command Center" data-requires-project="true"><span>03</span>Command Center</a>
-          <a class="nav-link" href="#literature" data-requires-project="true"><span>04</span>Literature</a>
-          <a class="nav-link" href="#evidence" data-requires-project="true"><span>05</span>Evidence Ledger</a>
-          <a class="nav-link" href="#hypotheses" data-requires-project="true"><span>06</span>Hypotheses</a>
-          <a class="nav-link" href="#reactions" data-requires-project="true"><span>07</span>Reaction Dataset</a>
-          <a class="nav-link" href="#candidates" data-requires-project="true"><span>08</span>Experiment Decisions</a>
-          <a class="nav-link" href="#agent" data-requires-project="true"><span>09</span>Agent Runs</a>
-          <a class="nav-link" href="#timeline" data-requires-project="true"><span>10</span>Research Replay</a>
+          <a class="nav-link" href="#landscape" data-view-label="Research Landscape"><span>03</span>Landscape</a>
+          <a class="nav-link active" href="#overview" data-view-label="Command Center" data-requires-project="true"><span>04</span>Command Center</a>
+          <a class="nav-link" href="#literature" data-requires-project="true"><span>05</span>Literature</a>
+          <a class="nav-link" href="#evidence" data-requires-project="true"><span>06</span>Evidence Ledger</a>
+          <a class="nav-link" href="#hypotheses" data-requires-project="true"><span>07</span>Hypotheses</a>
+          <a class="nav-link" href="#reactions" data-requires-project="true"><span>08</span>Reaction Dataset</a>
+          <a class="nav-link" href="#candidates" data-requires-project="true"><span>09</span>Experiment Decisions</a>
+          <a class="nav-link" href="#agent" data-requires-project="true"><span>10</span>Agent Runs</a>
+          <a class="nav-link" href="#timeline" data-requires-project="true"><span>11</span>Research Replay</a>
         </nav>
 
         <div class="sidebar-note">
@@ -105,7 +106,7 @@
 
           <div class="program-lifecycle-note">
             <strong>Lifecycle rule</strong>
-            <span>Archive active projects first. A Program can be permanently deleted only after it is archived and contains no projects.</span>
+            <span>Archive active projects first. Permanent deletion requires an archived Program with no Projects, literature, Landscape claims, or Opportunities.</span>
           </div>
 
           <div id="programFilters" class="filter-group program-filter-group" role="group" aria-label="Filter programs by status">
@@ -199,6 +200,48 @@
             <div id="projectTableEmpty" class="project-table-empty" hidden>
               No projects match this view.
             </div>
+          </div>
+        </section>
+
+        <section id="landscape" class="section content-section workspace-view">
+          <div class="section-heading workspace-heading">
+            <div>
+              <p class="eyebrow">Program-level evidence synthesis</p>
+              <h2>Research Landscape</h2>
+              <p>Record what the Program knows, where sources disagree, and which Evidence-grounded gaps deserve review as future Projects.</p>
+            </div>
+            <button id="addLandscapeClaimButton" class="primary-button" type="button">Add Landscape Claim</button>
+          </div>
+
+          <div class="landscape-summary" aria-label="Landscape and Opportunity totals">
+            <span><small>Claims</small><strong id="landscapeClaimCount">0</strong></span>
+            <span><small>Open gaps</small><strong id="landscapeGapCount">0</strong></span>
+            <span><small>Opportunities</small><strong id="opportunityCount">0</strong></span>
+            <span><small>Prioritized</small><strong id="opportunityPrioritizedCount">0</strong></span>
+          </div>
+
+          <div class="landscape-workspace">
+            <section class="landscape-column" aria-labelledby="landscapeMapTitle">
+              <div class="landscape-column-heading">
+                <div>
+                  <p class="panel-kicker">EVIDENCE-GROUNDED MAP</p>
+                  <h3 id="landscapeMapTitle">Claims</h3>
+                </div>
+                <span id="landscapeEvidenceCount" class="section-count">0 available Evidence</span>
+              </div>
+              <div id="landscapeClaimList" class="landscape-claim-list"></div>
+            </section>
+
+            <section class="landscape-column opportunity-column" aria-labelledby="opportunityBacklogTitle">
+              <div class="landscape-column-heading">
+                <div>
+                  <p class="panel-kicker">RESEARCHER-REVIEWED PIPELINE</p>
+                  <h3 id="opportunityBacklogTitle">Opportunity Backlog</h3>
+                </div>
+                <span class="section-count">Draft to Project</span>
+              </div>
+              <div id="opportunityList" class="opportunity-list"></div>
+            </section>
           </div>
         </section>
 
@@ -576,6 +619,129 @@
       </form>
     </dialog>
 
+    <dialog id="landscapeClaimDialog" class="result-dialog form-dialog">
+      <form id="landscapeClaimForm">
+        <button class="dialog-close" type="button" data-close-dialog="landscapeClaimDialog" aria-label="Close">x</button>
+        <p class="eyebrow">Program research map</p>
+        <h2>Add Landscape Claim</h2>
+        <p class="dialog-description">Every claim must identify supporting or opposing Evidence already recorded in this Program.</p>
+        <div class="form-grid">
+          <label class="field-label">
+            Claim Type
+            <select id="landscapeClaimType" required>
+              <option value="theme">Theme</option>
+              <option value="known-result">Known Result</option>
+              <option value="competing-approach">Competing Approach</option>
+              <option value="conflict">Conflict</option>
+              <option value="gap">Gap</option>
+              <option value="constraint">Constraint</option>
+            </select>
+          </label>
+          <label class="field-label">
+            Evidence Relationship
+            <select id="landscapeEvidenceRelationship" required>
+              <option value="supporting">Supporting</option>
+              <option value="opposing">Opposing</option>
+            </select>
+          </label>
+          <label class="field-label form-span-2">
+            Claim Title
+            <input id="landscapeClaimTitle" type="text" maxlength="240" required />
+          </label>
+          <label class="field-label form-span-2">
+            Claim Statement
+            <textarea id="landscapeClaimStatement" rows="4" maxlength="8000" required></textarea>
+          </label>
+          <label class="field-label form-span-2">
+            Primary Evidence
+            <select id="landscapeEvidenceId" required></select>
+          </label>
+          <label class="field-label form-span-2">
+            Evidence Rationale
+            <textarea id="landscapeEvidenceRationale" rows="3" maxlength="2000" required placeholder="Explain why this Evidence supports or opposes the claim."></textarea>
+          </label>
+        </div>
+        <div class="dialog-actions">
+          <button class="ghost-button" type="button" data-close-dialog="landscapeClaimDialog">Cancel</button>
+          <button class="primary-button" type="submit">Append Claim</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="opportunityDialog" class="result-dialog form-dialog compact-dialog">
+      <form id="opportunityForm">
+        <button class="dialog-close" type="button" data-close-dialog="opportunityDialog" aria-label="Close">x</button>
+        <p class="eyebrow">Gap to research option</p>
+        <h2>Create Opportunity</h2>
+        <p id="opportunitySourceClaim" class="dialog-description"></p>
+        <input id="opportunitySourceClaimId" type="hidden" />
+        <label class="field-label">
+          Opportunity Title
+          <input id="opportunityTitle" type="text" maxlength="240" required />
+        </label>
+        <label class="field-label">
+          Research Question
+          <textarea id="opportunityResearchQuestion" rows="4" maxlength="8000" required></textarea>
+        </label>
+        <label class="field-label">
+          Why This Is Worth Reviewing
+          <textarea id="opportunityRationale" rows="3" maxlength="8000" required></textarea>
+        </label>
+        <div class="dialog-actions">
+          <button class="ghost-button" type="button" data-close-dialog="opportunityDialog">Cancel</button>
+          <button class="primary-button" type="submit">Add Draft Opportunity</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="opportunityPromotionDialog" class="result-dialog form-dialog">
+      <form id="opportunityPromotionForm">
+        <button class="dialog-close" type="button" data-close-dialog="opportunityPromotionDialog" aria-label="Close">x</button>
+        <p class="eyebrow">Researcher-confirmed promotion</p>
+        <h2>Create Project From Opportunity</h2>
+        <p class="dialog-description">The Opportunity, source gap, Evidence references, and Project boundary below will be preserved as an immutable origin snapshot.</p>
+        <input id="promotionOpportunityId" type="hidden" />
+        <div class="form-grid">
+          <label class="field-label form-span-2">
+            Project Name
+            <input id="promotionProjectName" type="text" maxlength="120" required />
+          </label>
+          <label class="field-label form-span-2">
+            Research Objective
+            <textarea id="promotionProjectObjective" rows="3" required></textarea>
+          </label>
+          <label class="field-label">
+            Constraints (one per line)
+            <textarea id="promotionProjectConstraints" rows="4" required></textarea>
+          </label>
+          <label class="field-label">
+            Success Criteria (one per line)
+            <textarea id="promotionProjectSuccess" rows="4" required></textarea>
+          </label>
+          <label class="field-label">
+            Safety Boundaries (one per line)
+            <textarea id="promotionProjectSafety" rows="4" required></textarea>
+          </label>
+          <label class="field-label">
+            Stop Conditions (one per line)
+            <textarea id="promotionProjectStop" rows="4" required></textarea>
+          </label>
+          <label class="field-label form-span-2">
+            Budget Notes (optional)
+            <input id="promotionProjectBudget" type="text" maxlength="1000" />
+          </label>
+          <label class="field-label form-span-2 confirmation-field">
+            Type the exact Opportunity title to confirm: <strong id="promotionOpportunityTitle"></strong>
+            <input id="promotionConfirmationTitle" type="text" autocomplete="off" required />
+          </label>
+        </div>
+        <div class="dialog-actions">
+          <button class="ghost-button" type="button" data-close-dialog="opportunityPromotionDialog">Cancel</button>
+          <button class="primary-button" type="submit">Create Project</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog id="projectDialog" class="result-dialog form-dialog">
       <form id="projectForm">
         <button class="dialog-close" type="button" data-close-dialog="projectDialog" aria-label="Close">x</button>
@@ -630,7 +796,7 @@
         <button class="dialog-close" type="button" data-close-dialog="programDialog" aria-label="Close">x</button>
         <p class="eyebrow">Chemistry research direction</p>
         <h2>Create Research Program</h2>
-        <p class="dialog-description">A program groups related chemistry projects and will become the shared home for literature and Evidence in the next milestone.</p>
+        <p class="dialog-description">A Program groups related chemistry Projects and owns their shared literature, Landscape, Opportunities, and provenance.</p>
         <label class="field-label">
           Program Name
           <input id="newProgramName" type="text" maxlength="120" required placeholder="For example, Selective C–N Coupling" />
@@ -654,7 +820,7 @@
         <p class="dialog-description">This removes the Program record and its lifecycle events from PostgreSQL. It cannot be undone.</p>
         <div class="delete-project-warning">
           <strong id="deleteProgramName"></strong>
-          <p>Only an archived Program with zero projects can reach this step.</p>
+          <p>Only an archived Program with no Projects, literature, Landscape claims, or Opportunities can reach this step.</p>
         </div>
         <input id="deleteProgramId" type="hidden" />
         <label class="field-label">

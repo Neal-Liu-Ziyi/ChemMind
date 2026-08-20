@@ -14,6 +14,10 @@ import {
   validateEvidenceInput,
   validateHypothesisEvidenceLinkInput,
   validateHypothesisInput,
+  validateLandscapeClaimInput,
+  validateOpportunityInput,
+  validateOpportunityPromotionInput,
+  validateOpportunityStatusInput,
   validateProjectDeletionInput,
   validateProgramDeletionInput,
   validateProgramInput,
@@ -26,11 +30,14 @@ import {
   archiveProgram,
   archiveProject,
   createHypothesis,
+  createLandscapeClaim,
+  createResearchOpportunity,
   createProgram,
   createProject,
   deleteProgram,
   deleteProject,
   getHypothesisHistory,
+  getProgramLandscape,
   getStorageStatus,
   linkHypothesisEvidence,
   listAuditEvents,
@@ -38,6 +45,8 @@ import {
   listProjects,
   loadState,
   resetState,
+  changeResearchOpportunityStatus,
+  promoteResearchOpportunity,
   reviseHypothesis,
   restoreProgram,
   restoreProject,
@@ -127,6 +136,34 @@ export async function getResearchProjects() {
 
 export async function getResearchPrograms() {
   return { programs: await listPrograms() };
+}
+
+export async function getResearchProgramLandscape(programId) {
+  return getProgramLandscape(programId);
+}
+
+export async function addResearchLandscapeClaim(programId, payload) {
+  return createLandscapeClaim(programId, validateLandscapeClaimInput(payload));
+}
+
+export async function addResearchOpportunity(programId, payload) {
+  return createResearchOpportunity(programId, validateOpportunityInput(payload));
+}
+
+export async function updateResearchOpportunityStatus(programId, opportunityId, payload) {
+  return changeResearchOpportunityStatus(
+    programId,
+    opportunityId,
+    validateOpportunityStatusInput(payload)
+  );
+}
+
+export async function promoteOpportunityToProject(programId, opportunityId, payload) {
+  return promoteResearchOpportunity(
+    programId,
+    opportunityId,
+    validateOpportunityPromotionInput(payload)
+  );
 }
 
 export async function createResearchProgram(payload) {

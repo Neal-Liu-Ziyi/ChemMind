@@ -383,6 +383,77 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     }
   );
   assert.equal(sharingEvidenceState.evidence.length, 1);
+  const landscapeWithGap = await service.addResearchLandscapeClaim(
+    created.project.programId,
+    {
+      claimType: "gap",
+      title: "Ligand transferability remains unresolved",
+      statement: "The available Program Evidence covers one reaction context and does not establish transferability.",
+      evidenceLinks: [{
+        evidenceId: sharingEvidenceState.evidence[0].id,
+        relationship: "supporting",
+        rationale: "The shared source reports one bounded ligand comparison."
+      }]
+    }
+  );
+  assert.equal(landscapeWithGap.metrics.gapCount, 1);
+  assert.equal(landscapeWithGap.claims[0].evidenceLinks[0].evidenceProjectId, sharingProject.project.id);
+  const gapId = landscapeWithGap.claims[0].id;
+  const landscapeWithOpportunity = await service.addResearchOpportunity(
+    created.project.programId,
+    {
+      sourceClaimId: gapId,
+      title: "Test ligand transferability",
+      researchQuestion: "Does the reported ligand trend transfer to a second reaction context?",
+      rationale: "A matched comparison would address the Evidence-grounded Landscape gap."
+    }
+  );
+  const opportunityId = landscapeWithOpportunity.opportunities[0].id;
+  assert.equal(landscapeWithOpportunity.opportunities[0].status, "draft");
+  assert.equal(landscapeWithOpportunity.opportunities[0].evidenceLinks.length, 1);
+  const underReview = await service.updateResearchOpportunityStatus(
+    created.project.programId,
+    opportunityId,
+    { status: "under-review", note: "The research team accepted the gap for review." }
+  );
+  assert.equal(underReview.opportunities[0].status, "under-review");
+  const prioritized = await service.updateResearchOpportunityStatus(
+    created.project.programId,
+    opportunityId,
+    { status: "prioritized", note: "The matched comparison is feasible and informative." }
+  );
+  assert.equal(prioritized.opportunities[0].status, "prioritized");
+  await assert.rejects(
+    service.updateResearchOpportunityStatus(
+      created.project.programId,
+      opportunityId,
+      { status: "draft" }
+    ),
+    /cannot move/
+  );
+  const promotion = await service.promoteOpportunityToProject(
+    created.project.programId,
+    opportunityId,
+    {
+      confirmationTitle: "Test ligand transferability",
+      name: "Ligand transferability study",
+      objective: "Test whether the reported ligand trend transfers to a second reaction context.",
+      constraints: ["Change one reaction context"],
+      successCriteria: ["Record a matched comparison with traceable Evidence"],
+      budgetNotes: "Integration test only",
+      safetyConstraints: ["Researcher approval before experiment execution"],
+      stopConditions: ["The transferability gap is resolved or the safety boundary is reached"]
+    }
+  );
+  assert.equal(promotion.project.programId, created.project.programId);
+  assert.equal(promotion.landscape.opportunities[0].status, "promoted-to-project");
+  assert.equal(promotion.landscape.opportunities[0].promotedProjectId, promotion.project.id);
+  await repository.archiveProject(sharingProject.project.id);
+  await assert.rejects(
+    repository.deleteProject(sharingProject.project.id, sharingProject.project.name),
+    /Landscape claims reference its Evidence/
+  );
+  await repository.restoreProject(sharingProject.project.id);
   await assert.rejects(
     literatureService.unlinkProgramLiteratureFromProject(
       sharingProject.project.id,
@@ -401,6 +472,14 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     stopConditions: ["Link round trip is confirmed"]
   });
   const { handleApiRequest } = await import(routesUrl);
+  const routeLandscape = await callApiRoute(
+    handleApiRequest,
+    "GET",
+    `/api/programs/${created.project.programId}/landscape`
+  );
+  assert.equal(routeLandscape.statusCode, 200);
+  assert.equal(routeLandscape.body.claims[0].id, gapId);
+  assert.equal(routeLandscape.body.opportunities[0].id, opportunityId);
   const routeCollection = await callApiRoute(
     handleApiRequest,
     "GET",
@@ -703,6 +782,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       documents.documents[0].id,
       "oxidative addition"
     );
+    const landscape = await researchService.getResearchProgramLandscape(
+      process.env.TEST_PROGRAM_ID
+    );
     await repository.archiveProject(process.env.TEST_PROJECT_ID);
     const deletion = await researchService.permanentlyDeleteResearchProject(
       process.env.TEST_PROJECT_ID,
@@ -733,6 +815,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       sharedDocumentCountAfterDeletion: sharedDocumentsAfterDeletion.documents.length,
       sharedDocumentIdAfterDeletion: sharedDocumentsAfterDeletion.documents[0]?.id,
       sharedEvidenceReferenceCountAfterDeletion: sharedDocumentsAfterDeletion.documents[0]?.evidenceReferenceCount,
+      landscapeClaimCount: landscape.claims.length,
+      landscapeEvidenceId: landscape.claims[0]?.evidenceLinks[0]?.evidenceId,
+      opportunityStatus: landscape.opportunities[0]?.status,
+      promotedProjectId: landscape.opportunities[0]?.promotedProjectId,
       historyVersionCount: history.versions.length,
       evidenceLinkCount: history.evidenceLinks.length,
       auditTypes: state.events.map((event) => event.type),
@@ -752,6 +838,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       TEST_PROJECT_ID: created.project.id,
       TEST_PROJECT_NAME: created.project.name,
       TEST_SHARED_PROJECT_ID: sharingProject.project.id,
+      TEST_PROGRAM_ID: created.project.programId,
       TEST_HYPOTHESIS_ID: firstHypothesisId
     }
   });
@@ -775,6 +862,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.sharedDocumentCountAfterDeletion, 1);
   assert.equal(persisted.sharedDocumentIdAfterDeletion, literatureDocument.id);
   assert.equal(persisted.sharedEvidenceReferenceCountAfterDeletion, 1);
+  assert.equal(persisted.landscapeClaimCount, 1);
+  assert.equal(persisted.landscapeEvidenceId, sharingEvidenceState.evidence[0].id);
+  assert.equal(persisted.opportunityStatus, "promoted-to-project");
+  assert.equal(persisted.promotedProjectId, promotion.project.id);
   assert.deepEqual(new Set(persisted.hypothesisTitles), new Set([
     "Electronic activation controls conversion",
     "Steric accessibility controls conversion"

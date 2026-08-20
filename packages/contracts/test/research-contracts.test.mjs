@@ -8,6 +8,10 @@ import {
   validateLiteratureDeletionInput,
   validateLiteratureEvidenceInput,
   validateLiteratureMetadata,
+  validateLandscapeClaimInput,
+  validateOpportunityInput,
+  validateOpportunityPromotionInput,
+  validateOpportunityStatusInput,
   validateProjectDeletionInput,
   validateProjectInput,
   validateProgramDeletionInput,
@@ -214,4 +218,53 @@ test("literature deletion requires an explicit title", () => {
     "Source paper"
   );
   assert.throws(() => validateLiteratureDeletionInput({}), ContractValidationError);
+});
+
+test("landscape claims require traceable supporting or opposing Evidence", () => {
+  const claim = validateLandscapeClaimInput({
+    claimType: "gap",
+    title: "Unresolved ligand transferability",
+    statement: "The available studies do not establish whether the ligand effect transfers.",
+    evidenceLinks: [{
+      evidenceId: "EVD-1",
+      relationship: "supporting",
+      rationale: "The source evaluates only one substrate family."
+    }]
+  });
+  assert.equal(claim.claimType, "gap");
+  assert.equal(claim.evidenceLinks.length, 1);
+  assert.throws(
+    () => validateLandscapeClaimInput({
+      claimType: "gap",
+      title: "Ungrounded gap",
+      statement: "No source relationship was selected.",
+      evidenceLinks: []
+    }),
+    ContractValidationError
+  );
+});
+
+test("opportunity contracts preserve review status and promotion confirmation", () => {
+  const opportunity = validateOpportunityInput({
+    sourceClaimId: "LCL-1",
+    title: "Test ligand transferability",
+    researchQuestion: "Does the reported trend transfer to a second substrate class?",
+    rationale: "A matched comparison would close the Landscape gap."
+  });
+  assert.equal(opportunity.sourceClaimId, "LCL-1");
+  assert.equal(validateOpportunityStatusInput({ status: "prioritized" }).status, "prioritized");
+  assert.throws(
+    () => validateOpportunityStatusInput({ status: "promote-now" }),
+    ContractValidationError
+  );
+  const promotion = validateOpportunityPromotionInput({
+    confirmationTitle: "Test ligand transferability",
+    name: "Ligand transferability study",
+    objective: opportunity.researchQuestion,
+    constraints: ["One substrate class"],
+    successCriteria: ["Matched comparison recorded"],
+    safetyConstraints: ["Researcher review"],
+    stopConditions: ["Evidence resolves the gap"]
+  });
+  assert.equal(promotion.confirmationTitle, opportunity.title);
 });

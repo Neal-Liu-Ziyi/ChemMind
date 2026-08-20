@@ -49,6 +49,28 @@ export const REACTION_COMPONENT_ROLES = Object.freeze([
 
 export const LITERATURE_EVIDENCE_BASES = Object.freeze(["reported", "inferred"]);
 
+export const LANDSCAPE_CLAIM_TYPES = Object.freeze([
+  "theme",
+  "known-result",
+  "competing-approach",
+  "conflict",
+  "gap",
+  "constraint"
+]);
+
+export const LANDSCAPE_EVIDENCE_RELATIONSHIPS = Object.freeze([
+  "supporting",
+  "opposing"
+]);
+
+export const OPPORTUNITY_STATUSES = Object.freeze([
+  "draft",
+  "under-review",
+  "prioritized",
+  "promoted-to-project",
+  "closed"
+]);
+
 export class ContractValidationError extends Error {
   constructor(message, field) {
     super(message);
@@ -318,5 +340,78 @@ export function validateLiteratureEvidenceInput(input = {}) {
     confidence: probability(input.confidence, "confidence"),
     observedAt,
     availableToSystemAt
+  };
+}
+
+function validateLandscapeEvidenceLink(input, index) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new ContractValidationError(
+      "evidenceLinks entries must be objects",
+      `evidenceLinks.${index}`
+    );
+  }
+  return {
+    evidenceId: text(input.evidenceId, `evidenceLinks.${index}.evidenceId`, { max: 200 }),
+    relationship: choice(
+      input.relationship,
+      `evidenceLinks.${index}.relationship`,
+      LANDSCAPE_EVIDENCE_RELATIONSHIPS
+    ),
+    rationale: text(input.rationale, `evidenceLinks.${index}.rationale`, { max: 2000 })
+  };
+}
+
+export function validateLandscapeClaimInput(input = {}) {
+  if (!Array.isArray(input.evidenceLinks) || !input.evidenceLinks.length) {
+    throw new ContractValidationError(
+      "evidenceLinks requires at least one supporting or opposing Evidence record",
+      "evidenceLinks"
+    );
+  }
+  if (input.evidenceLinks.length > 30) {
+    throw new ContractValidationError(
+      "evidenceLinks must contain 30 entries or fewer",
+      "evidenceLinks"
+    );
+  }
+  const evidenceLinks = input.evidenceLinks.map(validateLandscapeEvidenceLink);
+  const uniqueLinks = new Set(
+    evidenceLinks.map((link) => `${link.evidenceId}:${link.relationship}`)
+  );
+  if (uniqueLinks.size !== evidenceLinks.length) {
+    throw new ContractValidationError(
+      "evidenceLinks cannot repeat the same Evidence relationship",
+      "evidenceLinks"
+    );
+  }
+  return {
+    claimType: choice(input.claimType, "claimType", LANDSCAPE_CLAIM_TYPES),
+    title: text(input.title, "title", { max: 240 }),
+    statement: text(input.statement, "statement", { max: 8000 }),
+    evidenceLinks
+  };
+}
+
+export function validateOpportunityInput(input = {}) {
+  return {
+    sourceClaimId: text(input.sourceClaimId, "sourceClaimId", { max: 200 }),
+    title: text(input.title, "title", { max: 240 }),
+    researchQuestion: text(input.researchQuestion, "researchQuestion", { max: 8000 }),
+    rationale: text(input.rationale, "rationale", { max: 8000 })
+  };
+}
+
+export function validateOpportunityStatusInput(input = {}) {
+  return {
+    status: choice(input.status, "status", OPPORTUNITY_STATUSES),
+    note: text(input.note, "note", { required: false, max: 2000 })
+  };
+}
+
+export function validateOpportunityPromotionInput(input = {}) {
+  const project = validateProjectInput(input);
+  return {
+    ...project,
+    confirmationTitle: text(input.confirmationTitle, "confirmationTitle", { max: 240 })
   };
 }

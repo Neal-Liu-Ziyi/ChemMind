@@ -13,7 +13,7 @@ The folder endpoint is local-macOS functionality. It does not accept arbitrary f
 ## Projects
 
 - `GET /api/projects`: list active and archived projects with research-record counts.
-- `GET /api/programs`: list Chemistry-first research programs with project and literature totals.
+- `GET /api/programs`: list Chemistry-first research programs with Project, literature, Evidence, Landscape, and Opportunity totals.
 - `POST /api/programs`: create a private research program with a name and optional description. V1 validates the domain as `chemistry`.
 - `POST /api/programs/:programId/archive`: archive a custom Program after all of its active Projects have been archived. Existing Projects and records are unchanged.
 - `POST /api/programs/:programId/restore`: restore an archived custom Program to active use.
@@ -24,7 +24,7 @@ The folder endpoint is local-macOS functionality. It does not accept arbitrary f
 - `POST /api/projects/:projectId/restore`: return an archived private project to active work.
 - `DELETE /api/projects/:projectId`: permanently delete an archived private project and its local records. The JSON body must contain the exact project name as `confirmationName`.
 
-The default `Chemistry Research` Program is protected. A Program with active Projects cannot be archived, and a Program with any Project or Program-owned literature document cannot be permanently deleted. A Project inside an archived Program cannot be restored until its Program is restored.
+The default `Chemistry Research` Program is protected. A Program with active Projects cannot be archived, and a Program with any Project, Program-owned literature document, Landscape claim, or Opportunity cannot be permanently deleted. A Project inside an archived Program cannot be restored until its Program is restored.
 
 The public simulation sandbox cannot be archived or deleted. A private project must be archived before permanent deletion, and archived projects reject evidence and research-loop mutations.
 
@@ -36,6 +36,20 @@ Projects belong to one research Program. Program documents are visible across it
 - `GET /api/projects/:projectId/audit`: list append-only audit events.
 
 Evidence requires `type`, `title`, `summary`, `sourceType`, `sourceTitle`, `evidenceBasis`, `confidence`, `observedAt`, and `availableToSystemAt`. Availability cannot precede observation.
+
+## Research Landscape And Opportunity Backlog
+
+- `GET /api/programs/:programId/landscape`: return Program claims, their Evidence relationships, Opportunities, status history, promotion targets, available private Evidence, and summary metrics.
+- `POST /api/programs/:programId/landscape/claims`: append one Evidence-grounded Landscape claim.
+- `POST /api/programs/:programId/opportunities`: create a draft Opportunity from an active `gap` claim and inherit its Evidence links by reference.
+- `POST /api/programs/:programId/opportunities/:opportunityId/status`: move an Opportunity through a permitted researcher-review transition.
+- `POST /api/programs/:programId/opportunities/:opportunityId/promote`: create a Project from a prioritized Opportunity and preserve an immutable origin snapshot.
+
+Landscape claim types are `theme`, `known-result`, `competing-approach`, `conflict`, `gap`, and `constraint`. A claim requires `title`, `statement`, and at least one `evidenceLinks` entry containing `evidenceId`, `relationship` (`supporting` or `opposing`), and `rationale`. Evidence must come from a private Project in the same Program; public simulation Evidence cannot ground a private Program Landscape.
+
+Opportunity creation requires `sourceClaimId`, `title`, `researchQuestion`, and `rationale`. Permitted state transitions are `draft -> under-review|closed`, `under-review -> prioritized|closed`, and `prioritized -> closed`; promotion is a separate confirmed operation that moves `prioritized -> promoted-to-project`. Promotion requires the normal Project boundary fields plus `confirmationTitle` matching the exact Opportunity title. The created Project, Opportunity, source gap, Evidence references, and Project boundary are recorded atomically.
+
+An archived Program rejects Landscape and Opportunity mutations. A Project cannot be permanently deleted while its Evidence grounds a Landscape claim or while its immutable Opportunity origin is retained.
 
 ## Hypotheses
 
