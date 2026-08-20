@@ -1,3 +1,8 @@
+import { execFile } from "node:child_process";
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import {
   approveCandidate,
   generateCandidates,
@@ -10,6 +15,7 @@ import {
   validateHypothesisEvidenceLinkInput,
   validateHypothesisInput,
   validateProjectDeletionInput,
+  validateProgramInput,
   validateProjectInput,
   validateReactionInput
 } from "../../../../packages/contracts/src/research-contracts.mjs";
@@ -18,12 +24,14 @@ import {
   appendReaction,
   archiveProject,
   createHypothesis,
+  createProgram,
   createProject,
   deleteProject,
   getHypothesisHistory,
   getStorageStatus,
   linkHypothesisEvidence,
   listAuditEvents,
+  listPrograms,
   listProjects,
   loadState,
   resetState,
@@ -31,6 +39,20 @@ import {
   restoreProject,
   saveState
 } from "../repositories/research-state-repository.mjs";
+import {
+  getLatestLiteratureStorageMaintenance,
+  getLiteratureStorageRoot,
+  getProjectLiteratureStoragePaths,
+  reconcileLiteratureStorage,
+  removeLiteratureFiles
+} from "./literature-service.mjs";
+
+const runFile = promisify(execFile);
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
+const runtimeRoot = path.join(projectRoot, "runtime");
+const literatureStorageRoot = getLiteratureStorageRoot();
+const logPath = path.join(runtimeRoot, "auto-r.log");
+const databaseVolumeName = "auto-research-chemistry_postgres-data";
 
 export async function getResearchState(projectId) {
   return publicState(await loadState(projectId));
@@ -45,20 +67,68 @@ export async function getSystemStatus() {
       status: "online",
       label: `PostgreSQL | ${storage.name}`,
       durable: true,
-      database: storage.name
+      database: storage.name,
+      locations: {
+        database: {
+          kind: "docker-volume",
+          name: databaseVolumeName,
+          label: "Docker-managed PostgreSQL volume"
+        },
+        literature: {
+          kind: "folder",
+          path: literatureStorageRoot,
+          label: "Original literature PDFs"
+        },
+        logs: {
+          kind: "file",
+          path: logPath,
+          label: "Local service log"
+        }
+      },
+      maintenance: getLatestLiteratureStorageMaintenance()
     },
     agent: {
       status: "not-configured",
       label: "Not configured",
       provider: null,
       model: null,
-      message: "No model, literature retrieval tool, chemistry tool, or laboratory adapter is connected. The current candidate generator is deterministic and is not an AI agent."
+      message: "Local PDF parsing and lexical literature search are available. No model, semantic retrieval, chemistry tool, or laboratory adapter is connected; the current candidate generator remains deterministic."
     }
+  };
+}
+
+export async function openLocalStorageFolder(payload = {}) {
+  if (payload.target !== "literature") {
+    throw new Error("Only the literature storage folder can be opened");
+  }
+  if (process.platform !== "darwin") {
+    throw new Error("Open Folder is currently available only on macOS");
+  }
+  await mkdir(literatureStorageRoot, { recursive: true });
+  await runFile("open", [literatureStorageRoot]);
+  return {
+    opened: true,
+    target: "literature",
+    path: literatureStorageRoot
+  };
+}
+
+export async function checkLiteratureStorage() {
+  return {
+    maintenance: await reconcileLiteratureStorage({ trigger: "manual" })
   };
 }
 
 export async function getResearchProjects() {
   return { projects: await listProjects() };
+}
+
+export async function getResearchPrograms() {
+  return { programs: await listPrograms() };
+}
+
+export async function createResearchProgram(payload) {
+  return { program: await createProgram(validateProgramInput(payload)) };
 }
 
 export async function createResearchProject(payload) {
@@ -75,7 +145,11 @@ export async function restoreResearchProject(projectId) {
 
 export async function permanentlyDeleteResearchProject(projectId, payload) {
   const { confirmationName } = validateProjectDeletionInput(payload);
-  return deleteProject(projectId, confirmationName);
+  const literaturePaths = await getProjectLiteratureStoragePaths(projectId);
+  const result = await deleteProject(projectId, confirmationName);
+  const cleanup = await removeLiteratureFiles(literaturePaths);
+  await reconcileLiteratureStorage({ trigger: "project-deletion", carriedCleanup: cleanup });
+  return result;
 }
 
 export async function addProjectEvidence(projectId, payload) {

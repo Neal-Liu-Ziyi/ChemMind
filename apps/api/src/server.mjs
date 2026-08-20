@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { handleApiRequest } from "./routes/research-routes.mjs";
 import { initializeResearchRepository } from "./repositories/research-state-repository.mjs";
 import { closeDatabase } from "./repositories/database.mjs";
+import { reconcileLiteratureStorage } from "./services/literature-service.mjs";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const webPublicDir = path.join(projectRoot, "apps", "web", "public");
@@ -15,6 +16,7 @@ const mimeTypes = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".svg": "image/svg+xml"
 };
@@ -25,6 +27,12 @@ function resolveWebFile(pathname) {
   }
   if (pathname === "/assets/app.js") return path.join(webSourceDir, "app.js");
   if (pathname === "/assets/styles.css") return path.join(webSourceDir, "styles.css");
+  if (pathname === "/vendor/pdfjs/pdf.mjs") {
+    return path.join(projectRoot, "node_modules", "pdfjs-dist", "build", "pdf.mjs");
+  }
+  if (pathname === "/vendor/pdfjs/pdf.worker.mjs") {
+    return path.join(projectRoot, "node_modules", "pdfjs-dist", "build", "pdf.worker.mjs");
+  }
 
   const resolved = path.resolve(webPublicDir, pathname.replace(/^\/+/, ""));
   return resolved.startsWith(`${webPublicDir}${path.sep}`) ? resolved : null;
@@ -41,7 +49,7 @@ async function serveWeb(res, pathname) {
     const contents = await readFile(resolved);
     res.writeHead(200, {
       "Content-Type": mimeTypes[path.extname(resolved)] || "application/octet-stream",
-      "Cache-Control": "no-cache"
+      "Cache-Control": "no-store, max-age=0"
     });
     return res.end(contents);
   } catch {
@@ -52,6 +60,14 @@ async function serveWeb(res, pathname) {
 
 try {
   await initializeResearchRepository();
+  const storageMaintenance = await reconcileLiteratureStorage({ trigger: "startup" });
+  if (storageMaintenance.status === "failed") {
+    console.error(`Literature storage maintenance failed safely: ${storageMaintenance.errorMessage}`);
+  } else if (storageMaintenance.filesDeleted || storageMaintenance.emptyDirectoriesRemoved) {
+    console.log(
+      `Literature storage maintenance removed ${storageMaintenance.filesDeleted} orphan files and ${storageMaintenance.emptyDirectoriesRemoved} empty directories.`
+    );
+  }
 } catch (error) {
   console.error(`Auto R could not initialize PostgreSQL: ${error.message}`);
   process.exit(1);

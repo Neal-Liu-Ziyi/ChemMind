@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { access, mkdtemp, mkdir, rm, unlink, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
 import pg from "pg";
@@ -22,6 +24,50 @@ const serviceUrl = new URL(
   "../apps/api/src/services/research-service.mjs",
   import.meta.url
 ).href;
+const literatureServiceUrl = new URL(
+  "../apps/api/src/services/literature-service.mjs",
+  import.meta.url
+).href;
+
+function createTextPdf(text) {
+  const lines = [];
+  let currentLine = "";
+  for (const word of text.split(/\s+/)) {
+    const candidate = currentLine ? `${currentLine} ${word}` : word;
+    if (candidate.length > 72 && currentLine) {
+      lines.push(currentLine);
+      currentLine = word;
+    } else {
+      currentLine = candidate;
+    }
+  }
+  if (currentLine) lines.push(currentLine);
+  const escapedLines = lines.map((line) => line
+    .replaceAll("\\", "\\\\")
+    .replaceAll("(", "\\(")
+    .replaceAll(")", "\\)"));
+  const stream = `BT /F1 12 Tf 14 TL 72 720 Td ${escapedLines
+    .map((line, index) => `(${line}) Tj${index < escapedLines.length - 1 ? " T*" : ""}`)
+    .join(" ")} ET`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Length ${Buffer.byteLength(stream)} >>\nstream\n${stream}\nendstream`
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = [];
+  objects.forEach((object, index) => {
+    offsets.push(Buffer.byteLength(pdf));
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  });
+  const xref = Buffer.byteLength(pdf);
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const offset of offsets) pdf += `${String(offset).padStart(10, "0")} 00000 n \n`;
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(pdf);
+}
 
 test("project, evidence, hypotheses, and reaction data survive a fresh API process", { skip: !enabled }, async (t) => {
   const admin = new Pool({ connectionString: adminUrl });
@@ -33,9 +79,37 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   });
 
   process.env.DATABASE_URL = testDatabaseUrl;
+  const testUploadsRoot = await mkdtemp("/tmp/auto-r-literature-");
+  process.env.AUTO_R_UPLOADS_ROOT = testUploadsRoot;
+  t.after(async () => {
+    delete process.env.AUTO_R_UPLOADS_ROOT;
+    await rm(testUploadsRoot, { recursive: true, force: true });
+  });
   const repository = await import(repositoryUrl);
   const database = await import(databaseUrl);
+  const literatureService = await import(literatureServiceUrl);
   await repository.initializeResearchRepository();
+  const defaultPrograms = await repository.listPrograms();
+  assert.equal(defaultPrograms[0].domain, "chemistry");
+  assert.equal(defaultPrograms[0].projectCount, 1);
+  const linkedProgram = await repository.createProgram({
+    name: "Integration Chemistry Program",
+    description: "A test-only chemistry research direction."
+  });
+  const linkedProject = await repository.createProject({
+    programId: linkedProgram.id,
+    name: "Program assignment verification",
+    objective: "Verify a project keeps its chemistry program relationship.",
+    constraints: ["One variable"],
+    successCriteria: ["Program is returned"],
+    budgetNotes: "",
+    safetyConstraints: ["No wet lab"],
+    stopConditions: ["Relationship is confirmed"]
+  });
+  assert.equal(linkedProject.project.programId, linkedProgram.id);
+  assert.equal(linkedProject.project.programName, linkedProgram.name);
+  await repository.archiveProject(linkedProject.project.id);
+  await repository.deleteProject(linkedProject.project.id, linkedProject.project.name);
   const created = await repository.createProject({
     name: "Persistence verification",
     objective: "Verify durable project evidence",
@@ -147,6 +221,173 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.match(exported.csv, /reaction_id,title,outcome,reaction_smiles/);
   assert.match(exported.csv, /CCO>>CC=O/);
   assert.match(exported.filename, /persistence-verification-reactions\.csv/);
+  const systemStatus = await service.getSystemStatus();
+  assert.equal(systemStatus.storage.locations.database.name, "auto-research-chemistry_postgres-data");
+  assert.equal(path.isAbsolute(systemStatus.storage.locations.literature.path), true);
+  assert.match(systemStatus.storage.locations.literature.path, /literature$/);
+  assert.equal(path.isAbsolute(systemStatus.storage.locations.logs.path), true);
+  assert.equal(JSON.stringify(systemStatus).includes("auto_r_local"), false);
+  await assert.rejects(
+    service.openLocalStorageFolder({ target: "database" }),
+    /Only the literature storage folder/
+  );
+
+  const pdfText = "Palladium catalyst afforded the desired product in 82 percent yield. The ligand comparison was reported in Table 3 and the oxidative addition experiment was reproducible under the selected conditions. This sentence provides enough extractable text for page-level lexical retrieval.";
+  const pdfBytes = createTextPdf(pdfText);
+  const literatureDocument = await literatureService.ingestLiteratureDocument(
+    created.project.id,
+    {
+      title: "Durable literature source",
+      doi: "10.1000/auto-r-test",
+      originalFilename: "durable-literature.pdf"
+    },
+    pdfBytes
+  );
+  assert.equal(literatureDocument.status, "ready", literatureDocument.errorMessage);
+  assert.equal(literatureDocument.pageCount, 1);
+  const orphanPath = path.join(testUploadsRoot, "literature", "aa", "LIT-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.pdf");
+  await mkdir(path.dirname(orphanPath), { recursive: true });
+  await writeFile(orphanPath, Buffer.from("orphan"));
+  const orphanCleanup = await literatureService.reconcileLiteratureStorage({ trigger: "test-orphan" });
+  assert.equal(orphanCleanup.status, "ok");
+  await assert.rejects(access(orphanPath), (error) => error.code === "ENOENT");
+  const literatureSearch = await literatureService.searchProjectLiterature(
+    created.project.id,
+    literatureDocument.id,
+    "palladium catalyst"
+  );
+  assert.equal(literatureSearch.results.length, 1);
+  assert.equal(literatureSearch.results[0].pageNumber, 1);
+  assert.match(literatureSearch.results[0].quote, /Palladium catalyst/);
+  const withLiteratureEvidence = await literatureService.createProjectLiteratureEvidence(
+    created.project.id,
+    literatureDocument.id,
+    {
+      pageNumber: 1,
+      quote: literatureSearch.results[0].quote,
+      contextText: literatureSearch.results[0].context,
+      locatorLabel: "DOI 10.1000/auto-r-test | PDF p.1",
+      title: "Palladium catalyst literature result",
+      summary: "The source reports the selected palladium catalyst result.",
+      evidenceBasis: "reported",
+      confidence: 0.88,
+      observedAt: "2026-08-20T00:00:00.000Z",
+      availableToSystemAt: "2026-08-20T00:03:00.000Z"
+    }
+  );
+  assert.equal(withLiteratureEvidence.evidence.length, 2);
+  const referencedDocument = await literatureService.getProjectLiteratureDocument(
+    created.project.id,
+    literatureDocument.id
+  );
+  assert.equal(referencedDocument.document.evidenceReferenceCount, 1);
+  const referencedPath = path.resolve(testUploadsRoot, literatureDocument.storagePath);
+  await unlink(referencedPath);
+  const missingSourceDocument = await literatureService.getProjectLiteratureDocument(
+    created.project.id,
+    literatureDocument.id
+  );
+  assert.equal(missingSourceDocument.document.fileAvailable, false);
+  await assert.rejects(
+    literatureService.getProjectLiteratureFile(created.project.id, literatureDocument.id),
+    (error) => error.code === "LITERATURE_SOURCE_MISSING"
+  );
+  const blockedOrphanPath = path.join(testUploadsRoot, "literature", "bb", "LIT-bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb.pdf");
+  await mkdir(path.dirname(blockedOrphanPath), { recursive: true });
+  await writeFile(blockedOrphanPath, Buffer.from("must remain while recovery is needed"));
+  const blockedCleanup = await literatureService.reconcileLiteratureStorage({ trigger: "test-missing-reference" });
+  assert.equal(blockedCleanup.status, "failed");
+  assert.equal(blockedCleanup.filesDeleted, 0);
+  await access(blockedOrphanPath);
+  await assert.rejects(
+    literatureService.permanentlyDeleteProjectLiteratureDocument(
+      created.project.id,
+      literatureDocument.id,
+      { confirmationTitle: literatureDocument.title }
+    ),
+    /referenced by Evidence/
+  );
+  const archivedLiterature = await literatureService.archiveProjectLiteratureDocument(
+    created.project.id,
+    literatureDocument.id
+  );
+  assert.equal(archivedLiterature.document.lifecycleStatus, "archived");
+  await assert.rejects(
+    literatureService.createProjectLiteratureEvidence(
+      created.project.id,
+      literatureDocument.id,
+      {
+        pageNumber: 1,
+        quote: literatureSearch.results[0].quote,
+        contextText: literatureSearch.results[0].context,
+        locatorLabel: "PDF p.1",
+        title: "Archived source attempt",
+        summary: "Archived documents must remain read-only.",
+        evidenceBasis: "reported",
+        confidence: 0.8,
+        observedAt: "2026-08-20T00:00:00.000Z",
+        availableToSystemAt: "2026-08-20T00:04:00.000Z"
+      }
+    ),
+    /Archived literature documents are read-only/
+  );
+  const archivedSearch = await literatureService.searchProjectLiterature(
+    created.project.id,
+    literatureDocument.id,
+    "oxidative addition"
+  );
+  assert.deepEqual(archivedSearch.results.map((result) => result.pageNumber), [1]);
+  const restoredLiterature = await literatureService.restoreProjectLiteratureDocument(
+    created.project.id,
+    literatureDocument.id
+  );
+  assert.equal(restoredLiterature.document.lifecycleStatus, "active");
+
+  const removableDocument = await literatureService.ingestLiteratureDocument(
+    created.project.id,
+    {
+      title: "Unreferenced removable source",
+      doi: "",
+      originalFilename: "removable-source.pdf"
+    },
+    createTextPdf(`${pdfText} This second file exists only to verify safe deletion.`)
+  );
+  const removablePath = path.resolve(testUploadsRoot, removableDocument.storagePath);
+  await access(removablePath);
+  await assert.rejects(
+    literatureService.permanentlyDeleteProjectLiteratureDocument(
+      created.project.id,
+      removableDocument.id,
+      { confirmationTitle: "Wrong title" }
+    ),
+    /confirmation does not match/
+  );
+  const removedLiterature = await literatureService.permanentlyDeleteProjectLiteratureDocument(
+    created.project.id,
+    removableDocument.id,
+    { confirmationTitle: removableDocument.title }
+  );
+  assert.deepEqual(removedLiterature, {
+    deleted: true,
+    documentId: removableDocument.id,
+    title: removableDocument.title,
+    originalFilename: removableDocument.originalFilename,
+    deletedPageCount: 1
+  });
+  await assert.rejects(access(removablePath), (error) => error.code === "ENOENT");
+  assert.equal((await literatureService.getProjectLiterature(created.project.id)).documents.length, 1);
+  await assert.rejects(
+    literatureService.ingestLiteratureDocument(
+      created.project.id,
+      {
+        title: "Duplicate source",
+        doi: "",
+        originalFilename: "duplicate.pdf"
+      },
+      pdfBytes
+    ),
+    /already in the project/
+  );
 
   const archived = await repository.archiveProject(created.project.id);
   assert.equal(archived.project.status, "archived");
@@ -160,6 +401,14 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   );
   await assert.rejects(
     repository.appendReaction(created.project.id, reactionInput),
+    /read-only/
+  );
+  await assert.rejects(
+    literatureService.ingestLiteratureDocument(
+      created.project.id,
+      { title: "Archived upload", doi: "", originalFilename: "archived.pdf" },
+      createTextPdf(pdfText + " archived")
+    ),
     /read-only/
   );
   await assert.rejects(
@@ -178,6 +427,14 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   );
   await assert.rejects(
     repository.appendReaction(repository.PUBLIC_PROJECT_ID, reactionInput),
+    /read-only/
+  );
+  await assert.rejects(
+    literatureService.ingestLiteratureDocument(
+      repository.PUBLIC_PROJECT_ID,
+      { title: "Public upload", doi: "", originalFilename: "public.pdf" },
+      createTextPdf(pdfText + " public")
+    ),
     /read-only/
   );
 
@@ -217,22 +474,48 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     verifier.query("DELETE FROM reaction_components WHERE id = $1", [componentId]),
     /append-only/
   );
+  const spanResult = await verifier.query(
+    "SELECT id FROM literature_evidence_spans WHERE document_id = $1",
+    [literatureDocument.id]
+  );
+  assert.equal(spanResult.rowCount, 1);
+  await assert.rejects(
+    verifier.query("UPDATE literature_pages SET text_content = 'changed' WHERE document_id = $1", [literatureDocument.id]),
+    /append-only/
+  );
+  await assert.rejects(
+    verifier.query("DELETE FROM literature_evidence_spans WHERE id = $1", [spanResult.rows[0].id]),
+    /append-only/
+  );
   await verifier.end();
   await database.closeDatabase();
 
   const script = `
     const repository = await import(process.env.REPOSITORY_MODULE_URL);
     const database = await import(process.env.DATABASE_MODULE_URL);
+    const literatureService = await import(process.env.LITERATURE_SERVICE_MODULE_URL);
+    const researchService = await import(process.env.SERVICE_MODULE_URL);
     await repository.initializeResearchRepository();
     const state = await repository.loadState(process.env.TEST_PROJECT_ID);
     const history = await repository.getHypothesisHistory(
       process.env.TEST_PROJECT_ID,
       process.env.TEST_HYPOTHESIS_ID
     );
-    await repository.archiveProject(process.env.TEST_PROJECT_ID);
-    const deletion = await repository.deleteProject(
+    const documents = await literatureService.getProjectLiterature(process.env.TEST_PROJECT_ID);
+    const literaturePage = await literatureService.getProjectLiteraturePage(
       process.env.TEST_PROJECT_ID,
-      process.env.TEST_PROJECT_NAME
+      documents.documents[0].id,
+      1
+    );
+    const literatureSearch = await literatureService.searchProjectLiterature(
+      process.env.TEST_PROJECT_ID,
+      documents.documents[0].id,
+      "oxidative addition"
+    );
+    await repository.archiveProject(process.env.TEST_PROJECT_ID);
+    const deletion = await researchService.permanentlyDeleteResearchProject(
+      process.env.TEST_PROJECT_ID,
+      { confirmationName: process.env.TEST_PROJECT_NAME }
     );
     let deletedStateUnavailable = false;
     try {
@@ -247,6 +530,12 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       reactionTitle: state.reactions[0].title,
       reactionSmiles: state.reactions[0].reactionSmiles,
       reactionStructureStatuses: state.reactions[0].components.map((component) => component.structureStatus),
+      literatureTitle: documents.documents[0].title,
+      literatureStatus: documents.documents[0].status,
+      literatureLifecycleStatus: documents.documents[0].lifecycleStatus,
+      literatureEvidenceReferenceCount: documents.documents[0].evidenceReferenceCount,
+      literaturePageText: literaturePage.page.textContent,
+      literatureSearchPages: literatureSearch.results.map((result) => result.pageNumber),
       historyVersionCount: history.versions.length,
       evidenceLinkCount: history.evidenceLinks.length,
       auditTypes: state.events.map((event) => event.type),
@@ -261,6 +550,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       DATABASE_URL: testDatabaseUrl,
       REPOSITORY_MODULE_URL: repositoryUrl,
       DATABASE_MODULE_URL: databaseUrl,
+      LITERATURE_SERVICE_MODULE_URL: literatureServiceUrl,
+      SERVICE_MODULE_URL: serviceUrl,
       TEST_PROJECT_ID: created.project.id,
       TEST_PROJECT_NAME: created.project.name,
       TEST_HYPOTHESIS_ID: firstHypothesisId
@@ -273,6 +564,16 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.reactionTitle, "Matched substrate oxidation");
   assert.equal(persisted.reactionSmiles, "CCO>>CC=O");
   assert.deepEqual(new Set(persisted.reactionStructureStatuses), new Set(["unvalidated"]));
+  assert.equal(persisted.literatureTitle, "Durable literature source");
+  assert.equal(persisted.literatureStatus, "ready");
+  assert.equal(persisted.literatureLifecycleStatus, "active");
+  assert.equal(persisted.literatureEvidenceReferenceCount, 1);
+  assert.match(persisted.literaturePageText, /oxidative addition/);
+  assert.deepEqual(
+    persisted.literatureSearchPages,
+    [1],
+    `restart search missed persisted text: ${persisted.literaturePageText}`
+  );
   assert.deepEqual(new Set(persisted.hypothesisTitles), new Set([
     "Electronic activation controls conversion",
     "Steric accessibility controls conversion"
@@ -286,6 +587,11 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     "hypothesis-evidence-linked",
     "hypothesis-revised",
     "reaction-recorded",
+    "literature-uploaded",
+    "literature-parsed",
+    "literature-archived",
+    "literature-restored",
+    "literature-deleted",
     "project-archived",
     "project-restored"
   ]) {
@@ -293,10 +599,11 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   }
   assert.equal(persisted.deletion.deleted, true);
   assert.deepEqual(persisted.deletion.deletedCounts, {
-    evidence: 1,
-    auditEvents: 10,
+    evidence: 2,
+    auditEvents: 18,
     hypotheses: 2,
     reactions: 1,
+    literatureDocuments: 1,
     experiments: 0
   });
   assert.equal(persisted.deletedStateUnavailable, true);

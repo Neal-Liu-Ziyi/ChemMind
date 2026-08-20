@@ -8,6 +8,16 @@
       content="Auto R evidence-driven reaction discovery workbench prototype"
     />
     <title>Auto R | Reaction Discovery Workbench</title>
+    <script>
+      try {
+        const savedTextSize = localStorage.getItem("auto-r-text-size");
+        document.documentElement.dataset.textSize = ["standard", "comfortable", "large"].includes(savedTextSize)
+          ? savedTextSize
+          : "comfortable";
+      } catch {
+        document.documentElement.dataset.textSize = "comfortable";
+      }
+    </script>
     <link rel="stylesheet" href="/assets/styles.css" />
   </head>
   <body>
@@ -26,12 +36,13 @@
         <nav class="nav" aria-label="Research workbench navigation">
           <a class="nav-link" href="#projects"><span>01</span>Projects</a>
           <a class="nav-link active" href="#overview" data-view-label="Command Center"><span>02</span>Command Center</a>
-          <a class="nav-link" href="#evidence"><span>03</span>Evidence Ledger</a>
-          <a class="nav-link" href="#hypotheses"><span>04</span>Hypotheses</a>
-          <a class="nav-link" href="#reactions"><span>05</span>Reaction Dataset</a>
-          <a class="nav-link" href="#candidates"><span>06</span>Experiment Decisions</a>
-          <a class="nav-link" href="#agent"><span>07</span>Agent Runs</a>
-          <a class="nav-link" href="#timeline"><span>08</span>Research Replay</a>
+          <a class="nav-link" href="#literature"><span>03</span>Literature</a>
+          <a class="nav-link" href="#evidence"><span>04</span>Evidence Ledger</a>
+          <a class="nav-link" href="#hypotheses"><span>05</span>Hypotheses</a>
+          <a class="nav-link" href="#reactions"><span>06</span>Reaction Dataset</a>
+          <a class="nav-link" href="#candidates"><span>07</span>Experiment Decisions</a>
+          <a class="nav-link" href="#agent"><span>08</span>Agent Runs</a>
+          <a class="nav-link" href="#timeline"><span>09</span>Research Replay</a>
         </nav>
 
         <div class="sidebar-note">
@@ -41,6 +52,10 @@
             <p>Unpublished data stays on this device</p>
           </div>
         </div>
+
+        <button id="settingsButton" class="ghost-button sidebar-settings" type="button">
+          Settings
+        </button>
 
         <button id="resetButton" class="ghost-button sidebar-reset" type="button">
           Reset Public Sandbox
@@ -75,6 +90,22 @@
             <button id="newProjectManagerButton" class="primary-button" type="button">New Project</button>
           </div>
 
+          <article class="program-management-panel">
+            <div class="program-management-copy">
+              <p class="panel-kicker">CHEMISTRY RESEARCH PROGRAM</p>
+              <h3 id="activeProgramTitle">Chemistry Research</h3>
+              <p id="activeProgramDescription">Organize related chemistry projects under one long-running research direction.</p>
+            </div>
+            <div class="program-management-controls">
+              <label>
+                Active program
+                <select id="programSelector" aria-label="Select research program"></select>
+              </label>
+              <button id="newProgramButton" class="secondary-button" type="button">New Program</button>
+            </div>
+            <div id="programStats" class="program-stats" aria-label="Research program totals"></div>
+          </article>
+
           <div class="project-summary" aria-label="Project totals">
             <span><strong id="activeProjectCount">--</strong> Active</span>
             <span><strong id="archivedProjectCount">--</strong> Archived</span>
@@ -95,12 +126,14 @@
 
           <div class="project-table-shell">
             <table class="project-table">
-              <thead>
+          <thead>
                 <tr>
                   <th scope="col">Project</th>
+                  <th scope="col">Program</th>
                   <th scope="col">Type</th>
                   <th scope="col">Status</th>
                   <th scope="col">Evidence</th>
+                  <th scope="col">Literature</th>
                   <th scope="col">Reactions</th>
                   <th scope="col">Cycle</th>
                   <th scope="col">Updated</th>
@@ -201,6 +234,73 @@
             <div class="workflow-connector"></div>
             <div class="workflow-stage"><span>05</span><strong>Result</strong><small>Update the ledger</small></div>
           </article>
+        </section>
+
+        <section id="literature" class="section content-section workspace-view">
+          <div class="section-heading workspace-heading">
+            <div>
+              <p class="eyebrow">Local source-grounded retrieval</p>
+              <h2>Literature Library</h2>
+              <p>Upload text-based PDFs, search extracted page text, and confirm source passages before they enter the Evidence Ledger.</p>
+            </div>
+            <div class="literature-heading-actions">
+              <span class="retrieval-mode">Keyword search only</span>
+              <button id="uploadLiteratureButton" class="primary-button" type="button">Upload PDF</button>
+            </div>
+          </div>
+
+          <div class="literature-summary" aria-label="Literature processing totals">
+            <span><small>Documents</small><strong id="literatureTotal">0</strong></span>
+            <span><small>Searchable</small><strong id="literatureReady">0</strong></span>
+            <span><small>OCR required</small><strong id="literatureOcr">0</strong></span>
+            <span><small>Failed</small><strong id="literatureFailed">0</strong></span>
+          </div>
+
+          <div class="literature-workspace">
+            <aside class="literature-library-panel" aria-label="Project literature documents">
+              <div class="literature-panel-heading">
+                <div><span class="panel-kicker">PROJECT LIBRARY</span><h3>Documents</h3></div>
+                <span id="literatureDocumentCount">0 files</span>
+              </div>
+              <div id="literatureLifecycleFilters" class="literature-lifecycle-filters" role="group" aria-label="Filter literature documents">
+                <button class="active" data-literature-filter="active" type="button">Active <span id="literatureActiveCount">0</span></button>
+                <button data-literature-filter="archived" type="button">Archived <span id="literatureArchivedCount">0</span></button>
+              </div>
+              <div id="literatureDocumentList" class="literature-document-list"></div>
+            </aside>
+
+            <section class="literature-review-panel" aria-label="Selected literature document">
+              <div id="literatureReviewEmpty" class="literature-review-empty">
+                <strong>No document selected</strong>
+                <span>Choose a searchable PDF from the project library.</span>
+              </div>
+              <div id="literatureReview" hidden>
+                <div class="literature-review-header">
+                  <div>
+                    <span id="literatureReviewId" class="record-id"></span>
+                    <h3 id="literatureReviewTitle"></h3>
+                    <p id="literatureReviewMeta"></p>
+                  </div>
+                  <div class="literature-review-actions">
+                    <button id="openLiteraturePdfButton" class="secondary-button" type="button">Open PDF</button>
+                    <button id="archiveLiteratureButton" class="secondary-button" type="button">Archive</button>
+                    <button id="restoreLiteratureButton" class="secondary-button" type="button" hidden>Restore</button>
+                    <button id="deleteLiteratureButton" class="literature-delete-button" type="button">Delete PDF</button>
+                  </div>
+                </div>
+                <p id="literatureReferenceNotice" class="literature-reference-notice"></p>
+                <form id="literatureSearchForm" class="literature-search-form">
+                  <label>
+                    Search this PDF
+                    <input id="literatureSearchInput" type="search" minlength="2" maxlength="200" placeholder="e.g. palladium yield ligand" required />
+                  </label>
+                  <button class="primary-button" type="submit">Search</button>
+                </form>
+                <p class="lexical-search-note">Matches existing extracted words and basic word forms. No semantic model or question answering is active.</p>
+                <div id="literatureSearchResults" class="literature-search-results"></div>
+              </div>
+            </section>
+          </div>
         </section>
 
         <section id="evidence" class="section content-section workspace-view">
@@ -312,7 +412,7 @@
                 <span class="panel-kicker">REQUIRED CONNECTIONS</span>
                 <div class="setup-table">
                   <div><span>Model provider</span><strong>Not configured</strong></div>
-                  <div><span>Literature retrieval</span><strong>Not connected</strong></div>
+                  <div><span>Literature retrieval</span><strong>Local lexical only</strong></div>
                   <div><span>Chemistry tools</span><strong>Not connected</strong></div>
                   <div><span>Laboratory adapter</span><strong>Not connected</strong></div>
                 </div>
@@ -369,7 +469,7 @@
         </section>
 
         <footer class="footer">
-          <span>Auto R Prototype | Schema v0.4</span>
+          <span>Auto R Prototype | Schema v0.5</span>
           <span>Project-backed local research</span>
         </footer>
       </main>
@@ -428,6 +528,10 @@
 
         <div class="form-grid">
           <label class="field-label form-span-2">
+            Chemistry Research Program
+            <select id="newProjectProgram" required></select>
+          </label>
+          <label class="field-label form-span-2">
             Project Name
             <input id="newProjectName" type="text" maxlength="120" required />
           </label>
@@ -460,6 +564,27 @@
         <div class="dialog-actions">
           <button class="ghost-button" type="button" data-close-dialog="projectDialog">Cancel</button>
           <button class="primary-button" type="submit">Create Project</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="programDialog" class="result-dialog form-dialog">
+      <form id="programForm">
+        <button class="dialog-close" type="button" data-close-dialog="programDialog" aria-label="Close">x</button>
+        <p class="eyebrow">Chemistry research direction</p>
+        <h2>Create Research Program</h2>
+        <p class="dialog-description">A program groups related chemistry projects and will become the shared home for literature and Evidence in the next milestone.</p>
+        <label class="field-label">
+          Program Name
+          <input id="newProgramName" type="text" maxlength="120" required placeholder="For example, Selective C–N Coupling" />
+        </label>
+        <label class="field-label">
+          Research Direction (optional)
+          <textarea id="newProgramDescription" rows="4" maxlength="2000" placeholder="Describe the chemistry question or long-term direction."></textarea>
+        </label>
+        <div class="dialog-actions">
+          <button class="ghost-button" type="button" data-close-dialog="programDialog">Cancel</button>
+          <button class="primary-button" type="submit">Create Program</button>
         </div>
       </form>
     </dialog>
@@ -703,6 +828,251 @@
       </form>
     </dialog>
 
+    <dialog id="literatureUploadDialog" class="result-dialog form-dialog compact-dialog">
+      <form id="literatureUploadForm">
+        <button class="dialog-close" type="button" data-close-dialog="literatureUploadDialog" aria-label="Close">x</button>
+        <p class="eyebrow">Local literature ingestion</p>
+        <h2>Upload Literature PDF</h2>
+        <p class="dialog-description">Text-based PDFs up to 25 MB are stored locally. Scanned files are preserved and marked OCR required.</p>
+
+        <div class="form-grid">
+          <label class="field-label form-span-2 literature-file-field">
+            PDF file
+            <input id="literatureFile" type="file" accept="application/pdf,.pdf" required />
+          </label>
+          <label class="field-label form-span-2">
+            Document title
+            <input id="literatureTitle" type="text" maxlength="500" required />
+          </label>
+          <label class="field-label form-span-2">
+            DOI (optional)
+            <input id="literatureDoi" type="text" maxlength="300" placeholder="10.xxxx/example" />
+          </label>
+        </div>
+
+        <div class="dialog-actions">
+          <button class="ghost-button" type="button" data-close-dialog="literatureUploadDialog">Cancel</button>
+          <button id="submitLiteratureButton" class="primary-button" type="submit">Upload and Parse</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="literatureEvidenceDialog" class="result-dialog form-dialog">
+      <form id="literatureEvidenceForm">
+        <button class="dialog-close" type="button" data-close-dialog="literatureEvidenceDialog" aria-label="Close">x</button>
+        <p class="eyebrow">Researcher-confirmed source span</p>
+        <h2>Create Literature Evidence</h2>
+        <p id="literatureEvidenceSource" class="dialog-description"></p>
+        <input id="literatureEvidenceDocumentId" type="hidden" />
+        <input id="literatureEvidencePage" type="hidden" />
+
+        <div class="form-grid">
+          <label class="field-label form-span-2">
+            Quoted source text
+            <textarea id="literatureEvidenceQuote" rows="5" maxlength="8000" readonly required></textarea>
+          </label>
+          <label class="field-label form-span-2">
+            Evidence title
+            <input id="literatureEvidenceTitle" type="text" maxlength="240" required />
+          </label>
+          <label class="field-label form-span-2">
+            Research summary
+            <textarea id="literatureEvidenceSummary" rows="4" maxlength="8000" required></textarea>
+          </label>
+          <label class="field-label">
+            Evidence basis
+            <select id="literatureEvidenceBasis" required>
+              <option value="reported">Reported by source</option>
+              <option value="inferred">Research inference</option>
+            </select>
+          </label>
+          <label class="field-label">
+            Locator
+            <input id="literatureEvidenceLocator" type="text" maxlength="1000" required />
+          </label>
+          <label class="field-label">
+            Source observed / published at
+            <input id="literatureEvidenceObservedAt" type="datetime-local" required />
+          </label>
+          <label class="field-label">
+            Available to system at
+            <input id="literatureEvidenceAvailableAt" type="datetime-local" required />
+          </label>
+          <label class="field-label form-span-2">
+            Confidence
+            <input id="literatureEvidenceConfidence" type="range" min="0" max="100" value="80" />
+            <output id="literatureEvidenceConfidenceValue">80%</output>
+          </label>
+        </div>
+
+        <div class="dialog-actions">
+          <button class="ghost-button" type="button" data-close-dialog="literatureEvidenceDialog">Cancel</button>
+          <button class="primary-button" type="submit">Append Evidence</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="settingsDialog" class="result-dialog settings-dialog" aria-labelledby="settingsDialogTitle">
+      <div class="settings-dialog-body">
+        <button class="dialog-close" type="button" data-close-dialog="settingsDialog" aria-label="Close">x</button>
+        <p class="eyebrow">Local workspace preferences</p>
+        <h2 id="settingsDialogTitle">Settings</h2>
+
+        <section class="settings-section" aria-labelledby="appearanceSettingsTitle">
+          <div class="settings-section-heading">
+            <div>
+              <h3 id="appearanceSettingsTitle">Appearance</h3>
+              <p>Text size applies immediately and is remembered on this browser.</p>
+            </div>
+          </div>
+          <div id="textSizeControl" class="text-size-control" role="radiogroup" aria-label="Text size">
+            <button type="button" data-text-size="standard" role="radio" aria-checked="false">
+              <strong>Standard</strong><span>100%</span>
+            </button>
+            <button type="button" data-text-size="comfortable" role="radio" aria-checked="true">
+              <strong>Comfortable</strong><span>112%</span>
+            </button>
+            <button type="button" data-text-size="large" role="radio" aria-checked="false">
+              <strong>Large</strong><span>125%</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="settings-section" aria-labelledby="localDataSettingsTitle">
+          <div class="settings-section-heading">
+            <div>
+              <h3 id="localDataSettingsTitle">Local Data</h3>
+              <p>Research records and original files use different durable storage locations.</p>
+            </div>
+          </div>
+          <dl class="storage-location-list">
+            <div>
+              <dt>Research database</dt>
+              <dd><strong id="settingsDatabaseLabel">Docker-managed PostgreSQL volume</strong><code id="settingsDatabaseLocation">Loading...</code></dd>
+            </div>
+            <div>
+              <dt>Literature PDFs</dt>
+              <dd><strong>Original uploaded source files</strong><code id="settingsLiteratureLocation">Loading...</code></dd>
+            </div>
+            <div>
+              <dt>Service log</dt>
+              <dd><strong>Local startup and server messages</strong><code id="settingsLogLocation">Loading...</code></dd>
+            </div>
+          </dl>
+          <div id="storageMaintenanceStatus" class="storage-maintenance-status" role="status">
+            <span class="storage-maintenance-indicator" aria-hidden="true"></span>
+            <div>
+              <strong id="storageMaintenanceTitle">Storage check has not run</strong>
+              <p id="storageMaintenanceDetail">The service checks database references before removing managed orphan files.</p>
+            </div>
+          </div>
+          <div class="storage-settings-actions">
+            <button id="checkLiteratureStorageButton" class="secondary-button" type="button">Check Storage Now</button>
+            <button id="copyLiteraturePathButton" class="secondary-button" type="button">Copy PDF Path</button>
+            <button id="openLiteratureFolderButton" class="secondary-button" type="button">Open PDF Folder</button>
+          </div>
+          <p class="storage-migration-note">Changing the data home requires a verified database and file migration, so paths are read-only in this version.</p>
+        </section>
+      </div>
+    </dialog>
+
+    <dialog id="literaturePdfDialog" class="literature-pdf-dialog" aria-labelledby="literaturePdfDialogTitle">
+      <div class="literature-pdf-dialog-body">
+        <header class="literature-pdf-dialog-header">
+          <div>
+            <p class="panel-kicker">SOURCE PDF</p>
+            <h2 id="literaturePdfDialogTitle">Literature PDF</h2>
+            <p id="literaturePdfDialogPage">PDF page 1</p>
+          </div>
+          <div class="literature-pdf-dialog-actions">
+            <a id="openLiteraturePdfExternal" class="secondary-button" href="#" target="_blank" rel="noopener">Open in new tab</a>
+            <button class="dialog-close" type="button" data-close-dialog="literaturePdfDialog" aria-label="Close">x</button>
+          </div>
+        </header>
+        <div class="literature-pdf-toolbar" aria-label="PDF page controls">
+          <div class="literature-pdf-page-controls">
+            <button id="literaturePdfPreviousButton" type="button">Previous</button>
+            <strong id="literaturePdfPageStatus">1 / --</strong>
+            <button id="literaturePdfNextButton" type="button">Next</button>
+          </div>
+          <p id="literaturePdfHighlightStatus" class="literature-pdf-highlight-status" hidden>
+            Highlighting <mark id="literaturePdfHighlightQuery"></mark>
+          </p>
+          <div class="literature-pdf-zoom-controls">
+            <button id="literaturePdfZoomOutButton" type="button" aria-label="Zoom out">-</button>
+            <span id="literaturePdfZoomStatus">Fit width</span>
+            <button id="literaturePdfZoomInButton" type="button" aria-label="Zoom in">+</button>
+            <button id="literaturePdfFitButton" type="button">Fit width</button>
+          </div>
+        </div>
+        <div id="literaturePdfViewport" class="literature-pdf-viewport">
+          <div id="literaturePdfLoading" class="literature-pdf-loading" role="status" aria-live="polite">Loading PDF page...</div>
+          <div id="literaturePdfCanvasWrap" class="literature-pdf-canvas-wrap" hidden>
+            <canvas id="literaturePdfCanvas" aria-label="Rendered literature PDF page"></canvas>
+            <div id="literaturePdfHighlights" class="literature-pdf-highlights" aria-hidden="true"></div>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="archiveLiteratureDialog" class="result-dialog delete-project-dialog">
+      <form id="archiveLiteratureForm">
+        <button class="dialog-close" type="button" data-close-dialog="archiveLiteratureDialog" aria-label="Close">x</button>
+        <p class="eyebrow">Preserve source provenance</p>
+        <h2>Archive Literature Document</h2>
+        <p class="dialog-description">The PDF will move out of the active library. Its file, extracted pages, searches, and existing Evidence links remain available.</p>
+        <div class="literature-lifecycle-warning">
+          <strong id="archiveLiteratureTitle"></strong>
+          <span id="archiveLiteratureReferences"></span>
+        </div>
+        <input id="archiveLiteratureId" type="hidden" />
+        <div class="dialog-actions">
+          <button class="ghost-button" type="button" data-close-dialog="archiveLiteratureDialog">Cancel</button>
+          <button id="confirmArchiveLiteratureButton" class="primary-button" type="submit">Archive Document</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="deleteLiteratureDialog" class="result-dialog delete-project-dialog">
+      <form id="deleteLiteratureForm">
+        <button class="dialog-close" type="button" data-close-dialog="deleteLiteratureDialog" aria-label="Close">x</button>
+        <p class="eyebrow destructive-eyebrow">Permanent deletion</p>
+        <h2>Delete Unreferenced PDF</h2>
+        <p class="dialog-description">This removes the original PDF, extracted pages, and search index. The action cannot be undone.</p>
+        <div class="delete-project-warning">
+          <strong id="deleteLiteratureTitle"></strong>
+          <p id="deleteLiteratureFilename"></p>
+        </div>
+        <input id="deleteLiteratureId" type="hidden" />
+        <label class="field-label">
+          Type the exact document title to confirm
+          <input id="deleteLiteratureConfirmation" type="text" autocomplete="off" required />
+        </label>
+        <div class="dialog-actions">
+          <button class="ghost-button" type="button" data-close-dialog="deleteLiteratureDialog">Cancel</button>
+          <button id="confirmDeleteLiteratureButton" class="destructive-button" type="submit" disabled>Permanently Delete PDF</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="protectedLiteratureDialog" class="result-dialog delete-project-dialog">
+      <form id="protectedLiteratureForm">
+        <button class="dialog-close" type="button" data-close-dialog="protectedLiteratureDialog" aria-label="Close">x</button>
+        <p class="eyebrow">Evidence source protected</p>
+        <h2>Paper Was Not Deleted</h2>
+        <p id="protectedLiteratureReason" class="dialog-description"></p>
+        <div class="literature-lifecycle-warning is-protected">
+          <strong id="protectedLiteratureTitle"></strong>
+          <span id="protectedLiteratureGuidance">Archiving preserves the PDF and every Evidence source link. You can still search and open it under Literature &gt; Archived.</span>
+        </div>
+        <input id="protectedLiteratureId" type="hidden" />
+        <div class="dialog-actions">
+          <button id="keepProtectedLiteratureButton" class="ghost-button" type="button" data-close-dialog="protectedLiteratureDialog">Keep Active</button>
+          <button id="archiveProtectedLiteratureButton" class="primary-button" type="submit">Archive Document</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog id="deleteProjectDialog" class="result-dialog delete-project-dialog">
       <form id="deleteProjectForm">
         <button class="dialog-close" type="button" data-close-dialog="deleteProjectDialog" aria-label="Close">x</button>
@@ -715,6 +1085,7 @@
           <dl>
             <div><dt>Evidence</dt><dd id="deleteEvidenceCount">0</dd></div>
             <div><dt>Hypotheses</dt><dd id="deleteHypothesisCount">0</dd></div>
+            <div><dt>Literature</dt><dd id="deleteLiteratureCount">0</dd></div>
             <div><dt>Reactions</dt><dd id="deleteReactionCount">0</dd></div>
             <div><dt>Experiments</dt><dd id="deleteExperimentCount">0</dd></div>
             <div><dt>Audit events</dt><dd id="deleteAuditCount">0</dd></div>

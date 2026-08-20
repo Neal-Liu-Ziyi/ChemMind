@@ -47,6 +47,8 @@ export const REACTION_COMPONENT_ROLES = Object.freeze([
   "solvent"
 ]);
 
+export const LITERATURE_EVIDENCE_BASES = Object.freeze(["reported", "inferred"]);
+
 export class ContractValidationError extends Error {
   constructor(message, field) {
     super(message);
@@ -153,6 +155,7 @@ function reactionComponent(input, index) {
 
 export function validateProjectInput(input = {}) {
   return {
+    programId: text(input.programId, "programId", { required: false, max: 120 }),
     name: text(input.name, "name", { max: 120 }),
     objective: text(input.objective, "objective"),
     constraints: list(input.constraints, "constraints", { required: true }),
@@ -160,6 +163,13 @@ export function validateProjectInput(input = {}) {
     budgetNotes: text(input.budgetNotes, "budgetNotes", { required: false, max: 1000 }),
     safetyConstraints: list(input.safetyConstraints, "safetyConstraints", { required: true }),
     stopConditions: list(input.stopConditions, "stopConditions", { required: true })
+  };
+}
+
+export function validateProgramInput(input = {}) {
+  return {
+    name: text(input.name, "name", { max: 120 }),
+    description: text(input.description, "description", { required: false, max: 2000 })
   };
 }
 
@@ -257,5 +267,50 @@ export function validateReactionInput(input = {}) {
     observedAt,
     availableToSystemAt,
     components
+  };
+}
+
+export function validateLiteratureMetadata(input = {}) {
+  return {
+    title: text(input.title, "title", { max: 500 }),
+    doi: text(input.doi, "doi", { required: false, max: 300 }),
+    originalFilename: text(input.originalFilename, "originalFilename", { max: 255 })
+  };
+}
+
+export function validateLiteratureDeletionInput(input = {}) {
+  return {
+    confirmationTitle: text(input.confirmationTitle, "confirmationTitle", { max: 500 })
+  };
+}
+
+export function validateLiteratureEvidenceInput(input = {}) {
+  const observedAt = instant(input.observedAt, "observedAt");
+  const availableToSystemAt = instant(input.availableToSystemAt, "availableToSystemAt");
+  if (new Date(availableToSystemAt) < new Date(observedAt)) {
+    throw new ContractValidationError(
+      "availableToSystemAt cannot be earlier than observedAt",
+      "availableToSystemAt"
+    );
+  }
+  const pageNumber = Number(input.pageNumber);
+  if (!Number.isInteger(pageNumber) || pageNumber < 1) {
+    throw new ContractValidationError("pageNumber must be a positive integer", "pageNumber");
+  }
+  return {
+    pageNumber,
+    quote: text(input.quote, "quote", { max: 8000 }),
+    contextText: text(input.contextText, "contextText", { required: false, max: 12000 }),
+    locatorLabel: text(input.locatorLabel, "locatorLabel", { required: false, max: 1000 }),
+    title: text(input.title, "title", { max: 240 }),
+    summary: text(input.summary, "summary", { max: 8000 }),
+    evidenceBasis: choice(
+      input.evidenceBasis ?? "reported",
+      "evidenceBasis",
+      LITERATURE_EVIDENCE_BASES
+    ),
+    confidence: probability(input.confidence, "confidence"),
+    observedAt,
+    availableToSystemAt
   };
 }

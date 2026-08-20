@@ -5,15 +5,19 @@ import {
   addProjectHypothesis,
   archiveResearchProject,
   approveExperimentCandidate,
+  checkLiteratureStorage,
+  createResearchProgram,
   createResearchProject,
   deferExperimentCandidate,
   exportProjectReactions,
   generateExperimentCandidates,
   getProjectAuditEvents,
   getProjectHypothesisHistory,
+  getResearchPrograms,
   getResearchProjects,
   getResearchState,
   getSystemStatus,
+  openLocalStorageFolder,
   permanentlyDeleteResearchProject,
   resetResearchState,
   restoreResearchProject,
@@ -21,6 +25,19 @@ import {
   submitExperimentResult
 } from "../services/research-service.mjs";
 import { ContractValidationError } from "../../../../packages/contracts/src/research-contracts.mjs";
+import {
+  MAX_PDF_SIZE,
+  archiveProjectLiteratureDocument,
+  createProjectLiteratureEvidence,
+  getProjectLiterature,
+  getProjectLiteratureDocument,
+  getProjectLiteratureFile,
+  getProjectLiteraturePage,
+  ingestLiteratureDocument,
+  permanentlyDeleteProjectLiteratureDocument,
+  restoreProjectLiteratureDocument,
+  searchProjectLiterature
+} from "../services/literature-service.mjs";
 
 function json(res, status, value) {
   res.writeHead(status, {
@@ -39,11 +56,35 @@ function csv(res, filename, value) {
   res.end(value);
 }
 
+function pdf(res, document, contents) {
+  const filename = document.originalFilename.replace(/[^a-zA-Z0-9._-]/g, "_");
+  res.writeHead(200, {
+    "Content-Type": "application/pdf",
+    "Content-Length": contents.length,
+    "Content-Disposition": `inline; filename="${filename}"`,
+    "Cache-Control": "private, no-store"
+  });
+  res.end(contents);
+}
+
 async function readBody(req) {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   if (!chunks.length) return {};
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
+
+async function readBinaryBody(req, maxBytes) {
+  const declaredLength = Number(req.headers["content-length"] || 0);
+  if (declaredLength > maxBytes) throw new Error("Request body is too large");
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > maxBytes) throw new Error("Request body is too large");
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
 }
 
 export async function handleApiRequest(req, res, url) {
@@ -58,8 +99,24 @@ export async function handleApiRequest(req, res, url) {
       return json(res, 200, await getSystemStatus());
     }
 
+    if (req.method === "POST" && pathname === "/api/system/storage/open") {
+      return json(res, 200, await openLocalStorageFolder(await readBody(req)));
+    }
+
+    if (req.method === "POST" && pathname === "/api/system/storage/check") {
+      return json(res, 200, await checkLiteratureStorage());
+    }
+
     if (req.method === "GET" && pathname === "/api/projects") {
       return json(res, 200, await getResearchProjects());
+    }
+
+    if (req.method === "GET" && pathname === "/api/programs") {
+      return json(res, 200, await getResearchPrograms());
+    }
+
+    if (req.method === "POST" && pathname === "/api/programs") {
+      return json(res, 201, await createResearchProgram(await readBody(req)));
     }
 
     if (req.method === "POST" && pathname === "/api/projects") {
@@ -112,6 +169,145 @@ export async function handleApiRequest(req, res, url) {
         await addProjectEvidence(
           decodeURIComponent(evidenceMatch[1]),
           await readBody(req)
+        )
+      );
+    }
+
+    const literatureCollectionMatch = pathname.match(
+      /^\/api\/projects\/([^/]+)\/literature$/
+    );
+    if (req.method === "GET" && literatureCollectionMatch) {
+      return json(
+        res,
+        200,
+        await getProjectLiterature(decodeURIComponent(literatureCollectionMatch[1]))
+      );
+    }
+    if (req.method === "POST" && literatureCollectionMatch) {
+      const contentType = String(req.headers["content-type"] || "").split(";", 1)[0];
+      if (contentType !== "application/pdf") {
+        throw new ContractValidationError("contentType must be application/pdf", "contentType");
+      }
+      return json(
+        res,
+        201,
+        await ingestLiteratureDocument(
+          decodeURIComponent(literatureCollectionMatch[1]),
+          {
+            title: url.searchParams.get("title"),
+            doi: url.searchParams.get("doi"),
+            originalFilename: url.searchParams.get("filename")
+          },
+          await readBinaryBody(req, MAX_PDF_SIZE)
+        )
+      );
+    }
+
+    const literatureFileMatch = pathname.match(
+      /^\/api\/projects\/([^/]+)\/literature\/([^/]+)\/file$/
+    );
+    if (req.method === "GET" && literatureFileMatch) {
+      const file = await getProjectLiteratureFile(
+        decodeURIComponent(literatureFileMatch[1]),
+        decodeURIComponent(literatureFileMatch[2])
+      );
+      return pdf(res, file.document, file.contents);
+    }
+
+    const literaturePageMatch = pathname.match(
+      /^\/api\/projects\/([^/]+)\/literature\/([^/]+)\/pages\/(\d+)$/
+    );
+    if (req.method === "GET" && literaturePageMatch) {
+      return json(
+        res,
+        200,
+        await getProjectLiteraturePage(
+          decodeURIComponent(literaturePageMatch[1]),
+          decodeURIComponent(literaturePageMatch[2]),
+          Number(literaturePageMatch[3])
+        )
+      );
+    }
+
+    const literatureSearchMatch = pathname.match(
+      /^\/api\/projects\/([^/]+)\/literature\/([^/]+)\/search$/
+    );
+    if (req.method === "GET" && literatureSearchMatch) {
+      return json(
+        res,
+        200,
+        await searchProjectLiterature(
+          decodeURIComponent(literatureSearchMatch[1]),
+          decodeURIComponent(literatureSearchMatch[2]),
+          url.searchParams.get("q")
+        )
+      );
+    }
+
+    const literatureEvidenceMatch = pathname.match(
+      /^\/api\/projects\/([^/]+)\/literature\/([^/]+)\/evidence$/
+    );
+    if (req.method === "POST" && literatureEvidenceMatch) {
+      return json(
+        res,
+        201,
+        await createProjectLiteratureEvidence(
+          decodeURIComponent(literatureEvidenceMatch[1]),
+          decodeURIComponent(literatureEvidenceMatch[2]),
+          await readBody(req)
+        )
+      );
+    }
+
+    const literatureArchiveMatch = pathname.match(
+      /^\/api\/projects\/([^/]+)\/literature\/([^/]+)\/archive$/
+    );
+    if (req.method === "POST" && literatureArchiveMatch) {
+      return json(
+        res,
+        200,
+        await archiveProjectLiteratureDocument(
+          decodeURIComponent(literatureArchiveMatch[1]),
+          decodeURIComponent(literatureArchiveMatch[2])
+        )
+      );
+    }
+
+    const literatureRestoreMatch = pathname.match(
+      /^\/api\/projects\/([^/]+)\/literature\/([^/]+)\/restore$/
+    );
+    if (req.method === "POST" && literatureRestoreMatch) {
+      return json(
+        res,
+        200,
+        await restoreProjectLiteratureDocument(
+          decodeURIComponent(literatureRestoreMatch[1]),
+          decodeURIComponent(literatureRestoreMatch[2])
+        )
+      );
+    }
+
+    const literatureDocumentMatch = pathname.match(
+      /^\/api\/projects\/([^/]+)\/literature\/([^/]+)$/
+    );
+    if (req.method === "DELETE" && literatureDocumentMatch) {
+      return json(
+        res,
+        200,
+        await permanentlyDeleteProjectLiteratureDocument(
+          decodeURIComponent(literatureDocumentMatch[1]),
+          decodeURIComponent(literatureDocumentMatch[2]),
+          await readBody(req)
+        )
+      );
+    }
+    if (req.method === "GET" && literatureDocumentMatch) {
+      return json(
+        res,
+        200,
+        await getProjectLiteratureDocument(
+          decodeURIComponent(literatureDocumentMatch[1]),
+          decodeURIComponent(literatureDocumentMatch[2])
         )
       );
     }
@@ -246,8 +442,18 @@ export async function handleApiRequest(req, res, url) {
   } catch (error) {
     const status = error instanceof ContractValidationError
       ? 422
-      : ["Research project not found", "Hypothesis not found", "Evidence record not found"].includes(error.message)
+      : error.code === "LITERATURE_SOURCE_MISSING"
+        ? 410
+      : [
+          "Research project not found",
+          "Hypothesis not found",
+          "Evidence record not found",
+          "Literature document not found",
+          "Literature page not found"
+        ].includes(error.message)
         ? 404
+        : error.message === "Request body is too large"
+          ? 413
         : 400;
     return json(res, status, { error: error.message, field: error.field });
   }

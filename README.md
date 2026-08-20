@@ -31,6 +31,12 @@ npm test
 npm run test:integration
 ```
 
+## Appearance And Local Data
+
+Open `Settings` at the bottom of the left sidebar to choose `Standard`, `Comfortable`, or `Large` text. The preference applies across every workbench module and is remembered by that browser; `Comfortable` is the default.
+
+The same dialog shows the Docker-managed PostgreSQL volume, original literature PDF folder, and local service log path. The PDF path can be copied or opened in Finder on macOS. These locations are read-only in the current version because moving the database and source files requires a verified migration rather than a live path edit.
+
 ## Project Management
 
 Open `Projects` in the left navigation to manage every workspace from one place. The top project selector contains only active projects.
@@ -38,6 +44,12 @@ Open `Projects` in the left navigation to manage every workspace from one place.
 - The public simulation sandbox is protected. It can be opened or reset, but not archived or deleted.
 - Active private projects can be archived. Archived projects remain visible in `Projects`, become read-only, and can be restored later.
 - Permanent deletion is available only for archived private projects. The confirmation dialog requires the exact project name and shows how many local records will be removed.
+
+Projects are organized under a Chemistry-first Research Program. The initial `Chemistry Research` program is created by the database migration; new projects can be assigned to another Chemistry program from the project form. Program-level shared literature and explicit cross-project Evidence references are the next delivery gate, so a program currently provides ownership and totals without silently copying project data.
+
+### Storage Maintenance
+
+The API checks the managed literature folder at startup and exposes `Check Storage Now` in Settings. It removes only unreferenced files in the application-managed `literature/<shard>/LIT-<id>.pdf` layout, and removes a shard folder only after it is empty. If PostgreSQL is unavailable or a database-referenced PDF is missing, the check stops before deleting anything; unrelated files are never removed. The Settings dialog shows the latest check, deleted-file count, reclaimed bytes, and any safety error.
 
 ## Hypothesis Management V1
 
@@ -48,6 +60,21 @@ Open `Hypotheses` inside an active private project to create testable competing 
 - `Retired` hypotheses remain visible in history but do not participate in candidate generation.
 - Candidate generation becomes available after the project has at least two non-retired competing hypotheses.
 - The public simulation sandbox remains read-only for hypothesis management, but its existing history can be inspected.
+
+## Literature Ingestion V1
+
+Open `Literature` inside an active private project. Upload a text-based PDF up to 25 MB, then select the document and search for words or a phrase already present in its text.
+
+1. `Upload PDF` stores the original locally and records its SHA-256 identity in PostgreSQL.
+2. The server extracts page text with PDF.js and labels the document `Searchable`, `OCR Required`, or `Failed`.
+3. Search results show the extracted PDF page and nearby source context.
+4. `Open Page` renders the preserved PDF at that page number and highlights the current lexical search phrase using PDF.js text coordinates. Page navigation and zoom remain available; `Open in new tab` opens the unchanged original.
+5. `Create Evidence` asks the researcher to confirm the quotation, summary, basis, confidence, and availability time before appending it to the Evidence Ledger.
+6. `Active` and `Archived` separate working sources from retained history. An archived PDF remains searchable and openable, but cannot create new Evidence until it is restored.
+
+The original PDF remains the source of truth. Page text and coordinates are derived records, while confirmed source spans and Evidence entries are append-only. Duplicate files in the same project are rejected by SHA-256. A PDF with no Evidence references can be permanently deleted after entering its exact title; deletion removes the original file and derived page records and writes an audit event. A referenced PDF is protected from deletion and can only be archived, preserving every Evidence source link. The public simulation sandbox and archived projects are read-only, and permanent project deletion also removes project-owned local PDF files.
+
+Literature V1 uses lexical PostgreSQL search only. It has no OCR, embeddings, semantic search, RAG, GraphRAG, Agentic RAG, or language-model summarization. Scanned PDFs are preserved but marked `OCR Required`; complex tables, schemes, and molecular structure images are not interpreted reliably. If the original PDF is ever missing while extracted pages remain in PostgreSQL, the UI labels the source as missing: search results are retained for recovery, but Open Page and new Evidence are blocked until the PDF is restored or the stale unreferenced record is deleted and re-uploaded.
 
 ## Reaction Dataset V1
 
@@ -69,19 +96,19 @@ Experiment results from the existing candidate workflow currently append Evidenc
 - `apps/agent`: planned model and tool orchestration boundary. No AI agent is connected yet.
 - `packages/research-core`: deterministic evidence, hypothesis, candidate, and research-cycle logic.
 - `packages/chemistry`: reserved for chemistry validation, structure encoding, and safety capabilities.
-- `packages/contracts`: shared project, evidence, hypothesis, and reaction validation contracts.
+- `packages/contracts`: shared project, evidence, hypothesis, reaction, and literature validation contracts.
 - `data/fixtures`: version-controlled simulated public seed data.
 - `runtime`: ignored uploads, logs, and generated outputs. Database data lives in a local Docker volume.
 - `docs`: architecture, API, and research-method documentation.
 - `scripts`: local development and migration utilities.
 - `tests`: cross-application integration and end-to-end tests.
 
-See `docs/architecture.md` for ownership boundaries and the current request flow.
+See `docs/architecture.md` for ownership boundaries and the current request flow. See `docs/development-roadmap.md` for the live module order, current milestone, completion gates, and planned capability boundaries.
 
 ## Current Boundaries
 
 - Reaction names, conditions, and results in the sandbox are simulated and do not constitute real chemical findings.
-- PostgreSQL now stores private projects, lifecycle status, append-only evidence, versioned hypotheses, structured reaction records, evidence relationships, provenance timestamps, and audit events.
+- PostgreSQL now stores private projects, lifecycle status, append-only evidence, versioned hypotheses, structured reaction records, literature metadata and page text, evidence relationships, provenance timestamps, and audit events.
 - The current version does not call external models, literature services, chemistry tools, or laboratory instruments.
 - Unpublished data belongs in a private project, not in the public simulation sandbox.
 - The current implementation demonstrates evidence accumulation and within-project adaptation. Cross-project self-evolution has not yet been established.

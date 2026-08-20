@@ -5,8 +5,12 @@ import {
   validateEvidenceInput,
   validateHypothesisEvidenceLinkInput,
   validateHypothesisInput,
+  validateLiteratureDeletionInput,
+  validateLiteratureEvidenceInput,
+  validateLiteratureMetadata,
   validateProjectDeletionInput,
   validateProjectInput,
+  validateProgramInput,
   validateReactionInput
 } from "../src/research-contracts.mjs";
 
@@ -22,6 +26,20 @@ test("project contract normalizes list fields", () => {
 
   assert.deepEqual(project.constraints, ["One variable per cycle", "Human approval"]);
   assert.equal(project.budgetNotes, "");
+});
+
+test("research program contract keeps chemistry direction explicit", () => {
+  assert.deepEqual(
+    validateProgramInput({
+      name: "  Selective C-N Coupling  ",
+      description: "  Explore selective reaction conditions.  "
+    }),
+    {
+      name: "Selective C-N Coupling",
+      description: "Explore selective reaction conditions."
+    }
+  );
+  assert.throws(() => validateProgramInput({}), ContractValidationError);
 });
 
 test("evidence contract preserves distinct evidence times", () => {
@@ -144,4 +162,47 @@ test("reaction contract requires structural reactants and products", () => {
     }),
     ContractValidationError
   );
+});
+
+test("literature metadata preserves document identity fields", () => {
+  assert.deepEqual(
+    validateLiteratureMetadata({
+      title: "A traceable reaction study",
+      doi: "10.1000/example",
+      originalFilename: "reaction-study.pdf"
+    }),
+    {
+      title: "A traceable reaction study",
+      doi: "10.1000/example",
+      originalFilename: "reaction-study.pdf"
+    }
+  );
+});
+
+test("literature evidence requires a page and source-derived basis", () => {
+  const input = {
+    pageNumber: 7,
+    quote: "The desired product was obtained in high yield.",
+    contextText: "Table 3 reports the selected reaction entry.",
+    locatorLabel: "PDF p.7 | Table 3 | Entry 5",
+    title: "High-yield literature example",
+    summary: "The source reports a high-yield result under the selected conditions.",
+    evidenceBasis: "reported",
+    confidence: 0.85,
+    observedAt: "2026-01-01T00:00:00Z",
+    availableToSystemAt: "2026-01-02T00:00:00Z"
+  };
+  assert.equal(validateLiteratureEvidenceInput(input).pageNumber, 7);
+  assert.throws(
+    () => validateLiteratureEvidenceInput({ ...input, evidenceBasis: "observed" }),
+    ContractValidationError
+  );
+});
+
+test("literature deletion requires an explicit title", () => {
+  assert.equal(
+    validateLiteratureDeletionInput({ confirmationTitle: "  Source paper  " }).confirmationTitle,
+    "Source paper"
+  );
+  assert.throws(() => validateLiteratureDeletionInput({}), ContractValidationError);
 });

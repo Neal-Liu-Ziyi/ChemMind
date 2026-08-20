@@ -1,15 +1,42 @@
+import {
+  getDocument,
+  GlobalWorkerOptions,
+  Util
+} from "/vendor/pdfjs/pdf.mjs";
+
+GlobalWorkerOptions.workerSrc = "/vendor/pdfjs/pdf.worker.mjs";
+
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 
 let state = null;
 let systemStatus = null;
 let projects = [];
+let programs = [];
 let activeProjectId = null;
+let activeProgramId = null;
 let evidenceFilter = "all";
 let projectFilter = "all";
 let projectSearch = "";
 let toastTimer = null;
 let reactionComponentCounter = 0;
+let literatureDocuments = [];
+let selectedLiteratureId = null;
+let literatureSearchResults = [];
+let literatureLifecycleFilter = "active";
+let literaturePdfLoadTask = null;
+let literaturePdfDocument = null;
+let literaturePdfDocumentId = null;
+let literaturePdfPageNumber = 1;
+let literaturePdfScale = 1;
+let literaturePdfFitWidth = true;
+let literaturePdfHighlight = "";
+let literaturePdfRenderVersion = 0;
+let literaturePdfRenderTask = null;
+let literaturePdfResizeTimer = null;
+
+const textSizePreferenceKey = "auto-r-text-size";
+const validTextSizes = new Set(["standard", "comfortable", "large"]);
 
 const evidenceLabels = {
   literature: "Literature",
@@ -87,6 +114,145 @@ function showToast(message) {
   toast.classList.add("show");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toast.classList.remove("show"), 2600);
+}
+
+function currentTextSize() {
+  return validTextSizes.has(document.documentElement.dataset.textSize)
+    ? document.documentElement.dataset.textSize
+    : "comfortable";
+}
+
+function applyTextSize(textSize, persist = true) {
+  const resolved = validTextSizes.has(textSize) ? textSize : "comfortable";
+  document.documentElement.dataset.textSize = resolved;
+  if (persist) {
+    try {
+      localStorage.setItem(textSizePreferenceKey, resolved);
+    } catch {
+      showToast("Text size changed for this session, but the browser could not save the preference.");
+    }
+  }
+  renderSettings();
+  if ($("#literaturePdfDialog")?.open && literaturePdfDocument && literaturePdfFitWidth) {
+    renderLiteraturePdfPage().catch((error) => showToast(error.message));
+  }
+}
+
+function renderSettings() {
+  const textSize = currentTextSize();
+  $$('#textSizeControl [data-text-size]').forEach((button) => {
+    const selected = button.dataset.textSize === textSize;
+    button.classList.toggle("is-selected", selected);
+    button.setAttribute("aria-checked", String(selected));
+  });
+  const locations = systemStatus?.storage?.locations;
+  $("#settingsDatabaseLabel").textContent = locations?.database?.label || "Docker-managed PostgreSQL volume";
+  $("#settingsDatabaseLocation").textContent = locations?.database?.name || "Unavailable";
+  $("#settingsLiteratureLocation").textContent = locations?.literature?.path || "Unavailable";
+  $("#settingsLogLocation").textContent = locations?.logs?.path || "Unavailable";
+  const maintenance = systemStatus?.storage?.maintenance;
+  const maintenancePanel = $("#storageMaintenanceStatus");
+  const maintenanceOk = maintenance?.status === "ok";
+  maintenancePanel.classList.toggle("is-failed", maintenance?.status === "failed");
+  maintenancePanel.classList.toggle("is-complete", maintenanceOk);
+  if (maintenance?.status === "failed") {
+    $("#storageMaintenanceTitle").textContent = "Storage check stopped without deleting files";
+    $("#storageMaintenanceDetail").textContent = maintenance.errorMessage
+      || "The database or storage folder could not be verified.";
+  } else if (maintenanceOk) {
+    const checkedAt = formatTime(maintenance.checkedAt);
+    const reclaimed = formatBytes(maintenance.bytesReclaimed);
+    $("#storageMaintenanceTitle").textContent = `Storage verified ${checkedAt}`;
+    $("#storageMaintenanceDetail").textContent = [
+      `${maintenance.referencedFileCount} referenced PDFs`,
+      `${maintenance.filesDeleted} orphan files removed`,
+      `${maintenance.emptyDirectoriesRemoved} empty folders removed`,
+      `${reclaimed} reclaimed`,
+      maintenance.missingReferencedFileCount
+        ? `${maintenance.missingReferencedFileCount} referenced files missing`
+        : "No referenced files missing",
+      maintenance.unmanagedEntryCount
+        ? `${maintenance.unmanagedEntryCount} unmanaged entries preserved`
+        : "No unmanaged entries"
+    ].join(" | ");
+  } else {
+    $("#storageMaintenanceTitle").textContent = "Storage check has not run";
+    $("#storageMaintenanceDetail").textContent = "The service checks database references before removing managed orphan files.";
+  }
+  $("#checkLiteratureStorageButton").disabled = !locations?.literature?.path;
+  $("#copyLiteraturePathButton").disabled = !locations?.literature?.path;
+  $("#openLiteratureFolderButton").disabled = !locations?.literature?.path;
+}
+
+function formatBytes(value) {
+  const bytes = Number(value || 0);
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
+}
+
+function openSettingsDialog() {
+  renderSettings();
+  $("#settingsDialog").showModal();
+}
+
+async function copyLiteraturePath() {
+  const storagePath = systemStatus?.storage?.locations?.literature?.path;
+  if (!storagePath) return;
+  try {
+    await navigator.clipboard.writeText(storagePath);
+  } catch {
+    const textarea = document.createElement("textarea");
+    textarea.value = storagePath;
+    textarea.style.position = "fixed";
+    textarea.style.opacity = "0";
+    document.body.append(textarea);
+    textarea.select();
+    document.execCommand("copy");
+    textarea.remove();
+  }
+  showToast("The literature PDF path was copied.");
+}
+
+async function openLiteratureFolder(event) {
+  const button = event.currentTarget;
+  setBusy(button, true, "Opening...");
+  try {
+    await api("/api/system/storage/open", {
+      method: "POST",
+      body: JSON.stringify({ target: "literature" })
+    });
+    showToast("The literature PDF folder was opened in Finder.");
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+async function checkLiteratureStorage(event) {
+  const button = event.currentTarget;
+  setBusy(button, true, "Checking...");
+  try {
+    const payload = await api("/api/system/storage/check", { method: "POST" });
+    systemStatus.storage.maintenance = payload.maintenance;
+    renderSettings();
+    showToast(payload.maintenance.status === "ok"
+      ? "Literature storage was checked safely."
+      : "Storage check stopped without deleting files.");
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+function handleTextSizeChange(event) {
+  const button = event.target.closest("[data-text-size]");
+  if (!button) return;
+  applyTextSize(button.dataset.textSize);
+  showToast(`${button.querySelector("strong").textContent} text size applied.`);
 }
 
 async function api(path, options = {}) {
@@ -172,15 +338,41 @@ function renderProjectSelector() {
   select.value = activeProjectId;
 }
 
+function renderPrograms() {
+  const activePrograms = programs.filter((program) => program.status === "active");
+  if (!activePrograms.length) return;
+  if (!activePrograms.some((program) => program.id === activeProgramId)) {
+    activeProgramId = activePrograms[0].id;
+  }
+  const activeProgram = activePrograms.find((program) => program.id === activeProgramId) || activePrograms[0];
+  $("#programSelector").innerHTML = activePrograms.map((program) => `
+    <option value="${escapeHtml(program.id)}">${escapeHtml(program.name)}</option>
+  `).join("");
+  $("#programSelector").value = activeProgram.id;
+  $("#activeProgramTitle").textContent = activeProgram.name;
+  $("#activeProgramDescription").textContent = activeProgram.description || "Chemistry research program with related projects and shared provenance.";
+  $("#programStats").innerHTML = `
+    <span><strong>${activeProgram.activeProjectCount}</strong> active projects</span>
+    <span><strong>${activeProgram.projectCount}</strong> total projects</span>
+    <span><strong>${activeProgram.literatureCount}</strong> literature files</span>
+    <span><strong>${activeProgram.evidenceCount}</strong> evidence records</span>
+  `;
+  $("#newProjectProgram").innerHTML = activePrograms.map((program) => `
+    <option value="${escapeHtml(program.id)}">${escapeHtml(program.name)}</option>
+  `).join("");
+  $("#newProjectProgram").value = activeProgram.id;
+}
+
 function renderProjects() {
-  const activeCount = projects.filter((project) => project.status === "active").length;
-  const archivedCount = projects.length - activeCount;
+  const programProjects = projects.filter((project) => project.programId === activeProgramId);
+  const activeCount = programProjects.filter((project) => project.status === "active").length;
+  const archivedCount = programProjects.length - activeCount;
   $("#activeProjectCount").textContent = activeCount;
   $("#archivedProjectCount").textContent = archivedCount;
-  $("#totalProjectCount").textContent = projects.length;
+  $("#totalProjectCount").textContent = programProjects.length;
 
   const query = projectSearch.trim().toLowerCase();
-  const visibleProjects = projects.filter((project) => {
+  const visibleProjects = programProjects.filter((project) => {
     const matchesStatus = projectFilter === "all" || project.status === projectFilter;
     const matchesSearch = !query
       || project.name.toLowerCase().includes(query)
@@ -210,9 +402,11 @@ function renderProjects() {
           <strong>${escapeHtml(project.name)}</strong>
           <small>${escapeHtml(project.objective)}</small>
         </td>
+        <td><span class="project-type">${escapeHtml(project.programName || "Chemistry Research")}</span></td>
         <td><span class="project-type">${isPublic ? "Public Sandbox" : "Private Local"}</span></td>
         <td><span class="project-status status-${escapeHtml(project.status)}">${isArchived ? "Archived" : "Active"}</span></td>
         <td>${project.evidenceCount}</td>
+        <td>${project.literatureCount}</td>
         <td>${project.reactionCount}</td>
         <td>${project.cycle}</td>
         <td><time datetime="${escapeHtml(project.updatedAt)}">${escapeHtml(formatTime(project.updatedAt))}</time></td>
@@ -220,6 +414,10 @@ function renderProjects() {
       </tr>`;
   }).join("");
 
+  const activeProgram = programs.find((program) => program.id === activeProgramId);
+  $("#projectTableEmpty").textContent = programProjects.length
+    ? "No projects match the current status or search filters."
+    : `No projects belong to ${activeProgram?.name || "this program"} yet.`;
   $("#projectTableEmpty").hidden = visibleProjects.length > 0;
   $(".project-table").hidden = visibleProjects.length === 0;
 }
@@ -245,6 +443,7 @@ function renderSystemStatus() {
 
   agentBadge.className = `agent-connection-badge ${agentConnected ? "is-online" : "is-offline"}`;
   agentBadge.textContent = agentConnected ? "Connected" : "Not Configured";
+  renderSettings();
 }
 
 function renderEvidence() {
@@ -280,6 +479,139 @@ function renderEvidence() {
         </div>
       </div>
       <span class="confidence-stamp" title="Evidence confidence">${Math.round(item.confidence * 100)}%</span>
+    </article>
+  `).join("");
+}
+
+function literatureStatusLabel(status) {
+  return {
+    processing: "Processing",
+    ready: "Searchable",
+    "ocr-required": "OCR Required",
+    failed: "Failed"
+  }[status] || status;
+}
+
+function selectedLiterature() {
+  return literatureDocuments.find((document) => document.id === selectedLiteratureId) || null;
+}
+
+function renderLiterature() {
+  const editable = state.project.mode !== "public-sandbox" && state.project.status === "active";
+  const activeDocuments = literatureDocuments.filter((item) => item.lifecycleStatus === "active");
+  const archivedDocuments = literatureDocuments.filter((item) => item.lifecycleStatus === "archived");
+  const visibleDocuments = literatureLifecycleFilter === "archived"
+    ? archivedDocuments
+    : activeDocuments;
+  if (!visibleDocuments.some((item) => item.id === selectedLiteratureId)) {
+    selectedLiteratureId = visibleDocuments[0]?.id || null;
+    literatureSearchResults = [];
+    closeLiteraturePdf();
+  }
+
+  $("#uploadLiteratureButton").hidden = state.project.mode === "public-sandbox";
+  $("#uploadLiteratureButton").disabled = !editable;
+  $("#literatureTotal").textContent = literatureDocuments.length;
+  $("#literatureReady").textContent = literatureDocuments.filter((item) => item.status === "ready").length;
+  $("#literatureOcr").textContent = literatureDocuments.filter((item) => item.status === "ocr-required").length;
+  $("#literatureFailed").textContent = literatureDocuments.filter((item) => item.status === "failed").length;
+  $("#literatureActiveCount").textContent = activeDocuments.length;
+  $("#literatureArchivedCount").textContent = archivedDocuments.length;
+  $("#literatureDocumentCount").textContent = `${visibleDocuments.length} ${literatureLifecycleFilter} ${visibleDocuments.length === 1 ? "file" : "files"}`;
+  $$('[data-literature-filter]').forEach((button) => {
+    button.classList.toggle("active", button.dataset.literatureFilter === literatureLifecycleFilter);
+  });
+
+  if (!visibleDocuments.length) {
+    $("#literatureDocumentList").innerHTML = `
+      <div class="literature-library-empty">
+        <strong>No ${literatureLifecycleFilter} literature PDFs</strong>
+        <span>${literatureLifecycleFilter === "archived"
+          ? "Archived source documents will appear here."
+          : editable
+            ? "Upload a text-based PDF to begin."
+            : "This project has no active local literature documents."}</span>
+      </div>`;
+  } else {
+    $("#literatureDocumentList").innerHTML = visibleDocuments.map((document) => `
+      <button class="literature-document-row ${document.id === selectedLiteratureId ? "is-selected" : ""} ${document.lifecycleStatus === "archived" ? "is-archived" : ""}" data-literature-id="${escapeHtml(document.id)}" type="button">
+        <span class="literature-document-badges">
+          <span class="document-status status-${escapeHtml(document.status)}">${escapeHtml(literatureStatusLabel(document.status))}</span>
+          ${document.lifecycleStatus === "archived" ? '<span class="document-status lifecycle-archived">Archived</span>' : ""}
+          ${document.fileAvailable === false ? '<span class="document-status status-missing">Source missing</span>' : ""}
+        </span>
+        <strong>${escapeHtml(document.title)}</strong>
+        <small>${escapeHtml(document.originalFilename)}</small>
+        <em>${document.pageCount || "--"} ${document.pageCount === 1 ? "page" : "pages"} | ${document.evidenceReferenceCount} Evidence ${document.evidenceReferenceCount === 1 ? "ref" : "refs"} | ${escapeHtml(formatTime(document.uploadedAt))}</em>
+      </button>
+    `).join("");
+  }
+
+  const document = selectedLiterature();
+  $("#literatureReviewEmpty").hidden = Boolean(document);
+  $("#literatureReview").hidden = !document;
+  if (!document) return;
+  $("#literatureReviewId").textContent = document.id;
+  $("#literatureReviewTitle").textContent = document.title;
+  $("#literatureReviewMeta").textContent = [
+    document.doi ? `DOI ${document.doi}` : "No DOI recorded",
+    `${document.pageCount || "--"} ${document.pageCount === 1 ? "page" : "pages"}`,
+    `${document.extractedPageCount} text ${document.extractedPageCount === 1 ? "page" : "pages"}`,
+    literatureStatusLabel(document.status),
+    document.lifecycleStatus === "archived" ? "Archived source" : "Active source"
+  ].join(" | ");
+  const archived = document.lifecycleStatus === "archived";
+  const protectedByEvidence = document.evidenceReferenceCount > 0;
+  const sourceFileMissing = document.fileAvailable === false;
+  $("#openLiteraturePdfButton").disabled = sourceFileMissing;
+  $("#archiveLiteratureButton").hidden = archived || !editable;
+  $("#restoreLiteratureButton").hidden = !archived || !editable;
+  $("#deleteLiteratureButton").hidden = !editable;
+  $("#deleteLiteratureButton").disabled = false;
+  $("#deleteLiteratureButton").title = protectedByEvidence
+    ? `Cannot permanently delete: ${document.evidenceReferenceCount} Evidence record${document.evidenceReferenceCount === 1 ? "" : "s"} depend on this PDF.`
+    : "Permanently delete this unreferenced PDF";
+  $("#literatureReferenceNotice").classList.toggle("is-protected", protectedByEvidence && !sourceFileMissing);
+  $("#literatureReferenceNotice").classList.toggle("is-missing", sourceFileMissing);
+  $("#literatureReferenceNotice").textContent = sourceFileMissing
+    ? `${document.fileAvailabilityMessage || "The original PDF file is missing from local storage."} Search remains available from extracted text. Delete this unreferenced record and re-upload the PDF, or restore it from a backup.`
+    : protectedByEvidence
+    ? `Protected source: ${document.evidenceReferenceCount} Evidence record${document.evidenceReferenceCount === 1 ? "" : "s"} ${document.evidenceReferenceCount === 1 ? "depends" : "depend"} on this PDF. It can be archived but not permanently deleted.`
+    : archived
+      ? "Archived source: the PDF remains searchable and can be restored or permanently deleted because no Evidence references it."
+      : "No Evidence records reference this PDF. Permanent deletion is available with exact-title confirmation.";
+  $("#literatureSearchInput").disabled = document.status !== "ready";
+  $("#literatureSearchForm").querySelector('button[type="submit"]').disabled = document.status !== "ready";
+
+  if (document.status !== "ready") {
+    $("#literatureSearchResults").innerHTML = `
+      <div class="literature-result-empty">
+        <strong>${escapeHtml(literatureStatusLabel(document.status))}</strong>
+        <span>${escapeHtml(document.errorMessage || "Page text is not available for search.")}</span>
+      </div>`;
+    return;
+  }
+
+  if (!literatureSearchResults.length) {
+    $("#literatureSearchResults").innerHTML = `
+      <div class="literature-result-empty">
+        <strong>Search within this PDF</strong>
+        <span>Results will include the extracted page number and source context.</span>
+      </div>`;
+    return;
+  }
+  $("#literatureSearchResults").innerHTML = literatureSearchResults.map((result, index) => `
+    <article class="literature-search-result">
+      <div class="literature-result-page">
+        <span>PDF PAGE</span>
+        <strong>${result.pageNumber}</strong>
+        ${result.printedPageLabel ? `<small>Label ${escapeHtml(result.printedPageLabel)}</small>` : ""}
+      </div>
+      <p>${escapeHtml(result.context)}</p>
+      <div class="literature-result-actions">
+        <button type="button" data-literature-result-action="page" data-result-index="${index}" ${sourceFileMissing ? "disabled" : ""}>Open Page</button>
+        ${editable && !archived && !sourceFileMissing ? `<button type="button" data-literature-result-action="evidence" data-result-index="${index}">Create Evidence</button>` : ""}
+      </div>
     </article>
   `).join("");
 }
@@ -505,10 +837,12 @@ function renderCycleOptions() {
 }
 
 function renderAll() {
+  renderPrograms();
   renderProjects();
   renderOverview();
   renderSystemStatus();
   renderEvidence();
+  renderLiterature();
   renderHypotheses();
   renderReactions();
   renderCandidates();
@@ -622,11 +956,38 @@ async function refreshProjects() {
   renderProjects();
 }
 
+async function refreshPrograms() {
+  const payload = await api("/api/programs");
+  programs = payload.programs;
+  renderPrograms();
+}
+
+async function refreshLiterature() {
+  if (!activeProjectId) {
+    literatureDocuments = [];
+    selectedLiteratureId = null;
+    literatureSearchResults = [];
+    return;
+  }
+  const payload = await api(`/api/projects/${encodeURIComponent(activeProjectId)}/literature`);
+  literatureDocuments = payload.documents;
+  if (!literatureDocuments.some((document) => document.id === selectedLiteratureId)) {
+    selectedLiteratureId = literatureDocuments[0]?.id || null;
+    literatureSearchResults = [];
+  }
+}
+
 async function loadProject(projectId) {
   activeProjectId = projectId;
+  literatureLifecycleFilter = "active";
+  selectedLiteratureId = null;
+  literatureSearchResults = [];
   $("#projectSelector").disabled = true;
   try {
     state = await api(projectApi("/api/state"));
+    activeProgramId = state.project.programId;
+    renderPrograms();
+    await refreshLiterature();
     evidenceFilter = "all";
     $$(".filter").forEach((button) => button.classList.toggle("active", button.dataset.filter === "all"));
     renderProjectSelector();
@@ -648,8 +1009,40 @@ async function switchProject(event) {
 
 function openProjectDialog() {
   $("#projectForm").reset();
+  renderPrograms();
   $("#projectDialog").showModal();
   $("#newProjectName").focus();
+}
+
+function openProgramDialog() {
+  $("#programForm").reset();
+  $("#programDialog").showModal();
+  $("#newProgramName").focus();
+}
+
+async function submitProgram(event) {
+  event.preventDefault();
+  const submitButton = event.submitter;
+  setBusy(submitButton, true, "Creating program...");
+  try {
+    const payload = await api("/api/programs", {
+      method: "POST",
+      body: JSON.stringify({
+        name: $("#newProgramName").value,
+        description: $("#newProgramDescription").value
+      })
+    });
+    await refreshPrograms();
+    activeProgramId = payload.program.id;
+    renderPrograms();
+    renderProjects();
+    $("#programDialog").close();
+    showToast("Chemistry research program created.");
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(submitButton, false);
+  }
 }
 
 async function handleProjectAction(event) {
@@ -702,6 +1095,7 @@ function openDeleteProjectDialog(project) {
   $("#deleteProjectName").textContent = project.name;
   $("#deleteEvidenceCount").textContent = project.evidenceCount;
   $("#deleteHypothesisCount").textContent = project.hypothesisCount;
+  $("#deleteLiteratureCount").textContent = project.literatureCount;
   $("#deleteReactionCount").textContent = project.reactionCount;
   $("#deleteExperimentCount").textContent = project.experimentCount;
   $("#deleteAuditCount").textContent = project.auditEventCount;
@@ -746,6 +1140,7 @@ async function submitProject(event) {
     state = await api("/api/projects", {
       method: "POST",
       body: JSON.stringify({
+        programId: $("#newProjectProgram").value,
         name: $("#newProjectName").value,
         objective: $("#newProjectObjective").value,
         constraints: lines($("#newProjectConstraints").value),
@@ -757,6 +1152,7 @@ async function submitProject(event) {
     });
     activeProjectId = state.project.id;
     await refreshProjects();
+    await refreshLiterature();
     $("#projectDialog").close();
     renderAll();
     showToast("Private research project created in PostgreSQL.");
@@ -807,6 +1203,530 @@ async function submitEvidence(event) {
   } finally {
     setBusy(submitButton, false);
   }
+}
+
+function openLiteratureUploadDialog() {
+  $("#literatureUploadForm").reset();
+  $("#literatureUploadDialog").showModal();
+  $("#literatureFile").focus();
+}
+
+function deriveLiteratureTitle(filename) {
+  return String(filename || "")
+    .replace(/\.pdf$/i, "")
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+async function submitLiteratureUpload(event) {
+  event.preventDefault();
+  const submitButton = event.submitter;
+  const file = $("#literatureFile").files[0];
+  if (!file) return;
+  if (file.size > 25 * 1024 * 1024) {
+    showToast("PDF uploads must be 25 MB or smaller.");
+    return;
+  }
+  const query = new URLSearchParams({
+    title: $("#literatureTitle").value,
+    doi: $("#literatureDoi").value,
+    filename: file.name
+  });
+  setBusy(submitButton, true, "Parsing PDF...");
+  try {
+    const document = await api(
+      `/api/projects/${encodeURIComponent(activeProjectId)}/literature?${query}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/pdf" },
+        body: file
+      }
+    );
+    literatureLifecycleFilter = "active";
+    selectedLiteratureId = document.id;
+    literatureSearchResults = [];
+    await Promise.all([refreshProjects(), refreshLiterature()]);
+    $("#literatureUploadDialog").close();
+    renderAll();
+    showToast(document.status === "ready"
+      ? "The PDF is searchable by page and keyword."
+      : document.status === "ocr-required"
+        ? "The PDF was preserved but requires OCR before it can be searched."
+        : "The PDF was preserved, but page extraction failed.");
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(submitButton, false);
+  }
+}
+
+function normalizePdfSearch(value) {
+  return String(value || "")
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+function matchingPdfTextItems(items, search) {
+  const query = normalizePdfSearch(search);
+  if (!query) return new Set();
+  const segments = [];
+  let combined = "";
+  items.forEach((item, index) => {
+    const text = normalizePdfSearch(item.str);
+    if (!text) return;
+    if (combined) combined += " ";
+    const start = combined.length;
+    combined += text;
+    segments.push({ index, start, end: combined.length, text });
+  });
+
+  const ranges = [];
+  let matchIndex = combined.indexOf(query);
+  while (matchIndex >= 0) {
+    ranges.push({ start: matchIndex, end: matchIndex + query.length });
+    matchIndex = combined.indexOf(query, matchIndex + Math.max(1, query.length));
+  }
+  if (ranges.length) {
+    return new Set(segments
+      .filter((segment) => ranges.some((range) => segment.start < range.end && segment.end > range.start))
+      .map((segment) => segment.index));
+  }
+
+  const tokens = [...new Set(query.split(" ").filter((token) => token.length >= 2))];
+  return new Set(segments
+    .filter((segment) => tokens.some((token) => segment.text.includes(token)))
+    .map((segment) => segment.index));
+}
+
+function drawLiteraturePdfHighlights(items, viewport) {
+  const layer = $("#literaturePdfHighlights");
+  layer.replaceChildren();
+  const matchedIndexes = matchingPdfTextItems(items, literaturePdfHighlight);
+  const fragment = document.createDocumentFragment();
+  matchedIndexes.forEach((index) => {
+    const item = items[index];
+    if (!item?.transform || !item.width) return;
+    const transformed = Util.transform(viewport.transform, item.transform);
+    const height = Math.max(5, Math.hypot(transformed[2], transformed[3]));
+    const width = Math.max(5, item.width * viewport.scale);
+    const highlight = document.createElement("span");
+    highlight.className = "literature-pdf-text-highlight";
+    highlight.style.left = `${transformed[4]}px`;
+    highlight.style.top = `${transformed[5] - height}px`;
+    highlight.style.width = `${width}px`;
+    highlight.style.height = `${height * 1.08}px`;
+    fragment.append(highlight);
+  });
+  layer.append(fragment);
+  layer.dataset.matchCount = String(matchedIndexes.size);
+}
+
+function updateLiteraturePdfControls() {
+  const pageCount = literaturePdfDocument?.numPages || 0;
+  $("#literaturePdfPageStatus").textContent = `${literaturePdfPageNumber} / ${pageCount || "--"}`;
+  $("#literaturePdfDialogPage").textContent = `PDF page ${literaturePdfPageNumber}`;
+  $("#literaturePdfPreviousButton").disabled = literaturePdfPageNumber <= 1;
+  $("#literaturePdfNextButton").disabled = !pageCount || literaturePdfPageNumber >= pageCount;
+  $("#literaturePdfZoomStatus").textContent = literaturePdfFitWidth
+    ? "Fit width"
+    : `${Math.round(literaturePdfScale * 100)}%`;
+  $("#literaturePdfHighlightStatus").hidden = !literaturePdfHighlight;
+  $("#literaturePdfHighlightQuery").textContent = literaturePdfHighlight;
+}
+
+async function renderLiteraturePdfPage() {
+  if (!literaturePdfDocument) return;
+  const renderVersion = ++literaturePdfRenderVersion;
+  if (literaturePdfRenderTask) {
+    literaturePdfRenderTask.cancel();
+    literaturePdfRenderTask = null;
+  }
+  const loading = $("#literaturePdfLoading");
+  const canvasWrap = $("#literaturePdfCanvasWrap");
+  loading.hidden = false;
+  loading.textContent = `Rendering PDF page ${literaturePdfPageNumber}...`;
+  canvasWrap.hidden = true;
+  updateLiteraturePdfControls();
+
+  try {
+    const page = await literaturePdfDocument.getPage(literaturePdfPageNumber);
+    const baseViewport = page.getViewport({ scale: 1 });
+    if (literaturePdfFitWidth) {
+      const availableWidth = Math.max(280, $("#literaturePdfViewport").clientWidth - 32);
+      literaturePdfScale = Math.min(2.5, Math.max(0.5, availableWidth / baseViewport.width));
+    }
+    const viewport = page.getViewport({ scale: literaturePdfScale });
+    const outputScale = Math.min(window.devicePixelRatio || 1, 2);
+    const canvas = $("#literaturePdfCanvas");
+    const context = canvas.getContext("2d", { alpha: false });
+    canvas.width = Math.floor(viewport.width * outputScale);
+    canvas.height = Math.floor(viewport.height * outputScale);
+    canvas.style.width = `${viewport.width}px`;
+    canvas.style.height = `${viewport.height}px`;
+    canvasWrap.style.width = `${viewport.width}px`;
+    canvasWrap.style.height = `${viewport.height}px`;
+    $("#literaturePdfHighlights").style.width = `${viewport.width}px`;
+    $("#literaturePdfHighlights").style.height = `${viewport.height}px`;
+
+    const renderTask = page.render({
+      canvasContext: context,
+      viewport,
+      transform: outputScale === 1 ? null : [outputScale, 0, 0, outputScale, 0, 0]
+    });
+    literaturePdfRenderTask = renderTask;
+    await renderTask.promise;
+    if (literaturePdfRenderTask === renderTask) literaturePdfRenderTask = null;
+    const textContent = await page.getTextContent();
+    if (renderVersion !== literaturePdfRenderVersion) {
+      page.cleanup();
+      return;
+    }
+    drawLiteraturePdfHighlights(textContent.items, viewport);
+    page.cleanup();
+    loading.hidden = true;
+    canvasWrap.hidden = false;
+    updateLiteraturePdfControls();
+  } catch (error) {
+    if (renderVersion !== literaturePdfRenderVersion || error?.name === "RenderingCancelledException") return;
+    loading.hidden = false;
+    loading.textContent = `Unable to render this PDF page: ${error.message}`;
+    throw error;
+  }
+}
+
+async function openLiteraturePdf(pageNumber = 1, highlight = "") {
+  const document = selectedLiterature();
+  if (!document) return;
+  if (document.fileAvailable === false) {
+    showToast(document.fileAvailabilityMessage || "The original PDF file is missing. Restore it or re-upload it before opening this page.");
+    return;
+  }
+  const requestedPage = Math.max(1, Number(pageNumber) || 1);
+  const sourceUrl = `/api/projects/${encodeURIComponent(activeProjectId)}/literature/${encodeURIComponent(document.id)}/file`;
+  const dialog = $("#literaturePdfDialog");
+  $("#literaturePdfDialogTitle").textContent = document.title;
+  $("#openLiteraturePdfExternal").href = `${sourceUrl}#page=${requestedPage}`;
+  literaturePdfHighlight = String(highlight || "").trim();
+  literaturePdfFitWidth = true;
+  if (!dialog.open) dialog.showModal();
+  $("#literaturePdfLoading").hidden = false;
+  $("#literaturePdfLoading").textContent = "Loading PDF page...";
+  $("#literaturePdfCanvasWrap").hidden = true;
+
+  try {
+    if (!literaturePdfDocument || literaturePdfDocumentId !== document.id) {
+      const previousTask = literaturePdfLoadTask;
+      literaturePdfLoadTask = null;
+      literaturePdfDocument = null;
+      literaturePdfDocumentId = null;
+      if (previousTask) await previousTask.destroy().catch(() => {});
+      literaturePdfLoadTask = getDocument({ url: sourceUrl });
+      literaturePdfDocument = await literaturePdfLoadTask.promise;
+      literaturePdfDocumentId = document.id;
+    }
+    literaturePdfPageNumber = Math.min(requestedPage, literaturePdfDocument.numPages);
+    await renderLiteraturePdfPage();
+  } catch (error) {
+    $("#literaturePdfLoading").hidden = false;
+    $("#literaturePdfLoading").textContent = `Unable to open this PDF: ${error.message}`;
+    showToast(`Unable to open the PDF: ${error.message}`);
+  }
+}
+
+function resetLiteraturePdfViewer() {
+  literaturePdfRenderVersion += 1;
+  if (literaturePdfRenderTask) {
+    literaturePdfRenderTask.cancel();
+    literaturePdfRenderTask = null;
+  }
+  const task = literaturePdfLoadTask;
+  literaturePdfLoadTask = null;
+  literaturePdfDocument = null;
+  literaturePdfDocumentId = null;
+  literaturePdfHighlight = "";
+  if (task) task.destroy().catch(() => {});
+  $("#literaturePdfCanvasWrap").hidden = true;
+  $("#literaturePdfHighlights").replaceChildren();
+  $("#openLiteraturePdfExternal").removeAttribute("href");
+}
+
+function closeLiteraturePdf() {
+  const dialog = $("#literaturePdfDialog");
+  if (dialog.open) dialog.close();
+  resetLiteraturePdfViewer();
+}
+
+async function changeLiteraturePdfPage(offset) {
+  if (!literaturePdfDocument) return;
+  const nextPage = Math.min(
+    literaturePdfDocument.numPages,
+    Math.max(1, literaturePdfPageNumber + offset)
+  );
+  if (nextPage === literaturePdfPageNumber) return;
+  literaturePdfPageNumber = nextPage;
+  await renderLiteraturePdfPage();
+}
+
+async function changeLiteraturePdfZoom(multiplier) {
+  if (!literaturePdfDocument) return;
+  literaturePdfFitWidth = false;
+  literaturePdfScale = Math.min(3, Math.max(0.5, literaturePdfScale * multiplier));
+  await renderLiteraturePdfPage();
+}
+
+async function fitLiteraturePdfWidth() {
+  if (!literaturePdfDocument) return;
+  literaturePdfFitWidth = true;
+  await renderLiteraturePdfPage();
+}
+
+async function submitLiteratureSearch(event) {
+  event.preventDefault();
+  const document = selectedLiterature();
+  if (!document) return;
+  const submitButton = event.submitter;
+  setBusy(submitButton, true, "Searching...");
+  try {
+    const payload = await api(
+      `/api/projects/${encodeURIComponent(activeProjectId)}/literature/${encodeURIComponent(document.id)}/search?q=${encodeURIComponent($("#literatureSearchInput").value)}`
+    );
+    literatureSearchResults = payload.results;
+    renderLiterature();
+    if (!payload.results.length) showToast("No matching words were found in the extracted PDF text.");
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(submitButton, false);
+  }
+}
+
+function openLiteratureEvidenceDialog(result) {
+  const document = selectedLiterature();
+  if (!document) return;
+  if (document.fileAvailable === false) {
+    showToast(document.fileAvailabilityMessage || "Restore the original PDF before creating Evidence from this source.");
+    return;
+  }
+  $("#literatureEvidenceForm").reset();
+  $("#literatureEvidenceDocumentId").value = document.id;
+  $("#literatureEvidencePage").value = result.pageNumber;
+  $("#literatureEvidenceSource").textContent = `${document.title} | PDF page ${result.pageNumber}`;
+  $("#literatureEvidenceQuote").value = result.quote;
+  $("#literatureEvidenceTitle").value = `${document.title} | page ${result.pageNumber}`;
+  $("#literatureEvidenceSummary").value = "";
+  $("#literatureEvidenceBasis").value = "reported";
+  $("#literatureEvidenceLocator").value = `${document.doi ? `DOI ${document.doi} | ` : ""}PDF p.${result.pageNumber}`;
+  const now = localDateTimeValue();
+  $("#literatureEvidenceObservedAt").value = now;
+  $("#literatureEvidenceAvailableAt").value = now;
+  $("#literatureEvidenceConfidence").value = "80";
+  $("#literatureEvidenceConfidenceValue").textContent = "80%";
+  $("#literatureEvidenceDialog").showModal();
+  $("#literatureEvidenceTitle").focus();
+}
+
+async function submitLiteratureEvidence(event) {
+  event.preventDefault();
+  const submitButton = event.submitter;
+  const documentId = $("#literatureEvidenceDocumentId").value;
+  setBusy(submitButton, true, "Appending evidence...");
+  try {
+    state = await api(
+      `/api/projects/${encodeURIComponent(activeProjectId)}/literature/${encodeURIComponent(documentId)}/evidence`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          pageNumber: Number($("#literatureEvidencePage").value),
+          quote: $("#literatureEvidenceQuote").value,
+          contextText: $("#literatureEvidenceQuote").value,
+          locatorLabel: $("#literatureEvidenceLocator").value,
+          title: $("#literatureEvidenceTitle").value,
+          summary: $("#literatureEvidenceSummary").value,
+          evidenceBasis: $("#literatureEvidenceBasis").value,
+          confidence: Number($("#literatureEvidenceConfidence").value) / 100,
+          observedAt: new Date($("#literatureEvidenceObservedAt").value).toISOString(),
+          availableToSystemAt: new Date($("#literatureEvidenceAvailableAt").value).toISOString()
+        })
+      }
+    );
+    await refreshProjects();
+    $("#literatureEvidenceDialog").close();
+    renderAll();
+    showToast("The confirmed PDF passage was appended to the Evidence Ledger.");
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(submitButton, false);
+  }
+}
+
+function openArchiveLiteratureDialog() {
+  const document = selectedLiterature();
+  if (!document || document.lifecycleStatus !== "active") return;
+  $("#archiveLiteratureId").value = document.id;
+  $("#archiveLiteratureTitle").textContent = document.title;
+  $("#archiveLiteratureReferences").textContent = document.evidenceReferenceCount
+    ? `${document.evidenceReferenceCount} Evidence record${document.evidenceReferenceCount === 1 ? "" : "s"} will keep their source provenance.`
+    : "No Evidence records currently reference this document.";
+  $("#archiveLiteratureDialog").showModal();
+  $("#confirmArchiveLiteratureButton").focus();
+}
+
+async function submitLiteratureArchive(event) {
+  event.preventDefault();
+  await archiveLiteratureDocument(
+    $("#archiveLiteratureId").value,
+    event.submitter,
+    "archiveLiteratureDialog",
+    false
+  );
+}
+
+async function archiveLiteratureDocument(documentId, submitButton, sourceDialogId, protectedDeletion) {
+  const document = literatureDocuments.find((item) => item.id === documentId);
+  if (!document) return;
+  setBusy(submitButton, true, "Archiving...");
+  try {
+    await api(
+      `/api/projects/${encodeURIComponent(activeProjectId)}/literature/${encodeURIComponent(documentId)}/archive`,
+      { method: "POST" }
+    );
+    literatureLifecycleFilter = "archived";
+    await Promise.all([refreshProjects(), refreshLiterature()]);
+    $(`#${sourceDialogId}`).close();
+    renderAll();
+    showToast(protectedDeletion
+      ? `${document.title} was not deleted. It was archived and is available under Literature > Archived.`
+      : `${document.title} was archived without breaking its Evidence links. View it under Literature > Archived.`);
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(submitButton, false);
+  }
+}
+
+async function restoreSelectedLiterature(event) {
+  const button = event.currentTarget;
+  const document = selectedLiterature();
+  if (!document || document.lifecycleStatus !== "archived") return;
+  setBusy(button, true, "Restoring...");
+  try {
+    await api(
+      `/api/projects/${encodeURIComponent(activeProjectId)}/literature/${encodeURIComponent(document.id)}/restore`,
+      { method: "POST" }
+    );
+    literatureLifecycleFilter = "active";
+    await Promise.all([refreshProjects(), refreshLiterature()]);
+    renderAll();
+    showToast(`${document.title} returned to the active library.`);
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+function openDeleteLiteratureDialog() {
+  const document = selectedLiterature();
+  if (!document) return;
+  if (document.evidenceReferenceCount > 0) {
+    const referenceLabel = `${document.evidenceReferenceCount} Evidence record${document.evidenceReferenceCount === 1 ? "" : "s"}`;
+    const archived = document.lifecycleStatus === "archived";
+    $("#protectedLiteratureId").value = document.id;
+    $("#protectedLiteratureTitle").textContent = document.title;
+    $("#protectedLiteratureReason").textContent = `This paper was not deleted because ${referenceLabel} ${document.evidenceReferenceCount === 1 ? "depends" : "depend"} on it as a source.`;
+    $("#protectedLiteratureGuidance").textContent = archived
+      ? "This paper is already preserved under Literature > Archived. Its PDF, search access, and Evidence source links remain available."
+      : "Archiving preserves the PDF and every Evidence source link. You can still search and open it under Literature > Archived.";
+    $("#keepProtectedLiteratureButton").textContent = archived ? "Keep Archived" : "Keep Active";
+    $("#archiveProtectedLiteratureButton").hidden = archived;
+    $("#protectedLiteratureDialog").showModal();
+    (archived ? $("#keepProtectedLiteratureButton") : $("#archiveProtectedLiteratureButton")).focus();
+    return;
+  }
+  $("#deleteLiteratureId").value = document.id;
+  $("#deleteLiteratureTitle").textContent = document.title;
+  $("#deleteLiteratureFilename").textContent = `${document.originalFilename} | ${document.pageCount || 0} ${document.pageCount === 1 ? "page" : "pages"}`;
+  $("#deleteLiteratureConfirmation").value = "";
+  $("#confirmDeleteLiteratureButton").disabled = true;
+  $("#deleteLiteratureDialog").showModal();
+  $("#deleteLiteratureConfirmation").focus();
+}
+
+async function submitProtectedLiteratureArchive(event) {
+  event.preventDefault();
+  await archiveLiteratureDocument(
+    $("#protectedLiteratureId").value,
+    event.submitter,
+    "protectedLiteratureDialog",
+    true
+  );
+}
+
+function updateLiteratureDeleteConfirmation() {
+  $("#confirmDeleteLiteratureButton").disabled = $("#deleteLiteratureConfirmation").value
+    !== $("#deleteLiteratureTitle").textContent;
+}
+
+async function submitLiteratureDeletion(event) {
+  event.preventDefault();
+  const submitButton = event.submitter;
+  const documentId = $("#deleteLiteratureId").value;
+  const document = literatureDocuments.find((item) => item.id === documentId);
+  if (!document) return;
+  setBusy(submitButton, true, "Deleting PDF...");
+  try {
+    await api(
+      `/api/projects/${encodeURIComponent(activeProjectId)}/literature/${encodeURIComponent(documentId)}`,
+      {
+        method: "DELETE",
+        body: JSON.stringify({ confirmationTitle: $("#deleteLiteratureConfirmation").value })
+      }
+    );
+    selectedLiteratureId = null;
+    literatureSearchResults = [];
+    await Promise.all([refreshProjects(), refreshLiterature()]);
+    $("#deleteLiteratureDialog").close();
+    renderAll();
+    showToast(`${document.title} and its local PDF were permanently deleted.`);
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(submitButton, false);
+  }
+}
+
+function handleLiteratureLifecycleFilter(event) {
+  const button = event.target.closest("[data-literature-filter]");
+  if (!button) return;
+  literatureLifecycleFilter = button.dataset.literatureFilter;
+  literatureSearchResults = [];
+  closeLiteraturePdf();
+  renderLiterature();
+}
+
+function handleLiteratureDocumentClick(event) {
+  const button = event.target.closest("[data-literature-id]");
+  if (!button) return;
+  selectedLiteratureId = button.dataset.literatureId;
+  literatureSearchResults = [];
+  $("#literatureSearchInput").value = "";
+  closeLiteraturePdf();
+  renderLiterature();
+}
+
+function handleLiteratureResultClick(event) {
+  const button = event.target.closest("[data-literature-result-action]");
+  if (!button) return;
+  const result = literatureSearchResults[Number(button.dataset.resultIndex)];
+  if (!result) return;
+  if (button.dataset.literatureResultAction === "page") {
+    openLiteraturePdf(result.pageNumber, $("#literatureSearchInput").value);
+  }
+  if (button.dataset.literatureResultAction === "evidence") openLiteratureEvidenceDialog(result);
 }
 
 function reactionComponentRow(role = "reagent") {
@@ -1104,20 +2024,61 @@ async function init() {
   $("#generateButton").addEventListener("click", generateCandidates);
   $("#generateButtonSecondary").addEventListener("click", generateCandidates);
   $("#resetButton").addEventListener("click", resetSandbox);
+  $("#settingsButton").addEventListener("click", openSettingsDialog);
+  $("#textSizeControl").addEventListener("click", handleTextSizeChange);
+  $("#checkLiteratureStorageButton").addEventListener("click", checkLiteratureStorage);
+  $("#copyLiteraturePathButton").addEventListener("click", copyLiteraturePath);
+  $("#openLiteratureFolderButton").addEventListener("click", openLiteratureFolder);
   $("#cycleFilter").addEventListener("change", renderTimeline);
   $("#resultForm").addEventListener("submit", submitResult);
   $("#projectForm").addEventListener("submit", submitProject);
+  $("#programForm").addEventListener("submit", submitProgram);
   $("#evidenceForm").addEventListener("submit", submitEvidence);
   $("#hypothesisForm").addEventListener("submit", submitHypothesis);
   $("#hypothesisEvidenceForm").addEventListener("submit", submitHypothesisEvidence);
   $("#reactionForm").addEventListener("submit", submitReaction);
+  $("#literatureUploadForm").addEventListener("submit", submitLiteratureUpload);
+  $("#literatureSearchForm").addEventListener("submit", submitLiteratureSearch);
+  $("#literatureEvidenceForm").addEventListener("submit", submitLiteratureEvidence);
+  $("#archiveLiteratureForm").addEventListener("submit", submitLiteratureArchive);
+  $("#deleteLiteratureForm").addEventListener("submit", submitLiteratureDeletion);
+  $("#protectedLiteratureForm").addEventListener("submit", submitProtectedLiteratureArchive);
   $("#deleteProjectForm").addEventListener("submit", submitProjectDeletion);
   $("#projectSelector").addEventListener("change", switchProject);
+  $("#programSelector").addEventListener("change", (event) => {
+    activeProgramId = event.currentTarget.value;
+    renderPrograms();
+    renderProjects();
+  });
   $("#newProjectButton").addEventListener("click", openProjectDialog);
   $("#newProjectManagerButton").addEventListener("click", openProjectDialog);
+  $("#newProgramButton").addEventListener("click", openProgramDialog);
   $("#addEvidenceButton").addEventListener("click", openEvidenceDialog);
   $("#addHypothesisButton").addEventListener("click", () => openHypothesisDialog());
   $("#addReactionButton").addEventListener("click", openReactionDialog);
+  $("#uploadLiteratureButton").addEventListener("click", openLiteratureUploadDialog);
+  $("#openLiteraturePdfButton").addEventListener("click", () => openLiteraturePdf(1));
+  $("#literaturePdfPreviousButton").addEventListener("click", () => {
+    changeLiteraturePdfPage(-1).catch((error) => showToast(error.message));
+  });
+  $("#literaturePdfNextButton").addEventListener("click", () => {
+    changeLiteraturePdfPage(1).catch((error) => showToast(error.message));
+  });
+  $("#literaturePdfZoomOutButton").addEventListener("click", () => {
+    changeLiteraturePdfZoom(0.85).catch((error) => showToast(error.message));
+  });
+  $("#literaturePdfZoomInButton").addEventListener("click", () => {
+    changeLiteraturePdfZoom(1.15).catch((error) => showToast(error.message));
+  });
+  $("#literaturePdfFitButton").addEventListener("click", () => {
+    fitLiteraturePdfWidth().catch((error) => showToast(error.message));
+  });
+  $("#archiveLiteratureButton").addEventListener("click", openArchiveLiteratureDialog);
+  $("#restoreLiteratureButton").addEventListener("click", restoreSelectedLiterature);
+  $("#deleteLiteratureButton").addEventListener("click", openDeleteLiteratureDialog);
+  $("#literatureLifecycleFilters").addEventListener("click", handleLiteratureLifecycleFilter);
+  $("#literatureDocumentList").addEventListener("click", handleLiteratureDocumentClick);
+  $("#literatureSearchResults").addEventListener("click", handleLiteratureResultClick);
   $("#exportReactionsButton").addEventListener("click", exportReactions);
   $("#addReactionComponentButton").addEventListener("click", () => appendReactionComponent("reagent"));
   $("#reactionComponentRows").addEventListener("click", handleReactionComponentAction);
@@ -1125,6 +2086,7 @@ async function init() {
   $("#hypothesisGrid").addEventListener("click", handleHypothesisAction);
   $("#projectTableBody").addEventListener("click", handleProjectAction);
   $("#deleteProjectConfirmation").addEventListener("input", updateDeleteConfirmation);
+  $("#deleteLiteratureConfirmation").addEventListener("input", updateLiteratureDeleteConfirmation);
   $("#projectSearch").addEventListener("input", (event) => {
     projectSearch = event.currentTarget.value;
     renderProjects();
@@ -1142,6 +2104,25 @@ async function init() {
   $("#hypothesisConfidence").addEventListener("input", (event) => {
     $("#hypothesisConfidenceValue").textContent = `${event.currentTarget.value}%`;
   });
+  $("#literatureFile").addEventListener("change", (event) => {
+    const file = event.currentTarget.files[0];
+    if (file && !$("#literatureTitle").value) {
+      $("#literatureTitle").value = deriveLiteratureTitle(file.name);
+    }
+  });
+  $("#literatureEvidenceConfidence").addEventListener("input", (event) => {
+    $("#literatureEvidenceConfidenceValue").textContent = `${event.currentTarget.value}%`;
+  });
+  $("#literaturePdfDialog").addEventListener("close", () => {
+    resetLiteraturePdfViewer();
+  });
+  window.addEventListener("resize", () => {
+    if (!$("#literaturePdfDialog").open || !literaturePdfDocument || !literaturePdfFitWidth) return;
+    clearTimeout(literaturePdfResizeTimer);
+    literaturePdfResizeTimer = setTimeout(() => {
+      renderLiteraturePdfPage().catch((error) => showToast(error.message));
+    }, 120);
+  });
   $$('[data-close-dialog]').forEach((button) => button.addEventListener("click", () => {
     $(`#${button.dataset.closeDialog}`).close();
   }));
@@ -1158,8 +2139,12 @@ async function init() {
     await refreshProjects();
     const publicProject = projects.find((project) => project.mode === "public-sandbox");
     activeProjectId = publicProject?.id || projects[0]?.id;
+    await refreshPrograms();
     if (!activeProjectId) throw new Error("No research projects are available");
     state = await api(projectApi("/api/state"));
+    activeProgramId = state.project.programId;
+    renderPrograms();
+    await refreshLiterature();
     try {
       systemStatus = await api("/api/system/status");
     } catch {

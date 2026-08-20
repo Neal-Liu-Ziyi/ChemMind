@@ -12,6 +12,7 @@ import {
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 const seedPath = path.join(projectRoot, "data", "fixtures", "seed.json");
 const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
+const DEFAULT_PROGRAM_ID = "PRG-CHEMISTRY-001";
 
 const iso = (value) => value instanceof Date ? value.toISOString() : new Date(value).toISOString();
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
@@ -19,6 +20,8 @@ const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 function mapProject(row) {
   return {
     id: row.id,
+    programId: row.program_id,
+    programName: row.program_name,
     name: row.name,
     subtitle: row.subtitle,
     mode: row.mode,
@@ -33,6 +36,22 @@ function mapProject(row) {
     status: row.status,
     archivedAt: row.archived_at ? iso(row.archived_at) : null,
     archivedBy: row.archived_by,
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at)
+  };
+}
+
+function mapProgram(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    domain: row.domain,
+    status: row.status,
+    projectCount: Number(row.project_count || 0),
+    activeProjectCount: Number(row.active_project_count || 0),
+    literatureCount: Number(row.literature_count || 0),
+    evidenceCount: Number(row.evidence_count || 0),
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at)
   };
@@ -183,15 +202,16 @@ async function loadSeed() {
 async function insertProject(client, project, timestamps = {}) {
   await client.query(
     `INSERT INTO projects (
-      id, name, subtitle, mode, privacy, cycle, objective, constraints,
+      id, program_id, name, subtitle, mode, privacy, cycle, objective, constraints,
       success_criteria, budget_notes, safety_constraints, stop_conditions,
       created_at, updated_at
     ) VALUES (
-      $1, $2, $3, $4, $5, $6, $7, $8::jsonb,
-      $9::jsonb, $10, $11::jsonb, $12::jsonb, $13, $14
+      $1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb,
+      $10::jsonb, $11, $12::jsonb, $13::jsonb, $14, $15
     )`,
     [
       project.id,
+      project.programId || DEFAULT_PROGRAM_ID,
       project.name,
       project.subtitle || "",
       project.mode,
@@ -358,6 +378,7 @@ async function synchronizeHypothesisWorkspace(client, projectId) {
 async function insertSeed(client, seed) {
   await insertProject(client, {
     ...seed.project,
+    programId: DEFAULT_PROGRAM_ID,
     successCriteria: ["Demonstrate an auditable evidence-to-decision loop"],
     budgetNotes: "Simulated public sandbox",
     safetyConstraints: ["Human confirmation for hazardous operations"],
@@ -421,12 +442,15 @@ export async function listProjects() {
   const result = await query(`
     SELECT
       p.*,
+      program.name AS program_name,
       (SELECT COUNT(*)::integer FROM evidence_records e WHERE e.project_id = p.id) AS evidence_count,
       (SELECT COUNT(*)::integer FROM audit_events a WHERE a.project_id = p.id) AS audit_event_count,
       (SELECT COUNT(*)::integer FROM hypotheses h WHERE h.project_id = p.id) AS hypothesis_count,
       (SELECT COUNT(*)::integer FROM reaction_records r WHERE r.project_id = p.id) AS reaction_count,
+      (SELECT COUNT(*)::integer FROM literature_documents d WHERE d.project_id = p.id) AS literature_count,
       COALESCE(jsonb_array_length(w.experiments), 0) AS experiment_count
     FROM projects p
+    JOIN research_programs program ON program.id = p.program_id
     LEFT JOIN research_workspaces w ON w.project_id = p.id
     ORDER BY (p.id = $1) DESC, (p.status = 'active') DESC, p.updated_at DESC
   `, [PUBLIC_PROJECT_ID]);
@@ -436,12 +460,65 @@ export async function listProjects() {
     auditEventCount: row.audit_event_count,
     hypothesisCount: row.hypothesis_count,
     reactionCount: row.reaction_count,
+    literatureCount: row.literature_count,
     experimentCount: row.experiment_count
   }));
 }
 
+export async function listPrograms() {
+  const result = await query(`
+    SELECT
+      program.*,
+      COUNT(project.id)::integer AS project_count,
+      COUNT(project.id) FILTER (WHERE project.status = 'active')::integer AS active_project_count,
+      COALESCE(SUM((SELECT COUNT(*) FROM literature_documents document WHERE document.project_id = project.id)), 0)::integer AS literature_count,
+      COALESCE(SUM((SELECT COUNT(*) FROM evidence_records evidence WHERE evidence.project_id = project.id)), 0)::integer AS evidence_count
+    FROM research_programs program
+    LEFT JOIN projects project ON project.program_id = program.id
+    GROUP BY program.id
+    ORDER BY (program.id = $1) DESC, (program.status = 'active') DESC, program.updated_at DESC
+  `, [DEFAULT_PROGRAM_ID]);
+  return result.rows.map(mapProgram);
+}
+
+export async function createProgram(programInput) {
+  const id = makeId("PRG");
+  const createdAt = new Date();
+  await withTransaction(async (client) => {
+    await client.query(
+      `INSERT INTO research_programs (id, name, description, domain, created_at, updated_at)
+       VALUES ($1, $2, $3, 'chemistry', $4, $4)`,
+      [id, programInput.name, programInput.description || "", createdAt]
+    );
+    await client.query(
+      `INSERT INTO research_program_events (id, program_id, occurred_at, type, title, detail, payload)
+       VALUES ($1, $2, $3, 'program-created', 'Chemistry research program created', $4, $5::jsonb)`,
+      [
+        makeId("PGE"),
+        id,
+        createdAt,
+        `${programInput.name} was created as a Chemistry research program.`,
+        JSON.stringify({ domain: "chemistry" })
+      ]
+    );
+  });
+  const result = await query(
+    `SELECT p.*, 0::integer AS project_count, 0::integer AS active_project_count,
+      0::integer AS literature_count, 0::integer AS evidence_count
+     FROM research_programs p WHERE p.id = $1`,
+    [id]
+  );
+  return mapProgram(result.rows[0]);
+}
+
 export async function loadState(projectId = PUBLIC_PROJECT_ID) {
-  const projectResult = await query("SELECT * FROM projects WHERE id = $1", [projectId]);
+  const projectResult = await query(
+    `SELECT p.*, program.name AS program_name
+     FROM projects p
+     JOIN research_programs program ON program.id = p.program_id
+     WHERE p.id = $1`,
+    [projectId]
+  );
   if (!projectResult.rowCount) throw new Error("Research project not found");
 
   const [
@@ -627,6 +704,7 @@ export async function createProject(projectInput) {
   const project = {
     id,
     ...projectInput,
+    programId: projectInput.programId || DEFAULT_PROGRAM_ID,
     subtitle: "Private evidence-driven research project",
     mode: "private-research",
     privacy: "Private | Local PostgreSQL",
@@ -646,13 +724,21 @@ export async function createProject(projectInput) {
   };
 
   await withTransaction(async (client) => {
+    const program = await client.query(
+      "SELECT id, status FROM research_programs WHERE id = $1 FOR SHARE",
+      [project.programId]
+    );
+    if (!program.rowCount) throw new Error("Research program not found");
+    if (program.rows[0].status !== "active") {
+      throw new Error("Archived research programs cannot receive new projects.");
+    }
     await insertProject(client, project, { createdAt, updatedAt: createdAt });
     await client.query(
       `INSERT INTO research_workspaces (
         project_id, meta, hypotheses, candidates, experiments, revision
       ) VALUES ($1, $2::jsonb, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, 0)`,
       [id, JSON.stringify({
-        schemaVersion: "0.4.0",
+        schemaVersion: "0.5.0",
         fixture: false,
         warning: "Private project data is stored in the local PostgreSQL database. No AI agent or external service is connected."
       })]
@@ -1055,6 +1141,7 @@ export async function deleteProject(projectId, confirmationName) {
         (SELECT COUNT(*)::integer FROM audit_events a WHERE a.project_id = p.id) AS audit_event_count,
         (SELECT COUNT(*)::integer FROM hypotheses h WHERE h.project_id = p.id) AS hypothesis_count,
         (SELECT COUNT(*)::integer FROM reaction_records r WHERE r.project_id = p.id) AS reaction_count,
+        (SELECT COUNT(*)::integer FROM literature_documents d WHERE d.project_id = p.id) AS literature_count,
         COALESCE(jsonb_array_length(w.experiments), 0) AS experiment_count
        FROM projects p
        LEFT JOIN research_workspaces w ON w.project_id = p.id
@@ -1084,6 +1171,7 @@ export async function deleteProject(projectId, confirmationName) {
         auditEvents: project.audit_event_count,
         hypotheses: project.hypothesis_count,
         reactions: project.reaction_count,
+        literatureDocuments: project.literature_count,
         experiments: project.experiment_count
       }
     };

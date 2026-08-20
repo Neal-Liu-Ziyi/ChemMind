@@ -19,23 +19,52 @@ Browser -> apps/web -> apps/api/routes -> apps/api/services
 - `apps/agent` will own model orchestration and tool execution. It is currently a planned boundary only.
 - `packages/research-core` owns deterministic research-domain behavior and has no HTTP or storage dependency.
 - `packages/chemistry` will own deterministic chemistry validation, molecular feature generation, and safety checks.
-- `packages/contracts` owns shared project, evidence, hypothesis, and reaction input contracts.
+- `packages/contracts` owns shared project, evidence, hypothesis, reaction, and literature input contracts.
 - `runtime` contains local uploads, logs, and generated outputs and must not be committed.
 
 ## PostgreSQL Source Of Truth
 
-- `projects` stores project objectives and frozen research boundaries.
+- `research_programs` stores Chemistry-first research directions that can contain multiple related projects.
+- `projects` stores project objectives and frozen research boundaries, and belongs to one active or archived research program.
+- Program ownership is explicit rather than inferred from folder names. This allows a future program library to be shared by related projects while keeping project-level approvals and provenance separate.
 - `evidence_records` stores normalized evidence with source, basis, provenance, and three distinct timestamps.
 - `hypotheses` stores the current hypothesis snapshot used by the research loop.
 - `hypothesis_versions` stores every immutable hypothesis revision with its reason and source.
 - `hypothesis_evidence_links` stores append-only supporting and opposing relationships with researcher rationale.
 - `reaction_records` stores reaction-level outcomes, conditions, source Evidence relationships, and temporal provenance.
 - `reaction_components` stores normalized component roles, names, raw SMILES, quantities, and validation status.
+- `literature_documents` stores immutable file identity, project ownership, local storage path, parser version, processing state, and active or archived lifecycle state.
+- `literature_pages` stores append-only page text and compact text-item coordinates for lexical retrieval.
+- `literature_evidence_spans` links a confirmed quotation and PDF page to one append-only Evidence record.
 - `audit_events` stores the append-only research replay.
+- `research_program_events` stores program lifecycle events such as creation and future archive/restore transitions.
 - `research_workspaces` temporarily retains a compatibility copy of hypotheses and stores candidates and experiments as JSONB while those later contracts are being designed.
-- Database triggers reject updates and deletes to evidence, hypothesis versions, evidence relationships, reaction records, reaction components, and audit rows. The only exception is an explicit project cascade deletion or public-sandbox reset transaction.
+- Database triggers reject updates and deletes to evidence, hypothesis versions, evidence relationships, reaction records, reaction components, literature pages, literature Evidence spans, and audit rows. The only exception is an explicit project cascade deletion or public-sandbox reset transaction.
 
-Files remain in `runtime/uploads` for now; only their future metadata and provenance belong in PostgreSQL. Semantic retrieval, `pgvector`, GraphRAG, and agent orchestration are not implemented in this milestone.
+Original PDF bytes remain in ignored `runtime/uploads/literature`; their identity, status, extracted pages, and provenance belong in PostgreSQL. Document archive and restore mutate only lifecycle metadata and append an audit event. Document deletion is allowed only when no `literature_evidence_spans` reference exists and the researcher confirms the exact title; the database record and derived pages are removed transactionally before the exact project-owned file is removed. Referenced sources remain resolvable even when archived. Permanent project deletion follows the same path-scoped file-cleanup boundary for every project document.
+
+The storage maintenance job runs at API startup and can be triggered from Settings. It first loads every database-referenced literature path, then stops without deleting if PostgreSQL is unavailable or any referenced file is missing. When the reference set is complete, it removes only managed orphan PDFs under the expected shard layout and removes a shard directory only after it is empty. This makes cleanup automatic while preserving a fail-safe boundary around incomplete state and unrelated user files. Semantic retrieval, `pgvector`, GraphRAG, and agent orchestration are not implemented in this milestone.
+
+## Local Settings Boundary
+
+Appearance is a browser preference, not research data. The selected text-size tier is stored in browser-local preference storage and changes only typography tokens. The Settings dialog reads allowlisted display paths from `/api/system/status`; it never receives PostgreSQL credentials. Opening the literature folder uses a fixed local target, while changing the data home remains deferred until database backup, file migration, verification, and rollback can be performed as one controlled workflow.
+
+The in-app PDF reviewer loads the unchanged original through the existing file endpoint and uses the installed PDF.js library to render one page. Search highlighting is a transient visual overlay derived from PDF text coordinates and the current lexical query; it does not alter the PDF, extracted page record, or Evidence provenance.
+
+## Literature Data Boundary
+
+Literature Ingestion V1 treats the original PDF as the source of truth and extracted text as derived, reproducible data:
+
+```text
+Original PDF + SHA-256
+  -> page text and coordinates
+  -> lexical page result
+  -> researcher confirmation
+  -> Evidence record + durable source span
+  -> protected source (active or archived, never document-deleted)
+```
+
+Parsing is local and synchronous in V1. Text-based PDFs become searchable; insufficient extractable text is labeled `ocr-required`, while malformed or unsupported files retain a `failed` record and the original bytes. If a database document remains but its original PDF is missing, derived page text is retained and clearly marked as recoverable search data; opening the source returns a recoverable missing-source error and new Evidence is blocked until the original is restored. Archived documents retain read and search access but cannot create new Evidence until restored. The system does not interpret schemes, molecular structure images, or complex tables, and it does not use a language model to invent or rewrite source evidence.
 
 ## Reaction Data Boundary
 
@@ -46,6 +75,8 @@ Literature or experiment -> Evidence Ledger record -> Reaction record -> Compone
 ```
 
 CSV export flattens those normalized tables for feature engineering. The planned `packages/chemistry` stage will validate and canonicalize structures and derive descriptors or fingerprints before an ML training service consumes the data. No RDKit process or predictive model is connected in V1.
+
+The current development sequence is deliberately Chemistry-first at the product level: Research Program Management -> program-shared literature and Evidence -> landscape/opportunity backlog -> project relations and knowledge return -> Chemistry Encoding -> ML, semantic retrieval, and Agent. The first four stages establish the research context and provenance needed for a chemistry paper; later domain and AI capabilities build on that context instead of replacing it.
 
 ## Growth Decisions
 
