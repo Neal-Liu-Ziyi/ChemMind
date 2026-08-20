@@ -46,9 +46,7 @@ import {
 import {
   getLatestLiteratureStorageMaintenance,
   getLiteratureStorageRoot,
-  getProjectLiteratureStoragePaths,
-  reconcileLiteratureStorage,
-  removeLiteratureFiles
+  reconcileLiteratureStorage
 } from "./literature-service.mjs";
 
 const runFile = promisify(execFile);
@@ -162,11 +160,7 @@ export async function restoreResearchProject(projectId) {
 
 export async function permanentlyDeleteResearchProject(projectId, payload) {
   const { confirmationName } = validateProjectDeletionInput(payload);
-  const literaturePaths = await getProjectLiteratureStoragePaths(projectId);
-  const result = await deleteProject(projectId, confirmationName);
-  const cleanup = await removeLiteratureFiles(literaturePaths);
-  await reconcileLiteratureStorage({ trigger: "project-deletion", carriedCleanup: cleanup });
-  return result;
+  return deleteProject(projectId, confirmationName);
 }
 
 export async function addProjectEvidence(projectId, payload) {

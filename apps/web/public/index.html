@@ -295,7 +295,7 @@
             <div>
               <p class="eyebrow">Local source-grounded retrieval</p>
               <h2>Literature Library</h2>
-              <p>Upload text-based PDFs, search extracted page text, and confirm source passages before they enter the Evidence Ledger.</p>
+              <p>Reuse one Program-level PDF across related Projects while keeping each Project's Evidence and provenance separate.</p>
             </div>
             <div class="literature-heading-actions">
               <span class="retrieval-mode">Keyword search only</span>
@@ -305,15 +305,16 @@
 
           <div class="literature-summary" aria-label="Literature processing totals">
             <span><small>Documents</small><strong id="literatureTotal">0</strong></span>
+            <span><small>In this Project</small><strong id="literatureLinked">0</strong></span>
             <span><small>Searchable</small><strong id="literatureReady">0</strong></span>
             <span><small>OCR required</small><strong id="literatureOcr">0</strong></span>
             <span><small>Failed</small><strong id="literatureFailed">0</strong></span>
           </div>
 
           <div class="literature-workspace">
-            <aside class="literature-library-panel" aria-label="Project literature documents">
+            <aside class="literature-library-panel" aria-label="Program literature documents">
               <div class="literature-panel-heading">
-                <div><span class="panel-kicker">PROJECT LIBRARY</span><h3>Documents</h3></div>
+                <div><span class="panel-kicker">PROGRAM LIBRARY</span><h3>Documents</h3></div>
                 <span id="literatureDocumentCount">0 files</span>
               </div>
               <div id="literatureLifecycleFilters" class="literature-lifecycle-filters" role="group" aria-label="Filter literature documents">
@@ -326,7 +327,7 @@
             <section class="literature-review-panel" aria-label="Selected literature document">
               <div id="literatureReviewEmpty" class="literature-review-empty">
                 <strong>No document selected</strong>
-                <span>Choose a searchable PDF from the project library.</span>
+                <span>Choose a searchable PDF from the active Program library.</span>
               </div>
               <div id="literatureReview" hidden>
                 <div class="literature-review-header">
@@ -337,7 +338,9 @@
                   </div>
                   <div class="literature-review-actions">
                     <button id="openLiteraturePdfButton" class="secondary-button" type="button">Open PDF</button>
-                    <button id="archiveLiteratureButton" class="secondary-button" type="button">Archive</button>
+                    <button id="linkLiteratureButton" class="primary-button" type="button">Use in Project</button>
+                    <button id="unlinkLiteratureButton" class="secondary-button" type="button">Remove from Project</button>
+                    <button id="archiveLiteratureButton" class="secondary-button" type="button">Archive for Program</button>
                     <button id="restoreLiteratureButton" class="secondary-button" type="button" hidden>Restore</button>
                     <button id="deleteLiteratureButton" class="literature-delete-button" type="button">Delete PDF</button>
                   </div>
@@ -523,7 +526,7 @@
         </section>
 
         <footer class="footer">
-          <span>Auto R Prototype | Schema v0.5</span>
+          <span>Auto R Prototype | Schema v0.6</span>
           <span>Project-backed local research</span>
         </footer>
       </main>
@@ -909,7 +912,7 @@
         <button class="dialog-close" type="button" data-close-dialog="literatureUploadDialog" aria-label="Close">x</button>
         <p class="eyebrow">Local literature ingestion</p>
         <h2>Upload Literature PDF</h2>
-        <p class="dialog-description">Text-based PDFs up to 25 MB are stored locally. Scanned files are preserved and marked OCR required.</p>
+        <p class="dialog-description">The PDF is stored once in the active Program and linked to the current Project. Existing Program files are reused by SHA-256 instead of copied.</p>
 
         <div class="form-grid">
           <label class="field-label form-span-2 literature-file-field">
@@ -1095,8 +1098,8 @@
       <form id="archiveLiteratureForm">
         <button class="dialog-close" type="button" data-close-dialog="archiveLiteratureDialog" aria-label="Close">x</button>
         <p class="eyebrow">Preserve source provenance</p>
-        <h2>Archive Literature Document</h2>
-        <p class="dialog-description">The PDF will move out of the active library. Its file, extracted pages, searches, and existing Evidence links remain available.</p>
+        <h2>Archive Program Document</h2>
+        <p class="dialog-description">The PDF will move out of the active Program library for every related Project. Its file, extracted pages, searches, and existing Evidence links remain available.</p>
         <div class="literature-lifecycle-warning">
           <strong id="archiveLiteratureTitle"></strong>
           <span id="archiveLiteratureReferences"></span>
@@ -1104,7 +1107,7 @@
         <input id="archiveLiteratureId" type="hidden" />
         <div class="dialog-actions">
           <button class="ghost-button" type="button" data-close-dialog="archiveLiteratureDialog">Cancel</button>
-          <button id="confirmArchiveLiteratureButton" class="primary-button" type="submit">Archive Document</button>
+          <button id="confirmArchiveLiteratureButton" class="primary-button" type="submit">Archive for Program</button>
         </div>
       </form>
     </dialog>
@@ -1114,7 +1117,7 @@
         <button class="dialog-close" type="button" data-close-dialog="deleteLiteratureDialog" aria-label="Close">x</button>
         <p class="eyebrow destructive-eyebrow">Permanent deletion</p>
         <h2>Delete Unreferenced PDF</h2>
-        <p class="dialog-description">This removes the original PDF, extracted pages, and search index. The action cannot be undone.</p>
+        <p class="dialog-description">This is available only after every Project link has been removed and no Evidence depends on the source. It removes the original PDF, extracted pages, and search index.</p>
         <div class="delete-project-warning">
           <strong id="deleteLiteratureTitle"></strong>
           <p id="deleteLiteratureFilename"></p>
@@ -1161,7 +1164,7 @@
           <dl>
             <div><dt>Evidence</dt><dd id="deleteEvidenceCount">0</dd></div>
             <div><dt>Hypotheses</dt><dd id="deleteHypothesisCount">0</dd></div>
-            <div><dt>Literature</dt><dd id="deleteLiteratureCount">0</dd></div>
+            <div><dt>Literature links</dt><dd id="deleteLiteratureCount">0</dd></div>
             <div><dt>Reactions</dt><dd id="deleteReactionCount">0</dd></div>
             <div><dt>Experiments</dt><dd id="deleteExperimentCount">0</dd></div>
             <div><dt>Audit events</dt><dd id="deleteAuditCount">0</dd></div>

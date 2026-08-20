@@ -37,9 +37,11 @@ import {
   getProjectLiteratureFile,
   getProjectLiteraturePage,
   ingestLiteratureDocument,
+  linkProgramLiteratureToProject,
   permanentlyDeleteProjectLiteratureDocument,
   restoreProjectLiteratureDocument,
-  searchProjectLiterature
+  searchProjectLiterature,
+  unlinkProgramLiteratureFromProject
 } from "../services/literature-service.mjs";
 
 function json(res, status, value) {
@@ -288,6 +290,30 @@ export async function handleApiRequest(req, res, url) {
           decodeURIComponent(literatureEvidenceMatch[1]),
           decodeURIComponent(literatureEvidenceMatch[2]),
           await readBody(req)
+        )
+      );
+    }
+
+    const literatureLinkMatch = pathname.match(
+      /^\/api\/projects\/([^/]+)\/literature\/([^/]+)\/link$/
+    );
+    if (req.method === "POST" && literatureLinkMatch) {
+      return json(
+        res,
+        200,
+        await linkProgramLiteratureToProject(
+          decodeURIComponent(literatureLinkMatch[1]),
+          decodeURIComponent(literatureLinkMatch[2])
+        )
+      );
+    }
+    if (req.method === "DELETE" && literatureLinkMatch) {
+      return json(
+        res,
+        200,
+        await unlinkProgramLiteratureFromProject(
+          decodeURIComponent(literatureLinkMatch[1]),
+          decodeURIComponent(literatureLinkMatch[2])
         )
       );
     }

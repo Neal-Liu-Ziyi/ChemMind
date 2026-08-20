@@ -8,7 +8,8 @@ const iso = (value) => value ? new Date(value).toISOString() : null;
 function mapDocument(row) {
   return {
     id: row.id,
-    projectId: row.project_id,
+    programId: row.program_id,
+    uploadedByProjectId: row.uploaded_by_project_id,
     title: row.title,
     doi: row.doi,
     originalFilename: row.original_filename,
@@ -25,6 +26,9 @@ function mapDocument(row) {
     archivedAt: iso(row.archived_at),
     archivedBy: row.archived_by,
     evidenceReferenceCount: Number(row.evidence_reference_count || 0),
+    projectEvidenceReferenceCount: Number(row.project_evidence_reference_count || 0),
+    linkedProjectCount: Number(row.linked_project_count || 0),
+    linkedToProject: Boolean(row.linked_to_project),
     uploadedAt: iso(row.uploaded_at),
     parsedAt: iso(row.parsed_at),
     createdBy: row.created_by
@@ -34,7 +38,8 @@ function mapDocument(row) {
 function mapPage(row) {
   return {
     id: row.id,
-    projectId: row.project_id,
+    programId: row.program_id,
+    uploadedByProjectId: row.uploaded_by_project_id,
     documentId: row.document_id,
     pageNumber: Number(row.page_number),
     printedPageLabel: row.printed_page_label,
@@ -46,7 +51,14 @@ function mapPage(row) {
 }
 
 async function lockWritableProject(client, projectId) {
-  const result = await client.query("SELECT * FROM projects WHERE id = $1 FOR UPDATE", [projectId]);
+  const result = await client.query(
+    `SELECT project.*, program.status AS program_status
+     FROM projects project
+     JOIN research_programs program ON program.id = project.program_id
+     WHERE project.id = $1
+     FOR UPDATE OF project`,
+    [projectId]
+  );
   if (!result.rowCount) throw new Error("Research project not found");
   const project = result.rows[0];
   if (project.id === PUBLIC_PROJECT_ID) {
@@ -55,8 +67,36 @@ async function lockWritableProject(client, projectId) {
   if (project.status !== "active") {
     throw new Error("Archived projects are read-only. Restore the project before uploading literature.");
   }
+  if (project.program_status !== "active") {
+    throw new Error("Archived research programs are read-only. Restore the program before changing literature.");
+  }
   return project;
 }
+
+async function getProject(client, projectId) {
+  const result = await client.query("SELECT * FROM projects WHERE id = $1", [projectId]);
+  if (!result.rowCount) throw new Error("Research project not found");
+  return result.rows[0];
+}
+
+const documentSelect = `
+  SELECT d.*,
+    EXISTS (
+      SELECT 1 FROM project_literature_links current_link
+      WHERE current_link.project_id = $1 AND current_link.document_id = d.id
+    ) AS linked_to_project,
+    (SELECT COUNT(*)::integer
+     FROM project_literature_links link
+     WHERE link.document_id = d.id) AS linked_project_count,
+    (SELECT COUNT(*)::integer
+     FROM literature_evidence_spans span
+     WHERE span.document_id = d.id) AS evidence_reference_count,
+    (SELECT COUNT(*)::integer
+     FROM literature_evidence_spans span
+     WHERE span.project_id = $1 AND span.document_id = d.id) AS project_evidence_reference_count
+  FROM literature_documents d
+  JOIN projects current_project ON current_project.id = $1
+  WHERE d.program_id = current_project.program_id`;
 
 async function insertAuditEvent(client, projectId, item) {
   await client.query(
@@ -82,26 +122,20 @@ async function insertAuditEvent(client, projectId, item) {
 
 export async function listLiteratureDocuments(projectId) {
   const result = await query(
-    `SELECT d.*,
-       (SELECT COUNT(*)::integer
-        FROM literature_evidence_spans span
-        WHERE span.project_id = d.project_id AND span.document_id = d.id) AS evidence_reference_count
-     FROM literature_documents d
-     WHERE d.project_id = $1
+    `${documentSelect}
      ORDER BY d.uploaded_at DESC, d.id DESC`,
     [projectId]
   );
+  if (!result.rowCount) {
+    const project = await query("SELECT 1 FROM projects WHERE id = $1", [projectId]);
+    if (!project.rowCount) throw new Error("Research project not found");
+  }
   return result.rows.map(mapDocument);
 }
 
 export async function getLiteratureDocument(projectId, documentId) {
   const result = await query(
-    `SELECT d.*,
-       (SELECT COUNT(*)::integer
-        FROM literature_evidence_spans span
-        WHERE span.project_id = d.project_id AND span.document_id = d.id) AS evidence_reference_count
-     FROM literature_documents d
-     WHERE d.project_id = $1 AND d.id = $2`,
+    `${documentSelect} AND d.id = $2`,
     [projectId, documentId]
   );
   if (!result.rowCount) throw new Error("Literature document not found");
@@ -110,8 +144,11 @@ export async function getLiteratureDocument(projectId, documentId) {
 
 export async function getLiteraturePage(projectId, documentId, pageNumber) {
   const result = await query(
-    `SELECT * FROM literature_pages
-     WHERE project_id = $1 AND document_id = $2 AND page_number = $3`,
+    `SELECT page.*
+     FROM literature_pages page
+     JOIN literature_documents document ON document.id = page.document_id
+     JOIN projects project ON project.id = $1 AND project.program_id = document.program_id
+     WHERE page.document_id = $2 AND page.page_number = $3`,
     [projectId, documentId, pageNumber]
   );
   if (!result.rowCount) throw new Error("Literature page not found");
@@ -119,22 +156,45 @@ export async function getLiteraturePage(projectId, documentId, pageNumber) {
 }
 
 export async function reserveLiteratureDocument(projectId, input) {
-  await withTransaction(async (client) => {
+  const reservation = await withTransaction(async (client) => {
     const project = await lockWritableProject(client, projectId);
     const duplicate = await client.query(
-      "SELECT id FROM literature_documents WHERE project_id = $1 AND sha256 = $2",
-      [projectId, input.sha256]
+      "SELECT * FROM literature_documents WHERE program_id = $1 AND sha256 = $2 FOR UPDATE",
+      [project.program_id, input.sha256]
     );
     if (duplicate.rowCount) {
-      throw new Error(`This PDF is already in the project as ${duplicate.rows[0].id}`);
+      const linked = await client.query(
+        `INSERT INTO project_literature_links (
+          program_id, project_id, document_id, linked_by, is_origin
+        ) VALUES ($1, $2, $3, 'researcher', FALSE)
+        ON CONFLICT (project_id, document_id) DO NOTHING
+        RETURNING document_id`,
+        [project.program_id, projectId, duplicate.rows[0].id]
+      );
+      if (linked.rowCount) {
+        await insertAuditEvent(client, projectId, {
+          id: makeId("EVT"),
+          cycle: project.cycle,
+          timestamp: new Date(),
+          type: "literature-linked",
+          title: "Program literature linked to project",
+          detail: `${duplicate.rows[0].title} was already stored in the Program and is now available as a source for this Project.`,
+          entityType: "literature-document",
+          entityId: duplicate.rows[0].id,
+          payload: { programId: project.program_id, reusedStoredFile: true }
+        });
+        await client.query("UPDATE projects SET updated_at = NOW() WHERE id = $1", [projectId]);
+      }
+      return { documentId: duplicate.rows[0].id, reused: true, linked: Boolean(linked.rowCount) };
     }
     await client.query(
       `INSERT INTO literature_documents (
-        id, project_id, title, doi, original_filename, storage_path,
+        id, program_id, uploaded_by_project_id, title, doi, original_filename, storage_path,
         sha256, file_size, mime_type, status, created_by
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'application/pdf', 'processing', 'researcher')`,
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'application/pdf', 'processing', 'researcher')`,
       [
         input.id,
+        project.program_id,
         projectId,
         input.title,
         input.doi,
@@ -143,6 +203,12 @@ export async function reserveLiteratureDocument(projectId, input) {
         input.sha256,
         input.fileSize
       ]
+    );
+    await client.query(
+      `INSERT INTO project_literature_links (
+        program_id, project_id, document_id, linked_by, is_origin
+      ) VALUES ($1, $2, $3, 'researcher', TRUE)`,
+      [project.program_id, projectId, input.id]
     );
     await insertAuditEvent(client, projectId, {
       id: makeId("EVT"),
@@ -154,23 +220,30 @@ export async function reserveLiteratureDocument(projectId, input) {
       entityType: "literature-document",
       entityId: input.id,
       payload: {
+        programId: project.program_id,
         originalFilename: input.originalFilename,
         sha256: input.sha256,
         fileSize: input.fileSize
       }
     });
     await client.query("UPDATE projects SET updated_at = NOW() WHERE id = $1", [projectId]);
+    return { documentId: input.id, reused: false, linked: true };
   });
-  return getLiteratureDocument(projectId, input.id);
+  return {
+    document: await getLiteratureDocument(projectId, reservation.documentId),
+    reused: reservation.reused,
+    linked: reservation.linked
+  };
 }
 
 export async function completeLiteratureParsing(projectId, documentId, input) {
   await withTransaction(async (client) => {
+    const project = await getProject(client, projectId);
     const documentResult = await client.query(
       `SELECT d.*, project.cycle
        FROM literature_documents d
-       JOIN projects project ON project.id = d.project_id
-       WHERE d.project_id = $1 AND d.id = $2
+       JOIN projects project ON project.id = $1 AND project.program_id = d.program_id
+       WHERE d.id = $2
        FOR UPDATE OF d`,
       [projectId, documentId]
     );
@@ -181,11 +254,12 @@ export async function completeLiteratureParsing(projectId, documentId, input) {
     for (const page of input.pages) {
       await client.query(
         `INSERT INTO literature_pages (
-          id, project_id, document_id, page_number, printed_page_label,
+          id, program_id, uploaded_by_project_id, document_id, page_number, printed_page_label,
           text_content, text_items, character_count
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)`,
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)`,
         [
           makeId("LPG"),
+          project.program_id,
           projectId,
           documentId,
           page.pageNumber,
@@ -200,9 +274,9 @@ export async function completeLiteratureParsing(projectId, documentId, input) {
       `UPDATE literature_documents
        SET status = $3, page_count = $4, extracted_page_count = $5,
            error_message = $6, parser_version = $7, parsed_at = NOW()
-       WHERE project_id = $1 AND id = $2`,
+       WHERE program_id = $1 AND id = $2`,
       [
-        projectId,
+        project.program_id,
         documentId,
         input.status,
         input.pageCount,
@@ -266,10 +340,11 @@ export async function searchLiteraturePages(projectId, documentId, search) {
       ts_rank_cd(p.search_vector, requested_query.query) AS rank
     FROM literature_pages p
     JOIN literature_documents d
-      ON d.project_id = p.project_id AND d.id = p.document_id
+      ON d.id = p.document_id
+    JOIN projects project
+      ON project.id = $1 AND project.program_id = d.program_id
     CROSS JOIN requested_query
-    WHERE p.project_id = $1
-      AND p.document_id = $2
+    WHERE p.document_id = $2
       AND d.status = 'ready'
       AND (
         p.search_vector @@ requested_query.query
@@ -301,11 +376,24 @@ export async function appendLiteratureEvidence(projectId, documentId, input) {
       `SELECT d.*, p.text_content, p.text_items
        FROM literature_documents d
        JOIN literature_pages p
-         ON p.project_id = d.project_id AND p.document_id = d.id
-       WHERE d.project_id = $1 AND d.id = $2 AND p.page_number = $3`,
-      [projectId, documentId, input.pageNumber]
+         ON p.document_id = d.id
+       JOIN project_literature_links link
+         ON link.program_id = d.program_id
+        AND link.project_id = $1
+        AND link.document_id = d.id
+       WHERE d.program_id = $2 AND d.id = $3 AND p.page_number = $4`,
+      [projectId, project.program_id, documentId, input.pageNumber]
     );
-    if (!result.rowCount) throw new Error("Literature page not found");
+    if (!result.rowCount) {
+      const programDocument = await client.query(
+        "SELECT 1 FROM literature_documents WHERE program_id = $1 AND id = $2",
+        [project.program_id, documentId]
+      );
+      if (programDocument.rowCount) {
+        throw new Error("Link this Program document to the Project before creating Evidence");
+      }
+      throw new Error("Literature page not found");
+    }
     const source = result.rows[0];
     if (source.lifecycle_status !== "active") {
       throw new Error("Archived literature documents are read-only. Restore the document before creating Evidence.");
@@ -336,6 +424,7 @@ export async function appendLiteratureEvidence(projectId, documentId, input) {
         locatorLabel,
         input.evidenceBasis,
         JSON.stringify({
+          programId: project.program_id,
           documentId,
           documentSha256: source.sha256,
           pageNumber: input.pageNumber,
@@ -350,11 +439,12 @@ export async function appendLiteratureEvidence(projectId, documentId, input) {
     );
     await client.query(
       `INSERT INTO literature_evidence_spans (
-        id, project_id, document_id, page_number, evidence_id, quoted_text,
+        id, program_id, project_id, document_id, page_number, evidence_id, quoted_text,
         context_text, locator_label, bounding_boxes, created_by
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, '[]'::jsonb, 'researcher')`,
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, '[]'::jsonb, 'researcher')`,
       [
         makeId("LSP"),
+        project.program_id,
         projectId,
         documentId,
         input.pageNumber,
@@ -374,6 +464,7 @@ export async function appendLiteratureEvidence(projectId, documentId, input) {
       entityType: "evidence",
       entityId: evidenceId,
       payload: {
+        programId: project.program_id,
         documentId,
         pageNumber: input.pageNumber,
         evidenceBasis: input.evidenceBasis,
@@ -387,7 +478,10 @@ export async function appendLiteratureEvidence(projectId, documentId, input) {
 
 export async function literatureStoragePaths(projectId) {
   const result = await query(
-    "SELECT storage_path FROM literature_documents WHERE project_id = $1",
+    `SELECT document.storage_path
+     FROM project_literature_links link
+     JOIN literature_documents document ON document.id = link.document_id
+     WHERE link.project_id = $1`,
     [projectId]
   );
   return result.rows.map((row) => row.storage_path);
@@ -404,8 +498,8 @@ async function changeLiteratureLifecycle(projectId, documentId, nextStatus) {
   await withTransaction(async (client) => {
     const project = await lockWritableProject(client, projectId);
     const result = await client.query(
-      "SELECT * FROM literature_documents WHERE project_id = $1 AND id = $2 FOR UPDATE",
-      [projectId, documentId]
+      "SELECT * FROM literature_documents WHERE program_id = $1 AND id = $2 FOR UPDATE",
+      [project.program_id, documentId]
     );
     if (!result.rowCount) throw new Error("Literature document not found");
     const document = result.rows[0];
@@ -418,8 +512,8 @@ async function changeLiteratureLifecycle(projectId, documentId, nextStatus) {
     await client.query(
       `UPDATE literature_documents
        SET lifecycle_status = $3, archived_at = $4, archived_by = $5
-       WHERE project_id = $1 AND id = $2`,
-      [projectId, documentId, nextStatus, archived ? timestamp : null, archived ? "researcher" : null]
+       WHERE program_id = $1 AND id = $2`,
+      [project.program_id, documentId, nextStatus, archived ? timestamp : null, archived ? "researcher" : null]
     );
     await insertAuditEvent(client, projectId, {
       id: makeId("EVT"),
@@ -432,7 +526,11 @@ async function changeLiteratureLifecycle(projectId, documentId, nextStatus) {
         : `${document.title} returned to the active literature library.`,
       entityType: "literature-document",
       entityId: documentId,
-      payload: { previousStatus: document.lifecycle_status, lifecycleStatus: nextStatus }
+      payload: {
+        programId: project.program_id,
+        previousStatus: document.lifecycle_status,
+        lifecycleStatus: nextStatus
+      }
     });
     await client.query("UPDATE projects SET updated_at = NOW() WHERE id = $1", [projectId]);
   });
@@ -447,19 +545,98 @@ export async function restoreLiteratureDocument(projectId, documentId) {
   return changeLiteratureLifecycle(projectId, documentId, "active");
 }
 
+export async function linkLiteratureDocument(projectId, documentId) {
+  await withTransaction(async (client) => {
+    const project = await lockWritableProject(client, projectId);
+    const documentResult = await client.query(
+      "SELECT * FROM literature_documents WHERE program_id = $1 AND id = $2 FOR UPDATE",
+      [project.program_id, documentId]
+    );
+    if (!documentResult.rowCount) throw new Error("Literature document not found");
+    const document = documentResult.rows[0];
+    if (document.lifecycle_status !== "active") {
+      throw new Error("Restore the Program document before linking it to a Project");
+    }
+    const linked = await client.query(
+      `INSERT INTO project_literature_links (
+        program_id, project_id, document_id, linked_by, is_origin
+      ) VALUES ($1, $2, $3, 'researcher', FALSE)
+      ON CONFLICT (project_id, document_id) DO NOTHING
+      RETURNING document_id`,
+      [project.program_id, projectId, documentId]
+    );
+    if (!linked.rowCount) throw new Error("This Program document is already linked to the Project");
+    await insertAuditEvent(client, projectId, {
+      id: makeId("EVT"),
+      cycle: project.cycle,
+      timestamp: new Date(),
+      type: "literature-linked",
+      title: "Program literature linked to project",
+      detail: `${document.title} can now be used to create Evidence in this Project.`,
+      entityType: "literature-document",
+      entityId: documentId,
+      payload: { programId: project.program_id }
+    });
+    await client.query("UPDATE projects SET updated_at = NOW() WHERE id = $1", [projectId]);
+  });
+  return getLiteratureDocument(projectId, documentId);
+}
+
+export async function unlinkLiteratureDocument(projectId, documentId) {
+  await withTransaction(async (client) => {
+    const project = await lockWritableProject(client, projectId);
+    const result = await client.query(
+      `SELECT document.*,
+        (SELECT COUNT(*)::integer
+         FROM literature_evidence_spans span
+         WHERE span.project_id = $1 AND span.document_id = document.id) AS project_evidence_reference_count
+       FROM literature_documents document
+       JOIN project_literature_links link
+         ON link.project_id = $1 AND link.document_id = document.id
+       WHERE document.program_id = $2 AND document.id = $3
+       FOR UPDATE OF document`,
+      [projectId, project.program_id, documentId]
+    );
+    if (!result.rowCount) throw new Error("This Program document is not linked to the Project");
+    const document = result.rows[0];
+    if (Number(document.project_evidence_reference_count) > 0) {
+      throw new Error("This Project has Evidence that depends on the PDF. Keep the Project link so its source remains traceable.");
+    }
+    await client.query(
+      "DELETE FROM project_literature_links WHERE project_id = $1 AND document_id = $2",
+      [projectId, documentId]
+    );
+    await insertAuditEvent(client, projectId, {
+      id: makeId("EVT"),
+      cycle: project.cycle,
+      timestamp: new Date(),
+      type: "literature-unlinked",
+      title: "Program literature removed from project",
+      detail: `${document.title} remains in the Program library but is no longer a source for this Project.`,
+      entityType: "literature-document",
+      entityId: documentId,
+      payload: { programId: project.program_id }
+    });
+    await client.query("UPDATE projects SET updated_at = NOW() WHERE id = $1", [projectId]);
+  });
+  return getLiteratureDocument(projectId, documentId);
+}
+
 export async function deleteLiteratureDocument(projectId, documentId, confirmationTitle) {
   return withTransaction(async (client) => {
     const project = await lockWritableProject(client, projectId);
     const result = await client.query(
       `SELECT d.*,
         (SELECT COUNT(*)::integer FROM literature_pages page
-         WHERE page.project_id = d.project_id AND page.document_id = d.id) AS page_count_to_delete,
+         WHERE page.document_id = d.id) AS page_count_to_delete,
         (SELECT COUNT(*)::integer FROM literature_evidence_spans span
-         WHERE span.project_id = d.project_id AND span.document_id = d.id) AS evidence_reference_count
+         WHERE span.document_id = d.id) AS evidence_reference_count,
+        (SELECT COUNT(*)::integer FROM project_literature_links link
+         WHERE link.document_id = d.id) AS linked_project_count
        FROM literature_documents d
-       WHERE d.project_id = $1 AND d.id = $2
+       WHERE d.program_id = $1 AND d.id = $2
        FOR UPDATE OF d`,
-      [projectId, documentId]
+      [project.program_id, documentId]
     );
     if (!result.rowCount) throw new Error("Literature document not found");
     const document = result.rows[0];
@@ -469,11 +646,14 @@ export async function deleteLiteratureDocument(projectId, documentId, confirmati
     if (Number(document.evidence_reference_count) > 0) {
       throw new Error("This literature document is referenced by Evidence and cannot be permanently deleted. Archive it instead.");
     }
+    if (Number(document.linked_project_count) > 0) {
+      throw new Error("This Program document is still linked to one or more Projects. Remove every Project link before permanently deleting it.");
+    }
 
     await client.query("SELECT set_config('auto_r.allow_ledger_reset', 'on', TRUE)");
     await client.query(
-      "DELETE FROM literature_documents WHERE project_id = $1 AND id = $2",
-      [projectId, documentId]
+      "DELETE FROM literature_documents WHERE program_id = $1 AND id = $2",
+      [project.program_id, documentId]
     );
     const timestamp = new Date();
     await insertAuditEvent(client, projectId, {
@@ -486,6 +666,7 @@ export async function deleteLiteratureDocument(projectId, documentId, confirmati
       entityType: "literature-document",
       entityId: documentId,
       payload: {
+        programId: project.program_id,
         title: document.title,
         originalFilename: document.original_filename,
         sha256: document.sha256,

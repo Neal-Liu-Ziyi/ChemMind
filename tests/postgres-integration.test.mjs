@@ -24,10 +24,33 @@ const serviceUrl = new URL(
   "../apps/api/src/services/research-service.mjs",
   import.meta.url
 ).href;
+const routesUrl = new URL(
+  "../apps/api/src/routes/research-routes.mjs",
+  import.meta.url
+).href;
 const literatureServiceUrl = new URL(
   "../apps/api/src/services/literature-service.mjs",
   import.meta.url
 ).href;
+
+async function callApiRoute(handleApiRequest, method, pathname) {
+  let statusCode = null;
+  let body = "";
+  const response = {
+    writeHead(status) {
+      statusCode = status;
+    },
+    end(value = "") {
+      body = String(value);
+    }
+  };
+  await handleApiRequest(
+    { method, headers: {} },
+    response,
+    new URL(pathname, "http://localhost")
+  );
+  return { statusCode, body: body ? JSON.parse(body) : null };
+}
 
 function createTextPdf(text) {
   const lines = [];
@@ -282,6 +305,123 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   );
   assert.equal(literatureDocument.status, "ready", literatureDocument.errorMessage);
   assert.equal(literatureDocument.pageCount, 1);
+  assert.equal(literatureDocument.programId, created.project.programId);
+  assert.equal(literatureDocument.linkedToProject, true);
+  assert.equal(literatureDocument.linkedProjectCount, 1);
+  const sharingProject = await repository.createProject({
+    programId: created.project.programId,
+    name: "Shared literature consumer",
+    objective: "Verify Program literature can be reused without copying the PDF.",
+    constraints: ["Keep project Evidence separate"],
+    successCriteria: ["One Program PDF is visible in both projects"],
+    budgetNotes: "Test database only",
+    safetyConstraints: ["No wet-lab execution"],
+    stopConditions: ["Cross-project provenance is confirmed"]
+  });
+  const availableToSharingProject = await literatureService.getProjectLiterature(
+    sharingProject.project.id
+  );
+  assert.equal(availableToSharingProject.documents.length, 1);
+  assert.equal(availableToSharingProject.documents[0].id, literatureDocument.id);
+  assert.equal(availableToSharingProject.documents[0].linkedToProject, false);
+  const sharingSearch = await literatureService.searchProjectLiterature(
+    sharingProject.project.id,
+    literatureDocument.id,
+    "palladium catalyst"
+  );
+  assert.equal(sharingSearch.results.length, 1);
+  await assert.rejects(
+    literatureService.createProjectLiteratureEvidence(
+      sharingProject.project.id,
+      literatureDocument.id,
+      {
+        pageNumber: 1,
+        quote: sharingSearch.results[0].quote,
+        contextText: sharingSearch.results[0].context,
+        locatorLabel: "DOI 10.1000/auto-r-test | PDF p.1",
+        title: "Unlinked shared source attempt",
+        summary: "A Program source must be linked before it becomes Project Evidence.",
+        evidenceBasis: "reported",
+        confidence: 0.8,
+        observedAt: "2026-08-20T00:00:00.000Z",
+        availableToSystemAt: "2026-08-20T00:02:00.000Z"
+      }
+    ),
+    /Link this Program document/
+  );
+  const linkedSharedDocument = await literatureService.linkProgramLiteratureToProject(
+    sharingProject.project.id,
+    literatureDocument.id
+  );
+  assert.equal(linkedSharedDocument.document.linkedToProject, true);
+  assert.equal(linkedSharedDocument.document.linkedProjectCount, 2);
+  const reusedDocument = await literatureService.ingestLiteratureDocument(
+    sharingProject.project.id,
+    {
+      title: "Duplicate Program source",
+      doi: "",
+      originalFilename: "duplicate-program-source.pdf"
+    },
+    pdfBytes
+  );
+  assert.equal(reusedDocument.id, literatureDocument.id);
+  assert.equal(reusedDocument.reusedFromProgram, true);
+  const sharingEvidenceState = await literatureService.createProjectLiteratureEvidence(
+    sharingProject.project.id,
+    literatureDocument.id,
+    {
+      pageNumber: 1,
+      quote: sharingSearch.results[0].quote,
+      contextText: sharingSearch.results[0].context,
+      locatorLabel: "DOI 10.1000/auto-r-test | PDF p.1",
+      title: "Shared palladium literature result",
+      summary: "This Project records its own Evidence from the shared Program PDF.",
+      evidenceBasis: "reported",
+      confidence: 0.83,
+      observedAt: "2026-08-20T00:00:00.000Z",
+      availableToSystemAt: "2026-08-20T00:02:30.000Z"
+    }
+  );
+  assert.equal(sharingEvidenceState.evidence.length, 1);
+  await assert.rejects(
+    literatureService.unlinkProgramLiteratureFromProject(
+      sharingProject.project.id,
+      literatureDocument.id
+    ),
+    /Evidence that depends on the PDF/
+  );
+  const routeProject = await repository.createProject({
+    programId: created.project.programId,
+    name: "Shared literature route verification",
+    objective: "Verify HTTP link and unlink routes for one Program PDF.",
+    constraints: ["Do not create Evidence"],
+    successCriteria: ["HTTP routes preserve one stored source"],
+    budgetNotes: "Test database only",
+    safetyConstraints: ["No wet-lab execution"],
+    stopConditions: ["Link round trip is confirmed"]
+  });
+  const { handleApiRequest } = await import(routesUrl);
+  const routeCollection = await callApiRoute(
+    handleApiRequest,
+    "GET",
+    `/api/projects/${routeProject.project.id}/literature`
+  );
+  assert.equal(routeCollection.statusCode, 200);
+  assert.equal(routeCollection.body.documents[0].linkedToProject, false);
+  const routeLinked = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/projects/${routeProject.project.id}/literature/${literatureDocument.id}/link`
+  );
+  assert.equal(routeLinked.statusCode, 200);
+  assert.equal(routeLinked.body.document.linkedToProject, true);
+  const routeUnlinked = await callApiRoute(
+    handleApiRequest,
+    "DELETE",
+    `/api/projects/${routeProject.project.id}/literature/${literatureDocument.id}/link`
+  );
+  assert.equal(routeUnlinked.statusCode, 200);
+  assert.equal(routeUnlinked.body.document.linkedToProject, false);
   const orphanPath = path.join(testUploadsRoot, "literature", "aa", "LIT-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.pdf");
   await mkdir(path.dirname(orphanPath), { recursive: true });
   await writeFile(orphanPath, Buffer.from("orphan"));
@@ -317,7 +457,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     created.project.id,
     literatureDocument.id
   );
-  assert.equal(referencedDocument.document.evidenceReferenceCount, 1);
+  assert.equal(referencedDocument.document.evidenceReferenceCount, 2);
+  assert.equal(referencedDocument.document.projectEvidenceReferenceCount, 1);
+  assert.equal(referencedDocument.document.linkedProjectCount, 2);
   const referencedPath = path.resolve(testUploadsRoot, literatureDocument.storagePath);
   await unlink(referencedPath);
   const missingSourceDocument = await literatureService.getProjectLiteratureDocument(
@@ -399,12 +541,25 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     ),
     /confirmation does not match/
   );
-  const removedLiterature = await literatureService.permanentlyDeleteProjectLiteratureDocument(
+  await assert.rejects(
+    literatureService.permanentlyDeleteProjectLiteratureDocument(
+      created.project.id,
+      removableDocument.id,
+      { confirmationTitle: removableDocument.title }
+    ),
+    /still linked/
+  );
+  const unlinkedRemovable = await literatureService.unlinkProgramLiteratureFromProject(
+    created.project.id,
+    removableDocument.id
+  );
+  assert.equal(unlinkedRemovable.document.linkedToProject, false);
+  const permanentlyRemovedLiterature = await literatureService.permanentlyDeleteProjectLiteratureDocument(
     created.project.id,
     removableDocument.id,
     { confirmationTitle: removableDocument.title }
   );
-  assert.deepEqual(removedLiterature, {
+  assert.deepEqual(permanentlyRemovedLiterature, {
     deleted: true,
     documentId: removableDocument.id,
     title: removableDocument.title,
@@ -413,18 +568,17 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   });
   await assert.rejects(access(removablePath), (error) => error.code === "ENOENT");
   assert.equal((await literatureService.getProjectLiterature(created.project.id)).documents.length, 1);
-  await assert.rejects(
-    literatureService.ingestLiteratureDocument(
-      created.project.id,
-      {
-        title: "Duplicate source",
-        doi: "",
-        originalFilename: "duplicate.pdf"
-      },
-      pdfBytes
-    ),
-    /already in the project/
+  const duplicateInOriginProject = await literatureService.ingestLiteratureDocument(
+    created.project.id,
+    {
+      title: "Duplicate source",
+      doi: "",
+      originalFilename: "duplicate.pdf"
+    },
+    pdfBytes
   );
+  assert.equal(duplicateInOriginProject.id, literatureDocument.id);
+  assert.equal(duplicateInOriginProject.reusedFromProgram, true);
 
   const archived = await repository.archiveProject(created.project.id);
   assert.equal(archived.project.status, "archived");
@@ -515,7 +669,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     "SELECT id FROM literature_evidence_spans WHERE document_id = $1",
     [literatureDocument.id]
   );
-  assert.equal(spanResult.rowCount, 1);
+  assert.equal(spanResult.rowCount, 2);
   await assert.rejects(
     verifier.query("UPDATE literature_pages SET text_content = 'changed' WHERE document_id = $1", [literatureDocument.id]),
     /append-only/
@@ -554,6 +708,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       process.env.TEST_PROJECT_ID,
       { confirmationName: process.env.TEST_PROJECT_NAME }
     );
+    const sharedDocumentsAfterDeletion = await literatureService.getProjectLiterature(
+      process.env.TEST_SHARED_PROJECT_ID
+    );
     let deletedStateUnavailable = false;
     try {
       await repository.loadState(process.env.TEST_PROJECT_ID);
@@ -573,6 +730,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       literatureEvidenceReferenceCount: documents.documents[0].evidenceReferenceCount,
       literaturePageText: literaturePage.page.textContent,
       literatureSearchPages: literatureSearch.results.map((result) => result.pageNumber),
+      sharedDocumentCountAfterDeletion: sharedDocumentsAfterDeletion.documents.length,
+      sharedDocumentIdAfterDeletion: sharedDocumentsAfterDeletion.documents[0]?.id,
+      sharedEvidenceReferenceCountAfterDeletion: sharedDocumentsAfterDeletion.documents[0]?.evidenceReferenceCount,
       historyVersionCount: history.versions.length,
       evidenceLinkCount: history.evidenceLinks.length,
       auditTypes: state.events.map((event) => event.type),
@@ -591,6 +751,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       SERVICE_MODULE_URL: serviceUrl,
       TEST_PROJECT_ID: created.project.id,
       TEST_PROJECT_NAME: created.project.name,
+      TEST_SHARED_PROJECT_ID: sharingProject.project.id,
       TEST_HYPOTHESIS_ID: firstHypothesisId
     }
   });
@@ -604,13 +765,16 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.literatureTitle, "Durable literature source");
   assert.equal(persisted.literatureStatus, "ready");
   assert.equal(persisted.literatureLifecycleStatus, "active");
-  assert.equal(persisted.literatureEvidenceReferenceCount, 1);
+  assert.equal(persisted.literatureEvidenceReferenceCount, 2);
   assert.match(persisted.literaturePageText, /oxidative addition/);
   assert.deepEqual(
     persisted.literatureSearchPages,
     [1],
     `restart search missed persisted text: ${persisted.literaturePageText}`
   );
+  assert.equal(persisted.sharedDocumentCountAfterDeletion, 1);
+  assert.equal(persisted.sharedDocumentIdAfterDeletion, literatureDocument.id);
+  assert.equal(persisted.sharedEvidenceReferenceCountAfterDeletion, 1);
   assert.deepEqual(new Set(persisted.hypothesisTitles), new Set([
     "Electronic activation controls conversion",
     "Steric accessibility controls conversion"
@@ -637,7 +801,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.deletion.deleted, true);
   assert.deepEqual(persisted.deletion.deletedCounts, {
     evidence: 2,
-    auditEvents: 18,
+    auditEvents: 19,
     hypotheses: 2,
     reactions: 1,
     literatureDocuments: 1,

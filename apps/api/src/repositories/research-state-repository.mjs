@@ -450,7 +450,7 @@ export async function listProjects() {
       (SELECT COUNT(*)::integer FROM audit_events a WHERE a.project_id = p.id) AS audit_event_count,
       (SELECT COUNT(*)::integer FROM hypotheses h WHERE h.project_id = p.id) AS hypothesis_count,
       (SELECT COUNT(*)::integer FROM reaction_records r WHERE r.project_id = p.id) AS reaction_count,
-      (SELECT COUNT(*)::integer FROM literature_documents d WHERE d.project_id = p.id) AS literature_count,
+      (SELECT COUNT(*)::integer FROM project_literature_links link WHERE link.project_id = p.id) AS literature_count,
       COALESCE(jsonb_array_length(w.experiments), 0) AS experiment_count
     FROM projects p
     JOIN research_programs program ON program.id = p.program_id
@@ -474,8 +474,11 @@ export async function listPrograms() {
       program.*,
       COUNT(project.id)::integer AS project_count,
       COUNT(project.id) FILTER (WHERE project.status = 'active')::integer AS active_project_count,
-      COALESCE(SUM((SELECT COUNT(*) FROM literature_documents document WHERE document.project_id = project.id)), 0)::integer AS literature_count,
-      COALESCE(SUM((SELECT COUNT(*) FROM evidence_records evidence WHERE evidence.project_id = project.id)), 0)::integer AS evidence_count
+      (SELECT COUNT(*)::integer FROM literature_documents document WHERE document.program_id = program.id) AS literature_count,
+      (SELECT COUNT(*)::integer
+       FROM evidence_records evidence
+       JOIN projects evidence_project ON evidence_project.id = evidence.project_id
+       WHERE evidence_project.program_id = program.id) AS evidence_count
     FROM research_programs program
     LEFT JOIN projects project ON project.program_id = program.id
     GROUP BY program.id
@@ -521,8 +524,11 @@ async function getProgram(programId, client = null) {
       program.*,
       COUNT(project.id)::integer AS project_count,
       COUNT(project.id) FILTER (WHERE project.status = 'active')::integer AS active_project_count,
-      COALESCE(SUM((SELECT COUNT(*) FROM literature_documents document WHERE document.project_id = project.id)), 0)::integer AS literature_count,
-      COALESCE(SUM((SELECT COUNT(*) FROM evidence_records evidence WHERE evidence.project_id = project.id)), 0)::integer AS evidence_count
+      (SELECT COUNT(*)::integer FROM literature_documents document WHERE document.program_id = program.id) AS literature_count,
+      (SELECT COUNT(*)::integer
+       FROM evidence_records evidence
+       JOIN projects evidence_project ON evidence_project.id = evidence.project_id
+       WHERE evidence_project.program_id = program.id) AS evidence_count
      FROM research_programs program
      LEFT JOIN projects project ON project.program_id = program.id
      WHERE program.id = $1
@@ -611,6 +617,9 @@ export async function deleteProgram(programId, confirmationName) {
     }
     if (Number(program.project_count) > 0) {
       throw new Error("A research program with projects cannot be permanently deleted");
+    }
+    if (Number(program.literature_count) > 0) {
+      throw new Error("A research program with literature documents cannot be permanently deleted");
     }
     if (confirmationName !== program.name) {
       throw new Error("Research program name confirmation does not match");
@@ -1261,7 +1270,7 @@ export async function deleteProject(projectId, confirmationName) {
         (SELECT COUNT(*)::integer FROM audit_events a WHERE a.project_id = p.id) AS audit_event_count,
         (SELECT COUNT(*)::integer FROM hypotheses h WHERE h.project_id = p.id) AS hypothesis_count,
         (SELECT COUNT(*)::integer FROM reaction_records r WHERE r.project_id = p.id) AS reaction_count,
-        (SELECT COUNT(*)::integer FROM literature_documents d WHERE d.project_id = p.id) AS literature_count,
+        (SELECT COUNT(*)::integer FROM project_literature_links link WHERE link.project_id = p.id) AS literature_count,
         COALESCE(jsonb_array_length(w.experiments), 0) AS experiment_count
        FROM projects p
        LEFT JOIN research_workspaces w ON w.project_id = p.id

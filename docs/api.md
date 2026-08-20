@@ -24,11 +24,11 @@ The folder endpoint is local-macOS functionality. It does not accept arbitrary f
 - `POST /api/projects/:projectId/restore`: return an archived private project to active work.
 - `DELETE /api/projects/:projectId`: permanently delete an archived private project and its local records. The JSON body must contain the exact project name as `confirmationName`.
 
-The default `Chemistry Research` Program is protected. A Program with active Projects cannot be archived, and a Program with any Project cannot be permanently deleted. A Project inside an archived Program cannot be restored until its Program is restored.
+The default `Chemistry Research` Program is protected. A Program with active Projects cannot be archived, and a Program with any Project or Program-owned literature document cannot be permanently deleted. A Project inside an archived Program cannot be restored until its Program is restored.
 
 The public simulation sandbox cannot be archived or deleted. A private project must be archived before permanent deletion, and archived projects reject evidence and research-loop mutations.
 
-Projects belong to one research program. Program membership does not automatically copy Evidence between projects; the shared-library and explicit cross-project-reference behavior is the next delivery gate.
+Projects belong to one research Program. Program documents are visible across its Projects, but Evidence is never copied: each Project must link the source and create its own confirmed Evidence record.
 
 ## Evidence And Audit
 
@@ -55,24 +55,26 @@ A reaction requires `title`, `outcome`, `sourceEvidenceId`, `observedAt`, `avail
 
 Component roles are `reactant`, `product`, `reagent`, `catalyst`, `ligand`, `base`, `additive`, and `solvent`. SMILES strings are stored with `structureStatus: unvalidated`; this API does not claim chemical validation. The public simulation sandbox and archived projects reject reaction mutations.
 
-## Literature Ingestion
+## Program Shared Literature
 
-- `GET /api/projects/:projectId/literature`: list the project's PDF documents and parse states.
-- `POST /api/projects/:projectId/literature?title=...&doi=...&filename=...`: upload one PDF as the raw `application/pdf` request body.
+- `GET /api/projects/:projectId/literature`: list every PDF in the Project's Program, including `linkedToProject`, Project/global Evidence counts, and linked-Project count.
+- `POST /api/projects/:projectId/literature?title=...&doi=...&filename=...`: upload one PDF as the raw `application/pdf` request body. A matching Program SHA-256 reuses the stored document and links it to the Project.
 - `GET /api/projects/:projectId/literature/:documentId`: read document metadata and processing state.
 - `GET /api/projects/:projectId/literature/:documentId/file`: return the preserved original as `application/pdf`.
 - `GET /api/projects/:projectId/literature/:documentId/pages/:pageNumber`: read extracted text and text-item coordinates for one page.
 - `GET /api/projects/:projectId/literature/:documentId/search?q=...`: run page-scoped PostgreSQL lexical search.
 - `POST /api/projects/:projectId/literature/:documentId/evidence`: append a researcher-confirmed source passage to the Evidence Ledger.
-- `POST /api/projects/:projectId/literature/:documentId/archive`: make a document read-only while retaining its file, extracted pages, search access, and Evidence links.
-- `POST /api/projects/:projectId/literature/:documentId/restore`: return an archived document to active use.
-- `DELETE /api/projects/:projectId/literature/:documentId`: permanently delete an unreferenced document. The JSON body must contain the exact document title as `confirmationTitle`.
+- `POST /api/projects/:projectId/literature/:documentId/link`: link an active Program document to the current Project.
+- `DELETE /api/projects/:projectId/literature/:documentId/link`: remove the current Project link. The operation is blocked while that Project has Evidence from the source.
+- `POST /api/projects/:projectId/literature/:documentId/archive`: make a Program document read-only while retaining its file, extracted pages, search access, Project links, and Evidence links.
+- `POST /api/projects/:projectId/literature/:documentId/restore`: return an archived Program document to active use.
+- `DELETE /api/projects/:projectId/literature/:documentId`: permanently delete an unused Program document. The JSON body must contain the exact document title as `confirmationTitle`.
 
-Uploads must use a `.pdf` filename, contain a PDF header, and be no larger than 25 MB. SHA-256 detects duplicate files within one project. The original file is stored under ignored local runtime storage; PostgreSQL stores its identity, parser version, state, page text, and provenance. Parse state is `processing`, `ready`, `ocr-required`, or `failed`.
+Uploads must use a `.pdf` filename, contain a PDF header, and be no larger than 25 MB. SHA-256 detects duplicate files within one Program. The original file is stored under ignored local runtime storage; PostgreSQL stores its Program identity, parser version, state, page text, Project links, and provenance. Parse state is `processing`, `ready`, `ocr-required`, or `failed`.
 
 Search accepts 2 to 200 characters and matches extracted words or phrases. It is not semantic search or question answering. The API reports `fileAvailable` for each document. If the original PDF is missing, extracted page search remains available for recovery, but the source-file endpoint returns `410`, and new Literature Evidence is rejected until the PDF is restored. Evidence creation requires `pageNumber`, an exact `quote` from that extracted page, `title`, `summary`, `evidenceBasis`, `confidence`, `observedAt`, and `availableToSystemAt`. Literature-derived basis is limited to `reported` or `inferred`; `observed` is not valid for a quoted paper passage.
 
-Only active private projects can archive, restore, or permanently delete literature. Archived documents remain searchable and openable but reject Evidence creation. A document referenced by any Literature Evidence span cannot be permanently deleted; it must remain active or archived so existing Evidence provenance stays resolvable. Successful deletion removes the original local PDF and derived page records and appends a deletion audit event. The public simulation sandbox and archived projects reject all literature mutations. Scanned PDFs are preserved as `ocr-required`; OCR is not implemented in V1.
+All Projects in the same Program can read, open, and search the Program library. Evidence creation additionally requires an explicit Project link and an active Project, Program, and document. Each Project creates its own Evidence record even when the source PDF and page are shared. A document with any Project link or Literature Evidence span cannot be permanently deleted. Successful deletion removes the original local PDF and derived page records and appends a deletion audit event. Project deletion removes only that Project's links and records; it does not remove the Program-owned PDF. The public simulation sandbox and archived Projects reject mutations. Scanned PDFs are preserved as `ocr-required`; OCR is not implemented in V1.
 
 At startup and on demand, storage reconciliation compares the managed PDF layout with database references. It deletes only unreferenced managed PDFs, removes a shard directory only when empty, and stops before deletion if PostgreSQL is unavailable or any referenced PDF is missing. Unmanaged files are reported but never removed.
 

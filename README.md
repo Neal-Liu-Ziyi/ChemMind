@@ -46,13 +46,13 @@ Open `Programs` to create and manage Chemistry research directions. Open `Projec
 - The default `Chemistry Research` Program is protected and cannot be archived or deleted.
 - A custom Program can be archived only after every active Project in it has been archived. Archiving a Program never changes its Projects or research records.
 - Restore the Program before restoring one of its archived Projects.
-- Permanent Program deletion is available only when the Program is archived and contains zero Projects. Exact-name confirmation is required.
+- Permanent Program deletion is available only when the Program is archived and contains zero Projects and zero Program documents. Exact-name confirmation is required.
 
 - The public simulation sandbox is protected. It can be opened or reset, but not archived or deleted.
 - Active private projects can be archived. Archived projects remain visible in `Projects`, become read-only, and can be restored later.
 - Permanent deletion is available only for archived private projects. The confirmation dialog requires the exact project name and shows how many local records will be removed.
 
-Projects are organized under a Chemistry-first Research Program. The initial `Chemistry Research` Program is created by the database migration, and every new Project is explicitly assigned to the current active Program. Program-level shared literature and explicit cross-project Evidence references are the next delivery gate, so a Program currently provides context, ownership, totals, and lifecycle control without silently copying project data.
+Projects are organized under a Chemistry-first Research Program. The initial `Chemistry Research` Program is created by the database migration, and every new Project is explicitly assigned to the current active Program. PDFs are owned and deduplicated at Program scope; Projects link to those sources without copying bytes or Evidence records.
 
 ### Storage Maintenance
 
@@ -68,18 +68,19 @@ Open `Hypotheses` inside an active private project to create testable competing 
 - Candidate generation becomes available after the project has at least two non-retired competing hypotheses.
 - The public simulation sandbox remains read-only for hypothesis management, but its existing history can be inspected.
 
-## Literature Ingestion V1
+## Program Shared Literature V1
 
-Open `Literature` inside an active private project. Upload a text-based PDF up to 25 MB, then select the document and search for words or a phrase already present in its text.
+Open `Literature` inside an active private Project. The list contains every PDF in the active Program and labels each source as either used by the current Project or available from the Program.
 
-1. `Upload PDF` stores the original locally and records its SHA-256 identity in PostgreSQL.
+1. `Upload PDF` stores a distinct original once at Program scope and links it to the current Project. SHA-256 reuses an existing Program file instead of copying it.
 2. The server extracts page text with PDF.js and labels the document `Searchable`, `OCR Required`, or `Failed`.
 3. Search results show the extracted PDF page and nearby source context.
 4. `Open Page` renders the preserved PDF at that page number and highlights the current lexical search phrase using PDF.js text coordinates. Page navigation and zoom remain available; `Open in new tab` opens the unchanged original.
-5. `Create Evidence` asks the researcher to confirm the quotation, summary, basis, confidence, and availability time before appending it to the Evidence Ledger.
-6. `Active` and `Archived` separate working sources from retained history. An archived PDF remains searchable and openable, but cannot create new Evidence until it is restored.
+5. `Use in Project` creates an explicit source link. `Create Evidence` then appends a Project-owned Evidence record and a durable Program/PDF/page source span.
+6. `Remove from Project` removes only that Project link and is blocked when the Project already has Evidence from the source.
+7. `Active` and `Archived` are Program-wide source states. An archived PDF remains searchable and openable, but cannot create new Evidence until it is restored.
 
-The original PDF remains the source of truth. Page text and coordinates are derived records, while confirmed source spans and Evidence entries are append-only. Duplicate files in the same project are rejected by SHA-256. A PDF with no Evidence references can be permanently deleted after entering its exact title; deletion removes the original file and derived page records and writes an audit event. A referenced PDF is protected from deletion and can only be archived, preserving every Evidence source link. The public simulation sandbox and archived projects are read-only, and permanent project deletion also removes project-owned local PDF files.
+The original PDF remains the source of truth. Page text and coordinates are derived records, while confirmed source spans and Evidence entries are append-only. Permanent PDF deletion requires zero Project links, zero Evidence references, and exact-title confirmation. Deleting a Project removes its link and Project-owned Evidence but never deletes a Program PDF still used elsewhere. The public simulation sandbox, archived Projects, and archived Programs remain read-only mutation boundaries.
 
 Literature V1 uses lexical PostgreSQL search only. It has no OCR, embeddings, semantic search, RAG, GraphRAG, Agentic RAG, or language-model summarization. Scanned PDFs are preserved but marked `OCR Required`; complex tables, schemes, and molecular structure images are not interpreted reliably. If the original PDF is ever missing while extracted pages remain in PostgreSQL, the UI labels the source as missing: search results are retained for recovery, but Open Page and new Evidence are blocked until the PDF is restored or the stale unreferenced record is deleted and re-uploaded.
 
@@ -118,7 +119,7 @@ See `docs/architecture.md` for ownership boundaries and the current request flow
 - PostgreSQL now stores private projects, lifecycle status, append-only evidence, versioned hypotheses, structured reaction records, literature metadata and page text, evidence relationships, provenance timestamps, and audit events.
 - The current version does not call external models, literature services, chemistry tools, or laboratory instruments.
 - Unpublished data belongs in a private project, not in the public simulation sandbox.
-- The current implementation demonstrates evidence accumulation and within-project adaptation. Cross-project self-evolution has not yet been established.
+- The current implementation shares source identity across Projects but does not yet inherit hypotheses, datasets, or conclusions between Projects. Cross-project knowledge return belongs to a later roadmap stage.
 - The candidate generator is deterministic and requires at least two non-retired hypotheses; it is not an AI agent.
 
 ## Paper Evaluation Mapping

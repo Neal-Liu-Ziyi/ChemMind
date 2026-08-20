@@ -26,7 +26,7 @@ Browser -> apps/web -> apps/api/routes -> apps/api/services
 
 - `research_programs` stores Chemistry-first research directions that can contain multiple related projects.
 - `projects` stores project objectives and frozen research boundaries, and belongs to one active or archived research program.
-- Program ownership is explicit rather than inferred from folder names. This allows a future program library to be shared by related projects while keeping project-level approvals and provenance separate.
+- Program ownership is explicit rather than inferred from folder names. Related Projects share Program-owned PDF identity and extracted pages while keeping Project links, approvals, and Evidence separate.
 - Program archive and restore update lifecycle metadata and append `research_program_events`; neither action cascades to Projects. The default Chemistry Program is protected, active Projects block Program archive, and any Project blocks permanent Program deletion. Restoring a Project also requires its Program to be active.
 - `evidence_records` stores normalized evidence with source, basis, provenance, and three distinct timestamps.
 - `hypotheses` stores the current hypothesis snapshot used by the research loop.
@@ -34,15 +34,16 @@ Browser -> apps/web -> apps/api/routes -> apps/api/services
 - `hypothesis_evidence_links` stores append-only supporting and opposing relationships with researcher rationale.
 - `reaction_records` stores reaction-level outcomes, conditions, source Evidence relationships, and temporal provenance.
 - `reaction_components` stores normalized component roles, names, raw SMILES, quantities, and validation status.
-- `literature_documents` stores immutable file identity, project ownership, local storage path, parser version, processing state, and active or archived lifecycle state.
-- `literature_pages` stores append-only page text and compact text-item coordinates for lexical retrieval.
-- `literature_evidence_spans` links a confirmed quotation and PDF page to one append-only Evidence record.
+- `literature_documents` stores one Program-owned file identity, local storage path, parser version, processing state, and Program-wide active or archived lifecycle state.
+- `project_literature_links` records which Projects have adopted a Program document without copying the PDF or its extracted pages.
+- `literature_pages` stores Program-owned append-only page text and compact text-item coordinates for lexical retrieval.
+- `literature_evidence_spans` identifies the Program, Project, shared document, page, quotation, and one append-only Project Evidence record.
 - `audit_events` stores the append-only research replay.
-- `research_program_events` stores program lifecycle events such as creation and future archive/restore transitions.
+- `research_program_events` stores Program creation, archive, restore, and deletion-boundary lifecycle history.
 - `research_workspaces` temporarily retains a compatibility copy of hypotheses and stores candidates and experiments as JSONB while those later contracts are being designed.
 - Database triggers reject updates and deletes to evidence, hypothesis versions, evidence relationships, reaction records, reaction components, literature pages, literature Evidence spans, and audit rows. The only exception is an explicit project cascade deletion or public-sandbox reset transaction.
 
-Original PDF bytes remain in ignored `runtime/uploads/literature`; their identity, status, extracted pages, and provenance belong in PostgreSQL. Document archive and restore mutate only lifecycle metadata and append an audit event. Document deletion is allowed only when no `literature_evidence_spans` reference exists and the researcher confirms the exact title; the database record and derived pages are removed transactionally before the exact project-owned file is removed. Referenced sources remain resolvable even when archived. Permanent project deletion follows the same path-scoped file-cleanup boundary for every project document.
+Original PDF bytes remain in ignored `runtime/uploads/literature`; their Program identity, status, extracted pages, Project links, and provenance belong in PostgreSQL. Document archive and restore mutate only Program-level lifecycle metadata and append a Project audit event. Document deletion is allowed only when no Project link and no `literature_evidence_spans` reference exists and the researcher confirms the exact title. Permanent Project deletion cascades only its links and Project-owned records; the shared file remains while another Project or Evidence record depends on it.
 
 The storage maintenance job runs at API startup and can be triggered from Settings. It first loads every database-referenced literature path, then stops without deleting if PostgreSQL is unavailable or any referenced file is missing. When the reference set is complete, it removes only managed orphan PDFs under the expected shard layout and removes a shard directory only after it is empty. This makes cleanup automatic while preserving a fail-safe boundary around incomplete state and unrelated user files. Semantic retrieval, `pgvector`, GraphRAG, and agent orchestration are not implemented in this milestone.
 
@@ -54,14 +55,15 @@ The in-app PDF reviewer loads the unchanged original through the existing file e
 
 ## Literature Data Boundary
 
-Literature Ingestion V1 treats the original PDF as the source of truth and extracted text as derived, reproducible data:
+Program Shared Literature V1 treats the original PDF as the source of truth and extracted text as derived, reproducible data:
 
 ```text
 Original PDF + SHA-256
+  -> Program document + explicit Project links
   -> page text and coordinates
   -> lexical page result
   -> researcher confirmation
-  -> Evidence record + durable source span
+  -> Project Evidence record + Program/PDF/page source span
   -> protected source (active or archived, never document-deleted)
 ```
 

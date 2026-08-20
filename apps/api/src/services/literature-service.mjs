@@ -11,11 +11,13 @@ import {
   deleteLiteratureDocument,
   getLiteratureDocument,
   getLiteraturePage,
+  linkLiteratureDocument,
   listLiteratureDocuments,
   literatureStoragePaths,
   reserveLiteratureDocument,
   restoreLiteratureDocument,
-  searchLiteraturePages
+  searchLiteraturePages,
+  unlinkLiteratureDocument
 } from "../repositories/literature-repository.mjs";
 import { loadState } from "../repositories/research-state-repository.mjs";
 import { publicState } from "../../../../packages/research-core/src/research-engine.mjs";
@@ -273,13 +275,20 @@ export async function ingestLiteratureDocument(projectId, rawMetadata, rawBytes)
   const sha256 = crypto.createHash("sha256").update(bytes).digest("hex");
   const storagePath = path.join("literature", sha256.slice(0, 2), `${id}.pdf`);
   const absolutePath = safeStoragePath(storagePath);
-  await reserveLiteratureDocument(projectId, {
+  const reservation = await reserveLiteratureDocument(projectId, {
     id,
     ...metadata,
     storagePath,
     sha256,
     fileSize: bytes.length
   });
+  if (reservation.reused) {
+    return {
+      ...reservation.document,
+      reusedFromProgram: true,
+      newlyLinkedToProject: reservation.linked
+    };
+  }
 
   try {
     await mkdir(path.dirname(absolutePath), { recursive: true });
@@ -343,6 +352,14 @@ export async function archiveProjectLiteratureDocument(projectId, documentId) {
 
 export async function restoreProjectLiteratureDocument(projectId, documentId) {
   return { document: await restoreLiteratureDocument(projectId, documentId) };
+}
+
+export async function linkProgramLiteratureToProject(projectId, documentId) {
+  return { document: await linkLiteratureDocument(projectId, documentId) };
+}
+
+export async function unlinkProgramLiteratureFromProject(projectId, documentId) {
+  return { document: await unlinkLiteratureDocument(projectId, documentId) };
 }
 
 export async function permanentlyDeleteProjectLiteratureDocument(projectId, documentId, payload) {

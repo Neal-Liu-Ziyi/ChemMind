@@ -2758,7 +2758,7 @@ body {
 
 .literature-summary {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   margin-bottom: 14px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -2957,6 +2957,18 @@ body {
   color: #596460;
 }
 
+.document-status.project-linked {
+  border-color: #9dcbbd;
+  background: #e5f4ef;
+  color: #125f4e;
+}
+
+.document-status.program-available {
+  border-color: #c5cecb;
+  background: #f4f6f5;
+  color: #53615d;
+}
+
 .literature-library-empty,
 .literature-review-empty,
 .literature-result-empty {
@@ -3059,6 +3071,11 @@ body {
   border-left-color: #c45e52;
   background: #fff3f1;
   color: #78352f;
+}
+
+.literature-reference-notice.is-available {
+  border-left-color: #82918c;
+  background: #f3f5f4;
 }
 
 .literature-search-form {
@@ -3816,8 +3833,9 @@ body {
   .component-remove { justify-self: start; }
   .literature-heading-actions { width: 100%; justify-content: space-between; }
   .literature-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .literature-summary > span:nth-child(2) { border-right: 0; }
-  .literature-summary > span:nth-child(-n + 2) { border-bottom: 1px solid var(--line); }
+  .literature-summary > span { border-bottom: 1px solid var(--line); }
+  .literature-summary > span:nth-child(even) { border-right: 0; }
+  .literature-summary > span:last-child { border-right: 0; border-bottom: 0; }
   .literature-search-result { grid-template-columns: 58px minmax(0, 1fr); }
   .literature-result-actions { grid-column: 2; display: flex; flex-wrap: wrap; }
   .literature-pdf-dialog {

@@ -3,8 +3,8 @@
 This document is the living implementation order for Auto R. Update it in the same commit as every milestone that changes a module status, dependency, or capability boundary.
 
 **Last updated:** 2026-08-20
-**Current milestone:** Research Program Management V1 complete
-**Next delivery gate:** Program-level shared literature and cross-project Evidence references are implemented with one stored source, explicit project scope, and reference-aware deletion.
+**Current milestone:** Program Shared Literature and Cross-project Evidence V1 complete
+**Next delivery gate:** Research Landscape claims and Opportunity Backlog items are persisted, Evidence-grounded, reviewable, and promotable to a new Project with researcher confirmation.
 **Current capability boundary:** No external model, semantic retrieval, OCR, chemistry validator, predictive model, or laboratory adapter is connected.
 
 ## Status Rules
@@ -27,7 +27,7 @@ This document is the living implementation order for Auto R. Update it in the sa
 | 05 | Reaction Dataset V1 | Complete | Structured components, conditions, outcomes, Evidence linkage, CSV export, and unvalidated SMILES status. | `apps/api`, `packages/contracts`, `apps/web` |
 | 06 | Literature Ingestion V1.1 | Complete | V1 ingestion plus document archive, restore, reference-aware deletion, local file cleanup, storage reconciliation, and lifecycle audit events. | `apps/api`, `apps/web`, `runtime/uploads` |
 | 07 | Research Program Management V1 | Complete | Global Program -> Project context, dedicated Program management, explicit project ownership, counts, archive, restore, protected deletion, and lifecycle audit events. | `apps/api`, `apps/web`, PostgreSQL |
-| 08 | Program Shared Literature and Cross-project Evidence V1 | Planned | Store one Program-owned source file, link it to multiple projects, and preserve project-specific Evidence with source-level provenance and reference-aware deletion. | `apps/api`, `apps/web`, `packages/contracts` |
+| 08 | Program Shared Literature and Cross-project Evidence V1 | Complete | Store one Program-owned source file, link it to multiple projects, and preserve project-specific Evidence with source-level provenance and reference-aware deletion. | `apps/api`, `apps/web`, `packages/contracts` |
 | 09 | Research Landscape and Opportunity Backlog V1 | Planned | Capture themes, known results, conflicts, gaps, and constraints; convert evidence-grounded gaps into reviewed opportunities that can be promoted to projects. | `packages/research-core`, `apps/api`, `apps/web` |
 | 10 | Project Relations, Selective Inheritance, and Knowledge Return V1 | Planned | Model parent, child, follow-up, and parallel projects; inherit selected records by reference; return approved results to the Program without copying provenance. | `apps/api`, `packages/research-core`, `apps/web` |
 | 11 | Chemistry Encoding V1 | Planned | Validate and canonicalize SMILES and reaction structures, record validation failures, and derive deterministic descriptors or fingerprints with tool-version provenance. | `packages/chemistry` |
@@ -62,6 +62,8 @@ The numbered engineering modules above map to nine product stages. A later stage
 ### Stage 2: Program Shared Literature and Cross-project Evidence V1
 
 **Goal:** let related Chemistry projects reuse a source without duplicating its bytes or losing project provenance.
+
+**Delivered:** Program-owned SHA-256 document identity, automatic migration of existing Project documents, explicit Project links, Program-wide discovery and lexical access, separate Project Evidence spans, protected unlink and deletion rules, and shared-file preservation when a Project is deleted.
 
 **Completion gate:**
 
@@ -133,7 +135,7 @@ Model recommendation
 1. **Document identity and storage**: stream PDFs into ignored local runtime storage; persist SHA-256, filename, size, project ownership, and parse status in PostgreSQL.
 2. **Page extraction**: extract text page by page while retaining PDF page number, text-item position, parser version, and failure details.
 3. **Lexical retrieval**: index extracted text with PostgreSQL full-text search and return page-scoped matches with short context.
-4. **Review workspace**: list project documents, show processing status, search within one document, and open the matching PDF page.
+4. **Review workspace**: list Program documents with current-Project link state, show processing status, search within one document, and open the matching PDF page.
 5. **Evidence confirmation**: create one atomic Evidence record from a selected passage and preserve its document, page, quotation, and locator relationship.
 6. **Document lifecycle**: separate active and archived sources, preserve read and search access after archive, restore sources, and permanently delete only unreferenced PDFs after exact-title confirmation.
 7. **Reliability gate**: verify deduplication, project isolation, reference-aware deletion, local file cleanup, archived/public write protection, restart persistence, and responsive behavior.
@@ -170,7 +172,7 @@ Model recommendation
 - The system records processing, ready, OCR-required, or failed state without losing the original file.
 - Search results identify the correct PDF page and display matching context.
 - A confirmed result creates an append-only Evidence record with a durable source span.
-- Duplicate uploads in the same project are detected by file hash.
+- Duplicate uploads in the same Program reuse one document by file hash and create only the missing Project link.
 - Unreferenced PDFs can be deleted with exact-title confirmation, including their local files and derived pages, while referenced PDFs are protected.
 - The feature passes contract, repository, API, restart-persistence, project-isolation, and responsive UI checks.
 - README, architecture, API documentation, and this roadmap reflect the delivered behavior and remaining boundaries.
@@ -206,6 +208,7 @@ Program-shared sources must precede Landscape and cross-project knowledge flow s
 
 | Date | Change |
 | --- | --- |
+| 2026-08-20 | Completed Program Shared Literature and Cross-project Evidence V1 with one Program-owned PDF, explicit Project links, cross-project discovery and search, Project-specific Evidence provenance, SHA-256 reuse, safe migration, and reference-aware deletion. |
 | 2026-08-20 | Completed Research Program Management V1 with global Program -> Project context, an independent Programs view, safe archive and restore rules, protected permanent deletion, lifecycle persistence, integration tests, and responsive browser verification. |
 | 2026-08-20 | Agreed the nine-stage Chemistry-first product sequence, reclassified Research Program Management V1 as in progress until global context and lifecycle gates pass, and moved the experiment feedback loop before semantic retrieval, RAG, and Agent orchestration. |
 | 2026-08-20 | Delivered the Research Program Management core for the Chemistry-first hierarchy; moved shared literature, Landscape, and cross-project lineage ahead of Chemistry Encoding. Added guarded automatic literature-storage reconciliation and empty-shard cleanup. |

@@ -619,6 +619,7 @@ function renderLiterature() {
   $("#uploadLiteratureButton").hidden = state.project.mode === "public-sandbox";
   $("#uploadLiteratureButton").disabled = !editable;
   $("#literatureTotal").textContent = literatureDocuments.length;
+  $("#literatureLinked").textContent = literatureDocuments.filter((item) => item.linkedToProject).length;
   $("#literatureReady").textContent = literatureDocuments.filter((item) => item.status === "ready").length;
   $("#literatureOcr").textContent = literatureDocuments.filter((item) => item.status === "ocr-required").length;
   $("#literatureFailed").textContent = literatureDocuments.filter((item) => item.status === "failed").length;
@@ -644,12 +645,13 @@ function renderLiterature() {
       <button class="literature-document-row ${document.id === selectedLiteratureId ? "is-selected" : ""} ${document.lifecycleStatus === "archived" ? "is-archived" : ""}" data-literature-id="${escapeHtml(document.id)}" type="button">
         <span class="literature-document-badges">
           <span class="document-status status-${escapeHtml(document.status)}">${escapeHtml(literatureStatusLabel(document.status))}</span>
+          <span class="document-status ${document.linkedToProject ? "project-linked" : "program-available"}">${document.linkedToProject ? `In ${escapeHtml(state.project.name)}` : "Available in Program"}</span>
           ${document.lifecycleStatus === "archived" ? '<span class="document-status lifecycle-archived">Archived</span>' : ""}
           ${document.fileAvailable === false ? '<span class="document-status status-missing">Source missing</span>' : ""}
         </span>
         <strong>${escapeHtml(document.title)}</strong>
         <small>${escapeHtml(document.originalFilename)}</small>
-        <em>${document.pageCount || "--"} ${document.pageCount === 1 ? "page" : "pages"} | ${document.evidenceReferenceCount} Evidence ${document.evidenceReferenceCount === 1 ? "ref" : "refs"} | ${escapeHtml(formatTime(document.uploadedAt))}</em>
+        <em>${document.pageCount || "--"} ${document.pageCount === 1 ? "page" : "pages"} | ${document.linkedProjectCount} Project ${document.linkedProjectCount === 1 ? "link" : "links"} | ${document.evidenceReferenceCount} Evidence ${document.evidenceReferenceCount === 1 ? "ref" : "refs"}</em>
       </button>
     `).join("");
   }
@@ -665,28 +667,44 @@ function renderLiterature() {
     `${document.pageCount || "--"} ${document.pageCount === 1 ? "page" : "pages"}`,
     `${document.extractedPageCount} text ${document.extractedPageCount === 1 ? "page" : "pages"}`,
     literatureStatusLabel(document.status),
-    document.lifecycleStatus === "archived" ? "Archived source" : "Active source"
+    document.lifecycleStatus === "archived" ? "Archived Program source" : "Active Program source",
+    `Used by ${document.linkedProjectCount} ${document.linkedProjectCount === 1 ? "Project" : "Projects"}`
   ].join(" | ");
   const archived = document.lifecycleStatus === "archived";
   const protectedByEvidence = document.evidenceReferenceCount > 0;
+  const protectedByProjects = document.linkedProjectCount > 0;
+  const linkedToProject = document.linkedToProject;
   const sourceFileMissing = document.fileAvailable === false;
   $("#openLiteraturePdfButton").disabled = sourceFileMissing;
+  $("#linkLiteratureButton").hidden = linkedToProject || archived || !editable;
+  $("#unlinkLiteratureButton").hidden = !linkedToProject || !editable;
+  $("#unlinkLiteratureButton").disabled = document.projectEvidenceReferenceCount > 0;
+  $("#unlinkLiteratureButton").title = document.projectEvidenceReferenceCount > 0
+    ? `${document.projectEvidenceReferenceCount} Evidence record${document.projectEvidenceReferenceCount === 1 ? "" : "s"} in this Project depend on the PDF.`
+    : `Remove this source from ${state.project.name} without deleting it from the Program`;
   $("#archiveLiteratureButton").hidden = archived || !editable;
   $("#restoreLiteratureButton").hidden = !archived || !editable;
   $("#deleteLiteratureButton").hidden = !editable;
   $("#deleteLiteratureButton").disabled = false;
-  $("#deleteLiteratureButton").title = protectedByEvidence
-    ? `Cannot permanently delete: ${document.evidenceReferenceCount} Evidence record${document.evidenceReferenceCount === 1 ? "" : "s"} depend on this PDF.`
+  $("#deleteLiteratureButton").title = protectedByEvidence || protectedByProjects
+    ? `Cannot permanently delete while ${document.linkedProjectCount} Project link${document.linkedProjectCount === 1 ? "" : "s"} or ${document.evidenceReferenceCount} Evidence record${document.evidenceReferenceCount === 1 ? "" : "s"} remain.`
     : "Permanently delete this unreferenced PDF";
-  $("#literatureReferenceNotice").classList.toggle("is-protected", protectedByEvidence && !sourceFileMissing);
+  $("#literatureReferenceNotice").classList.toggle("is-protected", (protectedByEvidence || protectedByProjects) && !sourceFileMissing);
   $("#literatureReferenceNotice").classList.toggle("is-missing", sourceFileMissing);
+  $("#literatureReferenceNotice").classList.toggle("is-available", !linkedToProject && !sourceFileMissing);
   $("#literatureReferenceNotice").textContent = sourceFileMissing
-    ? `${document.fileAvailabilityMessage || "The original PDF file is missing from local storage."} Search remains available from extracted text. Delete this unreferenced record and re-upload the PDF, or restore it from a backup.`
+    ? `${document.fileAvailabilityMessage || "The original PDF file is missing from local storage."} Search remains available from extracted text; Project links and Evidence provenance are retained.`
+    : !linkedToProject
+      ? `Available from the ${state.project.programName} Program. Add it to ${state.project.name} before creating Project-specific Evidence.`
+      : document.projectEvidenceReferenceCount > 0
+        ? `${state.project.name} has ${document.projectEvidenceReferenceCount} Evidence record${document.projectEvidenceReferenceCount === 1 ? "" : "s"} from this shared PDF, so its Project link is protected.`
     : protectedByEvidence
-    ? `Protected source: ${document.evidenceReferenceCount} Evidence record${document.evidenceReferenceCount === 1 ? "" : "s"} ${document.evidenceReferenceCount === 1 ? "depends" : "depend"} on this PDF. It can be archived but not permanently deleted.`
+    ? `Shared source: ${document.evidenceReferenceCount} Evidence record${document.evidenceReferenceCount === 1 ? "" : "s"} across ${document.linkedProjectCount} linked Project${document.linkedProjectCount === 1 ? "" : "s"} depend on this PDF.`
+    : protectedByProjects
+      ? `Shared source: used by ${document.linkedProjectCount} Project${document.linkedProjectCount === 1 ? "" : "s"}. Remove every Project link before permanent deletion.`
     : archived
-      ? "Archived source: the PDF remains searchable and can be restored or permanently deleted because no Evidence references it."
-      : "No Evidence records reference this PDF. Permanent deletion is available with exact-title confirmation.";
+      ? "Archived Program source: the PDF remains searchable and can be restored or permanently deleted because it has no Project or Evidence references."
+      : "Unused Program source: permanent deletion is available with exact-title confirmation.";
   $("#literatureSearchInput").disabled = document.status !== "ready";
   $("#literatureSearchForm").querySelector('button[type="submit"]').disabled = document.status !== "ready";
 
@@ -717,7 +735,7 @@ function renderLiterature() {
       <p>${escapeHtml(result.context)}</p>
       <div class="literature-result-actions">
         <button type="button" data-literature-result-action="page" data-result-index="${index}" ${sourceFileMissing ? "disabled" : ""}>Open Page</button>
-        ${editable && !archived && !sourceFileMissing ? `<button type="button" data-literature-result-action="evidence" data-result-index="${index}">Create Evidence</button>` : ""}
+        ${editable && linkedToProject && !archived && !sourceFileMissing ? `<button type="button" data-literature-result-action="evidence" data-result-index="${index}">Create Evidence</button>` : ""}
       </div>
     </article>
   `).join("");
@@ -1483,8 +1501,12 @@ async function submitLiteratureUpload(event) {
     await Promise.all([refreshProjects(), refreshLiterature()]);
     $("#literatureUploadDialog").close();
     renderAll();
-    showToast(document.status === "ready"
-      ? "The PDF is searchable by page and keyword."
+    showToast(document.reusedFromProgram
+      ? document.newlyLinkedToProject
+        ? "The PDF already existed in this Program and was linked to the current Project without copying the file."
+        : "The PDF already existed in this Program and remains linked to the current Project."
+      : document.status === "ready"
+      ? "The PDF was stored once in the Program and is searchable by page and keyword."
       : document.status === "ocr-required"
         ? "The PDF was preserved but requires OCR before it can be searched."
         : "The PDF was preserved, but page extraction failed.");
@@ -1740,6 +1762,10 @@ async function submitLiteratureSearch(event) {
 function openLiteratureEvidenceDialog(result) {
   const document = selectedLiterature();
   if (!document) return;
+  if (!document.linkedToProject) {
+    showToast(`Add this Program PDF to ${state.project.name} before creating Evidence.`);
+    return;
+  }
   if (document.fileAvailable === false) {
     showToast(document.fileAvailabilityMessage || "Restore the original PDF before creating Evidence from this source.");
     return;
@@ -1797,14 +1823,36 @@ async function submitLiteratureEvidence(event) {
   }
 }
 
+async function changeLiteratureProjectLink(linked, button) {
+  const document = selectedLiterature();
+  if (!document) return;
+  if (!linked && !window.confirm(
+    `Remove ${document.title} from ${state.project.name}? The PDF will remain in the ${state.project.programName} Program library.`
+  )) return;
+  setBusy(button, true, linked ? "Adding..." : "Removing...");
+  try {
+    await api(
+      `/api/projects/${encodeURIComponent(activeProjectId)}/literature/${encodeURIComponent(document.id)}/link`,
+      { method: linked ? "POST" : "DELETE" }
+    );
+    await Promise.all([refreshProjects(), refreshPrograms(), refreshLiterature()]);
+    renderAll();
+    showToast(linked
+      ? `${document.title} can now create Evidence in ${state.project.name}.`
+      : `${document.title} was removed from ${state.project.name} but remains in the Program library.`);
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(button, false);
+  }
+}
+
 function openArchiveLiteratureDialog() {
   const document = selectedLiterature();
   if (!document || document.lifecycleStatus !== "active") return;
   $("#archiveLiteratureId").value = document.id;
   $("#archiveLiteratureTitle").textContent = document.title;
-  $("#archiveLiteratureReferences").textContent = document.evidenceReferenceCount
-    ? `${document.evidenceReferenceCount} Evidence record${document.evidenceReferenceCount === 1 ? "" : "s"} will keep their source provenance.`
-    : "No Evidence records currently reference this document.";
+  $("#archiveLiteratureReferences").textContent = `${document.linkedProjectCount} Project link${document.linkedProjectCount === 1 ? "" : "s"} and ${document.evidenceReferenceCount} Evidence record${document.evidenceReferenceCount === 1 ? "" : "s"} will keep their source provenance.`;
   $("#archiveLiteratureDialog").showModal();
   $("#confirmArchiveLiteratureButton").focus();
 }
@@ -1866,15 +1914,18 @@ async function restoreSelectedLiterature(event) {
 function openDeleteLiteratureDialog() {
   const document = selectedLiterature();
   if (!document) return;
-  if (document.evidenceReferenceCount > 0) {
-    const referenceLabel = `${document.evidenceReferenceCount} Evidence record${document.evidenceReferenceCount === 1 ? "" : "s"}`;
+  if (document.evidenceReferenceCount > 0 || document.linkedProjectCount > 0) {
+    const evidenceLabel = `${document.evidenceReferenceCount} Evidence record${document.evidenceReferenceCount === 1 ? "" : "s"}`;
+    const projectLabel = `${document.linkedProjectCount} Project link${document.linkedProjectCount === 1 ? "" : "s"}`;
     const archived = document.lifecycleStatus === "archived";
     $("#protectedLiteratureId").value = document.id;
     $("#protectedLiteratureTitle").textContent = document.title;
-    $("#protectedLiteratureReason").textContent = `This paper was not deleted because ${referenceLabel} ${document.evidenceReferenceCount === 1 ? "depends" : "depend"} on it as a source.`;
-    $("#protectedLiteratureGuidance").textContent = archived
-      ? "This paper is already preserved under Literature > Archived. Its PDF, search access, and Evidence source links remain available."
-      : "Archiving preserves the PDF and every Evidence source link. You can still search and open it under Literature > Archived.";
+    $("#protectedLiteratureReason").textContent = `This paper was not deleted because ${projectLabel} and ${evidenceLabel} still depend on the shared Program source.`;
+    $("#protectedLiteratureGuidance").textContent = document.evidenceReferenceCount > 0
+      ? "Evidence references are immutable provenance. Keep the PDF available or archive it for the Program."
+      : document.linkedToProject
+        ? `Remove it from ${state.project.name}, then remove any other Project links before permanent deletion.`
+        : "Remove the remaining Project links before permanent deletion. The PDF stays searchable while it remains in the Program library.";
     $("#keepProtectedLiteratureButton").textContent = archived ? "Keep Archived" : "Keep Active";
     $("#archiveProtectedLiteratureButton").hidden = archived;
     $("#protectedLiteratureDialog").showModal();
@@ -2315,6 +2366,12 @@ async function init() {
   });
   $("#literaturePdfFitButton").addEventListener("click", () => {
     fitLiteraturePdfWidth().catch((error) => showToast(error.message));
+  });
+  $("#linkLiteratureButton").addEventListener("click", (event) => {
+    changeLiteratureProjectLink(true, event.currentTarget);
+  });
+  $("#unlinkLiteratureButton").addEventListener("click", (event) => {
+    changeLiteratureProjectLink(false, event.currentTarget);
   });
   $("#archiveLiteratureButton").addEventListener("click", openArchiveLiteratureDialog);
   $("#restoreLiteratureButton").addEventListener("click", restoreSelectedLiterature);
