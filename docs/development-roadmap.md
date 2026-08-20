@@ -3,8 +3,8 @@
 This document is the living implementation order for Auto R. Update it in the same commit as every milestone that changes a module status, dependency, or capability boundary.
 
 **Last updated:** 2026-08-20
-**Current milestone:** Research Program Management V1 complete
-**Next delivery gate:** Program-level shared literature and cross-project Evidence references are implemented with explicit provenance and project isolation.
+**Current milestone:** Research Program Management V1 in progress
+**Next delivery gate:** Global Program -> Project navigation and a safe Program lifecycle are implemented consistently across PostgreSQL, API, UI, tests, and documentation.
 **Current capability boundary:** No external model, semantic retrieval, OCR, chemistry validator, predictive model, or laboratory adapter is connected.
 
 ## Status Rules
@@ -26,20 +26,105 @@ This document is the living implementation order for Auto R. Update it in the sa
 | 04 | Hypothesis Management V1 | Complete | Competing hypotheses, immutable versions, evidence links, retirement, and candidate-generation gate. | `apps/api`, `packages/research-core`, `apps/web` |
 | 05 | Reaction Dataset V1 | Complete | Structured components, conditions, outcomes, Evidence linkage, CSV export, and unvalidated SMILES status. | `apps/api`, `packages/contracts`, `apps/web` |
 | 06 | Literature Ingestion V1.1 | Complete | V1 ingestion plus document archive, restore, reference-aware deletion, local file cleanup, storage reconciliation, and lifecycle audit events. | `apps/api`, `apps/web`, `runtime/uploads` |
-| 07 | Research Program Management V1 | Complete | Chemistry-first research programs, program/project ownership, program selector, program creation, and program-level status counts. | `apps/api`, `apps/web`, PostgreSQL |
-| 08 | Program Shared Literature and Evidence V1 | In progress | A program library shared by related projects, with explicit project scope, cross-project Evidence references, and source-level provenance. | `apps/api`, `apps/web`, `packages/contracts` |
-| 09 | Research Landscape and Opportunity Backlog | Planned | Capture landscape themes, open questions, competing approaches, and opportunity candidates before promoting one into a project hypothesis. | `packages/research-core`, `apps/api`, `apps/web` |
-| 10 | Project Relations and Knowledge Return | Planned | Model parent/child and related projects, selective inheritance, and approved knowledge flowing back to the program without copying provenance. | `apps/api`, `packages/research-core`, `apps/web` |
-| 11 | Chemistry Encoding V1 | Deferred | Validate and canonicalize SMILES, record validation failures, and derive deterministic molecular descriptors or fingerprints. Chemistry remains the first domain implementation. | `packages/chemistry` |
+| 07 | Research Program Management V1 | In progress | Core Program records, project ownership, creation, counts, and filtering are delivered. Completion requires global Program -> Project context plus archive, restore, and protected deletion behavior. | `apps/api`, `apps/web`, PostgreSQL |
+| 08 | Program Shared Literature and Cross-project Evidence V1 | Planned | Store one Program-owned source file, link it to multiple projects, and preserve project-specific Evidence with source-level provenance and reference-aware deletion. | `apps/api`, `apps/web`, `packages/contracts` |
+| 09 | Research Landscape and Opportunity Backlog V1 | Planned | Capture themes, known results, conflicts, gaps, and constraints; convert evidence-grounded gaps into reviewed opportunities that can be promoted to projects. | `packages/research-core`, `apps/api`, `apps/web` |
+| 10 | Project Relations, Selective Inheritance, and Knowledge Return V1 | Planned | Model parent, child, follow-up, and parallel projects; inherit selected records by reference; return approved results to the Program without copying provenance. | `apps/api`, `packages/research-core`, `apps/web` |
+| 11 | Chemistry Encoding V1 | Planned | Validate and canonicalize SMILES and reaction structures, record validation failures, and derive deterministic descriptors or fingerprints with tool-version provenance. | `packages/chemistry` |
 | 12 | Modeling Dataset V1 | Planned | Produce leakage-aware feature/target snapshots from validated reactions with reproducible train/test cutoffs. | `packages/research-core`, future modeling package |
 | 13 | Baseline ML V1 | Planned | Train and evaluate transparent baseline models before using model output to rank experiments. | Future modeling application/package |
-| 14 | Hybrid Retrieval V1 | Planned | Add embeddings and `pgvector` only after lexical retrieval has an evaluation set; combine lexical and semantic results with source spans. | `apps/api`, PostgreSQL |
-| 15 | Literature Assistant V1 | Planned | Let a model propose summaries and Evidence candidates from retrieved spans. Researcher confirmation remains mandatory. | `apps/agent` |
-| 16 | Agent Orchestration V1 | Deferred | Plan multi-step research runs with tool permissions, budgets, trace logs, and human approval gates. | `apps/agent` |
-| 17 | Experiment Feedback Integration | Planned | Convert approved experiment outcomes into structured Evidence and Reaction records without duplicate manual entry. | `apps/api`, `packages/research-core` |
+| 14 | Experiment Feedback Loop V1 | Planned | Convert approved experiment outcomes into Evidence, Reaction records, new dataset snapshots, and reproducible retraining inputs without duplicate entry. | `apps/api`, `packages/research-core` |
+| 15 | Hybrid Retrieval V1 | Planned | Add embeddings and `pgvector` only after lexical retrieval has an evaluation set; combine lexical and semantic results with source spans. | `apps/api`, PostgreSQL |
+| 16 | RAG and Literature Assistant V1 | Planned | Let a model propose source-grounded summaries and Evidence candidates from evaluated retrieval results. Researcher confirmation remains mandatory. | `apps/agent` |
+| 17 | Agent Orchestration V1 | Deferred | Plan multi-step research runs with tool permissions, budgets, trace logs, reproducible tool versions, and human approval gates. | `apps/agent` |
 | 18 | Laboratory and ELN Adapters | Deferred | Import instrument or ELN records with immutable provenance; no autonomous wet-lab execution in the initial scope. | Future adapters |
 
-The product remains Chemistry-first. The program layer is being built before chemistry encoding so that chemistry projects can share literature, distinguish a research direction from an individual experiment, and retain provenance when one project informs another. This is an architectural sequencing decision, not a change of target domain.
+The product remains Chemistry-first. Stages 07-10 provide only the minimum research context and provenance needed for the Chemistry paper; they must not expand into a generic enterprise project-management product. Chemistry Encoding, modeling, and the experiment feedback loop remain the scientific core. This sequence is an architectural dependency decision, not a change of target domain.
+
+## Agreed Product Sequence and Phase Gates
+
+The numbered engineering modules above map to nine product stages. A later stage must not be described as active until the named completion gate of its prerequisite stage has passed.
+
+### Stage 1: Research Program Management V1
+
+**Goal:** establish one consistent Chemistry Program -> Project context throughout the workbench.
+
+**Delivered core:** Program persistence, Program creation, project ownership, Program counts, and Program-scoped project filtering.
+
+**Completion gate:**
+
+- Global Program -> Project selectors are consistent across every workspace.
+- Programs have a dedicated management view with create, archive, restore, and protected permanent deletion.
+- A Program with projects or dependent research records cannot be permanently deleted.
+- Creating a project explicitly assigns the current Program, and switching Program never silently moves an existing project.
+- PostgreSQL, API, UI, integration tests, and user documentation agree on Program lifecycle behavior.
+
+### Stage 2: Program Shared Literature and Cross-project Evidence V1
+
+**Goal:** let related Chemistry projects reuse a source without duplicating its bytes or losing project provenance.
+
+**Completion gate:**
+
+- A distinct PDF is stored once at Program scope and deduplicated by SHA-256.
+- Projects link to Program documents instead of copying document records or files.
+- Multiple projects can create separate Evidence records from different spans of one Program document.
+- Every Evidence record identifies its creating project, source document, page, quotation, and Program.
+- Deleting a project removes its links only; a shared PDF remains while any project or Evidence reference depends on it.
+- Existing project-owned documents migrate safely into the default Chemistry Program with rollback and verification.
+
+### Stage 3: Research Landscape and Opportunity Backlog V1
+
+**Goal:** turn Program-level evidence into a reviewable map of what is known and what may be worth testing next.
+
+`Research Landscape` and `Opportunity Backlog` are two submodules of the same stage, not separate roadmap priorities. Landscape records themes, known results, competing approaches, conflicts, gaps, and constraints. Opportunity items reference those gaps and move through `draft -> under-review -> prioritized -> promoted-to-project -> closed`.
+
+**Completion gate:** every Landscape claim and Opportunity has traceable supporting or opposing Evidence; promoting an Opportunity creates a project with an immutable origin snapshot and requires researcher confirmation.
+
+### Stage 4: Project Relations, Selective Inheritance, and Knowledge Return V1
+
+**Goal:** connect follow-up research without copying or obscuring history.
+
+**Completion gate:** projects can declare parent, child, follow-up, or parallel relationships; a new project inherits only researcher-selected Evidence, hypotheses, or dataset snapshots by reference; approved project results return to the Program and can update Landscape or Opportunity status without rewriting original records.
+
+### Stage 5: Chemistry Encoding V1
+
+**Goal:** establish the deterministic Chemistry layer required by the paper and by all later modeling.
+
+**Completion gate:** RDKit-backed parsing, standardization, canonical SMILES, reaction structure handling, explicit validation failures, descriptors or fingerprints, and tool-version provenance are implemented and tested. Invalid structures never become silent modeling inputs.
+
+### Stage 6: Modeling Dataset and Baseline ML V1
+
+**Goal:** create reproducible chemistry training data and measurable non-agentic baselines.
+
+**Completion gate:** immutable dataset snapshots retain source Evidence and temporal cutoffs; train/test construction prevents leakage; baseline models record features, labels, parameters, metrics, and model versions; model rankings remain researcher-reviewed recommendations rather than autonomous experiment orders.
+
+### Stage 7: Experiment Feedback Loop V1
+
+**Goal:** demonstrate that approved recommendations can produce structured success, failure, or inconclusive feedback for the next research cycle.
+
+```text
+Model recommendation
+  -> researcher approval
+  -> experiment execution
+  -> result
+  -> Evidence + Reaction record
+  -> new dataset snapshot
+  -> reproducible retraining
+```
+
+**Completion gate:** one confirmed result is recorded once, preserves experiment and model provenance, enters both the research record and modeling pipeline, and can be replayed from the information available at that time.
+
+### Stage 8: Semantic Retrieval, RAG, and Literature Assistant V1
+
+**Goal:** improve discovery only after lexical and ML baselines can measure the improvement.
+
+**Completion gate:** an evaluation set compares lexical, semantic, and hybrid retrieval; every answer carries source spans; model output remains a proposal; no generated statement enters the Evidence Ledger without researcher confirmation.
+
+### Stage 9: Agent Orchestration V1
+
+**Goal:** orchestrate already-validated research capabilities rather than use an Agent to substitute for missing domain logic.
+
+**Completion gate:** tool permissions, budgets, versioned prompts, trace logs, failure handling, and human approval gates are enforced. Agent runs are evaluated against the deterministic retrieval, chemistry, modeling, and feedback baselines delivered in earlier stages.
 
 ## Completed Milestone: Literature Ingestion and Document Lifecycle V1.1
 
@@ -93,19 +178,21 @@ The product remains Chemistry-first. The program layer is being built before che
 ## Dependency Rationale
 
 ```text
-Projects and PostgreSQL
-  -> Evidence provenance
-  -> Hypotheses and structured reactions
-  -> Literature source spans
+Projects, PostgreSQL, Evidence, hypotheses, reactions, and literature spans
+  -> Program context and lifecycle
+  -> Program-shared literature and cross-project Evidence
+  -> Research Landscape and Opportunity Backlog
+  -> Project relations, selective inheritance, and knowledge return
   -> Chemistry validation and encoding
-  -> Leakage-aware modeling datasets
-  -> Baseline ML
-  -> Evaluated semantic retrieval
+  -> Leakage-aware modeling dataset snapshots
+  -> Baseline ML recommendations
+  -> Experiment-result feedback and reproducible retraining
+  -> Evaluated hybrid retrieval and RAG
   -> Literature assistant and agent orchestration
-  -> Experiment feedback and external adapters
+  -> Laboratory and ELN adapters
 ```
 
-Chemistry encoding must precede chemistry ML so invalid or inconsistent structures do not become silent training inputs. Baseline retrieval and ML evaluation must precede agentic behavior so later automation can be measured against reproducible non-agentic baselines.
+Program-shared sources must precede Landscape and cross-project knowledge flow so later claims retain one resolvable provenance chain. Chemistry encoding must precede chemistry ML so invalid or inconsistent structures do not become silent training inputs. The feedback loop must precede Agent orchestration so the paper can demonstrate reproducible learning from approved success, failure, and inconclusive results without attributing missing deterministic behavior to an LLM. Baseline retrieval and ML evaluation must precede agentic behavior so later automation can be measured against reproducible non-agentic baselines.
 
 ## Maintenance Protocol
 
@@ -119,8 +206,9 @@ Chemistry encoding must precede chemistry ML so invalid or inconsistent structur
 
 | Date | Change |
 | --- | --- |
-| 2026-08-20 | Completed Research Program Management V1 for the Chemistry-first program hierarchy; moved shared literature, landscape, and cross-project lineage ahead of Chemistry Encoding. Added guarded automatic literature-storage reconciliation and empty-shard cleanup. |
+| 2026-08-20 | Agreed the nine-stage Chemistry-first product sequence, reclassified Research Program Management V1 as in progress until global context and lifecycle gates pass, and moved the experiment feedback loop before semantic retrieval, RAG, and Agent orchestration. |
+| 2026-08-20 | Delivered the Research Program Management core for the Chemistry-first hierarchy; moved shared literature, Landscape, and cross-project lineage ahead of Chemistry Encoding. Added guarded automatic literature-storage reconciliation and empty-shard cleanup. |
 | 2026-08-20 | Added responsive Appearance settings, transparent local-storage locations, safe Finder access, and PDF.js page rendering with lexical-query highlighting. |
 | 2026-08-20 | Completed Literature Document Lifecycle V1.1 with active and archived views, restore, reference-aware deletion, exact-title confirmation, local file cleanup, and lifecycle audit events. |
-| 2026-08-20 | Completed Literature Ingestion V1 after contract, PostgreSQL, restart-persistence, HTTP, deletion-cleanup, and responsive browser verification. Research Program Management V1 is now the completed organizing layer; shared program literature is the next delivery gate. |
+| 2026-08-20 | Completed Literature Ingestion V1 after contract, PostgreSQL, restart-persistence, HTTP, deletion-cleanup, and responsive browser verification. Research Program Management became the next organizing layer. |
 | 2026-08-20 | Created the living roadmap after Hypothesis Management V1 and Reaction Dataset V1; started Literature Ingestion V1. |
