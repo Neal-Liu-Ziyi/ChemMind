@@ -1,0 +1,11 @@
+{
+  "name": "@auto-r/research-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Evidence, hypothesis, experiment decision, and research-cycle logic",
+  "exports": "./src/research-engine.mjs",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

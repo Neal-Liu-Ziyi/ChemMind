@@ -7,10 +7,10 @@ import {
   generateCandidates,
   recordExperimentResult,
   stateMetrics
-} from "../lib/research-engine.mjs";
+} from "../src/research-engine.mjs";
 
 async function seed() {
-  return JSON.parse(await readFile(new URL("../data/seed.json", import.meta.url), "utf8"));
+  return JSON.parse(await readFile(new URL("../../../data/fixtures/seed.json", import.meta.url), "utf8"));
 }
 
 test("candidate score is bounded and weighted", () => {

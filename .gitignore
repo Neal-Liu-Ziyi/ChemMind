@@ -6,7 +6,14 @@ node_modules/
 *.pid
 auto-r.log
 *.log
-data/runtime-state.json
+
+# Mutable research data
+runtime/state/*
+!runtime/state/.gitkeep
+runtime/uploads/*
+!runtime/uploads/.gitkeep
+runtime/outputs/*
+!runtime/outputs/.gitkeep
 
 # Environment files and local secrets
 .env

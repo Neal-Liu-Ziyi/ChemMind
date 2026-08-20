@@ -1,0 +1,7 @@
+{
+  "name": "@auto-r/agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Planned AI agent orchestration for Auto R"
+}

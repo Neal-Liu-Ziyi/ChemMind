@@ -1,0 +1,7 @@
+{
+  "name": "@auto-r/chemistry",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Planned chemistry validation, structure, and safety capabilities"
+}

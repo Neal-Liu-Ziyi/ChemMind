@@ -4,9 +4,15 @@
   "private": true,
   "type": "module",
   "description": "Evidence-driven reaction discovery workbench prototype",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
   "scripts": {
-    "start": "node server.mjs",
-    "test": "node --test"
+    "start": "node apps/api/src/server.mjs",
+    "start:api": "node apps/api/src/server.mjs",
+    "test": "node --test",
+    "test:core": "node --test packages/research-core/test/*.test.mjs"
   },
   "engines": {
     "node": ">=20"

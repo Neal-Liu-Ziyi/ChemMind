@@ -1,0 +1,10 @@
+{
+  "name": "@auto-r/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "REST API for Auto R",
+  "scripts": {
+    "start": "node src/server.mjs"
+  }
+}

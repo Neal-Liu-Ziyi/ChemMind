@@ -5,51 +5,49 @@ Auto R is an evidence-driven closed-loop prototype for chemical reaction researc
 1. Aggregate literature, successful experiments, failed experiments, and unknowns.
 2. Maintain competing reaction hypotheses.
 3. Generate and rank candidates for the next experiment.
-4. Let researchers approve, defer, or modify experiments.
+4. Let researchers approve or defer experiments.
 5. Ingest experimental results and update hypotheses.
-6. Preserve a complete, append-only research event trail.
+6. Preserve a complete research event trail.
 
-## One-Command Start or Restart
+## Start Locally
 
-If the script is not executable, run this once:
-
-```bash
-chmod +x start-auto-r.sh
-```
-
-Start or restart the service with:
+Start or restart the complete local workbench from the repository root:
 
 ```bash
 ./start-auto-r.sh
 ```
 
-The script safely identifies and stops the previous Auto R service before launching a new instance. It only stops a process when its working directory matches this project and its command includes `server.mjs`, which protects unrelated programs.
+The compatibility wrapper calls `scripts/start-local.sh`, safely stops only a previously confirmed Auto R process, and starts the API and web workbench on the same local server.
 
 After startup, open `http://localhost:4173/#overview`.
 
-You can also run `npm start`, but that command does not stop a previous service automatically.
-
-Run automated tests with:
+You can also run `npm start`. Run all automated tests with:
 
 ```bash
 npm test
 ```
 
-## Current Architecture
+## Monorepo Architecture
 
-- Frontend: a desktop workspace built with HTML, CSS, and browser JavaScript.
-- Backend: a Node.js REST API in `server.mjs`.
-- Research engine: deterministic candidate scoring and hypothesis updates in `lib/research-engine.mjs`.
-- Storage: a local append-oriented JSON research ledger in `data/runtime-state.json`.
-- AI agent: not connected. The interface reports this explicitly and does not present the rule engine as an LLM agent.
+- `apps/web`: browser interface. The static HTML entry is in `public`; browser JavaScript and CSS source are in `src`.
+- `apps/api`: Node.js REST API, separated into routes, services, and repositories.
+- `apps/agent`: planned model and tool orchestration boundary. No AI agent is connected yet.
+- `packages/research-core`: deterministic evidence, hypothesis, candidate, and research-cycle logic.
+- `packages/chemistry`: reserved for chemistry validation, structure, and safety capabilities.
+- `packages/contracts`: reserved for shared API and research-state schemas.
+- `data/fixtures`: version-controlled simulated public seed data.
+- `runtime`: ignored local state, uploads, logs, and generated outputs.
+- `docs`: architecture, API, and research-method documentation.
+- `scripts`: local development and migration utilities.
+- `tests`: cross-application integration and end-to-end tests.
 
-The navigation is module-based. Selecting an item in the left sidebar replaces the active workspace; modules are not presented as one continuous scrolling page.
+See `docs/architecture.md` for ownership boundaries and the current request flow.
 
 ## Current Boundaries
 
 - Reaction names, conditions, and results in the sandbox are simulated and do not constitute real chemical findings.
 - The current version does not call external models, databases, or laboratory instruments.
-- Unpublished reactions should not be entered into the public sandbox. A separate private Project Adapter will support them later.
+- Unpublished reactions should not be entered into the public sandbox. A private Project Adapter is planned for later.
 - The current implementation demonstrates evidence accumulation and within-project adaptation. Cross-project self-evolution has not yet been established.
 
 ## Paper Evaluation Mapping
@@ -57,15 +55,23 @@ The navigation is module-based. Selecting an item in the left sidebar replaces t
 - Historical blind evaluation: use `available_to_system_at` to control which evidence is visible during each cycle.
 - Failure-learning ablation: compare the complete system with a version that hides failure evidence.
 - Persistent-state ablation: compare the evidence ledger with a stateless LLM baseline.
-- Prospective closed loop: after deployment, let the platform recommend a previously unperformed experiment and ingest the real result.
-- Cross-reaction transfer: reuse the core engine and replace only the Chemistry or Project Adapter.
+- Prospective closed loop: recommend a previously unperformed experiment and ingest the real result.
+- Cross-reaction transfer: reuse the research core and replace only the Chemistry or Project Adapter.
 
 ## Project Structure
 
 ```text
-server.mjs                 Local service and API
-lib/research-engine.mjs    Closed-loop state, candidate scoring, and hypothesis updates
-data/seed.json             Initial simulated public sandbox state
-public/                    Research workbench interface
-test/                      Core closed-loop tests
+apps/
+  web/                  Browser workbench
+  api/                  REST API and local persistence boundary
+  agent/                Planned AI agent orchestration
+packages/
+  research-core/        Closed-loop research domain logic
+  chemistry/            Planned chemistry capabilities
+  contracts/            Planned shared schemas
+data/fixtures/          Public simulated seed data
+runtime/                Ignored local state, uploads, and outputs
+docs/                   Architecture and research documentation
+scripts/                Local operational scripts
+tests/                  Cross-module tests
 ```
