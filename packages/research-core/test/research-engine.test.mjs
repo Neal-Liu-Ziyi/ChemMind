@@ -37,6 +37,16 @@ test("generation creates complementary ranked candidates", async () => {
   assert.ok(next.candidates.every((item) => item.score >= 0 && item.score <= 100));
 });
 
+test("retired hypotheses are excluded from candidate generation", async () => {
+  const initial = await seed();
+  const retiredId = initial.hypotheses[0].id;
+  initial.hypotheses[0].status = "retired";
+  const next = generateCandidates(initial);
+
+  assert.ok(next.candidates.every((item) => item.hypothesisId !== retiredId));
+  assert.ok(next.candidates.every((item) => !item.differentiates.includes(retiredId)));
+});
+
 test("approving a candidate creates a human-gated experiment", async () => {
   const generated = generateCandidates(await seed());
   const candidate = generated.candidates[0];
@@ -73,4 +83,5 @@ test("metrics expose review and result queue state", async () => {
   const metrics = stateMetrics(approved);
   assert.equal(metrics.openCandidateCount, 0);
   assert.equal(metrics.awaitingResultCount, 1);
+  assert.equal(metrics.reactionCount, 0);
 });

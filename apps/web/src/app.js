@@ -9,6 +9,7 @@ let evidenceFilter = "all";
 let projectFilter = "all";
 let projectSearch = "";
 let toastTimer = null;
+let reactionComponentCounter = 0;
 
 const evidenceLabels = {
   literature: "Literature",
@@ -21,7 +22,26 @@ const evidenceLabels = {
 const hypothesisStatuses = {
   active: "Under Review",
   leading: "Leading",
-  weakened: "Weakened"
+  weakened: "Weakened",
+  retired: "Retired"
+};
+
+const reactionOutcomes = {
+  success: "Success",
+  failure: "Failure",
+  inconclusive: "Inconclusive",
+  unknown: "Unknown"
+};
+
+const reactionRoles = {
+  reactant: "Reactant",
+  product: "Product",
+  reagent: "Reagent",
+  catalyst: "Catalyst",
+  ligand: "Ligand",
+  base: "Base",
+  additive: "Additive",
+  solvent: "Solvent"
 };
 
 const factorLabels = {
@@ -126,17 +146,18 @@ function renderOverview() {
   $("#metricAwaiting").textContent = state.metrics.awaitingResultCount;
 
   const hasOpenCandidates = state.metrics.openCandidateCount > 0;
-  const hasHypotheses = state.hypotheses.length > 0;
-  $("#generateButton").disabled = hasOpenCandidates || !hasHypotheses;
-  $("#generateButtonSecondary").disabled = hasOpenCandidates || !hasHypotheses;
-  const generationLabel = !hasHypotheses
-    ? "Hypotheses Required"
+  const testableHypothesisCount = state.hypotheses.filter((item) => item.status !== "retired").length;
+  const hasCompetingHypotheses = testableHypothesisCount >= 2;
+  $("#generateButton").disabled = hasOpenCandidates || !hasCompetingHypotheses;
+  $("#generateButtonSecondary").disabled = hasOpenCandidates || !hasCompetingHypotheses;
+  const generationLabel = !hasCompetingHypotheses
+    ? "Two Hypotheses Required"
     : hasOpenCandidates
       ? "Review Current Candidates First"
       : "Generate Next Candidates";
   $("#generateButton").textContent = generationLabel;
-  $("#generateButtonSecondary").textContent = !hasHypotheses
-    ? "Hypotheses Required"
+  $("#generateButtonSecondary").textContent = !hasCompetingHypotheses
+    ? "Two Hypotheses Required"
     : hasOpenCandidates
       ? "Candidates Await Review"
       : "Generate Candidates";
@@ -192,6 +213,7 @@ function renderProjects() {
         <td><span class="project-type">${isPublic ? "Public Sandbox" : "Private Local"}</span></td>
         <td><span class="project-status status-${escapeHtml(project.status)}">${isArchived ? "Archived" : "Active"}</span></td>
         <td>${project.evidenceCount}</td>
+        <td>${project.reactionCount}</td>
         <td>${project.cycle}</td>
         <td><time datetime="${escapeHtml(project.updatedAt)}">${escapeHtml(formatTime(project.updatedAt))}</time></td>
         <td><div class="project-row-actions">${openAction}${lifecycleActions}</div></td>
@@ -264,12 +286,16 @@ function renderEvidence() {
 
 function renderHypotheses() {
   const hypothesisCount = state.hypotheses.length;
-  $("#hypothesisCount").textContent = `${hypothesisCount} active ${hypothesisCount === 1 ? "hypothesis" : "hypotheses"}`;
+  const testableCount = state.hypotheses.filter((item) => item.status !== "retired").length;
+  const editable = state.project.mode !== "public-sandbox" && state.project.status === "active";
+  $("#hypothesisCount").textContent = `${testableCount} testable | ${hypothesisCount} total`;
+  $("#addHypothesisButton").hidden = state.project.mode === "public-sandbox";
+  $("#addHypothesisButton").disabled = !editable;
   if (!hypothesisCount) {
     $("#hypothesisGrid").innerHTML = `
       <div class="ledger-empty">
         <strong>No hypotheses recorded</strong>
-        <span>Hypothesis authoring and evidence linking are the next platform stage.</span>
+        <span>Create at least two competing, testable explanations before generating experiment candidates.</span>
       </div>`;
     return;
   }
@@ -292,8 +318,84 @@ function renderHypotheses() {
           <span>Supporting evidence ${item.supportingEvidence.length}</span>
           <span>Counterevidence ${item.opposingEvidence.length}</span>
         </div>
+        <div class="hypothesis-card-footer">
+          <span>Version ${escapeHtml(item.currentVersion || 1)}</span>
+          <div class="hypothesis-actions">
+            <button type="button" data-hypothesis-action="history" data-hypothesis-id="${escapeHtml(item.id)}">History</button>
+            ${editable ? `
+              <button type="button" data-hypothesis-action="evidence" data-hypothesis-id="${escapeHtml(item.id)}">Link Evidence</button>
+              <button type="button" data-hypothesis-action="revise" data-hypothesis-id="${escapeHtml(item.id)}">Revise</button>
+            ` : ""}
+          </div>
+        </div>
       </article>
     `).join("");
+}
+
+function renderReactions() {
+  const reactions = state.reactions || [];
+  const editable = state.project.mode !== "public-sandbox" && state.project.status === "active";
+  const unvalidatedCount = reactions.reduce(
+    (total, reaction) => total + reaction.components.filter(
+      (component) => component.structureStatus === "unvalidated" && component.smiles
+    ).length,
+    0
+  );
+  $("#reactionTotal").textContent = reactions.length;
+  $("#reactionSuccess").textContent = reactions.filter((item) => item.outcome === "success").length;
+  $("#reactionFailure").textContent = reactions.filter((item) => item.outcome === "failure").length;
+  $("#reactionUnvalidated").textContent = unvalidatedCount;
+  $("#addReactionButton").hidden = state.project.mode === "public-sandbox";
+  $("#addReactionButton").disabled = !editable;
+  $("#exportReactionsButton").disabled = reactions.length === 0;
+
+  if (!reactions.length) {
+    $("#reactionList").innerHTML = `
+      <div class="ledger-empty">
+        <strong>No structured reactions recorded</strong>
+        <span>${editable
+          ? "Record a reaction after adding its source to the Evidence Ledger."
+          : "This project does not contain structured reaction records."}</span>
+      </div>`;
+    return;
+  }
+
+  $("#reactionList").innerHTML = [...reactions].reverse().map((reaction) => {
+    const componentsFor = (roles) => reaction.components
+      .filter((component) => roles.includes(component.role))
+      .map((component) => `
+        <span><b>${escapeHtml(reactionRoles[component.role] || component.role)}</b>${escapeHtml(component.name || component.smiles)}</span>
+      `).join("");
+    const conditions = [
+      reaction.temperatureC == null ? null : `${reaction.temperatureC} C`,
+      reaction.durationHours == null ? null : `${reaction.durationHours} h`,
+      reaction.yieldPercent == null ? null : `${reaction.yieldPercent}% yield`,
+      reaction.selectivityPercent == null ? null : `${reaction.selectivityPercent}% selectivity`
+    ].filter(Boolean);
+    return `
+      <article class="reaction-record">
+        <div class="reaction-record-top">
+          <div>
+            <span class="reaction-id">${escapeHtml(reaction.id)}</span>
+            <h3>${escapeHtml(reaction.title)}</h3>
+          </div>
+          <div class="reaction-statuses">
+            <span class="reaction-outcome outcome-${escapeHtml(reaction.outcome)}">${escapeHtml(reactionOutcomes[reaction.outcome] || reaction.outcome)}</span>
+            <span class="structure-status">Unvalidated structures</span>
+          </div>
+        </div>
+        <code class="reaction-smiles">${escapeHtml(reaction.reactionSmiles)}</code>
+        <div class="reaction-component-groups">
+          <div><small>Inputs</small>${componentsFor(["reactant", "reagent", "catalyst", "ligand", "base", "additive", "solvent"])}</div>
+          <div><small>Products</small>${componentsFor(["product"])}</div>
+        </div>
+        <div class="reaction-record-meta">
+          ${conditions.map((item) => `<span>${escapeHtml(item)}</span>`).join("")}
+          <span>Source: ${escapeHtml(reaction.sourceEvidenceTitle)}</span>
+          <span>Available ${escapeHtml(formatTime(reaction.availableToSystemAt))}</span>
+        </div>
+      </article>`;
+  }).join("");
 }
 
 function candidateStatus(item) {
@@ -408,6 +510,7 @@ function renderAll() {
   renderSystemStatus();
   renderEvidence();
   renderHypotheses();
+  renderReactions();
   renderCandidates();
   renderExperiments();
   renderCycleOptions();
@@ -599,6 +702,7 @@ function openDeleteProjectDialog(project) {
   $("#deleteProjectName").textContent = project.name;
   $("#deleteEvidenceCount").textContent = project.evidenceCount;
   $("#deleteHypothesisCount").textContent = project.hypothesisCount;
+  $("#deleteReactionCount").textContent = project.reactionCount;
   $("#deleteExperimentCount").textContent = project.experimentCount;
   $("#deleteAuditCount").textContent = project.auditEventCount;
   $("#deleteProjectConfirmation").value = "";
@@ -705,6 +809,276 @@ async function submitEvidence(event) {
   }
 }
 
+function reactionComponentRow(role = "reagent") {
+  reactionComponentCounter += 1;
+  const row = document.createElement("div");
+  row.className = "reaction-component-row";
+  row.dataset.componentRow = String(reactionComponentCounter);
+  row.innerHTML = `
+    <label><span>Role</span><select class="component-role" aria-label="Component role">${Object.entries(reactionRoles).map(([value, label]) => `
+      <option value="${escapeHtml(value)}" ${value === role ? "selected" : ""}>${escapeHtml(label)}</option>
+    `).join("")}</select></label>
+    <label><span>Name</span><input class="component-name" type="text" maxlength="240" aria-label="Component name" /></label>
+    <label><span>SMILES</span><input class="component-smiles" type="text" maxlength="2000" aria-label="Component SMILES" placeholder="e.g. CCO" /></label>
+    <label><span>Amount</span><input class="component-amount" type="number" min="0" step="any" aria-label="Component amount" /></label>
+    <label><span>Unit</span><input class="component-unit" type="text" maxlength="40" aria-label="Amount unit" placeholder="mmol" /></label>
+    <label><span>Equiv.</span><input class="component-equivalents" type="number" min="0" step="any" aria-label="Equivalents" /></label>
+    <button class="component-remove" type="button" aria-label="Remove component" title="Remove component">x</button>
+  `;
+  updateComponentRequirements(row);
+  return row;
+}
+
+function updateComponentRequirements(row) {
+  const structural = ["reactant", "product"].includes(row.querySelector(".component-role").value);
+  const smiles = row.querySelector(".component-smiles");
+  smiles.required = structural;
+  smiles.placeholder = structural ? "Required SMILES" : "Optional SMILES";
+}
+
+function appendReactionComponent(role) {
+  $("#reactionComponentRows").append(reactionComponentRow(role));
+}
+
+function openReactionDialog() {
+  if (!state.evidence.length) {
+    showToast("Add source evidence before recording a reaction.");
+    location.hash = "#evidence";
+    return;
+  }
+  $("#reactionForm").reset();
+  $("#reactionSourceEvidence").innerHTML = [...state.evidence].reverse().map((evidence) => `
+    <option value="${escapeHtml(evidence.id)}">${escapeHtml(evidence.title)} | ${escapeHtml(evidenceLabels[evidence.type] || evidence.type)}</option>
+  `).join("");
+  const now = localDateTimeValue();
+  $("#reactionObservedAt").value = now;
+  $("#reactionAvailableAt").value = now;
+  $("#reactionComponentRows").replaceChildren();
+  appendReactionComponent("reactant");
+  appendReactionComponent("product");
+  $("#reactionDialog").showModal();
+  $("#reactionTitle").focus();
+}
+
+function optionalNumericInput(selector) {
+  const value = $(selector).value;
+  return value === "" ? null : Number(value);
+}
+
+async function submitReaction(event) {
+  event.preventDefault();
+  const submitButton = event.submitter;
+  const components = $$(".reaction-component-row").map((row) => ({
+    role: row.querySelector(".component-role").value,
+    name: row.querySelector(".component-name").value,
+    smiles: row.querySelector(".component-smiles").value,
+    amountValue: row.querySelector(".component-amount").value,
+    amountUnit: row.querySelector(".component-unit").value,
+    equivalents: row.querySelector(".component-equivalents").value
+  }));
+  setBusy(submitButton, true, "Recording reaction...");
+  try {
+    state = await api(`/api/projects/${encodeURIComponent(activeProjectId)}/reactions`, {
+      method: "POST",
+      body: JSON.stringify({
+        title: $("#reactionTitle").value,
+        sourceEvidenceId: $("#reactionSourceEvidence").value,
+        outcome: $("#reactionOutcome").value,
+        temperatureC: optionalNumericInput("#reactionTemperature"),
+        durationHours: optionalNumericInput("#reactionDuration"),
+        yieldPercent: optionalNumericInput("#reactionYield"),
+        selectivityPercent: optionalNumericInput("#reactionSelectivity"),
+        observedAt: new Date($("#reactionObservedAt").value).toISOString(),
+        availableToSystemAt: new Date($("#reactionAvailableAt").value).toISOString(),
+        notes: $("#reactionNotes").value,
+        components
+      })
+    });
+    await refreshProjects();
+    $("#reactionDialog").close();
+    renderAll();
+    showToast("The structured reaction and its source relationship were appended.");
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(submitButton, false);
+  }
+}
+
+function handleReactionComponentAction(event) {
+  const row = event.target.closest(".reaction-component-row");
+  if (!row) return;
+  if (event.target.closest(".component-remove")) {
+    row.remove();
+    return;
+  }
+  if (event.target.closest(".component-role")) updateComponentRequirements(row);
+}
+
+function exportReactions() {
+  if (!state.reactions?.length) return;
+  const link = document.createElement("a");
+  link.href = `/api/projects/${encodeURIComponent(activeProjectId)}/reactions/export.csv`;
+  link.download = "";
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+
+function openHypothesisDialog(hypothesis = null) {
+  $("#hypothesisForm").reset();
+  $("#hypothesisId").value = hypothesis?.id || "";
+  $("#hypothesisTitle").value = hypothesis?.title || "";
+  $("#hypothesisStatement").value = hypothesis?.statement || "";
+  $("#hypothesisStatus").value = hypothesis?.status || "active";
+  const confidence = Math.round((hypothesis?.confidence ?? 0.5) * 100);
+  $("#hypothesisConfidence").value = String(confidence);
+  $("#hypothesisConfidenceValue").textContent = `${confidence}%`;
+  $("#hypothesisChangeReason").value = "";
+  $("#hypothesisDialogTitle").textContent = hypothesis ? "Revise Hypothesis" : "Create Hypothesis";
+  $("#hypothesisDialogDescription").textContent = hypothesis
+    ? `Editing version ${hypothesis.currentVersion || 1}. Saving creates a new immutable version.`
+    : "Record a testable explanation and why it belongs in the project.";
+  $("#saveHypothesisButton").textContent = hypothesis ? "Save New Version" : "Create Hypothesis";
+  $("#hypothesisDialog").showModal();
+  $("#hypothesisTitle").focus();
+}
+
+async function submitHypothesis(event) {
+  event.preventDefault();
+  const submitButton = event.submitter;
+  const hypothesisId = $("#hypothesisId").value;
+  const path = hypothesisId
+    ? `/api/projects/${encodeURIComponent(activeProjectId)}/hypotheses/${encodeURIComponent(hypothesisId)}`
+    : `/api/projects/${encodeURIComponent(activeProjectId)}/hypotheses`;
+  setBusy(submitButton, true, hypothesisId ? "Saving version..." : "Creating hypothesis...");
+  try {
+    state = await api(path, {
+      method: hypothesisId ? "PATCH" : "POST",
+      body: JSON.stringify({
+        title: $("#hypothesisTitle").value,
+        statement: $("#hypothesisStatement").value,
+        status: $("#hypothesisStatus").value,
+        confidence: Number($("#hypothesisConfidence").value) / 100,
+        changeReason: $("#hypothesisChangeReason").value
+      })
+    });
+    await refreshProjects();
+    $("#hypothesisDialog").close();
+    renderAll();
+    showToast(hypothesisId
+      ? "A new hypothesis version and audit event were recorded."
+      : "The hypothesis and its initial version were recorded.");
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(submitButton, false);
+  }
+}
+
+function openHypothesisEvidenceDialog(hypothesis) {
+  const linkedIds = new Set([
+    ...(hypothesis.supportingEvidence || []),
+    ...(hypothesis.opposingEvidence || [])
+  ]);
+  const availableEvidence = state.evidence.filter((item) => !linkedIds.has(item.id));
+  if (!availableEvidence.length) {
+    showToast(state.evidence.length
+      ? "Every evidence record is already linked to this hypothesis."
+      : "Add evidence to the project before linking it to a hypothesis.");
+    return;
+  }
+  $("#hypothesisEvidenceForm").reset();
+  $("#hypothesisEvidenceHypothesisId").value = hypothesis.id;
+  $("#hypothesisEvidenceName").textContent = hypothesis.title;
+  $("#hypothesisEvidenceId").innerHTML = availableEvidence.map((item) => `
+    <option value="${escapeHtml(item.id)}">${escapeHtml(item.title)} | ${escapeHtml(evidenceLabels[item.type] || item.type)}</option>
+  `).join("");
+  $("#hypothesisEvidenceDialog").showModal();
+  $("#hypothesisEvidenceId").focus();
+}
+
+async function submitHypothesisEvidence(event) {
+  event.preventDefault();
+  const submitButton = event.submitter;
+  const hypothesisId = $("#hypothesisEvidenceHypothesisId").value;
+  setBusy(submitButton, true, "Linking evidence...");
+  try {
+    state = await api(
+      `/api/projects/${encodeURIComponent(activeProjectId)}/hypotheses/${encodeURIComponent(hypothesisId)}/evidence`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          evidenceId: $("#hypothesisEvidenceId").value,
+          relationship: $("#hypothesisEvidenceRelationship").value,
+          rationale: $("#hypothesisEvidenceRationale").value
+        })
+      }
+    );
+    await refreshProjects();
+    $("#hypothesisEvidenceDialog").close();
+    renderAll();
+    showToast("The evidence relationship was appended to the hypothesis record.");
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(submitButton, false);
+  }
+}
+
+function historyVersionMarkup(version) {
+  return `
+    <article class="history-entry">
+      <div><strong>Version ${escapeHtml(version.version)}</strong><time>${escapeHtml(formatTime(version.createdAt))}</time></div>
+      <h3>${escapeHtml(version.title)}</h3>
+      <p>${escapeHtml(version.statement)}</p>
+      <div class="history-entry-meta">
+        <span>${escapeHtml(hypothesisStatuses[version.status] || version.status)}</span>
+        <span>${Math.round(version.confidence * 100)}% confidence</span>
+        <span>${escapeHtml(version.changeSource)}</span>
+      </div>
+      <small>${escapeHtml(version.changeReason)}</small>
+    </article>`;
+}
+
+async function openHypothesisHistory(hypothesis) {
+  $("#hypothesisHistoryTitle").textContent = hypothesis.title;
+  $("#hypothesisHistoryDescription").textContent = "Loading version and evidence history...";
+  $("#hypothesisHistoryContent").innerHTML = "";
+  $("#hypothesisHistoryDialog").showModal();
+  try {
+    const history = await api(
+      `/api/projects/${encodeURIComponent(activeProjectId)}/hypotheses/${encodeURIComponent(hypothesis.id)}/history`
+    );
+    $("#hypothesisHistoryDescription").textContent = `${history.versions.length} immutable versions | ${history.evidenceLinks.length} evidence relationships`;
+    const evidenceMarkup = history.evidenceLinks.length
+      ? history.evidenceLinks.map((link) => `
+          <article class="history-evidence-link relation-${escapeHtml(link.relationship)}">
+            <div><strong>${escapeHtml(link.evidenceTitle)}</strong><span>${escapeHtml(link.relationship)}</span></div>
+            <p>${escapeHtml(link.rationale)}</p>
+            <small>${escapeHtml(formatTime(link.createdAt))}</small>
+          </article>
+        `).join("")
+      : '<div class="history-empty">No evidence relationships recorded.</div>';
+    $("#hypothesisHistoryContent").innerHTML = `
+      <section><h3>Version History</h3><div class="history-version-list">${history.versions.map(historyVersionMarkup).join("")}</div></section>
+      <section><h3>Evidence Relationships</h3><div class="history-evidence-list">${evidenceMarkup}</div></section>
+    `;
+  } catch (error) {
+    $("#hypothesisHistoryDescription").textContent = error.message;
+  }
+}
+
+function handleHypothesisAction(event) {
+  const button = event.target.closest("[data-hypothesis-action]");
+  if (!button) return;
+  const hypothesis = state.hypotheses.find((item) => item.id === button.dataset.hypothesisId);
+  if (!hypothesis) return;
+  if (button.dataset.hypothesisAction === "revise") openHypothesisDialog(hypothesis);
+  if (button.dataset.hypothesisAction === "evidence") openHypothesisEvidenceDialog(hypothesis);
+  if (button.dataset.hypothesisAction === "history") openHypothesisHistory(hypothesis);
+}
+
 function setupNavigation() {
   const sections = $$(".workspace-view[id]");
   const links = $$(".nav-link");
@@ -734,11 +1108,21 @@ async function init() {
   $("#resultForm").addEventListener("submit", submitResult);
   $("#projectForm").addEventListener("submit", submitProject);
   $("#evidenceForm").addEventListener("submit", submitEvidence);
+  $("#hypothesisForm").addEventListener("submit", submitHypothesis);
+  $("#hypothesisEvidenceForm").addEventListener("submit", submitHypothesisEvidence);
+  $("#reactionForm").addEventListener("submit", submitReaction);
   $("#deleteProjectForm").addEventListener("submit", submitProjectDeletion);
   $("#projectSelector").addEventListener("change", switchProject);
   $("#newProjectButton").addEventListener("click", openProjectDialog);
   $("#newProjectManagerButton").addEventListener("click", openProjectDialog);
   $("#addEvidenceButton").addEventListener("click", openEvidenceDialog);
+  $("#addHypothesisButton").addEventListener("click", () => openHypothesisDialog());
+  $("#addReactionButton").addEventListener("click", openReactionDialog);
+  $("#exportReactionsButton").addEventListener("click", exportReactions);
+  $("#addReactionComponentButton").addEventListener("click", () => appendReactionComponent("reagent"));
+  $("#reactionComponentRows").addEventListener("click", handleReactionComponentAction);
+  $("#reactionComponentRows").addEventListener("change", handleReactionComponentAction);
+  $("#hypothesisGrid").addEventListener("click", handleHypothesisAction);
   $("#projectTableBody").addEventListener("click", handleProjectAction);
   $("#deleteProjectConfirmation").addEventListener("input", updateDeleteConfirmation);
   $("#projectSearch").addEventListener("input", (event) => {
@@ -754,6 +1138,9 @@ async function init() {
   });
   $("#evidenceConfidence").addEventListener("input", (event) => {
     $("#evidenceConfidenceValue").textContent = `${event.currentTarget.value}%`;
+  });
+  $("#hypothesisConfidence").addEventListener("input", (event) => {
+    $("#hypothesisConfidenceValue").textContent = `${event.currentTarget.value}%`;
   });
   $$('[data-close-dialog]').forEach((button) => button.addEventListener("click", () => {
     $(`#${button.dataset.closeDialog}`).close();

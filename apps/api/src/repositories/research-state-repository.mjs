@@ -62,6 +62,102 @@ function mapEvidence(row) {
   };
 }
 
+const numericOrNull = (value) => value == null ? null : Number(value);
+
+function mapReaction(row, allComponents = []) {
+  const components = allComponents
+    .filter((component) => component.reaction_id === row.id)
+    .map((component) => ({
+      id: component.id,
+      role: component.role,
+      name: component.name,
+      smiles: component.smiles,
+      amountValue: numericOrNull(component.amount_value),
+      amountUnit: component.amount_unit,
+      equivalents: numericOrNull(component.equivalents),
+      position: component.position,
+      structureStatus: component.structure_status
+    }));
+  const smilesFor = (roles) => components
+    .filter((component) => roles.includes(component.role) && component.smiles)
+    .map((component) => component.smiles)
+    .join(".");
+  const reactants = smilesFor(["reactant"]);
+  const agents = smilesFor(["reagent", "catalyst", "ligand", "base", "additive", "solvent"]);
+  const products = smilesFor(["product"]);
+
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    cycle: row.cycle,
+    title: row.title,
+    outcome: row.outcome,
+    yieldPercent: numericOrNull(row.yield_percent),
+    selectivityPercent: numericOrNull(row.selectivity_percent),
+    temperatureC: numericOrNull(row.temperature_c),
+    durationHours: numericOrNull(row.duration_hours),
+    notes: row.notes,
+    sourceEvidenceId: row.source_evidence_id,
+    sourceEvidenceTitle: row.source_evidence_title,
+    reactionSmiles: `${reactants}>${agents}>${products}`,
+    components,
+    observedAt: iso(row.observed_at),
+    recordedAt: iso(row.recorded_at),
+    availableToSystemAt: iso(row.available_to_system_at),
+    createdBy: row.created_by,
+    immutable: row.immutable
+  };
+}
+
+function mapHypothesis(row, links = []) {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    title: row.title,
+    statement: row.statement,
+    status: row.status,
+    confidence: Number(row.confidence),
+    currentVersion: Number(row.current_version),
+    versionCount: Number(row.version_count ?? row.current_version),
+    supportingEvidence: links
+      .filter((link) => link.hypothesis_id === row.id && link.relationship === "supporting")
+      .map((link) => link.evidence_id),
+    opposingEvidence: links
+      .filter((link) => link.hypothesis_id === row.id && link.relationship === "opposing")
+      .map((link) => link.evidence_id),
+    createdBy: row.created_by,
+    createdAt: iso(row.created_at),
+    lastUpdated: iso(row.updated_at)
+  };
+}
+
+function mapHypothesisVersion(row) {
+  return {
+    id: row.id,
+    version: Number(row.version),
+    title: row.title,
+    statement: row.statement,
+    status: row.status,
+    confidence: Number(row.confidence),
+    changeReason: row.change_reason,
+    changeSource: row.change_source,
+    createdBy: row.created_by,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapHypothesisEvidenceLink(row) {
+  return {
+    id: row.id,
+    evidenceId: row.evidence_id,
+    evidenceTitle: row.evidence_title,
+    relationship: row.relationship,
+    rationale: row.rationale,
+    createdBy: row.created_by,
+    createdAt: iso(row.created_at)
+  };
+}
+
 function mapEvent(row) {
   return {
     id: row.id,
@@ -178,6 +274,87 @@ async function insertAuditEvent(client, projectId, item) {
   );
 }
 
+async function insertHypothesis(client, projectId, item, options = {}) {
+  const createdAt = options.createdAt || item.createdAt || item.lastUpdated || new Date();
+  const createdBy = options.createdBy || item.createdBy || "researcher";
+  await client.query(
+    `INSERT INTO hypotheses (
+      id, project_id, title, statement, status, confidence, current_version,
+      created_by, created_at, updated_at
+    ) VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $8, $8)
+    ON CONFLICT (id) DO NOTHING`,
+    [
+      item.id,
+      projectId,
+      item.title,
+      item.statement,
+      item.status || "active",
+      item.confidence,
+      createdBy,
+      createdAt
+    ]
+  );
+  await client.query(
+    `INSERT INTO hypothesis_versions (
+      id, project_id, hypothesis_id, version, title, statement, status,
+      confidence, change_reason, change_source, created_by, created_at
+    ) VALUES ($1, $2, $3, 1, $4, $5, $6, $7, $8, $9, $10, $11)
+    ON CONFLICT (hypothesis_id, version) DO NOTHING`,
+    [
+      makeId("HVR"),
+      projectId,
+      item.id,
+      item.title,
+      item.statement,
+      item.status || "active",
+      item.confidence,
+      options.changeReason || "Initial hypothesis recorded.",
+      options.changeSource || "researcher",
+      createdBy,
+      createdAt
+    ]
+  );
+}
+
+async function insertHypothesisEvidenceLink(client, projectId, hypothesisId, input, options = {}) {
+  await client.query(
+    `INSERT INTO hypothesis_evidence_links (
+      id, project_id, hypothesis_id, evidence_id, relationship, rationale,
+      created_by, created_at
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+    ON CONFLICT (hypothesis_id, evidence_id) DO NOTHING`,
+    [
+      options.id || makeId("HLK"),
+      projectId,
+      hypothesisId,
+      input.evidenceId,
+      input.relationship,
+      input.rationale,
+      options.createdBy || "researcher",
+      options.createdAt || new Date()
+    ]
+  );
+}
+
+async function synchronizeHypothesisWorkspace(client, projectId) {
+  const hypothesisResult = await client.query(
+    `SELECT h.*,
+      (SELECT COUNT(*)::integer FROM hypothesis_versions v WHERE v.hypothesis_id = h.id) AS version_count
+     FROM hypotheses h WHERE h.project_id = $1 ORDER BY h.created_at, h.id`,
+    [projectId]
+  );
+  const linkResult = await client.query(
+    `SELECT * FROM hypothesis_evidence_links
+     WHERE project_id = $1 ORDER BY created_at, id`,
+    [projectId]
+  );
+  const hypotheses = hypothesisResult.rows.map((row) => mapHypothesis(row, linkResult.rows));
+  await client.query(
+    "UPDATE research_workspaces SET hypotheses = $2::jsonb, updated_at = NOW() WHERE project_id = $1",
+    [projectId, JSON.stringify(hypotheses)]
+  );
+}
+
 async function insertSeed(client, seed) {
   await insertProject(client, {
     ...seed.project,
@@ -202,6 +379,28 @@ async function insertSeed(client, seed) {
     ]
   );
   for (const item of seed.evidence) await insertEvidence(client, seed.project.id, item);
+  for (const item of seed.hypotheses) {
+    await insertHypothesis(client, seed.project.id, item, {
+      createdAt: item.lastUpdated,
+      createdBy: "seed",
+      changeReason: "Initial public sandbox hypothesis.",
+      changeSource: "seed"
+    });
+    for (const evidenceId of item.supportingEvidence || []) {
+      await insertHypothesisEvidenceLink(client, seed.project.id, item.id, {
+        evidenceId,
+        relationship: "supporting",
+        rationale: "Seeded supporting-evidence relationship."
+      }, { createdBy: "seed", createdAt: item.lastUpdated });
+    }
+    for (const evidenceId of item.opposingEvidence || []) {
+      await insertHypothesisEvidenceLink(client, seed.project.id, item.id, {
+        evidenceId,
+        relationship: "opposing",
+        rationale: "Seeded opposing-evidence relationship."
+      }, { createdBy: "seed", createdAt: item.lastUpdated });
+    }
+  }
   for (const item of seed.events) await insertAuditEvent(client, seed.project.id, item);
 }
 
@@ -224,7 +423,8 @@ export async function listProjects() {
       p.*,
       (SELECT COUNT(*)::integer FROM evidence_records e WHERE e.project_id = p.id) AS evidence_count,
       (SELECT COUNT(*)::integer FROM audit_events a WHERE a.project_id = p.id) AS audit_event_count,
-      COALESCE(jsonb_array_length(w.hypotheses), 0) AS hypothesis_count,
+      (SELECT COUNT(*)::integer FROM hypotheses h WHERE h.project_id = p.id) AS hypothesis_count,
+      (SELECT COUNT(*)::integer FROM reaction_records r WHERE r.project_id = p.id) AS reaction_count,
       COALESCE(jsonb_array_length(w.experiments), 0) AS experiment_count
     FROM projects p
     LEFT JOIN research_workspaces w ON w.project_id = p.id
@@ -235,6 +435,7 @@ export async function listProjects() {
     evidenceCount: row.evidence_count,
     auditEventCount: row.audit_event_count,
     hypothesisCount: row.hypothesis_count,
+    reactionCount: row.reaction_count,
     experimentCount: row.experiment_count
   }));
 }
@@ -243,10 +444,47 @@ export async function loadState(projectId = PUBLIC_PROJECT_ID) {
   const projectResult = await query("SELECT * FROM projects WHERE id = $1", [projectId]);
   if (!projectResult.rowCount) throw new Error("Research project not found");
 
-  const [workspaceResult, evidenceResult, eventsResult] = await Promise.all([
+  const [
+    workspaceResult,
+    evidenceResult,
+    hypothesisResult,
+    linkResult,
+    reactionResult,
+    componentResult,
+    eventsResult
+  ] = await Promise.all([
     query("SELECT * FROM research_workspaces WHERE project_id = $1", [projectId]),
     query(
       "SELECT * FROM evidence_records WHERE project_id = $1 ORDER BY available_to_system_at, recorded_at",
+      [projectId]
+    ),
+    query(
+      `SELECT h.*,
+        (SELECT COUNT(*)::integer FROM hypothesis_versions v WHERE v.hypothesis_id = h.id) AS version_count
+       FROM hypotheses h
+       WHERE h.project_id = $1
+       ORDER BY h.created_at, h.id`,
+      [projectId]
+    ),
+    query(
+      `SELECT * FROM hypothesis_evidence_links
+       WHERE project_id = $1
+       ORDER BY created_at, id`,
+      [projectId]
+    ),
+    query(
+      `SELECT r.*, e.title AS source_evidence_title
+       FROM reaction_records r
+       JOIN evidence_records e
+         ON e.project_id = r.project_id AND e.id = r.source_evidence_id
+       WHERE r.project_id = $1
+       ORDER BY r.available_to_system_at, r.recorded_at, r.id`,
+      [projectId]
+    ),
+    query(
+      `SELECT * FROM reaction_components
+       WHERE project_id = $1
+       ORDER BY reaction_id, position`,
       [projectId]
     ),
     query(
@@ -257,16 +495,96 @@ export async function loadState(projectId = PUBLIC_PROJECT_ID) {
   const workspace = workspaceResult.rows[0] || {
     meta: {}, hypotheses: [], candidates: [], experiments: [], revision: 0
   };
+  const linkedHypotheses = new Map();
+  for (const link of linkResult.rows) {
+    const linked = linkedHypotheses.get(link.evidence_id) || [];
+    linked.push(link.hypothesis_id);
+    linkedHypotheses.set(link.evidence_id, linked);
+  }
 
   return {
     meta: { ...workspace.meta, storageRevision: Number(workspace.revision) },
     project: mapProject(projectResult.rows[0]),
-    evidence: evidenceResult.rows.map(mapEvidence),
-    hypotheses: workspace.hypotheses,
+    evidence: evidenceResult.rows.map((row) => ({
+      ...mapEvidence(row),
+      linkedHypotheses: linkedHypotheses.get(row.id) || []
+    })),
+    hypotheses: hypothesisResult.rows.map((row) => mapHypothesis(row, linkResult.rows)),
+    reactions: reactionResult.rows.map((row) => mapReaction(row, componentResult.rows)),
     candidates: workspace.candidates,
     experiments: workspace.experiments,
     events: eventsResult.rows.map(mapEvent)
   };
+}
+
+async function synchronizeHypotheses(client, state) {
+  const result = await client.query(
+    "SELECT * FROM hypotheses WHERE project_id = $1 FOR UPDATE",
+    [state.project.id]
+  );
+  const currentById = new Map(result.rows.map((row) => [row.id, row]));
+
+  for (const hypothesis of state.hypotheses) {
+    const current = currentById.get(hypothesis.id);
+    if (!current) continue;
+    const changed = current.title !== hypothesis.title
+      || current.statement !== hypothesis.statement
+      || current.status !== hypothesis.status
+      || Number(current.confidence) !== Number(hypothesis.confidence);
+    if (changed) {
+      const version = Number(current.current_version) + 1;
+      const changedAt = hypothesis.lastUpdated || new Date();
+      await client.query(
+        `UPDATE hypotheses
+         SET title = $3, statement = $4, status = $5, confidence = $6,
+             current_version = $7, updated_at = $8
+         WHERE project_id = $1 AND id = $2`,
+        [
+          state.project.id,
+          hypothesis.id,
+          hypothesis.title,
+          hypothesis.statement,
+          hypothesis.status,
+          hypothesis.confidence,
+          version,
+          changedAt
+        ]
+      );
+      await client.query(
+        `INSERT INTO hypothesis_versions (
+          id, project_id, hypothesis_id, version, title, statement, status,
+          confidence, change_reason, change_source, created_by, created_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'experiment-result', 'system', $10)`,
+        [
+          makeId("HVR"),
+          state.project.id,
+          hypothesis.id,
+          version,
+          hypothesis.title,
+          hypothesis.statement,
+          hypothesis.status,
+          hypothesis.confidence,
+          "Experiment result automatically updated confidence and status.",
+          changedAt
+        ]
+      );
+    }
+
+    for (const evidenceId of hypothesis.supportingEvidence || []) {
+      await insertHypothesisEvidenceLink(client, state.project.id, hypothesis.id, {
+        evidenceId,
+        relationship: "supporting",
+        rationale: "Experiment result supports this hypothesis."
+      }, { createdBy: "system", createdAt: hypothesis.lastUpdated });
+    }
+    for (const evidenceId of hypothesis.opposingEvidence || []) {
+      await insertHypothesisEvidenceLink(client, state.project.id, hypothesis.id, {
+        evidenceId,
+        relationship: "opposing",
+        rationale: "Experiment result opposes this hypothesis."
+      }, { createdBy: "system", createdAt: hypothesis.lastUpdated });
+    }
+  }
 }
 
 export async function saveState(state) {
@@ -296,6 +614,8 @@ export async function saveState(state) {
       throw new Error("The research state changed in another request. Reload and try again.");
     }
     for (const item of state.evidence) await insertEvidence(client, state.project.id, item);
+    await synchronizeHypotheses(client, state);
+    await synchronizeHypothesisWorkspace(client, state.project.id);
     for (const item of state.events) await insertAuditEvent(client, state.project.id, item);
   });
   return loadState(state.project.id);
@@ -332,7 +652,7 @@ export async function createProject(projectInput) {
         project_id, meta, hypotheses, candidates, experiments, revision
       ) VALUES ($1, $2::jsonb, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, 0)`,
       [id, JSON.stringify({
-        schemaVersion: "0.2.0",
+        schemaVersion: "0.4.0",
         fixture: false,
         warning: "Private project data is stored in the local PostgreSQL database. No AI agent or external service is connected."
       })]
@@ -379,6 +699,295 @@ export async function appendEvidence(projectId, evidenceInput) {
   await withTransaction(async (client) => {
     await insertEvidence(client, projectId, evidence);
     await insertAuditEvent(client, projectId, event);
+    await client.query("UPDATE projects SET updated_at = NOW() WHERE id = $1", [projectId]);
+  });
+  return loadState(projectId);
+}
+
+async function lockEditableProject(client, projectId) {
+  const result = await client.query("SELECT * FROM projects WHERE id = $1 FOR UPDATE", [projectId]);
+  if (!result.rowCount) throw new Error("Research project not found");
+  const project = result.rows[0];
+  if (project.id === PUBLIC_PROJECT_ID) {
+    throw new Error("The public simulation sandbox is read-only. Create a private project to manage hypotheses.");
+  }
+  if (project.status !== "active") {
+    throw new Error("Archived projects are read-only. Restore the project before managing hypotheses.");
+  }
+  return project;
+}
+
+export async function createHypothesis(projectId, hypothesisInput) {
+  const id = makeId("HYP");
+  const createdAt = new Date();
+  await withTransaction(async (client) => {
+    const project = await lockEditableProject(client, projectId);
+    await insertHypothesis(client, projectId, { id, ...hypothesisInput }, {
+      createdAt,
+      changeReason: hypothesisInput.changeReason,
+      changeSource: "researcher",
+      createdBy: "researcher"
+    });
+    await insertAuditEvent(client, projectId, {
+      id: makeId("EVT"),
+      cycle: project.cycle,
+      timestamp: createdAt,
+      type: "hypothesis-created",
+      title: "Research hypothesis created",
+      detail: `${hypothesisInput.title} was recorded at ${Math.round(hypothesisInput.confidence * 100)}% confidence.`,
+      entityType: "hypothesis",
+      entityId: id,
+      actorType: "researcher",
+      payload: {
+        status: hypothesisInput.status,
+        confidence: hypothesisInput.confidence,
+        changeReason: hypothesisInput.changeReason
+      }
+    });
+    await synchronizeHypothesisWorkspace(client, projectId);
+    await client.query("UPDATE projects SET updated_at = NOW() WHERE id = $1", [projectId]);
+  });
+  return loadState(projectId);
+}
+
+export async function reviseHypothesis(projectId, hypothesisId, hypothesisInput) {
+  const revisedAt = new Date();
+  await withTransaction(async (client) => {
+    const project = await lockEditableProject(client, projectId);
+    const result = await client.query(
+      "SELECT * FROM hypotheses WHERE project_id = $1 AND id = $2 FOR UPDATE",
+      [projectId, hypothesisId]
+    );
+    if (!result.rowCount) throw new Error("Hypothesis not found");
+    const current = result.rows[0];
+    const version = Number(current.current_version) + 1;
+    await client.query(
+      `UPDATE hypotheses
+       SET title = $3, statement = $4, status = $5, confidence = $6,
+           current_version = $7, updated_at = $8
+       WHERE project_id = $1 AND id = $2`,
+      [
+        projectId,
+        hypothesisId,
+        hypothesisInput.title,
+        hypothesisInput.statement,
+        hypothesisInput.status,
+        hypothesisInput.confidence,
+        version,
+        revisedAt
+      ]
+    );
+    await client.query(
+      `INSERT INTO hypothesis_versions (
+        id, project_id, hypothesis_id, version, title, statement, status,
+        confidence, change_reason, change_source, created_by, created_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'researcher', 'researcher', $10)`,
+      [
+        makeId("HVR"),
+        projectId,
+        hypothesisId,
+        version,
+        hypothesisInput.title,
+        hypothesisInput.statement,
+        hypothesisInput.status,
+        hypothesisInput.confidence,
+        hypothesisInput.changeReason,
+        revisedAt
+      ]
+    );
+    await insertAuditEvent(client, projectId, {
+      id: makeId("EVT"),
+      cycle: project.cycle,
+      timestamp: revisedAt,
+      type: "hypothesis-revised",
+      title: "Research hypothesis revised",
+      detail: `${hypothesisInput.title} advanced to version ${version}.`,
+      entityType: "hypothesis",
+      entityId: hypothesisId,
+      actorType: "researcher",
+      payload: {
+        version,
+        previousStatus: current.status,
+        status: hypothesisInput.status,
+        previousConfidence: Number(current.confidence),
+        confidence: hypothesisInput.confidence,
+        changeReason: hypothesisInput.changeReason
+      }
+    });
+    await synchronizeHypothesisWorkspace(client, projectId);
+    await client.query("UPDATE projects SET updated_at = NOW() WHERE id = $1", [projectId]);
+  });
+  return loadState(projectId);
+}
+
+export async function linkHypothesisEvidence(projectId, hypothesisId, linkInput) {
+  const linkedAt = new Date();
+  await withTransaction(async (client) => {
+    const project = await lockEditableProject(client, projectId);
+    const hypothesisResult = await client.query(
+      "SELECT title FROM hypotheses WHERE project_id = $1 AND id = $2",
+      [projectId, hypothesisId]
+    );
+    const evidenceResult = await client.query(
+      "SELECT title FROM evidence_records WHERE project_id = $1 AND id = $2",
+      [projectId, linkInput.evidenceId]
+    );
+    const existingResult = await client.query(
+      `SELECT 1 FROM hypothesis_evidence_links
+       WHERE hypothesis_id = $1 AND evidence_id = $2`,
+      [hypothesisId, linkInput.evidenceId]
+    );
+    if (!hypothesisResult.rowCount) throw new Error("Hypothesis not found");
+    if (!evidenceResult.rowCount) throw new Error("Evidence record not found");
+    if (existingResult.rowCount) throw new Error("This evidence is already linked to the hypothesis");
+
+    await insertHypothesisEvidenceLink(client, projectId, hypothesisId, linkInput, {
+      createdAt: linkedAt,
+      createdBy: "researcher"
+    });
+    await insertAuditEvent(client, projectId, {
+      id: makeId("EVT"),
+      cycle: project.cycle,
+      timestamp: linkedAt,
+      type: "hypothesis-evidence-linked",
+      title: "Evidence linked to a hypothesis",
+      detail: `${evidenceResult.rows[0].title} was recorded as ${linkInput.relationship} evidence for ${hypothesisResult.rows[0].title}.`,
+      entityType: "hypothesis",
+      entityId: hypothesisId,
+      actorType: "researcher",
+      payload: {
+        evidenceId: linkInput.evidenceId,
+        relationship: linkInput.relationship,
+        rationale: linkInput.rationale
+      }
+    });
+    await synchronizeHypothesisWorkspace(client, projectId);
+    await client.query("UPDATE projects SET updated_at = NOW() WHERE id = $1", [projectId]);
+  });
+  return loadState(projectId);
+}
+
+export async function getHypothesisHistory(projectId, hypothesisId) {
+  const [hypothesisResult, versionResult, linkResult] = await Promise.all([
+    query(
+      `SELECT h.*,
+        (SELECT COUNT(*)::integer FROM hypothesis_versions v WHERE v.hypothesis_id = h.id) AS version_count
+       FROM hypotheses h WHERE h.project_id = $1 AND h.id = $2`,
+      [projectId, hypothesisId]
+    ),
+    query(
+      `SELECT * FROM hypothesis_versions
+       WHERE project_id = $1 AND hypothesis_id = $2
+       ORDER BY version DESC`,
+      [projectId, hypothesisId]
+    ),
+    query(
+      `SELECT l.*, e.title AS evidence_title
+       FROM hypothesis_evidence_links l
+       JOIN evidence_records e ON e.project_id = l.project_id AND e.id = l.evidence_id
+       WHERE l.project_id = $1 AND l.hypothesis_id = $2
+       ORDER BY l.created_at DESC, l.id DESC`,
+      [projectId, hypothesisId]
+    )
+  ]);
+  if (!hypothesisResult.rowCount) throw new Error("Hypothesis not found");
+  return {
+    hypothesis: mapHypothesis(hypothesisResult.rows[0], linkResult.rows),
+    versions: versionResult.rows.map(mapHypothesisVersion),
+    evidenceLinks: linkResult.rows.map(mapHypothesisEvidenceLink)
+  };
+}
+
+export async function appendReaction(projectId, reactionInput) {
+  const reactionId = makeId("RXN");
+  const recordedAt = new Date();
+  await withTransaction(async (client) => {
+    const projectResult = await client.query(
+      "SELECT * FROM projects WHERE id = $1 FOR UPDATE",
+      [projectId]
+    );
+    if (!projectResult.rowCount) throw new Error("Research project not found");
+    const project = projectResult.rows[0];
+    if (project.id === PUBLIC_PROJECT_ID) {
+      throw new Error("The public simulation sandbox is read-only. Create a private project to record reaction data.");
+    }
+    if (project.status !== "active") {
+      throw new Error("Archived projects are read-only. Restore the project before recording reaction data.");
+    }
+
+    const evidenceResult = await client.query(
+      "SELECT title FROM evidence_records WHERE project_id = $1 AND id = $2",
+      [projectId, reactionInput.sourceEvidenceId]
+    );
+    if (!evidenceResult.rowCount) throw new Error("Evidence record not found");
+
+    await client.query(
+      `INSERT INTO reaction_records (
+        id, project_id, cycle, title, outcome, yield_percent, selectivity_percent,
+        temperature_c, duration_hours, notes, source_evidence_id, observed_at,
+        recorded_at, available_to_system_at, created_by, immutable
+      ) VALUES (
+        $1, $2, $3, $4, $5, $6, $7,
+        $8, $9, $10, $11, $12,
+        $13, $14, 'researcher', TRUE
+      )`,
+      [
+        reactionId,
+        projectId,
+        project.cycle,
+        reactionInput.title,
+        reactionInput.outcome,
+        reactionInput.yieldPercent,
+        reactionInput.selectivityPercent,
+        reactionInput.temperatureC,
+        reactionInput.durationHours,
+        reactionInput.notes,
+        reactionInput.sourceEvidenceId,
+        reactionInput.observedAt,
+        recordedAt,
+        reactionInput.availableToSystemAt
+      ]
+    );
+
+    for (const [position, component] of reactionInput.components.entries()) {
+      await client.query(
+        `INSERT INTO reaction_components (
+          id, project_id, reaction_id, role, name, smiles, amount_value,
+          amount_unit, equivalents, position, structure_status, created_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'unvalidated', $11)`,
+        [
+          makeId("RCP"),
+          projectId,
+          reactionId,
+          component.role,
+          component.name,
+          component.smiles,
+          component.amountValue,
+          component.amountUnit,
+          component.equivalents,
+          position,
+          recordedAt
+        ]
+      );
+    }
+
+    await insertAuditEvent(client, projectId, {
+      id: makeId("EVT"),
+      cycle: project.cycle,
+      timestamp: recordedAt,
+      type: "reaction-recorded",
+      title: "Structured reaction record appended",
+      detail: `${reactionInput.title} was linked to ${evidenceResult.rows[0].title} with ${reactionInput.components.length} structured components.`,
+      entityType: "reaction",
+      entityId: reactionId,
+      actorType: "researcher",
+      payload: {
+        outcome: reactionInput.outcome,
+        sourceEvidenceId: reactionInput.sourceEvidenceId,
+        componentCount: reactionInput.components.length,
+        structureStatus: "unvalidated"
+      }
+    });
     await client.query("UPDATE projects SET updated_at = NOW() WHERE id = $1", [projectId]);
   });
   return loadState(projectId);
@@ -444,7 +1053,8 @@ export async function deleteProject(projectId, confirmationName) {
         p.*,
         (SELECT COUNT(*)::integer FROM evidence_records e WHERE e.project_id = p.id) AS evidence_count,
         (SELECT COUNT(*)::integer FROM audit_events a WHERE a.project_id = p.id) AS audit_event_count,
-        COALESCE(jsonb_array_length(w.hypotheses), 0) AS hypothesis_count,
+        (SELECT COUNT(*)::integer FROM hypotheses h WHERE h.project_id = p.id) AS hypothesis_count,
+        (SELECT COUNT(*)::integer FROM reaction_records r WHERE r.project_id = p.id) AS reaction_count,
         COALESCE(jsonb_array_length(w.experiments), 0) AS experiment_count
        FROM projects p
        LEFT JOIN research_workspaces w ON w.project_id = p.id
@@ -473,6 +1083,7 @@ export async function deleteProject(projectId, confirmationName) {
         evidence: project.evidence_count,
         auditEvents: project.audit_event_count,
         hypotheses: project.hypothesis_count,
+        reactions: project.reaction_count,
         experiments: project.experiment_count
       }
     };

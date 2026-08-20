@@ -1,17 +1,23 @@
 import {
   addProjectEvidence,
+  addProjectReaction,
+  addHypothesisEvidenceLink,
+  addProjectHypothesis,
   archiveResearchProject,
   approveExperimentCandidate,
   createResearchProject,
   deferExperimentCandidate,
+  exportProjectReactions,
   generateExperimentCandidates,
   getProjectAuditEvents,
+  getProjectHypothesisHistory,
   getResearchProjects,
   getResearchState,
   getSystemStatus,
   permanentlyDeleteResearchProject,
   resetResearchState,
   restoreResearchProject,
+  reviseProjectHypothesis,
   submitExperimentResult
 } from "../services/research-service.mjs";
 import { ContractValidationError } from "../../../../packages/contracts/src/research-contracts.mjs";
@@ -22,6 +28,15 @@ function json(res, status, value) {
     "Cache-Control": "no-store"
   });
   res.end(JSON.stringify(value));
+}
+
+function csv(res, filename, value) {
+  res.writeHead(200, {
+    "Content-Type": "text/csv; charset=utf-8",
+    "Content-Disposition": `attachment; filename="${filename}"`,
+    "Cache-Control": "no-store"
+  });
+  res.end(value);
 }
 
 async function readBody(req) {
@@ -101,6 +116,84 @@ export async function handleApiRequest(req, res, url) {
       );
     }
 
+    const reactionExportMatch = pathname.match(
+      /^\/api\/projects\/([^/]+)\/reactions\/export\.csv$/
+    );
+    if (req.method === "GET" && reactionExportMatch) {
+      const exported = await exportProjectReactions(
+        decodeURIComponent(reactionExportMatch[1])
+      );
+      return csv(res, exported.filename, exported.csv);
+    }
+
+    const reactionsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/reactions$/);
+    if (req.method === "POST" && reactionsMatch) {
+      return json(
+        res,
+        201,
+        await addProjectReaction(
+          decodeURIComponent(reactionsMatch[1]),
+          await readBody(req)
+        )
+      );
+    }
+
+    const hypothesesMatch = pathname.match(/^\/api\/projects\/([^/]+)\/hypotheses$/);
+    if (req.method === "POST" && hypothesesMatch) {
+      return json(
+        res,
+        201,
+        await addProjectHypothesis(
+          decodeURIComponent(hypothesesMatch[1]),
+          await readBody(req)
+        )
+      );
+    }
+
+    const hypothesisHistoryMatch = pathname.match(
+      /^\/api\/projects\/([^/]+)\/hypotheses\/([^/]+)\/history$/
+    );
+    if (req.method === "GET" && hypothesisHistoryMatch) {
+      return json(
+        res,
+        200,
+        await getProjectHypothesisHistory(
+          decodeURIComponent(hypothesisHistoryMatch[1]),
+          decodeURIComponent(hypothesisHistoryMatch[2])
+        )
+      );
+    }
+
+    const hypothesisEvidenceMatch = pathname.match(
+      /^\/api\/projects\/([^/]+)\/hypotheses\/([^/]+)\/evidence$/
+    );
+    if (req.method === "POST" && hypothesisEvidenceMatch) {
+      return json(
+        res,
+        201,
+        await addHypothesisEvidenceLink(
+          decodeURIComponent(hypothesisEvidenceMatch[1]),
+          decodeURIComponent(hypothesisEvidenceMatch[2]),
+          await readBody(req)
+        )
+      );
+    }
+
+    const hypothesisMatch = pathname.match(
+      /^\/api\/projects\/([^/]+)\/hypotheses\/([^/]+)$/
+    );
+    if (req.method === "PATCH" && hypothesisMatch) {
+      return json(
+        res,
+        200,
+        await reviseProjectHypothesis(
+          decodeURIComponent(hypothesisMatch[1]),
+          decodeURIComponent(hypothesisMatch[2]),
+          await readBody(req)
+        )
+      );
+    }
+
     const auditMatch = pathname.match(/^\/api\/projects\/([^/]+)\/audit$/);
     if (req.method === "GET" && auditMatch) {
       return json(
@@ -153,7 +246,7 @@ export async function handleApiRequest(req, res, url) {
   } catch (error) {
     const status = error instanceof ContractValidationError
       ? 422
-      : error.message === "Research project not found"
+      : ["Research project not found", "Hypothesis not found", "Evidence record not found"].includes(error.message)
         ? 404
         : 400;
     return json(res, status, { error: error.message, field: error.field });

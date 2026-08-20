@@ -17,6 +17,36 @@ export const SOURCE_TYPES = Object.freeze([
 
 export const EVIDENCE_BASES = Object.freeze(["reported", "observed", "inferred"]);
 
+export const HYPOTHESIS_STATUSES = Object.freeze([
+  "active",
+  "leading",
+  "weakened",
+  "retired"
+]);
+
+export const HYPOTHESIS_EVIDENCE_RELATIONSHIPS = Object.freeze([
+  "supporting",
+  "opposing"
+]);
+
+export const REACTION_OUTCOMES = Object.freeze([
+  "success",
+  "failure",
+  "inconclusive",
+  "unknown"
+]);
+
+export const REACTION_COMPONENT_ROLES = Object.freeze([
+  "reactant",
+  "product",
+  "reagent",
+  "catalyst",
+  "ligand",
+  "base",
+  "additive",
+  "solvent"
+]);
+
 export class ContractValidationError extends Error {
   constructor(message, field) {
     super(message);
@@ -69,6 +99,58 @@ function instant(value, field) {
   return date.toISOString();
 }
 
+function probability(value, field) {
+  const normalized = Number(value);
+  if (!Number.isFinite(normalized) || normalized < 0 || normalized > 1) {
+    throw new ContractValidationError(`${field} must be between 0 and 1`, field);
+  }
+  return normalized;
+}
+
+function optionalNumber(value, field, { min, max } = {}) {
+  if (value === "" || value == null) return null;
+  const normalized = Number(value);
+  if (!Number.isFinite(normalized)) {
+    throw new ContractValidationError(`${field} must be a number`, field);
+  }
+  if (min != null && normalized < min) {
+    throw new ContractValidationError(`${field} must be at least ${min}`, field);
+  }
+  if (max != null && normalized > max) {
+    throw new ContractValidationError(`${field} must be at most ${max}`, field);
+  }
+  return normalized;
+}
+
+function reactionComponent(input, index) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new ContractValidationError("components entries must be objects", `components.${index}`);
+  }
+  const role = choice(input.role, `components.${index}.role`, REACTION_COMPONENT_ROLES);
+  const name = text(input.name, `components.${index}.name`, { required: false, max: 240 });
+  const smiles = text(input.smiles, `components.${index}.smiles`, { required: false, max: 2000 });
+  if (["reactant", "product"].includes(role) && !smiles) {
+    throw new ContractValidationError(
+      `${role} components require a SMILES value`,
+      `components.${index}.smiles`
+    );
+  }
+  if (!name && !smiles) {
+    throw new ContractValidationError(
+      "components require a name or SMILES value",
+      `components.${index}`
+    );
+  }
+  return {
+    role,
+    name,
+    smiles,
+    amountValue: optionalNumber(input.amountValue, `components.${index}.amountValue`, { min: 0 }),
+    amountUnit: text(input.amountUnit, `components.${index}.amountUnit`, { required: false, max: 40 }),
+    equivalents: optionalNumber(input.equivalents, `components.${index}.equivalents`, { min: 0 })
+  };
+}
+
 export function validateProjectInput(input = {}) {
   return {
     name: text(input.name, "name", { max: 120 }),
@@ -97,10 +179,7 @@ export function validateEvidenceInput(input = {}) {
     );
   }
 
-  const confidence = Number(input.confidence);
-  if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) {
-    throw new ContractValidationError("confidence must be between 0 and 1", "confidence");
-  }
+  const confidence = probability(input.confidence, "confidence");
 
   return {
     type: choice(input.type, "type", EVIDENCE_TYPES),
@@ -114,5 +193,69 @@ export function validateEvidenceInput(input = {}) {
     observedAt,
     availableToSystemAt,
     provenance: input.provenance && typeof input.provenance === "object" ? input.provenance : {}
+  };
+}
+
+
+export function validateHypothesisInput(input = {}) {
+  return {
+    title: text(input.title, "title", { max: 180 }),
+    statement: text(input.statement, "statement", { max: 8000 }),
+    status: choice(input.status ?? "active", "status", HYPOTHESIS_STATUSES),
+    confidence: probability(input.confidence, "confidence"),
+    changeReason: text(input.changeReason, "changeReason", { max: 2000 })
+  };
+}
+
+export function validateHypothesisEvidenceLinkInput(input = {}) {
+  return {
+    evidenceId: text(input.evidenceId, "evidenceId", { max: 200 }),
+    relationship: choice(
+      input.relationship,
+      "relationship",
+      HYPOTHESIS_EVIDENCE_RELATIONSHIPS
+    ),
+    rationale: text(input.rationale, "rationale", { max: 2000 })
+  };
+}
+
+export function validateReactionInput(input = {}) {
+  const observedAt = instant(input.observedAt, "observedAt");
+  const availableToSystemAt = instant(input.availableToSystemAt, "availableToSystemAt");
+  if (new Date(availableToSystemAt) < new Date(observedAt)) {
+    throw new ContractValidationError(
+      "availableToSystemAt cannot be earlier than observedAt",
+      "availableToSystemAt"
+    );
+  }
+
+  if (!Array.isArray(input.components) || !input.components.length) {
+    throw new ContractValidationError("components requires at least one entry", "components");
+  }
+  if (input.components.length > 40) {
+    throw new ContractValidationError("components must contain 40 entries or fewer", "components");
+  }
+  const components = input.components.map(reactionComponent);
+  for (const requiredRole of ["reactant", "product"]) {
+    if (!components.some((component) => component.role === requiredRole)) {
+      throw new ContractValidationError(
+        `components requires at least one ${requiredRole}`,
+        "components"
+      );
+    }
+  }
+
+  return {
+    title: text(input.title, "title", { max: 240 }),
+    outcome: choice(input.outcome, "outcome", REACTION_OUTCOMES),
+    yieldPercent: optionalNumber(input.yieldPercent, "yieldPercent", { min: 0, max: 100 }),
+    selectivityPercent: optionalNumber(input.selectivityPercent, "selectivityPercent", { min: 0, max: 100 }),
+    temperatureC: optionalNumber(input.temperatureC, "temperatureC", { min: -273.15, max: 1000 }),
+    durationHours: optionalNumber(input.durationHours, "durationHours", { min: 0 }),
+    notes: text(input.notes, "notes", { required: false, max: 8000 }),
+    sourceEvidenceId: text(input.sourceEvidenceId, "sourceEvidenceId", { max: 200 }),
+    observedAt,
+    availableToSystemAt,
+    components
   };
 }

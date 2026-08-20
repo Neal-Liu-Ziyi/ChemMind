@@ -7,19 +7,27 @@ import {
 } from "../../../../packages/research-core/src/research-engine.mjs";
 import {
   validateEvidenceInput,
+  validateHypothesisEvidenceLinkInput,
+  validateHypothesisInput,
   validateProjectDeletionInput,
-  validateProjectInput
+  validateProjectInput,
+  validateReactionInput
 } from "../../../../packages/contracts/src/research-contracts.mjs";
 import {
   appendEvidence,
+  appendReaction,
   archiveProject,
+  createHypothesis,
   createProject,
   deleteProject,
+  getHypothesisHistory,
   getStorageStatus,
+  linkHypothesisEvidence,
   listAuditEvents,
   listProjects,
   loadState,
   resetState,
+  reviseHypothesis,
   restoreProject,
   saveState
 } from "../repositories/research-state-repository.mjs";
@@ -74,6 +82,104 @@ export async function addProjectEvidence(projectId, payload) {
   return publicState(await appendEvidence(projectId, validateEvidenceInput(payload)));
 }
 
+export async function addProjectReaction(projectId, payload) {
+  return publicState(await appendReaction(projectId, validateReactionInput(payload)));
+}
+
+function csvCell(value) {
+  if (value == null) return "";
+  const text = String(value);
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
+function reactionValues(reaction, role, field = "smiles") {
+  return reaction.components
+    .filter((component) => component.role === role && component[field])
+    .map((component) => component[field])
+    .join(".");
+}
+
+export async function exportProjectReactions(projectId) {
+  const state = await loadState(projectId);
+  const columns = [
+    "reaction_id",
+    "title",
+    "outcome",
+    "reaction_smiles",
+    "reactant_smiles",
+    "product_smiles",
+    "reagent_smiles",
+    "catalyst_smiles",
+    "ligand_smiles",
+    "base_smiles",
+    "additive_smiles",
+    "solvent_smiles",
+    "component_names",
+    "temperature_c",
+    "duration_hours",
+    "yield_percent",
+    "selectivity_percent",
+    "observed_at",
+    "available_to_system_at",
+    "source_evidence_id"
+  ];
+  const rows = state.reactions.map((reaction) => [
+    reaction.id,
+    reaction.title,
+    reaction.outcome,
+    reaction.reactionSmiles,
+    reactionValues(reaction, "reactant"),
+    reactionValues(reaction, "product"),
+    reactionValues(reaction, "reagent"),
+    reactionValues(reaction, "catalyst"),
+    reactionValues(reaction, "ligand"),
+    reactionValues(reaction, "base"),
+    reactionValues(reaction, "additive"),
+    reactionValues(reaction, "solvent"),
+    reaction.components.map((component) => component.name).filter(Boolean).join(" | "),
+    reaction.temperatureC,
+    reaction.durationHours,
+    reaction.yieldPercent,
+    reaction.selectivityPercent,
+    reaction.observedAt,
+    reaction.availableToSystemAt,
+    reaction.sourceEvidenceId
+  ]);
+  const csv = [columns, ...rows]
+    .map((row) => row.map(csvCell).join(","))
+    .join("\r\n") + "\r\n";
+  const safeName = state.project.name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 80) || state.project.id.toLowerCase();
+  return { csv, filename: `${safeName}-reactions.csv` };
+}
+
+export async function addProjectHypothesis(projectId, payload) {
+  return publicState(await createHypothesis(projectId, validateHypothesisInput(payload)));
+}
+
+export async function reviseProjectHypothesis(projectId, hypothesisId, payload) {
+  return publicState(
+    await reviseHypothesis(projectId, hypothesisId, validateHypothesisInput(payload))
+  );
+}
+
+export async function addHypothesisEvidenceLink(projectId, hypothesisId, payload) {
+  return publicState(
+    await linkHypothesisEvidence(
+      projectId,
+      hypothesisId,
+      validateHypothesisEvidenceLinkInput(payload)
+    )
+  );
+}
+
+export async function getProjectHypothesisHistory(projectId, hypothesisId) {
+  return getHypothesisHistory(projectId, hypothesisId);
+}
+
 export async function getProjectAuditEvents(projectId) {
   return { events: await listAuditEvents(projectId) };
 }
@@ -83,8 +189,9 @@ export async function resetResearchState(projectId) {
 }
 
 function assertDecisionReady(state) {
-  if (!state.hypotheses.length) {
-    throw new Error("This project has no hypotheses yet. Hypothesis authoring is the next development stage.");
+  const testable = state.hypotheses.filter((hypothesis) => hypothesis.status !== "retired");
+  if (testable.length < 2) {
+    throw new Error("Candidate generation requires at least two non-retired competing hypotheses.");
   }
 }
 

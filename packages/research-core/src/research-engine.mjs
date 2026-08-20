@@ -50,7 +50,9 @@ function successCount(state) {
 }
 
 function candidateTemplates(state) {
-  const hypotheses = [...state.hypotheses].sort((a, b) => b.confidence - a.confidence);
+  const hypotheses = state.hypotheses
+    .filter((hypothesis) => hypothesis.status !== "retired")
+    .sort((a, b) => b.confidence - a.confidence);
   const strongest = hypotheses[0];
   const uncertain = [...hypotheses].sort(
     (a, b) => Math.abs(a.confidence - 0.5) - Math.abs(b.confidence - 0.5)
@@ -288,6 +290,7 @@ export function stateMetrics(state) {
     evidenceCount: state.evidence.length,
     failureCount: failureCount(state),
     hypothesisCount: state.hypotheses.length,
+    reactionCount: state.reactions?.length || 0,
     openCandidateCount: state.candidates.filter((item) => item.status === "proposed").length,
     awaitingResultCount: state.experiments.filter((item) => item.status === "awaiting-result").length,
     completedExperimentCount: completed.length,

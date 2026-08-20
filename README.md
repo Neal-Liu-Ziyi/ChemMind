@@ -39,14 +39,37 @@ Open `Projects` in the left navigation to manage every workspace from one place.
 - Active private projects can be archived. Archived projects remain visible in `Projects`, become read-only, and can be restored later.
 - Permanent deletion is available only for archived private projects. The confirmation dialog requires the exact project name and shows how many local records will be removed.
 
+## Hypothesis Management V1
+
+Open `Hypotheses` inside an active private project to create testable competing explanations. Every hypothesis starts with an explicit confidence, status, and change reason.
+
+- Revising a hypothesis creates a new immutable version instead of overwriting its history.
+- Evidence can be linked once as supporting or opposing, with a required rationale. These relationships are append-only.
+- `Retired` hypotheses remain visible in history but do not participate in candidate generation.
+- Candidate generation becomes available after the project has at least two non-retired competing hypotheses.
+- The public simulation sandbox remains read-only for hypothesis management, but its existing history can be inspected.
+
+## Reaction Dataset V1
+
+Open `Reaction Dataset` inside an active private project to append structured reaction records. Each record must reference an existing Evidence Ledger entry from the same project, so a row used for later modeling retains its scientific source.
+
+- Components are stored by role: reactant, product, reagent, catalyst, ligand, base, additive, or solvent.
+- At least one reactant and one product are required, and both require a SMILES value.
+- Conditions and outcomes include temperature, duration, yield, selectivity, and success, failure, inconclusive, or unknown status.
+- Reaction records and their components are append-only and retain separate observation and system-availability timestamps.
+- `Export CSV` creates one modeling-oriented row per reaction, including reaction SMILES and the source Evidence ID.
+- SMILES values are currently labeled `unvalidated`. RDKit standardization, descriptors, fingerprints, safety checks, and ML training are not implemented yet.
+
+Experiment results from the existing candidate workflow currently append Evidence and update hypotheses. They do not automatically create a Reaction Dataset row; the structured reaction is recorded separately and linked to that Evidence. Automating that handoff belongs to a later experiment-execution milestone.
+
 ## Monorepo Architecture
 
 - `apps/web`: browser interface. The static HTML entry is in `public`; browser JavaScript and CSS source are in `src`.
 - `apps/api`: Node.js REST API, PostgreSQL migrations, services, and repositories.
 - `apps/agent`: planned model and tool orchestration boundary. No AI agent is connected yet.
 - `packages/research-core`: deterministic evidence, hypothesis, candidate, and research-cycle logic.
-- `packages/chemistry`: reserved for chemistry validation, structure, and safety capabilities.
-- `packages/contracts`: shared project and evidence validation contracts.
+- `packages/chemistry`: reserved for chemistry validation, structure encoding, and safety capabilities.
+- `packages/contracts`: shared project, evidence, hypothesis, and reaction validation contracts.
 - `data/fixtures`: version-controlled simulated public seed data.
 - `runtime`: ignored uploads, logs, and generated outputs. Database data lives in a local Docker volume.
 - `docs`: architecture, API, and research-method documentation.
@@ -58,11 +81,11 @@ See `docs/architecture.md` for ownership boundaries and the current request flow
 ## Current Boundaries
 
 - Reaction names, conditions, and results in the sandbox are simulated and do not constitute real chemical findings.
-- PostgreSQL now stores private projects, lifecycle status, append-only evidence, provenance timestamps, and audit events.
+- PostgreSQL now stores private projects, lifecycle status, append-only evidence, versioned hypotheses, structured reaction records, evidence relationships, provenance timestamps, and audit events.
 - The current version does not call external models, literature services, chemistry tools, or laboratory instruments.
 - Unpublished data belongs in a private project, not in the public simulation sandbox.
 - The current implementation demonstrates evidence accumulation and within-project adaptation. Cross-project self-evolution has not yet been established.
-- Private projects do not yet have hypothesis authoring, so deterministic candidate generation remains available only where hypotheses already exist.
+- The candidate generator is deterministic and requires at least two non-retired hypotheses; it is not an AI agent.
 
 ## Paper Evaluation Mapping
 
@@ -81,7 +104,7 @@ apps/
   agent/                Planned AI agent orchestration
 packages/
   research-core/        Closed-loop research domain logic
-  chemistry/            Planned chemistry capabilities
+  chemistry/            Planned validation and molecular feature generation
   contracts/            Shared input contracts and validation
 data/fixtures/          Public simulated seed data
 runtime/                Ignored uploads, logs, and outputs

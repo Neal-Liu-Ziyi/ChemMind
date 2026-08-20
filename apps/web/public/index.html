@@ -28,9 +28,10 @@
           <a class="nav-link active" href="#overview" data-view-label="Command Center"><span>02</span>Command Center</a>
           <a class="nav-link" href="#evidence"><span>03</span>Evidence Ledger</a>
           <a class="nav-link" href="#hypotheses"><span>04</span>Hypotheses</a>
-          <a class="nav-link" href="#candidates"><span>05</span>Experiment Decisions</a>
-          <a class="nav-link" href="#agent"><span>06</span>Agent Runs</a>
-          <a class="nav-link" href="#timeline"><span>07</span>Research Replay</a>
+          <a class="nav-link" href="#reactions"><span>05</span>Reaction Dataset</a>
+          <a class="nav-link" href="#candidates"><span>06</span>Experiment Decisions</a>
+          <a class="nav-link" href="#agent"><span>07</span>Agent Runs</a>
+          <a class="nav-link" href="#timeline"><span>08</span>Research Replay</a>
         </nav>
 
         <div class="sidebar-note">
@@ -100,6 +101,7 @@
                   <th scope="col">Type</th>
                   <th scope="col">Status</th>
                   <th scope="col">Evidence</th>
+                  <th scope="col">Reactions</th>
                   <th scope="col">Cycle</th>
                   <th scope="col">Updated</th>
                   <th scope="col"><span class="visually-hidden">Actions</span></th>
@@ -230,9 +232,34 @@
               <h2>Competing Hypotheses</h2>
               <p>Confidence is updated from supporting evidence, counterevidence, and the latest experiments, not model self-assessment.</p>
             </div>
-            <span class="section-count" id="hypothesisCount">-- active hypotheses</span>
+            <div class="hypothesis-heading-actions">
+              <span class="section-count" id="hypothesisCount">-- hypotheses</span>
+              <button id="addHypothesisButton" class="primary-button" type="button">New Hypothesis</button>
+            </div>
           </div>
           <div id="hypothesisGrid" class="hypothesis-grid"></div>
+        </section>
+
+        <section id="reactions" class="section content-section workspace-view">
+          <div class="section-heading workspace-heading">
+            <div>
+              <p class="eyebrow">Structured experimental data</p>
+              <h2>Reaction Dataset</h2>
+              <p>Store reaction components, conditions, outcomes, and source evidence as append-only records ready for later chemistry validation and modeling.</p>
+            </div>
+            <div class="reaction-heading-actions">
+              <button id="exportReactionsButton" class="secondary-button" type="button">Export CSV</button>
+              <button id="addReactionButton" class="primary-button" type="button">New Reaction</button>
+            </div>
+          </div>
+
+          <div class="reaction-summary" aria-label="Reaction dataset totals">
+            <span><small>Total records</small><strong id="reactionTotal">0</strong></span>
+            <span><small>Successful</small><strong id="reactionSuccess">0</strong></span>
+            <span><small>Failed</small><strong id="reactionFailure">0</strong></span>
+            <span><small>Unvalidated structures</small><strong id="reactionUnvalidated">0</strong></span>
+          </div>
+          <div id="reactionList" class="reaction-list"></div>
         </section>
 
         <section id="candidates" class="section content-section workspace-view">
@@ -342,7 +369,7 @@
         </section>
 
         <footer class="footer">
-          <span>Auto R Prototype | Schema v0.2</span>
+          <span>Auto R Prototype | Schema v0.4</span>
           <span>Project-backed local research</span>
         </footer>
       </main>
@@ -511,6 +538,171 @@
       </form>
     </dialog>
 
+    <dialog id="hypothesisDialog" class="result-dialog form-dialog">
+      <form id="hypothesisForm">
+        <button class="dialog-close" type="button" data-close-dialog="hypothesisDialog" aria-label="Close">x</button>
+        <p class="eyebrow">Versioned research claim</p>
+        <h2 id="hypothesisDialogTitle">Create Hypothesis</h2>
+        <p id="hypothesisDialogDescription" class="dialog-description">Record a testable explanation and why it belongs in the project.</p>
+
+        <input id="hypothesisId" type="hidden" />
+        <div class="form-grid">
+          <label class="field-label form-span-2">
+            Short Title
+            <input id="hypothesisTitle" type="text" maxlength="180" required />
+          </label>
+          <label class="field-label form-span-2">
+            Testable Statement
+            <textarea id="hypothesisStatement" rows="5" maxlength="8000" required placeholder="State what should happen, under which comparison, and what observation would distinguish it."></textarea>
+          </label>
+          <label class="field-label">
+            Status
+            <select id="hypothesisStatus" required>
+              <option value="active">Under Review</option>
+              <option value="leading">Leading</option>
+              <option value="weakened">Weakened</option>
+              <option value="retired">Retired</option>
+            </select>
+          </label>
+          <label class="field-label">
+            Confidence <output id="hypothesisConfidenceValue" for="hypothesisConfidence">50%</output>
+            <input id="hypothesisConfidence" type="range" min="0" max="100" value="50" step="1" />
+          </label>
+          <label class="field-label form-span-2">
+            Reason for This Version
+            <textarea id="hypothesisChangeReason" rows="3" maxlength="2000" required placeholder="Explain what evidence or reasoning justifies creating or revising this version."></textarea>
+          </label>
+        </div>
+
+        <div class="dialog-actions">
+          <button class="ghost-button" type="button" data-close-dialog="hypothesisDialog">Cancel</button>
+          <button id="saveHypothesisButton" class="primary-button" type="submit">Create Hypothesis</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="hypothesisEvidenceDialog" class="result-dialog form-dialog compact-dialog">
+      <form id="hypothesisEvidenceForm">
+        <button class="dialog-close" type="button" data-close-dialog="hypothesisEvidenceDialog" aria-label="Close">x</button>
+        <p class="eyebrow">Append-only relationship</p>
+        <h2>Link Evidence</h2>
+        <p id="hypothesisEvidenceName" class="dialog-description"></p>
+
+        <input id="hypothesisEvidenceHypothesisId" type="hidden" />
+        <div class="form-grid">
+          <label class="field-label form-span-2">
+            Evidence Record
+            <select id="hypothesisEvidenceId" required></select>
+          </label>
+          <label class="field-label form-span-2">
+            Relationship
+            <select id="hypothesisEvidenceRelationship" required>
+              <option value="supporting">Supporting</option>
+              <option value="opposing">Opposing</option>
+            </select>
+          </label>
+          <label class="field-label form-span-2">
+            Rationale
+            <textarea id="hypothesisEvidenceRationale" rows="4" maxlength="2000" required placeholder="Explain why this record supports or opposes the hypothesis."></textarea>
+          </label>
+        </div>
+
+        <div class="dialog-actions">
+          <button class="ghost-button" type="button" data-close-dialog="hypothesisEvidenceDialog">Cancel</button>
+          <button class="primary-button" type="submit">Append Relationship</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="hypothesisHistoryDialog" class="result-dialog history-dialog">
+      <div class="history-dialog-body">
+        <button class="dialog-close" type="button" data-close-dialog="hypothesisHistoryDialog" aria-label="Close">x</button>
+        <p class="eyebrow">Immutable hypothesis record</p>
+        <h2 id="hypothesisHistoryTitle">Hypothesis History</h2>
+        <p id="hypothesisHistoryDescription" class="dialog-description"></p>
+        <div id="hypothesisHistoryContent" class="hypothesis-history-content"></div>
+        <div class="dialog-actions">
+          <button class="ghost-button" type="button" data-close-dialog="hypothesisHistoryDialog">Close</button>
+        </div>
+      </div>
+    </dialog>
+
+    <dialog id="reactionDialog" class="result-dialog form-dialog reaction-dialog">
+      <form id="reactionForm">
+        <button class="dialog-close" type="button" data-close-dialog="reactionDialog" aria-label="Close">x</button>
+        <p class="eyebrow">Append-only structured record</p>
+        <h2>Record Reaction</h2>
+        <p class="dialog-description">SMILES values are stored for later chemistry validation. This version does not check molecular validity.</p>
+
+        <div class="form-grid">
+          <label class="field-label form-span-2">
+            Reaction title
+            <input id="reactionTitle" type="text" maxlength="240" required />
+          </label>
+          <label class="field-label">
+            Source evidence
+            <select id="reactionSourceEvidence" required></select>
+          </label>
+          <label class="field-label">
+            Outcome
+            <select id="reactionOutcome" required>
+              <option value="unknown">Unknown</option>
+              <option value="success">Success</option>
+              <option value="failure">Failure</option>
+              <option value="inconclusive">Inconclusive</option>
+            </select>
+          </label>
+        </div>
+
+        <section class="reaction-component-editor">
+          <div class="component-editor-heading">
+            <div><h3>Components</h3><p>At least one reactant and one product are required.</p></div>
+            <button id="addReactionComponentButton" class="secondary-button" type="button">+ Add Component</button>
+          </div>
+          <div class="component-column-labels" aria-hidden="true">
+            <span>Role</span><span>Name</span><span>SMILES</span><span>Amount</span><span>Unit</span><span>Equiv.</span><span></span>
+          </div>
+          <div id="reactionComponentRows" class="reaction-component-rows"></div>
+        </section>
+
+        <div class="form-grid reaction-condition-grid">
+          <label class="field-label">
+            Temperature (C)
+            <input id="reactionTemperature" type="number" min="-273.15" max="1000" step="any" />
+          </label>
+          <label class="field-label">
+            Duration (hours)
+            <input id="reactionDuration" type="number" min="0" step="any" />
+          </label>
+          <label class="field-label">
+            Yield (%)
+            <input id="reactionYield" type="number" min="0" max="100" step="any" />
+          </label>
+          <label class="field-label">
+            Selectivity (%)
+            <input id="reactionSelectivity" type="number" min="0" max="100" step="any" />
+          </label>
+          <label class="field-label">
+            Observed at
+            <input id="reactionObservedAt" type="datetime-local" required />
+          </label>
+          <label class="field-label">
+            Available to system at
+            <input id="reactionAvailableAt" type="datetime-local" required />
+          </label>
+          <label class="field-label form-span-2">
+            Notes
+            <textarea id="reactionNotes" rows="3" maxlength="8000"></textarea>
+          </label>
+        </div>
+
+        <div class="dialog-actions">
+          <button class="ghost-button" type="button" data-close-dialog="reactionDialog">Cancel</button>
+          <button id="saveReactionButton" class="primary-button" type="submit">Record Reaction</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog id="deleteProjectDialog" class="result-dialog delete-project-dialog">
       <form id="deleteProjectForm">
         <button class="dialog-close" type="button" data-close-dialog="deleteProjectDialog" aria-label="Close">x</button>
@@ -523,6 +715,7 @@
           <dl>
             <div><dt>Evidence</dt><dd id="deleteEvidenceCount">0</dd></div>
             <div><dt>Hypotheses</dt><dd id="deleteHypothesisCount">0</dd></div>
+            <div><dt>Reactions</dt><dd id="deleteReactionCount">0</dd></div>
             <div><dt>Experiments</dt><dd id="deleteExperimentCount">0</dd></div>
             <div><dt>Audit events</dt><dd id="deleteAuditCount">0</dd></div>
           </dl>
