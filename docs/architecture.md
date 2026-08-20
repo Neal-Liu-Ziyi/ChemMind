@@ -27,6 +27,7 @@ Browser -> apps/web -> apps/api/routes -> apps/api/services
 - `research_programs` stores Chemistry-first research directions that can contain multiple related projects.
 - `projects` stores project objectives and frozen research boundaries, and belongs to one active or archived research program.
 - Program ownership is explicit rather than inferred from folder names. This allows a future program library to be shared by related projects while keeping project-level approvals and provenance separate.
+- Program archive and restore update lifecycle metadata and append `research_program_events`; neither action cascades to Projects. The default Chemistry Program is protected, active Projects block Program archive, and any Project blocks permanent Program deletion. Restoring a Project also requires its Program to be active.
 - `evidence_records` stores normalized evidence with source, basis, provenance, and three distinct timestamps.
 - `hypotheses` stores the current hypothesis snapshot used by the research loop.
 - `hypothesis_versions` stores every immutable hypothesis revision with its reason and source.
@@ -76,7 +77,7 @@ Literature or experiment -> Evidence Ledger record -> Reaction record -> Compone
 
 CSV export flattens those normalized tables for feature engineering. The planned `packages/chemistry` stage will validate and canonicalize structures and derive descriptors or fingerprints before an ML training service consumes the data. No RDKit process or predictive model is connected in V1.
 
-The current development sequence is deliberately Chemistry-first at the product level: Research Program Management -> program-shared literature and Evidence -> landscape/opportunity backlog -> project relations and knowledge return -> Chemistry Encoding -> ML, semantic retrieval, and Agent. The first four stages establish the research context and provenance needed for a chemistry paper; later domain and AI capabilities build on that context instead of replacing it.
+The current development sequence is deliberately Chemistry-first at the product level: Research Program Management -> program-shared literature and Evidence -> landscape/opportunity backlog -> project relations and knowledge return -> Chemistry Encoding -> Modeling Dataset and baseline ML -> experiment feedback -> semantic retrieval and RAG -> Agent. The first four stages establish the research context and provenance needed for a chemistry paper; later domain and AI capabilities build on that context instead of replacing it.
 
 ## Growth Decisions
 

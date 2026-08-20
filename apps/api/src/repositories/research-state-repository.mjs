@@ -52,6 +52,9 @@ function mapProgram(row) {
     activeProjectCount: Number(row.active_project_count || 0),
     literatureCount: Number(row.literature_count || 0),
     evidenceCount: Number(row.evidence_count || 0),
+    protected: row.id === DEFAULT_PROGRAM_ID,
+    archivedAt: row.archived_at ? iso(row.archived_at) : null,
+    archivedBy: row.archived_by,
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at)
   };
@@ -509,6 +512,113 @@ export async function createProgram(programInput) {
     [id]
   );
   return mapProgram(result.rows[0]);
+}
+
+async function getProgram(programId, client = null) {
+  const execute = client ? client.query.bind(client) : query;
+  const result = await execute(
+    `SELECT
+      program.*,
+      COUNT(project.id)::integer AS project_count,
+      COUNT(project.id) FILTER (WHERE project.status = 'active')::integer AS active_project_count,
+      COALESCE(SUM((SELECT COUNT(*) FROM literature_documents document WHERE document.project_id = project.id)), 0)::integer AS literature_count,
+      COALESCE(SUM((SELECT COUNT(*) FROM evidence_records evidence WHERE evidence.project_id = project.id)), 0)::integer AS evidence_count
+     FROM research_programs program
+     LEFT JOIN projects project ON project.program_id = program.id
+     WHERE program.id = $1
+     GROUP BY program.id`,
+    [programId]
+  );
+  if (!result.rowCount) throw new Error("Research program not found");
+  return result.rows[0];
+}
+
+async function insertProgramEvent(client, program, type, title, detail, payload = {}) {
+  await client.query(
+    `INSERT INTO research_program_events (
+      id, program_id, occurred_at, type, title, detail, actor_type, payload
+    ) VALUES ($1, $2, NOW(), $3, $4, $5, 'researcher', $6::jsonb)`,
+    [makeId("PGE"), program.id, type, title, detail, JSON.stringify(payload)]
+  );
+}
+
+async function changeProgramStatus(programId, nextStatus) {
+  await withTransaction(async (client) => {
+    const result = await client.query(
+      "SELECT * FROM research_programs WHERE id = $1 FOR UPDATE",
+      [programId]
+    );
+    if (!result.rowCount) throw new Error("Research program not found");
+    const program = result.rows[0];
+    if (program.id === DEFAULT_PROGRAM_ID) {
+      throw new Error("The default Chemistry Research program is protected");
+    }
+    if (program.status === nextStatus) {
+      throw new Error(`Research program is already ${nextStatus}`);
+    }
+    if (nextStatus === "archived") {
+      const activeProjects = await client.query(
+        "SELECT COUNT(*)::integer AS count FROM projects WHERE program_id = $1 AND status = 'active'",
+        [programId]
+      );
+      if (Number(activeProjects.rows[0].count) > 0) {
+        throw new Error("Archive every active project in this program before archiving the program");
+      }
+    }
+
+    const archived = nextStatus === "archived";
+    await client.query(
+      `UPDATE research_programs
+       SET status = $2, archived_at = $3, archived_by = $4, updated_at = NOW()
+       WHERE id = $1`,
+      [programId, nextStatus, archived ? new Date() : null, archived ? "researcher" : null]
+    );
+    await insertProgramEvent(
+      client,
+      program,
+      archived ? "program-archived" : "program-restored",
+      archived ? "Research program archived" : "Research program restored",
+      archived
+        ? "The program became read-only. Existing projects and research records were not changed."
+        : "The program returned to active use and can receive new projects.",
+      { previousStatus: program.status, status: nextStatus }
+    );
+  });
+  return mapProgram(await getProgram(programId));
+}
+
+export async function archiveProgram(programId) {
+  return changeProgramStatus(programId, "archived");
+}
+
+export async function restoreProgram(programId) {
+  return changeProgramStatus(programId, "active");
+}
+
+export async function deleteProgram(programId, confirmationName) {
+  return withTransaction(async (client) => {
+    const locked = await client.query(
+      "SELECT 1 FROM research_programs WHERE id = $1 FOR UPDATE",
+      [programId]
+    );
+    if (!locked.rowCount) throw new Error("Research program not found");
+    const program = await getProgram(programId, client);
+    if (program.id === DEFAULT_PROGRAM_ID) {
+      throw new Error("The default Chemistry Research program is protected");
+    }
+    if (program.status !== "archived") {
+      throw new Error("Archive the research program before permanently deleting it");
+    }
+    if (Number(program.project_count) > 0) {
+      throw new Error("A research program with projects cannot be permanently deleted");
+    }
+    if (confirmationName !== program.name) {
+      throw new Error("Research program name confirmation does not match");
+    }
+
+    await client.query("DELETE FROM research_programs WHERE id = $1", [programId]);
+    return { deleted: true, programId, name: program.name };
+  });
 }
 
 export async function loadState(projectId = PUBLIC_PROJECT_ID) {
@@ -1089,7 +1199,14 @@ export async function listAuditEvents(projectId) {
 
 async function changeProjectStatus(projectId, nextStatus) {
   await withTransaction(async (client) => {
-    const result = await client.query("SELECT * FROM projects WHERE id = $1 FOR UPDATE", [projectId]);
+    const result = await client.query(
+      `SELECT project.*, program.status AS program_status
+       FROM projects project
+       JOIN research_programs program ON program.id = project.program_id
+       WHERE project.id = $1
+       FOR UPDATE OF project`,
+      [projectId]
+    );
     if (!result.rowCount) throw new Error("Research project not found");
     const project = result.rows[0];
     if (project.id === PUBLIC_PROJECT_ID) {
@@ -1097,6 +1214,9 @@ async function changeProjectStatus(projectId, nextStatus) {
     }
     if (project.status === nextStatus) {
       throw new Error(`Project is already ${nextStatus}`);
+    }
+    if (nextStatus === "active" && project.program_status !== "active") {
+      throw new Error("Restore the research program before restoring this project");
     }
 
     const archived = nextStatus === "archived";

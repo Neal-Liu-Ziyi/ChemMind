@@ -3,8 +3,8 @@
 This document is the living implementation order for Auto R. Update it in the same commit as every milestone that changes a module status, dependency, or capability boundary.
 
 **Last updated:** 2026-08-20
-**Current milestone:** Research Program Management V1 in progress
-**Next delivery gate:** Global Program -> Project navigation and a safe Program lifecycle are implemented consistently across PostgreSQL, API, UI, tests, and documentation.
+**Current milestone:** Research Program Management V1 complete
+**Next delivery gate:** Program-level shared literature and cross-project Evidence references are implemented with one stored source, explicit project scope, and reference-aware deletion.
 **Current capability boundary:** No external model, semantic retrieval, OCR, chemistry validator, predictive model, or laboratory adapter is connected.
 
 ## Status Rules
@@ -26,7 +26,7 @@ This document is the living implementation order for Auto R. Update it in the sa
 | 04 | Hypothesis Management V1 | Complete | Competing hypotheses, immutable versions, evidence links, retirement, and candidate-generation gate. | `apps/api`, `packages/research-core`, `apps/web` |
 | 05 | Reaction Dataset V1 | Complete | Structured components, conditions, outcomes, Evidence linkage, CSV export, and unvalidated SMILES status. | `apps/api`, `packages/contracts`, `apps/web` |
 | 06 | Literature Ingestion V1.1 | Complete | V1 ingestion plus document archive, restore, reference-aware deletion, local file cleanup, storage reconciliation, and lifecycle audit events. | `apps/api`, `apps/web`, `runtime/uploads` |
-| 07 | Research Program Management V1 | In progress | Core Program records, project ownership, creation, counts, and filtering are delivered. Completion requires global Program -> Project context plus archive, restore, and protected deletion behavior. | `apps/api`, `apps/web`, PostgreSQL |
+| 07 | Research Program Management V1 | Complete | Global Program -> Project context, dedicated Program management, explicit project ownership, counts, archive, restore, protected deletion, and lifecycle audit events. | `apps/api`, `apps/web`, PostgreSQL |
 | 08 | Program Shared Literature and Cross-project Evidence V1 | Planned | Store one Program-owned source file, link it to multiple projects, and preserve project-specific Evidence with source-level provenance and reference-aware deletion. | `apps/api`, `apps/web`, `packages/contracts` |
 | 09 | Research Landscape and Opportunity Backlog V1 | Planned | Capture themes, known results, conflicts, gaps, and constraints; convert evidence-grounded gaps into reviewed opportunities that can be promoted to projects. | `packages/research-core`, `apps/api`, `apps/web` |
 | 10 | Project Relations, Selective Inheritance, and Knowledge Return V1 | Planned | Model parent, child, follow-up, and parallel projects; inherit selected records by reference; return approved results to the Program without copying provenance. | `apps/api`, `packages/research-core`, `apps/web` |
@@ -49,7 +49,7 @@ The numbered engineering modules above map to nine product stages. A later stage
 
 **Goal:** establish one consistent Chemistry Program -> Project context throughout the workbench.
 
-**Delivered core:** Program persistence, Program creation, project ownership, Program counts, and Program-scoped project filtering.
+**Delivered:** Program persistence and creation, explicit project ownership, Program-scoped selectors and filtering, a dedicated management view, lifecycle counts, archive and restore events, default-Program protection, and exact-name deletion for empty archived Programs.
 
 **Completion gate:**
 
@@ -206,6 +206,7 @@ Program-shared sources must precede Landscape and cross-project knowledge flow s
 
 | Date | Change |
 | --- | --- |
+| 2026-08-20 | Completed Research Program Management V1 with global Program -> Project context, an independent Programs view, safe archive and restore rules, protected permanent deletion, lifecycle persistence, integration tests, and responsive browser verification. |
 | 2026-08-20 | Agreed the nine-stage Chemistry-first product sequence, reclassified Research Program Management V1 as in progress until global context and lifecycle gates pass, and moved the experiment feedback loop before semantic retrieval, RAG, and Agent orchestration. |
 | 2026-08-20 | Delivered the Research Program Management core for the Chemistry-first hierarchy; moved shared literature, Landscape, and cross-project lineage ahead of Chemistry Encoding. Added guarded automatic literature-storage reconciliation and empty-shard cleanup. |
 | 2026-08-20 | Added responsive Appearance settings, transparent local-storage locations, safe Finder access, and PDF.js page rendering with lexical-query highlighting. |

@@ -39,13 +39,20 @@ The same dialog shows the Docker-managed PostgreSQL volume, original literature 
 
 ## Project Management
 
-Open `Projects` in the left navigation to manage every workspace from one place. The top project selector contains only active projects.
+Use the top `Active program` selector first, then choose an active project belonging to that Program. Switching Program changes the available Project choices but never moves an existing Project. If a Program has no active Project, project-level modules stay unavailable until a Project is created or restored.
+
+Open `Programs` to create and manage Chemistry research directions. Open `Projects` to manage workspaces within the current Program.
+
+- The default `Chemistry Research` Program is protected and cannot be archived or deleted.
+- A custom Program can be archived only after every active Project in it has been archived. Archiving a Program never changes its Projects or research records.
+- Restore the Program before restoring one of its archived Projects.
+- Permanent Program deletion is available only when the Program is archived and contains zero Projects. Exact-name confirmation is required.
 
 - The public simulation sandbox is protected. It can be opened or reset, but not archived or deleted.
 - Active private projects can be archived. Archived projects remain visible in `Projects`, become read-only, and can be restored later.
 - Permanent deletion is available only for archived private projects. The confirmation dialog requires the exact project name and shows how many local records will be removed.
 
-Projects are organized under a Chemistry-first Research Program. The initial `Chemistry Research` program is created by the database migration; new projects can be assigned to another Chemistry program from the project form. Program-level shared literature and explicit cross-project Evidence references are the next delivery gate, so a program currently provides ownership and totals without silently copying project data.
+Projects are organized under a Chemistry-first Research Program. The initial `Chemistry Research` Program is created by the database migration, and every new Project is explicitly assigned to the current active Program. Program-level shared literature and explicit cross-project Evidence references are the next delivery gate, so a Program currently provides context, ownership, totals, and lifecycle control without silently copying project data.
 
 ### Storage Maintenance
 

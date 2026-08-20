@@ -4,6 +4,7 @@ import {
   addHypothesisEvidenceLink,
   addProjectHypothesis,
   archiveResearchProject,
+  archiveResearchProgram,
   approveExperimentCandidate,
   checkLiteratureStorage,
   createResearchProgram,
@@ -19,8 +20,10 @@ import {
   getSystemStatus,
   openLocalStorageFolder,
   permanentlyDeleteResearchProject,
+  permanentlyDeleteResearchProgram,
   resetResearchState,
   restoreResearchProject,
+  restoreResearchProgram,
   reviseProjectHypothesis,
   submitExperimentResult
 } from "../services/research-service.mjs";
@@ -117,6 +120,36 @@ export async function handleApiRequest(req, res, url) {
 
     if (req.method === "POST" && pathname === "/api/programs") {
       return json(res, 201, await createResearchProgram(await readBody(req)));
+    }
+
+    const programArchiveMatch = pathname.match(/^\/api\/programs\/([^/]+)\/archive$/);
+    if (req.method === "POST" && programArchiveMatch) {
+      return json(
+        res,
+        200,
+        await archiveResearchProgram(decodeURIComponent(programArchiveMatch[1]))
+      );
+    }
+
+    const programRestoreMatch = pathname.match(/^\/api\/programs\/([^/]+)\/restore$/);
+    if (req.method === "POST" && programRestoreMatch) {
+      return json(
+        res,
+        200,
+        await restoreResearchProgram(decodeURIComponent(programRestoreMatch[1]))
+      );
+    }
+
+    const programMatch = pathname.match(/^\/api\/programs\/([^/]+)$/);
+    if (req.method === "DELETE" && programMatch) {
+      return json(
+        res,
+        200,
+        await permanentlyDeleteResearchProgram(
+          decodeURIComponent(programMatch[1]),
+          await readBody(req)
+        )
+      );
     }
 
     if (req.method === "POST" && pathname === "/api/projects") {
@@ -446,6 +479,7 @@ export async function handleApiRequest(req, res, url) {
         ? 410
       : [
           "Research project not found",
+          "Research program not found",
           "Hypothesis not found",
           "Evidence record not found",
           "Literature document not found",

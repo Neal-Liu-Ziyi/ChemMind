@@ -173,6 +173,12 @@ export function validateProgramInput(input = {}) {
   };
 }
 
+export function validateProgramDeletionInput(input = {}) {
+  return {
+    confirmationName: text(input.confirmationName, "confirmationName", { max: 120 })
+  };
+}
+
 export function validateProjectDeletionInput(input = {}) {
   return {
     confirmationName: text(input.confirmationName, "confirmationName", { max: 120 })

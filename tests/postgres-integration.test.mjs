@@ -92,6 +92,11 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const defaultPrograms = await repository.listPrograms();
   assert.equal(defaultPrograms[0].domain, "chemistry");
   assert.equal(defaultPrograms[0].projectCount, 1);
+  assert.equal(defaultPrograms[0].protected, true);
+  await assert.rejects(
+    repository.archiveProgram(defaultPrograms[0].id),
+    /default Chemistry Research program is protected/
+  );
   const linkedProgram = await repository.createProgram({
     name: "Integration Chemistry Program",
     description: "A test-only chemistry research direction."
@@ -108,8 +113,40 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   });
   assert.equal(linkedProject.project.programId, linkedProgram.id);
   assert.equal(linkedProject.project.programName, linkedProgram.name);
+  await assert.rejects(
+    repository.archiveProgram(linkedProgram.id),
+    /Archive every active project/
+  );
+  await repository.archiveProject(linkedProject.project.id);
+  const archivedProgram = await repository.archiveProgram(linkedProgram.id);
+  assert.equal(archivedProgram.status, "archived");
+  assert.ok(archivedProgram.archivedAt);
+  await assert.rejects(
+    repository.restoreProject(linkedProject.project.id),
+    /Restore the research program/
+  );
+  await assert.rejects(
+    repository.deleteProgram(linkedProgram.id, linkedProgram.name),
+    /with projects cannot be permanently deleted/
+  );
+  const restoredProgram = await repository.restoreProgram(linkedProgram.id);
+  assert.equal(restoredProgram.status, "active");
+  assert.equal(restoredProgram.archivedAt, null);
+  await repository.restoreProject(linkedProject.project.id);
   await repository.archiveProject(linkedProject.project.id);
   await repository.deleteProject(linkedProject.project.id, linkedProject.project.name);
+  await repository.archiveProgram(linkedProgram.id);
+  await assert.rejects(
+    repository.deleteProgram(linkedProgram.id, "Wrong confirmation"),
+    /name confirmation does not match/
+  );
+  const deletedProgram = await repository.deleteProgram(linkedProgram.id, linkedProgram.name);
+  assert.equal(deletedProgram.deleted, true);
+  assert.equal(deletedProgram.programId, linkedProgram.id);
+  assert.equal(
+    (await repository.listPrograms()).some((program) => program.id === linkedProgram.id),
+    false
+  );
   const created = await repository.createProject({
     name: "Persistence verification",
     objective: "Verify durable project evidence",

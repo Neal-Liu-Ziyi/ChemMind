@@ -34,15 +34,16 @@
         </a>
 
         <nav class="nav" aria-label="Research workbench navigation">
-          <a class="nav-link" href="#projects"><span>01</span>Projects</a>
-          <a class="nav-link active" href="#overview" data-view-label="Command Center"><span>02</span>Command Center</a>
-          <a class="nav-link" href="#literature"><span>03</span>Literature</a>
-          <a class="nav-link" href="#evidence"><span>04</span>Evidence Ledger</a>
-          <a class="nav-link" href="#hypotheses"><span>05</span>Hypotheses</a>
-          <a class="nav-link" href="#reactions"><span>06</span>Reaction Dataset</a>
-          <a class="nav-link" href="#candidates"><span>07</span>Experiment Decisions</a>
-          <a class="nav-link" href="#agent"><span>08</span>Agent Runs</a>
-          <a class="nav-link" href="#timeline"><span>09</span>Research Replay</a>
+          <a class="nav-link" href="#programs"><span>01</span>Programs</a>
+          <a class="nav-link" href="#projects"><span>02</span>Projects</a>
+          <a class="nav-link active" href="#overview" data-view-label="Command Center" data-requires-project="true"><span>03</span>Command Center</a>
+          <a class="nav-link" href="#literature" data-requires-project="true"><span>04</span>Literature</a>
+          <a class="nav-link" href="#evidence" data-requires-project="true"><span>05</span>Evidence Ledger</a>
+          <a class="nav-link" href="#hypotheses" data-requires-project="true"><span>06</span>Hypotheses</a>
+          <a class="nav-link" href="#reactions" data-requires-project="true"><span>07</span>Reaction Dataset</a>
+          <a class="nav-link" href="#candidates" data-requires-project="true"><span>08</span>Experiment Decisions</a>
+          <a class="nav-link" href="#agent" data-requires-project="true"><span>09</span>Agent Runs</a>
+          <a class="nav-link" href="#timeline" data-requires-project="true"><span>10</span>Research Replay</a>
         </nav>
 
         <div class="sidebar-note">
@@ -65,12 +66,18 @@
       <main class="main">
         <header class="topbar">
           <div class="project-identity">
-            <p class="workspace-breadcrumb">PROJECT / <span id="activeModuleLabel">COMMAND CENTER</span></p>
+            <p class="workspace-breadcrumb">PROGRAM / <span id="activeProgramBreadcrumb">LOADING</span> / <span id="activeModuleLabel">COMMAND CENTER</span></p>
             <h1 id="projectName">Loading research state...</h1>
           </div>
-          <div class="project-switcher">
-            <label for="projectSelector">Active project</label>
-            <select id="projectSelector" aria-label="Select active research project"></select>
+          <div class="project-switcher context-switcher">
+            <label class="context-field" for="globalProgramSelector">
+              <span>Active program</span>
+              <select id="globalProgramSelector" aria-label="Select active research program"></select>
+            </label>
+            <label class="context-field" for="projectSelector">
+              <span>Active project</span>
+              <select id="projectSelector" aria-label="Select active research project"></select>
+            </label>
             <button id="newProjectButton" class="secondary-button" type="button">New Project</button>
           </div>
           <div class="topbar-actions">
@@ -79,6 +86,53 @@
             <span id="privacyBadge" class="privacy-badge">Local Mode</span>
           </div>
         </header>
+
+        <section id="programs" class="section content-section workspace-view">
+          <div class="section-heading workspace-heading">
+            <div>
+              <p class="eyebrow">Chemistry research direction control</p>
+              <h2>Programs</h2>
+              <p>Group related projects under one long-running chemistry direction without moving or copying their research records.</p>
+            </div>
+            <button id="newProgramManagerButton" class="primary-button" type="button">New Program</button>
+          </div>
+
+          <div class="project-summary" aria-label="Program totals">
+            <span><strong id="activeProgramCount">--</strong> Active</span>
+            <span><strong id="archivedProgramCount">--</strong> Archived</span>
+            <span><strong id="totalProgramCount">--</strong> Total</span>
+          </div>
+
+          <div class="program-lifecycle-note">
+            <strong>Lifecycle rule</strong>
+            <span>Archive active projects first. A Program can be permanently deleted only after it is archived and contains no projects.</span>
+          </div>
+
+          <div id="programFilters" class="filter-group program-filter-group" role="group" aria-label="Filter programs by status">
+            <button class="filter active" data-program-filter="all" type="button">All</button>
+            <button class="filter" data-program-filter="active" type="button">Active</button>
+            <button class="filter" data-program-filter="archived" type="button">Archived</button>
+          </div>
+
+          <div class="project-table-shell">
+            <table class="project-table program-table">
+              <thead>
+                <tr>
+                  <th scope="col">Program</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Active Projects</th>
+                  <th scope="col">Total Projects</th>
+                  <th scope="col">Literature</th>
+                  <th scope="col">Evidence</th>
+                  <th scope="col">Updated</th>
+                  <th scope="col"><span class="visually-hidden">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody id="programTableBody"></tbody>
+            </table>
+            <div id="programTableEmpty" class="project-table-empty" hidden>No Programs match this view.</div>
+          </div>
+        </section>
 
         <section id="projects" class="section content-section workspace-view">
           <div class="section-heading workspace-heading">
@@ -585,6 +639,28 @@
         <div class="dialog-actions">
           <button class="ghost-button" type="button" data-close-dialog="programDialog">Cancel</button>
           <button class="primary-button" type="submit">Create Program</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="deleteProgramDialog" class="result-dialog delete-project-dialog">
+      <form id="deleteProgramForm">
+        <button class="dialog-close" type="button" data-close-dialog="deleteProgramDialog" aria-label="Close">x</button>
+        <p class="eyebrow destructive-eyebrow">Permanent deletion</p>
+        <h2>Delete Empty Archived Program</h2>
+        <p class="dialog-description">This removes the Program record and its lifecycle events from PostgreSQL. It cannot be undone.</p>
+        <div class="delete-project-warning">
+          <strong id="deleteProgramName"></strong>
+          <p>Only an archived Program with zero projects can reach this step.</p>
+        </div>
+        <input id="deleteProgramId" type="hidden" />
+        <label class="field-label">
+          Type the exact Program name to confirm
+          <input id="deleteProgramConfirmation" type="text" autocomplete="off" required />
+        </label>
+        <div class="dialog-actions">
+          <button class="ghost-button" type="button" data-close-dialog="deleteProgramDialog">Cancel</button>
+          <button id="confirmDeleteProgramButton" class="destructive-button" type="submit" disabled>Permanently Delete Program</button>
         </div>
       </form>
     </dialog>

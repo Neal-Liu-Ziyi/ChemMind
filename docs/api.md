@@ -15,11 +15,16 @@ The folder endpoint is local-macOS functionality. It does not accept arbitrary f
 - `GET /api/projects`: list active and archived projects with research-record counts.
 - `GET /api/programs`: list Chemistry-first research programs with project and literature totals.
 - `POST /api/programs`: create a private research program with a name and optional description. V1 validates the domain as `chemistry`.
+- `POST /api/programs/:programId/archive`: archive a custom Program after all of its active Projects have been archived. Existing Projects and records are unchanged.
+- `POST /api/programs/:programId/restore`: restore an archived custom Program to active use.
+- `DELETE /api/programs/:programId`: permanently delete an empty archived Program. The JSON body must contain the exact Program name as `confirmationName`.
 - `POST /api/projects`: create a private project with objective, constraints, success criteria, budget notes, safety boundaries, stop conditions, and an optional `programId`.
 - `GET /api/state?projectId=...`: load the complete workbench state for one project.
 - `POST /api/projects/:projectId/archive`: make a private project read-only and remove it from the active project selector.
 - `POST /api/projects/:projectId/restore`: return an archived private project to active work.
 - `DELETE /api/projects/:projectId`: permanently delete an archived private project and its local records. The JSON body must contain the exact project name as `confirmationName`.
+
+The default `Chemistry Research` Program is protected. A Program with active Projects cannot be archived, and a Program with any Project cannot be permanently deleted. A Project inside an archived Program cannot be restored until its Program is restored.
 
 The public simulation sandbox cannot be archived or deleted. A private project must be archived before permanent deletion, and archived projects reject evidence and research-loop mutations.
 

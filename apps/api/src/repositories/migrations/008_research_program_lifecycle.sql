@@ -1,0 +1,4 @@
+ALTER TABLE research_programs
+  ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS archived_by TEXT;
+

@@ -15,6 +15,7 @@ import {
   validateHypothesisEvidenceLinkInput,
   validateHypothesisInput,
   validateProjectDeletionInput,
+  validateProgramDeletionInput,
   validateProgramInput,
   validateProjectInput,
   validateReactionInput
@@ -22,10 +23,12 @@ import {
 import {
   appendEvidence,
   appendReaction,
+  archiveProgram,
   archiveProject,
   createHypothesis,
   createProgram,
   createProject,
+  deleteProgram,
   deleteProject,
   getHypothesisHistory,
   getStorageStatus,
@@ -36,6 +39,7 @@ import {
   loadState,
   resetState,
   reviseHypothesis,
+  restoreProgram,
   restoreProject,
   saveState
 } from "../repositories/research-state-repository.mjs";
@@ -129,6 +133,19 @@ export async function getResearchPrograms() {
 
 export async function createResearchProgram(payload) {
   return { program: await createProgram(validateProgramInput(payload)) };
+}
+
+export async function archiveResearchProgram(programId) {
+  return { program: await archiveProgram(programId) };
+}
+
+export async function restoreResearchProgram(programId) {
+  return { program: await restoreProgram(programId) };
+}
+
+export async function permanentlyDeleteResearchProgram(programId, payload) {
+  const { confirmationName } = validateProgramDeletionInput(payload);
+  return deleteProgram(programId, confirmationName);
 }
 
 export async function createResearchProject(payload) {

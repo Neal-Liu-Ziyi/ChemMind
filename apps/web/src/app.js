@@ -17,6 +17,7 @@ let activeProjectId = null;
 let activeProgramId = null;
 let evidenceFilter = "all";
 let projectFilter = "all";
+let programFilter = "all";
 let projectSearch = "";
 let toastTimer = null;
 let reactionComponentCounter = 0;
@@ -331,24 +332,48 @@ function renderOverview() {
 
 function renderProjectSelector() {
   const select = $("#projectSelector");
-  const activeProjects = projects.filter((project) => project.status === "active");
+  const activeProjects = projects.filter(
+    (project) => project.status === "active" && project.programId === activeProgramId
+  );
+  if (!activeProjects.length) {
+    select.innerHTML = '<option value="">No active projects</option>';
+    select.disabled = true;
+    return;
+  }
   select.innerHTML = activeProjects.map((project) => `
     <option value="${escapeHtml(project.id)}">${escapeHtml(project.name)}</option>
   `).join("");
   select.value = activeProjectId;
+  select.disabled = false;
 }
 
 function renderPrograms() {
   const activePrograms = programs.filter((program) => program.status === "active");
-  if (!activePrograms.length) return;
+  if (!activePrograms.length) {
+    $("#globalProgramSelector").innerHTML = '<option value="">No active programs</option>';
+    $("#globalProgramSelector").disabled = true;
+    $("#programSelector").innerHTML = '<option value="">No active programs</option>';
+    $("#programSelector").disabled = true;
+    $("#newProjectButton").disabled = true;
+    $("#newProjectManagerButton").disabled = true;
+    renderProgramTable();
+    renderProjectSelector();
+    renderContextHeader();
+    return;
+  }
   if (!activePrograms.some((program) => program.id === activeProgramId)) {
     activeProgramId = activePrograms[0].id;
   }
   const activeProgram = activePrograms.find((program) => program.id === activeProgramId) || activePrograms[0];
-  $("#programSelector").innerHTML = activePrograms.map((program) => `
+  const selectorMarkup = activePrograms.map((program) => `
     <option value="${escapeHtml(program.id)}">${escapeHtml(program.name)}</option>
   `).join("");
+  $("#globalProgramSelector").innerHTML = selectorMarkup;
+  $("#globalProgramSelector").value = activeProgram.id;
+  $("#globalProgramSelector").disabled = false;
+  $("#programSelector").innerHTML = selectorMarkup;
   $("#programSelector").value = activeProgram.id;
+  $("#programSelector").disabled = false;
   $("#activeProgramTitle").textContent = activeProgram.name;
   $("#activeProgramDescription").textContent = activeProgram.description || "Chemistry research program with related projects and shared provenance.";
   $("#programStats").innerHTML = `
@@ -361,6 +386,88 @@ function renderPrograms() {
     <option value="${escapeHtml(program.id)}">${escapeHtml(program.name)}</option>
   `).join("");
   $("#newProjectProgram").value = activeProgram.id;
+  $("#newProjectButton").disabled = false;
+  $("#newProjectManagerButton").disabled = false;
+  renderProgramTable();
+  renderProjectSelector();
+  renderContextHeader();
+}
+
+function renderProgramTable() {
+  const activeCount = programs.filter((program) => program.status === "active").length;
+  $("#activeProgramCount").textContent = activeCount;
+  $("#archivedProgramCount").textContent = programs.length - activeCount;
+  $("#totalProgramCount").textContent = programs.length;
+
+  const visiblePrograms = programs.filter(
+    (program) => programFilter === "all" || program.status === programFilter
+  );
+  $("#programTableBody").innerHTML = visiblePrograms.map((program) => {
+    const archived = program.status === "archived";
+    const current = !archived && program.id === activeProgramId;
+    const contextAction = archived
+      ? ""
+      : current
+        ? '<span class="project-current">Current</span>'
+        : `<button class="table-action" data-program-action="open" data-program-id="${escapeHtml(program.id)}" type="button">Set Active</button>`;
+    let lifecycleAction;
+    if (program.protected) {
+      lifecycleAction = '<span class="protected-label">Protected</span>';
+    } else if (archived) {
+      const deletionTitle = program.projectCount
+        ? "Delete every project before deleting this Program"
+        : "Permanently delete this empty Program";
+      lifecycleAction = `
+        <button class="table-action" data-program-action="restore" data-program-id="${escapeHtml(program.id)}" type="button">Restore</button>
+        <button class="table-action table-action-danger" data-program-action="delete" data-program-id="${escapeHtml(program.id)}" type="button" title="${deletionTitle}" ${program.projectCount ? "disabled" : ""}>Delete</button>`;
+    } else {
+      const archiveTitle = program.activeProjectCount
+        ? "Archive every active project before archiving this Program"
+        : "Archive this Program without changing its projects";
+      lifecycleAction = `<button class="table-action" data-program-action="archive" data-program-id="${escapeHtml(program.id)}" type="button" title="${archiveTitle}" ${program.activeProjectCount ? "disabled" : ""}>Archive</button>`;
+    }
+
+    return `
+      <tr class="${archived ? "is-archived" : ""}">
+        <td><strong>${escapeHtml(program.name)}</strong><small>${escapeHtml(program.description || "Chemistry research direction")}</small></td>
+        <td><span class="project-status status-${escapeHtml(program.status)}">${archived ? "Archived" : "Active"}</span></td>
+        <td>${program.activeProjectCount}</td>
+        <td>${program.projectCount}</td>
+        <td>${program.literatureCount}</td>
+        <td>${program.evidenceCount}</td>
+        <td><time datetime="${escapeHtml(program.updatedAt)}">${escapeHtml(formatTime(program.updatedAt))}</time></td>
+        <td><div class="project-row-actions">${contextAction}${lifecycleAction}</div></td>
+      </tr>`;
+  }).join("");
+  $("#programTableEmpty").hidden = visiblePrograms.length > 0;
+  $(".program-table").hidden = visiblePrograms.length === 0;
+}
+
+function renderContextHeader() {
+  const activeProgram = programs.find(
+    (program) => program.id === activeProgramId && program.status === "active"
+  );
+  const activeProject = projects.find(
+    (project) => project.id === activeProjectId
+      && project.programId === activeProgramId
+      && project.status === "active"
+  );
+  $("#activeProgramBreadcrumb").textContent = (activeProgram?.name || "NO ACTIVE PROGRAM").toUpperCase();
+  if (activeProject) {
+    $("#projectName").textContent = activeProject.name;
+    $("#privacyBadge").textContent = activeProject.privacy;
+  } else {
+    $("#projectName").textContent = activeProgram
+      ? `${activeProgram.name} / No active project`
+      : "No active research context";
+    $("#privacyBadge").textContent = "No active project";
+    $("#resetButton").hidden = true;
+  }
+  $$('[data-requires-project="true"]').forEach((link) => {
+    const disabled = !activeProject;
+    link.classList.toggle("context-disabled", disabled);
+    link.setAttribute("aria-disabled", String(disabled));
+  });
 }
 
 function renderProjects() {
@@ -849,6 +956,7 @@ function renderAll() {
   renderExperiments();
   renderCycleOptions();
   renderTimeline();
+  renderContextHeader();
 }
 
 async function generateCandidates(event) {
@@ -960,6 +1068,7 @@ async function refreshPrograms() {
   const payload = await api("/api/programs");
   programs = payload.programs;
   renderPrograms();
+  renderProjects();
 }
 
 async function refreshLiterature() {
@@ -994,6 +1103,45 @@ async function loadProject(projectId) {
     renderAll();
   } finally {
     $("#projectSelector").disabled = false;
+  }
+}
+
+async function switchProgramContext(programId, { notify = true } = {}) {
+  const program = programs.find((item) => item.id === programId && item.status === "active");
+  if (!program) throw new Error("Only an active research program can become the current context");
+  activeProgramId = program.id;
+  const currentProject = projects.find(
+    (project) => project.id === activeProjectId
+      && project.programId === program.id
+      && project.status === "active"
+  );
+  const nextProject = currentProject || projects.find(
+    (project) => project.programId === program.id && project.status === "active"
+  );
+  if (nextProject) {
+    await loadProject(nextProject.id);
+  } else {
+    activeProjectId = null;
+    literatureDocuments = [];
+    selectedLiteratureId = null;
+    literatureSearchResults = [];
+    renderPrograms();
+    renderProjects();
+    if (!["#programs", "#projects"].includes(location.hash)) location.hash = "#projects";
+  }
+  if (notify) {
+    showToast(nextProject
+      ? `Opened ${program.name} and ${nextProject.name}.`
+      : `${program.name} has no active projects. Create one to begin research work.`);
+  }
+}
+
+async function switchProgram(event) {
+  try {
+    await switchProgramContext(event.currentTarget.value);
+  } catch (error) {
+    showToast(error.message);
+    renderPrograms();
   }
 }
 
@@ -1032,12 +1180,90 @@ async function submitProgram(event) {
         description: $("#newProgramDescription").value
       })
     });
-    await refreshPrograms();
     activeProgramId = payload.program.id;
-    renderPrograms();
-    renderProjects();
+    activeProjectId = null;
+    await refreshPrograms();
     $("#programDialog").close();
-    showToast("Chemistry research program created.");
+    if (!["#programs", "#projects"].includes(location.hash)) location.hash = "#projects";
+    showToast("Chemistry research program created. It is now the active Program and has no Project yet.");
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(submitButton, false);
+  }
+}
+
+async function handleProgramAction(event) {
+  const button = event.target.closest("[data-program-action]");
+  if (!button || button.disabled) return;
+  const program = programs.find((item) => item.id === button.dataset.programId);
+  if (!program) return;
+  const action = button.dataset.programAction;
+  if (action === "delete") {
+    openDeleteProgramDialog(program);
+    return;
+  }
+  if (action === "archive" && !window.confirm(
+    `Archive ${program.name}? Existing projects and research records will not be changed.`
+  )) return;
+
+  setBusy(button, true, action === "open" ? "Opening..." : "Working...");
+  try {
+    if (action === "open") {
+      await switchProgramContext(program.id, { notify: false });
+      location.hash = "#projects";
+      showToast(`${program.name} is now the active Program.`);
+      return;
+    }
+    if (action === "archive") {
+      await api(`/api/programs/${encodeURIComponent(program.id)}/archive`, { method: "POST" });
+      await refreshPrograms();
+      if (activeProgramId !== program.id) {
+        await switchProgramContext(activeProgramId, { notify: false });
+      }
+      showToast(`${program.name} was archived. Its projects and research records were not changed.`);
+      return;
+    }
+    if (action === "restore") {
+      await api(`/api/programs/${encodeURIComponent(program.id)}/restore`, { method: "POST" });
+      await refreshPrograms();
+      showToast(`${program.name} was restored and can receive projects again.`);
+    }
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+function openDeleteProgramDialog(program) {
+  $("#deleteProgramId").value = program.id;
+  $("#deleteProgramName").textContent = program.name;
+  $("#deleteProgramConfirmation").value = "";
+  $("#confirmDeleteProgramButton").disabled = true;
+  $("#deleteProgramDialog").showModal();
+  $("#deleteProgramConfirmation").focus();
+}
+
+function updateDeleteProgramConfirmation() {
+  $("#confirmDeleteProgramButton").disabled = $("#deleteProgramConfirmation").value !== $("#deleteProgramName").textContent;
+}
+
+async function submitProgramDeletion(event) {
+  event.preventDefault();
+  const submitButton = event.submitter;
+  const programId = $("#deleteProgramId").value;
+  const program = programs.find((item) => item.id === programId);
+  if (!program) return;
+  setBusy(submitButton, true, "Deleting Program...");
+  try {
+    await api(`/api/programs/${encodeURIComponent(programId)}`, {
+      method: "DELETE",
+      body: JSON.stringify({ confirmationName: $("#deleteProgramConfirmation").value })
+    });
+    $("#deleteProgramDialog").close();
+    await refreshPrograms();
+    showToast(`${program.name} was permanently deleted.`);
   } catch (error) {
     showToast(error.message);
   } finally {
@@ -1068,11 +1294,18 @@ async function handleProjectAction(event) {
 
     if (action === "archive") {
       await api(`/api/projects/${encodeURIComponent(project.id)}/archive`, { method: "POST" });
-      await refreshProjects();
+      await Promise.all([refreshProjects(), refreshPrograms()]);
       if (activeProjectId === project.id) {
-        const fallback = projects.find((item) => item.mode === "public-sandbox" && item.status === "active")
-          || projects.find((item) => item.status === "active");
+        const fallback = projects.find(
+          (item) => item.programId === activeProgramId && item.status === "active"
+        );
         if (fallback) await loadProject(fallback.id);
+        else {
+          activeProjectId = null;
+          renderPrograms();
+          renderProjects();
+          location.hash = "#projects";
+        }
       }
       showToast(`${project.name} was archived and is now read-only.`);
       return;
@@ -1080,7 +1313,7 @@ async function handleProjectAction(event) {
 
     if (action === "restore") {
       await api(`/api/projects/${encodeURIComponent(project.id)}/restore`, { method: "POST" });
-      await refreshProjects();
+      await Promise.all([refreshProjects(), refreshPrograms()]);
       showToast(`${project.name} was restored.`);
     }
   } catch (error) {
@@ -1123,7 +1356,7 @@ async function submitProjectDeletion(event) {
       body: JSON.stringify({ confirmationName: $("#deleteProjectConfirmation").value })
     });
     $("#deleteProjectDialog").close();
-    await refreshProjects();
+    await Promise.all([refreshProjects(), refreshPrograms()]);
     showToast(`${project.name} and its local research records were permanently deleted.`);
   } catch (error) {
     showToast(error.message);
@@ -1151,7 +1384,8 @@ async function submitProject(event) {
       })
     });
     activeProjectId = state.project.id;
-    await refreshProjects();
+    activeProgramId = state.project.programId;
+    await Promise.all([refreshProjects(), refreshPrograms()]);
     await refreshLiterature();
     $("#projectDialog").close();
     renderAll();
@@ -2004,8 +2238,11 @@ function setupNavigation() {
   const links = $$(".nav-link");
   const activateView = () => {
     const requestedId = (location.hash || "#overview").slice(1);
-    const target = sections.find((section) => section.id === requestedId) || $("#overview");
+    const requestedTarget = sections.find((section) => section.id === requestedId) || $("#overview");
+    const requiresProject = !["programs", "projects"].includes(requestedTarget.id);
+    const target = requiresProject && !activeProjectId ? $("#projects") : requestedTarget;
     const targetHash = `#${target.id}`;
+    if (target !== requestedTarget) history.replaceState(null, "", targetHash);
     sections.forEach((section) => section.classList.toggle("active-view", section === target));
     links.forEach((link) => link.classList.toggle("active", link.getAttribute("href") === targetHash));
     const activeLink = links.find((link) => link.getAttribute("href") === targetHash);
@@ -2016,6 +2253,13 @@ function setupNavigation() {
     target.scrollTop = 0;
   };
 
+  links.forEach((link) => link.addEventListener("click", (event) => {
+    if (link.dataset.requiresProject === "true" && !activeProjectId) {
+      event.preventDefault();
+      location.hash = "#projects";
+      showToast("Select or create an active Project in this Program first.");
+    }
+  }));
   window.addEventListener("hashchange", activateView);
   activateView();
 }
@@ -2033,6 +2277,7 @@ async function init() {
   $("#resultForm").addEventListener("submit", submitResult);
   $("#projectForm").addEventListener("submit", submitProject);
   $("#programForm").addEventListener("submit", submitProgram);
+  $("#deleteProgramForm").addEventListener("submit", submitProgramDeletion);
   $("#evidenceForm").addEventListener("submit", submitEvidence);
   $("#hypothesisForm").addEventListener("submit", submitHypothesis);
   $("#hypothesisEvidenceForm").addEventListener("submit", submitHypothesisEvidence);
@@ -2045,14 +2290,12 @@ async function init() {
   $("#protectedLiteratureForm").addEventListener("submit", submitProtectedLiteratureArchive);
   $("#deleteProjectForm").addEventListener("submit", submitProjectDeletion);
   $("#projectSelector").addEventListener("change", switchProject);
-  $("#programSelector").addEventListener("change", (event) => {
-    activeProgramId = event.currentTarget.value;
-    renderPrograms();
-    renderProjects();
-  });
+  $("#globalProgramSelector").addEventListener("change", switchProgram);
+  $("#programSelector").addEventListener("change", switchProgram);
   $("#newProjectButton").addEventListener("click", openProjectDialog);
   $("#newProjectManagerButton").addEventListener("click", openProjectDialog);
   $("#newProgramButton").addEventListener("click", openProgramDialog);
+  $("#newProgramManagerButton").addEventListener("click", openProgramDialog);
   $("#addEvidenceButton").addEventListener("click", openEvidenceDialog);
   $("#addHypothesisButton").addEventListener("click", () => openHypothesisDialog());
   $("#addReactionButton").addEventListener("click", openReactionDialog);
@@ -2085,7 +2328,9 @@ async function init() {
   $("#reactionComponentRows").addEventListener("change", handleReactionComponentAction);
   $("#hypothesisGrid").addEventListener("click", handleHypothesisAction);
   $("#projectTableBody").addEventListener("click", handleProjectAction);
+  $("#programTableBody").addEventListener("click", handleProgramAction);
   $("#deleteProjectConfirmation").addEventListener("input", updateDeleteConfirmation);
+  $("#deleteProgramConfirmation").addEventListener("input", updateDeleteProgramConfirmation);
   $("#deleteLiteratureConfirmation").addEventListener("input", updateLiteratureDeleteConfirmation);
   $("#projectSearch").addEventListener("input", (event) => {
     projectSearch = event.currentTarget.value;
@@ -2097,6 +2342,13 @@ async function init() {
     projectFilter = button.dataset.projectFilter;
     $$('[data-project-filter]').forEach((item) => item.classList.toggle("active", item === button));
     renderProjects();
+  });
+  $("#programFilters").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-program-filter]");
+    if (!button) return;
+    programFilter = button.dataset.programFilter;
+    $$('[data-program-filter]').forEach((item) => item.classList.toggle("active", item === button));
+    renderProgramTable();
   });
   $("#evidenceConfidence").addEventListener("input", (event) => {
     $("#evidenceConfidenceValue").textContent = `${event.currentTarget.value}%`;

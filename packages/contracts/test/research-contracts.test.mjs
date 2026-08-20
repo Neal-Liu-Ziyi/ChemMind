@@ -10,6 +10,7 @@ import {
   validateLiteratureMetadata,
   validateProjectDeletionInput,
   validateProjectInput,
+  validateProgramDeletionInput,
   validateProgramInput,
   validateReactionInput
 } from "../src/research-contracts.mjs";
@@ -82,6 +83,14 @@ test("project deletion requires an explicit project name", () => {
     "Catalyst screen"
   );
   assert.throws(() => validateProjectDeletionInput({}), ContractValidationError);
+});
+
+test("research program deletion requires an explicit program name", () => {
+  assert.equal(
+    validateProgramDeletionInput({ confirmationName: "  Selective C-N Coupling  " }).confirmationName,
+    "Selective C-N Coupling"
+  );
+  assert.throws(() => validateProgramDeletionInput({}), ContractValidationError);
 });
 
 test("hypothesis contract validates a version reason and confidence", () => {
