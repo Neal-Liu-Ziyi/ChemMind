@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Auto R evidence-driven reaction discovery workbench prototype"
+    />
+    <title>Auto R | Reaction Discovery Workbench</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <a class="brand" href="#overview" aria-label="Auto R home">
+          <span class="brand-mark" aria-hidden="true">
+            <i></i><i></i><i></i><i></i>
+          </span>
+          <span>
+            <strong>Auto R</strong>
+            <small>Research Workbench</small>
+          </span>
+        </a>
+
+        <nav class="nav" aria-label="Research workbench navigation">
+          <a class="nav-link active" href="#overview" data-view-label="Command Center"><span>01</span>Command Center</a>
+          <a class="nav-link" href="#evidence"><span>02</span>Evidence Ledger</a>
+          <a class="nav-link" href="#hypotheses"><span>03</span>Hypotheses</a>
+          <a class="nav-link" href="#candidates"><span>04</span>Experiment Decisions</a>
+          <a class="nav-link" href="#agent"><span>05</span>Agent Runs</a>
+          <a class="nav-link" href="#timeline"><span>06</span>Research Replay</a>
+        </nav>
+
+        <div class="sidebar-note">
+          <span class="pulse-dot"></span>
+          <div>
+            <strong>Local Sandbox</strong>
+            <p>Unpublished data stays on this device</p>
+          </div>
+        </div>
+
+        <button id="resetButton" class="ghost-button sidebar-reset" type="button">
+          Reset Public Sandbox
+        </button>
+      </aside>
+
+      <main class="main">
+        <header class="topbar">
+          <div class="project-identity">
+            <p class="workspace-breadcrumb">PROJECT / <span id="activeModuleLabel">COMMAND CENTER</span></p>
+            <h1 id="projectName">Loading research state...</h1>
+          </div>
+          <div class="topbar-actions">
+            <span id="apiStatus" class="system-status status-pending"><i></i> API checking</span>
+            <span id="agentTopStatus" class="system-status status-offline"><i></i> Agent not configured</span>
+            <span id="privacyBadge" class="privacy-badge">Local Mode</span>
+          </div>
+        </header>
+
+        <section id="overview" class="section workspace-view active-view">
+          <div class="section-heading workspace-heading">
+            <div>
+              <p class="eyebrow">Research operations</p>
+              <h2>Command Center</h2>
+              <p>Monitor the current cycle, system capabilities, and decisions that require researcher action.</p>
+            </div>
+            <div class="heading-actions">
+              <div class="cycle-label">Cycle <strong id="cycleNumber">--</strong></div>
+              <button id="generateButton" class="primary-button" type="button">Generate Candidates</button>
+            </div>
+          </div>
+
+          <div class="sandbox-warning" aria-label="Sandbox data notice">
+            <span class="warning-icon">!</span>
+            <div>
+              <strong>Public Simulation Sandbox</strong>
+              <p id="sandboxWarning">This data validates the research loop and does not represent a real chemical finding.</p>
+            </div>
+            <span class="immutable-label">Append-only evidence | Never overwritten</span>
+          </div>
+
+          <div class="overview-grid">
+            <article class="work-panel objective-panel">
+              <div class="panel-header">
+                <div>
+                  <span class="panel-kicker">ACTIVE OBJECTIVE</span>
+                  <h3>Research Goal</h3>
+                </div>
+                <span class="record-id">PRJ-PUBLIC-001</span>
+              </div>
+              <p id="projectObjective" class="objective-copy"></p>
+              <div class="constraint-list" id="projectConstraints"></div>
+            </article>
+
+            <article class="work-panel system-panel">
+              <div class="panel-header">
+                <div>
+                  <span class="panel-kicker">RUNTIME</span>
+                  <h3>System Capabilities</h3>
+                </div>
+                <a class="panel-link" href="#agent">Open Agent Setup</a>
+              </div>
+              <div class="capability-list">
+                <div><span><i class="capability-dot online"></i>REST API</span><strong id="apiCapability">Checking</strong></div>
+                <div><span><i class="capability-dot online"></i>Decision Engine</span><strong id="engineCapability">Local rule engine</strong></div>
+                <div><span><i class="capability-dot online"></i>Research State</span><strong id="storageCapability">Local JSON ledger</strong></div>
+                <div><span><i class="capability-dot offline"></i>AI Agent</span><strong id="agentCapability">Not configured</strong></div>
+              </div>
+            </article>
+          </div>
+
+          <div class="metric-grid" aria-label="Research state metrics">
+            <article class="metric-card">
+              <span>Traceable Evidence</span>
+              <strong id="metricEvidence">--</strong>
+              <small>Literature, observations, successes, and failures</small>
+            </article>
+            <article class="metric-card">
+              <span>Competing Hypotheses</span>
+              <strong id="metricHypotheses">--</strong>
+              <small>Maintained in parallel, not as a single path</small>
+            </article>
+            <article class="metric-card accent-card">
+              <span>Failure Evidence</span>
+              <strong id="metricFailures">--</strong>
+              <small>Used to redirect the next search cycle</small>
+            </article>
+            <article class="metric-card">
+              <span>Awaiting Results</span>
+              <strong id="metricAwaiting">--</strong>
+              <small>Every experiment requires researcher approval</small>
+            </article>
+          </div>
+
+          <article class="workflow-panel" aria-label="Current research workflow">
+            <div class="workflow-stage is-complete"><span>01</span><strong>Evidence</strong><small>Ground the research state</small></div>
+            <div class="workflow-connector"></div>
+            <div class="workflow-stage is-complete"><span>02</span><strong>Hypotheses</strong><small>Maintain alternatives</small></div>
+            <div class="workflow-connector"></div>
+            <div class="workflow-stage is-current"><span>03</span><strong>Decision</strong><small>Select an experiment</small></div>
+            <div class="workflow-connector"></div>
+            <div class="workflow-stage"><span>04</span><strong>Wet Lab</strong><small>Human-approved execution</small></div>
+            <div class="workflow-connector"></div>
+            <div class="workflow-stage"><span>05</span><strong>Result</strong><small>Update the ledger</small></div>
+          </article>
+        </section>
+
+        <section id="evidence" class="section content-section workspace-view">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Persistent evidence ledger</p>
+              <h2>Evidence Ledger</h2>
+              <p>Separates literature, observations, failures, and unknowns while preserving provenance and availability time.</p>
+            </div>
+            <div id="evidenceFilters" class="filter-group" role="group" aria-label="Filter by evidence type">
+              <button class="filter active" data-filter="all" type="button">All</button>
+              <button class="filter" data-filter="literature" type="button">Literature</button>
+              <button class="filter" data-filter="success" type="button">Success</button>
+              <button class="filter" data-filter="failure" type="button">Failure</button>
+              <button class="filter" data-filter="unknown" type="button">Unknown</button>
+            </div>
+          </div>
+          <div id="evidenceList" class="evidence-list"></div>
+        </section>
+
+        <section id="hypotheses" class="section content-section workspace-view">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Competing explanations</p>
+              <h2>Competing Hypotheses</h2>
+              <p>Confidence is updated from supporting evidence, counterevidence, and the latest experiments, not model self-assessment.</p>
+            </div>
+            <span class="section-count" id="hypothesisCount">-- active hypotheses</span>
+          </div>
+          <div id="hypothesisGrid" class="hypothesis-grid"></div>
+        </section>
+
+        <section id="candidates" class="section content-section workspace-view">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Human-gated experiment selection</p>
+              <h2>Experiment Decisions</h2>
+              <p>Candidates are ranked by information gain, feasibility, novelty, evidence strength, safety, and cost efficiency.</p>
+            </div>
+            <button id="generateButtonSecondary" class="secondary-button" type="button">
+              Generate Candidates
+            </button>
+          </div>
+
+          <div id="candidateEmpty" class="empty-state">
+            <span class="empty-symbol">↗</span>
+            <h3>No candidates generated for this cycle</h3>
+            <p>Generate three complementary experiments from the current evidence and competing hypotheses.</p>
+          </div>
+          <div id="candidateList" class="candidate-list"></div>
+
+          <div class="queue-heading">
+            <h3>Approved Experiments</h3>
+            <span>Submitted results become new evidence and advance the research cycle</span>
+          </div>
+          <div id="experimentQueue" class="experiment-queue"></div>
+        </section>
+
+        <section id="agent" class="section content-section workspace-view">
+          <div class="section-heading workspace-heading">
+            <div>
+              <p class="eyebrow">Orchestration and tool execution</p>
+              <h2>Agent Runs</h2>
+              <p>Inspect model connectivity, agent roles, tool access, and human approval gates before starting an autonomous research run.</p>
+            </div>
+            <span id="agentConnectionBadge" class="agent-connection-badge is-offline">Not Configured</span>
+          </div>
+
+          <div class="agent-workspace">
+            <article class="agent-setup-panel">
+              <div class="agent-alert">
+                <span class="agent-alert-icon">!</span>
+                <div>
+                  <strong>No AI agent is connected</strong>
+                  <p id="agentStatusMessage">The current candidate generator is a deterministic research engine, not an LLM agent.</p>
+                </div>
+              </div>
+
+              <div class="setup-section">
+                <span class="panel-kicker">REQUIRED CONNECTIONS</span>
+                <div class="setup-table">
+                  <div><span>Model provider</span><strong>Not configured</strong></div>
+                  <div><span>Literature retrieval</span><strong>Not connected</strong></div>
+                  <div><span>Chemistry tools</span><strong>Not connected</strong></div>
+                  <div><span>Laboratory adapter</span><strong>Not connected</strong></div>
+                </div>
+              </div>
+
+              <button class="primary-button" type="button" disabled>Start Agent Run</button>
+            </article>
+
+            <article class="agent-roles-panel">
+              <div class="panel-header">
+                <div>
+                  <span class="panel-kicker">PLANNED ORCHESTRATION</span>
+                  <h3>Research Agent Team</h3>
+                </div>
+                <span class="record-id">0 ACTIVE RUNS</span>
+              </div>
+              <div class="agent-role-list">
+                <div class="agent-role"><span>01</span><div><strong>Supervisor</strong><small>Plans the run, delegates tasks, and enforces approval gates.</small></div><em>Planned</em></div>
+                <div class="agent-role"><span>02</span><div><strong>Literature Agent</strong><small>Retrieves analogous reactions and records source-level evidence.</small></div><em>Planned</em></div>
+                <div class="agent-role"><span>03</span><div><strong>Hypothesis Agent</strong><small>Generates competing explanations from the available evidence.</small></div><em>Planned</em></div>
+                <div class="agent-role"><span>04</span><div><strong>Critic and Ranker</strong><small>Challenges assumptions, scores novelty, and ranks experiments.</small></div><em>Planned</em></div>
+                <div class="agent-role"><span>05</span><div><strong>Experiment Planner</strong><small>Produces a human-reviewable proposal without executing wet-lab work.</small></div><em>Planned</em></div>
+              </div>
+            </article>
+          </div>
+
+          <article class="execution-path-panel">
+            <div>
+              <span class="panel-kicker">CURRENT EXECUTION PATH</span>
+              <strong>Browser UI</strong>
+            </div>
+            <span class="path-arrow">-&gt;</span>
+            <div><strong>Node REST API</strong><small>Connected</small></div>
+            <span class="path-arrow">-&gt;</span>
+            <div><strong>Rule Engine</strong><small>Deterministic</small></div>
+            <span class="path-arrow">-&gt;</span>
+            <div><strong>JSON Ledger</strong><small>Local persistence</small></div>
+          </article>
+        </section>
+
+        <section id="timeline" class="section content-section timeline-section workspace-view">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Auditable research replay</p>
+              <h2>Research Replay</h2>
+              <p>Separates observation time from system availability to support historical snapshots and leakage audits.</p>
+            </div>
+            <label class="cycle-select">
+              Replay Range
+              <select id="cycleFilter"></select>
+            </label>
+          </div>
+          <div id="timelineList" class="timeline-list"></div>
+        </section>
+
+        <footer class="footer">
+          <span>Auto R Prototype | Schema v0.1</span>
+          <span>Public sandbox only</span>
+        </footer>
+      </main>
+    </div>
+
+    <dialog id="resultDialog" class="result-dialog">
+      <form id="resultForm" method="dialog">
+        <button class="dialog-close" type="button" aria-label="Close">x</button>
+        <p class="eyebrow">Experiment result</p>
+        <h2>Submit Experiment Result</h2>
+        <p id="resultExperimentName" class="dialog-description"></p>
+
+        <input id="resultExperimentId" type="hidden" />
+        <fieldset class="outcome-options">
+          <legend>How does this result affect the target hypothesis?</legend>
+          <label>
+            <input type="radio" name="outcome" value="supported" checked />
+            <span><strong>Supported</strong><small>The observation matches the expected direction</small></span>
+          </label>
+          <label>
+            <input type="radio" name="outcome" value="contradicted" />
+            <span><strong>Contradicted</strong><small>The observation weakens or rules out the target hypothesis</small></span>
+          </label>
+          <label>
+            <input type="radio" name="outcome" value="inconclusive" />
+            <span><strong>Inconclusive</strong><small>The result does not distinguish between hypotheses</small></span>
+          </label>
+        </fieldset>
+
+        <label class="field-label">
+          Simulated Observed Yield (optional)
+          <div class="input-with-suffix">
+            <input id="observedYield" type="number" min="0" max="100" placeholder="For example, 42" />
+            <span>%</span>
+          </div>
+        </label>
+
+        <label class="field-label">
+          Result Notes
+          <textarea id="resultNotes" rows="4" required placeholder="Record observations, anomalies, and anything that requires replication"></textarea>
+        </label>
+
+        <div class="dialog-actions">
+          <button class="ghost-button cancel-dialog" type="button">Cancel</button>
+          <button class="primary-button" type="submit">Add to Evidence Ledger</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

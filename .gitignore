@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Local runtime state
+.auto-r.pid
+*.pid
+auto-r.log
+*.log
+data/runtime-state.json
+
+# Environment files and local secrets
+.env
+.env.*
+!.env.example
+
+# Build and test output
+dist/
+coverage/
+tmp/
+
+# Local research reference materials
+Literacures/
+
+# Editor and operating system files
+.DS_Store
+.vscode/
+.idea/

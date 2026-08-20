@@ -1,0 +1,150 @@
+{
+  "meta": {
+    "schemaVersion": "0.1.0",
+    "eventSerial": 8,
+    "fixture": true,
+    "warning": "All chemical content is simulated public sandbox data and does not represent a real reaction finding."
+  },
+  "project": {
+    "id": "PRJ-PUBLIC-001",
+    "name": "Public Reaction Sandbox",
+    "subtitle": "Evidence-driven condition exploration for analogous coupling reactions",
+    "mode": "public-sandbox",
+    "privacy": "Public Demo | No Unpublished Structures",
+    "cycle": 2,
+    "objective": "Test whether the system can use literature, successful results, and failed results to revise hypotheses and select the next experiment with greater information value.",
+    "constraints": [
+      "Approve no more than one experiment per cycle",
+      "Change only one key variable",
+      "Require human confirmation for hazardous operations",
+      "Append raw observations without overwriting them"
+    ]
+  },
+  "evidence": [
+    {
+      "id": "EVD-LIT-001",
+      "cycle": 0,
+      "type": "literature",
+      "title": "An analogous reaction suggests that pathway A is feasible",
+      "summary": "An analogous substrate in the public literature shows a trend toward the target bond formation under catalytic system P, although its electronic properties differ.",
+      "source": "Public literature placeholder L1",
+      "confidence": 0.78,
+      "immutable": true,
+      "observedAt": "2026-08-19T08:00:00+10:00",
+      "availableToSystemAt": "2026-08-19T08:00:00+10:00",
+      "linkedHypotheses": ["HYP-001"]
+    },
+    {
+      "id": "EVD-LIT-002",
+      "cycle": 0,
+      "type": "literature",
+      "title": "A coordinating environment may alter selectivity",
+      "summary": "Another set of analogous reactions suggests that solvent coordination may affect competing pathways, but the evidence covers only a limited substrate set.",
+      "source": "Public literature placeholder L2",
+      "confidence": 0.67,
+      "immutable": true,
+      "observedAt": "2026-08-19T08:01:00+10:00",
+      "availableToSystemAt": "2026-08-19T08:01:00+10:00",
+      "linkedHypotheses": ["HYP-003"]
+    },
+    {
+      "id": "EVD-SUC-001",
+      "cycle": 1,
+      "type": "success",
+      "title": "Initial screening detects a weak target signal",
+      "summary": "A simulated screen under condition alpha detects a low-level target signal. This suggests that the target pathway may exist but does not yet confirm it.",
+      "source": "Simulated experiment EXP-SEED-001",
+      "confidence": 0.72,
+      "immutable": true,
+      "observedAt": "2026-08-19T08:20:00+10:00",
+      "availableToSystemAt": "2026-08-19T08:20:00+10:00",
+      "linkedHypotheses": ["HYP-001"]
+    },
+    {
+      "id": "EVD-FAIL-001",
+      "cycle": 1,
+      "type": "failure",
+      "title": "Harsh conditions produce no target signal",
+      "summary": "Condition beta produces no target signal and yields complex by-products, weakening the explanation that stronger conditions necessarily promote the target pathway.",
+      "source": "Simulated experiment EXP-SEED-002",
+      "confidence": 0.86,
+      "immutable": true,
+      "observedAt": "2026-08-19T08:30:00+10:00",
+      "availableToSystemAt": "2026-08-19T08:30:00+10:00",
+      "linkedHypotheses": ["HYP-002"]
+    },
+    {
+      "id": "EVD-UNK-001",
+      "cycle": 1,
+      "type": "unknown",
+      "title": "Critical unknown: coordination effect or substrate effect",
+      "summary": "The current experiment changes two factors simultaneously, so the result cannot distinguish solvent coordination from substrate electronics.",
+      "source": "Auto R conflict detection",
+      "confidence": 0.94,
+      "immutable": true,
+      "observedAt": "2026-08-19T08:31:00+10:00",
+      "availableToSystemAt": "2026-08-19T08:31:00+10:00",
+      "linkedHypotheses": ["HYP-001", "HYP-003"]
+    }
+  ],
+  "hypotheses": [
+    {
+      "id": "HYP-001",
+      "title": "Mild Activation Pathway",
+      "statement": "The target reaction is more likely to proceed through mild catalytic activation, while harsher conditions amplify competing decomposition.",
+      "confidence": 0.66,
+      "status": "active",
+      "supportingEvidence": ["EVD-LIT-001", "EVD-SUC-001"],
+      "opposingEvidence": [],
+      "lastUpdated": "2026-08-19T08:31:00+10:00"
+    },
+    {
+      "id": "HYP-002",
+      "title": "Strong Activation Pathway",
+      "statement": "Increasing activation intensity should directly improve target conversion.",
+      "confidence": 0.29,
+      "status": "weakened",
+      "supportingEvidence": [],
+      "opposingEvidence": ["EVD-FAIL-001"],
+      "lastUpdated": "2026-08-19T08:31:00+10:00"
+    },
+    {
+      "id": "HYP-003",
+      "title": "Coordination-Controlled Selectivity",
+      "statement": "The coordinating ability of the medium controls competition between the target pathway and side reactions.",
+      "confidence": 0.52,
+      "status": "active",
+      "supportingEvidence": ["EVD-LIT-002"],
+      "opposingEvidence": [],
+      "lastUpdated": "2026-08-19T08:31:00+10:00"
+    }
+  ],
+  "candidates": [],
+  "experiments": [],
+  "events": [
+    {
+      "id": "EVT-001",
+      "cycle": 0,
+      "timestamp": "2026-08-19T08:00:00+10:00",
+      "type": "project-created",
+      "title": "Public reaction sandbox created",
+      "detail": "The research objective, budget, and safety boundaries were frozen."
+    },
+    {
+      "id": "EVT-002",
+      "cycle": 0,
+      "timestamp": "2026-08-19T08:05:00+10:00",
+      "type": "literature-ingestion",
+      "title": "Analogous reaction evidence imported",
+      "detail": "Two simulated literature records were added to the immutable evidence ledger."
+    },
+    {
+      "id": "EVT-003",
+      "cycle": 1,
+      "timestamp": "2026-08-19T08:32:00+10:00",
+      "type": "result-ingestion",
+      "title": "First-cycle results ingested",
+      "detail": "Successes, failures, and unknowns were recorded separately. Summaries did not overwrite raw observations."
+    }
+  ]
+}
