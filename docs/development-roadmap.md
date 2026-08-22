@@ -2,10 +2,10 @@
 
 This document is the living implementation order for Auto R. Update it in the same commit as every milestone that changes a module status, dependency, or capability boundary.
 
-**Last updated:** 2026-08-22
-**Current milestone:** Baseline ML V1 complete; Experiment Feedback Loop V1 is the next planned milestone
-**Next delivery gate:** One researcher-confirmed experiment result creates one traceable Evidence record and one structured Reaction record with experiment, candidate, information-cutoff, and any applicable model-run provenance, without duplicate entry or automatic retraining.
-**Current capability boundary:** Local deterministic RDKit encoding, immutable leakage-aware datasets, and transparent local ridge/logistic baselines are connected. No external model, semantic retrieval, OCR, automatic experiment ranking, safety engine, reaction atom mapper, AI Agent, or laboratory adapter is connected.
+**Last updated:** 2026-08-23
+**Current milestone:** Experiment Feedback Loop V1 complete; Hybrid Retrieval V1 is the next planned milestone
+**Next delivery gate:** Establish a fixed lexical-retrieval evaluation set, then compare lexical, semantic, and hybrid retrieval while preserving page-level source spans and researcher confirmation before Evidence creation.
+**Current capability boundary:** Local deterministic RDKit encoding, immutable leakage-aware datasets, transparent local ridge/logistic baselines, and researcher-confirmed experiment feedback are connected. No external model, semantic retrieval, OCR, automatic experiment ranking, safety engine, reaction atom mapper, AI Agent, laboratory adapter, or equipment control is connected.
 
 ## Status Rules
 
@@ -33,7 +33,7 @@ This document is the living implementation order for Auto R. Update it in the sa
 | 11 | Chemistry Encoding V1 | Complete | Validate and canonicalize SMILES and reaction structures, record explicit failures, and derive deterministic descriptors and Morgan fingerprints with RDKit-version provenance. | `packages/chemistry`, `apps/api`, `apps/web` |
 | 12 | Modeling Dataset V1 | Complete | Produce immutable leakage-aware feature/target snapshots from validated reactions with explicit exclusions, reproducible cutoffs, grouped temporal splits, review UI, and exact CSV export. | `packages/modeling`, `apps/api`, `apps/web` |
 | 13 | Baseline ML V1 | Complete | Train and evaluate snapshot-pinned ridge-regression and multinomial-logistic baselines with readiness gates, held-out comparators, uncertainty, immutable artifacts, and researcher review. | `packages/modeling`, `apps/api`, `apps/web` |
-| 14 | Experiment Feedback Loop V1 | Planned | Convert approved experiment outcomes into Evidence, Reaction records, new dataset snapshots, and reproducible retraining inputs without duplicate entry. | `apps/api`, `packages/research-core` |
+| 14 | Experiment Feedback Loop V1 | Complete | Atomically convert one researcher-confirmed approved-experiment result into immutable Evidence, a structured RDKit-encoded Reaction, and an idempotent result receipt with decision-cutoff provenance. Dataset snapshots and retraining remain explicit later actions. | `apps/api`, `packages/research-core`, `apps/web` |
 | 15 | Hybrid Retrieval V1 | Planned | Add embeddings and `pgvector` only after lexical retrieval has an evaluation set; combine lexical and semantic results with source spans. | `apps/api`, PostgreSQL |
 | 16 | RAG and Literature Assistant V1 | Planned | Let a model propose source-grounded summaries and Evidence candidates from evaluated retrieval results. Researcher confirmation remains mandatory. | `apps/agent` |
 | 17 | Research Brief and Run Specification V1 | Planned | Consolidate Program direction, Project objective, scope, success criteria, constraints, safety rules, approved sources, and requested outputs into a versioned research mission that every automated run can read. | `apps/api`, `apps/web`, `packages/contracts` |
@@ -127,7 +127,7 @@ Versioned feature/target contracts, explicit yield or outcome targets, informati
 
 **Goal:** demonstrate that approved recommendations can produce structured success, failure, or inconclusive feedback for the next research cycle.
 
-**Next implementation slice:**
+**Delivered:**
 
 1. Add one explicit result-capture action from an approved experiment and preserve its candidate, decision, and information-cutoff provenance, plus model-run and snapshot provenance when a later candidate flow supplies them.
 2. Create the result Evidence and structured Reaction atomically so one laboratory observation is never entered twice through separate forms.
@@ -137,14 +137,14 @@ Versioned feature/target contracts, explicit yield or outcome targets, informati
 
 ```text
 Researcher-approved experiment
-  -> experiment execution
-  -> result
-  -> Evidence + Reaction record
-  -> new dataset snapshot
-  -> reproducible retraining
+  -> researcher performs or coordinates the experiment outside Auto R
+  -> confirmed result
+  -> atomic Evidence + Reaction + result receipt
+  -> explicit researcher-reviewed dataset snapshot
+  -> explicit reproducible retraining
 ```
 
-**Completion gate:** one confirmed result is recorded once, preserves experiment provenance and any applicable model provenance, enters both the research record and modeling pipeline, and can be replayed from the information available at that time.
+**Completion gate passed:** one confirmed result is recorded once, preserves candidate, experiment, hypothesis, decision cutoff, and any applicable model provenance, enters both the research record and modeling pipeline, survives restart, and can be replayed from the information available at that time. The result does not authorize equipment, freeze a dataset, or retrain a model automatically.
 
 ### Stage 8: Semantic Retrieval, RAG, and Literature Assistant V1
 
@@ -202,9 +202,9 @@ The Command Center becomes both the Research Mission summary and the run monitor
 
 ### Storage Maintenance Safety
 
-- At API startup and on demand from Settings, the server reconciles managed PDF files against database references.
-- Only files matching the managed `literature/<two-hex-shard>/LIT-<uuid>.pdf` layout are eligible for automatic removal; unrelated files are reported but never deleted.
-- If PostgreSQL is unavailable, or any database-referenced PDF is missing, the reconciliation stops before deleting anything. This prevents an incomplete database view from being mistaken for an orphaned file.
+- At API startup and on demand from Settings, the server checks managed PDF files against database references without automatically deleting original PDFs.
+- Files matching the managed `literature/<two-hex-shard>/LIT-<uuid>.pdf` layout but lacking a database reference are reported and preserved; unrelated entries are also preserved.
+- If PostgreSQL is unavailable, or any database-referenced PDF is missing, the check reports failure without deleting anything. This prevents an incomplete or alternate database view from being mistaken for permission to remove files.
 - Deleting an unreferenced document or project removes its exact PDF and then removes the shard directory only when it is empty. Referenced documents remain protected; archive is the safe alternative.
 
 ### Completion Criteria
@@ -251,6 +251,7 @@ Program-shared sources must precede Landscape and cross-project knowledge flow s
 
 | Date | Change |
 | --- | --- |
+| 2026-08-23 | Completed Experiment Feedback Loop V1 with one atomic researcher-confirmed Evidence, structured RDKit Reaction, and immutable result receipt; separate reaction and hypothesis outcomes; decision-cutoff and optional model provenance; idempotent retry and conflict protection; restart persistence; Research Replay; and desktop/narrow-screen UI verification. Dataset freezing and retraining remain explicit actions. Startup and Settings storage checks were also tightened to preserve every original PDF unless the researcher confirms deletion of that specific unreferenced document. Hybrid Retrieval V1 is next. |
 | 2026-08-22 | Completed post-delivery Modeling Dataset usability corrections: Inspect now identifies and scrolls to the selected frozen snapshot, and shared workspace notifications render above Settings and other modal dialogs with responsive viewport bounds. |
 | 2026-08-22 | Completed Baseline ML V1 with snapshot readiness gates, deterministic ridge regression and multinomial logistic regression, fixed chemistry features, held-out comparator metrics, bootstrap uncertainty, immutable PostgreSQL artifacts and predictions, API and restart coverage, Research Replay, and responsive browser verification. Experiment Feedback Loop V1 is next. |
 | 2026-08-22 | Defined the future automated entry point as a versioned Research Brief plus bounded Run Instruction, with the Command Center serving as mission summary and run monitor. Automatic outputs remain reviewable proposals; Evidence confirmation, consequential decisions, hazardous actions, and real experimental results remain researcher-controlled. Baseline ML V1 remains the immediate next milestone. |

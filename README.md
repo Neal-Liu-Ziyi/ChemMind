@@ -64,7 +64,7 @@ Projects are organized under a Chemistry-first Research Program. The initial `Ch
 
 ### Storage Maintenance
 
-The API checks the managed literature folder at startup and exposes `Check Storage Now` in Settings. It removes only unreferenced files in the application-managed `literature/<shard>/LIT-<id>.pdf` layout, and removes a shard folder only after it is empty. If PostgreSQL is unavailable or a database-referenced PDF is missing, the check stops before deleting anything; unrelated files are never removed. The Settings dialog shows the latest check, deleted-file count, reclaimed bytes, and any safety error.
+The API checks the managed literature folder at startup and exposes `Check Storage Now` in Settings. The check reports unreferenced managed files but preserves every original PDF; it removes only shard folders that are already empty. If PostgreSQL is unavailable or a database-referenced PDF is missing, the check reports failure without deleting anything. A PDF is removed only when the researcher explicitly deletes that exact unreferenced document through its confirmation flow. The Settings dialog shows the latest reference check, preserved unreferenced files, confirmed file cleanup, reclaimed bytes, and any safety error.
 
 ## Hypothesis Management V1
 
@@ -138,7 +138,13 @@ Use `Edit` on a Reaction card to correct accidental input. The Dataset and CSV s
 - `Export CSV` creates one modeling-oriented row per reaction with raw and canonical reaction SMILES, source Evidence, encoding provenance, descriptors, and fingerprints.
 - V1 preserves charge, isotope, stereochemistry, and multi-fragment structures. It does not silently remove salts, neutralize charges, normalize tautomers, infer missing structures, atom-map reactions, or run safety checks. Reaction entry itself never triggers model training.
 
-Experiment results from the existing candidate workflow currently append Evidence and update hypotheses. They do not automatically create a Reaction Dataset row; the structured reaction is recorded separately and linked to that Evidence. Automating that handoff belongs to a later experiment-execution milestone.
+## Experiment Feedback Loop V1
+
+After a researcher approves a candidate, `Experiment Decisions` exposes `Record Result`. The confirmation form records separately whether the Reaction succeeded and whether the observation supports, contradicts, or is inconclusive for the target Hypothesis. It also captures structures, conditions, yield/selectivity, observed and system-availability times, summary, and Evidence confidence.
+
+One PostgreSQL transaction creates the Evidence record, structured RDKit-encoded Reaction, immutable result receipt, hypothesis update, and Research Replay event. Submission keys make retries idempotent, and a completed experiment rejects a conflicting second result. The receipt preserves the candidate, approved experiment, target hypothesis, decision information cutoff, and any applicable frozen snapshot or model-run provenance.
+
+Approval and feedback do not control laboratory equipment. The researcher performs or coordinates the experiment outside Auto R and confirms the observation. Dataset snapshots and Baseline ML retraining remain separate explicit actions; new results never rewrite or automatically retrain an existing model.
 
 ## Modeling Dataset V1
 
@@ -183,8 +189,8 @@ See `docs/architecture.md` for ownership boundaries and the current request flow
 ## Current Boundaries
 
 - Reaction names, conditions, and results in the sandbox are simulated and do not constitute real chemical findings.
-- PostgreSQL now stores private projects, lifecycle status, immutable Evidence content with guarded zero-reference mistake deletion, versioned hypotheses, structured reaction records, immutable modeling dataset snapshots, immutable baseline model runs, Program literature, Landscape claims, Opportunity review history, immutable promotion snapshots, Project relationships, inherited record references, approved knowledge returns, provenance timestamps, and audit events.
-- The current version uses local deterministic RDKit, modeling-dataset preparation, and transparent local baseline prediction. It does not call external models, literature services, semantic retrieval, AI Agents, or laboratory instruments.
+- PostgreSQL now stores private projects, lifecycle status, immutable Evidence content with guarded zero-reference mistake deletion, versioned hypotheses, structured reaction records, immutable experiment result receipts, immutable modeling dataset snapshots, immutable baseline model runs, Program literature, Landscape claims, Opportunity review history, immutable promotion snapshots, Project relationships, inherited record references, approved knowledge returns, provenance timestamps, and audit events.
+- The current version uses local deterministic RDKit, modeling-dataset preparation, transparent local baseline prediction, and researcher-confirmed experiment feedback. It does not call external models, literature services, semantic retrieval, AI Agents, laboratory instruments, or equipment-control interfaces.
 - Unpublished data belongs in a private project, not in the public simulation sandbox.
 - Cross-project inheritance is explicit and reference-only; the platform does not merge Project ledgers or silently propagate later source changes. Hypothesis inheritance is pinned to the selected version.
 - The candidate generator is deterministic and requires at least two non-retired hypotheses; it is not an AI agent.

@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { execFile } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
@@ -14,6 +15,7 @@ import {
 import {
   validateEvidenceDeletionInput,
   validateEvidenceInput,
+  validateExperimentFeedbackInput,
   validateHypothesisEvidenceLinkInput,
   validateHypothesisInput,
   validateLandscapeClaimInput,
@@ -71,6 +73,7 @@ import {
   loadState,
   resetState,
   changeResearchOpportunityStatus,
+  commitExperimentFeedback,
   promoteResearchOpportunity,
   previewModelingDataset,
   retireLandscapeClaim,
@@ -136,7 +139,7 @@ export async function getSystemStatus() {
       label: "Not configured",
       provider: null,
       model: null,
-      message: "Local PDF parsing, lexical literature search, deterministic RDKit chemistry encoding, immutable modeling datasets, and transparent baseline ML are available. No external model, semantic retrieval, Agent, or laboratory adapter is connected; the current candidate generator remains deterministic."
+      message: "Local PDF parsing, lexical literature search, deterministic RDKit chemistry encoding, immutable modeling datasets, transparent baseline ML, and researcher-confirmed experiment feedback are available. No external model, semantic retrieval, Agent, laboratory adapter, or equipment control is connected; the current candidate generator remains deterministic."
     },
     chemistry: { status: "online", label: `${chemistry.toolkit} ${chemistry.toolkitVersion}`, ...chemistry }
   };
@@ -576,8 +579,39 @@ export async function deferExperimentCandidate(projectId, candidateId, reason) {
 }
 
 export async function submitExperimentResult(projectId, experimentId, payload) {
-  return mutateProject(
-    projectId,
-    (state) => recordExperimentResult(state, experimentId, payload)
-  );
+  const input = validateExperimentFeedbackInput(payload);
+  const current = await loadState(projectId);
+  if (current.project.status !== "active") {
+    throw new Error("Archived projects are read-only. Restore the project before recording a result.");
+  }
+  const experiment = current.experiments.find((item) => item.id === experimentId);
+  if (!experiment) throw new Error("Experiment not found");
+  if (experiment.status !== "awaiting-result") {
+    if (experiment.result?.submissionKey === input.submissionKey) return publicState(current);
+    const error = new Error("This experiment already has a different confirmed result");
+    error.code = "EXPERIMENT_RESULT_CONFLICT";
+    throw error;
+  }
+
+  const identity = {
+    resultId: `RES-${crypto.randomUUID()}`,
+    evidenceId: `EVD-${crypto.randomUUID()}`,
+    reactionId: `RXN-${crypto.randomUUID()}`,
+    completedAt: new Date().toISOString()
+  };
+  const next = recordExperimentResult(current, experimentId, input, identity);
+  const encoding = await encodeReaction(input.reaction.components);
+  try {
+    return publicState(await commitExperimentFeedback(
+      next,
+      { ...input, experimentId },
+      encoding
+    ));
+  } catch (error) {
+    if (!/research state changed in another request/i.test(error.message)) throw error;
+    const latest = await loadState(projectId);
+    const completed = latest.experiments.find((item) => item.id === experimentId);
+    if (completed?.result?.submissionKey === input.submissionKey) return publicState(latest);
+    throw error;
+  }
 }

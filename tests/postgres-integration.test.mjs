@@ -871,6 +871,129 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     stopConditions: ["Link round trip is confirmed"]
   });
   const { handleApiRequest } = await import(routesUrl);
+  const feedbackProject = await repository.createProject({
+    programId: created.project.programId,
+    name: "Experiment feedback verification",
+    objective: "Verify one approved experiment creates one atomic research result.",
+    constraints: ["One confirmed result per approved experiment"],
+    successCriteria: ["Evidence and Reaction share one immutable result receipt"],
+    budgetNotes: "Test database only",
+    safetyConstraints: ["Researcher confirmation before result submission"],
+    stopConditions: ["The feedback receipt survives restart"]
+  });
+  const feedbackSourceState = await repository.appendEvidence(feedbackProject.project.id, {
+    ...evidenceInput,
+    title: "Feedback-loop source Evidence",
+    summary: "This source grounds the two competing explanations used by the feedback test.",
+    sourceLocator: "feedback:test"
+  });
+  const feedbackSourceEvidence = feedbackSourceState.evidence[0];
+  const feedbackFirstHypothesis = await repository.createHypothesis(
+    feedbackProject.project.id,
+    {
+      title: "Activation controls the approved comparison",
+      statement: "The selected activation condition should increase conversion.",
+      status: "active",
+      confidence: 0.55,
+      changeReason: "Initial feedback-loop explanation."
+    }
+  );
+  await repository.linkHypothesisEvidence(
+    feedbackProject.project.id,
+    feedbackFirstHypothesis.hypotheses[0].id,
+    {
+      evidenceId: feedbackSourceEvidence.id,
+      relationship: "supporting",
+      rationale: "The source motivates this direction."
+    }
+  );
+  await repository.createHypothesis(feedbackProject.project.id, {
+    title: "Steric access controls the approved comparison",
+    statement: "Steric access should dominate independently of activation.",
+    status: "active",
+    confidence: 0.5,
+    changeReason: "Competing feedback-loop explanation."
+  });
+  const feedbackCandidates = await service.generateExperimentCandidates(
+    feedbackProject.project.id
+  );
+  const feedbackCandidate = feedbackCandidates.candidates[0];
+  const feedbackApproved = await service.approveExperimentCandidate(
+    feedbackProject.project.id,
+    feedbackCandidate.id
+  );
+  const feedbackExperiment = feedbackApproved.experiments[0];
+  const feedbackPayload = {
+    submissionKey: "integration-feedback-submit-1",
+    hypothesisOutcome: "supported",
+    summary: "The approved comparison produced the expected target signal without an unrecorded condition change.",
+    evidenceConfidence: 0.87,
+    researcherConfirmed: true,
+    reaction: {
+      title: "Approved ethanol oxidation feedback",
+      outcome: "success",
+      yieldPercent: 74,
+      selectivityPercent: 90,
+      temperatureC: 70,
+      durationHours: 4,
+      observedAt: "2026-08-22T01:00:00.000Z",
+      availableToSystemAt: "2026-08-22T02:00:00.000Z",
+      components: [
+        { role: "reactant", name: "Ethanol", smiles: "CCO", equivalents: 1 },
+        { role: "product", name: "Acetaldehyde", smiles: "CC=O" },
+        { role: "catalyst", name: "Catalyst C", equivalents: 0.05 }
+      ]
+    }
+  };
+  const feedbackRecorded = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/experiments/${feedbackExperiment.id}/result?projectId=${feedbackProject.project.id}`,
+    feedbackPayload
+  );
+  assert.equal(feedbackRecorded.statusCode, 200);
+  assert.equal(feedbackRecorded.body.experimentResults.length, 1);
+  assert.equal(feedbackRecorded.body.reactions.length, 1);
+  const feedbackReceipt = feedbackRecorded.body.experimentResults[0];
+  const feedbackEvidence = feedbackRecorded.body.evidence.find(
+    (item) => item.id === feedbackReceipt.evidenceId
+  );
+  const feedbackReaction = feedbackRecorded.body.reactions.find(
+    (item) => item.id === feedbackReceipt.reactionId
+  );
+  assert.equal(feedbackReceipt.experimentId, feedbackExperiment.id);
+  assert.equal(feedbackReceipt.hypothesisOutcome, "supported");
+  assert.equal(feedbackReceipt.reactionOutcome, "success");
+  assert.equal(feedbackReceipt.modelRunId, null);
+  assert.equal(feedbackReceipt.modelingDatasetSnapshotId, null);
+  assert.equal(feedbackReaction.sourceEvidenceId, feedbackEvidence.id);
+  assert.equal(feedbackReaction.encodingStatus, "validated");
+  assert.equal(feedbackEvidence.provenance.reactionId, feedbackReaction.id);
+  assert.ok(feedbackRecorded.body.events.some(
+    (event) => event.type === "experiment-feedback-recorded"
+  ));
+  assert.equal(
+    (await repository.listModelingDatasetSnapshots(feedbackProject.project.id)).length,
+    0
+  );
+  assert.equal((await repository.listBaselineModelRuns(feedbackProject.project.id)).length, 0);
+
+  const feedbackRetry = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/experiments/${feedbackExperiment.id}/result?projectId=${feedbackProject.project.id}`,
+    feedbackPayload
+  );
+  assert.equal(feedbackRetry.statusCode, 200);
+  assert.equal(feedbackRetry.body.experimentResults.length, 1);
+  assert.equal(feedbackRetry.body.reactions.length, 1);
+  const feedbackConflict = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/experiments/${feedbackExperiment.id}/result?projectId=${feedbackProject.project.id}`,
+    { ...feedbackPayload, submissionKey: "integration-feedback-submit-2" }
+  );
+  assert.equal(feedbackConflict.statusCode, 409);
   const blockedBaselineRoute = await callApiRoute(
     handleApiRequest,
     "POST",
@@ -1145,8 +1268,15 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const orphanPath = path.join(testUploadsRoot, "literature", "aa", "LIT-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.pdf");
   await mkdir(path.dirname(orphanPath), { recursive: true });
   await writeFile(orphanPath, Buffer.from("orphan"));
-  const orphanCleanup = await literatureService.reconcileLiteratureStorage({ trigger: "test-orphan" });
-  assert.equal(orphanCleanup.status, "ok");
+  const orphanInspection = await literatureService.reconcileLiteratureStorage({ trigger: "test-orphan" });
+  assert.equal(orphanInspection.status, "ok");
+  assert.equal(orphanInspection.orphanFileCount, 1);
+  await access(orphanPath);
+  const orphanCleanup = await literatureService.reconcileLiteratureStorage({
+    trigger: "test-explicit-orphan-cleanup",
+    deleteOrphans: true
+  });
+  assert.equal(orphanCleanup.filesDeleted, 1);
   await assert.rejects(access(orphanPath), (error) => error.code === "ENOENT");
   const literatureSearch = await literatureService.searchProjectLiterature(
     created.project.id,
@@ -1460,6 +1590,13 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     verifier.query("DELETE FROM baseline_model_runs WHERE id = $1", [baselineRun.id]),
     /append-only/
   );
+  await assert.rejects(
+    verifier.query(
+      "UPDATE experiment_result_records SET summary = 'changed' WHERE id = $1",
+      [feedbackReceipt.id]
+    ),
+    /append-only/
+  );
   const spanResult = await verifier.query(
     "SELECT id FROM literature_evidence_spans WHERE document_id = $1",
     [literatureDocument.id]
@@ -1521,6 +1658,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const baselineState = await researchService.getResearchState(
       process.env.TEST_BASELINE_PROJECT_ID
     );
+    const feedbackState = await researchService.getResearchState(
+      process.env.TEST_FEEDBACK_PROJECT_ID
+    );
     await repository.archiveProject(process.env.TEST_PROJECT_ID);
     let deletionBlockedByInheritance = false;
     try {
@@ -1571,6 +1711,11 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       baselineModelAlgorithmVersion: baselineRun.run.algorithmVersion,
       baselineModelPredictionCount: baselineRun.run.predictions.length,
       baselineModelAuditTypes: baselineState.events.map((event) => event.type),
+      feedbackResultCount: feedbackState.experimentResults.length,
+      feedbackReactionCount: feedbackState.reactions.length,
+      feedbackEvidenceId: feedbackState.experimentResults[0]?.evidenceId,
+      feedbackReactionEvidenceId: feedbackState.reactions[0]?.sourceEvidenceId,
+      feedbackAuditTypes: feedbackState.events.map((event) => event.type),
       auditTypes: state.events.map((event) => event.type),
       deletionBlockedByInheritance
     }));
@@ -1592,7 +1737,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       TEST_HYPOTHESIS_ID: firstHypothesisId,
       TEST_MODELING_SNAPSHOT_ID: modelingSnapshot.id,
       TEST_BASELINE_PROJECT_ID: baselineProject.project.id,
-      TEST_BASELINE_RUN_ID: baselineRun.id
+      TEST_BASELINE_RUN_ID: baselineRun.id,
+      TEST_FEEDBACK_PROJECT_ID: feedbackProject.project.id
     }
   });
   const persisted = JSON.parse(stdout.trim());
@@ -1642,6 +1788,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.baselineModelAlgorithmVersion, "auto-r-ridge-v1");
   assert.equal(persisted.baselineModelPredictionCount, 12);
   assert.ok(persisted.baselineModelAuditTypes.includes("baseline-model-run-completed"));
+  assert.equal(persisted.feedbackResultCount, 1);
+  assert.equal(persisted.feedbackReactionCount, 1);
+  assert.equal(persisted.feedbackEvidenceId, persisted.feedbackReactionEvidenceId);
+  assert.ok(persisted.feedbackAuditTypes.includes("experiment-feedback-recorded"));
   for (const type of [
     "project-created",
     "evidence-added",

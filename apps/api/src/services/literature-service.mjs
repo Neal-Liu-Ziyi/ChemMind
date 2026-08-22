@@ -50,6 +50,7 @@ let latestStorageMaintenance = {
   referencedFileCount: 0,
   missingReferencedFileCount: 0,
   orphanFileCount: 0,
+  orphanBytes: 0,
   filesDeleted: 0,
   bytesReclaimed: 0,
   emptyDirectoriesRemoved: 0,
@@ -122,6 +123,7 @@ async function removeEmptyShardForStoragePath(storagePath) {
 export async function reconcileLiteratureStorage(options = {}) {
   const trigger = options.trigger || "manual";
   const carriedCleanup = options.carriedCleanup || {};
+  const deleteOrphans = options.deleteOrphans === true;
   const report = {
     status: "ok",
     trigger,
@@ -129,6 +131,7 @@ export async function reconcileLiteratureStorage(options = {}) {
     referencedFileCount: 0,
     missingReferencedFileCount: 0,
     orphanFileCount: 0,
+    orphanBytes: 0,
     filesDeleted: Number(carriedCleanup.filesDeleted || 0),
     bytesReclaimed: Number(carriedCleanup.bytesReclaimed || 0),
     emptyDirectoriesRemoved: Number(carriedCleanup.emptyDirectoriesRemoved || 0),
@@ -179,10 +182,13 @@ export async function reconcileLiteratureStorage(options = {}) {
         if (referenced.has(path.normalize(storagePath))) continue;
         const absolutePath = safeManagedStoragePath(storagePath);
         const details = await stat(absolutePath);
-        await unlink(absolutePath);
         report.orphanFileCount += 1;
-        report.filesDeleted += 1;
-        report.bytesReclaimed += details.size;
+        report.orphanBytes += details.size;
+        if (deleteOrphans) {
+          await unlink(absolutePath);
+          report.filesDeleted += 1;
+          report.bytesReclaimed += details.size;
+        }
       }
       report.emptyDirectoriesRemoved += await removeEmptyShardForStoragePath(
         path.join("literature", rootEntry.name, "placeholder.pdf")

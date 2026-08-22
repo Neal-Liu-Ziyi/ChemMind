@@ -4,6 +4,7 @@ import {
   ContractValidationError,
   validateEvidenceDeletionInput,
   validateEvidenceInput,
+  validateExperimentFeedbackInput,
   validateHypothesisEvidenceLinkInput,
   validateHypothesisInput,
   validateLiteratureDeletionInput,
@@ -186,6 +187,40 @@ test("reaction contract requires structural reactants and products", () => {
         { role: "reactant", name: "Unencoded substrate" },
         { role: "product", smiles: "CC=O" }
       ]
+    }),
+    ContractValidationError
+  );
+});
+
+test("experiment feedback separates reaction outcome from hypothesis impact", () => {
+  const feedback = validateExperimentFeedbackInput({
+    submissionKey: "result-submit-1",
+    hypothesisOutcome: "supported",
+    summary: "The predicted failure boundary was observed under the approved comparison.",
+    evidenceConfidence: 0.86,
+    researcherConfirmed: true,
+    reaction: {
+      title: "Approved boundary comparison",
+      outcome: "failure",
+      yieldPercent: 0,
+      observedAt: "2026-08-22T01:00:00Z",
+      availableToSystemAt: "2026-08-22T02:00:00Z",
+      components: [
+        { role: "reactant", name: "Substrate", smiles: "CCO" },
+        { role: "product", name: "Target", smiles: "CC=O" }
+      ]
+    }
+  });
+
+  assert.equal(feedback.hypothesisOutcome, "supported");
+  assert.equal(feedback.reaction.outcome, "failure");
+  assert.equal(feedback.reaction.notes, feedback.summary);
+  assert.equal(feedback.reaction.sourceEvidenceId, null);
+  assert.throws(
+    () => validateExperimentFeedbackInput({
+      ...feedback,
+      researcherConfirmed: false,
+      reaction: feedback.reaction
     }),
     ContractValidationError
   );

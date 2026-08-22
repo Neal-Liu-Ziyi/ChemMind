@@ -6,7 +6,7 @@ Responses are JSON except for Reaction and Modeling Dataset CSV exports and orig
 
 - `GET /api/system/status`: report API, deterministic engine, local RDKit chemistry toolkit, agent, and storage status. Storage locations expose the Docker volume name and local PDF/log paths, never the database password or connection URL.
 - `POST /api/system/storage/open`: open the allowlisted literature PDF folder in Finder. The JSON body must be `{ "target": "literature" }`.
-- `POST /api/system/storage/check`: run a guarded literature-storage reconciliation and return counts for missing references, orphan files, reclaimed bytes, and empty shard directories removed.
+- `POST /api/system/storage/check`: inspect literature storage and return counts for referenced, missing, unreferenced, and unmanaged files plus safely removed empty shard directories. It never automatically deletes an original PDF.
 
 The folder endpoint is local-macOS functionality. It does not accept arbitrary filesystem paths and does not move application data.
 
@@ -141,7 +141,7 @@ Search accepts 2 to 200 characters and matches extracted words or phrases. It is
 
 All Projects in the same Program can read, open, and search the Program library. Evidence creation additionally requires an explicit Project link and an active Project, Program, and document. Each Project creates its own Evidence record even when the source PDF and page are shared. A document with any Project link or Literature Evidence span cannot be permanently deleted. Successful deletion removes the original local PDF and derived page records and appends a deletion audit event. Project deletion removes only that Project's links and records; it does not remove the Program-owned PDF. The public simulation sandbox and archived Projects reject mutations. Scanned PDFs are preserved as `ocr-required`; OCR is not implemented in V1.
 
-At startup and on demand, storage reconciliation compares the managed PDF layout with database references. It deletes only unreferenced managed PDFs, removes a shard directory only when empty, and stops before deletion if PostgreSQL is unavailable or any referenced PDF is missing. Unmanaged files are reported but never removed.
+At startup and on demand, storage reconciliation compares the managed PDF layout with database references. It reports and preserves unreferenced managed PDFs, removes a shard directory only when it is already empty, and reports failure if PostgreSQL is unavailable or any referenced PDF is missing. Original PDF deletion occurs only through the confirmed deletion endpoint for that specific unreferenced document.
 
 ## Existing Research Loop
 
@@ -151,4 +151,4 @@ At startup and on demand, storage reconciliation compares the managed PDF layout
 - `POST /api/experiments/:experimentId/result?projectId=...`
 - `POST /api/reset?projectId=PRJ-PUBLIC-001`
 
-The current candidate generator is deterministic and requires at least two non-retired competing hypotheses.
+The current candidate generator is deterministic and requires at least two non-retired competing hypotheses. Result submission requires a unique `submissionKey`, `hypothesisOutcome` (`supported`, `contradicted`, or `inconclusive`), a summary, Evidence confidence, `researcherConfirmed: true`, and a nested Reaction payload containing title, reaction outcome, observed and system-availability times, optional conditions and targets, plus at least one structural reactant and product. One transaction creates the Evidence, RDKit-encoded Reaction, immutable result receipt, hypothesis update, and Research Replay event. Repeating the same submission key is idempotent; attempting a different result for a completed experiment returns `409`. No dataset snapshot or model run is created automatically.

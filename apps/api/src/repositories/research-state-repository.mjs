@@ -311,6 +311,37 @@ function mapReaction(row, allComponents = [], allReactionEncodings = [], allComp
   };
 }
 
+function mapExperimentResult(row) {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    experimentId: row.experiment_id,
+    candidateId: row.candidate_id,
+    hypothesisId: row.hypothesis_id,
+    evidenceId: row.evidence_id,
+    evidenceTitle: row.evidence_title || "",
+    reactionId: row.reaction_id,
+    reactionTitle: row.reaction_title || "",
+    hypothesisOutcome: row.hypothesis_outcome,
+    reactionOutcome: row.reaction_outcome,
+    informationCutoff: iso(row.information_cutoff),
+    modelingDatasetSnapshotId: row.modeling_dataset_snapshot_id,
+    modelingDatasetSnapshotName: row.modeling_dataset_snapshot_name || "",
+    modelRunId: row.model_run_id,
+    modelRunName: row.model_run_name || "",
+    observedAt: iso(row.observed_at),
+    availableToSystemAt: iso(row.available_to_system_at),
+    recordedAt: iso(row.recorded_at),
+    submissionKey: row.submission_key,
+    summary: row.summary,
+    evidenceConfidence: Number(row.evidence_confidence),
+    researcherConfirmed: row.researcher_confirmed,
+    provenance: row.provenance || {},
+    createdBy: row.created_by,
+    immutable: row.immutable
+  };
+}
+
 function mapModelingDatasetRow(row) {
   return {
     id: row.id,
@@ -2280,6 +2311,7 @@ export async function loadState(projectId = PUBLIC_PROJECT_ID) {
     componentResult,
     reactionEncodingResult,
     componentEncodingResult,
+    experimentResultResult,
     eventsResult,
     programEventsResult
   ] = await Promise.all([
@@ -2339,6 +2371,26 @@ export async function loadState(projectId = PUBLIC_PROJECT_ID) {
       [projectId]
     ),
     query(
+      `SELECT result.*,
+        evidence.title AS evidence_title,
+        reaction.title AS reaction_title,
+        snapshot.name AS modeling_dataset_snapshot_name,
+        model.name AS model_run_name
+       FROM experiment_result_records result
+       JOIN evidence_records evidence
+         ON evidence.project_id = result.project_id AND evidence.id = result.evidence_id
+       JOIN reaction_records reaction
+         ON reaction.project_id = result.project_id AND reaction.id = result.reaction_id
+       LEFT JOIN modeling_dataset_snapshots snapshot
+         ON snapshot.project_id = result.project_id
+        AND snapshot.id = result.modeling_dataset_snapshot_id
+       LEFT JOIN baseline_model_runs model
+         ON model.project_id = result.project_id AND model.id = result.model_run_id
+       WHERE result.project_id = $1
+       ORDER BY result.recorded_at, result.id`,
+      [projectId]
+    ),
+    query(
       "SELECT * FROM audit_events WHERE project_id = $1 ORDER BY occurred_at, id",
       [projectId]
     ),
@@ -2356,6 +2408,10 @@ export async function loadState(projectId = PUBLIC_PROJECT_ID) {
     linked.push(link.hypothesis_id);
     linkedHypotheses.set(link.evidence_id, linked);
   }
+  const experimentResults = experimentResultResult.rows.map(mapExperimentResult);
+  const resultsByExperiment = new Map(
+    experimentResults.map((result) => [result.experimentId, result])
+  );
 
   return {
     meta: { ...workspace.meta, storageRevision: Number(workspace.revision) },
@@ -2372,7 +2428,11 @@ export async function loadState(projectId = PUBLIC_PROJECT_ID) {
       componentEncodingResult.rows
     )),
     candidates: workspace.candidates,
-    experiments: workspace.experiments,
+    experiments: workspace.experiments.map((experiment) => ({
+      ...experiment,
+      receipt: resultsByExperiment.get(experiment.id) || null
+    })),
+    experimentResults,
     events: eventsResult.rows.map(mapEvent),
     programEvents: programEventsResult.rows.map(mapProgramEvent)
   };
@@ -2448,36 +2508,144 @@ async function synchronizeHypotheses(client, state) {
   }
 }
 
-export async function saveState(state) {
+async function persistResearchState(client, state) {
   const expectedRevision = Number(state.meta?.storageRevision || 0);
+  await client.query(
+    "UPDATE projects SET cycle = $2, updated_at = NOW() WHERE id = $1",
+    [state.project.id, state.project.cycle]
+  );
+  const nextMeta = { ...state.meta };
+  delete nextMeta.storageRevision;
+  const experiments = state.experiments.map(({ receipt, ...experiment }) => experiment);
+  const workspace = await client.query(
+    `UPDATE research_workspaces
+     SET meta = $2::jsonb, hypotheses = $3::jsonb, candidates = $4::jsonb,
+         experiments = $5::jsonb, revision = revision + 1, updated_at = NOW()
+     WHERE project_id = $1 AND revision = $6`,
+    [
+      state.project.id,
+      JSON.stringify(nextMeta),
+      JSON.stringify(state.hypotheses),
+      JSON.stringify(state.candidates),
+      JSON.stringify(experiments),
+      expectedRevision
+    ]
+  );
+  if (!workspace.rowCount) {
+    throw new Error("The research state changed in another request. Reload and try again.");
+  }
+  for (const item of state.evidence) await insertEvidence(client, state.project.id, item);
+  await synchronizeHypotheses(client, state);
+  await synchronizeHypothesisWorkspace(client, state.project.id);
+  for (const item of state.events) await insertAuditEvent(client, state.project.id, item);
+}
+
+export async function saveState(state) {
+  await withTransaction(async (client) => persistResearchState(client, state));
+  return loadState(state.project.id);
+}
+
+function experimentResultConflict() {
+  const error = new Error("This experiment already has a different confirmed result");
+  error.code = "EXPERIMENT_RESULT_CONFLICT";
+  return error;
+}
+
+export async function commitExperimentFeedback(state, feedbackInput, encoding) {
+  const experiment = state.experiments.find(
+    (candidate) => candidate.id === feedbackInput.experimentId
+  );
+  if (!experiment?.result) throw new Error("Completed experiment result is missing");
+  const candidate = state.candidates.find((item) => item.id === experiment.candidateId);
+  if (!candidate) throw new Error("Experiment candidate not found");
+  const result = experiment.result;
+  const recordedAt = new Date(experiment.completedAt);
+
   await withTransaction(async (client) => {
-    await client.query(
-      "UPDATE projects SET cycle = $2, updated_at = NOW() WHERE id = $1",
-      [state.project.id, state.project.cycle]
+    const projectResult = await client.query(
+      "SELECT * FROM projects WHERE id = $1 FOR UPDATE",
+      [state.project.id]
     );
-    const nextMeta = { ...state.meta };
-    delete nextMeta.storageRevision;
-    const workspace = await client.query(
-      `UPDATE research_workspaces
-       SET meta = $2::jsonb, hypotheses = $3::jsonb, candidates = $4::jsonb,
-           experiments = $5::jsonb, revision = revision + 1, updated_at = NOW()
-       WHERE project_id = $1 AND revision = $6`,
+    if (!projectResult.rowCount) throw new Error("Research project not found");
+    const project = projectResult.rows[0];
+    if (project.status !== "active") {
+      throw new Error("Archived projects are read-only. Restore the project before recording a result.");
+    }
+
+    const existing = await client.query(
+      `SELECT submission_key FROM experiment_result_records
+       WHERE project_id = $1 AND experiment_id = $2
+       FOR UPDATE`,
+      [state.project.id, experiment.id]
+    );
+    if (existing.rowCount) {
+      if (existing.rows[0].submission_key === feedbackInput.submissionKey) return;
+      throw experimentResultConflict();
+    }
+
+    await persistResearchState(client, state);
+    await insertReactionRecord(client, {
+      project: { ...project, cycle: experiment.cycle },
+      reactionId: result.reactionId,
+      reactionInput: {
+        ...feedbackInput.reaction,
+        notes: feedbackInput.summary,
+        sourceEvidenceId: result.evidenceId
+      },
+      encoding,
+      recordedAt
+    });
+
+    await client.query(
+      `INSERT INTO experiment_result_records (
+        id, project_id, experiment_id, candidate_id, hypothesis_id,
+        evidence_id, reaction_id, hypothesis_outcome, reaction_outcome,
+        information_cutoff, modeling_dataset_snapshot_id, model_run_id,
+        observed_at, available_to_system_at, recorded_at, submission_key,
+        summary, evidence_confidence, researcher_confirmed, provenance,
+        created_by, immutable
+      ) VALUES (
+        $1, $2, $3, $4, $5,
+        $6, $7, $8, $9,
+        $10, $11, $12,
+        $13, $14, $15, $16,
+        $17, $18, TRUE, $19::jsonb,
+        'researcher', TRUE
+      )`,
       [
+        result.id,
         state.project.id,
-        JSON.stringify(nextMeta),
-        JSON.stringify(state.hypotheses),
-        JSON.stringify(state.candidates),
-        JSON.stringify(state.experiments),
-        expectedRevision
+        experiment.id,
+        candidate.id,
+        candidate.hypothesisId,
+        result.evidenceId,
+        result.reactionId,
+        result.hypothesisOutcome,
+        result.reactionOutcome,
+        result.informationCutoff,
+        result.modelingDatasetSnapshotId,
+        result.modelRunId,
+        result.observedAt,
+        result.availableToSystemAt,
+        recordedAt,
+        feedbackInput.submissionKey,
+        feedbackInput.summary,
+        feedbackInput.evidenceConfidence,
+        JSON.stringify({
+          candidate: {
+            id: candidate.id,
+            name: candidate.name,
+            category: candidate.category,
+            score: candidate.score,
+            sources: candidate.sources || []
+          },
+          protocol: experiment.protocol || {},
+          informationCutoff: result.informationCutoff,
+          modelingDatasetSnapshotId: result.modelingDatasetSnapshotId,
+          modelRunId: result.modelRunId
+        })
       ]
     );
-    if (!workspace.rowCount) {
-      throw new Error("The research state changed in another request. Reload and try again.");
-    }
-    for (const item of state.evidence) await insertEvidence(client, state.project.id, item);
-    await synchronizeHypotheses(client, state);
-    await synchronizeHypothesisWorkspace(client, state.project.id);
-    for (const item of state.events) await insertAuditEvent(client, state.project.id, item);
   });
   return loadState(state.project.id);
 }

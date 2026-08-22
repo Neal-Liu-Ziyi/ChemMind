@@ -63,9 +63,13 @@ try {
   const storageMaintenance = await reconcileLiteratureStorage({ trigger: "startup" });
   if (storageMaintenance.status === "failed") {
     console.error(`Literature storage maintenance failed safely: ${storageMaintenance.errorMessage}`);
-  } else if (storageMaintenance.filesDeleted || storageMaintenance.emptyDirectoriesRemoved) {
+  } else if (storageMaintenance.emptyDirectoriesRemoved) {
     console.log(
-      `Literature storage maintenance removed ${storageMaintenance.filesDeleted} orphan files and ${storageMaintenance.emptyDirectoriesRemoved} empty directories.`
+      `Literature storage maintenance removed ${storageMaintenance.emptyDirectoriesRemoved} empty directories.`
+    );
+  } else if (storageMaintenance.orphanFileCount) {
+    console.warn(
+      `Literature storage check found ${storageMaintenance.orphanFileCount} unreferenced managed files; no original PDFs were deleted.`
     );
   }
 } catch (error) {

@@ -323,10 +323,14 @@ function renderSettings() {
   } else if (maintenanceOk) {
     const checkedAt = formatTime(maintenance.checkedAt);
     const reclaimed = formatBytes(maintenance.bytesReclaimed);
+    const orphanBytes = formatBytes(maintenance.orphanBytes);
     $("#storageMaintenanceTitle").textContent = `Storage verified ${checkedAt}`;
     $("#storageMaintenanceDetail").textContent = [
       `${maintenance.referencedFileCount} referenced PDFs`,
-      `${maintenance.filesDeleted} orphan files removed`,
+      maintenance.orphanFileCount
+        ? `${maintenance.orphanFileCount} unreferenced files preserved (${orphanBytes})`
+        : "No unreferenced managed files",
+      `${maintenance.filesDeleted} confirmed source files removed`,
       `${maintenance.emptyDirectoriesRemoved} empty folders removed`,
       `${reclaimed} reclaimed`,
       maintenance.missingReferencedFileCount
@@ -338,7 +342,7 @@ function renderSettings() {
     ].join(" | ");
   } else {
     $("#storageMaintenanceTitle").textContent = "Storage check has not run";
-    $("#storageMaintenanceDetail").textContent = "The service checks database references before removing managed orphan files.";
+    $("#storageMaintenanceDetail").textContent = "The service checks database references without automatically deleting original PDFs.";
   }
   $("#checkLiteratureStorageButton").disabled = !locations?.literature?.path;
   $("#copyLiteraturePathButton").disabled = !locations?.literature?.path;
@@ -463,6 +467,12 @@ function lines(value) {
 function localDateTimeValue(date = new Date()) {
   const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
   return local.toISOString().slice(0, 16);
+}
+
+function newSubmissionKey() {
+  const id = globalThis.crypto?.randomUUID?.()
+    || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  return `experiment-result-${id}`;
 }
 
 function setBusy(button, busy, label = "Working...") {
@@ -1647,7 +1657,7 @@ function candidateStatus(item) {
     approved: "Approved",
     rejected: "Rejected",
     deferred: "Deferred This Cycle",
-    completed: "Result Submitted"
+    completed: "Feedback Recorded"
   }[item.status] || "";
 }
 
@@ -1702,15 +1712,25 @@ function renderExperiments() {
 
   $("#experimentQueue").innerHTML = experiments.map((item) => {
     const candidate = state.candidates.find((candidateItem) => candidateItem.id === item.candidateId);
+    const receipt = item.receipt;
+    const hypothesisOutcome = item.result?.hypothesisOutcome || item.result?.outcome;
+    const reactionOutcome = item.result?.reactionOutcome;
     const right = item.status === "awaiting-result"
-      ? `<button class="result-button" data-experiment-id="${escapeHtml(item.id)}" type="button">Submit Result</button>`
-      : `<span class="result-summary">${escapeHtml({ supported: "Supported", contradicted: "Contradicted", inconclusive: "Inconclusive" }[item.result?.outcome] || "Completed")}</span>`;
+      ? `<button class="result-button" data-experiment-id="${escapeHtml(item.id)}" type="button">Record Result</button>`
+      : `<div class="result-summary">
+          <strong>${escapeHtml({ supported: "Supports Hypothesis", contradicted: "Contradicts Hypothesis", inconclusive: "Hypothesis Inconclusive" }[hypothesisOutcome] || "Completed")}</strong>
+          <span>${escapeHtml(reactionOutcomes[reactionOutcome] || receipt?.reactionOutcome || "Recorded")}</span>
+        </div>`;
+    const resultLine = receipt
+      ? `<small class="experiment-result-links">Evidence ${escapeHtml(receipt.evidenceId.slice(-8))} | Reaction ${escapeHtml(receipt.reactionId.slice(-8))} | Available ${escapeHtml(formatTime(receipt.availableToSystemAt))}</small>`
+      : "";
     return `
-      <article class="experiment-row">
+      <article class="experiment-row ${item.status === "completed" ? "is-completed" : ""}">
         <span class="experiment-id">${escapeHtml(item.id)}</span>
         <div class="experiment-copy">
           <strong>${escapeHtml(candidate?.name || "Unknown Candidate")}</strong>
-          <small>${escapeHtml(item.protocol.note)}</small>
+          <small>${escapeHtml(item.protocol?.note || "Researcher-approved experimental comparison")}</small>
+          ${resultLine}
         </div>
         ${right}
       </article>
@@ -1832,33 +1852,72 @@ function openResultDialog(event) {
   const experimentId = event.currentTarget.dataset.experimentId;
   const experiment = state.experiments.find((item) => item.id === experimentId);
   const candidate = state.candidates.find((item) => item.id === experiment.candidateId);
+  const hypothesisId = experiment.hypothesisId || candidate.hypothesisId;
+  const hypothesis = state.hypotheses.find((item) => item.id === hypothesisId);
   $("#resultExperimentId").value = experimentId;
+  $("#resultSubmissionKey").value = newSubmissionKey();
   $("#resultExperimentName").textContent = candidate.name;
-  $("#observedYield").value = "";
-  $("#resultNotes").value = "";
+  $("#resultProvenanceSummary").innerHTML = `
+    <span>Target hypothesis <strong>${escapeHtml(hypothesis?.title || hypothesisId)}</strong></span>
+    <span>Cycle <strong>${escapeHtml(experiment.cycle)}</strong></span>
+    <span>Information cutoff <strong>${escapeHtml(formatTime(experiment.informationCutoff || candidate.informationCutoff || candidate.createdAt))}</strong></span>
+    <span>Source <strong>${experiment.modelRunId ? "Baseline model run" : "Deterministic candidate engine"}</strong></span>
+  `;
+  $("#resultReactionTitle").value = `${candidate.name} result`;
+  $("#resultReactionOutcome").value = "success";
+  $("#resultEvidenceConfidence").value = "85";
+  $("#resultEvidenceConfidenceValue").textContent = "85%";
+  $("#resultTemperature").value = "";
+  $("#resultDuration").value = "";
+  $("#resultYield").value = "";
+  $("#resultSelectivity").value = "";
+  const now = localDateTimeValue();
+  $("#resultObservedAt").value = now;
+  $("#resultAvailableAt").value = now;
+  $("#resultSummary").value = "";
+  $("#resultResearcherConfirmed").checked = false;
+  $("#resultComponentRows").replaceChildren();
+  appendReactionComponent("reactant", "#resultComponentRows");
+  appendReactionComponent("product", "#resultComponentRows");
   $('#resultForm input[name="outcome"][value="supported"]').checked = true;
   $("#resultDialog").showModal();
+  $("#resultReactionTitle").focus();
 }
 
 async function submitResult(event) {
   event.preventDefault();
   const submitButton = event.submitter;
-  setBusy(submitButton, true, "Adding evidence...");
+  setBusy(submitButton, true, "Recording feedback...");
   const experimentId = $("#resultExperimentId").value;
-  const outcome = $('#resultForm input[name="outcome"]:checked').value;
+  const hypothesisOutcome = $('#resultForm input[name="outcome"]:checked').value;
   try {
     state = await api(projectApi(`/api/experiments/${encodeURIComponent(experimentId)}/result`), {
       method: "POST",
       body: JSON.stringify({
-        outcome,
-        observedYield: $("#observedYield").value,
-        notes: $("#resultNotes").value
+        submissionKey: $("#resultSubmissionKey").value,
+        hypothesisOutcome,
+        summary: $("#resultSummary").value,
+        evidenceConfidence: Number($("#resultEvidenceConfidence").value) / 100,
+        researcherConfirmed: $("#resultResearcherConfirmed").checked,
+        reaction: {
+          title: $("#resultReactionTitle").value,
+          outcome: $("#resultReactionOutcome").value,
+          temperatureC: optionalNumericInput("#resultTemperature"),
+          durationHours: optionalNumericInput("#resultDuration"),
+          yieldPercent: optionalNumericInput("#resultYield"),
+          selectivityPercent: optionalNumericInput("#resultSelectivity"),
+          observedAt: new Date($("#resultObservedAt").value).toISOString(),
+          availableToSystemAt: new Date($("#resultAvailableAt").value).toISOString(),
+          components: collectReactionComponents("#resultComponentRows")
+        }
       })
     });
+    modelingDatasetPreview = null;
+    await refreshProjects();
     await refreshConnections();
     $("#resultDialog").close();
     renderAll();
-    showToast("The result was appended to the evidence ledger and the target hypothesis was updated.");
+    showToast("The confirmed result created one Evidence record and one structured Reaction.");
   } catch (error) {
     showToast(error.message);
   } finally {
@@ -3165,8 +3224,19 @@ function updateComponentRequirements(row) {
   smiles.placeholder = structural ? "Required SMILES" : "Optional SMILES";
 }
 
-function appendReactionComponent(component) {
-  $("#reactionComponentRows").append(reactionComponentRow(component));
+function appendReactionComponent(component, containerSelector = "#reactionComponentRows") {
+  $(containerSelector).append(reactionComponentRow(component));
+}
+
+function collectReactionComponents(containerSelector) {
+  return $$(`${containerSelector} .reaction-component-row`).map((row) => ({
+    role: row.querySelector(".component-role").value,
+    name: row.querySelector(".component-name").value,
+    smiles: row.querySelector(".component-smiles").value,
+    amountValue: row.querySelector(".component-amount").value,
+    amountUnit: row.querySelector(".component-unit").value,
+    equivalents: row.querySelector(".component-equivalents").value
+  }));
 }
 
 function openReactionDialog(reaction = null) {
@@ -3231,14 +3301,7 @@ async function submitReaction(event) {
   const reactionId = $("#reactionId").value;
   const editing = Boolean(reactionId);
   const existingReactionIds = new Set(state.reactions.map((reaction) => reaction.id));
-  const components = $$(".reaction-component-row").map((row) => ({
-    role: row.querySelector(".component-role").value,
-    name: row.querySelector(".component-name").value,
-    smiles: row.querySelector(".component-smiles").value,
-    amountValue: row.querySelector(".component-amount").value,
-    amountUnit: row.querySelector(".component-unit").value,
-    equivalents: row.querySelector(".component-equivalents").value
-  }));
+  const components = collectReactionComponents("#reactionComponentRows");
   const payload = {
     title: $("#reactionTitle").value,
     sourceEvidenceId: $("#reactionSourceEvidence").value,
@@ -4171,6 +4234,12 @@ async function init() {
   $("#addReactionComponentButton").addEventListener("click", () => appendReactionComponent("reagent"));
   $("#reactionComponentRows").addEventListener("click", handleReactionComponentAction);
   $("#reactionComponentRows").addEventListener("change", handleReactionComponentAction);
+  $("#addResultComponentButton").addEventListener("click", () => appendReactionComponent("reagent", "#resultComponentRows"));
+  $("#resultComponentRows").addEventListener("click", handleReactionComponentAction);
+  $("#resultComponentRows").addEventListener("change", handleReactionComponentAction);
+  $("#resultEvidenceConfidence").addEventListener("input", (event) => {
+    $("#resultEvidenceConfidenceValue").textContent = `${event.currentTarget.value}%`;
+  });
   $("#evidenceList").addEventListener("click", handleEvidenceAction);
   $("#hypothesisGrid").addEventListener("click", handleHypothesisAction);
   $("#projectTableBody").addEventListener("click", handleProjectAction);

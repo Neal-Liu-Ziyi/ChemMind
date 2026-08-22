@@ -122,11 +122,15 @@ export function generateCandidates(state) {
   const next = structuredClone(state);
   const templates = candidateTemplates(next);
   const created = templates.map((template) => {
+    const createdAt = nextTimestamp(next);
     const candidate = {
       id: makeId("CAN"),
       cycle: next.project.cycle,
       status: "proposed",
-      createdAt: nextTimestamp(next),
+      createdAt,
+      informationCutoff: createdAt,
+      modelingDatasetSnapshotId: null,
+      modelRunId: null,
       sources: next.evidence
         .filter((item) => ["literature", "success", "failure"].includes(item.type))
         .slice(-3)
@@ -169,9 +173,13 @@ export function approveCandidate(state, candidateId) {
   const experiment = {
     id: makeId("EXP"),
     candidateId,
+    hypothesisId: candidate.hypothesisId,
     cycle: next.project.cycle,
     status: "awaiting-result",
     approvedAt: candidate.reviewedAt,
+    informationCutoff: candidate.informationCutoff || candidate.createdAt,
+    modelingDatasetSnapshotId: candidate.modelingDatasetSnapshotId || null,
+    modelRunId: candidate.modelRunId || null,
     protocol: {
       confidentiality: "masked-sandbox",
       changedVariable: candidate.category,
@@ -219,64 +227,107 @@ function updateHypothesis(hypothesis, outcome) {
         : "active";
 }
 
-export function recordExperimentResult(state, experimentId, payload) {
+export function recordExperimentResult(state, experimentId, payload, identity = {}) {
   const next = structuredClone(state);
   const experiment = next.experiments.find((item) => item.id === experimentId);
   if (!experiment) throw new Error("Experiment not found");
-  if (experiment.status !== "awaiting-result") throw new Error("Experiment already completed");
-
-  const allowed = ["supported", "contradicted", "inconclusive"];
-  if (!allowed.includes(payload.outcome)) throw new Error("Invalid outcome");
+  if (experiment.status !== "awaiting-result") {
+    if (experiment.result?.submissionKey === payload.submissionKey) return next;
+    const error = new Error("This experiment already has a different confirmed result");
+    error.code = "EXPERIMENT_RESULT_CONFLICT";
+    throw error;
+  }
 
   const candidate = next.candidates.find((item) => item.id === experiment.candidateId);
+  if (!candidate) throw new Error("Experiment candidate not found");
   const hypothesis = next.hypotheses.find((item) => item.id === candidate.hypothesisId);
-  const observedYield = payload.observedYield === "" || payload.observedYield == null
-    ? null
-    : clamp(Number(payload.observedYield), 0, 100);
+  if (!hypothesis) throw new Error("Target hypothesis not found");
+  const completedAt = identity.completedAt || nextTimestamp(next);
+  const resultId = identity.resultId || makeId("RES");
+  const evidenceId = identity.evidenceId || makeId("EVD");
+  const reactionId = identity.reactionId || makeId("RXN");
 
   experiment.status = "completed";
-  experiment.completedAt = nextTimestamp(next);
+  experiment.completedAt = completedAt;
   experiment.result = {
-    outcome: payload.outcome,
-    observedYield,
-    notes: String(payload.notes ?? "").trim() || "No additional notes provided"
+    id: resultId,
+    submissionKey: payload.submissionKey,
+    hypothesisOutcome: payload.hypothesisOutcome,
+    reactionOutcome: payload.reaction.outcome,
+    evidenceId,
+    reactionId,
+    observedAt: payload.reaction.observedAt,
+    availableToSystemAt: payload.reaction.availableToSystemAt,
+    evidenceConfidence: payload.evidenceConfidence,
+    summary: payload.summary,
+    informationCutoff: experiment.informationCutoff || candidate.informationCutoff || candidate.createdAt,
+    modelingDatasetSnapshotId: experiment.modelingDatasetSnapshotId || null,
+    modelRunId: experiment.modelRunId || null,
+    researcherConfirmed: payload.researcherConfirmed
   };
   candidate.status = "completed";
-  updateHypothesis(hypothesis, payload.outcome);
+  updateHypothesis(hypothesis, payload.hypothesisOutcome);
 
-  const evidenceType = payload.outcome === "supported"
-    ? "success"
-    : payload.outcome === "contradicted"
-      ? "failure"
-      : "observation";
+  const evidenceType = {
+    success: "success",
+    failure: "failure",
+    inconclusive: "observation",
+    unknown: "unknown"
+  }[payload.reaction.outcome];
   const evidence = {
-    id: makeId("EVD"),
+    id: evidenceId,
     cycle: next.project.cycle,
     type: evidenceType,
-    title: `Result for ${candidate.name}`,
-    summary: `${experiment.result.notes}${observedYield == null ? "" : `; simulated observed yield ${observedYield}%`}`,
-    source: `Experiment record ${experiment.id}`,
+    title: `Experiment result: ${candidate.name}`,
+    summary: payload.summary,
+    source: candidate.name,
     sourceType: "experiment",
-    sourceTitle: `Experiment record ${experiment.id}`,
+    sourceTitle: candidate.name,
     sourceLocator: experiment.id,
     evidenceBasis: "observed",
-    provenance: { experimentId: experiment.id, candidateId: candidate.id },
-    confidence: payload.outcome === "inconclusive" ? 0.55 : 0.88,
+    provenance: {
+      experimentResultId: resultId,
+      experimentId: experiment.id,
+      candidateId: candidate.id,
+      hypothesisId: hypothesis.id,
+      reactionId,
+      informationCutoff: experiment.result.informationCutoff,
+      modelingDatasetSnapshotId: experiment.result.modelingDatasetSnapshotId,
+      modelRunId: experiment.result.modelRunId,
+      researcherConfirmed: true
+    },
+    confidence: payload.evidenceConfidence,
     immutable: true,
-    observedAt: experiment.completedAt,
-    recordedAt: experiment.completedAt,
-    availableToSystemAt: experiment.completedAt,
+    observedAt: payload.reaction.observedAt,
+    recordedAt: completedAt,
+    availableToSystemAt: payload.reaction.availableToSystemAt,
     linkedHypotheses: [hypothesis.id]
   };
   next.evidence.push(evidence);
-  if (payload.outcome === "supported") hypothesis.supportingEvidence.push(evidence.id);
-  if (payload.outcome === "contradicted") hypothesis.opposingEvidence.push(evidence.id);
-  hypothesis.lastUpdated = experiment.completedAt;
+  if (payload.hypothesisOutcome === "supported") hypothesis.supportingEvidence.push(evidence.id);
+  if (payload.hypothesisOutcome === "contradicted") hypothesis.opposingEvidence.push(evidence.id);
+  hypothesis.lastUpdated = completedAt;
 
   appendEvent(next, {
-    type: "result-ingestion",
-    title: "Experiment result added to the evidence ledger",
-    detail: `${candidate.name} was recorded as ${payload.outcome}. Confidence in ${hypothesis.title} was updated to ${Math.round(hypothesis.confidence * 100)}%.`
+    type: "experiment-feedback-recorded",
+    title: "Experiment result entered the research feedback loop",
+    detail: `${candidate.name} created one Evidence record and one structured Reaction. Its effect on ${hypothesis.title} was recorded as ${payload.hypothesisOutcome}.`,
+    entityType: "experiment-result",
+    entityId: resultId,
+    actorType: "researcher",
+    payload: {
+      experimentId: experiment.id,
+      candidateId: candidate.id,
+      evidenceId,
+      reactionId,
+      hypothesisId: hypothesis.id,
+      hypothesisOutcome: payload.hypothesisOutcome,
+      reactionOutcome: payload.reaction.outcome,
+      informationCutoff: experiment.result.informationCutoff,
+      modelingDatasetSnapshotId: experiment.result.modelingDatasetSnapshotId,
+      modelRunId: experiment.result.modelRunId,
+      researcherConfirmed: true
+    }
   });
 
   next.project.cycle += 1;
@@ -285,7 +336,9 @@ export function recordExperimentResult(state, experimentId, payload) {
 
 export function stateMetrics(state) {
   const completed = state.experiments.filter((item) => item.status === "completed");
-  const supported = completed.filter((item) => item.result?.outcome === "supported").length;
+  const supported = completed.filter(
+    (item) => (item.result?.hypothesisOutcome || item.result?.outcome) === "supported"
+  ).length;
   return {
     evidenceCount: state.evidence.length,
     failureCount: failureCount(state),

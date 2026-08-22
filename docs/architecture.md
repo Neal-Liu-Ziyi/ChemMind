@@ -42,6 +42,7 @@ Browser -> apps/web -> apps/api/routes -> apps/api/services
 - `modeling_dataset_snapshots` stores an immutable Project-scoped target, information cutoff, feature profile, grouped temporal split contract, row counts, and evaluation-readiness status.
 - `modeling_dataset_rows` stores each included or excluded Reaction revision, fixed source Evidence and encoding provenance, eligibility reasons, partition, target, and feature payload exactly as frozen.
 - `baseline_model_runs` stores each immutable local model evaluation, including the source snapshot, target, feature and evaluation profiles, algorithm version, parameters, seed, readiness evidence, metrics, uncertainty, diagnostics, model artifact, and row-level predictions.
+- `experiment_result_records` stores one immutable, idempotent receipt per approved experiment and links its candidate, target hypothesis, generated Evidence, structured Reaction, information cutoff, optional modeling snapshot and model run, researcher confirmation, and separate reaction and hypothesis outcomes.
 - `literature_documents` stores one Program-owned file identity, local storage path, parser version, processing state, and Program-wide active or archived lifecycle state.
 - `project_literature_links` records which Projects have adopted a Program document without copying the PDF or its extracted pages.
 - `literature_pages` stores Program-owned append-only page text and compact text-item coordinates for lexical retrieval.
@@ -60,13 +61,31 @@ Browser -> apps/web -> apps/api/routes -> apps/api/services
 - `audit_events` stores the append-only research replay.
 - `research_program_events` stores Program lifecycle, Landscape, Opportunity, revision, retirement, and guarded-deletion history. Project Research Replay reads these as separately labelled `PROGRAM` events without copying them into each Project ledger.
 - `research_workspaces` temporarily retains a compatibility copy of hypotheses and stores candidates and experiments as JSONB while those later contracts are being designed.
-- Database triggers reject updates and deletes to evidence, hypothesis versions, evidence relationships, reaction records, reaction components, structure encodings, modeling snapshots and rows, baseline model runs, literature pages, literature Evidence spans, inherited references, knowledge returns, and audit rows. Project relationship identity is immutable and its only lifecycle transition is active to ended. Ledger deletion exceptions are limited to an explicit project cascade deletion, public-sandbox reset, or the guarded removal of one Evidence record and its Literature span after every downstream-reference count is verified as zero.
+- Database triggers reject updates and deletes to evidence, hypothesis versions, evidence relationships, reaction records, reaction components, structure encodings, modeling snapshots and rows, baseline model runs, experiment result receipts, literature pages, literature Evidence spans, inherited references, knowledge returns, and audit rows. Project relationship identity is immutable and its only lifecycle transition is active to ended. Ledger deletion exceptions are limited to an explicit project cascade deletion, public-sandbox reset, or the guarded removal of one Evidence record and its Literature span after every downstream-reference count is verified as zero.
 
 Unused-Evidence deletion is a narrow correction boundary rather than general ledger mutation. The transaction locks the owning active private Project and Evidence row, requires explicit researcher confirmation, and checks Hypothesis, Reaction, Landscape, Opportunity, Project-inheritance, Program-return, experiment-candidate, and modeling-dataset references. Any reference blocks deletion. A successful deletion preserves the source PDF and derived pages and appends an Audit event containing the deleted identity and confirmation.
 
 Original PDF bytes remain in ignored `runtime/uploads/literature`; their Program identity, status, extracted pages, Project links, and provenance belong in PostgreSQL. Document archive and restore mutate only Program-level lifecycle metadata and append a Project audit event. Document deletion is allowed only when no Project link and no `literature_evidence_spans` reference exists and the researcher confirms the exact title. Permanent Project deletion cascades only its links and Project-owned records; the shared file remains while another Project or Evidence record depends on it.
 
-The storage maintenance job runs at API startup and can be triggered from Settings. It first loads every database-referenced literature path, then stops without deleting if PostgreSQL is unavailable or any referenced file is missing. When the reference set is complete, it removes only managed orphan PDFs under the expected shard layout and removes a shard directory only after it is empty. This makes cleanup automatic while preserving a fail-safe boundary around incomplete state and unrelated user files. Semantic retrieval, `pgvector`, GraphRAG, and agent orchestration are not implemented in this milestone.
+The storage maintenance job runs at API startup and can be triggered from Settings. It first loads every database-referenced literature path, then reports failure without deleting if PostgreSQL is unavailable or any referenced file is missing. Unreferenced managed PDFs are reported and preserved, because an alternate or incomplete database must never be treated as deletion authority. A source file is removed only after the researcher confirms deletion of that exact unreferenced document; its shard directory is then removed only if empty. Semantic retrieval, `pgvector`, GraphRAG, and agent orchestration are not implemented in this milestone.
+
+## Experiment Feedback Boundary
+
+An approved experiment is a researcher decision record, not an instruction sent to laboratory equipment. The result handoff is:
+
+```text
+approved candidate + fixed information cutoff
+  -> experiment performed or coordinated outside Auto R
+  -> researcher-confirmed result payload
+  -> one PostgreSQL transaction
+       -> immutable experiment result receipt
+       -> Evidence record
+       -> structured Reaction + RDKit encoding
+       -> hypothesis relationship/status update
+       -> Research Replay event
+```
+
+The receipt preserves a submission key so network retries cannot duplicate a result. Reaction success or failure is recorded separately from whether the observation supports or contradicts the target hypothesis. Optional modeling snapshot and model-run identifiers are accepted only when they match the provenance frozen into the approved experiment. The handoff never freezes a Modeling Dataset, retrains a model, controls equipment, or executes a wet-lab protocol automatically.
 
 ## Program Insight Boundary
 

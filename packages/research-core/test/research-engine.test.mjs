@@ -35,6 +35,7 @@ test("generation creates complementary ranked candidates", async () => {
     3
   );
   assert.ok(next.candidates.every((item) => item.score >= 0 && item.score <= 100));
+  assert.ok(next.candidates.every((item) => item.informationCutoff === item.createdAt));
 });
 
 test("retired hypotheses are excluded from candidate generation", async () => {
@@ -55,25 +56,44 @@ test("approving a candidate creates a human-gated experiment", async () => {
   assert.ok(approved.candidates.slice(1).every((item) => item.status === "deferred"));
   assert.equal(approved.experiments.length, 1);
   assert.equal(approved.experiments[0].status, "awaiting-result");
+  assert.equal(approved.experiments[0].hypothesisId, candidate.hypothesisId);
+  assert.equal(approved.experiments[0].informationCutoff, candidate.informationCutoff);
   assert.ok(approved.events.some((item) => item.type === "human-approval"));
 });
 
-test("failed result is appended and weakens the linked hypothesis", async () => {
+test("confirmed feedback creates traceable Evidence and Reaction identities", async () => {
   const generated = generateCandidates(await seed());
   const candidate = generated.candidates[0];
   const before = generated.hypotheses.find((item) => item.id === candidate.hypothesisId).confidence;
   const approved = approveCandidate(generated, candidate.id);
   const experiment = approved.experiments[0];
   const completed = recordExperimentResult(approved, experiment.id, {
-    outcome: "contradicted",
-    observedYield: 0,
-    notes: "The simulated experiment produced no target signal"
+    submissionKey: "submit-1",
+    hypothesisOutcome: "contradicted",
+    summary: "The experiment produced no target signal.",
+    evidenceConfidence: 0.9,
+    researcherConfirmed: true,
+    reaction: {
+      title: "Target signal comparison",
+      outcome: "failure",
+      yieldPercent: 0,
+      observedAt: "2026-08-22T01:00:00.000Z",
+      availableToSystemAt: "2026-08-22T02:00:00.000Z",
+      components: []
+    }
+  }, {
+    resultId: "RES-1",
+    evidenceId: "EVD-RESULT-1",
+    reactionId: "RXN-RESULT-1",
+    completedAt: "2026-08-22T03:00:00.000Z"
   });
   const after = completed.hypotheses.find((item) => item.id === candidate.hypothesisId);
 
   assert.ok(after.confidence < before);
   assert.equal(completed.evidence.at(-1).type, "failure");
   assert.equal(completed.evidence.at(-1).immutable, true);
+  assert.equal(completed.experiments[0].result.reactionId, "RXN-RESULT-1");
+  assert.equal(completed.events.at(-1).type, "experiment-feedback-recorded");
   assert.equal(completed.project.cycle, approved.project.cycle + 1);
 });
 

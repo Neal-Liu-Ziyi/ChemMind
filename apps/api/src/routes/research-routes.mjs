@@ -867,7 +867,8 @@ export async function handleApiRequest(req, res, url) {
           "LANDSCAPE_CLAIM_REFERENCED",
           "OPPORTUNITY_REFERENCED",
           "MODELING_DATASET_EMPTY",
-          "BASELINE_ML_NOT_READY"
+          "BASELINE_ML_NOT_READY",
+          "EXPERIMENT_RESULT_CONFLICT"
         ].includes(error.code)
         ? 409
       : error.code === "LITERATURE_SOURCE_MISSING"

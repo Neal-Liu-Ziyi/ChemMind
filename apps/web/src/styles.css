@@ -1200,9 +1200,29 @@ textarea:focus-visible {
 }
 
 .result-summary {
+  display: grid;
+  gap: 3px;
+  justify-items: end;
   color: var(--green);
   font-size: 0.6875rem;
   font-weight: 700;
+}
+
+.result-summary span {
+  color: var(--ink-soft);
+  font-size: 0.625rem;
+  font-weight: 600;
+}
+
+.experiment-row.is-completed {
+  border-left: 3px solid var(--green);
+}
+
+.experiment-result-links {
+  display: block;
+  margin-top: 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow-wrap: anywhere;
 }
 
 .cycle-select {
@@ -3809,6 +3829,44 @@ body {
   width: min(1120px, calc(100vw - 28px));
 }
 
+.feedback-provenance {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 16px 0 20px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-soft);
+  font-size: 0.6875rem;
+}
+
+.feedback-provenance strong {
+  color: var(--ink);
+}
+
+.feedback-reaction-heading {
+  margin-top: 4px;
+}
+
+.feedback-confirmation {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 20px;
+  color: var(--ink);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.feedback-confirmation input {
+  width: 17px;
+  height: 17px;
+  flex: 0 0 17px;
+  margin: 0;
+  accent-color: var(--green);
+}
+
 .reaction-component-editor {
   margin: 18px 0;
   padding: 16px 0;
@@ -5431,6 +5489,7 @@ body {
   .form-grid { grid-template-columns: 1fr; }
   .form-span-2 { grid-column: 1; }
   .result-dialog form { padding: 26px 18px 20px; }
+  .feedback-dialog form { padding-top: 56px; }
   .history-dialog-body { padding: 26px 18px 20px; }
   .hypothesis-history-content { grid-template-columns: 1fr; }
   .hypothesis-card-footer { align-items: flex-start; flex-direction: column; }
@@ -5439,6 +5498,7 @@ body {
   .candidate-card,
   .experiment-row,
   .timeline-item { grid-template-columns: 1fr; }
+  .result-summary { justify-items: start; }
   .factor-grid,
   .candidate-actions { grid-column: 1; }
   .timeline-list { padding-left: 24px; }

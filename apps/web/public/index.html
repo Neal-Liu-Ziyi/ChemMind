@@ -760,20 +760,23 @@
         </section>
 
         <footer class="footer">
-          <span>Auto R Prototype | Schema v0.6</span>
+          <span>Auto R Prototype | Schema v0.7</span>
           <span>Project-backed local research</span>
         </footer>
       </main>
     </div>
 
-    <dialog id="resultDialog" class="result-dialog">
-      <form id="resultForm" method="dialog">
+    <dialog id="resultDialog" class="result-dialog form-dialog reaction-dialog feedback-dialog">
+      <form id="resultForm">
         <button class="dialog-close" type="button" data-close-dialog="resultDialog" aria-label="Close">x</button>
-        <p class="eyebrow">Experiment result</p>
-        <h2>Submit Experiment Result</h2>
+        <p class="eyebrow">Researcher-confirmed feedback</p>
+        <h2>Record Experiment Result</h2>
         <p id="resultExperimentName" class="dialog-description"></p>
-
         <input id="resultExperimentId" type="hidden" />
+        <input id="resultSubmissionKey" type="hidden" />
+
+        <div id="resultProvenanceSummary" class="feedback-provenance"></div>
+
         <fieldset class="outcome-options">
           <legend>How does this result affect the target hypothesis?</legend>
           <label>
@@ -790,22 +793,78 @@
           </label>
         </fieldset>
 
-        <label class="field-label">
-          Simulated Observed Yield (optional)
-          <div class="input-with-suffix">
-            <input id="observedYield" type="number" min="0" max="100" placeholder="For example, 42" />
-            <span>%</span>
+        <div class="form-grid feedback-reaction-heading">
+          <label class="field-label form-span-2">
+            Reaction title
+            <input id="resultReactionTitle" type="text" maxlength="240" required />
+          </label>
+          <label class="field-label">
+            Reaction outcome
+            <select id="resultReactionOutcome" required>
+              <option value="success">Success</option>
+              <option value="failure">Failure</option>
+              <option value="inconclusive">Inconclusive</option>
+              <option value="unknown">Unknown</option>
+            </select>
+          </label>
+          <label class="field-label">
+            Evidence confidence
+            <input id="resultEvidenceConfidence" type="range" min="0" max="100" value="85" />
+            <output id="resultEvidenceConfidenceValue">85%</output>
+          </label>
+        </div>
+
+        <section class="reaction-component-editor">
+          <div class="component-editor-heading">
+            <div><h3>Reaction Components</h3><p>At least one structural reactant and product are required.</p></div>
+            <button id="addResultComponentButton" class="secondary-button" type="button">+ Add Component</button>
           </div>
-        </label>
+          <div class="component-column-labels" aria-hidden="true">
+            <span>Role</span><span>Name</span><span>SMILES</span><span>Amount</span><span>Unit</span><span>Equiv.</span><span></span>
+          </div>
+          <div id="resultComponentRows" class="reaction-component-rows"></div>
+        </section>
+
+        <div class="form-grid reaction-condition-grid">
+          <label class="field-label">
+            Temperature (C)
+            <input id="resultTemperature" type="number" min="-273.15" max="1000" step="any" />
+          </label>
+          <label class="field-label">
+            Duration (hours)
+            <input id="resultDuration" type="number" min="0" step="any" />
+          </label>
+          <label class="field-label">
+            Yield (%)
+            <input id="resultYield" type="number" min="0" max="100" step="any" />
+          </label>
+          <label class="field-label">
+            Selectivity (%)
+            <input id="resultSelectivity" type="number" min="0" max="100" step="any" />
+          </label>
+          <label class="field-label">
+            Observed at
+            <input id="resultObservedAt" type="datetime-local" required />
+          </label>
+          <label class="field-label">
+            Available to system at
+            <input id="resultAvailableAt" type="datetime-local" required />
+          </label>
+        </div>
 
         <label class="field-label">
-          Result Notes
-          <textarea id="resultNotes" rows="4" required placeholder="Record observations, anomalies, and anything that requires replication"></textarea>
+          Result summary
+          <textarea id="resultSummary" rows="4" maxlength="8000" required placeholder="Record the observation, anomalies, and interpretation boundary"></textarea>
+        </label>
+
+        <label class="feedback-confirmation">
+          <input id="resultResearcherConfirmed" type="checkbox" required />
+          <span>I confirm this is the observed result of the approved experiment.</span>
         </label>
 
         <div class="dialog-actions">
           <button class="ghost-button" type="button" data-close-dialog="resultDialog">Cancel</button>
-          <button class="primary-button" type="submit">Add to Evidence Ledger</button>
+          <button class="primary-button" type="submit">Record Evidence + Reaction</button>
         </div>
       </form>
     </dialog>
@@ -1535,7 +1594,7 @@
             <span class="storage-maintenance-indicator" aria-hidden="true"></span>
             <div>
               <strong id="storageMaintenanceTitle">Storage check has not run</strong>
-              <p id="storageMaintenanceDetail">The service checks database references before removing managed orphan files.</p>
+              <p id="storageMaintenanceDetail">The service checks database references without automatically deleting original PDFs.</p>
             </div>
           </div>
           <div class="storage-settings-actions">

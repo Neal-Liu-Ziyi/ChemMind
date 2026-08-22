@@ -102,6 +102,11 @@ export const BASELINE_MODEL_ALGORITHMS = Object.freeze([
   "ridge-regression",
   "multinomial-logistic-regression"
 ]);
+export const HYPOTHESIS_RESULT_OUTCOMES = Object.freeze([
+  "supported",
+  "contradicted",
+  "inconclusive"
+]);
 
 export class ContractValidationError extends Error {
   constructor(message, field) {
@@ -354,6 +359,29 @@ export function validateReactionInput(input = {}) {
     observedAt,
     availableToSystemAt,
     components
+  };
+}
+
+export function validateExperimentFeedbackInput(input = {}) {
+  const reaction = validateReactionInput({
+    ...(input.reaction || {}),
+    notes: input.summary,
+    sourceEvidenceId: "pending-experiment-evidence"
+  });
+  return {
+    submissionKey: text(input.submissionKey, "submissionKey", { max: 200 }),
+    hypothesisOutcome: choice(
+      input.hypothesisOutcome,
+      "hypothesisOutcome",
+      HYPOTHESIS_RESULT_OUTCOMES
+    ),
+    summary: text(input.summary, "summary", { max: 8000 }),
+    evidenceConfidence: probability(input.evidenceConfidence, "evidenceConfidence"),
+    researcherConfirmed: confirmed(input.researcherConfirmed, "researcherConfirmed"),
+    reaction: {
+      ...reaction,
+      sourceEvidenceId: null
+    }
   };
 }
 
