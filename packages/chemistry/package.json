@@ -3,5 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Planned chemistry validation, structure, and safety capabilities"
+  "description": "Deterministic RDKit structure validation and chemistry encoding",
+  "exports": {
+    ".": "./src/rdkit-encoder.mjs"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@rdkit/rdkit": "^2025.3.4-1.0.0"
+  }
 }

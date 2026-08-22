@@ -53,8 +53,10 @@ let literaturePdfHighlight = "";
 let literaturePdfRenderVersion = 0;
 let literaturePdfRenderTask = null;
 let literaturePdfResizeTimer = null;
+let workspaceContextReady = false;
 
 const textSizePreferenceKey = "auto-r-text-size";
+const workspaceContextPreferenceKey = "auto-r-workspace-context";
 const validTextSizes = new Set(["standard", "comfortable", "large"]);
 
 const evidenceLabels = {
@@ -63,6 +65,16 @@ const evidenceLabels = {
   failure: "Failure",
   unknown: "Unknown",
   observation: "Observation"
+};
+
+const evidenceReferenceLabels = {
+  hypotheses: ["Hypothesis", "Hypotheses"],
+  reactions: ["Reaction", "Reactions"],
+  landscapeClaims: ["Landscape claim", "Landscape claims"],
+  opportunities: ["Opportunity", "Opportunities"],
+  inheritedProjects: ["Project inheritance", "Project inheritances"],
+  knowledgeReturns: ["Knowledge return", "Knowledge returns"],
+  candidates: ["Experiment candidate", "Experiment candidates"]
 };
 
 const hypothesisStatuses = {
@@ -88,6 +100,13 @@ const reactionRoles = {
   base: "Base",
   additive: "Additive",
   solvent: "Solvent"
+};
+
+const chemistryEncodingLabels = {
+  validated: "RDKit validated",
+  invalid: "Encoding issue",
+  unvalidated: "Needs encoding",
+  not_provided: "No structure supplied"
 };
 
 const landscapeClaimTypes = {
@@ -138,6 +157,60 @@ function escapeHtml(value) {
     .replaceAll("'", "&#039;");
 }
 
+function compactText(value, maxLength = 72) {
+  const normalized = String(value ?? "").replace(/\s+/g, " ").trim();
+  return normalized.length > maxLength
+    ? `${normalized.slice(0, Math.max(0, maxLength - 3)).trimEnd()}...`
+    : normalized;
+}
+
+function evidenceShortId(evidence) {
+  return String(evidence?.id || "").replace(/^EVD-/, "").slice(-8);
+}
+
+function evidencePageLabel(evidence) {
+  const locator = String(evidence?.sourceLocator || evidence?.evidenceSourceLocator || "");
+  const title = String(evidence?.title || evidence?.evidenceTitle || "");
+  const match = locator.match(/(?:PDF\s*)?p(?:age)?\.?\s*(\d+)/i)
+    || title.match(/\|\s*p(?:age)?\.?\s*(\d+)\s*$/i);
+  return match ? `Page ${match[1]}` : "";
+}
+
+function evidenceDisplayHeading(evidence, maxLength = 88) {
+  const page = evidencePageLabel(evidence);
+  const summary = compactText(evidence?.summary || evidence?.evidenceSummary, maxLength);
+  if (page && summary) return `${page} | ${summary}`;
+  return compactText(evidence?.title || evidence?.evidenceTitle, maxLength)
+    || summary
+    || "Untitled Evidence";
+}
+
+function evidenceChoiceLabel(evidence) {
+  const shortId = evidenceShortId(evidence);
+  return `${evidenceDisplayHeading(evidence, 82)}${shortId ? ` | EVD ${shortId}` : ""}`;
+}
+
+function hypothesisEvidenceListMarkup(hypothesis) {
+  const groups = [
+    ["supporting", "Supporting", hypothesis.supportingEvidence || []],
+    ["opposing", "Opposing", hypothesis.opposingEvidence || []]
+  ];
+  const rows = groups.flatMap(([relationship, label, evidenceIds]) => evidenceIds.map((evidenceId) => {
+    const evidence = state.evidence.find((item) => item.id === evidenceId);
+    return `
+      <div class="hypothesis-evidence-row relationship-${relationship}">
+        <span>${label}</span>
+        <div>
+          <strong>${escapeHtml(evidence ? evidenceChoiceLabel(evidence) : evidenceId)}</strong>
+          <small>${escapeHtml(evidence?.sourceTitle || evidence?.source || `Evidence ID ${evidenceId}`)}</small>
+        </div>
+      </div>`;
+  }));
+  return rows.length
+    ? `<div class="hypothesis-linked-evidence">${rows.join("")}</div>`
+    : '<div class="hypothesis-linked-evidence is-empty">No Evidence linked yet.</div>';
+}
+
 function formatTime(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
@@ -177,6 +250,28 @@ function applyTextSize(textSize, persist = true) {
   renderSettings();
   if ($("#literaturePdfDialog")?.open && literaturePdfDocument && literaturePdfFitWidth) {
     renderLiteraturePdfPage().catch((error) => showToast(error.message));
+  }
+}
+
+function readWorkspaceContext() {
+  try {
+    const value = JSON.parse(localStorage.getItem(workspaceContextPreferenceKey) || "null");
+    return value && typeof value === "object" ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+function persistWorkspaceContext(viewId = (location.hash || "#overview").slice(1)) {
+  if (!workspaceContextReady) return;
+  try {
+    localStorage.setItem(workspaceContextPreferenceKey, JSON.stringify({
+      programId: activeProgramId,
+      projectId: activeProjectId,
+      viewId
+    }));
+  } catch {
+    // The URL hash still preserves the current page when browser storage is unavailable.
   }
 }
 
@@ -310,6 +405,31 @@ async function api(path, options = {}) {
 function projectApi(path) {
   const separator = path.includes("?") ? "&" : "?";
   return `${path}${separator}projectId=${encodeURIComponent(activeProjectId)}`;
+}
+
+function resolveInitialWorkspaceContext(savedContext) {
+  const activePrograms = programs.filter((program) => program.status === "active");
+  const activeProgramIds = new Set(activePrograms.map((program) => program.id));
+  const activeProjects = projects.filter(
+    (project) => project.status === "active" && activeProgramIds.has(project.programId)
+  );
+  const savedProject = activeProjects.find((project) => project.id === savedContext.projectId);
+  if (savedProject) {
+    return { programId: savedProject.programId, projectId: savedProject.id };
+  }
+
+  const savedProgram = activePrograms.find((program) => program.id === savedContext.programId);
+  if (savedProgram) {
+    const programProject = activeProjects.find((project) => project.programId === savedProgram.id);
+    return { programId: savedProgram.id, projectId: programProject?.id || null };
+  }
+
+  const fallbackProject = activeProjects.find((project) => project.mode === "public-sandbox")
+    || activeProjects[0];
+  return {
+    programId: fallbackProject?.programId || activePrograms[0]?.id || null,
+    projectId: fallbackProject?.id || null
+  };
 }
 
 function lines(value) {
@@ -524,7 +644,12 @@ function landscapeEvidenceMarkup(link) {
     <div class="landscape-evidence-link relation-${escapeHtml(link.relationship)}">
       <span>${escapeHtml(link.relationship)}</span>
       <div>
-        <strong>${escapeHtml(link.evidenceTitle)}</strong>
+        <strong>${escapeHtml(evidenceChoiceLabel({
+          id: link.evidenceId,
+          title: link.evidenceTitle,
+          summary: link.evidenceSummary,
+          sourceLocator: link.evidenceSourceLocator
+        }))}</strong>
         <small>${escapeHtml(link.evidenceProjectName)} | ${escapeHtml(link.rationale)}</small>
       </div>
     </div>`;
@@ -543,7 +668,13 @@ function opportunityActionMarkup(opportunity, editable) {
       : opportunity.status === "prioritized"
         ? `<button class="primary-button compact-action" type="button" data-opportunity-action="promote" data-opportunity-id="${escapeHtml(opportunity.id)}">Create Project</button>`
         : "";
-  return `${primary}<button class="table-action" type="button" data-opportunity-action="close" data-opportunity-id="${escapeHtml(opportunity.id)}">Close</button>`;
+  const edit = ["draft", "under-review"].includes(opportunity.status)
+    ? `<button class="table-action" type="button" data-opportunity-action="edit" data-opportunity-id="${escapeHtml(opportunity.id)}">Edit</button>`
+    : "";
+  const remove = opportunity.canDelete
+    ? `<button class="table-action table-action-danger" type="button" data-opportunity-action="delete" data-opportunity-id="${escapeHtml(opportunity.id)}">Delete</button>`
+    : `<button class="table-action" type="button" data-opportunity-action="close" data-opportunity-id="${escapeHtml(opportunity.id)}">Close</button>`;
+  return `${primary}${edit}${remove}`;
 }
 
 function renderLandscape() {
@@ -572,18 +703,24 @@ function renderLandscape() {
       </div>`;
   } else {
     $("#landscapeClaimList").innerHTML = programLandscape.claims.map((claim) => `
-      <article class="landscape-claim claim-${escapeHtml(claim.claimType)}">
+      <article class="landscape-claim claim-${escapeHtml(claim.claimType)} status-${escapeHtml(claim.status)}">
         <div class="landscape-record-heading">
-          <span class="landscape-type">${escapeHtml(landscapeClaimTypes[claim.claimType] || claim.claimType)}</span>
+          <span class="landscape-type">${escapeHtml(landscapeClaimTypes[claim.claimType] || claim.claimType)}${claim.status === "retired" ? " | Retired" : ""}</span>
           <time datetime="${escapeHtml(claim.createdAt)}">${escapeHtml(formatTime(claim.createdAt))}</time>
         </div>
         <h4>${escapeHtml(claim.title)}</h4>
         <p>${escapeHtml(claim.statement)}</p>
         <div class="landscape-evidence-list">${claim.evidenceLinks.map(landscapeEvidenceMarkup).join("")}</div>
-        ${claim.claimType === "gap" && editable ? `
+        ${editable && claim.status === "active" ? `
           <div class="landscape-record-actions">
-            <span>${claim.opportunityCount} ${claim.opportunityCount === 1 ? "Opportunity" : "Opportunities"}</span>
-            <button class="table-action" type="button" data-landscape-action="opportunity" data-claim-id="${escapeHtml(claim.id)}">Create Opportunity</button>
+            <span>Version ${claim.currentVersion} | ${claim.opportunityCount} ${claim.opportunityCount === 1 ? "Opportunity" : "Opportunities"}</span>
+            <div class="landscape-action-buttons">
+              ${claim.claimType === "gap" ? `<button class="table-action" type="button" data-landscape-action="opportunity" data-claim-id="${escapeHtml(claim.id)}">Create Opportunity</button>` : ""}
+              <button class="table-action" type="button" data-landscape-action="edit" data-claim-id="${escapeHtml(claim.id)}">Edit</button>
+              ${claim.canDelete
+                ? `<button class="table-action table-action-danger" type="button" data-landscape-action="delete" data-claim-id="${escapeHtml(claim.id)}">Delete</button>`
+                : `<button class="table-action" type="button" data-landscape-action="retire" data-claim-id="${escapeHtml(claim.id)}">Retire</button>`}
+            </div>
           </div>` : ""}
       </article>`).join("");
   }
@@ -604,7 +741,7 @@ function renderLandscape() {
         <h4>${escapeHtml(opportunity.title)}</h4>
         <p class="opportunity-question">${escapeHtml(opportunity.researchQuestion)}</p>
         <small>Source gap: ${escapeHtml(opportunity.sourceClaimTitle)}</small>
-        <div class="opportunity-provenance">${opportunity.evidenceLinks.length} Evidence ${opportunity.evidenceLinks.length === 1 ? "reference" : "references"} | ${opportunity.statusHistory.length} status events</div>
+        <div class="opportunity-provenance">Version ${opportunity.currentVersion} | ${opportunity.evidenceLinks.length} Evidence ${opportunity.evidenceLinks.length === 1 ? "reference" : "references"} | ${opportunity.statusHistory.length} status events</div>
         <div class="opportunity-actions">${opportunityActionMarkup(opportunity, editable)}</div>
       </article>`).join("");
   }
@@ -768,6 +905,7 @@ function renderSystemStatus() {
   $("#apiCapability").textContent = systemStatus?.api?.label || "Unavailable";
   $("#engineCapability").textContent = systemStatus?.engine?.label || "Unavailable";
   $("#storageCapability").textContent = systemStatus?.storage?.label || "Unavailable";
+  $("#chemistryCapability").textContent = systemStatus?.chemistry?.label || "Unavailable";
   $("#agentCapability").textContent = systemStatus?.agent?.label || "Not configured";
   $("#agentStatusMessage").textContent = systemStatus?.agent?.message
     || "The current candidate generator is a deterministic research engine, not an LLM agent.";
@@ -794,24 +932,48 @@ function renderEvidence() {
     return;
   }
 
-  $("#evidenceList").innerHTML = sorted.map((item) => `
-    <article class="evidence-card">
-      <span class="evidence-type type-${escapeHtml(item.type)}">${escapeHtml(evidenceLabels[item.type] || item.type)}</span>
-      <div class="evidence-body">
-        <h3>${escapeHtml(item.title)}</h3>
-        <p>${escapeHtml(item.summary)}</p>
-        <div class="evidence-meta">
-          <span>${escapeHtml(item.sourceTitle || item.source)}</span>
-          <span>${escapeHtml(item.evidenceBasis || "reported")}</span>
-          <span>Observed ${escapeHtml(formatTime(item.observedAt))}</span>
-          <span>Recorded ${escapeHtml(formatTime(item.recordedAt || item.availableToSystemAt))}</span>
-          <span>Available to system ${escapeHtml(formatTime(item.availableToSystemAt))}</span>
-          <span>Cycle ${escapeHtml(item.cycle)}</span>
+  const editable = state.project.mode !== "public-sandbox" && state.project.status === "active";
+  $("#evidenceList").innerHTML = sorted.map((item) => {
+    const usage = item.referenceUsage || { total: item.linkedHypotheses?.length || 0 };
+    const referenceSummary = Object.entries(evidenceReferenceLabels)
+      .filter(([key]) => Number(usage[key] || 0) > 0)
+      .map(([key, labels]) => {
+        const count = Number(usage[key]);
+        return `${count} ${labels[count === 1 ? 0 : 1]}`;
+      })
+      .join(" | ");
+    const referenced = Number(usage.total || 0) > 0;
+    return `
+      <article class="evidence-card">
+        <span class="evidence-type type-${escapeHtml(item.type)}">${escapeHtml(evidenceLabels[item.type] || item.type)}</span>
+        <div class="evidence-body">
+          <h3>${escapeHtml(evidenceDisplayHeading(item))}</h3>
+          <div class="evidence-identity">
+            <span>${escapeHtml(item.sourceTitle || item.source || item.title)}</span>
+            <code>EVD ${escapeHtml(evidenceShortId(item))}</code>
+          </div>
+          <p>${escapeHtml(item.summary)}</p>
+          <div class="evidence-meta">
+            ${evidencePageLabel(item) ? `<span>${escapeHtml(evidencePageLabel(item))}</span>` : ""}
+            <span>${escapeHtml(item.evidenceBasis || "reported")}</span>
+            <span>Observed ${escapeHtml(formatTime(item.observedAt))}</span>
+            <span>Recorded ${escapeHtml(formatTime(item.recordedAt || item.availableToSystemAt))}</span>
+            <span>Available to system ${escapeHtml(formatTime(item.availableToSystemAt))}</span>
+            <span>Cycle ${escapeHtml(item.cycle)}</span>
+          </div>
+          <div class="evidence-lifecycle ${referenced ? "is-protected" : "is-unused"}">
+            <strong>${referenced ? `Protected by ${usage.total} research reference${usage.total === 1 ? "" : "s"}` : "Unused Evidence"}</strong>
+            <span>${referenced ? escapeHtml(referenceSummary) : "No downstream research record currently depends on this Evidence."}</span>
+          </div>
         </div>
-      </div>
-      <span class="confidence-stamp" title="Evidence confidence">${Math.round(item.confidence * 100)}%</span>
-    </article>
-  `).join("");
+        <div class="evidence-card-aside">
+          <span class="confidence-stamp" title="Evidence confidence">${Math.round(item.confidence * 100)}%</span>
+          ${editable && !referenced ? `
+            <button class="evidence-delete-action" type="button" data-evidence-action="delete" data-evidence-id="${escapeHtml(item.id)}" title="Delete this unused Evidence">Delete</button>
+          ` : ""}
+        </div>
+      </article>`;
+  }).join("");
 }
 
 function literatureStatusLabel(status) {
@@ -999,6 +1161,7 @@ function renderHypotheses() {
           <span>Supporting evidence ${item.supportingEvidence.length}</span>
           <span>Counterevidence ${item.opposingEvidence.length}</span>
         </div>
+        ${hypothesisEvidenceListMarkup(item)}
         <div class="hypothesis-card-footer">
           <span>Version ${escapeHtml(item.currentVersion || 1)}</span>
           <div class="hypothesis-actions">
@@ -1016,19 +1179,20 @@ function renderHypotheses() {
 function renderReactions() {
   const reactions = state.reactions || [];
   const editable = state.project.mode !== "public-sandbox" && state.project.status === "active";
-  const unvalidatedCount = reactions.reduce(
-    (total, reaction) => total + reaction.components.filter(
-      (component) => component.structureStatus === "unvalidated" && component.smiles
-    ).length,
-    0
-  );
+  const unencodedCount = reactions.filter((reaction) => reaction.encodingStatus === "unvalidated").length;
+  const validatedCount = reactions.filter((reaction) => reaction.encodingStatus === "validated").length;
   $("#reactionTotal").textContent = reactions.length;
   $("#reactionSuccess").textContent = reactions.filter((item) => item.outcome === "success").length;
   $("#reactionFailure").textContent = reactions.filter((item) => item.outcome === "failure").length;
-  $("#reactionUnvalidated").textContent = unvalidatedCount;
+  $("#reactionValidated").textContent = validatedCount;
   $("#addReactionButton").hidden = state.project.mode === "public-sandbox";
   $("#addReactionButton").disabled = !editable;
   $("#exportReactionsButton").disabled = reactions.length === 0;
+  $("#encodeReactionsButton").hidden = state.project.mode === "public-sandbox";
+  $("#encodeReactionsButton").disabled = !editable || unencodedCount === 0;
+  $("#encodeReactionsButton").textContent = unencodedCount
+    ? `Encode Existing (${unencodedCount})`
+    : "All Structures Encoded";
 
   if (!reactions.length) {
     $("#reactionList").innerHTML = `
@@ -1047,6 +1211,33 @@ function renderReactions() {
       .map((component) => `
         <span><b>${escapeHtml(reactionRoles[component.role] || component.role)}</b>${escapeHtml(component.name || component.smiles)}</span>
       `).join("");
+    const componentEncodingRows = reaction.components.map((component) => {
+      const descriptors = component.descriptors || {};
+      const descriptorSummary = component.structureStatus === "validated"
+        ? [
+            Number.isFinite(descriptors.molecularWeight) ? `MW ${descriptors.molecularWeight.toFixed(2)}` : null,
+            Number.isFinite(descriptors.cLogP) ? `cLogP ${descriptors.cLogP.toFixed(2)}` : null,
+            Number.isFinite(descriptors.topologicalPolarSurfaceArea) ? `tPSA ${descriptors.topologicalPolarSurfaceArea.toFixed(2)}` : null,
+            component.fingerprintBits ? `Morgan r${component.fingerprintRadius}, ${component.fingerprintBits} bits` : null
+          ].filter(Boolean)
+        : [];
+      const structureDetail = component.structureStatus === "validated"
+        ? `<code>${escapeHtml(component.canonicalSmiles)}</code>`
+        : component.structureStatus === "invalid"
+          ? `<strong class="encoding-error">${escapeHtml(component.encodingError)}</strong>`
+          : component.smiles
+            ? `<code>${escapeHtml(component.smiles)}</code>`
+            : `<span class="encoding-muted">Name-only component</span>`;
+      return `
+        <div class="component-encoding-row">
+          <div>
+            <b>${escapeHtml(component.name || reactionRoles[component.role] || component.role)}</b>
+            <span>${escapeHtml(reactionRoles[component.role] || component.role)} · ${escapeHtml(chemistryEncodingLabels[component.structureStatus] || component.structureStatus)}</span>
+          </div>
+          <div class="component-encoding-structure">${structureDetail}</div>
+          <div class="component-descriptors">${descriptorSummary.map((item) => `<span>${escapeHtml(item)}</span>`).join("")}</div>
+        </div>`;
+    }).join("");
     const conditions = [
       reaction.temperatureC == null ? null : `${reaction.temperatureC} C`,
       reaction.durationHours == null ? null : `${reaction.durationHours} h`,
@@ -1061,11 +1252,20 @@ function renderReactions() {
             <h3>${escapeHtml(reaction.title)}</h3>
           </div>
           <div class="reaction-statuses">
+            ${editable ? `<button class="secondary-button reaction-edit-button" type="button" data-edit-reaction-id="${escapeHtml(reaction.id)}">Edit</button>` : ""}
             <span class="reaction-outcome outcome-${escapeHtml(reaction.outcome)}">${escapeHtml(reactionOutcomes[reaction.outcome] || reaction.outcome)}</span>
-            <span class="structure-status">Unvalidated structures</span>
+            <span class="structure-status status-${escapeHtml(reaction.encodingStatus)}">${escapeHtml(chemistryEncodingLabels[reaction.encodingStatus] || reaction.encodingStatus)}</span>
           </div>
         </div>
-        <code class="reaction-smiles">${escapeHtml(reaction.reactionSmiles)}</code>
+        <div class="reaction-structure-lines">
+          <span>Recorded SMILES</span>
+          <code class="reaction-smiles">${escapeHtml(reaction.reactionSmiles)}</code>
+          ${reaction.canonicalReactionSmiles ? `
+            <span>Canonical reaction</span>
+            <code class="reaction-smiles canonical">${escapeHtml(reaction.canonicalReactionSmiles)}</code>
+          ` : ""}
+          ${reaction.encodingError ? `<strong class="reaction-encoding-error">${escapeHtml(reaction.encodingError)}</strong>` : ""}
+        </div>
         <div class="reaction-component-groups">
           <div><small>Inputs</small>${componentsFor(["reactant", "reagent", "catalyst", "ligand", "base", "additive", "solvent"])}</div>
           <div><small>Products</small>${componentsFor(["product"])}</div>
@@ -1073,8 +1273,13 @@ function renderReactions() {
         <div class="reaction-record-meta">
           ${conditions.map((item) => `<span>${escapeHtml(item)}</span>`).join("")}
           <span>Source: ${escapeHtml(reaction.sourceEvidenceTitle)}</span>
+          ${reaction.encodingToolkit ? `<span>${escapeHtml(reaction.encodingToolkit)} ${escapeHtml(reaction.encodingToolkitVersion)} · ${escapeHtml(reaction.encodingProfile)}</span>` : ""}
           <span>Available ${escapeHtml(formatTime(reaction.availableToSystemAt))}</span>
         </div>
+        <details class="chemistry-encoding-details">
+          <summary>Structure encoding details</summary>
+          <div class="component-encoding-list">${componentEncodingRows}</div>
+        </details>
       </article>`;
   }).join("");
 }
@@ -1159,19 +1364,32 @@ function renderExperiments() {
 
 function renderTimeline() {
   const selected = $("#cycleFilter").value || "all";
-  const events = selected === "all"
+  const projectEvents = selected === "all"
     ? state.events
     : state.events.filter((item) => item.cycle <= Number(selected));
-  $("#timelineList").innerHTML = [...events].reverse().map((item) => `
+  const events = [
+    ...projectEvents,
+    ...(selected === "all" ? (state.programEvents || []) : [])
+  ].sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
+  $("#timelineList").innerHTML = [...events].reverse().map((item) => {
+    const changes = Object.values(item.payload?.changes || {});
+    const changesMarkup = changes.length ? `
+      <div class="timeline-change-list">
+        ${changes.map((change) => `
+          <span><strong>${escapeHtml(change.label)}</strong>: ${escapeHtml(compactText(change.before, 72))} -> ${escapeHtml(compactText(change.after, 72))}</span>
+        `).join("")}
+      </div>` : "";
+    return `
     <article class="timeline-item">
-      <span class="timeline-cycle">CYCLE ${String(item.cycle).padStart(2, "0")}</span>
+      <span class="timeline-cycle">${item.scope === "program" ? "PROGRAM" : `CYCLE ${String(item.cycle).padStart(2, "0")}`}</span>
       <div class="timeline-copy">
         <strong>${escapeHtml(item.title)}</strong>
         <p>${escapeHtml(item.detail)}</p>
+        ${changesMarkup}
       </div>
       <span class="timeline-time">${escapeHtml(formatTime(item.timestamp))}</span>
     </article>
-  `).join("");
+  `;}).join("");
 }
 
 function renderCycleOptions() {
@@ -1379,6 +1597,7 @@ async function loadProject(projectId) {
   try {
     state = await api(projectApi("/api/state"));
     activeProgramId = state.project.programId;
+    persistWorkspaceContext();
     renderPrograms();
     await Promise.all([refreshLandscape(), refreshLiterature(), refreshConnections()]);
     evidenceFilter = "all";
@@ -1411,6 +1630,7 @@ async function switchProgramContext(programId, { notify = true } = {}) {
     selectedLiteratureId = null;
     literatureSearchResults = [];
     await refreshConnections();
+    persistWorkspaceContext();
     renderPrograms();
     renderProjects();
     if (!["#programs", "#projects", "#landscape"].includes(location.hash)) location.hash = "#projects";
@@ -1917,10 +2137,63 @@ async function submitEvidence(event) {
         availableToSystemAt: new Date($("#evidenceAvailableAt").value).toISOString()
       })
     });
-    await Promise.all([refreshProjects(), refreshConnections()]);
+    await Promise.all([refreshProjects(), refreshConnections(), refreshLandscape()]);
     $("#evidenceDialog").close();
     renderAll();
     showToast("Evidence and its audit event were appended to PostgreSQL.");
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(submitButton, false);
+  }
+}
+
+function openDeleteEvidenceDialog(evidence) {
+  if (Number(evidence.referenceUsage?.total || 0) > 0) {
+    showToast("This Evidence is protected because a research record already depends on it.");
+    return;
+  }
+  $("#deleteEvidenceId").value = evidence.id;
+  $("#deleteEvidenceTitle").textContent = evidence.title;
+  $("#deleteEvidenceSource").textContent = `Source: ${evidence.sourceTitle || evidence.source}`;
+  $("#deleteEvidenceSourceEffect").textContent = evidence.sourceType === "literature"
+    ? "Its selected PDF passage will be removed with this Evidence. The original PDF and extracted pages remain in the Program library."
+    : "Only this unused Evidence record will be removed; the researcher confirmation will remain in the Audit Log.";
+  $("#deleteEvidenceDialog").showModal();
+  $("#confirmDeleteEvidenceButton").focus();
+}
+
+function handleEvidenceAction(event) {
+  const button = event.target.closest("[data-evidence-action]");
+  if (!button) return;
+  const evidence = state.evidence.find((item) => item.id === button.dataset.evidenceId);
+  if (!evidence) return;
+  if (button.dataset.evidenceAction === "delete") openDeleteEvidenceDialog(evidence);
+}
+
+async function submitEvidenceDeletion(event) {
+  event.preventDefault();
+  const submitButton = event.submitter;
+  const evidenceId = $("#deleteEvidenceId").value;
+  setBusy(submitButton, true, "Deleting...");
+  try {
+    state = await api(
+      `/api/projects/${encodeURIComponent(activeProjectId)}/evidence/${encodeURIComponent(evidenceId)}`,
+      {
+        method: "DELETE",
+        body: JSON.stringify({ confirmed: true })
+      }
+    );
+    $("#deleteEvidenceDialog").close();
+    await Promise.all([
+      refreshProjects(),
+      refreshPrograms(),
+      refreshLandscape(),
+      refreshLiterature(),
+      refreshConnections()
+    ]);
+    renderAll();
+    showToast("The unused Evidence was deleted. The confirmation remains in the Audit Log.");
   } catch (error) {
     showToast(error.message);
   } finally {
@@ -2246,7 +2519,12 @@ function openLiteratureEvidenceDialog(result) {
   $("#literatureEvidencePage").value = result.pageNumber;
   $("#literatureEvidenceSource").textContent = `${document.title} | PDF page ${result.pageNumber}`;
   $("#literatureEvidenceQuote").value = result.quote;
-  $("#literatureEvidenceTitle").value = `${document.title} | page ${result.pageNumber}`;
+  const searchFocus = compactText($("#literatureSearchInput").value, 48);
+  const passageFocus = compactText(result.quote || result.context, 96);
+  $("#literatureEvidenceTitle").value = compactText(
+    `${document.title} | p.${result.pageNumber}${searchFocus ? ` | ${searchFocus}` : ""}${passageFocus ? ` | ${passageFocus}` : ""}`,
+    240
+  );
   $("#literatureEvidenceSummary").value = "";
   $("#literatureEvidenceBasis").value = "reported";
   $("#literatureEvidenceLocator").value = `${document.doi ? `DOI ${document.doi} | ` : ""}PDF p.${result.pageNumber}`;
@@ -2283,7 +2561,7 @@ async function submitLiteratureEvidence(event) {
         })
       }
     );
-    await refreshProjects();
+    await Promise.all([refreshProjects(), refreshLandscape()]);
     $("#literatureEvidenceDialog").close();
     renderAll();
     showToast("The confirmed PDF passage was appended to the Evidence Ledger.");
@@ -2485,7 +2763,9 @@ function handleLiteratureResultClick(event) {
   if (button.dataset.literatureResultAction === "evidence") openLiteratureEvidenceDialog(result);
 }
 
-function reactionComponentRow(role = "reagent") {
+function reactionComponentRow(component = "reagent") {
+  const values = typeof component === "string" ? { role: component } : component;
+  const role = values.role || "reagent";
   reactionComponentCounter += 1;
   const row = document.createElement("div");
   row.className = "reaction-component-row";
@@ -2501,6 +2781,11 @@ function reactionComponentRow(role = "reagent") {
     <label><span>Equiv.</span><input class="component-equivalents" type="number" min="0" step="any" aria-label="Equivalents" /></label>
     <button class="component-remove" type="button" aria-label="Remove component" title="Remove component">x</button>
   `;
+  row.querySelector(".component-name").value = values.name || "";
+  row.querySelector(".component-smiles").value = values.smiles || "";
+  row.querySelector(".component-amount").value = values.amountValue ?? "";
+  row.querySelector(".component-unit").value = values.amountUnit || "";
+  row.querySelector(".component-equivalents").value = values.equivalents ?? "";
   updateComponentRequirements(row);
   return row;
 }
@@ -2512,28 +2797,59 @@ function updateComponentRequirements(row) {
   smiles.placeholder = structural ? "Required SMILES" : "Optional SMILES";
 }
 
-function appendReactionComponent(role) {
-  $("#reactionComponentRows").append(reactionComponentRow(role));
+function appendReactionComponent(component) {
+  $("#reactionComponentRows").append(reactionComponentRow(component));
 }
 
-function openReactionDialog() {
+function openReactionDialog(reaction = null) {
   if (!state.evidence.length) {
     showToast("Add source evidence before recording a reaction.");
     location.hash = "#evidence";
     return;
   }
   $("#reactionForm").reset();
+  $("#reactionId").value = reaction?.id || "";
   $("#reactionSourceEvidence").innerHTML = [...state.evidence].reverse().map((evidence) => `
-    <option value="${escapeHtml(evidence.id)}">${escapeHtml(evidence.title)} | ${escapeHtml(evidenceLabels[evidence.type] || evidence.type)}</option>
+    <option value="${escapeHtml(evidence.id)}">${escapeHtml(evidenceChoiceLabel(evidence))}</option>
   `).join("");
-  const now = localDateTimeValue();
-  $("#reactionObservedAt").value = now;
-  $("#reactionAvailableAt").value = now;
+  $("#reactionDialogEyebrow").textContent = reaction
+    ? "Traceable correction"
+    : "Traceable structured record";
+  $("#reactionDialogTitle").textContent = reaction ? "Edit Reaction" : "Record Reaction";
+  $("#reactionDialogDescription").textContent = reaction
+    ? "Save the corrected record. The change will be documented in Research Replay."
+    : "RDKit validates structures and derives canonical encodings for later modeling.";
+  $("#saveReactionButton").textContent = reaction ? "Save Changes" : "Record Reaction";
+  $("#reactionTitle").value = reaction?.title || "";
+  $("#reactionSourceEvidence").value = reaction?.sourceEvidenceId || $("#reactionSourceEvidence").value;
+  $("#reactionOutcome").value = reaction?.outcome || "unknown";
+  $("#reactionTemperature").value = reaction?.temperatureC ?? "";
+  $("#reactionDuration").value = reaction?.durationHours ?? "";
+  $("#reactionYield").value = reaction?.yieldPercent ?? "";
+  $("#reactionSelectivity").value = reaction?.selectivityPercent ?? "";
+  $("#reactionObservedAt").value = localDateTimeValue(
+    reaction ? new Date(reaction.observedAt) : new Date()
+  );
+  $("#reactionAvailableAt").value = localDateTimeValue(
+    reaction ? new Date(reaction.availableToSystemAt) : new Date()
+  );
+  $("#reactionNotes").value = reaction?.notes || "";
   $("#reactionComponentRows").replaceChildren();
-  appendReactionComponent("reactant");
-  appendReactionComponent("product");
+  if (reaction) {
+    reaction.components.forEach(appendReactionComponent);
+  } else {
+    appendReactionComponent("reactant");
+    appendReactionComponent("product");
+  }
   $("#reactionDialog").showModal();
   $("#reactionTitle").focus();
+}
+
+function handleReactionListAction(event) {
+  const button = event.target.closest("[data-edit-reaction-id]");
+  if (!button) return;
+  const reaction = state.reactions.find((item) => item.id === button.dataset.editReactionId);
+  if (reaction) openReactionDialog(reaction);
 }
 
 function optionalNumericInput(selector) {
@@ -2544,6 +2860,9 @@ function optionalNumericInput(selector) {
 async function submitReaction(event) {
   event.preventDefault();
   const submitButton = event.submitter;
+  const reactionId = $("#reactionId").value;
+  const editing = Boolean(reactionId);
+  const existingReactionIds = new Set(state.reactions.map((reaction) => reaction.id));
   const components = $$(".reaction-component-row").map((row) => ({
     role: row.querySelector(".component-role").value,
     name: row.querySelector(".component-name").value,
@@ -2552,28 +2871,43 @@ async function submitReaction(event) {
     amountUnit: row.querySelector(".component-unit").value,
     equivalents: row.querySelector(".component-equivalents").value
   }));
-  setBusy(submitButton, true, "Recording reaction...");
+  const payload = {
+    title: $("#reactionTitle").value,
+    sourceEvidenceId: $("#reactionSourceEvidence").value,
+    outcome: $("#reactionOutcome").value,
+    temperatureC: optionalNumericInput("#reactionTemperature"),
+    durationHours: optionalNumericInput("#reactionDuration"),
+    yieldPercent: optionalNumericInput("#reactionYield"),
+    selectivityPercent: optionalNumericInput("#reactionSelectivity"),
+    observedAt: new Date($("#reactionObservedAt").value).toISOString(),
+    availableToSystemAt: new Date($("#reactionAvailableAt").value).toISOString(),
+    notes: $("#reactionNotes").value,
+    components
+  };
+  setBusy(submitButton, true, editing ? "Saving changes..." : "Recording reaction...");
   try {
-    state = await api(`/api/projects/${encodeURIComponent(activeProjectId)}/reactions`, {
-      method: "POST",
-      body: JSON.stringify({
-        title: $("#reactionTitle").value,
-        sourceEvidenceId: $("#reactionSourceEvidence").value,
-        outcome: $("#reactionOutcome").value,
-        temperatureC: optionalNumericInput("#reactionTemperature"),
-        durationHours: optionalNumericInput("#reactionDuration"),
-        yieldPercent: optionalNumericInput("#reactionYield"),
-        selectivityPercent: optionalNumericInput("#reactionSelectivity"),
-        observedAt: new Date($("#reactionObservedAt").value).toISOString(),
-        availableToSystemAt: new Date($("#reactionAvailableAt").value).toISOString(),
-        notes: $("#reactionNotes").value,
-        components
-      })
+    const endpoint = editing
+      ? `/api/projects/${encodeURIComponent(activeProjectId)}/reactions/${encodeURIComponent(reactionId)}`
+      : `/api/projects/${encodeURIComponent(activeProjectId)}/reactions`;
+    state = await api(endpoint, {
+      method: editing ? "PATCH" : "POST",
+      body: JSON.stringify(payload)
     });
     await refreshProjects();
     $("#reactionDialog").close();
     renderAll();
-    showToast("The structured reaction and its source relationship were appended.");
+    const savedReaction = editing
+      ? state.reactions.find((reaction) => reaction.supersedesReactionId === reactionId)
+      : state.reactions.find((reaction) => !existingReactionIds.has(reaction.id));
+    if (editing) {
+      showToast(savedReaction?.encodingStatus === "validated"
+        ? "Reaction updated. The changes were added to Research Replay."
+        : "Reaction updated with an encoding issue. The changes were added to Research Replay.");
+    } else {
+      showToast(savedReaction?.encodingStatus === "validated"
+        ? "The reaction was recorded and its structures were validated with RDKit."
+        : "The reaction was recorded with an encoding issue. Use Edit to correct it.");
+    }
   } catch (error) {
     showToast(error.message);
   } finally {
@@ -2599,6 +2933,26 @@ function exportReactions() {
   document.body.append(link);
   link.click();
   link.remove();
+}
+
+async function encodeExistingReactions(event) {
+  const button = event.currentTarget;
+  setBusy(button, true, "Encoding...");
+  try {
+    state = await api(`/api/projects/${encodeURIComponent(activeProjectId)}/reactions/encode`, {
+      method: "POST"
+    });
+    renderAll();
+    const issueCount = state.reactions.filter((reaction) => reaction.encodingStatus === "invalid").length;
+    showToast(issueCount
+      ? `Encoding completed. ${issueCount} reaction record${issueCount === 1 ? " has" : "s have"} an issue; use Edit to correct the input.`
+      : "Existing reaction structures were encoded with RDKit.");
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(button, false);
+    renderReactions();
+  }
 }
 
 function openHypothesisDialog(hypothesis = null) {
@@ -2653,25 +3007,43 @@ async function submitHypothesis(event) {
 }
 
 function openHypothesisEvidenceDialog(hypothesis) {
-  const linkedIds = new Set([
-    ...(hypothesis.supportingEvidence || []),
-    ...(hypothesis.opposingEvidence || [])
-  ]);
-  const availableEvidence = state.evidence.filter((item) => !linkedIds.has(item.id));
-  if (!availableEvidence.length) {
-    showToast(state.evidence.length
-      ? "Every evidence record is already linked to this hypothesis."
-      : "Add evidence to the project before linking it to a hypothesis.");
+  if (!state.evidence.length) {
+    showToast("Add evidence to the project before linking it to a hypothesis.");
     return;
   }
+  const linkedRelationships = new Map([
+    ...(hypothesis.supportingEvidence || []).map((evidenceId) => [evidenceId, "Supporting"]),
+    ...(hypothesis.opposingEvidence || []).map((evidenceId) => [evidenceId, "Opposing"])
+  ]);
+  const availableEvidence = state.evidence.filter((item) => !linkedRelationships.has(item.id));
+  const linkedEvidence = state.evidence.filter((item) => linkedRelationships.has(item.id));
   $("#hypothesisEvidenceForm").reset();
   $("#hypothesisEvidenceHypothesisId").value = hypothesis.id;
   $("#hypothesisEvidenceName").textContent = hypothesis.title;
-  $("#hypothesisEvidenceId").innerHTML = availableEvidence.map((item) => `
-    <option value="${escapeHtml(item.id)}">${escapeHtml(item.title)} | ${escapeHtml(evidenceLabels[item.type] || item.type)}</option>
-  `).join("");
+  $("#hypothesisEvidenceId").innerHTML = [
+    availableEvidence.length ? `
+      <optgroup label="Available Evidence">
+        ${availableEvidence.map((item) => `
+          <option value="${escapeHtml(item.id)}">${escapeHtml(evidenceChoiceLabel(item))}</option>
+        `).join("")}
+      </optgroup>` : "",
+    linkedEvidence.length ? `
+      <optgroup label="Already linked to this Hypothesis">
+        ${linkedEvidence.map((item) => `
+          <option value="${escapeHtml(item.id)}" disabled>${escapeHtml(evidenceChoiceLabel(item))} | Linked: ${escapeHtml(linkedRelationships.get(item.id))}</option>
+        `).join("")}
+      </optgroup>` : ""
+  ].join("");
+  const allLinked = availableEvidence.length === 0;
+  $("#hypothesisEvidenceId").disabled = allLinked;
+  $("#hypothesisEvidenceRelationship").disabled = allLinked;
+  $("#hypothesisEvidenceRationale").disabled = allLinked;
+  $("#appendHypothesisEvidenceButton").disabled = allLinked;
+  $("#hypothesisEvidenceStatus").textContent = allLinked
+    ? "Every Evidence record is already linked. Existing relationships are shown below as read-only options."
+    : `${availableEvidence.length} available | ${linkedEvidence.length} already linked`;
   $("#hypothesisEvidenceDialog").showModal();
-  $("#hypothesisEvidenceId").focus();
+  (allLinked ? $("#hypothesisEvidenceStatus") : $("#hypothesisEvidenceId")).focus();
 }
 
 async function submitHypothesisEvidence(event) {
@@ -2755,44 +3127,80 @@ function handleHypothesisAction(event) {
   if (button.dataset.hypothesisAction === "history") openHypothesisHistory(hypothesis);
 }
 
-function openLandscapeClaimDialog() {
-  if (!programLandscape.availableEvidence.length) {
+function openLandscapeClaimDialog(claim = null) {
+  if (!claim && !programLandscape.availableEvidence.length) {
     showToast("Record private Project Evidence in this Program before adding a Landscape claim.");
     return;
   }
   $("#landscapeClaimForm").reset();
-  $("#landscapeEvidenceId").innerHTML = programLandscape.availableEvidence.map((evidence) => `
-    <option value="${escapeHtml(evidence.id)}">${escapeHtml(evidence.title)} | ${escapeHtml(evidence.projectName)}</option>
+  $("#landscapeClaimId").value = claim?.id || "";
+  $("#landscapeClaimType").value = claim?.claimType || "theme";
+  $("#landscapeClaimType").disabled = Boolean(claim?.opportunityCount);
+  $("#landscapeClaimTitle").value = claim?.title || "";
+  $("#landscapeClaimStatement").value = claim?.statement || "";
+  $("#landscapeClaimDialogTitle").textContent = claim ? "Edit Landscape Claim" : "Add Landscape Claim";
+  $("#landscapeClaimDialogDescription").textContent = claim
+    ? `Saving creates version ${claim.currentVersion + 1}. Evidence relationships remain unchanged and the edit will appear in Research Replay.`
+    : "Every claim must identify supporting or opposing Evidence already recorded in this Program.";
+  $("#saveLandscapeClaimButton").textContent = claim ? "Save Claim Changes" : "Append Claim";
+  const evidenceFields = [
+    $("#landscapeEvidenceRelationshipField"),
+    $("#landscapeEvidenceField"),
+    $("#landscapeEvidenceRationaleField")
+  ];
+  evidenceFields.forEach((field) => { field.hidden = Boolean(claim); });
+  $("#landscapeEvidenceRelationship").disabled = Boolean(claim);
+  $("#landscapeEvidenceId").disabled = Boolean(claim);
+  $("#landscapeEvidenceRationale").disabled = Boolean(claim);
+  $("#landscapeEvidenceRationale").required = !claim;
+  $("#landscapeClaimChangeReasonField").hidden = !claim;
+  $("#landscapeClaimChangeReason").required = Boolean(claim);
+  $("#landscapeEvidenceId").innerHTML = claim ? "" : programLandscape.availableEvidence.map((evidence) => `
+    <option value="${escapeHtml(evidence.id)}">${escapeHtml(evidenceChoiceLabel(evidence))} | Project ${escapeHtml(evidence.projectName)}</option>
   `).join("");
   $("#landscapeClaimDialog").showModal();
-  $("#landscapeClaimType").focus();
+  (claim ? $("#landscapeClaimTitle") : $("#landscapeClaimType")).focus();
 }
 
 async function submitLandscapeClaim(event) {
   event.preventDefault();
   const submitButton = event.submitter;
-  setBusy(submitButton, true, "Appending claim...");
+  const claimId = $("#landscapeClaimId").value;
+  setBusy(submitButton, true, claimId ? "Saving changes..." : "Appending claim...");
   try {
+    const payload = claimId ? {
+      claimType: $("#landscapeClaimType").value,
+      title: $("#landscapeClaimTitle").value,
+      statement: $("#landscapeClaimStatement").value,
+      changeReason: $("#landscapeClaimChangeReason").value
+    } : {
+      claimType: $("#landscapeClaimType").value,
+      title: $("#landscapeClaimTitle").value,
+      statement: $("#landscapeClaimStatement").value,
+      evidenceLinks: [{
+        evidenceId: $("#landscapeEvidenceId").value,
+        relationship: $("#landscapeEvidenceRelationship").value,
+        rationale: $("#landscapeEvidenceRationale").value
+      }]
+    };
     programLandscape = await api(
-      `/api/programs/${encodeURIComponent(activeProgramId)}/landscape/claims`,
+      `/api/programs/${encodeURIComponent(activeProgramId)}/landscape/claims${claimId ? `/${encodeURIComponent(claimId)}` : ""}`,
       {
-        method: "POST",
-        body: JSON.stringify({
-          claimType: $("#landscapeClaimType").value,
-          title: $("#landscapeClaimTitle").value,
-          statement: $("#landscapeClaimStatement").value,
-          evidenceLinks: [{
-            evidenceId: $("#landscapeEvidenceId").value,
-            relationship: $("#landscapeEvidenceRelationship").value,
-            rationale: $("#landscapeEvidenceRationale").value
-          }]
-        })
+        method: claimId ? "PATCH" : "POST",
+        body: JSON.stringify(payload)
       }
     );
     $("#landscapeClaimDialog").close();
     await refreshPrograms();
+    if (activeProjectId) state = await api(projectApi("/api/state"));
     renderLandscape();
-    showToast("The Evidence-grounded claim was added to the Program Landscape.");
+    if (state) {
+      renderCycleOptions();
+      renderTimeline();
+    }
+    showToast(claimId
+      ? "The Claim was updated and the change was added to Research Replay."
+      : "The Evidence-grounded claim was added to the Program Landscape.");
   } catch (error) {
     showToast(error.message);
   } finally {
@@ -2800,38 +3208,55 @@ async function submitLandscapeClaim(event) {
   }
 }
 
-function openOpportunityDialog(claim) {
+function openOpportunityDialog(claim, opportunity = null) {
   $("#opportunityForm").reset();
+  $("#opportunityId").value = opportunity?.id || "";
   $("#opportunitySourceClaimId").value = claim.id;
-  $("#opportunitySourceClaim").textContent = `Source gap: ${claim.title}`;
-  $("#opportunityTitle").value = claim.title;
-  $("#opportunityResearchQuestion").value = claim.statement;
+  $("#opportunitySourceClaim").textContent = `Source gap at creation: ${opportunity?.sourceClaimTitle || claim.title}`;
+  $("#opportunityTitle").value = opportunity?.title || "";
+  $("#opportunityResearchQuestion").value = opportunity?.researchQuestion || "";
+  $("#opportunityRationale").value = opportunity?.rationale || "";
+  $("#opportunityDialogTitle").textContent = opportunity ? "Edit Opportunity" : "Create Opportunity";
+  $("#opportunityChangeReasonField").hidden = !opportunity;
+  $("#opportunityChangeReason").required = Boolean(opportunity);
+  $("#saveOpportunityButton").textContent = opportunity ? "Save Opportunity Changes" : "Add Draft Opportunity";
+  if (opportunity?.status === "under-review") {
+    $("#opportunitySourceClaim").textContent += " | Saving changes returns this Opportunity to Draft.";
+  }
   $("#opportunityDialog").showModal();
   $("#opportunityTitle").focus();
-  $("#opportunityTitle").select();
 }
 
 async function submitOpportunity(event) {
   event.preventDefault();
   const submitButton = event.submitter;
-  setBusy(submitButton, true, "Adding draft...");
+  const opportunityId = $("#opportunityId").value;
+  setBusy(submitButton, true, opportunityId ? "Saving changes..." : "Adding draft...");
   try {
     programLandscape = await api(
-      `/api/programs/${encodeURIComponent(activeProgramId)}/opportunities`,
+      `/api/programs/${encodeURIComponent(activeProgramId)}/opportunities${opportunityId ? `/${encodeURIComponent(opportunityId)}` : ""}`,
       {
-        method: "POST",
+        method: opportunityId ? "PATCH" : "POST",
         body: JSON.stringify({
           sourceClaimId: $("#opportunitySourceClaimId").value,
           title: $("#opportunityTitle").value,
           researchQuestion: $("#opportunityResearchQuestion").value,
-          rationale: $("#opportunityRationale").value
+          rationale: $("#opportunityRationale").value,
+          changeReason: $("#opportunityChangeReason").value
         })
       }
     );
     $("#opportunityDialog").close();
     await refreshPrograms();
+    if (activeProjectId) state = await api(projectApi("/api/state"));
     renderLandscape();
-    showToast("A draft Opportunity was added for researcher review.");
+    if (state) {
+      renderCycleOptions();
+      renderTimeline();
+    }
+    showToast(opportunityId
+      ? "The Opportunity was updated and the change was added to Research Replay."
+      : "A draft Opportunity was added for researcher review.");
   } catch (error) {
     showToast(error.message);
   } finally {
@@ -2885,12 +3310,51 @@ async function submitOpportunityPromotion(event) {
   }
 }
 
-function handleLandscapeAction(event) {
+async function refreshProgramMutationViews() {
+  await refreshPrograms();
+  if (activeProjectId) state = await api(projectApi("/api/state"));
+  renderLandscape();
+  if (state) {
+    renderCycleOptions();
+    renderTimeline();
+  }
+}
+
+async function handleLandscapeAction(event) {
   const button = event.target.closest("[data-landscape-action]");
   if (!button) return;
   const claim = programLandscape.claims.find((item) => item.id === button.dataset.claimId);
-  if (claim && button.dataset.landscapeAction === "opportunity") {
+  if (!claim) return;
+  const action = button.dataset.landscapeAction;
+  if (action === "opportunity") {
     openOpportunityDialog(claim);
+    return;
+  }
+  if (action === "edit") {
+    openLandscapeClaimDialog(claim);
+    return;
+  }
+  if (action === "delete" && !window.confirm(`Delete "${claim.title}"? This is permanent and is only allowed because no downstream research record depends on it.`)) {
+    return;
+  }
+  if (action === "retire" && !window.confirm(`Retire "${claim.title}"? Its Evidence and downstream references will remain available.`)) {
+    return;
+  }
+  if (!["delete", "retire"].includes(action)) return;
+  setBusy(button, true, action === "delete" ? "Deleting..." : "Retiring...");
+  try {
+    const suffix = action === "retire" ? "/retire" : "";
+    programLandscape = await api(
+      `/api/programs/${encodeURIComponent(activeProgramId)}/landscape/claims/${encodeURIComponent(claim.id)}${suffix}`,
+      { method: action === "delete" ? "DELETE" : "POST" }
+    );
+    await refreshProgramMutationViews();
+    showToast(action === "delete"
+      ? "The unused Claim was deleted. The deletion remains in Research Replay."
+      : "The Claim was retired and its research references were preserved.");
+  } catch (error) {
+    showToast(error.message);
+    setBusy(button, false);
   }
 }
 
@@ -2902,6 +3366,30 @@ async function handleOpportunityAction(event) {
   );
   if (!opportunity) return;
   const action = button.dataset.opportunityAction;
+  if (action === "edit") {
+    const sourceClaim = programLandscape.claims.find((claim) => claim.id === opportunity.sourceClaimId) || {
+      id: opportunity.sourceClaimId,
+      title: opportunity.sourceClaimTitle
+    };
+    openOpportunityDialog(sourceClaim, opportunity);
+    return;
+  }
+  if (action === "delete") {
+    if (!window.confirm(`Delete Draft Opportunity "${opportunity.title}"? This is permanent.`)) return;
+    setBusy(button, true, "Deleting...");
+    try {
+      programLandscape = await api(
+        `/api/programs/${encodeURIComponent(activeProgramId)}/opportunities/${encodeURIComponent(opportunity.id)}`,
+        { method: "DELETE" }
+      );
+      await refreshProgramMutationViews();
+      showToast("The Draft Opportunity was deleted. The deletion remains in Research Replay.");
+    } catch (error) {
+      showToast(error.message);
+      setBusy(button, false);
+    }
+    return;
+  }
   if (action === "promote") {
     openOpportunityPromotionDialog(opportunity);
     return;
@@ -2948,7 +3436,7 @@ async function handleOpportunityAction(event) {
         })
       }
     );
-    renderLandscape();
+    await refreshProgramMutationViews();
     showToast(`${opportunity.title} is now ${opportunityStatuses[nextStatus]}.`);
   } catch (error) {
     showToast(error.message);
@@ -2963,7 +3451,9 @@ function setupNavigation() {
     const requestedId = (location.hash || "#overview").slice(1);
     const requestedTarget = sections.find((section) => section.id === requestedId) || $("#overview");
     const requiresProject = !["programs", "projects", "landscape"].includes(requestedTarget.id);
-    const target = requiresProject && !activeProjectId ? $("#projects") : requestedTarget;
+    const target = requiresProject && workspaceContextReady && !activeProjectId
+      ? $("#projects")
+      : requestedTarget;
     const targetHash = `#${target.id}`;
     if (target !== requestedTarget) history.replaceState(null, "", targetHash);
     sections.forEach((section) => section.classList.toggle("active-view", section === target));
@@ -2975,6 +3465,10 @@ function setupNavigation() {
     $("#activeModuleLabel").textContent = label.toUpperCase();
     renderContextHeader();
     target.scrollTop = 0;
+    persistWorkspaceContext(target.id);
+    if (workspaceContextReady && target.id === "landscape") {
+      refreshLandscape().catch((error) => showToast(error.message));
+    }
   };
 
   links.forEach((link) => link.addEventListener("click", (event) => {
@@ -2986,9 +3480,14 @@ function setupNavigation() {
   }));
   window.addEventListener("hashchange", activateView);
   activateView();
+  return activateView;
 }
 
 async function init() {
+  const savedWorkspaceContext = readWorkspaceContext();
+  if (!location.hash && savedWorkspaceContext.viewId && document.getElementById(savedWorkspaceContext.viewId)) {
+    history.replaceState(null, "", `#${savedWorkspaceContext.viewId}`);
+  }
   $("#generateButton").addEventListener("click", generateCandidates);
   $("#generateButtonSecondary").addEventListener("click", generateCandidates);
   $("#resetButton").addEventListener("click", resetSandbox);
@@ -3006,6 +3505,7 @@ async function init() {
   $("#opportunityPromotionForm").addEventListener("submit", submitOpportunityPromotion);
   $("#deleteProgramForm").addEventListener("submit", submitProgramDeletion);
   $("#evidenceForm").addEventListener("submit", submitEvidence);
+  $("#deleteEvidenceForm").addEventListener("submit", submitEvidenceDeletion);
   $("#hypothesisForm").addEventListener("submit", submitHypothesis);
   $("#hypothesisEvidenceForm").addEventListener("submit", submitHypothesisEvidence);
   $("#reactionForm").addEventListener("submit", submitReaction);
@@ -3028,10 +3528,11 @@ async function init() {
   $("#newProgramManagerButton").addEventListener("click", openProgramDialog);
   $("#connectProjectButton").addEventListener("click", openProjectRelationDialog);
   $("#returnKnowledgeButton").addEventListener("click", openKnowledgeReturnDialog);
-  $("#addLandscapeClaimButton").addEventListener("click", openLandscapeClaimDialog);
+  $("#addLandscapeClaimButton").addEventListener("click", () => openLandscapeClaimDialog());
   $("#addEvidenceButton").addEventListener("click", openEvidenceDialog);
   $("#addHypothesisButton").addEventListener("click", () => openHypothesisDialog());
-  $("#addReactionButton").addEventListener("click", openReactionDialog);
+  $("#addReactionButton").addEventListener("click", () => openReactionDialog());
+  $("#reactionList").addEventListener("click", handleReactionListAction);
   $("#uploadLiteratureButton").addEventListener("click", openLiteratureUploadDialog);
   $("#openLiteraturePdfButton").addEventListener("click", () => openLiteraturePdf(1));
   $("#literaturePdfPreviousButton").addEventListener("click", () => {
@@ -3062,9 +3563,11 @@ async function init() {
   $("#literatureDocumentList").addEventListener("click", handleLiteratureDocumentClick);
   $("#literatureSearchResults").addEventListener("click", handleLiteratureResultClick);
   $("#exportReactionsButton").addEventListener("click", exportReactions);
+  $("#encodeReactionsButton").addEventListener("click", encodeExistingReactions);
   $("#addReactionComponentButton").addEventListener("click", () => appendReactionComponent("reagent"));
   $("#reactionComponentRows").addEventListener("click", handleReactionComponentAction);
   $("#reactionComponentRows").addEventListener("change", handleReactionComponentAction);
+  $("#evidenceList").addEventListener("click", handleEvidenceAction);
   $("#hypothesisGrid").addEventListener("click", handleHypothesisAction);
   $("#projectTableBody").addEventListener("click", handleProjectAction);
   $("#programTableBody").addEventListener("click", handleProgramAction);
@@ -3134,18 +3637,26 @@ async function init() {
     $$(".filter").forEach((item) => item.classList.toggle("active", item === button));
     renderEvidence();
   });
-  setupNavigation();
+  const activateWorkspaceView = setupNavigation();
 
   try {
     await refreshProjects();
-    const publicProject = projects.find((project) => project.mode === "public-sandbox");
-    activeProjectId = publicProject?.id || projects[0]?.id;
     await refreshPrograms();
-    if (!activeProjectId) throw new Error("No research projects are available");
-    state = await api(projectApi("/api/state"));
-    activeProgramId = state.project.programId;
+    const initialContext = resolveInitialWorkspaceContext(savedWorkspaceContext);
+    activeProgramId = initialContext.programId;
+    activeProjectId = initialContext.projectId;
     renderPrograms();
-    await Promise.all([refreshLandscape(), refreshLiterature(), refreshConnections()]);
+    if (activeProjectId) {
+      state = await api(projectApi("/api/state"));
+      activeProgramId = state.project.programId;
+      await Promise.all([refreshLandscape(), refreshLiterature(), refreshConnections()]);
+    } else {
+      state = null;
+      literatureDocuments = [];
+      selectedLiteratureId = null;
+      literatureSearchResults = [];
+      await Promise.all([refreshLandscape(), refreshConnections()]);
+    }
     try {
       systemStatus = await api("/api/system/status");
     } catch {
@@ -3153,12 +3664,26 @@ async function init() {
         api: { status: "offline", label: "Unavailable" },
         engine: { label: "Unknown" },
         storage: { label: "Unknown" },
+        chemistry: { label: "Unknown" },
         agent: { status: "not-configured", label: "Not configured" }
       };
     }
-    renderProjectSelector();
-    renderAll();
+    workspaceContextReady = true;
+    persistWorkspaceContext();
+    if (state) {
+      renderProjectSelector();
+      renderAll();
+    } else {
+      renderPrograms();
+      renderProjects();
+      renderLandscape();
+      renderSystemStatus();
+      renderContextHeader();
+    }
+    activateWorkspaceView();
   } catch (error) {
+    workspaceContextReady = true;
+    activateWorkspaceView();
     showToast(`Unable to load the research state: ${error.message}`);
   }
 }

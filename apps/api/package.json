@@ -8,6 +8,7 @@
     "start": "node src/server.mjs"
   },
   "dependencies": {
+    "@auto-r/chemistry": "*",
     "pdfjs-dist": "^6.2.108",
     "pg": "^8.23.0"
   }

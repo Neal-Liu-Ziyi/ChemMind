@@ -14,6 +14,7 @@ import {
   createResearchProject,
   deferExperimentCandidate,
   endResearchProjectRelation,
+  encodeExistingProjectReactions,
   exportProjectReactions,
   generateExperimentCandidates,
   getProjectAuditEvents,
@@ -25,15 +26,22 @@ import {
   getResearchState,
   getSystemStatus,
   openLocalStorageFolder,
+  permanentlyDeleteProjectEvidence,
+  permanentlyDeleteResearchLandscapeClaim,
+  permanentlyDeleteResearchOpportunity,
   permanentlyDeleteResearchProject,
   permanentlyDeleteResearchProgram,
   promoteOpportunityToProject,
   resetResearchState,
+  retireResearchLandscapeClaim,
   returnProjectKnowledgeToProgram,
   restoreResearchProject,
   restoreResearchProgram,
+  reviseProjectReaction,
   reviseProjectHypothesis,
   submitExperimentResult,
+  updateResearchLandscapeClaim,
+  updateResearchOpportunity,
   updateResearchOpportunityStatus
 } from "../services/research-service.mjs";
 import { ContractValidationError } from "../../../../packages/contracts/src/research-contracts.mjs";
@@ -156,6 +164,45 @@ export async function handleApiRequest(req, res, url) {
       );
     }
 
+    const programLandscapeClaimRetireMatch = pathname.match(
+      /^\/api\/programs\/([^/]+)\/landscape\/claims\/([^/]+)\/retire$/
+    );
+    if (req.method === "POST" && programLandscapeClaimRetireMatch) {
+      return json(
+        res,
+        200,
+        await retireResearchLandscapeClaim(
+          decodeURIComponent(programLandscapeClaimRetireMatch[1]),
+          decodeURIComponent(programLandscapeClaimRetireMatch[2])
+        )
+      );
+    }
+
+    const programLandscapeClaimMatch = pathname.match(
+      /^\/api\/programs\/([^/]+)\/landscape\/claims\/([^/]+)$/
+    );
+    if (req.method === "PATCH" && programLandscapeClaimMatch) {
+      return json(
+        res,
+        200,
+        await updateResearchLandscapeClaim(
+          decodeURIComponent(programLandscapeClaimMatch[1]),
+          decodeURIComponent(programLandscapeClaimMatch[2]),
+          await readBody(req)
+        )
+      );
+    }
+    if (req.method === "DELETE" && programLandscapeClaimMatch) {
+      return json(
+        res,
+        200,
+        await permanentlyDeleteResearchLandscapeClaim(
+          decodeURIComponent(programLandscapeClaimMatch[1]),
+          decodeURIComponent(programLandscapeClaimMatch[2])
+        )
+      );
+    }
+
     const programOpportunitiesMatch = pathname.match(
       /^\/api\/programs\/([^/]+)\/opportunities$/
     );
@@ -166,6 +213,31 @@ export async function handleApiRequest(req, res, url) {
         await addResearchOpportunity(
           decodeURIComponent(programOpportunitiesMatch[1]),
           await readBody(req)
+        )
+      );
+    }
+
+    const opportunityMatch = pathname.match(
+      /^\/api\/programs\/([^/]+)\/opportunities\/([^/]+)$/
+    );
+    if (req.method === "PATCH" && opportunityMatch) {
+      return json(
+        res,
+        200,
+        await updateResearchOpportunity(
+          decodeURIComponent(opportunityMatch[1]),
+          decodeURIComponent(opportunityMatch[2]),
+          await readBody(req)
+        )
+      );
+    }
+    if (req.method === "DELETE" && opportunityMatch) {
+      return json(
+        res,
+        200,
+        await permanentlyDeleteResearchOpportunity(
+          decodeURIComponent(opportunityMatch[1]),
+          decodeURIComponent(opportunityMatch[2])
         )
       );
     }
@@ -327,6 +399,21 @@ export async function handleApiRequest(req, res, url) {
         201,
         await addProjectEvidence(
           decodeURIComponent(evidenceMatch[1]),
+          await readBody(req)
+        )
+      );
+    }
+
+    const evidenceRecordMatch = pathname.match(
+      /^\/api\/projects\/([^/]+)\/evidence\/([^/]+)$/
+    );
+    if (req.method === "DELETE" && evidenceRecordMatch) {
+      return json(
+        res,
+        200,
+        await permanentlyDeleteProjectEvidence(
+          decodeURIComponent(evidenceRecordMatch[1]),
+          decodeURIComponent(evidenceRecordMatch[2]),
           await readBody(req)
         )
       );
@@ -517,6 +604,34 @@ export async function handleApiRequest(req, res, url) {
       );
     }
 
+    const reactionMatch = pathname.match(
+      /^\/api\/projects\/([^/]+)\/reactions\/([^/]+)$/
+    );
+    if (req.method === "PATCH" && reactionMatch) {
+      return json(
+        res,
+        200,
+        await reviseProjectReaction(
+          decodeURIComponent(reactionMatch[1]),
+          decodeURIComponent(reactionMatch[2]),
+          await readBody(req)
+        )
+      );
+    }
+
+    const reactionEncodingMatch = pathname.match(
+      /^\/api\/projects\/([^/]+)\/reactions\/encode$/
+    );
+    if (req.method === "POST" && reactionEncodingMatch) {
+      return json(
+        res,
+        200,
+        await encodeExistingProjectReactions(
+          decodeURIComponent(reactionEncodingMatch[1])
+        )
+      );
+    }
+
     const hypothesesMatch = pathname.match(/^\/api\/projects\/([^/]+)\/hypotheses$/);
     if (req.method === "POST" && hypothesesMatch) {
       return json(
@@ -625,6 +740,8 @@ export async function handleApiRequest(req, res, url) {
   } catch (error) {
     const status = error instanceof ContractValidationError
       ? 422
+      : ["EVIDENCE_REFERENCED", "LANDSCAPE_CLAIM_REFERENCED", "OPPORTUNITY_REFERENCED"].includes(error.code)
+        ? 409
       : error.code === "LITERATURE_SOURCE_MISSING"
         ? 410
       : [
@@ -643,6 +760,10 @@ export async function handleApiRequest(req, res, url) {
         : error.message === "Request body is too large"
           ? 413
         : 400;
-    return json(res, status, { error: error.message, field: error.field });
+    return json(res, status, {
+      error: error.message,
+      field: error.field,
+      details: error.details
+    });
   }
 }

@@ -1,5 +1,16 @@
 # Chemistry Package
 
-Reserved for deterministic SMILES validation and canonicalization, reaction constraints, molecular descriptors and fingerprints, inventory compatibility, and safety checks.
+Owns deterministic RDKit-backed structure encoding for Reaction Dataset records.
 
-Reaction Dataset V1 stores raw structured components in PostgreSQL and marks every supplied structure as `unvalidated`. This package does not yet contain RDKit integration or any chemistry implementation.
+Chemistry Encoding V1 provides:
+
+- local SMILES parsing and canonical SMILES with the official RDKit JavaScript/WebAssembly distribution;
+- source-preserving reaction canonicalization;
+- selected molecular descriptors;
+- Morgan radius-2 2048-bit fingerprints;
+- an explicit invalid result instead of accepting an unparseable structure;
+- a versioned encoding profile and exact RDKit version for reproducibility.
+
+The source Reaction record remains immutable. Canonical structures, descriptors, fingerprints, errors, and tool provenance are stored in separate append-only PostgreSQL tables.
+
+This profile preserves charge, isotope, stereochemistry, and multi-fragment structures. It does not silently remove salts, neutralize charges, select tautomers, infer structures, atom-map reactions, run inventory or safety checks, or train a predictive model.

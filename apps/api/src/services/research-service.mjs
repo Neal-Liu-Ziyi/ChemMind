@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { encodeReaction, getChemistryToolkitInfo } from "@auto-r/chemistry";
 import {
   approveCandidate,
   generateCandidates,
@@ -11,12 +12,15 @@ import {
   rejectCandidate
 } from "../../../../packages/research-core/src/research-engine.mjs";
 import {
+  validateEvidenceDeletionInput,
   validateEvidenceInput,
   validateHypothesisEvidenceLinkInput,
   validateHypothesisInput,
   validateLandscapeClaimInput,
+  validateLandscapeClaimRevisionInput,
   validateOpportunityInput,
   validateOpportunityPromotionInput,
+  validateOpportunityRevisionInput,
   validateOpportunityStatusInput,
   validateKnowledgeReturnInput,
   validateProjectDeletionInput,
@@ -30,6 +34,7 @@ import {
 import {
   appendEvidence,
   appendReaction,
+  appendReactionEncodings,
   archiveProgram,
   archiveProject,
   createHypothesis,
@@ -39,6 +44,9 @@ import {
   createResearchOpportunity,
   createProgram,
   createProject,
+  deleteEvidence,
+  deleteLandscapeClaim,
+  deleteResearchOpportunity,
   deleteProgram,
   deleteProject,
   endProjectRelation,
@@ -54,6 +62,10 @@ import {
   resetState,
   changeResearchOpportunityStatus,
   promoteResearchOpportunity,
+  retireLandscapeClaim,
+  reviseLandscapeClaim,
+  reviseResearchOpportunity,
+  reviseReaction,
   reviseHypothesis,
   restoreProgram,
   restoreProject,
@@ -77,7 +89,10 @@ export async function getResearchState(projectId) {
 }
 
 export async function getSystemStatus() {
-  const storage = await getStorageStatus();
+  const [storage, chemistry] = await Promise.all([
+    getStorageStatus(),
+    getChemistryToolkitInfo()
+  ]);
   return {
     api: { status: "online", label: "Connected", transport: "REST" },
     engine: { status: "online", label: "Local rule engine", agentic: false },
@@ -110,8 +125,9 @@ export async function getSystemStatus() {
       label: "Not configured",
       provider: null,
       model: null,
-      message: "Local PDF parsing and lexical literature search are available. No model, semantic retrieval, chemistry tool, or laboratory adapter is connected; the current candidate generator remains deterministic."
-    }
+      message: "Local PDF parsing, lexical literature search, and deterministic RDKit chemistry encoding are available. No model, semantic retrieval, Agent, or laboratory adapter is connected; the current candidate generator remains deterministic."
+    },
+    chemistry: { status: "online", label: `${chemistry.toolkit} ${chemistry.toolkitVersion}`, ...chemistry }
   };
 }
 
@@ -173,8 +189,36 @@ export async function addResearchLandscapeClaim(programId, payload) {
   return createLandscapeClaim(programId, validateLandscapeClaimInput(payload));
 }
 
+export async function updateResearchLandscapeClaim(programId, claimId, payload) {
+  return reviseLandscapeClaim(
+    programId,
+    claimId,
+    validateLandscapeClaimRevisionInput(payload)
+  );
+}
+
+export async function retireResearchLandscapeClaim(programId, claimId) {
+  return retireLandscapeClaim(programId, claimId);
+}
+
+export async function permanentlyDeleteResearchLandscapeClaim(programId, claimId) {
+  return deleteLandscapeClaim(programId, claimId);
+}
+
 export async function addResearchOpportunity(programId, payload) {
   return createResearchOpportunity(programId, validateOpportunityInput(payload));
+}
+
+export async function updateResearchOpportunity(programId, opportunityId, payload) {
+  return reviseResearchOpportunity(
+    programId,
+    opportunityId,
+    validateOpportunityRevisionInput(payload)
+  );
+}
+
+export async function permanentlyDeleteResearchOpportunity(programId, opportunityId) {
+  return deleteResearchOpportunity(programId, opportunityId);
 }
 
 export async function updateResearchOpportunityStatus(programId, opportunityId, payload) {
@@ -231,8 +275,31 @@ export async function addProjectEvidence(projectId, payload) {
   return publicState(await appendEvidence(projectId, validateEvidenceInput(payload)));
 }
 
+export async function permanentlyDeleteProjectEvidence(projectId, evidenceId, payload) {
+  validateEvidenceDeletionInput(payload);
+  return publicState(await deleteEvidence(projectId, evidenceId));
+}
+
 export async function addProjectReaction(projectId, payload) {
-  return publicState(await appendReaction(projectId, validateReactionInput(payload)));
+  const reaction = validateReactionInput(payload);
+  const encoding = await encodeReaction(reaction.components);
+  return publicState(await appendReaction(projectId, reaction, encoding));
+}
+
+export async function reviseProjectReaction(projectId, reactionId, payload) {
+  const reaction = validateReactionInput(payload);
+  const encoding = await encodeReaction(reaction.components);
+  return publicState(await reviseReaction(projectId, reactionId, reaction, encoding));
+}
+
+export async function encodeExistingProjectReactions(projectId) {
+  const state = await loadState(projectId);
+  const unencoded = state.reactions.filter((reaction) => reaction.encodingStatus === "unvalidated");
+  const reactionEncodings = await Promise.all(unencoded.map(async (reaction) => ({
+    reactionId: reaction.id,
+    encoding: await encodeReaction(reaction.components)
+  })));
+  return publicState(await appendReactionEncodings(projectId, reactionEncodings));
 }
 
 function csvCell(value) {
@@ -255,6 +322,11 @@ export async function exportProjectReactions(projectId) {
     "title",
     "outcome",
     "reaction_smiles",
+    "encoding_status",
+    "canonical_reaction_smiles",
+    "encoding_toolkit",
+    "encoding_toolkit_version",
+    "encoding_profile",
     "reactant_smiles",
     "product_smiles",
     "reagent_smiles",
@@ -270,13 +342,19 @@ export async function exportProjectReactions(projectId) {
     "selectivity_percent",
     "observed_at",
     "available_to_system_at",
-    "source_evidence_id"
+    "source_evidence_id",
+    "component_encodings_json"
   ];
   const rows = state.reactions.map((reaction) => [
     reaction.id,
     reaction.title,
     reaction.outcome,
     reaction.reactionSmiles,
+    reaction.encodingStatus,
+    reaction.canonicalReactionSmiles,
+    reaction.encodingToolkit,
+    reaction.encodingToolkitVersion,
+    reaction.encodingProfile,
     reactionValues(reaction, "reactant"),
     reactionValues(reaction, "product"),
     reactionValues(reaction, "reagent"),
@@ -292,7 +370,19 @@ export async function exportProjectReactions(projectId) {
     reaction.selectivityPercent,
     reaction.observedAt,
     reaction.availableToSystemAt,
-    reaction.sourceEvidenceId
+    reaction.sourceEvidenceId,
+    JSON.stringify(reaction.components.map((component) => ({
+      id: component.id,
+      role: component.role,
+      rawSmiles: component.smiles,
+      status: component.structureStatus,
+      canonicalSmiles: component.canonicalSmiles,
+      descriptors: component.descriptors,
+      fingerprintRadius: component.fingerprintRadius,
+      fingerprintBits: component.fingerprintBits,
+      morganFingerprint: component.morganFingerprint,
+      error: component.encodingError
+    })))
   ]);
   const csv = [columns, ...rows]
     .map((row) => row.map(csvCell).join(","))

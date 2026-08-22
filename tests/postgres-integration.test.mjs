@@ -33,9 +33,10 @@ const literatureServiceUrl = new URL(
   import.meta.url
 ).href;
 
-async function callApiRoute(handleApiRequest, method, pathname) {
+async function callApiRoute(handleApiRequest, method, pathname, payload) {
   let statusCode = null;
   let body = "";
+  const requestBody = payload === undefined ? "" : JSON.stringify(payload);
   const response = {
     writeHead(status) {
       statusCode = status;
@@ -45,7 +46,13 @@ async function callApiRoute(handleApiRequest, method, pathname) {
     }
   };
   await handleApiRequest(
-    { method, headers: {} },
+    {
+      method,
+      headers: requestBody ? { "content-type": "application/json" } : {},
+      async *[Symbol.asyncIterator]() {
+        if (requestBody) yield Buffer.from(requestBody);
+      }
+    },
     response,
     new URL(pathname, "http://localhost")
   );
@@ -111,6 +118,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const repository = await import(repositoryUrl);
   const database = await import(databaseUrl);
   const literatureService = await import(literatureServiceUrl);
+  const service = await import(serviceUrl);
   await repository.initializeResearchRepository();
   const defaultPrograms = await repository.listPrograms();
   assert.equal(defaultPrograms[0].domain, "chemistry");
@@ -194,6 +202,30 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   };
   const withEvidence = await repository.appendEvidence(created.project.id, evidenceInput);
   const evidenceId = withEvidence.evidence[0].id;
+  const disposableEvidenceState = await repository.appendEvidence(created.project.id, {
+    ...evidenceInput,
+    title: "Accidental unused Evidence",
+    summary: "This record exists only to verify guarded deletion.",
+    sourceType: "researcher-note",
+    sourceTitle: "Mistaken integration-test note",
+    sourceLocator: "test:accidental"
+  });
+  const disposableEvidence = disposableEvidenceState.evidence.find(
+    (item) => item.title === "Accidental unused Evidence"
+  );
+  assert.equal(disposableEvidence.referenceUsage.total, 0);
+  const afterDisposableDeletion = await repository.deleteEvidence(
+    created.project.id,
+    disposableEvidence.id
+  );
+  assert.equal(
+    afterDisposableDeletion.evidence.some((item) => item.id === disposableEvidence.id),
+    false
+  );
+  const deletionEvent = afterDisposableDeletion.events.find(
+    (event) => event.type === "evidence-deleted" && event.entityId === disposableEvidence.id
+  );
+  assert.equal(deletionEvent.payload.researcherConfirmed, true);
   const firstHypothesisInput = {
     title: "Electronic activation controls conversion",
     statement: "An electron-withdrawing substituent should increase the target signal.",
@@ -228,6 +260,12 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     (hypothesis) => hypothesis.id !== firstHypothesisId
   ).id;
   assert.ok(secondHypothesisId);
+  const withCandidates = await service.generateExperimentCandidates(created.project.id);
+  assert.equal(withCandidates.candidates.length, 3);
+  assert.equal(
+    withCandidates.evidence.find((item) => item.id === evidenceId).referenceUsage.candidates,
+    3
+  );
   const history = await repository.getHypothesisHistory(created.project.id, firstHypothesisId);
   assert.equal(history.versions.length, 2);
   assert.equal(history.evidenceLinks.length, 1);
@@ -276,9 +314,20 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const componentId = withReaction.reactions[0].components[0].id;
   assert.equal(withReaction.reactions[0].reactionSmiles, "CCO>>CC=O");
   assert.equal(withReaction.reactions[0].components[0].structureStatus, "unvalidated");
-  const service = await import(serviceUrl);
+  const encodedState = await service.encodeExistingProjectReactions(created.project.id);
+  assert.equal(encodedState.reactions[0].encodingStatus, "validated");
+  assert.equal(encodedState.reactions[0].canonicalReactionSmiles, "CCO>>CC=O");
+  assert.match(encodedState.reactions[0].encodingToolkitVersion, /^\d{4}\.\d{2}\.\d+$/);
+  assert.deepEqual(
+    new Set(encodedState.reactions[0].components.map((component) => component.structureStatus)),
+    new Set(["validated", "not_provided"])
+  );
+  assert.equal(encodedState.reactions[0].components[0].morganFingerprint.length, 2048);
+  assert.ok(encodedState.reactions[0].components[0].descriptors.molecularWeight > 46);
   const exported = await service.exportProjectReactions(created.project.id);
   assert.match(exported.csv, /reaction_id,title,outcome,reaction_smiles/);
+  assert.match(exported.csv, /encoding_status,canonical_reaction_smiles/);
+  assert.match(exported.csv, /Morgan|morganFingerprint/);
   assert.match(exported.csv, /CCO>>CC=O/);
   assert.match(exported.filename, /persistence-verification-reactions\.csv/);
   const systemStatus = await service.getSystemStatus();
@@ -399,6 +448,27 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(landscapeWithGap.metrics.gapCount, 1);
   assert.equal(landscapeWithGap.claims[0].evidenceLinks[0].evidenceProjectId, sharingProject.project.id);
   const gapId = landscapeWithGap.claims[0].id;
+  const withUnusedClaim = await service.addResearchLandscapeClaim(
+    created.project.programId,
+    {
+      claimType: "theme",
+      title: "Disposable Landscape theme",
+      statement: "This accidental record exists only to verify unused Claim deletion.",
+      evidenceLinks: [{
+        evidenceId: sharingEvidenceState.evidence[0].id,
+        relationship: "supporting",
+        rationale: "The source was selected before the accidental Claim is deleted."
+      }]
+    }
+  );
+  const unusedClaimId = withUnusedClaim.claims.find(
+    (item) => item.title === "Disposable Landscape theme"
+  ).id;
+  const afterUnusedClaimDelete = await service.permanentlyDeleteResearchLandscapeClaim(
+    created.project.programId,
+    unusedClaimId
+  );
+  assert.equal(afterUnusedClaimDelete.claims.some((item) => item.id === unusedClaimId), false);
   const landscapeWithOpportunity = await service.addResearchOpportunity(
     created.project.programId,
     {
@@ -411,12 +481,82 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const opportunityId = landscapeWithOpportunity.opportunities[0].id;
   assert.equal(landscapeWithOpportunity.opportunities[0].status, "draft");
   assert.equal(landscapeWithOpportunity.opportunities[0].evidenceLinks.length, 1);
+  const revisedGap = await service.updateResearchLandscapeClaim(
+    created.project.programId,
+    gapId,
+    {
+      claimType: "gap",
+      title: "Ligand transferability remains unresolved across substrate classes",
+      statement: "The available Program Evidence still covers one reaction context and does not establish transferability across substrate classes.",
+      changeReason: "Clarified the intended transferability boundary."
+    }
+  );
+  assert.equal(revisedGap.claims[0].currentVersion, 2);
+  assert.equal(
+    revisedGap.opportunities.find((item) => item.id === opportunityId).sourceClaimTitle,
+    "Ligand transferability remains unresolved"
+  );
+  await assert.rejects(
+    repository.deleteLandscapeClaim(created.project.programId, gapId),
+    /downstream research records depend/
+  );
+  const revisedDraft = await service.updateResearchOpportunity(
+    created.project.programId,
+    opportunityId,
+    {
+      title: "Test ligand transferability across substrate classes",
+      researchQuestion: "Does the reported ligand trend transfer across two controlled substrate classes?",
+      rationale: "A matched two-class comparison would address the Evidence-grounded Landscape gap.",
+      changeReason: "Clarified the experimental comparison before review."
+    }
+  );
+  assert.equal(revisedDraft.opportunities.find((item) => item.id === opportunityId).currentVersion, 2);
+  const disposableOpportunity = await service.addResearchOpportunity(
+    created.project.programId,
+    {
+      sourceClaimId: gapId,
+      title: "Disposable draft Opportunity",
+      researchQuestion: "Should this accidental draft be retained?",
+      rationale: "This record exists only to verify guarded Draft deletion."
+    }
+  );
+  const disposableOpportunityId = disposableOpportunity.opportunities.find(
+    (item) => item.title === "Disposable draft Opportunity"
+  ).id;
+  const afterOpportunityDelete = await service.permanentlyDeleteResearchOpportunity(
+    created.project.programId,
+    disposableOpportunityId
+  );
+  assert.equal(
+    afterOpportunityDelete.opportunities.some((item) => item.id === disposableOpportunityId),
+    false
+  );
+  const stateWithProgramReplay = await repository.loadState(created.project.id);
+  assert.ok(stateWithProgramReplay.programEvents.some((event) => event.type === "landscape-claim-revised"));
+  assert.ok(stateWithProgramReplay.programEvents.some((event) => event.type === "opportunity-deleted"));
   const underReview = await service.updateResearchOpportunityStatus(
     created.project.programId,
     opportunityId,
     { status: "under-review", note: "The research team accepted the gap for review." }
   );
   assert.equal(underReview.opportunities[0].status, "under-review");
+  const returnedToDraft = await service.updateResearchOpportunity(
+    created.project.programId,
+    opportunityId,
+    {
+      title: "Test ligand transferability across controlled substrate classes",
+      researchQuestion: "Does the reported ligand trend persist across two controlled substrate classes?",
+      rationale: "A matched comparison would close the Evidence-grounded gap without broadening other variables.",
+      changeReason: "Corrected the scope during review."
+    }
+  );
+  assert.equal(returnedToDraft.opportunities.find((item) => item.id === opportunityId).status, "draft");
+  assert.equal(returnedToDraft.opportunities.find((item) => item.id === opportunityId).currentVersion, 3);
+  await service.updateResearchOpportunityStatus(
+    created.project.programId,
+    opportunityId,
+    { status: "under-review", note: "The corrected Opportunity was resubmitted." }
+  );
   const prioritized = await service.updateResearchOpportunityStatus(
     created.project.programId,
     opportunityId,
@@ -435,7 +575,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     created.project.programId,
     opportunityId,
     {
-      confirmationTitle: "Test ligand transferability",
+      confirmationTitle: "Test ligand transferability across controlled substrate classes",
       name: "Ligand transferability study",
       objective: "Test whether the reported ligand trend transfers to a second reaction context.",
       constraints: ["Change one reaction context"],
@@ -465,6 +605,27 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     2
   );
   assert.equal(connectedProjects.relations[0].direction, "follows");
+  const durableEvidenceUsage = (await repository.loadState(created.project.id)).evidence.find(
+    (item) => item.id === evidenceId
+  ).referenceUsage;
+  assert.deepEqual(
+    {
+      hypotheses: durableEvidenceUsage.hypotheses,
+      reactions: durableEvidenceUsage.reactions,
+      inheritedProjects: durableEvidenceUsage.inheritedProjects,
+      candidates: durableEvidenceUsage.candidates,
+      total: durableEvidenceUsage.total
+    },
+    { hypotheses: 1, reactions: 1, inheritedProjects: 1, candidates: 3, total: 6 }
+  );
+  await assert.rejects(
+    repository.deleteEvidence(
+      created.project.id,
+      evidenceId
+    ),
+    (error) => error.code === "EVIDENCE_REFERENCED"
+      && error.details.referenceUsage.total === 6
+  );
   const sourceConnections = await repository.getProjectConnections(created.project.id);
   assert.equal(sourceConnections.relations[0].direction, "continued-by");
   await assert.rejects(
@@ -543,6 +704,45 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     stopConditions: ["Link round trip is confirmed"]
   });
   const { handleApiRequest } = await import(routesUrl);
+  const routeEditableClaimLandscape = await service.addResearchLandscapeClaim(
+    created.project.programId,
+    {
+      claimType: "constraint",
+      title: "Route-editable Claim",
+      statement: "The route test starts with this constraint statement.",
+      evidenceLinks: [{
+        evidenceId: sharingEvidenceState.evidence[0].id,
+        relationship: "supporting",
+        rationale: "The shared Evidence supports the route test."
+      }]
+    }
+  );
+  const routeEditableClaimId = routeEditableClaimLandscape.claims.find(
+    (item) => item.title === "Route-editable Claim"
+  ).id;
+  const routeEditedClaim = await callApiRoute(
+    handleApiRequest,
+    "PATCH",
+    `/api/programs/${created.project.programId}/landscape/claims/${routeEditableClaimId}`,
+    {
+      claimType: "constraint",
+      title: "Route-edited Claim",
+      statement: "The HTTP PATCH route preserved a new Claim version.",
+      changeReason: "Verify the Claim revision route."
+    }
+  );
+  assert.equal(routeEditedClaim.statusCode, 200);
+  assert.equal(
+    routeEditedClaim.body.claims.find((item) => item.id === routeEditableClaimId).currentVersion,
+    2
+  );
+  const routeDeletedClaim = await callApiRoute(
+    handleApiRequest,
+    "DELETE",
+    `/api/programs/${created.project.programId}/landscape/claims/${routeEditableClaimId}`
+  );
+  assert.equal(routeDeletedClaim.statusCode, 200);
+  assert.equal(routeDeletedClaim.body.claims.some((item) => item.id === routeEditableClaimId), false);
   const routeLandscape = await callApiRoute(
     handleApiRequest,
     "GET",
@@ -581,6 +781,90 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   );
   assert.equal(routeUnlinked.statusCode, 200);
   assert.equal(routeUnlinked.body.document.linkedToProject, false);
+  const routeDisposableState = await repository.appendEvidence(routeProject.project.id, {
+    ...evidenceInput,
+    title: "Route-level accidental Evidence",
+    summary: "This unused record verifies the guarded HTTP deletion endpoint.",
+    sourceType: "researcher-note",
+    sourceTitle: "Route test note",
+    sourceLocator: "route:test"
+  });
+  const routeDisposableEvidence = routeDisposableState.evidence.find(
+    (item) => item.title === "Route-level accidental Evidence"
+  );
+  const routeEvidenceDeleted = await callApiRoute(
+    handleApiRequest,
+    "DELETE",
+    `/api/projects/${routeProject.project.id}/evidence/${routeDisposableEvidence.id}`,
+    { confirmed: true }
+  );
+  assert.equal(routeEvidenceDeleted.statusCode, 200);
+  assert.equal(routeEvidenceDeleted.body.evidence.length, 0);
+
+  const routeReactionEvidenceState = await repository.appendEvidence(routeProject.project.id, {
+    ...evidenceInput,
+    title: "Route-level Reaction Evidence",
+    summary: "This Evidence grounds the Reaction edit route verification.",
+    sourceType: "researcher-note",
+    sourceTitle: "Reaction edit route test",
+    sourceLocator: "route:reaction-edit"
+  });
+  const routeReactionEvidence = routeReactionEvidenceState.evidence.find(
+    (item) => item.title === "Route-level Reaction Evidence"
+  );
+  const routeReactionInitialState = await service.addProjectReaction(routeProject.project.id, {
+    ...reactionInput,
+    title: "Reaction with an input error",
+    sourceEvidenceId: routeReactionEvidence.id,
+    temperatureC: 4
+  });
+  const routeReactionOriginal = routeReactionInitialState.reactions[0];
+  const routeReactionEdited = await callApiRoute(
+    handleApiRequest,
+    "PATCH",
+    `/api/projects/${routeProject.project.id}/reactions/${routeReactionOriginal.id}`,
+    {
+      ...reactionInput,
+      title: "Corrected Reaction record",
+      sourceEvidenceId: routeReactionEvidence.id,
+      temperatureC: null,
+      components: reactionInput.components.map((component, index) => index === 1
+        ? { ...component, name: "Corrected product name" }
+        : component)
+    }
+  );
+  assert.equal(routeReactionEdited.statusCode, 200);
+  assert.equal(routeReactionEdited.body.reactions.length, 1);
+  assert.equal(routeReactionEdited.body.reactions[0].title, "Corrected Reaction record");
+  assert.equal(routeReactionEdited.body.reactions[0].temperatureC, null);
+  assert.equal(routeReactionEdited.body.reactions[0].revisionNumber, 2);
+  assert.equal(
+    routeReactionEdited.body.reactions[0].supersedesReactionId,
+    routeReactionOriginal.id
+  );
+  const reactionRevisionEvent = routeReactionEdited.body.events.find(
+    (event) => event.type === "reaction-revised"
+  );
+  assert.match(reactionRevisionEvent.detail, /Temperature: 4 C -> not recorded/);
+  assert.match(reactionRevisionEvent.detail, /Components:/);
+  assert.equal(reactionRevisionEvent.payload.changes.temperatureC.before, 4);
+  assert.equal(reactionRevisionEvent.payload.changes.temperatureC.after, null);
+  const routeReactionExport = await service.exportProjectReactions(routeProject.project.id);
+  assert.match(routeReactionExport.csv, /Corrected Reaction record/);
+  assert.doesNotMatch(routeReactionExport.csv, /Reaction with an input error/);
+  const repeatedReactionEdit = await callApiRoute(
+    handleApiRequest,
+    "PATCH",
+    `/api/projects/${routeProject.project.id}/reactions/${routeReactionOriginal.id}`,
+    {
+      ...reactionInput,
+      title: "Stale edit",
+      sourceEvidenceId: routeReactionEvidence.id
+    }
+  );
+  assert.equal(repeatedReactionEdit.statusCode, 400);
+  assert.match(repeatedReactionEdit.body.error, /already been edited/);
+
   const orphanPath = path.join(testUploadsRoot, "literature", "aa", "LIT-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.pdf");
   await mkdir(path.dirname(orphanPath), { recursive: true });
   await writeFile(orphanPath, Buffer.from("orphan"));
@@ -612,6 +896,35 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     }
   );
   assert.equal(withLiteratureEvidence.evidence.length, 2);
+  const disposableLiteratureEvidenceState = await literatureService.createProjectLiteratureEvidence(
+    created.project.id,
+    literatureDocument.id,
+    {
+      pageNumber: 1,
+      quote: literatureSearch.results[0].quote,
+      contextText: literatureSearch.results[0].context,
+      locatorLabel: "DOI 10.1000/auto-r-test | PDF p.1 | mistaken selection",
+      title: "Accidental literature Evidence",
+      summary: "This source passage was selected only to test safe Evidence deletion.",
+      evidenceBasis: "reported",
+      confidence: 0.5,
+      observedAt: "2026-08-20T00:00:00.000Z",
+      availableToSystemAt: "2026-08-20T00:03:30.000Z"
+    }
+  );
+  const disposableLiteratureEvidence = disposableLiteratureEvidenceState.evidence.find(
+    (item) => item.title === "Accidental literature Evidence"
+  );
+  assert.equal(disposableLiteratureEvidence.referenceUsage.total, 0);
+  assert.equal(
+    (await literatureService.getProjectLiteratureDocument(created.project.id, literatureDocument.id))
+      .document.evidenceReferenceCount,
+    3
+  );
+  await repository.deleteEvidence(
+    created.project.id,
+    disposableLiteratureEvidence.id
+  );
   const referencedDocument = await literatureService.getProjectLiteratureDocument(
     created.project.id,
     literatureDocument.id
@@ -824,6 +1137,27 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     verifier.query("DELETE FROM reaction_components WHERE id = $1", [componentId]),
     /append-only/
   );
+  const reactionEncoding = await verifier.query(
+    "SELECT id FROM reaction_structure_encodings WHERE reaction_id = $1",
+    [reactionId]
+  );
+  const componentEncoding = await verifier.query(
+    "SELECT id FROM component_structure_encodings WHERE component_id = $1",
+    [componentId]
+  );
+  assert.equal(reactionEncoding.rowCount, 1);
+  assert.equal(componentEncoding.rowCount, 1);
+  await assert.rejects(
+    verifier.query(
+      "UPDATE reaction_structure_encodings SET canonical_reaction_smiles = 'changed' WHERE id = $1",
+      [reactionEncoding.rows[0].id]
+    ),
+    /append-only/
+  );
+  await assert.rejects(
+    verifier.query("DELETE FROM component_structure_encodings WHERE id = $1", [componentEncoding.rows[0].id]),
+    /append-only/
+  );
   const spanResult = await verifier.query(
     "SELECT id FROM literature_evidence_spans WHERE document_id = $1",
     [literatureDocument.id]
@@ -888,6 +1222,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       hypothesisTitles: state.hypotheses.map((hypothesis) => hypothesis.title),
       reactionTitle: state.reactions[0].title,
       reactionSmiles: state.reactions[0].reactionSmiles,
+      canonicalReactionSmiles: state.reactions[0].canonicalReactionSmiles,
+      reactionEncodingStatus: state.reactions[0].encodingStatus,
+      chemistryToolkitVersion: state.reactions[0].encodingToolkitVersion,
       reactionStructureStatuses: state.reactions[0].components.map((component) => component.structureStatus),
       literatureTitle: documents.documents[0].title,
       literatureStatus: documents.documents[0].status,
@@ -934,7 +1271,13 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.evidenceTitle, "Durable evidence");
   assert.equal(persisted.reactionTitle, "Matched substrate oxidation");
   assert.equal(persisted.reactionSmiles, "CCO>>CC=O");
-  assert.deepEqual(new Set(persisted.reactionStructureStatuses), new Set(["unvalidated"]));
+  assert.equal(persisted.canonicalReactionSmiles, "CCO>>CC=O");
+  assert.equal(persisted.reactionEncodingStatus, "validated");
+  assert.match(persisted.chemistryToolkitVersion, /^\d{4}\.\d{2}\.\d+$/);
+  assert.deepEqual(
+    new Set(persisted.reactionStructureStatuses),
+    new Set(["validated", "not_provided"])
+  );
   assert.equal(persisted.literatureTitle, "Durable literature source");
   assert.equal(persisted.literatureStatus, "ready");
   assert.equal(persisted.literatureLifecycleStatus, "active");

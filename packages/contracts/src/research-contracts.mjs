@@ -266,6 +266,12 @@ export function validateEvidenceInput(input = {}) {
   };
 }
 
+export function validateEvidenceDeletionInput(input = {}) {
+  return {
+    confirmed: confirmed(input.confirmed, "confirmed")
+  };
+}
+
 
 export function validateHypothesisInput(input = {}) {
   return {
@@ -424,12 +430,30 @@ export function validateLandscapeClaimInput(input = {}) {
   };
 }
 
+export function validateLandscapeClaimRevisionInput(input = {}) {
+  return {
+    claimType: choice(input.claimType, "claimType", LANDSCAPE_CLAIM_TYPES),
+    title: text(input.title, "title", { max: 240 }),
+    statement: text(input.statement, "statement", { max: 8000 }),
+    changeReason: text(input.changeReason, "changeReason", { max: 2000 })
+  };
+}
+
 export function validateOpportunityInput(input = {}) {
   return {
     sourceClaimId: text(input.sourceClaimId, "sourceClaimId", { max: 200 }),
     title: text(input.title, "title", { max: 240 }),
     researchQuestion: text(input.researchQuestion, "researchQuestion", { max: 8000 }),
     rationale: text(input.rationale, "rationale", { max: 8000 })
+  };
+}
+
+export function validateOpportunityRevisionInput(input = {}) {
+  return {
+    title: text(input.title, "title", { max: 240 }),
+    researchQuestion: text(input.researchQuestion, "researchQuestion", { max: 8000 }),
+    rationale: text(input.rationale, "rationale", { max: 8000 }),
+    changeReason: text(input.changeReason, "changeReason", { max: 2000 })
   };
 }
 

@@ -4,7 +4,7 @@ Responses are JSON except for the Reaction Dataset CSV export and original PDF r
 
 ## System And Local Storage
 
-- `GET /api/system/status`: report API, deterministic engine, agent, and storage status. Storage locations expose the Docker volume name and local PDF/log paths, never the database password or connection URL.
+- `GET /api/system/status`: report API, deterministic engine, local RDKit chemistry toolkit, agent, and storage status. Storage locations expose the Docker volume name and local PDF/log paths, never the database password or connection URL.
 - `POST /api/system/storage/open`: open the allowlisted literature PDF folder in Finder. The JSON body must be `{ "target": "literature" }`.
 - `POST /api/system/storage/check`: run a guarded literature-storage reconciliation and return counts for missing references, orphan files, reclaimed bytes, and empty shard directories removed.
 
@@ -33,21 +33,31 @@ Projects belong to one research Program. Program documents are visible across it
 ## Evidence And Audit
 
 - `POST /api/projects/:projectId/evidence`: append evidence with provenance and availability timestamps.
+- `DELETE /api/projects/:projectId/evidence/:evidenceId`: permanently delete one unused accidental Evidence record. The JSON body must contain `{ "confirmed": true }`.
 - `GET /api/projects/:projectId/audit`: list append-only audit events.
 
 Evidence requires `type`, `title`, `summary`, `sourceType`, `sourceTitle`, `evidenceBasis`, `confidence`, `observedAt`, and `availableToSystemAt`. Availability cannot precede observation.
+
+Evidence content cannot be edited. `GET /api/state` exposes `referenceUsage` for every Evidence record across Hypotheses, Reactions, Landscape claims, Opportunities, Project inheritance, Program knowledge returns, and deterministic experiment candidates. Deletion is rejected with `409` when any count is nonzero, and the server repeats this check inside the deletion transaction. A successful deletion removes an attached `literature_evidence_spans` row but keeps the Program PDF and extracted pages, then appends an `evidence-deleted` Audit event recording researcher confirmation. Public sandbox Evidence and Evidence in archived Projects cannot be deleted.
 
 ## Research Landscape And Opportunity Backlog
 
 - `GET /api/programs/:programId/landscape`: return Program claims, their Evidence relationships, Opportunities, status history, promotion targets, available private Evidence, and summary metrics.
 - `POST /api/programs/:programId/landscape/claims`: append one Evidence-grounded Landscape claim.
+- `PATCH /api/programs/:programId/landscape/claims/:claimId`: append a new Claim version while keeping its Evidence relationships unchanged.
+- `POST /api/programs/:programId/landscape/claims/:claimId/retire`: retire a referenced Claim without removing provenance.
+- `DELETE /api/programs/:programId/landscape/claims/:claimId`: permanently delete only a Claim with no Opportunity or Program knowledge-return dependency.
 - `POST /api/programs/:programId/opportunities`: create a draft Opportunity from an active `gap` claim and inherit its Evidence links by reference.
+- `PATCH /api/programs/:programId/opportunities/:opportunityId`: append corrected Opportunity content. Editing an `under-review` item returns it to `draft`.
+- `DELETE /api/programs/:programId/opportunities/:opportunityId`: permanently delete only a dependency-free Draft Opportunity.
 - `POST /api/programs/:programId/opportunities/:opportunityId/status`: move an Opportunity through a permitted researcher-review transition.
 - `POST /api/programs/:programId/opportunities/:opportunityId/promote`: create a Project from a prioritized Opportunity and preserve an immutable origin snapshot.
 
 Landscape claim types are `theme`, `known-result`, `competing-approach`, `conflict`, `gap`, and `constraint`. A claim requires `title`, `statement`, and at least one `evidenceLinks` entry containing `evidenceId`, `relationship` (`supporting` or `opposing`), and `rationale`. Evidence must come from a private Project in the same Program; public simulation Evidence cannot ground a private Program Landscape.
 
 Opportunity creation requires `sourceClaimId`, `title`, `researchQuestion`, and `rationale`. Permitted state transitions are `draft -> under-review|closed`, `under-review -> prioritized|closed`, and `prioritized -> closed`; promotion is a separate confirmed operation that moves `prioritized -> promoted-to-project`. Promotion requires the normal Project boundary fields plus `confirmationTitle` matching the exact Opportunity title. The created Project, Opportunity, source gap, Evidence references, and Project boundary are recorded atomically.
+
+Claim and Opportunity revision payloads require `changeReason`. Their current views expose only the latest version, while PostgreSQL retains append-only version rows and Research Replay includes field-level Program changes. An Opportunity stores the source Claim title and statement as a creation-time snapshot, so later Claim clarification cannot rewrite its historical origin.
 
 An archived Program rejects Landscape and Opportunity mutations. A Project cannot be permanently deleted while its Evidence grounds a Landscape claim or while its immutable Opportunity origin is retained.
 
@@ -75,12 +85,18 @@ Creating and revising require `title`, `statement`, `status`, `confidence`, and 
 
 ## Reaction Dataset
 
-- `POST /api/projects/:projectId/reactions`: append a structured reaction and its components.
-- `GET /api/projects/:projectId/reactions/export.csv`: download one flattened row per reaction as UTF-8 CSV.
+- `POST /api/projects/:projectId/reactions`: append a structured reaction and its components, then derive an RDKit encoding in the same PostgreSQL transaction.
+- `PATCH /api/projects/:projectId/reactions/:reactionId`: save corrected Reaction input as the next immutable revision and append a field-level change summary to Research Replay.
+- `POST /api/projects/:projectId/reactions/encode`: append deterministic encodings for existing unvalidated Reaction records without changing their source SMILES.
+- `GET /api/projects/:projectId/reactions/export.csv`: download one flattened row per reaction as UTF-8 CSV, including raw structures, canonical structures, descriptors, Morgan fingerprints, source Evidence, and encoding provenance.
 
 A reaction requires `title`, `outcome`, `sourceEvidenceId`, `observedAt`, `availableToSystemAt`, and a `components` array. The Evidence record must belong to the same project. Every reaction requires at least one `reactant` and one `product`, and those roles require SMILES. Optional numeric fields are `temperatureC`, `durationHours`, `yieldPercent`, and `selectivityPercent`.
 
-Component roles are `reactant`, `product`, `reagent`, `catalyst`, `ligand`, `base`, `additive`, and `solvent`. SMILES strings are stored with `structureStatus: unvalidated`; this API does not claim chemical validation. The public simulation sandbox and archived projects reject reaction mutations.
+Component roles are `reactant`, `product`, `reagent`, `catalyst`, `ligand`, `base`, `additive`, and `solvent`. Source SMILES remain append-only. Encoded components expose `structureStatus` as `validated`, `invalid`, `unvalidated`, or `not_provided`, plus canonical SMILES, selected descriptors, Morgan fingerprint metadata, and an explicit error when parsing fails. Reaction records expose `encodingStatus`, `canonicalReactionSmiles`, `encodingToolkitVersion`, `encodingProfile`, and `encodedAt`.
+
+The edit endpoint accepts the same body as creation. It rejects stale or unchanged submissions, re-runs RDKit encoding, and returns only the latest revision in project state and CSV export. The superseded source remains internal provenance; the user-facing change record appears in Research Replay with before/after values. The public simulation sandbox and archived Projects reject edits.
+
+The encoding profile uses local RDKit, Morgan radius 2, and 2048 bits. It preserves charge, isotope, stereochemistry, and fragments; it does not silently remove salts, neutralize charges, normalize tautomers, infer missing structures, atom-map reactions, or run a predictive model. Invalid inputs never receive a canonical reaction representation. The public simulation sandbox and archived projects reject encoding mutations.
 
 ## Program Shared Literature
 

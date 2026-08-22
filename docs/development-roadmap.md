@@ -3,9 +3,9 @@
 This document is the living implementation order for Auto R. Update it in the same commit as every milestone that changes a module status, dependency, or capability boundary.
 
 **Last updated:** 2026-08-22
-**Current milestone:** Project Relations, Selective Inheritance, and Knowledge Return V1 complete
-**Next delivery gate:** Chemistry structures are parsed and canonicalized with RDKit, invalid inputs are explicit, and every derived descriptor or fingerprint records its tool version.
-**Current capability boundary:** No external model, semantic retrieval, OCR, chemistry validator, predictive model, or laboratory adapter is connected.
+**Current milestone:** Chemistry Encoding V1 complete
+**Next delivery gate:** Modeling Dataset V1 creates immutable, leakage-aware feature and target snapshots from validated reactions with reproducible information cutoffs.
+**Current capability boundary:** Local deterministic RDKit encoding is connected. No external model, semantic retrieval, OCR, predictive model, safety engine, reaction atom mapper, or laboratory adapter is connected.
 
 ## Status Rules
 
@@ -22,15 +22,15 @@ This document is the living implementation order for Auto R. Update it in the sa
 | --- | --- | --- | --- | --- |
 | 01 | Monorepo and local runtime | Complete | `apps`, `packages`, `runtime`, scripts, local Node server, and protected Git boundaries. | Repository root, `scripts` |
 | 02 | PostgreSQL and project lifecycle | Complete | Durable projects, public sandbox protection, archive, restore, explicit deletion, and migrations. | `apps/api`, `apps/web` |
-| 03 | Evidence Ledger V1 | Complete | Append-only evidence, source metadata, evidence basis, temporal provenance, and audit replay. | `apps/api`, `packages/contracts`, `apps/web` |
+| 03 | Evidence Ledger V1 | Complete | Immutable evidence content, source metadata, evidence basis, temporal provenance, audit replay, and guarded deletion of zero-reference accidental records. | `apps/api`, `packages/contracts`, `apps/web` |
 | 04 | Hypothesis Management V1 | Complete | Competing hypotheses, immutable versions, evidence links, retirement, and candidate-generation gate. | `apps/api`, `packages/research-core`, `apps/web` |
-| 05 | Reaction Dataset V1 | Complete | Structured components, conditions, outcomes, Evidence linkage, CSV export, and unvalidated SMILES status. | `apps/api`, `packages/contracts`, `apps/web` |
+| 05 | Reaction Dataset V1 | Complete | Structured components, conditions, outcomes, Evidence linkage, traceable editing, raw SMILES preservation, current-revision CSV export, and Replay changes. | `apps/api`, `packages/contracts`, `apps/web` |
 | 06 | Literature Ingestion V1.1 | Complete | V1 ingestion plus document archive, restore, reference-aware deletion, local file cleanup, storage reconciliation, and lifecycle audit events. | `apps/api`, `apps/web`, `runtime/uploads` |
 | 07 | Research Program Management V1 | Complete | Global Program -> Project context, dedicated Program management, explicit project ownership, counts, archive, restore, protected deletion, and lifecycle audit events. | `apps/api`, `apps/web`, PostgreSQL |
 | 08 | Program Shared Literature and Cross-project Evidence V1 | Complete | Store one Program-owned source file, link it to multiple projects, and preserve project-specific Evidence with source-level provenance and reference-aware deletion. | `apps/api`, `apps/web`, `packages/contracts` |
 | 09 | Research Landscape and Opportunity Backlog V1 | Complete | Capture themes, known results, conflicts, gaps, and constraints; convert evidence-grounded gaps into reviewed opportunities that can be promoted to projects. | `packages/research-core`, `apps/api`, `apps/web` |
 | 10 | Project Relations, Selective Inheritance, and Knowledge Return V1 | Complete | Model parent, child, follow-up, and parallel projects; inherit selected records by reference; return approved results to the Program without copying provenance. | `apps/api`, `packages/research-core`, `apps/web` |
-| 11 | Chemistry Encoding V1 | Planned | Validate and canonicalize SMILES and reaction structures, record validation failures, and derive deterministic descriptors or fingerprints with tool-version provenance. | `packages/chemistry` |
+| 11 | Chemistry Encoding V1 | Complete | Validate and canonicalize SMILES and reaction structures, record explicit failures, and derive deterministic descriptors and Morgan fingerprints with RDKit-version provenance. | `packages/chemistry`, `apps/api`, `apps/web` |
 | 12 | Modeling Dataset V1 | Planned | Produce leakage-aware feature/target snapshots from validated reactions with reproducible train/test cutoffs. | `packages/research-core`, future modeling package |
 | 13 | Baseline ML V1 | Planned | Train and evaluate transparent baseline models before using model output to rank experiments. | Future modeling application/package |
 | 14 | Experiment Feedback Loop V1 | Planned | Convert approved experiment outcomes into Evidence, Reaction records, new dataset snapshots, and reproducible retraining inputs without duplicate entry. | `apps/api`, `packages/research-core` |
@@ -80,7 +80,7 @@ The numbered engineering modules above map to nine product stages. A later stage
 
 `Research Landscape` and `Opportunity Backlog` are two submodules of the same stage, not separate roadmap priorities. Landscape records themes, known results, competing approaches, conflicts, gaps, and constraints. Opportunity items reference those gaps and move through `draft -> under-review -> prioritized -> promoted-to-project`; the researcher may instead close an item before promotion.
 
-**Delivered:** Program-level Landscape and Backlog workspace, claim/Evidence contracts, same-Program and private-Evidence guards, gap-derived Opportunities, deterministic review transitions, append-only status history, researcher-confirmed Project creation, immutable origin snapshots, and reference-aware Project/Program deletion protection.
+**Delivered:** Program-level Landscape and Backlog workspace, claim/Evidence contracts, same-Program and private-Evidence guards, gap-derived Opportunities, deterministic review transitions, versioned Claim and Opportunity correction, source-Claim snapshots, guarded deletion or retirement based on downstream use, Program changes in Research Replay, append-only status history, researcher-confirmed Project creation, immutable origin snapshots, and reference-aware Project/Program deletion protection.
 
 **Completion gate:** every Landscape claim and Opportunity has traceable supporting or opposing Evidence; promoting an Opportunity creates a project with an immutable origin snapshot and requires researcher confirmation.
 
@@ -96,7 +96,9 @@ The numbered engineering modules above map to nine product stages. A later stage
 
 **Goal:** establish the deterministic Chemistry layer required by the paper and by all later modeling.
 
-**Completion gate:** RDKit-backed parsing, standardization, canonical SMILES, reaction structure handling, explicit validation failures, descriptors or fingerprints, and tool-version provenance are implemented and tested. Invalid structures never become silent modeling inputs.
+**Delivered:** official RDKit JavaScript/WebAssembly integration, source-preserving molecule and reaction canonicalization, selected descriptors, Morgan radius-2 2048-bit fingerprints, exact toolkit and profile provenance, automatic encoding for new Reaction records, batch encoding for existing records, explicit invalid status and error details, enriched CSV export, append-only derived tables, and responsive Reaction Dataset review UI.
+
+**Completion gate:** RDKit-backed parsing, source-preserving canonical SMILES, reaction structure handling, explicit validation failures, descriptors and fingerprints, and tool-version provenance are implemented and tested. Invalid structures never receive a canonical reaction representation or become silent modeling inputs. Chemistry-changing cleanup such as salt removal, neutralization, or tautomer selection remains outside this profile and must be introduced only as a separately versioned scientific decision.
 
 ### Stage 6: Modeling Dataset and Baseline ML V1
 
@@ -175,7 +177,7 @@ Model recommendation
 - A researcher can upload a text-based PDF into an active private project.
 - The system records processing, ready, OCR-required, or failed state without losing the original file.
 - Search results identify the correct PDF page and display matching context.
-- A confirmed result creates an append-only Evidence record with a durable source span.
+- A confirmed result creates an immutable Evidence record with a durable source span; only a zero-reference accidental record can be deleted with explicit confirmation and a retained Audit event.
 - Duplicate uploads in the same Program reuse one document by file hash and create only the missing Project link.
 - Unreferenced PDFs can be deleted with exact-title confirmation, including their local files and derived pages, while referenced PDFs are protected.
 - The feature passes contract, repository, API, restart-persistence, project-isolation, and responsive UI checks.
@@ -212,6 +214,9 @@ Program-shared sources must precede Landscape and cross-project knowledge flow s
 
 | Date | Change |
 | --- | --- |
+| 2026-08-22 | Added versioned Claim and Opportunity correction, creation-time source-Claim snapshots, Draft reset after Under Review edits, guarded unused-Claim and Draft-Opportunity deletion, referenced-Claim retirement, field-level Program entries in Research Replay, and concise page-summary-short-ID Evidence labels. |
+| 2026-08-22 | Added guarded deletion for unused accidental Evidence with complete downstream-reference counts, transactional rechecking, one-step researcher confirmation, Literature-span cleanup without PDF deletion, and retained Audit history. Referenced Evidence remains immutable and protected. |
+| 2026-08-22 | Completed Chemistry Encoding V1 with local RDKit parsing, append-only canonical structures, explicit invalid results, molecular descriptors, Morgan fingerprints, toolkit-version provenance, automatic and batch encoding flows, enriched CSV export, PostgreSQL immutability coverage, and responsive browser verification. Modeling Dataset V1 is next. |
 | 2026-08-22 | Completed Project Relations, Selective Inheritance, and Knowledge Return V1 with same-Program relationship controls, reference-only Evidence/Hypothesis/Reaction inheritance, immutable ended-history, researcher-confirmed Program returns, optional Landscape/Opportunity resolution, deletion protection, PostgreSQL integration coverage, and responsive browser verification. Chemistry Encoding V1 is next. |
 | 2026-08-21 | Completed Research Landscape and Opportunity Backlog V1 with Evidence-grounded Program claims, gap-derived Opportunities, controlled review states, researcher-confirmed Project promotion, immutable origin snapshots, lifecycle protection, PostgreSQL integration coverage, and responsive browser verification. No model-generated claims are in scope. |
 | 2026-08-20 | Completed Program Shared Literature and Cross-project Evidence V1 with one Program-owned PDF, explicit Project links, cross-project discovery and search, Project-specific Evidence provenance, SHA-256 reuse, safe migration, and reference-aware deletion. |

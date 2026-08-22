@@ -8,6 +8,7 @@ Auto R is organized as a single repository with independently owned applications
 Browser -> apps/web -> apps/api/routes -> apps/api/services
         -> packages/contracts -> apps/api/repositories -> PostgreSQL
         -> packages/research-core -> apps/api/repositories -> PostgreSQL
+        -> packages/chemistry -> apps/api/repositories -> PostgreSQL
 ```
 
 ## Ownership Boundaries
@@ -18,7 +19,7 @@ Browser -> apps/web -> apps/api/routes -> apps/api/services
 - `apps/api/src/repositories` owns PostgreSQL access, migrations, and transaction boundaries.
 - `apps/agent` will own model orchestration and tool execution. It is currently a planned boundary only.
 - `packages/research-core` owns deterministic research-domain behavior, including Opportunity transitions, Project-origin snapshot construction, and Project relationship normalization, and has no HTTP or storage dependency.
-- `packages/chemistry` will own deterministic chemistry validation, molecular feature generation, and safety checks.
+- `packages/chemistry` owns deterministic RDKit parsing, canonical structure encoding, molecular descriptors, and Morgan fingerprints. Chemistry safety checks remain planned.
 - `packages/contracts` owns shared project, evidence, hypothesis, reaction, and literature input contracts.
 - `runtime` contains local uploads, logs, and generated outputs and must not be committed.
 
@@ -28,19 +29,23 @@ Browser -> apps/web -> apps/api/routes -> apps/api/services
 - `projects` stores project objectives and frozen research boundaries, and belongs to one active or archived research program.
 - Program ownership is explicit rather than inferred from folder names. Related Projects share Program-owned PDF identity and extracted pages while keeping Project links, approvals, and Evidence separate.
 - Program archive and restore update lifecycle metadata and append `research_program_events`; neither action cascades to Projects. The default Chemistry Program is protected, active Projects block Program archive, and any Project blocks permanent Program deletion. Restoring a Project also requires its Program to be active.
-- `evidence_records` stores normalized evidence with source, basis, provenance, and three distinct timestamps.
+- `evidence_records` stores normalized evidence with source, basis, provenance, three distinct timestamps, and controlled deletion only for unused accidental records.
 - `hypotheses` stores the current hypothesis snapshot used by the research loop.
 - `hypothesis_versions` stores every immutable hypothesis revision with its reason and source.
 - `hypothesis_evidence_links` stores append-only supporting and opposing relationships with researcher rationale.
 - `reaction_records` stores reaction-level outcomes, conditions, source Evidence relationships, and temporal provenance.
 - `reaction_components` stores normalized component roles, names, raw SMILES, quantities, and validation status.
+- `component_structure_encodings` stores append-only canonical SMILES, selected descriptors, Morgan fingerprints, validation errors, encoding profile, and exact toolkit version without changing the source component.
+- `reaction_structure_encodings` stores append-only validated or invalid reaction-level encoding status and the deterministic canonical reaction representation.
 - `literature_documents` stores one Program-owned file identity, local storage path, parser version, processing state, and Program-wide active or archived lifecycle state.
 - `project_literature_links` records which Projects have adopted a Program document without copying the PDF or its extracted pages.
 - `literature_pages` stores Program-owned append-only page text and compact text-item coordinates for lexical retrieval.
-- `literature_evidence_spans` identifies the Program, Project, shared document, page, quotation, and one append-only Project Evidence record.
-- `landscape_claims` stores Program-level themes, known results, competing approaches, conflicts, gaps, and constraints.
+- `literature_evidence_spans` identifies the Program, Project, shared document, page, quotation, and one Project Evidence record. It is immutable while retained and is removed only with a verified unused-Evidence deletion.
+- `landscape_claims` stores the current Program-level themes, known results, competing approaches, conflicts, gaps, and constraints.
+- `landscape_claim_versions` stores append-only Claim content versions and researcher change reasons.
 - `landscape_claim_evidence_links` stores append-only supporting or opposing relationships to private Evidence in the same Program.
-- `research_opportunities` stores the current researcher-reviewed backlog state for one Landscape gap.
+- `research_opportunities` stores the current researcher-reviewed backlog state plus a creation-time source-Claim snapshot.
+- `research_opportunity_versions` stores append-only Opportunity content versions and researcher change reasons.
 - `opportunity_evidence_links` preserves the source gap's Evidence relationships by reference rather than copying Evidence.
 - `opportunity_status_events` stores the append-only review history.
 - `opportunity_project_promotions` stores one immutable Project-origin snapshot after confirmed promotion.
@@ -48,9 +53,11 @@ Browser -> apps/web -> apps/api/routes -> apps/api/services
 - `project_inherited_records` stores researcher-selected Evidence, fixed Hypothesis versions, and Reaction records by immutable reference from one related Project to another.
 - `program_knowledge_returns` stores researcher-confirmed observed results returned from a Project to its Program and the optional Landscape or Opportunity status action.
 - `audit_events` stores the append-only research replay.
-- `research_program_events` stores Program creation, archive, restore, and deletion-boundary lifecycle history.
+- `research_program_events` stores Program lifecycle, Landscape, Opportunity, revision, retirement, and guarded-deletion history. Project Research Replay reads these as separately labelled `PROGRAM` events without copying them into each Project ledger.
 - `research_workspaces` temporarily retains a compatibility copy of hypotheses and stores candidates and experiments as JSONB while those later contracts are being designed.
-- Database triggers reject updates and deletes to evidence, hypothesis versions, evidence relationships, reaction records, reaction components, literature pages, literature Evidence spans, inherited references, knowledge returns, and audit rows. Project relationship identity is immutable and its only lifecycle transition is active to ended. The only ledger exception is an explicit project cascade deletion or public-sandbox reset transaction where allowed by provenance constraints.
+- Database triggers reject updates and deletes to evidence, hypothesis versions, evidence relationships, reaction records, reaction components, literature pages, literature Evidence spans, inherited references, knowledge returns, and audit rows. Project relationship identity is immutable and its only lifecycle transition is active to ended. Ledger deletion exceptions are limited to an explicit project cascade deletion, public-sandbox reset, or the guarded removal of one Evidence record and its Literature span after every downstream-reference count is verified as zero.
+
+Unused-Evidence deletion is a narrow correction boundary rather than general ledger mutation. The transaction locks the owning active private Project and Evidence row, requires explicit researcher confirmation, and checks Hypothesis, Reaction, Landscape, Opportunity, Project-inheritance, Program-return, and experiment-candidate references. Any reference blocks deletion. A successful deletion preserves the source PDF and derived pages and appends an Audit event containing the deleted identity and confirmation.
 
 Original PDF bytes remain in ignored `runtime/uploads/literature`; their Program identity, status, extracted pages, Project links, and provenance belong in PostgreSQL. Document archive and restore mutate only Program-level lifecycle metadata and append a Project audit event. Document deletion is allowed only when no Project link and no `literature_evidence_spans` reference exists and the researcher confirms the exact title. Permanent Project deletion cascades only its links and Project-owned records; the shared file remains while another Project or Evidence record depends on it.
 
@@ -70,7 +77,7 @@ Private Project Evidence
   -> confirmed Project boundary + immutable origin snapshot
 ```
 
-The API transaction verifies that Evidence belongs to the Program, excludes public simulation Evidence, and requires an active Program. Status events and Evidence relationships are append-only. Promotion creates the Project, workspace, Project audit event, Program event, status transition, and origin snapshot in one PostgreSQL transaction. A referenced Evidence-owning Project and a promoted Project are protected from permanent deletion so Program provenance cannot be orphaned.
+The API transaction verifies that Evidence belongs to the Program, excludes public simulation Evidence, and requires an active Program. Status events, Evidence relationships, and content versions are append-only. Claim edits preserve existing Evidence relationships; Opportunities pin the source Claim text that existed when they were created. Only unused Claims and dependency-free Draft Opportunities can be permanently deleted, and those deletions retain a Program event. Promotion creates the Project, workspace, Project audit event, Program event, status transition, and origin snapshot in one PostgreSQL transaction. A referenced Evidence-owning Project and a promoted Project are protected from permanent deletion so Program provenance cannot be orphaned.
 
 ## Cross-project Continuity Boundary
 
@@ -112,13 +119,15 @@ Parsing is local and synchronous in V1. Text-based PDFs become searchable; insuf
 
 ## Reaction Data Boundary
 
-Reaction Dataset V1 converts a researcher-confirmed result or literature example into a structured row without interpreting its chemistry. The source link is:
+Reaction Dataset V1 converts a researcher-confirmed result or literature example into a structured source row. Chemistry Encoding V1 then derives a deterministic machine-readable representation while retaining the original record:
 
 ```text
-Literature or experiment -> Evidence Ledger record -> Reaction record -> Components and conditions
+Literature or experiment -> Evidence Ledger record -> immutable Reaction + raw components
+  -> local RDKit parsing
+  -> append-only canonical structures + descriptors + Morgan fingerprints + tool provenance
 ```
 
-CSV export flattens those normalized tables for feature engineering. The planned `packages/chemistry` stage will validate and canonicalize structures and derive descriptors or fingerprints before an ML training service consumes the data. No RDKit process or predictive model is connected in V1.
+New reactions are encoded automatically; older unvalidated reactions use the same explicit batch action. Parsing failures are stored as invalid derived records, omit the canonical reaction representation, and remain visible for researcher correction. The encoding profile preserves charge, isotope, stereochemistry, and fragments and does not silently remove salts, neutralize structures, normalize tautomers, infer structures, or atom-map reactions. CSV export includes the raw source, derived encoding, descriptors, fingerprint, Evidence ID, and RDKit version for later snapshot construction. No predictive model is connected.
 
 The current development sequence is deliberately Chemistry-first at the product level: Research Program Management -> program-shared literature and Evidence -> landscape/opportunity backlog -> project relations and knowledge return -> Chemistry Encoding -> Modeling Dataset and baseline ML -> experiment feedback -> semantic retrieval and RAG -> Agent. The first four stages establish the research context and provenance needed for a chemistry paper; later domain and AI capabilities build on that context instead of replacing it.
 

@@ -77,6 +77,7 @@ function mapLandscapeEvidenceLink(row) {
     evidenceTitle: row.evidence_title,
     evidenceType: row.evidence_type,
     evidenceSummary: row.evidence_summary,
+    evidenceSourceLocator: row.evidence_source_locator,
     evidenceProjectId: row.evidence_project_id,
     evidenceProjectName: row.evidence_project_name,
     relationship: row.relationship,
@@ -86,6 +87,8 @@ function mapLandscapeEvidenceLink(row) {
 }
 
 function mapLandscapeClaim(row, evidenceLinks = []) {
+  const dependencyCount = Number(row.opportunity_count || 0)
+    + Number(row.knowledge_return_count || 0);
   return {
     id: row.id,
     programId: row.program_id,
@@ -95,11 +98,16 @@ function mapLandscapeClaim(row, evidenceLinks = []) {
     status: row.status,
     createdBy: row.created_by,
     createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at || row.created_at),
+    currentVersion: Number(row.current_version || 1),
     retiredAt: row.retired_at ? iso(row.retired_at) : null,
     evidenceLinks: evidenceLinks
       .filter((link) => link.claim_id === row.id)
       .map(mapLandscapeEvidenceLink),
-    opportunityCount: Number(row.opportunity_count || 0)
+    opportunityCount: Number(row.opportunity_count || 0),
+    knowledgeReturnCount: Number(row.knowledge_return_count || 0),
+    dependencyCount,
+    canDelete: dependencyCount === 0
   };
 }
 
@@ -108,7 +116,8 @@ function mapOpportunity(row, evidenceLinks = [], statusEvents = []) {
     id: row.id,
     programId: row.program_id,
     sourceClaimId: row.source_claim_id,
-    sourceClaimTitle: row.source_claim_title,
+    sourceClaimTitle: row.source_claim_title_snapshot || row.source_claim_title,
+    sourceClaimStatement: row.source_claim_statement_snapshot || row.source_claim_statement,
     title: row.title,
     researchQuestion: row.research_question,
     rationale: row.rationale,
@@ -118,6 +127,9 @@ function mapOpportunity(row, evidenceLinks = [], statusEvents = []) {
     createdBy: row.created_by,
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
+    currentVersion: Number(row.current_version || 1),
+    knowledgeReturnCount: Number(row.knowledge_return_count || 0),
+    canDelete: row.status === "draft" && Number(row.knowledge_return_count || 0) === 0,
     evidenceLinks: evidenceLinks
       .filter((link) => link.opportunity_id === row.id)
       .map(mapLandscapeEvidenceLink),
@@ -135,6 +147,15 @@ function mapOpportunity(row, evidenceLinks = [], statusEvents = []) {
 }
 
 function mapEvidence(row) {
+  const referenceUsage = {
+    hypotheses: Number(row.hypothesis_reference_count || 0),
+    reactions: Number(row.reaction_reference_count || 0),
+    landscapeClaims: Number(row.landscape_reference_count || 0),
+    opportunities: Number(row.opportunity_reference_count || 0),
+    inheritedProjects: Number(row.inheritance_reference_count || 0),
+    knowledgeReturns: Number(row.knowledge_return_reference_count || 0),
+    candidates: Number(row.candidate_reference_count || 0)
+  };
   return {
     id: row.id,
     projectId: row.project_id,
@@ -154,26 +175,92 @@ function mapEvidence(row) {
     recordedAt: iso(row.recorded_at),
     availableToSystemAt: iso(row.available_to_system_at),
     linkedHypotheses: row.linked_hypotheses,
-    createdBy: row.created_by
+    createdBy: row.created_by,
+    referenceUsage: {
+      ...referenceUsage,
+      total: Object.values(referenceUsage).reduce((sum, count) => sum + count, 0)
+    }
   };
+}
+
+const evidenceReferenceUsageSelect = `
+  (SELECT COUNT(*)::integer
+   FROM hypothesis_evidence_links reference
+   WHERE reference.evidence_id = evidence.id) AS hypothesis_reference_count,
+  (SELECT COUNT(*)::integer
+   FROM reaction_records reference
+   WHERE reference.source_evidence_id = evidence.id) AS reaction_reference_count,
+  (SELECT COUNT(*)::integer
+   FROM landscape_claim_evidence_links reference
+   WHERE reference.evidence_id = evidence.id) AS landscape_reference_count,
+  (SELECT COUNT(*)::integer
+   FROM opportunity_evidence_links reference
+   WHERE reference.evidence_id = evidence.id) AS opportunity_reference_count,
+  (SELECT COUNT(*)::integer
+   FROM project_inherited_records reference
+   WHERE reference.record_type = 'evidence' AND reference.record_id = evidence.id) AS inheritance_reference_count,
+  (SELECT COUNT(*)::integer
+   FROM program_knowledge_returns reference
+   WHERE reference.evidence_id = evidence.id) AS knowledge_return_reference_count,
+  (SELECT COUNT(*)::integer
+   FROM research_workspaces workspace
+   CROSS JOIN LATERAL jsonb_array_elements(workspace.candidates) candidate
+   WHERE workspace.project_id = evidence.project_id
+     AND COALESCE(candidate->'sources', '[]'::jsonb) ? evidence.id) AS candidate_reference_count`;
+
+function evidenceReferenceError(evidence) {
+  const usage = mapEvidence(evidence).referenceUsage;
+  const labels = {
+    hypotheses: "Hypotheses",
+    reactions: "Reactions",
+    landscapeClaims: "Landscape claims",
+    opportunities: "Opportunities",
+    inheritedProjects: "Project inheritances",
+    knowledgeReturns: "Knowledge returns",
+    candidates: "Experiment candidates"
+  };
+  const references = Object.entries(usage)
+    .filter(([key, count]) => key !== "total" && count > 0)
+    .map(([key, count]) => `${count} ${labels[key]}`);
+  const error = new Error(
+    `This Evidence cannot be deleted because it is used by ${references.join(", ")}.`
+  );
+  error.code = "EVIDENCE_REFERENCED";
+  error.details = { referenceUsage: usage };
+  return error;
 }
 
 const numericOrNull = (value) => value == null ? null : Number(value);
 
-function mapReaction(row, allComponents = []) {
+function mapReaction(row, allComponents = [], allReactionEncodings = [], allComponentEncodings = []) {
+  const reactionEncoding = allReactionEncodings.find(
+    (encoding) => encoding.reaction_id === row.id
+  );
   const components = allComponents
     .filter((component) => component.reaction_id === row.id)
-    .map((component) => ({
-      id: component.id,
-      role: component.role,
-      name: component.name,
-      smiles: component.smiles,
-      amountValue: numericOrNull(component.amount_value),
-      amountUnit: component.amount_unit,
-      equivalents: numericOrNull(component.equivalents),
-      position: component.position,
-      structureStatus: component.structure_status
-    }));
+    .map((component) => {
+      const encoding = allComponentEncodings.find(
+        (candidate) => candidate.component_id === component.id
+      );
+      return {
+        id: component.id,
+        role: component.role,
+        name: component.name,
+        smiles: component.smiles,
+        amountValue: numericOrNull(component.amount_value),
+        amountUnit: component.amount_unit,
+        equivalents: numericOrNull(component.equivalents),
+        position: component.position,
+        sourceStructureStatus: component.structure_status,
+        structureStatus: encoding?.status || (component.smiles ? "unvalidated" : "not_provided"),
+        canonicalSmiles: encoding?.canonical_smiles || "",
+        descriptors: encoding?.descriptors || {},
+        morganFingerprint: encoding?.morgan_fingerprint || "",
+        fingerprintRadius: encoding ? Number(encoding.fingerprint_radius) : null,
+        fingerprintBits: encoding ? Number(encoding.fingerprint_bits) : null,
+        encodingError: encoding?.error_message || ""
+      };
+    });
   const smilesFor = (roles) => components
     .filter((component) => roles.includes(component.role) && component.smiles)
     .map((component) => component.smiles)
@@ -196,12 +283,21 @@ function mapReaction(row, allComponents = []) {
     sourceEvidenceId: row.source_evidence_id,
     sourceEvidenceTitle: row.source_evidence_title,
     reactionSmiles: `${reactants}>${agents}>${products}`,
+    encodingStatus: reactionEncoding?.status || "unvalidated",
+    canonicalReactionSmiles: reactionEncoding?.canonical_reaction_smiles || "",
+    encodingToolkit: reactionEncoding?.toolkit || "",
+    encodingToolkitVersion: reactionEncoding?.toolkit_version || "",
+    encodingProfile: reactionEncoding?.encoding_profile || "",
+    encodingError: reactionEncoding?.error_summary || "",
+    encodedAt: reactionEncoding?.created_at ? iso(reactionEncoding.created_at) : null,
     components,
     observedAt: iso(row.observed_at),
     recordedAt: iso(row.recorded_at),
     availableToSystemAt: iso(row.available_to_system_at),
     createdBy: row.created_by,
-    immutable: row.immutable
+    immutable: row.immutable,
+    revisionNumber: Number(row.revision_number || 1),
+    supersedesReactionId: row.supersedes_reaction_id || null
   };
 }
 
@@ -269,6 +365,25 @@ function mapEvent(row) {
     actorType: row.actor_type,
     payload: row.payload,
     modelVersion: row.model_version
+  };
+}
+
+function mapProgramEvent(row) {
+  return {
+    id: row.id,
+    programId: row.program_id,
+    cycle: null,
+    scope: "program",
+    timestamp: iso(row.occurred_at),
+    occurredAt: iso(row.occurred_at),
+    type: row.type,
+    title: row.title,
+    detail: row.detail,
+    entityType: row.payload?.entityType || null,
+    entityId: row.payload?.entityId || null,
+    actorType: row.actor_type,
+    payload: row.payload,
+    modelVersion: null
   };
 }
 
@@ -586,7 +701,13 @@ export async function listProjects() {
       (SELECT COUNT(*)::integer FROM evidence_records e WHERE e.project_id = p.id) AS evidence_count,
       (SELECT COUNT(*)::integer FROM audit_events a WHERE a.project_id = p.id) AS audit_event_count,
       (SELECT COUNT(*)::integer FROM hypotheses h WHERE h.project_id = p.id) AS hypothesis_count,
-      (SELECT COUNT(*)::integer FROM reaction_records r WHERE r.project_id = p.id) AS reaction_count,
+      (SELECT COUNT(*)::integer
+       FROM reaction_records r
+       WHERE r.project_id = p.id
+         AND NOT EXISTS (
+           SELECT 1 FROM reaction_records revision
+           WHERE revision.supersedes_reaction_id = r.id
+         )) AS reaction_count,
       (SELECT COUNT(*)::integer FROM project_literature_links link WHERE link.project_id = p.id) AS literature_count,
       (SELECT COUNT(*)::integer FROM project_relations relation
        WHERE relation.status = 'active'
@@ -820,7 +941,9 @@ export async function getProgramLandscape(programId) {
   const [claimResult, claimLinkResult, opportunityResult, opportunityLinkResult, statusResult, evidenceResult] = await Promise.all([
     query(
       `SELECT claim.*,
-        (SELECT COUNT(*)::integer FROM research_opportunities opportunity WHERE opportunity.source_claim_id = claim.id) AS opportunity_count
+        (SELECT COUNT(*)::integer FROM research_opportunities opportunity WHERE opportunity.source_claim_id = claim.id) AS opportunity_count,
+        (SELECT COUNT(*)::integer FROM program_knowledge_returns returned
+         WHERE returned.target_type = 'landscape-claim' AND returned.target_id = claim.id) AS knowledge_return_count
        FROM landscape_claims claim
        WHERE claim.program_id = $1
        ORDER BY claim.created_at DESC, claim.id`,
@@ -828,7 +951,8 @@ export async function getProgramLandscape(programId) {
     ),
     query(
       `SELECT link.*, evidence.title AS evidence_title, evidence.type AS evidence_type,
-        evidence.summary AS evidence_summary, project.id AS evidence_project_id,
+        evidence.summary AS evidence_summary, evidence.source_locator AS evidence_source_locator,
+        project.id AS evidence_project_id,
         project.name AS evidence_project_name
        FROM landscape_claim_evidence_links link
        JOIN evidence_records evidence ON evidence.id = link.evidence_id
@@ -838,7 +962,11 @@ export async function getProgramLandscape(programId) {
       [programId]
     ),
     query(
-      `SELECT opportunity.*, claim.title AS source_claim_title,
+      `SELECT opportunity.*,
+        claim.title AS source_claim_title,
+        claim.statement AS source_claim_statement,
+        (SELECT COUNT(*)::integer FROM program_knowledge_returns returned
+         WHERE returned.target_type = 'opportunity' AND returned.target_id = opportunity.id) AS knowledge_return_count,
         project.name AS promoted_project_name
        FROM research_opportunities opportunity
        JOIN landscape_claims claim ON claim.id = opportunity.source_claim_id
@@ -857,7 +985,8 @@ export async function getProgramLandscape(programId) {
     ),
     query(
       `SELECT link.*, evidence.title AS evidence_title, evidence.type AS evidence_type,
-        evidence.summary AS evidence_summary, project.id AS evidence_project_id,
+        evidence.summary AS evidence_summary, evidence.source_locator AS evidence_source_locator,
+        project.id AS evidence_project_id,
         project.name AS evidence_project_name
        FROM opportunity_evidence_links link
        JOIN evidence_records evidence ON evidence.id = link.evidence_id
@@ -873,7 +1002,8 @@ export async function getProgramLandscape(programId) {
     ),
     query(
       `SELECT evidence.id, evidence.title, evidence.summary, evidence.type,
-        evidence.confidence, evidence.evidence_basis, evidence.available_to_system_at,
+        evidence.confidence, evidence.evidence_basis, evidence.source_title,
+        evidence.source_locator, evidence.available_to_system_at,
         project.id AS project_id, project.name AS project_name
        FROM evidence_records evidence
        JOIN projects project ON project.id = evidence.project_id
@@ -897,6 +1027,8 @@ export async function getProgramLandscape(programId) {
       type: row.type,
       confidence: Number(row.confidence),
       evidenceBasis: row.evidence_basis,
+      sourceTitle: row.source_title,
+      sourceLocator: row.source_locator,
       availableToSystemAt: iso(row.available_to_system_at),
       projectId: row.project_id,
       projectName: row.project_name
@@ -925,6 +1057,21 @@ export async function createLandscapeClaim(programId, claimInput) {
       ) VALUES ($1, $2, $3, $4, $5, 'researcher', NOW())`,
       [claimId, programId, claimInput.claimType, claimInput.title, claimInput.statement]
     );
+    await client.query(
+      `INSERT INTO landscape_claim_versions (
+        id, program_id, claim_id, version, claim_type, title, statement,
+        change_reason, created_by, created_at
+      ) VALUES ($1, $2, $3, 1, $4, $5, $6, $7, 'researcher', NOW())`,
+      [
+        makeId("LCV"),
+        programId,
+        claimId,
+        claimInput.claimType,
+        claimInput.title,
+        claimInput.statement,
+        "Initial Evidence-grounded Landscape claim."
+      ]
+    );
     for (const link of claimInput.evidenceLinks) {
       await client.query(
         `INSERT INTO landscape_claim_evidence_links (
@@ -941,6 +1088,161 @@ export async function createLandscapeClaim(programId, claimInput) {
       "Evidence-grounded Landscape claim created",
       `${claimInput.title} was added to the Program Research Landscape.`,
       { claimId, claimType: claimInput.claimType, evidenceCount: claimInput.evidenceLinks.length }
+    );
+  });
+  return getProgramLandscape(programId);
+}
+
+function changedFields(current, next, fields) {
+  return Object.entries(fields).reduce((changes, [key, label]) => {
+    if (current[key] !== next[key]) {
+      changes[key] = { label, before: current[key], after: next[key] };
+    }
+    return changes;
+  }, {});
+}
+
+export async function reviseLandscapeClaim(programId, claimId, claimInput) {
+  await withTransaction(async (client) => {
+    const program = await lockActiveProgram(client, programId);
+    const result = await client.query(
+      `SELECT claim.*,
+        (SELECT COUNT(*)::integer FROM research_opportunities opportunity
+         WHERE opportunity.source_claim_id = claim.id) AS opportunity_count
+       FROM landscape_claims claim
+       WHERE claim.id = $1 AND claim.program_id = $2
+       FOR UPDATE OF claim`,
+      [claimId, programId]
+    );
+    if (!result.rowCount) throw new Error("Landscape claim not found");
+    const claim = result.rows[0];
+    if (claim.status !== "active") {
+      throw new Error("Retired Landscape claims cannot be edited");
+    }
+    if (Number(claim.opportunity_count) > 0 && claim.claim_type !== claimInput.claimType) {
+      throw new Error("A Landscape claim with Opportunities cannot change its claim type");
+    }
+    const changes = changedFields(
+      claim,
+      {
+        claim_type: claimInput.claimType,
+        title: claimInput.title,
+        statement: claimInput.statement
+      },
+      { claim_type: "Claim type", title: "Title", statement: "Statement" }
+    );
+    if (!Object.keys(changes).length) throw new Error("No changes were made to this Landscape claim");
+    const nextVersion = Number(claim.current_version || 1) + 1;
+    await client.query(
+      `UPDATE landscape_claims
+       SET claim_type = $3, title = $4, statement = $5,
+           current_version = $6, updated_at = NOW()
+       WHERE id = $1 AND program_id = $2`,
+      [claimId, programId, claimInput.claimType, claimInput.title, claimInput.statement, nextVersion]
+    );
+    await client.query(
+      `INSERT INTO landscape_claim_versions (
+        id, program_id, claim_id, version, claim_type, title, statement,
+        change_reason, created_by, created_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'researcher', NOW())`,
+      [
+        makeId("LCV"), programId, claimId, nextVersion, claimInput.claimType,
+        claimInput.title, claimInput.statement, claimInput.changeReason
+      ]
+    );
+    await insertProgramEvent(
+      client,
+      program,
+      "landscape-claim-revised",
+      "Landscape claim edited",
+      `${claimInput.title} was updated. ${Object.values(changes).map((change) => change.label).join(", ")} changed.`,
+      {
+        entityType: "landscape-claim",
+        entityId: claimId,
+        claimId,
+        version: nextVersion,
+        changeReason: claimInput.changeReason,
+        changes
+      }
+    );
+    await client.query("UPDATE research_programs SET updated_at = NOW() WHERE id = $1", [programId]);
+  });
+  return getProgramLandscape(programId);
+}
+
+export async function retireLandscapeClaim(programId, claimId) {
+  await withTransaction(async (client) => {
+    const program = await lockActiveProgram(client, programId);
+    const result = await client.query(
+      `SELECT * FROM landscape_claims
+       WHERE id = $1 AND program_id = $2 FOR UPDATE`,
+      [claimId, programId]
+    );
+    if (!result.rowCount) throw new Error("Landscape claim not found");
+    const claim = result.rows[0];
+    if (claim.status !== "active") throw new Error("Landscape claim is already retired");
+    await client.query(
+      `UPDATE landscape_claims
+       SET status = 'retired', retired_at = NOW(), updated_at = NOW()
+       WHERE id = $1 AND program_id = $2`,
+      [claimId, programId]
+    );
+    await insertProgramEvent(
+      client,
+      program,
+      "landscape-claim-retired",
+      "Landscape claim retired",
+      `${claim.title} was retired while its Evidence and downstream references were preserved.`,
+      { entityType: "landscape-claim", entityId: claimId, claimId }
+    );
+  });
+  return getProgramLandscape(programId);
+}
+
+export async function deleteLandscapeClaim(programId, claimId) {
+  await withTransaction(async (client) => {
+    const program = await lockActiveProgram(client, programId);
+    const result = await client.query(
+      `SELECT claim.*,
+        (SELECT COUNT(*)::integer FROM research_opportunities opportunity
+         WHERE opportunity.source_claim_id = claim.id) AS opportunity_count,
+        (SELECT COUNT(*)::integer FROM program_knowledge_returns returned
+         WHERE returned.target_type = 'landscape-claim' AND returned.target_id = claim.id) AS knowledge_return_count
+       FROM landscape_claims claim
+       WHERE claim.id = $1 AND claim.program_id = $2
+       FOR UPDATE OF claim`,
+      [claimId, programId]
+    );
+    if (!result.rowCount) throw new Error("Landscape claim not found");
+    const claim = result.rows[0];
+    const dependencies = Number(claim.opportunity_count) + Number(claim.knowledge_return_count);
+    if (dependencies > 0) {
+      const error = new Error("This Landscape claim cannot be deleted because downstream research records depend on it. Retire it instead.");
+      error.code = "LANDSCAPE_CLAIM_REFERENCED";
+      throw error;
+    }
+    await client.query(
+      "SELECT set_config('auto_r.allow_unused_landscape_delete', 'on', TRUE)"
+    );
+    await client.query("DELETE FROM landscape_claim_evidence_links WHERE claim_id = $1", [claimId]);
+    await client.query("DELETE FROM landscape_claim_versions WHERE claim_id = $1", [claimId]);
+    await client.query(
+      "DELETE FROM landscape_claims WHERE id = $1 AND program_id = $2",
+      [claimId, programId]
+    );
+    await insertProgramEvent(
+      client,
+      program,
+      "landscape-claim-deleted",
+      "Unused Landscape claim deleted",
+      `${claim.title} was permanently deleted after researcher confirmation because no downstream record depended on it.`,
+      {
+        entityType: "landscape-claim",
+        entityId: claimId,
+        claimId,
+        researcherConfirmed: true,
+        deletedVersionCount: Number(claim.current_version || 1)
+      }
     );
   });
   return getProgramLandscape(programId);
@@ -971,16 +1273,34 @@ export async function createResearchOpportunity(programId, opportunityInput) {
     if (!links.rowCount) throw new Error("A Landscape gap requires Evidence before it can become an Opportunity");
     await client.query(
       `INSERT INTO research_opportunities (
-        id, program_id, source_claim_id, title, research_question, rationale,
+        id, program_id, source_claim_id, source_claim_title_snapshot,
+        source_claim_statement_snapshot, title, research_question, rationale,
         status, created_by, created_at, updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, 'draft', 'researcher', NOW(), NOW())`,
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'draft', 'researcher', NOW(), NOW())`,
       [
         opportunityId,
         programId,
         claim.id,
+        claim.title,
+        claim.statement,
         opportunityInput.title,
         opportunityInput.researchQuestion,
         opportunityInput.rationale
+      ]
+    );
+    await client.query(
+      `INSERT INTO research_opportunity_versions (
+        id, program_id, opportunity_id, version, title, research_question,
+        rationale, status, change_reason, created_by, created_at
+      ) VALUES ($1, $2, $3, 1, $4, $5, $6, 'draft', $7, 'researcher', NOW())`,
+      [
+        makeId("OPV"),
+        programId,
+        opportunityId,
+        opportunityInput.title,
+        opportunityInput.researchQuestion,
+        opportunityInput.rationale,
+        "Initial Opportunity draft."
       ]
     );
     for (const link of links.rows) {
@@ -1011,6 +1331,128 @@ export async function createResearchOpportunity(programId, opportunityInput) {
       "Opportunity added to backlog",
       `${opportunityInput.title} was created from ${claim.title}.`,
       { opportunityId, sourceClaimId: claim.id, status: "draft" }
+    );
+  });
+  return getProgramLandscape(programId);
+}
+
+export async function reviseResearchOpportunity(programId, opportunityId, opportunityInput) {
+  await withTransaction(async (client) => {
+    const program = await lockActiveProgram(client, programId);
+    const result = await client.query(
+      `SELECT * FROM research_opportunities
+       WHERE id = $1 AND program_id = $2 FOR UPDATE`,
+      [opportunityId, programId]
+    );
+    if (!result.rowCount) throw new Error("Research opportunity not found");
+    const opportunity = result.rows[0];
+    if (!["draft", "under-review"].includes(opportunity.status)) {
+      throw new Error("Only Draft or Under Review Opportunities can be edited");
+    }
+    const changes = changedFields(
+      opportunity,
+      {
+        title: opportunityInput.title,
+        research_question: opportunityInput.researchQuestion,
+        rationale: opportunityInput.rationale
+      },
+      { title: "Title", research_question: "Research question", rationale: "Review rationale" }
+    );
+    if (!Object.keys(changes).length) throw new Error("No changes were made to this Opportunity");
+    const nextVersion = Number(opportunity.current_version || 1) + 1;
+    await client.query(
+      `UPDATE research_opportunities
+       SET title = $3, research_question = $4, rationale = $5,
+           status = 'draft', current_version = $6, updated_at = NOW()
+       WHERE id = $1 AND program_id = $2`,
+      [
+        opportunityId, programId, opportunityInput.title,
+        opportunityInput.researchQuestion, opportunityInput.rationale, nextVersion
+      ]
+    );
+    await client.query(
+      `INSERT INTO research_opportunity_versions (
+        id, program_id, opportunity_id, version, title, research_question,
+        rationale, status, change_reason, created_by, created_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'draft', $8, 'researcher', NOW())`,
+      [
+        makeId("OPV"), programId, opportunityId, nextVersion, opportunityInput.title,
+        opportunityInput.researchQuestion, opportunityInput.rationale,
+        opportunityInput.changeReason
+      ]
+    );
+    if (opportunity.status === "under-review") {
+      await client.query(
+        `INSERT INTO opportunity_status_events (
+          id, program_id, opportunity_id, previous_status, status, note
+        ) VALUES ($1, $2, $3, 'under-review', 'draft', $4)`,
+        [makeId("OSE"), programId, opportunityId, "Content was edited and returned to Draft for review."]
+      );
+    }
+    await insertProgramEvent(
+      client,
+      program,
+      "opportunity-revised",
+      "Opportunity edited",
+      `${opportunityInput.title} was updated${opportunity.status === "under-review" ? " and returned to Draft" : ""}. ${Object.values(changes).map((change) => change.label).join(", ")} changed.`,
+      {
+        entityType: "opportunity",
+        entityId: opportunityId,
+        opportunityId,
+        version: nextVersion,
+        previousStatus: opportunity.status,
+        status: "draft",
+        changeReason: opportunityInput.changeReason,
+        changes
+      }
+    );
+    await client.query("UPDATE research_programs SET updated_at = NOW() WHERE id = $1", [programId]);
+  });
+  return getProgramLandscape(programId);
+}
+
+export async function deleteResearchOpportunity(programId, opportunityId) {
+  await withTransaction(async (client) => {
+    const program = await lockActiveProgram(client, programId);
+    const result = await client.query(
+      `SELECT opportunity.*,
+        (SELECT COUNT(*)::integer FROM program_knowledge_returns returned
+         WHERE returned.target_type = 'opportunity' AND returned.target_id = opportunity.id) AS knowledge_return_count
+       FROM research_opportunities opportunity
+       WHERE opportunity.id = $1 AND opportunity.program_id = $2
+       FOR UPDATE OF opportunity`,
+      [opportunityId, programId]
+    );
+    if (!result.rowCount) throw new Error("Research opportunity not found");
+    const opportunity = result.rows[0];
+    if (opportunity.status !== "draft" || Number(opportunity.knowledge_return_count) > 0) {
+      const error = new Error("Only a Draft Opportunity with no downstream knowledge return can be deleted. Close this Opportunity instead.");
+      error.code = "OPPORTUNITY_REFERENCED";
+      throw error;
+    }
+    await client.query(
+      "SELECT set_config('auto_r.allow_draft_opportunity_delete', 'on', TRUE)"
+    );
+    await client.query("DELETE FROM opportunity_evidence_links WHERE opportunity_id = $1", [opportunityId]);
+    await client.query("DELETE FROM opportunity_status_events WHERE opportunity_id = $1", [opportunityId]);
+    await client.query("DELETE FROM research_opportunity_versions WHERE opportunity_id = $1", [opportunityId]);
+    await client.query(
+      "DELETE FROM research_opportunities WHERE id = $1 AND program_id = $2",
+      [opportunityId, programId]
+    );
+    await insertProgramEvent(
+      client,
+      program,
+      "opportunity-deleted",
+      "Draft Opportunity deleted",
+      `${opportunity.title} was permanently deleted after researcher confirmation while it was still a Draft.`,
+      {
+        entityType: "opportunity",
+        entityId: opportunityId,
+        opportunityId,
+        researcherConfirmed: true,
+        deletedVersionCount: Number(opportunity.current_version || 1)
+      }
     );
   });
   return getProgramLandscape(programId);
@@ -1062,10 +1504,10 @@ export async function promoteResearchOpportunity(programId, opportunityId, promo
   await withTransaction(async (client) => {
     const program = await lockActiveProgram(client, programId);
     const result = await client.query(
-      `SELECT opportunity.*, claim.title AS source_claim_title,
-        claim.statement AS source_claim_statement
+      `SELECT opportunity.*,
+        opportunity.source_claim_title_snapshot AS source_claim_title,
+        opportunity.source_claim_statement_snapshot AS source_claim_statement
        FROM research_opportunities opportunity
-       JOIN landscape_claims claim ON claim.id = opportunity.source_claim_id
        WHERE opportunity.id = $1 AND opportunity.program_id = $2
        FOR UPDATE OF opportunity`,
       [opportunityId, programId]
@@ -1307,7 +1749,13 @@ export async function getProjectConnections(projectId) {
       `SELECT candidate.id, candidate.name, candidate.status, candidate.updated_at,
         (SELECT COUNT(*)::integer FROM evidence_records evidence WHERE evidence.project_id = candidate.id) AS evidence_count,
         (SELECT COUNT(*)::integer FROM hypotheses hypothesis WHERE hypothesis.project_id = candidate.id) AS hypothesis_count,
-        (SELECT COUNT(*)::integer FROM reaction_records reaction WHERE reaction.project_id = candidate.id) AS reaction_count,
+        (SELECT COUNT(*)::integer
+         FROM reaction_records reaction
+         WHERE reaction.project_id = candidate.id
+           AND NOT EXISTS (
+             SELECT 1 FROM reaction_records revision
+             WHERE revision.supersedes_reaction_id = reaction.id
+           )) AS reaction_count,
         EXISTS (
           SELECT 1 FROM project_relations relation
           WHERE relation.status = 'active'
@@ -1345,6 +1793,10 @@ export async function getProjectConnections(projectId) {
          JOIN projects source_project ON source_project.id = reaction.project_id
          WHERE source_project.program_id = $2 AND source_project.id <> $1
            AND source_project.mode <> 'public-sandbox'
+           AND NOT EXISTS (
+             SELECT 1 FROM reaction_records revision
+             WHERE revision.supersedes_reaction_id = reaction.id
+           )
        ) source
        WHERE NOT EXISTS (
          SELECT 1 FROM project_inherited_records inherited
@@ -1629,7 +2081,7 @@ export async function createProgramKnowledgeReturn(projectId, returnInput) {
       if (returnInput.action === "retire-claim") {
         if (target.rows[0].status !== "active") throw new Error("Landscape claim is already retired");
         await client.query(
-          "UPDATE landscape_claims SET status = 'retired', retired_at = NOW() WHERE id = $1",
+          "UPDATE landscape_claims SET status = 'retired', retired_at = NOW(), updated_at = NOW() WHERE id = $1",
           [returnInput.targetId]
         );
       }
@@ -1736,11 +2188,17 @@ export async function loadState(projectId = PUBLIC_PROJECT_ID) {
     linkResult,
     reactionResult,
     componentResult,
-    eventsResult
+    reactionEncodingResult,
+    componentEncodingResult,
+    eventsResult,
+    programEventsResult
   ] = await Promise.all([
     query("SELECT * FROM research_workspaces WHERE project_id = $1", [projectId]),
     query(
-      "SELECT * FROM evidence_records WHERE project_id = $1 ORDER BY available_to_system_at, recorded_at",
+      `SELECT evidence.*, ${evidenceReferenceUsageSelect}
+       FROM evidence_records evidence
+       WHERE evidence.project_id = $1
+       ORDER BY evidence.available_to_system_at, evidence.recorded_at`,
       [projectId]
     ),
     query(
@@ -1763,6 +2221,10 @@ export async function loadState(projectId = PUBLIC_PROJECT_ID) {
        JOIN evidence_records e
          ON e.project_id = r.project_id AND e.id = r.source_evidence_id
        WHERE r.project_id = $1
+         AND NOT EXISTS (
+           SELECT 1 FROM reaction_records revision
+           WHERE revision.supersedes_reaction_id = r.id
+         )
        ORDER BY r.available_to_system_at, r.recorded_at, r.id`,
       [projectId]
     ),
@@ -1773,8 +2235,26 @@ export async function loadState(projectId = PUBLIC_PROJECT_ID) {
       [projectId]
     ),
     query(
+      `SELECT DISTINCT ON (reaction_id) *
+       FROM reaction_structure_encodings
+       WHERE project_id = $1
+       ORDER BY reaction_id, created_at DESC, id DESC`,
+      [projectId]
+    ),
+    query(
+      `SELECT DISTINCT ON (component_id) *
+       FROM component_structure_encodings
+       WHERE project_id = $1
+       ORDER BY component_id, created_at DESC, id DESC`,
+      [projectId]
+    ),
+    query(
       "SELECT * FROM audit_events WHERE project_id = $1 ORDER BY occurred_at, id",
       [projectId]
+    ),
+    query(
+      "SELECT * FROM research_program_events WHERE program_id = $1 ORDER BY occurred_at, id",
+      [projectResult.rows[0].program_id]
     )
   ]);
   const workspace = workspaceResult.rows[0] || {
@@ -1795,10 +2275,16 @@ export async function loadState(projectId = PUBLIC_PROJECT_ID) {
       linkedHypotheses: linkedHypotheses.get(row.id) || []
     })),
     hypotheses: hypothesisResult.rows.map((row) => mapHypothesis(row, linkResult.rows)),
-    reactions: reactionResult.rows.map((row) => mapReaction(row, componentResult.rows)),
+    reactions: reactionResult.rows.map((row) => mapReaction(
+      row,
+      componentResult.rows,
+      reactionEncodingResult.rows,
+      componentEncodingResult.rows
+    )),
     candidates: workspace.candidates,
     experiments: workspace.experiments,
-    events: eventsResult.rows.map(mapEvent)
+    events: eventsResult.rows.map(mapEvent),
+    programEvents: programEventsResult.rows.map(mapProgramEvent)
   };
 }
 
@@ -1998,6 +2484,73 @@ export async function appendEvidence(projectId, evidenceInput) {
   return loadState(projectId);
 }
 
+export async function deleteEvidence(projectId, evidenceId) {
+  await withTransaction(async (client) => {
+    const projectResult = await client.query(
+      "SELECT * FROM projects WHERE id = $1 FOR UPDATE",
+      [projectId]
+    );
+    if (!projectResult.rowCount) throw new Error("Research project not found");
+    const project = projectResult.rows[0];
+    if (project.id === PUBLIC_PROJECT_ID) {
+      throw new Error("The public simulation sandbox is read-only. Reset the sandbox to restore its original records.");
+    }
+    if (project.status !== "active") {
+      throw new Error("Archived projects are read-only. Restore the project before deleting unused Evidence.");
+    }
+
+    const evidenceResult = await client.query(
+      `SELECT evidence.*, ${evidenceReferenceUsageSelect}
+       FROM evidence_records evidence
+       WHERE evidence.project_id = $1 AND evidence.id = $2
+       FOR UPDATE OF evidence`,
+      [projectId, evidenceId]
+    );
+    if (!evidenceResult.rowCount) throw new Error("Evidence record not found");
+    const evidence = evidenceResult.rows[0];
+
+    const usage = mapEvidence(evidence).referenceUsage;
+    if (usage.total > 0) throw evidenceReferenceError(evidence);
+
+    await client.query(
+      "SELECT set_config('auto_r.allow_unreferenced_evidence_delete', 'on', TRUE)"
+    );
+    const spanResult = await client.query(
+      `DELETE FROM literature_evidence_spans
+       WHERE project_id = $1 AND evidence_id = $2
+       RETURNING document_id, page_number, locator_label`,
+      [projectId, evidenceId]
+    );
+    await client.query(
+      "DELETE FROM evidence_records WHERE project_id = $1 AND id = $2",
+      [projectId, evidenceId]
+    );
+    await insertAuditEvent(client, projectId, {
+      id: makeId("EVT"),
+      cycle: project.cycle,
+      timestamp: new Date(),
+      type: "evidence-deleted",
+      title: "Unused Evidence permanently deleted",
+      detail: `${evidence.title} was deleted after the researcher confirmed it was an unused accidental record.`,
+      entityType: "evidence",
+      entityId: evidence.id,
+      actorType: "researcher",
+      payload: {
+        researcherConfirmed: true,
+        deletedEvidenceTitle: evidence.title,
+        evidenceType: evidence.type,
+        sourceType: evidence.source_type,
+        sourceTitle: evidence.source_title,
+        sourceLocator: evidence.source_locator,
+        literatureSpanRemoved: spanResult.rowCount === 1,
+        referenceUsage: usage
+      }
+    });
+    await client.query("UPDATE projects SET updated_at = NOW() WHERE id = $1", [projectId]);
+  });
+  return loadState(projectId);
+}
+
 async function lockEditableProject(client, projectId) {
   const result = await client.query("SELECT * FROM projects WHERE id = $1 FOR UPDATE", [projectId]);
   if (!result.rowCount) throw new Error("Research project not found");
@@ -2192,7 +2745,237 @@ export async function getHypothesisHistory(projectId, hypothesisId) {
   };
 }
 
-export async function appendReaction(projectId, reactionInput) {
+async function insertReactionEncoding(
+  client,
+  projectId,
+  reactionId,
+  componentIdsByPosition,
+  encoding,
+  createdAt
+) {
+  for (const component of encoding.components) {
+    if (!component.rawSmiles || component.status === "not_provided") continue;
+    const componentId = componentIdsByPosition.get(component.position);
+    if (!componentId) throw new Error("Chemistry encoding component position does not match the reaction record");
+    await client.query(
+      `INSERT INTO component_structure_encodings (
+        id, project_id, reaction_id, component_id, raw_smiles, status,
+        canonical_smiles, descriptors, morgan_fingerprint, fingerprint_radius,
+        fingerprint_bits, toolkit, toolkit_version, encoding_profile,
+        error_code, error_message, created_by, created_at
+      ) VALUES (
+        $1, $2, $3, $4, $5, $6,
+        $7, $8::jsonb, $9, $10,
+        $11, $12, $13, $14,
+        $15, $16, 'system', $17
+      )
+      ON CONFLICT (component_id, toolkit, toolkit_version, encoding_profile) DO NOTHING`,
+      [
+        makeId("CSE"), projectId, reactionId, componentId, component.rawSmiles, component.status,
+        component.canonicalSmiles, JSON.stringify(component.descriptors), component.morganFingerprint,
+        encoding.fingerprintRadius, encoding.fingerprintBits, encoding.toolkit,
+        encoding.toolkitVersion, encoding.encodingProfile, component.errorCode,
+        component.errorMessage, createdAt
+      ]
+    );
+  }
+
+  const inserted = await client.query(
+    `INSERT INTO reaction_structure_encodings (
+      id, project_id, reaction_id, status, canonical_reaction_smiles,
+      encoded_component_count, invalid_component_count, toolkit, toolkit_version,
+      encoding_profile, error_summary, created_by, created_at
+    ) VALUES (
+      $1, $2, $3, $4, $5,
+      $6, $7, $8, $9,
+      $10, $11, 'system', $12
+    )
+    ON CONFLICT (reaction_id, toolkit, toolkit_version, encoding_profile) DO NOTHING`,
+    [
+      makeId("RSE"), projectId, reactionId, encoding.status,
+      encoding.canonicalReactionSmiles, encoding.encodedComponentCount,
+      encoding.invalidComponentCount, encoding.toolkit, encoding.toolkitVersion,
+      encoding.encodingProfile, encoding.errorSummary, createdAt
+    ]
+  );
+  return inserted.rowCount;
+}
+
+async function insertReactionRecord(client, {
+  project,
+  reactionId,
+  reactionInput,
+  encoding,
+  recordedAt,
+  supersedesReactionId = null,
+  revisionNumber = 1
+}) {
+  await client.query(
+    `INSERT INTO reaction_records (
+      id, project_id, cycle, title, outcome, yield_percent, selectivity_percent,
+      temperature_c, duration_hours, notes, source_evidence_id, observed_at,
+      recorded_at, available_to_system_at, created_by, immutable,
+      supersedes_reaction_id, revision_number
+    ) VALUES (
+      $1, $2, $3, $4, $5, $6, $7,
+      $8, $9, $10, $11, $12,
+      $13, $14, 'researcher', TRUE, $15, $16
+    )`,
+    [
+      reactionId,
+      project.id,
+      project.cycle,
+      reactionInput.title,
+      reactionInput.outcome,
+      reactionInput.yieldPercent,
+      reactionInput.selectivityPercent,
+      reactionInput.temperatureC,
+      reactionInput.durationHours,
+      reactionInput.notes,
+      reactionInput.sourceEvidenceId,
+      reactionInput.observedAt,
+      recordedAt,
+      reactionInput.availableToSystemAt,
+      supersedesReactionId,
+      revisionNumber
+    ]
+  );
+
+  const componentIdsByPosition = new Map();
+  for (const [position, component] of reactionInput.components.entries()) {
+    const componentId = makeId("RCP");
+    componentIdsByPosition.set(position, componentId);
+    await client.query(
+      `INSERT INTO reaction_components (
+        id, project_id, reaction_id, role, name, smiles, amount_value,
+        amount_unit, equivalents, position, structure_status, created_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'unvalidated', $11)`,
+      [
+        componentId,
+        project.id,
+        reactionId,
+        component.role,
+        component.name,
+        component.smiles,
+        component.amountValue,
+        component.amountUnit,
+        component.equivalents,
+        position,
+        recordedAt
+      ]
+    );
+  }
+
+  if (encoding) {
+    await insertReactionEncoding(
+      client,
+      project.id,
+      reactionId,
+      componentIdsByPosition,
+      encoding,
+      recordedAt
+    );
+  }
+}
+
+const reactionFieldValue = (value, unit = "") => value == null || value === ""
+  ? "not recorded"
+  : `${value}${unit}`;
+
+function componentRevisionSnapshot(component) {
+  return {
+    role: component.role,
+    name: component.name || "",
+    smiles: component.smiles || "",
+    amountValue: numericOrNull(component.amount_value ?? component.amountValue),
+    amountUnit: component.amount_unit ?? component.amountUnit ?? "",
+    equivalents: numericOrNull(component.equivalents)
+  };
+}
+
+function componentRevisionSummary(components) {
+  return components.map((component) => {
+    const snapshot = componentRevisionSnapshot(component);
+    return `${snapshot.role} ${snapshot.name || snapshot.smiles || "unnamed component"}`;
+  }).join(", ");
+}
+
+function describeReactionRevision(previous, previousComponents, next, nextEvidenceTitle) {
+  const changes = {};
+  const descriptions = [];
+  const addChange = (key, label, before, after, format = reactionFieldValue) => {
+    if (before === after) return;
+    changes[key] = { before, after };
+    descriptions.push(`${label}: ${format(before)} -> ${format(after)}`);
+  };
+
+  addChange("title", "Title", previous.title, next.title);
+  if (previous.source_evidence_id !== next.sourceEvidenceId) {
+    changes.sourceEvidence = {
+      before: { id: previous.source_evidence_id, title: previous.source_evidence_title },
+      after: { id: next.sourceEvidenceId, title: nextEvidenceTitle }
+    };
+    descriptions.push(
+      `Source Evidence: ${reactionFieldValue(previous.source_evidence_title)} -> ${reactionFieldValue(nextEvidenceTitle)}`
+    );
+  }
+  addChange("outcome", "Outcome", previous.outcome, next.outcome);
+  addChange(
+    "temperatureC",
+    "Temperature",
+    numericOrNull(previous.temperature_c),
+    next.temperatureC,
+    (value) => reactionFieldValue(value, " C")
+  );
+  addChange(
+    "durationHours",
+    "Duration",
+    numericOrNull(previous.duration_hours),
+    next.durationHours,
+    (value) => reactionFieldValue(value, " h")
+  );
+  addChange(
+    "yieldPercent",
+    "Yield",
+    numericOrNull(previous.yield_percent),
+    next.yieldPercent,
+    (value) => reactionFieldValue(value, "%")
+  );
+  addChange(
+    "selectivityPercent",
+    "Selectivity",
+    numericOrNull(previous.selectivity_percent),
+    next.selectivityPercent,
+    (value) => reactionFieldValue(value, "%")
+  );
+  addChange("observedAt", "Observed at", iso(previous.observed_at), next.observedAt);
+  addChange(
+    "availableToSystemAt",
+    "Available to system at",
+    iso(previous.available_to_system_at),
+    next.availableToSystemAt
+  );
+  if (previous.notes !== next.notes) {
+    changes.notes = { before: previous.notes, after: next.notes };
+    descriptions.push("Notes updated");
+  }
+
+  const previousComponentSnapshot = previousComponents.map(componentRevisionSnapshot);
+  const nextComponentSnapshot = next.components.map(componentRevisionSnapshot);
+  if (JSON.stringify(previousComponentSnapshot) !== JSON.stringify(nextComponentSnapshot)) {
+    changes.components = {
+      before: previousComponentSnapshot,
+      after: nextComponentSnapshot
+    };
+    descriptions.push(
+      `Components: ${componentRevisionSummary(previousComponents)} -> ${componentRevisionSummary(next.components)}`
+    );
+  }
+
+  return { changes, descriptions };
+}
+
+export async function appendReaction(projectId, reactionInput, encoding = null) {
   const reactionId = makeId("RXN");
   const recordedAt = new Date();
   await withTransaction(async (client) => {
@@ -2215,55 +2998,13 @@ export async function appendReaction(projectId, reactionInput) {
     );
     if (!evidenceResult.rowCount) throw new Error("Evidence record not found");
 
-    await client.query(
-      `INSERT INTO reaction_records (
-        id, project_id, cycle, title, outcome, yield_percent, selectivity_percent,
-        temperature_c, duration_hours, notes, source_evidence_id, observed_at,
-        recorded_at, available_to_system_at, created_by, immutable
-      ) VALUES (
-        $1, $2, $3, $4, $5, $6, $7,
-        $8, $9, $10, $11, $12,
-        $13, $14, 'researcher', TRUE
-      )`,
-      [
-        reactionId,
-        projectId,
-        project.cycle,
-        reactionInput.title,
-        reactionInput.outcome,
-        reactionInput.yieldPercent,
-        reactionInput.selectivityPercent,
-        reactionInput.temperatureC,
-        reactionInput.durationHours,
-        reactionInput.notes,
-        reactionInput.sourceEvidenceId,
-        reactionInput.observedAt,
-        recordedAt,
-        reactionInput.availableToSystemAt
-      ]
-    );
-
-    for (const [position, component] of reactionInput.components.entries()) {
-      await client.query(
-        `INSERT INTO reaction_components (
-          id, project_id, reaction_id, role, name, smiles, amount_value,
-          amount_unit, equivalents, position, structure_status, created_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'unvalidated', $11)`,
-        [
-          makeId("RCP"),
-          projectId,
-          reactionId,
-          component.role,
-          component.name,
-          component.smiles,
-          component.amountValue,
-          component.amountUnit,
-          component.equivalents,
-          position,
-          recordedAt
-        ]
-      );
-    }
+    await insertReactionRecord(client, {
+      project,
+      reactionId,
+      reactionInput,
+      encoding,
+      recordedAt
+    });
 
     await insertAuditEvent(client, projectId, {
       id: makeId("EVT"),
@@ -2279,10 +3020,165 @@ export async function appendReaction(projectId, reactionInput) {
         outcome: reactionInput.outcome,
         sourceEvidenceId: reactionInput.sourceEvidenceId,
         componentCount: reactionInput.components.length,
-        structureStatus: "unvalidated"
+        structureStatus: encoding?.status || "unvalidated",
+        encodingProfile: encoding?.encodingProfile || null,
+        toolkitVersion: encoding?.toolkitVersion || null
       }
     });
     await client.query("UPDATE projects SET updated_at = NOW() WHERE id = $1", [projectId]);
+  });
+  return loadState(projectId);
+}
+
+export async function reviseReaction(projectId, reactionId, reactionInput, encoding = null) {
+  const revisedReactionId = makeId("RXN");
+  const recordedAt = new Date();
+  await withTransaction(async (client) => {
+    const projectResult = await client.query(
+      "SELECT * FROM projects WHERE id = $1 FOR UPDATE",
+      [projectId]
+    );
+    if (!projectResult.rowCount) throw new Error("Research project not found");
+    const project = projectResult.rows[0];
+    if (project.id === PUBLIC_PROJECT_ID) {
+      throw new Error("The public simulation sandbox is read-only. Create a private project to edit reaction data.");
+    }
+    if (project.status !== "active") {
+      throw new Error("Archived projects are read-only. Restore the project before editing reaction data.");
+    }
+
+    const previousResult = await client.query(
+      `SELECT reaction.*, evidence.title AS source_evidence_title
+       FROM reaction_records reaction
+       JOIN evidence_records evidence
+         ON evidence.project_id = reaction.project_id
+        AND evidence.id = reaction.source_evidence_id
+       WHERE reaction.project_id = $1 AND reaction.id = $2
+       FOR UPDATE OF reaction`,
+      [projectId, reactionId]
+    );
+    if (!previousResult.rowCount) throw new Error("Reaction record not found");
+    const previous = previousResult.rows[0];
+    const supersedingResult = await client.query(
+      "SELECT id FROM reaction_records WHERE supersedes_reaction_id = $1",
+      [reactionId]
+    );
+    if (supersedingResult.rowCount) {
+      throw new Error("This Reaction has already been edited. Refresh the page before making another change.");
+    }
+
+    const [evidenceResult, componentResult] = await Promise.all([
+      client.query(
+        "SELECT title FROM evidence_records WHERE project_id = $1 AND id = $2",
+        [projectId, reactionInput.sourceEvidenceId]
+      ),
+      client.query(
+        `SELECT * FROM reaction_components
+         WHERE project_id = $1 AND reaction_id = $2
+         ORDER BY position`,
+        [projectId, reactionId]
+      )
+    ]);
+    if (!evidenceResult.rowCount) throw new Error("Evidence record not found");
+
+    const revision = describeReactionRevision(
+      previous,
+      componentResult.rows,
+      reactionInput,
+      evidenceResult.rows[0].title
+    );
+    if (!revision.descriptions.length) {
+      throw new Error("No changes were made to this Reaction.");
+    }
+
+    await insertReactionRecord(client, {
+      project,
+      reactionId: revisedReactionId,
+      reactionInput,
+      encoding,
+      recordedAt,
+      supersedesReactionId: reactionId,
+      revisionNumber: Number(previous.revision_number || 1) + 1
+    });
+
+    await insertAuditEvent(client, projectId, {
+      id: makeId("EVT"),
+      cycle: project.cycle,
+      timestamp: recordedAt,
+      type: "reaction-revised",
+      title: "Reaction record edited",
+      detail: `${reactionInput.title} was edited. ${revision.descriptions.join("; ")}.`,
+      entityType: "reaction",
+      entityId: revisedReactionId,
+      actorType: "researcher",
+      payload: {
+        previousReactionId: reactionId,
+        reactionId: revisedReactionId,
+        revisionNumber: Number(previous.revision_number || 1) + 1,
+        changes: revision.changes,
+        structureStatus: encoding?.status || "unvalidated",
+        encodingProfile: encoding?.encodingProfile || null,
+        toolkitVersion: encoding?.toolkitVersion || null
+      }
+    });
+    await client.query("UPDATE projects SET updated_at = NOW() WHERE id = $1", [projectId]);
+  });
+  return loadState(projectId);
+}
+
+export async function appendReactionEncodings(projectId, reactionEncodings) {
+  if (!reactionEncodings.length) return loadState(projectId);
+  await withTransaction(async (client) => {
+    const projectResult = await client.query(
+      "SELECT * FROM projects WHERE id = $1 FOR UPDATE",
+      [projectId]
+    );
+    if (!projectResult.rowCount) throw new Error("Research project not found");
+    const project = projectResult.rows[0];
+    if (project.id === PUBLIC_PROJECT_ID) {
+      throw new Error("The public simulation sandbox is read-only. Create a private project to encode reaction data.");
+    }
+    if (project.status !== "active") {
+      throw new Error("Archived projects are read-only. Restore the project before encoding reaction data.");
+    }
+
+    let insertedCount = 0;
+    for (const item of reactionEncodings) {
+      const reactionResult = await client.query(
+        "SELECT id FROM reaction_records WHERE project_id = $1 AND id = $2",
+        [projectId, item.reactionId]
+      );
+      if (!reactionResult.rowCount) throw new Error("Reaction record not found");
+      const componentResult = await client.query(
+        `SELECT id, position FROM reaction_components
+         WHERE project_id = $1 AND reaction_id = $2
+         ORDER BY position`,
+        [projectId, item.reactionId]
+      );
+      insertedCount += await insertReactionEncoding(
+        client,
+        projectId,
+        item.reactionId,
+        new Map(componentResult.rows.map((row) => [row.position, row.id])),
+        item.encoding,
+        new Date()
+      );
+    }
+
+    if (insertedCount) {
+      await insertAuditEvent(client, projectId, {
+        id: makeId("EVT"),
+        cycle: project.cycle,
+        timestamp: new Date(),
+        type: "chemistry-encoding-completed",
+        title: "Reaction structures encoded with RDKit",
+        detail: `${insertedCount} existing reaction record${insertedCount === 1 ? " was" : "s were"} encoded without changing the original SMILES values.`,
+        entityType: "chemistry-encoding",
+        entityId: projectId,
+        actorType: "system",
+        payload: { reactionCount: insertedCount }
+      });
+    }
   });
   return loadState(projectId);
 }

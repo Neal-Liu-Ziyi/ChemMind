@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   ContractValidationError,
+  validateEvidenceDeletionInput,
   validateEvidenceInput,
   validateHypothesisEvidenceLinkInput,
   validateHypothesisInput,
@@ -9,8 +10,10 @@ import {
   validateLiteratureEvidenceInput,
   validateLiteratureMetadata,
   validateLandscapeClaimInput,
+  validateLandscapeClaimRevisionInput,
   validateOpportunityInput,
   validateOpportunityPromotionInput,
+  validateOpportunityRevisionInput,
   validateOpportunityStatusInput,
   validateKnowledgeReturnInput,
   validateProjectDeletionInput,
@@ -82,6 +85,11 @@ test("evidence cannot become available before it was observed", () => {
     }),
     ContractValidationError
   );
+});
+
+test("evidence deletion requires explicit confirmation", () => {
+  assert.deepEqual(validateEvidenceDeletionInput({ confirmed: true }), { confirmed: true });
+  assert.throws(() => validateEvidenceDeletionInput({ confirmed: false }), ContractValidationError);
 });
 
 test("project deletion requires an explicit project name", () => {
@@ -245,6 +253,21 @@ test("landscape claims require traceable supporting or opposing Evidence", () =>
     }),
     ContractValidationError
   );
+  const revision = validateLandscapeClaimRevisionInput({
+    claimType: "gap",
+    title: "Corrected transferability gap",
+    statement: "The Evidence remains bounded to one substrate family.",
+    changeReason: "Clarified the scope without changing the Evidence relationship."
+  });
+  assert.equal(revision.changeReason, "Clarified the scope without changing the Evidence relationship.");
+  assert.throws(
+    () => validateLandscapeClaimRevisionInput({
+      claimType: "gap",
+      title: "Missing reason",
+      statement: "The content changed."
+    }),
+    ContractValidationError
+  );
 });
 
 test("opportunity contracts preserve review status and promotion confirmation", () => {
@@ -255,6 +278,13 @@ test("opportunity contracts preserve review status and promotion confirmation", 
     rationale: "A matched comparison would close the Landscape gap."
   });
   assert.equal(opportunity.sourceClaimId, "LCL-1");
+  const revision = validateOpportunityRevisionInput({
+    title: "Test transferability across two substrate classes",
+    researchQuestion: "Does the reported trend persist across two controlled classes?",
+    rationale: "The corrected design creates a matched comparison.",
+    changeReason: "Expanded the comparison boundary before review."
+  });
+  assert.equal(revision.changeReason, "Expanded the comparison boundary before review.");
   assert.equal(validateOpportunityStatusInput({ status: "prioritized" }).status, "prioritized");
   assert.throws(
     () => validateOpportunityStatusInput({ status: "promote-now" }),

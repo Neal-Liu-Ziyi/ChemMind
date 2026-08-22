@@ -309,7 +309,7 @@
               <strong id="projectNoticeTitle">Public Simulation Sandbox</strong>
               <p id="sandboxWarning">This data validates the research loop and does not represent a real chemical finding.</p>
             </div>
-            <span class="immutable-label">Append-only evidence | Never overwritten</span>
+            <span class="immutable-label">Traceable evidence | Never overwritten</span>
           </div>
 
           <div class="overview-grid">
@@ -337,6 +337,7 @@
                 <div><span><i class="capability-dot online"></i>REST API</span><strong id="apiCapability">Checking</strong></div>
                 <div><span><i class="capability-dot online"></i>Decision Engine</span><strong id="engineCapability">Local rule engine</strong></div>
                 <div><span><i class="capability-dot online"></i>Research State</span><strong id="storageCapability">PostgreSQL</strong></div>
+                <div><span><i class="capability-dot online"></i>Chemistry Encoding</span><strong id="chemistryCapability">Checking</strong></div>
                 <div><span><i class="capability-dot offline"></i>AI Agent</span><strong id="agentCapability">Not configured</strong></div>
               </div>
             </article>
@@ -490,9 +491,10 @@
             <div>
               <p class="eyebrow">Structured experimental data</p>
               <h2>Reaction Dataset</h2>
-              <p>Store reaction components, conditions, outcomes, and source evidence as append-only records ready for later chemistry validation and modeling.</p>
+              <p>Store traceable reaction records and derive deterministic RDKit structure encodings without changing the original experimental input.</p>
             </div>
             <div class="reaction-heading-actions">
+              <button id="encodeReactionsButton" class="secondary-button" type="button">Encode Existing</button>
               <button id="exportReactionsButton" class="secondary-button" type="button">Export CSV</button>
               <button id="addReactionButton" class="primary-button" type="button">New Reaction</button>
             </div>
@@ -502,7 +504,7 @@
             <span><small>Total records</small><strong id="reactionTotal">0</strong></span>
             <span><small>Successful</small><strong id="reactionSuccess">0</strong></span>
             <span><small>Failed</small><strong id="reactionFailure">0</strong></span>
-            <span><small>Unvalidated structures</small><strong id="reactionUnvalidated">0</strong></span>
+            <span><small>Chemistry ready</small><strong id="reactionValidated">0</strong></span>
           </div>
           <div id="reactionList" class="reaction-list"></div>
         </section>
@@ -668,8 +670,9 @@
       <form id="landscapeClaimForm">
         <button class="dialog-close" type="button" data-close-dialog="landscapeClaimDialog" aria-label="Close">x</button>
         <p class="eyebrow">Program research map</p>
-        <h2>Add Landscape Claim</h2>
-        <p class="dialog-description">Every claim must identify supporting or opposing Evidence already recorded in this Program.</p>
+        <h2 id="landscapeClaimDialogTitle">Add Landscape Claim</h2>
+        <p id="landscapeClaimDialogDescription" class="dialog-description">Every claim must identify supporting or opposing Evidence already recorded in this Program.</p>
+        <input id="landscapeClaimId" type="hidden" />
         <div class="form-grid">
           <label class="field-label">
             Claim Type
@@ -682,7 +685,7 @@
               <option value="constraint">Constraint</option>
             </select>
           </label>
-          <label class="field-label">
+          <label id="landscapeEvidenceRelationshipField" class="field-label">
             Evidence Relationship
             <select id="landscapeEvidenceRelationship" required>
               <option value="supporting">Supporting</option>
@@ -697,18 +700,22 @@
             Claim Statement
             <textarea id="landscapeClaimStatement" rows="4" maxlength="8000" required></textarea>
           </label>
-          <label class="field-label form-span-2">
+          <label id="landscapeEvidenceField" class="field-label form-span-2">
             Primary Evidence
             <select id="landscapeEvidenceId" required></select>
           </label>
-          <label class="field-label form-span-2">
+          <label id="landscapeEvidenceRationaleField" class="field-label form-span-2">
             Evidence Rationale
             <textarea id="landscapeEvidenceRationale" rows="3" maxlength="2000" required placeholder="Explain why this Evidence supports or opposes the claim."></textarea>
+          </label>
+          <label id="landscapeClaimChangeReasonField" class="field-label form-span-2" hidden>
+            Reason for This Change
+            <textarea id="landscapeClaimChangeReason" rows="3" maxlength="2000" placeholder="Explain why the Claim needs to be corrected or clarified."></textarea>
           </label>
         </div>
         <div class="dialog-actions">
           <button class="ghost-button" type="button" data-close-dialog="landscapeClaimDialog">Cancel</button>
-          <button class="primary-button" type="submit">Append Claim</button>
+          <button id="saveLandscapeClaimButton" class="primary-button" type="submit">Append Claim</button>
         </div>
       </form>
     </dialog>
@@ -717,24 +724,29 @@
       <form id="opportunityForm">
         <button class="dialog-close" type="button" data-close-dialog="opportunityDialog" aria-label="Close">x</button>
         <p class="eyebrow">Gap to research option</p>
-        <h2>Create Opportunity</h2>
+        <h2 id="opportunityDialogTitle">Create Opportunity</h2>
         <p id="opportunitySourceClaim" class="dialog-description"></p>
         <input id="opportunitySourceClaimId" type="hidden" />
+        <input id="opportunityId" type="hidden" />
         <label class="field-label">
           Opportunity Title
-          <input id="opportunityTitle" type="text" maxlength="240" required />
+          <input id="opportunityTitle" type="text" maxlength="240" required placeholder="Name the research option, not the source gap" />
         </label>
         <label class="field-label">
           Research Question
-          <textarea id="opportunityResearchQuestion" rows="4" maxlength="8000" required></textarea>
+          <textarea id="opportunityResearchQuestion" rows="4" maxlength="8000" required placeholder="State the specific question this Opportunity should answer."></textarea>
         </label>
         <label class="field-label">
           Why This Is Worth Reviewing
-          <textarea id="opportunityRationale" rows="3" maxlength="8000" required></textarea>
+          <textarea id="opportunityRationale" rows="3" maxlength="8000" required placeholder="Explain the expected research value and why this should enter review."></textarea>
+        </label>
+        <label id="opportunityChangeReasonField" class="field-label" hidden>
+          Reason for This Change
+          <textarea id="opportunityChangeReason" rows="3" maxlength="2000" placeholder="Explain why the Opportunity needs to be corrected or clarified."></textarea>
         </label>
         <div class="dialog-actions">
           <button class="ghost-button" type="button" data-close-dialog="opportunityDialog">Cancel</button>
-          <button class="primary-button" type="submit">Add Draft Opportunity</button>
+          <button id="saveOpportunityButton" class="primary-button" type="submit">Add Draft Opportunity</button>
         </div>
       </form>
     </dialog>
@@ -987,9 +999,9 @@
     <dialog id="evidenceDialog" class="result-dialog form-dialog">
       <form id="evidenceForm">
         <button class="dialog-close" type="button" data-close-dialog="evidenceDialog" aria-label="Close">x</button>
-        <p class="eyebrow">Append-only research record</p>
+        <p class="eyebrow">Traceable research record</p>
         <h2>Add Evidence</h2>
-        <p class="dialog-description">This record cannot be edited or deleted after submission.</p>
+        <p class="dialog-description">Submitted records cannot be edited. Unused accidental records can be deleted with researcher confirmation; referenced records remain protected.</p>
 
         <div class="form-grid">
           <label class="field-label">
@@ -1058,6 +1070,25 @@
       </form>
     </dialog>
 
+    <dialog id="deleteEvidenceDialog" class="result-dialog delete-project-dialog">
+      <form id="deleteEvidenceForm">
+        <button class="dialog-close" type="button" data-close-dialog="deleteEvidenceDialog" aria-label="Close">x</button>
+        <p class="eyebrow destructive-eyebrow">Permanent deletion</p>
+        <h2>Delete Unused Evidence</h2>
+        <p class="dialog-description">This Evidence has no downstream references. Confirming permanently removes the record and keeps a deletion event in the Audit Log.</p>
+        <div class="delete-project-warning">
+          <strong id="deleteEvidenceTitle"></strong>
+          <p id="deleteEvidenceSource"></p>
+          <p id="deleteEvidenceSourceEffect"></p>
+        </div>
+        <input id="deleteEvidenceId" type="hidden" />
+        <div class="dialog-actions">
+          <button class="ghost-button" type="button" data-close-dialog="deleteEvidenceDialog">Cancel</button>
+          <button id="confirmDeleteEvidenceButton" class="destructive-button" type="submit">Confirm Delete</button>
+        </div>
+      </form>
+    </dialog>
+
     <dialog id="hypothesisDialog" class="result-dialog form-dialog">
       <form id="hypothesisForm">
         <button class="dialog-close" type="button" data-close-dialog="hypothesisDialog" aria-label="Close">x</button>
@@ -1113,6 +1144,7 @@
           <label class="field-label form-span-2">
             Evidence Record
             <select id="hypothesisEvidenceId" required></select>
+            <small id="hypothesisEvidenceStatus" class="field-help"></small>
           </label>
           <label class="field-label form-span-2">
             Relationship
@@ -1129,7 +1161,7 @@
 
         <div class="dialog-actions">
           <button class="ghost-button" type="button" data-close-dialog="hypothesisEvidenceDialog">Cancel</button>
-          <button class="primary-button" type="submit">Append Relationship</button>
+          <button id="appendHypothesisEvidenceButton" class="primary-button" type="submit">Append Relationship</button>
         </div>
       </form>
     </dialog>
@@ -1149,10 +1181,11 @@
 
     <dialog id="reactionDialog" class="result-dialog form-dialog reaction-dialog">
       <form id="reactionForm">
+        <input id="reactionId" type="hidden" />
         <button class="dialog-close" type="button" data-close-dialog="reactionDialog" aria-label="Close">x</button>
-        <p class="eyebrow">Append-only structured record</p>
-        <h2>Record Reaction</h2>
-        <p class="dialog-description">SMILES values are stored for later chemistry validation. This version does not check molecular validity.</p>
+        <p id="reactionDialogEyebrow" class="eyebrow">Traceable structured record</p>
+        <h2 id="reactionDialogTitle">Record Reaction</h2>
+        <p id="reactionDialogDescription" class="dialog-description">RDKit validates structures and derives canonical encodings for later modeling.</p>
 
         <div class="form-grid">
           <label class="field-label form-span-2">

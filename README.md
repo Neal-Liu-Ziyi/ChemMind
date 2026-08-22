@@ -19,11 +19,19 @@ Start or restart the complete local workbench from the repository root:
 ./start-auto-r.sh
 ```
 
-The compatibility wrapper calls `scripts/start-local.sh`, starts PostgreSQL 16 through Docker Compose, safely stops only a previously confirmed Auto R process, runs database migrations, and starts the API and web workbench on the same local server.
+The script starts PostgreSQL 16 through Docker Compose, safely restarts only a previously confirmed Auto R process, runs database migrations, and starts the API and web workbench on the same local server.
 
 After startup, open `http://localhost:4173/#overview`.
 
 The browser and API use port `4173`. PostgreSQL listens only on `127.0.0.1:54329`.
+Stop the complete local workbench with:
+
+```bash
+./stop-auto-r.sh
+```
+
+This stops every confirmed Auto R web/API process from this workspace and the PostgreSQL container without deleting the PostgreSQL data volume or uploaded research files. The next `./start-auto-r.sh` resumes the same local data.
+
 You can run `npm start` only when PostgreSQL is already available. Run automated tests with:
 
 ```bash
@@ -80,7 +88,7 @@ Open `Literature` inside an active private Project. The list contains every PDF 
 6. `Remove from Project` removes only that Project link and is blocked when the Project already has Evidence from the source.
 7. `Active` and `Archived` are Program-wide source states. An archived PDF remains searchable and openable, but cannot create new Evidence until it is restored.
 
-The original PDF remains the source of truth. Page text and coordinates are derived records, while confirmed source spans and Evidence entries are append-only. Permanent PDF deletion requires zero Project links, zero Evidence references, and exact-title confirmation. Deleting a Project removes its link and Project-owned Evidence but never deletes a Program PDF still used elsewhere. The public simulation sandbox, archived Projects, and archived Programs remain read-only mutation boundaries.
+The original PDF remains the source of truth. Page text and coordinates are derived records, while confirmed source spans and Evidence content remain immutable. An accidental Evidence record can be permanently deleted only while it has zero downstream references and the researcher explicitly confirms the deletion; the Audit Log retains the event and the Program PDF remains unchanged. Permanent PDF deletion requires zero Project links, zero Evidence references, and exact-title confirmation. Deleting a Project removes its link and Project-owned Evidence but never deletes a Program PDF still used elsewhere. The public simulation sandbox, archived Projects, and archived Programs remain read-only mutation boundaries.
 
 Literature V1 uses lexical PostgreSQL search only. It has no OCR, embeddings, semantic search, RAG, GraphRAG, Agentic RAG, or language-model summarization. Scanned PDFs are preserved but marked `OCR Required`; complex tables, schemes, and molecular structure images are not interpreted reliably. If the original PDF is ever missing while extracted pages remain in PostgreSQL, the UI labels the source as missing: search results are retained for recovery, but Open Page and new Evidence are blocked until the PDF is restored or the stale unreferenced record is deleted and re-uploaded.
 
@@ -97,6 +105,10 @@ Draft -> Under Review -> Prioritized -> Project Created
 
 `Create Project` is available only after prioritization. The researcher must define the objective, constraints, success criteria, safety boundaries, stop conditions, and confirm the exact Opportunity title. PostgreSQL then creates the Project and preserves an immutable snapshot of the Opportunity, source gap, Evidence references, and approved Project boundary. No model writes Landscape claims, assigns priority, or creates Projects automatically.
 
+Claims can be corrected through versioned edits. If a Claim already has an Opportunity, its type is fixed and permanent deletion is replaced by retirement; the Opportunity continues to show the source-gap snapshot captured at creation. Draft and Under Review Opportunities can be edited, with Under Review edits returning to Draft. Only unused Claims and dependency-free Draft Opportunities expose permanent deletion. Current cards show the latest content, while field-level changes and confirmed deletions appear as `PROGRAM` records in Research Replay.
+
+Evidence choices use page, summary, and a short Evidence identifier, for example `Page 4 | residual water increased yield | EVD bcbe8f2e`, so records from the same paper and page remain distinguishable without scanning repeated paper titles.
+
 Projects whose Evidence grounds a Program Landscape claim cannot be permanently deleted, and Projects created from an Opportunity retain their origin provenance. Archive remains available as the safe lifecycle action.
 
 ## Project Connections V1
@@ -111,16 +123,20 @@ Open `Connections` inside an active private Project to preserve continuity acros
 
 The Connections workspace does not merge Projects or automatically inherit all records. Selection and Program-level interpretation remain researcher decisions.
 
-## Reaction Dataset V1
+## Reaction Dataset And Chemistry Encoding V1
 
 Open `Reaction Dataset` inside an active private project to append structured reaction records. Each record must reference an existing Evidence Ledger entry from the same project, so a row used for later modeling retains its scientific source.
+
+Use `Edit` on a Reaction card to correct accidental input. The Dataset and CSV show only the corrected current record, while Research Replay records which fields changed; the database retains the superseded source internally for reproducibility.
 
 - Components are stored by role: reactant, product, reagent, catalyst, ligand, base, additive, or solvent.
 - At least one reactant and one product are required, and both require a SMILES value.
 - Conditions and outcomes include temperature, duration, yield, selectivity, and success, failure, inconclusive, or unknown status.
 - Reaction records and their components are append-only and retain separate observation and system-availability timestamps.
-- `Export CSV` creates one modeling-oriented row per reaction, including reaction SMILES and the source Evidence ID.
-- SMILES values are currently labeled `unvalidated`. RDKit standardization, descriptors, fingerprints, safety checks, and ML training are not implemented yet.
+- New reactions are parsed locally with RDKit. The original SMILES remains immutable; canonical SMILES, selected molecular descriptors, a Morgan radius-2 2048-bit fingerprint, validation status, encoding profile, and exact RDKit version are stored as separate append-only derived records.
+- `Encode Existing` applies the same deterministic profile to older unvalidated Reaction records. An invalid SMILES is retained with an explicit error and never receives a canonical reaction representation.
+- `Export CSV` creates one modeling-oriented row per reaction with raw and canonical reaction SMILES, source Evidence, encoding provenance, descriptors, and fingerprints.
+- V1 preserves charge, isotope, stereochemistry, and multi-fragment structures. It does not silently remove salts, neutralize charges, normalize tautomers, infer missing structures, atom-map reactions, run safety checks, or train an ML model.
 
 Experiment results from the existing candidate workflow currently append Evidence and update hypotheses. They do not automatically create a Reaction Dataset row; the structured reaction is recorded separately and linked to that Evidence. Automating that handoff belongs to a later experiment-execution milestone.
 
@@ -130,7 +146,7 @@ Experiment results from the existing candidate workflow currently append Evidenc
 - `apps/api`: Node.js REST API, PostgreSQL migrations, services, and repositories.
 - `apps/agent`: planned model and tool orchestration boundary. No AI agent is connected yet.
 - `packages/research-core`: deterministic evidence, hypothesis, candidate, Opportunity transition, origin-snapshot, and research-cycle logic.
-- `packages/chemistry`: reserved for chemistry validation, structure encoding, and safety capabilities.
+- `packages/chemistry`: deterministic RDKit parsing, canonical structure encoding, descriptors, and fingerprints. Safety rules remain planned.
 - `packages/contracts`: shared project, evidence, hypothesis, reaction, and literature validation contracts.
 - `data/fixtures`: version-controlled simulated public seed data.
 - `runtime`: ignored uploads, logs, and generated outputs. Database data lives in a local Docker volume.
@@ -143,8 +159,8 @@ See `docs/architecture.md` for ownership boundaries and the current request flow
 ## Current Boundaries
 
 - Reaction names, conditions, and results in the sandbox are simulated and do not constitute real chemical findings.
-- PostgreSQL now stores private projects, lifecycle status, append-only evidence, versioned hypotheses, structured reaction records, Program literature, Landscape claims, Opportunity review history, immutable promotion snapshots, Project relationships, inherited record references, approved knowledge returns, provenance timestamps, and audit events.
-- The current version does not call external models, literature services, chemistry tools, or laboratory instruments.
+- PostgreSQL now stores private projects, lifecycle status, immutable Evidence content with guarded zero-reference mistake deletion, versioned hypotheses, structured reaction records, Program literature, Landscape claims, Opportunity review history, immutable promotion snapshots, Project relationships, inherited record references, approved knowledge returns, provenance timestamps, and audit events.
+- The current version uses a local deterministic RDKit WebAssembly toolkit. It does not call external models, literature services, predictive models, or laboratory instruments.
 - Unpublished data belongs in a private project, not in the public simulation sandbox.
 - Cross-project inheritance is explicit and reference-only; the platform does not merge Project ledgers or silently propagate later source changes. Hypothesis inheritance is pinned to the selected version.
 - The candidate generator is deterministic and requires at least two non-retired hypotheses; it is not an AI agent.
@@ -166,7 +182,7 @@ apps/
   agent/                Planned AI agent orchestration
 packages/
   research-core/        Closed-loop research domain logic
-  chemistry/            Planned validation and molecular feature generation
+  chemistry/            RDKit validation and molecular feature generation
   contracts/            Shared input contracts and validation
 data/fixtures/          Public simulated seed data
 runtime/                Ignored uploads, logs, and outputs
