@@ -3,7 +3,7 @@
 This document is the living implementation order for Auto R. Update it in the same commit as every milestone that changes a module status, dependency, or capability boundary.
 
 **Last updated:** 2026-08-22
-**Current milestone:** Chemistry Encoding V1 complete
+**Current milestone:** Chemistry Encoding V1 complete; Modeling Dataset V1 is the next planned milestone
 **Next delivery gate:** Modeling Dataset V1 creates immutable, leakage-aware feature and target snapshots from validated reactions with reproducible information cutoffs.
 **Current capability boundary:** Local deterministic RDKit encoding is connected. No external model, semantic retrieval, OCR, predictive model, safety engine, reaction atom mapper, or laboratory adapter is connected.
 
@@ -20,7 +20,7 @@ This document is the living implementation order for Auto R. Update it in the sa
 
 | Order | Module | Status | Delivered or required outcome | Primary ownership |
 | --- | --- | --- | --- | --- |
-| 01 | Monorepo and local runtime | Complete | `apps`, `packages`, `runtime`, scripts, local Node server, and protected Git boundaries. | Repository root, `scripts` |
+| 01 | Monorepo and local runtime | Complete | `apps`, `packages`, `runtime`, one root startup command, one safe shutdown command, local Node server, and protected Git boundaries. | Repository root |
 | 02 | PostgreSQL and project lifecycle | Complete | Durable projects, public sandbox protection, archive, restore, explicit deletion, and migrations. | `apps/api`, `apps/web` |
 | 03 | Evidence Ledger V1 | Complete | Immutable evidence content, source metadata, evidence basis, temporal provenance, audit replay, and guarded deletion of zero-reference accidental records. | `apps/api`, `packages/contracts`, `apps/web` |
 | 04 | Hypothesis Management V1 | Complete | Competing hypotheses, immutable versions, evidence links, retirement, and candidate-generation gate. | `apps/api`, `packages/research-core`, `apps/web` |
@@ -104,7 +104,20 @@ The numbered engineering modules above map to nine product stages. A later stage
 
 **Goal:** create reproducible chemistry training data and measurable non-agentic baselines.
 
-**Completion gate:** immutable dataset snapshots retain source Evidence and temporal cutoffs; train/test construction prevents leakage; baseline models record features, labels, parameters, metrics, and model versions; model rankings remain researcher-reviewed recommendations rather than autonomous experiment orders.
+**Next implementation slice: Modeling Dataset V1**
+
+1. Define a versioned snapshot contract for reaction revision, source Evidence, RDKit encoding profile, conditions, features, target, eligibility decision, and information cutoff.
+2. Build immutable snapshots only from the reaction revisions and encodings available at the selected cutoff; invalid or incomplete chemistry remains visible as an exclusion with a reason.
+3. Provide yield and categorical outcome as explicit target choices rather than silently selecting a label.
+4. Record temporal and grouped train/test partition metadata so the same reaction record or grouped chemistry identity cannot leak across partitions.
+5. Add a researcher-reviewed UI to preview included and excluded rows, create a snapshot, inspect its provenance, and export the exact frozen dataset.
+6. Verify snapshot immutability, deterministic regeneration, temporal eligibility, exclusion reasons, split disjointness, restart persistence, and CSV parity.
+
+**V1 boundary:** this slice prepares auditable training data but does not train a model, rank experiments, or recommend laboratory work. Baseline ML begins only after the snapshot gate passes with enough real, validated reaction records for a meaningful evaluation.
+
+**Modeling Dataset V1 completion gate:** immutable dataset snapshots retain source Evidence, exact reaction revisions, encoding provenance, explicit eligibility decisions, and temporal cutoffs; deterministic train/test construction prevents record and grouped-chemistry leakage.
+
+**Baseline ML V1 completion gate:** baseline models record their dataset snapshot, features, labels, parameters, metrics, and model versions; model rankings remain researcher-reviewed recommendations rather than autonomous experiment orders.
 
 ### Stage 7: Experiment Feedback Loop V1
 
@@ -214,6 +227,7 @@ Program-shared sources must precede Landscape and cross-project knowledge flow s
 
 | Date | Change |
 | --- | --- |
+| 2026-08-22 | Consolidated local startup into root `start-auto-r.sh`, added `stop-auto-r.sh` to close every confirmed workspace service and stop PostgreSQL without deleting data, and defined the next Modeling Dataset V1 implementation slice and its non-ML boundary. |
 | 2026-08-22 | Added versioned Claim and Opportunity correction, creation-time source-Claim snapshots, Draft reset after Under Review edits, guarded unused-Claim and Draft-Opportunity deletion, referenced-Claim retirement, field-level Program entries in Research Replay, and concise page-summary-short-ID Evidence labels. |
 | 2026-08-22 | Added guarded deletion for unused accidental Evidence with complete downstream-reference counts, transactional rechecking, one-step researcher confirmation, Literature-span cleanup without PDF deletion, and retained Audit history. Referenced Evidence remains immutable and protected. |
 | 2026-08-22 | Completed Chemistry Encoding V1 with local RDKit parsing, append-only canonical structures, explicit invalid results, molecular descriptors, Morgan fingerprints, toolkit-version provenance, automatic and batch encoding flows, enriched CSV export, PostgreSQL immutability coverage, and responsive browser verification. Modeling Dataset V1 is next. |
