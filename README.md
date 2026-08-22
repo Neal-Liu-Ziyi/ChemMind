@@ -99,6 +99,18 @@ Draft -> Under Review -> Prioritized -> Project Created
 
 Projects whose Evidence grounds a Program Landscape claim cannot be permanently deleted, and Projects created from an Opportunity retain their origin provenance. Archive remains available as the safe lifecycle action.
 
+## Project Connections V1
+
+Open `Connections` inside an active private Project to preserve continuity across related work in the same Chemistry Program.
+
+- Relationships can be parent, child, follow-up, or parallel. Only active private Projects in the same Program can be connected.
+- A researcher may select Evidence, a fixed Hypothesis version, or a Reaction record from the related Project. The target Project stores an immutable reference and rationale; the source record is not copied or rewritten.
+- Ending a relationship removes its active status but preserves the relationship history and every inherited reference.
+- Observed non-literature Evidence can be returned to the Program after explicit researcher confirmation. A return may also retire a resolved Landscape claim or close an eligible Opportunity.
+- Active relationships, inherited provenance, and approved knowledge returns protect dependent Projects from permanent deletion.
+
+The Connections workspace does not merge Projects or automatically inherit all records. Selection and Program-level interpretation remain researcher decisions.
+
 ## Reaction Dataset V1
 
 Open `Reaction Dataset` inside an active private project to append structured reaction records. Each record must reference an existing Evidence Ledger entry from the same project, so a row used for later modeling retains its scientific source.
@@ -131,10 +143,10 @@ See `docs/architecture.md` for ownership boundaries and the current request flow
 ## Current Boundaries
 
 - Reaction names, conditions, and results in the sandbox are simulated and do not constitute real chemical findings.
-- PostgreSQL now stores private projects, lifecycle status, append-only evidence, versioned hypotheses, structured reaction records, Program literature, Landscape claims, Opportunity review history, immutable promotion snapshots, provenance timestamps, and audit events.
+- PostgreSQL now stores private projects, lifecycle status, append-only evidence, versioned hypotheses, structured reaction records, Program literature, Landscape claims, Opportunity review history, immutable promotion snapshots, Project relationships, inherited record references, approved knowledge returns, provenance timestamps, and audit events.
 - The current version does not call external models, literature services, chemistry tools, or laboratory instruments.
 - Unpublished data belongs in a private project, not in the public simulation sandbox.
-- The current implementation shares source identity across Projects but does not yet inherit hypotheses, datasets, or conclusions between Projects. Cross-project knowledge return belongs to a later roadmap stage.
+- Cross-project inheritance is explicit and reference-only; the platform does not merge Project ledgers or silently propagate later source changes. Hypothesis inheritance is pinned to the selected version.
 - The candidate generator is deterministic and requires at least two non-retired hypotheses; it is not an AI agent.
 
 ## Paper Evaluation Mapping

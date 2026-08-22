@@ -448,6 +448,77 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(promotion.project.programId, created.project.programId);
   assert.equal(promotion.landscape.opportunities[0].status, "promoted-to-project");
   assert.equal(promotion.landscape.opportunities[0].promotedProjectId, promotion.project.id);
+  const connectedProjects = await repository.createProjectRelation(promotion.project.id, {
+    relatedProjectId: created.project.id,
+    relationshipType: "follow-up",
+    inheritedRecords: [
+      { recordType: "evidence", recordId: evidenceId },
+      { recordType: "hypothesis", recordId: firstHypothesisId, sourceVersion: 2 },
+      { recordType: "reaction", recordId: reactionId }
+    ],
+    inheritanceRationale: "Continue from the selected source Evidence, hypothesis version, and Reaction Dataset record."
+  });
+  assert.equal(connectedProjects.metrics.activeRelations, 1);
+  assert.equal(connectedProjects.inheritedRecords.length, 3);
+  assert.equal(
+    connectedProjects.inheritedRecords.find((item) => item.recordType === "hypothesis").sourceVersion,
+    2
+  );
+  assert.equal(connectedProjects.relations[0].direction, "follows");
+  const sourceConnections = await repository.getProjectConnections(created.project.id);
+  assert.equal(sourceConnections.relations[0].direction, "continued-by");
+  await assert.rejects(
+    repository.createProjectRelation(created.project.id, {
+      relatedProjectId: promotion.project.id,
+      relationshipType: "follow-up",
+      inheritedRecords: [],
+      inheritanceRationale: ""
+    }),
+    /already have an active relationship/
+  );
+
+  const resultEvidenceState = await repository.appendEvidence(promotion.project.id, {
+    type: "success",
+    title: "Matched transfer experiment",
+    summary: "The approved experiment supplies the comparison that the Program gap required.",
+    sourceType: "experiment",
+    sourceTitle: "Integration test experiment",
+    sourceLocator: "experiment:matched-transfer",
+    evidenceBasis: "observed",
+    provenance: { approved: true },
+    confidence: 0.9,
+    observedAt: "2026-08-21T01:00:00.000Z",
+    availableToSystemAt: "2026-08-21T01:05:00.000Z"
+  });
+  const resultEvidenceId = resultEvidenceState.evidence.find(
+    (item) => item.title === "Matched transfer experiment"
+  ).id;
+  const returnedKnowledge = await repository.createProgramKnowledgeReturn(
+    promotion.project.id,
+    {
+      evidenceId: resultEvidenceId,
+      targetType: "landscape-claim",
+      targetId: gapId,
+      action: "retire-claim",
+      title: "Transferability gap resolved",
+      summary: "The researcher-approved matched experiment resolves the selected gap.",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(returnedKnowledge.knowledgeReturns.length, 1);
+  assert.equal(returnedKnowledge.knowledgeReturns[0].evidenceId, resultEvidenceId);
+  assert.equal(
+    (await repository.getProgramLandscape(created.project.programId)).claims
+      .find((claim) => claim.id === gapId).status,
+    "retired"
+  );
+  const endedConnections = await repository.endProjectRelation(
+    promotion.project.id,
+    connectedProjects.relations[0].id,
+    { reason: "The planned follow-up relationship is complete." }
+  );
+  assert.equal(endedConnections.metrics.activeRelations, 0);
+  assert.equal(endedConnections.inheritedRecords.length, 3);
   await repository.archiveProject(sharingProject.project.id);
   await assert.rejects(
     repository.deleteProject(sharingProject.project.id, sharingProject.project.name),
@@ -480,6 +551,15 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(routeLandscape.statusCode, 200);
   assert.equal(routeLandscape.body.claims[0].id, gapId);
   assert.equal(routeLandscape.body.opportunities[0].id, opportunityId);
+  const routeConnections = await callApiRoute(
+    handleApiRequest,
+    "GET",
+    `/api/projects/${promotion.project.id}/connections`
+  );
+  assert.equal(routeConnections.statusCode, 200);
+  assert.equal(routeConnections.body.relations[0].status, "ended");
+  assert.equal(routeConnections.body.inheritedRecords.length, 3);
+  assert.equal(routeConnections.body.knowledgeReturns.length, 1);
   const routeCollection = await callApiRoute(
     handleApiRequest,
     "GET",
@@ -683,7 +763,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   );
   await assert.rejects(
     repository.deleteProject(created.project.id, "Wrong project name"),
-    /does not match/
+    /inherited record references preserve its provenance/
   );
   const restored = await repository.restoreProject(created.project.id);
   assert.equal(restored.project.status, "active");
@@ -785,20 +865,23 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const landscape = await researchService.getResearchProgramLandscape(
       process.env.TEST_PROGRAM_ID
     );
-    await repository.archiveProject(process.env.TEST_PROJECT_ID);
-    const deletion = await researchService.permanentlyDeleteResearchProject(
-      process.env.TEST_PROJECT_ID,
-      { confirmationName: process.env.TEST_PROJECT_NAME }
+    const connections = await repository.getProjectConnections(
+      process.env.TEST_CONNECTED_PROJECT_ID
     );
-    const sharedDocumentsAfterDeletion = await literatureService.getProjectLiterature(
+    await repository.archiveProject(process.env.TEST_PROJECT_ID);
+    let deletionBlockedByInheritance = false;
+    try {
+      await researchService.permanentlyDeleteResearchProject(
+        process.env.TEST_PROJECT_ID,
+        { confirmationName: process.env.TEST_PROJECT_NAME }
+      );
+    } catch (error) {
+      deletionBlockedByInheritance = error.message.includes("inherited record references");
+    }
+    await repository.restoreProject(process.env.TEST_PROJECT_ID);
+    const sharedDocumentsAfterRestart = await literatureService.getProjectLiterature(
       process.env.TEST_SHARED_PROJECT_ID
     );
-    let deletedStateUnavailable = false;
-    try {
-      await repository.loadState(process.env.TEST_PROJECT_ID);
-    } catch (error) {
-      deletedStateUnavailable = error.message === "Research project not found";
-    }
     console.log(JSON.stringify({
       projectId: state.project.id,
       evidenceTitle: state.evidence[0].title,
@@ -812,18 +895,20 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       literatureEvidenceReferenceCount: documents.documents[0].evidenceReferenceCount,
       literaturePageText: literaturePage.page.textContent,
       literatureSearchPages: literatureSearch.results.map((result) => result.pageNumber),
-      sharedDocumentCountAfterDeletion: sharedDocumentsAfterDeletion.documents.length,
-      sharedDocumentIdAfterDeletion: sharedDocumentsAfterDeletion.documents[0]?.id,
-      sharedEvidenceReferenceCountAfterDeletion: sharedDocumentsAfterDeletion.documents[0]?.evidenceReferenceCount,
+      sharedDocumentCountAfterRestart: sharedDocumentsAfterRestart.documents.length,
+      sharedDocumentIdAfterRestart: sharedDocumentsAfterRestart.documents[0]?.id,
+      sharedEvidenceReferenceCountAfterRestart: sharedDocumentsAfterRestart.documents[0]?.evidenceReferenceCount,
       landscapeClaimCount: landscape.claims.length,
       landscapeEvidenceId: landscape.claims[0]?.evidenceLinks[0]?.evidenceId,
       opportunityStatus: landscape.opportunities[0]?.status,
       promotedProjectId: landscape.opportunities[0]?.promotedProjectId,
       historyVersionCount: history.versions.length,
       evidenceLinkCount: history.evidenceLinks.length,
+      inheritedRecordCount: connections.inheritedRecords.length,
+      knowledgeReturnCount: connections.knowledgeReturns.length,
+      endedRelationCount: connections.relations.filter((relation) => relation.status === "ended").length,
       auditTypes: state.events.map((event) => event.type),
-      deletion,
-      deletedStateUnavailable
+      deletionBlockedByInheritance
     }));
     await database.closeDatabase();
   `;
@@ -837,6 +922,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       SERVICE_MODULE_URL: serviceUrl,
       TEST_PROJECT_ID: created.project.id,
       TEST_PROJECT_NAME: created.project.name,
+      TEST_CONNECTED_PROJECT_ID: promotion.project.id,
       TEST_SHARED_PROJECT_ID: sharingProject.project.id,
       TEST_PROGRAM_ID: created.project.programId,
       TEST_HYPOTHESIS_ID: firstHypothesisId
@@ -859,9 +945,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     [1],
     `restart search missed persisted text: ${persisted.literaturePageText}`
   );
-  assert.equal(persisted.sharedDocumentCountAfterDeletion, 1);
-  assert.equal(persisted.sharedDocumentIdAfterDeletion, literatureDocument.id);
-  assert.equal(persisted.sharedEvidenceReferenceCountAfterDeletion, 1);
+  assert.equal(persisted.sharedDocumentCountAfterRestart, 1);
+  assert.equal(persisted.sharedDocumentIdAfterRestart, literatureDocument.id);
+  assert.equal(persisted.sharedEvidenceReferenceCountAfterRestart, 2);
   assert.equal(persisted.landscapeClaimCount, 1);
   assert.equal(persisted.landscapeEvidenceId, sharingEvidenceState.evidence[0].id);
   assert.equal(persisted.opportunityStatus, "promoted-to-project");
@@ -872,6 +958,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   ]));
   assert.equal(persisted.historyVersionCount, 2);
   assert.equal(persisted.evidenceLinkCount, 1);
+  assert.equal(persisted.inheritedRecordCount, 3);
+  assert.equal(persisted.knowledgeReturnCount, 1);
+  assert.equal(persisted.endedRelationCount, 1);
   for (const type of [
     "project-created",
     "evidence-added",
@@ -889,14 +978,5 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   ]) {
     assert.ok(persisted.auditTypes.includes(type), `missing audit event ${type}`);
   }
-  assert.equal(persisted.deletion.deleted, true);
-  assert.deepEqual(persisted.deletion.deletedCounts, {
-    evidence: 2,
-    auditEvents: 19,
-    hypotheses: 2,
-    reactions: 1,
-    literatureDocuments: 1,
-    experiments: 0
-  });
-  assert.equal(persisted.deletedStateUnavailable, true);
+  assert.equal(persisted.deletionBlockedByInheritance, true);
 });

@@ -51,6 +51,19 @@ Opportunity creation requires `sourceClaimId`, `title`, `researchQuestion`, and 
 
 An archived Program rejects Landscape and Opportunity mutations. A Project cannot be permanently deleted while its Evidence grounds a Landscape claim or while its immutable Opportunity origin is retained.
 
+## Project Connections And Knowledge Return
+
+- `GET /api/projects/:projectId/connections`: return relationships, inherited references, eligible same-Program Projects and source records, unreturned result Evidence, Program targets, and summary metrics.
+- `POST /api/projects/:projectId/connections`: create one parent, child, follow-up, or parallel relationship and optionally inherit selected records by reference.
+- `POST /api/projects/:projectId/connections/:relationId/end`: end an active relationship with a required reason while retaining its history and inherited references.
+- `POST /api/projects/:projectId/knowledge-returns`: return one observed non-literature Evidence record to the Program after researcher confirmation.
+
+Connection creation requires `relatedProjectId`, `relationshipType`, and an optional `inheritedRecords` array containing `recordType` (`evidence`, `hypothesis`, or `reaction`) and `recordId`. When any record is selected, `inheritanceRationale` is required. The current Project is always the inheritance target; selected records must belong to the related Project. Hypotheses are pinned to their current immutable version at connection time.
+
+Knowledge return requires `evidenceId`, `title`, `summary`, `targetType`, `action`, and `researcherConfirmed: true`. A Program return uses `targetType: program` with `action: none`. A Landscape target may use `none` or `retire-claim`; an Opportunity target may use `none` or `close-opportunity`. One Evidence record can be returned only once. Public sandbox data, archived Projects, archived Programs, and cross-Program relationships are rejected.
+
+Relationships can transition only from active to ended. Ended relationships, inherited references, and knowledge returns are retained as provenance. Permanent Project deletion is blocked while active relationships, inherited references, or approved knowledge returns depend on it.
+
 ## Hypotheses
 
 - `POST /api/projects/:projectId/hypotheses`: create a hypothesis and immutable version 1.

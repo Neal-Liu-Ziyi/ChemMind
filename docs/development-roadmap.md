@@ -2,9 +2,9 @@
 
 This document is the living implementation order for Auto R. Update it in the same commit as every milestone that changes a module status, dependency, or capability boundary.
 
-**Last updated:** 2026-08-21
-**Current milestone:** Research Landscape and Opportunity Backlog V1 complete
-**Next delivery gate:** Projects can declare explicit parent, child, follow-up, or parallel relationships; selected records are inherited by reference; approved results can return to the Program without rewriting provenance.
+**Last updated:** 2026-08-22
+**Current milestone:** Project Relations, Selective Inheritance, and Knowledge Return V1 complete
+**Next delivery gate:** Chemistry structures are parsed and canonicalized with RDKit, invalid inputs are explicit, and every derived descriptor or fingerprint records its tool version.
 **Current capability boundary:** No external model, semantic retrieval, OCR, chemistry validator, predictive model, or laboratory adapter is connected.
 
 ## Status Rules
@@ -29,7 +29,7 @@ This document is the living implementation order for Auto R. Update it in the sa
 | 07 | Research Program Management V1 | Complete | Global Program -> Project context, dedicated Program management, explicit project ownership, counts, archive, restore, protected deletion, and lifecycle audit events. | `apps/api`, `apps/web`, PostgreSQL |
 | 08 | Program Shared Literature and Cross-project Evidence V1 | Complete | Store one Program-owned source file, link it to multiple projects, and preserve project-specific Evidence with source-level provenance and reference-aware deletion. | `apps/api`, `apps/web`, `packages/contracts` |
 | 09 | Research Landscape and Opportunity Backlog V1 | Complete | Capture themes, known results, conflicts, gaps, and constraints; convert evidence-grounded gaps into reviewed opportunities that can be promoted to projects. | `packages/research-core`, `apps/api`, `apps/web` |
-| 10 | Project Relations, Selective Inheritance, and Knowledge Return V1 | Planned | Model parent, child, follow-up, and parallel projects; inherit selected records by reference; return approved results to the Program without copying provenance. | `apps/api`, `packages/research-core`, `apps/web` |
+| 10 | Project Relations, Selective Inheritance, and Knowledge Return V1 | Complete | Model parent, child, follow-up, and parallel projects; inherit selected records by reference; return approved results to the Program without copying provenance. | `apps/api`, `packages/research-core`, `apps/web` |
 | 11 | Chemistry Encoding V1 | Planned | Validate and canonicalize SMILES and reaction structures, record validation failures, and derive deterministic descriptors or fingerprints with tool-version provenance. | `packages/chemistry` |
 | 12 | Modeling Dataset V1 | Planned | Produce leakage-aware feature/target snapshots from validated reactions with reproducible train/test cutoffs. | `packages/research-core`, future modeling package |
 | 13 | Baseline ML V1 | Planned | Train and evaluate transparent baseline models before using model output to rank experiments. | Future modeling application/package |
@@ -87,6 +87,8 @@ The numbered engineering modules above map to nine product stages. A later stage
 ### Stage 4: Project Relations, Selective Inheritance, and Knowledge Return V1
 
 **Goal:** connect follow-up research without copying or obscuring history.
+
+**Delivered:** same-Program parent, child, follow-up, and parallel Project relationships; directional-cycle and duplicate-active-link guards; researcher-selected Evidence, fixed Hypothesis versions, and Reaction records inherited by immutable reference; explicit relationship ending with retained provenance; researcher-confirmed return of observed non-literature Evidence to the Program; optional Landscape retirement or Opportunity closure; deletion protection, audit events, API coverage, and responsive UI.
 
 **Completion gate:** projects can declare parent, child, follow-up, or parallel relationships; a new project inherits only researcher-selected Evidence, hypotheses, or dataset snapshots by reference; approved project results return to the Program and can update Landscape or Opportunity status without rewriting original records.
 
@@ -210,6 +212,7 @@ Program-shared sources must precede Landscape and cross-project knowledge flow s
 
 | Date | Change |
 | --- | --- |
+| 2026-08-22 | Completed Project Relations, Selective Inheritance, and Knowledge Return V1 with same-Program relationship controls, reference-only Evidence/Hypothesis/Reaction inheritance, immutable ended-history, researcher-confirmed Program returns, optional Landscape/Opportunity resolution, deletion protection, PostgreSQL integration coverage, and responsive browser verification. Chemistry Encoding V1 is next. |
 | 2026-08-21 | Completed Research Landscape and Opportunity Backlog V1 with Evidence-grounded Program claims, gap-derived Opportunities, controlled review states, researcher-confirmed Project promotion, immutable origin snapshots, lifecycle protection, PostgreSQL integration coverage, and responsive browser verification. No model-generated claims are in scope. |
 | 2026-08-20 | Completed Program Shared Literature and Cross-project Evidence V1 with one Program-owned PDF, explicit Project links, cross-project discovery and search, Project-specific Evidence provenance, SHA-256 reuse, safe migration, and reference-aware deletion. |
 | 2026-08-20 | Completed Research Program Management V1 with global Program -> Project context, an independent Programs view, safe archive and restore rules, protected permanent deletion, lifecycle persistence, integration tests, and responsive browser verification. |

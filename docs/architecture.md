@@ -17,7 +17,7 @@ Browser -> apps/web -> apps/api/routes -> apps/api/services
 - `apps/api/src/services` coordinates use cases and domain operations.
 - `apps/api/src/repositories` owns PostgreSQL access, migrations, and transaction boundaries.
 - `apps/agent` will own model orchestration and tool execution. It is currently a planned boundary only.
-- `packages/research-core` owns deterministic research-domain behavior, including Opportunity transitions and Project-origin snapshot construction, and has no HTTP or storage dependency.
+- `packages/research-core` owns deterministic research-domain behavior, including Opportunity transitions, Project-origin snapshot construction, and Project relationship normalization, and has no HTTP or storage dependency.
 - `packages/chemistry` will own deterministic chemistry validation, molecular feature generation, and safety checks.
 - `packages/contracts` owns shared project, evidence, hypothesis, reaction, and literature input contracts.
 - `runtime` contains local uploads, logs, and generated outputs and must not be committed.
@@ -44,10 +44,13 @@ Browser -> apps/web -> apps/api/routes -> apps/api/services
 - `opportunity_evidence_links` preserves the source gap's Evidence relationships by reference rather than copying Evidence.
 - `opportunity_status_events` stores the append-only review history.
 - `opportunity_project_promotions` stores one immutable Project-origin snapshot after confirmed promotion.
+- `project_relations` stores same-Program directional or parallel relationships and their active-to-ended lifecycle.
+- `project_inherited_records` stores researcher-selected Evidence, fixed Hypothesis versions, and Reaction records by immutable reference from one related Project to another.
+- `program_knowledge_returns` stores researcher-confirmed observed results returned from a Project to its Program and the optional Landscape or Opportunity status action.
 - `audit_events` stores the append-only research replay.
 - `research_program_events` stores Program creation, archive, restore, and deletion-boundary lifecycle history.
 - `research_workspaces` temporarily retains a compatibility copy of hypotheses and stores candidates and experiments as JSONB while those later contracts are being designed.
-- Database triggers reject updates and deletes to evidence, hypothesis versions, evidence relationships, reaction records, reaction components, literature pages, literature Evidence spans, and audit rows. The only exception is an explicit project cascade deletion or public-sandbox reset transaction.
+- Database triggers reject updates and deletes to evidence, hypothesis versions, evidence relationships, reaction records, reaction components, literature pages, literature Evidence spans, inherited references, knowledge returns, and audit rows. Project relationship identity is immutable and its only lifecycle transition is active to ended. The only ledger exception is an explicit project cascade deletion or public-sandbox reset transaction where allowed by provenance constraints.
 
 Original PDF bytes remain in ignored `runtime/uploads/literature`; their Program identity, status, extracted pages, Project links, and provenance belong in PostgreSQL. Document archive and restore mutate only Program-level lifecycle metadata and append a Project audit event. Document deletion is allowed only when no Project link and no `literature_evidence_spans` reference exists and the researcher confirms the exact title. Permanent Project deletion cascades only its links and Project-owned records; the shared file remains while another Project or Evidence record depends on it.
 
@@ -68,6 +71,22 @@ Private Project Evidence
 ```
 
 The API transaction verifies that Evidence belongs to the Program, excludes public simulation Evidence, and requires an active Program. Status events and Evidence relationships are append-only. Promotion creates the Project, workspace, Project audit event, Program event, status transition, and origin snapshot in one PostgreSQL transaction. A referenced Evidence-owning Project and a promoted Project are protected from permanent deletion so Program provenance cannot be orphaned.
+
+## Cross-project Continuity Boundary
+
+Project Connections V1 keeps Project ledgers separate while adding an explicit provenance layer:
+
+```text
+Related private Projects in one Program
+  -> researcher-declared relationship
+  -> selected Evidence / fixed Hypothesis version / Reaction reference
+  -> target Project context without source-record copying
+  -> researcher-approved observed result
+  -> Program knowledge return
+  -> optional Landscape retirement or Opportunity closure
+```
+
+Directional parent-child and follow-up edges reject active cycles; parallel edges are symmetric. Only records owned by the selected related Project can be inherited, and every selection requires a rationale. Ending a relationship retains its history and inherited references. Knowledge return accepts observed non-literature Evidence only, records the Program interpretation separately, and never mutates the source Evidence. Active relations and retained provenance protect Projects from permanent deletion.
 
 ## Local Settings Boundary
 

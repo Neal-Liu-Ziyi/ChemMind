@@ -1,5 +1,6 @@
 import {
   addProjectEvidence,
+  addResearchProjectRelation,
   addProjectReaction,
   addResearchLandscapeClaim,
   addResearchOpportunity,
@@ -12,12 +13,14 @@ import {
   createResearchProgram,
   createResearchProject,
   deferExperimentCandidate,
+  endResearchProjectRelation,
   exportProjectReactions,
   generateExperimentCandidates,
   getProjectAuditEvents,
   getProjectHypothesisHistory,
   getResearchPrograms,
   getResearchProgramLandscape,
+  getResearchProjectConnections,
   getResearchProjects,
   getResearchState,
   getSystemStatus,
@@ -26,6 +29,7 @@ import {
   permanentlyDeleteResearchProgram,
   promoteOpportunityToProject,
   resetResearchState,
+  returnProjectKnowledgeToProgram,
   restoreResearchProject,
   restoreResearchProgram,
   reviseProjectHypothesis,
@@ -228,6 +232,54 @@ export async function handleApiRequest(req, res, url) {
 
     if (req.method === "POST" && pathname === "/api/projects") {
       return json(res, 201, await createResearchProject(await readBody(req)));
+    }
+
+    const projectConnectionsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/connections$/);
+    if (req.method === "GET" && projectConnectionsMatch) {
+      return json(
+        res,
+        200,
+        await getResearchProjectConnections(decodeURIComponent(projectConnectionsMatch[1]))
+      );
+    }
+    if (req.method === "POST" && projectConnectionsMatch) {
+      return json(
+        res,
+        201,
+        await addResearchProjectRelation(
+          decodeURIComponent(projectConnectionsMatch[1]),
+          await readBody(req)
+        )
+      );
+    }
+
+    const projectRelationEndMatch = pathname.match(
+      /^\/api\/projects\/([^/]+)\/connections\/([^/]+)\/end$/
+    );
+    if (req.method === "POST" && projectRelationEndMatch) {
+      return json(
+        res,
+        200,
+        await endResearchProjectRelation(
+          decodeURIComponent(projectRelationEndMatch[1]),
+          decodeURIComponent(projectRelationEndMatch[2]),
+          await readBody(req)
+        )
+      );
+    }
+
+    const projectKnowledgeReturnsMatch = pathname.match(
+      /^\/api\/projects\/([^/]+)\/knowledge-returns$/
+    );
+    if (req.method === "POST" && projectKnowledgeReturnsMatch) {
+      return json(
+        res,
+        201,
+        await returnProjectKnowledgeToProgram(
+          decodeURIComponent(projectKnowledgeReturnsMatch[1]),
+          await readBody(req)
+        )
+      );
     }
 
     const archiveMatch = pathname.match(/^\/api\/projects\/([^/]+)\/archive$/);
@@ -581,6 +633,8 @@ export async function handleApiRequest(req, res, url) {
           "Hypothesis not found",
           "Landscape claim not found",
           "Research opportunity not found",
+          "Project relationship not found",
+          "Related project not found",
           "Evidence record not found",
           "Literature document not found",
           "Literature page not found"

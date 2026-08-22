@@ -25,6 +25,18 @@ let programLandscape = {
   availableEvidence: [],
   metrics: { claimCount: 0, gapCount: 0, opportunityCount: 0, prioritizedCount: 0 }
 };
+let projectConnections = {
+  editable: false,
+  relations: [],
+  inheritedRecords: [],
+  availableProjects: [],
+  availableRecords: [],
+  availableResults: [],
+  knowledgeReturns: [],
+  landscapeTargets: [],
+  opportunityTargets: [],
+  metrics: { activeRelations: 0, inheritedRecords: 0, knowledgeReturns: 0 }
+};
 let toastTimer = null;
 let reactionComponentCounter = 0;
 let literatureDocuments = [];
@@ -93,6 +105,12 @@ const opportunityStatuses = {
   prioritized: "Prioritized",
   "promoted-to-project": "Project Created",
   closed: "Closed"
+};
+
+const inheritedRecordLabels = {
+  evidence: "Evidence",
+  hypothesis: "Hypothesis",
+  reaction: "Reaction Dataset"
 };
 
 const factorLabels = {
@@ -651,6 +669,90 @@ function renderProjects() {
   $(".project-table").hidden = visibleProjects.length === 0;
 }
 
+function projectRelationLabel(relation) {
+  if (relation.relationshipType === "parent") return "Parent Project";
+  if (relation.relationshipType === "child") return "Child Project";
+  if (relation.relationshipType === "parallel") return "Parallel Project";
+  return relation.direction === "follows" ? "Follows" : "Continued By";
+}
+
+function inheritedRecordMarkup(record) {
+  const version = record.sourceVersion ? ` | Version ${record.sourceVersion}` : "";
+  return `
+    <div class="inherited-record inherited-${escapeHtml(record.recordType)}">
+      <span>${escapeHtml(inheritedRecordLabels[record.recordType] || record.recordType)}</span>
+      <div>
+        <strong>${escapeHtml(record.title)}</strong>
+        <small>${escapeHtml(record.sourceProjectName)}${escapeHtml(version)} | ${escapeHtml(record.status || "recorded")}</small>
+      </div>
+    </div>`;
+}
+
+function renderConnections() {
+  if (!state || !projectConnections) return;
+  const metrics = projectConnections.metrics || {};
+  $("#activeRelationCount").textContent = metrics.activeRelations || 0;
+  $("#inheritedRecordCount").textContent = metrics.inheritedRecords || 0;
+  $("#knowledgeReturnCount").textContent = metrics.knowledgeReturns || 0;
+  $("#connectionProjectName").textContent = state.project.name;
+  $("#connectProjectButton").disabled = !projectConnections.editable
+    || !projectConnections.availableProjects.some((project) => !project.alreadyConnected);
+  $("#returnKnowledgeButton").disabled = !projectConnections.editable
+    || !projectConnections.availableResults.length;
+
+  if (!projectConnections.relations.length) {
+    $("#projectRelationList").innerHTML = `
+      <div class="connection-empty">
+        <strong>No Project relationships</strong>
+        <span>This Project currently stands alone in its Program.</span>
+      </div>`;
+  } else {
+    $("#projectRelationList").innerHTML = projectConnections.relations.map((relation) => {
+      const inherited = projectConnections.inheritedRecords.filter(
+        (record) => record.relationId === relation.id
+      );
+      return `
+        <article class="project-relation-record status-${escapeHtml(relation.status)}">
+          <div class="connection-record-heading">
+            <span class="relationship-type">${escapeHtml(projectRelationLabel(relation))}</span>
+            <span class="relationship-status">${relation.status === "active" ? "Active" : "Ended"}</span>
+          </div>
+          <h4>${escapeHtml(relation.relatedProjectName)}</h4>
+          <small>${escapeHtml(formatTime(relation.createdAt))} | ${inherited.length} inherited ${inherited.length === 1 ? "record" : "records"}</small>
+          ${inherited.length ? `<div class="inherited-record-list">${inherited.map(inheritedRecordMarkup).join("")}</div>` : ""}
+          ${relation.status === "ended" ? `<p class="relationship-end-reason">${escapeHtml(relation.endReason)}</p>` : ""}
+          ${projectConnections.editable && relation.status === "active" ? `
+            <div class="connection-record-actions">
+              <button class="table-action" type="button" data-connection-action="end" data-relation-id="${escapeHtml(relation.id)}">End Relationship</button>
+            </div>` : ""}
+        </article>`;
+    }).join("");
+  }
+
+  if (!projectConnections.knowledgeReturns.length) {
+    $("#knowledgeReturnList").innerHTML = `
+      <div class="connection-empty">
+        <strong>No approved returns</strong>
+        <span>Observed results remain inside this Project until a researcher returns them.</span>
+      </div>`;
+  } else {
+    $("#knowledgeReturnList").innerHTML = projectConnections.knowledgeReturns.map((returned) => `
+      <article class="knowledge-return-record">
+        <div class="connection-record-heading">
+          <span class="relationship-type">${escapeHtml(returned.targetType.replaceAll("-", " "))}</span>
+          <time datetime="${escapeHtml(returned.createdAt)}">${escapeHtml(formatTime(returned.createdAt))}</time>
+        </div>
+        <h4>${escapeHtml(returned.title)}</h4>
+        <p>${escapeHtml(returned.summary)}</p>
+        <dl>
+          <div><dt>Evidence</dt><dd>${escapeHtml(returned.evidenceTitle)}</dd></div>
+          <div><dt>Destination</dt><dd>${escapeHtml(returned.targetTitle)}</dd></div>
+          <div><dt>Action</dt><dd>${escapeHtml(returned.action.replaceAll("-", " "))}</dd></div>
+        </dl>
+      </article>`).join("");
+  }
+}
+
 function renderSystemStatus() {
   const apiOnline = systemStatus?.api?.status === "online";
   const agentConnected = systemStatus?.agent?.status === "connected";
@@ -1086,6 +1188,7 @@ function renderCycleOptions() {
 function renderAll() {
   renderPrograms();
   renderProjects();
+  renderConnections();
   renderLandscape();
   renderOverview();
   renderSystemStatus();
@@ -1174,6 +1277,7 @@ async function submitResult(event) {
         notes: $("#resultNotes").value
       })
     });
+    await refreshConnections();
     $("#resultDialog").close();
     renderAll();
     showToast("The result was appended to the evidence ledger and the target hypothesis was updated.");
@@ -1229,6 +1333,28 @@ async function refreshLandscape() {
   renderLandscape();
 }
 
+async function refreshConnections() {
+  if (!activeProjectId) {
+    projectConnections = {
+      editable: false,
+      relations: [],
+      inheritedRecords: [],
+      availableProjects: [],
+      availableRecords: [],
+      availableResults: [],
+      knowledgeReturns: [],
+      landscapeTargets: [],
+      opportunityTargets: [],
+      metrics: { activeRelations: 0, inheritedRecords: 0, knowledgeReturns: 0 }
+    };
+    return;
+  }
+  projectConnections = await api(
+    `/api/projects/${encodeURIComponent(activeProjectId)}/connections`
+  );
+  renderConnections();
+}
+
 async function refreshLiterature() {
   if (!activeProjectId) {
     literatureDocuments = [];
@@ -1254,8 +1380,7 @@ async function loadProject(projectId) {
     state = await api(projectApi("/api/state"));
     activeProgramId = state.project.programId;
     renderPrograms();
-    await refreshLandscape();
-    await refreshLiterature();
+    await Promise.all([refreshLandscape(), refreshLiterature(), refreshConnections()]);
     evidenceFilter = "all";
     $$(".filter").forEach((button) => button.classList.toggle("active", button.dataset.filter === "all"));
     renderProjectSelector();
@@ -1285,6 +1410,7 @@ async function switchProgramContext(programId, { notify = true } = {}) {
     literatureDocuments = [];
     selectedLiteratureId = null;
     literatureSearchResults = [];
+    await refreshConnections();
     renderPrograms();
     renderProjects();
     if (!["#programs", "#projects", "#landscape"].includes(location.hash)) location.hash = "#projects";
@@ -1545,11 +1671,214 @@ async function submitProject(event) {
     });
     activeProjectId = state.project.id;
     activeProgramId = state.project.programId;
-    await Promise.all([refreshProjects(), refreshPrograms()]);
-    await refreshLiterature();
+    await Promise.all([refreshProjects(), refreshPrograms(), refreshLiterature(), refreshConnections()]);
     $("#projectDialog").close();
     renderAll();
     showToast("Private research project created in PostgreSQL.");
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(submitButton, false);
+  }
+}
+
+function renderInheritanceRecordChoices() {
+  const sourceProjectId = $("#relatedProjectId").value;
+  const records = projectConnections.availableRecords.filter(
+    (record) => record.sourceProjectId === sourceProjectId
+  );
+  if (!records.length) {
+    $("#inheritanceRecordList").innerHTML = `
+      <div class="inheritance-empty">No Evidence, Hypothesis, or Reaction Dataset records are available from this Project.</div>`;
+    return;
+  }
+  $("#inheritanceRecordList").innerHTML = records.map((record) => `
+    <label class="inheritance-option">
+      <input type="checkbox" data-record-type="${escapeHtml(record.recordType)}" data-record-id="${escapeHtml(record.recordId)}" data-source-version="${record.sourceVersion || ""}" />
+      <span class="inheritance-option-type">${escapeHtml(inheritedRecordLabels[record.recordType] || record.recordType)}</span>
+      <span class="inheritance-option-copy">
+        <strong>${escapeHtml(record.title)}</strong>
+        <small>${record.sourceVersion ? `Version ${record.sourceVersion} | ` : ""}${escapeHtml(record.status || "recorded")}</small>
+      </span>
+    </label>`).join("");
+}
+
+function updateInheritanceRationaleRequirement() {
+  const selectedCount = $$('#inheritanceRecordList input[type="checkbox"]:checked').length;
+  $("#inheritanceRationale").required = selectedCount > 0;
+}
+
+function openProjectRelationDialog() {
+  const candidates = projectConnections.availableProjects.filter((project) => !project.alreadyConnected);
+  if (!projectConnections.editable) {
+    showToast("Restore this private Project and its Program before creating relationships.");
+    return;
+  }
+  if (!candidates.length) {
+    showToast("No unconnected active Project is available in this Program.");
+    return;
+  }
+  $("#projectRelationForm").reset();
+  $("#relatedProjectId").innerHTML = candidates.map((project) => `
+    <option value="${escapeHtml(project.id)}">${escapeHtml(project.name)} | ${project.evidenceCount} Evidence | ${project.hypothesisCount} Hypotheses | ${project.reactionCount} Reactions</option>
+  `).join("");
+  $("#projectRelationshipType").value = "follow-up";
+  $("#inheritanceRationale").required = false;
+  renderInheritanceRecordChoices();
+  $("#projectRelationDialog").showModal();
+  $("#relatedProjectId").focus();
+}
+
+async function submitProjectRelation(event) {
+  event.preventDefault();
+  const submitButton = event.submitter;
+  const inheritedRecords = $$('#inheritanceRecordList input[type="checkbox"]:checked').map((input) => ({
+    recordType: input.dataset.recordType,
+    recordId: input.dataset.recordId,
+    sourceVersion: input.dataset.sourceVersion ? Number(input.dataset.sourceVersion) : null
+  }));
+  setBusy(submitButton, true, "Connecting...");
+  try {
+    projectConnections = await api(
+      `/api/projects/${encodeURIComponent(activeProjectId)}/connections`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          relatedProjectId: $("#relatedProjectId").value,
+          relationshipType: $("#projectRelationshipType").value,
+          inheritedRecords,
+          inheritanceRationale: $("#inheritanceRationale").value
+        })
+      }
+    );
+    $("#projectRelationDialog").close();
+    await Promise.all([refreshProjects(), refreshConnections()]);
+    renderConnections();
+    showToast(`Project relationship recorded with ${inheritedRecords.length} selected inherited ${inheritedRecords.length === 1 ? "record" : "records"}.`);
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(submitButton, false);
+  }
+}
+
+function handleConnectionAction(event) {
+  const button = event.target.closest("[data-connection-action]");
+  if (!button) return;
+  const relation = projectConnections.relations.find(
+    (item) => item.id === button.dataset.relationId
+  );
+  if (!relation) return;
+  $("#endProjectRelationForm").reset();
+  $("#endProjectRelationId").value = relation.id;
+  $("#endProjectRelationName").textContent = `${projectRelationLabel(relation)}: ${relation.relatedProjectName}`;
+  $("#endProjectRelationDialog").showModal();
+  $("#endProjectRelationReason").focus();
+}
+
+async function submitEndProjectRelation(event) {
+  event.preventDefault();
+  const submitButton = event.submitter;
+  const relationId = $("#endProjectRelationId").value;
+  setBusy(submitButton, true, "Ending...");
+  try {
+    projectConnections = await api(
+      `/api/projects/${encodeURIComponent(activeProjectId)}/connections/${encodeURIComponent(relationId)}/end`,
+      {
+        method: "POST",
+        body: JSON.stringify({ reason: $("#endProjectRelationReason").value })
+      }
+    );
+    $("#endProjectRelationDialog").close();
+    await Promise.all([refreshProjects(), refreshConnections()]);
+    renderConnections();
+    showToast("The active relationship ended; inherited provenance remains available.");
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(submitButton, false);
+  }
+}
+
+function updateKnowledgeReturnEvidence() {
+  const evidence = projectConnections.availableResults.find(
+    (item) => item.id === $("#knowledgeReturnEvidence").value
+  );
+  if (!evidence) return;
+  $("#knowledgeReturnTitleInput").value = evidence.title;
+  $("#knowledgeReturnSummary").value = evidence.summary;
+}
+
+function updateKnowledgeReturnTarget() {
+  const targetType = $("#knowledgeReturnTargetType").value;
+  const targetField = $("#knowledgeReturnTargetField");
+  const targetSelect = $("#knowledgeReturnTarget");
+  const actionSelect = $("#knowledgeReturnAction");
+  if (targetType === "program") {
+    targetField.hidden = true;
+    targetSelect.required = false;
+    targetSelect.innerHTML = "";
+    actionSelect.innerHTML = '<option value="none">Record without status change</option>';
+    return;
+  }
+  const targets = targetType === "landscape-claim"
+    ? projectConnections.landscapeTargets
+    : projectConnections.opportunityTargets;
+  targetField.hidden = false;
+  targetSelect.required = true;
+  targetSelect.innerHTML = targets.length
+    ? targets.map((target) => `<option value="${escapeHtml(target.id)}">${escapeHtml(target.title)}</option>`).join("")
+    : '<option value="">No eligible targets</option>';
+  actionSelect.innerHTML = targetType === "landscape-claim"
+    ? '<option value="none">Record without status change</option><option value="retire-claim">Retire resolved Landscape claim</option>'
+    : '<option value="none">Record without status change</option><option value="close-opportunity">Close resolved Opportunity</option>';
+}
+
+function openKnowledgeReturnDialog() {
+  if (!projectConnections.editable) {
+    showToast("Restore this private Project and its Program before returning knowledge.");
+    return;
+  }
+  if (!projectConnections.availableResults.length) {
+    showToast("No unreturned observed result Evidence is available in this Project.");
+    return;
+  }
+  $("#knowledgeReturnForm").reset();
+  $("#knowledgeReturnEvidence").innerHTML = projectConnections.availableResults.map((evidence) => `
+    <option value="${escapeHtml(evidence.id)}">${escapeHtml(evidence.title)} | ${escapeHtml(evidence.type)}</option>
+  `).join("");
+  $("#knowledgeReturnTargetType").value = "program";
+  updateKnowledgeReturnEvidence();
+  updateKnowledgeReturnTarget();
+  $("#knowledgeReturnDialog").showModal();
+  $("#knowledgeReturnEvidence").focus();
+}
+
+async function submitKnowledgeReturn(event) {
+  event.preventDefault();
+  const submitButton = event.submitter;
+  const targetType = $("#knowledgeReturnTargetType").value;
+  setBusy(submitButton, true, "Returning result...");
+  try {
+    projectConnections = await api(
+      `/api/projects/${encodeURIComponent(activeProjectId)}/knowledge-returns`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          evidenceId: $("#knowledgeReturnEvidence").value,
+          title: $("#knowledgeReturnTitleInput").value,
+          summary: $("#knowledgeReturnSummary").value,
+          targetType,
+          targetId: targetType === "program" ? null : $("#knowledgeReturnTarget").value,
+          action: $("#knowledgeReturnAction").value,
+          researcherConfirmed: $("#knowledgeReturnConfirmed").checked
+        })
+      }
+    );
+    $("#knowledgeReturnDialog").close();
+    await Promise.all([refreshProjects(), refreshPrograms(), refreshLandscape()]);
+    renderConnections();
+    showToast("The approved result returned to the Program with its source Evidence unchanged.");
   } catch (error) {
     showToast(error.message);
   } finally {
@@ -1588,7 +1917,7 @@ async function submitEvidence(event) {
         availableToSystemAt: new Date($("#evidenceAvailableAt").value).toISOString()
       })
     });
-    await refreshProjects();
+    await Promise.all([refreshProjects(), refreshConnections()]);
     $("#evidenceDialog").close();
     renderAll();
     showToast("Evidence and its audit event were appended to PostgreSQL.");
@@ -2687,6 +3016,9 @@ async function init() {
   $("#deleteLiteratureForm").addEventListener("submit", submitLiteratureDeletion);
   $("#protectedLiteratureForm").addEventListener("submit", submitProtectedLiteratureArchive);
   $("#deleteProjectForm").addEventListener("submit", submitProjectDeletion);
+  $("#projectRelationForm").addEventListener("submit", submitProjectRelation);
+  $("#endProjectRelationForm").addEventListener("submit", submitEndProjectRelation);
+  $("#knowledgeReturnForm").addEventListener("submit", submitKnowledgeReturn);
   $("#projectSelector").addEventListener("change", switchProject);
   $("#globalProgramSelector").addEventListener("change", switchProgram);
   $("#programSelector").addEventListener("change", switchProgram);
@@ -2694,6 +3026,8 @@ async function init() {
   $("#newProjectManagerButton").addEventListener("click", openProjectDialog);
   $("#newProgramButton").addEventListener("click", openProgramDialog);
   $("#newProgramManagerButton").addEventListener("click", openProgramDialog);
+  $("#connectProjectButton").addEventListener("click", openProjectRelationDialog);
+  $("#returnKnowledgeButton").addEventListener("click", openKnowledgeReturnDialog);
   $("#addLandscapeClaimButton").addEventListener("click", openLandscapeClaimDialog);
   $("#addEvidenceButton").addEventListener("click", openEvidenceDialog);
   $("#addHypothesisButton").addEventListener("click", () => openHypothesisDialog());
@@ -2736,6 +3070,14 @@ async function init() {
   $("#programTableBody").addEventListener("click", handleProgramAction);
   $("#landscapeClaimList").addEventListener("click", handleLandscapeAction);
   $("#opportunityList").addEventListener("click", handleOpportunityAction);
+  $("#projectRelationList").addEventListener("click", handleConnectionAction);
+  $("#relatedProjectId").addEventListener("change", () => {
+    renderInheritanceRecordChoices();
+    updateInheritanceRationaleRequirement();
+  });
+  $("#inheritanceRecordList").addEventListener("change", updateInheritanceRationaleRequirement);
+  $("#knowledgeReturnEvidence").addEventListener("change", updateKnowledgeReturnEvidence);
+  $("#knowledgeReturnTargetType").addEventListener("change", updateKnowledgeReturnTarget);
   $("#deleteProjectConfirmation").addEventListener("input", updateDeleteConfirmation);
   $("#deleteProgramConfirmation").addEventListener("input", updateDeleteProgramConfirmation);
   $("#deleteLiteratureConfirmation").addEventListener("input", updateLiteratureDeleteConfirmation);
@@ -2803,8 +3145,7 @@ async function init() {
     state = await api(projectApi("/api/state"));
     activeProgramId = state.project.programId;
     renderPrograms();
-    await refreshLandscape();
-    await refreshLiterature();
+    await Promise.all([refreshLandscape(), refreshLiterature(), refreshConnections()]);
     try {
       systemStatus = await api("/api/system/status");
     } catch {

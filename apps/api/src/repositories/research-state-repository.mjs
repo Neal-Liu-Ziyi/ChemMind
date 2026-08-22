@@ -7,6 +7,10 @@ import {
   buildOpportunityOriginSnapshot
 } from "../../../../packages/research-core/src/program-insights.mjs";
 import {
+  describeProjectRelation,
+  normalizeProjectRelation
+} from "../../../../packages/research-core/src/project-connections.mjs";
+import {
   databaseStatus,
   initializeDatabase,
   query,
@@ -268,6 +272,69 @@ function mapEvent(row) {
   };
 }
 
+function mapProjectRelation(row, currentProjectId) {
+  const descriptor = describeProjectRelation({
+    relationKind: row.relation_kind,
+    leftProjectId: row.left_project_id,
+    rightProjectId: row.right_project_id
+  }, currentProjectId);
+  const currentIsLeft = row.left_project_id === currentProjectId;
+  return {
+    id: row.id,
+    programId: row.program_id,
+    relationshipType: descriptor.relationshipType,
+    direction: descriptor.direction,
+    relationKind: row.relation_kind,
+    status: row.status,
+    relatedProjectId: currentIsLeft ? row.right_project_id : row.left_project_id,
+    relatedProjectName: currentIsLeft ? row.right_project_name : row.left_project_name,
+    relatedProjectStatus: currentIsLeft ? row.right_project_status : row.left_project_status,
+    createdBy: row.created_by,
+    createdAt: iso(row.created_at),
+    endedBy: row.ended_by,
+    endedAt: row.ended_at ? iso(row.ended_at) : null,
+    endReason: row.end_reason
+  };
+}
+
+function mapInheritedRecord(row) {
+  return {
+    id: row.id,
+    relationId: row.relation_id,
+    sourceProjectId: row.source_project_id,
+    sourceProjectName: row.source_project_name,
+    targetProjectId: row.target_project_id,
+    recordType: row.record_type,
+    recordId: row.record_id,
+    sourceVersion: row.source_version == null ? null : Number(row.source_version),
+    title: row.record_title,
+    summary: row.record_summary,
+    status: row.record_status,
+    rationale: row.rationale,
+    createdBy: row.created_by,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapKnowledgeReturn(row) {
+  return {
+    id: row.id,
+    programId: row.program_id,
+    projectId: row.project_id,
+    projectName: row.project_name,
+    evidenceId: row.evidence_id,
+    evidenceTitle: row.evidence_title,
+    targetType: row.target_type,
+    targetId: row.target_id,
+    targetTitle: row.target_title,
+    action: row.action,
+    title: row.title,
+    summary: row.summary,
+    createdBy: row.created_by,
+    createdAt: iso(row.created_at)
+  };
+}
+
 async function loadSeed() {
   return JSON.parse(await readFile(seedPath, "utf8"));
 }
@@ -521,6 +588,13 @@ export async function listProjects() {
       (SELECT COUNT(*)::integer FROM hypotheses h WHERE h.project_id = p.id) AS hypothesis_count,
       (SELECT COUNT(*)::integer FROM reaction_records r WHERE r.project_id = p.id) AS reaction_count,
       (SELECT COUNT(*)::integer FROM project_literature_links link WHERE link.project_id = p.id) AS literature_count,
+      (SELECT COUNT(*)::integer FROM project_relations relation
+       WHERE relation.status = 'active'
+         AND (relation.left_project_id = p.id OR relation.right_project_id = p.id)) AS relation_count,
+      (SELECT COUNT(*)::integer FROM project_inherited_records inherited
+       WHERE inherited.target_project_id = p.id) AS inherited_record_count,
+      (SELECT COUNT(*)::integer FROM program_knowledge_returns returned
+       WHERE returned.project_id = p.id) AS knowledge_return_count,
       COALESCE(jsonb_array_length(w.experiments), 0) AS experiment_count
     FROM projects p
     JOIN research_programs program ON program.id = p.program_id
@@ -534,6 +608,9 @@ export async function listProjects() {
     hypothesisCount: row.hypothesis_count,
     reactionCount: row.reaction_count,
     literatureCount: row.literature_count,
+    relationCount: row.relation_count,
+    inheritedRecordCount: row.inherited_record_count,
+    knowledgeReturnCount: row.knowledge_return_count,
     experimentCount: row.experiment_count
   }));
 }
@@ -1096,6 +1173,550 @@ export async function promoteResearchOpportunity(programId, opportunityId, promo
     landscape: await getProgramLandscape(programId),
     project: (await loadState(projectId)).project
   };
+}
+
+async function assertNoProjectRelationCycle(client, relation) {
+  if (relation.relationKind === "parallel") return;
+  const result = await client.query(
+    `WITH RECURSIVE downstream(project_id) AS (
+       SELECT right_project_id
+       FROM project_relations
+       WHERE program_id = $1 AND relation_kind = $2 AND status = 'active'
+         AND left_project_id = $3
+       UNION
+       SELECT relation.right_project_id
+       FROM project_relations relation
+       JOIN downstream current ON relation.left_project_id = current.project_id
+       WHERE relation.program_id = $1 AND relation.relation_kind = $2
+         AND relation.status = 'active'
+     )
+     SELECT 1 FROM downstream WHERE project_id = $4 LIMIT 1`,
+    [
+      relation.programId,
+      relation.relationKind,
+      relation.rightProjectId,
+      relation.leftProjectId
+    ]
+  );
+  if (result.rowCount) {
+    throw new Error("This project relationship would create a directional cycle");
+  }
+}
+
+async function insertInheritedRecord(client, {
+  programId,
+  relationId,
+  sourceProjectId,
+  targetProjectId,
+  record,
+  rationale
+}) {
+  let sourceVersion = null;
+  let found;
+  if (record.recordType === "evidence") {
+    found = await client.query(
+      "SELECT 1 FROM evidence_records WHERE project_id = $1 AND id = $2",
+      [sourceProjectId, record.recordId]
+    );
+  } else if (record.recordType === "hypothesis") {
+    sourceVersion = record.sourceVersion;
+    found = await client.query(
+      `SELECT 1 FROM hypothesis_versions
+       WHERE project_id = $1 AND hypothesis_id = $2 AND version = $3`,
+      [sourceProjectId, record.recordId, sourceVersion]
+    );
+  } else {
+    found = await client.query(
+      "SELECT 1 FROM reaction_records WHERE project_id = $1 AND id = $2",
+      [sourceProjectId, record.recordId]
+    );
+  }
+  if (!found.rowCount) throw new Error("Inherited source record not found in the related project");
+
+  await client.query(
+    `INSERT INTO project_inherited_records (
+      id, program_id, relation_id, source_project_id, target_project_id,
+      record_type, record_id, source_version, rationale, created_by, created_at
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'researcher', NOW())`,
+    [
+      makeId("INH"),
+      programId,
+      relationId,
+      sourceProjectId,
+      targetProjectId,
+      record.recordType,
+      record.recordId,
+      sourceVersion,
+      rationale
+    ]
+  );
+}
+
+export async function getProjectConnections(projectId) {
+  const projectResult = await query(
+    `SELECT project.*, program.name AS program_name, program.status AS program_status
+     FROM projects project
+     JOIN research_programs program ON program.id = project.program_id
+     WHERE project.id = $1`,
+    [projectId]
+  );
+  if (!projectResult.rowCount) throw new Error("Research project not found");
+  const project = projectResult.rows[0];
+
+  const [
+    relationResult,
+    inheritedResult,
+    candidateProjectResult,
+    availableRecordResult,
+    returnResult,
+    resultEvidenceResult,
+    claimTargetResult,
+    opportunityTargetResult
+  ] = await Promise.all([
+    query(
+      `SELECT relation.*,
+        left_project.name AS left_project_name, left_project.status AS left_project_status,
+        right_project.name AS right_project_name, right_project.status AS right_project_status
+       FROM project_relations relation
+       JOIN projects left_project ON left_project.id = relation.left_project_id
+       JOIN projects right_project ON right_project.id = relation.right_project_id
+       WHERE relation.left_project_id = $1 OR relation.right_project_id = $1
+       ORDER BY (relation.status = 'active') DESC, relation.created_at DESC`,
+      [projectId]
+    ),
+    query(
+      `SELECT inherited.*, source_project.name AS source_project_name,
+        COALESCE(evidence.title, hypothesis_version.title, reaction.title) AS record_title,
+        COALESCE(evidence.summary, hypothesis_version.statement, reaction.notes, '') AS record_summary,
+        COALESCE(hypothesis_version.status, reaction.outcome, evidence.type) AS record_status
+       FROM project_inherited_records inherited
+       JOIN projects source_project ON source_project.id = inherited.source_project_id
+       LEFT JOIN evidence_records evidence
+         ON inherited.record_type = 'evidence' AND evidence.id = inherited.record_id
+       LEFT JOIN hypothesis_versions hypothesis_version
+         ON inherited.record_type = 'hypothesis'
+        AND hypothesis_version.hypothesis_id = inherited.record_id
+        AND hypothesis_version.version = inherited.source_version
+       LEFT JOIN reaction_records reaction
+         ON inherited.record_type = 'reaction' AND reaction.id = inherited.record_id
+       WHERE inherited.target_project_id = $1
+       ORDER BY inherited.created_at DESC, inherited.id`,
+      [projectId]
+    ),
+    query(
+      `SELECT candidate.id, candidate.name, candidate.status, candidate.updated_at,
+        (SELECT COUNT(*)::integer FROM evidence_records evidence WHERE evidence.project_id = candidate.id) AS evidence_count,
+        (SELECT COUNT(*)::integer FROM hypotheses hypothesis WHERE hypothesis.project_id = candidate.id) AS hypothesis_count,
+        (SELECT COUNT(*)::integer FROM reaction_records reaction WHERE reaction.project_id = candidate.id) AS reaction_count,
+        EXISTS (
+          SELECT 1 FROM project_relations relation
+          WHERE relation.status = 'active'
+            AND ((relation.left_project_id = $1 AND relation.right_project_id = candidate.id)
+              OR (relation.right_project_id = $1 AND relation.left_project_id = candidate.id))
+        ) AS already_connected
+       FROM projects candidate
+       WHERE candidate.program_id = $2 AND candidate.id <> $1
+         AND candidate.mode <> 'public-sandbox' AND candidate.status = 'active'
+       ORDER BY candidate.updated_at DESC, candidate.name`,
+      [projectId, project.program_id]
+    ),
+    query(
+      `SELECT source.source_project_id, source.record_type, source.record_id,
+        source.title, source.summary, source.status, source.source_version
+       FROM (
+         SELECT evidence.project_id AS source_project_id, 'evidence'::text AS record_type, evidence.id AS record_id,
+           evidence.title, evidence.summary, evidence.type AS status, NULL::integer AS source_version,
+           evidence.available_to_system_at AS sort_time
+         FROM evidence_records evidence
+         JOIN projects source_project ON source_project.id = evidence.project_id
+         WHERE source_project.program_id = $2 AND source_project.id <> $1
+           AND source_project.mode <> 'public-sandbox'
+         UNION ALL
+         SELECT hypothesis.project_id AS source_project_id, 'hypothesis', hypothesis.id, hypothesis.title,
+           hypothesis.statement, hypothesis.status, hypothesis.current_version, hypothesis.updated_at
+         FROM hypotheses hypothesis
+         JOIN projects source_project ON source_project.id = hypothesis.project_id
+         WHERE source_project.program_id = $2 AND source_project.id <> $1
+           AND source_project.mode <> 'public-sandbox'
+         UNION ALL
+         SELECT reaction.project_id AS source_project_id, 'reaction', reaction.id, reaction.title,
+           reaction.notes, reaction.outcome, NULL::integer, reaction.available_to_system_at
+         FROM reaction_records reaction
+         JOIN projects source_project ON source_project.id = reaction.project_id
+         WHERE source_project.program_id = $2 AND source_project.id <> $1
+           AND source_project.mode <> 'public-sandbox'
+       ) source
+       WHERE NOT EXISTS (
+         SELECT 1 FROM project_inherited_records inherited
+         WHERE inherited.target_project_id = $1
+           AND inherited.record_type = source.record_type
+           AND inherited.record_id = source.record_id
+       )
+       ORDER BY source.source_project_id, source.record_type, source.sort_time DESC`,
+      [projectId, project.program_id]
+    ),
+    query(
+      `SELECT returned.*, project.name AS project_name, evidence.title AS evidence_title,
+        COALESCE(claim.title, opportunity.title, program.name) AS target_title
+       FROM program_knowledge_returns returned
+       JOIN projects project ON project.id = returned.project_id
+       JOIN evidence_records evidence ON evidence.id = returned.evidence_id
+       JOIN research_programs program ON program.id = returned.program_id
+       LEFT JOIN landscape_claims claim
+         ON returned.target_type = 'landscape-claim' AND claim.id = returned.target_id
+       LEFT JOIN research_opportunities opportunity
+         ON returned.target_type = 'opportunity' AND opportunity.id = returned.target_id
+       WHERE returned.project_id = $1
+       ORDER BY returned.created_at DESC, returned.id`,
+      [projectId]
+    ),
+    query(
+      `SELECT id, title, summary, type, source_type, observed_at, available_to_system_at
+       FROM evidence_records
+       WHERE project_id = $1 AND evidence_basis = 'observed' AND type <> 'literature'
+         AND NOT EXISTS (
+           SELECT 1 FROM program_knowledge_returns returned
+           WHERE returned.evidence_id = evidence_records.id
+         )
+       ORDER BY available_to_system_at DESC, id`,
+      [projectId]
+    ),
+    query(
+      `SELECT id, title, claim_type, status
+       FROM landscape_claims
+       WHERE program_id = $1 AND status = 'active'
+       ORDER BY created_at DESC, id`,
+      [project.program_id]
+    ),
+    query(
+      `SELECT id, title, status
+       FROM research_opportunities
+       WHERE program_id = $1 AND status IN ('draft', 'under-review', 'prioritized')
+       ORDER BY updated_at DESC, id`,
+      [project.program_id]
+    )
+  ]);
+
+  const relations = relationResult.rows.map((row) => mapProjectRelation(row, projectId));
+  const inheritedRecords = inheritedResult.rows.map(mapInheritedRecord);
+  const knowledgeReturns = returnResult.rows.map(mapKnowledgeReturn);
+  return {
+    project: mapProject(project),
+    editable: project.status === "active"
+      && project.mode !== "public-sandbox"
+      && project.program_status === "active",
+    relations,
+    inheritedRecords,
+    availableProjects: candidateProjectResult.rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      status: row.status,
+      evidenceCount: Number(row.evidence_count),
+      hypothesisCount: Number(row.hypothesis_count),
+      reactionCount: Number(row.reaction_count),
+      alreadyConnected: row.already_connected,
+      updatedAt: iso(row.updated_at)
+    })),
+    availableRecords: availableRecordResult.rows.map((row) => ({
+      sourceProjectId: row.source_project_id,
+      recordType: row.record_type,
+      recordId: row.record_id,
+      sourceVersion: row.source_version == null ? null : Number(row.source_version),
+      title: row.title,
+      summary: row.summary,
+      status: row.status
+    })),
+    availableResults: resultEvidenceResult.rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      summary: row.summary,
+      type: row.type,
+      sourceType: row.source_type,
+      observedAt: iso(row.observed_at),
+      availableToSystemAt: iso(row.available_to_system_at)
+    })),
+    knowledgeReturns,
+    landscapeTargets: claimTargetResult.rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      claimType: row.claim_type,
+      status: row.status
+    })),
+    opportunityTargets: opportunityTargetResult.rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      status: row.status
+    })),
+    metrics: {
+      activeRelations: relations.filter((relation) => relation.status === "active").length,
+      inheritedRecords: inheritedRecords.length,
+      knowledgeReturns: knowledgeReturns.length
+    }
+  };
+}
+
+export async function createProjectRelation(projectId, relationInput) {
+  let relationId;
+  await withTransaction(async (client) => {
+    const projectsResult = await client.query(
+      `SELECT project.*, program.status AS program_status
+       FROM projects project
+       JOIN research_programs program ON program.id = project.program_id
+       WHERE project.id = ANY($1::text[])
+       ORDER BY project.id FOR UPDATE OF project`,
+      [[projectId, relationInput.relatedProjectId]]
+    );
+    if (projectsResult.rowCount !== 2) throw new Error("Related project not found");
+    const current = projectsResult.rows.find((row) => row.id === projectId);
+    const related = projectsResult.rows.find((row) => row.id === relationInput.relatedProjectId);
+    if (!current || !related) throw new Error("Related project not found");
+    if (current.program_id !== related.program_id) {
+      throw new Error("Related projects must belong to the same research program");
+    }
+    if (current.program_status !== "active") throw new Error("Archived research programs are read-only");
+    if (current.status !== "active" || related.status !== "active") {
+      throw new Error("Both projects must be active before creating a relationship");
+    }
+    if (current.mode === "public-sandbox" || related.mode === "public-sandbox") {
+      throw new Error("The public simulation sandbox cannot participate in private Project relationships");
+    }
+    const normalized = {
+      ...normalizeProjectRelation(projectId, related.id, relationInput.relationshipType),
+      programId: current.program_id
+    };
+    const existing = await client.query(
+      `SELECT 1 FROM project_relations
+       WHERE program_id = $1 AND status = 'active'
+         AND ((left_project_id = $2 AND right_project_id = $3)
+           OR (left_project_id = $3 AND right_project_id = $2))`,
+      [current.program_id, projectId, related.id]
+    );
+    if (existing.rowCount) throw new Error("These projects already have an active relationship");
+    await assertNoProjectRelationCycle(client, normalized);
+    relationId = makeId("REL");
+    await client.query(
+      `INSERT INTO project_relations (
+        id, program_id, left_project_id, right_project_id, relation_kind,
+        status, created_by, created_at
+      ) VALUES ($1, $2, $3, $4, $5, 'active', 'researcher', NOW())`,
+      [
+        relationId,
+        current.program_id,
+        normalized.leftProjectId,
+        normalized.rightProjectId,
+        normalized.relationKind
+      ]
+    );
+    for (const record of relationInput.inheritedRecords) {
+      await insertInheritedRecord(client, {
+        programId: current.program_id,
+        relationId,
+        sourceProjectId: related.id,
+        targetProjectId: current.id,
+        record,
+        rationale: relationInput.inheritanceRationale
+      });
+    }
+    const detail = `${current.name} was connected to ${related.name} as ${relationInput.relationshipType}.`;
+    for (const project of [current, related]) {
+      await insertAuditEvent(client, project.id, {
+        id: makeId("EVT"),
+        cycle: project.cycle,
+        timestamp: new Date(),
+        type: "project-relation-created",
+        title: "Project relationship recorded",
+        detail,
+        entityType: "project-relation",
+        entityId: relationId,
+        actorType: "researcher",
+        payload: {
+          currentProjectId: current.id,
+          relatedProjectId: related.id,
+          relationshipType: relationInput.relationshipType,
+          inheritedRecordCount: relationInput.inheritedRecords.length
+        }
+      });
+    }
+    await client.query(
+      "UPDATE projects SET updated_at = NOW() WHERE id = ANY($1::text[])",
+      [[current.id, related.id]]
+    );
+  });
+  return getProjectConnections(projectId);
+}
+
+export async function endProjectRelation(projectId, relationId, endInput) {
+  await withTransaction(async (client) => {
+    const relationResult = await client.query(
+      `SELECT relation.*, left_project.name AS left_project_name,
+        left_project.cycle AS left_project_cycle,
+        right_project.name AS right_project_name, right_project.cycle AS right_project_cycle
+       FROM project_relations relation
+       JOIN projects left_project ON left_project.id = relation.left_project_id
+       JOIN projects right_project ON right_project.id = relation.right_project_id
+       WHERE relation.id = $1 FOR UPDATE OF relation`,
+      [relationId]
+    );
+    if (!relationResult.rowCount) throw new Error("Project relationship not found");
+    const relation = relationResult.rows[0];
+    if (![relation.left_project_id, relation.right_project_id].includes(projectId)) {
+      throw new Error("Project relationship not found");
+    }
+    if (relation.status !== "active") throw new Error("Project relationship is already ended");
+    await client.query(
+      `UPDATE project_relations
+       SET status = 'ended', ended_by = 'researcher', ended_at = NOW(), end_reason = $2
+       WHERE id = $1`,
+      [relationId, endInput.reason]
+    );
+    for (const project of [
+      { id: relation.left_project_id, name: relation.left_project_name, cycle: relation.left_project_cycle },
+      { id: relation.right_project_id, name: relation.right_project_name, cycle: relation.right_project_cycle }
+    ]) {
+      await insertAuditEvent(client, project.id, {
+        id: makeId("EVT"),
+        cycle: project.cycle,
+        timestamp: new Date(),
+        type: "project-relation-ended",
+        title: "Project relationship ended",
+        detail: `${relation.left_project_name} and ${relation.right_project_name} are no longer actively connected. ${endInput.reason}`,
+        entityType: "project-relation",
+        entityId: relationId,
+        actorType: "researcher",
+        payload: { reason: endInput.reason }
+      });
+    }
+  });
+  return getProjectConnections(projectId);
+}
+
+export async function createProgramKnowledgeReturn(projectId, returnInput) {
+  await withTransaction(async (client) => {
+    const projectResult = await client.query(
+      `SELECT project.*, program.status AS program_status, program.name AS program_name
+       FROM projects project
+       JOIN research_programs program ON program.id = project.program_id
+       WHERE project.id = $1 FOR UPDATE OF project`,
+      [projectId]
+    );
+    if (!projectResult.rowCount) throw new Error("Research project not found");
+    const project = projectResult.rows[0];
+    if (project.status !== "active" || project.program_status !== "active") {
+      throw new Error("Restore the Project and Program before returning knowledge");
+    }
+    if (project.mode === "public-sandbox") {
+      throw new Error("Public simulation results cannot return to a private research Program");
+    }
+    const evidenceResult = await client.query(
+      `SELECT * FROM evidence_records
+       WHERE id = $1 AND project_id = $2 FOR SHARE`,
+      [returnInput.evidenceId, projectId]
+    );
+    if (!evidenceResult.rowCount) throw new Error("Evidence record not found");
+    const evidence = evidenceResult.rows[0];
+    if (evidence.evidence_basis !== "observed" || evidence.type === "literature") {
+      throw new Error("Knowledge returns require observed non-literature Evidence");
+    }
+
+    let targetTitle = project.program_name;
+    if (returnInput.targetType === "landscape-claim") {
+      const target = await client.query(
+        "SELECT * FROM landscape_claims WHERE id = $1 AND program_id = $2 FOR UPDATE",
+        [returnInput.targetId, project.program_id]
+      );
+      if (!target.rowCount) throw new Error("Landscape claim not found");
+      targetTitle = target.rows[0].title;
+      if (returnInput.action === "retire-claim") {
+        if (target.rows[0].status !== "active") throw new Error("Landscape claim is already retired");
+        await client.query(
+          "UPDATE landscape_claims SET status = 'retired', retired_at = NOW() WHERE id = $1",
+          [returnInput.targetId]
+        );
+      }
+    }
+    if (returnInput.targetType === "opportunity") {
+      const target = await client.query(
+        "SELECT * FROM research_opportunities WHERE id = $1 AND program_id = $2 FOR UPDATE",
+        [returnInput.targetId, project.program_id]
+      );
+      if (!target.rowCount) throw new Error("Research opportunity not found");
+      targetTitle = target.rows[0].title;
+      if (returnInput.action === "close-opportunity") {
+        assertOpportunityTransition(target.rows[0].status, "closed");
+        await client.query(
+          `UPDATE research_opportunities SET status = 'closed', updated_at = NOW()
+           WHERE id = $1`,
+          [returnInput.targetId]
+        );
+        await client.query(
+          `INSERT INTO opportunity_status_events (
+            id, program_id, opportunity_id, previous_status, status, note,
+            created_by, created_at
+          ) VALUES ($1, $2, $3, $4, 'closed', $5, 'researcher', NOW())`,
+          [
+            makeId("OSE"),
+            project.program_id,
+            returnInput.targetId,
+            target.rows[0].status,
+            `Closed by approved knowledge return: ${returnInput.title}`
+          ]
+        );
+      }
+    }
+
+    const returnId = makeId("KRT");
+    await client.query(
+      `INSERT INTO program_knowledge_returns (
+        id, program_id, project_id, evidence_id, target_type, target_id,
+        action, title, summary, created_by, created_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'researcher', NOW())`,
+      [
+        returnId,
+        project.program_id,
+        projectId,
+        returnInput.evidenceId,
+        returnInput.targetType,
+        returnInput.targetId,
+        returnInput.action,
+        returnInput.title,
+        returnInput.summary
+      ]
+    );
+    await insertAuditEvent(client, projectId, {
+      id: makeId("EVT"),
+      cycle: project.cycle,
+      timestamp: new Date(),
+      type: "knowledge-returned-to-program",
+      title: "Approved result returned to the Program",
+      detail: `${returnInput.title} was returned to ${targetTitle} without changing the source Evidence.`,
+      entityType: "knowledge-return",
+      entityId: returnId,
+      actorType: "researcher",
+      payload: {
+        evidenceId: returnInput.evidenceId,
+        targetType: returnInput.targetType,
+        targetId: returnInput.targetId,
+        action: returnInput.action
+      }
+    });
+    await insertProgramEvent(
+      client,
+      { id: project.program_id },
+      "project-knowledge-returned",
+      "Approved Project result returned to the Program",
+      `${project.name} returned ${returnInput.title} to ${targetTitle}.`,
+      {
+        returnId,
+        projectId,
+        evidenceId: returnInput.evidenceId,
+        targetType: returnInput.targetType,
+        targetId: returnInput.targetId,
+        action: returnInput.action
+      }
+    );
+    await client.query("UPDATE projects SET updated_at = NOW() WHERE id = $1", [projectId]);
+  });
+  return getProjectConnections(projectId);
 }
 
 export async function loadState(projectId = PUBLIC_PROJECT_ID) {
@@ -1746,6 +2367,13 @@ export async function deleteProject(projectId, confirmationName) {
         (SELECT COUNT(*)::integer
          FROM opportunity_project_promotions promotion
          WHERE promotion.project_id = p.id) AS opportunity_origin_count,
+        (SELECT COUNT(*)::integer FROM project_relations relation
+         WHERE relation.status = 'active'
+           AND (relation.left_project_id = p.id OR relation.right_project_id = p.id)) AS active_relation_count,
+        (SELECT COUNT(*)::integer FROM project_inherited_records inherited
+         WHERE inherited.source_project_id = p.id OR inherited.target_project_id = p.id) AS inheritance_reference_count,
+        (SELECT COUNT(*)::integer FROM program_knowledge_returns returned
+         WHERE returned.project_id = p.id) AS knowledge_return_count,
         COALESCE(jsonb_array_length(w.experiments), 0) AS experiment_count
        FROM projects p
        LEFT JOIN research_workspaces w ON w.project_id = p.id
@@ -1766,6 +2394,15 @@ export async function deleteProject(projectId, confirmationName) {
     }
     if (Number(project.opportunity_origin_count) > 0) {
       throw new Error("This project cannot be deleted because its Opportunity origin snapshot is part of Program provenance");
+    }
+    if (Number(project.active_relation_count) > 0) {
+      throw new Error("End active Project relationships before permanently deleting this project");
+    }
+    if (Number(project.inheritance_reference_count) > 0) {
+      throw new Error("This project cannot be deleted because inherited record references preserve its provenance");
+    }
+    if (Number(project.knowledge_return_count) > 0) {
+      throw new Error("This project cannot be deleted because approved results were returned to its Program");
     }
     if (confirmationName !== project.name) {
       throw new Error("Project name confirmation does not match");

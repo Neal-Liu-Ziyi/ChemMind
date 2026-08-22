@@ -36,15 +36,16 @@
         <nav class="nav" aria-label="Research workbench navigation">
           <a class="nav-link" href="#programs"><span>01</span>Programs</a>
           <a class="nav-link" href="#projects"><span>02</span>Projects</a>
-          <a class="nav-link" href="#landscape" data-view-label="Research Landscape"><span>03</span>Landscape</a>
-          <a class="nav-link active" href="#overview" data-view-label="Command Center" data-requires-project="true"><span>04</span>Command Center</a>
-          <a class="nav-link" href="#literature" data-requires-project="true"><span>05</span>Literature</a>
-          <a class="nav-link" href="#evidence" data-requires-project="true"><span>06</span>Evidence Ledger</a>
-          <a class="nav-link" href="#hypotheses" data-requires-project="true"><span>07</span>Hypotheses</a>
-          <a class="nav-link" href="#reactions" data-requires-project="true"><span>08</span>Reaction Dataset</a>
-          <a class="nav-link" href="#candidates" data-requires-project="true"><span>09</span>Experiment Decisions</a>
-          <a class="nav-link" href="#agent" data-requires-project="true"><span>10</span>Agent Runs</a>
-          <a class="nav-link" href="#timeline" data-requires-project="true"><span>11</span>Research Replay</a>
+          <a class="nav-link" href="#connections" data-view-label="Project Connections" data-requires-project="true"><span>03</span>Connections</a>
+          <a class="nav-link" href="#landscape" data-view-label="Research Landscape"><span>04</span>Landscape</a>
+          <a class="nav-link active" href="#overview" data-view-label="Command Center" data-requires-project="true"><span>05</span>Command Center</a>
+          <a class="nav-link" href="#literature" data-requires-project="true"><span>06</span>Literature</a>
+          <a class="nav-link" href="#evidence" data-requires-project="true"><span>07</span>Evidence Ledger</a>
+          <a class="nav-link" href="#hypotheses" data-requires-project="true"><span>08</span>Hypotheses</a>
+          <a class="nav-link" href="#reactions" data-requires-project="true"><span>09</span>Reaction Dataset</a>
+          <a class="nav-link" href="#candidates" data-requires-project="true"><span>10</span>Experiment Decisions</a>
+          <a class="nav-link" href="#agent" data-requires-project="true"><span>11</span>Agent Runs</a>
+          <a class="nav-link" href="#timeline" data-requires-project="true"><span>12</span>Research Replay</a>
         </nav>
 
         <div class="sidebar-note">
@@ -200,6 +201,50 @@
             <div id="projectTableEmpty" class="project-table-empty" hidden>
               No projects match this view.
             </div>
+          </div>
+        </section>
+
+        <section id="connections" class="section content-section workspace-view">
+          <div class="section-heading workspace-heading">
+            <div>
+              <p class="eyebrow">Cross-project research continuity</p>
+              <h2>Project Connections</h2>
+              <p>Preserve selected research context across related Chemistry Projects and return approved results to the Program.</p>
+            </div>
+            <div class="heading-actions">
+              <button id="returnKnowledgeButton" class="secondary-button" type="button">Return Result</button>
+              <button id="connectProjectButton" class="primary-button" type="button">Connect Project</button>
+            </div>
+          </div>
+
+          <div class="connection-summary" aria-label="Project connection totals">
+            <span><small>Active relations</small><strong id="activeRelationCount">0</strong></span>
+            <span><small>Inherited records</small><strong id="inheritedRecordCount">0</strong></span>
+            <span><small>Knowledge returns</small><strong id="knowledgeReturnCount">0</strong></span>
+          </div>
+
+          <div class="connections-workspace">
+            <section class="connections-column" aria-labelledby="projectRelationsTitle">
+              <div class="connections-column-heading">
+                <div>
+                  <p class="panel-kicker">PROJECT HISTORY</p>
+                  <h3 id="projectRelationsTitle">Relationships and Inheritance</h3>
+                </div>
+                <span id="connectionProjectName" class="section-count">Current Project</span>
+              </div>
+              <div id="projectRelationList" class="project-relation-list"></div>
+            </section>
+
+            <section class="connections-column knowledge-return-column" aria-labelledby="knowledgeReturnTitle">
+              <div class="connections-column-heading">
+                <div>
+                  <p class="panel-kicker">PROGRAM KNOWLEDGE</p>
+                  <h3 id="knowledgeReturnTitle">Approved Returns</h3>
+                </div>
+                <span class="section-count">Evidence preserved</span>
+              </div>
+              <div id="knowledgeReturnList" class="knowledge-return-list"></div>
+            </section>
           </div>
         </section>
 
@@ -787,6 +832,111 @@
         <div class="dialog-actions">
           <button class="ghost-button" type="button" data-close-dialog="projectDialog">Cancel</button>
           <button class="primary-button" type="submit">Create Project</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="projectRelationDialog" class="result-dialog form-dialog connection-dialog">
+      <form id="projectRelationForm">
+        <button class="dialog-close" type="button" data-close-dialog="projectRelationDialog" aria-label="Close">x</button>
+        <p class="eyebrow">Project relationship</p>
+        <h2>Connect Project</h2>
+
+        <div class="form-grid">
+          <label class="field-label">
+            Related Project
+            <select id="relatedProjectId" required></select>
+          </label>
+          <label class="field-label">
+            Relationship
+            <select id="projectRelationshipType" required>
+              <option value="parent">Parent of current Project</option>
+              <option value="child">Child of current Project</option>
+              <option value="follow-up">Current Project follows selected Project</option>
+              <option value="parallel">Parallel Project</option>
+            </select>
+          </label>
+          <fieldset class="inheritance-selector form-span-2">
+            <legend>Selected Records to Inherit by Reference</legend>
+            <div id="inheritanceRecordList" class="inheritance-record-list"></div>
+          </fieldset>
+          <label class="field-label form-span-2">
+            Inheritance Rationale
+            <textarea id="inheritanceRationale" rows="3" maxlength="2000" placeholder="Required when records are selected"></textarea>
+          </label>
+        </div>
+
+        <div class="dialog-actions">
+          <button class="ghost-button" type="button" data-close-dialog="projectRelationDialog">Cancel</button>
+          <button class="primary-button" type="submit">Record Connection</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="endProjectRelationDialog" class="result-dialog form-dialog compact-dialog">
+      <form id="endProjectRelationForm">
+        <button class="dialog-close" type="button" data-close-dialog="endProjectRelationDialog" aria-label="Close">x</button>
+        <p class="eyebrow">Relationship lifecycle</p>
+        <h2>End Active Relationship</h2>
+        <p id="endProjectRelationName" class="dialog-description"></p>
+        <input id="endProjectRelationId" type="hidden" />
+        <label class="field-label">
+          Reason
+          <textarea id="endProjectRelationReason" rows="4" maxlength="2000" required></textarea>
+        </label>
+        <div class="dialog-actions">
+          <button class="ghost-button" type="button" data-close-dialog="endProjectRelationDialog">Cancel</button>
+          <button class="primary-button" type="submit">End Relationship</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="knowledgeReturnDialog" class="result-dialog form-dialog connection-dialog">
+      <form id="knowledgeReturnForm">
+        <button class="dialog-close" type="button" data-close-dialog="knowledgeReturnDialog" aria-label="Close">x</button>
+        <p class="eyebrow">Researcher-approved knowledge</p>
+        <h2>Return Result to Program</h2>
+
+        <div class="form-grid">
+          <label class="field-label form-span-2">
+            Observed Result Evidence
+            <select id="knowledgeReturnEvidence" required></select>
+          </label>
+          <label class="field-label form-span-2">
+            Return Title
+            <input id="knowledgeReturnTitleInput" type="text" maxlength="240" required />
+          </label>
+          <label class="field-label form-span-2">
+            Program Summary
+            <textarea id="knowledgeReturnSummary" rows="4" maxlength="8000" required></textarea>
+          </label>
+          <label class="field-label">
+            Destination
+            <select id="knowledgeReturnTargetType" required>
+              <option value="program">Program record</option>
+              <option value="landscape-claim">Landscape claim</option>
+              <option value="opportunity">Opportunity</option>
+            </select>
+          </label>
+          <label id="knowledgeReturnTargetField" class="field-label" hidden>
+            Target
+            <select id="knowledgeReturnTarget"></select>
+          </label>
+          <label id="knowledgeReturnActionField" class="field-label form-span-2">
+            Status Action
+            <select id="knowledgeReturnAction" required>
+              <option value="none">Record without status change</option>
+            </select>
+          </label>
+          <label class="confirmation-check form-span-2">
+            <input id="knowledgeReturnConfirmed" type="checkbox" required />
+            <span>I confirm this result and its Program-level interpretation.</span>
+          </label>
+        </div>
+
+        <div class="dialog-actions">
+          <button class="ghost-button" type="button" data-close-dialog="knowledgeReturnDialog">Cancel</button>
+          <button class="primary-button" type="submit">Return to Program</button>
         </div>
       </form>
     </dialog>

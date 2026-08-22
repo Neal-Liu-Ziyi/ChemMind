@@ -71,6 +71,31 @@ export const OPPORTUNITY_STATUSES = Object.freeze([
   "closed"
 ]);
 
+export const PROJECT_RELATIONSHIP_TYPES = Object.freeze([
+  "parent",
+  "child",
+  "follow-up",
+  "parallel"
+]);
+
+export const INHERITED_RECORD_TYPES = Object.freeze([
+  "evidence",
+  "hypothesis",
+  "reaction"
+]);
+
+export const KNOWLEDGE_RETURN_TARGET_TYPES = Object.freeze([
+  "program",
+  "landscape-claim",
+  "opportunity"
+]);
+
+export const KNOWLEDGE_RETURN_ACTIONS = Object.freeze([
+  "none",
+  "retire-claim",
+  "close-opportunity"
+]);
+
 export class ContractValidationError extends Error {
   constructor(message, field) {
     super(message);
@@ -129,6 +154,13 @@ function probability(value, field) {
     throw new ContractValidationError(`${field} must be between 0 and 1`, field);
   }
   return normalized;
+}
+
+function confirmed(value, field) {
+  if (value !== true) {
+    throw new ContractValidationError(`${field} must be confirmed`, field);
+  }
+  return true;
 }
 
 function optionalNumber(value, field, { min, max } = {}) {
@@ -413,5 +445,105 @@ export function validateOpportunityPromotionInput(input = {}) {
   return {
     ...project,
     confirmationTitle: text(input.confirmationTitle, "confirmationTitle", { max: 240 })
+  };
+}
+
+function validateInheritedRecord(input, index) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new ContractValidationError("inheritedRecords entries must be objects", `inheritedRecords.${index}`);
+  }
+  const recordType = choice(
+    input.recordType,
+    `inheritedRecords.${index}.recordType`,
+    INHERITED_RECORD_TYPES
+  );
+  let sourceVersion = null;
+  if (recordType === "hypothesis") {
+    sourceVersion = Number(input.sourceVersion);
+    if (!Number.isInteger(sourceVersion) || sourceVersion < 1) {
+      throw new ContractValidationError(
+        `inheritedRecords.${index}.sourceVersion must identify a fixed Hypothesis version`,
+        `inheritedRecords.${index}.sourceVersion`
+      );
+    }
+  } else if (input.sourceVersion != null) {
+    throw new ContractValidationError(
+      `inheritedRecords.${index}.sourceVersion is only valid for Hypotheses`,
+      `inheritedRecords.${index}.sourceVersion`
+    );
+  }
+  return {
+    recordType,
+    recordId: text(input.recordId, `inheritedRecords.${index}.recordId`, { max: 200 }),
+    sourceVersion
+  };
+}
+
+export function validateProjectRelationInput(input = {}) {
+  const inheritedRecords = Array.isArray(input.inheritedRecords)
+    ? input.inheritedRecords.map(validateInheritedRecord)
+    : [];
+  if (inheritedRecords.length > 100) {
+    throw new ContractValidationError(
+      "inheritedRecords must contain 100 entries or fewer",
+      "inheritedRecords"
+    );
+  }
+  const uniqueRecords = new Set(
+    inheritedRecords.map((record) => `${record.recordType}:${record.recordId}`)
+  );
+  if (uniqueRecords.size !== inheritedRecords.length) {
+    throw new ContractValidationError(
+      "inheritedRecords cannot contain duplicate records",
+      "inheritedRecords"
+    );
+  }
+  return {
+    relatedProjectId: text(input.relatedProjectId, "relatedProjectId", { max: 200 }),
+    relationshipType: choice(
+      input.relationshipType,
+      "relationshipType",
+      PROJECT_RELATIONSHIP_TYPES
+    ),
+    inheritedRecords,
+    inheritanceRationale: inheritedRecords.length
+      ? text(input.inheritanceRationale, "inheritanceRationale", { max: 2000 })
+      : text(input.inheritanceRationale, "inheritanceRationale", { required: false, max: 2000 })
+  };
+}
+
+export function validateProjectRelationEndInput(input = {}) {
+  return {
+    reason: text(input.reason, "reason", { max: 2000 })
+  };
+}
+
+export function validateKnowledgeReturnInput(input = {}) {
+  const targetType = choice(
+    input.targetType ?? "program",
+    "targetType",
+    KNOWLEDGE_RETURN_TARGET_TYPES
+  );
+  const action = choice(input.action ?? "none", "action", KNOWLEDGE_RETURN_ACTIONS);
+  const targetId = text(input.targetId, "targetId", {
+    required: targetType !== "program",
+    max: 200
+  });
+  const validAction = targetType === "program"
+    ? action === "none"
+    : targetType === "landscape-claim"
+      ? ["none", "retire-claim"].includes(action)
+      : ["none", "close-opportunity"].includes(action);
+  if (!validAction) {
+    throw new ContractValidationError("action does not match the selected targetType", "action");
+  }
+  return {
+    evidenceId: text(input.evidenceId, "evidenceId", { max: 200 }),
+    targetType,
+    targetId: targetType === "program" ? null : targetId,
+    action,
+    title: text(input.title, "title", { max: 240 }),
+    summary: text(input.summary, "summary", { max: 8000 }),
+    researcherConfirmed: confirmed(input.researcherConfirmed, "researcherConfirmed")
   };
 }

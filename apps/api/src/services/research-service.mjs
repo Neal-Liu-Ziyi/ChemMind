@@ -18,7 +18,10 @@ import {
   validateOpportunityInput,
   validateOpportunityPromotionInput,
   validateOpportunityStatusInput,
+  validateKnowledgeReturnInput,
   validateProjectDeletionInput,
+  validateProjectRelationEndInput,
+  validateProjectRelationInput,
   validateProgramDeletionInput,
   validateProgramInput,
   validateProjectInput,
@@ -30,14 +33,18 @@ import {
   archiveProgram,
   archiveProject,
   createHypothesis,
+  createProgramKnowledgeReturn,
+  createProjectRelation,
   createLandscapeClaim,
   createResearchOpportunity,
   createProgram,
   createProject,
   deleteProgram,
   deleteProject,
+  endProjectRelation,
   getHypothesisHistory,
   getProgramLandscape,
+  getProjectConnections,
   getStorageStatus,
   linkHypothesisEvidence,
   listAuditEvents,
@@ -140,6 +147,26 @@ export async function getResearchPrograms() {
 
 export async function getResearchProgramLandscape(programId) {
   return getProgramLandscape(programId);
+}
+
+export async function getResearchProjectConnections(projectId) {
+  return getProjectConnections(projectId);
+}
+
+export async function addResearchProjectRelation(projectId, payload) {
+  return createProjectRelation(projectId, validateProjectRelationInput(payload));
+}
+
+export async function endResearchProjectRelation(projectId, relationId, payload) {
+  return endProjectRelation(
+    projectId,
+    relationId,
+    validateProjectRelationEndInput(payload)
+  );
+}
+
+export async function returnProjectKnowledgeToProgram(projectId, payload) {
+  return createProgramKnowledgeReturn(projectId, validateKnowledgeReturnInput(payload));
 }
 
 export async function addResearchLandscapeClaim(programId, payload) {

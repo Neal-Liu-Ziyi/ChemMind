@@ -12,8 +12,11 @@ import {
   validateOpportunityInput,
   validateOpportunityPromotionInput,
   validateOpportunityStatusInput,
+  validateKnowledgeReturnInput,
   validateProjectDeletionInput,
   validateProjectInput,
+  validateProjectRelationEndInput,
+  validateProjectRelationInput,
   validateProgramDeletionInput,
   validateProgramInput,
   validateReactionInput
@@ -267,4 +270,69 @@ test("opportunity contracts preserve review status and promotion confirmation", 
     stopConditions: ["Evidence resolves the gap"]
   });
   assert.equal(promotion.confirmationTitle, opportunity.title);
+});
+
+test("project relation contract keeps inheritance selective and unique", () => {
+  const relation = validateProjectRelationInput({
+    relatedProjectId: "PRJ-SOURCE",
+    relationshipType: "follow-up",
+    inheritedRecords: [
+      { recordType: "evidence", recordId: "EVD-1" },
+      { recordType: "hypothesis", recordId: "HYP-1", sourceVersion: 2 }
+    ],
+    inheritanceRationale: "Carry forward only the records needed for the next study."
+  });
+  assert.equal(relation.inheritedRecords.length, 2);
+  assert.equal(relation.inheritedRecords[1].sourceVersion, 2);
+  assert.throws(
+    () => validateProjectRelationInput({
+      relatedProjectId: "PRJ-SOURCE",
+      relationshipType: "follow-up",
+      inheritedRecords: [{ recordType: "hypothesis", recordId: "HYP-1" }],
+      inheritanceRationale: "A fixed source version is required."
+    }),
+    ContractValidationError
+  );
+  assert.throws(
+    () => validateProjectRelationInput({
+      relatedProjectId: "PRJ-SOURCE",
+      relationshipType: "follow-up",
+      inheritedRecords: [
+        { recordType: "evidence", recordId: "EVD-1" },
+        { recordType: "evidence", recordId: "EVD-1" }
+      ],
+      inheritanceRationale: "Duplicate selection."
+    }),
+    ContractValidationError
+  );
+  assert.equal(
+    validateProjectRelationEndInput({ reason: "The planned comparison is complete." }).reason,
+    "The planned comparison is complete."
+  );
+});
+
+test("knowledge return requires researcher confirmation and a compatible target action", () => {
+  const result = validateKnowledgeReturnInput({
+    evidenceId: "EVD-RESULT",
+    targetType: "landscape-claim",
+    targetId: "LCL-GAP",
+    action: "retire-claim",
+    title: "Matched experiment resolves the gap",
+    summary: "The approved result supplies the missing comparison.",
+    researcherConfirmed: true
+  });
+  assert.equal(result.action, "retire-claim");
+  assert.throws(
+    () => validateKnowledgeReturnInput({
+      ...result,
+      targetType: "program",
+      action: "close-opportunity",
+      researcherConfirmed: true
+    }),
+    ContractValidationError
+  );
+  assert.throws(
+    () => validateKnowledgeReturnInput({ ...result, researcherConfirmed: false }),
+    ContractValidationError
+  );
 });
