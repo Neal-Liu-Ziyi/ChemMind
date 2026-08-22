@@ -1,6 +1,6 @@
 # Auto R API
 
-Responses are JSON except for the Reaction Dataset CSV export and original PDF responses. Project-scoped candidate and experiment actions accept a `projectId` query parameter.
+Responses are JSON except for Reaction and Modeling Dataset CSV exports and original PDF responses. Project-scoped candidate and experiment actions accept a `projectId` query parameter.
 
 ## System And Local Storage
 
@@ -38,7 +38,7 @@ Projects belong to one research Program. Program documents are visible across it
 
 Evidence requires `type`, `title`, `summary`, `sourceType`, `sourceTitle`, `evidenceBasis`, `confidence`, `observedAt`, and `availableToSystemAt`. Availability cannot precede observation.
 
-Evidence content cannot be edited. `GET /api/state` exposes `referenceUsage` for every Evidence record across Hypotheses, Reactions, Landscape claims, Opportunities, Project inheritance, Program knowledge returns, and deterministic experiment candidates. Deletion is rejected with `409` when any count is nonzero, and the server repeats this check inside the deletion transaction. A successful deletion removes an attached `literature_evidence_spans` row but keeps the Program PDF and extracted pages, then appends an `evidence-deleted` Audit event recording researcher confirmation. Public sandbox Evidence and Evidence in archived Projects cannot be deleted.
+Evidence content cannot be edited. `GET /api/state` exposes `referenceUsage` for every Evidence record across Hypotheses, Reactions, Landscape claims, Opportunities, Project inheritance, Program knowledge returns, deterministic experiment candidates, and frozen Modeling Dataset rows. Deletion is rejected with `409` when any count is nonzero, and the server repeats this check inside the deletion transaction. A successful deletion removes an attached `literature_evidence_spans` row but keeps the Program PDF and extracted pages, then appends an `evidence-deleted` Audit event recording researcher confirmation. Public sandbox Evidence and Evidence in archived Projects cannot be deleted.
 
 ## Research Landscape And Opportunity Backlog
 
@@ -97,6 +97,20 @@ Component roles are `reactant`, `product`, `reagent`, `catalyst`, `ligand`, `bas
 The edit endpoint accepts the same body as creation. It rejects stale or unchanged submissions, re-runs RDKit encoding, and returns only the latest revision in project state and CSV export. The superseded source remains internal provenance; the user-facing change record appears in Research Replay with before/after values. The public simulation sandbox and archived Projects reject edits.
 
 The encoding profile uses local RDKit, Morgan radius 2, and 2048 bits. It preserves charge, isotope, stereochemistry, and fragments; it does not silently remove salts, neutralize charges, normalize tautomers, infer missing structures, atom-map reactions, or run a predictive model. Invalid inputs never receive a canonical reaction representation. The public simulation sandbox and archived projects reject encoding mutations.
+
+## Modeling Dataset
+
+- `POST /api/projects/:projectId/modeling-datasets/preview`: deterministically preview included and excluded Reaction revisions for one target and information cutoff without writing state.
+- `GET /api/projects/:projectId/modeling-datasets`: list immutable snapshots for the Project without their row payloads.
+- `POST /api/projects/:projectId/modeling-datasets`: freeze a researcher-confirmed immutable snapshot and append a Research Replay event.
+- `GET /api/projects/:projectId/modeling-datasets/:snapshotId`: inspect the exact stored rows, features, targets, split assignments, and provenance.
+- `GET /api/projects/:projectId/modeling-datasets/:snapshotId/export.csv`: export included and excluded rows from the frozen snapshot as UTF-8 CSV.
+
+Preview requires `target` (`yield-percent` or `outcome`), `informationCutoff`, `splitStrategy: temporal-grouped`, and `testFraction` from 0.1 to 0.5. Creation additionally requires `name` and `confirmed: true`. The cutoff cannot be in the future.
+
+Eligibility is evaluated only from Project-owned Reaction revisions, source Evidence, and structure encodings available at the cutoff. Invalid chemistry, missing targets, future records, and superseded revisions remain in the preview and frozen snapshot with stable exclusion codes. Excluded rows do not retain feature or target payloads. Included rows carry canonical reaction SMILES, conditions, component encodings, descriptors, fingerprints, and source provenance; outcome fields never enter features.
+
+The temporal grouped split orders chemistry groups by system availability and keeps one canonical reaction identity in one partition. A snapshot with only one eligible group is retained as `insufficient-split` with training rows and no test rows. Snapshot and row updates or deletes are blocked by PostgreSQL append-only triggers. The public sandbox and archived Projects may be inspected but cannot freeze snapshots.
 
 ## Program Shared Literature
 

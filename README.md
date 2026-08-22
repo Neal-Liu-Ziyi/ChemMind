@@ -140,6 +140,18 @@ Use `Edit` on a Reaction card to correct accidental input. The Dataset and CSV s
 
 Experiment results from the existing candidate workflow currently append Evidence and update hypotheses. They do not automatically create a Reaction Dataset row; the structured reaction is recorded separately and linked to that Evidence. Automating that handoff belongs to a later experiment-execution milestone.
 
+## Modeling Dataset V1
+
+Open `Modeling Dataset` after validating structured Reactions. Choose an explicit prediction target (`Yield (%)` or `Outcome class`), an information cutoff, and a held-out test fraction. `Preview` shows every source revision, whether it is included or excluded, the reason for every exclusion, and its train/test assignment before anything is saved.
+
+- Only Reaction revisions, source Evidence, and RDKit encodings available at the selected cutoff can enter the feature rows.
+- Invalid or missing structures, missing targets, future information, and already superseded revisions remain visible as explicit exclusions.
+- Identical canonical reactions stay in one partition. The newest chemistry groups become the test partition; one-group datasets remain train-only and are clearly marked as insufficient for evaluation.
+- `Freeze Snapshot` requires researcher confirmation and stores immutable snapshot metadata, rows, targets, features, split assignments, and provenance in PostgreSQL. Later Reaction corrections do not rewrite a frozen snapshot.
+- `Inspect` reloads the exact frozen rows, and `Export CSV` exports that version rather than rebuilding from current state.
+
+Modeling Dataset V1 prepares auditable training data only. It does not train a model, calculate predictive metrics, rank experiments, or recommend laboratory work.
+
 ## Monorepo Architecture
 
 - `apps/web`: browser interface. The static HTML entry is in `public`; browser JavaScript and CSS source are in `src`.
@@ -147,7 +159,8 @@ Experiment results from the existing candidate workflow currently append Evidenc
 - `apps/agent`: planned model and tool orchestration boundary. No AI agent is connected yet.
 - `packages/research-core`: deterministic evidence, hypothesis, candidate, Opportunity transition, origin-snapshot, and research-cycle logic.
 - `packages/chemistry`: deterministic RDKit parsing, canonical structure encoding, descriptors, and fingerprints. Safety rules remain planned.
-- `packages/contracts`: shared project, evidence, hypothesis, reaction, and literature validation contracts.
+- `packages/modeling`: deterministic, leakage-aware feature/target snapshot construction and temporal grouped splitting.
+- `packages/contracts`: shared project, evidence, hypothesis, reaction, literature, and modeling-snapshot validation contracts.
 - `data/fixtures`: version-controlled simulated public seed data.
 - `runtime`: ignored uploads, logs, and generated outputs. Database data lives in a local Docker volume.
 - `docs`: architecture, API, and research-method documentation.
@@ -159,8 +172,8 @@ See `docs/architecture.md` for ownership boundaries and the current request flow
 ## Current Boundaries
 
 - Reaction names, conditions, and results in the sandbox are simulated and do not constitute real chemical findings.
-- PostgreSQL now stores private projects, lifecycle status, immutable Evidence content with guarded zero-reference mistake deletion, versioned hypotheses, structured reaction records, Program literature, Landscape claims, Opportunity review history, immutable promotion snapshots, Project relationships, inherited record references, approved knowledge returns, provenance timestamps, and audit events.
-- The current version uses a local deterministic RDKit WebAssembly toolkit. It does not call external models, literature services, predictive models, or laboratory instruments.
+- PostgreSQL now stores private projects, lifecycle status, immutable Evidence content with guarded zero-reference mistake deletion, versioned hypotheses, structured reaction records, immutable modeling dataset snapshots, Program literature, Landscape claims, Opportunity review history, immutable promotion snapshots, Project relationships, inherited record references, approved knowledge returns, provenance timestamps, and audit events.
+- The current version uses local deterministic RDKit and modeling-dataset preparation. It does not call external models, literature services, predictive models, or laboratory instruments.
 - Unpublished data belongs in a private project, not in the public simulation sandbox.
 - Cross-project inheritance is explicit and reference-only; the platform does not merge Project ledgers or silently propagate later source changes. Hypothesis inheritance is pinned to the selected version.
 - The candidate generator is deterministic and requires at least two non-retired hypotheses; it is not an AI agent.
@@ -183,6 +196,7 @@ apps/
 packages/
   research-core/        Closed-loop research domain logic
   chemistry/            RDKit validation and molecular feature generation
+  modeling/             Leakage-aware immutable dataset snapshots
   contracts/            Shared input contracts and validation
 data/fixtures/          Public simulated seed data
 runtime/                Ignored uploads, logs, and outputs

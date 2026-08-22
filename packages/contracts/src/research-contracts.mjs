@@ -96,6 +96,9 @@ export const KNOWLEDGE_RETURN_ACTIONS = Object.freeze([
   "close-opportunity"
 ]);
 
+export const MODELING_TARGETS = Object.freeze(["yield-percent", "outcome"]);
+export const MODELING_SPLIT_STRATEGIES = Object.freeze(["temporal-grouped"]);
+
 export class ContractValidationError extends Error {
   constructor(message, field) {
     super(message);
@@ -333,6 +336,37 @@ export function validateReactionInput(input = {}) {
     observedAt,
     availableToSystemAt,
     components
+  };
+}
+
+export function validateModelingDatasetPreviewInput(input = {}) {
+  const informationCutoff = instant(input.informationCutoff, "informationCutoff");
+  if (new Date(informationCutoff).getTime() > Date.now() + 60_000) {
+    throw new ContractValidationError(
+      "informationCutoff cannot be in the future",
+      "informationCutoff"
+    );
+  }
+  return {
+    target: choice(input.target, "target", MODELING_TARGETS),
+    informationCutoff,
+    splitStrategy: choice(
+      input.splitStrategy ?? "temporal-grouped",
+      "splitStrategy",
+      MODELING_SPLIT_STRATEGIES
+    ),
+    testFraction: optionalNumber(input.testFraction ?? 0.2, "testFraction", {
+      min: 0.1,
+      max: 0.5
+    })
+  };
+}
+
+export function validateModelingDatasetSnapshotInput(input = {}) {
+  return {
+    name: text(input.name, "name", { max: 160 }),
+    ...validateModelingDatasetPreviewInput(input),
+    confirmed: confirmed(input.confirmed, "confirmed")
   };
 }
 

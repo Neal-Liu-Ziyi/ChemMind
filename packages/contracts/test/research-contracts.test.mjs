@@ -9,6 +9,8 @@ import {
   validateLiteratureDeletionInput,
   validateLiteratureEvidenceInput,
   validateLiteratureMetadata,
+  validateModelingDatasetPreviewInput,
+  validateModelingDatasetSnapshotInput,
   validateLandscapeClaimInput,
   validateLandscapeClaimRevisionInput,
   validateOpportunityInput,
@@ -363,6 +365,40 @@ test("knowledge return requires researcher confirmation and a compatible target 
   );
   assert.throws(
     () => validateKnowledgeReturnInput({ ...result, researcherConfirmed: false }),
+    ContractValidationError
+  );
+});
+
+test("modeling dataset contract requires an explicit target, cutoff, and confirmation", () => {
+  const input = {
+    name: "Yield snapshot 01",
+    target: "yield-percent",
+    informationCutoff: "2026-01-01T00:00:00.000Z",
+    splitStrategy: "temporal-grouped",
+    testFraction: 0.2,
+    confirmed: true
+  };
+  assert.deepEqual(validateModelingDatasetSnapshotInput(input), input);
+  assert.equal(
+    validateModelingDatasetPreviewInput({
+      target: "outcome",
+      informationCutoff: "2026-01-01T00:00:00.000Z"
+    }).testFraction,
+    0.2
+  );
+  assert.throws(
+    () => validateModelingDatasetSnapshotInput({ ...input, confirmed: false }),
+    ContractValidationError
+  );
+  assert.throws(
+    () => validateModelingDatasetPreviewInput({ ...input, target: "selectivity" }),
+    ContractValidationError
+  );
+  assert.throws(
+    () => validateModelingDatasetPreviewInput({
+      ...input,
+      informationCutoff: "2999-01-01T00:00:00.000Z"
+    }),
     ContractValidationError
   );
 });

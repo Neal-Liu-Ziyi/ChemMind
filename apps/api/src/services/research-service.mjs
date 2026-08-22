@@ -23,6 +23,8 @@ import {
   validateOpportunityRevisionInput,
   validateOpportunityStatusInput,
   validateKnowledgeReturnInput,
+  validateModelingDatasetPreviewInput,
+  validateModelingDatasetSnapshotInput,
   validateProjectDeletionInput,
   validateProjectRelationEndInput,
   validateProjectRelationInput,
@@ -41,6 +43,7 @@ import {
   createProgramKnowledgeReturn,
   createProjectRelation,
   createLandscapeClaim,
+  createModelingDatasetSnapshot,
   createResearchOpportunity,
   createProgram,
   createProject,
@@ -51,17 +54,20 @@ import {
   deleteProject,
   endProjectRelation,
   getHypothesisHistory,
+  getModelingDatasetSnapshot,
   getProgramLandscape,
   getProjectConnections,
   getStorageStatus,
   linkHypothesisEvidence,
   listAuditEvents,
+  listModelingDatasetSnapshots,
   listPrograms,
   listProjects,
   loadState,
   resetState,
   changeResearchOpportunityStatus,
   promoteResearchOpportunity,
+  previewModelingDataset,
   retireLandscapeClaim,
   reviseLandscapeClaim,
   reviseResearchOpportunity,
@@ -125,7 +131,7 @@ export async function getSystemStatus() {
       label: "Not configured",
       provider: null,
       model: null,
-      message: "Local PDF parsing, lexical literature search, and deterministic RDKit chemistry encoding are available. No model, semantic retrieval, Agent, or laboratory adapter is connected; the current candidate generator remains deterministic."
+      message: "Local PDF parsing, lexical literature search, deterministic RDKit chemistry encoding, and immutable modeling dataset preparation are available. No predictive model, semantic retrieval, Agent, or laboratory adapter is connected; the current candidate generator remains deterministic."
     },
     chemistry: { status: "online", label: `${chemistry.toolkit} ${chemistry.toolkitVersion}`, ...chemistry }
   };
@@ -302,6 +308,30 @@ export async function encodeExistingProjectReactions(projectId) {
   return publicState(await appendReactionEncodings(projectId, reactionEncodings));
 }
 
+export async function previewProjectModelingDataset(projectId, payload) {
+  return previewModelingDataset(
+    projectId,
+    validateModelingDatasetPreviewInput(payload)
+  );
+}
+
+export async function getProjectModelingDatasetSnapshots(projectId) {
+  return { snapshots: await listModelingDatasetSnapshots(projectId) };
+}
+
+export async function getProjectModelingDatasetSnapshot(projectId, snapshotId) {
+  return { snapshot: await getModelingDatasetSnapshot(projectId, snapshotId) };
+}
+
+export async function addProjectModelingDatasetSnapshot(projectId, payload) {
+  return {
+    snapshot: await createModelingDatasetSnapshot(
+      projectId,
+      validateModelingDatasetSnapshotInput(payload)
+    )
+  };
+}
+
 function csvCell(value) {
   if (value == null) return "";
   const text = String(value);
@@ -393,6 +423,67 @@ export async function exportProjectReactions(projectId) {
     .replace(/^-|-$/g, "")
     .slice(0, 80) || state.project.id.toLowerCase();
   return { csv, filename: `${safeName}-reactions.csv` };
+}
+
+export async function exportProjectModelingDataset(projectId, snapshotId) {
+  const snapshot = await getModelingDatasetSnapshot(projectId, snapshotId);
+  const columns = [
+    "snapshot_id",
+    "schema_version",
+    "feature_profile",
+    "target_type",
+    "information_cutoff",
+    "split_strategy",
+    "test_fraction",
+    "row_id",
+    "source_reaction_id",
+    "reaction_revision_number",
+    "source_evidence_id",
+    "reaction_available_at",
+    "eligibility_status",
+    "exclusion_reason_codes",
+    "partition",
+    "group_key",
+    "target_value",
+    "canonical_reaction_smiles",
+    "temperature_c",
+    "duration_hours",
+    "components_json",
+    "provenance_json"
+  ];
+  const rows = snapshot.rows.map((row) => [
+    snapshot.id,
+    snapshot.schemaVersion,
+    snapshot.featureProfile,
+    snapshot.target,
+    snapshot.informationCutoff,
+    snapshot.splitStrategy,
+    snapshot.testFraction,
+    row.id,
+    row.sourceReactionId,
+    row.reactionRevisionNumber,
+    row.sourceEvidenceId,
+    row.reactionAvailableAt,
+    row.eligibilityStatus,
+    row.exclusionReasons.map((reason) => reason.code).join("|"),
+    row.partition,
+    row.groupKey,
+    row.targetValue == null ? "" : row.targetValue,
+    row.features.canonicalReactionSmiles || "",
+    row.features.conditions?.temperatureC ?? "",
+    row.features.conditions?.durationHours ?? "",
+    JSON.stringify(row.features.components || []),
+    JSON.stringify(row.provenance)
+  ]);
+  const csv = [columns, ...rows]
+    .map((row) => row.map(csvCell).join(","))
+    .join("\r\n") + "\r\n";
+  const safeName = snapshot.name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 80) || snapshot.id.toLowerCase();
+  return { csv, filename: `${safeName}-snapshot.csv` };
 }
 
 export async function addProjectHypothesis(projectId, payload) {

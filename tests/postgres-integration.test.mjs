@@ -330,6 +330,54 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.match(exported.csv, /Morgan|morganFingerprint/);
   assert.match(exported.csv, /CCO>>CC=O/);
   assert.match(exported.filename, /persistence-verification-reactions\.csv/);
+  const modelingConfiguration = {
+    target: "yield-percent",
+    informationCutoff: new Date().toISOString(),
+    splitStrategy: "temporal-grouped",
+    testFraction: 0.2
+  };
+  const modelingPreview = await service.previewProjectModelingDataset(
+    created.project.id,
+    modelingConfiguration
+  );
+  assert.equal(modelingPreview.metrics.totalCount, 1);
+  assert.equal(modelingPreview.metrics.includedCount, 1);
+  assert.equal(modelingPreview.metrics.excludedCount, 0);
+  assert.equal(modelingPreview.metrics.trainCount, 1);
+  assert.equal(modelingPreview.metrics.testCount, 0);
+  assert.equal(modelingPreview.status, "insufficient-split");
+  assert.equal(modelingPreview.rows[0].targetValue, 72);
+  assert.equal(modelingPreview.rows[0].features.canonicalReactionSmiles, "CCO>>CC=O");
+  assert.equal(Object.hasOwn(modelingPreview.rows[0].features, "yieldPercent"), false);
+  assert.equal(Object.hasOwn(modelingPreview.rows[0].features, "outcome"), false);
+  const modelingSnapshotResult = await service.addProjectModelingDatasetSnapshot(
+    created.project.id,
+    {
+      name: "Initial yield snapshot",
+      ...modelingConfiguration,
+      confirmed: true
+    }
+  );
+  const modelingSnapshot = modelingSnapshotResult.snapshot;
+  assert.equal(modelingSnapshot.immutable, true);
+  assert.equal(modelingSnapshot.rows.length, 1);
+  assert.equal(
+    (await service.getProjectModelingDatasetSnapshots(created.project.id)).snapshots.length,
+    1
+  );
+  assert.equal(
+    (await repository.loadState(created.project.id)).evidence
+      .find((item) => item.id === evidenceId).referenceUsage.modelingDatasets,
+    1
+  );
+  const modelingExport = await service.exportProjectModelingDataset(
+    created.project.id,
+    modelingSnapshot.id
+  );
+  assert.match(modelingExport.filename, /initial-yield-snapshot-snapshot\.csv/);
+  assert.match(modelingExport.csv, /snapshot_id,schema_version,feature_profile,target_type/);
+  assert.match(modelingExport.csv, /Initial yield snapshot|MDS-/);
+  assert.match(modelingExport.csv, /CCO>>CC=O/);
   const systemStatus = await service.getSystemStatus();
   assert.equal(systemStatus.storage.locations.database.name, "auto-research-chemistry_postgres-data");
   assert.equal(path.isAbsolute(systemStatus.storage.locations.literature.path), true);
@@ -614,9 +662,17 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       reactions: durableEvidenceUsage.reactions,
       inheritedProjects: durableEvidenceUsage.inheritedProjects,
       candidates: durableEvidenceUsage.candidates,
+      modelingDatasets: durableEvidenceUsage.modelingDatasets,
       total: durableEvidenceUsage.total
     },
-    { hypotheses: 1, reactions: 1, inheritedProjects: 1, candidates: 3, total: 6 }
+    {
+      hypotheses: 1,
+      reactions: 1,
+      inheritedProjects: 1,
+      candidates: 3,
+      modelingDatasets: 1,
+      total: 7
+    }
   );
   await assert.rejects(
     repository.deleteEvidence(
@@ -624,7 +680,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       evidenceId
     ),
     (error) => error.code === "EVIDENCE_REFERENCED"
-      && error.details.referenceUsage.total === 6
+      && error.details.referenceUsage.modelingDatasets === 1
+      && error.details.referenceUsage.total === 7
   );
   const sourceConnections = await repository.getProjectConnections(created.project.id);
   assert.equal(sourceConnections.relations[0].direction, "continued-by");
@@ -864,6 +921,64 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   );
   assert.equal(repeatedReactionEdit.statusCode, 400);
   assert.match(repeatedReactionEdit.body.error, /already been edited/);
+  const routeModelingConfiguration = {
+    target: "outcome",
+    informationCutoff: new Date().toISOString(),
+    splitStrategy: "temporal-grouped",
+    testFraction: 0.2
+  };
+  const routeModelingPreview = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/projects/${routeProject.project.id}/modeling-datasets/preview`,
+    routeModelingConfiguration
+  );
+  assert.equal(routeModelingPreview.statusCode, 200);
+  assert.equal(routeModelingPreview.body.metrics.totalCount, 2);
+  assert.equal(routeModelingPreview.body.metrics.includedCount, 1);
+  assert.equal(routeModelingPreview.body.metrics.excludedCount, 1);
+  assert.equal(
+    routeModelingPreview.body.rows.find((row) => row.eligibilityStatus === "excluded")
+      .exclusionReasons.some((reason) => reason.code === "SUPERSEDED_AT_CUTOFF"),
+    true
+  );
+  assert.equal(
+    routeModelingPreview.body.rows.find((row) => row.eligibilityStatus === "excluded").targetValue,
+    null
+  );
+  const routeModelingCreated = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/projects/${routeProject.project.id}/modeling-datasets`,
+    {
+      name: "Route outcome snapshot",
+      ...routeModelingConfiguration,
+      confirmed: true
+    }
+  );
+  assert.equal(routeModelingCreated.statusCode, 201);
+  assert.equal(routeModelingCreated.body.snapshot.rows.length, 2);
+  const routeModelingCollection = await callApiRoute(
+    handleApiRequest,
+    "GET",
+    `/api/projects/${routeProject.project.id}/modeling-datasets`
+  );
+  assert.equal(routeModelingCollection.statusCode, 200);
+  assert.equal(routeModelingCollection.body.snapshots.length, 1);
+  const routeModelingDetail = await callApiRoute(
+    handleApiRequest,
+    "GET",
+    `/api/projects/${routeProject.project.id}/modeling-datasets/${routeModelingCreated.body.snapshot.id}`
+  );
+  assert.equal(routeModelingDetail.statusCode, 200);
+  assert.equal(routeModelingDetail.body.snapshot.target, "outcome");
+  assert.match(
+    (await service.exportProjectModelingDataset(
+      routeProject.project.id,
+      routeModelingCreated.body.snapshot.id
+    )).csv,
+    /SUPERSEDED_AT_CUTOFF/
+  );
 
   const orphanPath = path.join(testUploadsRoot, "literature", "aa", "LIT-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa.pdf");
   await mkdir(path.dirname(orphanPath), { recursive: true });
@@ -1158,6 +1273,20 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     verifier.query("DELETE FROM component_structure_encodings WHERE id = $1", [componentEncoding.rows[0].id]),
     /append-only/
   );
+  await assert.rejects(
+    verifier.query(
+      "UPDATE modeling_dataset_snapshots SET name = 'changed' WHERE id = $1",
+      [modelingSnapshot.id]
+    ),
+    /append-only/
+  );
+  await assert.rejects(
+    verifier.query(
+      "DELETE FROM modeling_dataset_rows WHERE snapshot_id = $1",
+      [modelingSnapshot.id]
+    ),
+    /append-only/
+  );
   const spanResult = await verifier.query(
     "SELECT id FROM literature_evidence_spans WHERE document_id = $1",
     [literatureDocument.id]
@@ -1202,6 +1331,13 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const connections = await repository.getProjectConnections(
       process.env.TEST_CONNECTED_PROJECT_ID
     );
+    const modelingSnapshots = await researchService.getProjectModelingDatasetSnapshots(
+      process.env.TEST_PROJECT_ID
+    );
+    const modelingSnapshot = await researchService.getProjectModelingDatasetSnapshot(
+      process.env.TEST_PROJECT_ID,
+      process.env.TEST_MODELING_SNAPSHOT_ID
+    );
     await repository.archiveProject(process.env.TEST_PROJECT_ID);
     let deletionBlockedByInheritance = false;
     try {
@@ -1244,6 +1380,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       inheritedRecordCount: connections.inheritedRecords.length,
       knowledgeReturnCount: connections.knowledgeReturns.length,
       endedRelationCount: connections.relations.filter((relation) => relation.status === "ended").length,
+      modelingSnapshotCount: modelingSnapshots.snapshots.length,
+      modelingSnapshotStatus: modelingSnapshot.snapshot.status,
+      modelingSnapshotRowCount: modelingSnapshot.snapshot.rows.length,
+      modelingSnapshotCanonicalSmiles: modelingSnapshot.snapshot.rows[0]?.features?.canonicalReactionSmiles,
       auditTypes: state.events.map((event) => event.type),
       deletionBlockedByInheritance
     }));
@@ -1262,7 +1402,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       TEST_CONNECTED_PROJECT_ID: promotion.project.id,
       TEST_SHARED_PROJECT_ID: sharingProject.project.id,
       TEST_PROGRAM_ID: created.project.programId,
-      TEST_HYPOTHESIS_ID: firstHypothesisId
+      TEST_HYPOTHESIS_ID: firstHypothesisId,
+      TEST_MODELING_SNAPSHOT_ID: modelingSnapshot.id
     }
   });
   const persisted = JSON.parse(stdout.trim());
@@ -1304,6 +1445,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.inheritedRecordCount, 3);
   assert.equal(persisted.knowledgeReturnCount, 1);
   assert.equal(persisted.endedRelationCount, 1);
+  assert.equal(persisted.modelingSnapshotCount, 1);
+  assert.equal(persisted.modelingSnapshotStatus, "insufficient-split");
+  assert.equal(persisted.modelingSnapshotRowCount, 1);
+  assert.equal(persisted.modelingSnapshotCanonicalSmiles, "CCO>>CC=O");
   for (const type of [
     "project-created",
     "evidence-added",
@@ -1311,6 +1456,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     "hypothesis-evidence-linked",
     "hypothesis-revised",
     "reaction-recorded",
+    "modeling-dataset-snapshot-created",
     "literature-uploaded",
     "literature-parsed",
     "literature-archived",

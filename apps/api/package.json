@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@auto-r/chemistry": "*",
+    "@auto-r/modeling": "*",
     "pdfjs-dist": "^6.2.108",
     "pg": "^8.23.0"
   }

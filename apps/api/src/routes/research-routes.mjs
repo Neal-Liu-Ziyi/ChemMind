@@ -15,10 +15,13 @@ import {
   deferExperimentCandidate,
   endResearchProjectRelation,
   encodeExistingProjectReactions,
+  exportProjectModelingDataset,
   exportProjectReactions,
   generateExperimentCandidates,
   getProjectAuditEvents,
   getProjectHypothesisHistory,
+  getProjectModelingDatasetSnapshot,
+  getProjectModelingDatasetSnapshots,
   getResearchPrograms,
   getResearchProgramLandscape,
   getResearchProjectConnections,
@@ -31,12 +34,14 @@ import {
   permanentlyDeleteResearchOpportunity,
   permanentlyDeleteResearchProject,
   permanentlyDeleteResearchProgram,
+  previewProjectModelingDataset,
   promoteOpportunityToProject,
   resetResearchState,
   retireResearchLandscapeClaim,
   returnProjectKnowledgeToProgram,
   restoreResearchProject,
   restoreResearchProgram,
+  addProjectModelingDatasetSnapshot,
   reviseProjectReaction,
   reviseProjectHypothesis,
   submitExperimentResult,
@@ -592,6 +597,68 @@ export async function handleApiRequest(req, res, url) {
       return csv(res, exported.filename, exported.csv);
     }
 
+    const modelingDatasetExportMatch = pathname.match(
+      /^\/api\/projects\/([^/]+)\/modeling-datasets\/([^/]+)\/export\.csv$/
+    );
+    if (req.method === "GET" && modelingDatasetExportMatch) {
+      const exported = await exportProjectModelingDataset(
+        decodeURIComponent(modelingDatasetExportMatch[1]),
+        decodeURIComponent(modelingDatasetExportMatch[2])
+      );
+      return csv(res, exported.filename, exported.csv);
+    }
+
+    const modelingDatasetPreviewMatch = pathname.match(
+      /^\/api\/projects\/([^/]+)\/modeling-datasets\/preview$/
+    );
+    if (req.method === "POST" && modelingDatasetPreviewMatch) {
+      return json(
+        res,
+        200,
+        await previewProjectModelingDataset(
+          decodeURIComponent(modelingDatasetPreviewMatch[1]),
+          await readBody(req)
+        )
+      );
+    }
+
+    const modelingDatasetsMatch = pathname.match(
+      /^\/api\/projects\/([^/]+)\/modeling-datasets$/
+    );
+    if (req.method === "GET" && modelingDatasetsMatch) {
+      return json(
+        res,
+        200,
+        await getProjectModelingDatasetSnapshots(
+          decodeURIComponent(modelingDatasetsMatch[1])
+        )
+      );
+    }
+    if (req.method === "POST" && modelingDatasetsMatch) {
+      return json(
+        res,
+        201,
+        await addProjectModelingDatasetSnapshot(
+          decodeURIComponent(modelingDatasetsMatch[1]),
+          await readBody(req)
+        )
+      );
+    }
+
+    const modelingDatasetMatch = pathname.match(
+      /^\/api\/projects\/([^/]+)\/modeling-datasets\/([^/]+)$/
+    );
+    if (req.method === "GET" && modelingDatasetMatch) {
+      return json(
+        res,
+        200,
+        await getProjectModelingDatasetSnapshot(
+          decodeURIComponent(modelingDatasetMatch[1]),
+          decodeURIComponent(modelingDatasetMatch[2])
+        )
+      );
+    }
+
     const reactionsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/reactions$/);
     if (req.method === "POST" && reactionsMatch) {
       return json(
@@ -740,7 +807,12 @@ export async function handleApiRequest(req, res, url) {
   } catch (error) {
     const status = error instanceof ContractValidationError
       ? 422
-      : ["EVIDENCE_REFERENCED", "LANDSCAPE_CLAIM_REFERENCED", "OPPORTUNITY_REFERENCED"].includes(error.code)
+      : [
+          "EVIDENCE_REFERENCED",
+          "LANDSCAPE_CLAIM_REFERENCED",
+          "OPPORTUNITY_REFERENCED",
+          "MODELING_DATASET_EMPTY"
+        ].includes(error.code)
         ? 409
       : error.code === "LITERATURE_SOURCE_MISSING"
         ? 410
@@ -753,6 +825,7 @@ export async function handleApiRequest(req, res, url) {
           "Project relationship not found",
           "Related project not found",
           "Evidence record not found",
+          "Modeling dataset snapshot not found",
           "Literature document not found",
           "Literature page not found"
         ].includes(error.message)

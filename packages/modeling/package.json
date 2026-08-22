@@ -1,0 +1,13 @@
+{
+  "name": "@auto-r/modeling",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Deterministic, leakage-aware modeling dataset snapshots",
+  "exports": {
+    ".": "./src/modeling-dataset.mjs"
+  },
+  "scripts": {
+    "test": "node --test"
+  }
+}

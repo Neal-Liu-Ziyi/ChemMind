@@ -10,6 +10,7 @@ import {
   describeProjectRelation,
   normalizeProjectRelation
 } from "../../../../packages/research-core/src/project-connections.mjs";
+import { buildModelingDatasetPreview } from "@auto-r/modeling";
 import {
   databaseStatus,
   initializeDatabase,
@@ -154,7 +155,8 @@ function mapEvidence(row) {
     opportunities: Number(row.opportunity_reference_count || 0),
     inheritedProjects: Number(row.inheritance_reference_count || 0),
     knowledgeReturns: Number(row.knowledge_return_reference_count || 0),
-    candidates: Number(row.candidate_reference_count || 0)
+    candidates: Number(row.candidate_reference_count || 0),
+    modelingDatasets: Number(row.modeling_dataset_reference_count || 0)
   };
   return {
     id: row.id,
@@ -206,7 +208,10 @@ const evidenceReferenceUsageSelect = `
    FROM research_workspaces workspace
    CROSS JOIN LATERAL jsonb_array_elements(workspace.candidates) candidate
    WHERE workspace.project_id = evidence.project_id
-     AND COALESCE(candidate->'sources', '[]'::jsonb) ? evidence.id) AS candidate_reference_count`;
+     AND COALESCE(candidate->'sources', '[]'::jsonb) ? evidence.id) AS candidate_reference_count,
+  (SELECT COUNT(*)::integer
+   FROM modeling_dataset_rows reference
+   WHERE reference.source_evidence_id = evidence.id) AS modeling_dataset_reference_count`;
 
 function evidenceReferenceError(evidence) {
   const usage = mapEvidence(evidence).referenceUsage;
@@ -217,7 +222,8 @@ function evidenceReferenceError(evidence) {
     opportunities: "Opportunities",
     inheritedProjects: "Project inheritances",
     knowledgeReturns: "Knowledge returns",
-    candidates: "Experiment candidates"
+    candidates: "Experiment candidates",
+    modelingDatasets: "Modeling dataset rows"
   };
   const references = Object.entries(usage)
     .filter(([key, count]) => key !== "total" && count > 0)
@@ -298,6 +304,59 @@ function mapReaction(row, allComponents = [], allReactionEncodings = [], allComp
     immutable: row.immutable,
     revisionNumber: Number(row.revision_number || 1),
     supersedesReactionId: row.supersedes_reaction_id || null
+  };
+}
+
+function mapModelingDatasetRow(row) {
+  return {
+    id: row.id,
+    snapshotId: row.snapshot_id,
+    projectId: row.project_id,
+    sourceReactionId: row.source_reaction_id,
+    reactionRevisionNumber: Number(row.reaction_revision_number),
+    reactionTitle: row.reaction_title || "",
+    sourceEvidenceId: row.source_evidence_id,
+    sourceEvidenceTitle: row.source_evidence_title || "",
+    reactionObservedAt: iso(row.reaction_observed_at),
+    reactionAvailableAt: iso(row.reaction_available_at),
+    reactionEncodingId: row.reaction_structure_encoding_id,
+    encodingCreatedAt: row.encoding_created_at ? iso(row.encoding_created_at) : null,
+    eligibilityStatus: row.eligibility_status,
+    exclusionReasons: row.exclusion_reasons || [],
+    partition: row.partition,
+    groupKey: row.group_key,
+    targetValue: row.target_value,
+    features: row.features || {},
+    provenance: row.provenance || {},
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapModelingDatasetSnapshot(row, rows = []) {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    name: row.name,
+    schemaVersion: row.schema_version,
+    featureProfile: row.feature_profile,
+    target: row.target_type,
+    informationCutoff: iso(row.information_cutoff),
+    splitStrategy: row.split_strategy,
+    testFraction: Number(row.test_fraction),
+    status: row.status,
+    metrics: {
+      totalCount: Number(row.total_row_count),
+      includedCount: Number(row.included_row_count),
+      excludedCount: Number(row.excluded_row_count),
+      trainCount: Number(row.train_row_count),
+      testCount: Number(row.test_row_count),
+      groupCount: Number(row.group_count),
+      splitReady: row.split_ready
+    },
+    createdBy: row.created_by,
+    createdAt: iso(row.created_at),
+    immutable: row.immutable,
+    rows
   };
 }
 
@@ -3183,6 +3242,244 @@ export async function appendReactionEncodings(projectId, reactionEncodings) {
   return loadState(projectId);
 }
 
+async function loadModelingDatasetSource(projectId, client = null) {
+  const statements = [
+    `SELECT * FROM reaction_records
+       WHERE project_id = $1
+       ORDER BY available_to_system_at, recorded_at, id`,
+    `SELECT id, title, available_to_system_at
+       FROM evidence_records
+       WHERE project_id = $1`,
+    `SELECT * FROM reaction_components
+       WHERE project_id = $1
+       ORDER BY reaction_id, position`,
+    `SELECT * FROM reaction_structure_encodings
+       WHERE project_id = $1
+       ORDER BY reaction_id, created_at, id`,
+    `SELECT * FROM component_structure_encodings
+       WHERE project_id = $1
+       ORDER BY component_id, created_at, id`
+  ];
+  let results;
+  if (client) {
+    results = [];
+    for (const statement of statements) {
+      results.push(await client.query(statement, [projectId]));
+    }
+  } else {
+    results = await Promise.all(statements.map((statement) => query(statement, [projectId])));
+  }
+  const [reactionResult, evidenceResult, componentResult, reactionEncodingResult, componentEncodingResult] = results;
+
+  return {
+    reactions: reactionResult.rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      outcome: row.outcome,
+      yieldPercent: numericOrNull(row.yield_percent),
+      temperatureC: numericOrNull(row.temperature_c),
+      durationHours: numericOrNull(row.duration_hours),
+      sourceEvidenceId: row.source_evidence_id,
+      observedAt: iso(row.observed_at),
+      availableToSystemAt: iso(row.available_to_system_at),
+      revisionNumber: Number(row.revision_number || 1),
+      supersedesReactionId: row.supersedes_reaction_id || null
+    })),
+    evidence: evidenceResult.rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      availableToSystemAt: iso(row.available_to_system_at)
+    })),
+    components: componentResult.rows.map((row) => ({
+      id: row.id,
+      reactionId: row.reaction_id,
+      role: row.role,
+      name: row.name,
+      smiles: row.smiles,
+      amountValue: numericOrNull(row.amount_value),
+      amountUnit: row.amount_unit,
+      equivalents: numericOrNull(row.equivalents),
+      position: Number(row.position)
+    })),
+    reactionEncodings: reactionEncodingResult.rows.map((row) => ({
+      id: row.id,
+      reactionId: row.reaction_id,
+      status: row.status,
+      canonicalReactionSmiles: row.canonical_reaction_smiles,
+      toolkit: row.toolkit,
+      toolkitVersion: row.toolkit_version,
+      encodingProfile: row.encoding_profile,
+      createdAt: iso(row.created_at)
+    })),
+    componentEncodings: componentEncodingResult.rows.map((row) => ({
+      id: row.id,
+      componentId: row.component_id,
+      status: row.status,
+      canonicalSmiles: row.canonical_smiles,
+      descriptors: row.descriptors || {},
+      morganFingerprint: row.morgan_fingerprint,
+      createdAt: iso(row.created_at)
+    }))
+  };
+}
+
+export async function previewModelingDataset(projectId, configuration) {
+  const projectResult = await query("SELECT id FROM projects WHERE id = $1", [projectId]);
+  if (!projectResult.rowCount) throw new Error("Research project not found");
+  return buildModelingDatasetPreview(
+    await loadModelingDatasetSource(projectId),
+    configuration
+  );
+}
+
+export async function listModelingDatasetSnapshots(projectId) {
+  const projectResult = await query("SELECT id FROM projects WHERE id = $1", [projectId]);
+  if (!projectResult.rowCount) throw new Error("Research project not found");
+  const result = await query(
+    `SELECT * FROM modeling_dataset_snapshots
+     WHERE project_id = $1
+     ORDER BY created_at DESC, id DESC`,
+    [projectId]
+  );
+  return result.rows.map((row) => mapModelingDatasetSnapshot(row));
+}
+
+export async function getModelingDatasetSnapshot(projectId, snapshotId) {
+  const [snapshotResult, rowResult] = await Promise.all([
+    query(
+      `SELECT * FROM modeling_dataset_snapshots
+       WHERE project_id = $1 AND id = $2`,
+      [projectId, snapshotId]
+    ),
+    query(
+      `SELECT dataset_row.*, reaction.title AS reaction_title, evidence.title AS source_evidence_title
+       FROM modeling_dataset_rows dataset_row
+       JOIN reaction_records reaction
+         ON reaction.project_id = dataset_row.project_id
+        AND reaction.id = dataset_row.source_reaction_id
+       JOIN evidence_records evidence
+         ON evidence.project_id = dataset_row.project_id
+        AND evidence.id = dataset_row.source_evidence_id
+       WHERE dataset_row.project_id = $1 AND dataset_row.snapshot_id = $2
+       ORDER BY dataset_row.reaction_available_at, dataset_row.source_reaction_id`,
+      [projectId, snapshotId]
+    )
+  ]);
+  if (!snapshotResult.rowCount) throw new Error("Modeling dataset snapshot not found");
+  return mapModelingDatasetSnapshot(
+    snapshotResult.rows[0],
+    rowResult.rows.map(mapModelingDatasetRow)
+  );
+}
+
+export async function createModelingDatasetSnapshot(projectId, snapshotInput) {
+  const snapshotId = makeId("MDS");
+  const createdAt = new Date();
+  await withTransaction(async (client) => {
+    const projectResult = await client.query(
+      "SELECT * FROM projects WHERE id = $1 FOR UPDATE",
+      [projectId]
+    );
+    if (!projectResult.rowCount) throw new Error("Research project not found");
+    const project = projectResult.rows[0];
+    if (project.id === PUBLIC_PROJECT_ID) {
+      throw new Error("The public simulation sandbox is read-only. Create a private project to freeze modeling datasets.");
+    }
+    if (project.status !== "active") {
+      throw new Error("Archived projects are read-only. Restore the project before freezing a modeling dataset.");
+    }
+
+    const preview = buildModelingDatasetPreview(
+      await loadModelingDatasetSource(projectId, client),
+      snapshotInput
+    );
+    if (!preview.metrics.includedCount) {
+      const error = new Error("No eligible Reaction rows are available for this snapshot. Review the exclusion reasons first.");
+      error.code = "MODELING_DATASET_EMPTY";
+      error.details = { metrics: preview.metrics, rows: preview.rows };
+      throw error;
+    }
+
+    await client.query(
+      `INSERT INTO modeling_dataset_snapshots (
+        id, project_id, name, schema_version, feature_profile, target_type,
+        information_cutoff, split_strategy, test_fraction, status,
+        total_row_count, included_row_count, excluded_row_count,
+        train_row_count, test_row_count, group_count, split_ready,
+        created_by, created_at, immutable
+      ) VALUES (
+        $1, $2, $3, $4, $5, $6,
+        $7, $8, $9, $10,
+        $11, $12, $13,
+        $14, $15, $16, $17,
+        'researcher', $18, TRUE
+      )`,
+      [
+        snapshotId, projectId, snapshotInput.name, preview.schemaVersion,
+        preview.featureProfile, preview.target, preview.informationCutoff,
+        preview.splitStrategy, preview.testFraction, preview.status,
+        preview.metrics.totalCount, preview.metrics.includedCount,
+        preview.metrics.excludedCount, preview.metrics.trainCount,
+        preview.metrics.testCount, preview.metrics.groupCount,
+        preview.metrics.splitReady, createdAt
+      ]
+    );
+
+    for (const row of preview.rows) {
+      await client.query(
+        `INSERT INTO modeling_dataset_rows (
+          id, snapshot_id, project_id, source_reaction_id,
+          reaction_revision_number, source_evidence_id,
+          reaction_observed_at, reaction_available_at,
+          reaction_structure_encoding_id, encoding_created_at,
+          eligibility_status, exclusion_reasons, partition, group_key,
+          target_value, features, provenance, created_at
+        ) VALUES (
+          $1, $2, $3, $4,
+          $5, $6,
+          $7, $8,
+          $9, $10,
+          $11, $12::jsonb, $13, $14,
+          $15::jsonb, $16::jsonb, $17::jsonb, $18
+        )`,
+        [
+          makeId("MDR"), snapshotId, projectId, row.sourceReactionId,
+          row.reactionRevisionNumber, row.sourceEvidenceId,
+          row.reactionObservedAt, row.reactionAvailableAt,
+          row.reactionEncodingId, row.encodingCreatedAt,
+          row.eligibilityStatus, JSON.stringify(row.exclusionReasons),
+          row.partition, row.groupKey, JSON.stringify(row.targetValue),
+          JSON.stringify(row.features), JSON.stringify(row.provenance), createdAt
+        ]
+      );
+    }
+
+    await insertAuditEvent(client, projectId, {
+      id: makeId("EVT"),
+      cycle: project.cycle,
+      timestamp: createdAt,
+      type: "modeling-dataset-snapshot-created",
+      title: "Immutable modeling dataset snapshot created",
+      detail: `${snapshotInput.name} froze ${preview.metrics.includedCount} eligible Reaction row${preview.metrics.includedCount === 1 ? "" : "s"} and retained ${preview.metrics.excludedCount} exclusion decision${preview.metrics.excludedCount === 1 ? "" : "s"}.`,
+      entityType: "modeling-dataset",
+      entityId: snapshotId,
+      actorType: "researcher",
+      payload: {
+        target: preview.target,
+        informationCutoff: preview.informationCutoff,
+        splitStrategy: preview.splitStrategy,
+        testFraction: preview.testFraction,
+        status: preview.status,
+        metrics: preview.metrics,
+        schemaVersion: preview.schemaVersion,
+        featureProfile: preview.featureProfile
+      }
+    });
+    await client.query("UPDATE projects SET updated_at = NOW() WHERE id = $1", [projectId]);
+  });
+  return getModelingDatasetSnapshot(projectId, snapshotId);
+}
+
 export async function listAuditEvents(projectId) {
   const result = await query(
     "SELECT * FROM audit_events WHERE project_id = $1 ORDER BY occurred_at, id",
@@ -3255,6 +3552,7 @@ export async function deleteProject(projectId, confirmationName) {
         (SELECT COUNT(*)::integer FROM audit_events a WHERE a.project_id = p.id) AS audit_event_count,
         (SELECT COUNT(*)::integer FROM hypotheses h WHERE h.project_id = p.id) AS hypothesis_count,
         (SELECT COUNT(*)::integer FROM reaction_records r WHERE r.project_id = p.id) AS reaction_count,
+        (SELECT COUNT(*)::integer FROM modeling_dataset_snapshots snapshot WHERE snapshot.project_id = p.id) AS modeling_dataset_count,
         (SELECT COUNT(*)::integer FROM project_literature_links link WHERE link.project_id = p.id) AS literature_count,
         (SELECT COUNT(*)::integer
          FROM landscape_claim_evidence_links link
@@ -3314,6 +3612,7 @@ export async function deleteProject(projectId, confirmationName) {
         auditEvents: project.audit_event_count,
         hypotheses: project.hypothesis_count,
         reactions: project.reaction_count,
+        modelingDatasets: project.modeling_dataset_count,
         literatureDocuments: project.literature_count,
         experiments: project.experiment_count
       }

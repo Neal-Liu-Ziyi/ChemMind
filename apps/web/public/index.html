@@ -38,14 +38,15 @@
           <a class="nav-link" href="#projects"><span>02</span>Projects</a>
           <a class="nav-link" href="#connections" data-view-label="Project Connections" data-requires-project="true"><span>03</span>Connections</a>
           <a class="nav-link" href="#landscape" data-view-label="Research Landscape"><span>04</span>Landscape</a>
-          <a class="nav-link active" href="#overview" data-view-label="Command Center" data-requires-project="true"><span>05</span>Command Center</a>
+          <a class="nav-link" href="#overview" data-view-label="Command Center" data-requires-project="true"><span>05</span>Command Center</a>
           <a class="nav-link" href="#literature" data-requires-project="true"><span>06</span>Literature</a>
           <a class="nav-link" href="#evidence" data-requires-project="true"><span>07</span>Evidence Ledger</a>
           <a class="nav-link" href="#hypotheses" data-requires-project="true"><span>08</span>Hypotheses</a>
           <a class="nav-link" href="#reactions" data-requires-project="true"><span>09</span>Reaction Dataset</a>
-          <a class="nav-link" href="#candidates" data-requires-project="true"><span>10</span>Experiment Decisions</a>
-          <a class="nav-link" href="#agent" data-requires-project="true"><span>11</span>Agent Runs</a>
-          <a class="nav-link" href="#timeline" data-requires-project="true"><span>12</span>Research Replay</a>
+          <a class="nav-link" href="#modeling" data-requires-project="true"><span>10</span>Modeling Dataset</a>
+          <a class="nav-link" href="#candidates" data-requires-project="true"><span>11</span>Experiment Decisions</a>
+          <a class="nav-link" href="#agent" data-requires-project="true"><span>12</span>Agent Runs</a>
+          <a class="nav-link" href="#timeline" data-requires-project="true"><span>13</span>Research Replay</a>
         </nav>
 
         <div class="sidebar-note">
@@ -290,7 +291,7 @@
           </div>
         </section>
 
-        <section id="overview" class="section workspace-view active-view">
+        <section id="overview" class="section workspace-view">
           <div class="section-heading workspace-heading">
             <div>
               <p class="eyebrow">Research operations</p>
@@ -509,6 +510,77 @@
           <div id="reactionList" class="reaction-list"></div>
         </section>
 
+        <section id="modeling" class="section content-section workspace-view">
+          <div class="section-heading workspace-heading">
+            <div>
+              <p class="eyebrow">Leakage-aware chemistry data</p>
+              <h2>Modeling Dataset</h2>
+              <p>Review eligible reaction rows at an information cutoff, then freeze an immutable train/test snapshot with complete source provenance.</p>
+            </div>
+            <span class="modeling-version-badge">Schema v1</span>
+          </div>
+
+          <form id="modelingDatasetForm" class="modeling-controls">
+            <label>
+              <span>Snapshot name</span>
+              <input id="modelingDatasetName" type="text" maxlength="160" required />
+            </label>
+            <label>
+              <span>Prediction target</span>
+              <select id="modelingDatasetTarget" required>
+                <option value="yield-percent">Yield (%)</option>
+                <option value="outcome">Outcome class</option>
+              </select>
+            </label>
+            <label>
+              <span>Information cutoff</span>
+              <input id="modelingDatasetCutoff" type="datetime-local" required />
+            </label>
+            <label>
+              <span>Test fraction</span>
+              <select id="modelingDatasetTestFraction" required>
+                <option value="0.2">20%</option>
+                <option value="0.25">25%</option>
+                <option value="0.3">30%</option>
+              </select>
+            </label>
+            <div class="modeling-control-actions">
+              <button id="previewModelingDatasetButton" class="secondary-button" type="submit">Preview</button>
+              <button id="freezeModelingDatasetButton" class="primary-button" type="button" disabled>Freeze Snapshot</button>
+            </div>
+          </form>
+          <p class="modeling-control-note">Split strategy: chronological by information availability, with identical canonical reactions kept in the same partition.</p>
+
+          <div class="modeling-summary" aria-label="Modeling dataset totals">
+            <span><small>Frozen snapshots</small><strong id="modelingSnapshotTotal">0</strong></span>
+            <span><small>Eligible rows</small><strong id="modelingEligibleTotal">--</strong></span>
+            <span><small>Excluded rows</small><strong id="modelingExcludedTotal">--</strong></span>
+            <span><small>Split status</small><strong id="modelingSplitStatus">Not previewed</strong></span>
+          </div>
+
+          <div class="modeling-workspace">
+            <section class="modeling-preview-panel">
+              <div class="modeling-panel-heading">
+                <div>
+                  <p class="panel-kicker">RESEARCHER REVIEW</p>
+                  <h3>Current Preview</h3>
+                </div>
+                <span id="modelingPreviewCutoff" class="record-id">NO CUTOFF</span>
+              </div>
+              <div id="modelingDatasetPreview" class="modeling-preview-list"></div>
+            </section>
+            <section class="modeling-snapshot-panel">
+              <div class="modeling-panel-heading">
+                <div>
+                  <p class="panel-kicker">IMMUTABLE HISTORY</p>
+                  <h3>Frozen Snapshots</h3>
+                </div>
+              </div>
+              <div id="modelingDatasetSnapshotList" class="modeling-snapshot-list"></div>
+            </section>
+          </div>
+        </section>
+
         <section id="candidates" class="section content-section workspace-view">
           <div class="section-heading">
             <div>
@@ -560,7 +632,7 @@
                 <div class="setup-table">
                   <div><span>Model provider</span><strong>Not configured</strong></div>
                   <div><span>Literature retrieval</span><strong>Local lexical only</strong></div>
-                  <div><span>Chemistry tools</span><strong>Not connected</strong></div>
+                  <div><span>Chemistry tools</span><strong>Local RDKit available</strong></div>
                   <div><span>Laboratory adapter</span><strong>Not connected</strong></div>
                 </div>
               </div>

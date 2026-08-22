@@ -37,6 +37,8 @@ Browser -> apps/web -> apps/api/routes -> apps/api/services
 - `reaction_components` stores normalized component roles, names, raw SMILES, quantities, and validation status.
 - `component_structure_encodings` stores append-only canonical SMILES, selected descriptors, Morgan fingerprints, validation errors, encoding profile, and exact toolkit version without changing the source component.
 - `reaction_structure_encodings` stores append-only validated or invalid reaction-level encoding status and the deterministic canonical reaction representation.
+- `modeling_dataset_snapshots` stores an immutable Project-scoped target, information cutoff, feature profile, grouped temporal split contract, row counts, and evaluation-readiness status.
+- `modeling_dataset_rows` stores each included or excluded Reaction revision, fixed source Evidence and encoding provenance, eligibility reasons, partition, target, and feature payload exactly as frozen.
 - `literature_documents` stores one Program-owned file identity, local storage path, parser version, processing state, and Program-wide active or archived lifecycle state.
 - `project_literature_links` records which Projects have adopted a Program document without copying the PDF or its extracted pages.
 - `literature_pages` stores Program-owned append-only page text and compact text-item coordinates for lexical retrieval.
@@ -55,9 +57,9 @@ Browser -> apps/web -> apps/api/routes -> apps/api/services
 - `audit_events` stores the append-only research replay.
 - `research_program_events` stores Program lifecycle, Landscape, Opportunity, revision, retirement, and guarded-deletion history. Project Research Replay reads these as separately labelled `PROGRAM` events without copying them into each Project ledger.
 - `research_workspaces` temporarily retains a compatibility copy of hypotheses and stores candidates and experiments as JSONB while those later contracts are being designed.
-- Database triggers reject updates and deletes to evidence, hypothesis versions, evidence relationships, reaction records, reaction components, literature pages, literature Evidence spans, inherited references, knowledge returns, and audit rows. Project relationship identity is immutable and its only lifecycle transition is active to ended. Ledger deletion exceptions are limited to an explicit project cascade deletion, public-sandbox reset, or the guarded removal of one Evidence record and its Literature span after every downstream-reference count is verified as zero.
+- Database triggers reject updates and deletes to evidence, hypothesis versions, evidence relationships, reaction records, reaction components, structure encodings, modeling snapshots and rows, literature pages, literature Evidence spans, inherited references, knowledge returns, and audit rows. Project relationship identity is immutable and its only lifecycle transition is active to ended. Ledger deletion exceptions are limited to an explicit project cascade deletion, public-sandbox reset, or the guarded removal of one Evidence record and its Literature span after every downstream-reference count is verified as zero.
 
-Unused-Evidence deletion is a narrow correction boundary rather than general ledger mutation. The transaction locks the owning active private Project and Evidence row, requires explicit researcher confirmation, and checks Hypothesis, Reaction, Landscape, Opportunity, Project-inheritance, Program-return, and experiment-candidate references. Any reference blocks deletion. A successful deletion preserves the source PDF and derived pages and appends an Audit event containing the deleted identity and confirmation.
+Unused-Evidence deletion is a narrow correction boundary rather than general ledger mutation. The transaction locks the owning active private Project and Evidence row, requires explicit researcher confirmation, and checks Hypothesis, Reaction, Landscape, Opportunity, Project-inheritance, Program-return, experiment-candidate, and modeling-dataset references. Any reference blocks deletion. A successful deletion preserves the source PDF and derived pages and appends an Audit event containing the deleted identity and confirmation.
 
 Original PDF bytes remain in ignored `runtime/uploads/literature`; their Program identity, status, extracted pages, Project links, and provenance belong in PostgreSQL. Document archive and restore mutate only Program-level lifecycle metadata and append a Project audit event. Document deletion is allowed only when no Project link and no `literature_evidence_spans` reference exists and the researcher confirms the exact title. Permanent Project deletion cascades only its links and Project-owned records; the shared file remains while another Project or Evidence record depends on it.
 
@@ -128,6 +130,21 @@ Literature or experiment -> Evidence Ledger record -> immutable Reaction + raw c
 ```
 
 New reactions are encoded automatically; older unvalidated reactions use the same explicit batch action. Parsing failures are stored as invalid derived records, omit the canonical reaction representation, and remain visible for researcher correction. The encoding profile preserves charge, isotope, stereochemistry, and fragments and does not silently remove salts, neutralize structures, normalize tautomers, infer structures, or atom-map reactions. CSV export includes the raw source, derived encoding, descriptors, fingerprint, Evidence ID, and RDKit version for later snapshot construction. No predictive model is connected.
+
+## Modeling Data Boundary
+
+Modeling Dataset V1 turns validated Project Reactions into a frozen, reviewable training-data contract without training a model:
+
+```text
+Project Reaction revision + source Evidence + RDKit encoding
+  -> explicit target and information cutoff
+  -> deterministic eligibility and exclusion reasons
+  -> canonical-reaction grouped temporal split
+  -> researcher confirmation
+  -> immutable PostgreSQL snapshot + exact CSV export
+```
+
+The builder evaluates every Reaction revision against only the information available at the cutoff. A later revision excludes its superseded predecessor only after the later revision becomes available. Included rows retain structure features and conditions but never include the selected outcome as a feature. Excluded rows retain source and decision provenance without feature or target payloads. A single chemistry group remains train-only and is explicitly insufficient for held-out evaluation. Frozen snapshots cannot be regenerated or edited in place; a different cutoff, target, source correction, or feature profile requires a new snapshot. Baseline ML remains unimplemented.
 
 The current development sequence is deliberately Chemistry-first at the product level: Research Program Management -> program-shared literature and Evidence -> landscape/opportunity backlog -> project relations and knowledge return -> Chemistry Encoding -> Modeling Dataset and baseline ML -> experiment feedback -> semantic retrieval and RAG -> Agent. The first four stages establish the research context and provenance needed for a chemistry paper; later domain and AI capabilities build on that context instead of replacing it.
 

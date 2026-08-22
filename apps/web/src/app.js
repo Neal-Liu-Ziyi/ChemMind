@@ -54,6 +54,9 @@ let literaturePdfRenderVersion = 0;
 let literaturePdfRenderTask = null;
 let literaturePdfResizeTimer = null;
 let workspaceContextReady = false;
+let modelingDatasetSnapshots = [];
+let modelingDatasetPreview = null;
+let selectedModelingDatasetSnapshot = null;
 
 const textSizePreferenceKey = "auto-r-text-size";
 const workspaceContextPreferenceKey = "auto-r-workspace-context";
@@ -74,7 +77,8 @@ const evidenceReferenceLabels = {
   opportunities: ["Opportunity", "Opportunities"],
   inheritedProjects: ["Project inheritance", "Project inheritances"],
   knowledgeReturns: ["Knowledge return", "Knowledge returns"],
-  candidates: ["Experiment candidate", "Experiment candidates"]
+  candidates: ["Experiment candidate", "Experiment candidates"],
+  modelingDatasets: ["Modeling dataset row", "Modeling dataset rows"]
 };
 
 const hypothesisStatuses = {
@@ -1284,6 +1288,122 @@ function renderReactions() {
   }).join("");
 }
 
+function modelingTargetLabel(target) {
+  return target === "outcome" ? "Outcome class" : "Yield (%)";
+}
+
+function resetModelingDatasetState({ resetForm = false } = {}) {
+  modelingDatasetSnapshots = [];
+  modelingDatasetPreview = null;
+  selectedModelingDatasetSnapshot = null;
+  if (resetForm && $("#modelingDatasetForm")) {
+    $("#modelingDatasetTarget").value = "yield-percent";
+    $("#modelingDatasetTestFraction").value = "0.2";
+    $("#modelingDatasetCutoff").value = localDateTimeValue(new Date());
+    const date = new Intl.DateTimeFormat("en-CA", {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).format(new Date());
+    $("#modelingDatasetName").value = `${state?.project?.name || "Chemistry"} yield snapshot ${date}`;
+  }
+}
+
+function modelingDatasetConfiguration() {
+  return {
+    target: $("#modelingDatasetTarget").value,
+    informationCutoff: new Date($("#modelingDatasetCutoff").value).toISOString(),
+    splitStrategy: "temporal-grouped",
+    testFraction: Number($("#modelingDatasetTestFraction").value)
+  };
+}
+
+function modelingRowMarkup(row) {
+  const included = row.eligibilityStatus === "included";
+  const details = included
+    ? [
+        row.partition === "test" ? "Test partition" : "Train partition",
+        `Target: ${row.targetValue}`,
+        row.groupKey,
+        row.features?.canonicalReactionSmiles
+      ].filter(Boolean)
+    : (row.exclusionReasons || []).map((reason) => reason.message || reason.code);
+  return `
+    <article class="modeling-row ${included ? "is-included" : "is-excluded"}">
+      <div class="modeling-row-main">
+        <strong>${escapeHtml(row.reactionTitle || row.sourceReactionId)}</strong>
+        <small>Revision ${escapeHtml(row.reactionRevisionNumber)} | Evidence: ${escapeHtml(compactText(row.sourceEvidenceTitle || row.sourceEvidenceId, 78))} | Available ${escapeHtml(formatTime(row.reactionAvailableAt))}</small>
+      </div>
+      <span class="modeling-row-status">${included ? "Included" : "Excluded"}</span>
+      <div class="modeling-row-detail">
+        ${details.map((detail) => `<span>${escapeHtml(detail)}</span>`).join("")}
+      </div>
+    </article>`;
+}
+
+function renderModelingDatasets() {
+  const editable = state.project.mode !== "public-sandbox" && state.project.status === "active";
+  const displayedDataset = modelingDatasetPreview || selectedModelingDatasetSnapshot;
+  const metrics = displayedDataset?.metrics;
+  $("#modelingSnapshotTotal").textContent = modelingDatasetSnapshots.length;
+  $("#modelingEligibleTotal").textContent = metrics ? metrics.includedCount : "--";
+  $("#modelingExcludedTotal").textContent = metrics ? metrics.excludedCount : "--";
+  $("#modelingSplitStatus").textContent = metrics
+    ? (metrics.splitReady ? `${metrics.trainCount} train / ${metrics.testCount} test` : "More reaction groups needed")
+    : "Not previewed";
+  $("#modelingPreviewCutoff").textContent = displayedDataset
+    ? `${modelingDatasetPreview ? "PREVIEW" : "FROZEN"} ${formatTime(displayedDataset.informationCutoff)}`
+    : "NO CUTOFF";
+  $("#freezeModelingDatasetButton").disabled = !editable
+    || !modelingDatasetPreview
+    || !modelingDatasetPreview.metrics.includedCount;
+
+  if (!displayedDataset) {
+    $("#modelingDatasetPreview").innerHTML = `
+      <div class="modeling-empty">
+        <strong>No dataset preview yet</strong>
+        <span>Choose a target and cutoff, then preview the exact rows and exclusion decisions before freezing a snapshot.</span>
+      </div>`;
+  } else if (!displayedDataset.rows.length) {
+    $("#modelingDatasetPreview").innerHTML = `
+      <div class="modeling-empty">
+        <strong>No Reaction rows found</strong>
+        <span>Record structured reactions in this Project before preparing a modeling dataset.</span>
+      </div>`;
+  } else {
+    const sourceLabel = modelingDatasetPreview
+      ? `${modelingTargetLabel(displayedDataset.target)} preview`
+      : `${displayedDataset.name} | ${modelingTargetLabel(displayedDataset.target)}`;
+    $("#modelingDatasetPreview").innerHTML = `
+      <div class="modeling-preview-context">
+        <strong>${escapeHtml(sourceLabel)}</strong>
+        <span>${escapeHtml(displayedDataset.schemaVersion)} | ${escapeHtml(displayedDataset.featureProfile)}</span>
+      </div>
+      ${displayedDataset.rows.map(modelingRowMarkup).join("")}`;
+  }
+
+  $("#modelingDatasetSnapshotList").innerHTML = modelingDatasetSnapshots.length
+    ? modelingDatasetSnapshots.map((snapshot) => `
+      <article class="modeling-snapshot-record">
+        <h4>${escapeHtml(snapshot.name)}</h4>
+        <p>${escapeHtml(modelingTargetLabel(snapshot.target))} | cutoff ${escapeHtml(formatTime(snapshot.informationCutoff))}</p>
+        <div class="modeling-snapshot-meta">
+          <span>${snapshot.metrics.includedCount} included</span>
+          <span>${snapshot.metrics.excludedCount} excluded</span>
+          <span>${snapshot.metrics.splitReady ? `${snapshot.metrics.trainCount}/${snapshot.metrics.testCount} split` : "Train only"}</span>
+        </div>
+        <div class="modeling-snapshot-actions">
+          <button type="button" data-modeling-action="inspect" data-snapshot-id="${escapeHtml(snapshot.id)}">Inspect</button>
+          <button type="button" data-modeling-action="export" data-snapshot-id="${escapeHtml(snapshot.id)}">Export CSV</button>
+        </div>
+      </article>`).join("")
+    : `
+      <div class="modeling-empty">
+        <strong>No frozen snapshots</strong>
+        <span>A frozen snapshot remains unchanged when source Reaction records are corrected later.</span>
+      </div>`;
+}
+
 function candidateStatus(item) {
   return {
     approved: "Approved",
@@ -1414,6 +1534,7 @@ function renderAll() {
   renderLiterature();
   renderHypotheses();
   renderReactions();
+  renderModelingDatasets();
   renderCandidates();
   renderExperiments();
   renderCycleOptions();
@@ -1590,6 +1711,7 @@ async function refreshLiterature() {
 
 async function loadProject(projectId) {
   activeProjectId = projectId;
+  resetModelingDatasetState();
   literatureLifecycleFilter = "active";
   selectedLiteratureId = null;
   literatureSearchResults = [];
@@ -1597,9 +1719,15 @@ async function loadProject(projectId) {
   try {
     state = await api(projectApi("/api/state"));
     activeProgramId = state.project.programId;
+    resetModelingDatasetState({ resetForm: true });
     persistWorkspaceContext();
     renderPrograms();
-    await Promise.all([refreshLandscape(), refreshLiterature(), refreshConnections()]);
+    await Promise.all([
+      refreshLandscape(),
+      refreshLiterature(),
+      refreshConnections(),
+      refreshModelingDatasets()
+    ]);
     evidenceFilter = "all";
     $$(".filter").forEach((button) => button.classList.toggle("active", button.dataset.filter === "all"));
     renderProjectSelector();
@@ -1626,6 +1754,7 @@ async function switchProgramContext(programId, { notify = true } = {}) {
     await loadProject(nextProject.id);
   } else {
     activeProjectId = null;
+    resetModelingDatasetState();
     literatureDocuments = [];
     selectedLiteratureId = null;
     literatureSearchResults = [];
@@ -2893,6 +3022,7 @@ async function submitReaction(event) {
       method: editing ? "PATCH" : "POST",
       body: JSON.stringify(payload)
     });
+    modelingDatasetPreview = null;
     await refreshProjects();
     $("#reactionDialog").close();
     renderAll();
@@ -2942,6 +3072,7 @@ async function encodeExistingReactions(event) {
     state = await api(`/api/projects/${encodeURIComponent(activeProjectId)}/reactions/encode`, {
       method: "POST"
     });
+    modelingDatasetPreview = null;
     renderAll();
     const issueCount = state.reactions.filter((reaction) => reaction.encodingStatus === "invalid").length;
     showToast(issueCount
@@ -2952,6 +3083,110 @@ async function encodeExistingReactions(event) {
   } finally {
     setBusy(button, false);
     renderReactions();
+  }
+}
+
+async function refreshModelingDatasets() {
+  if (!activeProjectId) {
+    resetModelingDatasetState();
+    return;
+  }
+  const payload = await api(`/api/projects/${encodeURIComponent(activeProjectId)}/modeling-datasets`);
+  modelingDatasetSnapshots = payload.snapshots || [];
+  if (selectedModelingDatasetSnapshot
+    && !modelingDatasetSnapshots.some((snapshot) => snapshot.id === selectedModelingDatasetSnapshot.id)) {
+    selectedModelingDatasetSnapshot = null;
+  }
+}
+
+function invalidateModelingDatasetPreview() {
+  if (!modelingDatasetPreview) return;
+  modelingDatasetPreview = null;
+  renderModelingDatasets();
+}
+
+async function submitModelingDatasetPreview(event) {
+  event.preventDefault();
+  const button = event.submitter || $("#previewModelingDatasetButton");
+  setBusy(button, true, "Reviewing rows...");
+  try {
+    modelingDatasetPreview = await api(
+      `/api/projects/${encodeURIComponent(activeProjectId)}/modeling-datasets/preview`,
+      {
+        method: "POST",
+        body: JSON.stringify(modelingDatasetConfiguration())
+      }
+    );
+    selectedModelingDatasetSnapshot = null;
+    renderModelingDatasets();
+    showToast(modelingDatasetPreview.metrics.includedCount
+      ? `${modelingDatasetPreview.metrics.includedCount} eligible row${modelingDatasetPreview.metrics.includedCount === 1 ? "" : "s"} ready for researcher review.`
+      : "No rows are eligible. Review the exclusion reasons in the preview.");
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+async function freezeModelingDataset(event) {
+  if (!$("#modelingDatasetForm").reportValidity() || !modelingDatasetPreview) return;
+  const confirmed = window.confirm(
+    `Freeze ${modelingDatasetPreview.metrics.includedCount} eligible row${modelingDatasetPreview.metrics.includedCount === 1 ? "" : "s"} as an immutable modeling snapshot?`
+  );
+  if (!confirmed) return;
+  const button = event.currentTarget;
+  setBusy(button, true, "Freezing snapshot...");
+  try {
+    const payload = await api(
+      `/api/projects/${encodeURIComponent(activeProjectId)}/modeling-datasets`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          name: $("#modelingDatasetName").value,
+          ...modelingDatasetConfiguration(),
+          confirmed: true
+        })
+      }
+    );
+    selectedModelingDatasetSnapshot = payload.snapshot;
+    modelingDatasetPreview = null;
+    await refreshModelingDatasets();
+    state = await api(projectApi("/api/state"));
+    renderAll();
+    showToast("The immutable modeling dataset snapshot was recorded in PostgreSQL and Research Replay.");
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+async function handleModelingDatasetAction(event) {
+  const button = event.target.closest("[data-modeling-action]");
+  if (!button) return;
+  const snapshotId = button.dataset.snapshotId;
+  if (button.dataset.modelingAction === "export") {
+    const link = document.createElement("a");
+    link.href = `/api/projects/${encodeURIComponent(activeProjectId)}/modeling-datasets/${encodeURIComponent(snapshotId)}/export.csv`;
+    link.download = "";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    return;
+  }
+  setBusy(button, true, "Loading...");
+  try {
+    const payload = await api(
+      `/api/projects/${encodeURIComponent(activeProjectId)}/modeling-datasets/${encodeURIComponent(snapshotId)}`
+    );
+    selectedModelingDatasetSnapshot = payload.snapshot;
+    modelingDatasetPreview = null;
+    renderModelingDatasets();
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(button, false);
   }
 }
 
@@ -3488,6 +3723,7 @@ async function init() {
   if (!location.hash && savedWorkspaceContext.viewId && document.getElementById(savedWorkspaceContext.viewId)) {
     history.replaceState(null, "", `#${savedWorkspaceContext.viewId}`);
   }
+  resetModelingDatasetState({ resetForm: true });
   $("#generateButton").addEventListener("click", generateCandidates);
   $("#generateButtonSecondary").addEventListener("click", generateCandidates);
   $("#resetButton").addEventListener("click", resetSandbox);
@@ -3509,6 +3745,7 @@ async function init() {
   $("#hypothesisForm").addEventListener("submit", submitHypothesis);
   $("#hypothesisEvidenceForm").addEventListener("submit", submitHypothesisEvidence);
   $("#reactionForm").addEventListener("submit", submitReaction);
+  $("#modelingDatasetForm").addEventListener("submit", submitModelingDatasetPreview);
   $("#literatureUploadForm").addEventListener("submit", submitLiteratureUpload);
   $("#literatureSearchForm").addEventListener("submit", submitLiteratureSearch);
   $("#literatureEvidenceForm").addEventListener("submit", submitLiteratureEvidence);
@@ -3564,6 +3801,11 @@ async function init() {
   $("#literatureSearchResults").addEventListener("click", handleLiteratureResultClick);
   $("#exportReactionsButton").addEventListener("click", exportReactions);
   $("#encodeReactionsButton").addEventListener("click", encodeExistingReactions);
+  $("#freezeModelingDatasetButton").addEventListener("click", freezeModelingDataset);
+  $("#modelingDatasetSnapshotList").addEventListener("click", handleModelingDatasetAction);
+  ["#modelingDatasetTarget", "#modelingDatasetCutoff", "#modelingDatasetTestFraction"].forEach((selector) => {
+    $(selector).addEventListener("change", invalidateModelingDatasetPreview);
+  });
   $("#addReactionComponentButton").addEventListener("click", () => appendReactionComponent("reagent"));
   $("#reactionComponentRows").addEventListener("click", handleReactionComponentAction);
   $("#reactionComponentRows").addEventListener("change", handleReactionComponentAction);
@@ -3649,9 +3891,16 @@ async function init() {
     if (activeProjectId) {
       state = await api(projectApi("/api/state"));
       activeProgramId = state.project.programId;
-      await Promise.all([refreshLandscape(), refreshLiterature(), refreshConnections()]);
+      resetModelingDatasetState({ resetForm: true });
+      await Promise.all([
+        refreshLandscape(),
+        refreshLiterature(),
+        refreshConnections(),
+        refreshModelingDatasets()
+      ]);
     } else {
       state = null;
+      resetModelingDatasetState();
       literatureDocuments = [];
       selectedLiteratureId = null;
       literatureSearchResults = [];
