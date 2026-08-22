@@ -36,8 +36,9 @@ This document is the living implementation order for Auto R. Update it in the sa
 | 14 | Experiment Feedback Loop V1 | Planned | Convert approved experiment outcomes into Evidence, Reaction records, new dataset snapshots, and reproducible retraining inputs without duplicate entry. | `apps/api`, `packages/research-core` |
 | 15 | Hybrid Retrieval V1 | Planned | Add embeddings and `pgvector` only after lexical retrieval has an evaluation set; combine lexical and semantic results with source spans. | `apps/api`, PostgreSQL |
 | 16 | RAG and Literature Assistant V1 | Planned | Let a model propose source-grounded summaries and Evidence candidates from evaluated retrieval results. Researcher confirmation remains mandatory. | `apps/agent` |
-| 17 | Agent Orchestration V1 | Deferred | Plan multi-step research runs with tool permissions, budgets, trace logs, reproducible tool versions, and human approval gates. | `apps/agent` |
-| 18 | Laboratory and ELN Adapters | Deferred | Import instrument or ELN records with immutable provenance; no autonomous wet-lab execution in the initial scope. | Future adapters |
+| 17 | Research Brief and Run Specification V1 | Planned | Consolidate Program direction, Project objective, scope, success criteria, constraints, safety rules, approved sources, and requested outputs into a versioned research mission that every automated run can read. | `apps/api`, `apps/web`, `packages/contracts` |
+| 18 | Agent Orchestration V1 | Deferred | Execute one version-pinned Research Brief and run instruction through multi-step tools with permissions, budgets, trace logs, reproducible tool versions, review queues, and human approval gates. | `apps/agent` |
+| 19 | Laboratory and ELN Adapters | Deferred | Import instrument or ELN records with immutable provenance; no autonomous wet-lab execution in the initial scope. | Future adapters |
 
 The product remains Chemistry-first. Stages 07-10 provide only the minimum research context and provenance needed for the Chemistry paper; they must not expand into a generic enterprise project-management product. Chemistry Encoding, modeling, and the experiment feedback loop remain the scientific core. This sequence is an architectural dependency decision, not a change of target domain.
 
@@ -144,11 +145,22 @@ Model recommendation
 
 **Completion gate:** an evaluation set compares lexical, semantic, and hybrid retrieval; every answer carries source spans; model output remains a proposal; no generated statement enters the Evidence Ledger without researcher confirmation.
 
-### Stage 9: Agent Orchestration V1
+### Stage 9: Research Brief and Agent Orchestration V1
 
-**Goal:** orchestrate already-validated research capabilities rather than use an Agent to substitute for missing domain logic.
+**Goal:** provide one explicit research mission and orchestrate already-validated capabilities rather than use an Agent to substitute for missing domain logic.
 
-**Completion gate:** tool permissions, budgets, versioned prompts, trace logs, failure handling, and human approval gates are enforced. Agent runs are evaluated against the deterministic retrieval, chemistry, modeling, and feedback baselines delivered in earlier stages.
+The future entry point is a structured `Research Brief`, not an unconstrained chat prompt. Existing Program and Project fields will be consolidated rather than duplicated:
+
+- Program direction defines the continuing Chemistry research area shared by related Projects.
+- Project Brief defines the research question, objective, scope and exclusions, success criteria, resource limits, safety requirements, approved data sources, and requested outputs.
+- Run Instruction defines the bounded task for one cycle, such as literature review, gap analysis, hypothesis revision, model evaluation, or candidate-experiment generation.
+- Every run is pinned to the exact Brief version, run instruction, input-data cutoff, tool versions, and approval policy used at launch.
+
+The Command Center becomes both the Research Mission summary and the run monitor. Retrieval, extraction, Evidence candidates, Landscape and Hypothesis drafts, modeling analyses, candidate experiments, and reports may be generated automatically into a review queue. Evidence confirmation, research conclusions, Opportunity promotion, hazardous experiment approval, wet-lab execution, and real result entry remain researcher-controlled actions.
+
+**Research Brief completion gate:** a researcher can review and version one consolidated Project Brief without losing the existing Program and Project provenance; every proposed run has an explicit scope, expected outputs, budget, safety policy, and information cutoff.
+
+**Agent completion gate:** tool permissions, budgets, versioned prompts, trace logs, failure handling, review queues, and human approval gates are enforced. Agent runs are evaluated against the deterministic retrieval, chemistry, modeling, and feedback baselines delivered in earlier stages.
 
 ## Completed Milestone: Literature Ingestion and Document Lifecycle V1.1
 
@@ -212,7 +224,9 @@ Projects, PostgreSQL, Evidence, hypotheses, reactions, and literature spans
   -> Baseline ML recommendations
   -> Experiment-result feedback and reproducible retraining
   -> Evaluated hybrid retrieval and RAG
-  -> Literature assistant and agent orchestration
+  -> Literature assistant
+  -> Versioned Research Brief and run specification
+  -> Agent orchestration and researcher review queue
   -> Laboratory and ELN adapters
 ```
 
@@ -230,6 +244,7 @@ Program-shared sources must precede Landscape and cross-project knowledge flow s
 
 | Date | Change |
 | --- | --- |
+| 2026-08-22 | Defined the future automated entry point as a versioned Research Brief plus bounded Run Instruction, with the Command Center serving as mission summary and run monitor. Automatic outputs remain reviewable proposals; Evidence confirmation, consequential decisions, hazardous actions, and real experimental results remain researcher-controlled. Baseline ML V1 remains the immediate next milestone. |
 | 2026-08-22 | Completed Modeling Dataset V1 with explicit targets and cutoffs, deterministic eligibility and exclusions, grouped temporal train/test construction, immutable PostgreSQL snapshots, Evidence protection, exact CSV export, Replay events, API and restart coverage, responsive UI verification, and refresh-context correction. Baseline ML V1 is next. |
 | 2026-08-22 | Consolidated local startup into root `start-auto-r.sh`, added `stop-auto-r.sh` to close every confirmed workspace service and stop PostgreSQL without deleting data, and defined the next Modeling Dataset V1 implementation slice and its non-ML boundary. |
 | 2026-08-22 | Added versioned Claim and Opportunity correction, creation-time source-Claim snapshots, Draft reset after Under Review edits, guarded unused-Claim and Draft-Opportunity deletion, referenced-Claim retirement, field-level Program entries in Research Replay, and concise page-summary-short-ID Evidence labels. |
