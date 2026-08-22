@@ -105,12 +105,20 @@ The encoding profile uses local RDKit, Morgan radius 2, and 2048 bits. It preser
 - `POST /api/projects/:projectId/modeling-datasets`: freeze a researcher-confirmed immutable snapshot and append a Research Replay event.
 - `GET /api/projects/:projectId/modeling-datasets/:snapshotId`: inspect the exact stored rows, features, targets, split assignments, and provenance.
 - `GET /api/projects/:projectId/modeling-datasets/:snapshotId/export.csv`: export included and excluded rows from the frozen snapshot as UTF-8 CSV.
+- `GET /api/projects/:projectId/modeling-datasets/:snapshotId/baseline-readiness`: evaluate the immutable snapshot against every Baseline ML training gate without writing state.
+- `GET /api/projects/:projectId/baseline-model-runs`: list immutable Baseline ML runs for the Project without their full artifact and predictions.
+- `POST /api/projects/:projectId/baseline-model-runs`: train and persist one researcher-confirmed baseline against an eligible frozen snapshot.
+- `GET /api/projects/:projectId/baseline-model-runs/:runId`: inspect the exact readiness evidence, parameters, metrics, uncertainty, diagnostics, artifact, and row-level predictions.
 
 Preview requires `target` (`yield-percent` or `outcome`), `informationCutoff`, `splitStrategy: temporal-grouped`, and `testFraction` from 0.1 to 0.5. Creation additionally requires `name` and `confirmed: true`. The cutoff cannot be in the future.
 
 Eligibility is evaluated only from Project-owned Reaction revisions, source Evidence, and structure encodings available at the cutoff. Invalid chemistry, missing targets, future records, and superseded revisions remain in the preview and frozen snapshot with stable exclusion codes. Excluded rows do not retain feature or target payloads. Included rows carry canonical reaction SMILES, conditions, component encodings, descriptors, fingerprints, and source provenance; outcome fields never enter features.
 
 The temporal grouped split orders chemistry groups by system availability and keeps one canonical reaction identity in one partition. A snapshot with only one eligible group is retained as `insufficient-split` with training rows and no test rows. Snapshot and row updates or deletes are blocked by PostgreSQL append-only triggers. The public sandbox and archived Projects may be inspected but cannot freeze snapshots.
+
+Baseline run creation requires `name`, `snapshotId`, the target-compatible `algorithm` (`ridge-regression` for yield or `multinomial-logistic-regression` for outcome), `regularization` from 0.0001 to 100, an integer `randomSeed`, and `confirmed: true`. Training returns `409` when readiness fails. V1 requires an immutable ready split, at least 8 training rows and 3 held-out rows, finite consistent features, target variation, and classification class coverage where applicable.
+
+Yield runs report train and held-out MAE, RMSE, and R-squared with a training-mean comparator. Outcome runs report accuracy, macro F1, log loss, per-class metrics, and a confusion matrix with a training-majority comparator. Both record deterministic 95% bootstrap intervals, diagnostics, feature names, fitted artifact, and exact row predictions. Completed runs are append-only and emit a `baseline-model-run-completed` Research Replay event. They do not rank candidates or authorize experiments.
 
 ## Program Shared Literature
 

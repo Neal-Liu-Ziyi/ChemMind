@@ -5,6 +5,7 @@ import {
   addResearchLandscapeClaim,
   addResearchOpportunity,
   addHypothesisEvidenceLink,
+  addProjectBaselineModelRun,
   addProjectHypothesis,
   archiveResearchProject,
   archiveResearchProgram,
@@ -20,6 +21,9 @@ import {
   generateExperimentCandidates,
   getProjectAuditEvents,
   getProjectHypothesisHistory,
+  getProjectBaselineModelReadiness,
+  getProjectBaselineModelRun,
+  getProjectBaselineModelRuns,
   getProjectModelingDatasetSnapshot,
   getProjectModelingDatasetSnapshots,
   getResearchPrograms,
@@ -711,6 +715,57 @@ export async function handleApiRequest(req, res, url) {
       );
     }
 
+    const baselineReadinessMatch = pathname.match(
+      /^\/api\/projects\/([^/]+)\/modeling-datasets\/([^/]+)\/baseline-readiness$/
+    );
+    if (req.method === "GET" && baselineReadinessMatch) {
+      return json(
+        res,
+        200,
+        await getProjectBaselineModelReadiness(
+          decodeURIComponent(baselineReadinessMatch[1]),
+          decodeURIComponent(baselineReadinessMatch[2])
+        )
+      );
+    }
+
+    const baselineModelRunsMatch = pathname.match(
+      /^\/api\/projects\/([^/]+)\/baseline-model-runs$/
+    );
+    if (req.method === "GET" && baselineModelRunsMatch) {
+      return json(
+        res,
+        200,
+        await getProjectBaselineModelRuns(
+          decodeURIComponent(baselineModelRunsMatch[1])
+        )
+      );
+    }
+    if (req.method === "POST" && baselineModelRunsMatch) {
+      return json(
+        res,
+        201,
+        await addProjectBaselineModelRun(
+          decodeURIComponent(baselineModelRunsMatch[1]),
+          await readBody(req)
+        )
+      );
+    }
+
+    const baselineModelRunMatch = pathname.match(
+      /^\/api\/projects\/([^/]+)\/baseline-model-runs\/([^/]+)$/
+    );
+    if (req.method === "GET" && baselineModelRunMatch) {
+      return json(
+        res,
+        200,
+        await getProjectBaselineModelRun(
+          decodeURIComponent(baselineModelRunMatch[1]),
+          decodeURIComponent(baselineModelRunMatch[2])
+        )
+      );
+    }
+
     const hypothesisHistoryMatch = pathname.match(
       /^\/api\/projects\/([^/]+)\/hypotheses\/([^/]+)\/history$/
     );
@@ -811,7 +866,8 @@ export async function handleApiRequest(req, res, url) {
           "EVIDENCE_REFERENCED",
           "LANDSCAPE_CLAIM_REFERENCED",
           "OPPORTUNITY_REFERENCED",
-          "MODELING_DATASET_EMPTY"
+          "MODELING_DATASET_EMPTY",
+          "BASELINE_ML_NOT_READY"
         ].includes(error.code)
         ? 409
       : error.code === "LITERATURE_SOURCE_MISSING"
@@ -826,6 +882,7 @@ export async function handleApiRequest(req, res, url) {
           "Related project not found",
           "Evidence record not found",
           "Modeling dataset snapshot not found",
+          "Baseline model run not found",
           "Literature document not found",
           "Literature page not found"
         ].includes(error.message)

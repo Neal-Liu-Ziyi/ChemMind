@@ -136,7 +136,7 @@ Use `Edit` on a Reaction card to correct accidental input. The Dataset and CSV s
 - New reactions are parsed locally with RDKit. The original SMILES remains immutable; canonical SMILES, selected molecular descriptors, a Morgan radius-2 2048-bit fingerprint, validation status, encoding profile, and exact RDKit version are stored as separate append-only derived records.
 - `Encode Existing` applies the same deterministic profile to older unvalidated Reaction records. An invalid SMILES is retained with an explicit error and never receives a canonical reaction representation.
 - `Export CSV` creates one modeling-oriented row per reaction with raw and canonical reaction SMILES, source Evidence, encoding provenance, descriptors, and fingerprints.
-- V1 preserves charge, isotope, stereochemistry, and multi-fragment structures. It does not silently remove salts, neutralize charges, normalize tautomers, infer missing structures, atom-map reactions, run safety checks, or train an ML model.
+- V1 preserves charge, isotope, stereochemistry, and multi-fragment structures. It does not silently remove salts, neutralize charges, normalize tautomers, infer missing structures, atom-map reactions, or run safety checks. Reaction entry itself never triggers model training.
 
 Experiment results from the existing candidate workflow currently append Evidence and update hypotheses. They do not automatically create a Reaction Dataset row; the structured reaction is recorded separately and linked to that Evidence. Automating that handoff belongs to a later experiment-execution milestone.
 
@@ -152,6 +152,17 @@ Open `Modeling Dataset` after validating structured Reactions. Choose an explici
 
 Modeling Dataset V1 prepares auditable training data only. It does not train a model, calculate predictive metrics, rank experiments, or recommend laboratory work.
 
+## Baseline ML V1
+
+The `Baseline Model Runs` section appears below Modeling Dataset. Select one frozen snapshot and run `Check Readiness` before training. The gate requires an immutable snapshot, a real held-out partition, at least 8 training rows and 3 test rows, consistent finite features, and adequate target coverage.
+
+- Yield snapshots use deterministic ridge regression and report MAE, RMSE, and R-squared against a training-mean comparator.
+- Outcome snapshots use deterministic multinomial logistic regression and report accuracy, macro F1, and log loss against a training-majority comparator.
+- Every completed run is immutable and records the exact snapshot, feature and evaluation profiles, algorithm version, parameters, random seed, readiness checks, train/test metrics, deterministic bootstrap uncertainty, diagnostics, model artifact, and row-level predictions.
+- PostgreSQL and Research Replay retain the completed run. A later source correction, snapshot, parameter change, or retraining request creates a new record rather than rewriting the old one.
+
+Baseline ML is a transparent local evaluation tool. It does not rank candidate experiments, authorize laboratory work, create Evidence, or act as an AI Agent. Small or unsuitable datasets are blocked rather than producing a misleading model.
+
 ## Monorepo Architecture
 
 - `apps/web`: browser interface. The static HTML entry is in `public`; browser JavaScript and CSS source are in `src`.
@@ -159,8 +170,8 @@ Modeling Dataset V1 prepares auditable training data only. It does not train a m
 - `apps/agent`: planned model and tool orchestration boundary. No AI agent is connected yet.
 - `packages/research-core`: deterministic evidence, hypothesis, candidate, Opportunity transition, origin-snapshot, and research-cycle logic.
 - `packages/chemistry`: deterministic RDKit parsing, canonical structure encoding, descriptors, and fingerprints. Safety rules remain planned.
-- `packages/modeling`: deterministic, leakage-aware feature/target snapshot construction and temporal grouped splitting.
-- `packages/contracts`: shared project, evidence, hypothesis, reaction, literature, and modeling-snapshot validation contracts.
+- `packages/modeling`: deterministic, leakage-aware feature/target snapshots plus transparent ridge-regression and multinomial-logistic baselines.
+- `packages/contracts`: shared project, evidence, hypothesis, reaction, literature, modeling-snapshot, and baseline-run validation contracts.
 - `data/fixtures`: version-controlled simulated public seed data.
 - `runtime`: ignored uploads, logs, and generated outputs. Database data lives in a local Docker volume.
 - `docs`: architecture, API, and research-method documentation.
@@ -172,8 +183,8 @@ See `docs/architecture.md` for ownership boundaries and the current request flow
 ## Current Boundaries
 
 - Reaction names, conditions, and results in the sandbox are simulated and do not constitute real chemical findings.
-- PostgreSQL now stores private projects, lifecycle status, immutable Evidence content with guarded zero-reference mistake deletion, versioned hypotheses, structured reaction records, immutable modeling dataset snapshots, Program literature, Landscape claims, Opportunity review history, immutable promotion snapshots, Project relationships, inherited record references, approved knowledge returns, provenance timestamps, and audit events.
-- The current version uses local deterministic RDKit and modeling-dataset preparation. It does not call external models, literature services, predictive models, or laboratory instruments.
+- PostgreSQL now stores private projects, lifecycle status, immutable Evidence content with guarded zero-reference mistake deletion, versioned hypotheses, structured reaction records, immutable modeling dataset snapshots, immutable baseline model runs, Program literature, Landscape claims, Opportunity review history, immutable promotion snapshots, Project relationships, inherited record references, approved knowledge returns, provenance timestamps, and audit events.
+- The current version uses local deterministic RDKit, modeling-dataset preparation, and transparent local baseline prediction. It does not call external models, literature services, semantic retrieval, AI Agents, or laboratory instruments.
 - Unpublished data belongs in a private project, not in the public simulation sandbox.
 - Cross-project inheritance is explicit and reference-only; the platform does not merge Project ledgers or silently propagate later source changes. Hypothesis inheritance is pinned to the selected version.
 - The candidate generator is deterministic and requires at least two non-retired hypotheses; it is not an AI agent.
@@ -196,7 +207,7 @@ apps/
 packages/
   research-core/        Closed-loop research domain logic
   chemistry/            RDKit validation and molecular feature generation
-  modeling/             Leakage-aware immutable dataset snapshots
+  modeling/             Immutable dataset snapshots and transparent baseline ML
   contracts/            Shared input contracts and validation
 data/fixtures/          Public simulated seed data
 runtime/                Ignored uploads, logs, and outputs

@@ -3,9 +3,9 @@
 This document is the living implementation order for Auto R. Update it in the same commit as every milestone that changes a module status, dependency, or capability boundary.
 
 **Last updated:** 2026-08-22
-**Current milestone:** Modeling Dataset V1 complete; Baseline ML V1 is the next planned milestone
-**Next delivery gate:** Baseline ML V1 trains and evaluates transparent models against one immutable dataset snapshot without turning predictions into autonomous experiment decisions.
-**Current capability boundary:** Local deterministic RDKit encoding and immutable leakage-aware dataset preparation are connected. No external model, semantic retrieval, OCR, predictive model, safety engine, reaction atom mapper, or laboratory adapter is connected.
+**Current milestone:** Baseline ML V1 complete; Experiment Feedback Loop V1 is the next planned milestone
+**Next delivery gate:** One researcher-confirmed experiment result creates one traceable Evidence record and one structured Reaction record with experiment, candidate, information-cutoff, and any applicable model-run provenance, without duplicate entry or automatic retraining.
+**Current capability boundary:** Local deterministic RDKit encoding, immutable leakage-aware datasets, and transparent local ridge/logistic baselines are connected. No external model, semantic retrieval, OCR, automatic experiment ranking, safety engine, reaction atom mapper, AI Agent, or laboratory adapter is connected.
 
 ## Status Rules
 
@@ -32,7 +32,7 @@ This document is the living implementation order for Auto R. Update it in the sa
 | 10 | Project Relations, Selective Inheritance, and Knowledge Return V1 | Complete | Model parent, child, follow-up, and parallel projects; inherit selected records by reference; return approved results to the Program without copying provenance. | `apps/api`, `packages/research-core`, `apps/web` |
 | 11 | Chemistry Encoding V1 | Complete | Validate and canonicalize SMILES and reaction structures, record explicit failures, and derive deterministic descriptors and Morgan fingerprints with RDKit-version provenance. | `packages/chemistry`, `apps/api`, `apps/web` |
 | 12 | Modeling Dataset V1 | Complete | Produce immutable leakage-aware feature/target snapshots from validated reactions with explicit exclusions, reproducible cutoffs, grouped temporal splits, review UI, and exact CSV export. | `packages/modeling`, `apps/api`, `apps/web` |
-| 13 | Baseline ML V1 | Planned | Train and evaluate transparent baseline models before using model output to rank experiments. | Future modeling application/package |
+| 13 | Baseline ML V1 | Complete | Train and evaluate snapshot-pinned ridge-regression and multinomial-logistic baselines with readiness gates, held-out comparators, uncertainty, immutable artifacts, and researcher review. | `packages/modeling`, `apps/api`, `apps/web` |
 | 14 | Experiment Feedback Loop V1 | Planned | Convert approved experiment outcomes into Evidence, Reaction records, new dataset snapshots, and reproducible retraining inputs without duplicate entry. | `apps/api`, `packages/research-core` |
 | 15 | Hybrid Retrieval V1 | Planned | Add embeddings and `pgvector` only after lexical retrieval has an evaluation set; combine lexical and semantic results with source spans. | `apps/api`, PostgreSQL |
 | 16 | RAG and Literature Assistant V1 | Planned | Let a model propose source-grounded summaries and Evidence candidates from evaluated retrieval results. Researcher confirmation remains mandatory. | `apps/agent` |
@@ -105,31 +105,38 @@ The numbered engineering modules above map to nine product stages. A later stage
 
 **Goal:** create reproducible chemistry training data and measurable non-agentic baselines.
 
-**Delivered: Modeling Dataset V1**
+**Delivered: Modeling Dataset V1 and Baseline ML V1**
 
-Versioned feature/target contracts, explicit yield or outcome targets, information-cutoff eligibility, visible exclusion reasons, canonical-reaction grouped temporal splitting, immutable PostgreSQL snapshots and rows, Evidence reference protection, researcher-reviewed preview and freeze controls, frozen inspection, exact CSV export, Research Replay events, project isolation, restart persistence, and responsive browser verification are complete.
+Versioned feature/target contracts, explicit yield or outcome targets, information-cutoff eligibility, visible exclusion reasons, canonical-reaction grouped temporal splitting, immutable PostgreSQL snapshots and rows, Evidence reference protection, researcher-reviewed preview and freeze controls, frozen inspection, exact CSV export, Research Replay events, project isolation, and restart persistence are complete. Snapshot-pinned readiness checks, deterministic ridge regression and multinomial logistic regression, fixed chemistry features, training-only comparators, held-out metrics, deterministic bootstrap uncertainty, failure diagnostics, immutable artifacts and predictions, API/UI review, and responsive browser verification are also complete.
 
-**Next implementation slice: Baseline ML V1**
+**Delivered Baseline ML safeguards:**
 
-1. Add a dataset-readiness gate so training is blocked when a snapshot has no held-out test partition or insufficient target coverage.
-2. Establish transparent baselines appropriate to yield regression and categorical outcome prediction before introducing complex models.
-3. Pin every run to one immutable snapshot, feature profile, algorithm version, parameters, random seed, and evaluation protocol.
-4. Report train and held-out metrics with uncertainty and failure diagnostics; never substitute training performance for prospective evidence.
-5. Keep model output as a researcher-reviewed analysis. Experiment ranking remains outside this slice until evaluation passes.
+1. Training is blocked without an immutable snapshot, a held-out test partition, at least 8 training and 3 test rows, consistent finite features, and target-specific coverage.
+2. Yield and outcome use transparent algorithms appropriate to their target rather than one opaque general model.
+3. Every run is pinned to one snapshot, feature profile, algorithm version, parameter set, random seed, and evaluation protocol.
+4. Train and held-out results are separated, compared with a training-only reference, and reported with uncertainty and diagnostics.
+5. Model output remains researcher-reviewed analysis. It does not rank experiments, authorize work, or alter the Evidence Ledger.
 
-**V1 boundary:** this slice prepares auditable training data but does not train a model, rank experiments, or recommend laboratory work. Baseline ML begins only after the snapshot gate passes with enough real, validated reaction records for a meaningful evaluation.
+**V1 boundary:** local predictive baselines are implemented, but experiment ranking and laboratory recommendation are not. A run is descriptive evaluation of one frozen dataset, not prospective validation and not an autonomous decision.
 
 **Modeling Dataset V1 completion gate:** immutable dataset snapshots retain source Evidence, exact reaction revisions, encoding provenance, explicit eligibility decisions, and temporal cutoffs; deterministic train/test construction prevents record and grouped-chemistry leakage.
 
-**Baseline ML V1 completion gate:** baseline models record their dataset snapshot, features, labels, parameters, metrics, and model versions; model rankings remain researcher-reviewed recommendations rather than autonomous experiment orders.
+**Baseline ML V1 completion gate:** baseline models record their dataset snapshot, features, labels, parameters, metrics, and model versions; model outputs remain researcher-reviewed analyses rather than autonomous experiment orders.
 
 ### Stage 7: Experiment Feedback Loop V1
 
 **Goal:** demonstrate that approved recommendations can produce structured success, failure, or inconclusive feedback for the next research cycle.
 
+**Next implementation slice:**
+
+1. Add one explicit result-capture action from an approved experiment and preserve its candidate, decision, and information-cutoff provenance, plus model-run and snapshot provenance when a later candidate flow supplies them.
+2. Create the result Evidence and structured Reaction atomically so one laboratory observation is never entered twice through separate forms.
+3. Preserve separate observed and available-to-system times, raw structures, conditions, outcome, and researcher confirmation.
+4. Make repeated submission idempotent and show the completed handoff in Research Replay.
+5. Keep dataset snapshot creation and baseline retraining explicit researcher actions; a result must never rewrite an existing snapshot or model run.
+
 ```text
-Model recommendation
-  -> researcher approval
+Researcher-approved experiment
   -> experiment execution
   -> result
   -> Evidence + Reaction record
@@ -137,7 +144,7 @@ Model recommendation
   -> reproducible retraining
 ```
 
-**Completion gate:** one confirmed result is recorded once, preserves experiment and model provenance, enters both the research record and modeling pipeline, and can be replayed from the information available at that time.
+**Completion gate:** one confirmed result is recorded once, preserves experiment provenance and any applicable model provenance, enters both the research record and modeling pipeline, and can be replayed from the information available at that time.
 
 ### Stage 8: Semantic Retrieval, RAG, and Literature Assistant V1
 
@@ -221,7 +228,7 @@ Projects, PostgreSQL, Evidence, hypotheses, reactions, and literature spans
   -> Project relations, selective inheritance, and knowledge return
   -> Chemistry validation and encoding
   -> Leakage-aware modeling dataset snapshots
-  -> Baseline ML recommendations
+  -> Baseline ML analyses
   -> Experiment-result feedback and reproducible retraining
   -> Evaluated hybrid retrieval and RAG
   -> Literature assistant
@@ -244,6 +251,8 @@ Program-shared sources must precede Landscape and cross-project knowledge flow s
 
 | Date | Change |
 | --- | --- |
+| 2026-08-22 | Completed post-delivery Modeling Dataset usability corrections: Inspect now identifies and scrolls to the selected frozen snapshot, and shared workspace notifications render above Settings and other modal dialogs with responsive viewport bounds. |
+| 2026-08-22 | Completed Baseline ML V1 with snapshot readiness gates, deterministic ridge regression and multinomial logistic regression, fixed chemistry features, held-out comparator metrics, bootstrap uncertainty, immutable PostgreSQL artifacts and predictions, API and restart coverage, Research Replay, and responsive browser verification. Experiment Feedback Loop V1 is next. |
 | 2026-08-22 | Defined the future automated entry point as a versioned Research Brief plus bounded Run Instruction, with the Command Center serving as mission summary and run monitor. Automatic outputs remain reviewable proposals; Evidence confirmation, consequential decisions, hazardous actions, and real experimental results remain researcher-controlled. Baseline ML V1 remains the immediate next milestone. |
 | 2026-08-22 | Completed Modeling Dataset V1 with explicit targets and cutoffs, deterministic eligibility and exclusions, grouped temporal train/test construction, immutable PostgreSQL snapshots, Evidence protection, exact CSV export, Replay events, API and restart coverage, responsive UI verification, and refresh-context correction. Baseline ML V1 is next. |
 | 2026-08-22 | Consolidated local startup into root `start-auto-r.sh`, added `stop-auto-r.sh` to close every confirmed workspace service and stop PostgreSQL without deleting data, and defined the next Modeling Dataset V1 implementation slice and its non-ML boundary. |

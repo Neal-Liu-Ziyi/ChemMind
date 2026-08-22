@@ -559,7 +559,7 @@
           </div>
 
           <div class="modeling-workspace">
-            <section class="modeling-preview-panel">
+            <section id="modelingDatasetPreviewPanel" class="modeling-preview-panel">
               <div class="modeling-panel-heading">
                 <div>
                   <p class="panel-kicker">RESEARCHER REVIEW</p>
@@ -567,7 +567,7 @@
                 </div>
                 <span id="modelingPreviewCutoff" class="record-id">NO CUTOFF</span>
               </div>
-              <div id="modelingDatasetPreview" class="modeling-preview-list"></div>
+              <div id="modelingDatasetPreview" class="modeling-preview-list" aria-live="polite"></div>
             </section>
             <section class="modeling-snapshot-panel">
               <div class="modeling-panel-heading">
@@ -579,6 +579,78 @@
               <div id="modelingDatasetSnapshotList" class="modeling-snapshot-list"></div>
             </section>
           </div>
+
+          <section class="baseline-ml-section" aria-labelledby="baselineModelRunsTitle">
+            <div class="baseline-ml-heading">
+              <div>
+                <p class="eyebrow">Transparent local evaluation</p>
+                <h3 id="baselineModelRunsTitle">Baseline Model Runs</h3>
+                <p>Train only against one immutable snapshot and compare held-out performance with a simple reference baseline.</p>
+              </div>
+              <span class="modeling-version-badge">Baseline ML v1</span>
+            </div>
+
+            <form id="baselineModelRunForm" class="baseline-run-controls">
+              <label>
+                <span>Run name</span>
+                <input id="baselineModelRunName" type="text" maxlength="160" required />
+              </label>
+              <label>
+                <span>Frozen snapshot</span>
+                <select id="baselineModelSnapshot" required></select>
+              </label>
+              <label>
+                <span>Algorithm</span>
+                <input id="baselineModelAlgorithm" type="text" readonly />
+              </label>
+              <label>
+                <span>Random seed</span>
+                <input id="baselineModelSeed" type="number" min="1" max="2147483646" step="1" value="20260822" required />
+              </label>
+              <label>
+                <span>Regularization</span>
+                <select id="baselineModelRegularization" required>
+                  <option value="0.1">Light (0.1)</option>
+                  <option value="1" selected>Standard (1.0)</option>
+                  <option value="10">Strong (10.0)</option>
+                </select>
+              </label>
+              <div class="baseline-run-actions">
+                <button id="checkBaselineReadinessButton" class="secondary-button" type="submit">Check Readiness</button>
+                <button id="trainBaselineModelButton" class="primary-button" type="button" disabled>Train Baseline</button>
+              </div>
+            </form>
+            <p class="modeling-control-note baseline-control-note">Yield snapshots use deterministic ridge regression; outcome snapshots use deterministic multinomial logistic regression. Model output remains analysis for researcher review.</p>
+
+            <div class="baseline-run-summary" aria-label="Baseline model run totals">
+              <span><small>Completed runs</small><strong id="baselineModelRunTotal">0</strong></span>
+              <span><small>Selected target</small><strong id="baselineModelTarget">--</strong></span>
+              <span><small>Evaluation gate</small><strong id="baselineReadinessStatus">Not checked</strong></span>
+              <span><small>Held-out result</small><strong id="baselinePrimaryMetric">--</strong></span>
+            </div>
+
+            <div class="baseline-run-workspace">
+              <section class="baseline-review-panel">
+                <div class="modeling-panel-heading">
+                  <div>
+                    <p class="panel-kicker">RESEARCHER REVIEW</p>
+                    <h3>Readiness and Evaluation</h3>
+                  </div>
+                  <span id="baselineReviewRecordId" class="record-id">NO RUN</span>
+                </div>
+                <div id="baselineModelReview" class="baseline-model-review"></div>
+              </section>
+              <section class="baseline-history-panel">
+                <div class="modeling-panel-heading">
+                  <div>
+                    <p class="panel-kicker">IMMUTABLE HISTORY</p>
+                    <h3>Model Runs</h3>
+                  </div>
+                </div>
+                <div id="baselineModelRunList" class="baseline-model-run-list"></div>
+              </section>
+            </div>
+          </section>
         </section>
 
         <section id="candidates" class="section content-section workspace-view">
@@ -1605,7 +1677,7 @@
       </form>
     </dialog>
 
-    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <div id="toast" class="toast" role="status" aria-live="polite" popover="manual"></div>
     <script type="module" src="/assets/app.js"></script>
   </body>
 </html>

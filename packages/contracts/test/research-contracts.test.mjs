@@ -11,6 +11,7 @@ import {
   validateLiteratureMetadata,
   validateModelingDatasetPreviewInput,
   validateModelingDatasetSnapshotInput,
+  validateBaselineModelRunInput,
   validateLandscapeClaimInput,
   validateLandscapeClaimRevisionInput,
   validateOpportunityInput,
@@ -399,6 +400,30 @@ test("modeling dataset contract requires an explicit target, cutoff, and confirm
       ...input,
       informationCutoff: "2999-01-01T00:00:00.000Z"
     }),
+    ContractValidationError
+  );
+});
+
+test("baseline model runs pin a snapshot, algorithm, seed, and regularization", () => {
+  const input = {
+    name: "Yield baseline 01",
+    snapshotId: "MDS-001",
+    algorithm: "ridge-regression",
+    regularization: 1,
+    randomSeed: 42,
+    confirmed: true
+  };
+  assert.deepEqual(validateBaselineModelRunInput(input), input);
+  assert.throws(
+    () => validateBaselineModelRunInput({ ...input, algorithm: "random-forest" }),
+    ContractValidationError
+  );
+  assert.throws(
+    () => validateBaselineModelRunInput({ ...input, randomSeed: 1.5 }),
+    ContractValidationError
+  );
+  assert.throws(
+    () => validateBaselineModelRunInput({ ...input, confirmed: false }),
     ContractValidationError
   );
 });

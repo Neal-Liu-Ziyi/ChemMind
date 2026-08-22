@@ -10,7 +10,11 @@ import {
   describeProjectRelation,
   normalizeProjectRelation
 } from "../../../../packages/research-core/src/project-connections.mjs";
-import { buildModelingDatasetPreview } from "@auto-r/modeling";
+import {
+  assessBaselineModelReadiness,
+  buildModelingDatasetPreview,
+  trainBaselineModel
+} from "@auto-r/modeling";
 import {
   databaseStatus,
   initializeDatabase,
@@ -357,6 +361,33 @@ function mapModelingDatasetSnapshot(row, rows = []) {
     createdAt: iso(row.created_at),
     immutable: row.immutable,
     rows
+  };
+}
+
+function mapBaselineModelRun(row, { includeDetail = false } = {}) {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    snapshotId: row.snapshot_id,
+    snapshotName: row.snapshot_name || "",
+    name: row.name,
+    target: row.target_type,
+    status: row.status,
+    algorithm: row.algorithm,
+    algorithmVersion: row.algorithm_version,
+    featureProfile: row.feature_profile,
+    evaluationProtocol: row.evaluation_protocol,
+    randomSeed: Number(row.random_seed),
+    parameters: row.parameters || {},
+    readiness: row.readiness || {},
+    metrics: row.metrics || {},
+    uncertainty: row.uncertainty || {},
+    diagnostics: row.diagnostics || {},
+    artifact: includeDetail ? (row.artifact || {}) : undefined,
+    predictions: includeDetail ? (row.predictions || []) : undefined,
+    createdBy: row.created_by,
+    createdAt: iso(row.created_at),
+    immutable: row.immutable
   };
 }
 
@@ -3478,6 +3509,127 @@ export async function createModelingDatasetSnapshot(projectId, snapshotInput) {
     await client.query("UPDATE projects SET updated_at = NOW() WHERE id = $1", [projectId]);
   });
   return getModelingDatasetSnapshot(projectId, snapshotId);
+}
+
+export async function getBaselineModelReadiness(projectId, snapshotId) {
+  return assessBaselineModelReadiness(
+    await getModelingDatasetSnapshot(projectId, snapshotId)
+  );
+}
+
+export async function listBaselineModelRuns(projectId) {
+  const projectResult = await query("SELECT id FROM projects WHERE id = $1", [projectId]);
+  if (!projectResult.rowCount) throw new Error("Research project not found");
+  const result = await query(
+    `SELECT model_run.*, snapshot.name AS snapshot_name
+     FROM baseline_model_runs model_run
+     JOIN modeling_dataset_snapshots snapshot
+       ON snapshot.project_id = model_run.project_id
+      AND snapshot.id = model_run.snapshot_id
+     WHERE model_run.project_id = $1
+     ORDER BY model_run.created_at DESC, model_run.id DESC`,
+    [projectId]
+  );
+  return result.rows.map((row) => mapBaselineModelRun(row));
+}
+
+export async function getBaselineModelRun(projectId, runId) {
+  const result = await query(
+    `SELECT model_run.*, snapshot.name AS snapshot_name
+     FROM baseline_model_runs model_run
+     JOIN modeling_dataset_snapshots snapshot
+       ON snapshot.project_id = model_run.project_id
+      AND snapshot.id = model_run.snapshot_id
+     WHERE model_run.project_id = $1 AND model_run.id = $2`,
+    [projectId, runId]
+  );
+  if (!result.rowCount) throw new Error("Baseline model run not found");
+  return mapBaselineModelRun(result.rows[0], { includeDetail: true });
+}
+
+export async function createBaselineModelRun(projectId, input) {
+  const snapshot = await getModelingDatasetSnapshot(projectId, input.snapshotId);
+  const trained = trainBaselineModel(snapshot, input);
+  const runId = makeId("MLR");
+  const createdAt = new Date();
+  await withTransaction(async (client) => {
+    const projectResult = await client.query(
+      "SELECT * FROM projects WHERE id = $1 FOR UPDATE",
+      [projectId]
+    );
+    if (!projectResult.rowCount) throw new Error("Research project not found");
+    const project = projectResult.rows[0];
+    if (project.id === PUBLIC_PROJECT_ID) {
+      throw new Error("The public simulation sandbox is read-only. Create a private project to train baseline models.");
+    }
+    if (project.status !== "active") {
+      throw new Error("Archived projects are read-only. Restore the project before training a baseline model.");
+    }
+    const snapshotResult = await client.query(
+      `SELECT id FROM modeling_dataset_snapshots
+       WHERE project_id = $1 AND id = $2 AND split_ready = TRUE
+       FOR SHARE`,
+      [projectId, input.snapshotId]
+    );
+    if (!snapshotResult.rowCount) {
+      throw new Error("The selected modeling snapshot is no longer available or ready.");
+    }
+
+    await client.query(
+      `INSERT INTO baseline_model_runs (
+        id, project_id, snapshot_id, name, target_type, status,
+        algorithm, algorithm_version, feature_profile, evaluation_protocol,
+        random_seed, parameters, readiness, metrics, uncertainty,
+        diagnostics, artifact, predictions, created_by, created_at, immutable
+      ) VALUES (
+        $1, $2, $3, $4, $5, 'completed',
+        $6, $7, $8, $9,
+        $10, $11::jsonb, $12::jsonb, $13::jsonb, $14::jsonb,
+        $15::jsonb, $16::jsonb, $17::jsonb, 'researcher', $18, TRUE
+      )`,
+      [
+        runId, projectId, snapshot.id, input.name, trained.target,
+        trained.algorithm, trained.algorithmVersion, trained.featureProfile,
+        trained.evaluationProtocol, trained.randomSeed,
+        JSON.stringify(trained.parameters), JSON.stringify(trained.readiness),
+        JSON.stringify(trained.metrics), JSON.stringify(trained.uncertainty),
+        JSON.stringify(trained.diagnostics), JSON.stringify(trained.artifact),
+        JSON.stringify(trained.predictions), createdAt
+      ]
+    );
+
+    const primaryMetric = trained.target === "yield-percent"
+      ? `held-out MAE ${trained.metrics.model.test.mae}`
+      : `held-out accuracy ${trained.metrics.model.test.accuracy}`;
+    await insertAuditEvent(client, projectId, {
+      id: makeId("EVT"),
+      cycle: project.cycle,
+      timestamp: createdAt,
+      type: "baseline-model-run-completed",
+      title: "Baseline model run completed",
+      detail: `${input.name} trained ${trained.algorithm} on immutable snapshot ${snapshot.name}; ${primaryMetric}.`,
+      entityType: "baseline-model-run",
+      entityId: runId,
+      actorType: "researcher",
+      modelVersion: trained.algorithmVersion,
+      payload: {
+        snapshotId: snapshot.id,
+        snapshotName: snapshot.name,
+        target: trained.target,
+        algorithm: trained.algorithm,
+        algorithmVersion: trained.algorithmVersion,
+        featureProfile: trained.featureProfile,
+        evaluationProtocol: trained.evaluationProtocol,
+        randomSeed: trained.randomSeed,
+        parameters: trained.parameters,
+        metrics: trained.metrics,
+        uncertainty: trained.uncertainty,
+        diagnostics: trained.diagnostics
+      }
+    });
+    await client.query("UPDATE projects SET updated_at = NOW() WHERE id = $1", [projectId]);
+  });
+  return getBaselineModelRun(projectId, runId);
 }
 
 export async function listAuditEvents(projectId) {

@@ -98,6 +98,10 @@ export const KNOWLEDGE_RETURN_ACTIONS = Object.freeze([
 
 export const MODELING_TARGETS = Object.freeze(["yield-percent", "outcome"]);
 export const MODELING_SPLIT_STRATEGIES = Object.freeze(["temporal-grouped"]);
+export const BASELINE_MODEL_ALGORITHMS = Object.freeze([
+  "ridge-regression",
+  "multinomial-logistic-regression"
+]);
 
 export class ContractValidationError extends Error {
   constructor(message, field) {
@@ -171,6 +175,20 @@ function optionalNumber(value, field, { min, max } = {}) {
   const normalized = Number(value);
   if (!Number.isFinite(normalized)) {
     throw new ContractValidationError(`${field} must be a number`, field);
+  }
+  if (min != null && normalized < min) {
+    throw new ContractValidationError(`${field} must be at least ${min}`, field);
+  }
+  if (max != null && normalized > max) {
+    throw new ContractValidationError(`${field} must be at most ${max}`, field);
+  }
+  return normalized;
+}
+
+function integer(value, field, { min, max } = {}) {
+  const normalized = Number(value);
+  if (!Number.isInteger(normalized)) {
+    throw new ContractValidationError(`${field} must be an integer`, field);
   }
   if (min != null && normalized < min) {
     throw new ContractValidationError(`${field} must be at least ${min}`, field);
@@ -366,6 +384,23 @@ export function validateModelingDatasetSnapshotInput(input = {}) {
   return {
     name: text(input.name, "name", { max: 160 }),
     ...validateModelingDatasetPreviewInput(input),
+    confirmed: confirmed(input.confirmed, "confirmed")
+  };
+}
+
+export function validateBaselineModelRunInput(input = {}) {
+  return {
+    name: text(input.name, "name", { max: 160 }),
+    snapshotId: text(input.snapshotId, "snapshotId", { max: 200 }),
+    algorithm: choice(input.algorithm, "algorithm", BASELINE_MODEL_ALGORITHMS),
+    regularization: optionalNumber(input.regularization ?? 1, "regularization", {
+      min: 0.0001,
+      max: 100
+    }),
+    randomSeed: integer(input.randomSeed ?? 20260822, "randomSeed", {
+      min: 1,
+      max: 2147483646
+    }),
     confirmed: confirmed(input.confirmed, "confirmed")
   };
 }

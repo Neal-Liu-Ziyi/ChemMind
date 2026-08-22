@@ -378,6 +378,116 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.match(modelingExport.csv, /snapshot_id,schema_version,feature_profile,target_type/);
   assert.match(modelingExport.csv, /Initial yield snapshot|MDS-/);
   assert.match(modelingExport.csv, /CCO>>CC=O/);
+  const blockedBaselineReadiness = await service.getProjectBaselineModelReadiness(
+    created.project.id,
+    modelingSnapshot.id
+  );
+  assert.equal(blockedBaselineReadiness.readiness.ready, false);
+  assert.ok(blockedBaselineReadiness.readiness.blockers.some(
+    (blocker) => blocker.code === "HELD_OUT_PARTITION"
+  ));
+
+  const baselineProject = await service.createResearchProject({
+    name: "Baseline ML verification",
+    objective: "Verify immutable snapshot training and held-out evaluation.",
+    constraints: ["Use only frozen synthetic integration-test chemistry"],
+    successCriteria: ["A reproducible baseline model run survives restart"],
+    budgetNotes: "Test database only",
+    safetyConstraints: ["No wet-lab execution"],
+    stopConditions: ["Model provenance and metrics are persisted"]
+  });
+  for (let index = 0; index < 12; index += 1) {
+    const timestamp = `2026-08-20T02:${String(index).padStart(2, "0")}:00.000Z`;
+    const evidenceState = await service.addProjectEvidence(baselineProject.project.id, {
+      type: index % 5 === 0 ? "failure" : "success",
+      title: `Baseline source ${index + 1}`,
+      summary: `Synthetic integration-test observation ${index + 1}.`,
+      sourceType: "experiment",
+      sourceTitle: "Baseline ML integration fixture",
+      sourceLocator: `fixture:${index + 1}`,
+      evidenceBasis: "observed",
+      provenance: { test: true, row: index + 1 },
+      confidence: 1,
+      observedAt: timestamp,
+      availableToSystemAt: timestamp
+    });
+    const sourceEvidence = evidenceState.evidence.find(
+      (item) => item.title === `Baseline source ${index + 1}`
+    );
+    const carbonChain = "C".repeat(index + 1);
+    await service.addProjectReaction(baselineProject.project.id, {
+      title: `Baseline reaction ${index + 1}`,
+      outcome: index % 5 === 0 ? "failure" : "success",
+      yieldPercent: 20 + index * 5,
+      selectivityPercent: null,
+      temperatureC: 25 + index * 4,
+      durationHours: 1 + index * 0.5,
+      notes: "Synthetic integration-test reaction for Baseline ML V1.",
+      sourceEvidenceId: sourceEvidence.id,
+      observedAt: timestamp,
+      availableToSystemAt: timestamp,
+      components: [
+        {
+          role: "reactant",
+          name: `Alkane ${index + 1}`,
+          smiles: carbonChain,
+          amountValue: 1,
+          amountUnit: "mmol",
+          equivalents: 1
+        },
+        {
+          role: "product",
+          name: `Alcohol ${index + 1}`,
+          smiles: `${carbonChain}O`,
+          amountValue: null,
+          amountUnit: "",
+          equivalents: null
+        }
+      ]
+    });
+  }
+  const baselineSnapshotResult = await service.addProjectModelingDatasetSnapshot(
+    baselineProject.project.id,
+    {
+      name: "Ready yield snapshot",
+      target: "yield-percent",
+      informationCutoff: new Date().toISOString(),
+      splitStrategy: "temporal-grouped",
+      testFraction: 0.3,
+      confirmed: true
+    }
+  );
+  const baselineSnapshot = baselineSnapshotResult.snapshot;
+  assert.equal(baselineSnapshot.status, "ready");
+  assert.equal(baselineSnapshot.metrics.trainCount, 8);
+  assert.equal(baselineSnapshot.metrics.testCount, 4);
+  const baselineReadiness = await service.getProjectBaselineModelReadiness(
+    baselineProject.project.id,
+    baselineSnapshot.id
+  );
+  assert.equal(baselineReadiness.readiness.ready, true);
+  assert.equal(baselineReadiness.readiness.algorithm, "ridge-regression");
+  const baselineRunResult = await service.addProjectBaselineModelRun(
+    baselineProject.project.id,
+    {
+      name: "Ready yield ridge baseline",
+      snapshotId: baselineSnapshot.id,
+      algorithm: "ridge-regression",
+      regularization: 1,
+      randomSeed: 42,
+      confirmed: true
+    }
+  );
+  const baselineRun = baselineRunResult.run;
+  assert.equal(baselineRun.immutable, true);
+  assert.equal(baselineRun.algorithmVersion, "auto-r-ridge-v1");
+  assert.equal(baselineRun.metrics.model.test.rowCount, 4);
+  assert.equal(baselineRun.predictions.filter((item) => item.partition === "test").length, 4);
+  assert.equal(baselineRun.uncertainty.samples, 400);
+  assert.equal(
+    (await service.getProjectBaselineModelRuns(baselineProject.project.id)).runs.length,
+    1
+  );
   const systemStatus = await service.getSystemStatus();
   assert.equal(systemStatus.storage.locations.database.name, "auto-research-chemistry_postgres-data");
   assert.equal(path.isAbsolute(systemStatus.storage.locations.literature.path), true);
@@ -761,6 +871,58 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     stopConditions: ["Link round trip is confirmed"]
   });
   const { handleApiRequest } = await import(routesUrl);
+  const blockedBaselineRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/projects/${created.project.id}/baseline-model-runs`,
+    {
+      name: "Blocked baseline",
+      snapshotId: modelingSnapshot.id,
+      algorithm: "ridge-regression",
+      regularization: 1,
+      randomSeed: 42,
+      confirmed: true
+    }
+  );
+  assert.equal(blockedBaselineRoute.statusCode, 409);
+  assert.equal(blockedBaselineRoute.body.details.ready, false);
+  const baselineReadinessRoute = await callApiRoute(
+    handleApiRequest,
+    "GET",
+    `/api/projects/${baselineProject.project.id}/modeling-datasets/${baselineSnapshot.id}/baseline-readiness`
+  );
+  assert.equal(baselineReadinessRoute.statusCode, 200);
+  assert.equal(baselineReadinessRoute.body.readiness.ready, true);
+  const baselineCreatedRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/projects/${baselineProject.project.id}/baseline-model-runs`,
+    {
+      name: "Route yield ridge baseline",
+      snapshotId: baselineSnapshot.id,
+      algorithm: "ridge-regression",
+      regularization: 1,
+      randomSeed: 77,
+      confirmed: true
+    }
+  );
+  assert.equal(baselineCreatedRoute.statusCode, 201);
+  assert.equal(baselineCreatedRoute.body.run.randomSeed, 77);
+  const baselineCollectionRoute = await callApiRoute(
+    handleApiRequest,
+    "GET",
+    `/api/projects/${baselineProject.project.id}/baseline-model-runs`
+  );
+  assert.equal(baselineCollectionRoute.statusCode, 200);
+  assert.equal(baselineCollectionRoute.body.runs.length, 2);
+  const baselineDetailRoute = await callApiRoute(
+    handleApiRequest,
+    "GET",
+    `/api/projects/${baselineProject.project.id}/baseline-model-runs/${baselineCreatedRoute.body.run.id}`
+  );
+  assert.equal(baselineDetailRoute.statusCode, 200);
+  assert.equal(baselineDetailRoute.body.run.artifact.type, "linear-model");
+  assert.equal(baselineDetailRoute.body.run.predictions.length, 12);
   const routeEditableClaimLandscape = await service.addResearchLandscapeClaim(
     created.project.programId,
     {
@@ -1287,6 +1449,17 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     ),
     /append-only/
   );
+  await assert.rejects(
+    verifier.query(
+      "UPDATE baseline_model_runs SET name = 'changed' WHERE id = $1",
+      [baselineRun.id]
+    ),
+    /append-only/
+  );
+  await assert.rejects(
+    verifier.query("DELETE FROM baseline_model_runs WHERE id = $1", [baselineRun.id]),
+    /append-only/
+  );
   const spanResult = await verifier.query(
     "SELECT id FROM literature_evidence_spans WHERE document_id = $1",
     [literatureDocument.id]
@@ -1338,6 +1511,16 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       process.env.TEST_PROJECT_ID,
       process.env.TEST_MODELING_SNAPSHOT_ID
     );
+    const baselineRuns = await researchService.getProjectBaselineModelRuns(
+      process.env.TEST_BASELINE_PROJECT_ID
+    );
+    const baselineRun = await researchService.getProjectBaselineModelRun(
+      process.env.TEST_BASELINE_PROJECT_ID,
+      process.env.TEST_BASELINE_RUN_ID
+    );
+    const baselineState = await researchService.getResearchState(
+      process.env.TEST_BASELINE_PROJECT_ID
+    );
     await repository.archiveProject(process.env.TEST_PROJECT_ID);
     let deletionBlockedByInheritance = false;
     try {
@@ -1384,6 +1567,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       modelingSnapshotStatus: modelingSnapshot.snapshot.status,
       modelingSnapshotRowCount: modelingSnapshot.snapshot.rows.length,
       modelingSnapshotCanonicalSmiles: modelingSnapshot.snapshot.rows[0]?.features?.canonicalReactionSmiles,
+      baselineModelRunCount: baselineRuns.runs.length,
+      baselineModelAlgorithmVersion: baselineRun.run.algorithmVersion,
+      baselineModelPredictionCount: baselineRun.run.predictions.length,
+      baselineModelAuditTypes: baselineState.events.map((event) => event.type),
       auditTypes: state.events.map((event) => event.type),
       deletionBlockedByInheritance
     }));
@@ -1403,7 +1590,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       TEST_SHARED_PROJECT_ID: sharingProject.project.id,
       TEST_PROGRAM_ID: created.project.programId,
       TEST_HYPOTHESIS_ID: firstHypothesisId,
-      TEST_MODELING_SNAPSHOT_ID: modelingSnapshot.id
+      TEST_MODELING_SNAPSHOT_ID: modelingSnapshot.id,
+      TEST_BASELINE_PROJECT_ID: baselineProject.project.id,
+      TEST_BASELINE_RUN_ID: baselineRun.id
     }
   });
   const persisted = JSON.parse(stdout.trim());
@@ -1449,6 +1638,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.modelingSnapshotStatus, "insufficient-split");
   assert.equal(persisted.modelingSnapshotRowCount, 1);
   assert.equal(persisted.modelingSnapshotCanonicalSmiles, "CCO>>CC=O");
+  assert.equal(persisted.baselineModelRunCount, 2);
+  assert.equal(persisted.baselineModelAlgorithmVersion, "auto-r-ridge-v1");
+  assert.equal(persisted.baselineModelPredictionCount, 12);
+  assert.ok(persisted.baselineModelAuditTypes.includes("baseline-model-run-completed"));
   for (const type of [
     "project-created",
     "evidence-added",

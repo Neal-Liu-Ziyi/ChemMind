@@ -57,6 +57,9 @@ let workspaceContextReady = false;
 let modelingDatasetSnapshots = [];
 let modelingDatasetPreview = null;
 let selectedModelingDatasetSnapshot = null;
+let baselineModelRuns = [];
+let baselineModelReadiness = null;
+let selectedBaselineModelRun = null;
 
 const textSizePreferenceKey = "auto-r-text-size";
 const workspaceContextPreferenceKey = "auto-r-workspace-context";
@@ -229,10 +232,27 @@ function formatTime(value) {
 
 function showToast(message) {
   const toast = $("#toast");
+  const supportsPopover = typeof toast.showPopover === "function";
+  if (supportsPopover) {
+    if (!toast.matches(":popover-open")) toast.showPopover();
+  } else {
+    const openDialogs = [...document.querySelectorAll("dialog[open]")];
+    const host = openDialogs.at(-1) || document.body;
+    if (toast.parentElement !== host) host.append(toast);
+  }
   toast.textContent = message;
   toast.classList.add("show");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toast.classList.remove("show"), 2600);
+  toastTimer = setTimeout(() => {
+    toast.classList.remove("show");
+    if (supportsPopover) {
+      setTimeout(() => {
+        if (!toast.classList.contains("show") && toast.matches(":popover-open")) {
+          toast.hidePopover();
+        }
+      }, 180);
+    }
+  }, 2600);
 }
 
 function currentTextSize() {
@@ -1296,6 +1316,9 @@ function resetModelingDatasetState({ resetForm = false } = {}) {
   modelingDatasetSnapshots = [];
   modelingDatasetPreview = null;
   selectedModelingDatasetSnapshot = null;
+  baselineModelRuns = [];
+  baselineModelReadiness = null;
+  selectedBaselineModelRun = null;
   if (resetForm && $("#modelingDatasetForm")) {
     $("#modelingDatasetTarget").value = "yield-percent";
     $("#modelingDatasetTestFraction").value = "0.2";
@@ -1306,6 +1329,9 @@ function resetModelingDatasetState({ resetForm = false } = {}) {
       day: "2-digit"
     }).format(new Date());
     $("#modelingDatasetName").value = `${state?.project?.name || "Chemistry"} yield snapshot ${date}`;
+    $("#baselineModelRunName").value = `${state?.project?.name || "Chemistry"} baseline ${date}`;
+    $("#baselineModelSeed").value = "20260822";
+    $("#baselineModelRegularization").value = "1";
   }
 }
 
@@ -1383,8 +1409,10 @@ function renderModelingDatasets() {
   }
 
   $("#modelingDatasetSnapshotList").innerHTML = modelingDatasetSnapshots.length
-    ? modelingDatasetSnapshots.map((snapshot) => `
-      <article class="modeling-snapshot-record">
+    ? modelingDatasetSnapshots.map((snapshot) => {
+      const selected = selectedModelingDatasetSnapshot?.id === snapshot.id;
+      return `
+      <article class="modeling-snapshot-record ${selected ? "is-selected" : ""}">
         <h4>${escapeHtml(snapshot.name)}</h4>
         <p>${escapeHtml(modelingTargetLabel(snapshot.target))} | cutoff ${escapeHtml(formatTime(snapshot.informationCutoff))}</p>
         <div class="modeling-snapshot-meta">
@@ -1393,14 +1421,224 @@ function renderModelingDatasets() {
           <span>${snapshot.metrics.splitReady ? `${snapshot.metrics.trainCount}/${snapshot.metrics.testCount} split` : "Train only"}</span>
         </div>
         <div class="modeling-snapshot-actions">
-          <button type="button" data-modeling-action="inspect" data-snapshot-id="${escapeHtml(snapshot.id)}">Inspect</button>
+          <button type="button" data-modeling-action="inspect" data-snapshot-id="${escapeHtml(snapshot.id)}" aria-pressed="${selected}">${selected ? "Viewing" : "Inspect"}</button>
           <button type="button" data-modeling-action="export" data-snapshot-id="${escapeHtml(snapshot.id)}">Export CSV</button>
         </div>
-      </article>`).join("")
+      </article>`;
+    }).join("")
     : `
       <div class="modeling-empty">
         <strong>No frozen snapshots</strong>
         <span>A frozen snapshot remains unchanged when source Reaction records are corrected later.</span>
+      </div>`;
+}
+
+function baselineAlgorithmLabel(algorithm) {
+  return algorithm === "multinomial-logistic-regression"
+    ? "Multinomial logistic regression"
+    : "Ridge regression";
+}
+
+function baselineAlgorithmForSnapshot(snapshot) {
+  return snapshot?.target === "outcome"
+    ? "multinomial-logistic-regression"
+    : "ridge-regression";
+}
+
+function metricText(value, digits = 3) {
+  return Number.isFinite(Number(value)) ? Number(value).toFixed(digits) : "N/A";
+}
+
+function baselinePrimaryMetric(run) {
+  if (!run?.metrics?.model?.test) return "--";
+  return run.target === "outcome"
+    ? `${metricText(run.metrics.model.test.accuracy)} accuracy`
+    : `${metricText(run.metrics.model.test.mae)} MAE`;
+}
+
+function baselineSnapshotOptions() {
+  const select = $("#baselineModelSnapshot");
+  const current = select.value;
+  select.innerHTML = modelingDatasetSnapshots.length
+    ? modelingDatasetSnapshots.map((snapshot) => `
+      <option value="${escapeHtml(snapshot.id)}">
+        ${escapeHtml(snapshot.name)} | ${escapeHtml(modelingTargetLabel(snapshot.target))} | ${snapshot.metrics.splitReady ? `${snapshot.metrics.trainCount}/${snapshot.metrics.testCount}` : "train only"}
+      </option>`).join("")
+    : '<option value="">No frozen snapshots</option>';
+  if (modelingDatasetSnapshots.some((snapshot) => snapshot.id === current)) {
+    select.value = current;
+  } else {
+    const preferred = modelingDatasetSnapshots.find((snapshot) => snapshot.metrics.splitReady)
+      || modelingDatasetSnapshots[0];
+    select.value = preferred?.id || "";
+  }
+  const snapshot = modelingDatasetSnapshots.find((item) => item.id === select.value);
+  $("#baselineModelAlgorithm").value = snapshot
+    ? baselineAlgorithmLabel(baselineAlgorithmForSnapshot(snapshot))
+    : "No snapshot selected";
+  return snapshot;
+}
+
+function baselineReadinessMarkup(readiness) {
+  const warnings = readiness.warnings || [];
+  return `
+    <div class="baseline-readiness-intro ${readiness.ready ? "is-ready" : "is-blocked"}">
+      <strong>${readiness.ready ? "Ready for baseline evaluation" : "Training is blocked"}</strong>
+      <span>${escapeHtml(readiness.snapshotName)} | ${escapeHtml(baselineAlgorithmLabel(readiness.algorithm))} | ${readiness.counts.train} train / ${readiness.counts.test} test</span>
+    </div>
+    <div class="baseline-check-list">
+      ${readiness.checks.map((check) => `
+        <div class="baseline-check ${check.passed ? "is-passed" : "is-failed"}">
+          <span aria-hidden="true">${check.passed ? "OK" : "!"}</span>
+          <div><strong>${escapeHtml(check.label)}</strong><small>${escapeHtml(check.detail)}</small></div>
+        </div>`).join("")}
+    </div>
+    ${warnings.length ? `
+      <div class="baseline-warning-list">
+        ${warnings.map((warning) => `<p><strong>${escapeHtml(warning.code)}</strong> ${escapeHtml(warning.message)}</p>`).join("")}
+      </div>` : ""}`;
+}
+
+function modelMetricGrid(run) {
+  const model = run.metrics.model;
+  const comparator = run.metrics.comparator;
+  if (run.target === "outcome") {
+    return `
+      <div class="baseline-metric-grid">
+        <span><small>Held-out accuracy</small><strong>${metricText(model.test.accuracy)}</strong></span>
+        <span><small>Held-out macro F1</small><strong>${metricText(model.test.macroF1)}</strong></span>
+        <span><small>Held-out log loss</small><strong>${metricText(model.test.logLoss)}</strong></span>
+        <span><small>Majority accuracy</small><strong>${metricText(comparator.test.accuracy)}</strong></span>
+      </div>`;
+  }
+  return `
+    <div class="baseline-metric-grid">
+      <span><small>Held-out MAE</small><strong>${metricText(model.test.mae)}</strong></span>
+      <span><small>Held-out RMSE</small><strong>${metricText(model.test.rmse)}</strong></span>
+      <span><small>Held-out R2</small><strong>${metricText(model.test.r2)}</strong></span>
+      <span><small>Mean baseline MAE</small><strong>${metricText(comparator.test.mae)}</strong></span>
+    </div>`;
+}
+
+function modelUncertaintyMarkup(run) {
+  const entries = Object.entries(run.uncertainty?.metrics || {});
+  return entries.length ? `
+    <div class="baseline-uncertainty">
+      <strong>95% deterministic bootstrap intervals</strong>
+      <div>${entries.map(([name, interval]) => `
+        <span>${escapeHtml(name.toUpperCase())}: ${metricText(interval.lower)} to ${metricText(interval.upper)}</span>`).join("")}</div>
+    </div>` : "";
+}
+
+function topCoefficientMarkup(run) {
+  const coefficientGroups = run.target === "outcome"
+    ? (run.artifact?.coefficients || []).map((group) => ({
+        label: group.classLabel,
+        values: group.values || []
+      }))
+    : [{ label: "Yield", values: run.artifact?.coefficients || [] }];
+  return coefficientGroups.map((group) => {
+    const top = [...group.values]
+      .filter((entry) => Number.isFinite(Number(entry.value)))
+      .sort((left, right) => Math.abs(right.value) - Math.abs(left.value))
+      .slice(0, 8);
+    return `
+      <div class="baseline-coefficient-group">
+        <strong>${escapeHtml(group.label)}</strong>
+        ${top.map((entry) => `<span><code>${escapeHtml(entry.feature)}</code><b>${metricText(entry.value, 4)}</b></span>`).join("")}
+      </div>`;
+  }).join("");
+}
+
+function heldOutPredictionMarkup(run) {
+  const predictions = (run.predictions || []).filter((prediction) => prediction.partition === "test");
+  return predictions.length ? `
+    <div class="baseline-prediction-table" role="table" aria-label="Held-out predictions">
+      <div class="baseline-prediction-row is-heading" role="row">
+        <span>Reaction</span><span>Observed</span><span>Predicted</span>
+      </div>
+      ${predictions.map((prediction) => `
+        <div class="baseline-prediction-row" role="row">
+          <span><strong>${escapeHtml(prediction.reactionTitle || prediction.sourceReactionId)}</strong><small>Revision ${escapeHtml(prediction.reactionRevisionNumber)}</small></span>
+          <span>${escapeHtml(prediction.observed)}</span>
+          <span>${escapeHtml(prediction.predicted)}</span>
+        </div>`).join("")}
+    </div>` : "";
+}
+
+function baselineRunDetailMarkup(run) {
+  const diagnostic = run.diagnostics?.comparatorImprovement;
+  return `
+    <div class="baseline-run-detail-header">
+      <div><strong>${escapeHtml(run.name)}</strong><span>${escapeHtml(run.snapshotName)} | ${escapeHtml(baselineAlgorithmLabel(run.algorithm))}</span></div>
+      <span class="baseline-completed-badge">Completed</span>
+    </div>
+    ${modelMetricGrid(run)}
+    <div class="baseline-diagnostic ${Number(diagnostic?.value) > 0 ? "is-positive" : "is-neutral"}">
+      <strong>Comparator check</strong>
+      <span>${escapeHtml(diagnostic?.interpretation || "Comparator analysis unavailable.")}</span>
+    </div>
+    ${modelUncertaintyMarkup(run)}
+    ${heldOutPredictionMarkup(run)}
+    <details class="baseline-artifact-details">
+      <summary>Model provenance and strongest standardized coefficients</summary>
+      <div class="baseline-provenance-grid">
+        <span><small>Algorithm version</small><strong>${escapeHtml(run.algorithmVersion)}</strong></span>
+        <span><small>Feature profile</small><strong>${escapeHtml(run.featureProfile)}</strong></span>
+        <span><small>Evaluation protocol</small><strong>${escapeHtml(run.evaluationProtocol)}</strong></span>
+        <span><small>Random seed</small><strong>${escapeHtml(run.randomSeed)}</strong></span>
+      </div>
+      <div class="baseline-coefficient-list">${topCoefficientMarkup(run)}</div>
+    </details>`;
+}
+
+function renderBaselineModelRuns() {
+  const snapshot = baselineSnapshotOptions();
+  const editable = state.project.mode !== "public-sandbox" && state.project.status === "active";
+  const selectedRun = selectedBaselineModelRun;
+  $("#baselineModelRunTotal").textContent = baselineModelRuns.length;
+  $("#baselineModelTarget").textContent = snapshot ? modelingTargetLabel(snapshot.target) : "--";
+  $("#baselineReadinessStatus").textContent = baselineModelReadiness
+    ? (baselineModelReadiness.ready ? "Ready" : `${baselineModelReadiness.blockers.length} blockers`)
+    : "Not checked";
+  $("#baselinePrimaryMetric").textContent = selectedRun ? baselinePrimaryMetric(selectedRun) : "--";
+  $("#baselineReviewRecordId").textContent = selectedRun
+    ? selectedRun.id
+    : baselineModelReadiness?.snapshotId || "NO RUN";
+  $("#baselineModelSnapshot").disabled = !modelingDatasetSnapshots.length;
+  $("#checkBaselineReadinessButton").disabled = !snapshot;
+  $("#trainBaselineModelButton").disabled = !editable || !baselineModelReadiness?.ready;
+
+  $("#baselineModelReview").innerHTML = selectedRun
+    ? baselineRunDetailMarkup(selectedRun)
+    : baselineModelReadiness
+      ? baselineReadinessMarkup(baselineModelReadiness)
+      : `
+        <div class="modeling-empty">
+          <strong>No readiness review yet</strong>
+          <span>Select one frozen dataset snapshot. The evaluation gate checks split size, target coverage, and deterministic features before training is allowed.</span>
+        </div>`;
+
+  $("#baselineModelRunList").innerHTML = baselineModelRuns.length
+    ? baselineModelRuns.map((run) => `
+      <article class="baseline-run-record ${selectedRun?.id === run.id ? "is-selected" : ""}">
+        <div class="baseline-run-record-top">
+          <span class="modeling-row-status">Completed</span>
+          <small>${escapeHtml(formatTime(run.createdAt))}</small>
+        </div>
+        <h4>${escapeHtml(run.name)}</h4>
+        <p>${escapeHtml(run.snapshotName)} | ${escapeHtml(baselineAlgorithmLabel(run.algorithm))}</p>
+        <div class="modeling-snapshot-meta">
+          <span>${escapeHtml(modelingTargetLabel(run.target))}</span>
+          <span>${escapeHtml(baselinePrimaryMetric(run))}</span>
+          <span>Seed ${escapeHtml(run.randomSeed)}</span>
+        </div>
+        <button type="button" data-baseline-action="inspect" data-run-id="${escapeHtml(run.id)}">Inspect Run</button>
+      </article>`).join("")
+    : `
+      <div class="modeling-empty">
+        <strong>No baseline model runs</strong>
+        <span>A run can be created only after one frozen snapshot passes every evaluation gate.</span>
       </div>`;
 }
 
@@ -1535,6 +1773,7 @@ function renderAll() {
   renderHypotheses();
   renderReactions();
   renderModelingDatasets();
+  renderBaselineModelRuns();
   renderCandidates();
   renderExperiments();
   renderCycleOptions();
@@ -3091,11 +3330,19 @@ async function refreshModelingDatasets() {
     resetModelingDatasetState();
     return;
   }
-  const payload = await api(`/api/projects/${encodeURIComponent(activeProjectId)}/modeling-datasets`);
+  const [payload, runPayload] = await Promise.all([
+    api(`/api/projects/${encodeURIComponent(activeProjectId)}/modeling-datasets`),
+    api(`/api/projects/${encodeURIComponent(activeProjectId)}/baseline-model-runs`)
+  ]);
   modelingDatasetSnapshots = payload.snapshots || [];
+  baselineModelRuns = runPayload.runs || [];
   if (selectedModelingDatasetSnapshot
     && !modelingDatasetSnapshots.some((snapshot) => snapshot.id === selectedModelingDatasetSnapshot.id)) {
     selectedModelingDatasetSnapshot = null;
+  }
+  if (selectedBaselineModelRun
+    && !baselineModelRuns.some((run) => run.id === selectedBaselineModelRun.id)) {
+    selectedBaselineModelRun = null;
   }
 }
 
@@ -3175,6 +3422,16 @@ async function handleModelingDatasetAction(event) {
     link.remove();
     return;
   }
+  const revealPreview = () => {
+    requestAnimationFrame(() => {
+      $("#modelingDatasetPreviewPanel").scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  };
+  if (selectedModelingDatasetSnapshot?.id === snapshotId) {
+    revealPreview();
+    showToast("This frozen snapshot is already displayed in Current Preview.");
+    return;
+  }
   setBusy(button, true, "Loading...");
   try {
     const payload = await api(
@@ -3183,6 +3440,107 @@ async function handleModelingDatasetAction(event) {
     selectedModelingDatasetSnapshot = payload.snapshot;
     modelingDatasetPreview = null;
     renderModelingDatasets();
+    revealPreview();
+    showToast("Frozen snapshot loaded in Current Preview.");
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    if (button.isConnected) setBusy(button, false);
+  }
+}
+
+async function submitBaselineModelReadiness(event) {
+  event.preventDefault();
+  const snapshotId = $("#baselineModelSnapshot").value;
+  if (!snapshotId) return;
+  const button = event.submitter || $("#checkBaselineReadinessButton");
+  setBusy(button, true, "Checking...");
+  try {
+    const payload = await api(
+      `/api/projects/${encodeURIComponent(activeProjectId)}/modeling-datasets/${encodeURIComponent(snapshotId)}/baseline-readiness`
+    );
+    baselineModelReadiness = payload.readiness;
+    selectedBaselineModelRun = null;
+    renderBaselineModelRuns();
+    showToast(baselineModelReadiness.ready
+      ? "This immutable snapshot is ready for Baseline ML V1."
+      : `Training is blocked by ${baselineModelReadiness.blockers.length} readiness check${baselineModelReadiness.blockers.length === 1 ? "" : "s"}.`);
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+async function trainBaselineModelRun(event) {
+  if (!$("#baselineModelRunForm").reportValidity() || !baselineModelReadiness?.ready) return;
+  const snapshot = modelingDatasetSnapshots.find(
+    (item) => item.id === $("#baselineModelSnapshot").value
+  );
+  const confirmed = window.confirm(
+    `Train ${baselineAlgorithmLabel(baselineModelReadiness.algorithm)} only on immutable snapshot "${snapshot?.name || baselineModelReadiness.snapshotName}" and preserve the complete evaluation as an immutable Model Run?`
+  );
+  if (!confirmed) return;
+  const button = event.currentTarget;
+  setBusy(button, true, "Training baseline...");
+  try {
+    const payload = await api(
+      `/api/projects/${encodeURIComponent(activeProjectId)}/baseline-model-runs`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          name: $("#baselineModelRunName").value,
+          snapshotId: $("#baselineModelSnapshot").value,
+          algorithm: baselineModelReadiness.algorithm,
+          regularization: Number($("#baselineModelRegularization").value),
+          randomSeed: Number($("#baselineModelSeed").value),
+          confirmed: true
+        })
+      }
+    );
+    selectedBaselineModelRun = payload.run;
+    await refreshModelingDatasets();
+    state = await api(projectApi("/api/state"));
+    renderAll();
+    showToast("The baseline model run, held-out evaluation, artifact, and predictions were recorded in PostgreSQL and Research Replay.");
+  } catch (error) {
+    if (error.details?.checks) baselineModelReadiness = error.details;
+    renderBaselineModelRuns();
+    showToast(error.message);
+  } finally {
+    setBusy(button, false);
+  }
+}
+
+function handleBaselineSnapshotChange() {
+  baselineModelReadiness = null;
+  selectedBaselineModelRun = null;
+  const snapshot = modelingDatasetSnapshots.find(
+    (item) => item.id === $("#baselineModelSnapshot").value
+  );
+  const date = new Intl.DateTimeFormat("en-CA", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).format(new Date());
+  if (snapshot) {
+    $("#baselineModelRunName").value = `${state.project.name} ${snapshot.target === "outcome" ? "outcome" : "yield"} baseline ${date}`;
+  }
+  renderBaselineModelRuns();
+}
+
+async function handleBaselineModelRunAction(event) {
+  const button = event.target.closest("[data-baseline-action]");
+  if (!button) return;
+  setBusy(button, true, "Loading run...");
+  try {
+    const payload = await api(
+      `/api/projects/${encodeURIComponent(activeProjectId)}/baseline-model-runs/${encodeURIComponent(button.dataset.runId)}`
+    );
+    selectedBaselineModelRun = payload.run;
+    baselineModelReadiness = payload.run.readiness;
+    $("#baselineModelSnapshot").value = payload.run.snapshotId;
+    renderBaselineModelRuns();
   } catch (error) {
     showToast(error.message);
   } finally {
@@ -3746,6 +4104,9 @@ async function init() {
   $("#hypothesisEvidenceForm").addEventListener("submit", submitHypothesisEvidence);
   $("#reactionForm").addEventListener("submit", submitReaction);
   $("#modelingDatasetForm").addEventListener("submit", submitModelingDatasetPreview);
+  $("#baselineModelRunForm").addEventListener("submit", submitBaselineModelReadiness);
+  $("#trainBaselineModelButton").addEventListener("click", trainBaselineModelRun);
+  $("#baselineModelSnapshot").addEventListener("change", handleBaselineSnapshotChange);
   $("#literatureUploadForm").addEventListener("submit", submitLiteratureUpload);
   $("#literatureSearchForm").addEventListener("submit", submitLiteratureSearch);
   $("#literatureEvidenceForm").addEventListener("submit", submitLiteratureEvidence);
@@ -3803,6 +4164,7 @@ async function init() {
   $("#encodeReactionsButton").addEventListener("click", encodeExistingReactions);
   $("#freezeModelingDatasetButton").addEventListener("click", freezeModelingDataset);
   $("#modelingDatasetSnapshotList").addEventListener("click", handleModelingDatasetAction);
+  $("#baselineModelRunList").addEventListener("click", handleBaselineModelRunAction);
   ["#modelingDatasetTarget", "#modelingDatasetCutoff", "#modelingDatasetTestFraction"].forEach((selector) => {
     $(selector).addEventListener("change", invalidateModelingDatasetPreview);
   });

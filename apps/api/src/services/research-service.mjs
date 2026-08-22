@@ -23,6 +23,7 @@ import {
   validateOpportunityRevisionInput,
   validateOpportunityStatusInput,
   validateKnowledgeReturnInput,
+  validateBaselineModelRunInput,
   validateModelingDatasetPreviewInput,
   validateModelingDatasetSnapshotInput,
   validateProjectDeletionInput,
@@ -43,6 +44,7 @@ import {
   createProgramKnowledgeReturn,
   createProjectRelation,
   createLandscapeClaim,
+  createBaselineModelRun,
   createModelingDatasetSnapshot,
   createResearchOpportunity,
   createProgram,
@@ -54,12 +56,15 @@ import {
   deleteProject,
   endProjectRelation,
   getHypothesisHistory,
+  getBaselineModelReadiness,
+  getBaselineModelRun,
   getModelingDatasetSnapshot,
   getProgramLandscape,
   getProjectConnections,
   getStorageStatus,
   linkHypothesisEvidence,
   listAuditEvents,
+  listBaselineModelRuns,
   listModelingDatasetSnapshots,
   listPrograms,
   listProjects,
@@ -131,7 +136,7 @@ export async function getSystemStatus() {
       label: "Not configured",
       provider: null,
       model: null,
-      message: "Local PDF parsing, lexical literature search, deterministic RDKit chemistry encoding, and immutable modeling dataset preparation are available. No predictive model, semantic retrieval, Agent, or laboratory adapter is connected; the current candidate generator remains deterministic."
+      message: "Local PDF parsing, lexical literature search, deterministic RDKit chemistry encoding, immutable modeling datasets, and transparent baseline ML are available. No external model, semantic retrieval, Agent, or laboratory adapter is connected; the current candidate generator remains deterministic."
     },
     chemistry: { status: "online", label: `${chemistry.toolkit} ${chemistry.toolkitVersion}`, ...chemistry }
   };
@@ -328,6 +333,27 @@ export async function addProjectModelingDatasetSnapshot(projectId, payload) {
     snapshot: await createModelingDatasetSnapshot(
       projectId,
       validateModelingDatasetSnapshotInput(payload)
+    )
+  };
+}
+
+export async function getProjectBaselineModelReadiness(projectId, snapshotId) {
+  return { readiness: await getBaselineModelReadiness(projectId, snapshotId) };
+}
+
+export async function getProjectBaselineModelRuns(projectId) {
+  return { runs: await listBaselineModelRuns(projectId) };
+}
+
+export async function getProjectBaselineModelRun(projectId, runId) {
+  return { run: await getBaselineModelRun(projectId, runId) };
+}
+
+export async function addProjectBaselineModelRun(projectId, payload) {
+  return {
+    run: await createBaselineModelRun(
+      projectId,
+      validateBaselineModelRunInput(payload)
     )
   };
 }
