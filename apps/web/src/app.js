@@ -3274,7 +3274,7 @@ function openReactionDialog(reaction = null) {
   $("#reactionNotes").value = reaction?.notes || "";
   $("#reactionComponentRows").replaceChildren();
   if (reaction) {
-    reaction.components.forEach(appendReactionComponent);
+    reaction.components.forEach((component) => appendReactionComponent(component));
   } else {
     appendReactionComponent("reactant");
     appendReactionComponent("product");
