@@ -36,6 +36,10 @@ const agentRepositoryUrl = new URL(
   "../apps/api/src/repositories/agent-runtime-repository.mjs",
   import.meta.url
 ).href;
+const agentSecurityRepositoryUrl = new URL(
+  "../apps/api/src/repositories/agent-security-repository.mjs",
+  import.meta.url
+).href;
 
 async function callApiRoute(handleApiRequest, method, pathname, payload) {
   let statusCode = null;
@@ -121,11 +125,13 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   });
   const repository = await import(repositoryUrl);
   const agentRepository = await import(agentRepositoryUrl);
+  const agentSecurityRepository = await import(agentSecurityRepositoryUrl);
   const database = await import(databaseUrl);
   const literatureService = await import(literatureServiceUrl);
   const service = await import(serviceUrl);
   await repository.initializeResearchRepository();
   await agentRepository.initializeAgentRuntimeRepository();
+  await agentSecurityRepository.initializeAgentSecurityRepository();
   const defaultPrograms = await repository.listPrograms();
   assert.equal(defaultPrograms[0].domain, "chemistry");
   assert.equal(defaultPrograms[0].projectCount, 1);
@@ -959,6 +965,17 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentRegistryRoute.statusCode, 200);
   assert.equal(agentRegistryRoute.body.roles.length, 4);
   assert.equal(agentRegistryRoute.body.workflows[0].protocolId, "reaction-optimization-v1");
+  const agentSecurityRoute = await callApiRoute(
+    handleApiRequest,
+    "GET",
+    "/api/agent/security"
+  );
+  assert.equal(agentSecurityRoute.statusCode, 200);
+  assert.equal(agentSecurityRoute.body.boundary.defaultFilesystemAccess, "deny");
+  assert.equal(agentSecurityRoute.body.boundary.defaultNetworkEgress, "deny");
+  assert.equal(agentSecurityRoute.body.boundary.processIsolationConnected, false);
+  assert.equal(agentSecurityRoute.body.rolePolicies.length, 4);
+  assert.equal(agentSecurityRoute.body.activeEgressPolicies.length, 0);
   const unapprovedRunRoute = await callApiRoute(
     handleApiRequest,
     "POST",
@@ -1042,6 +1059,82 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentApprovalRoute.body.artifacts[0].status, "approved");
   assert.equal(agentApprovalRoute.body.run.verifiedState.planApproved, true);
   assert.equal(agentApprovalRoute.body.run.verifiedState.executionStarted, false);
+  const capabilityService = agentSecurityRepository.createPersistedCapabilityTokenService({
+    clock: () => new Date("2026-08-27T00:00:00.000Z")
+  });
+  const issuedCapability = await capabilityService.issue({
+    roleId: "research-supervisor",
+    agentId: "research-supervisor-001",
+    runId: agentRunId,
+    projectId: created.project.id,
+    toolId: "create-task",
+    scopes: ["task:propose"],
+    sideEffectLevel: "draft-only",
+    resourceIds: [researchBriefApprovedRoute.body.brief.id],
+    expiresInSeconds: 300
+  });
+  const storedCapability = await database.query(
+    "SELECT token_hash FROM agent_capability_tokens WHERE token_id = $1",
+    [issuedCapability.tokenId]
+  );
+  assert.equal(storedCapability.rowCount, 1);
+  assert.equal(storedCapability.rows[0].token_hash.includes(issuedCapability.token), false);
+  assert.equal((await capabilityService.verify(issuedCapability.token, {
+    agentId: "research-supervisor-001",
+    runId: agentRunId,
+    projectId: created.project.id,
+    toolId: "create-task",
+    scopes: ["task:propose"],
+    sideEffectLevel: "draft-only",
+    resourceIds: [researchBriefApprovedRoute.body.brief.id]
+  })).tokenId, issuedCapability.tokenId);
+  const runSecurityWithToken = await agentSecurityRepository.registerSandbox({
+    sandboxId: "SBX-INTEGRATION-001",
+    runId: agentRunId,
+    projectId: created.project.id,
+    agentId: "research-supervisor-001",
+    roleId: "research-supervisor",
+    providerType: "local-filesystem",
+    rootRef: `runtime/sandboxes/${agentRunId}/research-supervisor-001`,
+    resourcePolicy: {
+      filesystem: "deny-by-default",
+      networkEgress: "deny",
+      hostAccess: false,
+      maxFileBytes: 1000000,
+      maxTotalBytes: 10000000
+    }
+  });
+  assert.equal(runSecurityWithToken.sandboxes[0].status, "provisioned");
+  assert.equal(runSecurityWithToken.tokens[0].status, "active");
+  assert.equal("tokenHash" in runSecurityWithToken.tokens[0], false);
+  const revokedSecurity = await agentSecurityRepository.revokeRunResources(
+    agentRunId,
+    "Integration-test kill switch"
+  );
+  assert.equal(revokedSecurity.sandboxes[0].status, "frozen");
+  assert.equal(revokedSecurity.tokens[0].status, "revoked");
+  assert.ok(revokedSecurity.events.some((event) => event.reasonCode === "RUN_KILL_SWITCH"));
+  const agentSecurityEventId = revokedSecurity.events[0].id;
+  await assert.rejects(
+    capabilityService.verify(issuedCapability.token, {
+      agentId: "research-supervisor-001",
+      runId: agentRunId,
+      projectId: created.project.id,
+      toolId: "create-task",
+      scopes: ["task:propose"],
+      sideEffectLevel: "draft-only",
+      resourceIds: [researchBriefApprovedRoute.body.brief.id]
+    }),
+    (error) => error.code === "TOKEN_UNAVAILABLE"
+  );
+  const agentRunSecurityRoute = await callApiRoute(
+    handleApiRequest,
+    "GET",
+    `/api/agent-runs/${agentRunId}/security`
+  );
+  assert.equal(agentRunSecurityRoute.statusCode, 200);
+  assert.equal(agentRunSecurityRoute.body.tokens[0].status, "revoked");
+  assert.equal("tokenHash" in agentRunSecurityRoute.body.tokens[0], false);
   const agentCancelRoute = await callApiRoute(
     handleApiRequest,
     "POST",
@@ -1818,6 +1911,13 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   );
   await assert.rejects(
     verifier.query(
+      "UPDATE agent_security_events SET payload = '{}'::jsonb WHERE id = $1",
+      [agentSecurityEventId]
+    ),
+    /append-only/
+  );
+  await assert.rejects(
+    verifier.query(
       "UPDATE hypothesis_versions SET change_reason = 'changed' WHERE hypothesis_id = $1",
       [firstHypothesisId]
     ),
@@ -1920,6 +2020,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const literatureService = await import(process.env.LITERATURE_SERVICE_MODULE_URL);
     const researchService = await import(process.env.SERVICE_MODULE_URL);
     const agentRepository = await import(process.env.AGENT_REPOSITORY_MODULE_URL);
+    const agentSecurityRepository = await import(process.env.AGENT_SECURITY_REPOSITORY_MODULE_URL);
     await repository.initializeResearchRepository();
     const state = await repository.loadState(process.env.TEST_PROJECT_ID);
     const history = await repository.getHypothesisHistory(
@@ -1967,6 +2068,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       process.env.TEST_PROJECT_ID
     );
     const agentRun = await agentRepository.getAgentRun(process.env.TEST_AGENT_RUN_ID);
+    const agentSecurity = await agentSecurityRepository.getRunSecurityStatus(
+      process.env.TEST_AGENT_RUN_ID
+    );
     await repository.archiveProject(process.env.TEST_PROJECT_ID);
     let deletionBlockedByInheritance = false;
     try {
@@ -2029,6 +2133,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       agentRunStepCount: agentRun.steps.length,
       agentRunArtifactStatus: agentRun.artifacts[0]?.status,
       agentRunTransitionStates: agentRun.transitions.map((transition) => transition.toState),
+      agentSandboxStatus: agentSecurity.sandboxes[0]?.status,
+      agentTokenStatus: agentSecurity.tokens[0]?.status,
+      agentSecurityEventCount: agentSecurity.events.length,
       auditTypes: state.events.map((event) => event.type),
       deletionBlockedByInheritance
     }));
@@ -2043,6 +2150,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       LITERATURE_SERVICE_MODULE_URL: literatureServiceUrl,
       SERVICE_MODULE_URL: serviceUrl,
       AGENT_REPOSITORY_MODULE_URL: agentRepositoryUrl,
+      AGENT_SECURITY_REPOSITORY_MODULE_URL: agentSecurityRepositoryUrl,
       TEST_PROJECT_ID: created.project.id,
       TEST_PROJECT_NAME: created.project.name,
       TEST_CONNECTED_PROJECT_ID: promotion.project.id,
@@ -2069,6 +2177,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     new Set(persisted.reactionStructureStatuses),
     new Set(["validated", "not_provided"])
   );
+  assert.equal(persisted.agentSandboxStatus, "frozen");
+  assert.equal(persisted.agentTokenStatus, "revoked");
+  assert.ok(persisted.agentSecurityEventCount >= 3);
   assert.equal(persisted.literatureTitle, "Durable literature source");
   assert.equal(persisted.literatureStatus, "ready");
   assert.equal(persisted.literatureLifecycleStatus, "active");

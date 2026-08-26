@@ -58,7 +58,9 @@ V2 stores short versioned Role Contracts for Research Supervisor, Retrieval Work
 
 An Agent Run can be created only from an exact approved, researcher-confirmed Research Brief version in an active private Project and Program. The deterministic Harness creates a typed planning Step, immutable Task Plan Artifact version, Requirement Ledger, pending Approval Request, Session Events, and append-only Workflow transitions. A researcher may approve or reject the Plan or cancel the Run; there is no generic status-write endpoint.
 
-This foundation does not call the configured model. It does not provision a Sandbox, load Tools, issue Capability Tokens, retrieve literature, publish scientific records, or control equipment. The Agent Team and Review Queue pages expose the real persisted state and label model execution as disconnected.
+Run planning does not call the configured model, provision execution resources, load Tools, retrieve literature, publish scientific records, or control equipment. The Agent Team and Review Queue pages expose the real persisted state and label model execution as disconnected.
+
+The next security layer is now in progress: four versioned Role Permission policies, a path-enforced local SandboxProvider, `inputs/scratch/outputs` boundaries, file count/size/type quotas, traversal and symlink guards, deny-by-default network egress, and hashed short-lived non-transferable Capability Tokens. PostgreSQL stores Sandbox/Token metadata and append-only Security Events without raw Tokens or credentials. Process/container isolation and Tool execution are still disconnected and shown as pending in Agent Team.
 
 The same dialog shows the Docker-managed PostgreSQL volume, original literature PDF folder, and local service log path. The PDF path can be copied or opened in Finder on macOS. These locations are read-only in the current version because moving the database and source files requires a verified migration rather than a live path edit.
 

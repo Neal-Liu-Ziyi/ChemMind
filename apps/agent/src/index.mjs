@@ -6,3 +6,12 @@ export {
   listWorkflowProtocols
 } from "./workflow-protocols.mjs";
 export { HarnessRuntime } from "./harness-runtime.mjs";
+export {
+  CapabilityTokenService,
+  LocalSandboxProvider,
+  ROLE_PERMISSION_MATRIX,
+  ResourceSecurityError,
+  assertCapabilityRequest,
+  authorizeNetworkEgress,
+  getRolePermissionPolicy
+} from "./resource-security.mjs";

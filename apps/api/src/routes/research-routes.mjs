@@ -67,6 +67,10 @@ import {
   planProjectAgentRun
 } from "../services/agent-runtime-service.mjs";
 import {
+  getAgentRunSecurityBoundary,
+  getAgentSecurityBoundary
+} from "../services/agent-security-service.mjs";
+import {
   MAX_PDF_SIZE,
   archiveProjectLiteratureDocument,
   createProjectLiteratureEvidence,
@@ -146,6 +150,10 @@ export async function handleApiRequest(req, res, url) {
       return json(res, 200, await getAgentRuntimeRegistry());
     }
 
+    if (req.method === "GET" && pathname === "/api/agent/security") {
+      return json(res, 200, await getAgentSecurityBoundary());
+    }
+
     const projectAgentRunsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/agent-runs$/);
     if (req.method === "GET" && projectAgentRunsMatch) {
       return json(
@@ -171,6 +179,15 @@ export async function handleApiRequest(req, res, url) {
         res,
         200,
         await planProjectAgentRun(decodeURIComponent(agentRunPlanMatch[1]))
+      );
+    }
+
+    const agentRunSecurityMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/security$/);
+    if (req.method === "GET" && agentRunSecurityMatch) {
+      return json(
+        res,
+        200,
+        await getAgentRunSecurityBoundary(decodeURIComponent(agentRunSecurityMatch[1]))
       );
     }
 

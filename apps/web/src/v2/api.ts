@@ -4,6 +4,8 @@ import type {
   AgentRun,
   AgentRunDetail,
   AgentRunPayload,
+  AgentRunSecurityStatus,
+  AgentSecurityStatus,
   ConnectionsResponse,
   DeletionResult,
   KnowledgeReturnPayload,
@@ -96,6 +98,7 @@ export const api = {
     ),
   systemStatus: () => request<SystemStatus>("/api/system/status"),
   agentRegistry: () => request<AgentRegistry>("/api/agent/registry"),
+  agentSecurity: () => request<AgentSecurityStatus>("/api/agent/security"),
   agentRuns: (projectId: string) => request<{ runs: AgentRun[] }>(
     `/api/projects/${encodeURIComponent(projectId)}/agent-runs`
   ),
@@ -105,6 +108,9 @@ export const api = {
   ),
   agentRun: (runId: string) => request<AgentRunDetail>(
     `/api/agent-runs/${encodeURIComponent(runId)}`
+  ),
+  agentRunSecurity: (runId: string) => request<AgentRunSecurityStatus>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/security`
   ),
   planAgentRun: (runId: string) => request<AgentRunDetail>(
     `/api/agent-runs/${encodeURIComponent(runId)}/plan`,

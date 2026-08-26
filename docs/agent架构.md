@@ -6,7 +6,7 @@
 
 **适用范围：** Agent Definition/Prompt Governance、Harness Runtime、Workflow Protocol、Session、Sandbox、Resource Security、Agent 角色和协作、Active Tool/Skill Discovery、Memory、Program Experience、RAG/Graph RAG/Agentic RAG、Context Engineering/Playbook/Management/Folding/Compression、Candidate Verification/Revision/Regeneration、Failure Attribution、Verified Completion、Entropy、Human Intervention、Runtime Operations、Episode Evaluation、权限、安全和恢复。
 
-**当前实现边界：** 已实现四个短版 Role Contract、Prompt 基础 lint/hash、`reaction-optimization-v1` Workflow Registry、精确 approved Brief 绑定、PostgreSQL Run/Step/Requirement/Artifact Version/Approval/Session/Transition、Harness-only deterministic planning，以及 researcher approval/rejection/cancellation。尚未连接 ModelAdapter generation、SandboxProvider、Tool Proxy、Capability Token、Context Compiler、RAG、Verifier execution、retry/recovery 或科研记录发布；当前 Plan 明确记录 `modelExecutionStarted=false` 和 `scientificRecordWritten=false`。
+**当前实现边界：** 已实现四个短版 Role Contract、Prompt 基础 lint/hash、`reaction-optimization-v1` Workflow Registry、精确 approved Brief 绑定、PostgreSQL Run/Step/Requirement/Artifact Version/Approval/Session/Transition、Harness-only deterministic planning、researcher approval/rejection/cancellation，以及 V2.2 Role Permission Matrix、application-enforced local Sandbox path/quota policy、default-deny egress、hash-only short-lived Capability Token、资源 freeze/revocation 和 Security Event。尚未连接 ModelAdapter generation、process/container isolation、Tool Proxy invocation、credential resolution、Context Compiler、RAG、Verifier execution、retry/recovery 或科研记录发布；当前 Plan 明确记录 `modelExecutionStarted=false` 和 `scientificRecordWritten=false`。
 
 ## 1. 架构目标
 

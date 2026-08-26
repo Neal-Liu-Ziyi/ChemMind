@@ -42,6 +42,11 @@ The existing V1 browser workbench remains at `/`. Vite builds the incremental Re
 - `agent_artifacts` stores Artifact identity and review state; `agent_artifact_versions` stores immutable content versions.
 - `agent_approval_requests` stores researcher-gated Plan and future scientific/high-risk decisions.
 - `agent_session_events` and `agent_workflow_transition_events` store append-only execution and state-transition traces.
+- `agent_role_permission_policies` stores immutable role-to-Tool/scope/side-effect/filesystem policies.
+- `agent_network_egress_policies` stores immutable explicit HTTPS allowlist entries; the active Registry is empty by default.
+- `agent_sandboxes` stores opaque Sandbox identity, Role/Run/Project binding, provider type, relative root reference, quotas and freeze/destroy lifecycle.
+- `agent_capability_tokens` stores only Token hashes and bounded Role/Agent/Run/Project/Tool/scope/resource/expiry metadata; raw Token values are never persisted.
+- `agent_security_events` stores append-only allow/deny/revoke/freeze decisions without credentials or raw Tokens.
 - Program ownership is explicit rather than inferred from folder names. Related Projects share Program-owned PDF identity and extracted pages while keeping Project links, approvals, and Evidence separate.
 - Program archive and restore update lifecycle metadata and append `research_program_events`; neither action cascades to Projects. The default Chemistry Program is protected, active Projects block Program archive, and any Project blocks permanent Program deletion. Restoring a Project also requires its Program to be active.
 - `evidence_records` stores normalized evidence with source, basis, provenance, three distinct timestamps, and controlled deletion only for unused accidental records.
@@ -77,6 +82,7 @@ The existing V1 browser workbench remains at `/`. Vite builds the incremental Re
 - Database triggers reject updates and deletes to evidence, hypothesis versions, evidence relationships, reaction records, reaction components, structure encodings, modeling snapshots and rows, baseline model runs, experiment result receipts, literature pages, literature Evidence spans, inherited references, knowledge returns, and audit rows. Project relationship identity is immutable and its only lifecycle transition is active to ended. Ledger deletion exceptions are limited to an explicit project cascade deletion, public-sandbox reset, or the guarded removal of one Evidence record and its Literature span after every downstream-reference count is verified as zero.
 - Database triggers also keep Research Brief versions append-only. The current Brief is a mutable pointer-backed snapshot; every save first appends a complete version and Audit event, and approval requires explicit researcher confirmation.
 - Agent Role/Workflow versions, Artifact versions, Session Events, and Workflow Transition Events are append-only. Current Run, Step, Requirement, Artifact review, and Approval states are mutable only through bounded Harness/Researcher service operations. No REST endpoint accepts an arbitrary Run status.
+- Role Permission and Network Egress policy versions plus Security Events are append-only. Capability Token and Sandbox current status can change only through expiry, revocation, freeze and destroy service operations.
 
 ## V2 Product And Model Provider Boundary
 
@@ -84,7 +90,9 @@ The V2 React application reads typed REST responses only. It does not contain Ag
 
 `MODELING_AI_BASE_URL`, `MODELING_AI_MODEL`, `MODELING_AI_KEYCHAIN_SERVICE`, and `MODELING_AI_KEYCHAIN_ACCOUNT` define the initial OpenAI-compatible Model Provider configuration on macOS. The secret is stored in the login Keychain; `MODELING_AI_API_KEY` is an optional process-environment fallback for other deployments. System status may report provider name, model, protocol and credential source type, but never the credential, Keychain identifiers or filesystem paths.
 
-A configured Provider is not model execution. The Role/Workflow Registry, deterministic HarnessRuntime, PostgreSQL SessionStore, proposed/verified state, Approval, and append-only trace foundation are connected. ModelAdapter generation, Sandbox, Tool Proxy, Capability Tokens, Context Compiler, retrieval, Verifier execution, recovery, and scientific completion remain disconnected until implemented and evaluated.
+A configured Provider is not model execution. The Role/Workflow Registry, deterministic HarnessRuntime, PostgreSQL SessionStore, proposed/verified state, Approval, append-only trace, Role Permission Matrix, local Sandbox path/quota policy, deny-by-default egress authorization, and hash-only Capability Token foundation are connected. ModelAdapter generation, process/container isolation, Tool Proxy invocation, Context Compiler, retrieval, Verifier execution, recovery, and scientific completion remain disconnected until implemented and evaluated.
+
+The current V2.2 resource-security layer provides application-enforced path and quota boundaries but does not yet execute an Agent process inside an OS/container Sandbox. Local Sandbox paths are rooted under the configured runtime directory; callers receive only opaque references. Inputs are read-only, scratch/output writes are extension and quota limited, and path resolution rejects absolute paths, traversal, backslashes, Unicode ambiguity, symlinks and escape targets. Network egress is denied unless an explicit HTTPS origin/path/method/data-class policy matches and invocation-time resolved-address checks pass. Process isolation and Tool Proxy invocation remain blocked.
 
 Unused-Evidence deletion is a narrow correction boundary rather than general ledger mutation. The transaction locks the owning active private Project and Evidence row, requires explicit researcher confirmation, and checks Hypothesis, Reaction, Landscape, Opportunity, Project-inheritance, Program-return, experiment-candidate, and modeling-dataset references. Any reference blocks deletion. A successful deletion preserves the source PDF and derived pages and appends an Audit event containing the deleted identity and confirmation.
 

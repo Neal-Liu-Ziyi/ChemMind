@@ -79,6 +79,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
 }) {
   const queryClient = useQueryClient();
   const registryQuery = useQuery({ queryKey: ["agent-registry"], queryFn: api.agentRegistry });
+  const securityQuery = useQuery({ queryKey: ["agent-security"], queryFn: api.agentSecurity });
   const runsQuery = useQuery({ queryKey: ["agent-runs", project.id], queryFn: () => api.agentRuns(project.id) });
   const [selectedRunId, setSelectedRunId] = useState("");
   const [notice, setNotice] = useState("");
@@ -101,6 +102,11 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     enabled: Boolean(selectedRunId)
   });
   const detail = detailQuery.data;
+  const runSecurityQuery = useQuery({
+    queryKey: ["agent-run-security", selectedRunId],
+    queryFn: () => api.agentRunSecurity(selectedRunId),
+    enabled: Boolean(selectedRunId)
+  });
 
   const refreshRun = async (next: AgentRunDetail) => {
     queryClient.setQueryData(["agent-run", next.run.id], next);
@@ -188,9 +194,19 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
       {notice && <div className="connection-notice" role="status"><CheckCircle2 size={16} />{notice}</div>}
 
       {view === "team" && (
-        <section className="agent-role-strip" aria-label="Agent roles">
-          {(registryQuery.data?.roles || []).map((role) => <div key={role.roleId}><span className="role-icon"><Bot size={16} /></span><span><strong>{role.displayName}</strong><small>v{role.version} · {role.tokenEstimate} tokens</small></span><em>{Object.entries(roleBindings).find(([, roleId]) => roleId === role.roleId)?.[0] || "specialist"}</em></div>)}
-        </section>
+        <>
+          <section className="agent-role-strip" aria-label="Agent roles">
+            {(registryQuery.data?.roles || []).map((role) => <div key={role.roleId}><span className="role-icon"><Bot size={16} /></span><span><strong>{role.displayName}</strong><small>v{role.version} · {role.tokenEstimate} tokens</small></span><em>{Object.entries(roleBindings).find(([, roleId]) => roleId === role.roleId)?.[0] || "specialist"}</em></div>)}
+          </section>
+          <section className="security-boundary-strip" aria-label="Agent security boundary">
+            <div><small>Filesystem</small><strong>{securityQuery.data?.boundary.defaultFilesystemAccess || "checking"}</strong></div>
+            <div><small>Network egress</small><strong>{securityQuery.data?.boundary.defaultNetworkEgress || "checking"}</strong></div>
+            <div><small>Role policies</small><strong>{securityQuery.data?.rolePolicies.length ?? "--"}</strong></div>
+            <div><small>Token lifetime</small><strong>{securityQuery.data ? `${securityQuery.data.boundary.maxCapabilityTokenLifetimeSeconds}s max` : "--"}</strong></div>
+            <div><small>Process isolation</small><strong className="text-warning">{securityQuery.data?.boundary.processIsolationConnected ? "Connected" : "Pending"}</strong></div>
+            <div><small>Run resources</small><strong>{runSecurityQuery.data ? `${runSecurityQuery.data.sandboxes.length} SBX · ${runSecurityQuery.data.tokens.length} tokens` : "None"}</strong></div>
+          </section>
+        </>
       )}
 
       <div className="agent-runtime-grid">

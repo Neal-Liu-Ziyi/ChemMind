@@ -75,8 +75,12 @@ Valid research modes are `reaction-optimization`, `reaction-discovery`, and `mec
 - `POST /api/agent-runs/:runId/plan`: ask HarnessRuntime to create the deterministic Task Plan and pending researcher Approval. It accepts no model-generated status payload.
 - `POST /api/approval-requests/:approvalRequestId/decision`: record an explicit researcher-confirmed `approved` or `rejected` Plan decision with a reason.
 - `POST /api/agent-runs/:runId/cancel`: cancel a non-terminal Run with explicit researcher confirmation and preserve its trace.
+- `GET /api/agent/security`: return non-secret global Resource Security status, Role Policy metadata, active egress policies and aggregate Sandbox/Token/Event counts.
+- `GET /api/agent-runs/:runId/security`: return one Run's non-secret Sandbox, Capability Token metadata and Security Events. Token hashes and raw values are excluded.
 
 Run creation requires `researchBriefId`, `researchBriefVersion`, `workflowProtocolId`, `runInstruction`, `idempotencyKey`, and bounded token/Tool/time/Step budgets. The current `reaction-optimization-v1` Workflow accepts only a `reaction-optimization` Brief. Planning creates `draft-only` proposed output; approval updates verified state but does not start model or Tool execution. There is intentionally no arbitrary Run/Step status mutation or completion endpoint.
+
+There is intentionally no public Capability Token issuance endpoint. Token creation, validation, expiry and revocation are internal Harness/Tool Proxy operations. Security status reports `processIsolationConnected: false` and `toolExecutionConnected: false` until an evaluated process/container Sandbox and Tool Proxy are available.
 
 ## Evidence And Audit
 

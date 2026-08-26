@@ -395,6 +395,53 @@ export interface AgentRunPayload {
   budget: { maxTokens: number; maxToolCalls: number; maxDurationSeconds: number; maxSteps: number };
 }
 
+export interface AgentSecurityStatus {
+  boundary: {
+    defaultFilesystemAccess: "deny";
+    defaultNetworkEgress: "deny";
+    hostAccess: false;
+    credentialHandling: string;
+    maxCapabilityTokenLifetimeSeconds: number;
+    processIsolationConnected: boolean;
+    toolExecutionConnected: boolean;
+  };
+  rolePolicies: Array<{
+    roleId: string;
+    version: number;
+    status: string;
+    policy: {
+      readScopes: string[];
+      writeScopes: string[];
+      allowedTools: string[];
+      sideEffectLevels: string[];
+      filesystemAreas: string[];
+    };
+    contentHash: string;
+    createdAt: string;
+  }>;
+  activeEgressPolicies: Array<{
+    policyId: string;
+    version: number;
+    baseUrl: string;
+    pathPrefix: string;
+    methods: string[];
+    dataClasses: string[];
+    trustTier: string;
+  }>;
+  sandboxCounts: Record<string, number>;
+  tokenCounts: Record<string, number>;
+  securityEventCount: number;
+}
+
+export interface AgentRunSecurityStatus {
+  runId: string;
+  projectId: string;
+  runStatus: string;
+  sandboxes: Array<Record<string, unknown>>;
+  tokens: Array<Record<string, unknown>>;
+  events: Array<Record<string, unknown>>;
+}
+
 export interface ResourceLimits {
   maxLiteratureSources: number;
   maxAgentSteps: number;

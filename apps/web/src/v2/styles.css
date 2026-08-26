@@ -1412,6 +1412,45 @@ a {
   border-radius: 6px;
 }
 
+.security-boundary-strip {
+  min-height: 68px;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  margin: -4px 0 18px;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.security-boundary-strip > div {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 10px 12px;
+  border-right: 1px solid var(--line);
+}
+
+.security-boundary-strip > div:last-child {
+  border-right: 0;
+}
+
+.security-boundary-strip small {
+  margin-bottom: 3px;
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.security-boundary-strip strong {
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+
 .agent-role-strip > div {
   min-width: 0;
   display: grid;
@@ -2472,6 +2511,18 @@ a {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .security-boundary-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .security-boundary-strip > div:nth-child(3) {
+    border-right: 0;
+  }
+
+  .security-boundary-strip > div:nth-child(-n + 3) {
+    border-bottom: 1px solid var(--line);
+  }
+
   .agent-role-strip > div:nth-child(2) {
     border-right: 0;
   }
@@ -2771,6 +2822,7 @@ a {
   }
 
   .agent-role-strip,
+  .security-boundary-strip,
   .run-budget-grid,
   .runtime-detail-grid {
     grid-template-columns: 1fr;
@@ -2779,6 +2831,16 @@ a {
   .agent-role-strip > div {
     border-right: 0;
     border-bottom: 1px solid var(--line);
+  }
+
+  .security-boundary-strip > div {
+    min-height: 54px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .security-boundary-strip > div:last-child {
+    border-bottom: 0;
   }
 
   .run-facts {
