@@ -12,6 +12,8 @@ Browser -> apps/web -> apps/api/routes -> apps/api/services
         -> packages/modeling -> apps/api/repositories -> PostgreSQL
 ```
 
+The existing V1 browser workbench remains at `/`. Vite builds the incremental React + TypeScript V2 surface under `/v2/`; both use the same REST API and PostgreSQL source of truth.
+
 ## Ownership Boundaries
 
 - `apps/web` owns browser rendering and user interaction. It does not read persistence directly.
@@ -22,13 +24,15 @@ Browser -> apps/web -> apps/api/routes -> apps/api/services
 - `packages/research-core` owns deterministic research-domain behavior, including Opportunity transitions, Project-origin snapshot construction, and Project relationship normalization, and has no HTTP or storage dependency.
 - `packages/chemistry` owns deterministic RDKit parsing, canonical structure encoding, molecular descriptors, and Morgan fingerprints. Chemistry safety checks remain planned.
 - `packages/modeling` owns immutable dataset construction, deterministic baseline feature reconstruction, readiness gates, transparent algorithms, metrics, and uncertainty calculations. It has no HTTP or storage dependency.
-- `packages/contracts` owns shared project, evidence, hypothesis, reaction, literature, modeling-dataset, and baseline-run input contracts.
+- `packages/contracts` owns shared project, Research Brief, evidence, hypothesis, reaction, literature, modeling-dataset, and baseline-run input contracts.
 - `runtime` contains local uploads, logs, and generated outputs and must not be committed.
 
 ## PostgreSQL Source Of Truth
 
 - `research_programs` stores Chemistry-first research directions that can contain multiple related projects.
 - `projects` stores project objectives and frozen research boundaries, and belongs to one active or archived research program.
+- `research_briefs` stores the current Project mission, research mode, scope, exclusions, success criteria, resource limits, safety/source/output boundaries, information cutoff, approval policy and current version.
+- `research_brief_versions` stores every immutable Research Brief revision, status, researcher confirmation and change reason.
 - Program ownership is explicit rather than inferred from folder names. Related Projects share Program-owned PDF identity and extracted pages while keeping Project links, approvals, and Evidence separate.
 - Program archive and restore update lifecycle metadata and append `research_program_events`; neither action cascades to Projects. The default Chemistry Program is protected, active Projects block Program archive, and any Project blocks permanent Program deletion. Restoring a Project also requires its Program to be active.
 - `evidence_records` stores normalized evidence with source, basis, provenance, three distinct timestamps, and controlled deletion only for unused accidental records.
@@ -62,6 +66,13 @@ Browser -> apps/web -> apps/api/routes -> apps/api/services
 - `research_program_events` stores Program lifecycle, Landscape, Opportunity, revision, retirement, and guarded-deletion history. Project Research Replay reads these as separately labelled `PROGRAM` events without copying them into each Project ledger.
 - `research_workspaces` temporarily retains a compatibility copy of hypotheses and stores candidates and experiments as JSONB while those later contracts are being designed.
 - Database triggers reject updates and deletes to evidence, hypothesis versions, evidence relationships, reaction records, reaction components, structure encodings, modeling snapshots and rows, baseline model runs, experiment result receipts, literature pages, literature Evidence spans, inherited references, knowledge returns, and audit rows. Project relationship identity is immutable and its only lifecycle transition is active to ended. Ledger deletion exceptions are limited to an explicit project cascade deletion, public-sandbox reset, or the guarded removal of one Evidence record and its Literature span after every downstream-reference count is verified as zero.
+- Database triggers also keep Research Brief versions append-only. The current Brief is a mutable pointer-backed snapshot; every save first appends a complete version and Audit event, and approval requires explicit researcher confirmation.
+
+## V2 Product And Model Provider Boundary
+
+The V2 React application reads typed REST responses only. It does not contain Agent prompts, database queries, provider credentials, or Workflow transition authority. V1 remains operational until each workspace replacement reaches behavioral and visual parity.
+
+`MODELING_AI_BASE_URL`, `MODELING_AI_MODEL`, `MODELING_AI_KEYCHAIN_SERVICE`, and `MODELING_AI_KEYCHAIN_ACCOUNT` define the initial OpenAI-compatible Model Provider configuration on macOS. The secret is stored in the login Keychain; `MODELING_AI_API_KEY` is an optional process-environment fallback for other deployments. System status may report provider name, model, protocol and credential source type, but never the credential, Keychain identifiers or filesystem paths. A configured Provider is not an Agent: `apps/agent` remains disconnected until ModelAdapter, HarnessRuntime, Session, Sandbox, Tool Proxy and Workflow controls are implemented and evaluated.
 
 Unused-Evidence deletion is a narrow correction boundary rather than general ledger mutation. The transaction locks the owning active private Project and Evidence row, requires explicit researcher confirmation, and checks Hypothesis, Reaction, Landscape, Opportunity, Project-inheritance, Program-return, experiment-candidate, and modeling-dataset references. Any reference blocks deletion. A successful deletion preserves the source PDF and derived pages and appends an Audit event containing the deleted identity and confirmation.
 

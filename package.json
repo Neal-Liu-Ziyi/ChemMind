@@ -9,7 +9,8 @@
     "packages/*"
   ],
   "scripts": {
-    "start": "node apps/api/src/server.mjs",
+    "build:web": "npm run build --workspace @auto-r/web",
+    "start": "npm run build:web && node --env-file-if-exists=.env apps/api/src/server.mjs",
     "start:api": "node apps/api/src/server.mjs",
     "db:start": "docker compose up -d postgres",
     "db:stop": "docker compose stop postgres",
@@ -19,6 +20,6 @@
     "test:integration": "RUN_DATABASE_TESTS=1 node --test tests/postgres-integration.test.mjs"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=20.19"
   }
 }

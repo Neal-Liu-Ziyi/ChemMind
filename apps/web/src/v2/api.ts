@@ -1,0 +1,81 @@
+import type {
+  ApiErrorBody,
+  DeletionResult,
+  Program,
+  ProgramPayload,
+  Project,
+  ProjectPayload,
+  ResearchBriefPayload,
+  ResearchBriefResponse,
+  SystemStatus
+} from "./types";
+
+export class ApiError extends Error {
+  field?: string;
+
+  constructor(message: string, field?: string) {
+    super(message);
+    this.name = "ApiError";
+    this.field = field;
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, {
+    ...init,
+    headers: init?.body
+      ? { "Content-Type": "application/json", ...init.headers }
+      : init?.headers
+  });
+  const body = await response.json().catch(() => ({})) as T & ApiErrorBody;
+  if (!response.ok) {
+    throw new ApiError(body.error || `Request failed with status ${response.status}`, body.field);
+  }
+  return body;
+}
+
+export const api = {
+  programs: () => request<{ programs: Program[] }>("/api/programs"),
+  createProgram: (payload: ProgramPayload) => request<{ program: Program }>("/api/programs", {
+    method: "POST",
+    body: JSON.stringify(payload)
+  }),
+  archiveProgram: (programId: string) => request<{ program: Program }>(
+    `/api/programs/${encodeURIComponent(programId)}/archive`,
+    { method: "POST" }
+  ),
+  restoreProgram: (programId: string) => request<{ program: Program }>(
+    `/api/programs/${encodeURIComponent(programId)}/restore`,
+    { method: "POST" }
+  ),
+  deleteProgram: (programId: string, confirmationName: string) => request<DeletionResult>(
+    `/api/programs/${encodeURIComponent(programId)}`,
+    { method: "DELETE", body: JSON.stringify({ confirmationName }) }
+  ),
+  projects: () => request<{ projects: Project[] }>("/api/projects"),
+  createProject: (payload: ProjectPayload) => request<{ project: Project }>("/api/projects", {
+    method: "POST",
+    body: JSON.stringify(payload)
+  }),
+  archiveProject: (projectId: string) => request<{ project: Project }>(
+    `/api/projects/${encodeURIComponent(projectId)}/archive`,
+    { method: "POST" }
+  ),
+  restoreProject: (projectId: string) => request<{ project: Project }>(
+    `/api/projects/${encodeURIComponent(projectId)}/restore`,
+    { method: "POST" }
+  ),
+  deleteProject: (projectId: string, confirmationName: string) => request<DeletionResult>(
+    `/api/projects/${encodeURIComponent(projectId)}`,
+    { method: "DELETE", body: JSON.stringify({ confirmationName }) }
+  ),
+  systemStatus: () => request<SystemStatus>("/api/system/status"),
+  researchBrief: (projectId: string) => request<ResearchBriefResponse>(
+    `/api/projects/${encodeURIComponent(projectId)}/research-brief`
+  ),
+  saveResearchBrief: (projectId: string, payload: ResearchBriefPayload) =>
+    request<ResearchBriefResponse>(
+      `/api/projects/${encodeURIComponent(projectId)}/research-brief`,
+      { method: "POST", body: JSON.stringify(payload) }
+    )
+};

@@ -4,7 +4,7 @@ Responses are JSON except for Reaction and Modeling Dataset CSV exports and orig
 
 ## System And Local Storage
 
-- `GET /api/system/status`: report API, deterministic engine, local RDKit chemistry toolkit, agent, and storage status. Storage locations expose the Docker volume name and local PDF/log paths, never the database password or connection URL.
+- `GET /api/system/status`: report API, deterministic engine, local RDKit chemistry toolkit, Model Provider configuration, Agent Harness, and storage status. Provider status may expose its base URL, model, protocol and credential source type (`macos-keychain` or `environment`), but never the key value, Keychain identifiers or filesystem paths. Storage locations expose the Docker volume name and local PDF/log paths, never the database password or connection URL.
 - `POST /api/system/storage/open`: open the allowlisted literature PDF folder in Finder. The JSON body must be `{ "target": "literature" }`.
 - `POST /api/system/storage/check`: inspect literature storage and return counts for referenced, missing, unreferenced, and unmanaged files plus safely removed empty shard directories. It never automatically deletes an original PDF.
 
@@ -29,6 +29,42 @@ The default `Chemistry Research` Program is protected. A Program with active Pro
 The public simulation sandbox cannot be archived or deleted. A private project must be archived before permanent deletion, and archived projects reject evidence and research-loop mutations.
 
 Projects belong to one research Program. Program documents are visible across its Projects, but Evidence is never copied: each Project must link the source and create its own confirmed Evidence record.
+
+## V2 Research Brief
+
+`GET /api/projects/:projectId/research-brief` returns the selected Project boundary, the current Brief or `null`, and every immutable Brief version in descending order.
+
+`POST /api/projects/:projectId/research-brief` creates or revises the single current Brief and appends an immutable version plus a Research Replay event. The payload contains:
+
+```json
+{
+  "title": "Ligand screen for higher yield",
+  "researchMode": "reaction-optimization",
+  "objective": "Increase isolated yield while preserving selectivity.",
+  "scope": ["Aryl bromide substrates", "Nickel catalysis"],
+  "exclusions": ["No scale-up"],
+  "successCriteria": ["At least one condition reaches 80% yield"],
+  "resourceLimits": {
+    "maxLiteratureSources": 30,
+    "maxAgentSteps": 60,
+    "maxToolCalls": 120,
+    "maxRuntimeMinutes": 90
+  },
+  "budgetNotes": "Use the local literature library first.",
+  "safetyBoundaries": ["Researcher approval before every experiment"],
+  "approvedSources": ["project-library", "program-library"],
+  "requestedOutputs": ["literature-review", "experiment-proposals"],
+  "informationCutoff": "2026-08-25T00:00:00.000Z",
+  "approvalPolicy": "researcher-gated",
+  "status": "ready-for-review",
+  "changeReason": "Initial V2 research mission.",
+  "researcherConfirmed": false
+}
+```
+
+Valid research modes are `reaction-optimization`, `reaction-discovery`, and `mechanism`. An `approved` Brief requires `researcherConfirmed: true`. Archived Projects and the public simulation sandbox are read-only.
+
+`GET /api/system/status` reports `modelProvider` independently from `agent`. Provider status checks Keychain/environment configuration without returning the credential or its identifiers; `reachable: null` means no live provider request was made. Agent status remains `Harness not connected` until the governed Agent Runtime is implemented.
 
 ## Evidence And Audit
 

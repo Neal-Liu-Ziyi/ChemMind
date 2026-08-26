@@ -108,6 +108,39 @@ export const HYPOTHESIS_RESULT_OUTCOMES = Object.freeze([
   "inconclusive"
 ]);
 
+export const RESEARCH_MODES = Object.freeze([
+  "reaction-optimization",
+  "reaction-discovery",
+  "mechanism"
+]);
+
+export const RESEARCH_BRIEF_STATUSES = Object.freeze([
+  "draft",
+  "ready-for-review",
+  "approved"
+]);
+
+export const RESEARCH_BRIEF_SOURCE_SCOPES = Object.freeze([
+  "project-library",
+  "program-library",
+  "researcher-upload",
+  "open-access-web",
+  "licensed-provider"
+]);
+
+export const RESEARCH_BRIEF_OUTPUTS = Object.freeze([
+  "literature-review",
+  "structured-reaction-records",
+  "evidence-drafts",
+  "hypothesis-drafts",
+  "experiment-proposals",
+  "result-analysis"
+]);
+
+export const RESEARCH_BRIEF_APPROVAL_POLICIES = Object.freeze([
+  "researcher-gated"
+]);
+
 export class ContractValidationError extends Error {
   constructor(message, field) {
     super(message);
@@ -150,6 +183,19 @@ function list(value, field, { required = false, maxItems = 30 } = {}) {
     throw new ContractValidationError(`${field} entries must be 500 characters or fewer`, field);
   }
   return normalized;
+}
+
+function choiceList(value, field, allowed, options = {}) {
+  const normalized = list(value, field, options);
+  const unique = [...new Set(normalized)];
+  if (unique.length !== normalized.length) {
+    throw new ContractValidationError(`${field} must not contain duplicates`, field);
+  }
+  const unsupported = unique.find((entry) => !allowed.includes(entry));
+  if (unsupported) {
+    throw new ContractValidationError(`${field} contains an unsupported value`, field);
+  }
+  return unique;
 }
 
 function instant(value, field) {
@@ -243,6 +289,91 @@ export function validateProjectInput(input = {}) {
     budgetNotes: text(input.budgetNotes, "budgetNotes", { required: false, max: 1000 }),
     safetyConstraints: list(input.safetyConstraints, "safetyConstraints", { required: true }),
     stopConditions: list(input.stopConditions, "stopConditions", { required: true })
+  };
+}
+
+export function validateResearchBriefInput(input = {}) {
+  const informationCutoff = instant(input.informationCutoff, "informationCutoff");
+  if (new Date(informationCutoff).getTime() > Date.now() + 60_000) {
+    throw new ContractValidationError(
+      "informationCutoff cannot be in the future",
+      "informationCutoff"
+    );
+  }
+  if (!input.resourceLimits || typeof input.resourceLimits !== "object"
+      || Array.isArray(input.resourceLimits)) {
+    throw new ContractValidationError("resourceLimits must be an object", "resourceLimits");
+  }
+  const status = choice(
+    input.status ?? "draft",
+    "status",
+    RESEARCH_BRIEF_STATUSES
+  );
+  const researcherConfirmed = input.researcherConfirmed === true;
+  if (status === "approved" && !researcherConfirmed) {
+    throw new ContractValidationError(
+      "researcherConfirmed is required before a Research Brief can be approved",
+      "researcherConfirmed"
+    );
+  }
+  return {
+    title: text(input.title, "title", { max: 200 }),
+    researchMode: choice(input.researchMode, "researchMode", RESEARCH_MODES),
+    objective: text(input.objective, "objective", { max: 8000 }),
+    scope: list(input.scope, "scope", { required: true, maxItems: 40 }),
+    exclusions: list(input.exclusions, "exclusions", { maxItems: 40 }),
+    successCriteria: list(input.successCriteria, "successCriteria", {
+      required: true,
+      maxItems: 40
+    }),
+    resourceLimits: {
+      maxLiteratureSources: integer(
+        input.resourceLimits.maxLiteratureSources,
+        "resourceLimits.maxLiteratureSources",
+        { min: 1, max: 500 }
+      ),
+      maxAgentSteps: integer(
+        input.resourceLimits.maxAgentSteps,
+        "resourceLimits.maxAgentSteps",
+        { min: 1, max: 1000 }
+      ),
+      maxToolCalls: integer(
+        input.resourceLimits.maxToolCalls,
+        "resourceLimits.maxToolCalls",
+        { min: 1, max: 5000 }
+      ),
+      maxRuntimeMinutes: integer(
+        input.resourceLimits.maxRuntimeMinutes,
+        "resourceLimits.maxRuntimeMinutes",
+        { min: 1, max: 10080 }
+      )
+    },
+    budgetNotes: text(input.budgetNotes, "budgetNotes", { required: false, max: 2000 }),
+    safetyBoundaries: list(input.safetyBoundaries, "safetyBoundaries", {
+      required: true,
+      maxItems: 40
+    }),
+    approvedSources: choiceList(
+      input.approvedSources,
+      "approvedSources",
+      RESEARCH_BRIEF_SOURCE_SCOPES,
+      { required: true, maxItems: RESEARCH_BRIEF_SOURCE_SCOPES.length }
+    ),
+    requestedOutputs: choiceList(
+      input.requestedOutputs,
+      "requestedOutputs",
+      RESEARCH_BRIEF_OUTPUTS,
+      { required: true, maxItems: RESEARCH_BRIEF_OUTPUTS.length }
+    ),
+    informationCutoff,
+    approvalPolicy: choice(
+      input.approvalPolicy ?? "researcher-gated",
+      "approvalPolicy",
+      RESEARCH_BRIEF_APPROVAL_POLICIES
+    ),
+    status,
+    changeReason: text(input.changeReason, "changeReason", { max: 2000 }),
+    researcherConfirmed
   };
 }
 

@@ -21,7 +21,8 @@ Start or restart the complete local workbench from the repository root:
 
 The script starts PostgreSQL 16 through Docker Compose, safely restarts only a previously confirmed Auto R process, runs database migrations, and starts the API and web workbench on the same local server.
 
-After startup, open `http://localhost:4173/#overview`.
+After startup, open `http://localhost:4173/#overview` for the complete V1 workbench or
+`http://localhost:4173/v2/` for the incremental React Command Center.
 
 The browser and API use port `4173`. PostgreSQL listens only on `127.0.0.1:54329`.
 Stop the complete local workbench with:
@@ -42,6 +43,14 @@ npm run test:integration
 ## Appearance And Local Data
 
 Open `Settings` at the bottom of the left sidebar to choose `Standard`, `Comfortable`, or `Large` text. The preference applies across every workbench module and is remembered by that browser; `Comfortable` is the default.
+
+## V2 React Command Center
+
+The V2 surface is being introduced incrementally at `/v2/`; the V1 workspaces remain available at `/` during migration. V2 now provides independent Command Center, Programs, Projects, Conversation, Research Brief, Agent Team, Review Queue, Sources, and Connections routes. Programs and Projects support Active/Archived filters, creation, archive, restore, protected-record boundaries and guarded exact-name deletion in V2. Connections remains a verified handoff to its complete V1 workspace until relationship, inheritance and knowledge-return parity is implemented.
+
+Research Brief versions record scope, exclusions, success criteria, resource limits, safety boundaries, approved sources, requested outputs, an information cutoff, status, and change reason. Approval requires explicit researcher confirmation. The configured Model Provider is reported separately from the Agent Harness: a provider may be ready while Agent execution remains unavailable.
+
+Local provider settings belong in the ignored `.env` file. On macOS, the key is stored in the login Keychain under the configured service and account; the ignored `.env` contains only those identifiers. `MODELING_AI_API_KEY` remains an optional process-environment fallback for non-macOS deployments. Neither the API status response nor the React frontend receives the credential value or Keychain identifiers.
 
 The same dialog shows the Docker-managed PostgreSQL volume, original literature PDF folder, and local service log path. The PDF path can be copied or opened in Finder on macOS. These locations are read-only in the current version because moving the database and source files requires a verified migration rather than a live path edit.
 

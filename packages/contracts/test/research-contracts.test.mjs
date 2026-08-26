@@ -26,6 +26,7 @@ import {
   validateProjectRelationInput,
   validateProgramDeletionInput,
   validateProgramInput,
+  validateResearchBriefInput,
   validateReactionInput
 } from "../src/research-contracts.mjs";
 
@@ -41,6 +42,74 @@ test("project contract normalizes list fields", () => {
 
   assert.deepEqual(project.constraints, ["One variable per cycle", "Human approval"]);
   assert.equal(project.budgetNotes, "");
+});
+
+test("research brief contract normalizes a versioned researcher-gated mission", () => {
+  const brief = validateResearchBriefInput({
+    title: "  Ligand screen for higher yield  ",
+    researchMode: "reaction-optimization",
+    objective: "Increase isolated yield while preserving selectivity.",
+    scope: "Aryl bromide substrates\nNickel catalysis",
+    exclusions: ["No scale-up"],
+    successCriteria: ["At least one condition reaches 80% yield"],
+    resourceLimits: {
+      maxLiteratureSources: 30,
+      maxAgentSteps: 60,
+      maxToolCalls: 120,
+      maxRuntimeMinutes: 90
+    },
+    budgetNotes: "Use the local literature library first.",
+    safetyBoundaries: ["No autonomous laboratory execution"],
+    approvedSources: ["project-library", "program-library"],
+    requestedOutputs: ["literature-review", "experiment-proposals"],
+    informationCutoff: "2026-08-25T00:00:00.000Z",
+    approvalPolicy: "researcher-gated",
+    status: "ready-for-review",
+    changeReason: "Initial V2 research mission.",
+    researcherConfirmed: false
+  });
+
+  assert.equal(brief.title, "Ligand screen for higher yield");
+  assert.deepEqual(brief.scope, ["Aryl bromide substrates", "Nickel catalysis"]);
+  assert.equal(brief.resourceLimits.maxAgentSteps, 60);
+  assert.equal(brief.status, "ready-for-review");
+});
+
+test("research brief approval and bounded enumerations are enforced", () => {
+  const input = {
+    title: "Mechanism study",
+    researchMode: "mechanism",
+    objective: "Discriminate between two catalytic pathways.",
+    scope: ["Matched perturbation experiments"],
+    exclusions: [],
+    successCriteria: ["At least one hypothesis is discriminated"],
+    resourceLimits: {
+      maxLiteratureSources: 20,
+      maxAgentSteps: 40,
+      maxToolCalls: 80,
+      maxRuntimeMinutes: 60
+    },
+    safetyBoundaries: ["Researcher approves every experiment"],
+    approvedSources: ["project-library"],
+    requestedOutputs: ["hypothesis-drafts", "experiment-proposals"],
+    informationCutoff: "2026-08-25T00:00:00.000Z",
+    status: "approved",
+    changeReason: "Ready to execute."
+  };
+
+  assert.throws(() => validateResearchBriefInput(input), ContractValidationError);
+  assert.equal(
+    validateResearchBriefInput({ ...input, researcherConfirmed: true }).status,
+    "approved"
+  );
+  assert.throws(
+    () => validateResearchBriefInput({
+      ...input,
+      approvedSources: ["unrestricted-internet"],
+      researcherConfirmed: true
+    }),
+    ContractValidationError
+  );
 });
 
 test("research program contract keeps chemistry direction explicit", () => {

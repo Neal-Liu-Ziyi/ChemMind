@@ -871,6 +871,74 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     stopConditions: ["Link round trip is confirmed"]
   });
   const { handleApiRequest } = await import(routesUrl);
+  const researchBriefInput = {
+    title: "Persistence verification brief",
+    researchMode: "reaction-optimization",
+    objective: "Verify a versioned Research Brief survives process restart.",
+    scope: ["Integration-test chemistry"],
+    exclusions: ["No external model calls"],
+    successCriteria: ["Two immutable Brief versions are retained"],
+    resourceLimits: {
+      maxLiteratureSources: 20,
+      maxAgentSteps: 40,
+      maxToolCalls: 80,
+      maxRuntimeMinutes: 60
+    },
+    budgetNotes: "Database integration test only.",
+    safetyBoundaries: ["No laboratory execution"],
+    approvedSources: ["project-library", "program-library"],
+    requestedOutputs: ["literature-review", "experiment-proposals"],
+    informationCutoff: "2026-08-25T00:00:00.000Z",
+    approvalPolicy: "researcher-gated",
+    status: "draft",
+    changeReason: "Create the initial integration-test Brief.",
+    researcherConfirmed: false
+  };
+  const researchBriefCreatedRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/projects/${created.project.id}/research-brief`,
+    researchBriefInput
+  );
+  assert.equal(researchBriefCreatedRoute.statusCode, 201);
+  assert.equal(researchBriefCreatedRoute.body.brief.version, 1);
+  assert.equal(researchBriefCreatedRoute.body.versions.length, 1);
+  const invalidBriefApprovalRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/projects/${created.project.id}/research-brief`,
+    { ...researchBriefInput, status: "approved", researcherConfirmed: false }
+  );
+  assert.equal(invalidBriefApprovalRoute.statusCode, 422);
+  const researchBriefApprovedRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/projects/${created.project.id}/research-brief`,
+    {
+      ...researchBriefInput,
+      status: "approved",
+      changeReason: "Researcher approved the bounded integration-test mission.",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(researchBriefApprovedRoute.statusCode, 201);
+  assert.equal(researchBriefApprovedRoute.body.brief.version, 2);
+  assert.equal(researchBriefApprovedRoute.body.brief.status, "approved");
+  assert.equal(researchBriefApprovedRoute.body.versions.length, 2);
+  const researchBriefReadRoute = await callApiRoute(
+    handleApiRequest,
+    "GET",
+    `/api/projects/${created.project.id}/research-brief`
+  );
+  assert.equal(researchBriefReadRoute.statusCode, 200);
+  assert.equal(researchBriefReadRoute.body.project.programId, created.project.programId);
+  const publicBriefRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/projects/${repository.PUBLIC_PROJECT_ID}/research-brief`,
+    researchBriefInput
+  );
+  assert.equal(publicBriefRoute.statusCode, 400);
   const feedbackProject = await repository.createProject({
     programId: created.project.programId,
     name: "Experiment feedback verification",
@@ -1462,6 +1530,13 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const archived = await repository.archiveProject(created.project.id);
   assert.equal(archived.project.status, "archived");
   await assert.rejects(
+    service.saveProjectResearchBrief(created.project.id, {
+      ...researchBriefInput,
+      changeReason: "Archived Projects cannot accept a new Brief version."
+    }),
+    /read-only/
+  );
+  await assert.rejects(
     repository.appendEvidence(created.project.id, evidenceInput),
     /read-only/
   );
@@ -1597,6 +1672,13 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     ),
     /append-only/
   );
+  await assert.rejects(
+    verifier.query(
+      "UPDATE research_brief_versions SET change_reason = 'changed' WHERE project_id = $1",
+      [created.project.id]
+    ),
+    /append-only/
+  );
   const spanResult = await verifier.query(
     "SELECT id FROM literature_evidence_spans WHERE document_id = $1",
     [literatureDocument.id]
@@ -1661,6 +1743,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const feedbackState = await researchService.getResearchState(
       process.env.TEST_FEEDBACK_PROJECT_ID
     );
+    const researchBrief = await researchService.getProjectResearchBrief(
+      process.env.TEST_PROJECT_ID
+    );
     await repository.archiveProject(process.env.TEST_PROJECT_ID);
     let deletionBlockedByInheritance = false;
     try {
@@ -1716,6 +1801,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       feedbackEvidenceId: feedbackState.experimentResults[0]?.evidenceId,
       feedbackReactionEvidenceId: feedbackState.reactions[0]?.sourceEvidenceId,
       feedbackAuditTypes: feedbackState.events.map((event) => event.type),
+      researchBriefVersion: researchBrief.brief?.version,
+      researchBriefStatus: researchBrief.brief?.status,
+      researchBriefVersionCount: researchBrief.versions.length,
       auditTypes: state.events.map((event) => event.type),
       deletionBlockedByInheritance
     }));
@@ -1792,12 +1880,17 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.feedbackReactionCount, 1);
   assert.equal(persisted.feedbackEvidenceId, persisted.feedbackReactionEvidenceId);
   assert.ok(persisted.feedbackAuditTypes.includes("experiment-feedback-recorded"));
+  assert.equal(persisted.researchBriefVersion, 2);
+  assert.equal(persisted.researchBriefStatus, "approved");
+  assert.equal(persisted.researchBriefVersionCount, 2);
   for (const type of [
     "project-created",
     "evidence-added",
     "hypothesis-created",
     "hypothesis-evidence-linked",
     "hypothesis-revised",
+    "research-brief-created",
+    "research-brief-revised",
     "reaction-recorded",
     "modeling-dataset-snapshot-created",
     "literature-uploaded",

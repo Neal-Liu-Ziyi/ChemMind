@@ -34,6 +34,7 @@ import {
   validateProgramDeletionInput,
   validateProgramInput,
   validateProjectInput,
+  validateResearchBriefInput,
   validateReactionInput
 } from "../../../../packages/contracts/src/research-contracts.mjs";
 import {
@@ -86,10 +87,15 @@ import {
   saveState
 } from "../repositories/research-state-repository.mjs";
 import {
+  getResearchBrief,
+  saveResearchBrief
+} from "../repositories/research-brief-repository.mjs";
+import {
   getLatestLiteratureStorageMaintenance,
   getLiteratureStorageRoot,
   reconcileLiteratureStorage
 } from "./literature-service.mjs";
+import { getModelProviderStatus } from "./model-provider-config.mjs";
 
 const runFile = promisify(execFile);
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
@@ -103,9 +109,10 @@ export async function getResearchState(projectId) {
 }
 
 export async function getSystemStatus() {
-  const [storage, chemistry] = await Promise.all([
+  const [storage, chemistry, modelProvider] = await Promise.all([
     getStorageStatus(),
-    getChemistryToolkitInfo()
+    getChemistryToolkitInfo(),
+    getModelProviderStatus()
   ]);
   return {
     api: { status: "online", label: "Connected", transport: "REST" },
@@ -136,11 +143,14 @@ export async function getSystemStatus() {
     },
     agent: {
       status: "not-configured",
-      label: "Not configured",
-      provider: null,
-      model: null,
-      message: "Local PDF parsing, lexical literature search, deterministic RDKit chemistry encoding, immutable modeling datasets, transparent baseline ML, and researcher-confirmed experiment feedback are available. No external model, semantic retrieval, Agent, laboratory adapter, or equipment control is connected; the current candidate generator remains deterministic."
+      label: "Harness not connected",
+      provider: modelProvider.status === "configured" ? modelProvider.baseUrl : null,
+      model: modelProvider.status === "configured" ? modelProvider.model : null,
+      message: modelProvider.status === "configured"
+        ? "The Model Provider is configured, but no Agent Harness, semantic retrieval, laboratory adapter, or equipment control is connected."
+        : "Local PDF parsing, lexical literature search, deterministic RDKit chemistry encoding, immutable modeling datasets, transparent baseline ML, and researcher-confirmed experiment feedback are available. No Agent Harness, semantic retrieval, laboratory adapter, or equipment control is connected."
     },
+    modelProvider,
     chemistry: { status: "online", label: `${chemistry.toolkit} ${chemistry.toolkitVersion}`, ...chemistry }
   };
 }
@@ -169,6 +179,14 @@ export async function checkLiteratureStorage() {
 
 export async function getResearchProjects() {
   return { projects: await listProjects() };
+}
+
+export async function getProjectResearchBrief(projectId) {
+  return getResearchBrief(projectId);
+}
+
+export async function saveProjectResearchBrief(projectId, payload) {
+  return saveResearchBrief(projectId, validateResearchBriefInput(payload));
 }
 
 export async function getResearchPrograms() {

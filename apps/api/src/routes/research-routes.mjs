@@ -32,6 +32,7 @@ import {
   getResearchProjects,
   getResearchState,
   getSystemStatus,
+  getProjectResearchBrief,
   openLocalStorageFolder,
   permanentlyDeleteProjectEvidence,
   permanentlyDeleteResearchLandscapeClaim,
@@ -49,6 +50,7 @@ import {
   reviseProjectReaction,
   reviseProjectHypothesis,
   submitExperimentResult,
+  saveProjectResearchBrief,
   updateResearchLandscapeClaim,
   updateResearchOpportunity,
   updateResearchOpportunityStatus
@@ -313,6 +315,25 @@ export async function handleApiRequest(req, res, url) {
 
     if (req.method === "POST" && pathname === "/api/projects") {
       return json(res, 201, await createResearchProject(await readBody(req)));
+    }
+
+    const researchBriefMatch = pathname.match(/^\/api\/projects\/([^/]+)\/research-brief$/);
+    if (req.method === "GET" && researchBriefMatch) {
+      return json(
+        res,
+        200,
+        await getProjectResearchBrief(decodeURIComponent(researchBriefMatch[1]))
+      );
+    }
+    if (req.method === "POST" && researchBriefMatch) {
+      return json(
+        res,
+        201,
+        await saveProjectResearchBrief(
+          decodeURIComponent(researchBriefMatch[1]),
+          await readBody(req)
+        )
+      );
     }
 
     const projectConnectionsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/connections$/);
@@ -875,6 +896,7 @@ export async function handleApiRequest(req, res, url) {
         ? 410
       : [
           "Research project not found",
+          "Research Brief not found",
           "Research program not found",
           "Hypothesis not found",
           "Landscape claim not found",

@@ -19,9 +19,12 @@ runtime/outputs/*
 .env
 .env.*
 !.env.example
+OpenAI_apikey.txt
+apikey.txt
 
 # Build and test output
 dist/
+*.tsbuildinfo
 coverage/
 tmp/
 

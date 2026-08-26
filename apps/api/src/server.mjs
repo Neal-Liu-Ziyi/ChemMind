@@ -10,6 +10,7 @@ import { reconcileLiteratureStorage } from "./services/literature-service.mjs";
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const webPublicDir = path.join(projectRoot, "apps", "web", "public");
 const webSourceDir = path.join(projectRoot, "apps", "web", "src");
+const webV2DistDir = path.join(projectRoot, "apps", "web", "dist");
 const port = Number(process.env.PORT || 4173);
 
 const mimeTypes = {
@@ -18,10 +19,21 @@ const mimeTypes = {
   ".js": "text/javascript; charset=utf-8",
   ".mjs": "text/javascript; charset=utf-8",
   ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml"
+  ".svg": "image/svg+xml",
+  ".woff2": "font/woff2"
 };
 
 function resolveWebFile(pathname) {
+  if (pathname === "/v2" || pathname === "/v2/" || pathname === "/v2/index.html") {
+    return path.join(webV2DistDir, "index.html");
+  }
+  if (pathname.startsWith("/v2/assets/")) {
+    const resolved = path.resolve(webV2DistDir, pathname.slice("/v2/".length));
+    return resolved.startsWith(`${webV2DistDir}${path.sep}`) ? resolved : null;
+  }
+  if (pathname.startsWith("/v2/")) {
+    return path.join(webV2DistDir, "index.html");
+  }
   if (pathname === "/" || pathname === "/index.html") {
     return path.join(webPublicDir, "index.html");
   }

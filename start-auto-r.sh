@@ -97,7 +97,9 @@ if [[ "$database_ready" != "true" ]]; then
 fi
 
 export DATABASE_URL PORT
-nohup node "$SERVER_FILE" >> "$LOG_FILE" 2>&1 &
+echo "Building the V2 React workspace..."
+npm run build:web >/dev/null
+nohup node --env-file-if-exists="$PROJECT_ROOT/.env" "$SERVER_FILE" >> "$LOG_FILE" 2>&1 &
 new_pid="$!"
 echo "$new_pid" > "$PID_FILE"
 
@@ -105,6 +107,7 @@ for _ in {1..30}; do
   if curl -fsS "http://127.0.0.1:$PORT/api/state" >/dev/null 2>&1; then
     echo "Auto R started successfully."
     echo "Open: http://localhost:$PORT/#overview"
+    echo "V2: http://localhost:$PORT/v2/"
     echo "Database: PostgreSQL on 127.0.0.1:54329"
     echo "Log: $LOG_FILE"
     echo "Stop: ./stop-auto-r.sh"
