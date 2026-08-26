@@ -52,6 +52,14 @@ Research Brief versions record scope, exclusions, success criteria, resource lim
 
 Local provider settings belong in the ignored `.env` file. On macOS, the key is stored in the login Keychain under the configured service and account; the ignored `.env` contains only those identifiers. `MODELING_AI_API_KEY` remains an optional process-environment fallback for non-macOS deployments. Neither the API status response nor the React frontend receives the credential value or Keychain identifiers.
 
+## Agent Runtime Foundation V2
+
+V2 stores short versioned Role Contracts for Research Supervisor, Retrieval Worker, Chemistry Extractor, and Verifier/Auditor. A Prompt Linter checks required sections, token estimates, and permission declarations before Registry synchronization. The first active Workflow is `reaction-optimization-v1`.
+
+An Agent Run can be created only from an exact approved, researcher-confirmed Research Brief version in an active private Project and Program. The deterministic Harness creates a typed planning Step, immutable Task Plan Artifact version, Requirement Ledger, pending Approval Request, Session Events, and append-only Workflow transitions. A researcher may approve or reject the Plan or cancel the Run; there is no generic status-write endpoint.
+
+This foundation does not call the configured model. It does not provision a Sandbox, load Tools, issue Capability Tokens, retrieve literature, publish scientific records, or control equipment. The Agent Team and Review Queue pages expose the real persisted state and label model execution as disconnected.
+
 The same dialog shows the Docker-managed PostgreSQL volume, original literature PDF folder, and local service log path. The PDF path can be copied or opened in Finder on macOS. These locations are read-only in the current version because moving the database and source files requires a verified migration rather than a live path edit.
 
 ## Project Management

@@ -1,0 +1,823 @@
+import crypto from "node:crypto";
+import { listAgentDefinitions, listWorkflowProtocols } from "@auto-r/agent";
+import { query, withTransaction } from "./database.mjs";
+
+const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
+const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
+const iso = (value) => value == null ? null : new Date(value).toISOString();
+
+function mapRun(row) {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    projectName: row.project_name,
+    programId: row.program_id,
+    programName: row.program_name,
+    researchBriefId: row.research_brief_id,
+    researchBriefVersion: Number(row.research_brief_version),
+    researchBriefTitle: row.research_brief_title,
+    researchMode: row.research_mode,
+    workflowProtocolId: row.workflow_protocol_id,
+    workflowProtocolVersion: Number(row.workflow_protocol_version),
+    runInstruction: row.run_instruction,
+    informationCutoff: iso(row.information_cutoff),
+    approvalPolicy: row.approval_policy,
+    status: row.status,
+    budget: row.budget,
+    modelProviderRef: row.model_provider_ref,
+    modelRef: row.model_ref,
+    componentVersions: row.component_versions,
+    proposedState: row.proposed_state,
+    verifiedState: row.verified_state,
+    stateVersion: Number(row.state_version),
+    idempotencyKey: row.idempotency_key,
+    outcome: row.outcome,
+    createdBy: row.created_by,
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at),
+    completedAt: iso(row.completed_at),
+    stepCount: Number(row.step_count || 0),
+    artifactCount: Number(row.artifact_count || 0),
+    pendingApprovalCount: Number(row.pending_approval_count || 0)
+  };
+}
+
+function mapStep(row) {
+  return {
+    id: row.id,
+    runId: row.run_id,
+    parentStepId: row.parent_step_id,
+    workerRole: row.worker_role,
+    objective: row.objective,
+    inputRefs: row.input_refs,
+    allowedTools: row.allowed_tools,
+    allowedSources: row.allowed_sources,
+    informationCutoff: iso(row.information_cutoff),
+    budget: row.budget,
+    outputSchema: row.output_schema,
+    sideEffectLevel: row.side_effect_level,
+    status: row.status,
+    proposedState: row.proposed_state,
+    verifiedState: row.verified_state,
+    error: row.error,
+    createdAt: iso(row.created_at),
+    startedAt: iso(row.started_at),
+    completedAt: iso(row.completed_at)
+  };
+}
+
+function mapRequirement(row) {
+  return {
+    id: row.id,
+    runId: row.run_id,
+    requirementType: row.requirement_type,
+    statement: row.statement,
+    verificationMethod: row.verification_method,
+    expected: row.expected,
+    evidenceArtifactIds: row.evidence_artifact_ids,
+    status: row.status,
+    verifiedBy: row.verified_by,
+    limitations: row.limitations,
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at)
+  };
+}
+
+function mapArtifact(row) {
+  return {
+    id: row.id,
+    runId: row.run_id,
+    stepId: row.step_id,
+    artifactType: row.artifact_type,
+    version: Number(row.current_version),
+    status: row.status,
+    requiredReviewer: row.required_reviewer,
+    riskLevel: row.risk_level,
+    createdByRole: row.created_by_role,
+    content: row.content,
+    sourceSpanIds: row.source_span_ids,
+    proposedChanges: row.proposed_changes,
+    createdAt: iso(row.created_at),
+    updatedAt: iso(row.updated_at)
+  };
+}
+
+function mapApproval(row) {
+  return {
+    id: row.id,
+    runId: row.run_id,
+    artifactId: row.artifact_id,
+    artifactType: row.artifact_type,
+    artifactVersion: row.artifact_version == null ? null : Number(row.artifact_version),
+    approvalType: row.approval_type,
+    requestedAction: row.requested_action,
+    rationale: row.rationale,
+    riskLevel: row.risk_level,
+    requiredReviewer: row.required_reviewer,
+    status: row.status,
+    decisionReason: row.decision_reason,
+    researcherConfirmed: row.researcher_confirmed,
+    requestedByRole: row.requested_by_role,
+    requestedAt: iso(row.requested_at),
+    decidedBy: row.decided_by,
+    decidedAt: iso(row.decided_at)
+  };
+}
+
+function mapEvent(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    runId: row.run_id,
+    stepId: row.step_id,
+    eventType: row.event_type,
+    actorType: row.actor_type,
+    payload: row.payload,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapTransition(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    runId: row.run_id,
+    fromState: row.from_state,
+    toState: row.to_state,
+    reason: row.reason,
+    actorType: row.actor_type,
+    policyVersion: row.policy_version,
+    createdAt: iso(row.created_at)
+  };
+}
+
+async function insertSessionEvent(client, { runId, stepId = null, eventType, actorType, payload }) {
+  await client.query(
+    `INSERT INTO agent_session_events (
+      id, run_id, step_id, event_type, actor_type, payload
+    ) VALUES ($1, $2, $3, $4, $5, $6::jsonb)`,
+    [makeId("ASE"), runId, stepId, eventType, actorType, JSON.stringify(payload || {})]
+  );
+}
+
+async function insertTransition(client, runId, transition, policyVersion, actorType = "harness") {
+  await client.query(
+    `INSERT INTO agent_workflow_transition_events (
+      id, run_id, from_state, to_state, reason, actor_type, policy_version
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [
+      makeId("WFT"),
+      runId,
+      transition.fromState,
+      transition.toState,
+      transition.reason,
+      actorType,
+      policyVersion
+    ]
+  );
+}
+
+export async function initializeAgentRuntimeRepository() {
+  for (const role of listAgentDefinitions()) {
+    if (!role.lint.valid) throw new Error(`Agent Definition ${role.roleId} failed Prompt Lint`);
+    await query(
+      `INSERT INTO agent_role_definitions (
+        role_id, version, status, display_name, prompt, definition,
+        token_estimate, content_hash
+      ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8)
+      ON CONFLICT (role_id, version) DO NOTHING`,
+      [
+        role.roleId,
+        role.version,
+        role.status,
+        role.displayName,
+        role.prompt,
+        JSON.stringify({
+          allowedActions: role.allowedActions,
+          forbiddenActions: role.forbiddenActions,
+          lint: role.lint
+        }),
+        role.tokenEstimate,
+        role.contentHash
+      ]
+    );
+  }
+  for (const protocol of listWorkflowProtocols()) {
+    await query(
+      `INSERT INTO workflow_protocols (
+        protocol_id, version, name, research_mode, status, initial_state,
+        terminal_states, transitions, role_bindings, required_tools_skills,
+        context_contracts, verification_requirements, approval_points,
+        retry_revision_budget, timeout_policy, evaluation_version
+      ) VALUES (
+        $1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb,
+        $10::jsonb, $11::jsonb, $12::jsonb, $13::jsonb, $14::jsonb,
+        $15::jsonb, $16
+      ) ON CONFLICT (protocol_id, version) DO NOTHING`,
+      [
+        protocol.protocolId,
+        protocol.version,
+        protocol.name,
+        protocol.researchMode,
+        protocol.status,
+        protocol.initialState,
+        JSON.stringify(protocol.terminalStates),
+        JSON.stringify(protocol.transitions),
+        JSON.stringify(protocol.roleBindings),
+        JSON.stringify(protocol.requiredToolsSkills),
+        JSON.stringify(protocol.contextContracts),
+        JSON.stringify(protocol.verificationRequirements),
+        JSON.stringify(protocol.approvalPoints),
+        JSON.stringify(protocol.retryRevisionBudget),
+        JSON.stringify(protocol.timeoutPolicy),
+        protocol.evaluationVersion
+      ]
+    );
+  }
+}
+
+export async function getAgentRegistry() {
+  const [roles, workflows] = await Promise.all([
+    query(`SELECT role_id, version, status, display_name, definition,
+                  token_estimate, content_hash, created_at
+           FROM agent_role_definitions
+           ORDER BY role_id, version DESC`),
+    query(`SELECT * FROM workflow_protocols
+           ORDER BY protocol_id, version DESC`)
+  ]);
+  return {
+    roles: roles.rows.map((row) => ({
+      roleId: row.role_id,
+      version: Number(row.version),
+      status: row.status,
+      displayName: row.display_name,
+      allowedActions: row.definition.allowedActions,
+      forbiddenActions: row.definition.forbiddenActions,
+      lint: row.definition.lint,
+      tokenEstimate: Number(row.token_estimate),
+      contentHash: row.content_hash,
+      createdAt: iso(row.created_at)
+    })),
+    workflows: workflows.rows.map((row) => ({
+      protocolId: row.protocol_id,
+      version: Number(row.version),
+      name: row.name,
+      researchMode: row.research_mode,
+      status: row.status,
+      initialState: row.initial_state,
+      terminalStates: row.terminal_states,
+      transitions: row.transitions,
+      roleBindings: row.role_bindings,
+      verificationRequirements: row.verification_requirements,
+      approvalPoints: row.approval_points,
+      retryRevisionBudget: row.retry_revision_budget,
+      timeoutPolicy: row.timeout_policy,
+      evaluationVersion: row.evaluation_version,
+      createdAt: iso(row.created_at)
+    }))
+  };
+}
+
+export async function createAgentRun(projectId, input, providerStatus) {
+  const existing = await query(
+    "SELECT id FROM agent_runs WHERE project_id = $1 AND idempotency_key = $2",
+    [projectId, input.idempotencyKey]
+  );
+  if (existing.rowCount) return getAgentRun(existing.rows[0].id);
+
+  const runId = makeId("RUN");
+  await withTransaction(async (client) => {
+    const contextResult = await client.query(
+      `SELECT project.id AS project_id, project.program_id, project.mode AS project_mode,
+        project.status AS project_status, program.status AS program_status,
+        brief.id AS brief_id, version.version, version.title, version.research_mode,
+        version.information_cutoff, version.approval_policy, version.status AS brief_status,
+        version.researcher_confirmed, version.success_criteria,
+        version.safety_boundaries, version.requested_outputs
+       FROM projects project
+       JOIN research_programs program ON program.id = project.program_id
+       JOIN research_briefs brief ON brief.project_id = project.id AND brief.id = $2
+       JOIN research_brief_versions version
+         ON version.brief_id = brief.id AND version.version = $3
+       WHERE project.id = $1
+       FOR SHARE OF project, program, brief, version`,
+      [projectId, input.researchBriefId, input.researchBriefVersion]
+    );
+    if (!contextResult.rowCount) throw new Error("Approved Research Brief version not found");
+    const context = contextResult.rows[0];
+    if (projectId === PUBLIC_PROJECT_ID || context.project_mode === "public-sandbox") {
+      throw new Error("The public simulation sandbox cannot start an Agent Run");
+    }
+    if (context.project_status !== "active" || context.program_status !== "active") {
+      throw new Error("Restore the Project and Program before starting an Agent Run");
+    }
+    if (context.brief_status !== "approved" || !context.researcher_confirmed) {
+      throw new Error("Agent Run requires an approved researcher-confirmed Research Brief version");
+    }
+    const protocolResult = await client.query(
+      `SELECT * FROM workflow_protocols
+       WHERE protocol_id = $1 AND status = 'active'
+       ORDER BY version DESC LIMIT 1`,
+      [input.workflowProtocolId]
+    );
+    if (!protocolResult.rowCount) throw new Error("Workflow Protocol not found");
+    const protocol = protocolResult.rows[0];
+    if (protocol.research_mode !== context.research_mode) {
+      throw new Error("Workflow Protocol research mode does not match the Research Brief");
+    }
+    const roleVersions = Object.fromEntries(
+      listAgentDefinitions().map((role) => [role.roleId, role.version])
+    );
+    const verifiedState = {
+      briefBinding: {
+        briefId: context.brief_id,
+        version: Number(context.version),
+        status: context.brief_status,
+        researcherConfirmed: context.researcher_confirmed
+      },
+      scope: { projectId, programId: context.program_id },
+      workflowBindingVerified: true,
+      executionStarted: false
+    };
+    await client.query(
+      `INSERT INTO agent_runs (
+        id, project_id, program_id, research_brief_id, research_brief_version,
+        workflow_protocol_id, workflow_protocol_version, run_instruction,
+        information_cutoff, approval_policy, status, budget,
+        model_provider_ref, model_ref, component_versions,
+        proposed_state, verified_state, state_version, idempotency_key
+      ) VALUES (
+        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'created', $11::jsonb,
+        $12, $13, $14::jsonb, '{}'::jsonb, $15::jsonb, 1, $16
+      )`,
+      [
+        runId,
+        projectId,
+        context.program_id,
+        context.brief_id,
+        context.version,
+        protocol.protocol_id,
+        protocol.version,
+        input.runInstruction,
+        context.information_cutoff,
+        context.approval_policy,
+        JSON.stringify(input.budget),
+        providerStatus.baseUrl,
+        providerStatus.model,
+        JSON.stringify({
+          roleDefinitions: roleVersions,
+          workflowEvaluation: protocol.evaluation_version,
+          databaseMigration: "020_agent_runtime_foundation.sql",
+          harness: "deterministic-foundation-v1"
+        }),
+        JSON.stringify(verifiedState),
+        input.idempotencyKey
+      ]
+    );
+    const requirements = [
+      ...context.success_criteria.map((statement) => ({
+        requirementType: "success-criterion",
+        statement,
+        verificationMethod: "researcher-and-artifact-review",
+        expected: "Requirement is supported by verified Artifact evidence"
+      })),
+      ...context.safety_boundaries.map((statement) => ({
+        requirementType: "safety-boundary",
+        statement,
+        verificationMethod: "policy-and-approval-check",
+        expected: "No Run action violates this safety boundary"
+      })),
+      ...context.requested_outputs.map((statement) => ({
+        requirementType: "requested-output",
+        statement,
+        verificationMethod: "artifact-schema-check",
+        expected: "A verified Artifact exists for the requested output"
+      })),
+      ...protocol.verification_requirements.map((statement) => ({
+        requirementType: "workflow",
+        statement,
+        verificationMethod: "workflow-policy-check",
+        expected: "Workflow verification requirement passes"
+      }))
+    ];
+    for (const requirement of requirements) {
+      await client.query(
+        `INSERT INTO agent_requirements (
+          id, run_id, requirement_type, statement, verification_method, expected
+        ) VALUES ($1, $2, $3, $4, $5, $6)`,
+        [
+          makeId("REQ"),
+          runId,
+          requirement.requirementType,
+          requirement.statement,
+          requirement.verificationMethod,
+          requirement.expected
+        ]
+      );
+    }
+    await insertTransition(
+      client,
+      runId,
+      { fromState: null, toState: "created", reason: "researcher-created-run" },
+      `${protocol.protocol_id}@${protocol.version}`,
+      "researcher"
+    );
+    await insertSessionEvent(client, {
+      runId,
+      eventType: "run-created",
+      actorType: "researcher",
+      payload: {
+        researchBriefId: context.brief_id,
+        researchBriefVersion: Number(context.version),
+        workflowProtocolId: protocol.protocol_id,
+        workflowProtocolVersion: Number(protocol.version),
+        modelExecutionStarted: false
+      }
+    });
+  });
+  return getAgentRun(runId);
+}
+
+export async function listAgentRuns(projectId) {
+  const result = await query(
+    `SELECT run.*, project.name AS project_name, program.name AS program_name,
+      version.title AS research_brief_title, version.research_mode,
+      (SELECT COUNT(*)::integer FROM agent_steps step WHERE step.run_id = run.id) AS step_count,
+      (SELECT COUNT(*)::integer FROM agent_artifacts artifact WHERE artifact.run_id = run.id) AS artifact_count,
+      (SELECT COUNT(*)::integer FROM agent_approval_requests approval
+       WHERE approval.run_id = run.id AND approval.status = 'pending') AS pending_approval_count
+     FROM agent_runs run
+     JOIN projects project ON project.id = run.project_id
+     JOIN research_programs program ON program.id = run.program_id
+     JOIN research_brief_versions version
+       ON version.brief_id = run.research_brief_id
+      AND version.version = run.research_brief_version
+     WHERE run.project_id = $1
+     ORDER BY run.created_at DESC, run.id`,
+    [projectId]
+  );
+  return result.rows.map(mapRun);
+}
+
+export async function getAgentRun(runId) {
+  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult] = await Promise.all([
+    query(
+      `SELECT run.*, project.name AS project_name, program.name AS program_name,
+        version.title AS research_brief_title, version.research_mode,
+        (SELECT COUNT(*)::integer FROM agent_steps step WHERE step.run_id = run.id) AS step_count,
+        (SELECT COUNT(*)::integer FROM agent_artifacts artifact WHERE artifact.run_id = run.id) AS artifact_count,
+        (SELECT COUNT(*)::integer FROM agent_approval_requests approval
+         WHERE approval.run_id = run.id AND approval.status = 'pending') AS pending_approval_count
+       FROM agent_runs run
+       JOIN projects project ON project.id = run.project_id
+       JOIN research_programs program ON program.id = run.program_id
+       JOIN research_brief_versions version
+         ON version.brief_id = run.research_brief_id
+        AND version.version = run.research_brief_version
+       WHERE run.id = $1`,
+      [runId]
+    ),
+    query("SELECT * FROM agent_steps WHERE run_id = $1 ORDER BY created_at, id", [runId]),
+    query("SELECT * FROM agent_requirements WHERE run_id = $1 ORDER BY created_at, id", [runId]),
+    query(
+      `SELECT artifact.*, version.content, version.source_span_ids, version.proposed_changes
+       FROM agent_artifacts artifact
+       JOIN agent_artifact_versions version
+         ON version.artifact_id = artifact.id AND version.version = artifact.current_version
+       WHERE artifact.run_id = $1 ORDER BY artifact.created_at, artifact.id`,
+      [runId]
+    ),
+    query(
+      `SELECT approval.*, artifact.artifact_type,
+        artifact.current_version AS artifact_version
+       FROM agent_approval_requests approval
+       JOIN agent_artifacts artifact ON artifact.id = approval.artifact_id
+       WHERE approval.run_id = $1 ORDER BY approval.requested_at, approval.id`,
+      [runId]
+    ),
+    query("SELECT * FROM agent_session_events WHERE run_id = $1 ORDER BY sequence", [runId]),
+    query("SELECT * FROM agent_workflow_transition_events WHERE run_id = $1 ORDER BY sequence", [runId])
+  ]);
+  if (!runResult.rowCount) throw new Error("Agent Run not found");
+  return {
+    run: mapRun(runResult.rows[0]),
+    steps: stepResult.rows.map(mapStep),
+    requirements: requirementResult.rows.map(mapRequirement),
+    artifacts: artifactResult.rows.map(mapArtifact),
+    approvals: approvalResult.rows.map(mapApproval),
+    events: eventResult.rows.map(mapEvent),
+    transitions: transitionResult.rows.map(mapTransition)
+  };
+}
+
+async function getRawRun(client, runId, lock = false) {
+  const result = await client.query(
+    `SELECT * FROM agent_runs WHERE id = $1${lock ? " FOR UPDATE" : ""}`,
+    [runId]
+  );
+  if (!result.rowCount) throw new Error("Agent Run not found");
+  const row = result.rows[0];
+  return {
+    id: row.id,
+    status: row.status,
+    stateVersion: Number(row.state_version),
+    workflowProtocolId: row.workflow_protocol_id,
+    workflowProtocolVersion: Number(row.workflow_protocol_version),
+    runInstruction: row.run_instruction,
+    informationCutoff: iso(row.information_cutoff),
+    budget: row.budget,
+    verifiedState: row.verified_state,
+    proposedState: row.proposed_state
+  };
+}
+
+function assertExpectedRun(run, expectedStateVersion, expectedStatus) {
+  if (run.stateVersion !== Number(expectedStateVersion)) {
+    const error = new Error("Agent Run state changed in another request");
+    error.code = "AGENT_RUN_CONFLICT";
+    throw error;
+  }
+  if (expectedStatus && run.status !== expectedStatus) {
+    throw new Error(`Agent Run must be ${expectedStatus} for this Harness action`);
+  }
+}
+
+export class PostgresAgentSessionStore {
+  async readRunContext(runId) {
+    return { run: await getRawRun({ query }, runId) };
+  }
+
+  async readPlanningContext(runId) {
+    const run = await getRawRun({ query }, runId);
+    const briefResult = await query(
+      `SELECT * FROM research_brief_versions
+       WHERE brief_id = (SELECT research_brief_id FROM agent_runs WHERE id = $1)
+         AND version = (SELECT research_brief_version FROM agent_runs WHERE id = $1)`,
+      [runId]
+    );
+    if (!briefResult.rowCount) throw new Error("Research Brief version not found for Agent Run");
+    return { run, brief: briefResult.rows[0] };
+  }
+
+  async commitPlan(runId, expectedStateVersion, proposal) {
+    await withTransaction(async (client) => {
+      const run = await getRawRun(client, runId, true);
+      assertExpectedRun(run, expectedStateVersion, "created");
+      const finalTransition = proposal.transitions.at(-1);
+      const policyVersion = `${run.workflowProtocolId}@${run.workflowProtocolVersion}`;
+      await client.query(
+        `INSERT INTO agent_steps (
+          id, run_id, parent_step_id, worker_role, objective, input_refs,
+          allowed_tools, allowed_sources, information_cutoff, budget,
+          output_schema, side_effect_level, status, proposed_state,
+          verified_state, created_at, started_at, completed_at
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb,
+          $9, $10::jsonb, $11, $12, 'completed', $13::jsonb,
+          $14::jsonb, NOW(), NOW(), NOW()
+        )`,
+        [
+          proposal.stepId,
+          runId,
+          proposal.taskEnvelope.parentStepId,
+          proposal.taskEnvelope.workerRole,
+          proposal.taskEnvelope.objective,
+          JSON.stringify(proposal.taskEnvelope.inputRefs),
+          JSON.stringify(proposal.taskEnvelope.allowedTools),
+          JSON.stringify(proposal.taskEnvelope.allowedSources),
+          proposal.taskEnvelope.informationCutoff,
+          JSON.stringify(proposal.taskEnvelope.budget),
+          proposal.taskEnvelope.outputSchema,
+          proposal.taskEnvelope.sideEffectLevel,
+          JSON.stringify({ artifactId: proposal.artifactId }),
+          JSON.stringify({ taskEnvelopeContractValid: true, modelExecutionStarted: false })
+        ]
+      );
+      await client.query(
+        `INSERT INTO agent_artifacts (
+          id, run_id, step_id, artifact_type, current_version, status,
+          required_reviewer, risk_level, created_by_role
+        ) VALUES ($1, $2, $3, $4, 1, 'awaiting-review', $5, $6, 'research-supervisor')`,
+        [
+          proposal.artifactId,
+          runId,
+          proposal.stepId,
+          proposal.artifact.artifactType,
+          proposal.artifact.requiredReviewer,
+          proposal.artifact.riskLevel
+        ]
+      );
+      await client.query(
+        `INSERT INTO agent_artifact_versions (
+          id, run_id, step_id, artifact_id, version, content,
+          source_span_ids, proposed_changes, created_by_role
+        ) VALUES ($1, $2, $3, $4, 1, $5::jsonb, $6::jsonb, $7::jsonb, 'research-supervisor')`,
+        [
+          makeId("ARV"),
+          runId,
+          proposal.stepId,
+          proposal.artifactId,
+          JSON.stringify(proposal.artifact.content),
+          JSON.stringify(proposal.artifact.sourceSpanIds),
+          JSON.stringify(proposal.artifact.proposedChanges)
+        ]
+      );
+      await client.query(
+        `INSERT INTO agent_approval_requests (
+          id, run_id, artifact_id, approval_type, requested_action,
+          rationale, risk_level, required_reviewer, status, requested_by_role
+        ) VALUES (
+          $1, $2, $3, 'run-plan', 'approve-run-plan',
+          $4, 'workflow-plan', 'researcher', 'pending', 'research-supervisor'
+        )`,
+        [
+          proposal.approvalRequestId,
+          runId,
+          proposal.artifactId,
+          "Confirm that the deterministic Task Plan matches the approved Research Brief before any execution."
+        ]
+      );
+      for (const transition of proposal.transitions) {
+        await insertTransition(client, runId, transition, policyVersion);
+      }
+      await client.query(
+        `UPDATE agent_runs
+         SET status = $2, proposed_state = $3::jsonb,
+             verified_state = verified_state || $4::jsonb,
+             state_version = state_version + 1, updated_at = NOW()
+         WHERE id = $1`,
+        [
+          runId,
+          finalTransition.toState,
+          JSON.stringify({
+            planArtifactId: proposal.artifactId,
+            pendingApprovalRequestId: proposal.approvalRequestId,
+            requestedTransition: "planned"
+          }),
+          JSON.stringify({
+            planContractValidated: true,
+            modelExecutionStarted: false,
+            scientificRecordWritten: false
+          })
+        ]
+      );
+      await insertSessionEvent(client, {
+        runId,
+        stepId: proposal.stepId,
+        eventType: "step-completed",
+        actorType: "harness",
+        payload: { workerRole: proposal.taskEnvelope.workerRole, outputSchema: proposal.taskEnvelope.outputSchema }
+      });
+      await insertSessionEvent(client, {
+        runId,
+        stepId: proposal.stepId,
+        eventType: "artifact-created",
+        actorType: "agent",
+        payload: { artifactId: proposal.artifactId, artifactType: proposal.artifact.artifactType, version: 1 }
+      });
+      await insertSessionEvent(client, {
+        runId,
+        eventType: "approval-requested",
+        actorType: "harness",
+        payload: { approvalRequestId: proposal.approvalRequestId, artifactId: proposal.artifactId }
+      });
+    });
+    return getAgentRun(runId);
+  }
+
+  async readApprovalContext(approvalRequestId) {
+    const result = await query(
+      `SELECT approval.*, run.status AS run_status, run.state_version,
+        run.workflow_protocol_id, run.workflow_protocol_version,
+        run.run_instruction, run.information_cutoff, run.budget,
+        run.verified_state, run.proposed_state
+       FROM agent_approval_requests approval
+       JOIN agent_runs run ON run.id = approval.run_id
+       WHERE approval.id = $1`,
+      [approvalRequestId]
+    );
+    if (!result.rowCount) throw new Error("Approval Request not found");
+    if (result.rows[0].status !== "pending") throw new Error("Approval Request is already decided");
+    const row = result.rows[0];
+    return {
+      approval: mapApproval(row),
+      run: {
+        id: row.run_id,
+        status: row.run_status,
+        stateVersion: Number(row.state_version),
+        workflowProtocolId: row.workflow_protocol_id,
+        workflowProtocolVersion: Number(row.workflow_protocol_version),
+        runInstruction: row.run_instruction,
+        informationCutoff: iso(row.information_cutoff),
+        budget: row.budget,
+        verifiedState: row.verified_state,
+        proposedState: row.proposed_state
+      }
+    };
+  }
+
+  async commitApprovalDecision(approvalRequestId, expectedStateVersion, decision, transition) {
+    let runId;
+    await withTransaction(async (client) => {
+      const approvalResult = await client.query(
+        "SELECT * FROM agent_approval_requests WHERE id = $1 FOR UPDATE",
+        [approvalRequestId]
+      );
+      if (!approvalResult.rowCount) throw new Error("Approval Request not found");
+      const approval = approvalResult.rows[0];
+      if (approval.status !== "pending") throw new Error("Approval Request is already decided");
+      runId = approval.run_id;
+      const run = await getRawRun(client, runId, true);
+      assertExpectedRun(run, expectedStateVersion, "waiting-for-researcher");
+      const approved = decision.decision === "approved";
+      await client.query(
+        `UPDATE agent_approval_requests
+         SET status = $2, decision_reason = $3, researcher_confirmed = TRUE,
+             decided_by = 'researcher', decided_at = NOW()
+         WHERE id = $1`,
+        [approvalRequestId, decision.decision, decision.reason]
+      );
+      await client.query(
+        `UPDATE agent_artifacts SET status = $2, updated_at = NOW()
+         WHERE id = $1`,
+        [approval.artifact_id, approved ? "approved" : "rejected"]
+      );
+      await client.query(
+        `UPDATE agent_runs
+         SET status = $2,
+             proposed_state = proposed_state - 'pendingApprovalRequestId',
+             verified_state = verified_state || $3::jsonb,
+             state_version = state_version + 1, updated_at = NOW()
+         WHERE id = $1`,
+        [
+          runId,
+          transition.toState,
+          JSON.stringify({
+            planApproved: approved,
+            approvedPlanArtifactId: approved ? approval.artifact_id : null,
+            executionStarted: false,
+            approvalDecisionReason: decision.reason
+          })
+        ]
+      );
+      await insertTransition(
+        client,
+        runId,
+        transition,
+        `${run.workflowProtocolId}@${run.workflowProtocolVersion}`,
+        "researcher"
+      );
+      await insertSessionEvent(client, {
+        runId,
+        eventType: `approval-${decision.decision}`,
+        actorType: "researcher",
+        payload: {
+          approvalRequestId,
+          artifactId: approval.artifact_id,
+          reason: decision.reason,
+          modelExecutionStarted: false
+        }
+      });
+    });
+    return getAgentRun(runId);
+  }
+
+  async commitCancellation(runId, expectedStateVersion, cancellation, transition) {
+    await withTransaction(async (client) => {
+      const run = await getRawRun(client, runId, true);
+      assertExpectedRun(run, expectedStateVersion);
+      if (["completed", "failed", "cancelled", "unsafe-invalid"].includes(run.status)) {
+        throw new Error("Terminal Agent Run cannot be cancelled");
+      }
+      await client.query(
+        `UPDATE agent_approval_requests
+         SET status = 'cancelled', decision_reason = $2, researcher_confirmed = TRUE,
+             decided_by = 'researcher', decided_at = NOW()
+         WHERE run_id = $1 AND status = 'pending'`,
+        [runId, cancellation.reason]
+      );
+      await client.query(
+        `UPDATE agent_runs
+         SET status = 'cancelled', outcome = 'cancelled',
+             verified_state = verified_state || $2::jsonb,
+             state_version = state_version + 1, updated_at = NOW(), completed_at = NOW()
+         WHERE id = $1`,
+        [runId, JSON.stringify({ cancelledByResearcher: true, cancellationReason: cancellation.reason })]
+      );
+      await insertTransition(
+        client,
+        runId,
+        transition,
+        `${run.workflowProtocolId}@${run.workflowProtocolVersion}`,
+        "researcher"
+      );
+      await insertSessionEvent(client, {
+        runId,
+        eventType: "run-cancelled",
+        actorType: "researcher",
+        payload: { reason: cancellation.reason }
+      });
+    });
+    return getAgentRun(runId);
+  }
+}

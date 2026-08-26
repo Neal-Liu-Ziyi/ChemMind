@@ -64,7 +64,19 @@ Projects belong to one research Program. Program documents are visible across it
 
 Valid research modes are `reaction-optimization`, `reaction-discovery`, and `mechanism`. An `approved` Brief requires `researcherConfirmed: true`. Archived Projects and the public simulation sandbox are read-only.
 
-`GET /api/system/status` reports `modelProvider` independently from `agent`. Provider status checks Keychain/environment configuration without returning the credential or its identifiers; `reachable: null` means no live provider request was made. Agent status remains `Harness not connected` until the governed Agent Runtime is implemented.
+`GET /api/system/status` reports `modelProvider` independently from `agent`. Provider status checks Keychain/environment configuration without returning the credential or its identifiers; `reachable: null` means no live provider request was made. Agent status reports `foundation-ready` while ModelAdapter execution remains disconnected.
+
+## Agent Runtime Foundation
+
+- `GET /api/agent/registry`: list active versioned Role Contract and Workflow Protocol metadata without returning credentials.
+- `GET /api/projects/:projectId/agent-runs`: list durable Runs for one Project.
+- `POST /api/projects/:projectId/agent-runs`: create an idempotent Run bound to an exact approved Research Brief version and compatible Workflow Protocol.
+- `GET /api/agent-runs/:runId`: return the Run, Steps, Requirements, Artifacts, Approval Requests, Session Events, and Workflow transitions.
+- `POST /api/agent-runs/:runId/plan`: ask HarnessRuntime to create the deterministic Task Plan and pending researcher Approval. It accepts no model-generated status payload.
+- `POST /api/approval-requests/:approvalRequestId/decision`: record an explicit researcher-confirmed `approved` or `rejected` Plan decision with a reason.
+- `POST /api/agent-runs/:runId/cancel`: cancel a non-terminal Run with explicit researcher confirmation and preserve its trace.
+
+Run creation requires `researchBriefId`, `researchBriefVersion`, `workflowProtocolId`, `runInstruction`, `idempotencyKey`, and bounded token/Tool/time/Step budgets. The current `reaction-optimization-v1` Workflow accepts only a `reaction-optimization` Brief. Planning creates `draft-only` proposed output; approval updates verified state but does not start model or Tool execution. There is intentionally no arbitrary Run/Step status mutation or completion endpoint.
 
 ## Evidence And Audit
 

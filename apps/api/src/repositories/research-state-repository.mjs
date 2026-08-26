@@ -46,6 +46,11 @@ function mapProject(row) {
     budgetNotes: row.budget_notes,
     safetyConstraints: row.safety_constraints,
     stopConditions: row.stop_conditions,
+    researchMode: row.research_mode || null,
+    researchBriefStatus: row.research_brief_status || null,
+    researchBriefVersion: row.research_brief_version == null
+      ? null
+      : Number(row.research_brief_version),
     status: row.status,
     archivedAt: row.archived_at ? iso(row.archived_at) : null,
     archivedBy: row.archived_by,
@@ -819,6 +824,9 @@ export async function listProjects() {
     SELECT
       p.*,
       program.name AS program_name,
+      brief.research_mode,
+      brief.status AS research_brief_status,
+      brief.current_version AS research_brief_version,
       (SELECT COUNT(*)::integer FROM evidence_records e WHERE e.project_id = p.id) AS evidence_count,
       (SELECT COUNT(*)::integer FROM audit_events a WHERE a.project_id = p.id) AS audit_event_count,
       (SELECT COUNT(*)::integer FROM hypotheses h WHERE h.project_id = p.id) AS hypothesis_count,
@@ -840,6 +848,7 @@ export async function listProjects() {
       COALESCE(jsonb_array_length(w.experiments), 0) AS experiment_count
     FROM projects p
     JOIN research_programs program ON program.id = p.program_id
+    LEFT JOIN research_briefs brief ON brief.project_id = p.id
     LEFT JOIN research_workspaces w ON w.project_id = p.id
     ORDER BY (p.id = $1) DESC, (p.status = 'active') DESC, p.updated_at DESC
   `, [PUBLIC_PROJECT_ID]);

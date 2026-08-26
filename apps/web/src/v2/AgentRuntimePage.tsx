@@ -1,0 +1,272 @@
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Ban,
+  Bot,
+  Check,
+  CheckCircle2,
+  ClipboardCheck,
+  Clock3,
+  FileCheck2,
+  ListChecks,
+  Play,
+  Plus,
+  ShieldCheck,
+  TriangleAlert,
+  UsersRound,
+  X
+} from "lucide-react";
+import { api, ApiError } from "./api";
+import type {
+  AgentApproval,
+  AgentArtifact,
+  AgentRunDetail,
+  Project,
+  ResearchBrief
+} from "./types";
+
+function formatTime(value: string) {
+  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" })
+    .format(new Date(value));
+}
+
+function statusLabel(value: string) {
+  return value.replaceAll("-", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function TaskPlanView({ artifact }: { artifact: AgentArtifact }) {
+  const stages = Array.isArray(artifact.content.stages)
+    ? artifact.content.stages as Array<{ id: string; label: string }>
+    : [];
+  return (
+    <div className="task-plan-view">
+      <div className="artifact-summary"><strong>{String(artifact.content.title || "Task Plan")}</strong><p>{String(artifact.content.objective || "")}</p></div>
+      <div className="plan-stage-list">{stages.map((stage, index) => <div className="plan-stage" key={stage.id}><span>{String(index + 1).padStart(2, "0")}</span><strong>{stage.label}</strong></div>)}</div>
+      <div className="execution-boundary"><ShieldCheck size={16} /><span>{String(artifact.content.executionBoundary || "Execution is not connected.")}</span></div>
+    </div>
+  );
+}
+
+function ApprovalCard({ approval, artifact, busy, onDecision }: {
+  approval: AgentApproval;
+  artifact?: AgentArtifact;
+  busy: boolean;
+  onDecision: (decision: "approved" | "rejected", reason: string) => void;
+}) {
+  const [reason, setReason] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  return (
+    <article className="approval-card">
+      <div className="approval-heading"><div><span className="section-kicker"><ClipboardCheck size={14} /> {approval.approvalType.replaceAll("-", " ")}</span><h3>{approval.requestedAction.replaceAll("-", " ")}</h3></div><span className={`record-status status-${approval.status}`}>{approval.status}</span></div>
+      <p>{approval.rationale}</p>
+      {artifact?.artifactType === "task-plan" && <TaskPlanView artifact={artifact} />}
+      {approval.status === "pending" && (
+        <div className="approval-decision">
+          <label className="field-group"><span>Decision reason</span><textarea rows={3} value={reason} onChange={(event) => setReason(event.target.value)} required /></label>
+          <label className="researcher-confirmation"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{confirmed && <Check size={14} />}</span><span>I confirm this decision as the researcher.</span></label>
+          <div className="approval-actions"><button className="button button-secondary" type="button" disabled={busy || !confirmed || !reason.trim()} onClick={() => onDecision("rejected", reason)}><Ban size={16} /> Reject</button><button className="button button-primary" type="button" disabled={busy || !confirmed || !reason.trim()} onClick={() => onDecision("approved", reason)}><CheckCircle2 size={16} /> Approve Plan</button></div>
+        </div>
+      )}
+      {approval.status !== "pending" && <div className="decision-record"><strong>{statusLabel(approval.status)}</strong><span>{approval.decisionReason}</span><small>{approval.decidedAt ? formatTime(approval.decidedAt) : ""}</small></div>}
+    </article>
+  );
+}
+
+export function AgentRuntimePage({ project, brief, view = "team" }: {
+  project: Project;
+  brief: ResearchBrief | null | undefined;
+  view?: "team" | "reviews";
+}) {
+  const queryClient = useQueryClient();
+  const registryQuery = useQuery({ queryKey: ["agent-registry"], queryFn: api.agentRegistry });
+  const runsQuery = useQuery({ queryKey: ["agent-runs", project.id], queryFn: () => api.agentRuns(project.id) });
+  const [selectedRunId, setSelectedRunId] = useState("");
+  const [notice, setNotice] = useState("");
+  const [runInstruction, setRunInstruction] = useState("Prepare a bounded reaction optimization research plan from the approved Brief.");
+  const [budget, setBudget] = useState({ maxTokens: 12000, maxToolCalls: 20, maxDurationSeconds: 900, maxSteps: 20 });
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelConfirmed, setCancelConfirmed] = useState(false);
+
+  const runs = runsQuery.data?.runs || [];
+  useEffect(() => {
+    if (runs.some((run) => run.id === selectedRunId)) return;
+    const pending = runs.find((run) => run.pendingApprovalCount > 0);
+    setSelectedRunId((view === "reviews" ? pending : null)?.id || runs[0]?.id || "");
+  }, [runs, selectedRunId, view]);
+
+  const detailQuery = useQuery({
+    queryKey: ["agent-run", selectedRunId],
+    queryFn: () => api.agentRun(selectedRunId),
+    enabled: Boolean(selectedRunId)
+  });
+  const detail = detailQuery.data;
+
+  const refreshRun = async (next: AgentRunDetail) => {
+    queryClient.setQueryData(["agent-run", next.run.id], next);
+    setSelectedRunId(next.run.id);
+    await queryClient.invalidateQueries({ queryKey: ["agent-runs", project.id] });
+  };
+
+  const createRun = useMutation({
+    mutationFn: () => api.createAgentRun(project.id, {
+      researchBriefId: brief!.id,
+      researchBriefVersion: brief!.version,
+      workflowProtocolId: "reaction-optimization-v1",
+      runInstruction,
+      idempotencyKey: crypto.randomUUID(),
+      budget
+    }),
+    onSuccess: async (next) => {
+      await refreshRun(next);
+      setNotice("Run created with verified Brief and Workflow bindings. Model execution has not started.");
+    },
+    onError: (error) => setNotice(error instanceof ApiError ? error.message : "Run could not be created.")
+  });
+
+  const planRun = useMutation({
+    mutationFn: () => api.planAgentRun(selectedRunId),
+    onSuccess: async (next) => {
+      await refreshRun(next);
+      setNotice("Deterministic Task Plan created. Researcher approval is required.");
+    },
+    onError: (error) => setNotice(error instanceof ApiError ? error.message : "Run could not be planned.")
+  });
+
+  const decideApproval = useMutation({
+    mutationFn: ({ approvalId, decision, reason }: {
+      approvalId: string;
+      decision: "approved" | "rejected";
+      reason: string;
+    }) => api.decideApproval(approvalId, decision, reason),
+    onSuccess: async (next) => {
+      await refreshRun(next);
+      setNotice(next.run.status === "planned"
+        ? "Plan approved. Execution remains locked until Sandbox and Tool Proxy are connected."
+        : "Plan rejected and Run blocked.");
+    },
+    onError: (error) => setNotice(error instanceof ApiError ? error.message : "Approval could not be recorded.")
+  });
+
+  const cancelRun = useMutation({
+    mutationFn: () => api.cancelAgentRun(selectedRunId, cancelReason),
+    onSuccess: async (next) => {
+      await refreshRun(next);
+      setCancelOpen(false);
+      setNotice("Run cancelled. Session and transition history were preserved.");
+    },
+    onError: (error) => setNotice(error instanceof ApiError ? error.message : "Run could not be cancelled.")
+  });
+
+  const workflow = registryQuery.data?.workflows.find((item) => item.protocolId === "reaction-optimization-v1");
+  const canCreate = project.status === "active"
+    && brief?.status === "approved"
+    && brief.researcherConfirmed
+    && brief.researchMode === "reaction-optimization"
+    && Boolean(workflow);
+  const terminal = detail ? ["completed", "failed", "cancelled", "unsafe-invalid"].includes(detail.run.status) : true;
+  const pendingApprovals = detail?.approvals.filter((approval) => approval.status === "pending") || [];
+  const approvedRequirements = detail?.requirements.filter((requirement) => requirement.status === "verified").length || 0;
+  const roleBindings = workflow?.roleBindings || {};
+
+  const runCards = useMemo(() => runs.map((run) => (
+    <button className={`agent-run-row ${run.id === selectedRunId ? "is-selected" : ""}`} type="button" key={run.id} onClick={() => setSelectedRunId(run.id)}>
+      <span className="run-status-dot" data-status={run.status} />
+      <span><strong>{run.researchBriefTitle}</strong><small>{statusLabel(run.status)} · {formatTime(run.createdAt)}</small></span>
+      {run.pendingApprovalCount > 0 && <em>{run.pendingApprovalCount} review</em>}
+    </button>
+  )), [runs, selectedRunId]);
+
+  return (
+    <div className="route-page">
+      <header className="route-heading agent-route-heading">
+        <div><span className="page-kicker">Governed Agent Runtime · {project.programName}</span><h1>{view === "reviews" ? "Review Queue" : "Agent Team"}</h1><p>{project.name}</p></div>
+        <span className="status-badge status-approved"><ShieldCheck size={15} /> Harness foundation ready</span>
+      </header>
+
+      <div className="runtime-boundary"><ShieldCheck size={18} /><div><strong>Model execution is disconnected</strong><span>Run, Step, Artifact, Approval, Requirement and append-only event controls are active.</span></div></div>
+      {notice && <div className="connection-notice" role="status"><CheckCircle2 size={16} />{notice}</div>}
+
+      {view === "team" && (
+        <section className="agent-role-strip" aria-label="Agent roles">
+          {(registryQuery.data?.roles || []).map((role) => <div key={role.roleId}><span className="role-icon"><Bot size={16} /></span><span><strong>{role.displayName}</strong><small>v{role.version} · {role.tokenEstimate} tokens</small></span><em>{Object.entries(roleBindings).find(([, roleId]) => roleId === role.roleId)?.[0] || "specialist"}</em></div>)}
+        </section>
+      )}
+
+      <div className="agent-runtime-grid">
+        <aside className="workspace-section run-sidebar" aria-label="Agent Runs">
+          <div className="section-heading compact-heading"><div><div className="section-kicker"><Clock3 size={15} /> Durable sessions</div><h2>Runs</h2></div><span className="count-label">{runs.length}</span></div>
+          <div className="agent-run-list">{runCards}{!runs.length && <div className="connection-empty compact-empty"><Clock3 size={19} /><strong>No Runs</strong><small>Create a Run from an approved Brief.</small></div>}</div>
+        </aside>
+
+        <div className="runtime-main">
+          {view === "team" && (
+            <section className="workspace-section create-run-section">
+              <div className="section-heading compact-heading"><div><div className="section-kicker"><Plus size={15} /> New governed session</div><h2>Create Run</h2></div></div>
+              <form className="create-run-form" onSubmit={(event: FormEvent) => { event.preventDefault(); createRun.mutate(); }}>
+                {!canCreate && <div className="form-boundary"><TriangleAlert size={17} /> An approved Reaction Optimization Brief is required.</div>}
+                <fieldset className="form-fieldset" disabled={!canCreate || createRun.isPending}>
+                  <label className="field-group"><span>Run instruction</span><textarea rows={3} value={runInstruction} onChange={(event) => setRunInstruction(event.target.value)} required /></label>
+                  <div className="run-budget-grid">
+                    <label className="field-group"><span>Max tokens</span><input type="number" min="1000" max="2000000" value={budget.maxTokens} onChange={(event) => setBudget({ ...budget, maxTokens: Number(event.target.value) })} /></label>
+                    <label className="field-group"><span>Tool calls</span><input type="number" min="0" max="10000" value={budget.maxToolCalls} onChange={(event) => setBudget({ ...budget, maxToolCalls: Number(event.target.value) })} /></label>
+                    <label className="field-group"><span>Duration seconds</span><input type="number" min="30" max="604800" value={budget.maxDurationSeconds} onChange={(event) => setBudget({ ...budget, maxDurationSeconds: Number(event.target.value) })} /></label>
+                    <label className="field-group"><span>Max steps</span><input type="number" min="1" max="1000" value={budget.maxSteps} onChange={(event) => setBudget({ ...budget, maxSteps: Number(event.target.value) })} /></label>
+                  </div>
+                </fieldset>
+                <button className="button button-primary" type="submit" disabled={!canCreate || createRun.isPending}><Plus size={16} /> Create Run</button>
+              </form>
+            </section>
+          )}
+
+          {detail ? (
+            <>
+              <section className="workspace-section run-overview">
+                <div className="section-heading compact-heading"><div><div className="section-kicker"><Play size={15} /> Workflow instance</div><h2>{detail.run.researchBriefTitle}</h2></div><span className={`status-badge status-${detail.run.status}`}>{statusLabel(detail.run.status)}</span></div>
+                <div className="run-overview-body">
+                  <div className="run-facts"><div><small>Brief</small><strong>v{detail.run.researchBriefVersion}</strong></div><div><small>Workflow</small><strong>{detail.run.workflowProtocolId}@{detail.run.workflowProtocolVersion}</strong></div><div><small>Requirements</small><strong>{approvedRequirements}/{detail.requirements.length}</strong></div><div><small>State version</small><strong>{detail.run.stateVersion}</strong></div></div>
+                  <p>{detail.run.runInstruction}</p>
+                  <div className="run-controls">
+                    {detail.run.status === "created" && <button className="button button-primary" type="button" onClick={() => planRun.mutate()} disabled={planRun.isPending}><ListChecks size={16} /> Generate Plan</button>}
+                    {!terminal && <button className="button button-secondary" type="button" onClick={() => { setCancelReason(""); setCancelConfirmed(false); setCancelOpen(true); }}><Ban size={16} /> Cancel Run</button>}
+                  </div>
+                </div>
+              </section>
+
+              {!!detail.approvals.length && (
+                <section className="workspace-section approval-section">
+                  <div className="section-heading compact-heading"><div><div className="section-kicker"><ClipboardCheck size={15} /> Researcher control</div><h2>Approvals</h2></div><span className="count-label">{pendingApprovals.length} pending</span></div>
+                  <div className="approval-list">{detail.approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} artifact={detail.artifacts.find((artifact) => artifact.id === approval.artifactId)} busy={decideApproval.isPending} onDecision={(decision, reason) => decideApproval.mutate({ approvalId: approval.id, decision, reason })} />)}</div>
+                </section>
+              )}
+
+              {view === "team" && (
+                <div className="runtime-detail-grid">
+                  <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><FileCheck2 size={15} /> Proposed output</div><h2>Artifacts</h2></div><span className="count-label">{detail.artifacts.length}</span></div><div className="compact-ledger">{detail.artifacts.map((artifact) => <div key={artifact.id}><span>{artifact.artifactType}</span><strong>v{artifact.version} · {statusLabel(artifact.status)}</strong><small>{artifact.createdByRole}</small></div>)}</div></section>
+                  <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><ListChecks size={15} /> Completion evidence</div><h2>Requirements</h2></div><span className="count-label">{detail.requirements.length}</span></div><div className="requirement-list">{detail.requirements.map((requirement) => <div key={requirement.id}><span className={`requirement-status status-${requirement.status}`} /><div><strong>{requirement.statement}</strong><small>{requirement.requirementType} · {requirement.status}</small></div></div>)}</div></section>
+                </div>
+              )}
+
+              <section className="workspace-section timeline-ledger">
+                <div className="section-heading compact-heading"><div><div className="section-kicker"><Clock3 size={15} /> Append-only trace</div><h2>Run Timeline</h2></div><span className="count-label">{detail.transitions.length} transitions</span></div>
+                <div className="transition-list">{detail.transitions.map((transition) => <div key={transition.id}><span className="timeline-index">{String(transition.sequence).padStart(2, "0")}</span><div><strong>{transition.fromState || "none"} → {transition.toState}</strong><small>{transition.reason} · {transition.actorType}</small></div><time>{formatTime(transition.createdAt)}</time></div>)}</div>
+              </section>
+            </>
+          ) : (
+            <section className="workspace-section"><div className="connection-empty"><UsersRound size={22} /><strong>{view === "reviews" ? "No approval selected" : "No Agent Run selected"}</strong><small>{view === "reviews" ? "Pending plan reviews will appear here." : "Create or select a durable Run."}</small></div></section>
+          )}
+        </div>
+      </div>
+
+      {cancelOpen && detail && (
+        <div className="dialog-backdrop" role="presentation">
+          <section className="confirmation-dialog" role="dialog" aria-modal="true" aria-labelledby="cancel-run-title">
+            <div className="dialog-heading"><div><span className="section-kicker">Run lifecycle</span><h2 id="cancel-run-title">Cancel Run</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setCancelOpen(false)} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
+            <div className="dialog-content"><strong>{detail.run.researchBriefTitle}</strong><p>Cancellation preserves every Step, Artifact, Approval, Session Event and transition.</p><label className="field-group"><span>Reason</span><textarea rows={4} value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} required /></label><label className="researcher-confirmation"><input type="checkbox" checked={cancelConfirmed} onChange={(event) => setCancelConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{cancelConfirmed && <Check size={14} />}</span><span>I confirm cancellation as the researcher.</span></label></div>
+            <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setCancelOpen(false)}>Keep Run</button><button className="button button-danger" type="button" disabled={!cancelConfirmed || !cancelReason.trim() || cancelRun.isPending} onClick={() => cancelRun.mutate()}><Ban size={16} /> Cancel Run</button></div>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -6,6 +6,7 @@ Auto R is organized as a single repository with independently owned applications
 
 ```text
 Browser -> apps/web -> apps/api/routes -> apps/api/services
+        -> apps/agent/HarnessRuntime -> SessionStore adapter
         -> packages/contracts -> apps/api/repositories -> PostgreSQL
         -> packages/research-core -> apps/api/repositories -> PostgreSQL
         -> packages/chemistry -> apps/api/repositories -> PostgreSQL
@@ -20,7 +21,7 @@ The existing V1 browser workbench remains at `/`. Vite builds the incremental Re
 - `apps/api/src/routes` owns HTTP parsing and response status codes.
 - `apps/api/src/services` coordinates use cases and domain operations.
 - `apps/api/src/repositories` owns PostgreSQL access, migrations, and transaction boundaries.
-- `apps/agent` will own model orchestration and tool execution. It is currently a planned boundary only.
+- `apps/agent` owns short versioned Role Contracts, Prompt linting, Workflow Protocol definitions, and the provider-neutral Harness Runtime. Its current deterministic foundation does not call a model or Tool.
 - `packages/research-core` owns deterministic research-domain behavior, including Opportunity transitions, Project-origin snapshot construction, and Project relationship normalization, and has no HTTP or storage dependency.
 - `packages/chemistry` owns deterministic RDKit parsing, canonical structure encoding, molecular descriptors, and Morgan fingerprints. Chemistry safety checks remain planned.
 - `packages/modeling` owns immutable dataset construction, deterministic baseline feature reconstruction, readiness gates, transparent algorithms, metrics, and uncertainty calculations. It has no HTTP or storage dependency.
@@ -33,6 +34,14 @@ The existing V1 browser workbench remains at `/`. Vite builds the incremental Re
 - `projects` stores project objectives and frozen research boundaries, and belongs to one active or archived research program.
 - `research_briefs` stores the current Project mission, research mode, scope, exclusions, success criteria, resource limits, safety/source/output boundaries, information cutoff, approval policy and current version.
 - `research_brief_versions` stores every immutable Research Brief revision, status, researcher confirmation and change reason.
+- `agent_role_definitions` stores immutable Prompt-governed Role versions and lint/hash metadata synchronized from `apps/agent`.
+- `workflow_protocols` stores immutable versioned state transitions, role bindings, verification requirements, approval points and retry/timeout budgets.
+- `agent_runs` stores Harness-owned current Run state, exact Brief/Workflow bindings, budgets, component versions, proposed state and independently verified state.
+- `agent_steps` stores typed Task Envelopes and current Step lifecycle state.
+- `agent_requirements` maps Brief success, safety, requested-output and Workflow requirements to future verification evidence.
+- `agent_artifacts` stores Artifact identity and review state; `agent_artifact_versions` stores immutable content versions.
+- `agent_approval_requests` stores researcher-gated Plan and future scientific/high-risk decisions.
+- `agent_session_events` and `agent_workflow_transition_events` store append-only execution and state-transition traces.
 - Program ownership is explicit rather than inferred from folder names. Related Projects share Program-owned PDF identity and extracted pages while keeping Project links, approvals, and Evidence separate.
 - Program archive and restore update lifecycle metadata and append `research_program_events`; neither action cascades to Projects. The default Chemistry Program is protected, active Projects block Program archive, and any Project blocks permanent Program deletion. Restoring a Project also requires its Program to be active.
 - `evidence_records` stores normalized evidence with source, basis, provenance, three distinct timestamps, and controlled deletion only for unused accidental records.
@@ -67,12 +76,15 @@ The existing V1 browser workbench remains at `/`. Vite builds the incremental Re
 - `research_workspaces` temporarily retains a compatibility copy of hypotheses and stores candidates and experiments as JSONB while those later contracts are being designed.
 - Database triggers reject updates and deletes to evidence, hypothesis versions, evidence relationships, reaction records, reaction components, structure encodings, modeling snapshots and rows, baseline model runs, experiment result receipts, literature pages, literature Evidence spans, inherited references, knowledge returns, and audit rows. Project relationship identity is immutable and its only lifecycle transition is active to ended. Ledger deletion exceptions are limited to an explicit project cascade deletion, public-sandbox reset, or the guarded removal of one Evidence record and its Literature span after every downstream-reference count is verified as zero.
 - Database triggers also keep Research Brief versions append-only. The current Brief is a mutable pointer-backed snapshot; every save first appends a complete version and Audit event, and approval requires explicit researcher confirmation.
+- Agent Role/Workflow versions, Artifact versions, Session Events, and Workflow Transition Events are append-only. Current Run, Step, Requirement, Artifact review, and Approval states are mutable only through bounded Harness/Researcher service operations. No REST endpoint accepts an arbitrary Run status.
 
 ## V2 Product And Model Provider Boundary
 
 The V2 React application reads typed REST responses only. It does not contain Agent prompts, database queries, provider credentials, or Workflow transition authority. V1 remains operational until each workspace replacement reaches behavioral and visual parity.
 
-`MODELING_AI_BASE_URL`, `MODELING_AI_MODEL`, `MODELING_AI_KEYCHAIN_SERVICE`, and `MODELING_AI_KEYCHAIN_ACCOUNT` define the initial OpenAI-compatible Model Provider configuration on macOS. The secret is stored in the login Keychain; `MODELING_AI_API_KEY` is an optional process-environment fallback for other deployments. System status may report provider name, model, protocol and credential source type, but never the credential, Keychain identifiers or filesystem paths. A configured Provider is not an Agent: `apps/agent` remains disconnected until ModelAdapter, HarnessRuntime, Session, Sandbox, Tool Proxy and Workflow controls are implemented and evaluated.
+`MODELING_AI_BASE_URL`, `MODELING_AI_MODEL`, `MODELING_AI_KEYCHAIN_SERVICE`, and `MODELING_AI_KEYCHAIN_ACCOUNT` define the initial OpenAI-compatible Model Provider configuration on macOS. The secret is stored in the login Keychain; `MODELING_AI_API_KEY` is an optional process-environment fallback for other deployments. System status may report provider name, model, protocol and credential source type, but never the credential, Keychain identifiers or filesystem paths.
+
+A configured Provider is not model execution. The Role/Workflow Registry, deterministic HarnessRuntime, PostgreSQL SessionStore, proposed/verified state, Approval, and append-only trace foundation are connected. ModelAdapter generation, Sandbox, Tool Proxy, Capability Tokens, Context Compiler, retrieval, Verifier execution, recovery, and scientific completion remain disconnected until implemented and evaluated.
 
 Unused-Evidence deletion is a narrow correction boundary rather than general ledger mutation. The transaction locks the owning active private Project and Evidence row, requires explicit researcher confirmation, and checks Hypothesis, Reaction, Landscape, Opportunity, Project-inheritance, Program-return, experiment-candidate, and modeling-dataset references. Any reference blocks deletion. A successful deletion preserves the source PDF and derived pages and appends an Audit event containing the deleted identity and confirmation.
 

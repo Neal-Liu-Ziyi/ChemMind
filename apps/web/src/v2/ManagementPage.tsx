@@ -49,6 +49,14 @@ const initialProjectForm = {
   stopConditions: "Stop when the success criteria are met or a safety boundary is reached"
 };
 
+function researchModeLabel(project: Project) {
+  if (project.id === PUBLIC_PROJECT_ID) return "Public sandbox";
+  if (project.researchMode === "reaction-optimization") return "Reaction Optimization";
+  if (project.researchMode === "reaction-discovery") return "Reaction Discovery";
+  if (project.researchMode === "mechanism") return "Mechanism";
+  return "Brief not set";
+}
+
 function SegmentedFilter({ value, onChange }: {
   value: LifecycleFilter;
   onChange: (value: LifecycleFilter) => void;
@@ -348,7 +356,7 @@ export function ManagementPage({
               <div className={`record-row ${item.id === activeProjectId ? "is-selected" : ""}`} key={item.id}>
                 <button className="record-main" type="button" onClick={() => onSelect(item.programId, item.id)} aria-label={`Select ${item.name}`}>
                   <span className="record-icon"><FolderKanban size={17} /></span>
-                  <span className="record-copy"><strong>{item.name}</strong><small>{item.objective}</small></span>
+                  <span className="record-copy"><span className="record-title-line"><strong>{item.name}</strong><em className={`project-mode-tag ${item.researchMode ? "has-mode" : ""}`}>{researchModeLabel(item)}</em></span><small>{item.objective}</small></span>
                   <span className="record-meta"><strong>{item.evidenceCount}</strong><small>Evidence</small></span>
                   <span className={`record-status status-${item.status}`}>{item.status}</span>
                 </button>

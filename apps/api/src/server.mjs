@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { handleApiRequest } from "./routes/research-routes.mjs";
 import { initializeResearchRepository } from "./repositories/research-state-repository.mjs";
+import { initializeAgentRuntimeRepository } from "./repositories/agent-runtime-repository.mjs";
 import { closeDatabase } from "./repositories/database.mjs";
 import { reconcileLiteratureStorage } from "./services/literature-service.mjs";
 
@@ -72,6 +73,7 @@ async function serveWeb(res, pathname) {
 
 try {
   await initializeResearchRepository();
+  await initializeAgentRuntimeRepository();
   const storageMaintenance = await reconcileLiteratureStorage({ trigger: "startup" });
   if (storageMaintenance.status === "failed") {
     console.error(`Literature storage maintenance failed safely: ${storageMaintenance.errorMessage}`);

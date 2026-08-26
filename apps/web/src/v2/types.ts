@@ -42,6 +42,9 @@ export interface Project {
   objective: string;
   status: "active" | "archived";
   privacy: string;
+  researchMode: ResearchMode | null;
+  researchBriefStatus: ResearchBriefStatus | null;
+  researchBriefVersion: number | null;
   evidenceCount: number;
   hypothesisCount: number;
   literatureCount: number;
@@ -204,6 +207,192 @@ export interface KnowledgeReturnPayload {
   title: string;
   summary: string;
   researcherConfirmed: true;
+}
+
+export interface AgentRoleDefinition {
+  roleId: string;
+  version: number;
+  status: string;
+  displayName: string;
+  allowedActions: string[];
+  forbiddenActions: string[];
+  lint: { valid: boolean; errors: string[]; warnings: string[]; tokenEstimate: number };
+  tokenEstimate: number;
+  contentHash: string;
+  createdAt: string;
+}
+
+export interface WorkflowProtocol {
+  protocolId: string;
+  version: number;
+  name: string;
+  researchMode: ResearchMode;
+  status: string;
+  initialState: string;
+  terminalStates: string[];
+  transitions: Record<string, string[]>;
+  roleBindings: Record<string, string>;
+  verificationRequirements: string[];
+  approvalPoints: string[];
+  retryRevisionBudget: Record<string, number>;
+  timeoutPolicy: Record<string, number>;
+  evaluationVersion: string;
+  createdAt: string;
+}
+
+export interface AgentRegistry {
+  roles: AgentRoleDefinition[];
+  workflows: WorkflowProtocol[];
+}
+
+export interface AgentRun {
+  id: string;
+  projectId: string;
+  projectName: string;
+  programId: string;
+  programName: string;
+  researchBriefId: string;
+  researchBriefVersion: number;
+  researchBriefTitle: string;
+  researchMode: ResearchMode;
+  workflowProtocolId: string;
+  workflowProtocolVersion: number;
+  runInstruction: string;
+  informationCutoff: string;
+  approvalPolicy: string;
+  status: string;
+  budget: { maxTokens: number; maxToolCalls: number; maxDurationSeconds: number; maxSteps: number };
+  modelProviderRef: string | null;
+  modelRef: string | null;
+  componentVersions: Record<string, unknown>;
+  proposedState: Record<string, unknown>;
+  verifiedState: Record<string, unknown>;
+  stateVersion: number;
+  idempotencyKey: string;
+  outcome: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+  stepCount: number;
+  artifactCount: number;
+  pendingApprovalCount: number;
+}
+
+export interface AgentStep {
+  id: string;
+  runId: string;
+  parentStepId: string | null;
+  workerRole: string;
+  objective: string;
+  inputRefs: string[];
+  allowedTools: string[];
+  allowedSources: string[];
+  informationCutoff: string;
+  budget: Record<string, number>;
+  outputSchema: string;
+  sideEffectLevel: string;
+  status: string;
+  proposedState: Record<string, unknown>;
+  verifiedState: Record<string, unknown>;
+  error: Record<string, unknown> | null;
+  createdAt: string;
+  startedAt: string | null;
+  completedAt: string | null;
+}
+
+export interface AgentRequirement {
+  id: string;
+  runId: string;
+  requirementType: string;
+  statement: string;
+  verificationMethod: string;
+  expected: string;
+  evidenceArtifactIds: string[];
+  status: string;
+  verifiedBy: string | null;
+  limitations: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AgentArtifact {
+  id: string;
+  runId: string;
+  stepId: string;
+  artifactType: string;
+  version: number;
+  status: string;
+  requiredReviewer: string;
+  riskLevel: string;
+  createdByRole: string;
+  content: Record<string, unknown>;
+  sourceSpanIds: string[];
+  proposedChanges: unknown[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AgentApproval {
+  id: string;
+  runId: string;
+  artifactId: string;
+  artifactType: string;
+  artifactVersion: number;
+  approvalType: string;
+  requestedAction: string;
+  rationale: string;
+  riskLevel: string;
+  requiredReviewer: "researcher";
+  status: string;
+  decisionReason: string | null;
+  researcherConfirmed: boolean;
+  requestedByRole: string;
+  requestedAt: string;
+  decidedBy: string | null;
+  decidedAt: string | null;
+}
+
+export interface AgentSessionEvent {
+  id: string;
+  sequence: number;
+  runId: string;
+  stepId: string | null;
+  eventType: string;
+  actorType: string;
+  payload: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface WorkflowTransitionEvent {
+  id: string;
+  sequence: number;
+  runId: string;
+  fromState: string | null;
+  toState: string;
+  reason: string;
+  actorType: string;
+  policyVersion: string;
+  createdAt: string;
+}
+
+export interface AgentRunDetail {
+  run: AgentRun;
+  steps: AgentStep[];
+  requirements: AgentRequirement[];
+  artifacts: AgentArtifact[];
+  approvals: AgentApproval[];
+  events: AgentSessionEvent[];
+  transitions: WorkflowTransitionEvent[];
+}
+
+export interface AgentRunPayload {
+  researchBriefId: string;
+  researchBriefVersion: number;
+  workflowProtocolId: string;
+  runInstruction: string;
+  idempotencyKey: string;
+  budget: { maxTokens: number; maxToolCalls: number; maxDurationSeconds: number; maxSteps: number };
 }
 
 export interface ResourceLimits {

@@ -32,6 +32,10 @@ const literatureServiceUrl = new URL(
   "../apps/api/src/services/literature-service.mjs",
   import.meta.url
 ).href;
+const agentRepositoryUrl = new URL(
+  "../apps/api/src/repositories/agent-runtime-repository.mjs",
+  import.meta.url
+).href;
 
 async function callApiRoute(handleApiRequest, method, pathname, payload) {
   let statusCode = null;
@@ -116,10 +120,12 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     await rm(testUploadsRoot, { recursive: true, force: true });
   });
   const repository = await import(repositoryUrl);
+  const agentRepository = await import(agentRepositoryUrl);
   const database = await import(databaseUrl);
   const literatureService = await import(literatureServiceUrl);
   const service = await import(serviceUrl);
   await repository.initializeResearchRepository();
+  await agentRepository.initializeAgentRuntimeRepository();
   const defaultPrograms = await repository.listPrograms();
   assert.equal(defaultPrograms[0].domain, "chemistry");
   assert.equal(defaultPrograms[0].projectCount, 1);
@@ -932,6 +938,12 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   );
   assert.equal(researchBriefReadRoute.statusCode, 200);
   assert.equal(researchBriefReadRoute.body.project.programId, created.project.programId);
+  const projectWithBrief = (await repository.listProjects()).find(
+    (item) => item.id === created.project.id
+  );
+  assert.equal(projectWithBrief.researchMode, "reaction-optimization");
+  assert.equal(projectWithBrief.researchBriefStatus, "approved");
+  assert.equal(projectWithBrief.researchBriefVersion, 2);
   const publicBriefRoute = await callApiRoute(
     handleApiRequest,
     "POST",
@@ -939,6 +951,116 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     researchBriefInput
   );
   assert.equal(publicBriefRoute.statusCode, 400);
+  const agentRegistryRoute = await callApiRoute(
+    handleApiRequest,
+    "GET",
+    "/api/agent/registry"
+  );
+  assert.equal(agentRegistryRoute.statusCode, 200);
+  assert.equal(agentRegistryRoute.body.roles.length, 4);
+  assert.equal(agentRegistryRoute.body.workflows[0].protocolId, "reaction-optimization-v1");
+  const unapprovedRunRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/projects/${created.project.id}/agent-runs`,
+    {
+      researchBriefId: researchBriefCreatedRoute.body.brief.id,
+      researchBriefVersion: 1,
+      workflowProtocolId: "reaction-optimization-v1",
+      runInstruction: "This request must be rejected because Brief version 1 is not approved.",
+      idempotencyKey: "agent-run-unapproved-brief",
+      budget: { maxTokens: 12000, maxToolCalls: 20, maxDurationSeconds: 900, maxSteps: 20 }
+    }
+  );
+  assert.equal(unapprovedRunRoute.statusCode, 400);
+  const agentRunInput = {
+    researchBriefId: researchBriefApprovedRoute.body.brief.id,
+    researchBriefVersion: 2,
+    workflowProtocolId: "reaction-optimization-v1",
+    runInstruction: "Prepare a bounded reaction optimization plan without starting model execution.",
+    idempotencyKey: "agent-run-foundation-001",
+    budget: { maxTokens: 12000, maxToolCalls: 20, maxDurationSeconds: 900, maxSteps: 20 }
+  };
+  const agentRunCreatedRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/projects/${created.project.id}/agent-runs`,
+    agentRunInput
+  );
+  assert.equal(agentRunCreatedRoute.statusCode, 201);
+  assert.equal(agentRunCreatedRoute.body.run.status, "created");
+  assert.equal(agentRunCreatedRoute.body.run.verifiedState.executionStarted, false);
+  assert.ok(agentRunCreatedRoute.body.requirements.length > 0);
+  const agentRunId = agentRunCreatedRoute.body.run.id;
+  const agentRunIdempotentRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/projects/${created.project.id}/agent-runs`,
+    agentRunInput
+  );
+  assert.equal(agentRunIdempotentRoute.body.run.id, agentRunId);
+  const agentRunPlannedRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/agent-runs/${agentRunId}/plan`
+  );
+  assert.equal(agentRunPlannedRoute.statusCode, 200);
+  assert.equal(agentRunPlannedRoute.body.run.status, "waiting-for-researcher");
+  assert.equal(agentRunPlannedRoute.body.steps.length, 1);
+  assert.equal(agentRunPlannedRoute.body.steps[0].sideEffectLevel, "draft-only");
+  assert.equal(agentRunPlannedRoute.body.artifacts[0].artifactType, "task-plan");
+  assert.equal(agentRunPlannedRoute.body.artifacts[0].status, "awaiting-review");
+  assert.equal(agentRunPlannedRoute.body.approvals[0].status, "pending");
+  assert.equal(agentRunPlannedRoute.body.run.verifiedState.modelExecutionStarted, false);
+  const agentArtifactId = agentRunPlannedRoute.body.artifacts[0].id;
+  const agentApprovalId = agentRunPlannedRoute.body.approvals[0].id;
+  const agentSessionEventId = agentRunPlannedRoute.body.events[0].id;
+  const agentTransitionId = agentRunPlannedRoute.body.transitions[0].id;
+  const invalidApprovalRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/approval-requests/${agentApprovalId}/decision`,
+    {
+      decision: "approved",
+      reason: "Missing explicit confirmation.",
+      researcherConfirmed: false
+    }
+  );
+  assert.equal(invalidApprovalRoute.statusCode, 422);
+  const agentApprovalRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/approval-requests/${agentApprovalId}/decision`,
+    {
+      decision: "approved",
+      reason: "The deterministic plan matches the approved Research Brief.",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(agentApprovalRoute.statusCode, 200);
+  assert.equal(agentApprovalRoute.body.run.status, "planned");
+  assert.equal(agentApprovalRoute.body.artifacts[0].status, "approved");
+  assert.equal(agentApprovalRoute.body.run.verifiedState.planApproved, true);
+  assert.equal(agentApprovalRoute.body.run.verifiedState.executionStarted, false);
+  const agentCancelRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/agent-runs/${agentRunId}/cancel`,
+    {
+      reason: "The foundation lifecycle test is complete.",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(agentCancelRoute.statusCode, 200);
+  assert.equal(agentCancelRoute.body.run.status, "cancelled");
+  assert.equal(agentCancelRoute.body.run.outcome, "cancelled");
+  const agentRunsRoute = await callApiRoute(
+    handleApiRequest,
+    "GET",
+    `/api/projects/${created.project.id}/agent-runs`
+  );
+  assert.equal(agentRunsRoute.statusCode, 200);
+  assert.equal(agentRunsRoute.body.runs[0].id, agentRunId);
   const connectionRouteProject = await repository.createProject({
     programId: created.project.programId,
     name: "Connections route verification",
@@ -1675,6 +1797,27 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   );
   await assert.rejects(
     verifier.query(
+      "UPDATE agent_artifact_versions SET content = '{}'::jsonb WHERE artifact_id = $1",
+      [agentArtifactId]
+    ),
+    /append-only/
+  );
+  await assert.rejects(
+    verifier.query(
+      "UPDATE agent_session_events SET payload = '{}'::jsonb WHERE id = $1",
+      [agentSessionEventId]
+    ),
+    /append-only/
+  );
+  await assert.rejects(
+    verifier.query(
+      "DELETE FROM agent_workflow_transition_events WHERE id = $1",
+      [agentTransitionId]
+    ),
+    /append-only/
+  );
+  await assert.rejects(
+    verifier.query(
       "UPDATE hypothesis_versions SET change_reason = 'changed' WHERE hypothesis_id = $1",
       [firstHypothesisId]
     ),
@@ -1776,6 +1919,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const database = await import(process.env.DATABASE_MODULE_URL);
     const literatureService = await import(process.env.LITERATURE_SERVICE_MODULE_URL);
     const researchService = await import(process.env.SERVICE_MODULE_URL);
+    const agentRepository = await import(process.env.AGENT_REPOSITORY_MODULE_URL);
     await repository.initializeResearchRepository();
     const state = await repository.loadState(process.env.TEST_PROJECT_ID);
     const history = await repository.getHypothesisHistory(
@@ -1822,6 +1966,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const researchBrief = await researchService.getProjectResearchBrief(
       process.env.TEST_PROJECT_ID
     );
+    const agentRun = await agentRepository.getAgentRun(process.env.TEST_AGENT_RUN_ID);
     await repository.archiveProject(process.env.TEST_PROJECT_ID);
     let deletionBlockedByInheritance = false;
     try {
@@ -1880,6 +2025,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       researchBriefVersion: researchBrief.brief?.version,
       researchBriefStatus: researchBrief.brief?.status,
       researchBriefVersionCount: researchBrief.versions.length,
+      agentRunStatus: agentRun.run.status,
+      agentRunStepCount: agentRun.steps.length,
+      agentRunArtifactStatus: agentRun.artifacts[0]?.status,
+      agentRunTransitionStates: agentRun.transitions.map((transition) => transition.toState),
       auditTypes: state.events.map((event) => event.type),
       deletionBlockedByInheritance
     }));
@@ -1893,6 +2042,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       DATABASE_MODULE_URL: databaseUrl,
       LITERATURE_SERVICE_MODULE_URL: literatureServiceUrl,
       SERVICE_MODULE_URL: serviceUrl,
+      AGENT_REPOSITORY_MODULE_URL: agentRepositoryUrl,
       TEST_PROJECT_ID: created.project.id,
       TEST_PROJECT_NAME: created.project.name,
       TEST_CONNECTED_PROJECT_ID: promotion.project.id,
@@ -1902,7 +2052,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       TEST_MODELING_SNAPSHOT_ID: modelingSnapshot.id,
       TEST_BASELINE_PROJECT_ID: baselineProject.project.id,
       TEST_BASELINE_RUN_ID: baselineRun.id,
-      TEST_FEEDBACK_PROJECT_ID: feedbackProject.project.id
+      TEST_FEEDBACK_PROJECT_ID: feedbackProject.project.id,
+      TEST_AGENT_RUN_ID: agentRunId
     }
   });
   const persisted = JSON.parse(stdout.trim());
@@ -1959,6 +2110,13 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.researchBriefVersion, 2);
   assert.equal(persisted.researchBriefStatus, "approved");
   assert.equal(persisted.researchBriefVersionCount, 2);
+  assert.equal(persisted.agentRunStatus, "cancelled");
+  assert.equal(persisted.agentRunStepCount, 1);
+  assert.equal(persisted.agentRunArtifactStatus, "approved");
+  assert.deepEqual(
+    persisted.agentRunTransitionStates,
+    ["created", "planned", "waiting-for-researcher", "planned", "cancelled"]
+  );
   for (const type of [
     "project-created",
     "evidence-added",

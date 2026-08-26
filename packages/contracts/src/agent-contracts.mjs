@@ -1,0 +1,244 @@
+export const AGENT_ROLE_IDS = Object.freeze([
+  "research-supervisor",
+  "retrieval-worker",
+  "chemistry-extractor",
+  "verifier-auditor"
+]);
+
+export const AGENT_SIDE_EFFECT_LEVELS = Object.freeze([
+  "read-only",
+  "draft-only",
+  "researcher-confirmed",
+  "high-risk"
+]);
+
+export const AGENT_RUN_STATUSES = Object.freeze([
+  "created",
+  "planned",
+  "queued",
+  "leased",
+  "running",
+  "waiting-for-tool",
+  "waiting-for-worker",
+  "waiting-for-review",
+  "waiting-for-researcher",
+  "verifying",
+  "retrying",
+  "recovering",
+  "blocked",
+  "completed",
+  "failed",
+  "cancelled",
+  "unsafe-invalid"
+]);
+
+export const AGENT_STEP_STATUSES = Object.freeze([
+  "created",
+  "queued",
+  "running",
+  "waiting-for-tool",
+  "waiting-for-worker",
+  "waiting-for-review",
+  "waiting-for-researcher",
+  "verifying",
+  "completed",
+  "failed",
+  "cancelled",
+  "unsafe-invalid"
+]);
+
+export const AGENT_ARTIFACT_TYPES = Object.freeze([
+  "task-plan",
+  "finding",
+  "structured-extraction",
+  "evidence-draft",
+  "hypothesis-draft",
+  "experiment-proposal",
+  "result-analysis",
+  "review",
+  "verification-report"
+]);
+
+export const AGENT_ARTIFACT_STATUSES = Object.freeze([
+  "draft",
+  "proposed",
+  "awaiting-verification",
+  "verified",
+  "awaiting-review",
+  "approved",
+  "rejected"
+]);
+
+export const AGENT_APPROVAL_STATUSES = Object.freeze([
+  "pending",
+  "approved",
+  "rejected",
+  "cancelled"
+]);
+
+export class AgentContractValidationError extends Error {
+  constructor(message, field) {
+    super(message);
+    this.name = "AgentContractValidationError";
+    this.field = field;
+  }
+}
+
+function text(value, field, { required = true, max = 4000 } = {}) {
+  const normalized = String(value ?? "").trim();
+  if (required && !normalized) {
+    throw new AgentContractValidationError(`${field} is required`, field);
+  }
+  if (normalized.length > max) {
+    throw new AgentContractValidationError(`${field} must be ${max} characters or fewer`, field);
+  }
+  return normalized;
+}
+
+function choice(value, field, allowed) {
+  const normalized = text(value, field, { max: 120 });
+  if (!allowed.includes(normalized)) {
+    throw new AgentContractValidationError(`${field} is not supported`, field);
+  }
+  return normalized;
+}
+
+function integer(value, field, { min, max }) {
+  const normalized = Number(value);
+  if (!Number.isInteger(normalized) || normalized < min || normalized > max) {
+    throw new AgentContractValidationError(
+      `${field} must be an integer between ${min} and ${max}`,
+      field
+    );
+  }
+  return normalized;
+}
+
+function stringList(value, field, { maxItems = 100 } = {}) {
+  if (!Array.isArray(value)) {
+    throw new AgentContractValidationError(`${field} must be an array`, field);
+  }
+  const normalized = value.map((entry, index) => text(entry, `${field}.${index}`, { max: 500 }));
+  if (normalized.length > maxItems) {
+    throw new AgentContractValidationError(`${field} must contain ${maxItems} entries or fewer`, field);
+  }
+  if (new Set(normalized).size !== normalized.length) {
+    throw new AgentContractValidationError(`${field} cannot contain duplicates`, field);
+  }
+  return normalized;
+}
+
+export function validateAgentRunInput(input = {}) {
+  return {
+    researchBriefId: text(input.researchBriefId, "researchBriefId", { max: 200 }),
+    researchBriefVersion: integer(input.researchBriefVersion, "researchBriefVersion", {
+      min: 1,
+      max: 1_000_000
+    }),
+    workflowProtocolId: text(
+      input.workflowProtocolId ?? "reaction-optimization-v1",
+      "workflowProtocolId",
+      { max: 200 }
+    ),
+    runInstruction: text(input.runInstruction, "runInstruction", { max: 8000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    budget: {
+      maxTokens: integer(input.budget?.maxTokens ?? 12000, "budget.maxTokens", {
+        min: 1000,
+        max: 2_000_000
+      }),
+      maxToolCalls: integer(input.budget?.maxToolCalls ?? 20, "budget.maxToolCalls", {
+        min: 0,
+        max: 10_000
+      }),
+      maxDurationSeconds: integer(
+        input.budget?.maxDurationSeconds ?? 900,
+        "budget.maxDurationSeconds",
+        { min: 30, max: 604_800 }
+      ),
+      maxSteps: integer(input.budget?.maxSteps ?? 20, "budget.maxSteps", {
+        min: 1,
+        max: 1_000
+      })
+    }
+  };
+}
+
+export function validateTaskEnvelope(input = {}) {
+  return {
+    runId: text(input.runId, "runId", { max: 200 }),
+    parentStepId: text(input.parentStepId, "parentStepId", { required: false, max: 200 }) || null,
+    workerRole: choice(input.workerRole, "workerRole", AGENT_ROLE_IDS),
+    objective: text(input.objective, "objective", { max: 8000 }),
+    inputRefs: stringList(input.inputRefs ?? [], "inputRefs"),
+    allowedTools: stringList(input.allowedTools ?? [], "allowedTools"),
+    allowedSources: stringList(input.allowedSources ?? [], "allowedSources"),
+    informationCutoff: new Date(input.informationCutoff).toISOString(),
+    budget: {
+      maxToolCalls: integer(input.budget?.maxToolCalls ?? 0, "budget.maxToolCalls", {
+        min: 0,
+        max: 10_000
+      }),
+      maxTokens: integer(input.budget?.maxTokens ?? 1000, "budget.maxTokens", {
+        min: 1,
+        max: 2_000_000
+      }),
+      maxDurationSeconds: integer(
+        input.budget?.maxDurationSeconds ?? 60,
+        "budget.maxDurationSeconds",
+        { min: 1, max: 604_800 }
+      )
+    },
+    outputSchema: text(input.outputSchema, "outputSchema", { max: 200 }),
+    sideEffectLevel: choice(
+      input.sideEffectLevel,
+      "sideEffectLevel",
+      AGENT_SIDE_EFFECT_LEVELS
+    )
+  };
+}
+
+export function validateArtifactInput(input = {}) {
+  if (!input.content || typeof input.content !== "object" || Array.isArray(input.content)) {
+    throw new AgentContractValidationError("content must be an object", "content");
+  }
+  return {
+    runId: text(input.runId, "runId", { max: 200 }),
+    stepId: text(input.stepId, "stepId", { max: 200 }),
+    artifactType: choice(input.artifactType, "artifactType", AGENT_ARTIFACT_TYPES),
+    content: input.content,
+    sourceSpanIds: stringList(input.sourceSpanIds ?? [], "sourceSpanIds"),
+    proposedChanges: Array.isArray(input.proposedChanges) ? input.proposedChanges : [],
+    riskLevel: text(input.riskLevel, "riskLevel", { max: 120 }),
+    requiredReviewer: text(input.requiredReviewer, "requiredReviewer", { max: 120 })
+  };
+}
+
+export function validateApprovalDecisionInput(input = {}) {
+  const decision = choice(input.decision, "decision", ["approved", "rejected"]);
+  if (input.researcherConfirmed !== true) {
+    throw new AgentContractValidationError(
+      "researcherConfirmed is required for an approval decision",
+      "researcherConfirmed"
+    );
+  }
+  return {
+    decision,
+    reason: text(input.reason, "reason", { max: 4000 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateRunCancellationInput(input = {}) {
+  return {
+    reason: text(input.reason, "reason", { max: 4000 }),
+    researcherConfirmed: input.researcherConfirmed === true
+      ? true
+      : (() => {
+          throw new AgentContractValidationError(
+            "researcherConfirmed is required to cancel a Run",
+            "researcherConfirmed"
+          );
+        })()
+  };
+}

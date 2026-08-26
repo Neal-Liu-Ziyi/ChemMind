@@ -142,13 +142,13 @@ export async function getSystemStatus() {
       maintenance: getLatestLiteratureStorageMaintenance()
     },
     agent: {
-      status: "not-configured",
-      label: "Harness not connected",
+      status: "foundation-ready",
+      label: "Harness foundation ready",
       provider: modelProvider.status === "configured" ? modelProvider.baseUrl : null,
       model: modelProvider.status === "configured" ? modelProvider.model : null,
       message: modelProvider.status === "configured"
-        ? "The Model Provider is configured, but no Agent Harness, semantic retrieval, laboratory adapter, or equipment control is connected."
-        : "Local PDF parsing, lexical literature search, deterministic RDKit chemistry encoding, immutable modeling datasets, transparent baseline ML, and researcher-confirmed experiment feedback are available. No Agent Harness, semantic retrieval, laboratory adapter, or equipment control is connected."
+        ? "The governed Run, Step, Artifact, Approval, Session Event, and Workflow foundation is connected. Model execution, Sandbox, Tool Proxy, semantic retrieval, laboratory adapters, and equipment control remain disconnected."
+        : "The governed Agent Runtime foundation is connected without model execution. Model Provider credentials, Sandbox, Tool Proxy, semantic retrieval, laboratory adapters, and equipment control remain disconnected."
     },
     modelProvider,
     chemistry: { status: "online", label: `${chemistry.toolkit} ${chemistry.toolkitVersion}`, ...chemistry }

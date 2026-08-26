@@ -3,5 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Planned AI agent orchestration for Auto R"
+  "description": "Governed model orchestration and Harness Runtime for Auto R",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "dependencies": {
+    "@auto-r/contracts": "*"
+  }
 }

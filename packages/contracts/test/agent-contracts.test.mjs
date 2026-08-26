@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  AgentContractValidationError,
+  validateAgentRunInput,
+  validateApprovalDecisionInput,
+  validateArtifactInput,
+  validateRunCancellationInput,
+  validateTaskEnvelope
+} from "../src/agent-contracts.mjs";
+
+test("agent run contract pins a Brief version, instruction, idempotency, and bounded budget", () => {
+  const run = validateAgentRunInput({
+    researchBriefId: "BRF-001",
+    researchBriefVersion: 2,
+    runInstruction: "Prepare a bounded reaction optimization plan.",
+    idempotencyKey: "run-request-001",
+    budget: { maxTokens: 12000, maxToolCalls: 20, maxDurationSeconds: 900, maxSteps: 20 }
+  });
+  assert.equal(run.workflowProtocolId, "reaction-optimization-v1");
+  assert.equal(run.researchBriefVersion, 2);
+  assert.throws(
+    () => validateAgentRunInput({ ...run, budget: { ...run.budget, maxSteps: 0 } }),
+    AgentContractValidationError
+  );
+});
+
+test("task envelope fixes role, scope, budgets, output schema, and side-effect level", () => {
+  const task = validateTaskEnvelope({
+    runId: "RUN-001",
+    workerRole: "research-supervisor",
+    objective: "Create a reviewable plan.",
+    inputRefs: ["BRV-001"],
+    allowedTools: [],
+    allowedSources: ["project-evidence"],
+    informationCutoff: "2026-08-26T00:00:00.000Z",
+    budget: { maxToolCalls: 0, maxTokens: 2000, maxDurationSeconds: 60 },
+    outputSchema: "task-plan-v1",
+    sideEffectLevel: "draft-only"
+  });
+  assert.equal(task.workerRole, "research-supervisor");
+  assert.equal(task.sideEffectLevel, "draft-only");
+  assert.throws(
+    () => validateTaskEnvelope({ ...task, sideEffectLevel: "host-write" }),
+    AgentContractValidationError
+  );
+});
+
+test("artifact contract permits structured drafts but no scalar content", () => {
+  assert.equal(validateArtifactInput({
+    runId: "RUN-001",
+    stepId: "STEP-001",
+    artifactType: "task-plan",
+    content: { stages: [] },
+    sourceSpanIds: [],
+    proposedChanges: [],
+    riskLevel: "workflow-plan",
+    requiredReviewer: "researcher"
+  }).artifactType, "task-plan");
+  assert.throws(
+    () => validateArtifactInput({ content: "done" }),
+    AgentContractValidationError
+  );
+});
+
+test("approval and cancellation decisions require explicit researcher confirmation", () => {
+  assert.equal(validateApprovalDecisionInput({
+    decision: "approved",
+    reason: "The plan respects the approved Brief.",
+    researcherConfirmed: true
+  }).decision, "approved");
+  assert.throws(
+    () => validateApprovalDecisionInput({ decision: "approved", reason: "ok" }),
+    AgentContractValidationError
+  );
+  assert.equal(validateRunCancellationInput({
+    reason: "Research direction changed.",
+    researcherConfirmed: true
+  }).researcherConfirmed, true);
+});

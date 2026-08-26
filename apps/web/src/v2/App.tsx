@@ -7,7 +7,6 @@ import {
   Check,
   CheckCircle2,
   ChevronRight,
-  Clock3,
   Database,
   ExternalLink,
   FileCheck2,
@@ -38,6 +37,7 @@ import type {
 } from "./types";
 import { ManagementPage } from "./ManagementPage";
 import { ConnectionsPage } from "./ConnectionsPage";
+import { AgentRuntimePage } from "./AgentRuntimePage";
 
 const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
 
@@ -142,6 +142,10 @@ function formatStatus(status?: ResearchBriefStatus) {
   if (!status) return "Not started";
   if (status === "ready-for-review") return "Ready for review";
   return status[0].toUpperCase() + status.slice(1);
+}
+
+function formatAgentStatus(status: string) {
+  return status.replaceAll("-", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 function formatTimestamp(value: string) {
@@ -434,7 +438,7 @@ function ResearchBriefEditor({ project }: { project: Project }) {
   );
 }
 
-function ConversationPanel({ agentLabel }: { agentLabel: string }) {
+function ConversationPanel({ agentLabel, agentMessage }: { agentLabel: string; agentMessage: string }) {
   return (
     <section className="workspace-section conversation-section" id="conversation" aria-labelledby="conversation-title">
       <div className="section-heading compact-heading">
@@ -442,14 +446,14 @@ function ConversationPanel({ agentLabel }: { agentLabel: string }) {
           <div className="section-kicker"><MessageSquareText size={15} /> Research conversation</div>
           <h2 id="conversation-title">Agent workspace</h2>
         </div>
-        <div className="status-badge status-offline"><span className="status-dot" />{agentLabel}</div>
+        <div className="status-badge status-approved"><span className="status-dot online" />{agentLabel}</div>
       </div>
       <div className="conversation-body">
         <div className="system-message">
           <Bot size={19} />
           <div>
-            <strong>Agent runtime is not connected</strong>
-            <p>Research Brief editing and version review remain available.</p>
+            <strong>Model execution is not connected</strong>
+            <p>{agentMessage}</p>
           </div>
         </div>
       </div>
@@ -458,58 +462,6 @@ function ConversationPanel({ agentLabel }: { agentLabel: string }) {
         <button className="icon-button" type="button" disabled title="Send message">
           <Send size={18} />
         </button>
-      </div>
-    </section>
-  );
-}
-
-function OperationsPanel({ project, brief }: { project: Project; brief?: ResearchBrief | null }) {
-  const steps = [
-    { label: "Research Brief", state: brief?.status === "approved" ? "complete" : "current" },
-    { label: "Workflow plan", state: "pending" },
-    { label: "Literature search", state: "pending" },
-    { label: "Structured extraction", state: "pending" },
-    { label: "Researcher review", state: "pending" }
-  ];
-  return (
-    <section className="operations-grid" id="operations" aria-label="Research operations">
-      <div className="workspace-section team-section">
-        <div className="section-heading compact-heading"><div><div className="section-kicker"><UsersRound size={15} /> Agent team</div><h2>Roles</h2></div></div>
-        <div className="role-list">
-          {["Supervisor / Planner", "Literature Researcher", "Chemistry Extractor", "Verifier / Auditor"].map((role) => (
-            <div className="role-row" key={role}><span>{role}</span><small>Planned</small></div>
-          ))}
-        </div>
-      </div>
-      <div className="workspace-section timeline-section">
-        <div className="section-heading compact-heading"><div><div className="section-kicker"><Clock3 size={15} /> Run timeline</div><h2>Current workflow</h2></div></div>
-        <div className="timeline-list">
-          {steps.map((step, index) => (
-            <div className={`timeline-row is-${step.state}`} key={step.label}>
-              <span className="timeline-index">{String(index + 1).padStart(2, "0")}</span>
-              <span>{step.label}</span>
-              <small>{step.state === "complete" ? "Complete" : step.state === "current" ? "Active" : "Waiting"}</small>
-            </div>
-          ))}
-        </div>
-      </div>
-      <div className="workspace-section review-section" id="reviews">
-        <div className="section-heading compact-heading"><div><div className="section-kicker"><ShieldCheck size={15} /> Researcher control</div><h2>Review queue</h2></div></div>
-        <div className="review-state">
-          {brief?.status === "ready-for-review" ? <FileClock size={22} /> : <CheckCircle2 size={22} />}
-          <div>
-            <strong>{brief?.status === "ready-for-review" ? "Research Brief awaiting approval" : "No pending review"}</strong>
-            <small>{brief ? `${brief.title} · version ${brief.version}` : project.name}</small>
-          </div>
-        </div>
-      </div>
-      <div className="workspace-section source-section" id="sources">
-        <div className="section-heading compact-heading"><div><div className="section-kicker"><Library size={15} /> Retrieval boundary</div><h2>Approved sources</h2></div></div>
-        <div className="source-list">
-          {(brief?.approvedSources || []).length
-            ? brief!.approvedSources.map((source) => <span key={source}>{sourceOptions.find((item) => item.value === source)?.label}</span>)
-            : <small>No source scope approved.</small>}
-        </div>
       </div>
     </section>
   );
@@ -539,13 +491,21 @@ function CommandCenterPage({
   brief,
   providerModel,
   providerConfigured,
-  storageLabel
+  storageLabel,
+  agentLabel,
+  runCount,
+  pendingApprovalCount,
+  latestRunStatus
 }: {
   project?: Project;
   brief?: ResearchBrief | null;
   providerModel?: string | null;
   providerConfigured: boolean;
   storageLabel?: string;
+  agentLabel: string;
+  runCount: number;
+  pendingApprovalCount: number;
+  latestRunStatus?: string;
 }) {
   return (
     <ProjectRequired project={project}>
@@ -560,7 +520,7 @@ function CommandCenterPage({
           <div><small>Evidence</small><strong>{project?.evidenceCount}</strong></div>
           <div><small>Hypotheses</small><strong>{project?.hypothesisCount}</strong></div>
           <div><small>Model provider</small><strong className={providerConfigured ? "text-positive" : "text-warning"}>{providerModel || "Not configured"}</strong></div>
-          <div><small>Agent runtime</small><strong className="text-warning">Not connected</strong></div>
+          <div><small>Agent runtime</small><strong className="text-positive">Foundation ready</strong></div>
         </section>
         <div className="command-grid">
           <section className="workspace-section command-summary">
@@ -568,35 +528,18 @@ function CommandCenterPage({
             <div className="command-body"><strong>{brief?.title || "No Brief recorded"}</strong><p>{brief?.objective || project?.objective}</p><ContextLink className="inline-command" to="/brief">Open Research Brief <ChevronRight size={15} /></ContextLink></div>
           </section>
           <section className="workspace-section command-summary">
-            <div className="section-heading compact-heading"><div><div className="section-kicker"><MessageSquareText size={15} /> Research conversation</div><h2>Agent workspace</h2></div><span className="status-badge status-offline">Offline</span></div>
-            <div className="command-body"><strong>Harness not connected</strong><p>Provider configuration is separate from Agent execution.</p><ContextLink className="inline-command" to="/conversation">Open conversation <ChevronRight size={15} /></ContextLink></div>
+            <div className="section-heading compact-heading"><div><div className="section-kicker"><MessageSquareText size={15} /> Research conversation</div><h2>Agent workspace</h2></div><span className="status-badge status-approved">Ready</span></div>
+            <div className="command-body"><strong>{agentLabel}</strong><p>Model execution remains disconnected from the governed Harness foundation.</p><ContextLink className="inline-command" to="/conversation">Open conversation <ChevronRight size={15} /></ContextLink></div>
           </section>
           <section className="workspace-section command-summary">
             <div className="section-heading compact-heading"><div><div className="section-kicker"><UsersRound size={15} /> Workflow control</div><h2>Agent Team</h2></div></div>
-            <div className="command-body"><strong>4 planned roles</strong><p>Supervisor, Literature Researcher, Chemistry Extractor and Verifier.</p><ContextLink className="inline-command" to="/team">Open Agent Team <ChevronRight size={15} /></ContextLink></div>
+            <div className="command-body"><strong>{runCount ? `${runCount} durable Run${runCount === 1 ? "" : "s"}` : "No Runs"}</strong><p>{latestRunStatus ? `Latest state: ${formatAgentStatus(latestRunStatus)}.` : "Four governed Role Contracts are registered."}</p><ContextLink className="inline-command" to="/team">Open Agent Team <ChevronRight size={15} /></ContextLink></div>
           </section>
           <section className="workspace-section command-summary">
             <div className="section-heading compact-heading"><div><div className="section-kicker"><ShieldCheck size={15} /> Researcher control</div><h2>Review Queue</h2></div></div>
-            <div className="command-body"><strong>{brief?.status === "ready-for-review" ? "1 pending item" : "No pending review"}</strong><p>{brief ? `${brief.title} · version ${brief.version}` : project?.name}</p><ContextLink className="inline-command" to="/reviews">Open Review Queue <ChevronRight size={15} /></ContextLink></div>
+            <div className="command-body"><strong>{pendingApprovalCount ? `${pendingApprovalCount} pending approval${pendingApprovalCount === 1 ? "" : "s"}` : "No pending review"}</strong><p>{brief ? `${brief.title} · version ${brief.version}` : project?.name}</p><ContextLink className="inline-command" to="/reviews">Open Review Queue <ChevronRight size={15} /></ContextLink></div>
           </section>
         </div>
-      </div>
-    </ProjectRequired>
-  );
-}
-
-function ReviewPage({ project, brief }: { project?: Project; brief?: ResearchBrief | null }) {
-  return (
-    <ProjectRequired project={project}>
-      <div className="route-page">
-        <RouteHeading kicker="Researcher control" title="Review Queue" subtitle={project?.name || ""} />
-        <section className="workspace-section route-content-panel">
-          <div className="review-state">
-            {brief?.status === "ready-for-review" ? <FileClock size={22} /> : <CheckCircle2 size={22} />}
-            <div><strong>{brief?.status === "ready-for-review" ? "Research Brief awaiting approval" : "No pending review"}</strong><small>{brief ? `${brief.title} · version ${brief.version}` : "No Research Brief"}</small></div>
-          </div>
-          {brief?.status === "ready-for-review" && <ContextLink className="inline-command panel-command" to="/brief">Review Brief <ChevronRight size={15} /></ContextLink>}
-        </section>
       </div>
     </ProjectRequired>
   );
@@ -650,6 +593,9 @@ export function App() {
   const project = projects.find((item) => item.id === requestedProjectId);
   const overviewBriefQuery = useQuery({ queryKey: ["research-brief", project?.id], queryFn: () => api.researchBrief(project!.id), enabled: Boolean(project) });
   const brief = overviewBriefQuery.data?.brief;
+  const commandRunsQuery = useQuery({ queryKey: ["agent-runs", project?.id], queryFn: () => api.agentRuns(project!.id), enabled: Boolean(project) });
+  const commandRuns = commandRunsQuery.data?.runs || [];
+  const pendingApprovalCount = commandRuns.reduce((sum, run) => sum + run.pendingApprovalCount, 0);
 
   const selectContext = (programId: string, projectId?: string) => setSearchParams({ programId, ...(projectId ? { projectId } : {}) });
   const changeProgram = (programId: string) => {
@@ -688,18 +634,18 @@ export function App() {
 
       <aside className="sidebar" aria-label="V2 navigation">
         <nav>{navigation.map(({ path, label, icon: Icon, end, nested }) => <NavLink key={path} to={routeTo(path)} end={end} title={label} className={({ isActive }) => `${isActive ? "active" : ""}${nested ? " is-subnav" : ""}`.trim()}><Icon size={18} /><span>{label}</span></NavLink>)}</nav>
-        <div className="sidebar-state"><span className="status-dot" /><div><strong>Agent offline</strong><small>Harness not connected</small></div></div>
+        <div className="sidebar-state"><span className="status-dot online" /><div><strong>Harness ready</strong><small>Model execution disconnected</small></div></div>
       </aside>
 
       <main className="main-content">
         <Routes>
-          <Route index element={<CommandCenterPage project={project} brief={brief} providerModel={statusQuery.data?.modelProvider.model} providerConfigured={statusQuery.data?.modelProvider.status === "configured"} storageLabel={statusQuery.data?.storage.label} />} />
+          <Route index element={<CommandCenterPage project={project} brief={brief} providerModel={statusQuery.data?.modelProvider.model} providerConfigured={statusQuery.data?.modelProvider.status === "configured"} storageLabel={statusQuery.data?.storage.label} agentLabel={statusQuery.data?.agent.label || "Harness foundation ready"} runCount={commandRuns.length} pendingApprovalCount={pendingApprovalCount} latestRunStatus={commandRuns[0]?.status} />} />
           <Route path="programs" element={<ManagementPage mode="programs" programs={programs} projects={projects} activeProgramId={requestedProgramId} activeProjectId={requestedProjectId} onSelect={selectContext} />} />
           <Route path="projects" element={<ManagementPage mode="projects" programs={programs} projects={projects} activeProgramId={requestedProgramId} activeProjectId={requestedProjectId} onSelect={selectContext} />} />
-          <Route path="conversation" element={<ProjectRequired project={project}><div className="route-page"><RouteHeading kicker="Research conversation" title="Agent Workspace" subtitle={project?.name || ""} /><ConversationPanel agentLabel={statusQuery.data?.agent.label || "Not configured"} /></div></ProjectRequired>} />
+          <Route path="conversation" element={<ProjectRequired project={project}><div className="route-page"><RouteHeading kicker="Research conversation" title="Agent Workspace" subtitle={project?.name || ""} /><ConversationPanel agentLabel={statusQuery.data?.agent.label || "Harness foundation ready"} agentMessage={statusQuery.data?.agent.message || "The governed foundation is ready without model execution."} /></div></ProjectRequired>} />
           <Route path="brief" element={<ProjectRequired project={project}><div className="route-page"><RouteHeading kicker="Research contract" title="Research Brief" subtitle={project?.name || ""} /><ResearchBriefEditor project={project!} /></div></ProjectRequired>} />
-          <Route path="team" element={<ProjectRequired project={project}><div className="route-page"><RouteHeading kicker="Workflow control" title="Agent Team" subtitle={project?.name || ""} /><OperationsPanel project={project!} brief={brief} /></div></ProjectRequired>} />
-          <Route path="reviews" element={<ReviewPage project={project} brief={brief} />} />
+          <Route path="team" element={<ProjectRequired project={project}>{project ? <AgentRuntimePage project={project} brief={brief} view="team" /> : null}</ProjectRequired>} />
+          <Route path="reviews" element={<ProjectRequired project={project}>{project ? <AgentRuntimePage project={project} brief={brief} view="reviews" /> : null}</ProjectRequired>} />
           <Route path="sources" element={<SourcesPage project={project} brief={brief} />} />
           <Route path="connections" element={<ProjectRequired project={project}>{project ? <ConnectionsPage project={project} /> : null}</ProjectRequired>} />
           <Route path="*" element={<Navigate to={routeTo("/")} replace />} />

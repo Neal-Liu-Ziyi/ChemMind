@@ -56,6 +56,16 @@ import {
   updateResearchOpportunityStatus
 } from "../services/research-service.mjs";
 import { ContractValidationError } from "../../../../packages/contracts/src/research-contracts.mjs";
+import { AgentContractValidationError } from "@auto-r/contracts/agent";
+import {
+  cancelProjectAgentRun,
+  createProjectAgentRun,
+  decideAgentApproval,
+  getAgentRunDetail,
+  getAgentRuntimeRegistry,
+  getProjectAgentRuns,
+  planProjectAgentRun
+} from "../services/agent-runtime-service.mjs";
 import {
   MAX_PDF_SIZE,
   archiveProjectLiteratureDocument,
@@ -130,6 +140,73 @@ export async function handleApiRequest(req, res, url) {
 
     if (req.method === "GET" && pathname === "/api/system/status") {
       return json(res, 200, await getSystemStatus());
+    }
+
+    if (req.method === "GET" && pathname === "/api/agent/registry") {
+      return json(res, 200, await getAgentRuntimeRegistry());
+    }
+
+    const projectAgentRunsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/agent-runs$/);
+    if (req.method === "GET" && projectAgentRunsMatch) {
+      return json(
+        res,
+        200,
+        await getProjectAgentRuns(decodeURIComponent(projectAgentRunsMatch[1]))
+      );
+    }
+    if (req.method === "POST" && projectAgentRunsMatch) {
+      return json(
+        res,
+        201,
+        await createProjectAgentRun(
+          decodeURIComponent(projectAgentRunsMatch[1]),
+          await readBody(req)
+        )
+      );
+    }
+
+    const agentRunPlanMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/plan$/);
+    if (req.method === "POST" && agentRunPlanMatch) {
+      return json(
+        res,
+        200,
+        await planProjectAgentRun(decodeURIComponent(agentRunPlanMatch[1]))
+      );
+    }
+
+    const agentRunCancelMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/cancel$/);
+    if (req.method === "POST" && agentRunCancelMatch) {
+      return json(
+        res,
+        200,
+        await cancelProjectAgentRun(
+          decodeURIComponent(agentRunCancelMatch[1]),
+          await readBody(req)
+        )
+      );
+    }
+
+    const agentRunMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)$/);
+    if (req.method === "GET" && agentRunMatch) {
+      return json(
+        res,
+        200,
+        await getAgentRunDetail(decodeURIComponent(agentRunMatch[1]))
+      );
+    }
+
+    const approvalDecisionMatch = pathname.match(
+      /^\/api\/approval-requests\/([^/]+)\/decision$/
+    );
+    if (req.method === "POST" && approvalDecisionMatch) {
+      return json(
+        res,
+        200,
+        await decideAgentApproval(
+          decodeURIComponent(approvalDecisionMatch[1]),
+          await readBody(req)
+        )
+      );
     }
 
     if (req.method === "POST" && pathname === "/api/system/storage/open") {
@@ -882,6 +959,7 @@ export async function handleApiRequest(req, res, url) {
     return json(res, 404, { error: "API endpoint not found" });
   } catch (error) {
     const status = error instanceof ContractValidationError
+      || error instanceof AgentContractValidationError
       ? 422
       : [
           "EVIDENCE_REFERENCED",
@@ -889,7 +967,9 @@ export async function handleApiRequest(req, res, url) {
           "OPPORTUNITY_REFERENCED",
           "MODELING_DATASET_EMPTY",
           "BASELINE_ML_NOT_READY",
-          "EXPERIMENT_RESULT_CONFLICT"
+          "EXPERIMENT_RESULT_CONFLICT",
+          "AGENT_RUN_CONFLICT",
+          "ILLEGAL_WORKFLOW_TRANSITION"
         ].includes(error.code)
         ? 409
       : error.code === "LITERATURE_SOURCE_MISSING"
@@ -907,7 +987,10 @@ export async function handleApiRequest(req, res, url) {
           "Modeling dataset snapshot not found",
           "Baseline model run not found",
           "Literature document not found",
-          "Literature page not found"
+          "Literature page not found",
+          "Agent Run not found",
+          "Approval Request not found",
+          "Approved Research Brief version not found"
         ].includes(error.message)
         ? 404
         : error.message === "Request body is too large"

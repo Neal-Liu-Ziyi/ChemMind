@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Shared API and research-state contracts",
   "exports": {
-    ".": "./src/research-contracts.mjs"
+    ".": "./src/research-contracts.mjs",
+    "./agent": "./src/agent-contracts.mjs"
   }
 }

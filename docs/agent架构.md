@@ -1,10 +1,12 @@
 # Auto R V2 Agent 架构
 
-**文档状态：** V2 架构设计
+**文档状态：** V2 架构设计；V2.0–V2.3 foundation 已开始实现
 
-**最后更新：** 2026-08-26
+**最后更新：** 2026-08-27
 
 **适用范围：** Agent Definition/Prompt Governance、Harness Runtime、Workflow Protocol、Session、Sandbox、Resource Security、Agent 角色和协作、Active Tool/Skill Discovery、Memory、Program Experience、RAG/Graph RAG/Agentic RAG、Context Engineering/Playbook/Management/Folding/Compression、Candidate Verification/Revision/Regeneration、Failure Attribution、Verified Completion、Entropy、Human Intervention、Runtime Operations、Episode Evaluation、权限、安全和恢复。
+
+**当前实现边界：** 已实现四个短版 Role Contract、Prompt 基础 lint/hash、`reaction-optimization-v1` Workflow Registry、精确 approved Brief 绑定、PostgreSQL Run/Step/Requirement/Artifact Version/Approval/Session/Transition、Harness-only deterministic planning，以及 researcher approval/rejection/cancellation。尚未连接 ModelAdapter generation、SandboxProvider、Tool Proxy、Capability Token、Context Compiler、RAG、Verifier execution、retry/recovery 或科研记录发布；当前 Plan 明确记录 `modelExecutionStarted=false` 和 `scientificRecordWritten=false`。
 
 ## 1. 架构目标
 

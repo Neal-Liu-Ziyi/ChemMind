@@ -8,7 +8,9 @@
     "start": "node src/server.mjs"
   },
   "dependencies": {
+    "@auto-r/agent": "*",
     "@auto-r/chemistry": "*",
+    "@auto-r/contracts": "*",
     "@auto-r/modeling": "*",
     "pdfjs-dist": "^6.2.108",
     "pg": "^8.23.0"

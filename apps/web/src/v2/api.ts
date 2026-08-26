@@ -1,5 +1,9 @@
 import type {
   ApiErrorBody,
+  AgentRegistry,
+  AgentRun,
+  AgentRunDetail,
+  AgentRunPayload,
   ConnectionsResponse,
   DeletionResult,
   KnowledgeReturnPayload,
@@ -91,6 +95,33 @@ export const api = {
       { method: "POST", body: JSON.stringify(payload) }
     ),
   systemStatus: () => request<SystemStatus>("/api/system/status"),
+  agentRegistry: () => request<AgentRegistry>("/api/agent/registry"),
+  agentRuns: (projectId: string) => request<{ runs: AgentRun[] }>(
+    `/api/projects/${encodeURIComponent(projectId)}/agent-runs`
+  ),
+  createAgentRun: (projectId: string, payload: AgentRunPayload) => request<AgentRunDetail>(
+    `/api/projects/${encodeURIComponent(projectId)}/agent-runs`,
+    { method: "POST", body: JSON.stringify(payload) }
+  ),
+  agentRun: (runId: string) => request<AgentRunDetail>(
+    `/api/agent-runs/${encodeURIComponent(runId)}`
+  ),
+  planAgentRun: (runId: string) => request<AgentRunDetail>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/plan`,
+    { method: "POST" }
+  ),
+  cancelAgentRun: (runId: string, reason: string) => request<AgentRunDetail>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/cancel`,
+    { method: "POST", body: JSON.stringify({ reason, researcherConfirmed: true }) }
+  ),
+  decideApproval: (
+    approvalRequestId: string,
+    decision: "approved" | "rejected",
+    reason: string
+  ) => request<AgentRunDetail>(
+    `/api/approval-requests/${encodeURIComponent(approvalRequestId)}/decision`,
+    { method: "POST", body: JSON.stringify({ decision, reason, researcherConfirmed: true }) }
+  ),
   researchBrief: (projectId: string) => request<ResearchBriefResponse>(
     `/api/projects/${encodeURIComponent(projectId)}/research-brief`
   ),
