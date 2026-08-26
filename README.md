@@ -46,7 +46,7 @@ Open `Settings` at the bottom of the left sidebar to choose `Standard`, `Comfort
 
 ## V2 React Command Center
 
-The V2 surface is being introduced incrementally at `/v2/`; the V1 workspaces remain available at `/` during migration. V2 now provides independent Command Center, Programs, Projects, Conversation, Research Brief, Agent Team, Review Queue, Sources, and Connections routes. Programs and Projects support Active/Archived filters, creation, archive, restore, protected-record boundaries and guarded exact-name deletion in V2. Connections remains a verified handoff to its complete V1 workspace until relationship, inheritance and knowledge-return parity is implemented.
+The V2 surface is being introduced incrementally at `/v2/`; the V1 workspaces remain available at `/` during migration. V2 now provides independent Command Center, Programs, Projects, Conversation, Research Brief, Agent Team, Review Queue, Sources, and Connections routes. Programs and Projects support Active/Archived filters, creation, archive, restore, protected-record boundaries and guarded exact-name deletion in V2. Connections is native in V2 and preserves relationship history, selected Evidence, fixed Hypothesis versions and Reactions by reference, end reasons, and researcher-confirmed Program/Landscape/Opportunity knowledge returns.
 
 Research Brief versions record scope, exclusions, success criteria, resource limits, safety boundaries, approved sources, requested outputs, an information cutoff, status, and change reason. Approval requires explicit researcher confirmation. The configured Model Provider is reported separately from the Agent Harness: a provider may be ready while Agent execution remains unavailable.
 
@@ -120,9 +120,9 @@ Evidence choices use page, summary, and a short Evidence identifier, for example
 
 Projects whose Evidence grounds a Program Landscape claim cannot be permanently deleted, and Projects created from an Opportunity retain their origin provenance. Archive remains available as the safe lifecycle action.
 
-## Project Connections V1
+## Project Connections
 
-Open `Connections` inside an active private Project to preserve continuity across related work in the same Chemistry Program.
+Open `Connections` in V1 or V2 inside an active private Project to preserve continuity across related work in the same Chemistry Program.
 
 - Relationships can be parent, child, follow-up, or parallel. Only active private Projects in the same Program can be connected.
 - A researcher may select Evidence, a fixed Hypothesis version, or a Reaction record from the related Project. The target Project stores an immutable reference and rationale; the source record is not copied or rewritten.

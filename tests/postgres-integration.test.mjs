@@ -939,6 +939,82 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     researchBriefInput
   );
   assert.equal(publicBriefRoute.statusCode, 400);
+  const connectionRouteProject = await repository.createProject({
+    programId: created.project.programId,
+    name: "Connections route verification",
+    objective: "Verify V2 Connections HTTP routes preserve provenance.",
+    constraints: ["Use isolated test records"],
+    successCriteria: ["Create, end, and return routes succeed"],
+    budgetNotes: "Test database only",
+    safetyConstraints: ["No wet-lab execution"],
+    stopConditions: ["Connections routes are verified"]
+  });
+  const connectionCreatedRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/projects/${connectionRouteProject.project.id}/connections`,
+    {
+      relatedProjectId: routeProject.project.id,
+      relationshipType: "parallel",
+      inheritedRecords: [],
+      inheritanceRationale: ""
+    }
+  );
+  assert.equal(connectionCreatedRoute.statusCode, 201);
+  assert.equal(connectionCreatedRoute.body.metrics.activeRelations, 1);
+  assert.equal(connectionCreatedRoute.body.relations[0].relationshipType, "parallel");
+  const connectionReadRoute = await callApiRoute(
+    handleApiRequest,
+    "GET",
+    `/api/projects/${connectionRouteProject.project.id}/connections`
+  );
+  assert.equal(connectionReadRoute.statusCode, 200);
+  assert.equal(connectionReadRoute.body.relations.length, 1);
+  const connectionEndedRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/projects/${connectionRouteProject.project.id}/connections/${connectionCreatedRoute.body.relations[0].id}/end`,
+    { reason: "The V2 route verification is complete." }
+  );
+  assert.equal(connectionEndedRoute.statusCode, 200);
+  assert.equal(connectionEndedRoute.body.metrics.activeRelations, 0);
+  assert.equal(connectionEndedRoute.body.relations[0].endReason, "The V2 route verification is complete.");
+  const connectionResultState = await repository.appendEvidence(
+    connectionRouteProject.project.id,
+    {
+      type: "success",
+      title: "Connections route observed result",
+      summary: "An observed test result is available for Program return.",
+      sourceType: "experiment",
+      sourceTitle: "Connections integration test",
+      sourceLocator: "test:connections-route",
+      evidenceBasis: "observed",
+      provenance: { test: true },
+      confidence: 0.9,
+      observedAt: "2026-08-25T01:00:00.000Z",
+      availableToSystemAt: "2026-08-25T01:01:00.000Z"
+    }
+  );
+  const connectionResultEvidence = connectionResultState.evidence.find(
+    (item) => item.title === "Connections route observed result"
+  );
+  const knowledgeReturnRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/projects/${connectionRouteProject.project.id}/knowledge-returns`,
+    {
+      evidenceId: connectionResultEvidence.id,
+      targetType: "program",
+      targetId: null,
+      action: "none",
+      title: "Connections route result returned",
+      summary: "The researcher-approved route result was returned without a status change.",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(knowledgeReturnRoute.statusCode, 201);
+  assert.equal(knowledgeReturnRoute.body.knowledgeReturns.length, 1);
+  assert.equal(knowledgeReturnRoute.body.knowledgeReturns[0].evidenceId, connectionResultEvidence.id);
   const feedbackProject = await repository.createProject({
     programId: created.project.programId,
     name: "Experiment feedback verification",

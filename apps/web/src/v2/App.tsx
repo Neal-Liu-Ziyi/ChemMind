@@ -37,6 +37,7 @@ import type {
   ResearchMode
 } from "./types";
 import { ManagementPage } from "./ManagementPage";
+import { ConnectionsPage } from "./ConnectionsPage";
 
 const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
 
@@ -616,17 +617,6 @@ function SourcesPage({ project, brief }: { project?: Project; brief?: ResearchBr
   );
 }
 
-function ConnectionsPage({ project }: { project?: Project }) {
-  return (
-    <ProjectRequired project={project}>
-      <div className="route-page">
-        <RouteHeading kicker="Cross-project continuity" title="Connections" subtitle={project?.name || ""} />
-        <section className="workspace-section migration-panel"><Network size={24} /><div><strong>V1 workspace active</strong><p>Relationships, inherited records and Program knowledge returns remain in the verified V1 workspace.</p></div><a className="button button-primary" href="/#connections">Open Connections <ExternalLink size={15} /></a></section>
-      </div>
-    </ProjectRequired>
-  );
-}
-
 export function App() {
   const [searchParams, setSearchParams] = useSearchParams();
   const programsQuery = useQuery({ queryKey: ["programs"], queryFn: api.programs });
@@ -674,12 +664,12 @@ export function App() {
     { path: "/", label: "Command Center", icon: Database, end: true },
     { path: "/programs", label: "Programs", icon: Layers3 },
     { path: "/projects", label: "Projects", icon: FolderKanban },
+    { path: "/connections", label: "Connections", icon: Network, nested: true },
     { path: "/conversation", label: "Conversation", icon: MessageSquareText },
     { path: "/brief", label: "Research Brief", icon: FileCheck2 },
     { path: "/team", label: "Agent Team", icon: UsersRound },
     { path: "/reviews", label: "Review Queue", icon: ShieldCheck },
-    { path: "/sources", label: "Sources", icon: Search },
-    { path: "/connections", label: "Connections", icon: Network }
+    { path: "/sources", label: "Sources", icon: Search }
   ];
 
   if (programsQuery.isLoading || projectsQuery.isLoading) return <main className="initial-loading"><span className="spinner" /> Loading Auto R</main>;
@@ -697,7 +687,7 @@ export function App() {
       </header>
 
       <aside className="sidebar" aria-label="V2 navigation">
-        <nav>{navigation.map(({ path, label, icon: Icon, end }) => <NavLink key={path} to={routeTo(path)} end={end} title={label}><Icon size={18} /><span>{label}</span></NavLink>)}</nav>
+        <nav>{navigation.map(({ path, label, icon: Icon, end, nested }) => <NavLink key={path} to={routeTo(path)} end={end} title={label} className={({ isActive }) => `${isActive ? "active" : ""}${nested ? " is-subnav" : ""}`.trim()}><Icon size={18} /><span>{label}</span></NavLink>)}</nav>
         <div className="sidebar-state"><span className="status-dot" /><div><strong>Agent offline</strong><small>Harness not connected</small></div></div>
       </aside>
 
@@ -711,7 +701,7 @@ export function App() {
           <Route path="team" element={<ProjectRequired project={project}><div className="route-page"><RouteHeading kicker="Workflow control" title="Agent Team" subtitle={project?.name || ""} /><OperationsPanel project={project!} brief={brief} /></div></ProjectRequired>} />
           <Route path="reviews" element={<ReviewPage project={project} brief={brief} />} />
           <Route path="sources" element={<SourcesPage project={project} brief={brief} />} />
-          <Route path="connections" element={<ConnectionsPage project={project} />} />
+          <Route path="connections" element={<ProjectRequired project={project}>{project ? <ConnectionsPage project={project} /> : null}</ProjectRequired>} />
           <Route path="*" element={<Navigate to={routeTo("/")} replace />} />
         </Routes>
       </main>

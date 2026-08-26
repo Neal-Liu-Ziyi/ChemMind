@@ -1,10 +1,13 @@
 import type {
   ApiErrorBody,
+  ConnectionsResponse,
   DeletionResult,
+  KnowledgeReturnPayload,
   Program,
   ProgramPayload,
   Project,
   ProjectPayload,
+  ProjectRelationPayload,
   ResearchBriefPayload,
   ResearchBriefResponse,
   SystemStatus
@@ -69,6 +72,24 @@ export const api = {
     `/api/projects/${encodeURIComponent(projectId)}`,
     { method: "DELETE", body: JSON.stringify({ confirmationName }) }
   ),
+  connections: (projectId: string) => request<ConnectionsResponse>(
+    `/api/projects/${encodeURIComponent(projectId)}/connections`
+  ),
+  createConnection: (projectId: string, payload: ProjectRelationPayload) =>
+    request<ConnectionsResponse>(`/api/projects/${encodeURIComponent(projectId)}/connections`, {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
+  endConnection: (projectId: string, relationId: string, reason: string) =>
+    request<ConnectionsResponse>(
+      `/api/projects/${encodeURIComponent(projectId)}/connections/${encodeURIComponent(relationId)}/end`,
+      { method: "POST", body: JSON.stringify({ reason }) }
+    ),
+  returnKnowledge: (projectId: string, payload: KnowledgeReturnPayload) =>
+    request<ConnectionsResponse>(
+      `/api/projects/${encodeURIComponent(projectId)}/knowledge-returns`,
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
   systemStatus: () => request<SystemStatus>("/api/system/status"),
   researchBrief: (projectId: string) => request<ResearchBriefResponse>(
     `/api/projects/${encodeURIComponent(projectId)}/research-brief`
