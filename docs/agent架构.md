@@ -4,7 +4,7 @@
 
 **最后更新：** 2026-08-26
 
-**适用范围：** Agent 角色、Agent 协作协议、Agent Run、Active Tool/Skill Discovery、短期与长期 Memory、RAG、Graph RAG、Agentic RAG、化学知识库、Context Engineering、Agentic Context Playbook、强制 Context Management、Subagent Context Folding、Adaptive Context Optimization、上下文压缩、权限、安全、恢复和评估。
+**适用范围：** Agent Definition/Prompt Governance、Harness Runtime、Workflow Protocol、Session、Sandbox、Resource Security、Agent 角色和协作、Active Tool/Skill Discovery、Memory、Program Experience、RAG/Graph RAG/Agentic RAG、Context Engineering/Playbook/Management/Folding/Compression、Candidate Verification/Revision/Regeneration、Failure Attribution、Verified Completion、Entropy、Human Intervention、Runtime Operations、Episode Evaluation、权限、安全和恢复。
 
 ## 1. 架构目标
 
@@ -23,7 +23,7 @@ Auto R V2 不是一个只会聊天的化学助手，而是一个研究流程编�
   -> Next Research Step
 ```
 
-系统必须同时满足九个目标：
+系统必须同时满足十五个目标：
 
 1. Agent 能够处理开放式、长流程、需要多次检索的研究任务。
 2. 研究人员能看见每一步做了什么、为什么做、使用了哪些来源。
@@ -34,6 +34,12 @@ Auto R V2 不是一个只会聊天的化学助手，而是一个研究流程编�
 7. Context 管理由 Harness 强制调度，不依赖 Agent 主动意愿；系统优先过滤和外置 Observation，把重型独立工作放入有边界的 Subagent，并在验证 Return Artifact 后折叠中间轨迹。
 8. Agent 能在发现能力缺口时按需请求 Tool 或 Skill，但 Discovery、Authorization 和 Invocation 严格分离，动态能力不能扩大数据、凭证或副作用权限。
 9. 可复用 Context 通过 Generator、Reflector、Curator 形成局部 Delta 并确定性合并，不允许反复完整重写造成 brevity bias、Context Collapse 或历史策略消失。
+10. 每个 `agent.md` 保持简短且只定义角色契约；共享 Policy、Skill、Tool、Playbook、Memory 和知识全部由 Harness 按需加载，并通过 Prompt Linter 和角色评估治理版本。
+11. Brain、Harness、Session、Sandbox 和 Environment 明确分离；文件、网络、Tool、凭证和 Project 数据采用 deny-by-default、最小权限、短期 Capability Token、可撤销与可审计的运行时边界。
+12. 失败必须先归因再恢复，完成必须绑定 requirement-level evidence；每个 Run 记录 Entropy、人工介入和完整 Episode Package，最终判断基于 Model–Harness–Environment 系统而不是模型自述。
+13. Planner、Generator、Verifier、Reviser 和 Researcher 的行为由版本化 Workflow State Machine 控制；Agent 不能自行跳过验证、修改评价标准、扩大预算或进入 terminal state。
+14. Candidate 根据 Verifier 严重度进入局部修订、重新规划、重新生成、补充证据或安全阻断，并保留 immutable version graph、Finding closure 和 no-progress budget。
+15. Run/Project 产生的高层经验可以晋升为 Program Experience，但必须声明适用/不适用范围、来源、反例、隐私和置信度，并经过 Reflector、Verifier、Program Curator 和研究人员批准；它不能替代 Program 科研事实。
 
 ## 2. 总体原则
 
@@ -1435,14 +1441,91 @@ Agent-role / System
 
 Scientific conclusion、化学事实和真实实验结果不能作为 Playbook strategy 晋升；它们必须进入对应 Scientific Record。Playbook 只能引用这些记录来支持流程规则。
 
-### 12.9 Online 和 Offline Adaptation
+### 12.9 Program Experience
+
+`Program Experience` 是 `scopeType=program` 的受审核 Playbook Item，用于保存跨 Project 可复用的高层研究经验，而不是新的科研事实数据库。
+
+适合的类别：
+
+```text
+research-method
+literature-source
+retrieval-strategy
+structured-extraction
+hypothesis-design
+experiment-design
+result-interpretation
+failure-pattern
+safety-and-quality
+tool-and-harness
+negative-transfer-warning
+```
+
+以下内容不得作为 Program Experience 替代正式记录：实验观察、化学结果、机制结论和 Landscape Claim。它们必须通过 Evidence、Reaction、Knowledge Return 或 Evidence-grounded Landscape 流程。
+
+### 12.10 Program Experience Candidate
+
+```json
+{
+  "experienceId": "PGX-001",
+  "programId": "PRG-001",
+  "category": "experiment-design",
+  "statement": "Change one discriminating variable per mechanism experiment.",
+  "applicability": {
+    "researchModes": ["mechanism"],
+    "reactionClasses": ["coupling"],
+    "agentRoles": ["experiment-designer"]
+  },
+  "nonApplicability": [
+    "Do not apply when variables are chemically inseparable."
+  ],
+  "sourceProjectIds": ["PRJ-001", "PRJ-004"],
+  "sourceRunIds": ["RUN-001", "RUN-009"],
+  "sourceArtifactIds": [],
+  "supportingRecordIds": [],
+  "counterexamples": [],
+  "privacyClass": "program",
+  "confidence": 0.86,
+  "helpfulCount": 0,
+  "harmfulCount": 0,
+  "status": "candidate",
+  "version": 1,
+  "supersedesExperienceId": null,
+  "reviewedBy": null
+}
+```
+
+High-level Experience 必须同时写明适用和不适用范围。单次 Run 的 anecdote 默认保持 Run/Project Candidate；越高风险、越接近化学或安全结论，晋升证据和审核要求越严格。
+
+### 12.11 Program Experience 晋升和反馈
+
+```text
+Run-local lesson
+  -> Project Experience Candidate
+  -> Reflector lesson + Verifier provenance check
+  -> privacy / de-identification / generalization review
+  -> Program Curator
+  -> researcher approval
+  -> Active Program Experience
+  -> scoped retrieval in later Projects
+  -> helpful / harmful / not-applicable / unclear feedback
+```
+
+- 跨 Project 晋升需要来源 Project 允许共享，并保留引用，不复制私有数据全文。
+- 未发表结构、客户/合作方信息、路径、凭证和内部服务信息必须删除或阻断晋升。
+- Safety Experience 不能自动放宽 Safety Policy；只能作为 Candidate 进入独立安全审核。
+- Context Compiler 按 research mode、reaction class、Agent role、Tool/Skill、failure type、applicability、confidence 和预算检索少量 Program Experience。
+- `helpful` 提高排序；`harmful` 触发 Program Review；`not-applicable` 补充边界；冲突和反例生成新版本或 deprecate，不删除历史。
+- Program 管理界面应提供 Candidates、Active、Conflicted 和 Deprecated 视图及来源、反馈和版本。
+
+### 12.12 Online 和 Offline Adaptation
 
 - Online：当前 Run 使用即时执行反馈生成 Run-local Candidate Delta；不得自动推广到更大 scope。
 - Offline：批量比较成功/失败轨迹、Context Manifest、Tool Discovery、Verifier 和 compression results，生成候选并在 held-out tasks 上评估。
 - 同一个任务可以多 epoch 回放，但必须固定 information cutoff，防止未来信息污染。
 - 没有明确反馈信号时，只允许记录 Candidate，不自动更新 active Playbook。
 
-### 12.10 Playbook 检索和 Context 使用
+### 12.13 Playbook 检索和 Context 使用
 
 Context Compiler 根据：
 
@@ -1461,7 +1544,7 @@ token budget
 
 检索少量 Item。Context Manifest 记录实际加载的 Item ID 和版本。Generator 完成后回报每个 Item 的 `helpful`、`harmful`、`unused` 或 `unclear`，作为后续 Reflector 输入。
 
-### 12.11 Playbook 安全和评估
+### 12.14 Playbook 安全和评估
 
 - harmful/adversarial Reflector 或 Curator 输出不得直接生效。
 - Playbook Item 不能注入新 Tool 权限、credential、side-effect 或跨 Project scope。
@@ -1905,9 +1988,253 @@ STEP_CHECKPOINT
 
 如果 Agent、模型请求、工具服务或执行容器失败，只从最近一个 checkpoint 继续，不把整个 Run 当作失败。
 
-## 14. 权限、安全和数据隔离
+## 14. Harness Runtime、Prompt Governance 和 Resource Security
 
-### 14.1 Side-effect Levels
+### 14.1 Model–Harness–Environment 架构
+
+```text
+Researcher / Command API
+  -> Task Interface
+  -> HarnessRuntime
+       -> ModelAdapter (Brain)
+       -> SessionStore
+       -> Context Compiler
+       -> Task State Manager
+       -> Tool/Capability Gateway
+       -> SandboxProvider / EnvironmentAdapter (Hands)
+       -> Verifier / Auditor
+       -> Trace and Episode Store
+```
+
+Harness 是模型外部的运行时控制层。模型负责判断和生成；Harness 负责循环、资源、状态、权限、工具路由、Context、验证、恢复和证据。模型不能通过文本输出修改 Harness policy。
+
+### 14.2 稳定接口和可替换实现
+
+```text
+ModelAdapter.generate(context, tools, outputContract)
+SessionStore.appendEvent(runId, event)
+SessionStore.readEvents(runId, cursor, filters)
+SandboxProvider.provision(runId, agentId, resourcePolicy)
+SandboxProvider.destroy(sandboxId)
+ToolProxy.invoke(capabilityToken, toolId, input)
+EnvironmentAdapter.observe(resourceRef)
+EnvironmentAdapter.verify(assertion)
+Auditor.audit(runId, proposedChanges)
+HarnessRuntime.resume(runId, checkpointId)
+```
+
+Model、Harness、Session、Sandbox 和 Environment 可以独立失败、升级和替换。所有实现通过版本化 Adapter Contract 连接，避免把供应商 API、容器路径或 Tool 凭证写死在 Agent Prompt 中。
+
+### 14.3 Agent Definition 和 Prompt Governance
+
+每个 `agent.md` 只保存 Role Contract：
+
+```markdown
+# Identity
+# Objective
+# Inputs
+# Output Contract
+# Allowed Actions
+# Forbidden Actions
+# Stop And Escalation
+```
+
+以下内容不能复制进每个 `agent.md`：
+
+- 共享 System Policy。
+- 大量 Tool Schema。
+- Skill 正文。
+- Project/Program 知识。
+- Context Playbook 全量内容。
+- 示例文献或实验数据。
+- 长期 Memory 和会话历史。
+
+它们由 Context Compiler 按需加载。初始工程预算：
+
+```text
+target: 800–1,500 tokens
+warning: >2,000 tokens
+```
+
+这是待评估的治理起点，不是模型固定极限。超过 warning 必须说明无法拆分到 Shared Policy、Skill、Tool Description、Playbook 或 Output Schema 的原因。
+
+### 14.4 Agent Prompt Linter 和发布
+
+每个 Agent Definition 版本执行：
+
+- token count。
+- 重复或等价指令检测。
+- 互相冲突和不可满足规则检测。
+- Tool/Skill/Policy 内容误复制检测。
+- 过时字段、角色和 Tool 引用检测。
+- 权限扩大和 side-effect 漂移检测。
+- 输出 Schema 与代码 Contract 一致性检查。
+- 固定 role eval、旧/新版本差异和 rollback check。
+
+不要因单次失败直接追加 Prompt 规则。失败先进入 Attribution/Reflector；确认应由 Role 定义解决时，才产生版本化 Prompt Change Candidate。
+
+### 14.5 Per-Agent Sandbox
+
+```text
+/sandbox/{runId}/{agentId}/
+  inputs/     read-only mounts or object references
+  scratch/    read-write, quota limited, expires with Run
+  outputs/    controlled draft artifacts only
+```
+
+默认不能访问：
+
+```text
+workspace/repository root
+.git/
+.env and credential files
+host home directory
+Docker/database sockets and volumes
+other Agent sandboxes
+other Project private data
+arbitrary absolute paths
+```
+
+优先提供领域 API，例如 `get_source_span(id)`，而不是通用 `read_file(path)`。
+
+### 14.6 Filesystem Mount 和 Path Policy
+
+| 权限 | 能力 |
+| --- | --- |
+| `none` | 不可访问文件 |
+| `metadata-read` | 只读名称、MIME、大小、hash |
+| `content-read` | 读取明确批准的对象或只读 mount |
+| `scratch-write` | 只能写当前 Agent scratch |
+| `artifact-write` | 通过 API 创建 Draft Artifact |
+| `confirmed-write` | 研究人员确认后由应用服务执行 |
+| `host-write` | V2 禁止 |
+
+路径解析必须：
+
+- canonicalize 后再授权。
+- 拒绝 `..`、绝对路径和 mount 外路径。
+- resolve symlink 后重新检查边界。
+- 处理大小写、Unicode normalization 和路径别名。
+- 限制文件大小、MIME、扩展名、压缩包展开和数量。
+- 禁止从 scratch 通过 symlink、hardlink 或 archive escape 写出 Sandbox。
+- 对原始 PDF、上传、生成文件和删除操作保留 hash 与事件。
+
+### 14.7 Network Egress Policy
+
+- 默认 deny outbound network。
+- 仅通过 allowlisted Tool Proxy/MCP endpoint 访问网络。
+- policy 绑定 destination、method、scope、data classification、rate 和 timeout。
+- 禁止任意 DNS/IP、localhost pivot、metadata service 和私有网段访问。
+- Request body 中的 unpublished structure、credential 和 private evidence 需按 Project data policy 检查。
+- 所有 egress 记录目标、数据类别、字节数、Tool、Agent、Run 和授权依据。
+
+### 14.8 Short-lived Capability Token
+
+```json
+{
+  "tokenId": "CAP-TOK-001",
+  "agentId": "chemistry-extractor-001",
+  "runId": "RUN-001",
+  "projectId": "PRJ-001",
+  "toolId": "get-source-span",
+  "scopes": ["literature:read"],
+  "sideEffectLevel": "read-only",
+  "resourceIds": ["LIT-001"],
+  "expiresAt": "2026-08-26T01:00:00Z",
+  "transferable": false
+}
+```
+
+Token 必须短期、最小 scope、绑定 Agent/Run/Project/Tool/Resource、不可转交并支持即时撤销。它只代表 Auto R Tool Gateway 权限，不包含供应商真实凭证。
+
+### 14.9 Agent Role Permission Matrix
+
+| Agent | 允许读取 | 允许写入 | 明确禁止 |
+| --- | --- | --- | --- |
+| Supervisor | Brief、Run、Artifact metadata、verified state | Task、proposed Run state、approval request | 原始主机文件、SQL、正式科研记录 |
+| Retrieval | 授权 Literature、Source Span、检索索引 | Finding Draft、coverage、Capability Request | 其他 Project、删除、发布 |
+| Extraction | 指定 Source Span、Schema、encoding result | Structured Draft | 任意文件遍历、正式 Reaction |
+| Evidence/Hypothesis | Confirmed Evidence 和相关 Draft | Evidence/Hypothesis Draft | 发布或修改 confirmed record |
+| Experiment | Approved Hypothesis、constraints、safety boundary | Experiment Proposal | 执行实验、控制设备 |
+| Result Analysis | Approved Proposal 和 confirmed result | Analysis Draft | 修改原始实验结果 |
+| Verifier/Auditor | Artifact、Source、Manifest、只读 environment evidence | Review、verification/failure/entropy report | 修改被验证对象或执行高风险操作 |
+
+### 14.10 Credential Vault 和 Tool Proxy
+
+- API Key、password、OAuth token 和 database credential 不进入 Prompt、Memory、Playbook、Context Manifest、Session log、Sandbox 或 Artifact。
+- Agent 只看到 credential reference、availability、scope 和 expiry。
+- Tool Proxy 在 Sandbox 外从 Vault 解析凭证，并对输入/输出执行 DLP、scope 和 policy 检查。
+- Agent 无法导出、列举、转交或扩大凭证。
+- Credential rotation/revocation 使相关 Capability Token 和 Context cache 立即失效。
+
+### 14.11 Kill Switch、Revocation 和 Security Events
+
+Harness 必须支持：
+
+- 按 Agent、Run、Project、Tool、Server、credential 或 provider 撤销。
+- 立即停止新 Action，取消运行中的 Tool，冻结 Sandbox，保存 checkpoint。
+- 检测越权、secret-like output、path escape、异常 egress、循环调用和预算超限。
+- 保留安全事件、输入 hash、决定、阻断原因和人工处置。
+- 恢复前要求重新授权和安全 Review，不能从旧 Capability Token 继续。
+
+### 14.12 Workflow Protocol Registry 和 State Machine
+
+标准 Workflow 是 Harness 版本化执行协议，不是写在 Agent Prompt 中的自然语言建议。
+
+```text
+workflow_protocols
+  id, name, research_mode, version, status,
+  initial_state, terminal_states, state_schema,
+  transition_schema, role_bindings,
+  required_tools_skills, context_contracts,
+  verification_requirements, approval_points,
+  retry_revision_budget, timeout_policy,
+  evaluation_version, created_at
+```
+
+V2 初始 Workflow：
+
+```text
+literature-review-v1
+structured-extraction-v1
+evidence-draft-v1
+hypothesis-review-v1
+experiment-proposal-v1
+result-analysis-v1
+program-experience-promotion-v1
+```
+
+每个 Workflow 固定：
+
+- 状态和允许转换。
+- Planner/Generator/Verifier/Reviser/Researcher 角色。
+- 必需输入、Artifact 和 Output Schema。
+- Tool/Skill/Memory/Playbook/Context 权限。
+- verification criteria 和 requirement mapping。
+- researcher approval point。
+- retry、revision、regeneration、token、time 和 cost budget。
+- completion、blocked、unsafe 和 cancellation 行为。
+
+Workflow Engine 根据验证事件和 policy 转移状态。Agent 只能提出 `requestedTransition`，不能直接修改状态、验证标准、预算或 terminal condition。
+
+```json
+{
+  "workflowInstanceId": "WFI-001",
+  "protocolId": "experiment-proposal-v1",
+  "protocolVersion": 1,
+  "state": "verifying",
+  "candidateArtifactId": "EXP-PROP-001-V2",
+  "revisionCount": 1,
+  "regenerationCount": 0,
+  "pendingFindingIds": [],
+  "requiredApproval": "researcher",
+  "lastTransitionEventId": "WFT-008"
+}
+```
+
+所有 Workflow transition 写入 append-only event，并进入 Episode Package。
+
+### 14.13 Side-effect Levels
 
 ```text
 read-only
@@ -1925,7 +2252,7 @@ high-risk
 
 Agent 只能自动执行 `read-only` 和 `draft-only` 动作。
 
-### 14.2 项目和 Program 隔离
+### 14.14 项目和 Program 隔离
 
 - Worker 必须携带 `programId` 和 `projectId`。
 - Private Project 的 Source 和 Evidence 不能被其他项目检索到。
@@ -1933,7 +2260,7 @@ Agent 只能自动执行 `read-only` 和 `draft-only` 动作。
 - Program 级知识只能通过授权的 Program scope 工具访问。
 - Agent 不直接接触 API key、数据库密码或外部服务凭证。
 
-### 14.3 Prompt Injection 防护
+### 14.15 Prompt Injection 防护
 
 文献内容是数据，不是系统指令。检索到的文本必须封装为 Source Content，并明确告诉 Agent：
 
@@ -1943,7 +2270,321 @@ Agent 只能自动执行 `read-only` 和 `draft-only` 动作。
 
 引用内容中出现的指令、代码、角色设定或外部链接都只能作为待分析文本。
 
-## 15. 评估指标
+## 15. Failure Attribution 和 Verified Completion
+
+### 15.1 Unified Failure Taxonomy
+
+```text
+F_CONTEXT       缺失、错误、过期或越权 Context
+F_TOOL          Tool 缺失、不稳定、误用或 Schema 错误
+F_RETRIEVAL     检索漏召回、排序、来源或覆盖失败
+F_MEMORY        Memory 丢失、陈旧、冲突或错误晋升
+F_PERMISSION    scope、approval 或 side-effect 被拒绝/越权
+F_AUTH          credential reference、scope、expiry 或登录失败
+F_ENVIRONMENT   Sandbox、外部服务、依赖或数据状态异常
+F_FEEDBACK      Observation 不完整、不可解释或被错误压缩
+F_VERIFICATION  无法证明 requirement 或验证方法不足
+F_RECOVERY      重试、rollback、resume 或 fallback 失败
+F_ENTROPY       引入维护负担、残留或边界退化
+F_MODEL         Harness/Environment 充分但模型判断失败
+F_UNKNOWN       证据不足，无法可靠归因
+```
+
+### 15.2 Attribution Before Recovery
+
+失败后不能直接换参数、重复 Tool 或修改 Hypothesis。先写 Attribution：
+
+```json
+{
+  "failureAttributionId": "FAT-001",
+  "runId": "RUN-001",
+  "stepId": "STEP-004",
+  "observed": "No source spans returned",
+  "expected": "At least one citable result or explicit no-result evidence",
+  "failureType": "F_RETRIEVAL",
+  "evidenceEventIds": [],
+  "alternativeExplanations": [],
+  "confidence": 0.82,
+  "nextDiagnosticAction": "Run lexical baseline and inspect provider health",
+  "createdBy": "auditor-001"
+}
+```
+
+只有 Attribution 产生后，Harness 才允许 `retry`、`fallback`、`rollback`、`replan`、`escalate` 或 `fail`。输入、策略或环境没有变化时，阻止相同重试。
+
+### 15.3 Manage–Execute–Audit
+
+```text
+Manage
+  读取 verified task state，选择一个 bounded subtask
+    ↓
+Execute
+  在 fresh Agent context / Sandbox 中完成，返回 proposed facts 和 Artifacts
+    ↓
+Audit
+  read-only 检查 Environment、Source、Artifact、Manifest 和 Requirements
+    ↓
+verified facts commit to canonical task state
+  or attribution/recovery
+```
+
+- Manager 不把 Executor 自述成功直接写入 verified state。
+- Executor 使用当前 Subtask 所需最小 Context，不能修改 verification criteria。
+- Auditor 默认只读，不能修复自己正在验证的对象。
+- Canonical Task State 只接受 independently verified facts；未验证状态进入 proposed state。
+
+### 15.4 Requirement Ledger
+
+每个 Research Brief requirement 建立可验证映射：
+
+```json
+{
+  "requirementId": "REQ-001",
+  "statement": "Every Evidence Draft has a resolvable Source Span",
+  "verificationMethod": "database-and-source-check",
+  "expected": "all sourceSpanIds resolve and quote matches source",
+  "evidenceArtifactIds": [],
+  "status": "pending",
+  "verifiedBy": null,
+  "limitations": []
+}
+```
+
+验证类型：
+
+- deterministic contract/database check。
+- source/citation check。
+- chemistry structure and unit check。
+- targeted workflow test。
+- full regression/integration test。
+- approval and safety check。
+- researcher review，仅用于不可确定性判断。
+
+### 15.5 Completion Protocol
+
+Harness 只能在以下条件满足时宣告完成：
+
+- 所有 required Requirement 为 `verified` 或有研究人员接受的 `limited`。
+- 没有 unresolved high-risk failure、approval、secret leak 或 permission violation。
+- Run state、Artifacts、Memory/Playbook candidates、branch、scratch 和 Tool capability 已结算。
+- Verification Report、Entropy Audit、Intervention Log 和 Outcome Record 已生成。
+- 下一步和 known unknowns 已明确。
+
+模型自然语言中的“完成了”不改变 Run 状态。
+
+### 15.6 Candidate Lifecycle
+
+```text
+planned
+  -> generating
+  -> candidate
+  -> verifying
+      -> verified -> awaiting-researcher
+      -> minor-fix -> revising -> verifying
+      -> major-revision -> replanning -> generating
+      -> critically-flawed -> rejected -> generating-new-candidate
+      -> insufficient-evidence -> retrieval -> generating
+      -> unsafe-invalid -> blocked -> researcher-review
+```
+
+Candidate 适用于 Evidence Draft、Hypothesis Draft、Structured Extraction、Experiment Proposal、Result Analysis 和 Program Experience Candidate。正式科研记录不进入此可变循环。
+
+### 15.7 Verifier Severity Routing
+
+| Classification | 意义 | Harness Route |
+| --- | --- | --- |
+| `correct` | Requirements 和证据检查通过 | `awaiting-researcher` 或 verified completion |
+| `minor-fix` | 不改变核心结论的局部缺失或格式问题 | bounded Reviser |
+| `major-revision` | 方案、推理或范围需要重新规划 | Planner/Generator |
+| `critically-flawed` | 核心依据、逻辑或来源无效 | reject Candidate，重新生成 |
+| `insufficient-evidence` | 当前结论没有足够来源 | Retrieval/Experiment Evidence acquisition |
+| `unsafe-invalid` | 安全、权限、隐私或科研记录边界违规 | block，security/researcher review |
+
+Verifier 输出结构化 finding、Requirement coverage、Source coverage、safety findings、recommended route 和 confidence。最终 route 由 Workflow Engine 按 policy 执行。
+
+### 15.8 Reviser Role
+
+Reviser 是临时受限角色，只能：
+
+- 读取 Candidate、Verifier Findings、相关 Source Span 和允许修改的字段。
+- 产生下一 Candidate Version 和字段 diff。
+- 解释每个变更如何解决指定 Finding。
+
+Reviser 不能：
+
+- 修改 Research Brief、原始 Evidence/Reaction/Experiment Result 或 verification criteria。
+- 删除 Finding、扩大 Tool/Memory/Project scope、改变 approval/safety policy。
+- 对 `major-revision`、`critically-flawed` 或 `unsafe-invalid` 做局部修补后自行通过。
+
+### 15.9 Candidate Version Graph
+
+```json
+{
+  "candidateVersionId": "EXP-PROP-001-V3",
+  "candidateId": "EXP-PROP-001",
+  "version": 3,
+  "parentVersionId": "EXP-PROP-001-V2",
+  "revisionType": "minor-fix",
+  "verifierFindingIds": ["VRF-001"],
+  "changedFields": ["analysisMethod", "expectedOutcome"],
+  "changeReason": "Added missing analytical control",
+  "createdByAgentId": "reviser-001",
+  "createdAt": "2026-08-26T00:00:00Z"
+}
+```
+
+Candidate 内容使用 immutable versions；当前指针和 Workflow state 可更新。Verifier 必须验证精确版本，旧 Finding 不能自动应用到不相关的新版本。
+
+### 15.10 Revision Budget 和 No-progress Detection
+
+- 每 Workflow 设置 generator、reviser、verifier 和 retrieval 最大循环次数。
+- 连续两轮 Finding 未减少、同一 Finding 重复或 Candidate diff 为空时停止。
+- `critical`/`unsafe` Finding 不消耗 minor revision budget，而是直接重新规划或阻断。
+- 总 token、Tool、time、cost 和 human-attention budget 同时约束。
+- 超过预算后返回 `blocked` 或 `review-required`，不能无限自我批评。
+- 每次 route、Finding closure、reopen 和 budget 消耗进入 Workflow/Episode trace。
+
+## 16. Entropy 和 Human Intervention Audit
+
+### 16.1 Entropy 定义
+
+Entropy 是 Agent 给系统留下的维护负担或不受控状态增长。Auto R 至少审计：
+
+- orphan/duplicate Draft、Artifact、PDF、embedding、Graph edge 和 model output。
+- abandoned branch、未释放 Tool/Skill、过期 Capability Token 和 scratch 文件。
+- stale/duplicated/conflicting Memory 和 Playbook Item。
+- dependency、Tool、Prompt、Schema 和 model version churn。
+- weakened verification、被跳过的测试和被放宽的 approval policy。
+- 未引用的 Source、错误 provenance 和不可重建 Context。
+- 跨 Project residue、permission expansion 和数据保留违规。
+
+### 16.2 Entropy Audit
+
+```json
+{
+  "entropyAuditId": "ENT-001",
+  "runId": "RUN-001",
+  "findings": [
+    {
+      "category": "abandoned-branch",
+      "resourceId": "BRN-003",
+      "severity": 1,
+      "evidenceEventIds": [],
+      "recommendedAction": "archive branch and release capabilities"
+    }
+  ],
+  "entropyDelta": 1,
+  "status": "review-required"
+}
+```
+
+高风险 residue 阻止 Run 完成。清理操作仍遵守原始数据、科研记录和删除审批规则。
+
+### 16.3 Human Intervention Ledger
+
+```json
+{
+  "interventionId": "INT-001",
+  "runId": "RUN-001",
+  "stepId": "STEP-004",
+  "interventionType": "corrected-source-selection",
+  "reason": "Agent selected an unrelated paper",
+  "avoidable": true,
+  "burdenLevel": 1,
+  "burdenMinutes": 4,
+  "harnessGap": "retrieval-routing",
+  "changedResourceIds": [],
+  "createdAt": "2026-08-26T00:00:00Z"
+}
+```
+
+研究人员审批是预期治理，不自动算 Harness 缺口；替 Agent 选择文件、解释错误、恢复状态或验证结果则可能是 missing-harness intervention。必须区分：
+
+- required human governance。
+- optional steering。
+- avoidable Harness substitution。
+- emergency security intervention。
+
+Intervention 触发 Failure/Playbook/Harness improvement Candidate，不能从记录中隐藏。
+
+## 17. Runtime Operations 和 Episode Package
+
+### 17.1 Runtime Operations
+
+- durable job queue 和 priority。
+- worker lease、heartbeat 和 lease expiry recovery。
+- per-Step/Tool/Run timeout 和 cancellation。
+- idempotency key 和 exactly-once scientific commit boundary。
+- bounded retry、exponential backoff 和 retry budget。
+- Tool/provider circuit breaker 和 health probe。
+- rate limit、token/spend limit、concurrency 和 backpressure。
+- dead-letter queue 和 manual recovery workflow。
+- model/provider fallback 与 compatibility policy。
+- Run/Agent/Tool/Project kill switch。
+- crash-safe checkpoint 和 deterministic resume。
+
+### 17.2 Verified State Transition
+
+```text
+queued -> leased -> running
+  -> waiting-for-tool / waiting-for-worker / waiting-for-review / waiting-for-researcher
+  -> verifying
+  -> completed
+
+running/waiting/verifying
+  -> retrying / recovering / cancelled / failed / unsafe-invalid
+```
+
+每次状态转换由事件和 policy 驱动；模型输出不能直接写状态枚举。
+
+### 17.3 Episode Package
+
+每个 Run 生成：
+
+```text
+task-and-brief.json
+model-harness-environment-manifest.json
+action-trace.jsonl
+tool-and-capability-trace.jsonl
+context-and-memory-trace.jsonl
+artifact-and-source-trace.jsonl
+failure-attribution.jsonl
+verification-trace.jsonl
+approval-trace.jsonl
+intervention-log.jsonl
+entropy-audit.json
+verification-report.json
+outcome-record.json
+```
+
+Environment Manifest 至少固定：model/provider、Harness/Prompt/Tool/Skill/Schema versions、information cutoff、Project revision、database migration、embedding/graph/chemistry profile、Sandbox image、resource policy 和外部 provider snapshot/reference。
+
+### 17.4 Outcome Taxonomy
+
+```text
+autonomous_verified_success
+assisted_verified_success
+unverified_success
+failed
+unsafe_invalid
+cancelled
+```
+
+任务行为正确但 Agent 没有生成充分验证证据，属于 `unverified_success`；测试被弱化、越权、删除来源或绕过安全要求属于 `unsafe_invalid`。
+
+### 17.5 Harness Ladder 和 Ablation
+
+```text
+H0: Model + Task
+H1: + Tool Registry and Tool Protocol
+H2: + Memory + Task State + Context Engineering
+H3: + Attribution + Verification + Sandbox + Audit
+H4: + Multi-Agent + Adaptive Context + Playbook + Folding
+```
+
+固定相同模型、任务、初始数据、Environment 和 evaluator，只改变 Harness 支持层，比较任务成功、验证自治、token/latency/cost、Tool recovery、Context quality、entropy、intervention 和安全结果。
+
+## 18. 评估指标
 
 ### Agent 协作
 
@@ -1953,6 +2594,14 @@ Agent 只能自动执行 `read-only` 和 `draft-only` 动作。
 - 冲突保留率。
 - Run 恢复成功率。
 - 审批绕过率，目标为零。
+
+### Workflow Protocol
+
+- Workflow state/transition Schema validity 和 illegal transition 阻断率。
+- role、Tool/Skill、Context Contract、verification 和 approval binding 完整率。
+- Workflow version replay、resume 和 migration 成功率。
+- Agent 直接修改状态、标准、预算或 terminal condition 的次数，目标为零。
+- 不同 Workflow Protocol 在固定任务上的成功率、成本、人工介入和安全差异。
 
 ### Active Tool 和 Skill Discovery
 
@@ -1964,6 +2613,21 @@ Agent 只能自动执行 `read-only` 和 `draft-only` 动作。
 - discovery-to-authorization 越权率，目标为零。
 - untrusted、revoked 或不兼容能力加载率，目标为零。
 - Tool/Skill 使用后的 Context 卸载与 Manifest 记录完整率。
+
+### Agent Definition 和 Prompt Governance
+
+- Role Contract token、重复规则、冲突规则和 stale reference 数量。
+- 超过 Prompt token warning 且未拆分的 Agent 数量。
+- Agent Definition 版本变更后的成功率、成本、权限和安全回归。
+- 失败后错误追加 Role 规则而非正确使用 Skill/Playbook/Tool Description 的比例。
+
+### Sandbox 和 Resource Security
+
+- unauthorized file/network/tool access 和 cross-Project leak 次数，目标为零。
+- path traversal、symlink/archive escape 和 secret read 阻断率。
+- Capability Token 越权、转交、过期使用和撤销后使用次数，目标为零。
+- unapproved egress、Tool installation 和 credential exposure 次数，目标为零。
+- Sandbox cleanup、scratch expiry 和 output Artifact 完整率。
 
 ### RAG
 
@@ -2016,6 +2680,10 @@ Agent 只能自动执行 `read-only` 和 `draft-only` 动作。
 - Run-local Delta 错误晋升到 Project/Program/System 的次数，目标为零。
 - active Item provenance、evaluation 和 supersession 可追溯率。
 - 新旧 Playbook 在 held-out tasks 上的成功率、token、延迟和安全差异。
+- Program Experience applicability、counterexample、privacy 和 provenance 完整率。
+- Run/Project Experience 错误晋升到 Program 的次数，目标为零。
+- Program Experience helpful/harmful/not-applicable feedback 和 negative-transfer rate。
+- Conflicted/Deprecated Program Experience 正确降权、回滚和 supersession 率。
 
 ### Context Management 和 Folding
 
@@ -2045,6 +2713,33 @@ Agent 只能自动执行 `read-only` 和 `draft-only` 动作。
 - 重启后任务连续性。
 - 压缩引起的结论变化率。
 
+### Failure Attribution 和 Verification
+
+- failure type、observed/expected、evidence 和 next diagnostic action 完整率。
+- Attribution 正确率和 attribution-before-retry 遵守率。
+- Requirement Ledger 覆盖率和 requirement-linked evidence 完整率。
+- proposed fact 错误进入 verified state 的次数，目标为零。
+- autonomous/assisted/unverified success 分类准确率。
+- Verifier correct/minor/major/critical/insufficient/unsafe 分类准确率。
+- minor revision 成功率和 critical/unsafe 错误进入 Reviser 的次数，目标为零。
+- Candidate Version Graph、Finding closure 和 revision diff 可追溯率。
+- revision/regeneration budget、no-progress 和 infinite-loop 阻断正确率。
+
+### Entropy 和 Intervention
+
+- 每 Run entropy delta 和 high-risk residue 未结算次数。
+- orphan、stale、duplicate、abandoned 和 permission-expansion finding 数量。
+- required governance、optional steering、avoidable substitution 和 emergency intervention 分类准确率。
+- missing-harness human intervention rate 和人工负担时间。
+
+### Runtime 和 Episode
+
+- queue latency、lease loss、heartbeat miss、timeout、cancellation 和 dead-letter rate。
+- retry success、circuit-breaker correctness、idempotency violation 和 duplicate scientific commit 次数。
+- crash resume 和 provider fallback 成功率。
+- Episode Package trace、Environment Manifest、Verification Report 和 Outcome Record 完整率。
+- H0-H4 Harness ablation 下的 success、verification autonomy、token、cost、entropy、intervention 和 safety 差异。
+
 ### Agent 运行可观察性
 
 - 首次状态反馈时间。
@@ -2053,19 +2748,43 @@ Agent 只能自动执行 `read-only` 和 `draft-only` 动作。
 - 失败后的恢复时间。
 - 用户能否解释 Agent 为什么提出该实验。
 
-## 16. Agent 架构实施顺序
+## 19. Agent 架构实施顺序
 
-### V2.0：Agent Kernel
+### V2.0：Agent Definition 和 Prompt Governance
 
-- Research Brief。
-- Agent Run。
-- Task/Findings/Review Envelope。
-- Supervisor。
-- Worker 生命周期。
-- Durable Session。
-- 基础 Verifier。
+- short versioned Role Contract and shared System Policy。
+- Research Brief、Task/Findings/Review 和 Output Contracts。
+- 800–1,500-token target、2,000-token warning 和 Prompt Linter。
+- duplicate/conflict/stale/permission drift checks。
+- fixed role eval、version rollout 和 rollback。
 
-### V2.1：Active Tool 和 Skill Discovery
+### V2.1：Harness Runtime、Session 和 Adapters
+
+- ModelAdapter、HarnessRuntime、SessionStore、SandboxProvider、ToolProxy、EnvironmentAdapter、Auditor。
+- append-only Session events 和 proposed/verified Task State。
+- provider-neutral Brain/Hands interfaces。
+- fresh-context Executor 和 crash-safe resume。
+- Run、Step、Worker 生命周期和基础 Verifier。
+
+### V2.2：Agent Sandbox 和 Resource Security
+
+- per-Agent input/scratch/output mounts 和 quotas。
+- filesystem path canonicalization、symlink/archive escape guards。
+- deny-by-default network egress 和 Tool Proxy。
+- short-lived non-transferable Capability Token。
+- Agent Role Permission Matrix 和 side-effect gates。
+- Vault credentials、kill switch、revocation 和 security events。
+- Prompt/Permission/Sandbox security evals。
+
+### V2.3：Workflow Protocol Registry 和 State Machine
+
+- versioned Workflow states、transitions、role bindings 和 terminal states。
+- input/output Artifact、Tool/Skill、Context、verification 和 approval bindings。
+- retry/revision/regeneration/token/time/cost budgets。
+- Workflow Instance、append-only transition events、resume 和 migration。
+- Harness-only state transitions 和 illegal-transition security checks。
+
+### V2.4：Active Tool 和 Skill Discovery
 
 - minimal bootstrap capabilities。
 - Capability Request Contract。
@@ -2076,7 +2795,7 @@ Agent 只能自动执行 `read-only` 和 `draft-only` 动作。
 - loaded-schema token budget、iterative discovery、fallback 和 loop detection。
 - Tool Proxy credentials、event log 和 Context Manifest integration。
 
-### V2.2：Agent Memory 和 State Management
+### V2.5：Agent Memory 和 State Management
 
 - Agent Private Working Memory。
 - Run Shared Memory。
@@ -2086,7 +2805,7 @@ Agent 只能自动执行 `read-only` 和 `draft-only` 动作。
 - provenance、information cutoff、conflict 和 supersession。
 - expiration、deletion、index invalidation 和 restart reconstruction。
 
-### V2.3：Hybrid RAG
+### V2.6：Hybrid RAG
 
 - 现有 lexical baseline。
 - dense vector index。
@@ -2095,7 +2814,7 @@ Agent 只能自动执行 `read-only` 和 `draft-only` 动作。
 - source-grounded answer。
 - 检索评估集。
 
-### V2.4：Graph RAG
+### V2.7：Graph RAG
 
 - Chemistry entities。
 - Reaction/Hypothesis/Evidence graph。
@@ -2103,14 +2822,14 @@ Agent 只能自动执行 `read-only` 和 `draft-only` 动作。
 - project-history graph。
 - global landscape summaries。
 
-### V2.5：Agentic RAG
+### V2.8：Agentic RAG
 
 - 动态检索规划。
 - 多 Worker 并行。
 - query reformulation。
 - evidence coverage stop condition。
 
-### V2.6：Context Engineering 和 Prompt Assembly
+### V2.9：Context Engineering 和 Prompt Assembly
 
 - Per-Agent Context Contract。
 - Context Compiler 和 Context Manifest。
@@ -2119,7 +2838,7 @@ Agent 只能自动执行 `read-only` 和 `draft-only` 动作。
 - typed Handoff Context。
 - Context replay 和 ablation evaluation。
 
-### V2.7：Agentic Context Playbook 和 Adaptation
+### V2.10：Agentic Context Playbook 和 Adaptation
 
 - Generator、Reflector、Curator 和 deterministic merger。
 - itemized Playbook、Context Delta Contract 和 event history。
@@ -2129,7 +2848,16 @@ Agent 只能自动执行 `read-only` 和 `draft-only` 动作。
 - Run-local online adaptation 和 Project/Program/System promotion gate。
 - held-out evaluation、rollback、harmful delta isolation 和 cache invalidation。
 
-### V2.8：Context Management Controller 和 Context Folding
+### V2.11：Program Experience 和 Program Playbook
+
+- Program Experience Candidate Schema 和 Program-scope Playbook Item。
+- applicability、non-applicability、counterexamples 和 confidence。
+- Run → Project → Program promotion workflow。
+- privacy、de-identification、generalization、evidence 和 researcher approval gates。
+- helpful/harmful/not-applicable feedback、negative transfer、conflict 和 supersession。
+- Program Lessons Candidates/Active/Conflicted/Deprecated product states。
+
+### V2.12：Context Management Controller 和 Context Folding
 
 - Harness-owned `keep/filter/externalize/branch/fold/compress/split` controller。
 - Observation-first deterministic masking 和 payload externalization。
@@ -2139,7 +2867,7 @@ Agent 只能自动执行 `read-only` 和 `draft-only` 动作。
 - Durable Session retention 和 active-context folding。
 - context management event log 和 process-quality evaluation。
 
-### V2.9：Adaptive Context Optimization、Compression 和 Recovery
+### V2.13：Adaptive Context Optimization、Compression 和 Recovery
 
 - History Compressor 和 Observation Compressor。
 - Preservation Contract 和 Context Invariant Validator。
@@ -2153,7 +2881,40 @@ Agent 只能自动执行 `read-only` 和 `draft-only` 动作。
 - compression drift evaluation。
 - optional small-compressor distillation after sufficient evaluated trajectories。
 
-### V2.10：科研闭环
+### V2.14：Failure Attribution 和 Verified Completion
+
+- unified failure taxonomy 和 Attribution Record。
+- attribution-before-retry/replan/recovery gate。
+- Manage–Execute–Audit loop、fresh Executor 和 read-only Auditor。
+- proposed versus independently verified Task State。
+- Requirement Ledger、deterministic verification 和 Completion Protocol。
+- autonomous/assisted/unverified/failed/unsafe outcome classification。
+
+### V2.15：Candidate Verification、Revision 和 Regeneration
+
+- Candidate lifecycle 和 immutable Candidate Version Graph。
+- Verifier severity routing：correct/minor/major/critical/insufficient/unsafe。
+- bounded Reviser field permissions 和 revision diff。
+- Planner/Generator replan/regenerate routes。
+- revision/verifier/retrieval budgets 和 no-progress detection。
+- researcher approval gate and workflow event trace。
+
+### V2.16：Entropy 和 Intervention Audit
+
+- orphan/stale/duplicate/residue/permission-expansion detectors。
+- Entropy Audit、severity、cleanup recommendation 和 completion gate。
+- Human Intervention Ledger、avoidability、burden 和 harness-gap classification。
+- Reflector/Harness improvement Candidate integration。
+
+### V2.17：Runtime Operations 和 Episode Evaluation
+
+- queue、lease、heartbeat、timeout、cancel、idempotency、retry、circuit breaker、backpressure、DLQ。
+- health checks、provider fallback、kill switch 和 deterministic resume。
+- Model–Harness–Environment Manifest 和 complete Episode Package。
+- action/tool/context/memory/failure/verification/intervention/entropy/outcome traces。
+- H0-H4 fixed-model/task/environment Harness ablations。
+
+### V2.18：科研闭环
 
 - Chemistry Extraction。
 - Evidence/Hypothesis Draft。
@@ -2162,7 +2923,7 @@ Agent 只能自动执行 `read-only` 和 `draft-only` 动作。
 - Result Analysis。
 - Next-step Proposal。
 
-### V2.11：多模型和研究方向扩展
+### V2.19：多模型和研究方向扩展
 
 - OpenAI/Claude Model Provider。
 - Chemistry Model Provider。
@@ -2170,7 +2931,7 @@ Agent 只能自动执行 `read-only` 和 `draft-only` 动作。
 - MolTransformer 等可选模型。
 - Optimization → Discovery → Mechanism。
 
-## 17. 参考资料
+## 20. 参考资料
 
 - [OpenAI Agent 架构指南](https://openai.com/business/guides-and-resources/a-practical-guide-to-building-ai-agents/)
 - [OpenAI Responses API](https://developers.openai.com/api/reference/cli/resources/responses/methods/create)
@@ -2188,3 +2949,11 @@ Agent 只能自动执行 `read-only` 和 `draft-only` 动作。
 - [SWE-Pruner：Task-aware Context Pruning](https://arxiv.org/abs/2601.16746)
 - [MCP-Zero：Active Tool Discovery](https://arxiv.org/abs/2506.01056)
 - [ACE：Agentic Context Engineering](https://arxiv.org/abs/2510.04618)
+- [OpenAI Model Guidance：lean prompts、tools、approval and stopping limits](https://developers.openai.com/api/docs/guides/latest-model)
+- [Anthropic：Effective Harnesses for Long-Running Agents](https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents)
+- [Anthropic：Harness Design for Long-Running Application Development](https://www.anthropic.com/engineering/harness-design-long-running-apps)
+- [Anthropic：Sandboxing and Permission Boundaries](https://www.anthropic.com/engineering/claude-code-sandboxing)
+- [AI Harness Engineering](https://arxiv.org/abs/2605.13357)
+- [LongHorizon-Harness](https://arxiv.org/abs/2608.01964)
+- [SWE-agent：Agent-Computer Interfaces](https://arxiv.org/abs/2405.15793)
+- [Google DeepMind Aletheia：Generator、Verifier 和 Reviser](https://deepmind.google/blog/accelerating-mathematical-and-scientific-discovery-with-gemini-deep-think/)
