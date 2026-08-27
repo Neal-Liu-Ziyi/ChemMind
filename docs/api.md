@@ -73,14 +73,15 @@ Valid research modes are `reaction-optimization`, `reaction-discovery`, and `mec
 - `POST /api/projects/:projectId/agent-runs`: create an idempotent Run bound to an exact approved Research Brief version and compatible Workflow Protocol.
 - `GET /api/agent-runs/:runId`: return the Run, Steps, Requirements, Artifacts, Approval Requests, Session Events, and Workflow transitions.
 - `POST /api/agent-runs/:runId/plan`: ask HarnessRuntime to create the deterministic Task Plan and pending researcher Approval. It accepts no model-generated status payload.
+- `POST /api/agent-runs/:runId/execute`: after the Plan Approval, run one bounded deterministic step inside the evaluated OS Sandbox. The step can invoke only the internal read-only `get-approved-brief-v1` Tool through Tool Proxy, persists an invocation/idempotency record, and creates a Finding Draft with a separate researcher review request.
 - `POST /api/approval-requests/:approvalRequestId/decision`: record an explicit researcher-confirmed `approved` or `rejected` Plan decision with a reason.
 - `POST /api/agent-runs/:runId/cancel`: cancel a non-terminal Run with explicit researcher confirmation and preserve its trace.
 - `GET /api/agent/security`: return non-secret global Resource Security status, Role Policy metadata, active egress policies and aggregate Sandbox/Token/Event counts.
 - `GET /api/agent-runs/:runId/security`: return one Run's non-secret Sandbox, Capability Token metadata and Security Events. Token hashes and raw values are excluded.
 
-Run creation requires `researchBriefId`, `researchBriefVersion`, `workflowProtocolId`, `runInstruction`, `idempotencyKey`, and bounded token/Tool/time/Step budgets. The current `reaction-optimization-v1` Workflow accepts only a `reaction-optimization` Brief. Planning creates `draft-only` proposed output; approval updates verified state but does not start model or Tool execution. There is intentionally no arbitrary Run/Step status mutation or completion endpoint.
+Run creation requires `researchBriefId`, `researchBriefVersion`, `workflowProtocolId`, `runInstruction`, `idempotencyKey`, and bounded token/Tool/time/Step budgets. The current `reaction-optimization-v1` Workflow accepts only a `reaction-optimization` Brief. Planning creates `draft-only` proposed output. Plan approval enables only the deterministic safe step; execution transitions are Harness-owned and produce a reviewable Finding Draft, never an autonomous completion or scientific-record write.
 
-There is intentionally no public Capability Token issuance endpoint. Token creation, validation, expiry and revocation are internal Harness/Tool Proxy operations. Security status reports whether an OS Sandbox is available, while `processIsolationConnected: false` and `toolExecutionConnected: false` remain until the evaluated ProcessSandboxProvider and Tool Proxy are wired into real Run execution.
+There is intentionally no public Capability Token issuance endpoint. Token creation, validation, expiry and revocation are internal Harness/Tool Proxy operations. The global Tool/Server Registry and per-Run append-only invocation ledger are not agent-writable APIs. Security status reports whether an OS Sandbox is available; the current macOS path is wired, while Linux remains fail closed until a minimal root filesystem is available.
 
 ## Evidence And Audit
 

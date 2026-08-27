@@ -376,6 +376,26 @@ export interface WorkflowTransitionEvent {
   createdAt: string;
 }
 
+export interface AgentToolInvocation {
+  id: string;
+  sequence: number;
+  stepId: string | null;
+  projectId: string;
+  agentId: string;
+  roleId: string;
+  toolId: string;
+  tokenId: string;
+  idempotencyKey: string;
+  status: string;
+  inputHash: string;
+  outputHash: string | null;
+  output: Record<string, unknown> | null;
+  policyDecision: string;
+  reasonCode: string;
+  durationMs: number | null;
+  createdAt: string;
+}
+
 export interface AgentRunDetail {
   run: AgentRun;
   steps: AgentStep[];
@@ -384,6 +404,7 @@ export interface AgentRunDetail {
   approvals: AgentApproval[];
   events: AgentSessionEvent[];
   transitions: WorkflowTransitionEvent[];
+  toolInvocations: AgentToolInvocation[];
 }
 
 export interface AgentRunPayload {

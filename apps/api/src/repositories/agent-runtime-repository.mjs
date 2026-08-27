@@ -1,5 +1,10 @@
 import crypto from "node:crypto";
-import { listAgentDefinitions, listWorkflowProtocols } from "@auto-r/agent";
+import {
+  assertWorkflowTransition,
+  getWorkflowProtocol,
+  listAgentDefinitions,
+  listWorkflowProtocols
+} from "@auto-r/agent";
 import { query, withTransaction } from "./database.mjs";
 
 const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
@@ -368,6 +373,8 @@ export async function createAgentRun(projectId, input, providerStatus) {
           roleDefinitions: roleVersions,
           workflowEvaluation: protocol.evaluation_version,
           databaseMigration: "020_agent_runtime_foundation.sql",
+          resourceSecurityMigration: "021_agent_resource_security.sql",
+          toolRegistryMigration: "022_agent_tool_registry.sql",
           harness: "deterministic-foundation-v1"
         }),
         JSON.stringify(verifiedState),
@@ -460,7 +467,7 @@ export async function listAgentRuns(projectId) {
 }
 
 export async function getAgentRun(runId) {
-  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult] = await Promise.all([
+  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult] = await Promise.all([
     query(
       `SELECT run.*, project.name AS project_name, program.name AS program_name,
         version.title AS research_brief_title, version.research_mode,
@@ -496,7 +503,14 @@ export async function getAgentRun(runId) {
       [runId]
     ),
     query("SELECT * FROM agent_session_events WHERE run_id = $1 ORDER BY sequence", [runId]),
-    query("SELECT * FROM agent_workflow_transition_events WHERE run_id = $1 ORDER BY sequence", [runId])
+    query("SELECT * FROM agent_workflow_transition_events WHERE run_id = $1 ORDER BY sequence", [runId]),
+    query(
+      `SELECT id, sequence, step_id, project_id, agent_id, role_id, tool_id, token_id,
+        idempotency_key, status, input_hash, output_hash, output, policy_decision,
+        reason_code, duration_ms, created_at
+       FROM agent_tool_invocations WHERE run_id = $1 ORDER BY sequence`,
+      [runId]
+    )
   ]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   return {
@@ -506,7 +520,26 @@ export async function getAgentRun(runId) {
     artifacts: artifactResult.rows.map(mapArtifact),
     approvals: approvalResult.rows.map(mapApproval),
     events: eventResult.rows.map(mapEvent),
-    transitions: transitionResult.rows.map(mapTransition)
+    transitions: transitionResult.rows.map(mapTransition),
+    toolInvocations: invocationResult.rows.map((row) => ({
+      id: row.id,
+      sequence: Number(row.sequence),
+      stepId: row.step_id,
+      projectId: row.project_id,
+      agentId: row.agent_id,
+      roleId: row.role_id,
+      toolId: row.tool_id,
+      tokenId: row.token_id,
+      idempotencyKey: row.idempotency_key,
+      status: row.status,
+      inputHash: row.input_hash,
+      outputHash: row.output_hash,
+      output: row.output,
+      policyDecision: row.policy_decision,
+      reasonCode: row.reason_code,
+      durationMs: row.duration_ms,
+      createdAt: iso(row.created_at)
+    }))
   };
 }
 
@@ -519,6 +552,10 @@ async function getRawRun(client, runId, lock = false) {
   const row = result.rows[0];
   return {
     id: row.id,
+    projectId: row.project_id,
+    programId: row.program_id,
+    researchBriefId: row.research_brief_id,
+    researchBriefVersion: Number(row.research_brief_version),
     status: row.status,
     stateVersion: Number(row.state_version),
     workflowProtocolId: row.workflow_protocol_id,
@@ -526,6 +563,8 @@ async function getRawRun(client, runId, lock = false) {
     runInstruction: row.run_instruction,
     informationCutoff: iso(row.information_cutoff),
     budget: row.budget,
+    modelProviderRef: row.model_provider_ref,
+    modelRef: row.model_ref,
     verifiedState: row.verified_state,
     proposedState: row.proposed_state
   };
@@ -742,6 +781,50 @@ export class PostgresAgentSessionStore {
          WHERE id = $1`,
         [approval.artifact_id, approved ? "approved" : "rejected"]
       );
+      if (approval.approval_type === "scientific-record") {
+        const nextState = approved ? "waiting-for-researcher" : "blocked";
+        if (!approved) {
+          await client.query(
+            `UPDATE agent_runs
+             SET status = 'blocked', outcome = NULL,
+                 proposed_state = proposed_state - 'pendingApprovalRequestId',
+                 verified_state = verified_state || $2::jsonb,
+                 state_version = state_version + 1, updated_at = NOW()
+             WHERE id = $1`,
+            [runId, JSON.stringify({ scientificRecordApproved: false, approvalDecisionReason: decision.reason })]
+          );
+          await insertTransition(
+            client,
+            runId,
+            { fromState: run.status, toState: nextState, reason: "researcher-rejected-finding-draft" },
+            `${run.workflowProtocolId}@${run.workflowProtocolVersion}`,
+            "researcher"
+          );
+        } else {
+          await client.query(
+            `UPDATE agent_runs
+             SET proposed_state = proposed_state - 'pendingApprovalRequestId',
+                 verified_state = verified_state || $2::jsonb,
+                 state_version = state_version + 1, updated_at = NOW()
+             WHERE id = $1`,
+            [runId, JSON.stringify({ scientificRecordApproved: true, approvalDecisionReason: decision.reason })]
+          );
+        }
+        await insertSessionEvent(client, {
+          runId,
+          eventType: `approval-${decision.decision}`,
+          actorType: "researcher",
+          payload: {
+            approvalRequestId,
+            artifactId: approval.artifact_id,
+            approvalType: approval.approval_type,
+            reason: decision.reason,
+            modelExecutionStarted: false,
+            scientificRecordWritten: false
+          }
+        });
+        return;
+      }
       await client.query(
         `UPDATE agent_runs
          SET status = $2,
@@ -777,6 +860,192 @@ export class PostgresAgentSessionStore {
           reason: decision.reason,
           modelExecutionStarted: false
         }
+      });
+    });
+    return getAgentRun(runId);
+  }
+
+  async startDeterministicExecution(runId, expectedStateVersion, task) {
+    let execution;
+    await withTransaction(async (client) => {
+      const run = await getRawRun(client, runId, true);
+      assertExpectedRun(run, expectedStateVersion, "planned");
+      if (run.verifiedState?.planApproved !== true) {
+        throw new Error("Researcher approval is required before execution");
+      }
+      const protocol = getWorkflowProtocol(run.workflowProtocolId, run.workflowProtocolVersion);
+      const transitions = [
+        { fromState: "planned", toState: "queued", reason: "harness-queued-approved-plan" },
+        { fromState: "queued", toState: "leased", reason: "harness-leased-deterministic-step" },
+        { fromState: "leased", toState: "running", reason: "harness-started-deterministic-step" },
+        { fromState: "running", toState: "waiting-for-tool", reason: "tool-proxy-request-created" }
+      ];
+      for (const transition of transitions) {
+        assertWorkflowTransition(protocol, transition.fromState, transition.toState);
+      }
+      await client.query(
+        `INSERT INTO agent_steps (
+          id, run_id, parent_step_id, worker_role, objective, input_refs,
+          allowed_tools, allowed_sources, information_cutoff, budget,
+          output_schema, side_effect_level, status, proposed_state,
+          verified_state, created_at, started_at
+        ) VALUES ($1, $2, NULL, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb,
+          $8, $9::jsonb, $10, $11, 'waiting-for-tool', $12::jsonb,
+          $13::jsonb, NOW(), NOW())`,
+        [
+          task.stepId,
+          runId,
+          task.workerRole,
+          task.objective,
+          JSON.stringify(task.inputRefs),
+          JSON.stringify(task.allowedTools),
+          JSON.stringify(task.allowedSources),
+          task.informationCutoff,
+          JSON.stringify(task.budget),
+          task.outputSchema,
+          task.sideEffectLevel,
+          JSON.stringify({ toolId: task.toolId, idempotencyKey: task.idempotencyKey }),
+          JSON.stringify({ taskContractValid: true, modelExecutionStarted: false, scientificRecordWritten: false })
+        ]
+      );
+      const policyVersion = `${run.workflowProtocolId}@${run.workflowProtocolVersion}`;
+      for (const transition of transitions) await insertTransition(client, runId, transition, policyVersion);
+      await client.query(
+        `UPDATE agent_runs
+         SET status = 'waiting-for-tool', proposed_state = proposed_state || $2::jsonb,
+             verified_state = verified_state || $3::jsonb,
+             state_version = state_version + 1, updated_at = NOW()
+         WHERE id = $1`,
+        [
+          runId,
+          JSON.stringify({ executionStepId: task.stepId, pendingToolId: task.toolId, idempotencyKey: task.idempotencyKey }),
+          JSON.stringify({ executionStarted: true, modelExecutionStarted: false, toolRequestCreated: true })
+        ]
+      );
+      await insertSessionEvent(client, {
+        runId,
+        stepId: task.stepId,
+        eventType: "step-started",
+        actorType: "harness",
+        payload: { workerRole: task.workerRole, toolId: task.toolId, sideEffectLevel: task.sideEffectLevel }
+      });
+      execution = { ...run, status: "waiting-for-tool", stateVersion: run.stateVersion + 1, projectId: run.projectId, stepId: task.stepId };
+    });
+    return execution;
+  }
+
+  async completeDeterministicExecution(runId, expectedStateVersion, result) {
+    await withTransaction(async (client) => {
+      const run = await getRawRun(client, runId, true);
+      assertExpectedRun(run, expectedStateVersion, "waiting-for-tool");
+      const protocol = getWorkflowProtocol(run.workflowProtocolId, run.workflowProtocolVersion);
+      const transitions = [
+        { fromState: "waiting-for-tool", toState: "running", reason: "tool-result-received" },
+        { fromState: "running", toState: "verifying", reason: "tool-result-verification-started" },
+        { fromState: "verifying", toState: "waiting-for-researcher", reason: "finding-draft-review-required" }
+      ];
+      for (const transition of transitions) assertWorkflowTransition(protocol, transition.fromState, transition.toState);
+      await client.query(
+        `UPDATE agent_steps
+         SET status = 'completed', proposed_state = proposed_state || $2::jsonb,
+             verified_state = verified_state || $3::jsonb, completed_at = NOW()
+         WHERE id = $1 AND run_id = $4 AND status = 'waiting-for-tool'`,
+        [
+          result.stepId,
+          JSON.stringify({ artifactId: result.artifactId, toolInvocationId: result.toolInvocationId }),
+          JSON.stringify({ toolResultSchemaValid: true, toolProxyVerified: true, modelExecutionStarted: false }),
+          runId
+        ]
+      );
+      await client.query(
+        `INSERT INTO agent_artifacts (
+          id, run_id, step_id, artifact_type, current_version, status,
+          required_reviewer, risk_level, created_by_role
+        ) VALUES ($1, $2, $3, 'finding', 1, 'awaiting-review', 'researcher',
+          'scientific-record', 'research-supervisor')`,
+        [result.artifactId, runId, result.stepId]
+      );
+      await client.query(
+        `INSERT INTO agent_artifact_versions (
+          id, run_id, step_id, artifact_id, version, content,
+          source_span_ids, proposed_changes, created_by_role
+        ) VALUES ($1, $2, $3, $4, 1, $5::jsonb, '[]'::jsonb, '[]'::jsonb, 'research-supervisor')`,
+        [makeId("ARV"), runId, result.stepId, result.artifactId, JSON.stringify(result.artifactContent)]
+      );
+      await client.query(
+        `INSERT INTO agent_approval_requests (
+          id, run_id, artifact_id, approval_type, requested_action,
+          rationale, risk_level, required_reviewer, status, requested_by_role
+        ) VALUES ($1, $2, $3, 'scientific-record', 'review-finding-draft',
+          $4, 'scientific-record', 'researcher', 'pending', 'research-supervisor')`,
+        [result.approvalRequestId, runId, result.artifactId,
+          "Review the Tool-derived finding before it can inform any scientific record or experiment proposal."]
+      );
+      const policyVersion = `${run.workflowProtocolId}@${run.workflowProtocolVersion}`;
+      for (const transition of transitions) await insertTransition(client, runId, transition, policyVersion);
+      await client.query(
+        `UPDATE agent_runs
+         SET status = 'waiting-for-researcher',
+             proposed_state = proposed_state || $2::jsonb,
+             verified_state = verified_state || $3::jsonb,
+             state_version = state_version + 1, updated_at = NOW()
+         WHERE id = $1`,
+        [
+          runId,
+          JSON.stringify({ findingArtifactId: result.artifactId, pendingApprovalRequestId: result.approvalRequestId, toolInvocationId: result.toolInvocationId }),
+          JSON.stringify({ toolResultVerified: true, scientificRecordWritten: false })
+        ]
+      );
+      await insertSessionEvent(client, {
+        runId,
+        stepId: result.stepId,
+        eventType: "tool-result-recorded",
+        actorType: "harness",
+        payload: { toolId: result.toolId, toolInvocationId: result.toolInvocationId, artifactId: result.artifactId }
+      });
+      await insertSessionEvent(client, {
+        runId,
+        stepId: result.stepId,
+        eventType: "artifact-created",
+        actorType: "agent",
+        payload: { artifactId: result.artifactId, artifactType: "finding", version: 1, awaitingApproval: true }
+      });
+      await insertSessionEvent(client, {
+        runId,
+        eventType: "approval-requested",
+        actorType: "harness",
+        payload: { approvalRequestId: result.approvalRequestId, artifactId: result.artifactId, approvalType: "scientific-record" }
+      });
+    });
+    return getAgentRun(runId);
+  }
+
+  async failDeterministicExecution(runId, expectedStateVersion, stepId, error) {
+    await withTransaction(async (client) => {
+      const run = await getRawRun(client, runId, true);
+      assertExpectedRun(run, expectedStateVersion, "waiting-for-tool");
+      const protocol = getWorkflowProtocol(run.workflowProtocolId, run.workflowProtocolVersion);
+      assertWorkflowTransition(protocol, "waiting-for-tool", "failed");
+      await client.query(
+        `UPDATE agent_steps SET status = 'failed', error = $2::jsonb, completed_at = NOW()
+         WHERE id = $1 AND run_id = $3 AND status = 'waiting-for-tool'`,
+        [stepId, JSON.stringify({ code: error.code || "EXECUTION_FAILED", message: error.message }), runId]
+      );
+      await insertTransition(client, runId, { fromState: "waiting-for-tool", toState: "failed", reason: "deterministic-execution-failed" }, `${run.workflowProtocolId}@${run.workflowProtocolVersion}`);
+      await client.query(
+        `UPDATE agent_runs
+         SET status = 'failed', outcome = 'failed',
+             verified_state = verified_state || $2::jsonb,
+             state_version = state_version + 1, updated_at = NOW(), completed_at = NOW()
+         WHERE id = $1`,
+        [runId, JSON.stringify({ executionFailed: true, executionError: error.message })]
+      );
+      await insertSessionEvent(client, {
+        runId,
+        stepId,
+        eventType: "step-failed",
+        actorType: "harness",
+        payload: { code: error.code || "EXECUTION_FAILED", message: error.message }
       });
     });
     return getAgentRun(runId);

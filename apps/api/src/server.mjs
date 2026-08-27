@@ -6,6 +6,7 @@ import { handleApiRequest } from "./routes/research-routes.mjs";
 import { initializeResearchRepository } from "./repositories/research-state-repository.mjs";
 import { initializeAgentRuntimeRepository } from "./repositories/agent-runtime-repository.mjs";
 import { initializeAgentSecurityRepository } from "./repositories/agent-security-repository.mjs";
+import { initializeAgentToolRepository } from "./repositories/agent-tool-repository.mjs";
 import { closeDatabase } from "./repositories/database.mjs";
 import { reconcileLiteratureStorage } from "./services/literature-service.mjs";
 
@@ -76,6 +77,7 @@ try {
   await initializeResearchRepository();
   await initializeAgentRuntimeRepository();
   await initializeAgentSecurityRepository();
+  await initializeAgentToolRepository();
   const storageMaintenance = await reconcileLiteratureStorage({ trigger: "startup" });
   if (storageMaintenance.status === "failed") {
     console.error(`Literature storage maintenance failed safely: ${storageMaintenance.errorMessage}`);

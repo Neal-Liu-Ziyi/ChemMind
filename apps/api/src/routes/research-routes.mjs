@@ -61,6 +61,7 @@ import {
   cancelProjectAgentRun,
   createProjectAgentRun,
   decideAgentApproval,
+  executeAgentRun,
   getAgentRunDetail,
   getAgentRuntimeRegistry,
   getProjectAgentRuns,
@@ -180,6 +181,15 @@ export async function handleApiRequest(req, res, url) {
         res,
         200,
         await planProjectAgentRun(decodeURIComponent(agentRunPlanMatch[1]))
+      );
+    }
+
+    const agentRunExecuteMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/execute$/);
+    if (req.method === "POST" && agentRunExecuteMatch) {
+      return json(
+        res,
+        200,
+        await executeAgentRun(decodeURIComponent(agentRunExecuteMatch[1]))
       );
     }
 

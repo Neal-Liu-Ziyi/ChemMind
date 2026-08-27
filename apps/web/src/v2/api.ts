@@ -116,6 +116,10 @@ export const api = {
     `/api/agent-runs/${encodeURIComponent(runId)}/plan`,
     { method: "POST" }
   ),
+  executeAgentRun: (runId: string) => request<AgentRunDetail>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/execute`,
+    { method: "POST" }
+  ),
   cancelAgentRun: (runId: string, reason: string) => request<AgentRunDetail>(
     `/api/agent-runs/${encodeURIComponent(runId)}/cancel`,
     { method: "POST", body: JSON.stringify({ reason, researcherConfirmed: true }) }

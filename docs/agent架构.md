@@ -1,12 +1,12 @@
 # Auto R V2 Agent 架构
 
-**文档状态：** V2 架构设计；V2.0–V2.3 foundation 已开始实现
+**文档状态：** V2 架构设计；V2.0–V2.3 foundation 已开始实现，V2.2 安全执行切片已接通
 
 **最后更新：** 2026-08-27
 
 **适用范围：** Agent Definition/Prompt Governance、Harness Runtime、Workflow Protocol、Session、Sandbox、Resource Security、Agent 角色和协作、Active Tool/Skill Discovery、Memory、Program Experience、RAG/Graph RAG/Agentic RAG、Context Engineering/Playbook/Management/Folding/Compression、Candidate Verification/Revision/Regeneration、Failure Attribution、Verified Completion、Entropy、Human Intervention、Runtime Operations、Episode Evaluation、权限、安全和恢复。
 
-**当前实现边界：** 已实现四个短版 Role Contract、Prompt 基础 lint/hash、`reaction-optimization-v1` Workflow Registry、精确 approved Brief 绑定、PostgreSQL Run/Step/Requirement/Artifact Version/Approval/Session/Transition、Harness-only deterministic planning、researcher approval/rejection/cancellation，以及 V2.2 Role Permission Matrix、application-enforced local Sandbox path/quota policy、macOS `sandbox-exec` ProcessSandboxProvider、default-deny egress 和 resolved DNS/address 校验、hash-only short-lived Capability Token、Credential Reference、资源 freeze/revocation、Tool Proxy core checks 和 Security Event/Kill Switch API。Linux bwrap 执行保持禁用，直到最小 root filesystem 完成。尚未把 ProcessSandboxProvider/Tool Proxy 接入真实 Run execution，尚未连接 ModelAdapter generation、credential Vault resolution、Context Compiler、RAG、Verifier execution、retry/recovery 或科研记录发布；当前 Plan 明确记录 `modelExecutionStarted=false` 和 `scientificRecordWritten=false`。
+**当前实现边界：** 已实现四个短版 Role Contract、Prompt 基础 lint/hash、`reaction-optimization-v1` Workflow Registry、精确 approved Brief 绑定、PostgreSQL Run/Step/Requirement/Artifact Version/Approval/Session/Transition、Harness-only deterministic planning、researcher approval/rejection/cancellation，以及 V2.2 Role Permission Matrix、application-enforced local Sandbox path/quota policy、macOS `sandbox-exec` ProcessSandboxProvider、default-deny egress 和 resolved DNS/address 校验、hash-only short-lived Capability Token、Credential Reference、资源 freeze/revocation、Tool Proxy core checks 和 Security Event/Kill Switch API。现在已把这些边界接入一条真实 Run 执行切片：研究人员批准计划后，Harness 创建受限 Step，启动 macOS 隔离进程，由进程提出类型化请求，Harness 通过持久化 Capability Token 和 Tool Proxy 调用唯一的内部只读 `get-approved-brief-v1`，写入 Tool Invocation ledger，并生成等待研究人员审核的 Finding Draft；Sandbox 和 Token 在完成后销毁/撤销。该切片不调用模型、不访问外网、不控制实验设备、不写入正式科研记录。Linux bwrap 执行保持禁用，直到最小 root filesystem 完成。尚未连接 ModelAdapter generation、credential Vault resolution、Context Compiler、RAG、Verifier execution、retry/recovery 或外部 Tool。
 
 ## 1. 架构目标
 
@@ -2169,6 +2169,26 @@ Token 必须短期、最小 scope、绑定 Agent/Run/Project/Tool/Resource、不
 - Agent 无法导出、列举、转交或扩大凭证。
 - Credential rotation/revocation 使相关 Capability Token 和 Context cache 立即失效。
 
+### 14.11 当前已连接的安全执行切片
+
+V2.2 的第一条实际执行路径只验证 Harness、安全边界和可审计 Tool 调用，不代表模型或实验自动化已经开放：
+
+```text
+Researcher-approved Plan
+  -> planned -> queued -> leased -> running -> waiting-for-tool
+  -> per-Run Process Sandbox (macOS sandbox-exec)
+  -> typed Tool request from the isolated process
+  -> ≤15-minute Capability Token (role/agent/run/project/tool/scope/resource bound)
+  -> Tool Proxy schema + DLP + idempotency + egress checks
+  -> internal read-only get-approved-brief-v1
+  -> append-only Tool Invocation (hashes + safe output)
+  -> verifying -> Finding Draft -> researcher review
+```
+
+Tool Registry 同时保存 Server/Tool 的版本、Schema、副作用、scope、privacy、trust、重试、成本/延迟和健康元数据；Invocation ledger 只保存非秘密的输入/输出 hash、结果和策略决定。真实凭证若在未来出现，只能由 Tool Proxy 在 Sandbox 外通过 opaque Credential Reference 解析，绝不能进入 Agent context、Session、Artifact 或日志。
+
+该执行切片的所有状态转换由 Harness 通过 Workflow Protocol 校验；任何 Sandbox、Token、Schema、DLP、幂等或权限失败都会阻断执行并记录失败，而不是让 Agent 自行绕过。Finding 审核通过也不会自动写入 Evidence、Reaction、Hypothesis 或 Experiment，正式科研记录仍需独立的 Verifier 和研究人员确认。
+
 ### 14.11 Kill Switch、Revocation 和 Security Events
 
 Harness 必须支持：
@@ -2762,7 +2782,7 @@ H4: + Multi-Agent + Adaptive Context + Playbook + Folding
 
 ### V2.1：Harness Runtime、Session 和 Adapters
 
-- ModelAdapter、HarnessRuntime、SessionStore、SandboxProvider、ToolProxy、EnvironmentAdapter、Auditor。
+- ModelAdapter、HarnessRuntime、SessionStore、SandboxProvider、ToolProxy、EnvironmentAdapter、Auditor；当前已接通 deterministic Sandbox/Tool slice，ModelAdapter、EnvironmentAdapter 和 Auditor 仍未接入。
 - append-only Session events 和 proposed/verified Task State。
 - provider-neutral Brain/Hands interfaces。
 - fresh-context Executor 和 crash-safe resume。
@@ -2777,6 +2797,7 @@ H4: + Multi-Agent + Adaptive Context + Playbook + Folding
 - Agent Role Permission Matrix 和 side-effect gates。
 - Vault credentials、kill switch、revocation 和 security events。
 - Prompt/Permission/Sandbox security evals。
+- 当前切片：macOS ProcessSandboxProvider + per-Run Capability Token + Tool Proxy + `get-approved-brief-v1` + append-only Invocation ledger；外部 Tool、Linux bwrap、真实 Vault 和模型执行继续 fail closed。
 
 ### V2.3：Workflow Protocol Registry 和 State Machine
 
@@ -2795,7 +2816,7 @@ H4: + Multi-Agent + Adaptive Context + Playbook + Folding
 - discovery、policy eligibility、authorization、loading、invocation 和 release lifecycle。
 - version/trust/privacy/side-effect/health/compatibility hard filters。
 - loaded-schema token budget、iterative discovery、fallback 和 loop detection。
-- Tool Proxy credentials、event log 和 Context Manifest integration。
+- Tool Proxy credentials、event log 和 Context Manifest integration；当前已完成最小 Tool/Server Registry、Schema/DLP/idempotency 及 Invocation ledger 基础，按需发现、分层路由和动态加载仍待实现。
 
 ### V2.5：Agent Memory 和 State Management
 

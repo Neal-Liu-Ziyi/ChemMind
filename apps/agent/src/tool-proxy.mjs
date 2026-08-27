@@ -102,14 +102,30 @@ export class CredentialReferenceResolver {
 }
 
 export class ToolProxy {
-  constructor({ registry, tokenService, idempotencyStore = new Map(), egressAllowlist = [], networkResolver, credentialResolver = null, invoke }) {
+  constructor({ registry, tokenService, idempotencyStore = new Map(), invocationRecorder = null, egressAllowlist = [], networkResolver, credentialResolver = null, invoke }) {
     this.registry = registry;
     this.tokenService = tokenService;
     this.idempotencyStore = idempotencyStore;
+    this.invocationRecorder = invocationRecorder;
     this.egressAllowlist = egressAllowlist;
     this.networkResolver = networkResolver;
     this.credentialResolver = credentialResolver;
     this.invokeImplementation = invoke;
+  }
+
+  async readIdempotent(key) {
+    if (typeof this.idempotencyStore.has === "function") {
+      return this.idempotencyStore.has(key) ? this.idempotencyStore.get(key) : null;
+    }
+    if (typeof this.idempotencyStore.get === "function") return this.idempotencyStore.get(key);
+    return null;
+  }
+
+  async writeIdempotent(key, result, metadata = {}) {
+    if (typeof this.idempotencyStore.set === "function") {
+      return this.idempotencyStore.set(key, result, metadata);
+    }
+    throw new ResourceSecurityError("Tool idempotency store is unavailable", "IDEMPOTENCY_STORE_UNAVAILABLE");
   }
 
   async invoke({
@@ -118,6 +134,7 @@ export class ToolProxy {
     agentId,
     runId,
     projectId,
+    stepId = null,
     toolId,
     scopes,
     sideEffectLevel,
@@ -130,6 +147,13 @@ export class ToolProxy {
     const definition = this.registry.get(toolId);
     if (!definition || definition.status !== "active") {
       throw new ResourceSecurityError("Tool is not active in Capability Registry", "TOOL_NOT_REGISTERED", { toolId });
+    }
+    if (definition.sideEffectLevel && definition.sideEffectLevel !== sideEffectLevel) {
+      throw new ResourceSecurityError("Tool side-effect level does not match the invocation", "TOOL_SIDE_EFFECT_MISMATCH", { toolId });
+    }
+    const missingToolScope = (definition.requiredScopes || []).find((scope) => !scopes.includes(scope));
+    if (missingToolScope) {
+      throw new ResourceSecurityError("Tool scope is missing from the invocation", "TOOL_SCOPE_MISSING", { toolId, scope: missingToolScope });
     }
     validateSchema(input, definition.inputSchema);
     const inputDlp = scanForSensitiveData(input);
@@ -149,7 +173,13 @@ export class ToolProxy {
       throw new ResourceSecurityError("Tool invocation requires an idempotency key", "IDEMPOTENCY_KEY_REQUIRED");
     }
     const key = `${runId}:${toolId}:${idempotencyKey}`;
-    if (this.idempotencyStore.has(key)) return this.idempotencyStore.get(key);
+    const replay = await this.readIdempotent(key);
+    if (replay) {
+      if (this.invocationRecorder?.recordReplay) {
+        await this.invocationRecorder.recordReplay({ key, runId, toolId, idempotencyKey });
+      }
+      return { ...replay, replayed: true };
+    }
     if (networkRequest) {
       await resolveAndAuthorizeNetworkEgress(
         networkRequest,
@@ -184,7 +214,7 @@ export class ToolProxy {
       throw new ResourceSecurityError("Tool output contains sensitive data", "DLP_OUTPUT_BLOCKED", { findings: outputDlp.findings });
     }
     const result = { toolId, idempotencyKey, output, verified: false };
-    this.idempotencyStore.set(key, result);
+    await this.writeIdempotent(key, result, { runId, projectId, stepId, agentId, roleId, toolId, idempotencyKey, input, tokenId: token.split(".", 1)[0] });
     return result;
   }
 }

@@ -289,9 +289,32 @@ export async function revokeRunResources(runId, reason) {
   return getRunSecurityStatus(runId);
 }
 
+export async function destroySandboxRecord(sandboxId, reason = "execution-complete") {
+  await withTransaction(async (client) => {
+    const result = await client.query(
+      `UPDATE agent_sandboxes
+       SET status = 'destroyed', destroyed_at = NOW()
+       WHERE id = $1 AND status = 'provisioned'
+       RETURNING run_id, project_id, agent_id`,
+      [sandboxId]
+    );
+    if (!result.rowCount) return;
+    const sandbox = result.rows[0];
+    await insertSecurityEvent(client, {
+      runId: sandbox.run_id,
+      projectId: sandbox.project_id,
+      agentId: sandbox.agent_id,
+      eventType: "sandbox-destroyed",
+      decision: "destroyed",
+      reasonCode: "SANDBOX_LIFECYCLE_COMPLETE",
+      payload: { sandboxId, reason }
+    });
+  });
+}
+
 export async function getAgentSecurityStatus() {
   const [policies, egress, sandboxCounts, tokenCounts, eventCount] = await Promise.all([
-    query(`SELECT role_id, version, status, policy, content_hash, created_at
+    query(`SELECT DISTINCT ON (role_id) role_id, version, status, policy, content_hash, created_at
            FROM agent_role_permission_policies ORDER BY role_id, version DESC`),
     query(`SELECT policy_id, version, status, base_url, path_prefix, methods,
                   data_classes, trust_tier, created_at
@@ -308,8 +331,8 @@ export async function getAgentSecurityStatus() {
       hostAccess: false,
       credentialHandling: "vault-reference-only",
       maxCapabilityTokenLifetimeSeconds: 900,
-      processIsolationConnected: false,
-      toolExecutionConnected: false
+      processIsolationConnected: true,
+      toolExecutionConnected: true
     },
     rolePolicies: policies.rows.map((row) => ({
       roleId: row.role_id,

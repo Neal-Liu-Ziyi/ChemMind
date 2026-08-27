@@ -13,10 +13,10 @@ import path from "node:path";
 
 export const ROLE_PERMISSION_MATRIX = Object.freeze({
   "research-supervisor": Object.freeze({
-    version: 1,
+    version: 2,
     readScopes: ["brief:read", "run:read", "artifact-metadata:read", "verified-state:read"],
     writeScopes: ["task:propose", "run-state:propose", "approval:request"],
-    allowedTools: ["manage-run", "create-task", "request-approval"],
+    allowedTools: ["manage-run", "create-task", "request-approval", "get-approved-brief-v1"],
     sideEffectLevels: ["read-only", "draft-only"],
     filesystemAreas: ["inputs", "scratch", "outputs"]
   }),
@@ -232,6 +232,30 @@ export class LocalSandboxProvider {
     await assertNoSymlink(areaRoot, target);
     await writeFile(target, buffer, { mode: 0o600, flag: "wx" });
     return { relativePath, bytes: buffer.length, area };
+  }
+
+  async writeTaskModule(sandbox, relativePath, contents) {
+    const buffer = Buffer.isBuffer(contents) ? contents : Buffer.from(String(contents), "utf8");
+    if (buffer.length > sandbox.quota.maxFileBytes) {
+      throw new ResourceSecurityError("Sandbox task module exceeds size limit", "FILE_QUOTA_EXCEEDED");
+    }
+    const target = await this.resolvePath(sandbox, "scratch", relativePath);
+    if (path.extname(target).toLowerCase() !== ".mjs") {
+      throw new ResourceSecurityError("Sandbox task module must be an .mjs file", "TASK_MODULE_TYPE_INVALID");
+    }
+    const scratchRoot = path.join(sandbox.root, "scratch");
+    const entries = await readdir(scratchRoot, { recursive: true });
+    if (entries.length >= sandbox.quota.maxFiles) {
+      throw new ResourceSecurityError("Sandbox file count exceeds quota", "FILE_COUNT_QUOTA_EXCEEDED");
+    }
+    const usedBytes = await directoryBytes(scratchRoot);
+    if (usedBytes + buffer.length > sandbox.quota.maxTotalBytes) {
+      throw new ResourceSecurityError("Sandbox total size exceeds quota", "TOTAL_QUOTA_EXCEEDED");
+    }
+    await mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
+    await assertNoSymlink(scratchRoot, target);
+    await writeFile(target, buffer, { mode: 0o500, flag: "wx" });
+    return { relativePath, bytes: buffer.length, area: "scratch", taskModule: true };
   }
 
   async readInputManifest(sandbox) {

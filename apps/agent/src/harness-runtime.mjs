@@ -88,6 +88,20 @@ export class HarnessRuntime {
   async decideApproval(approvalRequestId, decision) {
     const context = await this.sessionStore.readApprovalContext(approvalRequestId);
     const protocol = getWorkflowProtocol(context.run.workflowProtocolId, context.run.workflowProtocolVersion);
+    if (context.approval.approvalType === "scientific-record") {
+      if (context.run.status !== "waiting-for-researcher") {
+        throw new Error("Finding review requires a Run waiting for researcher review");
+      }
+      if (decision.decision === "rejected") assertWorkflowTransition(protocol, context.run.status, "blocked");
+      return this.sessionStore.commitApprovalDecision(
+        approvalRequestId,
+        context.run.stateVersion,
+        decision,
+        decision.decision === "rejected"
+          ? { fromState: context.run.status, toState: "blocked", reason: "researcher-rejected-finding-draft" }
+          : null
+      );
+    }
     const nextState = decision.decision === "approved" ? "planned" : "blocked";
     assertWorkflowTransition(protocol, context.run.status, nextState);
     return this.sessionStore.commitApprovalDecision(

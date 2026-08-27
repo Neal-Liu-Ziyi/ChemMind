@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   TriangleAlert,
   UsersRound,
+  Wrench,
   X
 } from "lucide-react";
 import { api, ApiError } from "./api";
@@ -64,7 +65,7 @@ function ApprovalCard({ approval, artifact, busy, onDecision }: {
         <div className="approval-decision">
           <label className="field-group"><span>Decision reason</span><textarea rows={3} value={reason} onChange={(event) => setReason(event.target.value)} required /></label>
           <label className="researcher-confirmation"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{confirmed && <Check size={14} />}</span><span>I confirm this decision as the researcher.</span></label>
-          <div className="approval-actions"><button className="button button-secondary" type="button" disabled={busy || !confirmed || !reason.trim()} onClick={() => onDecision("rejected", reason)}><Ban size={16} /> Reject</button><button className="button button-primary" type="button" disabled={busy || !confirmed || !reason.trim()} onClick={() => onDecision("approved", reason)}><CheckCircle2 size={16} /> Approve Plan</button></div>
+          <div className="approval-actions"><button className="button button-secondary" type="button" disabled={busy || !confirmed || !reason.trim()} onClick={() => onDecision("rejected", reason)}><Ban size={16} /> Reject</button><button className="button button-primary" type="button" disabled={busy || !confirmed || !reason.trim()} onClick={() => onDecision("approved", reason)}><CheckCircle2 size={16} /> {approval.approvalType === "scientific-record" ? "Approve Finding" : "Approve Plan"}</button></div>
         </div>
       )}
       {approval.status !== "pending" && <div className="decision-record"><strong>{statusLabel(approval.status)}</strong><span>{approval.decisionReason}</span><small>{approval.decidedAt ? formatTime(approval.decidedAt) : ""}</small></div>}
@@ -140,6 +141,16 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
       setNotice("Deterministic Task Plan created. Researcher approval is required.");
     },
     onError: (error) => setNotice(error instanceof ApiError ? error.message : "Run could not be planned.")
+  });
+
+  const executeRun = useMutation({
+    mutationFn: () => api.executeAgentRun(selectedRunId),
+    onSuccess: async (next) => {
+      await refreshRun(next);
+      await queryClient.invalidateQueries({ queryKey: ["agent-run-security", selectedRunId] });
+      setNotice("Deterministic read-only step completed. The finding draft is waiting for researcher review; no model or external Tool ran.");
+    },
+    onError: (error) => setNotice(error instanceof ApiError ? error.message : "Run could not be executed.")
   });
 
   const decideApproval = useMutation({
@@ -259,6 +270,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                   <p>{detail.run.runInstruction}</p>
                   <div className="run-controls">
                     {detail.run.status === "created" && <button className="button button-primary" type="button" onClick={() => planRun.mutate()} disabled={planRun.isPending}><ListChecks size={16} /> Generate Plan</button>}
+                    {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <button className="button button-primary" type="button" onClick={() => executeRun.mutate()} disabled={executeRun.isPending}><Play size={16} /> Run Safe Step</button>}
                     {!terminal && <><button className="button button-secondary" type="button" onClick={() => { setCancelReason(""); setCancelConfirmed(false); setCancelOpen(true); }}><Ban size={16} /> Cancel Run</button><button className="button button-danger" type="button" onClick={() => { setKillReason(""); setKillConfirmed(false); setKillOpen(true); }}><ShieldCheck size={16} /> Kill Switch</button></>}
                   </div>
                 </div>
@@ -275,6 +287,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                 <div className="runtime-detail-grid">
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><FileCheck2 size={15} /> Proposed output</div><h2>Artifacts</h2></div><span className="count-label">{detail.artifacts.length}</span></div><div className="compact-ledger">{detail.artifacts.map((artifact) => <div key={artifact.id}><span>{artifact.artifactType}</span><strong>v{artifact.version} · {statusLabel(artifact.status)}</strong><small>{artifact.createdByRole}</small></div>)}</div></section>
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><ListChecks size={15} /> Completion evidence</div><h2>Requirements</h2></div><span className="count-label">{detail.requirements.length}</span></div><div className="requirement-list">{detail.requirements.map((requirement) => <div key={requirement.id}><span className={`requirement-status status-${requirement.status}`} /><div><strong>{requirement.statement}</strong><small>{requirement.requirementType} · {requirement.status}</small></div></div>)}</div></section>
+                  <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><Wrench size={15} /> Tool trace</div><h2>Invocations</h2></div><span className="count-label">{detail.toolInvocations.length}</span></div><div className="compact-ledger">{detail.toolInvocations.map((invocation) => <div key={invocation.id}><span>{invocation.toolId}</span><strong>{statusLabel(invocation.status)} · {invocation.policyDecision}</strong><small>{invocation.reasonCode} · {invocation.durationMs ?? "--"} ms</small></div>)}{!detail.toolInvocations.length && <div className="ledger-empty">No Tool invocation recorded.</div>}</div></section>
                 </div>
               )}
 

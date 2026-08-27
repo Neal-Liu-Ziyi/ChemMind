@@ -40,6 +40,10 @@ const agentSecurityRepositoryUrl = new URL(
   "../apps/api/src/repositories/agent-security-repository.mjs",
   import.meta.url
 ).href;
+const agentToolRepositoryUrl = new URL(
+  "../apps/api/src/repositories/agent-tool-repository.mjs",
+  import.meta.url
+).href;
 
 async function callApiRoute(handleApiRequest, method, pathname, payload) {
   let statusCode = null;
@@ -126,12 +130,14 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const repository = await import(repositoryUrl);
   const agentRepository = await import(agentRepositoryUrl);
   const agentSecurityRepository = await import(agentSecurityRepositoryUrl);
+  const agentToolRepository = await import(agentToolRepositoryUrl);
   const database = await import(databaseUrl);
   const literatureService = await import(literatureServiceUrl);
   const service = await import(serviceUrl);
   await repository.initializeResearchRepository();
   await agentRepository.initializeAgentRuntimeRepository();
   await agentSecurityRepository.initializeAgentSecurityRepository();
+  await agentToolRepository.initializeAgentToolRepository();
   const defaultPrograms = await repository.listPrograms();
   assert.equal(defaultPrograms[0].domain, "chemistry");
   assert.equal(defaultPrograms[0].projectCount, 1);
@@ -973,7 +979,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentSecurityRoute.statusCode, 200);
   assert.equal(agentSecurityRoute.body.boundary.defaultFilesystemAccess, "deny");
   assert.equal(agentSecurityRoute.body.boundary.defaultNetworkEgress, "deny");
-  assert.equal(agentSecurityRoute.body.boundary.processIsolationConnected, false);
+  assert.equal(agentSecurityRoute.body.boundary.processIsolationConnected, true);
   assert.equal(typeof agentSecurityRoute.body.boundary.processIsolationAvailable, "boolean");
   assert.equal(agentSecurityRoute.body.rolePolicies.length, 4);
   assert.equal(agentSecurityRoute.body.activeEgressPolicies.length, 0);
