@@ -22,6 +22,7 @@ import { api, ApiError } from "./api";
 import type {
   AgentApproval,
   AgentArtifact,
+  AgentRun,
   AgentRunDetail,
   Project,
   ResearchBrief
@@ -34,6 +35,16 @@ function formatTime(value: string) {
 
 function statusLabel(value: string) {
   return value.replaceAll("-", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function runFailureMessage(detail: AgentRunDetail, fallback: string) {
+  const failedStep = [...detail.steps].reverse().find((step) => step.status === "failed");
+  const message = failedStep?.error?.message;
+  const findings = failedStep?.error?.details && typeof failedStep.error.details === "object"
+    ? (failedStep.error.details as { findings?: Array<{ code?: string }> }).findings
+    : undefined;
+  const findingCodes = (findings || []).map((finding) => finding.code).filter(Boolean).join(", ");
+  return `${typeof message === "string" ? message : fallback}${findingCodes ? ` (${findingCodes})` : ""}`;
 }
 
 function TaskPlanView({ artifact }: { artifact: AgentArtifact }) {
@@ -56,7 +67,10 @@ function FindingView({ artifact }: { artifact: AgentArtifact }) {
   const extractions = Array.isArray(artifact.content.structuredExtractions)
     ? artifact.content.structuredExtractions as Array<{ documentTitle?: string; pageNumber?: number; conditions?: { reportedYieldPercent?: number | null; catalysts?: string[]; ligands?: string[]; solvents?: string[] }; unknowns?: string[] }>
     : [];
-  return <div className="task-plan-view"><div className="artifact-summary"><strong>Literature retrieval finding</strong><p>Search results and structured chemistry fields remain drafts until researcher review.</p></div><div className="compact-ledger">{results.map((result, index) => <div key={`${result.documentTitle}-${result.pageNumber}-${index}`}><span>{result.documentTitle || "Source"} · p.{result.pageNumber}</span><strong>{String(result.quote || "").slice(0, 180)}</strong><small>Source Span retrieved</small></div>)}{extractions.map((extraction, index) => <div key={`${extraction.documentTitle}-${extraction.pageNumber}-${index}`}><span>Structured extraction · {extraction.documentTitle || "Source"} p.{extraction.pageNumber}</span><strong>{extraction.conditions?.reportedYieldPercent != null ? `${extraction.conditions.reportedYieldPercent}% yield` : "Yield unknown"}</strong><small>{extraction.unknowns?.length || 0} unknown fields · deterministic baseline</small></div>)}</div></div>;
+  const modelFinding = artifact.content.modelFinding && typeof artifact.content.modelFinding === "object"
+    ? artifact.content.modelFinding as { summary?: string; claims?: Array<{ claim?: string; confidence?: number; sourceSpanIds?: string[] }>; unknowns?: string[] }
+    : null;
+  return <div className="task-plan-view"><div className="artifact-summary"><strong>Literature retrieval finding</strong><p>Search results and structured chemistry fields remain drafts until researcher review.</p></div><div className="compact-ledger">{results.map((result, index) => <div key={`${result.documentTitle}-${result.pageNumber}-${index}`}><span>{result.documentTitle || "Source"} · p.{result.pageNumber}</span><strong>{String(result.quote || "").slice(0, 180)}</strong><small>Source Span retrieved</small></div>)}{extractions.map((extraction, index) => <div key={`${extraction.documentTitle}-${extraction.pageNumber}-${index}`}><span>Structured extraction · {extraction.documentTitle || "Source"} p.{extraction.pageNumber}</span><strong>{extraction.conditions?.reportedYieldPercent != null ? `${extraction.conditions.reportedYieldPercent}% yield` : "Yield unknown"}</strong><small>{extraction.unknowns?.length || 0} unknown fields · deterministic baseline</small></div>)}</div>{modelFinding && <><div className="artifact-summary"><strong>Model-assisted synthesis</strong><p>{modelFinding.summary || "No model summary returned."}</p></div><div className="compact-ledger">{(modelFinding.claims || []).map((claim, index) => <div key={`model-claim-${index}`}><span>Claim {index + 1} · {Math.round(Number(claim.confidence || 0) * 100)}%</span><strong>{claim.claim || "Empty claim"}</strong><small>{(claim.sourceSpanIds || []).join(" · ") || "No Source Span"}</small></div>)}<div><span>Model unknowns</span><strong>{modelFinding.unknowns?.length || 0} unresolved items</strong><small>{(modelFinding.unknowns || []).join(" · ") || "None reported"}</small></div></div></>}</div>;
 }
 
 function EvidenceDraftView({ artifact }: { artifact: AgentArtifact }) {
@@ -163,6 +177,9 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
 
   const refreshRun = async (next: AgentRunDetail) => {
     queryClient.setQueryData(["agent-run", next.run.id], next);
+    queryClient.setQueryData<{ runs: AgentRun[] }>(["agent-runs", project.id], (current) => ({
+      runs: [next.run, ...(current?.runs || []).filter((run) => run.id !== next.run.id)]
+    }));
     setSelectedRunId(next.run.id);
     await queryClient.invalidateQueries({ queryKey: ["agent-runs", project.id] });
   };
@@ -197,7 +214,9 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     onSuccess: async (next) => {
       await refreshRun(next);
       await queryClient.invalidateQueries({ queryKey: ["agent-run-security", selectedRunId] });
-      setNotice("Deterministic read-only step completed. The finding draft is waiting for researcher review; no model or external Tool ran.");
+      setNotice(next.run.status === "failed"
+        ? runFailureMessage(next, "Deterministic step failed.")
+        : "Deterministic read-only step completed. The finding draft is waiting for researcher review; no model or external Tool ran.");
     },
     onError: (error) => setNotice(error instanceof ApiError ? error.message : "Run could not be executed.")
   });
@@ -211,9 +230,11 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     onSuccess: async (next) => {
       await refreshRun(next);
       await queryClient.invalidateQueries({ queryKey: ["agent-run-security", selectedRunId] });
-      setNotice(modelAssist
-        ? "Model-assisted literature retrieval completed. Source Spans, model-call metadata and the Finding Draft are waiting for researcher review."
-        : "Literature retrieval completed. Source Spans and the Finding Draft are waiting for researcher review; no model or external network ran.");
+      setNotice(next.run.status === "failed"
+        ? runFailureMessage(next, "Literature retrieval failed.")
+        : modelAssist
+          ? "Model-assisted literature retrieval completed. Source Spans, model-call metadata and the Finding Draft are waiting for researcher review."
+          : "Literature retrieval completed. Source Spans and the Finding Draft are waiting for researcher review; no model or external network ran.");
     },
     onError: (error) => setNotice(error instanceof ApiError ? error.message : "Literature retrieval could not be completed.")
   });
@@ -276,7 +297,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     onSuccess: async (next) => {
       await refreshRun(next);
       setNotice(next.run.status === "planned"
-        ? "Plan approved. Execution remains locked until Sandbox and Tool Proxy are connected."
+        ? "Plan approved. Safe Tool retrieval and the controlled ModelAdapter experiment are now researcher-triggered."
         : "Plan rejected and Run blocked.");
     },
     onError: (error) => setNotice(error instanceof ApiError ? error.message : "Approval could not be recorded.")
@@ -320,6 +341,9 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const allResearchDraftsApproved = detail?.artifacts.some((artifact) => artifact.artifactType === "hypothesis-draft" && artifact.status === "approved")
     && detail?.artifacts.some((artifact) => artifact.artifactType === "structured-extraction" && artifact.status === "approved");
   const formalRecordsWritten = detail?.run.verifiedState.formalRecordWritten === true;
+  const activeSandboxCount = runSecurityQuery.data?.sandboxes.filter((sandbox) => sandbox.status === "provisioned").length || 0;
+  const activeTokenCount = runSecurityQuery.data?.tokens.filter((token) => token.status === "active").length || 0;
+  const failedStep = detail?.steps.find((step) => step.status === "failed");
 
   const openPromotionDialog = () => {
     const evidence = detail?.artifacts.find((artifact) => artifact.artifactType === "evidence-draft");
@@ -348,7 +372,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
         <span className="status-badge status-approved"><ShieldCheck size={15} /> Harness foundation ready</span>
       </header>
 
-      <div className="runtime-boundary"><ShieldCheck size={18} /><div><strong>Model execution is disconnected</strong><span>Run, Step, Artifact, Approval, Requirement and append-only event controls are active.</span></div></div>
+      <div className="runtime-boundary"><ShieldCheck size={18} /><div><strong>{modelAdapterQuery.data?.enabled ? "Controlled ModelAdapter experiment enabled" : "Model execution disabled by feature flag"}</strong><span>{modelAdapterQuery.data?.enabled ? "Model output remains Source Span-bound, independently verified and researcher-gated." : "Deterministic Run, Tool, Sandbox, verification and approval controls remain active."}</span></div></div>
       {notice && <div className="connection-notice" role="status"><CheckCircle2 size={16} />{notice}</div>}
 
       {view === "team" && (
@@ -363,7 +387,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
             <div><small>Token lifetime</small><strong>{securityQuery.data ? `${securityQuery.data.boundary.maxCapabilityTokenLifetimeSeconds}s max` : "--"}</strong></div>
             <div><small>Process isolation</small><strong className="text-warning">{securityQuery.data?.boundary.processIsolationConnected ? "Connected" : "Pending"}</strong></div>
             <div><small>OS sandbox</small><strong>{securityQuery.data?.boundary.processIsolationAvailable ? securityQuery.data.boundary.processIsolationType : "Unavailable"}</strong></div>
-            <div><small>Run resources</small><strong>{runSecurityQuery.data ? `${runSecurityQuery.data.sandboxes.length} SBX · ${runSecurityQuery.data.tokens.length} tokens` : "None"}</strong></div>
+            <div><small>Active resources</small><strong>{runSecurityQuery.data ? `${activeSandboxCount} SBX · ${activeTokenCount} tokens` : "None"}</strong></div>
           </section>
         </>
       )}
@@ -401,6 +425,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                 <div className="run-overview-body">
                   <div className="run-facts"><div><small>Brief</small><strong>v{detail.run.researchBriefVersion}</strong></div><div><small>Workflow</small><strong>{detail.run.workflowProtocolId}@{detail.run.workflowProtocolVersion}</strong></div><div><small>Requirements</small><strong>{approvedRequirements}/{detail.requirements.length}</strong></div><div><small>State version</small><strong>{detail.run.stateVersion}</strong></div></div>
                   <p>{detail.run.runInstruction}</p>
+                  {detail.run.status === "failed" && failedStep?.error && <div className="form-boundary"><TriangleAlert size={17} /><span><strong>{String(failedStep.error.message || "Run failed")}</strong>{Array.isArray((failedStep.error.details as { findings?: unknown[] } | undefined)?.findings) && <small>{((failedStep.error.details as { findings: Array<{ code?: string; message?: string }> }).findings).map((finding) => `${finding.code || "VERIFIER"}: ${finding.message || "Verification failed"}`).join(" · ")}</small>}</span></div>}
                   {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <label className="field-group run-query-field"><span>Literature query</span><input type="search" minLength={2} maxLength={200} value={retrievalQuery} onChange={(event) => setRetrievalQuery(event.target.value)} placeholder="e.g. palladium ligand yield" /></label>}
                   {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <label className="researcher-confirmation model-assist-toggle"><input type="checkbox" checked={modelAssist} onChange={(event) => setModelAssist(event.target.checked)} disabled={!modelAdapterQuery.data?.enabled || retrieveLiterature.isPending} /><span className="check-box" aria-hidden="true">{modelAssist && <Check size={14} />}</span><span>Use ModelAdapter for claim synthesis {modelAdapterQuery.data?.enabled ? "(controlled experiment enabled)" : "(feature flag disabled)"}</span></label>}
                   <div className="run-controls">

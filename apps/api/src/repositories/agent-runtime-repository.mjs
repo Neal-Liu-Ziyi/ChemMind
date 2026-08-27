@@ -1157,16 +1157,29 @@ export class PostgresAgentSessionStore {
     return getAgentRun(runId);
   }
 
-  async failDeterministicExecution(runId, expectedStateVersion, stepId, error) {
+  async failDeterministicExecution(runId, expectedStateVersion, stepId, error, failureContext = {}) {
     await withTransaction(async (client) => {
       const run = await getRawRun(client, runId, true);
       assertExpectedRun(run, expectedStateVersion, "waiting-for-tool");
       const protocol = getWorkflowProtocol(run.workflowProtocolId, run.workflowProtocolVersion);
       assertWorkflowTransition(protocol, "waiting-for-tool", "failed");
+      const rawDetails = error.details && typeof error.details === "object" ? error.details : {};
+      const serializedDetails = JSON.stringify(rawDetails);
+      const details = serializedDetails.length <= 20_000
+        ? rawDetails
+        : { truncated: true, preview: serializedDetails.slice(0, 20_000) };
+      const modelExecutionStarted = failureContext.modelExecutionStarted === true || details.modelExecutionStarted === true;
+      const failure = { code: error.code || "EXECUTION_FAILED", message: error.message, details };
       await client.query(
-        `UPDATE agent_steps SET status = 'failed', error = $2::jsonb, completed_at = NOW()
+        `UPDATE agent_steps
+         SET status = 'failed', error = $2::jsonb,
+             verified_state = verified_state || $4::jsonb, completed_at = NOW()
          WHERE id = $1 AND run_id = $3 AND status = 'waiting-for-tool'`,
-        [stepId, JSON.stringify({ code: error.code || "EXECUTION_FAILED", message: error.message }), runId]
+        [stepId, JSON.stringify(failure), runId, JSON.stringify({
+          modelExecutionStarted,
+          contextManifestId: failureContext.contextManifestId || details.contextManifestId || null,
+          modelCallId: failureContext.modelCallId || details.modelCallId || null
+        })]
       );
       await insertTransition(client, runId, { fromState: "waiting-for-tool", toState: "failed", reason: "deterministic-execution-failed" }, `${run.workflowProtocolId}@${run.workflowProtocolVersion}`);
       await client.query(
@@ -1175,14 +1188,22 @@ export class PostgresAgentSessionStore {
              verified_state = verified_state || $2::jsonb,
              state_version = state_version + 1, updated_at = NOW(), completed_at = NOW()
          WHERE id = $1`,
-        [runId, JSON.stringify({ executionFailed: true, executionError: error.message })]
+        [runId, JSON.stringify({
+          executionFailed: true,
+          executionError: error.message,
+          executionErrorCode: error.code || "EXECUTION_FAILED",
+          executionErrorDetails: details,
+          modelExecutionStarted,
+          contextManifestId: failureContext.contextManifestId || details.contextManifestId || null,
+          modelCallId: failureContext.modelCallId || details.modelCallId || null
+        })]
       );
       await insertSessionEvent(client, {
         runId,
         stepId,
         eventType: "step-failed",
         actorType: "harness",
-        payload: { code: error.code || "EXECUTION_FAILED", message: error.message }
+        payload: failure
       });
     });
     return getAgentRun(runId);

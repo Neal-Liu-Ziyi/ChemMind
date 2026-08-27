@@ -13,6 +13,11 @@ function sha256(value) {
   return crypto.createHash("sha256").update(JSON.stringify(stableValue(value))).digest("hex");
 }
 
+export function estimateModelInputTokens({ context, outputSchema, tools = [], providerInputOverheadTokens = 0 }) {
+  const characters = JSON.stringify({ context, outputSchema, tools }).length;
+  return Math.ceil(characters / 4) + Number(providerInputOverheadTokens || 0);
+}
+
 export class ModelAdapterError extends Error {
   constructor(message, code, details = {}) {
     super(message);
@@ -41,12 +46,13 @@ export class DisabledModelAdapter {
 }
 
 export class OpenAICompatibleResponsesAdapter {
-  constructor({ baseUrl, model, credentialLoader, fetchImplementation = fetch, egressAuthorizer = null, enabled = false, timeoutMs = 120_000 }) {
+  constructor({ baseUrl, model, credentialLoader, fetchImplementation = fetch, egressAuthorizer = null, inputTokenOverhead = 0, enabled = false, timeoutMs = 120_000 }) {
     this.baseUrl = String(baseUrl || "").replace(/\/+$/, "");
     this.model = String(model || "").trim();
     this.credentialLoader = credentialLoader;
     this.fetchImplementation = fetchImplementation;
     this.egressAuthorizer = egressAuthorizer;
+    this.inputTokenOverhead = Number(inputTokenOverhead || 0);
     this.enabled = enabled === true;
     this.timeoutMs = timeoutMs;
   }
@@ -61,7 +67,7 @@ export class OpenAICompatibleResponsesAdapter {
     };
   }
 
-  async generate({ context, outputSchema, tools = [], maxOutputTokens = 2000, reasoningEffort = "low", metadata = {} }) {
+  async generate({ context, outputSchema, tools = [], maxOutputTokens = 2000, maxTotalTokens = null, reasoningEffort = "low", metadata = {} }) {
     if (!this.enabled) throw new ModelAdapterError("ModelAdapter is disabled by feature flag", "MODEL_ADAPTER_DISABLED");
     if (!this.baseUrl || !this.model) throw new ModelAdapterError("Model Provider configuration is incomplete", "MODEL_PROVIDER_INCOMPLETE");
     if (!outputSchema?.name || !outputSchema?.schema || typeof outputSchema.schema !== "object") {
@@ -74,6 +80,19 @@ export class OpenAICompatibleResponsesAdapter {
     const boundedOutputTokens = Number(maxOutputTokens);
     if (!Number.isInteger(boundedOutputTokens) || boundedOutputTokens < 1 || boundedOutputTokens > 2_000_000) {
       throw new ModelAdapterError("Model output token budget is invalid", "MODEL_OUTPUT_BUDGET_INVALID");
+    }
+    const boundedTotalTokens = maxTotalTokens == null ? null : Number(maxTotalTokens);
+    if (boundedTotalTokens != null && (!Number.isInteger(boundedTotalTokens) || boundedTotalTokens < boundedOutputTokens)) {
+      throw new ModelAdapterError("Model total token budget is invalid", "MODEL_TOTAL_BUDGET_INVALID");
+    }
+    const estimatedInputTokens = estimateModelInputTokens({ context, outputSchema, tools, providerInputOverheadTokens: this.inputTokenOverhead });
+    if (boundedTotalTokens != null && estimatedInputTokens + boundedOutputTokens > boundedTotalTokens) {
+      throw new ModelAdapterError("Compiled model context exceeds the Run token budget", "MODEL_CONTEXT_BUDGET_EXCEEDED", {
+        estimatedInputTokens,
+        maxOutputTokens: boundedOutputTokens,
+        maxTotalTokens: boundedTotalTokens,
+        modelExecutionStarted: false
+      });
     }
     const requestBody = {
       model: this.model,
@@ -117,26 +136,26 @@ export class OpenAICompatibleResponsesAdapter {
         signal: AbortSignal.timeout(this.timeoutMs)
       });
     } catch (error) {
-      throw new ModelAdapterError(`Model Provider request failed: ${error.message}`, "MODEL_PROVIDER_REQUEST_FAILED", { requestHash });
+      throw new ModelAdapterError(`Model Provider request failed: ${error.message}`, "MODEL_PROVIDER_REQUEST_FAILED", { requestHash, modelExecutionStarted: true });
     }
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
       const providerMessage = String(body?.error?.message || body?.error || `HTTP ${response.status}`).slice(0, 500);
-      throw new ModelAdapterError(`Model Provider rejected the request: ${providerMessage}`, "MODEL_PROVIDER_REJECTED", { requestHash, status: response.status });
+      throw new ModelAdapterError(`Model Provider rejected the request: ${providerMessage}`, "MODEL_PROVIDER_REJECTED", { requestHash, status: response.status, modelExecutionStarted: true });
     }
     const outputText = typeof body.output_text === "string"
       ? body.output_text
       : (body.output || []).flatMap((item) => item.content || []).find((item) => item.type === "output_text")?.text || "";
-    if (!outputText) throw new ModelAdapterError("Model response did not contain structured output", "MODEL_OUTPUT_EMPTY", { requestHash, responseId: body.id || null });
+    if (!outputText) throw new ModelAdapterError("Model response did not contain structured output", "MODEL_OUTPUT_EMPTY", { requestHash, responseId: body.id || null, modelExecutionStarted: true });
     let output;
     try {
       output = JSON.parse(outputText);
     } catch {
-      throw new ModelAdapterError("Model structured output is not valid JSON", "MODEL_OUTPUT_INVALID_JSON", { requestHash, responseId: body.id || null });
+      throw new ModelAdapterError("Model structured output is not valid JSON", "MODEL_OUTPUT_INVALID_JSON", { requestHash, responseId: body.id || null, modelExecutionStarted: true });
     }
     const outputDlp = scanForSensitiveData(output);
-    if (!outputDlp.safe) throw new ModelAdapterError("Model output contains sensitive data", "MODEL_OUTPUT_SECRET_BLOCKED", { findings: outputDlp.findings, requestHash, responseId: body.id || null });
-    return {
+    if (!outputDlp.safe) throw new ModelAdapterError("Model output contains sensitive data", "MODEL_OUTPUT_SECRET_BLOCKED", { findings: outputDlp.findings, requestHash, responseId: body.id || null, modelExecutionStarted: true });
+    const result = {
       provider: "openai-compatible",
       protocol: "responses",
       model: body.model || this.model,
@@ -147,6 +166,20 @@ export class OpenAICompatibleResponsesAdapter {
       usage: body.usage || null,
       toolCalls: (body.output || []).filter((item) => item.type === "function_call").map((item) => ({ callId: item.call_id, name: item.name, arguments: item.arguments }))
     };
+    const actualInputTokens = Number(result.usage?.input_tokens || 0);
+    const actualOutputTokens = Number(result.usage?.output_tokens || 0);
+    if (boundedTotalTokens != null && actualInputTokens + actualOutputTokens > boundedTotalTokens) {
+      throw new ModelAdapterError("Model Provider usage exceeded the Run token budget", "MODEL_TOKEN_BUDGET_EXCEEDED", {
+        usage: result.usage,
+        maxTotalTokens: boundedTotalTokens,
+        requestHash: result.requestHash,
+        responseHash: result.responseHash,
+        responseId: result.responseId,
+        modelExecutionStarted: true,
+        modelCallMetadata: { ...result, output: undefined }
+      });
+    }
+    return result;
   }
 }
 

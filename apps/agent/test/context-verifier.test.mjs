@@ -48,13 +48,23 @@ test("Context Compiler emits a replayable, scoped manifest without secrets", () 
     },
     roleId: "research-supervisor",
     agentId: "research-supervisor-001",
-    toolDefinitions: [tool]
+    toolDefinitions: [tool],
+    additionalContext: { retrieval: { query: "palladium ligand", sourceSpanIds: ["LIT-001:p3"] } }
   });
   assert.equal(manifest.manifestVersion, "context-manifest-v1");
   assert.deepEqual(manifest.loadedCapabilityIds, [tool.toolId]);
   assert.equal(manifest.contextTokensBeforeCompression, manifest.contextTokensAfterCompression);
   assert.match(manifest.contextHash, /^sha256:[a-f0-9]{64}$/);
   assert.equal(JSON.stringify(manifest).includes("apiKey"), false);
+  assert.deepEqual(manifest.context.retrieval.sourceSpanIds, ["LIT-001:p3"]);
+  assert.throws(() => compileContextManifest({
+    run: { id: "RUN-001", stateVersion: 1, budget: {} },
+    brief,
+    step: { id: "STEP-001", objective: "test", outputSchema: "test", sideEffectLevel: "draft-only" },
+    roleId: "research-supervisor",
+    agentId: "research-supervisor-001",
+    additionalContext: { stablePolicy: { hostAccess: true } }
+  }), /cannot replace protected layer/);
 });
 
 test("Verifier returns correct only when bindings and safety invariants hold", () => {

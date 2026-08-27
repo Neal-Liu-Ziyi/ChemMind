@@ -2033,7 +2033,7 @@ Model、Harness、Session、Sandbox 和 Environment 可以独立失败、升级�
 
 当前 Auto R **没有直接依赖 LangChain 或 LangGraph**。确定性 Run、Workflow State、权限、Sandbox、Capability Token、Tool Proxy、Context Manifest、Verifier、Researcher Approval 和正式科研记录仍由 Auto R 自己控制。框架的 checkpoint、conversation state 或 memory 不能替代 PostgreSQL SessionStore、Research State、Memory 或审计账本。
 
-ModelAdapter Contract 和 OpenAI-compatible Responses Adapter 已实现为独立、feature-flagged 组件；`AUTO_R_ENABLE_MODEL_ADAPTER` 默认是 `false`。当前 Adapter 只接受由 Context Compiler 组装的无敏感 Context、固定 JSON Schema 和有界输出预算，并只记录 request/response hash、usage、Tool call count 和状态。第一条受控模型切片已接入 Literature Retrieval Run：Tool Proxy 先检索并读取 Source Span，Context Compiler 生成带来源 ID 的二次 Manifest，ModelAdapter 只能生成严格 `literature-finding-v1` JSON，独立 Verifier 检查每条 claim 的 Source Span 绑定，最终仍进入 Finding Draft 和 researcher approval。它尚未成为通用自动生成循环，也不能直接选择或调用受保护 Tool。
+ModelAdapter Contract 和 OpenAI-compatible Responses Adapter 已实现为独立、feature-flagged 组件；`AUTO_R_ENABLE_MODEL_ADAPTER` 默认是 `false`。当前 Adapter 只接受由 Context Compiler 组装的无敏感 Context、固定 JSON Schema 和有界输出预算，并只记录 request/response hash、usage、Tool call count 和状态。第一条受控模型切片已接入并通过 Literature Retrieval Run 浏览器验收：Tool Proxy 先检索并读取 Source Span；Context Compiler 将实际的有界命中片段、来源 ID 和 policy/mission/run layers 一起持久化；Schema 把 query 和允许的 Source Span ID 固定为枚举；ModelAdapter 在请求前计入 provider-specific input overhead，在响应后核对实际 usage；独立 Verifier 检查每条 claim 的来源绑定。失败 Run 保存安全的 Verifier findings、budget usage 和真实 `modelExecutionStarted`，成功结果显示 model summary、claims、confidence、unknowns 与 Source Span，最终仍进入 Finding Draft 和 researcher approval。它尚未成为通用自动生成循环，也不能直接选择或调用受保护 Tool。
 
 后续采用“自研 Harness + 可插拔框架 Adapter”，而不是把 Auto R 改造成一个由框架隐式控制的 Agent：
 

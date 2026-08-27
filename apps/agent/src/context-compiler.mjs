@@ -45,12 +45,16 @@ export function compileContextManifest({
   sessionEventIds = [],
   capabilityRequestIds = [],
   checkpointId = null,
-  recentInteractionIds = []
+  recentInteractionIds = [],
+  additionalContext = {}
 }) {
   if (!run?.id || !brief || !step?.id || !roleId || !agentId) {
     throw new Error("Context Manifest requires Run, Brief, Step, Role and Agent bindings");
   }
   const memoryIds = memoryItems.map((item) => item.id).filter(Boolean);
+  const protectedContextKeys = new Set(["stablePolicy", "agentRole", "capabilities", "mission", "runState", "memory", "evidence", "artifacts", "recentInteractions", "output"]);
+  const conflictingKey = Object.keys(additionalContext).find((key) => protectedContextKeys.has(key));
+  if (conflictingKey) throw new Error(`Additional Context cannot replace protected layer: ${conflictingKey}`);
   const context = {
     stablePolicy: {
       filesystem: "deny-by-default",
@@ -89,7 +93,8 @@ export function compileContextManifest({
       sideEffectLevel: step.sideEffectLevel,
       allowedTools: step.allowedTools || [],
       allowedSources: step.allowedSources || []
-    }
+    },
+    ...additionalContext
   };
   const contextTokensBeforeCompression = estimateTokens(context);
   const manifest = {
@@ -130,4 +135,3 @@ export function compileContextManifest({
   };
   return manifest;
 }
-

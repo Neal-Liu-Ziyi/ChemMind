@@ -86,3 +86,65 @@ test("Responses Adapter fails closed when provider egress is not authorized", as
   assert.equal(fetchCalled, false);
   assert.equal(credentialLoaded, false);
 });
+
+test("Responses Adapter enforces total token budgets before and after the provider call", async () => {
+  let fetchCalls = 0;
+  const preflight = new OpenAICompatibleResponsesAdapter({
+    baseUrl: "https://provider.example/v1",
+    model: "gpt-5.6-terra",
+    enabled: true,
+    credentialLoader: async () => "secret",
+    fetchImplementation: async () => {
+      fetchCalls += 1;
+      return { ok: true, status: 200, json: async () => ({}) };
+    }
+  });
+  await assert.rejects(preflight.generate({
+    context: { sourceText: "x".repeat(5000) },
+    outputSchema,
+    maxOutputTokens: 400,
+    maxTotalTokens: 1000
+  }), (error) => error.code === "MODEL_CONTEXT_BUDGET_EXCEEDED");
+  assert.equal(fetchCalls, 0);
+
+  const providerOverhead = new OpenAICompatibleResponsesAdapter({
+    baseUrl: "https://provider.example/v1",
+    model: "gpt-5.6-terra",
+    enabled: true,
+    inputTokenOverhead: 4000,
+    credentialLoader: async () => "secret",
+    fetchImplementation: async () => {
+      fetchCalls += 1;
+      return { ok: true, status: 200, json: async () => ({}) };
+    }
+  });
+  await assert.rejects(providerOverhead.generate({
+    context: { runId: "RUN-001" },
+    outputSchema,
+    maxOutputTokens: 800,
+    maxTotalTokens: 4500
+  }), (error) => error.code === "MODEL_CONTEXT_BUDGET_EXCEEDED" && error.details.estimatedInputTokens >= 4000);
+  assert.equal(fetchCalls, 0);
+
+  const postflight = new OpenAICompatibleResponsesAdapter({
+    baseUrl: "https://provider.example/v1",
+    model: "gpt-5.6-terra",
+    enabled: true,
+    credentialLoader: async () => "secret",
+    fetchImplementation: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        id: "resp-over-budget",
+        output_text: JSON.stringify({ answer: "draft" }),
+        usage: { input_tokens: 850, output_tokens: 300 }
+      })
+    })
+  });
+  await assert.rejects(postflight.generate({
+    context: { runId: "RUN-001" },
+    outputSchema,
+    maxOutputTokens: 300,
+    maxTotalTokens: 1100
+  }), (error) => error.code === "MODEL_TOKEN_BUDGET_EXCEEDED" && error.details.modelExecutionStarted === true);
+});

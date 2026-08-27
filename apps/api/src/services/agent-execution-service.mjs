@@ -37,17 +37,19 @@ import { generateWithAgentModel, getAgentModelAdapterStatus } from "./model-adap
 
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 const ROLE_ID = "research-supervisor";
-const MODEL_LITERATURE_FINDING_SCHEMA = {
-  name: "literature-finding-v1",
-  schema: {
+function modelLiteratureFindingSchema(query, sourceSpanIds) {
+  return {
+    name: "literature-finding-v1",
+    schema: {
     type: "object",
     additionalProperties: false,
     required: ["query", "summary", "claims", "unknowns"],
     properties: {
-      query: { type: "string", minLength: 2, maxLength: 200 },
+      query: { type: "string", enum: [query] },
       summary: { type: "string", minLength: 1, maxLength: 2000 },
       claims: {
         type: "array",
+        minItems: 1,
         maxItems: 20,
         items: {
           type: "object",
@@ -59,7 +61,7 @@ const MODEL_LITERATURE_FINDING_SCHEMA = {
               type: "array",
               minItems: 1,
               maxItems: 5,
-              items: { type: "string", minLength: 3, maxLength: 160 }
+              items: { type: "string", enum: sourceSpanIds }
             },
             confidence: { type: "number", minimum: 0, maximum: 1 }
           }
@@ -71,8 +73,9 @@ const MODEL_LITERATURE_FINDING_SCHEMA = {
         items: { type: "string", minLength: 1, maxLength: 300 }
       }
     }
-  }
-};
+    }
+  };
+}
 const localSandboxProvider = new LocalSandboxProvider({
   rootDir: process.env.AUTO_R_SANDBOX_ROOT || path.join(os.tmpdir(), "auto-r-sandboxes"),
   defaultQuota: { maxFileBytes: 200_000, maxTotalBytes: 1_000_000, maxFiles: 20 }
@@ -109,27 +112,20 @@ function parseRetrievalRequest(result, runId, query, maxResults) {
   return request;
 }
 
-function buildModelLiteratureContext({ context, query, results, sourceSpans, structuredExtractions, citationReports }) {
+function buildModelLiteratureContext({ query, results, sourceSpans, sourceTextCharacters = 900 }) {
   return {
-    ...context,
     retrieval: {
       query,
-      results: results.map(({ documentId, documentTitle, pageNumber, quote, rank }) => ({
-        documentId,
-        documentTitle,
-        pageNumber,
-        quote: String(quote || "").slice(0, 1200),
-        rank
-      })),
-      evidence: sourceSpans.map((sourceSpan, index) => ({
-        sourceSpanId: `${sourceSpan.documentId}:p${sourceSpan.pageNumber}`,
-        documentId: sourceSpan.documentId,
-        documentTitle: sourceSpan.documentTitle,
-        pageNumber: sourceSpan.pageNumber,
-        text: String(sourceSpan.textContent || "").slice(0, 6000),
-        extraction: structuredExtractions[index] || null,
-        citation: citationReports[index] || null
-      }))
+      evidence: sourceSpans.map((sourceSpan) => {
+        const matched = results.find((result) => result.documentId === sourceSpan.documentId
+          && Number(result.pageNumber) === Number(sourceSpan.pageNumber));
+        return {
+          sourceSpanId: `${sourceSpan.documentId}:p${sourceSpan.pageNumber}`,
+          documentTitle: sourceSpan.documentTitle,
+          pageNumber: sourceSpan.pageNumber,
+          text: String(matched?.context || matched?.quote || sourceSpan.textContent || "").slice(0, sourceTextCharacters)
+        };
+      })
     },
     modelInstructions: {
       task: "Summarize only claims supported by the supplied Source Spans. Every claim must cite one or more exact Source Span IDs. Preserve uncertainty in unknowns; do not infer missing chemical structures or conditions.",
@@ -597,6 +593,17 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}) {
       sourceSpan: sourceSpans[index]
     }));
     if (modelAssist) {
+      if (!sourceSpans.length) {
+        throw new ResourceSecurityError("Model-assisted retrieval requires at least one exact Source Span", "MODEL_SOURCE_SPANS_REQUIRED");
+      }
+      const sourceSpanIds = sourceSpans.map((sourceSpan) => `${sourceSpan.documentId}:p${sourceSpan.pageNumber}`);
+      const maxTotalTokens = Math.min(current.run.budget.maxTokens, 12_000);
+      const maxOutputTokens = Math.min(800, Math.max(300, Math.floor(maxTotalTokens * 0.15)));
+      const additionalContext = buildModelLiteratureContext({
+        query: requestedTask.query,
+        results: searchInvocation.output.results,
+        sourceSpans
+      });
       modelContextManifest = await persistContextManifest(compileContextManifest({
         run: { ...current.run, status: started.status, stateVersion: started.stateVersion },
         brief: {
@@ -613,23 +620,18 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}) {
         roleId: requestedTask.workerRole,
         agentId,
         toolDefinitions: [registeredSearchTool, registeredSourceTool],
-        sourceSpanIds: sourceSpans.map((sourceSpan) => `${sourceSpan.documentId}:p${sourceSpan.pageNumber}`),
-        checkpointId: contextManifest.id
+        sourceSpanIds,
+        checkpointId: contextManifest.id,
+        additionalContext
       }));
       modelResult = await generateWithAgentModel({
         runId,
         stepId,
         contextManifestId: modelContextManifest.id,
-        context: buildModelLiteratureContext({
-          context: modelContextManifest.context,
-          query: requestedTask.query,
-          results: searchInvocation.output.results,
-          sourceSpans,
-          structuredExtractions,
-          citationReports
-        }),
-        outputSchema: MODEL_LITERATURE_FINDING_SCHEMA,
-        maxOutputTokens: Math.min(1800, current.run.budget.maxTokens),
+        context: modelContextManifest.context,
+        outputSchema: modelLiteratureFindingSchema(requestedTask.query, sourceSpanIds),
+        maxOutputTokens,
+        maxTotalTokens,
         reasoningEffort: "low",
         metadata: { experiment: "retrieval-worker-model-assist-v1", runId }
       });
@@ -643,7 +645,12 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}) {
       if (modelVerificationReport.classification !== "correct") {
         throw new ResourceSecurityError("Verifier rejected the model-assisted literature finding", "VERIFICATION_FAILED", {
           classification: modelVerificationReport.classification,
-          findings: modelVerificationReport.findings
+          findings: modelVerificationReport.findings,
+          requirementCoverage: modelVerificationReport.requirementCoverage,
+          sourceCoverage: modelVerificationReport.sourceCoverage,
+          modelExecutionStarted: true,
+          contextManifestId: modelContextManifest.id,
+          modelCallId: modelResult.ledger?.id || null
         });
       }
     }
@@ -717,7 +724,11 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}) {
   } catch (error) {
     await destroyResources(sandbox, issuedTokens);
     try {
-      return await sessionStore.failDeterministicExecution(runId, started.stateVersion, stepId, error);
+      return await sessionStore.failDeterministicExecution(runId, started.stateVersion, stepId, error, {
+        modelExecutionStarted: Boolean(modelResult) || error.details?.modelExecutionStarted === true,
+        contextManifestId: modelContextManifest?.id || contextManifest?.id || null,
+        modelCallId: modelResult?.ledger?.id || error.details?.modelCallId || null
+      });
     } catch {
       throw error;
     }

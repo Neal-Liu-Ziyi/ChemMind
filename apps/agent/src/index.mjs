@@ -14,6 +14,7 @@ export { verifyStructuredExtractionCitations } from "./citation-verifier.mjs";
 export { buildResearchDrafts, verifyResearchDrafts } from "./research-draft-builder.mjs";
 export {
   DisabledModelAdapter,
+  estimateModelInputTokens,
   ModelAdapterError,
   OpenAICompatibleResponsesAdapter,
   modelAdapterFeatureEnabled

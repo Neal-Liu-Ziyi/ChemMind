@@ -8,6 +8,7 @@ export async function recordModelCall({
   stepId = null,
   contextManifestId = null,
   result,
+  status = result ? "completed" : "failed",
   errorCode = null
 }) {
   const usage = result?.usage || {};
@@ -22,7 +23,7 @@ export async function recordModelCall({
       makeId("MOD"), runId, stepId, contextManifestId,
       result?.provider || "openai-compatible", result?.protocol || "responses",
       result?.model || "unknown", result?.requestHash || "sha256:unknown",
-      result?.responseHash || null, result ? "completed" : "failed",
+      result?.responseHash || null, status,
       Number.isInteger(usage.input_tokens) ? usage.input_tokens : null,
       Number.isInteger(usage.output_tokens) ? usage.output_tokens : null,
       Array.isArray(result?.toolCalls) ? result.toolCalls.length : 0,
