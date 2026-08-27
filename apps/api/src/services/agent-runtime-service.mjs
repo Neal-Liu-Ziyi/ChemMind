@@ -12,7 +12,7 @@ import {
   listAgentRuns
 } from "../repositories/agent-runtime-repository.mjs";
 import { getModelProviderStatus } from "./model-provider-config.mjs";
-import { executeProjectAgentRun } from "./agent-execution-service.mjs";
+import { executeProjectAgentRun, retrieveLiteratureForAgentRun } from "./agent-execution-service.mjs";
 
 const harness = new HarnessRuntime({ sessionStore: new PostgresAgentSessionStore() });
 
@@ -40,6 +40,10 @@ export async function planProjectAgentRun(runId) {
 
 export async function executeAgentRun(runId) {
   return executeProjectAgentRun(runId);
+}
+
+export async function retrieveAgentRunLiterature(runId, payload) {
+  return retrieveLiteratureForAgentRun(runId, payload);
 }
 
 export async function decideAgentApproval(approvalRequestId, payload) {

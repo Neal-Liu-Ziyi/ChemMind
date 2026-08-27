@@ -11,6 +11,7 @@ import {
   deleteLiteratureDocument,
   getLiteratureDocument,
   getLiteraturePage,
+  getLiteratureSourceSpan,
   linkLiteratureDocument,
   listLiteratureDocuments,
   literatureStoragePaths,
@@ -18,6 +19,7 @@ import {
   prepareLiteratureReprocessing,
   restoreLiteratureDocument,
   searchLiteraturePages,
+  searchProjectLiteraturePages,
   unlinkLiteratureDocument
 } from "../repositories/literature-repository.mjs";
 import { loadState } from "../repositories/research-state-repository.mjs";
@@ -352,6 +354,14 @@ export async function getProjectLiteraturePage(projectId, documentId, pageNumber
 
 export async function searchProjectLiterature(projectId, documentId, search) {
   return { results: await searchLiteraturePages(projectId, documentId, search) };
+}
+
+export async function searchProgramLiterature(projectId, search, limit = 20) {
+  return { results: await searchProjectLiteraturePages(projectId, search, limit) };
+}
+
+export async function readLiteratureSourceSpan(projectId, documentId, pageNumber) {
+  return { sourceSpan: await getLiteratureSourceSpan(projectId, documentId, pageNumber) };
 }
 
 export async function getProjectLiteratureFile(projectId, documentId) {

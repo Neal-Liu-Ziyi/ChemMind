@@ -37,7 +37,75 @@ const approvedBriefOutputSchema = {
   }
 };
 
-const definition = Object.freeze({
+const literatureSearchInputSchema = {
+  type: "object",
+  required: ["runId", "query"],
+  additionalProperties: false,
+  properties: {
+    runId: { type: "string", maxLength: 200 },
+    query: { type: "string", minLength: 2, maxLength: 200 },
+    maxResults: { type: "integer", minimum: 1, maximum: 20 }
+  }
+};
+
+const literatureSearchOutputSchema = {
+  type: "object",
+  required: ["runId", "projectId", "query", "results"],
+  additionalProperties: false,
+  properties: {
+    runId: { type: "string", maxLength: 200 },
+    projectId: { type: "string", maxLength: 200 },
+    query: { type: "string", maxLength: 200 },
+    results: {
+      type: "array",
+      maxItems: 20,
+      items: {
+        type: "object",
+        required: ["documentId", "documentTitle", "pageNumber", "quote", "context", "rank"],
+        additionalProperties: false,
+        properties: {
+          documentId: { type: "string", maxLength: 200 },
+          documentTitle: { type: "string", maxLength: 4000 },
+          pageNumber: { type: "integer", minimum: 1 },
+          printedPageLabel: { type: "string", maxLength: 200 },
+          quote: { type: "string", maxLength: 1200 },
+          context: { type: "string", maxLength: 1600 },
+          rank: { type: "number" }
+        }
+      }
+    }
+  }
+};
+
+const sourceSpanInputSchema = {
+  type: "object",
+  required: ["runId", "documentId", "pageNumber"],
+  additionalProperties: false,
+  properties: {
+    runId: { type: "string", maxLength: 200 },
+    documentId: { type: "string", maxLength: 200 },
+    pageNumber: { type: "integer", minimum: 1 }
+  }
+};
+
+const sourceSpanOutputSchema = {
+  type: "object",
+  required: ["runId", "projectId", "documentId", "documentTitle", "pageNumber", "textContent", "textItems"],
+  additionalProperties: false,
+  properties: {
+    runId: { type: "string", maxLength: 200 },
+    projectId: { type: "string", maxLength: 200 },
+    documentId: { type: "string", maxLength: 200 },
+    documentTitle: { type: "string", maxLength: 4000 },
+    pageNumber: { type: "integer", minimum: 1 },
+    printedPageLabel: { type: "string", maxLength: 200 },
+    textContent: { type: "string", maxLength: 100000 },
+    textItems: { type: "array", maxItems: 10000 },
+    characterCount: { type: "integer", minimum: 0 }
+  }
+};
+
+const approvedBriefDefinition = Object.freeze({
   toolId: APPROVED_BRIEF_TOOL_ID,
   serverId: INTERNAL_SERVER_ID,
   name: APPROVED_BRIEF_TOOL_ID,
@@ -58,6 +126,54 @@ const definition = Object.freeze({
   credentialRef: null
 });
 
+const literatureSearchDefinition = Object.freeze({
+  toolId: "search-literature-v1",
+  serverId: INTERNAL_SERVER_ID,
+  name: "search-literature-v1",
+  capabilitySummary: "Search ready Program PDF pages with the lexical baseline inside the current Project scope.",
+  inputSchema: literatureSearchInputSchema,
+  outputSchema: literatureSearchOutputSchema,
+  sideEffectLevel: "read-only",
+  requiredScopes: ["literature:read"],
+  privacyClasses: ["project"],
+  idempotencyStrategy: "run-tool-query-key",
+  retryPolicy: { maxAttempts: 1, retryable: false },
+  costClass: "internal",
+  latencyClass: "low",
+  compatibility: { agentRoles: ["retrieval-worker"], researchModes: ["reaction-optimization", "reaction-discovery", "mechanism"] },
+  trustTier: "internal",
+  version: "1",
+  status: "active",
+  credentialRef: null
+});
+
+const sourceSpanDefinition = Object.freeze({
+  toolId: "get-source-span-v1",
+  serverId: INTERNAL_SERVER_ID,
+  name: "get-source-span-v1",
+  capabilitySummary: "Read one exact page Source Span from a ready Program PDF inside the current Project scope.",
+  inputSchema: sourceSpanInputSchema,
+  outputSchema: sourceSpanOutputSchema,
+  sideEffectLevel: "read-only",
+  requiredScopes: ["source-span:read"],
+  privacyClasses: ["project"],
+  idempotencyStrategy: "run-tool-page-key",
+  retryPolicy: { maxAttempts: 1, retryable: false },
+  costClass: "internal",
+  latencyClass: "low",
+  compatibility: { agentRoles: ["retrieval-worker"], researchModes: ["reaction-optimization", "reaction-discovery", "mechanism"] },
+  trustTier: "internal",
+  version: "1",
+  status: "active",
+  credentialRef: null
+});
+
+const definitions = Object.freeze({
+  [approvedBriefDefinition.toolId]: approvedBriefDefinition,
+  [literatureSearchDefinition.toolId]: literatureSearchDefinition,
+  [sourceSpanDefinition.toolId]: sourceSpanDefinition
+});
+
 function stableHash(value) {
   return crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
@@ -73,7 +189,8 @@ export async function initializeAgentToolRepository() {
     ON CONFLICT (id) DO NOTHING`,
     [INTERNAL_SERVER_ID]
   );
-  await query(
+  for (const tool of Object.values(definitions)) {
+    await query(
     `INSERT INTO capability_tools (
       id, server_id, name, capability_summary, input_schema, output_schema,
       side_effect_level, required_scopes, privacy_classes, idempotency_strategy,
@@ -83,32 +200,32 @@ export async function initializeAgentToolRepository() {
       $10, $11::jsonb, $12, $13, $14::jsonb, $15, $16, $17, $18)
     ON CONFLICT (id) DO NOTHING`,
     [
-      definition.toolId,
-      definition.serverId,
-      definition.name,
-      definition.capabilitySummary,
-      JSON.stringify(definition.inputSchema),
-      JSON.stringify(definition.outputSchema),
-      definition.sideEffectLevel,
-      JSON.stringify(definition.requiredScopes),
-      JSON.stringify(definition.privacyClasses),
-      definition.idempotencyStrategy,
-      JSON.stringify(definition.retryPolicy),
-      definition.costClass,
-      definition.latencyClass,
-      JSON.stringify(definition.compatibility),
-      definition.trustTier,
-      definition.version,
-      definition.status,
-      definition.credentialRef
+      tool.toolId,
+      tool.serverId,
+      tool.name,
+      tool.capabilitySummary,
+      JSON.stringify(tool.inputSchema),
+      JSON.stringify(tool.outputSchema),
+      tool.sideEffectLevel,
+      JSON.stringify(tool.requiredScopes),
+      JSON.stringify(tool.privacyClasses),
+      tool.idempotencyStrategy,
+      JSON.stringify(tool.retryPolicy),
+      tool.costClass,
+      tool.latencyClass,
+      JSON.stringify(tool.compatibility),
+      tool.trustTier,
+      tool.version,
+      tool.status,
+      tool.credentialRef
     ]
-  );
+    );
+  }
 }
 
 export class PostgresToolRegistry {
   get(toolId) {
-    if (toolId === definition.toolId) return definition;
-    return null;
+    return definitions[toolId] || null;
   }
 
   async list() {
@@ -313,4 +430,10 @@ export class PostgresToolInvocationStore {
   }
 }
 
-export { APPROVED_BRIEF_TOOL_ID, definition as approvedBriefToolDefinition };
+export {
+  APPROVED_BRIEF_TOOL_ID,
+  definitions as agentToolDefinitions,
+  approvedBriefDefinition as approvedBriefToolDefinition,
+  literatureSearchDefinition,
+  sourceSpanDefinition
+};

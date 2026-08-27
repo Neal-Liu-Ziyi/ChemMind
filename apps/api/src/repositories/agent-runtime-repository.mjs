@@ -1003,6 +1003,9 @@ export class PostgresAgentSessionStore {
         { fromState: "verifying", toState: "waiting-for-researcher", reason: "finding-draft-review-required" }
       ];
       for (const transition of transitions) assertWorkflowTransition(protocol, transition.fromState, transition.toState);
+      const createdByRole = result.workerRole || "research-supervisor";
+      const artifactType = result.artifactType || "finding";
+      const toolIds = result.toolIds || (result.toolId ? [result.toolId] : []);
       await client.query(
         `UPDATE agent_steps
          SET status = 'completed', proposed_state = proposed_state || $2::jsonb,
@@ -1010,7 +1013,7 @@ export class PostgresAgentSessionStore {
          WHERE id = $1 AND run_id = $4 AND status = 'waiting-for-tool'`,
         [
           result.stepId,
-          JSON.stringify({ artifactId: result.artifactId, toolInvocationId: result.toolInvocationId }),
+          JSON.stringify({ artifactId: result.artifactId, toolInvocationId: result.toolInvocationId || null, toolInvocationIds: result.toolInvocationIds || [] }),
           JSON.stringify({ toolResultSchemaValid: true, toolProxyVerified: true, modelExecutionStarted: false }),
           runId
         ]
@@ -1019,16 +1022,16 @@ export class PostgresAgentSessionStore {
         `INSERT INTO agent_artifacts (
           id, run_id, step_id, artifact_type, current_version, status,
           required_reviewer, risk_level, created_by_role
-        ) VALUES ($1, $2, $3, 'finding', 1, 'awaiting-review', 'researcher',
-          'scientific-record', 'research-supervisor')`,
-        [result.artifactId, runId, result.stepId]
+        ) VALUES ($1, $2, $3, $4, 1, 'awaiting-review', 'researcher',
+          'scientific-record', $5)`,
+        [result.artifactId, runId, result.stepId, artifactType, createdByRole]
       );
       await client.query(
         `INSERT INTO agent_artifact_versions (
           id, run_id, step_id, artifact_id, version, content,
           source_span_ids, proposed_changes, created_by_role
-        ) VALUES ($1, $2, $3, $4, 1, $5::jsonb, '[]'::jsonb, '[]'::jsonb, 'research-supervisor')`,
-        [makeId("ARV"), runId, result.stepId, result.artifactId, JSON.stringify(result.artifactContent)]
+        ) VALUES ($1, $2, $3, $4, 1, $5::jsonb, '[]'::jsonb, '[]'::jsonb, $6)`,
+        [makeId("ARV"), runId, result.stepId, result.artifactId, JSON.stringify(result.artifactContent), createdByRole]
       );
       const verificationReport = result.verificationReport;
       if (!verificationReport || verificationReport.classification !== "correct") {
@@ -1072,9 +1075,9 @@ export class PostgresAgentSessionStore {
           id, run_id, artifact_id, approval_type, requested_action,
           rationale, risk_level, required_reviewer, status, requested_by_role
         ) VALUES ($1, $2, $3, 'scientific-record', 'review-finding-draft',
-          $4, 'scientific-record', 'researcher', 'pending', 'research-supervisor')`,
+          $4, 'scientific-record', 'researcher', 'pending', $5)`,
         [result.approvalRequestId, runId, result.artifactId,
-          "Review the Tool-derived finding before it can inform any scientific record or experiment proposal."]
+          result.approvalRationale || "Review the Tool-derived finding before it can inform any scientific record or experiment proposal.", createdByRole]
       );
       const policyVersion = `${run.workflowProtocolId}@${run.workflowProtocolVersion}`;
       for (const transition of transitions) await insertTransition(client, runId, transition, policyVersion);
@@ -1098,6 +1101,7 @@ export class PostgresAgentSessionStore {
         actorType: "harness",
         payload: {
           toolId: result.toolId,
+          toolIds,
           toolInvocationId: result.toolInvocationId,
           artifactId: result.artifactId,
           contextManifestId: result.contextManifestId,
@@ -1116,7 +1120,7 @@ export class PostgresAgentSessionStore {
         stepId: result.stepId,
         eventType: "artifact-created",
         actorType: "agent",
-        payload: { artifactId: result.artifactId, artifactType: "finding", version: 1, awaitingApproval: true }
+        payload: { artifactId: result.artifactId, artifactType, version: 1, awaitingApproval: true }
       });
       await insertSessionEvent(client, {
         runId,

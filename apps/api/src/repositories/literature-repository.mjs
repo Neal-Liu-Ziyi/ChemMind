@@ -418,6 +418,67 @@ export async function searchLiteraturePages(projectId, documentId, search) {
   });
 }
 
+export async function searchProjectLiteraturePages(projectId, search, limit = 20) {
+  const normalized = String(search || "").trim();
+  if (normalized.length < 2 || normalized.length > 200) {
+    throw new Error("Literature search must contain between 2 and 200 characters");
+  }
+  const boundedLimit = Math.min(20, Math.max(1, Number(limit) || 20));
+  const result = await query(
+    `WITH requested_query AS (
+      SELECT websearch_to_tsquery('english', $2) AS query
+    )
+    SELECT p.*, d.title AS document_title,
+      ts_rank_cd(p.search_vector, requested_query.query) AS rank
+    FROM literature_pages p
+    JOIN literature_documents d ON d.id = p.document_id
+    JOIN projects project ON project.id = $1 AND project.program_id = d.program_id
+    CROSS JOIN requested_query
+    WHERE d.status = 'ready'
+      AND (
+        p.search_vector @@ requested_query.query
+        OR p.text_content ILIKE '%' || $2 || '%'
+      )
+    ORDER BY rank DESC, d.title, p.page_number
+    LIMIT $3`,
+    [projectId, normalized, boundedLimit]
+  );
+  return result.rows.map((row) => {
+    const snippet = contextSnippet(row.text_content, normalized);
+    return {
+      documentId: row.document_id,
+      documentTitle: row.document_title,
+      pageNumber: Number(row.page_number),
+      printedPageLabel: row.printed_page_label,
+      quote: snippet.quote,
+      context: snippet.context,
+      rank: Number(row.rank)
+    };
+  });
+}
+
+export async function getLiteratureSourceSpan(projectId, documentId, pageNumber) {
+  const result = await query(
+    `SELECT p.*, d.title AS document_title, d.status AS document_status
+     FROM literature_pages p
+     JOIN literature_documents d ON d.id = p.document_id
+     JOIN projects project ON project.id = $1 AND project.program_id = d.program_id
+     WHERE p.document_id = $2 AND p.page_number = $3 AND d.status = 'ready'`,
+    [projectId, documentId, pageNumber]
+  );
+  if (!result.rowCount) throw new Error("Literature source span not found");
+  const row = result.rows[0];
+  return {
+    documentId: row.document_id,
+    documentTitle: row.document_title,
+    pageNumber: Number(row.page_number),
+    printedPageLabel: row.printed_page_label,
+    textContent: row.text_content,
+    textItems: row.text_items,
+    characterCount: Number(row.character_count)
+  };
+}
+
 const normalizeWhitespace = (value) => String(value || "").replace(/\s+/g, " ").trim();
 
 export async function appendLiteratureEvidence(projectId, documentId, input) {

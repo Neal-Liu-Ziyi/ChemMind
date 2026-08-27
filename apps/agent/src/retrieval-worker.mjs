@@ -1,0 +1,23 @@
+import { validateLiteratureRetrievalInput } from "@auto-r/contracts/agent";
+
+export function createLiteratureRetrievalTask({ runId, query, maxResults = 8 }) {
+  const input = validateLiteratureRetrievalInput({ query, maxResults });
+  return {
+    runId,
+    workerRole: "retrieval-worker",
+    objective: "Search the approved Program literature and return exact Source Spans for researcher review.",
+    inputRefs: [],
+    allowedTools: ["search-literature-v1", "get-source-span-v1"],
+    allowedSources: ["program-library"],
+    outputSchema: "retrieval-return-v1",
+    sideEffectLevel: "draft-only",
+    query: input.query,
+    maxResults: input.maxResults,
+    budget: {
+      maxToolCalls: 1 + Math.min(3, input.maxResults),
+      maxTokens: 3000,
+      maxDurationSeconds: 180
+    }
+  };
+}
+

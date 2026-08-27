@@ -255,3 +255,14 @@ export function validateKillSwitchInput(input = {}) {
     researcherConfirmed: true
   };
 }
+
+export function validateLiteratureRetrievalInput(input = {}) {
+  const query = text(input.query, "query", { max: 200 });
+  if (query.length < 2) {
+    throw new AgentContractValidationError("query must contain at least 2 characters", "query");
+  }
+  return {
+    query,
+    maxResults: integer(input.maxResults ?? 8, "maxResults", { min: 1, max: 20 })
+  };
+}

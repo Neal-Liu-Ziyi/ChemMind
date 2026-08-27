@@ -6,6 +6,7 @@ import {
   validateApprovalDecisionInput,
   validateArtifactInput,
   validateKillSwitchInput,
+  validateLiteratureRetrievalInput,
   validateRunCancellationInput,
   validateTaskEnvelope
 } from "../src/agent-contracts.mjs";
@@ -84,6 +85,14 @@ test("approval and cancellation decisions require explicit researcher confirmati
   }).researcherConfirmed, true);
   assert.throws(
     () => validateKillSwitchInput({ reason: "No confirmation" }),
+    AgentContractValidationError
+  );
+  assert.deepEqual(validateLiteratureRetrievalInput({ query: "palladium ligand" }), {
+    query: "palladium ligand",
+    maxResults: 8
+  });
+  assert.throws(
+    () => validateLiteratureRetrievalInput({ query: "x", maxResults: 21 }),
     AgentContractValidationError
   );
 });

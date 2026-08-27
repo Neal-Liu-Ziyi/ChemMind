@@ -138,6 +138,11 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   await agentRepository.initializeAgentRuntimeRepository();
   await agentSecurityRepository.initializeAgentSecurityRepository();
   await agentToolRepository.initializeAgentToolRepository();
+  const registeredTools = await new agentToolRepository.PostgresToolRegistry().list();
+  assert.deepEqual(
+    registeredTools.map((tool) => tool.toolId),
+    ["get-approved-brief-v1", "get-source-span-v1", "search-literature-v1"]
+  );
   const defaultPrograms = await repository.listPrograms();
   assert.equal(defaultPrograms[0].domain, "chemistry");
   assert.equal(defaultPrograms[0].projectCount, 1);
@@ -533,6 +538,20 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(literatureDocument.programId, created.project.programId);
   assert.equal(literatureDocument.linkedToProject, true);
   assert.equal(literatureDocument.linkedProjectCount, 1);
+  const programLiteratureSearch = await literatureService.searchProgramLiterature(
+    created.project.id,
+    "palladium catalyst",
+    5
+  );
+  assert.equal(programLiteratureSearch.results.length, 1);
+  assert.equal(programLiteratureSearch.results[0].documentId, literatureDocument.id);
+  const sourceSpan = await literatureService.readLiteratureSourceSpan(
+    created.project.id,
+    literatureDocument.id,
+    1
+  );
+  assert.equal(sourceSpan.sourceSpan.documentId, literatureDocument.id);
+  assert.match(sourceSpan.sourceSpan.textContent, /Palladium catalyst/);
   const retryDocument = await literatureService.ingestLiteratureDocument(
     created.project.id,
     {

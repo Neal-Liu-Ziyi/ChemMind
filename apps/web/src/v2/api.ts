@@ -4,6 +4,7 @@ import type {
   AgentRun,
   AgentRunDetail,
   AgentRunPayload,
+  AgentLiteratureRetrievalPayload,
   AgentRunSecurityStatus,
   AgentSecurityStatus,
   ConnectionsResponse,
@@ -119,6 +120,10 @@ export const api = {
   executeAgentRun: (runId: string) => request<AgentRunDetail>(
     `/api/agent-runs/${encodeURIComponent(runId)}/execute`,
     { method: "POST" }
+  ),
+  retrieveAgentRunLiterature: (runId: string, payload: AgentLiteratureRetrievalPayload) => request<AgentRunDetail>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/retrieve`,
+    { method: "POST", body: JSON.stringify(payload) }
   ),
   cancelAgentRun: (runId: string, reason: string) => request<AgentRunDetail>(
     `/api/agent-runs/${encodeURIComponent(runId)}/cancel`,

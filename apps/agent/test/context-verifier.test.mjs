@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { compileContextManifest, verifyApprovedBriefFinding } from "../src/index.mjs";
+import { compileContextManifest, createLiteratureRetrievalTask, verifyApprovedBriefFinding, verifyLiteratureRetrieval } from "../src/index.mjs";
 
 const brief = {
   id: "BRF-001",
@@ -97,3 +97,30 @@ test("Verifier returns correct only when bindings and safety invariants hold", (
   assert.equal(unsafe.status, "failed");
 });
 
+test("Retrieval Worker task is bounded to lexical literature Tools", () => {
+  const task = createLiteratureRetrievalTask({ runId: "RUN-001", query: "palladium ligand", maxResults: 6 });
+  assert.equal(task.workerRole, "retrieval-worker");
+  assert.deepEqual(task.allowedTools, ["search-literature-v1", "get-source-span-v1"]);
+  assert.equal(task.budget.maxToolCalls, 4);
+  assert.equal(task.sideEffectLevel, "draft-only");
+});
+
+test("Literature retrieval verifier preserves Source Span coverage and safety boundaries", () => {
+  const report = verifyLiteratureRetrieval({
+    runId: "RUN-001",
+    projectId: "PRJ-001",
+    query: "palladium ligand",
+    results: [{ documentId: "LIT-001", pageNumber: 3 }],
+    sourceSpans: [{ documentId: "LIT-001", pageNumber: 3 }]
+  });
+  assert.equal(report.classification, "correct");
+  assert.equal(report.sourceCoverage[0].status, "retrieved");
+  const missing = verifyLiteratureRetrieval({
+    runId: "RUN-001",
+    projectId: "PRJ-001",
+    query: "palladium ligand",
+    results: [{ documentId: "LIT-001", pageNumber: 3 }],
+    sourceSpans: []
+  });
+  assert.equal(missing.classification, "insufficient-evidence");
+});

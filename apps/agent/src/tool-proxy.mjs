@@ -41,6 +41,18 @@ function validateSchema(value, schema, field = "input") {
   if (schema.maxLength != null && typeof value === "string" && value.length > schema.maxLength) {
     throw new ResourceSecurityError(`${field} exceeds Tool schema length`, "TOOL_SCHEMA_LENGTH", { field });
   }
+  if (schema.minLength != null && typeof value === "string" && value.length < schema.minLength) {
+    throw new ResourceSecurityError(`${field} is shorter than Tool schema minimum`, "TOOL_SCHEMA_MIN_LENGTH", { field });
+  }
+  if (schema.minimum != null && typeof value === "number" && value < schema.minimum) {
+    throw new ResourceSecurityError(`${field} is below Tool schema minimum`, "TOOL_SCHEMA_MINIMUM", { field });
+  }
+  if (schema.maximum != null && typeof value === "number" && value > schema.maximum) {
+    throw new ResourceSecurityError(`${field} exceeds Tool schema maximum`, "TOOL_SCHEMA_MAXIMUM", { field });
+  }
+  if (schema.maxItems != null && Array.isArray(value) && value.length > schema.maxItems) {
+    throw new ResourceSecurityError(`${field} contains too many items`, "TOOL_SCHEMA_MAX_ITEMS", { field });
+  }
 }
 
 function findSensitivePaths(value, path = "input", findings = []) {
@@ -206,7 +218,14 @@ export class ToolProxy {
     }
     const output = await this.invokeImplementation(definition, input, {
       credential,
-      credentialRef: definition.credentialRef || null
+      credentialRef: definition.credentialRef || null,
+      runId,
+      projectId,
+      agentId,
+      roleId,
+      stepId,
+      toolId,
+      resourceIds
     });
     validateSchema(output, definition.outputSchema, "output");
     const outputDlp = scanForSensitiveData(output);

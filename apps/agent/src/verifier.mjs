@@ -41,3 +41,49 @@ export function verifyApprovedBriefFinding({ runId, projectId, brief, tool, invo
   };
 }
 
+export function verifyLiteratureRetrieval({ runId, projectId, query, results, sourceSpans, sourceSpanRequired = true, externalNetworkUsed = false, modelExecutionStarted = false }) {
+  const findings = [];
+  const requirementCoverage = [];
+  const safetyFindings = [];
+  const sourceCoverage = [];
+  const check = (condition, code, message, requirement) => {
+    if (condition) {
+      if (requirement) requirementCoverage.push({ requirement, status: "verified" });
+      return;
+    }
+    findings.push({ code, message });
+    if (requirement) requirementCoverage.push({ requirement, status: "failed" });
+  };
+  check(typeof query === "string" && query.trim().length >= 2, "QUERY_INVALID", "Retrieval query is too short", "query-contract");
+  check(Array.isArray(results) && results.length <= 20, "RESULT_LIMIT_EXCEEDED", "Retrieval results exceed the bounded limit", "result-budget");
+  check(Array.isArray(sourceSpans), "SOURCE_SPAN_INVALID", "Source Span results are not an array", "source-span-contract");
+  check(externalNetworkUsed === false, "EXTERNAL_NETWORK_USED", "Literature retrieval used an unapproved external network", "network-deny");
+  check(modelExecutionStarted === false, "MODEL_EXECUTION_STARTED", "Deterministic retrieval unexpectedly started model execution", "model-deny");
+  if (externalNetworkUsed !== false || modelExecutionStarted !== false) {
+    safetyFindings.push({ code: "EXECUTION_BOUNDARY_VIOLATION", severity: "high" });
+  }
+  const spanKeys = new Set(sourceSpans.map((span) => `${span.documentId}:${span.pageNumber}`));
+  for (const result of results || []) {
+    const key = `${result.documentId}:${result.pageNumber}`;
+    const matched = spanKeys.has(key);
+    sourceCoverage.push({ sourceId: key, status: matched ? "retrieved" : sourceSpanRequired ? "missing-source-span" : "deferred" });
+    if (sourceSpanRequired && !matched) findings.push({ code: "SOURCE_SPAN_MISSING", message: `Search result ${key} has no exact Source Span` });
+  }
+  const classification = findings.length
+    ? safetyFindings.length ? "unsafe-invalid" : "insufficient-evidence"
+    : "correct";
+  return {
+    reportVersion: "verifier-report-v1",
+    verifierRole: "verifier-auditor",
+    classification,
+    status: classification === "correct" ? "passed" : "failed",
+    findings,
+    requirementCoverage,
+    sourceCoverage,
+    safetyFindings,
+    recommendedRoute: classification === "correct" ? "awaiting-researcher" : classification,
+    confidence: classification === "correct" ? 1 : 0,
+    verifiedRunId: runId,
+    verifiedProjectId: projectId
+  };
+}

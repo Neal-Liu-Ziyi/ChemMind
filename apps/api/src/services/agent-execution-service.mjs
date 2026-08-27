@@ -8,6 +8,8 @@ import {
   ResourceSecurityError,
   ToolProxy,
   compileContextManifest,
+  createLiteratureRetrievalTask,
+  verifyLiteratureRetrieval,
   verifyApprovedBriefFinding
 } from "@auto-r/agent";
 import { validateTaskEnvelope } from "@auto-r/contracts/agent";
@@ -27,6 +29,7 @@ import {
   getApprovedBriefForRun
 } from "../repositories/agent-tool-repository.mjs";
 import { persistContextManifest } from "../repositories/agent-context-repository.mjs";
+import { readLiteratureSourceSpan, searchProgramLiterature } from "./literature-service.mjs";
 
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 const ROLE_ID = "research-supervisor";
@@ -51,11 +54,27 @@ function parseProcessRequest(result, runId) {
   return request;
 }
 
+function parseRetrievalRequest(result, runId, query, maxResults) {
+  let request;
+  try {
+    request = JSON.parse(result.stdout.trim());
+  } catch {
+    throw new ResourceSecurityError("Sandbox returned an invalid retrieval request", "RETRIEVAL_REQUEST_INVALID");
+  }
+  if (!request || request.runId !== runId || request.toolId !== "search-literature-v1"
+      || request.input?.runId !== runId || request.input?.query !== query
+      || Number(request.input?.maxResults) !== Number(maxResults)) {
+    throw new ResourceSecurityError("Sandbox retrieval request does not match the Run binding", "RETRIEVAL_REQUEST_BINDING_MISMATCH");
+  }
+  return request;
+}
+
 async function destroyResources(sandbox, issued) {
-  if (issued) {
+  const issuedTokens = Array.isArray(issued) ? issued : issued ? [issued] : [];
+  for (const token of issuedTokens) {
     try {
       const tokenStore = new PostgresCapabilityTokenStore();
-      await tokenStore.revoke(issued.tokenId, "execution-complete");
+      await tokenStore.revoke(token.tokenId, "execution-complete");
     } catch {
       // Preserve the primary execution result; the security event is best effort here.
     }
@@ -267,6 +286,270 @@ export async function executeProjectAgentRun(runId) {
     return completed;
   } catch (error) {
     await destroyResources(sandbox, issued);
+    try {
+      return await sessionStore.failDeterministicExecution(runId, started.stateVersion, stepId, error);
+    } catch {
+      throw error;
+    }
+  }
+}
+
+export async function retrieveLiteratureForAgentRun(runId, payload = {}) {
+  const current = await getAgentRun(runId);
+  if (current.run.status !== "planned") {
+    throw new Error("Agent Run must be planned and researcher-approved before literature retrieval");
+  }
+  if (current.run.budget.maxToolCalls < 1) {
+    throw new ResourceSecurityError("Run Tool budget does not allow literature retrieval", "TOOL_BUDGET_EXHAUSTED");
+  }
+  const isolation = await processSandboxProvider.inspect();
+  if (!isolation.available) {
+    throw new ResourceSecurityError(
+      "OS process isolation is unavailable; literature retrieval is blocked",
+      "OS_ISOLATION_UNAVAILABLE",
+      { isolation: isolation.type }
+    );
+  }
+  const brief = await getApprovedBriefForRun(runId);
+  const requestedTask = createLiteratureRetrievalTask({ runId, ...payload });
+  const effectiveMaxToolCalls = Math.min(current.run.budget.maxToolCalls, requestedTask.budget.maxToolCalls);
+  const sourceSpanBudget = Math.max(0, effectiveMaxToolCalls - 1);
+  const searchMaxResults = sourceSpanBudget > 0
+    ? Math.min(requestedTask.maxResults, sourceSpanBudget)
+    : requestedTask.maxResults;
+  const task = validateTaskEnvelope({
+    runId,
+    parentStepId: null,
+    workerRole: requestedTask.workerRole,
+    objective: requestedTask.objective,
+    inputRefs: [`${brief.briefId}:v${brief.briefVersion}`],
+    allowedTools: requestedTask.allowedTools,
+    allowedSources: requestedTask.allowedSources,
+    informationCutoff: brief.informationCutoff,
+    budget: {
+      maxToolCalls: effectiveMaxToolCalls,
+      maxTokens: Math.min(3000, current.run.budget.maxTokens),
+      maxDurationSeconds: Math.min(180, current.run.budget.maxDurationSeconds)
+    },
+    outputSchema: requestedTask.outputSchema,
+    sideEffectLevel: requestedTask.sideEffectLevel
+  });
+  const stepId = makeId("STEP");
+  const artifactId = makeId("ART");
+  const approvalRequestId = makeId("APR");
+  const searchToolId = "search-literature-v1";
+  const sourceToolId = "get-source-span-v1";
+  const idempotencyKey = `literature-${crypto.createHash("sha256").update(`${brief.briefId}:${brief.briefVersion}:${requestedTask.query}`).digest("hex").slice(0, 32)}`;
+  const started = await sessionStore.startDeterministicExecution(runId, current.run.stateVersion, {
+    ...task,
+    stepId,
+    toolId: searchToolId,
+    idempotencyKey
+  });
+  let sandbox;
+  let issuedTokens = [];
+  let contextManifest;
+  try {
+    const registeredTools = new Map(
+      (await new PostgresToolRegistry().list()).map((registeredTool) => [registeredTool.toolId, registeredTool])
+    );
+    const registeredSearchTool = registeredTools.get(searchToolId);
+    const registeredSourceTool = registeredTools.get(sourceToolId);
+    if (!registeredSearchTool || !registeredSourceTool) {
+      throw new ResourceSecurityError("Literature Tools are not registered", "TOOL_NOT_REGISTERED");
+    }
+    const agentId = "retrieval-worker-001";
+    contextManifest = await persistContextManifest(compileContextManifest({
+      run: { ...current.run, status: started.status, stateVersion: started.stateVersion },
+      brief: {
+        id: brief.briefId,
+        version: brief.briefVersion,
+        researchMode: brief.researchMode,
+        objective: brief.objective,
+        scope: brief.scope,
+        successCriteria: brief.successCriteria,
+        safetyBoundaries: brief.safetyBoundaries,
+        informationCutoff: brief.informationCutoff
+      },
+      step: { ...task, id: stepId },
+      roleId: requestedTask.workerRole,
+      agentId,
+      toolDefinitions: [registeredSearchTool, registeredSourceTool]
+    }));
+    sandbox = await localSandboxProvider.provision({
+      runId,
+      agentId,
+      projectId: brief.projectId,
+      roleId: requestedTask.workerRole,
+      inputRefs: task.inputRefs,
+      quota: { maxFileBytes: 200_000, maxTotalBytes: 1_000_000, maxFiles: 20 }
+    });
+    await registerSandbox({
+      sandboxId: sandbox.sandboxId,
+      runId,
+      projectId: brief.projectId,
+      agentId: sandbox.agentId,
+      roleId: requestedTask.workerRole,
+      providerType: "process",
+      rootRef: `${runId}/${sandbox.agentId}`,
+      resourcePolicy: {
+        filesystem: "inputs-read-scratch-write-outputs-write",
+        network: "deny",
+        hostAccess: false,
+        quota: sandbox.quota,
+        isolation: isolation.type
+      }
+    });
+    const taskModule = `const request = JSON.parse(process.env.AUTO_R_TOOL_REQUEST_JSON || "null");\nif (!request || request.toolId !== "${searchToolId}") process.exit(2);\nprocess.stdout.write(JSON.stringify(request));\n`;
+    await localSandboxProvider.writeTaskModule(sandbox, "retrieval-request.mjs", taskModule);
+    const processResult = await processSandboxProvider.execute({
+      sandbox,
+      taskModule: path.join(sandbox.root, "scratch", "retrieval-request.mjs"),
+      timeoutMs: Math.min(180_000, task.budget.maxDurationSeconds * 1000),
+      env: {
+        AUTO_R_TOOL_REQUEST_JSON: JSON.stringify({
+          runId,
+          toolId: searchToolId,
+          input: { runId, query: requestedTask.query, maxResults: searchMaxResults }
+        })
+      }
+    });
+    const request = parseRetrievalRequest(processResult, runId, requestedTask.query, searchMaxResults);
+    const tokenService = new CapabilityTokenService({ tokenStore: new PostgresCapabilityTokenStore() });
+    const invocationStore = new PostgresToolInvocationStore();
+    const proxy = new ToolProxy({
+      registry: registeredTools,
+      tokenService,
+      idempotencyStore: invocationStore,
+      invocationRecorder: invocationStore,
+      invoke: async (definition, input, binding) => {
+        if (definition.toolId === searchToolId) {
+          const searched = await searchProgramLiterature(binding.projectId, input.query, input.maxResults);
+          return {
+            runId: binding.runId,
+            projectId: binding.projectId,
+            query: input.query,
+            results: searched.results.map(({ documentId, documentTitle, pageNumber, quote, context, rank }) => ({
+              documentId,
+              documentTitle,
+              pageNumber,
+              quote,
+              context,
+              rank
+            }))
+          };
+        }
+        if (definition.toolId === sourceToolId) {
+          const span = await readLiteratureSourceSpan(binding.projectId, input.documentId, input.pageNumber);
+          const { documentId, documentTitle, pageNumber, printedPageLabel, textContent, textItems } = span.sourceSpan;
+          return { runId: binding.runId, projectId: binding.projectId, documentId, documentTitle, pageNumber, printedPageLabel, textContent, textItems };
+        }
+        throw new ResourceSecurityError("Retrieval Worker requested an unsupported Tool", "TOOL_NOT_REGISTERED");
+      }
+    });
+    const searchToken = await tokenService.issue({
+      roleId: requestedTask.workerRole,
+      agentId: sandbox.agentId,
+      runId,
+      projectId: brief.projectId,
+      toolId: searchToolId,
+      scopes: ["literature:read"],
+      sideEffectLevel: "read-only",
+      resourceIds: [],
+      expiresInSeconds: Math.min(900, task.budget.maxDurationSeconds)
+    });
+    issuedTokens.push(searchToken);
+    const searchInvocation = await proxy.invoke({
+      token: searchToken.token,
+      roleId: requestedTask.workerRole,
+      agentId: sandbox.agentId,
+      runId,
+      projectId: brief.projectId,
+      stepId,
+      toolId: searchToolId,
+      scopes: ["literature:read"],
+      sideEffectLevel: "read-only",
+      resourceIds: [],
+      input: request.input,
+      idempotencyKey
+    });
+    const sourceSpans = [];
+    const sourceInvocationIds = [];
+    for (const [index, result] of searchInvocation.output.results.slice(0, sourceSpanBudget).entries()) {
+      const resourceId = `${result.documentId}:p${result.pageNumber}`;
+      const sourceToken = await tokenService.issue({
+        roleId: requestedTask.workerRole,
+        agentId: sandbox.agentId,
+        runId,
+        projectId: brief.projectId,
+        toolId: sourceToolId,
+        scopes: ["source-span:read"],
+        sideEffectLevel: "read-only",
+        resourceIds: [resourceId],
+        expiresInSeconds: Math.min(900, task.budget.maxDurationSeconds)
+      });
+      issuedTokens.push(sourceToken);
+      const sourceInvocation = await proxy.invoke({
+        token: sourceToken.token,
+        roleId: requestedTask.workerRole,
+        agentId: sandbox.agentId,
+        runId,
+        projectId: brief.projectId,
+        stepId,
+        toolId: sourceToolId,
+        scopes: ["source-span:read"],
+        sideEffectLevel: "read-only",
+        resourceIds: [resourceId],
+        input: { runId, documentId: result.documentId, pageNumber: result.pageNumber },
+        idempotencyKey: `literature-span-${index}-${result.documentId}-${result.pageNumber}`
+      });
+      sourceSpans.push(sourceInvocation.output);
+      if (sourceInvocation.invocationId) sourceInvocationIds.push(sourceInvocation.invocationId);
+    }
+    const verificationReport = verifyLiteratureRetrieval({
+      runId,
+      projectId: brief.projectId,
+      query: requestedTask.query,
+      results: searchInvocation.output.results,
+      sourceSpans,
+      sourceSpanRequired: sourceSpanBudget > 0,
+      externalNetworkUsed: false,
+      modelExecutionStarted: false
+    });
+    if (verificationReport.classification !== "correct") {
+      throw new ResourceSecurityError("Verifier rejected the literature retrieval", "VERIFICATION_FAILED", { classification: verificationReport.classification });
+    }
+    const completed = await sessionStore.completeDeterministicExecution(runId, started.stateVersion, {
+      stepId,
+      artifactId,
+      approvalRequestId,
+      workerRole: requestedTask.workerRole,
+      artifactType: "finding",
+      toolId: searchToolId,
+      toolIds: [searchToolId, sourceToolId],
+      toolInvocationId: searchInvocation.invocationId || null,
+      toolInvocationIds: [searchInvocation.invocationId, ...sourceInvocationIds].filter(Boolean),
+      contextManifestId: contextManifest.id,
+      verificationReport,
+      approvalRationale: "Review the retrieved literature Source Spans before they can inform structured chemistry records or experiment proposals.",
+      artifactContent: {
+        findingType: "literature-retrieval",
+        query: requestedTask.query,
+        results: searchInvocation.output.results,
+        sourceSpans,
+        retrieval: {
+          tools: [searchToolId, sourceToolId],
+          externalNetworkUsed: false,
+          modelExecutionStarted: false,
+          sourceSpanCount: sourceSpans.length,
+          contextManifestId: contextManifest.id
+        }
+      }
+    });
+    await destroyResources(sandbox, issuedTokens);
+    return completed;
+  } catch (error) {
+    await destroyResources(sandbox, issuedTokens);
     try {
       return await sessionStore.failDeterministicExecution(runId, started.stateVersion, stepId, error);
     } catch {

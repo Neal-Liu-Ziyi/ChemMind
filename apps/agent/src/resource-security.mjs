@@ -21,10 +21,10 @@ export const ROLE_PERMISSION_MATRIX = Object.freeze({
     filesystemAreas: ["inputs", "scratch", "outputs"]
   }),
   "retrieval-worker": Object.freeze({
-    version: 1,
+    version: 2,
     readScopes: ["literature:read", "source-span:read", "retrieval-index:read"],
     writeScopes: ["finding:draft", "coverage:draft", "capability:request"],
-    allowedTools: ["search-literature", "get-source-span", "request-capability"],
+    allowedTools: ["search-literature", "get-source-span", "search-literature-v1", "get-source-span-v1", "request-capability"],
     sideEffectLevels: ["read-only", "draft-only"],
     filesystemAreas: ["inputs", "scratch", "outputs"]
   }),

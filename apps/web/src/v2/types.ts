@@ -458,6 +458,11 @@ export interface AgentRunPayload {
   budget: { maxTokens: number; maxToolCalls: number; maxDurationSeconds: number; maxSteps: number };
 }
 
+export interface AgentLiteratureRetrievalPayload {
+  query: string;
+  maxResults: number;
+}
+
 export interface AgentSecurityStatus {
   boundary: {
     defaultFilesystemAccess: "deny";

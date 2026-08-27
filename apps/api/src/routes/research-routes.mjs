@@ -65,7 +65,8 @@ import {
   getAgentRunDetail,
   getAgentRuntimeRegistry,
   getProjectAgentRuns,
-  planProjectAgentRun
+  planProjectAgentRun,
+  retrieveAgentRunLiterature
 } from "../services/agent-runtime-service.mjs";
 import {
   activateAgentRunKillSwitch,
@@ -191,6 +192,18 @@ export async function handleApiRequest(req, res, url) {
         res,
         200,
         await executeAgentRun(decodeURIComponent(agentRunExecuteMatch[1]))
+      );
+    }
+
+    const agentRunRetrieveMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/retrieve$/);
+    if (req.method === "POST" && agentRunRetrieveMatch) {
+      return json(
+        res,
+        200,
+        await retrieveAgentRunLiterature(
+          decodeURIComponent(agentRunRetrieveMatch[1]),
+          await readBody(req)
+        )
       );
     }
 

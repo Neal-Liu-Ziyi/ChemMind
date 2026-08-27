@@ -6,7 +6,7 @@
 
 **适用范围：** Agent Definition/Prompt Governance、Harness Runtime、Workflow Protocol、Session、Sandbox、Resource Security、Agent 角色和协作、Active Tool/Skill Discovery、Memory、Program Experience、RAG/Graph RAG/Agentic RAG、Context Engineering/Playbook/Management/Folding/Compression、Candidate Verification/Revision/Regeneration、Failure Attribution、Verified Completion、Entropy、Human Intervention、Runtime Operations、Episode Evaluation、权限、安全和恢复。
 
-**当前实现边界：** 已实现四个短版 Role Contract、Prompt 基础 lint/hash、`reaction-optimization-v1` Workflow Registry、精确 approved Brief 绑定、PostgreSQL Run/Step/Requirement/Artifact Version/Approval/Session/Transition、Harness-only deterministic planning、researcher approval/rejection/cancellation，以及 V2.2 Role Permission Matrix、application-enforced local Sandbox path/quota policy、macOS `sandbox-exec` ProcessSandboxProvider、default-deny egress 和 resolved DNS/address 校验、hash-only short-lived Capability Token、Credential Reference、资源 freeze/revocation、Tool Proxy core checks 和 Security Event/Kill Switch API。现在已把这些边界接入一条真实 Run 执行切片：研究人员批准计划后，Harness 创建受限 Step，启动 macOS 隔离进程，由进程提出类型化请求，Harness 通过持久化 Capability Token 和 Tool Proxy 调用唯一的内部只读 `get-approved-brief-v1`，写入 Tool Invocation ledger，编译并持久化可重放的 Context Manifest，由独立 Verifier/Auditor 校验绑定、Schema、来源和安全不变量，最后生成等待研究人员审核的 Finding Draft；Sandbox 和 Token 在完成后销毁/撤销。该切片不调用模型、不访问外网、不控制实验设备、不写入正式科研记录。Linux bwrap 执行保持禁用，直到最小 root filesystem 完成。尚未连接 ModelAdapter generation、credential Vault resolution、Scoped Memory/RAG、通用 Verifier severity loop、retry/recovery 或外部 Tool。
+**当前实现边界：** 已实现四个短版 Role Contract、Prompt 基础 lint/hash、`reaction-optimization-v1` Workflow Registry、精确 approved Brief 绑定、PostgreSQL Run/Step/Requirement/Artifact Version/Approval/Session/Transition、Harness-only deterministic planning、researcher approval/rejection/cancellation，以及 V2.2 Role Permission Matrix、application-enforced local Sandbox path/quota policy、macOS `sandbox-exec` ProcessSandboxProvider、default-deny egress 和 resolved DNS/address 校验、hash-only short-lived Capability Token、Credential Reference、资源 freeze/revocation、Tool Proxy core checks 和 Security Event/Kill Switch API。现在已把这些边界接入两条真实 Run 执行切片：研究人员批准计划后，Harness 创建受限 Step，启动 macOS 隔离进程，由进程提出类型化请求，Harness 通过持久化 Capability Token 和 Tool Proxy 调用内部只读 `get-approved-brief-v1`，或由 Retrieval Worker 调用 `search-literature-v1`/`get-source-span-v1` 访问当前 Project 可见的 ready Program PDF 页面；两者都写入 Tool Invocation ledger，编译并持久化可重放的 Context Manifest，由独立 Verifier/Auditor 校验绑定、Schema、来源和安全不变量，最后生成等待研究人员审核的 Finding Draft。Sandbox 和 Token 在完成后销毁/撤销。该切片不调用模型、不访问外网、不控制实验设备、不写入正式科研记录。Linux bwrap 执行保持禁用，直到最小 root filesystem 完成。尚未连接 ModelAdapter generation、credential Vault resolution、Scoped Memory/RAG、通用 Verifier severity loop、retry/recovery 或外部 Tool。
 
 ## 1. 架构目标
 
@@ -785,7 +785,7 @@ Query
 - 查找论文中的产率、溶剂和催化剂。
 - 根据指定 Source Span 生成结构化记录。
 
-当前可用的 V1 基线是 Program PDF 的页面级 lexical search：只有解析状态为 `ready` 且存在 `literature_pages` 时才返回命中。长期停留在 `processing` 或 `failed` 且没有 Evidence/页面依赖的文献可以由研究人员触发安全 reprocess；PDF 原文和页面记录仍保持可追溯。Dense、Graph 和 Agentic 检索尚未接入。
+当前可用的 V1 基线是 Program PDF 的页面级 lexical search：只有解析状态为 `ready` 且存在 `literature_pages` 时才返回命中。长期停留在 `processing` 或 `failed` 且没有 Evidence/页面依赖的文献可以由研究人员触发安全 reprocess；PDF 原文和页面记录仍保持可追溯。V2 已将这个 baseline 封装为 `search-literature-v1` 和 `get-source-span-v1`，由 Retrieval Worker 在 Sandbox、Capability Token、Tool Proxy、Context Manifest 和 Verifier 边界内调用。Dense、Graph 和 Agentic 检索尚未接入。
 
 ### 8.2 Agentic RAG
 
@@ -2194,6 +2194,8 @@ Tool Registry 同时保存 Server/Tool 的版本、Schema、副作用、scope、
 Context Compiler 当前只装配确定性安全执行所需的 Stable Policy、Role、Tool Contract、Mission、Run State 和 Output Contract，并记录 token 前后计数、加载能力、Schema hash、trust label、cutoff 和 Context hash；Scoped Memory、RAG Source Span、Playbook、Context Delta 和压缩 Profile 会在后续阶段加入。Verifier/Auditor 当前先执行 binding、Tool 状态、Finding Schema、安全边界和 approved Brief 版本校验，输出 `correct`/`insufficient-evidence`/`unsafe-invalid` 以及 Requirement/Source/Safety coverage；通用 Candidate severity loop 仍未开放。
 
 该执行切片的所有状态转换由 Harness 通过 Workflow Protocol 校验；任何 Sandbox、Token、Schema、DLP、幂等、Context invariant 或权限失败都会阻断执行并记录失败，而不是让 Agent 自行绕过。Finding 审核通过也不会自动写入 Evidence、Reaction、Hypothesis 或 Experiment，正式科研记录仍需独立的 Verifier 和研究人员确认。
+
+Literature Retrieval Worker 使用同一条边界，但允许的 Tool 只有 `search-literature-v1` 和 `get-source-span-v1`。它先在当前 Project 可见的 ready Program PDF 中执行 lexical search，再按 Tool/时间预算读取有限数量的精确 Source Span；搜索结果、Source Span、query、Context Manifest 和 Verifier Report 一起进入 Finding Draft。没有 ready 页面时，Worker 返回空结果或明确的缺失状态，不能把外部搜索结果伪装成本地来源。
 
 ### 14.11 Kill Switch、Revocation 和 Security Events
 

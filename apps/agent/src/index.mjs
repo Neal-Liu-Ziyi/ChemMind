@@ -7,7 +7,8 @@ export {
 } from "./workflow-protocols.mjs";
 export { HarnessRuntime } from "./harness-runtime.mjs";
 export { compileContextManifest } from "./context-compiler.mjs";
-export { verifyApprovedBriefFinding } from "./verifier.mjs";
+export { verifyApprovedBriefFinding, verifyLiteratureRetrieval } from "./verifier.mjs";
+export { createLiteratureRetrievalTask } from "./retrieval-worker.mjs";
 export { ProcessSandboxProvider, detectOsSandbox } from "./process-sandbox.mjs";
 export {
   CredentialReferenceResolver,

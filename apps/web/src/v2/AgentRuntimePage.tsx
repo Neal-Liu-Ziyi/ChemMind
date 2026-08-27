@@ -11,6 +11,7 @@ import {
   ListChecks,
   Play,
   Plus,
+  Search,
   ShieldCheck,
   TriangleAlert,
   UsersRound,
@@ -86,6 +87,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const [notice, setNotice] = useState("");
   const [runInstruction, setRunInstruction] = useState("Prepare a bounded reaction optimization research plan from the approved Brief.");
   const [budget, setBudget] = useState({ maxTokens: 12000, maxToolCalls: 20, maxDurationSeconds: 900, maxSteps: 20 });
+  const [retrievalQuery, setRetrievalQuery] = useState("");
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelConfirmed, setCancelConfirmed] = useState(false);
@@ -99,6 +101,9 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     const pending = runs.find((run) => run.pendingApprovalCount > 0);
     setSelectedRunId((view === "reviews" ? pending : null)?.id || runs[0]?.id || "");
   }, [runs, selectedRunId, view]);
+  useEffect(() => {
+    if (!retrievalQuery && brief?.objective) setRetrievalQuery(brief.objective.slice(0, 200));
+  }, [brief, retrievalQuery]);
 
   const detailQuery = useQuery({
     queryKey: ["agent-run", selectedRunId],
@@ -151,6 +156,19 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
       setNotice("Deterministic read-only step completed. The finding draft is waiting for researcher review; no model or external Tool ran.");
     },
     onError: (error) => setNotice(error instanceof ApiError ? error.message : "Run could not be executed.")
+  });
+
+  const retrieveLiterature = useMutation({
+    mutationFn: () => api.retrieveAgentRunLiterature(selectedRunId, {
+      query: retrievalQuery.trim() || brief?.objective?.slice(0, 200) || "reaction conditions",
+      maxResults: 8
+    }),
+    onSuccess: async (next) => {
+      await refreshRun(next);
+      await queryClient.invalidateQueries({ queryKey: ["agent-run-security", selectedRunId] });
+      setNotice("Literature retrieval completed. Source Spans and the Finding Draft are waiting for researcher review; no model or external network ran.");
+    },
+    onError: (error) => setNotice(error instanceof ApiError ? error.message : "Literature retrieval could not be completed.")
   });
 
   const decideApproval = useMutation({
@@ -268,9 +286,11 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                 <div className="run-overview-body">
                   <div className="run-facts"><div><small>Brief</small><strong>v{detail.run.researchBriefVersion}</strong></div><div><small>Workflow</small><strong>{detail.run.workflowProtocolId}@{detail.run.workflowProtocolVersion}</strong></div><div><small>Requirements</small><strong>{approvedRequirements}/{detail.requirements.length}</strong></div><div><small>State version</small><strong>{detail.run.stateVersion}</strong></div></div>
                   <p>{detail.run.runInstruction}</p>
+                  {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <label className="field-group run-query-field"><span>Literature query</span><input type="search" minLength={2} maxLength={200} value={retrievalQuery} onChange={(event) => setRetrievalQuery(event.target.value)} placeholder="e.g. palladium ligand yield" /></label>}
                   <div className="run-controls">
                     {detail.run.status === "created" && <button className="button button-primary" type="button" onClick={() => planRun.mutate()} disabled={planRun.isPending}><ListChecks size={16} /> Generate Plan</button>}
                     {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <button className="button button-primary" type="button" onClick={() => executeRun.mutate()} disabled={executeRun.isPending}><Play size={16} /> Run Safe Step</button>}
+                    {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <button className="button button-secondary" type="button" onClick={() => retrieveLiterature.mutate()} disabled={retrieveLiterature.isPending || retrievalQuery.trim().length < 2}><Search size={16} /> Search Literature</button>}
                     {!terminal && <><button className="button button-secondary" type="button" onClick={() => { setCancelReason(""); setCancelConfirmed(false); setCancelOpen(true); }}><Ban size={16} /> Cancel Run</button><button className="button button-danger" type="button" onClick={() => { setKillReason(""); setKillConfirmed(false); setKillOpen(true); }}><ShieldCheck size={16} /> Kill Switch</button></>}
                   </div>
                 </div>
