@@ -736,11 +736,13 @@ export interface RecoverySchedulerStatus {
     id: string;
     runId: string;
     recoveryAttemptId: string;
+    checkpointId: string | null;
+    parentJobId: string | null;
+    resumptionNumber: number;
     action: "retry-provider";
     status: "pending" | "leased" | "running" | "completed" | "failed" | "cancelled" | "dead-letter";
     priority: number;
     dueAt: string;
-    payload: Record<string, unknown>;
     attemptCount: number;
     maxAttempts: number;
     leaseExpiresAt: string | null;
@@ -761,6 +763,42 @@ export interface RecoverySchedulerStatus {
     workerId: string | null;
     attemptNumber: number;
     reasonCode: string;
+    createdAt: string;
+  }>;
+  checkpoints: Array<{
+    id: string;
+    sequence: number;
+    runId: string;
+    stepId: string | null;
+    recoveryAttemptId: string;
+    checkpointType: "recovery-boundary";
+    runStateVersion: number;
+    runStatus: "planned";
+    workflowProtocolId: string;
+    workflowProtocolVersion: number;
+    contextManifestId: string | null;
+    completedActions: Array<Record<string, unknown>>;
+    outputArtifactIds: string[];
+    sourceSpanIds: string[];
+    toolInvocationIds: string[];
+    unresolvedBlockers: Array<Record<string, unknown>>;
+    nextGoal: string;
+    preservationContractVersion: string;
+    checkpointHash: string;
+    createdAt: string;
+  }>;
+  resolutions: Array<{
+    id: string;
+    sequence: number;
+    projectId: string;
+    runId: string;
+    deadLetterJobId: string;
+    checkpointId: string;
+    replacementJobId: string;
+    expectedRunStateVersion: number;
+    reason: string;
+    status: "requeued";
+    researcherConfirmed: boolean;
     createdAt: string;
   }>;
 }

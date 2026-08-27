@@ -341,6 +341,21 @@ export function validateRecoveryJobCancellationInput(input = {}) {
   };
 }
 
+export function validateDeadLetterRequeueInput(input = {}) {
+  if (input.researcherConfirmed !== true) {
+    throw new AgentContractValidationError(
+      "researcherConfirmed is required to requeue a dead-letter Recovery Job",
+      "researcherConfirmed"
+    );
+  }
+  return {
+    checkpointId: text(input.checkpointId, "checkpointId", { max: 200 }),
+    expectedRunStateVersion: integer(input.expectedRunStateVersion, "expectedRunStateVersion", { min: 1, max: 1_000_000 }),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateResearchDraftPromotionInput(input = {}) {
   if (input.researcherConfirmed !== true) {
     throw new AgentContractValidationError(

@@ -85,7 +85,8 @@ import {
 } from "../services/retrieval-evaluation-service.mjs";
 import {
   cancelRecoverySchedulerJob,
-  getRecoverySchedulerStatus
+  getRecoverySchedulerStatus,
+  requeueRecoverySchedulerJob
 } from "../services/recovery-scheduler-service.mjs";
 import {
   MAX_PDF_SIZE,
@@ -190,6 +191,15 @@ export async function handleApiRequest(req, res, url) {
       return json(res, 200, await cancelRecoverySchedulerJob(
         decodeURIComponent(recoveryJobCancelMatch[1]),
         decodeURIComponent(recoveryJobCancelMatch[2]),
+        await readBody(req)
+      ));
+    }
+
+    const recoveryJobRequeueMatch = pathname.match(/^\/api\/projects\/([^/]+)\/recovery-jobs\/([^/]+)\/requeue$/);
+    if (req.method === "POST" && recoveryJobRequeueMatch) {
+      return json(res, 200, await requeueRecoverySchedulerJob(
+        decodeURIComponent(recoveryJobRequeueMatch[1]),
+        decodeURIComponent(recoveryJobRequeueMatch[2]),
         await readBody(req)
       ));
     }

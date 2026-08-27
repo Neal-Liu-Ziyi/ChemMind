@@ -8,7 +8,10 @@ import {
   verifyResearchDrafts
 } from "@auto-r/agent";
 import { query, withTransaction } from "./database.mjs";
-import { scheduleRecoveryJobWithClient } from "./recovery-job-repository.mjs";
+import {
+  createRecoveryCheckpointWithClient,
+  scheduleRecoveryJobWithClient
+} from "./recovery-job-repository.mjs";
 
 const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
@@ -1364,17 +1367,26 @@ export class PostgresAgentSessionStore {
         ]
       );
       if (decision.action === "retry-provider") {
+        const resumePayload = {
+          query: attribution.strategy?.query,
+          maxResults: 8,
+          modelAssist: attribution.strategy?.modelAssist === true,
+          failureAttributionId: decision.attributionId,
+          recoveryAttemptId: recoveryId
+        };
+        const checkpoint = await createRecoveryCheckpointWithClient(client, {
+          run,
+          attribution,
+          recoveryAttemptId: recoveryId,
+          resumePayload,
+          nextGoal: "Retry the same source-grounded Retrieval under a fresh Worker lease and renewed Provider Circuit permit."
+        });
         await scheduleRecoveryJobWithClient(client, {
           runId,
           recoveryAttemptId: recoveryId,
+          checkpointId: checkpoint.id,
           dueAt: new Date(Date.now() + decision.backoffSeconds * 1000),
-          payload: {
-            query: attribution.strategy?.query,
-            maxResults: 8,
-            modelAssist: attribution.strategy?.modelAssist === true,
-            failureAttributionId: decision.attributionId,
-            recoveryAttemptId: recoveryId
-          },
+          payload: resumePayload,
           priority: 100,
           maxAttempts: 3
         });

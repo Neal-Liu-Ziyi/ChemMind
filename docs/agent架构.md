@@ -10,7 +10,7 @@
 
 这些边界已经接入两条真实 Run 执行切片：研究人员批准计划后，Harness 创建受限 Step，通过持久化 Capability Token 和 Tool Proxy 调用内部只读 `get-approved-brief-v1`，或让 Retrieval Worker 调用 `search-literature-v1`/`get-source-span-v1` 读取当前 Project 可见的 ready Program PDF。两条路径都写 Tool Invocation ledger、持久化 Context Manifest、通过独立 Verifier/Auditor，并只生成等待研究人员审核的 Draft。Citation Verifier、Evidence/Hypothesis/Reaction Draft、Formal Record Promotion Contract 和单事务 Promotion ledger 已连接；任何缺少批准版本、Project Source Span、字段 Citation、时间戳或 validated reactant/product SMILES 的 Promotion 都整体拒绝。
 
-Provider-neutral ModelAdapter、feature-flagged OpenAI-compatible Responses Adapter、model-call ledger、Provider Circuit、Failure Attribution/Recovery ledger 和 Durable Recovery Scheduler 已连接到受控 Retrieval Worker。Scheduler 独占已接受 `retry-provider` 的执行权，并以 Job、lease、heartbeat、Circuit recheck、abort 和 dead-letter 控制恢复；模型执行与 Scheduler 后台循环均默认关闭。尚未连接通用 Run 生成循环、LangGraph 编排、LangChain Retriever Adapter、credential Vault resolution、Scoped Memory/RAG、通用 Verifier severity loop、人工 DLQ requeue/checkpoint resume 或外部 Tool。该切片不控制实验设备；Linux bwrap 执行保持禁用，直到最小 root filesystem 完成。
+Provider-neutral ModelAdapter、feature-flagged OpenAI-compatible Responses Adapter、model-call ledger、Provider Circuit、Failure Attribution/Recovery ledger 和 Durable Recovery Scheduler 已连接到受控 Retrieval Worker。Scheduler 独占已接受 `retry-provider` 的执行权，并以 Job、lease、heartbeat、Circuit recheck、abort、immutable Step Checkpoint 和 dead-letter 控制恢复；研究人员可在 exact Run/Workflow/Recovery state 仍匹配时从 Checkpoint 创建一次 fresh-lineage replacement Job。模型执行与 Scheduler 后台循环均默认关闭。尚未连接通用 Run 生成循环、LangGraph 编排、LangChain Retriever Adapter、credential Vault resolution、Scoped Memory/RAG、通用 Verifier severity loop、provider fallback、完整 Episode Package 或外部 Tool。该切片不控制实验设备；Linux bwrap 执行保持禁用，直到最小 root filesystem 完成。
 
 ## 1. 架构目标
 
@@ -1996,6 +1996,8 @@ STEP_CHECKPOINT
 
 如果 Agent、模型请求、工具服务或执行容器失败，只从最近一个 checkpoint 继续，不把整个 Run 当作失败。
 
+**当前恢复实现：** 研究人员接受 `retry-provider` Recovery 时，Harness 在同一事务写入 `recovery-boundary` Step Checkpoint 和初始 Recovery Job。Checkpoint 固定恢复后的 `planned` Run state version、Workflow version、最近 Context Manifest、completed Session actions、Artifact/Source Span/Tool Invocation IDs、Failure blocker、next goal、受限 resume payload、Preservation Contract 和 hash。它是 append-only 引用快照，不保存 secret、Capability Token、lease token、Sandbox process 或可直接覆盖数据库的任意 state blob。DLQ resume 只读取该快照并重新验证当前权威状态；它不会复活旧进程。
+
 ## 14. Harness Runtime、Prompt Governance 和 Resource Security
 
 ### 14.1 Model–Harness–Environment 架构
@@ -2630,7 +2632,9 @@ Intervention 触发 Failure/Playbook/Harness improvement Candidate，不能从�
 
 **当前 Durable Recovery Scheduler 切片：** `retry-provider` 不是 Agent 自己决定何时再次调用模型。研究人员接受最新 Failure Attribution 后，Harness 在同一事务内创建带唯一 idempotency key、due time、priority 和 bounded attempt budget 的 Recovery Job；数据库 Worker 通过 `FOR UPDATE SKIP LOCKED` 取得短期 lease，定期 heartbeat，并在执行前重新读取 Circuit。Circuit 尚未到 probe 时间时只延后 due time，不消耗执行 attempt。Worker 崩溃或 heartbeat 中断后，过期 lease 可由其他 Worker 接管；达到上限进入 `dead-letter`，不会无限循环。每次 scheduled/leased/heartbeat/started/deferred/completed/expired/cancelled/dead-letter 都进入 append-only Job Event ledger。
 
-Scheduler 独占已接受 Provider Recovery 的调度权：普通 HTTP Retrieval 不能绕过 Job，执行必须携带 Job/Run/Worker/lease token，并在生成 Finding 前再次校验 lease。超时、人工取消或租约丢失会向 Sandbox 子进程和 ModelAdapter 请求传播 abort；被撤销的执行即使晚到也不能提交 Finding。Job API 按 Project 隔离，lease token 不返回前端，人工取消要求显式 researcher confirmation。后台 Scheduler 默认关闭，只能通过 `AUTO_R_ENABLE_RECOVERY_SCHEDULER=true` 明确开启。当前能检查 dead letter，但还不能重新投递；下一切片必须增加研究人员确认的 DLQ resolution、immutable Step checkpoint 和 fresh-lease resume。provider fallback 与完整 Episode Package 仍未实现。
+Scheduler 独占已接受 Provider Recovery 的调度权：普通 HTTP Retrieval 不能绕过 Job，执行必须携带 Job/Run/Worker/lease token，并在生成 Finding 前再次校验 lease。超时、人工取消或租约丢失会向 Sandbox 子进程和 ModelAdapter 请求传播 abort；被撤销的执行即使晚到也不能提交 Finding。Job API 按 Project 隔离，lease token 不返回前端，人工取消要求显式 researcher confirmation。后台 Scheduler 默认关闭，只能通过 `AUTO_R_ENABLE_RECOVERY_SCHEDULER=true` 明确开启。
+
+Dead-letter resolution 现在要求 exact Checkpoint ID、当前 `planned` Run 与 Checkpoint state version 一致、Workflow version 未变、Job 仍属于最新 Recovery Attempt，并由研究人员填写原因和确认。成功后旧 dead-letter Job 保持原状态，Resolution ledger 和 `checkpoint-resumed` Session event 追加记录，替代 Job 使用新 ID/idempotency key/lease、`parentJobId` lineage 和单次 delivery budget。replacement Job 的 `resumptionNumber=1`，再次进入 DLQ 后不得继续 requeue；Run 已因新执行失败进入 `blocked` 时也不能用旧 Checkpoint 覆盖新的 Failure Attribution。provider fallback 与完整 Episode Package 仍未实现。
 
 ### 17.2 Verified State Transition
 

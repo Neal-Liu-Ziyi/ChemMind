@@ -4,17 +4,32 @@ import { query, withTransaction } from "./database.mjs";
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 const iso = (value) => value ? new Date(value).toISOString() : null;
 
+function stableValue(value) {
+  if (Array.isArray(value)) return value.map(stableValue);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right)).map(([key, child]) => [key, stableValue(child)]));
+  }
+  return value;
+}
+
+function sha256(value) {
+  return `sha256:${crypto.createHash("sha256").update(JSON.stringify(stableValue(value))).digest("hex")}`;
+}
+
 function mapJob(row, { includeLease = false } = {}) {
   return {
     id: row.id,
     runId: row.run_id,
     recoveryAttemptId: row.recovery_attempt_id,
+    checkpointId: row.checkpoint_id,
+    parentJobId: row.parent_job_id,
+    resumptionNumber: Number(row.resumption_number || 0),
     action: row.action,
     status: row.status,
     priority: Number(row.priority),
     dueAt: iso(row.due_at),
-    payload: row.payload,
-    idempotencyKey: row.idempotency_key,
+    payload: includeLease ? row.payload : undefined,
+    idempotencyKey: includeLease ? row.idempotency_key : undefined,
     attemptCount: Number(row.attempt_count),
     maxAttempts: Number(row.max_attempts),
     leaseOwner: includeLease ? row.lease_owner : null,
@@ -25,6 +40,50 @@ function mapJob(row, { includeLease = false } = {}) {
     createdAt: iso(row.created_at),
     updatedAt: iso(row.updated_at),
     completedAt: iso(row.completed_at)
+  };
+}
+
+function mapCheckpoint(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    runId: row.run_id,
+    stepId: row.step_id,
+    recoveryAttemptId: row.recovery_attempt_id,
+    checkpointType: row.checkpoint_type,
+    runStateVersion: Number(row.run_state_version),
+    runStatus: row.run_status,
+    workflowProtocolId: row.workflow_protocol_id,
+    workflowProtocolVersion: Number(row.workflow_protocol_version),
+    contextManifestId: row.context_manifest_id,
+    completedActions: row.completed_actions,
+    outputArtifactIds: row.output_artifact_ids,
+    sourceSpanIds: row.source_span_ids,
+    toolInvocationIds: row.tool_invocation_ids,
+    unresolvedBlockers: row.unresolved_blockers,
+    nextGoal: row.next_goal,
+    preservationContractVersion: row.preservation_contract_version,
+    checkpointHash: row.checkpoint_hash,
+    createdBy: row.created_by,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapResolution(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    projectId: row.project_id,
+    runId: row.run_id,
+    deadLetterJobId: row.dead_letter_job_id,
+    checkpointId: row.checkpoint_id,
+    replacementJobId: row.replacement_job_id,
+    expectedRunStateVersion: Number(row.expected_run_state_version),
+    reason: row.reason,
+    status: row.status,
+    researcherConfirmed: row.researcher_confirmed,
+    createdBy: row.created_by,
+    createdAt: iso(row.created_at)
   };
 }
 
@@ -56,18 +115,134 @@ async function insertEvent(client, job, { eventType, fromStatus, toStatus, worke
   );
 }
 
-export async function scheduleRecoveryJobWithClient(client, { runId, recoveryAttemptId, dueAt, payload, priority = 100, maxAttempts = 3 }) {
+export async function createRecoveryCheckpointWithClient(client, {
+  run,
+  attribution,
+  recoveryAttemptId,
+  resumePayload,
+  nextGoal
+}) {
+  const stepId = attribution.step_id || null;
+  const events = await client.query(
+    `SELECT id, step_id, event_type FROM agent_session_events
+     WHERE run_id = $1 AND event_type IN (
+       'step-completed', 'tool-result-recorded', 'verification-completed',
+       'artifact-created', 'approval-approved', 'evidence-draft-created',
+       'research-draft-created'
+     ) ORDER BY sequence LIMIT 500`,
+    [run.id]
+  );
+  const artifacts = await client.query(
+    `SELECT artifact.id, version.source_span_ids
+     FROM agent_artifacts artifact
+     JOIN agent_artifact_versions version
+       ON version.artifact_id = artifact.id AND version.version = artifact.current_version
+     WHERE artifact.run_id = $1 ORDER BY artifact.created_at, artifact.id`,
+    [run.id]
+  );
+  const invocations = await client.query(
+    `SELECT id FROM agent_tool_invocations
+     WHERE run_id = $1 ORDER BY sequence`,
+    [run.id]
+  );
+  const manifests = await client.query(
+    `SELECT id, source_span_ids FROM agent_context_manifests
+     WHERE run_id = $1 ORDER BY created_at DESC, id DESC`,
+    [run.id]
+  );
+  const completedActions = events.rows.map((event) => ({
+    eventId: event.id,
+    stepId: event.step_id,
+    eventType: event.event_type
+  }));
+  const outputArtifactIds = artifacts.rows.map((artifact) => artifact.id);
+  const sourceSpanIds = [...new Set([
+    ...artifacts.rows.flatMap((artifact) => artifact.source_span_ids || []),
+    ...manifests.rows.flatMap((manifest) => manifest.source_span_ids || [])
+  ])].sort();
+  const toolInvocationIds = invocations.rows.map((invocation) => invocation.id);
+  const unresolvedBlockers = [{
+    attributionId: attribution.id,
+    failureType: attribution.failure_type,
+    reasonCodes: attribution.reason_codes,
+    observed: attribution.observed,
+    expected: attribution.expected
+  }];
+  const checkpoint = {
+    runId: run.id,
+    stepId,
+    recoveryAttemptId,
+    checkpointType: "recovery-boundary",
+    runStateVersion: run.stateVersion + 1,
+    runStatus: "planned",
+    workflowProtocolId: run.workflowProtocolId,
+    workflowProtocolVersion: run.workflowProtocolVersion,
+    contextManifestId: manifests.rows[0]?.id || null,
+    completedActions,
+    outputArtifactIds,
+    sourceSpanIds,
+    toolInvocationIds,
+    unresolvedBlockers,
+    nextGoal,
+    resumePayload,
+    preservationContractVersion: "recovery-checkpoint-preserve-v1"
+  };
+  const id = makeId("CHK");
+  const checkpointHash = sha256(checkpoint);
+  const inserted = await client.query(
+    `INSERT INTO agent_step_checkpoints (
+      id, run_id, step_id, recovery_attempt_id, checkpoint_type,
+      run_state_version, run_status, workflow_protocol_id, workflow_protocol_version,
+      context_manifest_id, completed_actions, output_artifact_ids, source_span_ids,
+      tool_invocation_ids, unresolved_blockers, next_goal, resume_payload,
+      preservation_contract_version, checkpoint_hash
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+      $11::jsonb, $12::jsonb, $13::jsonb, $14::jsonb, $15::jsonb,
+      $16, $17::jsonb, $18, $19) RETURNING *`,
+    [
+      id, checkpoint.runId, checkpoint.stepId, checkpoint.recoveryAttemptId,
+      checkpoint.checkpointType, checkpoint.runStateVersion, checkpoint.runStatus,
+      checkpoint.workflowProtocolId, checkpoint.workflowProtocolVersion,
+      checkpoint.contextManifestId, JSON.stringify(checkpoint.completedActions),
+      JSON.stringify(checkpoint.outputArtifactIds), JSON.stringify(checkpoint.sourceSpanIds),
+      JSON.stringify(checkpoint.toolInvocationIds), JSON.stringify(checkpoint.unresolvedBlockers),
+      checkpoint.nextGoal, JSON.stringify(checkpoint.resumePayload),
+      checkpoint.preservationContractVersion, checkpointHash
+    ]
+  );
+  await client.query(
+    `INSERT INTO agent_session_events (id, run_id, step_id, event_type, actor_type, payload)
+     VALUES ($1, $2, $3, 'checkpoint-created', 'harness', $4::jsonb)`,
+    [makeId("ASE"), run.id, stepId, JSON.stringify({ checkpointId: id, recoveryAttemptId, checkpointHash, nextGoal })]
+  );
+  return mapCheckpoint(inserted.rows[0]);
+}
+
+export async function scheduleRecoveryJobWithClient(client, {
+  runId,
+  recoveryAttemptId,
+  checkpointId,
+  dueAt,
+  payload,
+  priority = 100,
+  maxAttempts = 3,
+  idempotencyKey = `retry-provider:${runId}:${recoveryAttemptId}`,
+  parentJobId = null,
+  resumptionNumber = 0,
+  reasonCode = "RESEARCHER_ACCEPTED_PROVIDER_RECOVERY"
+}) {
+  if (!checkpointId) throw new Error("Recovery Job requires an immutable Step Checkpoint");
   const id = makeId("RJB");
-  const idempotencyKey = `retry-provider:${runId}:${recoveryAttemptId}`;
   const inserted = await client.query(
     `INSERT INTO agent_recovery_jobs (
       id, run_id, recovery_attempt_id, action, status, priority, due_at,
-      payload, idempotency_key, attempt_count, max_attempts
+      payload, idempotency_key, attempt_count, max_attempts,
+      checkpoint_id, parent_job_id, resumption_number
     ) VALUES ($1, $2, $3, 'retry-provider', 'pending', $4, $5,
-      $6::jsonb, $7, 0, $8)
+      $6::jsonb, $7, 0, $8, $9, $10, $11)
     ON CONFLICT (idempotency_key) DO NOTHING
     RETURNING *`,
-    [id, runId, recoveryAttemptId, priority, dueAt, JSON.stringify(payload), idempotencyKey, maxAttempts]
+    [id, runId, recoveryAttemptId, priority, dueAt, JSON.stringify(payload), idempotencyKey, maxAttempts, checkpointId, parentJobId, resumptionNumber]
   );
   const result = inserted.rowCount ? inserted : await client.query(
     "SELECT * FROM agent_recovery_jobs WHERE idempotency_key = $1",
@@ -78,8 +253,8 @@ export async function scheduleRecoveryJobWithClient(client, { runId, recoveryAtt
       eventType: "scheduled",
       fromStatus: null,
       toStatus: "pending",
-      reasonCode: "RESEARCHER_ACCEPTED_PROVIDER_RECOVERY",
-      payload: { dueAt: iso(dueAt) }
+      reasonCode,
+      payload: { dueAt: iso(dueAt), checkpointId, parentJobId, resumptionNumber }
     });
   }
   return mapJob(result.rows[0]);
@@ -275,6 +450,99 @@ export async function cancelRecoveryJob(projectId, jobId, reason, now = new Date
   return cancelled;
 }
 
+export async function requeueDeadLetterJob({
+  projectId,
+  jobId,
+  checkpointId,
+  expectedRunStateVersion,
+  reason,
+  now = new Date()
+}) {
+  let replacement;
+  await withTransaction(async (client) => {
+    const locked = await client.query(
+      `SELECT job.*, run.project_id, run.status AS run_status,
+        run.state_version, run.workflow_protocol_id, run.workflow_protocol_version,
+        checkpoint.run_state_version AS checkpoint_run_state_version,
+        checkpoint.workflow_protocol_id AS checkpoint_workflow_protocol_id,
+        checkpoint.workflow_protocol_version AS checkpoint_workflow_protocol_version,
+        checkpoint.resume_payload
+       FROM agent_recovery_jobs job
+       JOIN agent_runs run ON run.id = job.run_id
+       JOIN agent_step_checkpoints checkpoint ON checkpoint.id = job.checkpoint_id
+       WHERE job.id = $1 AND run.project_id = $2
+       FOR UPDATE OF job, run`,
+      [jobId, projectId]
+    );
+    if (!locked.rowCount) throw new Error("Dead-letter Recovery Job was not found in this Project");
+    const job = locked.rows[0];
+    if (job.status !== "dead-letter") throw new Error("Only a dead-letter Recovery Job can be requeued");
+    if (job.checkpoint_id !== checkpointId) throw new Error("Dead-letter requeue must target the Job's exact Checkpoint");
+    if (Number(job.resumption_number) >= 1) throw new Error("The one-time dead-letter requeue budget is exhausted");
+    if (job.run_status !== "planned") {
+      throw new Error("Run state changed after the Checkpoint; use current Failure Attribution instead of requeueing stale state");
+    }
+    if (Number(job.state_version) !== expectedRunStateVersion
+        || Number(job.checkpoint_run_state_version) !== expectedRunStateVersion) {
+      throw new Error("Run state version no longer matches the selected Checkpoint");
+    }
+    if (job.workflow_protocol_id !== job.checkpoint_workflow_protocol_id
+        || Number(job.workflow_protocol_version) !== Number(job.checkpoint_workflow_protocol_version)) {
+      throw new Error("Workflow Protocol changed after the Checkpoint");
+    }
+    const latestRecovery = await client.query(
+      "SELECT id FROM agent_recovery_attempts WHERE run_id = $1 ORDER BY sequence DESC LIMIT 1",
+      [job.run_id]
+    );
+    if (latestRecovery.rows[0]?.id !== job.recovery_attempt_id) {
+      throw new Error("A newer Recovery Attempt superseded this dead-letter Job");
+    }
+    const existing = await client.query(
+      "SELECT id FROM agent_dead_letter_resolutions WHERE dead_letter_job_id = $1",
+      [jobId]
+    );
+    if (existing.rowCount) throw new Error("Dead-letter Recovery Job was already resolved");
+
+    replacement = await scheduleRecoveryJobWithClient(client, {
+      runId: job.run_id,
+      recoveryAttemptId: job.recovery_attempt_id,
+      checkpointId,
+      dueAt: now,
+      payload: job.resume_payload,
+      priority: Number(job.priority),
+      maxAttempts: 1,
+      idempotencyKey: `dlq-resume:${job.id}:${checkpointId}:1`,
+      parentJobId: job.id,
+      resumptionNumber: 1,
+      reasonCode: "RESEARCHER_REQUEUED_DEAD_LETTER"
+    });
+    const resolutionId = makeId("DLR");
+    await client.query(
+      `INSERT INTO agent_dead_letter_resolutions (
+        id, project_id, run_id, dead_letter_job_id, checkpoint_id,
+        replacement_job_id, expected_run_state_version, reason, status,
+        researcher_confirmed
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'requeued', TRUE)`,
+      [resolutionId, projectId, job.run_id, job.id, checkpointId, replacement.id, expectedRunStateVersion, reason]
+    );
+    await insertEvent(client, job, {
+      eventType: "requeued",
+      fromStatus: "dead-letter",
+      toStatus: "dead-letter",
+      reasonCode: "RESEARCHER_REQUEUED_FROM_CHECKPOINT",
+      payload: { resolutionId, checkpointId, replacementJobId: replacement.id, reason },
+      now
+    });
+    await client.query(
+      `INSERT INTO agent_session_events (id, run_id, step_id, event_type, actor_type, payload)
+       SELECT $1, checkpoint.run_id, checkpoint.step_id, 'checkpoint-resumed', 'researcher', $2::jsonb
+       FROM agent_step_checkpoints checkpoint WHERE checkpoint.id = $3`,
+      [makeId("ASE"), JSON.stringify({ resolutionId, checkpointId, deadLetterJobId: job.id, replacementJobId: replacement.id, reason }), checkpointId]
+    );
+  });
+  return replacement;
+}
+
 export async function listRecoveryJobs({ projectId = null, runId = null, limit = 100 } = {}) {
   const jobs = runId
     ? await query("SELECT * FROM agent_recovery_jobs WHERE run_id = $1 ORDER BY created_at DESC LIMIT $2", [runId, limit])
@@ -290,7 +558,24 @@ export async function listRecoveryJobs({ projectId = null, runId = null, limit =
   const events = ids.length
     ? await query("SELECT * FROM agent_recovery_job_events WHERE job_id = ANY($1::text[]) ORDER BY sequence DESC", [ids])
     : { rows: [] };
-  return { jobs: jobs.rows.map((row) => mapJob(row)), events: events.rows.map(mapEvent) };
+  const checkpointIds = [...new Set(jobs.rows.map((row) => row.checkpoint_id).filter(Boolean))];
+  const checkpoints = checkpointIds.length
+    ? await query("SELECT * FROM agent_step_checkpoints WHERE id = ANY($1::text[]) ORDER BY sequence DESC", [checkpointIds])
+    : { rows: [] };
+  const resolutions = ids.length
+    ? await query(
+        `SELECT * FROM agent_dead_letter_resolutions
+         WHERE dead_letter_job_id = ANY($1::text[]) OR replacement_job_id = ANY($1::text[])
+         ORDER BY sequence DESC`,
+        [ids]
+      )
+    : { rows: [] };
+  return {
+    jobs: jobs.rows.map((row) => mapJob(row)),
+    events: events.rows.map(mapEvent),
+    checkpoints: checkpoints.rows.map(mapCheckpoint),
+    resolutions: resolutions.rows.map(mapResolution)
+  };
 }
 
 export async function verifyRecoveryJobDispatch({ jobId, runId, leaseToken, workerId }) {

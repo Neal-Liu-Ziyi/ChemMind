@@ -10,6 +10,7 @@ import {
   validateRetrievalEvaluationCaseInput,
   validateResearchDraftPromotionInput,
   validateRecoveryDecisionInput,
+  validateDeadLetterRequeueInput,
   validateRecoveryJobCancellationInput,
   validateRunCancellationInput,
   validateTaskEnvelope
@@ -27,6 +28,21 @@ test("agent run contract pins a Brief version, instruction, idempotency, and bou
   assert.equal(run.researchBriefVersion, 2);
   assert.throws(
     () => validateAgentRunInput({ ...run, budget: { ...run.budget, maxSteps: 0 } }),
+    AgentContractValidationError
+  );
+  assert.deepEqual(validateDeadLetterRequeueInput({
+    checkpointId: "CHK-001",
+    expectedRunStateVersion: 9,
+    reason: "Resume one abandoned delivery from the verified recovery boundary.",
+    researcherConfirmed: true
+  }), {
+    checkpointId: "CHK-001",
+    expectedRunStateVersion: 9,
+    reason: "Resume one abandoned delivery from the verified recovery boundary.",
+    researcherConfirmed: true
+  });
+  assert.throws(
+    () => validateDeadLetterRequeueInput({ checkpointId: "CHK-001", expectedRunStateVersion: 9, reason: "No confirmation" }),
     AgentContractValidationError
   );
 });

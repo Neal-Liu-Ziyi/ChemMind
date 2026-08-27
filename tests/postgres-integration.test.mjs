@@ -1375,6 +1375,20 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(schedulerStatusRoute.body.enabled, false);
   const scheduledJob = schedulerStatusRoute.body.jobs.find((job) => job.runId === agentRunId);
   assert.equal(scheduledJob.status, "pending");
+  assert.equal(Object.hasOwn(scheduledJob, "payload"), false);
+  assert.equal(Object.hasOwn(scheduledJob, "idempotencyKey"), false);
+  assert.equal(Object.hasOwn(scheduledJob, "leaseToken"), false);
+  assert.ok(scheduledJob.checkpointId);
+  assert.equal(scheduledJob.parentJobId, null);
+  assert.equal(scheduledJob.resumptionNumber, 0);
+  const recoveryCheckpoint = schedulerStatusRoute.body.checkpoints.find((checkpoint) => checkpoint.id === scheduledJob.checkpointId);
+  assert.equal(recoveryCheckpoint.runStateVersion, providerRecoveryRoute.body.run.stateVersion);
+  assert.equal(recoveryCheckpoint.runStatus, "planned");
+  assert.equal(recoveryCheckpoint.recoveryAttemptId, scheduledJob.recoveryAttemptId);
+  assert.equal(recoveryCheckpoint.preservationContractVersion, "recovery-checkpoint-preserve-v1");
+  assert.match(recoveryCheckpoint.checkpointHash, /^sha256:/);
+  assert.ok(recoveryCheckpoint.completedActions.length > 0);
+  assert.match(recoveryCheckpoint.nextGoal, /fresh Worker lease/);
   const isolatedSchedulerRoute = await callApiRoute(
     handleApiRequest,
     "GET",
@@ -1416,10 +1430,12 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const leaseExpiryBase = new Date("2026-08-27T02:00:00.000Z");
   const expiryJob = await database.withTransaction((client) => recoveryJobRepository.scheduleRecoveryJobWithClient(client, {
     runId: agentRunId,
-    recoveryAttemptId: acceptedRecoveryRoute.body.recoveryAttempts[0].id,
+    recoveryAttemptId: scheduledJob.recoveryAttemptId,
+    checkpointId: scheduledJob.checkpointId,
     dueAt: leaseExpiryBase,
     payload: { query: "lease-expiry-infrastructure-test", maxResults: 1, modelAssist: false },
-    maxAttempts: 2
+    maxAttempts: 2,
+    idempotencyKey: `lease-expiry:${agentRunId}:${scheduledJob.recoveryAttemptId}`
   }));
   let deferredExecutorCalled = false;
   const deferredTick = await recoverySchedulerService.runRecoverySchedulerTick({
@@ -1446,8 +1462,111 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(deadLetterJob.status, "dead-letter");
   assert.ok(deadLetterScheduler.events.some((event) => event.jobId === expiryJob.id && event.eventType === "lease-expired"));
   assert.ok(deadLetterScheduler.events.some((event) => event.jobId === expiryJob.id && event.eventType === "dead-letter"));
+  const crossProjectRequeueRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/projects/${repository.PUBLIC_PROJECT_ID}/recovery-jobs/${expiryJob.id}/requeue`,
+    {
+      checkpointId: scheduledJob.checkpointId,
+      expectedRunStateVersion: providerRecoveryRoute.body.run.stateVersion,
+      reason: "Cross-Project requeue must fail.",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(crossProjectRequeueRoute.statusCode, 400);
+  const staleCheckpointRequeueRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/projects/${created.project.id}/recovery-jobs/${expiryJob.id}/requeue`,
+    {
+      checkpointId: scheduledJob.checkpointId,
+      expectedRunStateVersion: providerRecoveryRoute.body.run.stateVersion - 1,
+      reason: "Stale Run state must fail.",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(staleCheckpointRequeueRoute.statusCode, 400);
+  const requeuedRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/projects/${created.project.id}/recovery-jobs/${expiryJob.id}/requeue`,
+    {
+      checkpointId: scheduledJob.checkpointId,
+      expectedRunStateVersion: providerRecoveryRoute.body.run.stateVersion,
+      reason: "Resume the abandoned delivery once from the immutable recovery boundary.",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(requeuedRoute.statusCode, 200);
+  const replacementJob = requeuedRoute.body.jobs.find((job) => job.parentJobId === expiryJob.id);
+  assert.equal(replacementJob.status, "pending");
+  assert.equal(replacementJob.checkpointId, scheduledJob.checkpointId);
+  assert.equal(replacementJob.resumptionNumber, 1);
+  assert.equal(replacementJob.maxAttempts, 1);
+  assert.equal(requeuedRoute.body.resolutions[0].replacementJobId, replacementJob.id);
+  assert.equal(requeuedRoute.body.resolutions[0].researcherConfirmed, true);
+  const duplicateRequeueRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/projects/${created.project.id}/recovery-jobs/${expiryJob.id}/requeue`,
+    {
+      checkpointId: scheduledJob.checkpointId,
+      expectedRunStateVersion: providerRecoveryRoute.body.run.stateVersion,
+      reason: "Duplicate requeue must fail.",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(duplicateRequeueRoute.statusCode, 400);
+  const resumedTick = await recoverySchedulerService.runRecoverySchedulerTick({
+    workerId: "checkpoint-resume-worker",
+    now: new Date(new Date(replacementJob.dueAt).getTime() + 1000),
+    leaseSeconds: 30,
+    timeoutMs: 1000,
+    circuitStatusLoader: async () => ({ states: [{ state: "closed", nextProbeAt: null }] }),
+    executor: async () => ({ run: { status: "waiting-for-researcher", stateVersion: 100 } })
+  });
+  assert.equal(resumedTick.status, "completed");
+  assert.equal(resumedTick.job.parentJobId, expiryJob.id);
+  assert.equal(resumedTick.job.resumptionNumber, 1);
+  const exhaustedResume = await database.withTransaction((client) => recoveryJobRepository.scheduleRecoveryJobWithClient(client, {
+    runId: agentRunId,
+    recoveryAttemptId: scheduledJob.recoveryAttemptId,
+    checkpointId: scheduledJob.checkpointId,
+    dueAt: leaseExpiryBase,
+    payload: { query: "one-time-resumption-budget-test", maxResults: 1, modelAssist: false },
+    maxAttempts: 1,
+    idempotencyKey: `resumption-budget:${agentRunId}:${scheduledJob.recoveryAttemptId}`,
+    parentJobId: expiryJob.id,
+    resumptionNumber: 1,
+    reasonCode: "INTEGRATION_RESUMPTION_BUDGET_TEST"
+  }));
+  await recoveryJobRepository.leaseDueRecoveryJob({ workerId: "resumption-budget-worker", leaseSeconds: 1, now: leaseExpiryBase });
+  await recoveryJobRepository.leaseDueRecoveryJob({ workerId: "resumption-budget-expiry", leaseSeconds: 1, now: new Date(leaseExpiryBase.getTime() + 2000) });
+  const exhaustedResumeLedger = await recoveryJobRepository.listRecoveryJobs({ runId: agentRunId });
+  assert.equal(exhaustedResumeLedger.jobs.find((job) => job.id === exhaustedResume.id).status, "dead-letter");
+  const exhaustedResumeRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/projects/${created.project.id}/recovery-jobs/${exhaustedResume.id}/requeue`,
+    {
+      checkpointId: scheduledJob.checkpointId,
+      expectedRunStateVersion: providerRecoveryRoute.body.run.stateVersion,
+      reason: "A resumed delivery cannot be requeued again.",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(exhaustedResumeRoute.statusCode, 400);
+  assert.match(exhaustedResumeRoute.body.error, /one-time dead-letter requeue budget/);
   await assert.rejects(
     database.query("UPDATE agent_recovery_job_events SET reason_code = 'changed' WHERE job_id = $1", [scheduledJob.id]),
+    /append-only/
+  );
+  await assert.rejects(
+    database.query("UPDATE agent_step_checkpoints SET next_goal = 'changed' WHERE id = $1", [scheduledJob.checkpointId]),
+    /append-only/
+  );
+  await assert.rejects(
+    database.query("DELETE FROM agent_dead_letter_resolutions WHERE replacement_job_id = $1", [replacementJob.id]),
     /append-only/
   );
   const capabilityService = agentSecurityRepository.createPersistedCapabilityTokenService({
@@ -2557,6 +2676,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       providerCircuitEventCount: providerCircuit.events.length,
       recoveryJobStatuses: recoveryJobs.jobs.map((job) => job.status),
       recoveryJobEventCount: recoveryJobs.events.length,
+      recoveryCheckpointCount: recoveryJobs.checkpoints.length,
+      deadLetterResolutionCount: recoveryJobs.resolutions.length,
       auditTypes: state.events.map((event) => event.type),
       deletionBlockedByInheritance
     }));
@@ -2611,6 +2732,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.ok(persisted.providerCircuitEventCount >= 10);
   assert.deepEqual(new Set(persisted.recoveryJobStatuses), new Set(["completed", "dead-letter"]));
   assert.ok(persisted.recoveryJobEventCount >= 10);
+  assert.equal(persisted.recoveryCheckpointCount, 1);
+  assert.equal(persisted.deadLetterResolutionCount, 1);
   assert.equal(persisted.literatureTitle, "Durable literature source");
   assert.equal(persisted.literatureStatus, "ready");
   assert.equal(persisted.literatureLifecycleStatus, "active");

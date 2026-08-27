@@ -117,6 +117,10 @@ export const api = {
     `/api/projects/${encodeURIComponent(projectId)}/recovery-jobs/${encodeURIComponent(jobId)}/cancel`,
     { method: "POST", body: JSON.stringify({ reason, researcherConfirmed: true }) }
   ),
+  requeueRecoveryJob: (projectId: string, jobId: string, payload: { checkpointId: string; expectedRunStateVersion: number; reason: string }) => request<RecoverySchedulerStatus>(
+    `/api/projects/${encodeURIComponent(projectId)}/recovery-jobs/${encodeURIComponent(jobId)}/requeue`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
   retrievalEvaluations: (projectId: string) => request<RetrievalEvaluationsResponse>(
     `/api/projects/${encodeURIComponent(projectId)}/retrieval-evaluations`
   ),

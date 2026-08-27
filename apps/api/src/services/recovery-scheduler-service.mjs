@@ -1,5 +1,8 @@
 import crypto from "node:crypto";
-import { validateRecoveryJobCancellationInput } from "@auto-r/contracts/agent";
+import {
+  validateDeadLetterRequeueInput,
+  validateRecoveryJobCancellationInput
+} from "@auto-r/contracts/agent";
 import {
   cancelRecoveryJob,
   completeRecoveryJob,
@@ -8,6 +11,7 @@ import {
   heartbeatRecoveryJob,
   leaseDueRecoveryJob,
   listRecoveryJobs,
+  requeueDeadLetterJob,
   startRecoveryJob
 } from "../repositories/recovery-job-repository.mjs";
 import { retrieveLiteratureForAgentRun } from "./agent-execution-service.mjs";
@@ -107,6 +111,12 @@ export async function getRecoverySchedulerStatus(projectId = null) {
 export async function cancelRecoverySchedulerJob(projectId, jobId, payload) {
   const input = validateRecoveryJobCancellationInput(payload);
   await cancelRecoveryJob(projectId, jobId, input.reason);
+  return getRecoverySchedulerStatus(projectId);
+}
+
+export async function requeueRecoverySchedulerJob(projectId, jobId, payload) {
+  const input = validateDeadLetterRequeueInput(payload);
+  await requeueDeadLetterJob({ projectId, jobId, ...input });
   return getRecoverySchedulerStatus(projectId);
 }
 
