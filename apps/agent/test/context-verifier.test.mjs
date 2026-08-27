@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { compileContextManifest, createLiteratureRetrievalTask, extractStructuredChemistry, verifyApprovedBriefFinding, verifyLiteratureRetrieval } from "../src/index.mjs";
+import { compileContextManifest, createLiteratureRetrievalTask, extractStructuredChemistry, verifyApprovedBriefFinding, verifyLiteratureRetrieval, verifyStructuredExtractionCitations } from "../src/index.mjs";
 
 const brief = {
   id: "BRF-001",
@@ -111,7 +111,8 @@ test("Literature retrieval verifier preserves Source Span coverage and safety bo
     projectId: "PRJ-001",
     query: "palladium ligand",
     results: [{ documentId: "LIT-001", pageNumber: 3 }],
-    sourceSpans: [{ documentId: "LIT-001", pageNumber: 3 }]
+    sourceSpans: [{ documentId: "LIT-001", pageNumber: 3 }],
+    citationReports: [{ citationVersion: "citation-verifier-v1", documentId: "LIT-001", pageNumber: 3, sourceSpanId: "LIT-001:p3", classification: "correct" }]
   });
   assert.equal(report.classification, "correct");
   assert.equal(report.sourceCoverage[0].status, "retrieved");
@@ -141,4 +142,15 @@ test("Chemistry Extractor produces an explicit structured draft with unknowns", 
   assert.equal(extraction.conditions.durationHours, 2);
   assert.equal(extraction.conditions.reportedYieldPercent, 82);
   assert.ok(extraction.unknowns.includes("substrate-smiles"));
+  const citations = verifyStructuredExtractionCitations({
+    extraction,
+    sourceSpan: {
+      documentId: "LIT-001",
+      documentTitle: "Chemistry source",
+      pageNumber: 3,
+      textContent: "The palladium catalyst and ligand were used in THF with K2CO3 at 80 C for 2 h to afford the product in 82% yield."
+    }
+  });
+  assert.equal(citations.classification, "correct");
+  assert.ok(citations.fields.some((field) => field.fieldPath === "conditions.temperatureC" && field.status === "reported"));
 });

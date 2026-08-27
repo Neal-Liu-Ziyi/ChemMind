@@ -41,7 +41,7 @@ export function verifyApprovedBriefFinding({ runId, projectId, brief, tool, invo
   };
 }
 
-export function verifyLiteratureRetrieval({ runId, projectId, query, results, sourceSpans, structuredExtractions = [], sourceSpanRequired = true, externalNetworkUsed = false, modelExecutionStarted = false }) {
+export function verifyLiteratureRetrieval({ runId, projectId, query, results, sourceSpans, structuredExtractions = [], citationReports = [], sourceSpanRequired = true, externalNetworkUsed = false, modelExecutionStarted = false }) {
   const findings = [];
   const requirementCoverage = [];
   const safetyFindings = [];
@@ -75,6 +75,18 @@ export function verifyLiteratureRetrieval({ runId, projectId, query, results, so
     if (!matched) findings.push({ code: "EXTRACTION_SOURCE_MISSING", message: `Structured extraction ${key} has no exact Source Span` });
     if (extraction.extractionVersion !== "deterministic-chemistry-extraction-v1") {
       findings.push({ code: "EXTRACTION_VERSION_INVALID", message: "Structured extraction version is not registered" });
+    }
+  }
+  for (const citation of citationReports || []) {
+    const key = `${citation.documentId}:${citation.pageNumber}`;
+    const expectedSourceSpanId = `${citation.documentId}:p${citation.pageNumber}`;
+    const matched = spanKeys.has(key) && citation.sourceSpanId === expectedSourceSpanId;
+    if (!matched) findings.push({ code: "CITATION_SOURCE_MISMATCH", message: `Citation report ${key} does not bind to its Source Span` });
+    if (citation.citationVersion !== "citation-verifier-v1") {
+      findings.push({ code: "CITATION_VERSION_INVALID", message: "Citation verifier version is not registered" });
+    }
+    if (!["correct", "insufficient-evidence"].includes(citation.classification)) {
+      findings.push({ code: "CITATION_CLASSIFICATION_INVALID", message: "Citation report classification is invalid" });
     }
   }
   const classification = findings.length

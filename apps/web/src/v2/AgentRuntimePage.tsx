@@ -59,6 +59,16 @@ function FindingView({ artifact }: { artifact: AgentArtifact }) {
   return <div className="task-plan-view"><div className="artifact-summary"><strong>Literature retrieval finding</strong><p>Search results and structured chemistry fields remain drafts until researcher review.</p></div><div className="compact-ledger">{results.map((result, index) => <div key={`${result.documentTitle}-${result.pageNumber}-${index}`}><span>{result.documentTitle || "Source"} · p.{result.pageNumber}</span><strong>{String(result.quote || "").slice(0, 180)}</strong><small>Source Span retrieved</small></div>)}{extractions.map((extraction, index) => <div key={`${extraction.documentTitle}-${extraction.pageNumber}-${index}`}><span>Structured extraction · {extraction.documentTitle || "Source"} p.{extraction.pageNumber}</span><strong>{extraction.conditions?.reportedYieldPercent != null ? `${extraction.conditions.reportedYieldPercent}% yield` : "Yield unknown"}</strong><small>{extraction.unknowns?.length || 0} unknown fields · deterministic baseline</small></div>)}</div></div>;
 }
 
+function EvidenceDraftView({ artifact }: { artifact: AgentArtifact }) {
+  const citations = Array.isArray(artifact.content.sourceCitations)
+    ? artifact.content.sourceCitations as Array<{ fieldPath?: string; pageNumber?: number; status?: string; quote?: string }>
+    : [];
+  const limitations = Array.isArray(artifact.content.limitations)
+    ? artifact.content.limitations as string[]
+    : [];
+  return <div className="task-plan-view"><div className="artifact-summary"><strong>{String(artifact.content.title || "Evidence Draft")}</strong><p>{String(artifact.content.summary || "")}</p></div><div className="compact-ledger">{citations.slice(0, 8).map((citation, index) => <div key={`${citation.fieldPath}-${index}`}><span>{citation.fieldPath || "field"} · p.{citation.pageNumber}</span><strong>{citation.status === "reported" ? "Reported from Source Span" : "Unknown / not verified"}</strong><small>{String(citation.quote || "").slice(0, 180)}</small></div>)}<div><span>Limitations</span><strong>{limitations.length ? `${limitations.length} unknown field${limitations.length === 1 ? "" : "s"}` : "None recorded"}</strong><small>Formal Evidence Ledger write remains disabled until approval.</small></div></div></div>;
+}
+
 function ApprovalCard({ approval, artifact, busy, onDecision }: {
   approval: AgentApproval;
   artifact?: AgentArtifact;
@@ -73,11 +83,12 @@ function ApprovalCard({ approval, artifact, busy, onDecision }: {
       <p>{approval.rationale}</p>
       {artifact?.artifactType === "task-plan" && <TaskPlanView artifact={artifact} />}
       {artifact?.artifactType === "finding" && artifact.content.findingType === "literature-retrieval" && <FindingView artifact={artifact} />}
+      {artifact?.artifactType === "evidence-draft" && <EvidenceDraftView artifact={artifact} />}
       {approval.status === "pending" && (
         <div className="approval-decision">
           <label className="field-group"><span>Decision reason</span><textarea rows={3} value={reason} onChange={(event) => setReason(event.target.value)} required /></label>
           <label className="researcher-confirmation"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{confirmed && <Check size={14} />}</span><span>I confirm this decision as the researcher.</span></label>
-          <div className="approval-actions"><button className="button button-secondary" type="button" disabled={busy || !confirmed || !reason.trim()} onClick={() => onDecision("rejected", reason)}><Ban size={16} /> Reject</button><button className="button button-primary" type="button" disabled={busy || !confirmed || !reason.trim()} onClick={() => onDecision("approved", reason)}><CheckCircle2 size={16} /> {approval.approvalType === "scientific-record" ? "Approve Finding" : "Approve Plan"}</button></div>
+          <div className="approval-actions"><button className="button button-secondary" type="button" disabled={busy || !confirmed || !reason.trim()} onClick={() => onDecision("rejected", reason)}><Ban size={16} /> Reject</button><button className="button button-primary" type="button" disabled={busy || !confirmed || !reason.trim()} onClick={() => onDecision("approved", reason)}><CheckCircle2 size={16} /> {approval.requestedAction === "review-evidence-draft" ? "Approve Evidence Draft" : approval.approvalType === "scientific-record" ? "Approve Finding" : "Approve Plan"}</button></div>
         </div>
       )}
       {approval.status !== "pending" && <div className="decision-record"><strong>{statusLabel(approval.status)}</strong><span>{approval.decisionReason}</span><small>{approval.decidedAt ? formatTime(approval.decidedAt) : ""}</small></div>}
@@ -182,6 +193,15 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     onError: (error) => setNotice(error instanceof ApiError ? error.message : "Literature retrieval could not be completed.")
   });
 
+  const createEvidenceDraft = useMutation({
+    mutationFn: () => api.createAgentEvidenceDraft(selectedRunId),
+    onSuccess: async (next) => {
+      await refreshRun(next);
+      setNotice("Evidence Draft created with field-level citations. Researcher approval is required before any formal Evidence write.");
+    },
+    onError: (error) => setNotice(error instanceof ApiError ? error.message : "Evidence Draft could not be created.")
+  });
+
   const decideApproval = useMutation({
     mutationFn: ({ approvalId, decision, reason }: {
       approvalId: string;
@@ -228,6 +248,8 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const pendingApprovals = detail?.approvals.filter((approval) => approval.status === "pending") || [];
   const approvedRequirements = detail?.requirements.filter((requirement) => requirement.status === "verified").length || 0;
   const roleBindings = workflow?.roleBindings || {};
+  const approvedFinding = detail?.artifacts.some((artifact) => artifact.artifactType === "finding" && artifact.status === "approved");
+  const evidenceDraftExists = detail?.artifacts.some((artifact) => artifact.artifactType === "evidence-draft");
 
   const runCards = useMemo(() => runs.map((run) => (
     <button className={`agent-run-row ${run.id === selectedRunId ? "is-selected" : ""}`} type="button" key={run.id} onClick={() => setSelectedRunId(run.id)}>
@@ -302,6 +324,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                     {detail.run.status === "created" && <button className="button button-primary" type="button" onClick={() => planRun.mutate()} disabled={planRun.isPending}><ListChecks size={16} /> Generate Plan</button>}
                     {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <button className="button button-primary" type="button" onClick={() => executeRun.mutate()} disabled={executeRun.isPending}><Play size={16} /> Run Safe Step</button>}
                     {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <button className="button button-secondary" type="button" onClick={() => retrieveLiterature.mutate()} disabled={retrieveLiterature.isPending || retrievalQuery.trim().length < 2}><Search size={16} /> Search Literature</button>}
+                    {detail.run.status === "waiting-for-researcher" && approvedFinding && !evidenceDraftExists && <button className="button button-secondary" type="button" onClick={() => createEvidenceDraft.mutate()} disabled={createEvidenceDraft.isPending}><FileCheck2 size={16} /> Create Evidence Draft</button>}
                     {!terminal && <><button className="button button-secondary" type="button" onClick={() => { setCancelReason(""); setCancelConfirmed(false); setCancelOpen(true); }}><Ban size={16} /> Cancel Run</button><button className="button button-danger" type="button" onClick={() => { setKillReason(""); setKillConfirmed(false); setKillOpen(true); }}><ShieldCheck size={16} /> Kill Switch</button></>}
                   </div>
                 </div>

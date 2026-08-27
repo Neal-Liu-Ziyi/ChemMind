@@ -60,6 +60,7 @@ import { AgentContractValidationError } from "@auto-r/contracts/agent";
 import {
   cancelProjectAgentRun,
   createProjectAgentRun,
+  createAgentEvidenceDraft,
   decideAgentApproval,
   executeAgentRun,
   getAgentRunDetail,
@@ -204,6 +205,15 @@ export async function handleApiRequest(req, res, url) {
           decodeURIComponent(agentRunRetrieveMatch[1]),
           await readBody(req)
         )
+      );
+    }
+
+    const agentRunEvidenceDraftMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/evidence-draft$/);
+    if (req.method === "POST" && agentRunEvidenceDraftMatch) {
+      return json(
+        res,
+        200,
+        await createAgentEvidenceDraft(decodeURIComponent(agentRunEvidenceDraftMatch[1]))
       );
     }
 

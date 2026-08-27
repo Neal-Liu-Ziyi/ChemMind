@@ -1163,6 +1163,106 @@ export class PostgresAgentSessionStore {
     return getAgentRun(runId);
   }
 
+  async createEvidenceDraftFromFinding(runId, expectedStateVersion) {
+    let draftCreated = false;
+    await withTransaction(async (client) => {
+      const run = await getRawRun(client, runId, true);
+      assertExpectedRun(run, expectedStateVersion, "waiting-for-researcher");
+      const existing = await client.query(
+        "SELECT id FROM agent_artifacts WHERE run_id = $1 AND artifact_type = 'evidence-draft' LIMIT 1",
+        [runId]
+      );
+      if (existing.rowCount) throw new Error("An Evidence Draft already exists for this Run");
+      const findingResult = await client.query(
+        `SELECT artifact.*, version.content
+         FROM agent_artifacts artifact
+         JOIN agent_artifact_versions version
+           ON version.artifact_id = artifact.id AND version.version = artifact.current_version
+         WHERE artifact.run_id = $1 AND artifact.artifact_type = 'finding'
+           AND artifact.status = 'approved'
+         ORDER BY artifact.created_at DESC, artifact.id DESC LIMIT 1`,
+        [runId]
+      );
+      if (!findingResult.rowCount) throw new Error("A researcher-approved literature Finding is required before creating an Evidence Draft");
+      const finding = findingResult.rows[0];
+      if (finding.content?.findingType !== "literature-retrieval") {
+        throw new Error("Only a literature retrieval Finding can create an Evidence Draft");
+      }
+      const citationReports = finding.content.citationReports || [];
+      if (!finding.content.results?.length || !citationReports.length
+          || citationReports.some((report) => report.classification !== "correct")) {
+        throw new Error("Evidence Draft requires passing field-level Citation Verification");
+      }
+      const draftArtifactId = makeId("ART");
+      const approvalRequestId = makeId("APR");
+      const draftContent = {
+        draftType: "literature-evidence-v1",
+        title: `Evidence Draft: ${finding.content.query}`,
+        summary: "Structured literature fields are proposed from verified Source Spans and remain researcher-gated.",
+        evidenceBasis: "reported",
+        sourceSpanIds: citationReports.map((report) => report.sourceSpanId),
+        sourceCitations: citationReports,
+        structuredChemistry: finding.content.structuredExtractions || [],
+        limitations: (finding.content.structuredExtractions || []).flatMap((extraction) => extraction.unknowns || []),
+        sourceFindingArtifactId: finding.id,
+        draftOnly: true,
+        scientificRecordWritten: false
+      };
+      await client.query(
+        `INSERT INTO agent_artifacts (
+          id, run_id, step_id, artifact_type, current_version, status,
+          required_reviewer, risk_level, created_by_role
+        ) VALUES ($1, $2, $3, 'evidence-draft', 1, 'awaiting-review',
+          'researcher', 'scientific-record', 'chemistry-extractor')`,
+        [draftArtifactId, runId, finding.step_id]
+      );
+      await client.query(
+        `INSERT INTO agent_artifact_versions (
+          id, run_id, step_id, artifact_id, version, content,
+          source_span_ids, proposed_changes, created_by_role
+        ) VALUES ($1, $2, $3, $4, 1, $5::jsonb, $6::jsonb, '[]'::jsonb, 'chemistry-extractor')`,
+        [makeId("ARV"), runId, finding.step_id, draftArtifactId, JSON.stringify(draftContent), JSON.stringify(draftContent.sourceSpanIds)]
+      );
+      await client.query(
+        `INSERT INTO agent_approval_requests (
+          id, run_id, artifact_id, approval_type, requested_action,
+          rationale, risk_level, required_reviewer, status, requested_by_role
+        ) VALUES ($1, $2, $3, 'scientific-record', 'review-evidence-draft',
+          $4, 'scientific-record', 'researcher', 'pending', 'chemistry-extractor')`,
+        [approvalRequestId, runId, draftArtifactId,
+          "Confirm the field-level citations and limitations before this Evidence Draft can enter the formal Evidence Ledger."]
+      );
+      await client.query(
+        `UPDATE agent_runs
+         SET proposed_state = proposed_state || $2::jsonb,
+             verified_state = verified_state || $3::jsonb,
+             state_version = state_version + 1, updated_at = NOW()
+         WHERE id = $1`,
+        [
+          runId,
+          JSON.stringify({ evidenceDraftArtifactId: draftArtifactId, pendingEvidenceDraftApprovalId: approvalRequestId }),
+          JSON.stringify({ citationVerificationPassed: true, evidenceDraftCreated: true, scientificRecordWritten: false })
+        ]
+      );
+      await insertSessionEvent(client, {
+        runId,
+        stepId: finding.step_id,
+        eventType: "evidence-draft-created",
+        actorType: "harness",
+        payload: { artifactId: draftArtifactId, sourceFindingArtifactId: finding.id, citationCount: citationReports.length }
+      });
+      await insertSessionEvent(client, {
+        runId,
+        eventType: "approval-requested",
+        actorType: "harness",
+        payload: { approvalRequestId, artifactId: draftArtifactId, approvalType: "scientific-record" }
+      });
+      draftCreated = true;
+    });
+    if (!draftCreated) throw new Error("Evidence Draft was not created");
+    return getAgentRun(runId);
+  }
+
   async commitCancellation(runId, expectedStateVersion, cancellation, transition) {
     await withTransaction(async (client) => {
       const run = await getRawRun(client, runId, true);

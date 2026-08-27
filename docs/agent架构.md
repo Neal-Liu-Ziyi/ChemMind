@@ -1,12 +1,12 @@
 # Auto R V2 Agent 架构
 
-**文档状态：** V2 架构设计；V2.0–V2.3 foundation 已开始实现，V2.2 安全执行和首个 Context/Verifier 切片已接通
+**文档状态：** V2 架构设计；V2.0–V2.3 foundation 已开始实现，V2.2 安全执行、检索和 Citation/Evidence Draft 切片已接通
 
 **最后更新：** 2026-08-27
 
 **适用范围：** Agent Definition/Prompt Governance、Harness Runtime、Workflow Protocol、Session、Sandbox、Resource Security、Agent 角色和协作、Active Tool/Skill Discovery、Memory、Program Experience、RAG/Graph RAG/Agentic RAG、Context Engineering/Playbook/Management/Folding/Compression、Candidate Verification/Revision/Regeneration、Failure Attribution、Verified Completion、Entropy、Human Intervention、Runtime Operations、Episode Evaluation、权限、安全和恢复。
 
-**当前实现边界：** 已实现四个短版 Role Contract、Prompt 基础 lint/hash、`reaction-optimization-v1` Workflow Registry、精确 approved Brief 绑定、PostgreSQL Run/Step/Requirement/Artifact Version/Approval/Session/Transition、Harness-only deterministic planning、researcher approval/rejection/cancellation，以及 V2.2 Role Permission Matrix、application-enforced local Sandbox path/quota policy、macOS `sandbox-exec` ProcessSandboxProvider、default-deny egress 和 resolved DNS/address 校验、hash-only short-lived Capability Token、Credential Reference、资源 freeze/revocation、Tool Proxy core checks 和 Security Event/Kill Switch API。现在已把这些边界接入两条真实 Run 执行切片：研究人员批准计划后，Harness 创建受限 Step，启动 macOS 隔离进程，由进程提出类型化请求，Harness 通过持久化 Capability Token 和 Tool Proxy 调用内部只读 `get-approved-brief-v1`，或由 Retrieval Worker 调用 `search-literature-v1`/`get-source-span-v1` 访问当前 Project 可见的 ready Program PDF 页面；两者都写入 Tool Invocation ledger，编译并持久化可重放的 Context Manifest，由独立 Verifier/Auditor 校验绑定、Schema、来源和安全不变量，最后生成等待研究人员审核的 Finding Draft。Sandbox 和 Token 在完成后销毁/撤销。该切片不调用模型、不访问外网、不控制实验设备、不写入正式科研记录。Linux bwrap 执行保持禁用，直到最小 root filesystem 完成。尚未连接 ModelAdapter generation、credential Vault resolution、Scoped Memory/RAG、通用 Verifier severity loop、retry/recovery 或外部 Tool。
+**当前实现边界：** 已实现四个短版 Role Contract、Prompt 基础 lint/hash、`reaction-optimization-v1` Workflow Registry、精确 approved Brief 绑定、PostgreSQL Run/Step/Requirement/Artifact Version/Approval/Session/Transition、Harness-only deterministic planning、researcher approval/rejection/cancellation，以及 V2.2 Role Permission Matrix、application-enforced local Sandbox path/quota policy、macOS `sandbox-exec` ProcessSandboxProvider、default-deny egress 和 resolved DNS/address 校验、hash-only short-lived Capability Token、Credential Reference、资源 freeze/revocation、Tool Proxy core checks 和 Security Event/Kill Switch API。现在已把这些边界接入两条真实 Run 执行切片：研究人员批准计划后，Harness 创建受限 Step，启动 macOS 隔离进程，由进程提出类型化请求，Harness 通过持久化 Capability Token 和 Tool Proxy 调用内部只读 `get-approved-brief-v1`，或由 Retrieval Worker 调用 `search-literature-v1`/`get-source-span-v1` 访问当前 Project 可见的 ready Program PDF 页面；两者都写入 Tool Invocation ledger，编译并持久化可重放的 Context Manifest，由独立 Verifier/Auditor 校验绑定、Schema、来源和安全不变量，最后生成等待研究人员审核的 Finding Draft。通过 Finding 审核后，Citation Verifier 将每个结构化字段绑定到页码和原文 quote（无法定位的字段标记为 unknown），Harness 可生成单独的 Evidence Draft，等待研究人员确认。Sandbox 和 Token 在完成后销毁/撤销。该切片不调用模型、不访问外网、不控制实验设备、不写入正式科研记录。Linux bwrap 执行保持禁用，直到最小 root filesystem 完成。尚未连接 ModelAdapter generation、credential Vault resolution、Scoped Memory/RAG、Hypothesis/Reaction Draft、通用 Verifier severity loop、retry/recovery 或外部 Tool。
 
 ## 1. 架构目标
 
@@ -2029,6 +2029,51 @@ HarnessRuntime.resume(runId, checkpointId)
 
 Model、Harness、Session、Sandbox 和 Environment 可以独立失败、升级和替换。所有实现通过版本化 Adapter Contract 连接，避免把供应商 API、容器路径或 Tool 凭证写死在 Agent Prompt 中。
 
+### 14.2.1 LangGraph / LangChain 的适配边界
+
+当前 Auto R **没有直接依赖 LangChain 或 LangGraph**。确定性 Run、Workflow State、权限、Sandbox、Capability Token、Tool Proxy、Context Manifest、Verifier、Researcher Approval 和正式科研记录仍由 Auto R 自己控制。框架的 checkpoint、conversation state 或 memory 不能替代 PostgreSQL SessionStore、Research State、Memory 或审计账本。
+
+后续采用“自研 Harness + 可插拔框架 Adapter”，而不是把 Auto R 改造成一个由框架隐式控制的 Agent：
+
+```text
+Auto R Harness（最高权限和事实来源）
+  -> ModelAdapter Contract
+      -> LangGraph Adapter（可选：模型驱动的有状态编排、分支、暂停/恢复）
+          -> LangChain components（可选：Retriever、Document Loader、Reranker、Structured Output）
+              -> Auto R Context Compiler
+              -> Auto R Tool Proxy / Capability Token
+              -> Auto R Verifier / Citation Verifier
+  -> PostgreSQL SessionStore / Research Ledger
+```
+
+职责边界：
+
+| 能力 | Auto R Harness | LangGraph | LangChain |
+| --- | --- | --- | --- |
+| Run/Step 状态和合法转换 | 权威来源 | 只能映射和提出下一节点 | 不负责 |
+| checkpoint、分支、暂停/恢复 | 保存最终审计状态 | 可作为编排实现 | 不负责 |
+| Retriever、Loader、Reranker | 规定 scope、cutoff 和输出契约 | 编排调用 | 作为可替换组件 |
+| Tool 权限和真实凭证 | Tool Proxy、Capability Token、DLP | 不能直接调用受保护实现 | 不能直接调用受保护实现 |
+| Context、Memory、Compression | Context Compiler 和 Manifest | 只能消费已编译 Context | 只能提供组件，不拥有 Memory |
+| Citation、科研事实和审批 | Verifier、Evidence Ledger、Researcher | 不得自行确认 | 不得自行确认 |
+
+选择理由：LangGraph 官方定位包含 durable execution、persistence 和 Human-in-the-loop interrupt，适合未来 ModelAdapter 内部的长流程编排；LangChain 官方 Retrieval 抽象适合封装 Retriever 和文档检索组件。它们的输出必须重新经过 Auto R 的 Context、scope、Tool、Citation、Verifier 和 Approval 边界（参考 [LangGraph Persistence](https://docs.langchain.com/oss/python/langgraph/persistence)、[LangGraph Interrupts](https://docs.langchain.com/oss/python/langgraph/interrupts)、[LangChain Retrieval](https://docs.langchain.com/oss/python/langchain/retrieval)）。
+
+采用顺序：
+
+1. **当前阶段：** deterministic Retrieval/Extraction 不引入框架，继续用 Auto R Tool Proxy 和 Verifier 建立可测 baseline。
+2. **ModelAdapter 阶段：** 先定义 `generate(context, tools, outputContract)` 和 Graph State 映射；LangGraph 只能在 feature flag 后运行，节点不能直接写数据库或获取未授权 Tool。
+3. **RAG 阶段：** 通过 LangChain Adapter 接入 Retriever、Loader、Reranker 或结构化输出；实际查询必须转成 Auto R 版本化 Tool 调用，并记录 Source Span、Context Manifest 和 Invocation。
+4. **评估阶段：** 对比自研编排、LangGraph 编排和混合实现的成功率、恢复率、token、延迟、权限违规、Citation 覆盖和人工干预；任何回归都可以关闭 Adapter 回退到 deterministic Harness。
+
+禁止事项：
+
+- 不把 LangGraph checkpoint 当作 Run 的唯一持久化状态。
+- 不把 LangChain memory 当作 Auto R 长期 Memory 或 Program Experience。
+- 不允许框架绕过 Tool Proxy 直接访问文件、网络、数据库、Credential 或实验设备。
+- 不允许 `create_agent` 或默认 agent loop 自动改变 Workflow、Budget、Approval、Verifier 或正式科研记录。
+- 框架升级必须固定版本、更新 Context/Tool/Model Manifest，并通过安全和回放评估后才能启用。
+
 ### 14.3 Agent Definition 和 Prompt Governance
 
 每个 `agent.md` 只保存 Role Contract：
@@ -2195,7 +2240,7 @@ Context Compiler 当前只装配确定性安全执行所需的 Stable Policy、R
 
 该执行切片的所有状态转换由 Harness 通过 Workflow Protocol 校验；任何 Sandbox、Token、Schema、DLP、幂等、Context invariant 或权限失败都会阻断执行并记录失败，而不是让 Agent 自行绕过。Finding 审核通过也不会自动写入 Evidence、Reaction、Hypothesis 或 Experiment，正式科研记录仍需独立的 Verifier 和研究人员确认。
 
-Literature Retrieval Worker 使用同一条边界，但允许的 Tool 只有 `search-literature-v1` 和 `get-source-span-v1`。它先在当前 Project 可见的 ready Program PDF 中执行 lexical search，再按 Tool/时间预算读取有限数量的精确 Source Span；搜索结果、Source Span、query、Context Manifest 和 Verifier Report 一起进入 Finding Draft。随后 Harness 可运行 deterministic Chemistry Extractor baseline，从 Source Span 中识别明确标注的 SMILES、温度、时间、产率、溶剂、碱、催化剂和配体，并把未知字段、原文 quote、提取版本和 RDKit encoding 保留在 Draft 中。没有 ready 页面时，Worker 返回空结果或明确的缺失状态，不能把外部搜索结果伪装成本地来源；Extractor 也不能把猜测字段写成正式科研事实。
+Literature Retrieval Worker 使用同一条边界，但允许的 Tool 只有 `search-literature-v1` 和 `get-source-span-v1`。它先在当前 Project 可见的 ready Program PDF 中执行 lexical search，再按 Tool/时间预算读取有限数量的精确 Source Span；搜索结果、Source Span、query、Context Manifest 和 Verifier Report 一起进入 Finding Draft。随后 Harness 可运行 deterministic Chemistry Extractor baseline，从 Source Span 中识别明确标注的 SMILES、温度、时间、产率、溶剂、碱、催化剂和配体，并把未知字段、原文 quote、提取版本和 RDKit encoding 保留在 Draft 中。Citation Verifier 再逐字段检查 page/quote 绑定；只有 Finding 已获研究人员批准且所有非 unknown 字段通过引用校验时，Harness 才能创建 Evidence Draft。Evidence Draft 仍需独立研究人员审核，不能直接写入 Evidence Ledger。没有 ready 页面时，Worker 返回空结果或明确的缺失状态，不能把外部搜索结果伪装成本地来源；Extractor 也不能把猜测字段写成正式科研事实。
 
 ### 14.11 Kill Switch、Revocation 和 Security Events
 
@@ -2790,7 +2835,7 @@ H4: + Multi-Agent + Adaptive Context + Playbook + Folding
 
 ### V2.1：Harness Runtime、Session 和 Adapters
 
-- ModelAdapter、HarnessRuntime、SessionStore、SandboxProvider、ToolProxy、EnvironmentAdapter、Auditor；当前已接通 deterministic Sandbox/Tool slice，ModelAdapter、EnvironmentAdapter 和 Auditor 仍未接入。
+- ModelAdapter、HarnessRuntime、SessionStore、SandboxProvider、ToolProxy、EnvironmentAdapter、Auditor；当前已接通 deterministic Sandbox/Tool slice，ModelAdapter、EnvironmentAdapter 和 Auditor 仍未接入。未来 ModelAdapter 可通过 LangGraph Adapter 编排，LangChain 仅作为受控 Retriever/Loader/Reranker/Structured Output 组件。
 - append-only Session events 和 proposed/verified Task State。
 - provider-neutral Brain/Hands interfaces。
 - fresh-context Executor 和 crash-safe resume。

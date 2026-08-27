@@ -9,6 +9,7 @@ import {
   ToolProxy,
   compileContextManifest,
   createLiteratureRetrievalTask,
+  verifyStructuredExtractionCitations,
   extractStructuredChemistry,
   verifyLiteratureRetrieval,
   verifyApprovedBriefFinding
@@ -510,6 +511,10 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}) {
     const structuredExtractions = await Promise.all(
       sourceSpans.map((sourceSpan) => extractStructuredChemistry({ sourceSpan }))
     );
+    const citationReports = structuredExtractions.map((extraction, index) => verifyStructuredExtractionCitations({
+      extraction,
+      sourceSpan: sourceSpans[index]
+    }));
     const verificationReport = verifyLiteratureRetrieval({
       runId,
       projectId: brief.projectId,
@@ -517,6 +522,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}) {
       results: searchInvocation.output.results,
       sourceSpans,
       structuredExtractions,
+      citationReports,
       sourceSpanRequired: sourceSpanBudget > 0,
       externalNetworkUsed: false,
       modelExecutionStarted: false
@@ -543,6 +549,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}) {
         results: searchInvocation.output.results,
         sourceSpans,
         structuredExtractions,
+        citationReports,
         retrieval: {
           tools: [searchToolId, sourceToolId],
           externalNetworkUsed: false,
