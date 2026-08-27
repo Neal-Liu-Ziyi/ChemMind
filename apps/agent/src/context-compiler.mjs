@@ -1,0 +1,133 @@
+import crypto from "node:crypto";
+
+const stableValue = (value) => {
+  if (Array.isArray(value)) return value.map(stableValue);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, child]) => [key, stableValue(child)]));
+  }
+  return value;
+};
+
+function hash(value) {
+  return `sha256:${crypto.createHash("sha256").update(JSON.stringify(stableValue(value))).digest("hex")}`;
+}
+
+function estimateTokens(value) {
+  return Math.ceil(JSON.stringify(value).length / 4);
+}
+
+function toolManifest(tool) {
+  return {
+    toolId: tool.toolId,
+    serverId: tool.serverId,
+    version: tool.version,
+    sideEffectLevel: tool.sideEffectLevel,
+    requiredScopes: tool.requiredScopes,
+    inputSchemaHash: hash(tool.inputSchema),
+    outputSchemaHash: hash(tool.outputSchema),
+    trustTier: tool.trustTier,
+    status: tool.status
+  };
+}
+
+export function compileContextManifest({
+  run,
+  brief,
+  step,
+  roleId,
+  agentId,
+  toolDefinitions = [],
+  memoryItems = [],
+  playbookItemIds = [],
+  contextDeltaIds = [],
+  sourceSpanIds = [],
+  artifactIds = [],
+  sessionEventIds = [],
+  capabilityRequestIds = [],
+  checkpointId = null,
+  recentInteractionIds = []
+}) {
+  if (!run?.id || !brief || !step?.id || !roleId || !agentId) {
+    throw new Error("Context Manifest requires Run, Brief, Step, Role and Agent bindings");
+  }
+  const memoryIds = memoryItems.map((item) => item.id).filter(Boolean);
+  const context = {
+    stablePolicy: {
+      filesystem: "deny-by-default",
+      networkEgress: "deny-by-default",
+      hostAccess: false,
+      approvalPolicy: "researcher-gated"
+    },
+    agentRole: { roleId, agentId, contextContractVersion: `${roleId}-context-v1` },
+    capabilities: toolDefinitions.map(toolManifest),
+    mission: {
+      briefId: brief.id || brief.briefId,
+      briefVersion: Number(brief.version || brief.briefVersion),
+      researchMode: brief.researchMode || brief.research_mode,
+      objective: brief.objective,
+      scope: brief.scope || [],
+      successCriteria: brief.successCriteria || brief.success_criteria || [],
+      safetyBoundaries: brief.safetyBoundaries || brief.safety_boundaries || [],
+      informationCutoff: brief.informationCutoff || brief.information_cutoff
+    },
+    runState: {
+      runId: run.id,
+      status: run.status,
+      stateVersion: Number(run.stateVersion),
+      stepId: step.id,
+      budget: run.budget,
+      proposedState: run.proposedState || {},
+      verifiedState: run.verifiedState || {},
+      nextObjective: step.objective
+    },
+    memory: { ids: memoryIds, scopes: memoryItems.map((item) => item.scope).filter(Boolean) },
+    evidence: { sourceSpanIds: [...sourceSpanIds] },
+    artifacts: { ids: [...artifactIds] },
+    recentInteractions: { ids: [...recentInteractionIds], sessionEventIds: [...sessionEventIds] },
+    output: {
+      schema: step.outputSchema,
+      sideEffectLevel: step.sideEffectLevel,
+      allowedTools: step.allowedTools || [],
+      allowedSources: step.allowedSources || []
+    }
+  };
+  const contextTokensBeforeCompression = estimateTokens(context);
+  const manifest = {
+    manifestVersion: "context-manifest-v1",
+    runId: run.id,
+    stepId: step.id,
+    agentId,
+    agentRole: roleId,
+    modelProvider: run.modelProviderRef || null,
+    modelVersion: run.modelRef || null,
+    promptVersion: `${roleId}-v1`,
+    contextContractVersion: `${roleId}-context-v1`,
+    briefVersion: Number(brief.version || brief.briefVersion),
+    informationCutoff: brief.informationCutoff || brief.information_cutoff,
+    memoryIds,
+    playbookItemIds: [...playbookItemIds],
+    contextDeltaIds: [...contextDeltaIds],
+    artifactIds: [...artifactIds],
+    sourceSpanIds: [...sourceSpanIds],
+    sessionEventIds: [...sessionEventIds],
+    capabilityRequestIds: [...capabilityRequestIds],
+    loadedCapabilityIds: toolDefinitions.map((tool) => tool.toolId),
+    toolSchemaVersions: toolDefinitions.map((tool) => `${tool.toolId}@${tool.version}`),
+    skillVersions: [],
+    compressionProfileVersions: [],
+    trustLabels: [
+      { layer: "stable-policy", trust: "system", taint: "none" },
+      { layer: "mission", trust: "researcher-confirmed", taint: "none" },
+      { layer: "capability-registry", trust: "internal-registry", taint: "none" },
+      { layer: "memory", trust: memoryItems.length ? "scoped-filtered" : "none", taint: "untrusted-content-isolated" }
+    ],
+    contextTokensBeforeCompression,
+    contextTokensAfterCompression: contextTokensBeforeCompression,
+    promptCacheKey: `${roleId}-context-v1`,
+    checkpointId,
+    context,
+    contextHash: hash(context)
+  };
+  return manifest;
+}
+

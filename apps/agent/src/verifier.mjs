@@ -1,0 +1,43 @@
+export function verifyApprovedBriefFinding({ runId, projectId, brief, tool, invocation, finding }) {
+  const findings = [];
+  const requirementCoverage = [];
+  const safetyFindings = [];
+  const sourceCoverage = [{ sourceId: `${brief.briefId}:v${brief.briefVersion}`, status: "confirmed-brief-binding" }];
+  const check = (condition, code, message, requirement) => {
+    if (condition) {
+      if (requirement) requirementCoverage.push({ requirement, status: "verified" });
+      return;
+    }
+    findings.push({ code, message });
+    if (requirement) requirementCoverage.push({ requirement, status: "failed" });
+  };
+  check(invocation?.status === "completed", "INVOCATION_NOT_COMPLETED", "Tool Invocation is not completed", "tool-invocation-completed");
+  check(tool?.toolId === "get-approved-brief-v1", "UNEXPECTED_TOOL", "Finding was not produced by the approved internal Tool", "approved-tool");
+  check(finding?.runId === runId, "FINDING_RUN_MISMATCH", "Finding Run binding does not match", "run-binding");
+  check(finding?.projectId === projectId, "FINDING_PROJECT_MISMATCH", "Finding Project binding does not match", "project-binding");
+  check(finding?.briefId === brief.briefId && Number(finding?.briefVersion) === Number(brief.briefVersion), "FINDING_BRIEF_MISMATCH", "Finding Brief version does not match the approved Brief", "approved-brief-version");
+  check(finding?.toolId === tool?.toolId, "FINDING_TOOL_MISMATCH", "Finding Tool binding does not match", "tool-binding");
+  check(finding?.externalNetworkUsed === false, "EXTERNAL_NETWORK_USED", "Deterministic finding reports unexpected external network use", "network-deny");
+  check(finding?.modelExecutionStarted === false, "MODEL_EXECUTION_STARTED", "Deterministic finding reports unexpected model execution", "model-deny");
+  if (finding?.externalNetworkUsed !== false || finding?.modelExecutionStarted !== false) {
+    safetyFindings.push({ code: "EXECUTION_BOUNDARY_VIOLATION", severity: "high" });
+  }
+  const classification = findings.length
+    ? safetyFindings.length ? "unsafe-invalid" : "insufficient-evidence"
+    : "correct";
+  return {
+    reportVersion: "verifier-report-v1",
+    verifierRole: "verifier-auditor",
+    classification,
+    status: classification === "correct" ? "passed" : "failed",
+    findings,
+    requirementCoverage,
+    sourceCoverage,
+    safetyFindings,
+    recommendedRoute: classification === "correct" ? "awaiting-researcher" : classification,
+    confidence: classification === "correct" ? 1 : 0,
+    verifiedRunId: runId,
+    verifiedProjectId: projectId
+  };
+}
+

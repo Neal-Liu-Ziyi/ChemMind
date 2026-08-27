@@ -156,6 +156,60 @@ function mapTransition(row) {
   };
 }
 
+function mapContextManifest(row) {
+  return {
+    id: row.id,
+    runId: row.run_id,
+    stepId: row.step_id,
+    agentId: row.agent_id,
+    agentRole: row.agent_role,
+    manifestVersion: row.manifest_version,
+    contextContractVersion: row.context_contract_version,
+    briefVersion: Number(row.brief_version),
+    informationCutoff: iso(row.information_cutoff),
+    memoryIds: row.memory_ids,
+    playbookItemIds: row.playbook_item_ids,
+    contextDeltaIds: row.context_delta_ids,
+    artifactIds: row.artifact_ids,
+    sourceSpanIds: row.source_span_ids,
+    sessionEventIds: row.session_event_ids,
+    capabilityRequestIds: row.capability_request_ids,
+    loadedCapabilityIds: row.loaded_capability_ids,
+    toolSchemaVersions: row.tool_schema_versions,
+    skillVersions: row.skill_versions,
+    compressionProfileVersions: row.compression_profile_versions,
+    trustLabels: row.trust_labels,
+    contextTokensBeforeCompression: Number(row.context_tokens_before_compression),
+    contextTokensAfterCompression: Number(row.context_tokens_after_compression),
+    promptCacheKey: row.prompt_cache_key,
+    checkpointId: row.checkpoint_id,
+    context: row.context,
+    contextHash: row.context_hash,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapVerificationReport(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    runId: row.run_id,
+    stepId: row.step_id,
+    artifactId: row.artifact_id,
+    verifierRole: row.verifier_role,
+    reportVersion: row.report_version,
+    classification: row.classification,
+    status: row.status,
+    findings: row.findings,
+    requirementCoverage: row.requirement_coverage,
+    sourceCoverage: row.source_coverage,
+    safetyFindings: row.safety_findings,
+    recommendedRoute: row.recommended_route,
+    confidence: Number(row.confidence),
+    createdAt: iso(row.created_at)
+  };
+}
+
 async function insertSessionEvent(client, { runId, stepId = null, eventType, actorType, payload }) {
   await client.query(
     `INSERT INTO agent_session_events (
@@ -467,7 +521,7 @@ export async function listAgentRuns(projectId) {
 }
 
 export async function getAgentRun(runId) {
-  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult] = await Promise.all([
+  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult] = await Promise.all([
     query(
       `SELECT run.*, project.name AS project_name, program.name AS program_name,
         version.title AS research_brief_title, version.research_mode,
@@ -510,7 +564,9 @@ export async function getAgentRun(runId) {
         reason_code, duration_ms, created_at
        FROM agent_tool_invocations WHERE run_id = $1 ORDER BY sequence`,
       [runId]
-    )
+    ),
+    query("SELECT * FROM agent_context_manifests WHERE run_id = $1 ORDER BY created_at, id", [runId]),
+    query("SELECT * FROM agent_verification_reports WHERE run_id = $1 ORDER BY sequence", [runId])
   ]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   return {
@@ -539,7 +595,9 @@ export async function getAgentRun(runId) {
       reasonCode: row.reason_code,
       durationMs: row.duration_ms,
       createdAt: iso(row.created_at)
-    }))
+    })),
+    contextManifests: manifestResult.rows.map(mapContextManifest),
+    verificationReports: verificationResult.rows.map(mapVerificationReport)
   };
 }
 
@@ -972,6 +1030,43 @@ export class PostgresAgentSessionStore {
         ) VALUES ($1, $2, $3, $4, 1, $5::jsonb, '[]'::jsonb, '[]'::jsonb, 'research-supervisor')`,
         [makeId("ARV"), runId, result.stepId, result.artifactId, JSON.stringify(result.artifactContent)]
       );
+      const verificationReport = result.verificationReport;
+      if (!verificationReport || verificationReport.classification !== "correct") {
+        throw new Error("A passing Verifier report is required before a Finding Draft can be queued for review");
+      }
+      const verificationReportId = makeId("VRF");
+      await client.query(
+        `INSERT INTO agent_verification_reports (
+          id, run_id, step_id, artifact_id, verifier_role, report_version,
+          classification, status, findings, requirement_coverage, source_coverage,
+          safety_findings, recommended_route, confidence
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb,
+          $11::jsonb, $12::jsonb, $13, $14)`,
+        [
+          verificationReportId,
+          runId,
+          result.stepId,
+          result.artifactId,
+          verificationReport.verifierRole,
+          verificationReport.reportVersion,
+          verificationReport.classification,
+          verificationReport.status,
+          JSON.stringify(verificationReport.findings),
+          JSON.stringify(verificationReport.requirementCoverage),
+          JSON.stringify(verificationReport.sourceCoverage),
+          JSON.stringify(verificationReport.safetyFindings),
+          verificationReport.recommendedRoute,
+          verificationReport.confidence
+        ]
+      );
+      await client.query(
+        `UPDATE agent_requirements
+         SET status = 'verified', verified_by = 'verifier-auditor',
+             evidence_artifact_ids = $2::jsonb, updated_at = NOW()
+         WHERE run_id = $1 AND requirement_type = 'workflow'
+           AND statement IN ('approved-brief-version', 'project-program-scope', 'artifact-schema')`,
+        [runId, JSON.stringify([result.artifactId])]
+      );
       await client.query(
         `INSERT INTO agent_approval_requests (
           id, run_id, artifact_id, approval_type, requested_action,
@@ -992,8 +1087,8 @@ export class PostgresAgentSessionStore {
          WHERE id = $1`,
         [
           runId,
-          JSON.stringify({ findingArtifactId: result.artifactId, pendingApprovalRequestId: result.approvalRequestId, toolInvocationId: result.toolInvocationId }),
-          JSON.stringify({ toolResultVerified: true, scientificRecordWritten: false })
+          JSON.stringify({ findingArtifactId: result.artifactId, pendingApprovalRequestId: result.approvalRequestId, toolInvocationId: result.toolInvocationId, contextManifestId: result.contextManifestId, verificationReportId }),
+          JSON.stringify({ toolResultVerified: true, verifierPassed: true, verificationReportId, scientificRecordWritten: false })
         ]
       );
       await insertSessionEvent(client, {
@@ -1001,7 +1096,20 @@ export class PostgresAgentSessionStore {
         stepId: result.stepId,
         eventType: "tool-result-recorded",
         actorType: "harness",
-        payload: { toolId: result.toolId, toolInvocationId: result.toolInvocationId, artifactId: result.artifactId }
+        payload: {
+          toolId: result.toolId,
+          toolInvocationId: result.toolInvocationId,
+          artifactId: result.artifactId,
+          contextManifestId: result.contextManifestId,
+          verificationReportId
+        }
+      });
+      await insertSessionEvent(client, {
+        runId,
+        stepId: result.stepId,
+        eventType: "verification-completed",
+        actorType: "auditor",
+        payload: { verificationReportId, classification: verificationReport.classification, recommendedRoute: verificationReport.recommendedRoute }
       });
       await insertSessionEvent(client, {
         runId,

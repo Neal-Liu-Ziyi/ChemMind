@@ -396,6 +396,46 @@ export interface AgentToolInvocation {
   createdAt: string;
 }
 
+export interface AgentContextManifest {
+  id: string;
+  runId: string;
+  stepId: string;
+  agentId: string;
+  agentRole: string;
+  manifestVersion: string;
+  contextContractVersion: string;
+  briefVersion: number;
+  informationCutoff: string;
+  memoryIds: string[];
+  loadedCapabilityIds: string[];
+  toolSchemaVersions: string[];
+  compressionProfileVersions: string[];
+  trustLabels: Array<Record<string, string>>;
+  contextTokensBeforeCompression: number;
+  contextTokensAfterCompression: number;
+  contextHash: string;
+  createdAt: string;
+}
+
+export interface AgentVerificationReport {
+  id: string;
+  sequence: number;
+  runId: string;
+  stepId: string;
+  artifactId: string;
+  verifierRole: string;
+  reportVersion: string;
+  classification: string;
+  status: string;
+  findings: Array<Record<string, unknown>>;
+  requirementCoverage: Array<Record<string, unknown>>;
+  sourceCoverage: Array<Record<string, unknown>>;
+  safetyFindings: Array<Record<string, unknown>>;
+  recommendedRoute: string;
+  confidence: number;
+  createdAt: string;
+}
+
 export interface AgentRunDetail {
   run: AgentRun;
   steps: AgentStep[];
@@ -405,6 +445,8 @@ export interface AgentRunDetail {
   events: AgentSessionEvent[];
   transitions: WorkflowTransitionEvent[];
   toolInvocations: AgentToolInvocation[];
+  contextManifests: AgentContextManifest[];
+  verificationReports: AgentVerificationReport[];
 }
 
 export interface AgentRunPayload {

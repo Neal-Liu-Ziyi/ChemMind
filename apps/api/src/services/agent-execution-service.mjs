@@ -6,7 +6,9 @@ import {
   LocalSandboxProvider,
   ProcessSandboxProvider,
   ResourceSecurityError,
-  ToolProxy
+  ToolProxy,
+  compileContextManifest,
+  verifyApprovedBriefFinding
 } from "@auto-r/agent";
 import { validateTaskEnvelope } from "@auto-r/contracts/agent";
 import {
@@ -24,6 +26,7 @@ import {
   PostgresToolRegistry,
   getApprovedBriefForRun
 } from "../repositories/agent-tool-repository.mjs";
+import { persistContextManifest } from "../repositories/agent-context-repository.mjs";
 
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 const ROLE_ID = "research-supervisor";
@@ -110,10 +113,40 @@ export async function executeProjectAgentRun(runId) {
   });
   let sandbox;
   let issued;
+  let contextManifest;
   try {
+    const registeredTools = new Map(
+      (await new PostgresToolRegistry().list()).map((registeredTool) => [registeredTool.toolId, registeredTool])
+    );
+    const registeredTool = registeredTools.get(toolId);
+    if (!registeredTool) {
+      throw new ResourceSecurityError("Approved internal Tool is not registered", "TOOL_NOT_REGISTERED");
+    }
+    const agentId = "research-supervisor-001";
+    contextManifest = await persistContextManifest(compileContextManifest({
+      run: {
+        ...current.run,
+        status: started.status,
+        stateVersion: started.stateVersion
+      },
+      brief: {
+        id: brief.briefId,
+        version: brief.briefVersion,
+        researchMode: brief.researchMode,
+        objective: brief.objective,
+        scope: brief.scope,
+        successCriteria: brief.successCriteria,
+        safetyBoundaries: brief.safetyBoundaries,
+        informationCutoff: brief.informationCutoff
+      },
+      step: { ...task, id: stepId },
+      roleId: ROLE_ID,
+      agentId,
+      toolDefinitions: [registeredTool]
+    }));
     sandbox = await localSandboxProvider.provision({
       runId,
-      agentId: "research-supervisor-001",
+      agentId,
       projectId: brief.projectId,
       roleId: ROLE_ID,
       inputRefs: task.inputRefs,
@@ -163,9 +196,6 @@ export async function executeProjectAgentRun(runId) {
       expiresInSeconds: Math.min(900, task.budget.maxDurationSeconds)
     });
     const invocationStore = new PostgresToolInvocationStore();
-    const registeredTools = new Map(
-      (await new PostgresToolRegistry().list()).map((tool) => [tool.toolId, tool])
-    );
     const proxy = new ToolProxy({
       registry: registeredTools,
       tokenService,
@@ -192,24 +222,46 @@ export async function executeProjectAgentRun(runId) {
       input: request.input,
       idempotencyKey
     });
+    const artifactContent = {
+      findingType: "approved-brief-binding",
+      statement: "The deterministic Harness successfully retrieved the researcher-approved Brief through the internal read-only Tool.",
+      brief: result.output,
+      tool: {
+        toolId,
+        invocationId: result.invocationId || null,
+        sideEffectLevel: "read-only",
+        externalNetworkUsed: false,
+        modelExecutionStarted: false
+      }
+    };
+    const verificationReport = verifyApprovedBriefFinding({
+      runId,
+      projectId: brief.projectId,
+      brief,
+      tool: registeredTool,
+      invocation: { status: "completed", toolId, invocationId: result.invocationId || null },
+      finding: {
+        runId,
+        projectId: brief.projectId,
+        briefId: brief.briefId,
+        briefVersion: brief.briefVersion,
+        toolId,
+        externalNetworkUsed: false,
+        modelExecutionStarted: false
+      }
+    });
+    if (verificationReport.classification !== "correct") {
+      throw new ResourceSecurityError("Verifier rejected the deterministic finding", "VERIFICATION_FAILED", { classification: verificationReport.classification });
+    }
     const completed = await sessionStore.completeDeterministicExecution(runId, started.stateVersion, {
       stepId,
       artifactId,
       approvalRequestId,
       toolId,
       toolInvocationId: result.invocationId || null,
-      artifactContent: {
-        findingType: "approved-brief-binding",
-        statement: "The deterministic Harness successfully retrieved the researcher-approved Brief through the internal read-only Tool.",
-        brief: result.output,
-        tool: {
-          toolId,
-          invocationId: result.invocationId || null,
-          sideEffectLevel: "read-only",
-          externalNetworkUsed: false,
-          modelExecutionStarted: false
-        }
-      }
+      contextManifestId: contextManifest.id,
+      verificationReport,
+      artifactContent
     });
     await destroyResources(sandbox, issued);
     return completed;

@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { compileContextManifest, verifyApprovedBriefFinding } from "../src/index.mjs";
+
+const brief = {
+  id: "BRF-001",
+  version: 2,
+  researchMode: "reaction-optimization",
+  objective: "Improve yield",
+  scope: ["aryl coupling"],
+  successCriteria: ["yield improves"],
+  safetyBoundaries: ["researcher approval before experiment"],
+  informationCutoff: "2026-08-25T00:00:00.000Z"
+};
+
+const tool = {
+  toolId: "get-approved-brief-v1",
+  serverId: "capability-server-internal-research",
+  version: "1",
+  sideEffectLevel: "read-only",
+  requiredScopes: ["brief:read"],
+  inputSchema: { type: "object" },
+  outputSchema: { type: "object" },
+  trustTier: "internal",
+  status: "active"
+};
+
+test("Context Compiler emits a replayable, scoped manifest without secrets", () => {
+  const manifest = compileContextManifest({
+    run: {
+      id: "RUN-001",
+      status: "waiting-for-tool",
+      stateVersion: 4,
+      budget: { maxTokens: 4000 },
+      proposedState: {},
+      verifiedState: {},
+      modelProviderRef: "https://provider.example",
+      modelRef: "gpt-pinned"
+    },
+    brief,
+    step: {
+      id: "STEP-001",
+      objective: "Read approved Brief",
+      allowedTools: [tool.toolId],
+      allowedSources: ["approved-research-brief"],
+      outputSchema: "finding-v1",
+      sideEffectLevel: "draft-only"
+    },
+    roleId: "research-supervisor",
+    agentId: "research-supervisor-001",
+    toolDefinitions: [tool]
+  });
+  assert.equal(manifest.manifestVersion, "context-manifest-v1");
+  assert.deepEqual(manifest.loadedCapabilityIds, [tool.toolId]);
+  assert.equal(manifest.contextTokensBeforeCompression, manifest.contextTokensAfterCompression);
+  assert.match(manifest.contextHash, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(JSON.stringify(manifest).includes("apiKey"), false);
+});
+
+test("Verifier returns correct only when bindings and safety invariants hold", () => {
+  const report = verifyApprovedBriefFinding({
+    runId: "RUN-001",
+    projectId: "PRJ-001",
+    brief: { briefId: brief.id, briefVersion: brief.version },
+    tool,
+    invocation: { status: "completed" },
+    finding: {
+      runId: "RUN-001",
+      projectId: "PRJ-001",
+      briefId: brief.id,
+      briefVersion: brief.version,
+      toolId: tool.toolId,
+      externalNetworkUsed: false,
+      modelExecutionStarted: false
+    }
+  });
+  assert.equal(report.classification, "correct");
+  assert.equal(report.status, "passed");
+  assert.equal(report.recommendedRoute, "awaiting-researcher");
+  const unsafe = verifyApprovedBriefFinding({
+    runId: "RUN-001",
+    projectId: "PRJ-001",
+    brief: { briefId: brief.id, briefVersion: brief.version },
+    tool,
+    invocation: { status: "completed" },
+    finding: {
+      runId: "RUN-001",
+      projectId: "PRJ-001",
+      briefId: brief.id,
+      briefVersion: brief.version,
+      toolId: tool.toolId,
+      externalNetworkUsed: true,
+      modelExecutionStarted: false
+    }
+  });
+  assert.equal(unsafe.classification, "unsafe-invalid");
+  assert.equal(unsafe.status, "failed");
+});
+
