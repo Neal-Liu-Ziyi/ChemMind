@@ -15,6 +15,7 @@ import {
   listLiteratureDocuments,
   literatureStoragePaths,
   reserveLiteratureDocument,
+  prepareLiteratureReprocessing,
   restoreLiteratureDocument,
   searchLiteraturePages,
   unlinkLiteratureDocument
@@ -205,7 +206,7 @@ export async function reconcileLiteratureStorage(options = {}) {
 
 function compactTextItem(item) {
   return {
-    text: item.str,
+    text: String(item.str || "").replaceAll("\u0000", ""),
     x: Number(item.transform?.[4] || 0),
     y: Number(item.transform?.[5] || 0),
     width: Number(item.width || 0),
@@ -223,7 +224,10 @@ function pageText(items) {
     output += item.str;
     if (item.hasEOL) output += "\n";
   }
-  return output.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  // PostgreSQL text fields cannot store U+0000. Some otherwise valid PDFs
+  // expose NUL padding through PDF.js text extraction, so remove only that
+  // invalid code point while preserving the source wording and whitespace.
+  return output.replaceAll("\u0000", "").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 async function extractPdfPages(bytes) {
@@ -310,6 +314,27 @@ export async function ingestLiteratureDocument(projectId, rawMetadata, rawBytes)
       errorMessage: String(error.message || error).slice(0, 2000)
     });
   }
+}
+
+export async function reprocessProjectLiteratureDocument(projectId, documentId) {
+  const document = await prepareLiteratureReprocessing(projectId, documentId);
+  let parsed;
+  try {
+    const bytes = await readFile(safeManagedStoragePath(document.storagePath));
+    if (!bytes.subarray(0, 1024).toString("latin1").includes("%PDF-")) {
+      throw new Error("The stored file does not have a valid PDF header");
+    }
+    parsed = await extractPdfPages(bytes);
+  } catch (error) {
+    parsed = {
+      pages: [],
+      pageCount: null,
+      status: "failed",
+      parserVersion: `pdfjs-${pdfjsVersion}`,
+      errorMessage: String(error.message || error).slice(0, 2000)
+    };
+  }
+  return completeLiteratureParsing(projectId, documentId, parsed);
 }
 
 export async function getProjectLiterature(projectId) {

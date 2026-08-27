@@ -533,6 +533,37 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(literatureDocument.programId, created.project.programId);
   assert.equal(literatureDocument.linkedToProject, true);
   assert.equal(literatureDocument.linkedProjectCount, 1);
+  const retryDocument = await literatureService.ingestLiteratureDocument(
+    created.project.id,
+    {
+      title: "Recoverable literature source",
+      doi: "",
+      originalFilename: "recoverable-literature.pdf"
+    },
+    Buffer.from("%PDF-1.7\nnot a complete PDF")
+  );
+  assert.equal(retryDocument.status, "failed");
+  const retryPath = path.resolve(testUploadsRoot, retryDocument.storagePath);
+  await writeFile(retryPath, pdfBytes);
+  const reprocessedDocument = await literatureService.reprocessProjectLiteratureDocument(
+    created.project.id,
+    retryDocument.id
+  );
+  assert.equal(reprocessedDocument.status, "ready", reprocessedDocument.errorMessage);
+  assert.equal(reprocessedDocument.extractedPageCount, 1);
+  const reprocessedSearch = await literatureService.searchProjectLiterature(
+    created.project.id,
+    retryDocument.id,
+    "palladium catalyst"
+  );
+  assert.equal(reprocessedSearch.results.length, 1);
+  await literatureService.unlinkProgramLiteratureFromProject(created.project.id, retryDocument.id);
+  const deletedRetryDocument = await literatureService.permanentlyDeleteProjectLiteratureDocument(
+    created.project.id,
+    retryDocument.id,
+    { confirmationTitle: retryDocument.title }
+  );
+  assert.equal(deletedRetryDocument.deleted, true);
   const sharingProject = await repository.createProject({
     programId: created.project.programId,
     name: "Shared literature consumer",

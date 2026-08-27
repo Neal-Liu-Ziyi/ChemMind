@@ -1095,7 +1095,13 @@ function renderLiterature() {
   const protectedByProjects = document.linkedProjectCount > 0;
   const linkedToProject = document.linkedToProject;
   const sourceFileMissing = document.fileAvailable === false;
+  const canReprocess = editable && !archived && ["processing", "failed"].includes(document.status);
   $("#openLiteraturePdfButton").disabled = sourceFileMissing;
+  $("#reprocessLiteratureButton").hidden = !canReprocess;
+  $("#reprocessLiteratureButton").disabled = false;
+  $("#reprocessLiteratureButton").title = document.status === "processing"
+    ? "Retry a PDF that has remained in processing for more than one minute"
+    : "Run page extraction again without deleting the original PDF";
   $("#linkLiteratureButton").hidden = linkedToProject || archived || !editable;
   $("#unlinkLiteratureButton").hidden = !linkedToProject || !editable;
   $("#unlinkLiteratureButton").disabled = document.projectEvidenceReferenceCount > 0;
@@ -1132,7 +1138,9 @@ function renderLiterature() {
     $("#literatureSearchResults").innerHTML = `
       <div class="literature-result-empty">
         <strong>${escapeHtml(literatureStatusLabel(document.status))}</strong>
-        <span>${escapeHtml(document.errorMessage || "Page text is not available for search.")}</span>
+        <span>${escapeHtml(document.errorMessage || (document.status === "processing"
+          ? "Page text is not available for search yet. Retry parsing if this has remained in Processing for more than one minute."
+          : "Page text is not available for search."))}</span>
       </div>`;
     return;
   }
@@ -3087,6 +3095,31 @@ async function restoreSelectedLiterature(event) {
   }
 }
 
+async function reprocessSelectedLiterature(event) {
+  const button = event.currentTarget;
+  const document = selectedLiterature();
+  if (!document) return;
+  setBusy(button, true, "Retrying parsing...");
+  try {
+    const result = await api(
+      `/api/projects/${encodeURIComponent(activeProjectId)}/literature/${encodeURIComponent(document.id)}/reprocess`,
+      { method: "POST" }
+    );
+    literatureSearchResults = [];
+    await refreshLiterature();
+    renderAll();
+    showToast(result.status === "ready"
+      ? `${document.title} is searchable by page and keyword now.`
+      : result.status === "ocr-required"
+        ? `${document.title} was reprocessed but requires OCR before search.`
+        : `${document.title} could not be parsed. See the document error for details.`);
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    setBusy(button, false);
+  }
+}
+
 function openDeleteLiteratureDialog() {
   const document = selectedLiterature();
   if (!document) return;
@@ -4196,6 +4229,7 @@ async function init() {
   $("#reactionList").addEventListener("click", handleReactionListAction);
   $("#uploadLiteratureButton").addEventListener("click", openLiteratureUploadDialog);
   $("#openLiteraturePdfButton").addEventListener("click", () => openLiteraturePdf(1));
+  $("#reprocessLiteratureButton").addEventListener("click", reprocessSelectedLiterature);
   $("#literaturePdfPreviousButton").addEventListener("click", () => {
     changeLiteraturePdfPage(-1).catch((error) => showToast(error.message));
   });

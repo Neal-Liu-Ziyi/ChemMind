@@ -310,6 +310,58 @@ export async function completeLiteratureParsing(projectId, documentId, input) {
   return getLiteratureDocument(projectId, documentId);
 }
 
+export async function prepareLiteratureReprocessing(projectId, documentId) {
+  return withTransaction(async (client) => {
+    const project = await lockWritableProject(client, projectId);
+    const result = await client.query(
+      `SELECT d.*,
+        (SELECT COUNT(*)::integer FROM literature_pages page WHERE page.document_id = d.id) AS page_rows,
+        (SELECT COUNT(*)::integer FROM literature_evidence_spans span WHERE span.document_id = d.id) AS evidence_rows
+       FROM literature_documents d
+       WHERE d.program_id = $1 AND d.id = $2
+       FOR UPDATE OF d`,
+      [project.program_id, documentId]
+    );
+    if (!result.rowCount) throw new Error("Literature document not found");
+    const document = result.rows[0];
+    if (document.lifecycle_status !== "active") {
+      throw new Error("Restore the Program document before reprocessing it");
+    }
+    if (!["processing", "failed"].includes(document.status)) {
+      throw new Error("Only processing or failed literature documents can be reprocessed");
+    }
+    if (Number(document.evidence_rows) > 0) {
+      throw new Error("This literature document already has Evidence provenance and cannot be reprocessed");
+    }
+    if (Number(document.page_rows) > 0) {
+      throw new Error("This literature document already has extracted pages; preserve its existing provenance");
+    }
+    if (document.status === "processing" && Date.now() - new Date(document.uploaded_at).getTime() < 60_000) {
+      throw new Error("Literature document is still being processed. Try again after one minute");
+    }
+    await client.query(
+      `UPDATE literature_documents
+       SET status = 'processing', page_count = NULL, extracted_page_count = 0,
+           error_message = '', parser_version = '', parsed_at = NULL
+       WHERE program_id = $1 AND id = $2`,
+      [project.program_id, documentId]
+    );
+    await insertAuditEvent(client, projectId, {
+      id: makeId("EVT"),
+      cycle: project.cycle,
+      timestamp: new Date(),
+      type: "literature-reprocess-started",
+      title: "Literature PDF reprocessing started",
+      detail: `${document.title} was reset for a safe page extraction retry without deleting its source file.`,
+      entityType: "literature-document",
+      entityId: documentId,
+      actorType: "researcher",
+      payload: { programId: project.program_id, previousStatus: document.status }
+    });
+    return mapDocument({ ...document, status: "processing", page_count: null, extracted_page_count: 0, error_message: "", parser_version: "", parsed_at: null });
+  });
+}
+
 function contextSnippet(text, search) {
   const normalized = text.replace(/\s+/g, " ").trim();
   if (!normalized) return "";

@@ -83,6 +83,7 @@ import {
   ingestLiteratureDocument,
   linkProgramLiteratureToProject,
   permanentlyDeleteProjectLiteratureDocument,
+  reprocessProjectLiteratureDocument,
   restoreProjectLiteratureDocument,
   searchProjectLiterature,
   unlinkProgramLiteratureFromProject
@@ -700,6 +701,20 @@ export async function handleApiRequest(req, res, url) {
         await restoreProjectLiteratureDocument(
           decodeURIComponent(literatureRestoreMatch[1]),
           decodeURIComponent(literatureRestoreMatch[2])
+        )
+      );
+    }
+
+    const literatureReprocessMatch = pathname.match(
+      /^\/api\/projects\/([^/]+)\/literature\/([^/]+)\/reprocess$/
+    );
+    if (req.method === "POST" && literatureReprocessMatch) {
+      return json(
+        res,
+        200,
+        await reprocessProjectLiteratureDocument(
+          decodeURIComponent(literatureReprocessMatch[1]),
+          decodeURIComponent(literatureReprocessMatch[2])
         )
       );
     }

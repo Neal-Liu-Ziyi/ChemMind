@@ -785,6 +785,8 @@ Query
 - 查找论文中的产率、溶剂和催化剂。
 - 根据指定 Source Span 生成结构化记录。
 
+当前可用的 V1 基线是 Program PDF 的页面级 lexical search：只有解析状态为 `ready` 且存在 `literature_pages` 时才返回命中。长期停留在 `processing` 或 `failed` 且没有 Evidence/页面依赖的文献可以由研究人员触发安全 reprocess；PDF 原文和页面记录仍保持可追溯。Dense、Graph 和 Agentic 检索尚未接入。
+
 ### 8.2 Agentic RAG
 
 Agentic RAG 是检索编排层：
