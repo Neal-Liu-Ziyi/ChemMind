@@ -727,6 +727,44 @@ export interface ProviderHealthStatus {
   }>;
 }
 
+export interface RecoverySchedulerStatus {
+  enabled: boolean;
+  pollIntervalMs: number;
+  leaseSeconds: number;
+  timeoutMs: number;
+  jobs: Array<{
+    id: string;
+    runId: string;
+    recoveryAttemptId: string;
+    action: "retry-provider";
+    status: "pending" | "leased" | "running" | "completed" | "failed" | "cancelled" | "dead-letter";
+    priority: number;
+    dueAt: string;
+    payload: Record<string, unknown>;
+    attemptCount: number;
+    maxAttempts: number;
+    leaseExpiresAt: string | null;
+    heartbeatAt: string | null;
+    lastError: { code?: string; message?: string } | null;
+    createdAt: string;
+    updatedAt: string;
+    completedAt: string | null;
+  }>;
+  events: Array<{
+    id: string;
+    sequence: number;
+    jobId: string;
+    runId: string;
+    eventType: string;
+    fromStatus: string | null;
+    toStatus: string;
+    workerId: string | null;
+    attemptNumber: number;
+    reasonCode: string;
+    createdAt: string;
+  }>;
+}
+
 export interface AgentRunSecurityStatus {
   runId: string;
   projectId: string;

@@ -61,6 +61,31 @@ test("Responses Adapter blocks secret-like Context and invalid model output", as
   assert.ok(ModelAdapterError);
 });
 
+test("Responses Adapter propagates a Harness cancellation to the provider request", async () => {
+  const controller = new AbortController();
+  const adapter = new OpenAICompatibleResponsesAdapter({
+    baseUrl: "https://provider.example/v1",
+    model: "gpt-5.6-terra",
+    enabled: true,
+    credentialLoader: async () => "secret",
+    fetchImplementation: async (_url, options) => new Promise((_, reject) => {
+      options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true });
+    })
+  });
+  const reason = Object.assign(new Error("Recovery lease was revoked"), { code: "RECOVERY_JOB_CANCELLED" });
+  const pending = adapter.generate({
+    context: { runId: "RUN-001" },
+    outputSchema,
+    signal: controller.signal
+  });
+  controller.abort(reason);
+  await assert.rejects(pending, (error) => {
+    assert.equal(error.code, "RECOVERY_JOB_CANCELLED");
+    assert.equal(error.details.modelExecutionStarted, false);
+    return true;
+  });
+});
+
 test("Responses Adapter fails closed when provider egress is not authorized", async () => {
   let fetchCalled = false;
   let credentialLoaded = false;

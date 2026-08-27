@@ -36,6 +36,7 @@ import {
 import { persistContextManifest } from "../repositories/agent-context-repository.mjs";
 import { readLiteratureSourceSpan, searchProgramLiterature } from "./literature-service.mjs";
 import { generateWithAgentModel, getAgentModelAdapterStatus } from "./model-adapter-service.mjs";
+import { verifyRecoveryJobDispatch } from "../repositories/recovery-job-repository.mjs";
 
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 const ROLE_ID = "research-supervisor";
@@ -361,7 +362,13 @@ export async function executeProjectAgentRun(runId) {
   }
 }
 
-export async function retrieveLiteratureForAgentRun(runId, payload = {}) {
+export async function retrieveLiteratureForAgentRun(runId, payload = {}, executionContext = {}) {
+  const assertExecutionActive = () => {
+    if (!executionContext.signal?.aborted) return;
+    const reason = executionContext.signal.reason;
+    throw new ResourceSecurityError(reason?.message || "Recovery execution was cancelled", reason?.code || "RECOVERY_JOB_CANCELLED");
+  };
+  assertExecutionActive();
   const modelAssist = payload.modelAssist === true;
   if (modelAssist) {
     const modelAdapter = await getAgentModelAdapterStatus();
@@ -374,6 +381,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}) {
     }
   }
   const current = await getAgentRun(runId);
+  assertExecutionActive();
   if (current.run.status !== "planned") {
     throw new Error("Agent Run must be planned and researcher-approved before literature retrieval");
   }
@@ -390,6 +398,12 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}) {
   }
   const brief = await getApprovedBriefForRun(runId);
   const recoveryStrategy = current.run.proposedState?.recoveryStrategy || null;
+  if (recoveryStrategy?.action === "retry-provider") {
+    if (!executionContext.recoveryJob) {
+      throw new ResourceSecurityError("Provider retry is owned by the durable Recovery Scheduler", "RECOVERY_SCHEDULER_REQUIRED");
+    }
+    await verifyRecoveryJobDispatch({ ...executionContext.recoveryJob, runId });
+  }
   if (recoveryStrategy?.action === "revise-query" && payload.query !== recoveryStrategy.revisedQuery) {
     throw new ResourceSecurityError("Retrieval query must match the accepted Recovery Decision", "RECOVERY_QUERY_MISMATCH");
   }
@@ -506,8 +520,10 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}) {
           toolId: searchToolId,
           input: { runId, query: requestedTask.query, maxResults: searchMaxResults }
         })
-      }
+      },
+      signal: executionContext.signal
     });
+    assertExecutionActive();
     const request = parseRetrievalRequest(processResult, runId, requestedTask.query, searchMaxResults);
     const tokenService = new CapabilityTokenService({ tokenStore: new PostgresCapabilityTokenStore() });
     const invocationStore = new PostgresToolInvocationStore();
@@ -570,6 +586,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}) {
     const sourceSpans = [];
     const sourceInvocationIds = [];
     for (const [index, result] of searchInvocation.output.results.slice(0, sourceSpanBudget).entries()) {
+      assertExecutionActive();
       const resourceId = `${result.documentId}:p${result.pageNumber}`;
       const sourceToken = await tokenService.issue({
         roleId: requestedTask.workerRole,
@@ -655,7 +672,8 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}) {
         maxOutputTokens,
         maxTotalTokens,
         reasoningEffort: "low",
-        metadata: { experiment: "retrieval-worker-model-assist-v1", runId }
+        metadata: { experiment: "retrieval-worker-model-assist-v1", runId },
+        signal: executionContext.signal
       });
       modelVerificationReport = verifyModelLiteratureFinding({
         runId,
@@ -704,6 +722,10 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}) {
           modelReportVersion: modelVerificationReport.reportVersion
         }
       : verificationReport;
+    assertExecutionActive();
+    if (executionContext.recoveryJob) {
+      await verifyRecoveryJobDispatch({ ...executionContext.recoveryJob, runId });
+    }
     const completed = await sessionStore.completeDeterministicExecution(runId, started.stateVersion, {
       stepId,
       artifactId,

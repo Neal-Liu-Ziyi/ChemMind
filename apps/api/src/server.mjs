@@ -9,6 +9,7 @@ import { initializeAgentSecurityRepository } from "./repositories/agent-security
 import { initializeAgentToolRepository } from "./repositories/agent-tool-repository.mjs";
 import { closeDatabase } from "./repositories/database.mjs";
 import { reconcileLiteratureStorage } from "./services/literature-service.mjs";
+import { startRecoverySchedulerLoop } from "./services/recovery-scheduler-service.mjs";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const webPublicDir = path.join(projectRoot, "apps", "web", "public");
@@ -106,8 +107,10 @@ const server = http.createServer(async (req, res) => {
 server.listen(port, "127.0.0.1", () => {
   console.log(`Auto R Research Workbench is running at http://localhost:${port}`);
 });
+const stopRecoveryScheduler = startRecoverySchedulerLoop();
 
 async function shutdown() {
+  stopRecoveryScheduler();
   server.close(async () => {
     await closeDatabase();
     process.exit(0);

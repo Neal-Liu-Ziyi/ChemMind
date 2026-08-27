@@ -8,6 +8,7 @@ import {
   verifyResearchDrafts
 } from "@auto-r/agent";
 import { query, withTransaction } from "./database.mjs";
+import { scheduleRecoveryJobWithClient } from "./recovery-job-repository.mjs";
 
 const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
@@ -1362,6 +1363,22 @@ export class PostgresAgentSessionStore {
           decision.backoffSeconds
         ]
       );
+      if (decision.action === "retry-provider") {
+        await scheduleRecoveryJobWithClient(client, {
+          runId,
+          recoveryAttemptId: recoveryId,
+          dueAt: new Date(Date.now() + decision.backoffSeconds * 1000),
+          payload: {
+            query: attribution.strategy?.query,
+            maxResults: 8,
+            modelAssist: attribution.strategy?.modelAssist === true,
+            failureAttributionId: decision.attributionId,
+            recoveryAttemptId: recoveryId
+          },
+          priority: 100,
+          maxAttempts: 3
+        });
+      }
       const recoveryStrategy = {
         action: decision.action,
         revisedQuery: decision.revisedQuery,

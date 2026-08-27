@@ -88,7 +88,7 @@ export async function getAgentProviderHealthStatus() {
   return { providerKey: binding.providerKey, providerLabel: binding.providerLabel, ...circuit };
 }
 
-export async function generateWithAgentModel({ runId, stepId, contextManifestId, context, outputSchema, tools = [], maxOutputTokens = 2000, maxTotalTokens = null, reasoningEffort = "low", metadata = {} }) {
+export async function generateWithAgentModel({ runId, stepId, contextManifestId, context, outputSchema, tools = [], maxOutputTokens = 2000, maxTotalTokens = null, reasoningEffort = "low", metadata = {}, signal = null }) {
   const adapter = modelAdapterFeatureEnabled()
     ? configuredAdapter()
     : new DisabledModelAdapter();
@@ -117,7 +117,7 @@ export async function generateWithAgentModel({ runId, stepId, contextManifestId,
         });
       }
     }
-    const result = await adapter.generate({ context, outputSchema, tools, maxOutputTokens, maxTotalTokens, reasoningEffort, metadata });
+    const result = await adapter.generate({ context, outputSchema, tools, maxOutputTokens, maxTotalTokens, reasoningEffort, metadata, signal });
     if (permit?.allowed) {
       await completeProviderRequest(binding, permit, {
         outcome: "success",

@@ -53,6 +53,14 @@ const providerCircuitRepositoryUrl = new URL(
   "../apps/api/src/repositories/provider-circuit-repository.mjs",
   import.meta.url
 ).href;
+const recoveryJobRepositoryUrl = new URL(
+  "../apps/api/src/repositories/recovery-job-repository.mjs",
+  import.meta.url
+).href;
+const recoverySchedulerServiceUrl = new URL(
+  "../apps/api/src/services/recovery-scheduler-service.mjs",
+  import.meta.url
+).href;
 
 async function callApiRoute(handleApiRequest, method, pathname, payload) {
   let statusCode = null;
@@ -142,6 +150,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const agentToolRepository = await import(agentToolRepositoryUrl);
   const retrievalEvaluationRepository = await import(retrievalEvaluationRepositoryUrl);
   const providerCircuitRepository = await import(providerCircuitRepositoryUrl);
+  const recoveryJobRepository = await import(recoveryJobRepositoryUrl);
+  const recoverySchedulerService = await import(recoverySchedulerServiceUrl);
   const database = await import(databaseUrl);
   const literatureService = await import(literatureServiceUrl);
   const service = await import(serviceUrl);
@@ -1356,6 +1366,90 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(providerRecoveryRoute.body.run.status, "planned");
   assert.equal(providerRecoveryRoute.body.recoveryAttempts.length, 2);
   assert.equal(providerRecoveryRoute.body.recoveryAttempts[1].backoffSeconds, 5);
+  const schedulerStatusRoute = await callApiRoute(
+    handleApiRequest,
+    "GET",
+    `/api/projects/${created.project.id}/recovery-scheduler`
+  );
+  assert.equal(schedulerStatusRoute.statusCode, 200);
+  assert.equal(schedulerStatusRoute.body.enabled, false);
+  const scheduledJob = schedulerStatusRoute.body.jobs.find((job) => job.runId === agentRunId);
+  assert.equal(scheduledJob.status, "pending");
+  const isolatedSchedulerRoute = await callApiRoute(
+    handleApiRequest,
+    "GET",
+    `/api/projects/${repository.PUBLIC_PROJECT_ID}/recovery-scheduler`
+  );
+  assert.equal(isolatedSchedulerRoute.body.jobs.length, 0);
+  const crossProjectCancelRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/projects/${repository.PUBLIC_PROJECT_ID}/recovery-jobs/${scheduledJob.id}/cancel`,
+    { reason: "Cross-Project cancellation must fail.", researcherConfirmed: true }
+  );
+  assert.equal(crossProjectCancelRoute.statusCode, 400);
+  process.env.AUTO_R_ENABLE_MODEL_ADAPTER = "true";
+  const manualScheduledRetryRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/agent-runs/${agentRunId}/retrieve`,
+    { query: "palladium ligand yield", maxResults: 2, modelAssist: true }
+  );
+  delete process.env.AUTO_R_ENABLE_MODEL_ADAPTER;
+  assert.equal(manualScheduledRetryRoute.statusCode, 400);
+  assert.match(manualScheduledRetryRoute.body.error, /durable Recovery Scheduler/);
+  const schedulerTick = await recoverySchedulerService.runRecoverySchedulerTick({
+    workerId: "integration-recovery-worker",
+    now: new Date(new Date(scheduledJob.dueAt).getTime() + 1000),
+    leaseSeconds: 30,
+    timeoutMs: 1000,
+    circuitStatusLoader: async () => ({ states: [{ state: "closed", nextProbeAt: null }] }),
+    executor: async () => ({ run: { status: "waiting-for-researcher", stateVersion: 99 } })
+  });
+  assert.equal(schedulerTick.status, "completed");
+  const completedScheduler = await recoveryJobRepository.listRecoveryJobs({ runId: agentRunId });
+  assert.equal(completedScheduler.jobs[0].status, "completed");
+  assert.deepEqual(
+    completedScheduler.events.slice(0, 3).map((event) => event.eventType),
+    ["completed", "started", "leased"]
+  );
+  const leaseExpiryBase = new Date("2026-08-27T02:00:00.000Z");
+  const expiryJob = await database.withTransaction((client) => recoveryJobRepository.scheduleRecoveryJobWithClient(client, {
+    runId: agentRunId,
+    recoveryAttemptId: acceptedRecoveryRoute.body.recoveryAttempts[0].id,
+    dueAt: leaseExpiryBase,
+    payload: { query: "lease-expiry-infrastructure-test", maxResults: 1, modelAssist: false },
+    maxAttempts: 2
+  }));
+  let deferredExecutorCalled = false;
+  const deferredTick = await recoverySchedulerService.runRecoverySchedulerTick({
+    workerId: "circuit-defer-worker",
+    now: leaseExpiryBase,
+    leaseSeconds: 1,
+    circuitStatusLoader: async () => ({ states: [{ state: "open", nextProbeAt: new Date(leaseExpiryBase.getTime() + 1000).toISOString() }] }),
+    executor: async () => {
+      deferredExecutorCalled = true;
+      return null;
+    }
+  });
+  assert.equal(deferredTick.status, "deferred");
+  assert.equal(deferredExecutorCalled, false);
+  const firstLease = await recoveryJobRepository.leaseDueRecoveryJob({ workerId: "expiry-worker-1", leaseSeconds: 1, now: new Date(leaseExpiryBase.getTime() + 1000) });
+  assert.equal(firstLease.id, expiryJob.id);
+  const secondLease = await recoveryJobRepository.leaseDueRecoveryJob({ workerId: "expiry-worker-2", leaseSeconds: 1, now: new Date(leaseExpiryBase.getTime() + 3000) });
+  assert.equal(secondLease.id, expiryJob.id);
+  assert.equal(secondLease.attemptCount, 2);
+  const noThirdLease = await recoveryJobRepository.leaseDueRecoveryJob({ workerId: "expiry-worker-3", leaseSeconds: 1, now: new Date(leaseExpiryBase.getTime() + 5000) });
+  assert.equal(noThirdLease, null);
+  const deadLetterScheduler = await recoveryJobRepository.listRecoveryJobs({ runId: agentRunId });
+  const deadLetterJob = deadLetterScheduler.jobs.find((job) => job.id === expiryJob.id);
+  assert.equal(deadLetterJob.status, "dead-letter");
+  assert.ok(deadLetterScheduler.events.some((event) => event.jobId === expiryJob.id && event.eventType === "lease-expired"));
+  assert.ok(deadLetterScheduler.events.some((event) => event.jobId === expiryJob.id && event.eventType === "dead-letter"));
+  await assert.rejects(
+    database.query("UPDATE agent_recovery_job_events SET reason_code = 'changed' WHERE job_id = $1", [scheduledJob.id]),
+    /append-only/
+  );
   const capabilityService = agentSecurityRepository.createPersistedCapabilityTokenService({
     clock: () => new Date("2026-08-27T00:00:00.000Z")
   });
@@ -2331,6 +2425,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const agentSecurityRepository = await import(process.env.AGENT_SECURITY_REPOSITORY_MODULE_URL);
     const retrievalEvaluationRepository = await import(process.env.RETRIEVAL_EVALUATION_REPOSITORY_MODULE_URL);
     const providerCircuitRepository = await import(process.env.PROVIDER_CIRCUIT_REPOSITORY_MODULE_URL);
+    const recoveryJobRepository = await import(process.env.RECOVERY_JOB_REPOSITORY_MODULE_URL);
     await repository.initializeResearchRepository();
     const state = await repository.loadState(process.env.TEST_PROJECT_ID);
     const history = await repository.getHypothesisHistory(
@@ -2385,6 +2480,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       process.env.TEST_PROJECT_ID
     );
     const providerCircuit = await providerCircuitRepository.getProviderCircuitStatus("sha256:integration-fake-provider");
+    const recoveryJobs = await recoveryJobRepository.listRecoveryJobs({ runId: process.env.TEST_AGENT_RUN_ID });
     await repository.archiveProject(process.env.TEST_PROJECT_ID);
     let deletionBlockedByInheritance = false;
     try {
@@ -2459,6 +2555,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       retrievalEvaluationStatus: retrievalEvaluations.runs[0]?.status,
       providerCircuitState: providerCircuit.states[0]?.state,
       providerCircuitEventCount: providerCircuit.events.length,
+      recoveryJobStatuses: recoveryJobs.jobs.map((job) => job.status),
+      recoveryJobEventCount: recoveryJobs.events.length,
       auditTypes: state.events.map((event) => event.type),
       deletionBlockedByInheritance
     }));
@@ -2476,6 +2574,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       AGENT_SECURITY_REPOSITORY_MODULE_URL: agentSecurityRepositoryUrl,
       RETRIEVAL_EVALUATION_REPOSITORY_MODULE_URL: retrievalEvaluationRepositoryUrl,
       PROVIDER_CIRCUIT_REPOSITORY_MODULE_URL: providerCircuitRepositoryUrl,
+      RECOVERY_JOB_REPOSITORY_MODULE_URL: recoveryJobRepositoryUrl,
       TEST_PROJECT_ID: created.project.id,
       TEST_PROJECT_NAME: created.project.name,
       TEST_CONNECTED_PROJECT_ID: promotion.project.id,
@@ -2510,6 +2609,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.retrievalEvaluationStatus, "passed");
   assert.equal(persisted.providerCircuitState, "closed");
   assert.ok(persisted.providerCircuitEventCount >= 10);
+  assert.deepEqual(new Set(persisted.recoveryJobStatuses), new Set(["completed", "dead-letter"]));
+  assert.ok(persisted.recoveryJobEventCount >= 10);
   assert.equal(persisted.literatureTitle, "Durable literature source");
   assert.equal(persisted.literatureStatus, "ready");
   assert.equal(persisted.literatureLifecycleStatus, "active");

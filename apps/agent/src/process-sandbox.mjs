@@ -78,7 +78,7 @@ export class ProcessSandboxProvider {
     return this.osSandbox();
   }
 
-  async execute({ sandbox, taskModule, args = [], timeoutMs = 60_000, env = {} }) {
+  async execute({ sandbox, taskModule, args = [], timeoutMs = 60_000, env = {}, signal = null }) {
     const isolation = await this.osSandbox();
     if (!isolation.available) {
       throw new ResourceSecurityError(
@@ -142,6 +142,10 @@ export class ProcessSandboxProvider {
         ];
     const startedAt = this.clock();
     return new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(signal.reason || new ResourceSecurityError("Sandbox process was cancelled", "PROCESS_CANCELLED"));
+        return;
+      }
       const child = spawn(command, commandArgs, {
         cwd: scratch,
         env: baseEnv,
@@ -152,6 +156,12 @@ export class ProcessSandboxProvider {
       const stderr = [];
       let outputBytes = 0;
       let timedOut = false;
+      let cancelled = false;
+      const abort = () => {
+        cancelled = true;
+        child.kill("SIGKILL");
+      };
+      signal?.addEventListener("abort", abort, { once: true });
       const collect = (target) => (chunk) => {
         outputBytes += chunk.length;
         if (outputBytes > (sandbox.quota?.maxTotalBytes || 10_000_000)) {
@@ -168,14 +178,16 @@ export class ProcessSandboxProvider {
       }, boundedTimeout);
       child.once("error", (error) => {
         clearTimeout(timer);
+        signal?.removeEventListener("abort", abort);
         reject(new ResourceSecurityError(`Sandbox process could not start: ${error.message}`, "PROCESS_START_FAILED"));
       });
-      child.once("close", (code, signal) => {
+      child.once("close", (code, terminationSignal) => {
         clearTimeout(timer);
+        signal?.removeEventListener("abort", abort);
         const result = {
           isolation: isolation.type,
           exitCode: code,
-          signal,
+          signal: terminationSignal,
           timedOut,
           durationMs: this.clock() - startedAt,
           stdout: Buffer.concat(stdout).toString("utf8"),
@@ -183,6 +195,8 @@ export class ProcessSandboxProvider {
         };
         if (outputBytes > (sandbox.quota?.maxTotalBytes || 10_000_000)) {
           reject(new ResourceSecurityError("Sandbox process output exceeded quota", "PROCESS_OUTPUT_QUOTA_EXCEEDED", result));
+        } else if (cancelled) {
+          reject(new ResourceSecurityError("Sandbox process was cancelled", "PROCESS_CANCELLED", result));
         } else if (timedOut) {
           reject(new ResourceSecurityError("Sandbox process timed out", "PROCESS_TIMEOUT", result));
         } else if (code !== 0) {

@@ -84,6 +84,10 @@ import {
   rerunRetrievalEvaluation
 } from "../services/retrieval-evaluation-service.mjs";
 import {
+  cancelRecoverySchedulerJob,
+  getRecoverySchedulerStatus
+} from "../services/recovery-scheduler-service.mjs";
+import {
   MAX_PDF_SIZE,
   archiveProjectLiteratureDocument,
   createProjectLiteratureEvidence,
@@ -174,6 +178,20 @@ export async function handleApiRequest(req, res, url) {
 
     if (req.method === "GET" && pathname === "/api/agent/provider-health") {
       return json(res, 200, await getAgentProviderHealthStatus());
+    }
+
+    const projectRecoverySchedulerMatch = pathname.match(/^\/api\/projects\/([^/]+)\/recovery-scheduler$/);
+    if (req.method === "GET" && projectRecoverySchedulerMatch) {
+      return json(res, 200, await getRecoverySchedulerStatus(decodeURIComponent(projectRecoverySchedulerMatch[1])));
+    }
+
+    const recoveryJobCancelMatch = pathname.match(/^\/api\/projects\/([^/]+)\/recovery-jobs\/([^/]+)\/cancel$/);
+    if (req.method === "POST" && recoveryJobCancelMatch) {
+      return json(res, 200, await cancelRecoverySchedulerJob(
+        decodeURIComponent(recoveryJobCancelMatch[1]),
+        decodeURIComponent(recoveryJobCancelMatch[2]),
+        await readBody(req)
+      ));
     }
 
     const projectRetrievalEvaluationsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/retrieval-evaluations$/);

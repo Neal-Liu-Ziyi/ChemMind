@@ -67,8 +67,14 @@ export class OpenAICompatibleResponsesAdapter {
     };
   }
 
-  async generate({ context, outputSchema, tools = [], maxOutputTokens = 2000, maxTotalTokens = null, reasoningEffort = "low", metadata = {} }) {
+  async generate({ context, outputSchema, tools = [], maxOutputTokens = 2000, maxTotalTokens = null, reasoningEffort = "low", metadata = {}, signal = null }) {
     if (!this.enabled) throw new ModelAdapterError("ModelAdapter is disabled by feature flag", "MODEL_ADAPTER_DISABLED");
+    if (signal?.aborted) {
+      const reason = signal.reason;
+      throw new ModelAdapterError(reason?.message || "Model request was cancelled", reason?.code || "MODEL_REQUEST_ABORTED", {
+        modelExecutionStarted: false
+      });
+    }
     if (!this.baseUrl || !this.model) throw new ModelAdapterError("Model Provider configuration is incomplete", "MODEL_PROVIDER_INCOMPLETE");
     if (!outputSchema?.name || !outputSchema?.schema || typeof outputSchema.schema !== "object") {
       throw new ModelAdapterError("Model output Schema is required", "MODEL_OUTPUT_SCHEMA_REQUIRED");
@@ -139,13 +145,31 @@ export class OpenAICompatibleResponsesAdapter {
     }
     let response;
     try {
+      if (signal?.aborted) {
+        const reason = signal.reason;
+        throw new ModelAdapterError(reason?.message || "Model request was cancelled", reason?.code || "MODEL_REQUEST_ABORTED", {
+          requestHash,
+          modelExecutionStarted: false
+        });
+      }
+      const requestSignal = signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(this.timeoutMs)])
+        : AbortSignal.timeout(this.timeoutMs);
       response = await this.fetchImplementation(`${this.baseUrl}/responses`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${credential}` },
         body: JSON.stringify(requestBody),
-        signal: AbortSignal.timeout(this.timeoutMs)
+        signal: requestSignal
       });
     } catch (error) {
+      if (error instanceof ModelAdapterError) throw error;
+      if (signal?.aborted) {
+        const reason = signal.reason;
+        throw new ModelAdapterError(reason?.message || "Model Provider request was cancelled", reason?.code || "MODEL_REQUEST_ABORTED", {
+          requestHash,
+          modelExecutionStarted: true
+        });
+      }
       throw new ModelAdapterError(`Model Provider request failed: ${error.message}`, "MODEL_PROVIDER_REQUEST_FAILED", { requestHash, modelExecutionStarted: true });
     }
     const body = await response.json().catch(() => ({}));

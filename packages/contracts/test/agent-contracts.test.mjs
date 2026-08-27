@@ -10,6 +10,7 @@ import {
   validateRetrievalEvaluationCaseInput,
   validateResearchDraftPromotionInput,
   validateRecoveryDecisionInput,
+  validateRecoveryJobCancellationInput,
   validateRunCancellationInput,
   validateTaskEnvelope
 } from "../src/agent-contracts.mjs";
@@ -126,6 +127,10 @@ test("approval and cancellation decisions require explicit researcher confirmati
     () => validateRecoveryDecisionInput({ action: "revise-query", researcherConfirmed: true }),
     AgentContractValidationError
   );
+  assert.equal(validateRecoveryJobCancellationInput({
+    reason: "The retry is no longer required.",
+    researcherConfirmed: true
+  }).researcherConfirmed, true);
   assert.equal(validateResearchDraftPromotionInput({
     evidenceDraftArtifactId: "ART-EVIDENCE",
     evidenceDraftVersion: 1,

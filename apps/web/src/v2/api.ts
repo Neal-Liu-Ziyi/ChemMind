@@ -20,6 +20,7 @@ import type {
   ProjectPayload,
   ProjectRelationPayload,
   ProviderHealthStatus,
+  RecoverySchedulerStatus,
   ResearchBriefPayload,
   ResearchBriefResponse,
   RetrievalEvaluationPayload,
@@ -109,6 +110,13 @@ export const api = {
   agentSecurity: () => request<AgentSecurityStatus>("/api/agent/security"),
   agentModelAdapter: () => request<AgentModelAdapterStatus>("/api/agent/model-adapter"),
   providerHealth: () => request<ProviderHealthStatus>("/api/agent/provider-health"),
+  recoveryScheduler: (projectId: string) => request<RecoverySchedulerStatus>(
+    `/api/projects/${encodeURIComponent(projectId)}/recovery-scheduler`
+  ),
+  cancelRecoveryJob: (projectId: string, jobId: string, reason: string) => request<RecoverySchedulerStatus>(
+    `/api/projects/${encodeURIComponent(projectId)}/recovery-jobs/${encodeURIComponent(jobId)}/cancel`,
+    { method: "POST", body: JSON.stringify({ reason, researcherConfirmed: true }) }
+  ),
   retrievalEvaluations: (projectId: string) => request<RetrievalEvaluationsResponse>(
     `/api/projects/${encodeURIComponent(projectId)}/retrieval-evaluations`
   ),

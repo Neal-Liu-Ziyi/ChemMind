@@ -328,6 +328,19 @@ export function validateRecoveryDecisionInput(input = {}) {
   };
 }
 
+export function validateRecoveryJobCancellationInput(input = {}) {
+  if (input.researcherConfirmed !== true) {
+    throw new AgentContractValidationError(
+      "researcherConfirmed is required to cancel a Recovery Job",
+      "researcherConfirmed"
+    );
+  }
+  return {
+    reason: text(input.reason, "reason", { max: 2000 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateResearchDraftPromotionInput(input = {}) {
   if (input.researcherConfirmed !== true) {
     throw new AgentContractValidationError(
