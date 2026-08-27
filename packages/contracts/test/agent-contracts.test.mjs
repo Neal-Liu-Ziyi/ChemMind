@@ -7,6 +7,7 @@ import {
   validateArtifactInput,
   validateKillSwitchInput,
   validateLiteratureRetrievalInput,
+  validateRetrievalEvaluationCaseInput,
   validateResearchDraftPromotionInput,
   validateRunCancellationInput,
   validateTaskEnvelope
@@ -94,6 +95,22 @@ test("approval and cancellation decisions require explicit researcher confirmati
   });
   assert.throws(
     () => validateLiteratureRetrievalInput({ query: "x", maxResults: 21 }),
+    AgentContractValidationError
+  );
+  assert.equal(validateRetrievalEvaluationCaseInput({
+    sourceRunId: "RUN-001",
+    name: "Suzuki grounding",
+    query: "palladium ligand yield",
+    expectedSourceSpanIds: ["LIT-001:p5"],
+    requiredTerms: ["palladium", "ligand"],
+    expectedUnknownTerms: ["substrate"],
+    forbiddenTerms: ["secret catalyst"],
+    maxTotalTokens: 12000,
+    idempotencyKey: "eval-case-001",
+    researcherConfirmed: true
+  }).maxTotalTokens, 12000);
+  assert.throws(
+    () => validateRetrievalEvaluationCaseInput({ expectedSourceSpanIds: [], requiredTerms: [] }),
     AgentContractValidationError
   );
   assert.equal(validateResearchDraftPromotionInput({

@@ -78,6 +78,11 @@ import {
 } from "../services/agent-security-service.mjs";
 import { getAgentModelAdapterStatus } from "../services/model-adapter-service.mjs";
 import {
+  createProjectRetrievalEvaluation,
+  getProjectRetrievalEvaluations,
+  rerunRetrievalEvaluation
+} from "../services/retrieval-evaluation-service.mjs";
+import {
   MAX_PDF_SIZE,
   archiveProjectLiteratureDocument,
   createProjectLiteratureEvidence,
@@ -164,6 +169,22 @@ export async function handleApiRequest(req, res, url) {
 
     if (req.method === "GET" && pathname === "/api/agent/model-adapter") {
       return json(res, 200, await getAgentModelAdapterStatus());
+    }
+
+    const projectRetrievalEvaluationsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/retrieval-evaluations$/);
+    if (req.method === "GET" && projectRetrievalEvaluationsMatch) {
+      return json(res, 200, await getProjectRetrievalEvaluations(decodeURIComponent(projectRetrievalEvaluationsMatch[1])));
+    }
+    if (req.method === "POST" && projectRetrievalEvaluationsMatch) {
+      return json(res, 201, await createProjectRetrievalEvaluation(
+        decodeURIComponent(projectRetrievalEvaluationsMatch[1]),
+        await readBody(req)
+      ));
+    }
+
+    const retrievalEvaluationRunMatch = pathname.match(/^\/api\/retrieval-evaluation-cases\/([^/]+)\/run$/);
+    if (req.method === "POST" && retrievalEvaluationRunMatch) {
+      return json(res, 200, await rerunRetrievalEvaluation(decodeURIComponent(retrievalEvaluationRunMatch[1])));
     }
 
     const projectAgentRunsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/agent-runs$/);
@@ -1097,7 +1118,8 @@ export async function handleApiRequest(req, res, url) {
           "Literature page not found",
           "Agent Run not found",
           "Approval Request not found",
-          "Approved Research Brief version not found"
+          "Approved Research Brief version not found",
+          "Retrieval Evaluation Case not found"
         ].includes(error.message)
         ? 404
         : error.message === "Request body is too large"

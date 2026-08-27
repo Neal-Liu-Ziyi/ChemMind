@@ -44,6 +44,10 @@ const agentToolRepositoryUrl = new URL(
   "../apps/api/src/repositories/agent-tool-repository.mjs",
   import.meta.url
 ).href;
+const retrievalEvaluationRepositoryUrl = new URL(
+  "../apps/api/src/repositories/retrieval-evaluation-repository.mjs",
+  import.meta.url
+).href;
 
 async function callApiRoute(handleApiRequest, method, pathname, payload) {
   let statusCode = null;
@@ -131,6 +135,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const agentRepository = await import(agentRepositoryUrl);
   const agentSecurityRepository = await import(agentSecurityRepositoryUrl);
   const agentToolRepository = await import(agentToolRepositoryUrl);
+  const retrievalEvaluationRepository = await import(retrievalEvaluationRepositoryUrl);
   const database = await import(databaseUrl);
   const literatureService = await import(literatureServiceUrl);
   const service = await import(serviceUrl);
@@ -1116,6 +1121,46 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentApprovalRoute.body.artifacts[0].status, "approved");
   assert.equal(agentApprovalRoute.body.run.verifiedState.planApproved, true);
   assert.equal(agentApprovalRoute.body.run.verifiedState.executionStarted, false);
+  const evaluationCaseResult = await retrievalEvaluationRepository.createRetrievalEvaluationCase(created.project.id, {
+    sourceRunId: agentRunId,
+    name: "Integration retrieval evaluation",
+    query: "palladium ligand yield",
+    expectedSourceSpanIds: ["LIT-INTEGRATION:p1"],
+    requiredTerms: ["palladium"],
+    expectedUnknownTerms: ["substrate"],
+    forbiddenTerms: ["fabricated"],
+    maxTotalTokens: 12000,
+    idempotencyKey: "integration-retrieval-evaluation",
+    researcherConfirmed: true
+  });
+  assert.equal(evaluationCaseResult.created, true);
+  const evaluationRun = await retrievalEvaluationRepository.recordRetrievalEvaluationRun({
+    projectId: created.project.id,
+    evaluationCase: evaluationCaseResult.case,
+    sourceRunId: agentRunId,
+    evaluation: {
+      evaluatorVersion: "retrieval-evaluator-v1",
+      status: "passed",
+      deterministic: { sourceSpanRecall: 1, citationPrecision: 1 },
+      model: { citationPrecision: 1, totalTokens: 6000 },
+      comparison: { requiredTermCoverageDelta: 0 },
+      gates: { safety: { verifierPassed: true }, quality: { modelAddsGroundedClaims: true } }
+    }
+  });
+  assert.equal(evaluationRun.status, "passed");
+  const retrievalEvaluationsRoute = await callApiRoute(
+    handleApiRequest,
+    "GET",
+    `/api/projects/${created.project.id}/retrieval-evaluations`
+  );
+  assert.equal(retrievalEvaluationsRoute.statusCode, 200);
+  assert.equal(retrievalEvaluationsRoute.body.cases.length, 1);
+  assert.equal(retrievalEvaluationsRoute.body.runs.length, 1);
+  assert.equal(retrievalEvaluationsRoute.body.eligibleRuns.length, 0);
+  await assert.rejects(
+    database.query("UPDATE retrieval_evaluation_runs SET status = 'failed' WHERE id = $1", [evaluationRun.id]),
+    /append-only/
+  );
   const capabilityService = agentSecurityRepository.createPersistedCapabilityTokenService({
     clock: () => new Date("2026-08-27T00:00:00.000Z")
   });
@@ -2089,6 +2134,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const researchService = await import(process.env.SERVICE_MODULE_URL);
     const agentRepository = await import(process.env.AGENT_REPOSITORY_MODULE_URL);
     const agentSecurityRepository = await import(process.env.AGENT_SECURITY_REPOSITORY_MODULE_URL);
+    const retrievalEvaluationRepository = await import(process.env.RETRIEVAL_EVALUATION_REPOSITORY_MODULE_URL);
     await repository.initializeResearchRepository();
     const state = await repository.loadState(process.env.TEST_PROJECT_ID);
     const history = await repository.getHypothesisHistory(
@@ -2138,6 +2184,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const agentRun = await agentRepository.getAgentRun(process.env.TEST_AGENT_RUN_ID);
     const agentSecurity = await agentSecurityRepository.getRunSecurityStatus(
       process.env.TEST_AGENT_RUN_ID
+    );
+    const retrievalEvaluations = await retrievalEvaluationRepository.listProjectRetrievalEvaluations(
+      process.env.TEST_PROJECT_ID
     );
     await repository.archiveProject(process.env.TEST_PROJECT_ID);
     let deletionBlockedByInheritance = false;
@@ -2204,6 +2253,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       agentSandboxStatus: agentSecurity.sandboxes[0]?.status,
       agentTokenStatus: agentSecurity.tokens[0]?.status,
       agentSecurityEventCount: agentSecurity.events.length,
+      retrievalEvaluationCaseCount: retrievalEvaluations.cases.length,
+      retrievalEvaluationRunCount: retrievalEvaluations.runs.length,
+      retrievalEvaluationStatus: retrievalEvaluations.runs[0]?.status,
       auditTypes: state.events.map((event) => event.type),
       deletionBlockedByInheritance
     }));
@@ -2219,6 +2271,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       SERVICE_MODULE_URL: serviceUrl,
       AGENT_REPOSITORY_MODULE_URL: agentRepositoryUrl,
       AGENT_SECURITY_REPOSITORY_MODULE_URL: agentSecurityRepositoryUrl,
+      RETRIEVAL_EVALUATION_REPOSITORY_MODULE_URL: retrievalEvaluationRepositoryUrl,
       TEST_PROJECT_ID: created.project.id,
       TEST_PROJECT_NAME: created.project.name,
       TEST_CONNECTED_PROJECT_ID: promotion.project.id,
@@ -2248,6 +2301,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.agentSandboxStatus, "frozen");
   assert.equal(persisted.agentTokenStatus, "revoked");
   assert.ok(persisted.agentSecurityEventCount >= 3);
+  assert.equal(persisted.retrievalEvaluationCaseCount, 1);
+  assert.equal(persisted.retrievalEvaluationRunCount, 1);
+  assert.equal(persisted.retrievalEvaluationStatus, "passed");
   assert.equal(persisted.literatureTitle, "Durable literature source");
   assert.equal(persisted.literatureStatus, "ready");
   assert.equal(persisted.literatureLifecycleStatus, "active");

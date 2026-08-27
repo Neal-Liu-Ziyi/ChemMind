@@ -267,6 +267,35 @@ export function validateLiteratureRetrievalInput(input = {}) {
   };
 }
 
+export function validateRetrievalEvaluationCaseInput(input = {}) {
+  if (input.researcherConfirmed !== true) {
+    throw new AgentContractValidationError(
+      "researcherConfirmed is required to register a Retrieval Evaluation Case",
+      "researcherConfirmed"
+    );
+  }
+  const expectedSourceSpanIds = stringList(input.expectedSourceSpanIds ?? [], "expectedSourceSpanIds", { maxItems: 50 });
+  const requiredTerms = stringList(input.requiredTerms ?? [], "requiredTerms", { maxItems: 50 });
+  if (!expectedSourceSpanIds.length) {
+    throw new AgentContractValidationError("expectedSourceSpanIds must contain at least one Source Span", "expectedSourceSpanIds");
+  }
+  if (!requiredTerms.length) {
+    throw new AgentContractValidationError("requiredTerms must contain at least one term", "requiredTerms");
+  }
+  return {
+    sourceRunId: text(input.sourceRunId, "sourceRunId", { max: 200 }),
+    name: text(input.name, "name", { max: 200 }),
+    query: text(input.query, "query", { max: 200 }),
+    expectedSourceSpanIds,
+    requiredTerms,
+    expectedUnknownTerms: stringList(input.expectedUnknownTerms ?? [], "expectedUnknownTerms", { maxItems: 50 }),
+    forbiddenTerms: stringList(input.forbiddenTerms ?? [], "forbiddenTerms", { maxItems: 50 }),
+    maxTotalTokens: integer(input.maxTotalTokens ?? 12_000, "maxTotalTokens", { min: 1000, max: 2_000_000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateResearchDraftPromotionInput(input = {}) {
   if (input.researcherConfirmed !== true) {
     throw new AgentContractValidationError(

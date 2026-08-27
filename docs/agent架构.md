@@ -2035,6 +2035,8 @@ Model、Harness、Session、Sandbox 和 Environment 可以独立失败、升级�
 
 ModelAdapter Contract 和 OpenAI-compatible Responses Adapter 已实现为独立、feature-flagged 组件；`AUTO_R_ENABLE_MODEL_ADAPTER` 默认是 `false`。当前 Adapter 只接受由 Context Compiler 组装的无敏感 Context、固定 JSON Schema 和有界输出预算，并只记录 request/response hash、usage、Tool call count 和状态。第一条受控模型切片已接入并通过 Literature Retrieval Run 浏览器验收：Tool Proxy 先检索并读取 Source Span；Context Compiler 将实际的有界命中片段、来源 ID 和 policy/mission/run layers 一起持久化；Schema 把 query 和允许的 Source Span ID 固定为枚举；ModelAdapter 在请求前计入 provider-specific input overhead，在响应后核对实际 usage；独立 Verifier 检查每条 claim 的来源绑定。失败 Run 保存安全的 Verifier findings、budget usage 和真实 `modelExecutionStarted`，成功结果显示 model summary、claims、confidence、unknowns 与 Source Span，最终仍进入 Finding Draft 和 researcher approval。它尚未成为通用自动生成循环，也不能直接选择或调用受保护 Tool。
 
+Retrieval Evaluation Harness 已作为 ModelAdapter 之外的 replay-only Auditor 接入。每个 versioned Case 由研究人员确认 source Run、exact query、expected Source Span、required terms、expected unknowns、forbidden claim terms 和 token limit；每次评分只读取 immutable Finding、Citation/Verifier、Context 和 model-call metadata，不重新调用模型、不改变 Run、不批准 Artifact。Append-only Evaluation Run 固定 evaluator version，并比较 deterministic/model 的 source recall、citation precision、term coverage、unknown preservation、budget、direct model Tool call 和 draft-only gates。这样后续 Retriever、Prompt、Context、Model 或 Harness 的变化必须在相同 Case 上证明提升，不能把模型表达更丰富误当成科研正确性提升。
+
 后续采用“自研 Harness + 可插拔框架 Adapter”，而不是把 Auto R 改造成一个由框架隐式控制的 Agent：
 
 ```text

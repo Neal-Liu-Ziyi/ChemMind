@@ -454,6 +454,73 @@ export interface AgentModelCall {
   createdAt: string;
 }
 
+export interface RetrievalEvaluationCase {
+  caseId: string;
+  version: number;
+  projectId: string;
+  sourceRunId: string;
+  name: string;
+  status: string;
+  definition: {
+    query: string;
+    expectedSourceSpanIds: string[];
+    requiredTerms: string[];
+    expectedUnknownTerms: string[];
+    forbiddenTerms: string[];
+    maxTotalTokens: number;
+  };
+  researcherConfirmed: boolean;
+  createdAt: string;
+}
+
+export interface RetrievalEvaluationRun {
+  id: string;
+  sequence: number;
+  projectId: string;
+  caseId: string;
+  caseVersion: number;
+  sourceRunId: string;
+  evaluatorVersion: string;
+  status: "passed" | "limited" | "failed";
+  deterministic: Record<string, unknown>;
+  model: Record<string, unknown>;
+  comparison: Record<string, unknown>;
+  gates: { safety: Record<string, boolean>; quality: Record<string, boolean> };
+  createdAt: string;
+}
+
+export interface EligibleRetrievalEvaluationRun {
+  runId: string;
+  runStatus: string;
+  createdAt: string;
+  model: string | null;
+  findingArtifactId: string;
+  query: string;
+  sourceSpanIds: string[];
+  modelClaimCount: number;
+  modelCallId: string;
+  totalTokens: number;
+}
+
+export interface RetrievalEvaluationsResponse {
+  cases: RetrievalEvaluationCase[];
+  runs: RetrievalEvaluationRun[];
+  eligibleRuns: EligibleRetrievalEvaluationRun[];
+}
+
+export interface RetrievalEvaluationPayload {
+  sourceRunId: string;
+  name: string;
+  query: string;
+  expectedSourceSpanIds: string[];
+  requiredTerms: string[];
+  expectedUnknownTerms: string[];
+  forbiddenTerms: string[];
+  maxTotalTokens: number;
+  idempotencyKey: string;
+  researcherConfirmed: true;
+}
+
 export interface AgentRunDetail {
   run: AgentRun;
   steps: AgentStep[];

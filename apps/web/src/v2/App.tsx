@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
 import {
   Archive,
+  BarChart3,
   Bot,
   Check,
   CheckCircle2,
@@ -38,6 +39,7 @@ import type {
 import { ManagementPage } from "./ManagementPage";
 import { ConnectionsPage } from "./ConnectionsPage";
 import { AgentRuntimePage } from "./AgentRuntimePage";
+import { RetrievalEvaluationsPage } from "./RetrievalEvaluationsPage";
 
 const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
 
@@ -615,6 +617,7 @@ export function App() {
     { path: "/brief", label: "Research Brief", icon: FileCheck2 },
     { path: "/team", label: "Agent Team", icon: UsersRound },
     { path: "/reviews", label: "Review Queue", icon: ShieldCheck },
+    { path: "/evaluations", label: "Evaluations", icon: BarChart3 },
     { path: "/sources", label: "Sources", icon: Search }
   ];
 
@@ -634,7 +637,7 @@ export function App() {
 
       <aside className="sidebar" aria-label="V2 navigation">
         <nav>{navigation.map(({ path, label, icon: Icon, end, nested }) => <NavLink key={path} to={routeTo(path)} end={end} title={label} className={({ isActive }) => `${isActive ? "active" : ""}${nested ? " is-subnav" : ""}`.trim()}><Icon size={18} /><span>{label}</span></NavLink>)}</nav>
-        <div className="sidebar-state"><span className="status-dot online" /><div><strong>Harness ready</strong><small>Model execution disconnected</small></div></div>
+        <div className="sidebar-state"><span className="status-dot online" /><div><strong>Harness ready</strong><small>{statusQuery.data?.agent.modelAdapter?.enabled ? "Controlled model enabled" : "Model execution disabled"}</small></div></div>
       </aside>
 
       <main className="main-content">
@@ -646,6 +649,7 @@ export function App() {
           <Route path="brief" element={<ProjectRequired project={project}><div className="route-page"><RouteHeading kicker="Research contract" title="Research Brief" subtitle={project?.name || ""} /><ResearchBriefEditor project={project!} /></div></ProjectRequired>} />
           <Route path="team" element={<ProjectRequired project={project}>{project ? <AgentRuntimePage project={project} brief={brief} view="team" /> : null}</ProjectRequired>} />
           <Route path="reviews" element={<ProjectRequired project={project}>{project ? <AgentRuntimePage project={project} brief={brief} view="reviews" /> : null}</ProjectRequired>} />
+          <Route path="evaluations" element={<ProjectRequired project={project}>{project ? <RetrievalEvaluationsPage project={project} /> : null}</ProjectRequired>} />
           <Route path="sources" element={<SourcesPage project={project} brief={brief} />} />
           <Route path="connections" element={<ProjectRequired project={project}>{project ? <ConnectionsPage project={project} /> : null}</ProjectRequired>} />
           <Route path="*" element={<Navigate to={routeTo("/")} replace />} />

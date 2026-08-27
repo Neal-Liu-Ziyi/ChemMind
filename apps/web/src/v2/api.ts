@@ -20,6 +20,8 @@ import type {
   ProjectRelationPayload,
   ResearchBriefPayload,
   ResearchBriefResponse,
+  RetrievalEvaluationPayload,
+  RetrievalEvaluationsResponse,
   SystemStatus
 } from "./types";
 
@@ -104,6 +106,17 @@ export const api = {
   agentRegistry: () => request<AgentRegistry>("/api/agent/registry"),
   agentSecurity: () => request<AgentSecurityStatus>("/api/agent/security"),
   agentModelAdapter: () => request<AgentModelAdapterStatus>("/api/agent/model-adapter"),
+  retrievalEvaluations: (projectId: string) => request<RetrievalEvaluationsResponse>(
+    `/api/projects/${encodeURIComponent(projectId)}/retrieval-evaluations`
+  ),
+  createRetrievalEvaluation: (projectId: string, payload: RetrievalEvaluationPayload) => request<RetrievalEvaluationsResponse>(
+    `/api/projects/${encodeURIComponent(projectId)}/retrieval-evaluations`,
+    { method: "POST", body: JSON.stringify(payload) }
+  ),
+  rerunRetrievalEvaluation: (caseId: string) => request<RetrievalEvaluationsResponse>(
+    `/api/retrieval-evaluation-cases/${encodeURIComponent(caseId)}/run`,
+    { method: "POST" }
+  ),
   agentRuns: (projectId: string) => request<{ runs: AgentRun[] }>(
     `/api/projects/${encodeURIComponent(projectId)}/agent-runs`
   ),
