@@ -145,6 +145,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const [recoveryOutputTokens, setRecoveryOutputTokens] = useState(300);
   const [recoveryBackoffSeconds, setRecoveryBackoffSeconds] = useState(5);
   const [recoveryConfirmed, setRecoveryConfirmed] = useState(false);
+  const [runtimeClock, setRuntimeClock] = useState(() => Date.now());
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelConfirmed, setCancelConfirmed] = useState(false);
@@ -192,6 +193,15 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     queryFn: () => api.agentRunSecurity(selectedRunId),
     enabled: Boolean(selectedRunId)
   });
+  const acceptedRecovery = detail?.recoveryAttempts.at(-1);
+  const providerBackoffRemaining = acceptedRecovery?.action === "retry-provider" && detail?.run.status === "planned"
+    ? Math.max(0, Math.ceil((new Date(acceptedRecovery.createdAt).getTime() + acceptedRecovery.backoffSeconds * 1000 - runtimeClock) / 1000))
+    : 0;
+  useEffect(() => {
+    if (!providerBackoffRemaining) return;
+    const timer = window.setInterval(() => setRuntimeClock(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [providerBackoffRemaining > 0]);
 
   const refreshRun = async (next: AgentRunDetail) => {
     queryClient.setQueryData(["agent-run", next.run.id], next);
@@ -281,6 +291,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
       await refreshRun(next);
       const strategy = next.run.proposedState.recoveryStrategy as { revisedQuery?: string } | undefined;
       if (strategy?.revisedQuery) setRetrievalQuery(strategy.revisedQuery);
+      setRuntimeClock(Date.now());
       setRecoveryConfirmed(false);
       setNotice("Recovery accepted. The Run returned to Planned with a changed, bounded strategy.");
     },
@@ -480,11 +491,12 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                   {["failed", "blocked", "unsafe-invalid"].includes(detail.run.status) && failedStep?.error && <div className="form-boundary"><TriangleAlert size={17} /><span><strong>{String(failedStep.error.message || "Run failed")}</strong>{Array.isArray((failedStep.error.details as { findings?: unknown[] } | undefined)?.findings) && <small>{((failedStep.error.details as { findings: Array<{ code?: string; message?: string }> }).findings).map((finding) => `${finding.code || "VERIFIER"}: ${finding.message || "Verification failed"}`).join(" · ")}</small>}</span></div>}
                   {detail.run.status === "blocked" && latestFailure && <div className="recovery-panel"><div className="recovery-heading"><div><span className="section-kicker"><RotateCcw size={14} /> Attributed recovery</span><strong>{latestFailure.failureType} · {statusLabel(latestFailure.recommendedRoute)}</strong></div><span>{latestFailure.recoveryAttemptCount}/{latestFailure.maxRecoveryAttempts} used</span></div><p>{latestFailure.nextDiagnosticAction}</p>{recoveryAllowed ? <div className="recovery-form"><label className="field-group"><span>Change summary</span><textarea rows={2} value={recoverySummary} onChange={(event) => setRecoverySummary(event.target.value)} required /></label>{recoveryAction === "revise-query" && <label className="field-group"><span>Revised query</span><input value={recoveryQuery} onChange={(event) => setRecoveryQuery(event.target.value)} required /></label>}{recoveryAction === "reduce-context" && <div className="run-budget-grid"><label className="field-group"><span>Source characters</span><input type="number" min="100" max="900" value={recoverySourceCharacters} onChange={(event) => setRecoverySourceCharacters(Number(event.target.value))} /></label><label className="field-group"><span>Output tokens</span><input type="number" min="100" max="800" value={recoveryOutputTokens} onChange={(event) => setRecoveryOutputTokens(Number(event.target.value))} /></label></div>}{recoveryAction === "retry-provider" && <label className="field-group"><span>Backoff seconds</span><input type="number" min="1" max="300" value={recoveryBackoffSeconds} onChange={(event) => setRecoveryBackoffSeconds(Number(event.target.value))} /></label>}<label className="researcher-confirmation"><input type="checkbox" checked={recoveryConfirmed} onChange={(event) => setRecoveryConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{recoveryConfirmed && <Check size={14} />}</span><span>I confirm this changed Recovery Strategy as the researcher.</span></label><button className="button button-primary" type="button" onClick={() => recoverRun.mutate()} disabled={!recoverySummary.trim() || !recoveryConfirmed || recoverRun.isPending}><RotateCcw size={16} /> Accept Recovery</button></div> : <div className="form-boundary"><TriangleAlert size={16} /> Recovery is not allowed. Escalate or keep the Run terminal.</div>}</div>}
                   {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <label className="field-group run-query-field"><span>Literature query</span><input type="search" minLength={2} maxLength={200} value={retrievalQuery} onChange={(event) => setRetrievalQuery(event.target.value)} placeholder="e.g. palladium ligand yield" /></label>}
+                  {providerBackoffRemaining > 0 && <div className="form-boundary"><Clock3 size={16} /> Provider retry is available in {providerBackoffRemaining} seconds.</div>}
                   {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <label className="researcher-confirmation model-assist-toggle"><input type="checkbox" checked={modelAssist} onChange={(event) => setModelAssist(event.target.checked)} disabled={!modelAdapterQuery.data?.enabled || retrieveLiterature.isPending} /><span className="check-box" aria-hidden="true">{modelAssist && <Check size={14} />}</span><span>Use ModelAdapter for claim synthesis {modelAdapterQuery.data?.enabled ? "(controlled experiment enabled)" : "(feature flag disabled)"}</span></label>}
                   <div className="run-controls">
                     {detail.run.status === "created" && <button className="button button-primary" type="button" onClick={() => planRun.mutate()} disabled={planRun.isPending}><ListChecks size={16} /> Generate Plan</button>}
                     {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <button className="button button-primary" type="button" onClick={() => executeRun.mutate()} disabled={executeRun.isPending}><Play size={16} /> Run Safe Step</button>}
-                    {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <button className="button button-secondary" type="button" onClick={() => retrieveLiterature.mutate()} disabled={retrieveLiterature.isPending || retrievalQuery.trim().length < 2 || (modelAssist && !modelAdapterQuery.data?.enabled)}><Search size={16} /> {modelAssist ? "Run Model-Assisted Retrieval" : "Search Literature"}</button>}
+                    {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <button className="button button-secondary" type="button" onClick={() => retrieveLiterature.mutate()} disabled={retrieveLiterature.isPending || providerBackoffRemaining > 0 || retrievalQuery.trim().length < 2 || (modelAssist && !modelAdapterQuery.data?.enabled)}><Search size={16} /> {modelAssist ? "Run Model-Assisted Retrieval" : "Search Literature"}</button>}
                     {detail.run.status === "waiting-for-researcher" && approvedFinding && !evidenceDraftExists && <button className="button button-secondary" type="button" onClick={() => createEvidenceDraft.mutate()} disabled={createEvidenceDraft.isPending}><FileCheck2 size={16} /> Create Evidence Draft</button>}
                     {detail.run.status === "waiting-for-researcher" && approvedEvidenceDraft && !researchDraftsExist && <button className="button button-secondary" type="button" onClick={() => createResearchDrafts.mutate()} disabled={createResearchDrafts.isPending}><ListChecks size={16} /> Create Research Drafts</button>}
                     {detail.run.status === "waiting-for-researcher" && allResearchDraftsApproved && !formalRecordsWritten && <button className="button button-primary" type="button" onClick={openPromotionDialog}><FileCheck2 size={16} /> Promote Formal Records</button>}

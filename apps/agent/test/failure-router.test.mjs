@@ -56,3 +56,24 @@ test("Failure Router never retries unsafe or postflight budget failures", () => 
   assert.equal(budget.recommendedRoute, "escalate");
   assert.equal(budget.recoverable, false);
 });
+
+test("Failure Router retries only transient provider failures", () => {
+  const throttled = routeFailure({
+    error: { code: "MODEL_PROVIDER_REJECTED", message: "rate limited", details: { status: 429 } },
+    strategy: { query: "palladium" },
+    previousAttributions: [],
+    recoveryAttemptCount: 0,
+    maxRecoveryAttempts: 2
+  });
+  const incompatible = routeFailure({
+    error: { code: "MODEL_PROVIDER_REJECTED", message: "bad request", details: { status: 400 } },
+    strategy: { query: "palladium" },
+    previousAttributions: [],
+    recoveryAttemptCount: 0,
+    maxRecoveryAttempts: 2
+  });
+  assert.equal(throttled.recommendedRoute, "retry-provider");
+  assert.equal(throttled.recoverable, true);
+  assert.equal(incompatible.recommendedRoute, "escalate");
+  assert.equal(incompatible.recoverable, false);
+});

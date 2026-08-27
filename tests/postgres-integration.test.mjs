@@ -1243,6 +1243,62 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     database.query("UPDATE agent_recovery_attempts SET status = 'completed' WHERE id = $1", [acceptedRecoveryRoute.body.recoveryAttempts[0].id]),
     /append-only/
   );
+  const providerRecoveryStepId = "STEP-PROVIDER-RECOVERY-INTEGRATION";
+  const providerRecoveryStarted = await recoveryStore.startDeterministicExecution(
+    agentRunId,
+    acceptedRecoveryRoute.body.run.stateVersion,
+    {
+      stepId: providerRecoveryStepId,
+      workerRole: "retrieval-worker",
+      objective: "Exercise bounded Provider backoff recovery.",
+      inputRefs: [`${researchBriefApprovedRoute.body.brief.id}:v2`],
+      allowedTools: ["search-literature-v1", "get-source-span-v1"],
+      allowedSources: ["program-library"],
+      informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff,
+      budget: { maxToolCalls: 4, maxTokens: 12000, maxDurationSeconds: 180 },
+      outputSchema: "retrieval-return-v1",
+      sideEffectLevel: "draft-only",
+      toolId: "search-literature-v1",
+      idempotencyKey: "integration-provider-recovery-step"
+    }
+  );
+  const providerError = new Error("Model Provider rejected the request: rate limited");
+  providerError.code = "MODEL_PROVIDER_REJECTED";
+  providerError.details = { status: 429, modelExecutionStarted: true };
+  const providerFailureRouting = routeFailure({
+    error: providerError,
+    expected: "Provider returns one structured response",
+    strategy: { query: "palladium ligand yield", sourceTextCharacters: 250, maxOutputTokens: 300, recoveryAction: "reduce-context" },
+    previousAttributions: acceptedRecoveryRoute.body.failureAttributions,
+    recoveryAttemptCount: acceptedRecoveryRoute.body.recoveryAttempts.length,
+    maxRecoveryAttempts: 2
+  });
+  const providerBlockedRun = await recoveryStore.failDeterministicExecution(
+    agentRunId,
+    providerRecoveryStarted.stateVersion,
+    providerRecoveryStepId,
+    providerError,
+    { modelExecutionStarted: true, failureRouting: providerFailureRouting }
+  );
+  assert.equal(providerBlockedRun.run.status, "blocked");
+  assert.equal(providerBlockedRun.failureAttributions.at(-1).recommendedRoute, "retry-provider");
+  const providerRecoveryRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/agent-runs/${agentRunId}/recovery`,
+    {
+      attributionId: providerBlockedRun.failureAttributions.at(-1).id,
+      expectedStateVersion: providerBlockedRun.run.stateVersion,
+      action: "retry-provider",
+      changeSummary: "Wait for a bounded Provider backoff before retrying.",
+      backoffSeconds: 1,
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(providerRecoveryRoute.statusCode, 200);
+  assert.equal(providerRecoveryRoute.body.run.status, "planned");
+  assert.equal(providerRecoveryRoute.body.recoveryAttempts.length, 2);
+  assert.equal(providerRecoveryRoute.body.recoveryAttempts[1].backoffSeconds, 1);
   const capabilityService = agentSecurityRepository.createPersistedCapabilityTokenService({
     clock: () => new Date("2026-08-27T00:00:00.000Z")
   });
@@ -2335,6 +2391,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       agentFailureAttributionCount: agentRun.failureAttributions.length,
       agentRecoveryAttemptCount: agentRun.recoveryAttempts.length,
       agentRecoveryAction: agentRun.recoveryAttempts[0]?.action,
+      agentLatestRecoveryAction: agentRun.recoveryAttempts.at(-1)?.action,
       agentSandboxStatus: agentSecurity.sandboxes[0]?.status,
       agentTokenStatus: agentSecurity.tokens[0]?.status,
       agentSecurityEventCount: agentSecurity.events.length,
@@ -2431,15 +2488,16 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.researchBriefStatus, "approved");
   assert.equal(persisted.researchBriefVersionCount, 2);
   assert.equal(persisted.agentRunStatus, "cancelled");
-  assert.equal(persisted.agentRunStepCount, 2);
+  assert.equal(persisted.agentRunStepCount, 3);
   assert.equal(persisted.agentRunArtifactStatus, "approved");
   assert.deepEqual(
     persisted.agentRunTransitionStates,
-    ["created", "planned", "waiting-for-researcher", "planned", "queued", "leased", "running", "waiting-for-tool", "blocked", "planned", "cancelled"]
+    ["created", "planned", "waiting-for-researcher", "planned", "queued", "leased", "running", "waiting-for-tool", "blocked", "planned", "queued", "leased", "running", "waiting-for-tool", "blocked", "planned", "cancelled"]
   );
-  assert.equal(persisted.agentFailureAttributionCount, 1);
-  assert.equal(persisted.agentRecoveryAttemptCount, 1);
+  assert.equal(persisted.agentFailureAttributionCount, 2);
+  assert.equal(persisted.agentRecoveryAttemptCount, 2);
   assert.equal(persisted.agentRecoveryAction, "reduce-context");
+  assert.equal(persisted.agentLatestRecoveryAction, "retry-provider");
   for (const type of [
     "project-created",
     "evidence-added",
