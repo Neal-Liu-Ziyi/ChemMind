@@ -454,6 +454,43 @@ export interface AgentModelCall {
   createdAt: string;
 }
 
+export interface AgentFailureAttribution {
+  id: string;
+  sequence: number;
+  runId: string;
+  stepId: string | null;
+  observed: string;
+  expected: string;
+  failureType: string;
+  evidenceEventIds: string[];
+  alternativeExplanations: string[];
+  confidence: number;
+  nextDiagnosticAction: string;
+  recommendedRoute: "reduce-context" | "revise-query" | "retry-provider" | "escalate" | "stop-unsafe" | "fail";
+  recoverable: boolean;
+  reasonCodes: string[];
+  strategy: Record<string, unknown>;
+  noProgress: boolean;
+  recoveryAttemptCount: number;
+  maxRecoveryAttempts: number;
+  createdAt: string;
+}
+
+export interface AgentRecoveryAttempt {
+  id: string;
+  sequence: number;
+  runId: string;
+  failureAttributionId: string;
+  attemptNumber: number;
+  action: "reduce-context" | "revise-query" | "retry-provider";
+  changeSummary: string;
+  revisedQuery: string | null;
+  contextProfile: { sourceTextCharacters: number; maxOutputTokens: number } | null;
+  backoffSeconds: number;
+  status: string;
+  createdAt: string;
+}
+
 export interface RetrievalEvaluationCase {
   caseId: string;
   version: number;
@@ -533,6 +570,8 @@ export interface AgentRunDetail {
   contextManifests: AgentContextManifest[];
   verificationReports: AgentVerificationReport[];
   modelCalls: AgentModelCall[];
+  failureAttributions: AgentFailureAttribution[];
+  recoveryAttempts: AgentRecoveryAttempt[];
 }
 
 export interface AgentRunPayload {
@@ -576,6 +615,17 @@ export interface AgentLiteratureRetrievalPayload {
   query: string;
   maxResults: number;
   modelAssist?: boolean;
+}
+
+export interface AgentRecoveryPayload {
+  attributionId: string;
+  expectedStateVersion: number;
+  action: "reduce-context" | "revise-query" | "retry-provider";
+  changeSummary: string;
+  revisedQuery?: string | null;
+  contextProfile?: { sourceTextCharacters: number; maxOutputTokens: number } | null;
+  backoffSeconds?: number;
+  researcherConfirmed: true;
 }
 
 export interface AgentSecurityStatus {

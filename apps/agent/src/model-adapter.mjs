@@ -85,15 +85,6 @@ export class OpenAICompatibleResponsesAdapter {
     if (boundedTotalTokens != null && (!Number.isInteger(boundedTotalTokens) || boundedTotalTokens < boundedOutputTokens)) {
       throw new ModelAdapterError("Model total token budget is invalid", "MODEL_TOTAL_BUDGET_INVALID");
     }
-    const estimatedInputTokens = estimateModelInputTokens({ context, outputSchema, tools, providerInputOverheadTokens: this.inputTokenOverhead });
-    if (boundedTotalTokens != null && estimatedInputTokens + boundedOutputTokens > boundedTotalTokens) {
-      throw new ModelAdapterError("Compiled model context exceeds the Run token budget", "MODEL_CONTEXT_BUDGET_EXCEEDED", {
-        estimatedInputTokens,
-        maxOutputTokens: boundedOutputTokens,
-        maxTotalTokens: boundedTotalTokens,
-        modelExecutionStarted: false
-      });
-    }
     const requestBody = {
       model: this.model,
       store: false,
@@ -107,6 +98,25 @@ export class OpenAICompatibleResponsesAdapter {
       metadata: Object.fromEntries(Object.entries(metadata).slice(0, 16).map(([key, value]) => [String(key).slice(0, 64), String(value).slice(0, 512)]))
     };
     const requestHash = `sha256:${sha256(requestBody)}`;
+    const estimatedInputTokens = estimateModelInputTokens({ context, outputSchema, tools, providerInputOverheadTokens: this.inputTokenOverhead });
+    if (boundedTotalTokens != null && estimatedInputTokens + boundedOutputTokens > boundedTotalTokens) {
+      throw new ModelAdapterError("Compiled model context exceeds the Run token budget", "MODEL_CONTEXT_BUDGET_EXCEEDED", {
+        estimatedInputTokens,
+        maxOutputTokens: boundedOutputTokens,
+        maxTotalTokens: boundedTotalTokens,
+        requestHash,
+        modelExecutionStarted: false,
+        modelCallMetadata: {
+          provider: "openai-compatible",
+          protocol: "responses",
+          model: this.model,
+          requestHash,
+          responseHash: null,
+          usage: null,
+          toolCalls: []
+        }
+      });
+    }
     if (typeof this.egressAuthorizer === "function") {
       try {
         await this.egressAuthorizer({

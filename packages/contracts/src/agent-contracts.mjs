@@ -296,6 +296,38 @@ export function validateRetrievalEvaluationCaseInput(input = {}) {
   };
 }
 
+export function validateRecoveryDecisionInput(input = {}) {
+  if (input.researcherConfirmed !== true) {
+    throw new AgentContractValidationError(
+      "researcherConfirmed is required to accept a Recovery Decision",
+      "researcherConfirmed"
+    );
+  }
+  const action = choice(input.action, "action", ["reduce-context", "revise-query", "retry-provider"]);
+  const revisedQuery = text(input.revisedQuery, "revisedQuery", { required: false, max: 200 }) || null;
+  const contextProfile = action === "reduce-context"
+    ? {
+        sourceTextCharacters: integer(input.contextProfile?.sourceTextCharacters ?? 250, "contextProfile.sourceTextCharacters", { min: 100, max: 900 }),
+        maxOutputTokens: integer(input.contextProfile?.maxOutputTokens ?? 300, "contextProfile.maxOutputTokens", { min: 100, max: 800 })
+      }
+    : null;
+  if (action === "revise-query" && (!revisedQuery || revisedQuery.length < 2)) {
+    throw new AgentContractValidationError("revisedQuery is required for query revision", "revisedQuery");
+  }
+  return {
+    attributionId: text(input.attributionId, "attributionId", { max: 200 }),
+    expectedStateVersion: integer(input.expectedStateVersion, "expectedStateVersion", { min: 1, max: 1_000_000 }),
+    action,
+    changeSummary: text(input.changeSummary, "changeSummary", { max: 2000 }),
+    revisedQuery,
+    contextProfile,
+    backoffSeconds: action === "retry-provider"
+      ? integer(input.backoffSeconds ?? 5, "backoffSeconds", { min: 1, max: 300 })
+      : 0,
+    researcherConfirmed: true
+  };
+}
+
 export function validateResearchDraftPromotionInput(input = {}) {
   if (input.researcherConfirmed !== true) {
     throw new AgentContractValidationError(

@@ -2,6 +2,7 @@ import { HarnessRuntime } from "@auto-r/agent";
 import {
   validateAgentRunInput,
   validateApprovalDecisionInput,
+  validateRecoveryDecisionInput,
   validateResearchDraftPromotionInput,
   validateRunCancellationInput
 } from "@auto-r/contracts/agent";
@@ -46,6 +47,10 @@ export async function executeAgentRun(runId) {
 
 export async function retrieveAgentRunLiterature(runId, payload) {
   return retrieveLiteratureForAgentRun(runId, payload);
+}
+
+export async function acceptAgentRunRecovery(runId, payload) {
+  return harness.sessionStore.acceptRecovery(runId, validateRecoveryDecisionInput(payload));
 }
 
 export async function createAgentEvidenceDraft(runId) {

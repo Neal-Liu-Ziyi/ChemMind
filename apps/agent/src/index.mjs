@@ -10,6 +10,7 @@ export { compileContextManifest } from "./context-compiler.mjs";
 export { verifyApprovedBriefFinding, verifyLiteratureRetrieval, verifyModelLiteratureFinding } from "./verifier.mjs";
 export { createLiteratureRetrievalTask } from "./retrieval-worker.mjs";
 export { evaluateRetrievalComparison, RETRIEVAL_EVALUATOR_VERSION } from "./retrieval-evaluator.mjs";
+export { FAILURE_TYPES, RECOVERY_ROUTES, routeFailure } from "./failure-router.mjs";
 export { extractStructuredChemistry } from "./chemistry-extractor.mjs";
 export { verifyStructuredExtractionCitations } from "./citation-verifier.mjs";
 export { buildResearchDrafts, verifyResearchDrafts } from "./research-draft-builder.mjs";

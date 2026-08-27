@@ -2409,6 +2409,8 @@ F_UNKNOWN       证据不足，无法可靠归因
 
 只有 Attribution 产生后，Harness 才允许 `retry`、`fallback`、`rollback`、`replan`、`escalate` 或 `fail`。输入、策略或环境没有变化时，阻止相同重试。
 
+**当前实现切片：** Retrieval Worker 已接入 deterministic Failure Router。Router 将 Context preflight、Provider postflight budget、Source 缺失、Verifier、Provider transient、Tool、permission/secret、auth、Sandbox 和 model-output 错误映射到统一 taxonomy，并生成 failure/strategy fingerprint、confidence、diagnostic action、recommended route 和 recovery budget。Attribution 与 Recovery Attempt 都是 append-only；recoverable failure 使用 `waiting-for-tool → blocked`，只有研究人员确认且匹配最新 Attribution 的 `reduce-context`、`revise-query` 或 `retry-provider` 才允许 `blocked → planned`。Context recovery 必须缩短 excerpt 或 output budget，query recovery 必须改变 query，provider retry 必须保留 bounded backoff；每个恢复 attempt 使用新的 Agent/Sandbox identity。相同 failure+strategy、预算耗尽、unsafe 或实际 token overspend 会升级或终止，不能原样循环。当前已真实验证 `reduce-context` 路径；query revision、provider backoff scheduler 和通用 Candidate recovery 仍待实现。
+
 ### 15.3 Manage–Execute–Audit
 
 ```text

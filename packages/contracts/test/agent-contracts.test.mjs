@@ -9,6 +9,7 @@ import {
   validateLiteratureRetrievalInput,
   validateRetrievalEvaluationCaseInput,
   validateResearchDraftPromotionInput,
+  validateRecoveryDecisionInput,
   validateRunCancellationInput,
   validateTaskEnvelope
 } from "../src/agent-contracts.mjs";
@@ -111,6 +112,18 @@ test("approval and cancellation decisions require explicit researcher confirmati
   }).maxTotalTokens, 12000);
   assert.throws(
     () => validateRetrievalEvaluationCaseInput({ expectedSourceSpanIds: [], requiredTerms: [] }),
+    AgentContractValidationError
+  );
+  assert.deepEqual(validateRecoveryDecisionInput({
+    attributionId: "FAT-001",
+    expectedStateVersion: 5,
+    action: "reduce-context",
+    changeSummary: "Use shorter Source Span excerpts.",
+    contextProfile: { sourceTextCharacters: 250, maxOutputTokens: 300 },
+    researcherConfirmed: true
+  }).contextProfile, { sourceTextCharacters: 250, maxOutputTokens: 300 });
+  assert.throws(
+    () => validateRecoveryDecisionInput({ action: "revise-query", researcherConfirmed: true }),
     AgentContractValidationError
   );
   assert.equal(validateResearchDraftPromotionInput({

@@ -11,6 +11,8 @@ import {
   createLiteratureRetrievalTask,
   verifyStructuredExtractionCitations,
   extractStructuredChemistry,
+  getWorkflowProtocol,
+  routeFailure,
   verifyLiteratureRetrieval,
   verifyModelLiteratureFinding,
   verifyApprovedBriefFinding
@@ -387,6 +389,19 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}) {
     );
   }
   const brief = await getApprovedBriefForRun(runId);
+  const recoveryStrategy = current.run.proposedState?.recoveryStrategy || null;
+  if (recoveryStrategy?.action === "revise-query" && payload.query !== recoveryStrategy.revisedQuery) {
+    throw new ResourceSecurityError("Retrieval query must match the accepted Recovery Decision", "RECOVERY_QUERY_MISMATCH");
+  }
+  if (recoveryStrategy?.action === "retry-provider") {
+    const latestRecovery = current.recoveryAttempts.at(-1);
+    const elapsedSeconds = latestRecovery ? (Date.now() - new Date(latestRecovery.createdAt).getTime()) / 1000 : 0;
+    if (elapsedSeconds < Number(recoveryStrategy.backoffSeconds || 0)) {
+      throw new ResourceSecurityError("Provider recovery backoff has not elapsed", "RECOVERY_BACKOFF_PENDING", {
+        remainingSeconds: Math.ceil(Number(recoveryStrategy.backoffSeconds) - elapsedSeconds)
+      });
+    }
+  }
   const requestedTask = createLiteratureRetrievalTask({ runId, ...payload });
   const effectiveMaxToolCalls = Math.min(current.run.budget.maxToolCalls, requestedTask.budget.maxToolCalls);
   const sourceSpanBudget = Math.max(0, effectiveMaxToolCalls - 1);
@@ -437,7 +452,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}) {
     if (!registeredSearchTool || !registeredSourceTool) {
       throw new ResourceSecurityError("Literature Tools are not registered", "TOOL_NOT_REGISTERED");
     }
-    const agentId = "retrieval-worker-001";
+    const agentId = `retrieval-worker-${String(current.recoveryAttempts.length + 1).padStart(3, "0")}`;
     contextManifest = await persistContextManifest(compileContextManifest({
       run: { ...current.run, status: started.status, stateVersion: started.stateVersion },
       brief: {
@@ -598,11 +613,18 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}) {
       }
       const sourceSpanIds = sourceSpans.map((sourceSpan) => `${sourceSpan.documentId}:p${sourceSpan.pageNumber}`);
       const maxTotalTokens = Math.min(current.run.budget.maxTokens, 12_000);
-      const maxOutputTokens = Math.min(800, Math.max(300, Math.floor(maxTotalTokens * 0.15)));
+      const defaultMaxOutputTokens = Math.min(800, Math.max(300, Math.floor(maxTotalTokens * 0.15)));
+      const maxOutputTokens = recoveryStrategy?.contextProfile?.maxOutputTokens
+        ? Math.min(defaultMaxOutputTokens, Number(recoveryStrategy.contextProfile.maxOutputTokens))
+        : defaultMaxOutputTokens;
+      const sourceTextCharacters = recoveryStrategy?.contextProfile?.sourceTextCharacters
+        ? Math.min(900, Number(recoveryStrategy.contextProfile.sourceTextCharacters))
+        : 900;
       const additionalContext = buildModelLiteratureContext({
         query: requestedTask.query,
         results: searchInvocation.output.results,
-        sourceSpans
+        sourceSpans,
+        sourceTextCharacters
       });
       modelContextManifest = await persistContextManifest(compileContextManifest({
         run: { ...current.run, status: started.status, stateVersion: started.stateVersion },
@@ -724,10 +746,26 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}) {
   } catch (error) {
     await destroyResources(sandbox, issuedTokens);
     try {
+      const workflow = getWorkflowProtocol(current.run.workflowProtocolId, current.run.workflowProtocolVersion);
+      const failureRouting = routeFailure({
+        error,
+        expected: "A Source Span-grounded literature Finding passes Verifier and remains researcher-gated",
+        strategy: {
+          query: requestedTask.query,
+          modelAssist,
+          sourceTextCharacters: recoveryStrategy?.contextProfile?.sourceTextCharacters || 900,
+          maxOutputTokens: recoveryStrategy?.contextProfile?.maxOutputTokens || Math.min(800, Math.max(300, Math.floor(Math.min(current.run.budget.maxTokens, 12_000) * 0.15))),
+          recoveryAction: recoveryStrategy?.action || null
+        },
+        previousAttributions: current.failureAttributions,
+        recoveryAttemptCount: current.recoveryAttempts.length,
+        maxRecoveryAttempts: workflow?.retryRevisionBudget?.maxRetriesPerStep ?? 0
+      });
       return await sessionStore.failDeterministicExecution(runId, started.stateVersion, stepId, error, {
         modelExecutionStarted: Boolean(modelResult) || error.details?.modelExecutionStarted === true,
         contextManifestId: modelContextManifest?.id || contextManifest?.id || null,
-        modelCallId: modelResult?.ledger?.id || error.details?.modelCallId || null
+        modelCallId: modelResult?.ledger?.id || error.details?.modelCallId || null,
+        failureRouting
       });
     } catch {
       throw error;

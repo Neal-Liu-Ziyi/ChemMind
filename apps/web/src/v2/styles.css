@@ -1675,6 +1675,43 @@ a {
   line-height: 1.55;
 }
 
+.recovery-panel {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  background: #f7f9f8;
+  border-top: 2px solid var(--warning);
+}
+
+.recovery-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.recovery-heading > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.recovery-heading > span,
+.recovery-panel > p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.recovery-form {
+  display: grid;
+  gap: 10px;
+}
+
+.recovery-form > .button {
+  justify-self: end;
+}
+
 .run-controls {
   display: flex;
   justify-content: flex-end;

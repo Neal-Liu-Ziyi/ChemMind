@@ -8,6 +8,7 @@ import type {
   AgentDraftPromotionResponse,
   AgentLiteratureRetrievalPayload,
   AgentModelAdapterStatus,
+  AgentRecoveryPayload,
   AgentRunSecurityStatus,
   AgentSecurityStatus,
   ConnectionsResponse,
@@ -140,6 +141,10 @@ export const api = {
   ),
   retrieveAgentRunLiterature: (runId: string, payload: AgentLiteratureRetrievalPayload) => request<AgentRunDetail>(
     `/api/agent-runs/${encodeURIComponent(runId)}/retrieve`,
+    { method: "POST", body: JSON.stringify(payload) }
+  ),
+  recoverAgentRun: (runId: string, payload: AgentRecoveryPayload) => request<AgentRunDetail>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/recovery`,
     { method: "POST", body: JSON.stringify(payload) }
   ),
   createAgentEvidenceDraft: (runId: string) => request<AgentRunDetail>(

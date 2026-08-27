@@ -104,7 +104,9 @@ test("Responses Adapter enforces total token budgets before and after the provid
     outputSchema,
     maxOutputTokens: 400,
     maxTotalTokens: 1000
-  }), (error) => error.code === "MODEL_CONTEXT_BUDGET_EXCEEDED");
+  }), (error) => error.code === "MODEL_CONTEXT_BUDGET_EXCEEDED"
+    && error.details.modelCallMetadata.model === "gpt-5.6-terra"
+    && /^sha256:/.test(error.details.modelCallMetadata.requestHash));
   assert.equal(fetchCalls, 0);
 
   const providerOverhead = new OpenAICompatibleResponsesAdapter({

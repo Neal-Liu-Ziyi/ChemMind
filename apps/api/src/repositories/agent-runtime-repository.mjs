@@ -232,6 +232,51 @@ function mapModelCall(row) {
   };
 }
 
+function mapFailureAttribution(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    runId: row.run_id,
+    stepId: row.step_id,
+    observed: row.observed,
+    expected: row.expected,
+    failureType: row.failure_type,
+    evidenceEventIds: row.evidence_event_ids,
+    alternativeExplanations: row.alternative_explanations,
+    confidence: Number(row.confidence),
+    nextDiagnosticAction: row.next_diagnostic_action,
+    recommendedRoute: row.recommended_route,
+    recoverable: row.recoverable,
+    reasonCodes: row.reason_codes,
+    failureFingerprint: row.failure_fingerprint,
+    strategyFingerprint: row.strategy_fingerprint,
+    strategy: row.strategy,
+    noProgress: row.no_progress,
+    recoveryAttemptCount: Number(row.recovery_attempt_count),
+    maxRecoveryAttempts: Number(row.max_recovery_attempts),
+    createdBy: row.created_by,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapRecoveryAttempt(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    runId: row.run_id,
+    failureAttributionId: row.failure_attribution_id,
+    attemptNumber: Number(row.attempt_number),
+    action: row.action,
+    changeSummary: row.change_summary,
+    revisedQuery: row.revised_query,
+    contextProfile: row.context_profile,
+    backoffSeconds: Number(row.backoff_seconds),
+    status: row.status,
+    createdBy: row.created_by,
+    createdAt: iso(row.created_at)
+  };
+}
+
 async function insertSessionEvent(client, { runId, stepId = null, eventType, actorType, payload }) {
   await client.query(
     `INSERT INTO agent_session_events (
@@ -543,7 +588,7 @@ export async function listAgentRuns(projectId) {
 }
 
 export async function getAgentRun(runId) {
-  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult] = await Promise.all([
+  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult] = await Promise.all([
     query(
       `SELECT run.*, project.name AS project_name, program.name AS program_name,
         version.title AS research_brief_title, version.research_mode,
@@ -589,7 +634,9 @@ export async function getAgentRun(runId) {
     ),
     query("SELECT * FROM agent_context_manifests WHERE run_id = $1 ORDER BY created_at, id", [runId]),
     query("SELECT * FROM agent_verification_reports WHERE run_id = $1 ORDER BY sequence", [runId]),
-    query("SELECT * FROM agent_model_calls WHERE run_id = $1 ORDER BY sequence", [runId])
+    query("SELECT * FROM agent_model_calls WHERE run_id = $1 ORDER BY sequence", [runId]),
+    query("SELECT * FROM agent_failure_attributions WHERE run_id = $1 ORDER BY sequence", [runId]),
+    query("SELECT * FROM agent_recovery_attempts WHERE run_id = $1 ORDER BY sequence", [runId])
   ]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   return {
@@ -621,7 +668,9 @@ export async function getAgentRun(runId) {
     })),
     contextManifests: manifestResult.rows.map(mapContextManifest),
     verificationReports: verificationResult.rows.map(mapVerificationReport),
-    modelCalls: modelCallResult.rows.map(mapModelCall)
+    modelCalls: modelCallResult.rows.map(mapModelCall),
+    failureAttributions: failureResult.rows.map(mapFailureAttribution),
+    recoveryAttempts: recoveryResult.rows.map(mapRecoveryAttempt)
   };
 }
 
@@ -1116,7 +1165,7 @@ export class PostgresAgentSessionStore {
         [
           runId,
           JSON.stringify({ findingArtifactId: result.artifactId, pendingApprovalRequestId: result.approvalRequestId, toolInvocationId: result.toolInvocationId, contextManifestId: result.contextManifestId, verificationReportId }),
-          JSON.stringify({ toolResultVerified: true, verifierPassed: true, modelExecutionStarted, verificationReportId, scientificRecordWritten: false })
+          JSON.stringify({ toolResultVerified: true, verifierPassed: true, modelExecutionStarted, verificationReportId, recoveryPending: false, executionBlocked: false, scientificRecordWritten: false })
         ]
       );
       await insertSessionEvent(client, {
@@ -1162,7 +1211,6 @@ export class PostgresAgentSessionStore {
       const run = await getRawRun(client, runId, true);
       assertExpectedRun(run, expectedStateVersion, "waiting-for-tool");
       const protocol = getWorkflowProtocol(run.workflowProtocolId, run.workflowProtocolVersion);
-      assertWorkflowTransition(protocol, "waiting-for-tool", "failed");
       const rawDetails = error.details && typeof error.details === "object" ? error.details : {};
       const serializedDetails = JSON.stringify(rawDetails);
       const details = serializedDetails.length <= 20_000
@@ -1170,6 +1218,46 @@ export class PostgresAgentSessionStore {
         : { truncated: true, preview: serializedDetails.slice(0, 20_000) };
       const modelExecutionStarted = failureContext.modelExecutionStarted === true || details.modelExecutionStarted === true;
       const failure = { code: error.code || "EXECUTION_FAILED", message: error.message, details };
+      const routing = failureContext.failureRouting || {
+        failureType: "F_UNKNOWN",
+        observed: error.message,
+        expected: "The bounded Step completes or returns an explicit verified limitation",
+        evidenceEventIds: [],
+        alternativeExplanations: [],
+        confidence: 0.4,
+        nextDiagnosticAction: "Collect additional read-only evidence before choosing recovery",
+        recommendedRoute: "fail",
+        recoverable: false,
+        reasonCodes: [error.code || "EXECUTION_FAILED"],
+        failureFingerprint: "sha256:unknown",
+        strategyFingerprint: "sha256:unknown",
+        strategy: {},
+        noProgress: false,
+        recoveryAttemptCount: 0,
+        maxRecoveryAttempts: 0,
+        terminalStatus: "failed"
+      };
+      const targetStatus = routing.terminalStatus;
+      assertWorkflowTransition(protocol, "waiting-for-tool", targetStatus);
+      const attributionId = makeId("FAT");
+      await client.query(
+        `INSERT INTO agent_failure_attributions (
+          id, run_id, step_id, observed, expected, failure_type,
+          evidence_event_ids, alternative_explanations, confidence,
+          next_diagnostic_action, recommended_route, recoverable, reason_codes,
+          failure_fingerprint, strategy_fingerprint, strategy, no_progress,
+          recovery_attempt_count, max_recovery_attempts
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, $10,
+          $11, $12, $13::jsonb, $14, $15, $16::jsonb, $17, $18, $19)`,
+        [
+          attributionId, runId, stepId, routing.observed, routing.expected, routing.failureType,
+          JSON.stringify(routing.evidenceEventIds || []), JSON.stringify(routing.alternativeExplanations || []),
+          routing.confidence, routing.nextDiagnosticAction, routing.recommendedRoute, routing.recoverable,
+          JSON.stringify(routing.reasonCodes || []), routing.failureFingerprint, routing.strategyFingerprint,
+          JSON.stringify(routing.strategy || {}), routing.noProgress === true,
+          routing.recoveryAttemptCount, routing.maxRecoveryAttempts
+        ]
+      );
       await client.query(
         `UPDATE agent_steps
          SET status = 'failed', error = $2::jsonb,
@@ -1181,29 +1269,123 @@ export class PostgresAgentSessionStore {
           modelCallId: failureContext.modelCallId || details.modelCallId || null
         })]
       );
-      await insertTransition(client, runId, { fromState: "waiting-for-tool", toState: "failed", reason: "deterministic-execution-failed" }, `${run.workflowProtocolId}@${run.workflowProtocolVersion}`);
+      await insertTransition(client, runId, { fromState: "waiting-for-tool", toState: targetStatus, reason: `failure-attributed-${routing.recommendedRoute}` }, `${run.workflowProtocolId}@${run.workflowProtocolVersion}`);
+      const terminal = ["failed", "unsafe-invalid"].includes(targetStatus);
       await client.query(
         `UPDATE agent_runs
-         SET status = 'failed', outcome = 'failed',
-             verified_state = verified_state || $2::jsonb,
-             state_version = state_version + 1, updated_at = NOW(), completed_at = NOW()
+         SET status = $2, outcome = $3,
+             proposed_state = proposed_state || $4::jsonb,
+             verified_state = verified_state || $5::jsonb,
+             state_version = state_version + 1, updated_at = NOW(),
+             completed_at = CASE WHEN $6 THEN NOW() ELSE NULL END
          WHERE id = $1`,
-        [runId, JSON.stringify({
-          executionFailed: true,
+        [runId, targetStatus, targetStatus === "unsafe-invalid" ? "unsafe_invalid" : terminal ? "failed" : null,
+          JSON.stringify({ latestFailureAttributionId: attributionId, recommendedRecoveryRoute: routing.recommendedRoute }),
+          JSON.stringify({
+          executionFailed: terminal,
+          executionBlocked: targetStatus === "blocked",
           executionError: error.message,
           executionErrorCode: error.code || "EXECUTION_FAILED",
           executionErrorDetails: details,
+          failureAttributed: true,
+          latestFailureAttributionId: attributionId,
           modelExecutionStarted,
           contextManifestId: failureContext.contextManifestId || details.contextManifestId || null,
           modelCallId: failureContext.modelCallId || details.modelCallId || null
-        })]
+        }), terminal]
       );
       await insertSessionEvent(client, {
         runId,
         stepId,
-        eventType: "step-failed",
-        actorType: "harness",
-        payload: failure
+        eventType: "failure-attributed",
+        actorType: "auditor",
+        payload: { ...failure, attributionId, failureType: routing.failureType, recommendedRoute: routing.recommendedRoute, recoverable: routing.recoverable }
+      });
+    });
+    return getAgentRun(runId);
+  }
+
+  async acceptRecovery(runId, decision) {
+    await withTransaction(async (client) => {
+      const run = await getRawRun(client, runId, true);
+      assertExpectedRun(run, decision.expectedStateVersion, "blocked");
+      const protocol = getWorkflowProtocol(run.workflowProtocolId, run.workflowProtocolVersion);
+      assertWorkflowTransition(protocol, "blocked", "planned");
+      const attributionResult = await client.query(
+        "SELECT * FROM agent_failure_attributions WHERE id = $1 AND run_id = $2",
+        [decision.attributionId, runId]
+      );
+      if (!attributionResult.rowCount) throw new Error("Failure Attribution not found");
+      const latestResult = await client.query(
+        "SELECT id FROM agent_failure_attributions WHERE run_id = $1 ORDER BY sequence DESC LIMIT 1",
+        [runId]
+      );
+      if (latestResult.rows[0]?.id !== decision.attributionId) throw new Error("Recovery must target the latest Failure Attribution");
+      const attribution = attributionResult.rows[0];
+      if (!attribution.recoverable) throw new Error("Failure Attribution does not permit recovery");
+      if (attribution.recommended_route !== decision.action) throw new Error("Recovery action does not match the attributed route");
+      const attemptCountResult = await client.query(
+        "SELECT COUNT(*)::integer AS count FROM agent_recovery_attempts WHERE run_id = $1",
+        [runId]
+      );
+      const attemptNumber = Number(attemptCountResult.rows[0].count) + 1;
+      const maxAttempts = Number(protocol.retryRevisionBudget.maxRetriesPerStep);
+      if (attemptNumber > maxAttempts) throw new Error("Recovery budget is exhausted");
+      if (decision.action === "revise-query" && decision.revisedQuery === attribution.strategy?.query) {
+        throw new Error("Recovery query must differ from the failed strategy");
+      }
+      if (decision.action === "reduce-context") {
+        const previousCharacters = Number(attribution.strategy?.sourceTextCharacters || 900);
+        const previousOutputTokens = Number(attribution.strategy?.maxOutputTokens || 800);
+        if (decision.contextProfile.sourceTextCharacters >= previousCharacters
+            && decision.contextProfile.maxOutputTokens >= previousOutputTokens) {
+          throw new Error("Recovery Context profile must reduce text or output tokens");
+        }
+      }
+      const recoveryId = makeId("RCV");
+      await client.query(
+        `INSERT INTO agent_recovery_attempts (
+          id, run_id, failure_attribution_id, attempt_number, action,
+          change_summary, revised_query, context_profile, backoff_seconds,
+          status, created_by
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, 'accepted', 'researcher')`,
+        [
+          recoveryId, runId, decision.attributionId, attemptNumber, decision.action,
+          decision.changeSummary, decision.revisedQuery,
+          decision.contextProfile ? JSON.stringify(decision.contextProfile) : null,
+          decision.backoffSeconds
+        ]
+      );
+      const recoveryStrategy = {
+        action: decision.action,
+        revisedQuery: decision.revisedQuery,
+        contextProfile: decision.contextProfile,
+        backoffSeconds: decision.backoffSeconds,
+        changeSummary: decision.changeSummary,
+        failureAttributionId: decision.attributionId,
+        attemptNumber
+      };
+      await client.query(
+        `UPDATE agent_runs
+         SET status = 'planned', outcome = NULL, completed_at = NULL,
+             proposed_state = proposed_state || $2::jsonb,
+             verified_state = verified_state || $3::jsonb,
+             state_version = state_version + 1, updated_at = NOW()
+         WHERE id = $1`,
+        [runId, JSON.stringify({ recoveryStrategy }), JSON.stringify({
+          recoveryAccepted: true,
+          recoveryPending: true,
+          executionBlocked: false,
+          latestRecoveryAttemptId: recoveryId,
+          recoveryAttemptCount: attemptNumber
+        })]
+      );
+      await insertTransition(client, runId, { fromState: "blocked", toState: "planned", reason: `researcher-accepted-${decision.action}` }, `${run.workflowProtocolId}@${run.workflowProtocolVersion}`, "researcher");
+      await insertSessionEvent(client, {
+        runId,
+        eventType: "recovery-accepted",
+        actorType: "researcher",
+        payload: { recoveryId, attributionId: decision.attributionId, action: decision.action, attemptNumber, changeSummary: decision.changeSummary }
       });
     });
     return getAgentRun(runId);

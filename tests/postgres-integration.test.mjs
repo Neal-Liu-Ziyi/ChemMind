@@ -5,6 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
 import pg from "pg";
+import { routeFailure } from "../apps/agent/src/index.mjs";
 
 const { Pool } = pg;
 const run = promisify(execFile);
@@ -1161,6 +1162,87 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     database.query("UPDATE retrieval_evaluation_runs SET status = 'failed' WHERE id = $1", [evaluationRun.id]),
     /append-only/
   );
+  const recoveryStore = new agentRepository.PostgresAgentSessionStore();
+  const recoveryStepId = "STEP-RECOVERY-INTEGRATION";
+  const recoveryStarted = await recoveryStore.startDeterministicExecution(
+    agentRunId,
+    agentApprovalRoute.body.run.stateVersion,
+    {
+      stepId: recoveryStepId,
+      workerRole: "retrieval-worker",
+      objective: "Exercise attribution-before-recovery in the integration database.",
+      inputRefs: [`${researchBriefApprovedRoute.body.brief.id}:v2`],
+      allowedTools: ["search-literature-v1", "get-source-span-v1"],
+      allowedSources: ["program-library"],
+      informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff,
+      budget: { maxToolCalls: 4, maxTokens: 6000, maxDurationSeconds: 180 },
+      outputSchema: "retrieval-return-v1",
+      sideEffectLevel: "draft-only",
+      toolId: "search-literature-v1",
+      idempotencyKey: "integration-recovery-step"
+    }
+  );
+  const recoveryError = new Error("Compiled model context exceeds the Run token budget");
+  recoveryError.code = "MODEL_CONTEXT_BUDGET_EXCEEDED";
+  recoveryError.details = { estimatedInputTokens: 6500, maxTotalTokens: 6000, modelExecutionStarted: false };
+  const failureRouting = routeFailure({
+    error: recoveryError,
+    expected: "Model request stays within the Run token budget",
+    strategy: { query: "palladium ligand yield", sourceTextCharacters: 900, maxOutputTokens: 800 },
+    previousAttributions: [],
+    recoveryAttemptCount: 0,
+    maxRecoveryAttempts: 2
+  });
+  const blockedRecoveryRun = await recoveryStore.failDeterministicExecution(
+    agentRunId,
+    recoveryStarted.stateVersion,
+    recoveryStepId,
+    recoveryError,
+    { modelExecutionStarted: false, failureRouting }
+  );
+  assert.equal(blockedRecoveryRun.run.status, "blocked");
+  assert.equal(blockedRecoveryRun.failureAttributions.length, 1);
+  assert.equal(blockedRecoveryRun.failureAttributions[0].failureType, "F_CONTEXT");
+  assert.equal(blockedRecoveryRun.failureAttributions[0].recommendedRoute, "reduce-context");
+  const wrongRecoveryRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/agent-runs/${agentRunId}/recovery`,
+    {
+      attributionId: blockedRecoveryRun.failureAttributions[0].id,
+      expectedStateVersion: blockedRecoveryRun.run.stateVersion,
+      action: "revise-query",
+      changeSummary: "Wrong route must be rejected.",
+      revisedQuery: "different query",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(wrongRecoveryRoute.statusCode, 400);
+  const acceptedRecoveryRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/agent-runs/${agentRunId}/recovery`,
+    {
+      attributionId: blockedRecoveryRun.failureAttributions[0].id,
+      expectedStateVersion: blockedRecoveryRun.run.stateVersion,
+      action: "reduce-context",
+      changeSummary: "Reduce Source Span excerpts and output budget.",
+      contextProfile: { sourceTextCharacters: 250, maxOutputTokens: 300 },
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(acceptedRecoveryRoute.statusCode, 200);
+  assert.equal(acceptedRecoveryRoute.body.run.status, "planned");
+  assert.equal(acceptedRecoveryRoute.body.recoveryAttempts.length, 1);
+  assert.equal(acceptedRecoveryRoute.body.recoveryAttempts[0].action, "reduce-context");
+  await assert.rejects(
+    database.query("UPDATE agent_failure_attributions SET observed = 'changed' WHERE id = $1", [blockedRecoveryRun.failureAttributions[0].id]),
+    /append-only/
+  );
+  await assert.rejects(
+    database.query("UPDATE agent_recovery_attempts SET status = 'completed' WHERE id = $1", [acceptedRecoveryRoute.body.recoveryAttempts[0].id]),
+    /append-only/
+  );
   const capabilityService = agentSecurityRepository.createPersistedCapabilityTokenService({
     clock: () => new Date("2026-08-27T00:00:00.000Z")
   });
@@ -2250,6 +2332,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       agentRunStepCount: agentRun.steps.length,
       agentRunArtifactStatus: agentRun.artifacts[0]?.status,
       agentRunTransitionStates: agentRun.transitions.map((transition) => transition.toState),
+      agentFailureAttributionCount: agentRun.failureAttributions.length,
+      agentRecoveryAttemptCount: agentRun.recoveryAttempts.length,
+      agentRecoveryAction: agentRun.recoveryAttempts[0]?.action,
       agentSandboxStatus: agentSecurity.sandboxes[0]?.status,
       agentTokenStatus: agentSecurity.tokens[0]?.status,
       agentSecurityEventCount: agentSecurity.events.length,
@@ -2346,12 +2431,15 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.researchBriefStatus, "approved");
   assert.equal(persisted.researchBriefVersionCount, 2);
   assert.equal(persisted.agentRunStatus, "cancelled");
-  assert.equal(persisted.agentRunStepCount, 1);
+  assert.equal(persisted.agentRunStepCount, 2);
   assert.equal(persisted.agentRunArtifactStatus, "approved");
   assert.deepEqual(
     persisted.agentRunTransitionStates,
-    ["created", "planned", "waiting-for-researcher", "planned", "cancelled"]
+    ["created", "planned", "waiting-for-researcher", "planned", "queued", "leased", "running", "waiting-for-tool", "blocked", "planned", "cancelled"]
   );
+  assert.equal(persisted.agentFailureAttributionCount, 1);
+  assert.equal(persisted.agentRecoveryAttemptCount, 1);
+  assert.equal(persisted.agentRecoveryAction, "reduce-context");
   for (const type of [
     "project-created",
     "evidence-added",

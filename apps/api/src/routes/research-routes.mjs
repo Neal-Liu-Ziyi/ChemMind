@@ -58,6 +58,7 @@ import {
 import { ContractValidationError } from "../../../../packages/contracts/src/research-contracts.mjs";
 import { AgentContractValidationError } from "@auto-r/contracts/agent";
 import {
+  acceptAgentRunRecovery,
   cancelProjectAgentRun,
   createProjectAgentRun,
   createAgentEvidenceDraft,
@@ -231,6 +232,18 @@ export async function handleApiRequest(req, res, url) {
         200,
         await retrieveAgentRunLiterature(
           decodeURIComponent(agentRunRetrieveMatch[1]),
+          await readBody(req)
+        )
+      );
+    }
+
+    const agentRunRecoveryMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/recovery$/);
+    if (req.method === "POST" && agentRunRecoveryMatch) {
+      return json(
+        res,
+        200,
+        await acceptAgentRunRecovery(
+          decodeURIComponent(agentRunRecoveryMatch[1]),
           await readBody(req)
         )
       );
@@ -1119,7 +1132,8 @@ export async function handleApiRequest(req, res, url) {
           "Agent Run not found",
           "Approval Request not found",
           "Approved Research Brief version not found",
-          "Retrieval Evaluation Case not found"
+          "Retrieval Evaluation Case not found",
+          "Failure Attribution not found"
         ].includes(error.message)
         ? 404
         : error.message === "Request body is too large"

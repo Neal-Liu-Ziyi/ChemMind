@@ -11,6 +11,7 @@ import {
   ListChecks,
   Play,
   Plus,
+  RotateCcw,
   Search,
   ShieldCheck,
   TriangleAlert,
@@ -138,6 +139,12 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const [budget, setBudget] = useState({ maxTokens: 12000, maxToolCalls: 20, maxDurationSeconds: 900, maxSteps: 20 });
   const [retrievalQuery, setRetrievalQuery] = useState("");
   const [modelAssist, setModelAssist] = useState(false);
+  const [recoverySummary, setRecoverySummary] = useState("");
+  const [recoveryQuery, setRecoveryQuery] = useState("");
+  const [recoverySourceCharacters, setRecoverySourceCharacters] = useState(250);
+  const [recoveryOutputTokens, setRecoveryOutputTokens] = useState(300);
+  const [recoveryBackoffSeconds, setRecoveryBackoffSeconds] = useState(5);
+  const [recoveryConfirmed, setRecoveryConfirmed] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelConfirmed, setCancelConfirmed] = useState(false);
@@ -169,6 +176,17 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     enabled: Boolean(selectedRunId)
   });
   const detail = detailQuery.data;
+  const latestFailure = detail?.failureAttributions.at(-1);
+  useEffect(() => {
+    if (!latestFailure) return;
+    const failedQuery = String(latestFailure.strategy?.query || retrievalQuery);
+    setRecoveryQuery(failedQuery);
+    setRecoverySummary("");
+    setRecoverySourceCharacters(250);
+    setRecoveryOutputTokens(300);
+    setRecoveryBackoffSeconds(5);
+    setRecoveryConfirmed(false);
+  }, [latestFailure?.id]);
   const runSecurityQuery = useQuery({
     queryKey: ["agent-run-security", selectedRunId],
     queryFn: () => api.agentRunSecurity(selectedRunId),
@@ -230,13 +248,43 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     onSuccess: async (next) => {
       await refreshRun(next);
       await queryClient.invalidateQueries({ queryKey: ["agent-run-security", selectedRunId] });
-      setNotice(next.run.status === "failed"
+      setNotice(["failed", "blocked", "unsafe-invalid"].includes(next.run.status)
         ? runFailureMessage(next, "Literature retrieval failed.")
         : modelAssist
           ? "Model-assisted literature retrieval completed. Source Spans, model-call metadata and the Finding Draft are waiting for researcher review."
           : "Literature retrieval completed. Source Spans and the Finding Draft are waiting for researcher review; no model or external network ran.");
     },
     onError: (error) => setNotice(error instanceof ApiError ? error.message : "Literature retrieval could not be completed.")
+  });
+
+  const recoverRun = useMutation({
+    mutationFn: () => {
+      if (!detail || !latestFailure || !["reduce-context", "revise-query", "retry-provider"].includes(latestFailure.recommendedRoute)) {
+        throw new Error("The latest Failure Attribution does not permit a recovery action.");
+      }
+      const action = latestFailure.recommendedRoute as "reduce-context" | "revise-query" | "retry-provider";
+      return api.recoverAgentRun(detail.run.id, {
+        attributionId: latestFailure.id,
+        expectedStateVersion: detail.run.stateVersion,
+        action,
+        changeSummary: recoverySummary,
+        revisedQuery: action === "revise-query" ? recoveryQuery : null,
+        contextProfile: action === "reduce-context" ? {
+          sourceTextCharacters: recoverySourceCharacters,
+          maxOutputTokens: recoveryOutputTokens
+        } : null,
+        backoffSeconds: action === "retry-provider" ? recoveryBackoffSeconds : 0,
+        researcherConfirmed: true
+      });
+    },
+    onSuccess: async (next) => {
+      await refreshRun(next);
+      const strategy = next.run.proposedState.recoveryStrategy as { revisedQuery?: string } | undefined;
+      if (strategy?.revisedQuery) setRetrievalQuery(strategy.revisedQuery);
+      setRecoveryConfirmed(false);
+      setNotice("Recovery accepted. The Run returned to Planned with a changed, bounded strategy.");
+    },
+    onError: (error) => setNotice(error instanceof ApiError || error instanceof Error ? error.message : "Recovery could not be accepted.")
   });
 
   const createEvidenceDraft = useMutation({
@@ -344,6 +392,10 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const activeSandboxCount = runSecurityQuery.data?.sandboxes.filter((sandbox) => sandbox.status === "provisioned").length || 0;
   const activeTokenCount = runSecurityQuery.data?.tokens.filter((token) => token.status === "active").length || 0;
   const failedStep = detail?.steps.find((step) => step.status === "failed");
+  const recoveryAction = latestFailure && ["reduce-context", "revise-query", "retry-provider"].includes(latestFailure.recommendedRoute)
+    ? latestFailure.recommendedRoute as "reduce-context" | "revise-query" | "retry-provider"
+    : null;
+  const recoveryAllowed = detail?.run.status === "blocked" && latestFailure?.recoverable === true && Boolean(recoveryAction);
 
   const openPromotionDialog = () => {
     const evidence = detail?.artifacts.find((artifact) => artifact.artifactType === "evidence-draft");
@@ -425,7 +477,8 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                 <div className="run-overview-body">
                   <div className="run-facts"><div><small>Brief</small><strong>v{detail.run.researchBriefVersion}</strong></div><div><small>Workflow</small><strong>{detail.run.workflowProtocolId}@{detail.run.workflowProtocolVersion}</strong></div><div><small>Requirements</small><strong>{approvedRequirements}/{detail.requirements.length}</strong></div><div><small>State version</small><strong>{detail.run.stateVersion}</strong></div></div>
                   <p>{detail.run.runInstruction}</p>
-                  {detail.run.status === "failed" && failedStep?.error && <div className="form-boundary"><TriangleAlert size={17} /><span><strong>{String(failedStep.error.message || "Run failed")}</strong>{Array.isArray((failedStep.error.details as { findings?: unknown[] } | undefined)?.findings) && <small>{((failedStep.error.details as { findings: Array<{ code?: string; message?: string }> }).findings).map((finding) => `${finding.code || "VERIFIER"}: ${finding.message || "Verification failed"}`).join(" · ")}</small>}</span></div>}
+                  {["failed", "blocked", "unsafe-invalid"].includes(detail.run.status) && failedStep?.error && <div className="form-boundary"><TriangleAlert size={17} /><span><strong>{String(failedStep.error.message || "Run failed")}</strong>{Array.isArray((failedStep.error.details as { findings?: unknown[] } | undefined)?.findings) && <small>{((failedStep.error.details as { findings: Array<{ code?: string; message?: string }> }).findings).map((finding) => `${finding.code || "VERIFIER"}: ${finding.message || "Verification failed"}`).join(" · ")}</small>}</span></div>}
+                  {detail.run.status === "blocked" && latestFailure && <div className="recovery-panel"><div className="recovery-heading"><div><span className="section-kicker"><RotateCcw size={14} /> Attributed recovery</span><strong>{latestFailure.failureType} · {statusLabel(latestFailure.recommendedRoute)}</strong></div><span>{latestFailure.recoveryAttemptCount}/{latestFailure.maxRecoveryAttempts} used</span></div><p>{latestFailure.nextDiagnosticAction}</p>{recoveryAllowed ? <div className="recovery-form"><label className="field-group"><span>Change summary</span><textarea rows={2} value={recoverySummary} onChange={(event) => setRecoverySummary(event.target.value)} required /></label>{recoveryAction === "revise-query" && <label className="field-group"><span>Revised query</span><input value={recoveryQuery} onChange={(event) => setRecoveryQuery(event.target.value)} required /></label>}{recoveryAction === "reduce-context" && <div className="run-budget-grid"><label className="field-group"><span>Source characters</span><input type="number" min="100" max="900" value={recoverySourceCharacters} onChange={(event) => setRecoverySourceCharacters(Number(event.target.value))} /></label><label className="field-group"><span>Output tokens</span><input type="number" min="100" max="800" value={recoveryOutputTokens} onChange={(event) => setRecoveryOutputTokens(Number(event.target.value))} /></label></div>}{recoveryAction === "retry-provider" && <label className="field-group"><span>Backoff seconds</span><input type="number" min="1" max="300" value={recoveryBackoffSeconds} onChange={(event) => setRecoveryBackoffSeconds(Number(event.target.value))} /></label>}<label className="researcher-confirmation"><input type="checkbox" checked={recoveryConfirmed} onChange={(event) => setRecoveryConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{recoveryConfirmed && <Check size={14} />}</span><span>I confirm this changed Recovery Strategy as the researcher.</span></label><button className="button button-primary" type="button" onClick={() => recoverRun.mutate()} disabled={!recoverySummary.trim() || !recoveryConfirmed || recoverRun.isPending}><RotateCcw size={16} /> Accept Recovery</button></div> : <div className="form-boundary"><TriangleAlert size={16} /> Recovery is not allowed. Escalate or keep the Run terminal.</div>}</div>}
                   {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <label className="field-group run-query-field"><span>Literature query</span><input type="search" minLength={2} maxLength={200} value={retrievalQuery} onChange={(event) => setRetrievalQuery(event.target.value)} placeholder="e.g. palladium ligand yield" /></label>}
                   {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <label className="researcher-confirmation model-assist-toggle"><input type="checkbox" checked={modelAssist} onChange={(event) => setModelAssist(event.target.checked)} disabled={!modelAdapterQuery.data?.enabled || retrieveLiterature.isPending} /><span className="check-box" aria-hidden="true">{modelAssist && <Check size={14} />}</span><span>Use ModelAdapter for claim synthesis {modelAdapterQuery.data?.enabled ? "(controlled experiment enabled)" : "(feature flag disabled)"}</span></label>}
                   <div className="run-controls">
@@ -453,6 +506,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><ListChecks size={15} /> Completion evidence</div><h2>Requirements</h2></div><span className="count-label">{detail.requirements.length}</span></div><div className="requirement-list">{detail.requirements.map((requirement) => <div key={requirement.id}><span className={`requirement-status status-${requirement.status}`} /><div><strong>{requirement.statement}</strong><small>{requirement.requirementType} · {requirement.status}</small></div></div>)}</div></section>
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><Wrench size={15} /> Tool trace</div><h2>Invocations</h2></div><span className="count-label">{detail.toolInvocations.length}</span></div><div className="compact-ledger">{detail.toolInvocations.map((invocation) => <div key={invocation.id}><span>{invocation.toolId}</span><strong>{statusLabel(invocation.status)} · {invocation.policyDecision}</strong><small>{invocation.reasonCode} · {invocation.durationMs ?? "--"} ms</small></div>)}{!detail.toolInvocations.length && <div className="ledger-empty">No Tool invocation recorded.</div>}</div></section>
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><Bot size={15} /> Model trace</div><h2>Model Calls</h2></div><span className="count-label">{detail.modelCalls.length}</span></div><div className="compact-ledger">{detail.modelCalls.map((call) => <div key={call.id}><span>{call.protocol} · {call.model}</span><strong>{statusLabel(call.status)} · {call.inputTokens ?? "--"}/{call.outputTokens ?? "--"} tokens</strong><small>{call.errorCode || `${call.requestHash.slice(0, 18)}…`} · {formatTime(call.createdAt)}</small></div>)}{!detail.modelCalls.length && <div className="ledger-empty">No model call recorded.</div>}</div></section>
+                  <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><TriangleAlert size={15} /> Failure trace</div><h2>Attribution + Recovery</h2></div><span className="count-label">{detail.failureAttributions.length}</span></div><div className="compact-ledger">{detail.failureAttributions.map((failure) => <div key={failure.id}><span>{failure.failureType}</span><strong>{statusLabel(failure.recommendedRoute)} · {Math.round(failure.confidence * 100)}%</strong><small>{failure.reasonCodes.join(", ")} · {formatTime(failure.createdAt)}</small></div>)}{detail.recoveryAttempts.map((attempt) => <div key={attempt.id}><span>Recovery {attempt.attemptNumber}</span><strong>{statusLabel(attempt.action)} · {statusLabel(attempt.status)}</strong><small>{attempt.changeSummary}</small></div>)}{!detail.failureAttributions.length && <div className="ledger-empty">No attributed failure recorded.</div>}</div></section>
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><ShieldCheck size={15} /> Context + verification</div><h2>Audit</h2></div><span className="count-label">{detail.verificationReports.length}</span></div><div className="compact-ledger">{detail.contextManifests.map((manifest) => <div key={manifest.id}><span>Manifest {manifest.manifestVersion}</span><strong>{manifest.contextTokensAfterCompression} tokens · {manifest.loadedCapabilityIds.length} Tool</strong><small>{manifest.contextHash.slice(0, 18)}… · cutoff {formatTime(manifest.informationCutoff)}</small></div>)}{detail.verificationReports.map((report) => <div key={report.id}><span>Verifier {report.verifierRole}</span><strong>{statusLabel(report.classification)} · {Math.round(report.confidence * 100)}%</strong><small>{statusLabel(report.recommendedRoute)} · {formatTime(report.createdAt)}</small></div>)}{!detail.contextManifests.length && !detail.verificationReports.length && <div className="ledger-empty">No Context Manifest or Verification Report recorded.</div>}</div></section>
                 </div>
               )}
