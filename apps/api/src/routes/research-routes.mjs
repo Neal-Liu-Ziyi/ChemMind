@@ -68,6 +68,7 @@ import {
   getAgentRuntimeRegistry,
   getProjectAgentRuns,
   planProjectAgentRun,
+  promoteAgentResearchDrafts,
   retrieveAgentRunLiterature
 } from "../services/agent-runtime-service.mjs";
 import {
@@ -224,6 +225,18 @@ export async function handleApiRequest(req, res, url) {
         res,
         200,
         await createAgentResearchDrafts(decodeURIComponent(agentRunResearchDraftsMatch[1]))
+      );
+    }
+
+    const agentRunPromotionMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/promote-records$/);
+    if (req.method === "POST" && agentRunPromotionMatch) {
+      return json(
+        res,
+        200,
+        await promoteAgentResearchDrafts(
+          decodeURIComponent(agentRunPromotionMatch[1]),
+          await readBody(req)
+        )
       );
     }
 

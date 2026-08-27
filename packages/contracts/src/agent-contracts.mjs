@@ -266,3 +266,47 @@ export function validateLiteratureRetrievalInput(input = {}) {
     maxResults: integer(input.maxResults ?? 8, "maxResults", { min: 1, max: 20 })
   };
 }
+
+export function validateResearchDraftPromotionInput(input = {}) {
+  if (input.researcherConfirmed !== true) {
+    throw new AgentContractValidationError(
+      "researcherConfirmed is required before promoting Drafts to formal records",
+      "researcherConfirmed"
+    );
+  }
+  const observedDate = new Date(input.observedAt);
+  const availableDate = new Date(input.availableToSystemAt);
+  if (!Number.isFinite(observedDate.getTime())) {
+    throw new AgentContractValidationError("observedAt must be a valid timestamp", "observedAt");
+  }
+  if (!Number.isFinite(availableDate.getTime())) {
+    throw new AgentContractValidationError("availableToSystemAt must be a valid timestamp", "availableToSystemAt");
+  }
+  const observedAt = observedDate.toISOString();
+  const availableToSystemAt = availableDate.toISOString();
+  if (new Date(availableToSystemAt) < new Date(observedAt)) {
+    throw new AgentContractValidationError(
+      "availableToSystemAt cannot be earlier than observedAt",
+      "availableToSystemAt"
+    );
+  }
+  const evidenceConfidence = Number(input.evidenceConfidence ?? 0.8);
+  if (!Number.isFinite(evidenceConfidence) || evidenceConfidence < 0 || evidenceConfidence > 1) {
+    throw new AgentContractValidationError("evidenceConfidence must be between 0 and 1", "evidenceConfidence");
+  }
+  return {
+    evidenceDraftArtifactId: text(input.evidenceDraftArtifactId, "evidenceDraftArtifactId", { max: 200 }),
+    evidenceDraftVersion: integer(input.evidenceDraftVersion, "evidenceDraftVersion", { min: 1, max: 1_000_000 }),
+    hypothesisDraftArtifactId: text(input.hypothesisDraftArtifactId, "hypothesisDraftArtifactId", { max: 200 }),
+    hypothesisDraftVersion: integer(input.hypothesisDraftVersion, "hypothesisDraftVersion", { min: 1, max: 1_000_000 }),
+    structuredDraftArtifactId: text(input.structuredDraftArtifactId, "structuredDraftArtifactId", { max: 200 }),
+    structuredDraftVersion: integer(input.structuredDraftVersion, "structuredDraftVersion", { min: 1, max: 1_000_000 }),
+    researcherConfirmed: true,
+    reason: text(input.reason, "reason", { max: 4000 }),
+    evidenceTitle: text(input.evidenceTitle, "evidenceTitle", { max: 240 }),
+    evidenceSummary: text(input.evidenceSummary, "evidenceSummary", { max: 8000 }),
+    evidenceConfidence,
+    observedAt,
+    availableToSystemAt
+  };
+}

@@ -128,6 +128,14 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const [killOpen, setKillOpen] = useState(false);
   const [killReason, setKillReason] = useState("");
   const [killConfirmed, setKillConfirmed] = useState(false);
+  const [promotionOpen, setPromotionOpen] = useState(false);
+  const [promotionEvidenceTitle, setPromotionEvidenceTitle] = useState("");
+  const [promotionEvidenceSummary, setPromotionEvidenceSummary] = useState("");
+  const [promotionEvidenceConfidence, setPromotionEvidenceConfidence] = useState(0.8);
+  const [promotionObservedAt, setPromotionObservedAt] = useState("");
+  const [promotionAvailableAt, setPromotionAvailableAt] = useState("");
+  const [promotionReason, setPromotionReason] = useState("");
+  const [promotionConfirmed, setPromotionConfirmed] = useState(false);
 
   const runs = runsQuery.data?.runs || [];
   useEffect(() => {
@@ -223,6 +231,37 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     onError: (error) => setNotice(error instanceof ApiError ? error.message : "Research Drafts could not be created.")
   });
 
+  const promoteResearchDrafts = useMutation({
+    mutationFn: () => {
+      const evidence = detail?.artifacts.find((artifact) => artifact.artifactType === "evidence-draft" && artifact.status === "approved");
+      const hypothesis = detail?.artifacts.find((artifact) => artifact.artifactType === "hypothesis-draft" && artifact.status === "approved");
+      const structured = detail?.artifacts.find((artifact) => artifact.artifactType === "structured-extraction" && artifact.status === "approved");
+      if (!evidence || !hypothesis || !structured) throw new Error("All approved Draft versions are required before promotion.");
+      return api.promoteAgentResearchDrafts(selectedRunId, {
+        evidenceDraftArtifactId: evidence.id,
+        evidenceDraftVersion: evidence.version,
+        hypothesisDraftArtifactId: hypothesis.id,
+        hypothesisDraftVersion: hypothesis.version,
+        structuredDraftArtifactId: structured.id,
+        structuredDraftVersion: structured.version,
+        evidenceTitle: promotionEvidenceTitle,
+        evidenceSummary: promotionEvidenceSummary,
+        evidenceConfidence: promotionEvidenceConfidence,
+        observedAt: new Date(promotionObservedAt).toISOString(),
+        availableToSystemAt: new Date(promotionAvailableAt).toISOString(),
+        reason: promotionReason,
+        researcherConfirmed: true
+      });
+    },
+    onSuccess: async () => {
+      const next = await api.agentRun(selectedRunId);
+      await refreshRun(next);
+      setPromotionOpen(false);
+      setNotice("Approved Drafts were atomically promoted to formal Evidence, Hypothesis and Reaction records.");
+    },
+    onError: (error) => setNotice(error instanceof ApiError ? error.message : "Draft promotion could not be completed.")
+  });
+
   const decideApproval = useMutation({
     mutationFn: ({ approvalId, decision, reason }: {
       approvalId: string;
@@ -273,6 +312,21 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const evidenceDraftExists = detail?.artifacts.some((artifact) => artifact.artifactType === "evidence-draft");
   const approvedEvidenceDraft = detail?.artifacts.some((artifact) => artifact.artifactType === "evidence-draft" && artifact.status === "approved");
   const researchDraftsExist = detail?.artifacts.some((artifact) => ["hypothesis-draft", "structured-extraction"].includes(artifact.artifactType));
+  const allResearchDraftsApproved = detail?.artifacts.some((artifact) => artifact.artifactType === "hypothesis-draft" && artifact.status === "approved")
+    && detail?.artifacts.some((artifact) => artifact.artifactType === "structured-extraction" && artifact.status === "approved");
+  const formalRecordsWritten = detail?.run.verifiedState.formalRecordWritten === true;
+
+  const openPromotionDialog = () => {
+    const evidence = detail?.artifacts.find((artifact) => artifact.artifactType === "evidence-draft");
+    setPromotionEvidenceTitle(String(evidence?.content.title || "Promoted literature evidence"));
+    setPromotionEvidenceSummary(String(evidence?.content.summary || ""));
+    setPromotionEvidenceConfidence(0.8);
+    setPromotionObservedAt("");
+    setPromotionAvailableAt("");
+    setPromotionReason("");
+    setPromotionConfirmed(false);
+    setPromotionOpen(true);
+  };
 
   const runCards = useMemo(() => runs.map((run) => (
     <button className={`agent-run-row ${run.id === selectedRunId ? "is-selected" : ""}`} type="button" key={run.id} onClick={() => setSelectedRunId(run.id)}>
@@ -349,6 +403,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                     {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <button className="button button-secondary" type="button" onClick={() => retrieveLiterature.mutate()} disabled={retrieveLiterature.isPending || retrievalQuery.trim().length < 2}><Search size={16} /> Search Literature</button>}
                     {detail.run.status === "waiting-for-researcher" && approvedFinding && !evidenceDraftExists && <button className="button button-secondary" type="button" onClick={() => createEvidenceDraft.mutate()} disabled={createEvidenceDraft.isPending}><FileCheck2 size={16} /> Create Evidence Draft</button>}
                     {detail.run.status === "waiting-for-researcher" && approvedEvidenceDraft && !researchDraftsExist && <button className="button button-secondary" type="button" onClick={() => createResearchDrafts.mutate()} disabled={createResearchDrafts.isPending}><ListChecks size={16} /> Create Research Drafts</button>}
+                    {detail.run.status === "waiting-for-researcher" && allResearchDraftsApproved && !formalRecordsWritten && <button className="button button-primary" type="button" onClick={openPromotionDialog}><FileCheck2 size={16} /> Promote Formal Records</button>}
                     {!terminal && <><button className="button button-secondary" type="button" onClick={() => { setCancelReason(""); setCancelConfirmed(false); setCancelOpen(true); }}><Ban size={16} /> Cancel Run</button><button className="button button-danger" type="button" onClick={() => { setKillReason(""); setKillConfirmed(false); setKillOpen(true); }}><ShieldCheck size={16} /> Kill Switch</button></>}
                   </div>
                 </div>
@@ -397,6 +452,16 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
             <div className="dialog-heading"><div><span className="section-kicker">Emergency resource control</span><h2 id="kill-run-title">Activate Kill Switch</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setKillOpen(false)} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
             <div className="dialog-content"><strong>{detail.run.researchBriefTitle}</strong><p>This immediately revokes active Capability Tokens and freezes provisioned Sandboxes for this Run. Session and security history remain preserved.</p><label className="field-group"><span>Reason</span><textarea rows={4} value={killReason} onChange={(event) => setKillReason(event.target.value)} required /></label><label className="researcher-confirmation"><input type="checkbox" checked={killConfirmed} onChange={(event) => setKillConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{killConfirmed && <Check size={14} />}</span><span>I confirm emergency resource revocation as the researcher.</span></label></div>
             <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setKillOpen(false)}>Keep Resources</button><button className="button button-danger" type="button" disabled={!killConfirmed || !killReason.trim() || killRun.isPending} onClick={() => killRun.mutate()}><ShieldCheck size={16} /> Activate Kill Switch</button></div>
+          </section>
+        </div>
+      )}
+
+      {promotionOpen && detail && (
+        <div className="dialog-backdrop" role="presentation">
+          <section className="confirmation-dialog" role="dialog" aria-modal="true" aria-labelledby="promotion-title">
+            <div className="dialog-heading"><div><span className="section-kicker">Formal research record</span><h2 id="promotion-title">Promote Approved Drafts</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setPromotionOpen(false)} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
+            <div className="dialog-content"><p>This will atomically create one Evidence, one Hypothesis and one Reaction record from the exact approved Draft versions. The operation is irreversible.</p><label className="field-group"><span>Evidence title</span><input value={promotionEvidenceTitle} onChange={(event) => setPromotionEvidenceTitle(event.target.value)} required /></label><label className="field-group"><span>Evidence summary</span><textarea rows={3} value={promotionEvidenceSummary} onChange={(event) => setPromotionEvidenceSummary(event.target.value)} required /></label><div className="run-budget-grid"><label className="field-group"><span>Confidence</span><input type="number" min="0" max="1" step="0.01" value={promotionEvidenceConfidence} onChange={(event) => setPromotionEvidenceConfidence(Number(event.target.value))} required /></label><label className="field-group"><span>Observed at</span><input type="datetime-local" value={promotionObservedAt} onChange={(event) => setPromotionObservedAt(event.target.value)} required /></label><label className="field-group"><span>Available to system</span><input type="datetime-local" value={promotionAvailableAt} onChange={(event) => setPromotionAvailableAt(event.target.value)} required /></label></div><label className="field-group"><span>Promotion reason</span><textarea rows={3} value={promotionReason} onChange={(event) => setPromotionReason(event.target.value)} required /></label><label className="researcher-confirmation"><input type="checkbox" checked={promotionConfirmed} onChange={(event) => setPromotionConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{promotionConfirmed && <Check size={14} />}</span><span>I confirm this formal-record promotion as the researcher.</span></label></div>
+            <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setPromotionOpen(false)} disabled={promoteResearchDrafts.isPending}>Keep Drafts</button><button className="button button-primary" type="button" disabled={!promotionConfirmed || !promotionEvidenceTitle.trim() || !promotionEvidenceSummary.trim() || !promotionReason.trim() || !promotionObservedAt || !promotionAvailableAt || promoteResearchDrafts.isPending} onClick={() => promoteResearchDrafts.mutate()}><FileCheck2 size={16} /> Promote Records</button></div>
           </section>
         </div>
       )}

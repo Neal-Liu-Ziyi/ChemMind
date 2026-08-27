@@ -4,6 +4,8 @@ import type {
   AgentRun,
   AgentRunDetail,
   AgentRunPayload,
+  AgentDraftPromotionPayload,
+  AgentDraftPromotionResponse,
   AgentLiteratureRetrievalPayload,
   AgentRunSecurityStatus,
   AgentSecurityStatus,
@@ -132,6 +134,10 @@ export const api = {
   createAgentResearchDrafts: (runId: string) => request<AgentRunDetail>(
     `/api/agent-runs/${encodeURIComponent(runId)}/research-drafts`,
     { method: "POST" }
+  ),
+  promoteAgentResearchDrafts: (runId: string, payload: AgentDraftPromotionPayload) => request<AgentDraftPromotionResponse>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/promote-records`,
+    { method: "POST", body: JSON.stringify(payload) }
   ),
   cancelAgentRun: (runId: string, reason: string) => request<AgentRunDetail>(
     `/api/agent-runs/${encodeURIComponent(runId)}/cancel`,

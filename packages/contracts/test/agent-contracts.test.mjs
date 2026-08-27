@@ -7,6 +7,7 @@ import {
   validateArtifactInput,
   validateKillSwitchInput,
   validateLiteratureRetrievalInput,
+  validateResearchDraftPromotionInput,
   validateRunCancellationInput,
   validateTaskEnvelope
 } from "../src/agent-contracts.mjs";
@@ -95,4 +96,19 @@ test("approval and cancellation decisions require explicit researcher confirmati
     () => validateLiteratureRetrievalInput({ query: "x", maxResults: 21 }),
     AgentContractValidationError
   );
+  assert.equal(validateResearchDraftPromotionInput({
+    evidenceDraftArtifactId: "ART-EVIDENCE",
+    evidenceDraftVersion: 1,
+    hypothesisDraftArtifactId: "ART-HYPOTHESIS",
+    hypothesisDraftVersion: 1,
+    structuredDraftArtifactId: "ART-STRUCTURED",
+    structuredDraftVersion: 1,
+    researcherConfirmed: true,
+    reason: "Promote the reviewed Drafts.",
+    evidenceTitle: "Reviewed literature evidence",
+    evidenceSummary: "The cited source reports the extracted conditions.",
+    evidenceConfidence: 0.8,
+    observedAt: "2026-08-25T00:00:00.000Z",
+    availableToSystemAt: "2026-08-25T00:01:00.000Z"
+  }).researcherConfirmed, true);
 });

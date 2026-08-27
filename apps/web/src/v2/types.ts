@@ -458,6 +458,34 @@ export interface AgentRunPayload {
   budget: { maxTokens: number; maxToolCalls: number; maxDurationSeconds: number; maxSteps: number };
 }
 
+export interface AgentDraftPromotionPayload {
+  evidenceDraftArtifactId: string;
+  evidenceDraftVersion: number;
+  hypothesisDraftArtifactId: string;
+  hypothesisDraftVersion: number;
+  structuredDraftArtifactId: string;
+  structuredDraftVersion: number;
+  evidenceTitle: string;
+  evidenceSummary: string;
+  evidenceConfidence: number;
+  observedAt: string;
+  availableToSystemAt: string;
+  reason: string;
+  researcherConfirmed: true;
+}
+
+export interface AgentDraftPromotionResponse {
+  promotion: {
+    runId: string;
+    projectId: string;
+    evidenceId: string;
+    hypothesisId: string;
+    reactionIds: string[];
+    status: string;
+  };
+  state: Record<string, unknown>;
+}
+
 export interface AgentLiteratureRetrievalPayload {
   query: string;
   maxResults: number;

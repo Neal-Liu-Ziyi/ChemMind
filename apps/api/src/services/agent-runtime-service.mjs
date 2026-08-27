@@ -2,6 +2,7 @@ import { HarnessRuntime } from "@auto-r/agent";
 import {
   validateAgentRunInput,
   validateApprovalDecisionInput,
+  validateResearchDraftPromotionInput,
   validateRunCancellationInput
 } from "@auto-r/contracts/agent";
 import {
@@ -12,6 +13,7 @@ import {
   listAgentRuns
 } from "../repositories/agent-runtime-repository.mjs";
 import { getModelProviderStatus } from "./model-provider-config.mjs";
+import { promoteApprovedResearchDrafts } from "../repositories/research-state-repository.mjs";
 import { executeProjectAgentRun, retrieveLiteratureForAgentRun } from "./agent-execution-service.mjs";
 
 const harness = new HarnessRuntime({ sessionStore: new PostgresAgentSessionStore() });
@@ -54,6 +56,12 @@ export async function createAgentEvidenceDraft(runId) {
 export async function createAgentResearchDrafts(runId) {
   const detail = await getAgentRun(runId);
   return harness.sessionStore.createResearchDraftsFromEvidence(runId, detail.run.stateVersion);
+}
+
+export async function promoteAgentResearchDrafts(runId, payload) {
+  const detail = await getAgentRun(runId);
+  const input = validateResearchDraftPromotionInput(payload);
+  return promoteApprovedResearchDrafts(detail.run.projectId, runId, input);
 }
 
 export async function decideAgentApproval(approvalRequestId, payload) {

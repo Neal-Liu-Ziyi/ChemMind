@@ -15,6 +15,7 @@ import {
   buildModelingDatasetPreview,
   trainBaselineModel
 } from "@auto-r/modeling";
+import { encodeReaction } from "@auto-r/chemistry";
 import {
   databaseStatus,
   initializeDatabase,
@@ -3295,6 +3296,221 @@ export async function appendReaction(projectId, reactionInput, encoding = null) 
     await client.query("UPDATE projects SET updated_at = NOW() WHERE id = $1", [projectId]);
   });
   return loadState(projectId);
+}
+
+export async function promoteApprovedResearchDrafts(projectId, runId, input) {
+  let promotion;
+  await withTransaction(async (client) => {
+    const project = await lockEditableProject(client, projectId);
+    const runResult = await client.query(
+      "SELECT id, project_id, state_version FROM agent_runs WHERE id = $1 FOR UPDATE",
+      [runId]
+    );
+    if (!runResult.rowCount || runResult.rows[0].project_id !== projectId) {
+      throw new Error("Agent Run not found");
+    }
+    const existing = await client.query(
+      "SELECT id FROM agent_draft_promotions WHERE run_id = $1",
+      [runId]
+    );
+    if (existing.rowCount) throw new Error("Research Drafts have already been promoted for this Run");
+    const artifactIds = [
+      [input.evidenceDraftArtifactId, input.evidenceDraftVersion, "evidence-draft"],
+      [input.hypothesisDraftArtifactId, input.hypothesisDraftVersion, "hypothesis-draft"],
+      [input.structuredDraftArtifactId, input.structuredDraftVersion, "structured-extraction"]
+    ];
+    const artifacts = {};
+    for (const [artifactId, version, expectedType] of artifactIds) {
+      const result = await client.query(
+        `SELECT artifact.id, artifact.artifact_type, artifact.status,
+          version.version, version.content
+         FROM agent_artifacts artifact
+         JOIN agent_artifact_versions version
+           ON version.artifact_id = artifact.id AND version.version = $3
+         WHERE artifact.id = $1 AND artifact.run_id = $2`,
+        [artifactId, runId, version]
+      );
+      if (!result.rowCount || result.rows[0].artifact_type !== expectedType || result.rows[0].status !== "approved") {
+        throw new Error(`Approved ${expectedType} Draft version is required for promotion`);
+      }
+      artifacts[expectedType] = result.rows[0];
+    }
+    const evidenceContent = artifacts["evidence-draft"].content;
+    const hypothesisContent = artifacts["hypothesis-draft"].content;
+    const structuredContent = artifacts["structured-extraction"].content;
+    const citationReports = evidenceContent.sourceCitations || [];
+    if (!evidenceContent.draftOnly || !citationReports.length) {
+      throw new Error("Evidence Draft must retain Citation Reports before promotion");
+    }
+    const citedSources = [...new Map(citationReports.map((citation) => [
+      `${citation.documentId}:${citation.pageNumber}`,
+      citation
+    ])).values()];
+    for (const citation of citedSources) {
+      const sourceResult = await client.query(
+        `SELECT 1
+         FROM literature_pages page
+         JOIN project_literature_links link
+           ON link.project_id = $1 AND link.document_id = page.document_id
+         WHERE page.document_id = $2 AND page.page_number = $3`,
+        [projectId, citation.documentId, citation.pageNumber]
+      );
+      if (!sourceResult.rowCount) {
+        throw new Error(`Project must link cited literature source ${citation.documentId} before promotion`);
+      }
+    }
+    const reactionRecord = (structuredContent.reactionRecords || []).find((record) => {
+      const substrates = record.components?.substrates || [];
+      const products = record.components?.products || [];
+      return substrates.length > 0 && products.length > 0
+        && substrates.every((item) => item.encoding?.status === "validated")
+        && products.every((item) => item.encoding?.status === "validated");
+    });
+    if (!reactionRecord) {
+      throw new Error("Promotion requires at least one complete Reaction Draft with validated reactant and product SMILES");
+    }
+    const evidenceId = makeId("EVD");
+    const hypothesisId = makeId("HYP");
+    const reactionId = makeId("RXN");
+    const sourceTitle = structuredContent.reactionRecords?.[0]?.documentTitle || "Program literature source";
+    await insertEvidence(client, projectId, {
+      id: evidenceId,
+      cycle: project.cycle,
+      type: "literature",
+      title: input.evidenceTitle,
+      summary: input.evidenceSummary,
+      sourceType: "literature",
+      sourceTitle,
+      sourceLocator: (evidenceContent.sourceSpanIds || []).join(", "),
+      evidenceBasis: "reported",
+      provenance: {
+        promotion: "agent-draft-promotion-v1",
+        runId,
+        evidenceDraftArtifactId: input.evidenceDraftArtifactId,
+        evidenceDraftVersion: input.evidenceDraftVersion,
+        sourceSpanIds: evidenceContent.sourceSpanIds || [],
+        sourceCitations: citationReports,
+        structuredChemistry: evidenceContent.structuredChemistry || []
+      },
+      confidence: input.evidenceConfidence,
+      observedAt: input.observedAt,
+      availableToSystemAt: input.availableToSystemAt,
+      linkedHypotheses: [hypothesisId],
+      createdBy: "researcher"
+    });
+    const firstCitation = citedSources[0];
+    const firstQuote = (firstCitation.fields || [])
+      .find((field) => field.status === "reported" && field.quote)?.quote
+      || "Verified citation-linked literature source.";
+    await client.query(
+      `INSERT INTO literature_evidence_spans (
+        id, program_id, project_id, document_id, page_number, evidence_id,
+        quoted_text, context_text, locator_label, bounding_boxes, created_by
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, '[]'::jsonb, 'researcher')`,
+      [
+        makeId("LSP"),
+        project.program_id,
+        projectId,
+        firstCitation.documentId,
+        firstCitation.pageNumber,
+        evidenceId,
+        firstQuote,
+        firstQuote,
+        `${firstCitation.documentId} | PDF p.${firstCitation.pageNumber}`
+      ]
+    );
+    await insertHypothesis(client, projectId, {
+      id: hypothesisId,
+      title: hypothesisContent.title,
+      statement: hypothesisContent.statement,
+      status: "active",
+      confidence: hypothesisContent.confidence
+    }, {
+      createdBy: "researcher",
+      changeReason: input.reason,
+      changeSource: "agent-draft-promotion"
+    });
+    await insertHypothesisEvidenceLink(client, projectId, hypothesisId, {
+      evidenceId,
+      relationship: "supporting",
+      rationale: "Promoted from the researcher-approved citation-linked Evidence Draft."
+    }, { createdBy: "researcher" });
+    const components = [
+      ...(reactionRecord.components.substrates || []).map((item) => ({ role: "reactant", name: "", smiles: item.rawSmiles })),
+      ...(reactionRecord.components.products || []).map((item) => ({ role: "product", name: "", smiles: item.rawSmiles })),
+      ...(reactionRecord.conditions?.catalysts || []).map((name) => ({ role: "catalyst", name, smiles: "" })),
+      ...(reactionRecord.conditions?.ligands || []).map((name) => ({ role: "ligand", name, smiles: "" })),
+      ...(reactionRecord.conditions?.solvents || []).map((name) => ({ role: "solvent", name, smiles: "" })),
+      ...(reactionRecord.conditions?.bases || []).map((name) => ({ role: "base", name, smiles: "" }))
+    ];
+    const reactionInput = {
+      title: `Promoted reaction from ${sourceTitle} p.${reactionRecord.pageNumber}`,
+      outcome: "unknown",
+      yieldPercent: reactionRecord.conditions?.reportedYieldPercent ?? null,
+      temperatureC: reactionRecord.conditions?.temperatureC ?? null,
+      durationHours: reactionRecord.conditions?.durationHours ?? null,
+      selectivityPercent: null,
+      notes: "Promoted from an approved Reaction/Mechanism Draft; mechanism claims were not inferred.",
+      sourceEvidenceId: evidenceId,
+      observedAt: input.observedAt,
+      availableToSystemAt: input.availableToSystemAt,
+      components
+    };
+    const encoding = await encodeReaction(components);
+    await insertReactionRecord(client, {
+      project,
+      reactionId,
+      reactionInput,
+      encoding,
+      recordedAt: new Date()
+    });
+    await insertAuditEvent(client, projectId, {
+      id: makeId("EVT"),
+      cycle: project.cycle,
+      timestamp: new Date(),
+      type: "agent-drafts-promoted",
+      title: "Approved Agent Drafts promoted to formal research records",
+      detail: `${input.evidenceTitle} and its approved Hypothesis/Reaction Drafts were promoted after researcher confirmation.`,
+      entityType: "agent-draft-promotion",
+      entityId: runId,
+      actorType: "researcher",
+      payload: {
+        runId,
+        evidenceDraftArtifactId: input.evidenceDraftArtifactId,
+        hypothesisDraftArtifactId: input.hypothesisDraftArtifactId,
+        structuredDraftArtifactId: input.structuredDraftArtifactId,
+        evidenceId,
+        hypothesisId,
+        reactionIds: [reactionId],
+        researcherConfirmed: true
+      }
+    });
+    await synchronizeHypothesisWorkspace(client, projectId);
+    await client.query(
+      `INSERT INTO agent_draft_promotions (
+        id, run_id, project_id, evidence_draft_artifact_id,
+        hypothesis_draft_artifact_id, structured_draft_artifact_id,
+        evidence_id, hypothesis_id, reaction_ids, status,
+        researcher_confirmed, reason
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb,
+        'completed', TRUE, $10)`,
+      [
+        makeId("ADP"), runId, projectId, input.evidenceDraftArtifactId,
+        input.hypothesisDraftArtifactId, input.structuredDraftArtifactId,
+        evidenceId, hypothesisId, JSON.stringify([reactionId]), input.reason
+      ]
+    );
+    await client.query(
+      `UPDATE agent_runs
+       SET verified_state = verified_state || $2::jsonb,
+           proposed_state = proposed_state || $3::jsonb,
+           state_version = state_version + 1, updated_at = NOW()
+       WHERE id = $1`,
+      [runId, JSON.stringify({ formalRecordWritten: true, formalEvidenceId: evidenceId, formalHypothesisId: hypothesisId, formalReactionIds: [reactionId] }), JSON.stringify({ promotionCompleted: true })]
+    );
+    promotion = { runId, projectId, evidenceId, hypothesisId, reactionIds: [reactionId], status: "completed" };
+  });
+  return { promotion, state: await loadState(projectId) };
 }
 
 export async function reviseReaction(projectId, reactionId, reactionInput, encoding = null) {

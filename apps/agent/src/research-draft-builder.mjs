@@ -58,6 +58,7 @@ export function buildResearchDrafts({ runId, evidenceDraftArtifactId, evidenceDr
   const reactionRecords = extractions.map((extraction) => ({
     sourceSpanId: extraction.sourceSpanId,
     documentId: extraction.documentId,
+    documentTitle: extraction.documentTitle,
     pageNumber: extraction.pageNumber,
     components: {
       substrates: extraction.substrates || [],
