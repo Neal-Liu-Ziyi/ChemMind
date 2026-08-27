@@ -76,6 +76,7 @@ import {
   getAgentRunSecurityBoundary,
   getAgentSecurityBoundary
 } from "../services/agent-security-service.mjs";
+import { getAgentModelAdapterStatus } from "../services/model-adapter-service.mjs";
 import {
   MAX_PDF_SIZE,
   archiveProjectLiteratureDocument,
@@ -159,6 +160,10 @@ export async function handleApiRequest(req, res, url) {
 
     if (req.method === "GET" && pathname === "/api/agent/security") {
       return json(res, 200, await getAgentSecurityBoundary());
+    }
+
+    if (req.method === "GET" && pathname === "/api/agent/model-adapter") {
+      return json(res, 200, await getAgentModelAdapterStatus());
     }
 
     const projectAgentRunsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/agent-runs$/);

@@ -96,6 +96,7 @@ import {
   reconcileLiteratureStorage
 } from "./literature-service.mjs";
 import { getModelProviderStatus } from "./model-provider-config.mjs";
+import { getAgentModelAdapterStatus } from "./model-adapter-service.mjs";
 
 const runFile = promisify(execFile);
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
@@ -109,10 +110,11 @@ export async function getResearchState(projectId) {
 }
 
 export async function getSystemStatus() {
-  const [storage, chemistry, modelProvider] = await Promise.all([
+  const [storage, chemistry, modelProvider, modelAdapter] = await Promise.all([
     getStorageStatus(),
     getChemistryToolkitInfo(),
-    getModelProviderStatus()
+    getModelProviderStatus(),
+    getAgentModelAdapterStatus()
   ]);
   return {
     api: { status: "online", label: "Connected", transport: "REST" },
@@ -146,9 +148,12 @@ export async function getSystemStatus() {
       label: "Harness foundation ready",
       provider: modelProvider.status === "configured" ? modelProvider.baseUrl : null,
       model: modelProvider.status === "configured" ? modelProvider.model : null,
-      message: modelProvider.status === "configured"
-        ? "The governed Run, Step, Artifact, Approval, Session Event, and Workflow foundation is connected. Model execution, Sandbox, Tool Proxy, semantic retrieval, laboratory adapters, and equipment control remain disconnected."
-        : "The governed Agent Runtime foundation is connected without model execution. Model Provider credentials, Sandbox, Tool Proxy, semantic retrieval, laboratory adapters, and equipment control remain disconnected."
+      modelAdapter,
+      message: modelAdapter.enabled
+        ? "The ModelAdapter feature flag is enabled; all model responses remain subject to Context, Tool, Citation, Verifier and researcher gates."
+        : modelProvider.status === "configured"
+          ? "The governed Agent Runtime foundation is connected without model execution. Enable the ModelAdapter feature flag only for a controlled experiment."
+          : "The governed Agent Runtime foundation is connected without model execution. Model Provider credentials and the ModelAdapter feature flag are not active."
     },
     modelProvider,
     chemistry: { status: "online", label: `${chemistry.toolkit} ${chemistry.toolkitVersion}`, ...chemistry }

@@ -4,7 +4,7 @@ Responses are JSON except for Reaction and Modeling Dataset CSV exports and orig
 
 ## System And Local Storage
 
-- `GET /api/system/status`: report API, deterministic engine, local RDKit chemistry toolkit, Model Provider configuration, Agent Harness, and storage status. Provider status may expose its base URL, model, protocol and credential source type (`macos-keychain` or `environment`), but never the key value, Keychain identifiers or filesystem paths. Storage locations expose the Docker volume name and local PDF/log paths, never the database password or connection URL.
+- `GET /api/system/status`: report API, deterministic engine, local RDKit chemistry toolkit, Model Provider configuration, ModelAdapter feature flag/status, Agent Harness, and storage status. Provider status may expose its base URL, model, protocol and credential source type (`macos-keychain` or `environment`), but never the key value, Keychain identifiers or filesystem paths. Storage locations expose the Docker volume name and local PDF/log paths, never the database password or connection URL.
 - `POST /api/system/storage/open`: open the allowlisted literature PDF folder in Finder. The JSON body must be `{ "target": "literature" }`.
 - `POST /api/system/storage/check`: inspect literature storage and return counts for referenced, missing, unreferenced, and unmanaged files plus safely removed empty shard directories. It never automatically deletes an original PDF.
 
@@ -81,6 +81,7 @@ Valid research modes are `reaction-optimization`, `reaction-discovery`, and `mec
 - `POST /api/approval-requests/:approvalRequestId/decision`: record an explicit researcher-confirmed `approved` or `rejected` Plan or Finding review decision with a reason.
 - `POST /api/agent-runs/:runId/cancel`: cancel a non-terminal Run with explicit researcher confirmation and preserve its trace.
 - `GET /api/agent/security`: return non-secret global Resource Security status, Role Policy metadata, active egress policies and aggregate Sandbox/Token/Event counts.
+- `GET /api/agent/model-adapter`: return non-secret ModelAdapter feature-flag, protocol, provider configuration and model status; it never performs a model request or returns credentials.
 - `GET /api/agent-runs/:runId/security`: return one Run's non-secret Sandbox, Capability Token metadata and Security Events. Token hashes and raw values are excluded.
 
 Run creation requires `researchBriefId`, `researchBriefVersion`, `workflowProtocolId`, `runInstruction`, `idempotencyKey`, and bounded token/Tool/time/Step budgets. The current `reaction-optimization-v1` Workflow accepts only a `reaction-optimization` Brief. Planning creates `draft-only` proposed output. Plan approval enables only a deterministic safe step or the local Retrieval Worker; execution compiles a replayable Context Manifest, runs an independent Verifier/Auditor check and produces a reviewable Finding Draft, never an autonomous completion or scientific-record write.

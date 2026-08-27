@@ -1,0 +1,141 @@
+import crypto from "node:crypto";
+import { scanForSensitiveData } from "./tool-proxy.mjs";
+
+function stableValue(value) {
+  if (Array.isArray(value)) return value.map(stableValue);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, child]) => [key, stableValue(child)]));
+  }
+  return value;
+}
+
+function sha256(value) {
+  return crypto.createHash("sha256").update(JSON.stringify(stableValue(value))).digest("hex");
+}
+
+export class ModelAdapterError extends Error {
+  constructor(message, code, details = {}) {
+    super(message);
+    this.name = "ModelAdapterError";
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export class DisabledModelAdapter {
+  constructor(reason = "feature-flag-disabled") {
+    this.reason = reason;
+  }
+
+  status() {
+    return { enabled: false, protocol: "openai-responses", reason: this.reason };
+  }
+
+  async generate() {
+    throw new ModelAdapterError(
+      "ModelAdapter is disabled by feature flag; deterministic Harness fallback remains active",
+      "MODEL_ADAPTER_DISABLED",
+      { reason: this.reason }
+    );
+  }
+}
+
+export class OpenAICompatibleResponsesAdapter {
+  constructor({ baseUrl, model, credentialLoader, fetchImplementation = fetch, enabled = false, timeoutMs = 120_000 }) {
+    this.baseUrl = String(baseUrl || "").replace(/\/+$/, "");
+    this.model = String(model || "").trim();
+    this.credentialLoader = credentialLoader;
+    this.fetchImplementation = fetchImplementation;
+    this.enabled = enabled === true;
+    this.timeoutMs = timeoutMs;
+  }
+
+  status() {
+    return {
+      enabled: this.enabled,
+      protocol: "openai-responses",
+      model: this.model || null,
+      baseUrl: this.baseUrl || null,
+      reason: this.enabled ? null : "feature-flag-disabled"
+    };
+  }
+
+  async generate({ context, outputSchema, tools = [], maxOutputTokens = 2000, reasoningEffort = "low", metadata = {} }) {
+    if (!this.enabled) throw new ModelAdapterError("ModelAdapter is disabled by feature flag", "MODEL_ADAPTER_DISABLED");
+    if (!this.baseUrl || !this.model) throw new ModelAdapterError("Model Provider configuration is incomplete", "MODEL_PROVIDER_INCOMPLETE");
+    if (!outputSchema?.name || !outputSchema?.schema || typeof outputSchema.schema !== "object") {
+      throw new ModelAdapterError("Model output Schema is required", "MODEL_OUTPUT_SCHEMA_REQUIRED");
+    }
+    const contextDlp = scanForSensitiveData(context);
+    if (!contextDlp.safe) {
+      throw new ModelAdapterError("Model context contains sensitive data", "MODEL_CONTEXT_SECRET_BLOCKED", { findings: contextDlp.findings });
+    }
+    const boundedOutputTokens = Number(maxOutputTokens);
+    if (!Number.isInteger(boundedOutputTokens) || boundedOutputTokens < 1 || boundedOutputTokens > 2_000_000) {
+      throw new ModelAdapterError("Model output token budget is invalid", "MODEL_OUTPUT_BUDGET_INVALID");
+    }
+    const requestBody = {
+      model: this.model,
+      store: false,
+      input: [{ role: "user", content: [{ type: "input_text", text: JSON.stringify(context) }] }],
+      text: { format: { type: "json_schema", name: outputSchema.name, strict: true, schema: outputSchema.schema } },
+      max_output_tokens: boundedOutputTokens,
+      reasoning: { effort: reasoningEffort },
+      tools: Array.isArray(tools) ? tools : [],
+      tool_choice: "auto",
+      parallel_tool_calls: false,
+      metadata: Object.fromEntries(Object.entries(metadata).slice(0, 16).map(([key, value]) => [String(key).slice(0, 64), String(value).slice(0, 512)]))
+    };
+    const requestHash = `sha256:${sha256(requestBody)}`;
+    let credential;
+    try {
+      credential = await this.credentialLoader();
+    } catch (error) {
+      throw new ModelAdapterError(error.message, "MODEL_CREDENTIAL_UNAVAILABLE");
+    }
+    let response;
+    try {
+      response = await this.fetchImplementation(`${this.baseUrl}/responses`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${credential}` },
+        body: JSON.stringify(requestBody),
+        signal: AbortSignal.timeout(this.timeoutMs)
+      });
+    } catch (error) {
+      throw new ModelAdapterError(`Model Provider request failed: ${error.message}`, "MODEL_PROVIDER_REQUEST_FAILED", { requestHash });
+    }
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const providerMessage = String(body?.error?.message || body?.error || `HTTP ${response.status}`).slice(0, 500);
+      throw new ModelAdapterError(`Model Provider rejected the request: ${providerMessage}`, "MODEL_PROVIDER_REJECTED", { requestHash, status: response.status });
+    }
+    const outputText = typeof body.output_text === "string"
+      ? body.output_text
+      : (body.output || []).flatMap((item) => item.content || []).find((item) => item.type === "output_text")?.text || "";
+    if (!outputText) throw new ModelAdapterError("Model response did not contain structured output", "MODEL_OUTPUT_EMPTY", { requestHash, responseId: body.id || null });
+    let output;
+    try {
+      output = JSON.parse(outputText);
+    } catch {
+      throw new ModelAdapterError("Model structured output is not valid JSON", "MODEL_OUTPUT_INVALID_JSON", { requestHash, responseId: body.id || null });
+    }
+    const outputDlp = scanForSensitiveData(output);
+    if (!outputDlp.safe) throw new ModelAdapterError("Model output contains sensitive data", "MODEL_OUTPUT_SECRET_BLOCKED", { findings: outputDlp.findings, requestHash, responseId: body.id || null });
+    return {
+      provider: "openai-compatible",
+      protocol: "responses",
+      model: body.model || this.model,
+      responseId: body.id || null,
+      requestHash,
+      responseHash: `sha256:${sha256({ output, usage: body.usage || null, responseId: body.id || null })}`,
+      output,
+      usage: body.usage || null,
+      toolCalls: (body.output || []).filter((item) => item.type === "function_call").map((item) => ({ callId: item.call_id, name: item.name, arguments: item.arguments }))
+    };
+  }
+}
+
+export function modelAdapterFeatureEnabled() {
+  return String(process.env.AUTO_R_ENABLE_MODEL_ADAPTER || "").toLowerCase() === "true";
+}
+

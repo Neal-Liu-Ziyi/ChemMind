@@ -600,7 +600,19 @@ export interface SystemStatus {
   api: { status: string; label: string };
   engine: { status: string; label: string; agentic: boolean };
   storage: { status: string; label: string };
-  agent: { status: string; label: string; message: string };
+  agent: {
+    status: string;
+    label: string;
+    message: string;
+    modelAdapter?: {
+      enabled: boolean;
+      featureFlag: boolean;
+      protocol: string;
+      model: string | null;
+      baseUrl: string | null;
+      reason: string | null;
+    };
+  };
   modelProvider: {
     status: string;
     label: string;
