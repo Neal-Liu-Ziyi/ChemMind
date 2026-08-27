@@ -1,16 +1,37 @@
 import {
   DisabledModelAdapter,
   OpenAICompatibleResponsesAdapter,
-  modelAdapterFeatureEnabled
+  modelAdapterFeatureEnabled,
+  resolveAndAuthorizeNetworkEgress
 } from "@auto-r/agent";
 import { loadModelProviderCredential, getModelProviderStatus } from "./model-provider-config.mjs";
 import { recordModelCall } from "../repositories/model-call-repository.mjs";
 
 function configuredAdapter() {
+  const baseUrl = process.env.MODELING_AI_BASE_URL;
+  let providerOrigin = baseUrl;
+  let providerPath = "/responses";
+  try {
+    const parsed = new URL(baseUrl);
+    providerOrigin = parsed.origin;
+    providerPath = `${parsed.pathname.replace(/\/+$/, "") || ""}/responses`;
+  } catch {
+    // The adapter will return a typed configuration/egress error at call time.
+  }
   return new OpenAICompatibleResponsesAdapter({
-    baseUrl: process.env.MODELING_AI_BASE_URL,
+    baseUrl,
     model: process.env.MODELING_AI_MODEL,
     credentialLoader: loadModelProviderCredential,
+    egressAuthorizer: (request) => resolveAndAuthorizeNetworkEgress(
+      request,
+      [{
+        policyId: "configured-model-provider",
+        baseUrl: providerOrigin,
+        pathPrefix: providerPath,
+        methods: ["POST"],
+        dataClasses: ["model-context"]
+      }]
+    ),
     enabled: true
   });
 }
@@ -53,4 +74,3 @@ export async function generateWithAgentModel({ runId, stepId, contextManifestId,
     throw error;
   }
 }
-

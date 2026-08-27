@@ -41,11 +41,12 @@ export class DisabledModelAdapter {
 }
 
 export class OpenAICompatibleResponsesAdapter {
-  constructor({ baseUrl, model, credentialLoader, fetchImplementation = fetch, enabled = false, timeoutMs = 120_000 }) {
+  constructor({ baseUrl, model, credentialLoader, fetchImplementation = fetch, egressAuthorizer = null, enabled = false, timeoutMs = 120_000 }) {
     this.baseUrl = String(baseUrl || "").replace(/\/+$/, "");
     this.model = String(model || "").trim();
     this.credentialLoader = credentialLoader;
     this.fetchImplementation = fetchImplementation;
+    this.egressAuthorizer = egressAuthorizer;
     this.enabled = enabled === true;
     this.timeoutMs = timeoutMs;
   }
@@ -87,6 +88,20 @@ export class OpenAICompatibleResponsesAdapter {
       metadata: Object.fromEntries(Object.entries(metadata).slice(0, 16).map(([key, value]) => [String(key).slice(0, 64), String(value).slice(0, 512)]))
     };
     const requestHash = `sha256:${sha256(requestBody)}`;
+    if (typeof this.egressAuthorizer === "function") {
+      try {
+        await this.egressAuthorizer({
+          url: `${this.baseUrl}/responses`,
+          method: "POST",
+          dataClass: "model-context"
+        });
+      } catch (error) {
+        throw new ModelAdapterError(`Model Provider egress was blocked: ${error.message}`, "MODEL_EGRESS_BLOCKED", {
+          requestHash,
+          causeCode: error.code || null
+        });
+      }
+    }
     let credential;
     try {
       credential = await this.credentialLoader();
@@ -138,4 +153,3 @@ export class OpenAICompatibleResponsesAdapter {
 export function modelAdapterFeatureEnabled() {
   return String(process.env.AUTO_R_ENABLE_MODEL_ADAPTER || "").toLowerCase() === "true";
 }
-

@@ -61,3 +61,28 @@ test("Responses Adapter blocks secret-like Context and invalid model output", as
   assert.ok(ModelAdapterError);
 });
 
+test("Responses Adapter fails closed when provider egress is not authorized", async () => {
+  let fetchCalled = false;
+  let credentialLoaded = false;
+  const adapter = new OpenAICompatibleResponsesAdapter({
+    baseUrl: "https://provider.example/v1",
+    model: "gpt-5.6-terra",
+    enabled: true,
+    credentialLoader: async () => {
+      credentialLoaded = true;
+      return "secret";
+    },
+    egressAuthorizer: async () => {
+      const error = new Error("not allowlisted");
+      error.code = "EGRESS_NOT_ALLOWLISTED";
+      throw error;
+    },
+    fetchImplementation: async () => {
+      fetchCalled = true;
+      return { ok: true, status: 200, json: async () => ({}) };
+    }
+  });
+  await assert.rejects(adapter.generate({ context: { runId: "RUN-001" }, outputSchema }), (error) => error.code === "MODEL_EGRESS_BLOCKED");
+  assert.equal(fetchCalled, false);
+  assert.equal(credentialLoaded, false);
+});
