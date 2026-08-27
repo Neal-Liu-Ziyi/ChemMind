@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { compileContextManifest, createLiteratureRetrievalTask, extractStructuredChemistry, verifyApprovedBriefFinding, verifyLiteratureRetrieval, verifyStructuredExtractionCitations } from "../src/index.mjs";
+import { buildResearchDrafts, compileContextManifest, createLiteratureRetrievalTask, extractStructuredChemistry, verifyApprovedBriefFinding, verifyLiteratureRetrieval, verifyResearchDrafts, verifyStructuredExtractionCitations } from "../src/index.mjs";
 
 const brief = {
   id: "BRF-001",
@@ -153,4 +153,28 @@ test("Chemistry Extractor produces an explicit structured draft with unknowns", 
   });
   assert.equal(citations.classification, "correct");
   assert.ok(citations.fields.some((field) => field.fieldPath === "conditions.temperatureC" && field.status === "reported"));
+});
+
+test("approved Evidence Draft builds citation-preserving Hypothesis and Reaction drafts", () => {
+  const evidenceDraft = {
+    title: "Evidence Draft: palladium ligand",
+    structuredChemistry: [{
+      sourceSpanId: "LIT-001:p3",
+      documentId: "LIT-001",
+      pageNumber: 3,
+      substrates: [],
+      products: [],
+      conditions: { catalysts: ["palladium"], ligands: ["ligand"], solvents: ["THF"], bases: ["K2CO3"], temperatureC: 80, durationHours: 2, reportedYieldPercent: 82 },
+      unknowns: ["substrate-smiles", "product-smiles"]
+    }],
+    sourceCitations: [{ sourceSpanId: "LIT-001:p3", documentId: "LIT-001", pageNumber: 3, classification: "correct" }],
+    limitations: ["substrate-smiles"]
+  };
+  const drafts = buildResearchDrafts({ runId: "RUN-001", evidenceDraftArtifactId: "ART-EVD-001", evidenceDraft });
+  assert.equal(drafts.hypothesisDraft.evidenceDraftArtifactId, "ART-EVD-001");
+  assert.equal(drafts.structuredDraft.reactionRecords[0].completeness, "partial");
+  assert.equal(drafts.structuredDraft.formalRecordWritten, false);
+  const reports = verifyResearchDrafts({ evidenceDraftArtifactId: "ART-EVD-001", ...drafts });
+  assert.equal(reports.hypothesisReport.classification, "correct");
+  assert.equal(reports.structuredReport.classification, "correct");
 });

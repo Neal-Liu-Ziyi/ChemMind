@@ -129,6 +129,10 @@ export const api = {
     `/api/agent-runs/${encodeURIComponent(runId)}/evidence-draft`,
     { method: "POST" }
   ),
+  createAgentResearchDrafts: (runId: string) => request<AgentRunDetail>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/research-drafts`,
+    { method: "POST" }
+  ),
   cancelAgentRun: (runId: string, reason: string) => request<AgentRunDetail>(
     `/api/agent-runs/${encodeURIComponent(runId)}/cancel`,
     { method: "POST", body: JSON.stringify({ reason, researcherConfirmed: true }) }

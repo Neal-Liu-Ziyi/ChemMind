@@ -1,9 +1,11 @@
 import crypto from "node:crypto";
 import {
   assertWorkflowTransition,
+  buildResearchDrafts,
   getWorkflowProtocol,
   listAgentDefinitions,
-  listWorkflowProtocols
+  listWorkflowProtocols,
+  verifyResearchDrafts
 } from "@auto-r/agent";
 import { query, withTransaction } from "./database.mjs";
 
@@ -1260,6 +1262,145 @@ export class PostgresAgentSessionStore {
       draftCreated = true;
     });
     if (!draftCreated) throw new Error("Evidence Draft was not created");
+    return getAgentRun(runId);
+  }
+
+  async createResearchDraftsFromEvidence(runId, expectedStateVersion) {
+    await withTransaction(async (client) => {
+      const run = await getRawRun(client, runId, true);
+      assertExpectedRun(run, expectedStateVersion, "waiting-for-researcher");
+      const existing = await client.query(
+        `SELECT artifact_type FROM agent_artifacts
+         WHERE run_id = $1 AND artifact_type IN ('hypothesis-draft', 'structured-extraction')`,
+        [runId]
+      );
+      if (existing.rowCount) throw new Error("Hypothesis or Structured Research Drafts already exist for this Run");
+      const evidenceResult = await client.query(
+        `SELECT artifact.*, version.content
+         FROM agent_artifacts artifact
+         JOIN agent_artifact_versions version
+           ON version.artifact_id = artifact.id AND version.version = artifact.current_version
+         WHERE artifact.run_id = $1 AND artifact.artifact_type = 'evidence-draft'
+           AND artifact.status = 'approved'
+         ORDER BY artifact.created_at DESC, artifact.id DESC LIMIT 1`,
+        [runId]
+      );
+      if (!evidenceResult.rowCount) throw new Error("A researcher-approved Evidence Draft is required before creating research drafts");
+      const evidenceArtifact = evidenceResult.rows[0];
+      if (evidenceArtifact.content?.draftType !== "literature-evidence-v1") {
+        throw new Error("Research drafts require a citation-linked literature Evidence Draft");
+      }
+      const drafts = buildResearchDrafts({
+        runId,
+        evidenceDraftArtifactId: evidenceArtifact.id,
+        evidenceDraft: evidenceArtifact.content
+      });
+      const reports = verifyResearchDrafts({
+        evidenceDraftArtifactId: evidenceArtifact.id,
+        ...drafts
+      });
+      if (reports.hypothesisReport.classification !== "correct"
+          || reports.structuredReport.classification !== "correct") {
+        throw new Error("Research Draft Verifier rejected the proposed drafts");
+      }
+      const definitions = [
+        {
+          artifactId: makeId("ART"),
+          artifactType: "hypothesis-draft",
+          content: drafts.hypothesisDraft,
+          createdByRole: "research-supervisor",
+          requestedAction: "review-hypothesis-draft",
+          rationale: "Review the Evidence links, scope, limitations and causal uncertainty before any formal Hypothesis write.",
+          report: reports.hypothesisReport
+        },
+        {
+          artifactId: makeId("ART"),
+          artifactType: "structured-extraction",
+          content: drafts.structuredDraft,
+          createdByRole: "chemistry-extractor",
+          requestedAction: "review-reaction-mechanism-draft",
+          rationale: "Review every Reaction/Mechanism field, encoding status, Source Span and unknown before any formal Reaction write.",
+          report: reports.structuredReport
+        }
+      ];
+      const approvalIds = [];
+      const verificationIds = [];
+      for (const definition of definitions) {
+        const approvalRequestId = makeId("APR");
+        const verificationReportId = makeId("VRF");
+        approvalIds.push(approvalRequestId);
+        verificationIds.push(verificationReportId);
+        await client.query(
+          `INSERT INTO agent_artifacts (
+            id, run_id, step_id, artifact_type, current_version, status,
+            required_reviewer, risk_level, created_by_role
+          ) VALUES ($1, $2, $3, $4, 1, 'awaiting-review',
+            'researcher', 'scientific-record', $5)`,
+          [definition.artifactId, runId, evidenceArtifact.step_id, definition.artifactType, definition.createdByRole]
+        );
+        await client.query(
+          `INSERT INTO agent_artifact_versions (
+            id, run_id, step_id, artifact_id, version, content,
+            source_span_ids, proposed_changes, created_by_role
+          ) VALUES ($1, $2, $3, $4, 1, $5::jsonb, $6::jsonb, '[]'::jsonb, $7)`,
+          [makeId("ARV"), runId, evidenceArtifact.step_id, definition.artifactId,
+            JSON.stringify(definition.content), JSON.stringify(definition.content.sourceSpanIds || []), definition.createdByRole]
+        );
+        await client.query(
+          `INSERT INTO agent_verification_reports (
+            id, run_id, step_id, artifact_id, verifier_role, report_version,
+            classification, status, findings, requirement_coverage, source_coverage,
+            safety_findings, recommended_route, confidence
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb,
+            $11::jsonb, $12::jsonb, $13, $14)`,
+          [verificationReportId, runId, evidenceArtifact.step_id, definition.artifactId,
+            definition.report.verifierRole, definition.report.reportVersion,
+            definition.report.classification, definition.report.status,
+            JSON.stringify(definition.report.findings), JSON.stringify(definition.report.requirementCoverage),
+            JSON.stringify(definition.report.sourceCoverage), JSON.stringify(definition.report.safetyFindings),
+            definition.report.recommendedRoute, definition.report.confidence]
+        );
+        await client.query(
+          `INSERT INTO agent_approval_requests (
+            id, run_id, artifact_id, approval_type, requested_action,
+            rationale, risk_level, required_reviewer, status, requested_by_role
+          ) VALUES ($1, $2, $3, 'scientific-record', $4, $5,
+            'scientific-record', 'researcher', 'pending', $6)`,
+          [approvalRequestId, runId, definition.artifactId, definition.requestedAction, definition.rationale, definition.createdByRole]
+        );
+        await insertSessionEvent(client, {
+          runId,
+          stepId: evidenceArtifact.step_id,
+          eventType: "research-draft-created",
+          actorType: "harness",
+          payload: { artifactId: definition.artifactId, artifactType: definition.artifactType, verificationReportId }
+        });
+      }
+      await client.query(
+        `UPDATE agent_runs
+         SET proposed_state = proposed_state || $2::jsonb,
+             verified_state = verified_state || $3::jsonb,
+             state_version = state_version + 1, updated_at = NOW()
+         WHERE id = $1`,
+        [runId, JSON.stringify({
+          hypothesisDraftArtifactId: definitions[0].artifactId,
+          structuredDraftArtifactId: definitions[1].artifactId,
+          pendingResearchDraftApprovalIds: approvalIds
+        }), JSON.stringify({
+          evidenceDraftApproved: true,
+          researchDraftVerifierPassed: true,
+          verificationReportIds: verificationIds,
+          formalHypothesisWritten: false,
+          formalReactionWritten: false
+        })]
+      );
+      await insertSessionEvent(client, {
+        runId,
+        eventType: "approval-requested",
+        actorType: "harness",
+        payload: { approvalRequestIds: approvalIds, artifactIds: definitions.map((item) => item.artifactId), approvalType: "scientific-record" }
+      });
+    });
     return getAgentRun(runId);
   }
 

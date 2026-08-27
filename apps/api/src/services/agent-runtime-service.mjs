@@ -51,6 +51,11 @@ export async function createAgentEvidenceDraft(runId) {
   return harness.sessionStore.createEvidenceDraftFromFinding(runId, detail.run.stateVersion);
 }
 
+export async function createAgentResearchDrafts(runId) {
+  const detail = await getAgentRun(runId);
+  return harness.sessionStore.createResearchDraftsFromEvidence(runId, detail.run.stateVersion);
+}
+
 export async function decideAgentApproval(approvalRequestId, payload) {
   return harness.decideApproval(
     approvalRequestId,

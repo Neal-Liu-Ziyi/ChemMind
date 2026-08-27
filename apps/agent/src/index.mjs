@@ -11,6 +11,7 @@ export { verifyApprovedBriefFinding, verifyLiteratureRetrieval } from "./verifie
 export { createLiteratureRetrievalTask } from "./retrieval-worker.mjs";
 export { extractStructuredChemistry } from "./chemistry-extractor.mjs";
 export { verifyStructuredExtractionCitations } from "./citation-verifier.mjs";
+export { buildResearchDrafts, verifyResearchDrafts } from "./research-draft-builder.mjs";
 export { ProcessSandboxProvider, detectOsSandbox } from "./process-sandbox.mjs";
 export {
   CredentialReferenceResolver,

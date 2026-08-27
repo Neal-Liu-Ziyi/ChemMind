@@ -61,6 +61,7 @@ import {
   cancelProjectAgentRun,
   createProjectAgentRun,
   createAgentEvidenceDraft,
+  createAgentResearchDrafts,
   decideAgentApproval,
   executeAgentRun,
   getAgentRunDetail,
@@ -214,6 +215,15 @@ export async function handleApiRequest(req, res, url) {
         res,
         200,
         await createAgentEvidenceDraft(decodeURIComponent(agentRunEvidenceDraftMatch[1]))
+      );
+    }
+
+    const agentRunResearchDraftsMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/research-drafts$/);
+    if (req.method === "POST" && agentRunResearchDraftsMatch) {
+      return json(
+        res,
+        200,
+        await createAgentResearchDrafts(decodeURIComponent(agentRunResearchDraftsMatch[1]))
       );
     }
 
