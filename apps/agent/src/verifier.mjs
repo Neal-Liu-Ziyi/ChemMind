@@ -41,7 +41,7 @@ export function verifyApprovedBriefFinding({ runId, projectId, brief, tool, invo
   };
 }
 
-export function verifyLiteratureRetrieval({ runId, projectId, query, results, sourceSpans, sourceSpanRequired = true, externalNetworkUsed = false, modelExecutionStarted = false }) {
+export function verifyLiteratureRetrieval({ runId, projectId, query, results, sourceSpans, structuredExtractions = [], sourceSpanRequired = true, externalNetworkUsed = false, modelExecutionStarted = false }) {
   const findings = [];
   const requirementCoverage = [];
   const safetyFindings = [];
@@ -68,6 +68,14 @@ export function verifyLiteratureRetrieval({ runId, projectId, query, results, so
     const matched = spanKeys.has(key);
     sourceCoverage.push({ sourceId: key, status: matched ? "retrieved" : sourceSpanRequired ? "missing-source-span" : "deferred" });
     if (sourceSpanRequired && !matched) findings.push({ code: "SOURCE_SPAN_MISSING", message: `Search result ${key} has no exact Source Span` });
+  }
+  for (const extraction of structuredExtractions || []) {
+    const key = `${extraction.documentId}:${extraction.pageNumber}`;
+    const matched = spanKeys.has(key);
+    if (!matched) findings.push({ code: "EXTRACTION_SOURCE_MISSING", message: `Structured extraction ${key} has no exact Source Span` });
+    if (extraction.extractionVersion !== "deterministic-chemistry-extraction-v1") {
+      findings.push({ code: "EXTRACTION_VERSION_INVALID", message: "Structured extraction version is not registered" });
+    }
   }
   const classification = findings.length
     ? safetyFindings.length ? "unsafe-invalid" : "insufficient-evidence"

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { compileContextManifest, createLiteratureRetrievalTask, verifyApprovedBriefFinding, verifyLiteratureRetrieval } from "../src/index.mjs";
+import { compileContextManifest, createLiteratureRetrievalTask, extractStructuredChemistry, verifyApprovedBriefFinding, verifyLiteratureRetrieval } from "../src/index.mjs";
 
 const brief = {
   id: "BRF-001",
@@ -123,4 +123,22 @@ test("Literature retrieval verifier preserves Source Span coverage and safety bo
     sourceSpans: []
   });
   assert.equal(missing.classification, "insufficient-evidence");
+});
+
+test("Chemistry Extractor produces an explicit structured draft with unknowns", async () => {
+  const extraction = await extractStructuredChemistry({
+    sourceSpan: {
+      documentId: "LIT-001",
+      documentTitle: "Chemistry source",
+      pageNumber: 3,
+      textContent: "The palladium catalyst and ligand were used in THF with K2CO3 at 80 C for 2 h to afford the product in 82% yield."
+    }
+  });
+  assert.equal(extraction.extractionVersion, "deterministic-chemistry-extraction-v1");
+  assert.deepEqual(extraction.conditions.solvents, ["THF"]);
+  assert.deepEqual(extraction.conditions.bases, ["K2CO3"]);
+  assert.equal(extraction.conditions.temperatureC, 80);
+  assert.equal(extraction.conditions.durationHours, 2);
+  assert.equal(extraction.conditions.reportedYieldPercent, 82);
+  assert.ok(extraction.unknowns.includes("substrate-smiles"));
 });

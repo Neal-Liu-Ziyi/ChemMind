@@ -9,6 +9,7 @@ export { HarnessRuntime } from "./harness-runtime.mjs";
 export { compileContextManifest } from "./context-compiler.mjs";
 export { verifyApprovedBriefFinding, verifyLiteratureRetrieval } from "./verifier.mjs";
 export { createLiteratureRetrievalTask } from "./retrieval-worker.mjs";
+export { extractStructuredChemistry } from "./chemistry-extractor.mjs";
 export { ProcessSandboxProvider, detectOsSandbox } from "./process-sandbox.mjs";
 export {
   CredentialReferenceResolver,

@@ -49,6 +49,16 @@ function TaskPlanView({ artifact }: { artifact: AgentArtifact }) {
   );
 }
 
+function FindingView({ artifact }: { artifact: AgentArtifact }) {
+  const results = Array.isArray(artifact.content.results)
+    ? artifact.content.results as Array<{ documentTitle?: string; pageNumber?: number; quote?: string }>
+    : [];
+  const extractions = Array.isArray(artifact.content.structuredExtractions)
+    ? artifact.content.structuredExtractions as Array<{ documentTitle?: string; pageNumber?: number; conditions?: { reportedYieldPercent?: number | null; catalysts?: string[]; ligands?: string[]; solvents?: string[] }; unknowns?: string[] }>
+    : [];
+  return <div className="task-plan-view"><div className="artifact-summary"><strong>Literature retrieval finding</strong><p>Search results and structured chemistry fields remain drafts until researcher review.</p></div><div className="compact-ledger">{results.map((result, index) => <div key={`${result.documentTitle}-${result.pageNumber}-${index}`}><span>{result.documentTitle || "Source"} · p.{result.pageNumber}</span><strong>{String(result.quote || "").slice(0, 180)}</strong><small>Source Span retrieved</small></div>)}{extractions.map((extraction, index) => <div key={`${extraction.documentTitle}-${extraction.pageNumber}-${index}`}><span>Structured extraction · {extraction.documentTitle || "Source"} p.{extraction.pageNumber}</span><strong>{extraction.conditions?.reportedYieldPercent != null ? `${extraction.conditions.reportedYieldPercent}% yield` : "Yield unknown"}</strong><small>{extraction.unknowns?.length || 0} unknown fields · deterministic baseline</small></div>)}</div></div>;
+}
+
 function ApprovalCard({ approval, artifact, busy, onDecision }: {
   approval: AgentApproval;
   artifact?: AgentArtifact;
@@ -62,6 +72,7 @@ function ApprovalCard({ approval, artifact, busy, onDecision }: {
       <div className="approval-heading"><div><span className="section-kicker"><ClipboardCheck size={14} /> {approval.approvalType.replaceAll("-", " ")}</span><h3>{approval.requestedAction.replaceAll("-", " ")}</h3></div><span className={`record-status status-${approval.status}`}>{approval.status}</span></div>
       <p>{approval.rationale}</p>
       {artifact?.artifactType === "task-plan" && <TaskPlanView artifact={artifact} />}
+      {artifact?.artifactType === "finding" && artifact.content.findingType === "literature-retrieval" && <FindingView artifact={artifact} />}
       {approval.status === "pending" && (
         <div className="approval-decision">
           <label className="field-group"><span>Decision reason</span><textarea rows={3} value={reason} onChange={(event) => setReason(event.target.value)} required /></label>

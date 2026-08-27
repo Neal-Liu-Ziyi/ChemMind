@@ -2195,7 +2195,7 @@ Context Compiler 当前只装配确定性安全执行所需的 Stable Policy、R
 
 该执行切片的所有状态转换由 Harness 通过 Workflow Protocol 校验；任何 Sandbox、Token、Schema、DLP、幂等、Context invariant 或权限失败都会阻断执行并记录失败，而不是让 Agent 自行绕过。Finding 审核通过也不会自动写入 Evidence、Reaction、Hypothesis 或 Experiment，正式科研记录仍需独立的 Verifier 和研究人员确认。
 
-Literature Retrieval Worker 使用同一条边界，但允许的 Tool 只有 `search-literature-v1` 和 `get-source-span-v1`。它先在当前 Project 可见的 ready Program PDF 中执行 lexical search，再按 Tool/时间预算读取有限数量的精确 Source Span；搜索结果、Source Span、query、Context Manifest 和 Verifier Report 一起进入 Finding Draft。没有 ready 页面时，Worker 返回空结果或明确的缺失状态，不能把外部搜索结果伪装成本地来源。
+Literature Retrieval Worker 使用同一条边界，但允许的 Tool 只有 `search-literature-v1` 和 `get-source-span-v1`。它先在当前 Project 可见的 ready Program PDF 中执行 lexical search，再按 Tool/时间预算读取有限数量的精确 Source Span；搜索结果、Source Span、query、Context Manifest 和 Verifier Report 一起进入 Finding Draft。随后 Harness 可运行 deterministic Chemistry Extractor baseline，从 Source Span 中识别明确标注的 SMILES、温度、时间、产率、溶剂、碱、催化剂和配体，并把未知字段、原文 quote、提取版本和 RDKit encoding 保留在 Draft 中。没有 ready 页面时，Worker 返回空结果或明确的缺失状态，不能把外部搜索结果伪装成本地来源；Extractor 也不能把猜测字段写成正式科研事实。
 
 ### 14.11 Kill Switch、Revocation 和 Security Events
 

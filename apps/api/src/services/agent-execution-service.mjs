@@ -9,6 +9,7 @@ import {
   ToolProxy,
   compileContextManifest,
   createLiteratureRetrievalTask,
+  extractStructuredChemistry,
   verifyLiteratureRetrieval,
   verifyApprovedBriefFinding
 } from "@auto-r/agent";
@@ -506,12 +507,16 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}) {
       sourceSpans.push(sourceInvocation.output);
       if (sourceInvocation.invocationId) sourceInvocationIds.push(sourceInvocation.invocationId);
     }
+    const structuredExtractions = await Promise.all(
+      sourceSpans.map((sourceSpan) => extractStructuredChemistry({ sourceSpan }))
+    );
     const verificationReport = verifyLiteratureRetrieval({
       runId,
       projectId: brief.projectId,
       query: requestedTask.query,
       results: searchInvocation.output.results,
       sourceSpans,
+      structuredExtractions,
       sourceSpanRequired: sourceSpanBudget > 0,
       externalNetworkUsed: false,
       modelExecutionStarted: false
@@ -537,11 +542,14 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}) {
         query: requestedTask.query,
         results: searchInvocation.output.results,
         sourceSpans,
+        structuredExtractions,
         retrieval: {
           tools: [searchToolId, sourceToolId],
           externalNetworkUsed: false,
           modelExecutionStarted: false,
           sourceSpanCount: sourceSpans.length,
+          extractionRole: "chemistry-extractor",
+          extractionVersion: "deterministic-chemistry-extraction-v1",
           contextManifestId: contextManifest.id
         }
       }
