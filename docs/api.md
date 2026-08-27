@@ -83,6 +83,7 @@ Valid research modes are `reaction-optimization`, `reaction-discovery`, and `mec
 - `POST /api/agent-runs/:runId/cancel`: cancel a non-terminal Run with explicit researcher confirmation and preserve its trace.
 - `GET /api/agent/security`: return non-secret global Resource Security status, Role Policy metadata, active egress policies and aggregate Sandbox/Token/Event counts.
 - `GET /api/agent/model-adapter`: return non-secret ModelAdapter feature-flag, protocol, provider configuration and model status; it never performs a model request or returns credentials.
+- `GET /api/agent/provider-health`: return the configured Provider's hashed key, non-secret label, active versioned Circuit policy, operational state and recent append-only Health Events. It never probes the Provider or returns credentials. Circuit state initializes on the first controlled model request or preflight.
 - `GET /api/projects/:projectId/retrieval-evaluations`: return versioned Retrieval Evaluation Cases, append-only Evaluation Runs and eligible successful model-assisted source Runs.
 - `POST /api/projects/:projectId/retrieval-evaluations`: register one researcher-confirmed Case and score its immutable source Run. The request pins the exact query, expected Source Span IDs, required/unknown/forbidden terms, token limit and idempotency key. It never calls the model or approves the source Finding.
 - `POST /api/retrieval-evaluation-cases/:caseId/run`: replay the current evaluator against the Case's immutable source Run and append a new result. Replays do not create another model call.

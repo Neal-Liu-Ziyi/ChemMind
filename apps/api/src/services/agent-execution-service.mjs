@@ -755,7 +755,8 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}) {
           modelAssist,
           sourceTextCharacters: recoveryStrategy?.contextProfile?.sourceTextCharacters || 900,
           maxOutputTokens: recoveryStrategy?.contextProfile?.maxOutputTokens || Math.min(800, Math.max(300, Math.floor(Math.min(current.run.budget.maxTokens, 12_000) * 0.15))),
-          recoveryAction: recoveryStrategy?.action || null
+          recoveryAction: recoveryStrategy?.action || null,
+          providerRetryAt: error.details?.retryAt || null
         },
         previousAttributions: current.failureAttributions,
         recoveryAttemptCount: current.recoveryAttempts.length,

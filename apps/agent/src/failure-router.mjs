@@ -34,6 +34,9 @@ function baseRoute(code, details) {
     }
     return { failureType: "F_VERIFICATION", route: "revise-query", recoverable: true, confidence: 0.9, diagnostic: "Use Verifier findings to acquire different evidence; do not weaken verification criteria" };
   }
+  if (code === "MODEL_PROVIDER_CIRCUIT_OPEN") {
+    return { failureType: "F_ENVIRONMENT", route: "retry-provider", recoverable: true, confidence: 1, diagnostic: "Wait until the Provider Circuit retry time; do not bypass the Circuit or switch credentials" };
+  }
   if (["MODEL_PROVIDER_REQUEST_FAILED", "MODEL_PROVIDER_REJECTED"].includes(code)) {
     const transient = code === "MODEL_PROVIDER_REQUEST_FAILED" || [408, 409, 425, 429, 500, 502, 503, 504].includes(Number(details?.status));
     return transient

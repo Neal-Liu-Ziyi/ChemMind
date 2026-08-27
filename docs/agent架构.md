@@ -2622,6 +2622,8 @@ Intervention 触发 Failure/Playbook/Harness improvement Candidate，不能从�
 - Run/Agent/Tool/Project kill switch。
 - crash-safe checkpoint 和 deterministic resume。
 
+**当前 Provider Runtime 切片：** ModelAdapter 请求必须先通过 Harness-owned Circuit permit，permit 在 credential resolution 和 network 之前取得。Circuit Policy 是 immutable/versioned；Operational State 使用 PostgreSQL transaction lock 更新；每次 allow/block/success/transient failure/neutral release/open/half-open/close 都写 append-only Health Event。只有 network failure、429 和指定 5xx 累计 failure；Context budget、Schema、Verifier、DLP 等 Harness/Model 问题只释放并保持 Provider health。当前策略为三次窗口内失败后打开、10–300 秒指数 cooldown、Retry-After 作为下限、最多两个并发请求和一个 half-open probe。Circuit `retryAt` 进入 Failure strategy，Recovery backoff 不能早于该权威时间，客户端更短的值会被数据库状态机拒绝。fake-provider harness 以真实 ModelAdapter 依次返回 429、503 和成功响应，验证 open/block/probe/close；生产 Provider 没有故障注入入口。durable Scheduler、lease/heartbeat、DLQ 和 provider fallback 仍未实现。
+
 ### 17.2 Verified State Transition
 
 ```text

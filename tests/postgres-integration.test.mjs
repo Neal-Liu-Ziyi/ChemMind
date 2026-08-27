@@ -49,6 +49,10 @@ const retrievalEvaluationRepositoryUrl = new URL(
   "../apps/api/src/repositories/retrieval-evaluation-repository.mjs",
   import.meta.url
 ).href;
+const providerCircuitRepositoryUrl = new URL(
+  "../apps/api/src/repositories/provider-circuit-repository.mjs",
+  import.meta.url
+).href;
 
 async function callApiRoute(handleApiRequest, method, pathname, payload) {
   let statusCode = null;
@@ -137,6 +141,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const agentSecurityRepository = await import(agentSecurityRepositoryUrl);
   const agentToolRepository = await import(agentToolRepositoryUrl);
   const retrievalEvaluationRepository = await import(retrievalEvaluationRepositoryUrl);
+  const providerCircuitRepository = await import(providerCircuitRepositoryUrl);
   const database = await import(databaseUrl);
   const literatureService = await import(literatureServiceUrl);
   const service = await import(serviceUrl);
@@ -148,6 +153,40 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.deepEqual(
     registeredTools.map((tool) => tool.toolId),
     ["get-approved-brief-v1", "get-source-span-v1", "search-literature-v1"]
+  );
+  const providerBinding = { providerKey: "sha256:integration-fake-provider", providerLabel: "fake-provider · fake-model" };
+  for (const second of [0, 1, 2]) {
+    const permit = await providerCircuitRepository.acquireProviderRequest(providerBinding, new Date(`2026-08-27T00:00:0${second}.000Z`));
+    assert.equal(permit.allowed, true);
+    await providerCircuitRepository.completeProviderRequest(
+      providerBinding,
+      permit,
+      { outcome: "transient-failure", reasonCode: "FAKE_PROVIDER_TRANSIENT", statusCode: second === 0 ? 429 : 503, errorCode: "MODEL_PROVIDER_REJECTED" },
+      new Date(`2026-08-27T00:00:0${second}.500Z`)
+    );
+  }
+  const openCircuit = await providerCircuitRepository.getProviderCircuitStatus(providerBinding.providerKey);
+  assert.equal(openCircuit.states[0].state, "open");
+  const blockedCircuit = await providerCircuitRepository.acquireProviderRequest(providerBinding, new Date("2026-08-27T00:00:05.000Z"));
+  assert.equal(blockedCircuit.allowed, false);
+  assert.equal(blockedCircuit.reasonCode, "PROVIDER_CIRCUIT_OPEN");
+  const halfOpenPermit = await providerCircuitRepository.acquireProviderRequest(providerBinding, new Date("2026-08-27T00:00:13.000Z"));
+  assert.equal(halfOpenPermit.allowed, true);
+  assert.equal(halfOpenPermit.reasonCode, "PROVIDER_HALF_OPEN_PROBE");
+  await providerCircuitRepository.completeProviderRequest(
+    providerBinding,
+    halfOpenPermit,
+    { outcome: "success", reasonCode: "FAKE_PROVIDER_RECOVERED", statusCode: 200 },
+    new Date("2026-08-27T00:00:13.500Z")
+  );
+  const closedCircuit = await providerCircuitRepository.getProviderCircuitStatus(providerBinding.providerKey);
+  assert.equal(closedCircuit.states[0].state, "closed");
+  assert.ok(closedCircuit.events.some((event) => event.eventType === "circuit-opened"));
+  assert.ok(closedCircuit.events.some((event) => event.eventType === "circuit-half-open"));
+  assert.ok(closedCircuit.events.some((event) => event.eventType === "circuit-closed"));
+  await assert.rejects(
+    database.query("UPDATE provider_health_events SET reason_code = 'changed' WHERE provider_key = $1", [providerBinding.providerKey]),
+    /append-only/
   );
   const defaultPrograms = await repository.listPrograms();
   assert.equal(defaultPrograms[0].domain, "chemistry");
@@ -1039,6 +1078,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(typeof agentSecurityRoute.body.boundary.processIsolationAvailable, "boolean");
   assert.equal(agentSecurityRoute.body.rolePolicies.length, 4);
   assert.equal(agentSecurityRoute.body.activeEgressPolicies.length, 0);
+  const providerHealthRoute = await callApiRoute(handleApiRequest, "GET", "/api/agent/provider-health");
+  assert.equal(providerHealthRoute.statusCode, 200);
+  assert.equal(providerHealthRoute.body.policy.policyId, "model-provider-circuit-v1");
   const unapprovedRunRoute = await callApiRoute(
     handleApiRequest,
     "POST",
@@ -1265,10 +1307,11 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const providerError = new Error("Model Provider rejected the request: rate limited");
   providerError.code = "MODEL_PROVIDER_REJECTED";
   providerError.details = { status: 429, modelExecutionStarted: true };
+  const providerRetryAt = new Date(Date.now() + 5000).toISOString();
   const providerFailureRouting = routeFailure({
     error: providerError,
     expected: "Provider returns one structured response",
-    strategy: { query: "palladium ligand yield", sourceTextCharacters: 250, maxOutputTokens: 300, recoveryAction: "reduce-context" },
+    strategy: { query: "palladium ligand yield", sourceTextCharacters: 250, maxOutputTokens: 300, recoveryAction: "reduce-context", providerRetryAt },
     previousAttributions: acceptedRecoveryRoute.body.failureAttributions,
     recoveryAttemptCount: acceptedRecoveryRoute.body.recoveryAttempts.length,
     maxRecoveryAttempts: 2
@@ -1282,6 +1325,20 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   );
   assert.equal(providerBlockedRun.run.status, "blocked");
   assert.equal(providerBlockedRun.failureAttributions.at(-1).recommendedRoute, "retry-provider");
+  const shortBackoffRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/agent-runs/${agentRunId}/recovery`,
+    {
+      attributionId: providerBlockedRun.failureAttributions.at(-1).id,
+      expectedStateVersion: providerBlockedRun.run.stateVersion,
+      action: "retry-provider",
+      changeSummary: "This backoff is shorter than the Circuit retry time.",
+      backoffSeconds: 1,
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(shortBackoffRoute.statusCode, 400);
   const providerRecoveryRoute = await callApiRoute(
     handleApiRequest,
     "POST",
@@ -1291,14 +1348,14 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       expectedStateVersion: providerBlockedRun.run.stateVersion,
       action: "retry-provider",
       changeSummary: "Wait for a bounded Provider backoff before retrying.",
-      backoffSeconds: 1,
+      backoffSeconds: 5,
       researcherConfirmed: true
     }
   );
   assert.equal(providerRecoveryRoute.statusCode, 200);
   assert.equal(providerRecoveryRoute.body.run.status, "planned");
   assert.equal(providerRecoveryRoute.body.recoveryAttempts.length, 2);
-  assert.equal(providerRecoveryRoute.body.recoveryAttempts[1].backoffSeconds, 1);
+  assert.equal(providerRecoveryRoute.body.recoveryAttempts[1].backoffSeconds, 5);
   const capabilityService = agentSecurityRepository.createPersistedCapabilityTokenService({
     clock: () => new Date("2026-08-27T00:00:00.000Z")
   });
@@ -2273,6 +2330,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const agentRepository = await import(process.env.AGENT_REPOSITORY_MODULE_URL);
     const agentSecurityRepository = await import(process.env.AGENT_SECURITY_REPOSITORY_MODULE_URL);
     const retrievalEvaluationRepository = await import(process.env.RETRIEVAL_EVALUATION_REPOSITORY_MODULE_URL);
+    const providerCircuitRepository = await import(process.env.PROVIDER_CIRCUIT_REPOSITORY_MODULE_URL);
     await repository.initializeResearchRepository();
     const state = await repository.loadState(process.env.TEST_PROJECT_ID);
     const history = await repository.getHypothesisHistory(
@@ -2326,6 +2384,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const retrievalEvaluations = await retrievalEvaluationRepository.listProjectRetrievalEvaluations(
       process.env.TEST_PROJECT_ID
     );
+    const providerCircuit = await providerCircuitRepository.getProviderCircuitStatus("sha256:integration-fake-provider");
     await repository.archiveProject(process.env.TEST_PROJECT_ID);
     let deletionBlockedByInheritance = false;
     try {
@@ -2398,6 +2457,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       retrievalEvaluationCaseCount: retrievalEvaluations.cases.length,
       retrievalEvaluationRunCount: retrievalEvaluations.runs.length,
       retrievalEvaluationStatus: retrievalEvaluations.runs[0]?.status,
+      providerCircuitState: providerCircuit.states[0]?.state,
+      providerCircuitEventCount: providerCircuit.events.length,
       auditTypes: state.events.map((event) => event.type),
       deletionBlockedByInheritance
     }));
@@ -2414,6 +2475,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       AGENT_REPOSITORY_MODULE_URL: agentRepositoryUrl,
       AGENT_SECURITY_REPOSITORY_MODULE_URL: agentSecurityRepositoryUrl,
       RETRIEVAL_EVALUATION_REPOSITORY_MODULE_URL: retrievalEvaluationRepositoryUrl,
+      PROVIDER_CIRCUIT_REPOSITORY_MODULE_URL: providerCircuitRepositoryUrl,
       TEST_PROJECT_ID: created.project.id,
       TEST_PROJECT_NAME: created.project.name,
       TEST_CONNECTED_PROJECT_ID: promotion.project.id,
@@ -2446,6 +2508,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.retrievalEvaluationCaseCount, 1);
   assert.equal(persisted.retrievalEvaluationRunCount, 1);
   assert.equal(persisted.retrievalEvaluationStatus, "passed");
+  assert.equal(persisted.providerCircuitState, "closed");
+  assert.ok(persisted.providerCircuitEventCount >= 10);
   assert.equal(persisted.literatureTitle, "Durable literature source");
   assert.equal(persisted.literatureStatus, "ready");
   assert.equal(persisted.literatureLifecycleStatus, "active");

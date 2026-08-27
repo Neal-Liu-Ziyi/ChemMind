@@ -19,6 +19,7 @@ import type {
   Project,
   ProjectPayload,
   ProjectRelationPayload,
+  ProviderHealthStatus,
   ResearchBriefPayload,
   ResearchBriefResponse,
   RetrievalEvaluationPayload,
@@ -107,6 +108,7 @@ export const api = {
   agentRegistry: () => request<AgentRegistry>("/api/agent/registry"),
   agentSecurity: () => request<AgentSecurityStatus>("/api/agent/security"),
   agentModelAdapter: () => request<AgentModelAdapterStatus>("/api/agent/model-adapter"),
+  providerHealth: () => request<ProviderHealthStatus>("/api/agent/provider-health"),
   retrievalEvaluations: (projectId: string) => request<RetrievalEvaluationsResponse>(
     `/api/projects/${encodeURIComponent(projectId)}/retrieval-evaluations`
   ),

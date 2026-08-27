@@ -132,6 +132,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const registryQuery = useQuery({ queryKey: ["agent-registry"], queryFn: api.agentRegistry });
   const securityQuery = useQuery({ queryKey: ["agent-security"], queryFn: api.agentSecurity });
   const modelAdapterQuery = useQuery({ queryKey: ["agent-model-adapter"], queryFn: api.agentModelAdapter });
+  const providerHealthQuery = useQuery({ queryKey: ["provider-health"], queryFn: api.providerHealth });
   const runsQuery = useQuery({ queryKey: ["agent-runs", project.id], queryFn: () => api.agentRuns(project.id) });
   const [selectedRunId, setSelectedRunId] = useState("");
   const [notice, setNotice] = useState("");
@@ -185,7 +186,10 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     setRecoverySummary("");
     setRecoverySourceCharacters(250);
     setRecoveryOutputTokens(300);
-    setRecoveryBackoffSeconds(5);
+    const providerRetryAt = latestFailure.strategy?.providerRetryAt;
+    setRecoveryBackoffSeconds(providerRetryAt
+      ? Math.max(1, Math.ceil((new Date(String(providerRetryAt)).getTime() - Date.now()) / 1000))
+      : 5);
     setRecoveryConfirmed(false);
   }, [latestFailure?.id]);
   const runSecurityQuery = useQuery({
@@ -264,7 +268,8 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
           ? "Model-assisted literature retrieval completed. Source Spans, model-call metadata and the Finding Draft are waiting for researcher review."
           : "Literature retrieval completed. Source Spans and the Finding Draft are waiting for researcher review; no model or external network ran.");
     },
-    onError: (error) => setNotice(error instanceof ApiError ? error.message : "Literature retrieval could not be completed.")
+    onError: (error) => setNotice(error instanceof ApiError ? error.message : "Literature retrieval could not be completed."),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["provider-health"] })
   });
 
   const recoverRun = useMutation({
@@ -400,6 +405,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const allResearchDraftsApproved = detail?.artifacts.some((artifact) => artifact.artifactType === "hypothesis-draft" && artifact.status === "approved")
     && detail?.artifacts.some((artifact) => artifact.artifactType === "structured-extraction" && artifact.status === "approved");
   const formalRecordsWritten = detail?.run.verifiedState.formalRecordWritten === true;
+  const providerCircuit = providerHealthQuery.data?.states[0];
   const activeSandboxCount = runSecurityQuery.data?.sandboxes.filter((sandbox) => sandbox.status === "provisioned").length || 0;
   const activeTokenCount = runSecurityQuery.data?.tokens.filter((token) => token.status === "active").length || 0;
   const failedStep = detail?.steps.find((step) => step.status === "failed");
@@ -450,6 +456,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
             <div><small>Token lifetime</small><strong>{securityQuery.data ? `${securityQuery.data.boundary.maxCapabilityTokenLifetimeSeconds}s max` : "--"}</strong></div>
             <div><small>Process isolation</small><strong className="text-warning">{securityQuery.data?.boundary.processIsolationConnected ? "Connected" : "Pending"}</strong></div>
             <div><small>OS sandbox</small><strong>{securityQuery.data?.boundary.processIsolationAvailable ? securityQuery.data.boundary.processIsolationType : "Unavailable"}</strong></div>
+            <div><small>Provider circuit</small><strong className={providerCircuit?.state === "open" ? "text-warning" : ""}>{providerCircuit?.state ? statusLabel(providerCircuit.state) : "Not initialized"}</strong></div>
             <div><small>Active resources</small><strong>{runSecurityQuery.data ? `${activeSandboxCount} SBX · ${activeTokenCount} tokens` : "None"}</strong></div>
           </section>
         </>
@@ -519,6 +526,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><Wrench size={15} /> Tool trace</div><h2>Invocations</h2></div><span className="count-label">{detail.toolInvocations.length}</span></div><div className="compact-ledger">{detail.toolInvocations.map((invocation) => <div key={invocation.id}><span>{invocation.toolId}</span><strong>{statusLabel(invocation.status)} · {invocation.policyDecision}</strong><small>{invocation.reasonCode} · {invocation.durationMs ?? "--"} ms</small></div>)}{!detail.toolInvocations.length && <div className="ledger-empty">No Tool invocation recorded.</div>}</div></section>
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><Bot size={15} /> Model trace</div><h2>Model Calls</h2></div><span className="count-label">{detail.modelCalls.length}</span></div><div className="compact-ledger">{detail.modelCalls.map((call) => <div key={call.id}><span>{call.protocol} · {call.model}</span><strong>{statusLabel(call.status)} · {call.inputTokens ?? "--"}/{call.outputTokens ?? "--"} tokens</strong><small>{call.errorCode || `${call.requestHash.slice(0, 18)}…`} · {formatTime(call.createdAt)}</small></div>)}{!detail.modelCalls.length && <div className="ledger-empty">No model call recorded.</div>}</div></section>
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><TriangleAlert size={15} /> Failure trace</div><h2>Attribution + Recovery</h2></div><span className="count-label">{detail.failureAttributions.length}</span></div><div className="compact-ledger">{detail.failureAttributions.map((failure) => <div key={failure.id}><span>{failure.failureType}</span><strong>{statusLabel(failure.recommendedRoute)} · {Math.round(failure.confidence * 100)}%</strong><small>{failure.reasonCodes.join(", ")} · {formatTime(failure.createdAt)}</small></div>)}{detail.recoveryAttempts.map((attempt) => <div key={attempt.id}><span>Recovery {attempt.attemptNumber}</span><strong>{statusLabel(attempt.action)} · {statusLabel(attempt.status)}</strong><small>{attempt.changeSummary}</small></div>)}{!detail.failureAttributions.length && <div className="ledger-empty">No attributed failure recorded.</div>}</div></section>
+                  <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><ShieldCheck size={15} /> Provider runtime</div><h2>Health + Circuit</h2></div><span className="count-label">{providerHealthQuery.data?.events.length || 0}</span></div><div className="compact-ledger">{providerCircuit && <div><span>{providerCircuit.state}</span><strong>{providerCircuit.consecutiveFailures} consecutive failure{providerCircuit.consecutiveFailures === 1 ? "" : "s"} · {providerCircuit.activeRequests} active</strong><small>{providerCircuit.nextProbeAt ? `next probe ${formatTime(providerCircuit.nextProbeAt)}` : `updated ${formatTime(providerCircuit.updatedAt)}`}</small></div>}{(providerHealthQuery.data?.events || []).slice(0, 8).map((event) => <div key={event.id}><span>{statusLabel(event.eventType)}</span><strong>{event.stateBefore} → {event.stateAfter}</strong><small>{event.reasonCode} · {event.latencyMs ?? "--"} ms</small></div>)}{!providerCircuit && <div className="ledger-empty">Circuit state initializes on the first controlled model request.</div>}</div></section>
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><ShieldCheck size={15} /> Context + verification</div><h2>Audit</h2></div><span className="count-label">{detail.verificationReports.length}</span></div><div className="compact-ledger">{detail.contextManifests.map((manifest) => <div key={manifest.id}><span>Manifest {manifest.manifestVersion}</span><strong>{manifest.contextTokensAfterCompression} tokens · {manifest.loadedCapabilityIds.length} Tool</strong><small>{manifest.contextHash.slice(0, 18)}… · cutoff {formatTime(manifest.informationCutoff)}</small></div>)}{detail.verificationReports.map((report) => <div key={report.id}><span>Verifier {report.verifierRole}</span><strong>{statusLabel(report.classification)} · {Math.round(report.confidence * 100)}%</strong><small>{statusLabel(report.recommendedRoute)} · {formatTime(report.createdAt)}</small></div>)}{!detail.contextManifests.length && !detail.verificationReports.length && <div className="ledger-empty">No Context Manifest or Verification Report recorded.</div>}</div></section>
                 </div>
               )}

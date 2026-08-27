@@ -11,6 +11,12 @@ export { verifyApprovedBriefFinding, verifyLiteratureRetrieval, verifyModelLiter
 export { createLiteratureRetrievalTask } from "./retrieval-worker.mjs";
 export { evaluateRetrievalComparison, RETRIEVAL_EVALUATOR_VERSION } from "./retrieval-evaluator.mjs";
 export { FAILURE_TYPES, RECOVERY_ROUTES, routeFailure } from "./failure-router.mjs";
+export {
+  acquireProviderCircuitPermit,
+  completeProviderCircuitRequest,
+  DEFAULT_PROVIDER_CIRCUIT_POLICY,
+  initialProviderCircuitState
+} from "./provider-circuit-breaker.mjs";
 export { extractStructuredChemistry } from "./chemistry-extractor.mjs";
 export { verifyStructuredExtractionCitations } from "./citation-verifier.mjs";
 export { buildResearchDrafts, verifyResearchDrafts } from "./research-draft-builder.mjs";

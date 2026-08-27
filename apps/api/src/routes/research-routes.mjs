@@ -77,7 +77,7 @@ import {
   getAgentRunSecurityBoundary,
   getAgentSecurityBoundary
 } from "../services/agent-security-service.mjs";
-import { getAgentModelAdapterStatus } from "../services/model-adapter-service.mjs";
+import { getAgentModelAdapterStatus, getAgentProviderHealthStatus } from "../services/model-adapter-service.mjs";
 import {
   createProjectRetrievalEvaluation,
   getProjectRetrievalEvaluations,
@@ -170,6 +170,10 @@ export async function handleApiRequest(req, res, url) {
 
     if (req.method === "GET" && pathname === "/api/agent/model-adapter") {
       return json(res, 200, await getAgentModelAdapterStatus());
+    }
+
+    if (req.method === "GET" && pathname === "/api/agent/provider-health") {
+      return json(res, 200, await getAgentProviderHealthStatus());
     }
 
     const projectRetrievalEvaluationsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/retrieval-evaluations$/);

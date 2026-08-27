@@ -685,6 +685,48 @@ export interface AgentModelAdapterStatus {
   };
 }
 
+export interface ProviderHealthStatus {
+  providerKey: string;
+  providerLabel: string;
+  policy: {
+    policyId: string;
+    version: number;
+    failureThreshold: number;
+    failureWindowSeconds: number;
+    baseOpenSeconds: number;
+    maxOpenSeconds: number;
+    maxConcurrentRequests: number;
+    halfOpenMaxRequests: number;
+  } | null;
+  states: Array<{
+    providerKey: string;
+    providerLabel: string;
+    state: "closed" | "open" | "half-open";
+    consecutiveFailures: number;
+    openCount: number;
+    activeRequests: number;
+    nextProbeAt: string | null;
+    lastFailureAt: string | null;
+    lastSuccessAt: string | null;
+    stateVersion: number;
+    updatedAt: string;
+  }>;
+  events: Array<{
+    id: string;
+    sequence: number;
+    eventType: string;
+    stateBefore: string;
+    stateAfter: string;
+    decision: string;
+    reasonCode: string;
+    statusCode: number | null;
+    errorCode: string | null;
+    latencyMs: number | null;
+    retryAt: string | null;
+    createdAt: string;
+  }>;
+}
+
 export interface AgentRunSecurityStatus {
   runId: string;
   projectId: string;

@@ -1342,6 +1342,12 @@ export class PostgresAgentSessionStore {
           throw new Error("Recovery Context profile must reduce text or output tokens");
         }
       }
+      if (decision.action === "retry-provider" && attribution.strategy?.providerRetryAt) {
+        const requiredBackoff = Math.max(0, Math.ceil((new Date(attribution.strategy.providerRetryAt).getTime() - Date.now()) / 1000));
+        if (decision.backoffSeconds < requiredBackoff) {
+          throw new Error(`Provider recovery backoff must be at least ${requiredBackoff} seconds`);
+        }
+      }
       const recoveryId = makeId("RCV");
       await client.query(
         `INSERT INTO agent_recovery_attempts (
