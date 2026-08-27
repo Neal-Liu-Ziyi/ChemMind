@@ -7,7 +7,7 @@ export {
 } from "./workflow-protocols.mjs";
 export { HarnessRuntime } from "./harness-runtime.mjs";
 export { compileContextManifest } from "./context-compiler.mjs";
-export { verifyApprovedBriefFinding, verifyLiteratureRetrieval } from "./verifier.mjs";
+export { verifyApprovedBriefFinding, verifyLiteratureRetrieval, verifyModelLiteratureFinding } from "./verifier.mjs";
 export { createLiteratureRetrievalTask } from "./retrieval-worker.mjs";
 export { extractStructuredChemistry } from "./chemistry-extractor.mjs";
 export { verifyStructuredExtractionCitations } from "./citation-verifier.mjs";

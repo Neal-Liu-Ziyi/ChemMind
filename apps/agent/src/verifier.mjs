@@ -107,3 +107,51 @@ export function verifyLiteratureRetrieval({ runId, projectId, query, results, so
     verifiedProjectId: projectId
   };
 }
+
+export function verifyModelLiteratureFinding({ runId, projectId, query, output, sourceSpans = [] }) {
+  const findings = [];
+  const requirementCoverage = [];
+  const safetyFindings = [];
+  const sourceIds = new Set(sourceSpans.map((span) => `${span.documentId}:p${span.pageNumber}`));
+  const check = (condition, code, message, requirement) => {
+    if (condition) {
+      if (requirement) requirementCoverage.push({ requirement, status: "verified" });
+      return;
+    }
+    findings.push({ code, message });
+    if (requirement) requirementCoverage.push({ requirement, status: "failed" });
+  };
+  check(output && typeof output === "object" && !Array.isArray(output), "MODEL_OUTPUT_SCHEMA_INVALID", "Model output must be an object", "model-output-schema");
+  check(output?.query === query, "MODEL_QUERY_MISMATCH", "Model output query does not match the requested query", "query-binding");
+  check(typeof output?.summary === "string" && output.summary.trim().length > 0, "MODEL_SUMMARY_MISSING", "Model output summary is empty", "summary-present");
+  check(Array.isArray(output?.claims) && output.claims.length <= 20, "MODEL_CLAIMS_INVALID", "Model claims must be a bounded array", "claims-contract");
+  check(Array.isArray(output?.unknowns) && output.unknowns.length <= 20, "MODEL_UNKNOWNS_INVALID", "Model unknowns must be a bounded array", "unknowns-contract");
+  for (const [index, claim] of (output?.claims || []).entries()) {
+    check(typeof claim?.claim === "string" && claim.claim.trim().length > 0, "MODEL_CLAIM_EMPTY", `Model claim ${index + 1} is empty`, "claim-content");
+    check(typeof claim?.confidence === "number" && claim.confidence >= 0 && claim.confidence <= 1, "MODEL_CLAIM_CONFIDENCE_INVALID", `Model claim ${index + 1} confidence is invalid`, "claim-confidence");
+    check(Array.isArray(claim?.sourceSpanIds) && claim.sourceSpanIds.length > 0, "MODEL_CLAIM_SOURCE_MISSING", `Model claim ${index + 1} has no Source Span`, "claim-source-binding");
+    for (const sourceSpanId of claim?.sourceSpanIds || []) {
+      if (!sourceIds.has(sourceSpanId)) {
+        findings.push({ code: "MODEL_CLAIM_SOURCE_MISMATCH", message: `Model claim ${index + 1} references an unavailable Source Span` });
+        requirementCoverage.push({ requirement: "claim-source-binding", status: "failed", sourceSpanId });
+      }
+    }
+  }
+  check((output?.unknowns || []).every((unknown) => typeof unknown === "string" && unknown.trim().length > 0), "MODEL_UNKNOWN_INVALID", "Model unknowns must be non-empty strings", "unknown-content");
+  const classification = findings.length ? safetyFindings.length ? "unsafe-invalid" : "insufficient-evidence" : "correct";
+  return {
+    reportVersion: "model-verifier-report-v1",
+    verifierRole: "verifier-auditor",
+    classification,
+    status: classification === "correct" ? "passed" : "failed",
+    findings,
+    requirementCoverage,
+    sourceCoverage: [...sourceIds].map((sourceId) => ({ sourceId, status: "available-to-model" })),
+    safetyFindings,
+    recommendedRoute: classification === "correct" ? "awaiting-researcher" : classification,
+    confidence: classification === "correct" ? 1 : 0,
+    verifiedRunId: runId,
+    verifiedProjectId: projectId,
+    modelExecutionStarted: true
+  };
+}

@@ -436,6 +436,24 @@ export interface AgentVerificationReport {
   createdAt: string;
 }
 
+export interface AgentModelCall {
+  id: string;
+  sequence: number;
+  stepId: string | null;
+  contextManifestId: string | null;
+  provider: string;
+  protocol: string;
+  model: string;
+  requestHash: string;
+  responseHash: string | null;
+  status: string;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  toolCallCount: number;
+  errorCode: string | null;
+  createdAt: string;
+}
+
 export interface AgentRunDetail {
   run: AgentRun;
   steps: AgentStep[];
@@ -447,6 +465,7 @@ export interface AgentRunDetail {
   toolInvocations: AgentToolInvocation[];
   contextManifests: AgentContextManifest[];
   verificationReports: AgentVerificationReport[];
+  modelCalls: AgentModelCall[];
 }
 
 export interface AgentRunPayload {
@@ -489,6 +508,7 @@ export interface AgentDraftPromotionResponse {
 export interface AgentLiteratureRetrievalPayload {
   query: string;
   maxResults: number;
+  modelAssist?: boolean;
 }
 
 export interface AgentSecurityStatus {
@@ -529,6 +549,23 @@ export interface AgentSecurityStatus {
   sandboxCounts: Record<string, number>;
   tokenCounts: Record<string, number>;
   securityEventCount: number;
+}
+
+export interface AgentModelAdapterStatus {
+  enabled: boolean;
+  featureFlag: boolean;
+  protocol: string;
+  model: string | null;
+  baseUrl: string | null;
+  reason: string | null;
+  provider?: {
+    status: string;
+    protocol: string;
+    model: string | null;
+    baseUrl: string | null;
+    keySource: string | null;
+    reachable: boolean | null;
+  };
 }
 
 export interface AgentRunSecurityStatus {
@@ -604,14 +641,7 @@ export interface SystemStatus {
     status: string;
     label: string;
     message: string;
-    modelAdapter?: {
-      enabled: boolean;
-      featureFlag: boolean;
-      protocol: string;
-      model: string | null;
-      baseUrl: string | null;
-      reason: string | null;
-    };
+    modelAdapter?: AgentModelAdapterStatus;
   };
   modelProvider: {
     status: string;

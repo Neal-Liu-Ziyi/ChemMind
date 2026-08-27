@@ -1075,7 +1075,8 @@ export async function handleApiRequest(req, res, url) {
           "BASELINE_ML_NOT_READY",
           "EXPERIMENT_RESULT_CONFLICT",
           "AGENT_RUN_CONFLICT",
-          "ILLEGAL_WORKFLOW_TRANSITION"
+          "ILLEGAL_WORKFLOW_TRANSITION",
+          "MODEL_ADAPTER_DISABLED"
         ].includes(error.code)
         ? 409
       : error.code === "LITERATURE_SOURCE_MISSING"

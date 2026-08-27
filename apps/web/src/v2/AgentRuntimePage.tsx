@@ -116,12 +116,14 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const queryClient = useQueryClient();
   const registryQuery = useQuery({ queryKey: ["agent-registry"], queryFn: api.agentRegistry });
   const securityQuery = useQuery({ queryKey: ["agent-security"], queryFn: api.agentSecurity });
+  const modelAdapterQuery = useQuery({ queryKey: ["agent-model-adapter"], queryFn: api.agentModelAdapter });
   const runsQuery = useQuery({ queryKey: ["agent-runs", project.id], queryFn: () => api.agentRuns(project.id) });
   const [selectedRunId, setSelectedRunId] = useState("");
   const [notice, setNotice] = useState("");
   const [runInstruction, setRunInstruction] = useState("Prepare a bounded reaction optimization research plan from the approved Brief.");
   const [budget, setBudget] = useState({ maxTokens: 12000, maxToolCalls: 20, maxDurationSeconds: 900, maxSteps: 20 });
   const [retrievalQuery, setRetrievalQuery] = useState("");
+  const [modelAssist, setModelAssist] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelConfirmed, setCancelConfirmed] = useState(false);
@@ -203,12 +205,15 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const retrieveLiterature = useMutation({
     mutationFn: () => api.retrieveAgentRunLiterature(selectedRunId, {
       query: retrievalQuery.trim() || brief?.objective?.slice(0, 200) || "reaction conditions",
-      maxResults: 8
+      maxResults: 8,
+      modelAssist
     }),
     onSuccess: async (next) => {
       await refreshRun(next);
       await queryClient.invalidateQueries({ queryKey: ["agent-run-security", selectedRunId] });
-      setNotice("Literature retrieval completed. Source Spans and the Finding Draft are waiting for researcher review; no model or external network ran.");
+      setNotice(modelAssist
+        ? "Model-assisted literature retrieval completed. Source Spans, model-call metadata and the Finding Draft are waiting for researcher review."
+        : "Literature retrieval completed. Source Spans and the Finding Draft are waiting for researcher review; no model or external network ran.");
     },
     onError: (error) => setNotice(error instanceof ApiError ? error.message : "Literature retrieval could not be completed.")
   });
@@ -397,10 +402,11 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                   <div className="run-facts"><div><small>Brief</small><strong>v{detail.run.researchBriefVersion}</strong></div><div><small>Workflow</small><strong>{detail.run.workflowProtocolId}@{detail.run.workflowProtocolVersion}</strong></div><div><small>Requirements</small><strong>{approvedRequirements}/{detail.requirements.length}</strong></div><div><small>State version</small><strong>{detail.run.stateVersion}</strong></div></div>
                   <p>{detail.run.runInstruction}</p>
                   {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <label className="field-group run-query-field"><span>Literature query</span><input type="search" minLength={2} maxLength={200} value={retrievalQuery} onChange={(event) => setRetrievalQuery(event.target.value)} placeholder="e.g. palladium ligand yield" /></label>}
+                  {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <label className="researcher-confirmation model-assist-toggle"><input type="checkbox" checked={modelAssist} onChange={(event) => setModelAssist(event.target.checked)} disabled={!modelAdapterQuery.data?.enabled || retrieveLiterature.isPending} /><span className="check-box" aria-hidden="true">{modelAssist && <Check size={14} />}</span><span>Use ModelAdapter for claim synthesis {modelAdapterQuery.data?.enabled ? "(controlled experiment enabled)" : "(feature flag disabled)"}</span></label>}
                   <div className="run-controls">
                     {detail.run.status === "created" && <button className="button button-primary" type="button" onClick={() => planRun.mutate()} disabled={planRun.isPending}><ListChecks size={16} /> Generate Plan</button>}
                     {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <button className="button button-primary" type="button" onClick={() => executeRun.mutate()} disabled={executeRun.isPending}><Play size={16} /> Run Safe Step</button>}
-                    {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <button className="button button-secondary" type="button" onClick={() => retrieveLiterature.mutate()} disabled={retrieveLiterature.isPending || retrievalQuery.trim().length < 2}><Search size={16} /> Search Literature</button>}
+                    {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <button className="button button-secondary" type="button" onClick={() => retrieveLiterature.mutate()} disabled={retrieveLiterature.isPending || retrievalQuery.trim().length < 2 || (modelAssist && !modelAdapterQuery.data?.enabled)}><Search size={16} /> {modelAssist ? "Run Model-Assisted Retrieval" : "Search Literature"}</button>}
                     {detail.run.status === "waiting-for-researcher" && approvedFinding && !evidenceDraftExists && <button className="button button-secondary" type="button" onClick={() => createEvidenceDraft.mutate()} disabled={createEvidenceDraft.isPending}><FileCheck2 size={16} /> Create Evidence Draft</button>}
                     {detail.run.status === "waiting-for-researcher" && approvedEvidenceDraft && !researchDraftsExist && <button className="button button-secondary" type="button" onClick={() => createResearchDrafts.mutate()} disabled={createResearchDrafts.isPending}><ListChecks size={16} /> Create Research Drafts</button>}
                     {detail.run.status === "waiting-for-researcher" && allResearchDraftsApproved && !formalRecordsWritten && <button className="button button-primary" type="button" onClick={openPromotionDialog}><FileCheck2 size={16} /> Promote Formal Records</button>}
@@ -421,6 +427,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><FileCheck2 size={15} /> Proposed output</div><h2>Artifacts</h2></div><span className="count-label">{detail.artifacts.length}</span></div><div className="compact-ledger">{detail.artifacts.map((artifact) => <div key={artifact.id}><span>{artifact.artifactType}</span><strong>v{artifact.version} · {statusLabel(artifact.status)}</strong><small>{artifact.createdByRole}</small></div>)}</div></section>
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><ListChecks size={15} /> Completion evidence</div><h2>Requirements</h2></div><span className="count-label">{detail.requirements.length}</span></div><div className="requirement-list">{detail.requirements.map((requirement) => <div key={requirement.id}><span className={`requirement-status status-${requirement.status}`} /><div><strong>{requirement.statement}</strong><small>{requirement.requirementType} · {requirement.status}</small></div></div>)}</div></section>
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><Wrench size={15} /> Tool trace</div><h2>Invocations</h2></div><span className="count-label">{detail.toolInvocations.length}</span></div><div className="compact-ledger">{detail.toolInvocations.map((invocation) => <div key={invocation.id}><span>{invocation.toolId}</span><strong>{statusLabel(invocation.status)} · {invocation.policyDecision}</strong><small>{invocation.reasonCode} · {invocation.durationMs ?? "--"} ms</small></div>)}{!detail.toolInvocations.length && <div className="ledger-empty">No Tool invocation recorded.</div>}</div></section>
+                  <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><Bot size={15} /> Model trace</div><h2>Model Calls</h2></div><span className="count-label">{detail.modelCalls.length}</span></div><div className="compact-ledger">{detail.modelCalls.map((call) => <div key={call.id}><span>{call.protocol} · {call.model}</span><strong>{statusLabel(call.status)} · {call.inputTokens ?? "--"}/{call.outputTokens ?? "--"} tokens</strong><small>{call.errorCode || `${call.requestHash.slice(0, 18)}…`} · {formatTime(call.createdAt)}</small></div>)}{!detail.modelCalls.length && <div className="ledger-empty">No model call recorded.</div>}</div></section>
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><ShieldCheck size={15} /> Context + verification</div><h2>Audit</h2></div><span className="count-label">{detail.verificationReports.length}</span></div><div className="compact-ledger">{detail.contextManifests.map((manifest) => <div key={manifest.id}><span>Manifest {manifest.manifestVersion}</span><strong>{manifest.contextTokensAfterCompression} tokens · {manifest.loadedCapabilityIds.length} Tool</strong><small>{manifest.contextHash.slice(0, 18)}… · cutoff {formatTime(manifest.informationCutoff)}</small></div>)}{detail.verificationReports.map((report) => <div key={report.id}><span>Verifier {report.verifierRole}</span><strong>{statusLabel(report.classification)} · {Math.round(report.confidence * 100)}%</strong><small>{statusLabel(report.recommendedRoute)} · {formatTime(report.createdAt)}</small></div>)}{!detail.contextManifests.length && !detail.verificationReports.length && <div className="ledger-empty">No Context Manifest or Verification Report recorded.</div>}</div></section>
                 </div>
               )}

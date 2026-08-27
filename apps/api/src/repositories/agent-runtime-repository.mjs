@@ -212,6 +212,26 @@ function mapVerificationReport(row) {
   };
 }
 
+function mapModelCall(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    stepId: row.step_id,
+    contextManifestId: row.context_manifest_id,
+    provider: row.provider,
+    protocol: row.protocol,
+    model: row.model,
+    requestHash: row.request_hash,
+    responseHash: row.response_hash,
+    status: row.status,
+    inputTokens: row.input_tokens == null ? null : Number(row.input_tokens),
+    outputTokens: row.output_tokens == null ? null : Number(row.output_tokens),
+    toolCallCount: Number(row.tool_call_count),
+    errorCode: row.error_code,
+    createdAt: iso(row.created_at)
+  };
+}
+
 async function insertSessionEvent(client, { runId, stepId = null, eventType, actorType, payload }) {
   await client.query(
     `INSERT INTO agent_session_events (
@@ -523,7 +543,7 @@ export async function listAgentRuns(projectId) {
 }
 
 export async function getAgentRun(runId) {
-  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult] = await Promise.all([
+  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult] = await Promise.all([
     query(
       `SELECT run.*, project.name AS project_name, program.name AS program_name,
         version.title AS research_brief_title, version.research_mode,
@@ -568,7 +588,8 @@ export async function getAgentRun(runId) {
       [runId]
     ),
     query("SELECT * FROM agent_context_manifests WHERE run_id = $1 ORDER BY created_at, id", [runId]),
-    query("SELECT * FROM agent_verification_reports WHERE run_id = $1 ORDER BY sequence", [runId])
+    query("SELECT * FROM agent_verification_reports WHERE run_id = $1 ORDER BY sequence", [runId]),
+    query("SELECT * FROM agent_model_calls WHERE run_id = $1 ORDER BY sequence", [runId])
   ]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   return {
@@ -599,7 +620,8 @@ export async function getAgentRun(runId) {
       createdAt: iso(row.created_at)
     })),
     contextManifests: manifestResult.rows.map(mapContextManifest),
-    verificationReports: verificationResult.rows.map(mapVerificationReport)
+    verificationReports: verificationResult.rows.map(mapVerificationReport),
+    modelCalls: modelCallResult.rows.map(mapModelCall)
   };
 }
 
@@ -1008,6 +1030,7 @@ export class PostgresAgentSessionStore {
       const createdByRole = result.workerRole || "research-supervisor";
       const artifactType = result.artifactType || "finding";
       const toolIds = result.toolIds || (result.toolId ? [result.toolId] : []);
+      const modelExecutionStarted = result.modelExecutionStarted === true;
       await client.query(
         `UPDATE agent_steps
          SET status = 'completed', proposed_state = proposed_state || $2::jsonb,
@@ -1016,7 +1039,7 @@ export class PostgresAgentSessionStore {
         [
           result.stepId,
           JSON.stringify({ artifactId: result.artifactId, toolInvocationId: result.toolInvocationId || null, toolInvocationIds: result.toolInvocationIds || [] }),
-          JSON.stringify({ toolResultSchemaValid: true, toolProxyVerified: true, modelExecutionStarted: false }),
+          JSON.stringify({ toolResultSchemaValid: true, toolProxyVerified: true, modelExecutionStarted }),
           runId
         ]
       );
@@ -1093,7 +1116,7 @@ export class PostgresAgentSessionStore {
         [
           runId,
           JSON.stringify({ findingArtifactId: result.artifactId, pendingApprovalRequestId: result.approvalRequestId, toolInvocationId: result.toolInvocationId, contextManifestId: result.contextManifestId, verificationReportId }),
-          JSON.stringify({ toolResultVerified: true, verifierPassed: true, verificationReportId, scientificRecordWritten: false })
+          JSON.stringify({ toolResultVerified: true, verifierPassed: true, modelExecutionStarted, verificationReportId, scientificRecordWritten: false })
         ]
       );
       await insertSessionEvent(client, {

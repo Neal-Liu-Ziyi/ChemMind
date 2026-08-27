@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildResearchDrafts, compileContextManifest, createLiteratureRetrievalTask, extractStructuredChemistry, verifyApprovedBriefFinding, verifyLiteratureRetrieval, verifyResearchDrafts, verifyStructuredExtractionCitations } from "../src/index.mjs";
+import { buildResearchDrafts, compileContextManifest, createLiteratureRetrievalTask, extractStructuredChemistry, verifyApprovedBriefFinding, verifyLiteratureRetrieval, verifyModelLiteratureFinding, verifyResearchDrafts, verifyStructuredExtractionCitations } from "../src/index.mjs";
 
 const brief = {
   id: "BRF-001",
@@ -124,6 +124,31 @@ test("Literature retrieval verifier preserves Source Span coverage and safety bo
     sourceSpans: []
   });
   assert.equal(missing.classification, "insufficient-evidence");
+});
+
+test("Model literature verifier requires exact Source Span bindings", () => {
+  const output = {
+    query: "palladium ligand",
+    summary: "The supplied page reports a palladium catalyst in THF.",
+    claims: [{ claim: "A palladium catalyst was used in THF.", sourceSpanIds: ["LIT-001:p3"], confidence: 0.8 }],
+    unknowns: ["substrate structure is not explicit"]
+  };
+  const report = verifyModelLiteratureFinding({
+    runId: "RUN-001",
+    projectId: "PRJ-001",
+    query: "palladium ligand",
+    output,
+    sourceSpans: [{ documentId: "LIT-001", pageNumber: 3 }]
+  });
+  assert.equal(report.classification, "correct");
+  const fabricated = verifyModelLiteratureFinding({
+    runId: "RUN-001",
+    projectId: "PRJ-001",
+    query: "palladium ligand",
+    output: { ...output, claims: [{ ...output.claims[0], sourceSpanIds: ["LIT-999:p1"] }] },
+    sourceSpans: [{ documentId: "LIT-001", pageNumber: 3 }]
+  });
+  assert.equal(fabricated.classification, "insufficient-evidence");
 });
 
 test("Chemistry Extractor produces an explicit structured draft with unknowns", async () => {

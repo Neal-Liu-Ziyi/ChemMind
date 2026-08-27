@@ -2033,7 +2033,7 @@ Model、Harness、Session、Sandbox 和 Environment 可以独立失败、升级�
 
 当前 Auto R **没有直接依赖 LangChain 或 LangGraph**。确定性 Run、Workflow State、权限、Sandbox、Capability Token、Tool Proxy、Context Manifest、Verifier、Researcher Approval 和正式科研记录仍由 Auto R 自己控制。框架的 checkpoint、conversation state 或 memory 不能替代 PostgreSQL SessionStore、Research State、Memory 或审计账本。
 
-ModelAdapter Contract 和 OpenAI-compatible Responses Adapter 已实现为独立、feature-flagged 组件；`AUTO_R_ENABLE_MODEL_ADAPTER` 默认是 `false`。当前 Adapter 只接受由 Context Compiler 组装的无敏感 Context、固定 JSON Schema 和有界输出预算，并只记录 request/response hash、usage、Tool call count 和状态。它还没有接入真实 Run 的自动生成循环。
+ModelAdapter Contract 和 OpenAI-compatible Responses Adapter 已实现为独立、feature-flagged 组件；`AUTO_R_ENABLE_MODEL_ADAPTER` 默认是 `false`。当前 Adapter 只接受由 Context Compiler 组装的无敏感 Context、固定 JSON Schema 和有界输出预算，并只记录 request/response hash、usage、Tool call count 和状态。第一条受控模型切片已接入 Literature Retrieval Run：Tool Proxy 先检索并读取 Source Span，Context Compiler 生成带来源 ID 的二次 Manifest，ModelAdapter 只能生成严格 `literature-finding-v1` JSON，独立 Verifier 检查每条 claim 的 Source Span 绑定，最终仍进入 Finding Draft 和 researcher approval。它尚未成为通用自动生成循环，也不能直接选择或调用受保护 Tool。
 
 后续采用“自研 Harness + 可插拔框架 Adapter”，而不是把 Auto R 改造成一个由框架隐式控制的 Agent：
 
@@ -2064,7 +2064,7 @@ Auto R Harness（最高权限和事实来源）
 采用顺序：
 
 1. **当前阶段：** deterministic Retrieval/Extraction 不引入框架，继续用 Auto R Tool Proxy 和 Verifier 建立可测 baseline。
-2. **ModelAdapter 阶段：** 先定义 `generate(context, tools, outputContract)` 和 Graph State 映射；LangGraph 只能在 feature flag 后运行，节点不能直接写数据库或获取未授权 Tool。
+2. **ModelAdapter 阶段：** 先定义 `generate(context, tools, outputContract)` 和 Graph State 映射；当前仅允许受控的 model-assisted Retrieval Worker 实验，LangGraph 只能在 feature flag 后运行，节点不能直接写数据库或获取未授权 Tool。
 3. **RAG 阶段：** 通过 LangChain Adapter 接入 Retriever、Loader、Reranker 或结构化输出；实际查询必须转成 Auto R 版本化 Tool 调用，并记录 Source Span、Context Manifest 和 Invocation。
 4. **评估阶段：** 对比自研编排、LangGraph 编排和混合实现的成功率、恢复率、token、延迟、权限违规、Citation 覆盖和人工干预；任何回归都可以关闭 Adapter 回退到 deterministic Harness。
 

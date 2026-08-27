@@ -7,6 +7,7 @@ import type {
   AgentDraftPromotionPayload,
   AgentDraftPromotionResponse,
   AgentLiteratureRetrievalPayload,
+  AgentModelAdapterStatus,
   AgentRunSecurityStatus,
   AgentSecurityStatus,
   ConnectionsResponse,
@@ -102,6 +103,7 @@ export const api = {
   systemStatus: () => request<SystemStatus>("/api/system/status"),
   agentRegistry: () => request<AgentRegistry>("/api/agent/registry"),
   agentSecurity: () => request<AgentSecurityStatus>("/api/agent/security"),
+  agentModelAdapter: () => request<AgentModelAdapterStatus>("/api/agent/model-adapter"),
   agentRuns: (projectId: string) => request<{ runs: AgentRun[] }>(
     `/api/projects/${encodeURIComponent(projectId)}/agent-runs`
   ),
