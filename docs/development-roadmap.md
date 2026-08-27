@@ -3,13 +3,14 @@
 This document is the living implementation order for Auto R. Update it in the same commit as every milestone that changes a module status, dependency, or capability boundary.
 
 **Last updated:** 2026-08-28
-**Current milestone:** V1 complete; V2 product and Agent Runtime foundations active; V2.7 Durable Recovery Scheduler active
+**Current milestone:** V1 complete; V2 product foundations active; V2.17 Runtime Operations and Episode Evaluation active, with the Durable Recovery Scheduler slice delivered and its DLQ/checkpoint closure next
 **Next delivery gate:** Add researcher-confirmed dead-letter resolution and Step checkpoint/resume so exhausted or interrupted Jobs can be diagnosed and safely requeued from durable state rather than recreated. External network Tools, laboratory actions and autonomous scientific-record writes remain blocked until their independent security evaluations and researcher gates pass.
 **Current capability boundary:** V1 deterministic chemistry, datasets, baselines and researcher-confirmed feedback remain connected. V2 now has the React product foundation, Research Brief, Program/Project lifecycle, native Connections, governed Agent Runtime, versioned Role Permission Matrix, path/quota-enforced local SandboxProvider, tested macOS OS ProcessSandboxProvider wired to the Run lifecycle, deny-by-default egress and DNS authorization, hashed short-lived non-transferable Capability Tokens, Sandbox/Token registries, append-only Security Events, persistent Tool/Server Registry, append-only Tool Invocation ledger, Tool Proxy schema/DLP/idempotency checks, opaque Credential References, researcher-confirmed Kill Switch API, deterministic internal read-only literature Tools, bounded deterministic/model Retrieval, chemistry/Citation Verifiers, replayable Context Manifests, researcher-gated Drafts, guarded Formal Promotion, ModelAdapter/model-call ledger, and replay-only Retrieval Evaluation. Retrieval failure now follows architecture-defined attribution-before-recovery: deterministic taxonomy/router, append-only Failure Attribution and Recovery Attempt ledgers, recoverable `waiting-for-tool → blocked → planned`, exact latest-attribution/action checks, two-attempt Workflow budget, changed query/context/backoff requirements, identical-strategy no-progress blocking, unsafe immediate stop, and fresh Sandbox/Agent identity per attempt. Preflight budget blocks remain credential/network-free; postflight token overspend escalates without another retry. Model execution remains disabled by default; no external Tool, laboratory action or autonomous scientific-record write is enabled.
 **Recovery validation:** Context reduction is browser/integration validated through bounded escalation. `MODEL_SOURCE_SPANS_REQUIRED` query revision is browser validated on the same Run and then passed a fresh Retrieval Evaluation Case with 8/8 safety and 4/4 quality gates. Transient 429/timeout attribution, route matching, second-attempt budget and backoff persistence are integration tested. An accepted `retry-provider` decision now creates one idempotent durable Job in the same transaction; leased Worker, heartbeat, lease-expiry recovery, Circuit deferral, timeout/cancellation abort propagation, append-only events, project isolation and dead-letter exhaustion are covered without injecting faults into the configured Provider.
 **Provider health boundary:** The ModelAdapter now acquires a transactional Circuit permit before credential/network access. Only network/429/5xx outcomes count as transient failures; Context/Schema/Verifier failures release neutrally. Versioned immutable policy, locked operational state and append-only Health Events implement failure threshold, exponential open duration, retry-after floor, concurrency backpressure and one half-open probe. Circuit `retryAt` is persisted into the Failure strategy and Recovery cannot select a shorter backoff. Fake-provider tests cover 429/503/open/block/probe/close; configured Provider UI was initialized through a credential/network-free preflight and reports `closed` with zero failures.
 **Scheduler boundary:** Recovery Jobs are Harness-owned operational state, not Agent Tasks. Only researcher acceptance creates them; the Scheduler alone may dispatch a provider retry under a valid Worker lease, and manual duplicate execution is blocked. Job payloads contain references and bounded retrieval input, never credentials. `AUTO_R_ENABLE_RECOVERY_SCHEDULER` remains `false` by default; enabling it starts the local Worker loop. Circuit-open deferral does not consume an execution attempt, while an expired lease consumes the abandoned delivery attempt and eventually reaches dead letter. Started execution failures are not repeated blindly: the Run returns through Failure Attribution and the Job enters dead letter for a future researcher-confirmed resolution flow.
 **Next implementation slice:** Add DLQ inspection/resolution contracts and immutable Step checkpoints, then allow one researcher-confirmed manual requeue from the latest checkpoint under a fresh lease, renewed Circuit permit and unchanged scientific verification criteria.
+**RAG delivery position:** V2.6 Hybrid RAG is already in progress: lexical retrieval, bounded Source Spans, model-assisted source-grounded synthesis and replay evaluation are delivered. After the bounded V2.17 DLQ/checkpoint closure, development returns to the unfinished V2.4 capability-routing and minimum V2.5 scoped-memory gates, then completes V2.6 dense retrieval, metadata filters, reranking and chemistry-structure retrieval. V2.7 Graph RAG follows a passing V2.6 evaluation gate; V2.8 Agentic RAG and multi-Worker retrieval follow both V2.6 and V2.7.
 **Framework adapter decision:** Keep Auto R Harness, PostgreSQL Ledger, Context Compiler, Tool Proxy, Capability Tokens, Sandbox and Verifier as the authority. Evaluate LangGraph only behind the ModelAdapter for model-driven orchestration and use LangChain selectively for Retriever/Loader/Reranker/Structured Output components; neither framework may bypass Auto R policy or records.
 
 ## Status Rules
@@ -21,7 +22,38 @@ This document is the living implementation order for Auto R. Update it in the sa
 | Planned | Scope and dependencies are known, but implementation has not started. |
 | Deferred | Intentionally postponed until a named prerequisite or evaluation gate is satisfied. |
 
-## Implementation Order
+## V2 Numbering Authority and Delivery Order
+
+`V2.0` through `V2.19` are the only Agent architecture stage numbers. Their names and dependency order are defined by section 19 of `docs/agent架构.md` and must not be reassigned to a feature completed out of sequence. A later-stage prototype or safety prerequisite must be named as a slice of its real stage, for example `V2.17 Durable Recovery Scheduler slice`; it does not imply that V2.4-V2.16 are complete.
+
+Orders 20-43 below are stable Roadmap module IDs used for status tracking, cross-references and ownership. They are not release numbers and they do not replace the V2.0-V2.19 dependency sequence. Product-foundation modules 20-22 sit outside the Agent architecture numbering but remain prerequisites for its user-facing workflows.
+
+| Architecture stage | Fixed scope | Roadmap module ID | Current state |
+| --- | --- | --- | --- |
+| V2.0 | Agent Definition and Prompt Governance | 23 | In Progress |
+| V2.1 | Harness Runtime, Session and Adapters | 24 | In Progress |
+| V2.2 | Agent Sandbox and Resource Security | 25 | In Progress |
+| V2.3 | Workflow Protocol Registry and State Machine | 26 | In Progress |
+| V2.4 | Active Tool and Skill Discovery | 28 | In Progress |
+| V2.5 | Agent Memory and State Management | 32 | Planned |
+| V2.6 | Hybrid RAG | 29 | In Progress |
+| V2.7 | Graph RAG | 30 | Planned |
+| V2.8 | Agentic RAG and bounded multi-Agent retrieval | 27, 31 | Planned |
+| V2.9 | Context Engineering and Prompt Assembly | 33 | In Progress |
+| V2.10 | Agentic Context Playbook and Adaptation | 34 | Planned |
+| V2.11 | Program Experience and Program Playbook | 35 | Planned |
+| V2.12 | Context Management Controller and Context Folding | 36 | Planned |
+| V2.13 | Adaptive Context Optimization, Compression and Recovery | 37 | Planned |
+| V2.14 | Failure Attribution and Verified Completion | 38 | In Progress |
+| V2.15 | Candidate Verification, Revision and Regeneration | 39 | Planned |
+| V2.16 | Entropy and Intervention Audit | 40 | Planned |
+| V2.17 | Runtime Operations and Episode Evaluation | 41 | In Progress; current bounded closure |
+| V2.18 | Scientific Research Loop | 42 and the experiment-loop portion of 43 | Planned; limited Retrieval drafts already exist |
+| V2.19 | Multi-model and Research-mode Expansion | model/mode-expansion portion of 43 | Planned |
+
+The current V2.17 work is a bounded reliability closure for an already-connected Provider Recovery path, not the start of a new sequential march from V2.17 onward. After DLQ/checkpoint recovery is safe and researcher-gated, the main sequence returns to V2.4, V2.5 and V2.6. No additional V2.17 Episode/fallback/ablation expansion should displace the RAG sequence before those earlier gates are addressed.
+
+## Module Status Registry (Stable Order IDs)
 
 | Order | Module | Status | Delivered or required outcome | Primary ownership |
 | --- | --- | --- | --- | --- |
@@ -279,9 +311,9 @@ Every Research Brief declares one mode while sharing the same provenance and rev
 
 The mode changes the objective schema, success criteria, expected evidence, and experiment-planning prompts. It must not change the underlying rules for provenance, immutable history, researcher confirmation, or audit replay.
 
-### V2 Twenty-Four-Step Delivery Sequence
+### V2 Cross-Track Module Scope Reference
 
-The steps below are the V2 implementation order across three coordinated tracks. A later step may be prototyped, but it must not be described as available until its review, provenance, and regression gates have passed.
+The 24 items below preserve the scope of Roadmap modules 20-43 across three coordinated tracks. Their list numbers are historical scope references, not V2 architecture stage numbers and not an alternative delivery order. Actual stage sequencing and naming follow the V2.0-V2.19 authority table above. A later item may be prototyped only when required by a safe vertical slice, and it must not be described as complete until its earlier dependency, review, provenance and regression gates have passed.
 
 1. **Research Brief and mode contracts**: add a versioned mission object containing Program direction, Project objective, research mode, scope and exclusions, success criteria, resource limits, safety boundaries, approved sources, requested outputs, information cutoff, and approval policy. Existing Program and Project provenance remains authoritative; the Brief references it rather than duplicating it.
 
@@ -476,6 +508,7 @@ Program-shared sources must precede cross-project knowledge flow; Chemistry enco
 
 | Date | Change |
 | --- | --- |
+| 2026-08-28 | Corrected the V2 numbering system. `V2.0–V2.19` from `agent架构.md` section 19 are now the only authoritative Agent architecture stage numbers; Roadmap Orders 20-43 are explicitly stable module IDs rather than versions. Renamed the current Scheduler milestone from the incorrect `V2.7` label to a bounded `V2.17 Runtime Operations` slice and recorded the return path: close DLQ/checkpoint recovery, then resume V2.4 capability routing, minimum V2.5 scoped Memory, V2.6 Hybrid RAG, V2.7 Graph RAG and V2.8 Agentic RAG. |
 | 2026-08-28 | Added the Harness-owned Durable Recovery Scheduler for accepted `retry-provider` decisions. The acceptance transaction creates one idempotent due Job; Workers acquire PostgreSQL `SKIP LOCKED` leases, heartbeat, recover expired leases, defer against the authoritative Provider Circuit without spending an attempt, and emit append-only lifecycle events. Manual duplicate retrieval is blocked, project-scoped UI/API expose only non-secret state, cancellation requires researcher confirmation, and timeout/lease cancellation propagates into Sandbox and ModelAdapter execution with a final lease check before any Finding commit. Abandoned delivery attempts reach dead letter; manual DLQ resolution and checkpoint resume are the next gate. The background Scheduler remains disabled by default. |
 | 2026-08-27 | Continued V2.2 Sandbox/Resource Security. Added a macOS `sandbox-exec` ProcessSandboxProvider with system runtime allowances, repository/Home/credential read blocks, network denial, canonical root/module checks, bounded output and timeout handling, plus actual isolated-process and symlink-escape tests. Added resolved DNS/address allowlist enforcement (including IPv4-mapped IPv6), Tool Proxy schema/DLP/idempotency checks, opaque Credential Reference validation/resolution, and researcher-confirmed Run Kill Switch API/UI; all fail closed and no real Agent Tool/model execution is enabled. Hardened the startup script to use an absolute Node executable path. Linux bwrap execution remains disabled until a minimal root filesystem is available. |
 | 2026-08-27 | Connected the first safe execution slice. Added the versioned internal `get-approved-brief-v1` Tool and Server Registry, append-only invocation/idempotency ledger with input/output hashes, persistent Capability Token issuance/revocation and per-Run Sandbox registration/destruction. A researcher-approved Run can now execute a bounded macOS-isolated process, call only this read-only Tool through Tool Proxy, and produce a Finding Draft that requires a separate researcher review. No external network, model, laboratory or scientific-record write is enabled. |
