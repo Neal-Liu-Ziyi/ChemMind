@@ -402,6 +402,8 @@ export interface AgentSecurityStatus {
     hostAccess: false;
     credentialHandling: string;
     maxCapabilityTokenLifetimeSeconds: number;
+    processIsolationAvailable: boolean;
+    processIsolationType: string;
     processIsolationConnected: boolean;
     toolExecutionConnected: boolean;
   };

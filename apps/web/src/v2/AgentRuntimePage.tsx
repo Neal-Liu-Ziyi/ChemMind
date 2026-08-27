@@ -88,6 +88,9 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelConfirmed, setCancelConfirmed] = useState(false);
+  const [killOpen, setKillOpen] = useState(false);
+  const [killReason, setKillReason] = useState("");
+  const [killConfirmed, setKillConfirmed] = useState(false);
 
   const runs = runsQuery.data?.runs || [];
   useEffect(() => {
@@ -164,6 +167,17 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     onError: (error) => setNotice(error instanceof ApiError ? error.message : "Run could not be cancelled.")
   });
 
+  const killRun = useMutation({
+    mutationFn: () => api.killAgentRun(selectedRunId, killReason),
+    onSuccess: async (security) => {
+      await queryClient.invalidateQueries({ queryKey: ["agent-run", selectedRunId] });
+      await queryClient.invalidateQueries({ queryKey: ["agent-run-security", selectedRunId] });
+      setKillOpen(false);
+      setNotice(`Kill Switch active: ${security.tokens.length} Token(s) revoked and ${security.sandboxes.length} Sandbox(es) frozen.`);
+    },
+    onError: (error) => setNotice(error instanceof ApiError ? error.message : "Kill Switch could not be activated.")
+  });
+
   const workflow = registryQuery.data?.workflows.find((item) => item.protocolId === "reaction-optimization-v1");
   const canCreate = project.status === "active"
     && brief?.status === "approved"
@@ -204,6 +218,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
             <div><small>Role policies</small><strong>{securityQuery.data?.rolePolicies.length ?? "--"}</strong></div>
             <div><small>Token lifetime</small><strong>{securityQuery.data ? `${securityQuery.data.boundary.maxCapabilityTokenLifetimeSeconds}s max` : "--"}</strong></div>
             <div><small>Process isolation</small><strong className="text-warning">{securityQuery.data?.boundary.processIsolationConnected ? "Connected" : "Pending"}</strong></div>
+            <div><small>OS sandbox</small><strong>{securityQuery.data?.boundary.processIsolationAvailable ? securityQuery.data.boundary.processIsolationType : "Unavailable"}</strong></div>
             <div><small>Run resources</small><strong>{runSecurityQuery.data ? `${runSecurityQuery.data.sandboxes.length} SBX · ${runSecurityQuery.data.tokens.length} tokens` : "None"}</strong></div>
           </section>
         </>
@@ -244,7 +259,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                   <p>{detail.run.runInstruction}</p>
                   <div className="run-controls">
                     {detail.run.status === "created" && <button className="button button-primary" type="button" onClick={() => planRun.mutate()} disabled={planRun.isPending}><ListChecks size={16} /> Generate Plan</button>}
-                    {!terminal && <button className="button button-secondary" type="button" onClick={() => { setCancelReason(""); setCancelConfirmed(false); setCancelOpen(true); }}><Ban size={16} /> Cancel Run</button>}
+                    {!terminal && <><button className="button button-secondary" type="button" onClick={() => { setCancelReason(""); setCancelConfirmed(false); setCancelOpen(true); }}><Ban size={16} /> Cancel Run</button><button className="button button-danger" type="button" onClick={() => { setKillReason(""); setKillConfirmed(false); setKillOpen(true); }}><ShieldCheck size={16} /> Kill Switch</button></>}
                   </div>
                 </div>
               </section>
@@ -280,6 +295,16 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
             <div className="dialog-heading"><div><span className="section-kicker">Run lifecycle</span><h2 id="cancel-run-title">Cancel Run</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setCancelOpen(false)} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
             <div className="dialog-content"><strong>{detail.run.researchBriefTitle}</strong><p>Cancellation preserves every Step, Artifact, Approval, Session Event and transition.</p><label className="field-group"><span>Reason</span><textarea rows={4} value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} required /></label><label className="researcher-confirmation"><input type="checkbox" checked={cancelConfirmed} onChange={(event) => setCancelConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{cancelConfirmed && <Check size={14} />}</span><span>I confirm cancellation as the researcher.</span></label></div>
             <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setCancelOpen(false)}>Keep Run</button><button className="button button-danger" type="button" disabled={!cancelConfirmed || !cancelReason.trim() || cancelRun.isPending} onClick={() => cancelRun.mutate()}><Ban size={16} /> Cancel Run</button></div>
+          </section>
+        </div>
+      )}
+
+      {killOpen && detail && (
+        <div className="dialog-backdrop" role="presentation">
+          <section className="confirmation-dialog" role="dialog" aria-modal="true" aria-labelledby="kill-run-title">
+            <div className="dialog-heading"><div><span className="section-kicker">Emergency resource control</span><h2 id="kill-run-title">Activate Kill Switch</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setKillOpen(false)} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
+            <div className="dialog-content"><strong>{detail.run.researchBriefTitle}</strong><p>This immediately revokes active Capability Tokens and freezes provisioned Sandboxes for this Run. Session and security history remain preserved.</p><label className="field-group"><span>Reason</span><textarea rows={4} value={killReason} onChange={(event) => setKillReason(event.target.value)} required /></label><label className="researcher-confirmation"><input type="checkbox" checked={killConfirmed} onChange={(event) => setKillConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{killConfirmed && <Check size={14} />}</span><span>I confirm emergency resource revocation as the researcher.</span></label></div>
+            <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setKillOpen(false)}>Keep Resources</button><button className="button button-danger" type="button" disabled={!killConfirmed || !killReason.trim() || killRun.isPending} onClick={() => killRun.mutate()}><ShieldCheck size={16} /> Activate Kill Switch</button></div>
           </section>
         </div>
       )}

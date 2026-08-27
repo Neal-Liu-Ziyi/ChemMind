@@ -9,6 +9,25 @@ LOG_FILE="$RUNTIME_DIR/auto-r.log"
 PORT="${PORT:-4173}"
 SERVER_FILE="$PROJECT_ROOT/apps/api/src/server.mjs"
 DATABASE_URL="${DATABASE_URL:-postgresql://auto_r:auto_r_local@127.0.0.1:54329/auto_r}"
+NODE_BIN="${NODE_BIN:-$(command -v node 2>/dev/null || true)}"
+
+if [[ -z "$NODE_BIN" ]]; then
+  for candidate in \
+    "/opt/homebrew/opt/node@24/bin/node" \
+    "/opt/homebrew/bin/node" \
+    "/usr/local/bin/node" \
+    "/usr/bin/node"; do
+    if [[ -x "$candidate" ]]; then
+      NODE_BIN="$candidate"
+      break
+    fi
+  done
+fi
+
+if [[ -z "$NODE_BIN" ]]; then
+  echo "Node.js is required to run Auto R. Install Node.js 20+ and try again."
+  exit 1
+fi
 
 mkdir -p "$RUNTIME_DIR"
 
@@ -99,7 +118,7 @@ fi
 export DATABASE_URL PORT
 echo "Building the V2 React workspace..."
 npm run build:web >/dev/null
-nohup node --env-file-if-exists="$PROJECT_ROOT/.env" "$SERVER_FILE" >> "$LOG_FILE" 2>&1 &
+nohup "$NODE_BIN" --env-file-if-exists="$PROJECT_ROOT/.env" "$SERVER_FILE" >> "$LOG_FILE" 2>&1 &
 new_pid="$!"
 echo "$new_pid" > "$PID_FILE"
 

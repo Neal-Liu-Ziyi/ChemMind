@@ -120,6 +120,10 @@ export const api = {
     `/api/agent-runs/${encodeURIComponent(runId)}/cancel`,
     { method: "POST", body: JSON.stringify({ reason, researcherConfirmed: true }) }
   ),
+  killAgentRun: (runId: string, reason: string) => request<AgentRunSecurityStatus>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/kill-switch`,
+    { method: "POST", body: JSON.stringify({ reason, researcherConfirmed: true }) }
+  ),
   decideApproval: (
     approvalRequestId: string,
     decision: "approved" | "rejected",

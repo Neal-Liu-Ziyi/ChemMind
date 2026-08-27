@@ -264,6 +264,24 @@ function isPrivateIpv4(hostname) {
     || parts[0] === 0;
 }
 
+function isForbiddenAddress(hostname) {
+  const normalized = String(hostname || "").toLowerCase().replaceAll("[", "").replaceAll("]", "");
+  const mappedIpv4 = normalized.match(/^(?:0:0:0:0:0:ffff:|::ffff:)(\d+\.\d+\.\d+\.\d+)$/);
+  const mappedHex = normalized.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  const mappedHexIpv4 = mappedHex
+    ? `${parseInt(mappedHex[1], 16) >> 8}.${parseInt(mappedHex[1], 16) & 255}.${parseInt(mappedHex[2], 16) >> 8}.${parseInt(mappedHex[2], 16) & 255}`
+    : null;
+  return isPrivateIpv4(normalized)
+    || Boolean(mappedIpv4 && isPrivateIpv4(mappedIpv4[1]))
+    || Boolean(mappedHexIpv4 && isPrivateIpv4(mappedHexIpv4))
+    || normalized === "localhost"
+    || normalized === "::1"
+    || normalized === "0:0:0:0:0:0:0:1"
+    || normalized.startsWith("fc")
+    || normalized.startsWith("fd")
+    || normalized.startsWith("fe80:");
+}
+
 export function authorizeNetworkEgress(request, allowlist = []) {
   let target;
   try {
@@ -272,9 +290,7 @@ export function authorizeNetworkEgress(request, allowlist = []) {
     throw new ResourceSecurityError("Network destination URL is invalid", "INVALID_EGRESS_URL");
   }
   const hostname = target.hostname.toLowerCase();
-  if (target.protocol !== "https:" || hostname === "localhost" || hostname.endsWith(".local")
-      || hostname === "::1" || hostname.startsWith("fc") || hostname.startsWith("fd")
-      || hostname.startsWith("fe80:") || isPrivateIpv4(hostname)) {
+  if (target.protocol !== "https:" || hostname.endsWith(".local") || isForbiddenAddress(hostname)) {
     throw new ResourceSecurityError("Network destination is forbidden", "EGRESS_DESTINATION_FORBIDDEN", {
       hostname
     });
@@ -301,6 +317,24 @@ export function authorizeNetworkEgress(request, allowlist = []) {
     requiresResolvedAddressCheck: true,
     policyId: policy.policyId
   };
+}
+
+export async function resolveAndAuthorizeNetworkEgress(request, allowlist = [], resolver) {
+  const authorization = authorizeNetworkEgress(request, allowlist);
+  const lookup = resolver || (await import("node:dns/promises")).lookup;
+  const addresses = await lookup(new URL(request.url).hostname, { all: true, verbatim: true });
+  if (!addresses.length) {
+    throw new ResourceSecurityError("Network destination did not resolve", "EGRESS_DNS_EMPTY");
+  }
+  for (const address of addresses) {
+    const hostname = String(address.address || "").toLowerCase();
+    if (isForbiddenAddress(hostname)) {
+      throw new ResourceSecurityError("Resolved network address is forbidden", "EGRESS_RESOLVED_ADDRESS_FORBIDDEN", {
+        address: hostname
+      });
+    }
+  }
+  return { ...authorization, resolvedAddresses: addresses.map((address) => address.address) };
 }
 
 export class CapabilityTokenService {

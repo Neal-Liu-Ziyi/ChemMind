@@ -67,6 +67,7 @@ import {
   planProjectAgentRun
 } from "../services/agent-runtime-service.mjs";
 import {
+  activateAgentRunKillSwitch,
   getAgentRunSecurityBoundary,
   getAgentSecurityBoundary
 } from "../services/agent-security-service.mjs";
@@ -198,6 +199,18 @@ export async function handleApiRequest(req, res, url) {
         200,
         await cancelProjectAgentRun(
           decodeURIComponent(agentRunCancelMatch[1]),
+          await readBody(req)
+        )
+      );
+    }
+
+    const agentRunKillSwitchMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/kill-switch$/);
+    if (req.method === "POST" && agentRunKillSwitchMatch) {
+      return json(
+        res,
+        200,
+        await activateAgentRunKillSwitch(
+          decodeURIComponent(agentRunKillSwitchMatch[1]),
           await readBody(req)
         )
       );

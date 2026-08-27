@@ -5,6 +5,7 @@ import {
   validateAgentRunInput,
   validateApprovalDecisionInput,
   validateArtifactInput,
+  validateKillSwitchInput,
   validateRunCancellationInput,
   validateTaskEnvelope
 } from "../src/agent-contracts.mjs";
@@ -77,4 +78,12 @@ test("approval and cancellation decisions require explicit researcher confirmati
     reason: "Research direction changed.",
     researcherConfirmed: true
   }).researcherConfirmed, true);
+  assert.equal(validateKillSwitchInput({
+    reason: "Stop all resources after a security alert.",
+    researcherConfirmed: true
+  }).researcherConfirmed, true);
+  assert.throws(
+    () => validateKillSwitchInput({ reason: "No confirmation" }),
+    AgentContractValidationError
+  );
 });

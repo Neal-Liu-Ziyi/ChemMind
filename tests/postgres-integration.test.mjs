@@ -974,6 +974,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentSecurityRoute.body.boundary.defaultFilesystemAccess, "deny");
   assert.equal(agentSecurityRoute.body.boundary.defaultNetworkEgress, "deny");
   assert.equal(agentSecurityRoute.body.boundary.processIsolationConnected, false);
+  assert.equal(typeof agentSecurityRoute.body.boundary.processIsolationAvailable, "boolean");
   assert.equal(agentSecurityRoute.body.rolePolicies.length, 4);
   assert.equal(agentSecurityRoute.body.activeEgressPolicies.length, 0);
   const unapprovedRunRoute = await callApiRoute(
@@ -1107,10 +1108,21 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(runSecurityWithToken.sandboxes[0].status, "provisioned");
   assert.equal(runSecurityWithToken.tokens[0].status, "active");
   assert.equal("tokenHash" in runSecurityWithToken.tokens[0], false);
-  const revokedSecurity = await agentSecurityRepository.revokeRunResources(
-    agentRunId,
-    "Integration-test kill switch"
+  const invalidKillSwitchRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/agent-runs/${agentRunId}/kill-switch`,
+    { reason: "Missing researcher confirmation.", researcherConfirmed: false }
   );
+  assert.equal(invalidKillSwitchRoute.statusCode, 422);
+  const killSwitchRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/agent-runs/${agentRunId}/kill-switch`,
+    { reason: "Integration-test kill switch", researcherConfirmed: true }
+  );
+  assert.equal(killSwitchRoute.statusCode, 200);
+  const revokedSecurity = killSwitchRoute.body;
   assert.equal(revokedSecurity.sandboxes[0].status, "frozen");
   assert.equal(revokedSecurity.tokens[0].status, "revoked");
   assert.ok(revokedSecurity.events.some((event) => event.reasonCode === "RUN_KILL_SWITCH"));

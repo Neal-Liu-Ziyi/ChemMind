@@ -80,7 +80,7 @@ Valid research modes are `reaction-optimization`, `reaction-discovery`, and `mec
 
 Run creation requires `researchBriefId`, `researchBriefVersion`, `workflowProtocolId`, `runInstruction`, `idempotencyKey`, and bounded token/Tool/time/Step budgets. The current `reaction-optimization-v1` Workflow accepts only a `reaction-optimization` Brief. Planning creates `draft-only` proposed output; approval updates verified state but does not start model or Tool execution. There is intentionally no arbitrary Run/Step status mutation or completion endpoint.
 
-There is intentionally no public Capability Token issuance endpoint. Token creation, validation, expiry and revocation are internal Harness/Tool Proxy operations. Security status reports `processIsolationConnected: false` and `toolExecutionConnected: false` until an evaluated process/container Sandbox and Tool Proxy are available.
+There is intentionally no public Capability Token issuance endpoint. Token creation, validation, expiry and revocation are internal Harness/Tool Proxy operations. Security status reports whether an OS Sandbox is available, while `processIsolationConnected: false` and `toolExecutionConnected: false` remain until the evaluated ProcessSandboxProvider and Tool Proxy are wired into real Run execution.
 
 ## Evidence And Audit
 

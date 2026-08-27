@@ -242,3 +242,16 @@ export function validateRunCancellationInput(input = {}) {
         })()
   };
 }
+
+export function validateKillSwitchInput(input = {}) {
+  if (input.researcherConfirmed !== true) {
+    throw new AgentContractValidationError(
+      "researcherConfirmed is required to activate the Run kill switch",
+      "researcherConfirmed"
+    );
+  }
+  return {
+    reason: text(input.reason, "reason", { max: 4000 }),
+    researcherConfirmed: true
+  };
+}

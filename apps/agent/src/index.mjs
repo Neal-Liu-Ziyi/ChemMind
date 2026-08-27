@@ -6,6 +6,13 @@ export {
   listWorkflowProtocols
 } from "./workflow-protocols.mjs";
 export { HarnessRuntime } from "./harness-runtime.mjs";
+export { ProcessSandboxProvider, detectOsSandbox } from "./process-sandbox.mjs";
+export {
+  CredentialReferenceResolver,
+  ToolProxy,
+  scanForSensitiveData,
+  validateCredentialReference
+} from "./tool-proxy.mjs";
 export {
   CapabilityTokenService,
   LocalSandboxProvider,
@@ -13,5 +20,6 @@ export {
   ResourceSecurityError,
   assertCapabilityRequest,
   authorizeNetworkEgress,
-  getRolePermissionPolicy
+  getRolePermissionPolicy,
+  resolveAndAuthorizeNetworkEgress
 } from "./resource-security.mjs";

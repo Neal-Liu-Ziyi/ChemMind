@@ -1,0 +1,196 @@
+import { access, realpath } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import os from "node:os";
+import path from "node:path";
+import { ResourceSecurityError } from "./resource-security.mjs";
+
+const MAX_TIMEOUT_MS = 15 * 60 * 1000;
+
+function quoteSandboxPath(value) {
+  return String(value).replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+}
+
+function sandboxProfile(root, scratch, outputs, nodePath) {
+  const runtimeDirectory = path.dirname(nodePath);
+  const runtimeLibraryDirectory = path.resolve(runtimeDirectory, "../lib");
+  return [
+    "(version 1)",
+    "(import \"system.sb\")",
+    "(allow process*)",
+    `(allow process-exec (literal \"${quoteSandboxPath(nodePath)}\"))`,
+    `(allow file-read* (literal \"${quoteSandboxPath(nodePath)}\") (subpath \"${quoteSandboxPath(runtimeDirectory)}\") (subpath \"${quoteSandboxPath(runtimeLibraryDirectory)}\") (subpath \"/opt/homebrew\") (subpath \"/usr/lib\") (subpath \"/System/Library\") (literal \"/dev/null\"))`,
+    "(allow file-read* (literal \"/var\") (literal \"/private\") (literal \"/opt\") (literal \"/Users\"))",
+    "(allow file-read-metadata (subpath \"/private/var\"))",
+    `(allow file-read* (subpath \"${quoteSandboxPath(root)}\"))`,
+    `(allow file-write* (subpath \"${quoteSandboxPath(scratch)}\") (subpath \"${quoteSandboxPath(outputs)}\"))`,
+    `(deny file-read* (subpath \"${quoteSandboxPath(process.cwd())}\") (subpath \"${quoteSandboxPath(os.homedir())}\") (literal \"${quoteSandboxPath(path.join(process.cwd(), ".env"))}\") (literal \"${quoteSandboxPath(path.join(process.cwd(), "OpenAI_apikey.txt"))}\") (subpath \"${quoteSandboxPath(path.join(process.cwd(), ".git"))}\"))`,
+    "(deny network*)"
+  ].join(" ");
+}
+
+async function commandExists(command) {
+  try {
+    await access(command);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function detectOsSandbox() {
+  if (process.platform === "darwin" && await commandExists("/usr/bin/sandbox-exec")) {
+    return { available: true, type: "macos-sandbox-exec", command: "/usr/bin/sandbox-exec" };
+  }
+  // Do not enable bwrap until Auto R supplies a minimal root filesystem. A
+  // simple `--ro-bind / /` would still expose the host filesystem to an Agent.
+  if (process.platform === "linux") {
+    return { available: false, type: "linux-bwrap-not-enabled", command: null };
+  }
+  return { available: false, type: "unavailable", command: null };
+}
+
+function validateTaskModule(sandbox, taskModule) {
+  const root = path.resolve(sandbox.root);
+  const modulePath = path.resolve(taskModule);
+  if (!modulePath.startsWith(`${root}${path.sep}`)) {
+    throw new ResourceSecurityError(
+      "Process task module must be inside the Sandbox",
+      "PROCESS_MODULE_ESCAPE"
+    );
+  }
+  if (!/[.]m?js$/i.test(modulePath)) {
+    throw new ResourceSecurityError(
+      "Process task module must be JavaScript",
+      "PROCESS_MODULE_TYPE_FORBIDDEN"
+    );
+  }
+  return modulePath;
+}
+
+export class ProcessSandboxProvider {
+  constructor({ sandboxProvider, osSandbox = detectOsSandbox, clock = () => Date.now() }) {
+    this.sandboxProvider = sandboxProvider;
+    this.osSandbox = osSandbox;
+    this.clock = clock;
+  }
+
+  async inspect() {
+    return this.osSandbox();
+  }
+
+  async execute({ sandbox, taskModule, args = [], timeoutMs = 60_000, env = {} }) {
+    const isolation = await this.osSandbox();
+    if (!isolation.available) {
+      throw new ResourceSecurityError(
+        "OS process isolation is unavailable; execution is blocked",
+        "OS_ISOLATION_UNAVAILABLE",
+        { isolation: isolation.type }
+      );
+    }
+    const sandboxRoot = await realpath(sandbox.root);
+    const projectRoot = path.resolve(process.cwd());
+    const homeRoot = path.resolve(os.homedir());
+    if (sandboxRoot === projectRoot || sandboxRoot.startsWith(`${projectRoot}${path.sep}`)
+        || sandboxRoot === homeRoot || sandboxRoot.startsWith(`${homeRoot}${path.sep}`)) {
+      throw new ResourceSecurityError(
+        "OS Sandbox root must be outside the repository and user Home",
+        "SANDBOX_ROOT_FORBIDDEN"
+      );
+    }
+    const moduleCandidate = validateTaskModule(sandbox, taskModule);
+    const modulePath = await realpath(moduleCandidate);
+    if (modulePath !== sandboxRoot && !modulePath.startsWith(`${sandboxRoot}${path.sep}`)) {
+      throw new ResourceSecurityError(
+        "Resolved process task module escapes the Sandbox",
+        "PROCESS_MODULE_ESCAPE"
+      );
+    }
+    if (!Array.isArray(args) || args.some((arg) => typeof arg !== "string" || arg.includes("\0"))) {
+      throw new ResourceSecurityError("Process arguments are invalid", "PROCESS_ARGUMENT_INVALID");
+    }
+    const boundedTimeout = Number(timeoutMs);
+    if (!Number.isInteger(boundedTimeout) || boundedTimeout < 1 || boundedTimeout > MAX_TIMEOUT_MS) {
+      throw new ResourceSecurityError("Process timeout exceeds the security budget", "PROCESS_TIMEOUT_INVALID");
+    }
+    if (!env || typeof env !== "object" || Object.keys(env).some((key) => !/^AUTO_R_[A-Z0-9_]+$/.test(key))) {
+      throw new ResourceSecurityError("Process environment contains a forbidden key", "PROCESS_ENV_FORBIDDEN");
+    }
+    const scratch = await realpath(path.join(sandboxRoot, "scratch"));
+    const outputs = await realpath(path.join(sandboxRoot, "outputs"));
+    const baseEnv = {
+      AUTO_R_SANDBOX_ID: sandbox.sandboxId,
+      AUTO_R_RUN_ID: sandbox.runId,
+      AUTO_R_AGENT_ID: sandbox.agentId,
+      AUTO_R_PROJECT_ID: sandbox.projectId,
+      ...env
+    };
+    const command = isolation.type === "macos-sandbox-exec"
+      ? isolation.command
+      : isolation.command;
+    const commandArgs = isolation.type === "macos-sandbox-exec"
+      ? ["-p", sandboxProfile(sandboxRoot, scratch, outputs, process.execPath), process.execPath, modulePath, ...args]
+      : [
+          "--die-with-parent",
+          "--unshare-net",
+          "--ro-bind", "/", "/",
+          "--bind", scratch, scratch,
+          "--bind", outputs, outputs,
+          "--chdir", scratch,
+          process.execPath,
+          modulePath,
+          ...args
+        ];
+    const startedAt = this.clock();
+    return new Promise((resolve, reject) => {
+      const child = spawn(command, commandArgs, {
+        cwd: scratch,
+        env: baseEnv,
+        stdio: ["ignore", "pipe", "pipe"],
+        windowsHide: true
+      });
+      const stdout = [];
+      const stderr = [];
+      let outputBytes = 0;
+      let timedOut = false;
+      const collect = (target) => (chunk) => {
+        outputBytes += chunk.length;
+        if (outputBytes > (sandbox.quota?.maxTotalBytes || 10_000_000)) {
+          child.kill("SIGKILL");
+          return;
+        }
+        target.push(chunk);
+      };
+      child.stdout.on("data", collect(stdout));
+      child.stderr.on("data", collect(stderr));
+      const timer = setTimeout(() => {
+        timedOut = true;
+        child.kill("SIGKILL");
+      }, boundedTimeout);
+      child.once("error", (error) => {
+        clearTimeout(timer);
+        reject(new ResourceSecurityError(`Sandbox process could not start: ${error.message}`, "PROCESS_START_FAILED"));
+      });
+      child.once("close", (code, signal) => {
+        clearTimeout(timer);
+        const result = {
+          isolation: isolation.type,
+          exitCode: code,
+          signal,
+          timedOut,
+          durationMs: this.clock() - startedAt,
+          stdout: Buffer.concat(stdout).toString("utf8"),
+          stderr: Buffer.concat(stderr).toString("utf8")
+        };
+        if (outputBytes > (sandbox.quota?.maxTotalBytes || 10_000_000)) {
+          reject(new ResourceSecurityError("Sandbox process output exceeded quota", "PROCESS_OUTPUT_QUOTA_EXCEEDED", result));
+        } else if (timedOut) {
+          reject(new ResourceSecurityError("Sandbox process timed out", "PROCESS_TIMEOUT", result));
+        } else if (code !== 0) {
+          reject(new ResourceSecurityError("Sandbox process failed", "PROCESS_FAILED", result));
+        } else {
+          resolve(result);
+        }
+      });
+    });
+  }
+}

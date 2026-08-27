@@ -1415,7 +1415,7 @@ a {
 .security-boundary-strip {
   min-height: 68px;
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   margin: -4px 0 18px;
   background: #ffffff;
   border: 1px solid var(--line);
@@ -2512,14 +2512,14 @@ a {
   }
 
   .security-boundary-strip {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
-  .security-boundary-strip > div:nth-child(3) {
+  .security-boundary-strip > div:nth-child(4) {
     border-right: 0;
   }
 
-  .security-boundary-strip > div:nth-child(-n + 3) {
+  .security-boundary-strip > div:nth-child(-n + 4) {
     border-bottom: 1px solid var(--line);
   }
 

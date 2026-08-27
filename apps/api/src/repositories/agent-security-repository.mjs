@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
 import {
   CapabilityTokenService,
-  ROLE_PERMISSION_MATRIX
+  ROLE_PERMISSION_MATRIX,
+  ResourceSecurityError
 } from "@auto-r/agent";
 import { query, withTransaction } from "./database.mjs";
 
@@ -205,8 +206,13 @@ export async function registerSandbox({
   rootRef,
   resourcePolicy
 }) {
-  if (rootRef.startsWith("/") || rootRef.includes("..")) {
-    throw new Error("Sandbox root reference must be relative and opaque");
+  const normalizedRootRef = String(rootRef || "").normalize("NFC");
+  if (!normalizedRootRef || normalizedRootRef.startsWith("/")
+      || normalizedRootRef.includes("\\") || normalizedRootRef.includes("\0")
+      || normalizedRootRef.includes("//") || normalizedRootRef.split("/").includes("..")
+      || normalizedRootRef.split("/").includes(".")
+      || normalizedRootRef !== normalizedRootRef.replace(/^\/+|\/+$/g, "")) {
+    throw new ResourceSecurityError("Sandbox root reference must be normalized and relative", "UNSAFE_SANDBOX_ROOT_REF");
   }
   await withTransaction(async (client) => {
     const run = await client.query(
@@ -227,7 +233,7 @@ export async function registerSandbox({
         agentId,
         roleId,
         providerType,
-        rootRef,
+        normalizedRootRef,
         JSON.stringify(resourcePolicy)
       ]
     );

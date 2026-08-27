@@ -1,14 +1,21 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, symlink } from "node:fs/promises";
+import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import {
   CapabilityTokenService,
+  CredentialReferenceResolver,
   LocalSandboxProvider,
+  ProcessSandboxProvider,
   ResourceSecurityError,
+  ToolProxy,
   assertCapabilityRequest,
-  authorizeNetworkEgress
+  authorizeNetworkEgress,
+  detectOsSandbox,
+  resolveAndAuthorizeNetworkEgress,
+  scanForSensitiveData,
+  validateCredentialReference
 } from "../src/index.mjs";
 
 class MemoryTokenStore {
@@ -77,6 +84,13 @@ test("Network egress is deny-by-default and blocks local/private destinations", 
     methods: ["GET"],
     dataClasses: ["public"]
   }]), (error) => error.code === "EGRESS_DESTINATION_FORBIDDEN");
+  assert.throws(() => authorizeNetworkEgress({ url: "https://[::ffff:127.0.0.1]/admin", method: "GET" }, [{
+    policyId: "mapped-loopback",
+    baseUrl: "https://[::ffff:127.0.0.1]",
+    pathPrefix: "/",
+    methods: ["GET"],
+    dataClasses: ["public"]
+  }]), (error) => error.code === "EGRESS_DESTINATION_FORBIDDEN");
   assert.equal(authorizeNetworkEgress({
     url: "https://literature.example/search?q=chemistry",
     method: "POST",
@@ -88,6 +102,192 @@ test("Network egress is deny-by-default and blocks local/private destinations", 
     methods: ["POST"],
     dataClasses: ["public"]
   }]).policyId, "literature-search-v1");
+});
+
+test("DNS resolution is rechecked after origin allowlist matching", async () => {
+  const resolver = async () => [{ address: "127.0.0.1", family: 4 }];
+  await assert.rejects(resolveAndAuthorizeNetworkEgress({
+    url: "https://literature.example/search",
+    method: "GET",
+    dataClass: "public"
+  }, [{
+    policyId: "literature-search-v1",
+    baseUrl: "https://literature.example",
+    pathPrefix: "/search",
+    methods: ["GET"],
+    dataClasses: ["public"]
+  }], resolver), (error) => error.code === "EGRESS_RESOLVED_ADDRESS_FORBIDDEN");
+  const allowed = await resolveAndAuthorizeNetworkEgress({
+    url: "https://literature.example/search",
+    method: "GET",
+    dataClass: "public"
+  }, [{
+    policyId: "literature-search-v1",
+    baseUrl: "https://literature.example",
+    pathPrefix: "/search",
+    methods: ["GET"],
+    dataClasses: ["public"]
+  }], async () => [{ address: "203.0.113.20", family: 4 }]);
+  assert.deepEqual(allowed.resolvedAddresses, ["203.0.113.20"]);
+});
+
+test("Tool Proxy enforces schema, DLP, idempotency, egress, and capability binding", async () => {
+  const store = new MemoryTokenStore();
+  const tokenService = new CapabilityTokenService({ tokenStore: store });
+  const issued = await tokenService.issue({
+    roleId: "retrieval-worker",
+    agentId: "retrieval-001",
+    runId: "RUN-001",
+    projectId: "PRJ-001",
+    toolId: "get-source-span",
+    scopes: ["source-span:read"],
+    sideEffectLevel: "read-only",
+    resourceIds: ["SPAN-001"]
+  });
+  let calls = 0;
+  const proxy = new ToolProxy({
+    registry: new Map([[
+      "get-source-span",
+      {
+        status: "active",
+        inputSchema: { type: "object", required: ["sourceSpanId"], additionalProperties: false, properties: { sourceSpanId: { type: "string" } } },
+        outputSchema: { type: "object", required: ["text"], additionalProperties: false, properties: { text: { type: "string" } } }
+      }
+    ]]),
+    tokenService,
+    invoke: async () => { calls += 1; return { text: "source text" }; }
+  });
+  const request = {
+    token: issued.token,
+    roleId: "retrieval-worker",
+    agentId: "retrieval-001",
+    runId: "RUN-001",
+    projectId: "PRJ-001",
+    toolId: "get-source-span",
+    scopes: ["source-span:read"],
+    sideEffectLevel: "read-only",
+    resourceIds: ["SPAN-001"],
+    input: { sourceSpanId: "SPAN-001" },
+    idempotencyKey: "span-001"
+  };
+  assert.equal((await proxy.invoke(request)).output.text, "source text");
+  assert.equal((await proxy.invoke(request)).output.text, "source text");
+  assert.equal(calls, 1);
+  await assert.rejects(proxy.invoke({ ...request, input: { sourceSpanId: "SPAN-001", secret: "x" } }),
+    (error) => error.code === "TOOL_SCHEMA_EXTRA_FIELD");
+  await assert.rejects(proxy.invoke({ ...request, input: { sourceSpanId: "SPAN-001" }, idempotencyKey: "span-002", networkRequest: { url: "https://example.com" } }),
+    (error) => error.code === "EGRESS_NOT_ALLOWLISTED");
+  const egressProxy = new ToolProxy({
+    registry: new Map([[
+      "get-source-span",
+      {
+        status: "active",
+        inputSchema: { type: "object", required: ["sourceSpanId"], properties: { sourceSpanId: { type: "string" } } },
+        outputSchema: { type: "object", required: ["text"], properties: { text: { type: "string" } } }
+      }
+    ]]),
+    tokenService,
+    egressAllowlist: [{
+      policyId: "literature-search-v1",
+      baseUrl: "https://literature.example",
+      pathPrefix: "/search",
+      methods: ["GET"],
+      dataClasses: ["public"]
+    }],
+    networkResolver: async () => [{ address: "192.168.1.20", family: 4 }],
+    invoke: async () => ({ text: "never reached" })
+  });
+  await assert.rejects(egressProxy.invoke({ ...request, idempotencyKey: "span-003", networkRequest: {
+    url: "https://literature.example/search",
+    method: "GET",
+    dataClass: "public"
+  } }), (error) => error.code === "EGRESS_RESOLVED_ADDRESS_FORBIDDEN");
+  assert.equal(scanForSensitiveData({ credentialRef: "vault://provider/model" }).safe, true);
+  assert.equal(scanForSensitiveData({ apiKey: "not-safe" }).safe, false);
+  assert.equal(validateCredentialReference("vault://model/provider"), "vault://model/provider");
+  assert.throws(() => validateCredentialReference("https://provider/key"),
+    (error) => error.code === "CREDENTIAL_REFERENCE_INVALID");
+  const resolver = new CredentialReferenceResolver({ resolve: async (reference) => {
+    assert.equal(reference, "vault://model/provider");
+    return "credential-never-returned-to-agent";
+  } });
+  assert.equal(await resolver.resolve("vault://model/provider", { runId: "RUN-001" }), "credential-never-returned-to-agent");
+});
+
+test("Process Sandbox fails closed when OS isolation is unavailable", async () => {
+  const provider = new ProcessSandboxProvider({
+    sandboxProvider: {},
+    osSandbox: async () => ({ available: false, type: "unavailable", command: null })
+  });
+  await assert.rejects(provider.execute({
+    sandbox: { root: "/tmp/sandbox", sandboxId: "SBX-1", runId: "RUN-1", agentId: "AG-1", projectId: "PRJ-1", quota: {} },
+    taskModule: "/tmp/sandbox/scratch/task.mjs"
+  }), (error) => error.code === "OS_ISOLATION_UNAVAILABLE");
+  const isolation = await detectOsSandbox();
+  assert.equal(typeof isolation.available, "boolean");
+});
+
+test("Process Sandbox runs only inside the OS boundary when available", { skip: process.platform !== "darwin", concurrency: false }, async (t) => {
+  const rootDir = await mkdtemp(path.join(os.tmpdir(), "auto-r-process-test-"));
+  const local = new LocalSandboxProvider({ rootDir });
+  const sandbox = await local.provision({
+    runId: "RUN-OS-TEST",
+    agentId: "agent-001",
+    projectId: "PRJ-001",
+    roleId: "retrieval-worker"
+  });
+  t.after(async () => {
+    await local.destroy(sandbox);
+    await rm(rootDir, { recursive: true, force: true });
+  });
+  const taskModule = path.join(sandbox.root, "scratch", "task.mjs");
+  await writeFile(taskModule, `import fs from "node:fs";
+const outputPath = new URL("../outputs/result.json", import.meta.url);
+let hostRead = "blocked";
+try { fs.readFileSync("/Users/example/git_repositories/AutoResearch-Chemistry/.env", "utf8"); hostRead = "allowed"; } catch {}
+fs.writeFileSync(outputPath, JSON.stringify({ sandbox: process.env.AUTO_R_SANDBOX_ID, cwd: process.cwd(), hostRead }));
+console.log(JSON.stringify({ sandbox: process.env.AUTO_R_SANDBOX_ID, cwd: process.cwd(), hostRead }));\n`);
+  const provider = new ProcessSandboxProvider({ sandboxProvider: local });
+  let result;
+  try {
+    result = await provider.execute({ sandbox, taskModule, timeoutMs: 10_000 });
+  } catch (error) {
+    if (/sandbox_apply: Operation not permitted/.test(error.details?.stderr || "")) {
+      t.skip("macOS host denied nested sandbox-exec for this test process");
+      return;
+    }
+    throw error;
+  }
+  const output = JSON.parse(result.stdout.trim());
+  assert.equal(result.isolation, "macos-sandbox-exec");
+  assert.equal(output.sandbox, sandbox.sandboxId);
+  assert.equal(output.hostRead, "blocked");
+  assert.match(output.cwd, /scratch$/);
+});
+
+test("Process Sandbox rejects symlinked task modules outside the Sandbox", { skip: process.platform !== "darwin", concurrency: false }, async (t) => {
+  const rootDir = await mkdtemp(path.join(os.tmpdir(), "auto-r-process-link-test-"));
+  const local = new LocalSandboxProvider({ rootDir });
+  const sandbox = await local.provision({
+    runId: "RUN-LINK-TEST",
+    agentId: "agent-001",
+    projectId: "PRJ-001",
+    roleId: "retrieval-worker"
+  });
+  t.after(async () => {
+    await local.destroy(sandbox);
+    await rm(rootDir, { recursive: true, force: true });
+  });
+  const outsideModule = path.join(rootDir, "outside.mjs");
+  await writeFile(outsideModule, "console.log(\"outside\");");
+  const linkedModule = path.join(sandbox.root, "scratch", "linked.mjs");
+  await symlink(outsideModule, linkedModule);
+  const provider = new ProcessSandboxProvider({ sandboxProvider: local });
+  await assert.rejects(provider.execute({
+    sandbox,
+    taskModule: linkedModule,
+    timeoutMs: 10_000
+  }), (error) => error.code === "PROCESS_MODULE_ESCAPE");
 });
 
 test("Capability Tokens are hashed, short-lived, bound, non-transferable, and revocable", async () => {
