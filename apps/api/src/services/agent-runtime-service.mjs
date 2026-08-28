@@ -8,6 +8,7 @@ import {
   validateMemoryCandidateInput,
   validateMemoryPromotionInput,
   validateMemoryLifecycleInput,
+  validateMemoryRelationInput,
   validateMemoryManifestInput,
   validateMemoryManifestDecisionInput,
   validateResearchDraftPromotionInput,
@@ -24,6 +25,7 @@ import { getModelProviderStatus } from "./model-provider-config.mjs";
 import { promoteApprovedResearchDrafts } from "../repositories/research-state-repository.mjs";
 import {
   createAgentMemoryItem,
+  createAgentMemoryRelation,
   expireDueAgentMemory,
   grantAgentMemoryAccess,
   listAuthorizedAgentMemory,
@@ -110,6 +112,20 @@ export async function transitionAgentMemory(memoryId, payload) {
     memoryId,
     ...validateMemoryLifecycleInput(payload),
     actorId: "researcher"
+  });
+}
+
+export async function createAgentRunMemoryRelation(runId, payload) {
+  const detail = await getAgentRun(runId);
+  const input = validateMemoryRelationInput(payload);
+  if (input.relationshipType === "supersedes") {
+    throw new AgentContractValidationError("Supersedes relationships are created automatically by versioned Memory promotion", "relationshipType");
+  }
+  return createAgentMemoryRelation({
+    ...input,
+    runId,
+    projectId: detail.run.projectId,
+    programId: detail.run.programId
   });
 }
 

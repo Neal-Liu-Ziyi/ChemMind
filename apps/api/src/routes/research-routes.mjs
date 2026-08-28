@@ -73,6 +73,7 @@ import {
   getProjectAgentRuns,
   createAgentRunMemoryCandidate,
   createAgentRunMemoryManifest,
+  createAgentRunMemoryRelation,
   decideAgentRunMemoryManifest,
   grantAgentRunMemoryAccess,
   planProjectAgentRun,
@@ -372,6 +373,14 @@ export async function handleApiRequest(req, res, url) {
         res,
         201,
         await createAgentRunMemoryManifest(decodeURIComponent(agentRunMemoryManifestsMatch[1]), await readBody(req))
+      );
+    }
+    const agentRunMemoryRelationsMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/memory-relations$/);
+    if (req.method === "POST" && agentRunMemoryRelationsMatch) {
+      return json(
+        res,
+        201,
+        await createAgentRunMemoryRelation(decodeURIComponent(agentRunMemoryRelationsMatch[1]), await readBody(req))
       );
     }
     const agentMemoryManifestDecisionMatch = pathname.match(/^\/api\/memory-manifests\/([^/]+)\/decision$/);
@@ -1241,7 +1250,9 @@ export async function handleApiRequest(req, res, url) {
           "MEMORY_MANIFEST_DECIDED",
           "MEMORY_MANIFEST_DECISION_REQUIRED",
           "MEMORY_MANIFEST_CANCELLED",
-          "MEMORY_MANIFEST_STALE"
+          "MEMORY_MANIFEST_STALE",
+          "MEMORY_RELATIONSHIP_HARD_LIMIT",
+          "MEMORY_RELATIONSHIP_REQUIRED"
         ].includes(error.code)
         ? 409
       : error.code === "LITERATURE_SOURCE_MISSING"

@@ -74,6 +74,14 @@ bounded selection, increase the soft budget within the hard Context limit,
 include named Memory items, or cancel. No model call or API token consumption
 occurs before that decision. Absolute Context and safety reserves remain hard
 limits.
+
+Memory relationships are stored in a separate append-only ledger. Researchers
+can confirm source-grounded support, contradiction and derivation edges, while
+versioned promotion creates supersession lineage automatically. Memory Manifest
+v2 pins that graph and must carry required opposing or superseded context with a
+selected Memory. Relationship soft-budget overflow pauses before model use; if
+the required context cannot fit the hard limit, the request can only be
+cancelled and split into a smaller Context.
 See `docs/worker-protocol.md`.
 
 ## Appearance And Local Data

@@ -8,6 +8,7 @@ const MEMORY_STATUSES = new Set(["candidate", "verified", "active", "superseded"
 const MEMORY_TYPES = new Set(["working", "episodic", "semantic", "procedural", "preference"]);
 const SCOPES = new Set(["agent-private", "run-shared", "project", "program", "user-preference", "system-procedural"]);
 const TERMINAL_MEMORY_EVENTS = new Set(["rejected", "superseded", "expired", "archived", "revoked"]);
+const MEMORY_RELATIONSHIP_TYPES = new Set(["supersedes", "supports", "contradicts", "derived-from"]);
 
 function mapMemory(row) {
   return {
@@ -36,6 +37,25 @@ function mapMemory(row) {
     validTo: iso(row.valid_to),
     supersedesMemoryId: row.supersedes_memory_id,
     expiresAt: iso(row.expires_at),
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapMemoryRelation(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    sourceMemoryId: row.source_memory_id,
+    targetMemoryId: row.target_memory_id,
+    relationshipType: row.relationship_type,
+    rationale: row.rationale,
+    sourceRefs: row.source_refs,
+    runId: row.run_id,
+    projectId: row.project_id,
+    programId: row.program_id,
+    createdBy: row.created_by,
+    researcherConfirmed: row.researcher_confirmed,
+    idempotencyKey: row.idempotency_key,
     createdAt: iso(row.created_at)
   };
 }
@@ -286,6 +306,173 @@ export async function recordAgentMemoryAccess({ memoryIds, runId, agentId, roleI
   });
 }
 
+export async function createAgentMemoryRelation({
+  sourceMemoryId,
+  targetMemoryId,
+  relationshipType,
+  rationale,
+  sourceRefs = [],
+  runId,
+  projectId,
+  programId,
+  createdBy = "researcher",
+  researcherConfirmed,
+  idempotencyKey
+}) {
+  if (researcherConfirmed !== true) throw new Error("Researcher confirmation is required for Memory relationships");
+  if (!MEMORY_RELATIONSHIP_TYPES.has(relationshipType)) throw new Error("Unsupported Memory relationship type");
+  if (!sourceMemoryId || !targetMemoryId || sourceMemoryId === targetMemoryId) throw new Error("Memory relationship endpoints are invalid");
+  if (!rationale || !runId || !projectId || !programId || !idempotencyKey) throw new Error("Memory relationship input is incomplete");
+  let relationId;
+  await withTransaction(async (client) => {
+    const existing = await client.query(
+      "SELECT * FROM agent_memory_relations WHERE run_id = $1 AND idempotency_key = $2",
+      [runId, idempotencyKey]
+    );
+    if (existing.rowCount) {
+      const row = existing.rows[0];
+      if (row.source_memory_id !== sourceMemoryId || row.target_memory_id !== targetMemoryId || row.relationship_type !== relationshipType) {
+        throw new Error("Memory relationship idempotency key was used with different endpoints");
+      }
+      relationId = row.id;
+      return;
+    }
+    const memories = await client.query(
+      "SELECT * FROM agent_memory_items WHERE id = ANY($1::text[]) FOR SHARE",
+      [[sourceMemoryId, targetMemoryId]]
+    );
+    if (memories.rowCount !== 2) throw new Error("Memory relationship endpoint not found");
+    const byId = new Map(memories.rows.map((row) => [row.id, row]));
+    const source = byId.get(sourceMemoryId);
+    const target = byId.get(targetMemoryId);
+    for (const memory of [source, target]) {
+      if (memory.project_id && memory.project_id !== projectId) throw new Error("Memory relationship cannot cross Project boundaries");
+      if (memory.program_id && memory.program_id !== programId) throw new Error("Memory relationship cannot cross Program boundaries");
+      if (memory.scope_type === "run-shared" && memory.scope_id !== runId) throw new Error("Run-shared Memory relationship must remain in the current Run");
+    }
+    if ([source, target].some((memory) => memory.scope_type === "agent-private")
+        && !(source.scope_type === "agent-private" && target.scope_type === "agent-private" && source.scope_id === target.scope_id)) {
+      throw new Error("Agent-private Memory relationships cannot cross owner boundaries");
+    }
+    const terminalEvents = await client.query(
+      `SELECT DISTINCT ON (memory_id) memory_id, event_type
+       FROM agent_memory_events
+       WHERE memory_id = ANY($1::text[]) AND event_type = ANY($2::text[])
+       ORDER BY memory_id, sequence DESC`,
+      [[sourceMemoryId, targetMemoryId], [...TERMINAL_MEMORY_EVENTS]]
+    );
+    const terminalById = new Map(terminalEvents.rows.map((row) => [row.memory_id, row.event_type]));
+    if (relationshipType === "supersedes" && source.supersedes_memory_id !== targetMemoryId) {
+      throw new Error("Supersedes relationships must come from a versioned Memory promotion lineage");
+    }
+    const disallowedTerminal = [sourceMemoryId, targetMemoryId].find((memoryId) => {
+      const terminal = terminalById.get(memoryId);
+      const memory = byId.get(memoryId);
+      const effectiveTerminal = terminal
+        || (TERMINAL_MEMORY_EVENTS.has(memory.status) ? memory.status : null)
+        || (memory.expires_at && new Date(memory.expires_at) <= new Date() ? "expired" : null);
+      return effectiveTerminal && !(relationshipType === "supersedes" && effectiveTerminal === "superseded");
+    });
+    if (disallowedTerminal) throw new Error("Terminal Memory cannot receive this relationship");
+    relationId = makeId("MER");
+    await client.query(
+      `INSERT INTO agent_memory_relations (
+        id, source_memory_id, target_memory_id, relationship_type, rationale,
+        source_refs, run_id, project_id, program_id, created_by,
+        researcher_confirmed, idempotency_key
+      ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9, $10, TRUE, $11)
+      ON CONFLICT (source_memory_id, target_memory_id, relationship_type) DO NOTHING`,
+      [relationId, sourceMemoryId, targetMemoryId, relationshipType, rationale,
+        JSON.stringify(sourceRefs), runId, projectId, programId, createdBy, idempotencyKey]
+    );
+    const stored = await client.query(
+      "SELECT id FROM agent_memory_relations WHERE source_memory_id = $1 AND target_memory_id = $2 AND relationship_type = $3",
+      [sourceMemoryId, targetMemoryId, relationshipType]
+    );
+    relationId = stored.rows[0].id;
+  });
+  const result = await query("SELECT * FROM agent_memory_relations WHERE id = $1", [relationId]);
+  return mapMemoryRelation(result.rows[0]);
+}
+
+export async function listRunAgentMemoryRelations(runId) {
+  const result = await query("SELECT * FROM agent_memory_relations WHERE run_id = $1 ORDER BY sequence", [runId]);
+  return result.rows.map(mapMemoryRelation);
+}
+
+async function listAuthorizedRelationshipMemoryByIds({ memoryIds, runId, projectId, programId, agentId, roleId, informationCutoff }) {
+  if (!memoryIds.length) return [];
+  const result = await query(
+    `SELECT DISTINCT memory.*, lifecycle.event_type AS lifecycle_event_type,
+      lifecycle.payload AS lifecycle_payload, lifecycle.created_at AS lifecycle_created_at
+     FROM agent_memory_items memory
+     LEFT JOIN agent_memory_access_grants access_grant
+       ON access_grant.memory_id = memory.id
+      AND access_grant.run_id = $1
+      AND access_grant.project_id = $2
+      AND access_grant.program_id = $3
+      AND access_grant.grantee_agent_id = $4
+      AND access_grant.grantee_role_id = $5
+      AND (access_grant.expires_at IS NULL OR access_grant.expires_at > NOW())
+     LEFT JOIN LATERAL (
+       SELECT event_type, payload, created_at FROM agent_memory_events event
+       WHERE event.memory_id = memory.id AND event.event_type = ANY($8::text[])
+       ORDER BY sequence DESC LIMIT 1
+     ) lifecycle ON TRUE
+     WHERE memory.id = ANY($7::text[])
+       AND (
+         (memory.status IN ('verified', 'active') AND lifecycle.event_type IS NULL AND (memory.expires_at IS NULL OR memory.expires_at > NOW()))
+         OR lifecycle.event_type = 'superseded'
+         OR memory.status = 'superseded'
+       )
+       AND (memory.information_cutoff IS NULL OR memory.information_cutoff <= $6)
+       AND (
+         (memory.scope_type = 'agent-private' AND memory.scope_id = $4 AND memory.owner_agent_id = $4 AND memory.created_in_run_id = $1)
+         OR (memory.scope_type = 'run-shared' AND memory.scope_id = $1)
+         OR (memory.scope_type = 'project' AND memory.scope_id = $2 AND access_grant.id IS NOT NULL)
+         OR (memory.scope_type = 'program' AND memory.scope_id = $3 AND access_grant.id IS NOT NULL)
+         OR (memory.scope_type = 'user-preference' AND access_grant.id IS NOT NULL)
+       )
+     ORDER BY memory.importance DESC, memory.created_at DESC, memory.id`,
+    [runId, projectId, programId, agentId, roleId, informationCutoff, memoryIds, [...TERMINAL_MEMORY_EVENTS]]
+  );
+  return result.rows.map(mapMemory);
+}
+
+export async function listAuthorizedAgentMemoryContextCandidates(context) {
+  const baseCandidates = await listAuthorizedAgentMemoryCandidates({ ...context, limit: 100 });
+  const byId = new Map(baseCandidates.map((memory) => [memory.id, { ...memory, relationOnly: false }]));
+  let frontier = baseCandidates.map((memory) => memory.id);
+  const relationsById = new Map();
+  for (let depth = 0; depth < 3 && frontier.length; depth += 1) {
+    const relationResult = await query(
+      `SELECT * FROM agent_memory_relations
+       WHERE source_memory_id = ANY($1::text[]) OR target_memory_id = ANY($1::text[])
+       ORDER BY sequence LIMIT 200`,
+      [frontier]
+    );
+    const rows = relationResult.rows;
+    const requiredRows = rows.filter((row) => ["supersedes", "contradicts", "derived-from"].includes(row.relationship_type));
+    const relatedIds = [...new Set(requiredRows.flatMap((row) => [row.source_memory_id, row.target_memory_id]))]
+      .filter((memoryId) => !byId.has(memoryId));
+    const relatedMemories = await listAuthorizedRelationshipMemoryByIds({ ...context, memoryIds: relatedIds });
+    frontier = [];
+    for (const memory of relatedMemories) {
+      byId.set(memory.id, { ...memory, relationOnly: true });
+      frontier.push(memory.id);
+    }
+    for (const row of rows) {
+      if (byId.has(row.source_memory_id) && byId.has(row.target_memory_id)) {
+        relationsById.set(row.id, mapMemoryRelation(row));
+      }
+    }
+  }
+  return {
+    candidates: [...byId.values()],
+    relationships: [...relationsById.values()].sort((left, right) => left.sequence - right.sequence)
+  };
+}
+
 export async function promoteAgentMemoryCandidate({ memoryId, targetScopeType, targetScopeId, projectId, programId, researcherConfirmed, verifiedBy, reason }) {
   if (researcherConfirmed !== true) throw new Error("Researcher confirmation is required for Memory promotion");
   const candidate = await getAgentMemoryItem(memoryId);
@@ -312,6 +499,19 @@ export async function promoteAgentMemoryCandidate({ memoryId, targetScopeType, t
     await appendEvent(client, { memoryId: candidate.id, runId: candidate.createdInRunId, agentId: verifiedBy, eventType: "verified", idempotencyKey: `promotion-verified:${promoted.id}`, payload: { promotedMemoryId: promoted.id, reason } });
     await appendEvent(client, { memoryId: candidate.id, runId: candidate.createdInRunId, agentId: verifiedBy, eventType: "superseded", idempotencyKey: `promotion-superseded:${promoted.id}`, payload: { promotedMemoryId: promoted.id, reason } });
     await appendEvent(client, { memoryId: promoted.id, runId: candidate.createdInRunId, agentId: verifiedBy, eventType: "verified", payload: { sourceCandidateId: candidate.id, reason } });
+  });
+  await createAgentMemoryRelation({
+    sourceMemoryId: promoted.id,
+    targetMemoryId: candidate.id,
+    relationshipType: "supersedes",
+    rationale: reason,
+    sourceRefs: candidate.sourceRefs,
+    runId: candidate.createdInRunId,
+    projectId: projectId || candidate.projectId,
+    programId: programId || candidate.programId,
+    createdBy: verifiedBy || "researcher",
+    researcherConfirmed: true,
+    idempotencyKey: `promotion-relation:${promoted.id}`
   });
   return promoted;
 }

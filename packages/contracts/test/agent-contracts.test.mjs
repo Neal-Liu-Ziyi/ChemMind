@@ -19,6 +19,7 @@ import {
   validateMemoryAccessGrantInput,
   validateMemoryPromotionInput,
   validateMemoryLifecycleInput,
+  validateMemoryRelationInput,
   validateMemoryManifestInput,
   validateMemoryManifestDecisionInput
 } from "../src/agent-contracts.mjs";
@@ -135,6 +136,16 @@ test("scoped Memory contracts keep candidates bounded and promotions explicit", 
     idempotencyKey: "memory-revoke-001",
     researcherConfirmed: true
   }).action, "revoke");
+  assert.equal(validateMemoryRelationInput({
+    sourceMemoryId: "MEM-001",
+    targetMemoryId: "MEM-002",
+    relationshipType: "contradicts",
+    rationale: "The two source-grounded outcomes disagree.",
+    sourceRefs: ["EVD-001", "EVD-002"],
+    idempotencyKey: "memory-relation-001",
+    researcherConfirmed: true
+  }).relationshipType, "contradicts");
+  assert.throws(() => validateMemoryRelationInput({ sourceMemoryId: "MEM-001", targetMemoryId: "MEM-001", relationshipType: "supports", rationale: "invalid", sourceRefs: ["EVD-001"], idempotencyKey: "x", researcherConfirmed: true }), AgentContractValidationError);
   assert.throws(() => validateMemoryLifecycleInput({ action: "archive", reason: "No confirmation", idempotencyKey: "x" }), AgentContractValidationError);
   assert.equal(validateMemoryManifestInput({
     agentId: "retrieval-worker-001",
@@ -144,7 +155,7 @@ test("scoped Memory contracts keep candidates bounded and promotions explicit", 
     hardTokenLimit: 3000,
     maxItems: 20,
     idempotencyKey: "memory-manifest-001"
-  }).softTokenBudget, 1200);
+  }).relationshipTokenBudget, 600);
   assert.equal(validateMemoryManifestDecisionInput({
     action: "use-bounded",
     reason: "Proceed with the budgeted Memory selection.",

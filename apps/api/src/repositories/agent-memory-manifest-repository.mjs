@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { decideMemorySelection, getRolePermissionPolicy, planMemorySelection } from "@auto-r/agent";
 import { query, withTransaction } from "./database.mjs";
 import {
-  listAuthorizedAgentMemoryCandidates,
+  listAuthorizedAgentMemoryContextCandidates,
   recordAgentMemoryAccess
 } from "./agent-memory-repository.mjs";
 
@@ -62,6 +62,16 @@ function mapManifest(row) {
     softTokenBudget: Number(row.soft_token_budget),
     hardTokenLimit: Number(row.hard_token_limit),
     maxItems: Number(row.max_items),
+    baseCandidateIds: row.base_candidate_ids,
+    relationshipEdges: row.relationship_edges,
+    requiredRelatedIds: row.required_related_ids,
+    relationshipOverflowIds: row.relationship_overflow_ids,
+    relationshipExcluded: row.relationship_excluded,
+    relationshipReviewReasons: row.relationship_review_reasons,
+    relationshipTokenBudget: Number(row.relationship_token_budget),
+    relationshipExpansionTokens: Number(row.relationship_expansion_tokens),
+    relationshipBlocked: row.relationship_blocked,
+    relationshipHash: row.relationship_hash,
     requestHash: row.request_hash,
     selectionHash: row.selection_hash,
     decision,
@@ -91,21 +101,21 @@ export async function listRunMemoryManifests(runId) {
   return result.rows.map(mapManifest);
 }
 
-export async function createAgentMemoryManifest({ runId, stepId = null, agentId, roleId, purpose, softTokenBudget, hardTokenLimit, maxItems, idempotencyKey }) {
+export async function createAgentMemoryManifest({ runId, stepId = null, agentId, roleId, purpose, softTokenBudget, hardTokenLimit, maxItems, relationshipTokenBudget, idempotencyKey }) {
   getRolePermissionPolicy(roleId);
   let requestHash;
   const existing = await query("SELECT id, request_hash FROM agent_memory_manifests WHERE run_id = $1 AND idempotency_key = $2", [runId, idempotencyKey]);
   const runResult = await query("SELECT id, project_id, program_id, information_cutoff, status, state_version FROM agent_runs WHERE id = $1", [runId]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   const run = runResult.rows[0];
-  const requestInput = { runId, runStateVersion: Number(run.state_version), stepId, agentId, roleId, purpose, softTokenBudget, hardTokenLimit, maxItems };
+  const requestInput = { runId, runStateVersion: Number(run.state_version), stepId, agentId, roleId, purpose, softTokenBudget, hardTokenLimit, maxItems, relationshipTokenBudget };
   requestHash = stableHash(requestInput);
   if (existing.rowCount) {
     if (existing.rows[0].request_hash !== requestHash) throw new Error("Memory Manifest idempotency key was used with different input");
     return getAgentMemoryManifest(existing.rows[0].id);
   }
   if (["completed", "failed", "cancelled", "unsafe-invalid"].includes(run.status)) throw new Error("Terminal Agent Run cannot create a Memory Manifest");
-  const candidates = await listAuthorizedAgentMemoryCandidates({
+  const contextCandidates = await listAuthorizedAgentMemoryContextCandidates({
     runId,
     projectId: run.project_id,
     programId: run.program_id,
@@ -114,7 +124,8 @@ export async function createAgentMemoryManifest({ runId, stepId = null, agentId,
     informationCutoff: iso(run.information_cutoff),
     limit: 100
   });
-  const selection = planMemorySelection({ candidates, softTokenBudget, hardTokenLimit, maxItems });
+  const { candidates, relationships } = contextCandidates;
+  const selection = planMemorySelection({ candidates, relationships, softTokenBudget, hardTokenLimit, maxItems, relationshipTokenBudget });
   const candidateSummaries = candidates.map((memory) => ({
     memoryId: memory.id,
     scopeType: memory.scopeType,
@@ -125,7 +136,8 @@ export async function createAgentMemoryManifest({ runId, stepId = null, agentId,
     importance: memory.importance,
     estimatedModelInputTokens: selection.tokenEstimates[memory.id],
     contentPreview: JSON.stringify(memory.content).slice(0, 240),
-    sourceRefs: memory.sourceRefs.slice(0, 10)
+    sourceRefs: memory.sourceRefs.slice(0, 10),
+    relationOnly: memory.relationOnly === true
   }));
   const manifestId = makeId("MMF");
   await query(
@@ -134,16 +146,25 @@ export async function createAgentMemoryManifest({ runId, stepId = null, agentId,
       information_cutoff, purpose, manifest_version, status, candidate_ids,
       candidate_summaries, selected_ids, overflow_ids, excluded, token_estimates,
       selected_tokens, soft_token_budget, hard_token_limit, max_items,
-      idempotency_key, request_hash, selection_hash
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'memory-manifest-v1', $11,
+      base_candidate_ids, relationship_edges, required_related_ids,
+      relationship_overflow_ids, relationship_excluded, relationship_review_reasons,
+      relationship_token_budget, relationship_expansion_tokens, relationship_blocked,
+      relationship_hash, idempotency_key, request_hash, selection_hash
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'memory-manifest-v2', $11,
       $12::jsonb, $13::jsonb, $14::jsonb, $15::jsonb, $16::jsonb, $17::jsonb,
-      $18, $19, $20, $21, $22, $23, $24)`,
+      $18, $19, $20, $21, $22::jsonb, $23::jsonb, $24::jsonb,
+      $25::jsonb, $26::jsonb, $27::jsonb, $28, $29, $30, $31, $32, $33, $34)`,
     [manifestId, runId, Number(run.state_version), stepId, run.project_id, run.program_id, agentId, roleId,
       run.information_cutoff, purpose, selection.status, JSON.stringify(selection.candidateIds),
       JSON.stringify(candidateSummaries), JSON.stringify(selection.selectedIds),
       JSON.stringify(selection.overflowIds), JSON.stringify(selection.excluded),
       JSON.stringify(selection.tokenEstimates), selection.selectedTokens, softTokenBudget,
-      hardTokenLimit, maxItems, idempotencyKey, requestHash, selection.selectionHash]
+      hardTokenLimit, maxItems, JSON.stringify(selection.baseCandidateIds),
+      JSON.stringify(selection.relationshipEdges), JSON.stringify(selection.requiredRelatedIds),
+      JSON.stringify(selection.relationshipOverflowIds), JSON.stringify(selection.relationshipExcluded),
+      JSON.stringify(selection.relationshipReviewReasons), selection.relationshipTokenBudget,
+      selection.relationshipExpansionTokens, selection.relationshipBlocked, selection.relationshipHash,
+      idempotencyKey, requestHash, selection.selectionHash]
   );
   return getAgentMemoryManifest(manifestId);
 }
@@ -171,7 +192,11 @@ export async function decideAgentMemoryManifest({ manifestId, action, requestedM
         tokenEstimates: row.token_estimates,
         softTokenBudget: Number(row.soft_token_budget),
         hardTokenLimit: Number(row.hard_token_limit),
-        maxItems: Number(row.max_items)
+        maxItems: Number(row.max_items),
+        baseCandidateIds: row.base_candidate_ids,
+        requiredRelatedIds: row.required_related_ids,
+        relationshipBlocked: row.relationship_blocked,
+        relationshipEdges: row.relationship_edges
       },
       action,
       requestedMemoryIds,
@@ -210,7 +235,7 @@ export async function loadReadyMemoryManifestItems(manifestId) {
     error.details = { manifestRunStateVersion: manifest.runStateVersion, currentRunStateVersion: runState.rowCount ? Number(runState.rows[0].state_version) : null };
     throw error;
   }
-  const currentCandidates = await listAuthorizedAgentMemoryCandidates({
+  const currentContext = await listAuthorizedAgentMemoryContextCandidates({
     runId: manifest.runId,
     projectId: manifest.projectId,
     programId: manifest.programId,
@@ -219,6 +244,20 @@ export async function loadReadyMemoryManifestItems(manifestId) {
     informationCutoff: manifest.informationCutoff,
     limit: 100
   });
+  const currentCandidates = currentContext.candidates;
+  const currentRelationshipPlan = planMemorySelection({
+    candidates: currentCandidates,
+    relationships: currentContext.relationships,
+    softTokenBudget: manifest.softTokenBudget,
+    hardTokenLimit: manifest.hardTokenLimit,
+    maxItems: manifest.maxItems,
+    relationshipTokenBudget: manifest.relationshipTokenBudget
+  });
+  if (currentRelationshipPlan.relationshipHash !== manifest.relationshipHash) {
+    const error = new Error("Memory Manifest is stale because its Memory relationship graph changed");
+    error.code = "MEMORY_MANIFEST_STALE";
+    throw error;
+  }
   const byId = new Map(currentCandidates.map((memory) => [memory.id, memory]));
   if (selectedIds.some((memoryId) => !byId.has(memoryId))) {
     const error = new Error("Memory Manifest is stale because a selected Memory is no longer authorized");

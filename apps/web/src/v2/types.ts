@@ -751,6 +751,22 @@ export interface AgentMemoryEvent {
   createdAt: string;
 }
 
+export interface AgentMemoryRelation {
+  id: string;
+  sequence: number;
+  sourceMemoryId: string;
+  targetMemoryId: string;
+  relationshipType: "supersedes" | "supports" | "contradicts" | "derived-from";
+  rationale: string;
+  sourceRefs: string[];
+  runId: string | null;
+  projectId: string | null;
+  programId: string | null;
+  createdBy: string;
+  researcherConfirmed: true;
+  createdAt: string;
+}
+
 export interface AgentMemoryManifestDecision {
   id: string;
   action: "use-bounded" | "increase-budget" | "include-selected" | "cancel";
@@ -791,6 +807,7 @@ export interface AgentMemoryManifest {
     estimatedModelInputTokens: number;
     contentPreview: string;
     sourceRefs: string[];
+    relationOnly: boolean;
   }>;
   selectedIds: string[];
   overflowIds: string[];
@@ -800,6 +817,16 @@ export interface AgentMemoryManifest {
   softTokenBudget: number;
   hardTokenLimit: number;
   maxItems: number;
+  baseCandidateIds: string[];
+  relationshipEdges: AgentMemoryRelation[];
+  requiredRelatedIds: string[];
+  relationshipOverflowIds: string[];
+  relationshipExcluded: Array<{ memoryId: string; relationshipId: string | null; relationshipType: string; reasonCode: string; estimatedTokens: number | null }>;
+  relationshipReviewReasons: Array<{ reasonCode: string; estimatedTokens?: number; relationshipTokenBudget?: number }>;
+  relationshipTokenBudget: number;
+  relationshipExpansionTokens: number;
+  relationshipBlocked: boolean;
+  relationshipHash: string;
   selectionHash: string;
   decision: AgentMemoryManifestDecision | null;
   createdAt: string;
@@ -928,6 +955,7 @@ export interface AgentRunDetail {
   memoryItems: AgentMemoryItem[];
   memoryEvents: AgentMemoryEvent[];
   memoryManifests: AgentMemoryManifest[];
+  memoryRelations: AgentMemoryRelation[];
   workerInvocations: AgentWorkerInvocation[];
 }
 

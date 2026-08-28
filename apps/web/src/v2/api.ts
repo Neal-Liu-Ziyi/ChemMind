@@ -9,6 +9,7 @@ import type {
   AgentLiteratureRetrievalPayload,
   AgentMemoryItem,
   AgentMemoryManifest,
+  AgentMemoryRelation,
   AgentModelAdapterStatus,
   AgentPythonWorkerStatus,
   AgentReactionInputAuditPayload,
@@ -176,7 +177,11 @@ export const api = {
     `/api/agent-memories/${encodeURIComponent(memoryId)}/lifecycle`,
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
   ),
-  createAgentMemoryManifest: (runId: string, payload: { agentId: string; roleId: string; purpose: string; softTokenBudget: number; hardTokenLimit: number; maxItems: number; idempotencyKey: string }) => request<AgentMemoryManifest>(
+  createAgentMemoryRelation: (runId: string, payload: { sourceMemoryId: string; targetMemoryId: string; relationshipType: "supersedes" | "supports" | "contradicts" | "derived-from"; rationale: string; sourceRefs: string[]; idempotencyKey: string }) => request<AgentMemoryRelation>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/memory-relations`,
+    { method: "POST", body: JSON.stringify({ ...payload, createdBy: "researcher", researcherConfirmed: true }) }
+  ),
+  createAgentMemoryManifest: (runId: string, payload: { agentId: string; roleId: string; purpose: string; softTokenBudget: number; hardTokenLimit: number; maxItems: number; relationshipTokenBudget: number; idempotencyKey: string }) => request<AgentMemoryManifest>(
     `/api/agent-runs/${encodeURIComponent(runId)}/memory-manifests`,
     { method: "POST", body: JSON.stringify(payload) }
   ),

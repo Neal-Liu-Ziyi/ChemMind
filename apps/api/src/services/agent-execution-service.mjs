@@ -529,6 +529,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       softTokenBudget: 1200,
       hardTokenLimit: 3000,
       maxItems: 20,
+      relationshipTokenBudget: 600,
       idempotencyKey: `retrieval-memory:${current.run.stateVersion}:${agentId}`
     });
   }
@@ -536,7 +537,15 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
     throw new ResourceSecurityError(
       "Memory Context exceeds its soft model-input budget and requires a researcher decision",
       "MEMORY_MANIFEST_DECISION_REQUIRED",
-      { manifestId: memoryManifest.id, selectedTokens: memoryManifest.selectedTokens, softTokenBudget: memoryManifest.softTokenBudget, overflowIds: memoryManifest.overflowIds }
+      {
+        manifestId: memoryManifest.id,
+        selectedTokens: memoryManifest.selectedTokens,
+        softTokenBudget: memoryManifest.softTokenBudget,
+        overflowIds: memoryManifest.overflowIds,
+        requiredRelatedIds: memoryManifest.requiredRelatedIds,
+        relationshipReviewReasons: memoryManifest.relationshipReviewReasons,
+        relationshipBlocked: memoryManifest.relationshipBlocked
+      }
     );
   }
   if (memoryManifest.effectiveStatus === "cancelled") {

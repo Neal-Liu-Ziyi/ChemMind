@@ -694,6 +694,19 @@ agent_memory_links
   entity_id
   relationship
 
+agent_memory_relations
+  source_memory_id
+  target_memory_id
+  relationship_type
+  rationale
+  source_refs
+  run_id
+  project_id
+  program_id
+  created_by
+  researcher_confirmed
+  idempotency_key
+
 agent_memory_embeddings
   memory_id
   embedding_profile
@@ -712,9 +725,9 @@ active -> expired
 
 所有状态变化写入 append-only Memory Event，不原地抹除历史原因。
 
-**当前实现切片：** PostgreSQL 已建立 `agent_memory_items`、`agent_memory_events`、`agent_memory_access_grants` 和 `agent_memory_links`。Memory item 按 `scope_type/scope_id` 保存 working、episodic、semantic、procedural 或 preference 内容；创建时执行 secret-like 检查并保留 source refs、trust、confidence、importance、information cutoff、Run/Agent/Project/Program 归属和过期时间。Project/Program Memory 只有显式 Grant 且匹配当前 Run、Project、Program、Agent、Role 和 cutoff 才能召回；agent-private 只允许 owner Agent，run-shared 只允许同一 Run。查询自动排除 candidate、过期和 cutoff 之后的内容，并追加 `accessed` Event。Candidate 晋升必须带 researcher confirmation，产生新的 active Memory version 和 supersession/verification provenance；旧 item 和全部事件保留。当前 Retrieval Worker 已将授权 Memory 作为 Context Compiler 的 `memory` layer；Run Memory audit、Candidate、Grant 和 researcher-confirmed Promotion API 已接入，尚未开放 embedding 检索或所有 Worker 的自动接入。
+**当前实现切片：** PostgreSQL 已建立 `agent_memory_items`、`agent_memory_events`、`agent_memory_access_grants`、`agent_memory_links` 和独立的 `agent_memory_relations` append-only 账本。Memory item 按 `scope_type/scope_id` 保存 working、episodic、semantic、procedural 或 preference 内容；创建时执行 secret-like 检查并保留 source refs、trust、confidence、importance、information cutoff、Run/Agent/Project/Program 归属和过期时间。Project/Program Memory 只有显式 Grant 且匹配当前 Run、Project、Program、Agent、Role 和 cutoff 才能召回；agent-private 只允许 owner Agent，run-shared 只允许同一 Run。查询自动排除 candidate、过期和 cutoff 之后的内容，并追加 `accessed` Event。Candidate 晋升必须带 researcher confirmation，产生新的 active Memory version、supersession/verification provenance 和 `supersedes` edge；旧 item 和全部事件保留。科研人员可以在 React/API 中为有来源的 Memory 添加 `supports`、`contradicts` 或 `derived-from`，而 `supersedes` 只由真实版本晋升产生。当前 Retrieval Worker 已将授权 Memory 作为 Context Compiler 的 `memory` layer；尚未开放 embedding 检索或所有 Worker 的自动接入。
 
-**当前生命周期实现：** Memory item 继续完全不可变；`expire`、`archive` 和 `revoke` 通过带幂等键的 terminal Event 表达。`expiresAt` 到期时 Harness 先追加一次自动 `expired` Event。`effectiveStatus` 由 item 初始状态与最新 terminal Event 重建，终止后立即阻止 Grant、重复 Promotion、authorized retrieval 和 Context 装载。研究人员重复提交相同 idempotency key 返回同一结果，不同 terminal action 被拒绝。Candidate 成功晋升时产生唯一 active successor，并追加 `verified` 和 `superseded` provenance；历史内容不删除。Run/API/React audit 与跨重启重建已验证。下一步是把每次选择/排除及关系展开固化为 Memory Manifest。
+**当前生命周期实现：** Memory item 继续完全不可变；`expire`、`archive` 和 `revoke` 通过带幂等键的 terminal Event 表达。`expiresAt` 到期时 Harness 先追加一次自动 `expired` Event。`effectiveStatus` 由 item 初始状态与最新 terminal Event 重建，终止后立即阻止 Grant、重复 Promotion、authorized retrieval 和 Context 装载。研究人员重复提交相同 idempotency key 返回同一结果，不同 terminal action 被拒绝。Candidate 成功晋升时产生唯一 active successor，并追加 `verified`、`superseded` 和关系 provenance；历史内容不删除。Run/API/React audit 与跨重启重建已验证。
 
 ### 7.9 Memory 检索和 Prompt 组装
 
@@ -745,9 +758,9 @@ scope and ACL
   -> context token budget
 ```
 
-如果一条 Memory 有 `supersedes`、`contradicts` 或 `derived_from` 关系，检索器必须同时加载必要的关联记录，不能只返回最新的正面摘要。
+如果一条 Memory 有 `supersedes`、`contradicts` 或 `derived-from` 关系，检索器必须同时加载必要的关联记录，不能只返回最新的正面摘要。
 
-**当前 Memory Manifest 实现：** 每次受控 Memory 检索先生成 append-only `memory-manifest-v1`，固定 Run state version、Project/Program、Agent/Role、information cutoff、purpose、候选摘要、selected/overflow/excluded ID 与原因、每条预计模型输入 Token、soft budget、不可覆盖 hard limit、item limit 和 selection hash。soft budget 表示准备发送给模型 API 的 Memory 输入配额，会影响 Token 消耗、费用、延迟和模型注意力；超过时状态为 `awaiting-researcher`，在科研人员决定前不创建执行 Step，也不调用模型。科研人员可以接受预算内选集、在 hard limit 内增加预算、指定额外 Memory 或取消。Decision append-only；只有 initial `ready` 或 researcher `approved` 的最终 ID 经最新 lifecycle/Grant/cutoff 复验后才追加 `accessed` Event并进入 Context，Context Manifest 保存 `memoryManifestId`。绝对 Context 上限和 safety/output 保留区不能由人工覆盖。下一步在该 Manifest 内加入 `supports`/`contradicts`/`derived-from`/`supersedes` 关系展开。
+**当前 Memory Manifest 实现：** 每次受控 Memory 检索先生成 append-only `memory-manifest-v2`，固定 Run state version、Project/Program、Agent/Role、information cutoff、purpose、基础候选、候选摘要、selected/overflow/excluded ID 与原因、每条预计模型输入 Token、soft budget、不可覆盖 hard limit、item limit、关系边、required/relationship-overflow ID、关系软预算、review reason、block flag、relationship hash 和 selection hash。`contradicts` 与 `supersedes` 双向展开，`derived-from` 从派生项追溯来源，`supports` 保留在审计图但不强制装载。关系展开超过软预算时状态为 `awaiting-researcher`；研究人员可以确认当前含必要冲突的有界集合、在 hard limit 内增加预算、指定额外 Memory 或取消。每一种非取消 Decision 都重新计算新增 Memory 的关系闭包，不能借 `include-selected` 只加入冲突的一侧。必要关联超出 hard Context 或 item limit 时只能取消并拆分 Context，不能覆盖硬限制。在科研人员决定前不创建执行 Step，也不调用模型。只有 initial `ready` 或 researcher `approved` 的最终 ID 经最新 Run state、lifecycle、Grant、cutoff 和 relationship hash 复验后才追加 `accessed` Event并进入 Context；Context Manifest 保存 `memoryManifestId`。下一步是不可变 embedding profile/record 与通过评估门槛的 dense ranking。
 
 ### 7.10 冲突、陈旧和遗忘管理
 

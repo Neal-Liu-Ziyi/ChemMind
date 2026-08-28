@@ -464,11 +464,44 @@ export function validateMemoryLifecycleInput(input = {}) {
   };
 }
 
+export function validateMemoryRelationInput(input = {}) {
+  if (input.researcherConfirmed !== true) {
+    throw new AgentContractValidationError("researcherConfirmed is required for Memory relationships", "researcherConfirmed");
+  }
+  const sourceMemoryId = text(input.sourceMemoryId, "sourceMemoryId", { max: 240 });
+  const targetMemoryId = text(input.targetMemoryId, "targetMemoryId", { max: 240 });
+  if (sourceMemoryId === targetMemoryId) {
+    throw new AgentContractValidationError("Memory relationship endpoints must be different", "targetMemoryId");
+  }
+  const sourceRefs = stringList(input.sourceRefs ?? [], "sourceRefs", { maxItems: 50 });
+  if (!sourceRefs.length) {
+    throw new AgentContractValidationError("sourceRefs must contain at least one provenance reference", "sourceRefs");
+  }
+  return {
+    sourceMemoryId,
+    targetMemoryId,
+    relationshipType: choice(input.relationshipType, "relationshipType", ["supersedes", "supports", "contradicts", "derived-from"]),
+    rationale: text(input.rationale, "rationale", { max: 2000 }),
+    sourceRefs,
+    createdBy: text(input.createdBy, "createdBy", { required: false, max: 240 }) || "researcher",
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateMemoryManifestInput(input = {}) {
   const softTokenBudget = integer(input.softTokenBudget ?? 1200, "softTokenBudget", { min: 128, max: 10000 });
   const hardTokenLimit = integer(input.hardTokenLimit ?? 3000, "hardTokenLimit", { min: 128, max: 20000 });
   if (hardTokenLimit < softTokenBudget) {
     throw new AgentContractValidationError("hardTokenLimit cannot be lower than softTokenBudget", "hardTokenLimit");
+  }
+  const relationshipTokenBudget = integer(
+    input.relationshipTokenBudget ?? Math.min(600, hardTokenLimit),
+    "relationshipTokenBudget",
+    { min: 64, max: 10000 }
+  );
+  if (relationshipTokenBudget > hardTokenLimit) {
+    throw new AgentContractValidationError("relationshipTokenBudget cannot exceed hardTokenLimit", "relationshipTokenBudget");
   }
   return {
     agentId: text(input.agentId, "agentId", { max: 240 }),
@@ -476,6 +509,7 @@ export function validateMemoryManifestInput(input = {}) {
     purpose: text(input.purpose, "purpose", { max: 2000 }),
     softTokenBudget,
     hardTokenLimit,
+    relationshipTokenBudget,
     maxItems: integer(input.maxItems ?? 20, "maxItems", { min: 1, max: 100 }),
     idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 })
   };
