@@ -49,6 +49,10 @@ const agentContextRepositoryUrl = new URL(
   "../apps/api/src/repositories/agent-context-repository.mjs",
   import.meta.url
 ).href;
+const agentMemoryRepositoryUrl = new URL(
+  "../apps/api/src/repositories/agent-memory-repository.mjs",
+  import.meta.url
+).href;
 const retrievalEvaluationRepositoryUrl = new URL(
   "../apps/api/src/repositories/retrieval-evaluation-repository.mjs",
   import.meta.url
@@ -153,6 +157,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const agentSecurityRepository = await import(agentSecurityRepositoryUrl);
   const agentToolRepository = await import(agentToolRepositoryUrl);
   const agentContextRepository = await import(agentContextRepositoryUrl);
+  const agentMemoryRepository = await import(agentMemoryRepositoryUrl);
   const retrievalEvaluationRepository = await import(retrievalEvaluationRepositoryUrl);
   const providerCircuitRepository = await import(providerCircuitRepositoryUrl);
   const recoveryJobRepository = await import(recoveryJobRepositoryUrl);
@@ -1470,6 +1475,70 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     reason: "Idempotent repeated Skill release."
   });
   assert.equal(releasedSkills.skillLifecycleEvents.filter((event) => event.eventType === "released").length, 1);
+  const privateMemory = await agentMemoryRepository.createAgentMemoryItem({
+    scopeType: "agent-private",
+    scopeId: "retrieval-worker-discovery-integration",
+    memoryType: "working",
+    status: "active",
+    content: { currentGoal: "follow up on the exact source span", queriesTried: ["palladium ligand"] },
+    sourceRefs: ["LIT-INTEGRATION:p1"],
+    confidence: 0.6,
+    importance: 0.4,
+    trustLevel: "agent-derived",
+    informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff,
+    createdByAgentId: "retrieval-worker-discovery-integration",
+    createdInRunId: agentRunId,
+    ownerAgentId: "retrieval-worker-discovery-integration"
+  });
+  const sharedMemory = await agentMemoryRepository.createAgentMemoryItem({
+    scopeType: "project",
+    scopeId: created.project.id,
+    memoryType: "semantic",
+    status: "verified",
+    content: { rule: "Keep source spans exact", rationale: "Citation verifier requires page identity" },
+    sourceRefs: ["LIT-INTEGRATION:p1"],
+    confidence: 0.95,
+    importance: 0.8,
+    trustLevel: "verified",
+    informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff,
+    createdByAgentId: "verifier-auditor-001",
+    createdInRunId: agentRunId,
+    projectId: created.project.id,
+    programId: created.project.programId
+  });
+  await agentMemoryRepository.grantAgentMemoryAccess({
+    memoryId: sharedMemory.id,
+    runId: agentRunId,
+    projectId: created.project.id,
+    programId: created.project.programId,
+    granteeAgentId: "retrieval-worker-discovery-integration",
+    granteeRoleId: "retrieval-worker",
+    reason: "Verifier-approved retrieval guidance for this Run."
+  });
+  const authorizedMemory = await agentMemoryRepository.listAuthorizedAgentMemory({
+    runId: agentRunId,
+    projectId: created.project.id,
+    programId: created.project.programId,
+    agentId: "retrieval-worker-discovery-integration",
+    roleId: "retrieval-worker",
+    informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff
+  });
+  assert.deepEqual(new Set(authorizedMemory.map((memory) => memory.id)), new Set([privateMemory.id, sharedMemory.id]));
+  await assert.rejects(
+    agentMemoryRepository.createAgentMemoryItem({
+      scopeType: "agent-private",
+      scopeId: "retrieval-worker-discovery-integration",
+      memoryType: "working",
+      status: "active",
+      content: { apiKey: "sk-this-must-never-be-stored" },
+      ownerAgentId: "retrieval-worker-discovery-integration"
+    }),
+    (error) => error.code === "MEMORY_SECRET_LIKE_CONTENT"
+  );
+  await assert.rejects(
+    database.query("UPDATE agent_memory_items SET status = 'expired' WHERE id = $1", [privateMemory.id]),
+    /append-only/
+  );
   await assert.rejects(
     invocationProxy.invoke({
       token: invocationToken.token,

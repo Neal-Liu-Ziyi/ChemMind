@@ -1,0 +1,226 @@
+import crypto from "node:crypto";
+import { scanForSensitiveData } from "@auto-r/agent";
+import { query, withTransaction } from "./database.mjs";
+
+const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
+const iso = (value) => value == null ? null : new Date(value).toISOString();
+const MEMORY_STATUSES = new Set(["candidate", "verified", "active", "superseded", "rejected", "expired", "archived"]);
+const MEMORY_TYPES = new Set(["working", "episodic", "semantic", "procedural", "preference"]);
+const SCOPES = new Set(["agent-private", "run-shared", "project", "program", "user-preference", "system-procedural"]);
+
+function mapMemory(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    scopeType: row.scope_type,
+    scopeId: row.scope_id,
+    memoryType: row.memory_type,
+    status: row.status,
+    content: row.content,
+    sourceRefs: row.source_refs,
+    confidence: Number(row.confidence),
+    importance: Number(row.importance),
+    trustLevel: row.trust_level,
+    informationCutoff: iso(row.information_cutoff),
+    createdByAgentId: row.created_by_agent_id,
+    createdInRunId: row.created_in_run_id,
+    projectId: row.project_id,
+    programId: row.program_id,
+    ownerAgentId: row.owner_agent_id,
+    validFrom: iso(row.valid_from),
+    validTo: iso(row.valid_to),
+    supersedesMemoryId: row.supersedes_memory_id,
+    expiresAt: iso(row.expires_at),
+    createdAt: iso(row.created_at)
+  };
+}
+
+function assertMemoryInput(input) {
+  if (!SCOPES.has(input.scopeType)) throw new Error("Unsupported Memory scope");
+  if (!MEMORY_TYPES.has(input.memoryType)) throw new Error("Unsupported Memory type");
+  if (!MEMORY_STATUSES.has(input.status)) throw new Error("Unsupported Memory status");
+  if (!input.scopeId) throw new Error("Memory scopeId is required");
+  if (!input.content || typeof input.content !== "object" || Array.isArray(input.content)) throw new Error("Memory content must be an object");
+  const sensitive = scanForSensitiveData(input.content);
+  if (!sensitive.safe) {
+    const error = new Error("Memory content contains secret-like data");
+    error.code = "MEMORY_SECRET_LIKE_CONTENT";
+    error.details = { findings: sensitive.findings };
+    throw error;
+  }
+  if (input.scopeType === "agent-private" && !input.ownerAgentId) throw new Error("Agent-private Memory requires ownerAgentId");
+  if (input.scopeType === "project" && !input.projectId) throw new Error("Project Memory requires projectId");
+  if (input.scopeType === "program" && !input.programId) throw new Error("Program Memory requires programId");
+}
+
+async function appendEvent(client, { memoryId, runId = null, agentId = null, roleId = null, eventType, payload }) {
+  await client.query(
+    `INSERT INTO agent_memory_events (id, memory_id, run_id, agent_id, role_id, event_type, payload)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
+    [makeId("MEME"), memoryId, runId, agentId, roleId, eventType, JSON.stringify(payload || {})]
+  );
+}
+
+export async function createAgentMemoryItem(input) {
+  const normalized = {
+    scopeType: input.scopeType,
+    scopeId: input.scopeId,
+    memoryType: input.memoryType,
+    status: input.status || "candidate",
+    content: input.content,
+    sourceRefs: input.sourceRefs || [],
+    confidence: Number(input.confidence ?? 0),
+    importance: Number(input.importance ?? 0),
+    trustLevel: input.trustLevel || "agent-derived",
+    informationCutoff: input.informationCutoff || null,
+    createdByAgentId: input.createdByAgentId || null,
+    createdInRunId: input.createdInRunId || null,
+    projectId: input.projectId || null,
+    programId: input.programId || null,
+    ownerAgentId: input.ownerAgentId || null,
+    validFrom: input.validFrom || null,
+    validTo: input.validTo || null,
+    supersedesMemoryId: input.supersedesMemoryId || null,
+    expiresAt: input.expiresAt || null
+  };
+  assertMemoryInput(normalized);
+  if (normalized.confidence < 0 || normalized.confidence > 1 || normalized.importance < 0 || normalized.importance > 1) throw new Error("Memory confidence and importance must be between 0 and 1");
+  let memoryId;
+  await withTransaction(async (client) => {
+    memoryId = makeId("MEM");
+    await client.query(
+      `INSERT INTO agent_memory_items (
+        id, scope_type, scope_id, memory_type, status, content, source_refs,
+        confidence, importance, trust_level, information_cutoff,
+        created_by_agent_id, created_in_run_id, project_id, program_id,
+        owner_agent_id, valid_from, valid_to, supersedes_memory_id, expires_at
+      ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8, $9, $10, $11,
+        $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
+      [memoryId, normalized.scopeType, normalized.scopeId, normalized.memoryType, normalized.status,
+        JSON.stringify(normalized.content), JSON.stringify(normalized.sourceRefs), normalized.confidence,
+        normalized.importance, normalized.trustLevel, normalized.informationCutoff, normalized.createdByAgentId,
+        normalized.createdInRunId, normalized.projectId, normalized.programId, normalized.ownerAgentId,
+        normalized.validFrom, normalized.validTo, normalized.supersedesMemoryId, normalized.expiresAt]
+    );
+    await appendEvent(client, {
+      memoryId,
+      runId: normalized.createdInRunId,
+      agentId: normalized.createdByAgentId,
+      eventType: "created",
+      payload: { scopeType: normalized.scopeType, memoryType: normalized.memoryType, status: normalized.status, sourceRefs: normalized.sourceRefs }
+    });
+  });
+  return getAgentMemoryItem(memoryId);
+}
+
+export async function getAgentMemoryItem(memoryId) {
+  const result = await query("SELECT * FROM agent_memory_items WHERE id = $1", [memoryId]);
+  if (!result.rowCount) throw new Error("Memory item not found");
+  return mapMemory(result.rows[0]);
+}
+
+export async function grantAgentMemoryAccess({ memoryId, runId, projectId, programId, granteeAgentId, granteeRoleId, accessLevel = "read", reason, expiresAt = null }) {
+  if (!memoryId || !runId || !projectId || !programId || !granteeAgentId || !granteeRoleId || !reason) throw new Error("Memory access grant is incomplete");
+  if (!["read", "append"].includes(accessLevel)) throw new Error("Unsupported Memory access level");
+  let grantId;
+  await withTransaction(async (client) => {
+    const memoryResult = await client.query("SELECT * FROM agent_memory_items WHERE id = $1 FOR SHARE", [memoryId]);
+    if (!memoryResult.rowCount) throw new Error("Memory item not found");
+    const memory = memoryResult.rows[0];
+    if (memory.project_id && memory.project_id !== projectId) throw new Error("Memory Project scope does not match grant Project");
+    if (memory.program_id && memory.program_id !== programId) throw new Error("Memory Program scope does not match grant Program");
+    grantId = makeId("MEG");
+    await client.query(
+      `INSERT INTO agent_memory_access_grants (
+        id, memory_id, run_id, project_id, program_id, grantee_agent_id,
+        grantee_role_id, access_level, reason, expires_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      ON CONFLICT (memory_id, run_id, grantee_agent_id, grantee_role_id) DO NOTHING`,
+      [grantId, memoryId, runId, projectId, programId, granteeAgentId, granteeRoleId, accessLevel, reason, expiresAt]
+    );
+    const stored = await client.query("SELECT id FROM agent_memory_access_grants WHERE memory_id = $1 AND run_id = $2 AND grantee_agent_id = $3 AND grantee_role_id = $4", [memoryId, runId, granteeAgentId, granteeRoleId]);
+    grantId = stored.rows[0].id;
+    await appendEvent(client, { memoryId, runId, agentId: granteeAgentId, roleId: granteeRoleId, eventType: "access-granted", payload: { grantId, accessLevel, reason, expiresAt } });
+  });
+  const result = await query("SELECT * FROM agent_memory_access_grants WHERE id = $1", [grantId]);
+  return {
+    id: result.rows[0].id,
+    memoryId: result.rows[0].memory_id,
+    runId: result.rows[0].run_id,
+    projectId: result.rows[0].project_id,
+    programId: result.rows[0].program_id,
+    granteeAgentId: result.rows[0].grantee_agent_id,
+    granteeRoleId: result.rows[0].grantee_role_id,
+    accessLevel: result.rows[0].access_level,
+    expiresAt: iso(result.rows[0].expires_at)
+  };
+}
+
+export async function listAuthorizedAgentMemory({ runId, projectId, programId, agentId, roleId, informationCutoff, limit = 20 }) {
+  if (!runId || !projectId || !programId || !agentId || !roleId || !informationCutoff) throw new Error("Scoped Memory query context is incomplete");
+  const result = await query(
+    `SELECT DISTINCT memory.*
+     FROM agent_memory_items memory
+     LEFT JOIN agent_memory_access_grants access_grant
+       ON access_grant.memory_id = memory.id
+      AND access_grant.run_id = $1
+      AND access_grant.project_id = $2
+      AND access_grant.program_id = $3
+      AND access_grant.grantee_agent_id = $4
+      AND access_grant.grantee_role_id = $5
+      AND (access_grant.expires_at IS NULL OR access_grant.expires_at > NOW())
+     WHERE memory.status IN ('verified', 'active')
+       AND (memory.expires_at IS NULL OR memory.expires_at > NOW())
+       AND (memory.information_cutoff IS NULL OR memory.information_cutoff <= $6)
+       AND (
+         (memory.scope_type = 'agent-private' AND memory.scope_id = $4 AND memory.owner_agent_id = $4)
+         OR (memory.scope_type = 'run-shared' AND memory.scope_id = $1)
+         OR (memory.scope_type = 'project' AND memory.scope_id = $2 AND access_grant.id IS NOT NULL)
+         OR (memory.scope_type = 'program' AND memory.scope_id = $3 AND access_grant.id IS NOT NULL)
+         OR (memory.scope_type = 'user-preference' AND access_grant.id IS NOT NULL)
+       )
+     ORDER BY memory.importance DESC, memory.created_at DESC, memory.id
+     LIMIT $7`,
+    [runId, projectId, programId, agentId, roleId, informationCutoff, Math.min(100, Math.max(1, Number(limit)))]
+  );
+  if (result.rowCount) {
+    await withTransaction(async (client) => {
+      for (const row of result.rows) await appendEvent(client, { memoryId: row.id, runId, agentId, roleId, eventType: "accessed", payload: { informationCutoff, scopeType: row.scope_type } });
+    });
+  }
+  return result.rows.map(mapMemory);
+}
+
+export async function promoteAgentMemoryCandidate({ memoryId, targetScopeType, targetScopeId, projectId, programId, researcherConfirmed, verifiedBy, reason }) {
+  if (researcherConfirmed !== true) throw new Error("Researcher confirmation is required for Memory promotion");
+  const candidate = await getAgentMemoryItem(memoryId);
+  if (candidate.status !== "candidate") throw new Error("Only a candidate Memory can be promoted");
+  const promoted = await createAgentMemoryItem({
+    scopeType: targetScopeType || candidate.scopeType,
+    scopeId: targetScopeId || candidate.scopeId,
+    memoryType: candidate.memoryType,
+    status: "active",
+    content: candidate.content,
+    sourceRefs: candidate.sourceRefs,
+    confidence: candidate.confidence,
+    importance: candidate.importance,
+    trustLevel: "researcher-confirmed",
+    informationCutoff: candidate.informationCutoff,
+    createdByAgentId: verifiedBy || candidate.createdByAgentId,
+    createdInRunId: candidate.createdInRunId,
+    projectId: projectId || candidate.projectId,
+    programId: programId || candidate.programId,
+    ownerAgentId: candidate.ownerAgentId,
+    supersedesMemoryId: candidate.id
+  });
+  await withTransaction(async (client) => {
+    await appendEvent(client, { memoryId: candidate.id, runId: candidate.createdInRunId, agentId: verifiedBy, eventType: "verified", payload: { promotedMemoryId: promoted.id, reason } });
+    await appendEvent(client, { memoryId: promoted.id, runId: candidate.createdInRunId, agentId: verifiedBy, eventType: "verified", payload: { sourceCandidateId: candidate.id, reason } });
+  });
+  return promoted;
+}
+
+export async function listAgentMemoryEvents(memoryId) {
+  const result = await query("SELECT * FROM agent_memory_events WHERE memory_id = $1 ORDER BY sequence", [memoryId]);
+  return result.rows.map((row) => ({ id: row.id, sequence: Number(row.sequence), memoryId: row.memory_id, runId: row.run_id, agentId: row.agent_id, roleId: row.role_id, eventType: row.event_type, payload: row.payload, createdAt: iso(row.created_at) }));
+}

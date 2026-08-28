@@ -511,6 +511,45 @@ function mapSkillLifecycleEvent(row) {
   };
 }
 
+function mapMemoryItem(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    scopeType: row.scope_type,
+    scopeId: row.scope_id,
+    memoryType: row.memory_type,
+    status: row.status,
+    content: row.content,
+    sourceRefs: row.source_refs,
+    confidence: Number(row.confidence),
+    importance: Number(row.importance),
+    trustLevel: row.trust_level,
+    informationCutoff: iso(row.information_cutoff),
+    createdByAgentId: row.created_by_agent_id,
+    createdInRunId: row.created_in_run_id,
+    projectId: row.project_id,
+    programId: row.program_id,
+    ownerAgentId: row.owner_agent_id,
+    supersedesMemoryId: row.supersedes_memory_id,
+    expiresAt: iso(row.expires_at),
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapMemoryEvent(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    memoryId: row.memory_id,
+    runId: row.run_id,
+    agentId: row.agent_id,
+    roleId: row.role_id,
+    eventType: row.event_type,
+    payload: row.payload,
+    createdAt: iso(row.created_at)
+  };
+}
+
 async function insertSessionEvent(client, { runId, stepId = null, eventType, actorType, payload }) {
   await client.query(
     `INSERT INTO agent_session_events (
@@ -822,7 +861,7 @@ export async function listAgentRuns(projectId) {
 }
 
 export async function getAgentRun(runId) {
-  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult] = await Promise.all([
+  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult] = await Promise.all([
     query(
       `SELECT run.*, project.name AS project_name, program.name AS program_name,
         version.title AS research_brief_title, version.research_mode,
@@ -882,7 +921,9 @@ export async function getAgentRun(runId) {
     query("SELECT * FROM agent_capability_skill_decisions WHERE run_id = $1 ORDER BY sequence", [runId]),
     query("SELECT * FROM agent_capability_skill_authorizations WHERE run_id = $1 ORDER BY sequence", [runId]),
     query("SELECT * FROM agent_capability_skill_loads WHERE run_id = $1 ORDER BY sequence", [runId]),
-    query("SELECT * FROM agent_capability_skill_lifecycle_events WHERE run_id = $1 ORDER BY sequence", [runId])
+    query("SELECT * FROM agent_capability_skill_lifecycle_events WHERE run_id = $1 ORDER BY sequence", [runId]),
+    query("SELECT * FROM agent_memory_items WHERE created_in_run_id = $1 ORDER BY sequence", [runId]),
+    query("SELECT event.* FROM agent_memory_events event JOIN agent_memory_items memory ON memory.id = event.memory_id WHERE memory.created_in_run_id = $1 ORDER BY event.sequence", [runId])
   ]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   return {
@@ -930,7 +971,9 @@ export async function getAgentRun(runId) {
     skillDecisions: skillDecisionResult.rows.map(mapSkillDecision),
     skillAuthorizations: skillAuthorizationResult.rows.map(mapSkillAuthorization),
     skillLoads: skillLoadResult.rows.map(mapSkillLoad),
-    skillLifecycleEvents: skillLifecycleResult.rows.map(mapSkillLifecycleEvent)
+    skillLifecycleEvents: skillLifecycleResult.rows.map(mapSkillLifecycleEvent),
+    memoryItems: memoryItemResult.rows.map(mapMemoryItem),
+    memoryEvents: memoryEventResult.rows.map(mapMemoryEvent)
   };
 }
 

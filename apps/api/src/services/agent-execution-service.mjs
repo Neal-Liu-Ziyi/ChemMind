@@ -44,6 +44,7 @@ import { persistContextManifest } from "../repositories/agent-context-repository
 import { readLiteratureSourceSpan, searchProgramLiterature } from "./literature-service.mjs";
 import { generateWithAgentModel, getAgentModelAdapterStatus } from "./model-adapter-service.mjs";
 import { verifyRecoveryJobDispatch } from "../repositories/recovery-job-repository.mjs";
+import { listAuthorizedAgentMemory } from "../repositories/agent-memory-repository.mjs";
 
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 const ROLE_ID = "research-supervisor";
@@ -529,6 +530,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
   let capabilityLoadIds = [];
   let skillRequestId = null;
   let skillLoadIds = [];
+  let scopedMemory = [];
   try {
     const registeredTools = new Map(
       (await new PostgresToolRegistry().list()).map((registeredTool) => [registeredTool.toolId, registeredTool])
@@ -620,6 +622,15 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       throw new ResourceSecurityError("Trusted Skill instructions were not loaded", "SKILL_INSTRUCTIONS_LOAD_INSUFFICIENT", { requestId: skillRequestId });
     }
     skillLoadIds = skillAuthorization.loads.filter((load) => load.status === "loaded").map((load) => load.id);
+    scopedMemory = await listAuthorizedAgentMemory({
+      runId,
+      projectId: brief.projectId,
+      programId: current.run.programId,
+      agentId,
+      roleId: requestedTask.workerRole,
+      informationCutoff: brief.informationCutoff,
+      limit: 20
+    });
     capabilityLoadIds = authorization.loads.filter((load) => load.status === "loaded").map((load) => load.id);
     contextManifest = await persistContextManifest(compileContextManifest({
       run: { ...current.run, status: started.status, stateVersion: started.stateVersion },
@@ -638,6 +649,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       agentId,
       toolDefinitions: authorization.loadedDefinitions,
       skillDefinitions: skillAuthorization.loadedDefinitions,
+      memoryItems: scopedMemory,
       capabilityRequestIds: [capabilityRequestId],
       capabilityAuthorizationIds: authorization.authorizations.filter((entry) => entry.status === "authorized").map((entry) => entry.id),
       capabilityLoadIds,
@@ -829,6 +841,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
         agentId,
         toolDefinitions: authorization.loadedDefinitions,
         skillDefinitions: skillAuthorization.loadedDefinitions,
+        memoryItems: scopedMemory,
         sourceSpanIds,
         checkpointId: contextManifest.id,
         capabilityRequestIds: [capabilityRequestId],

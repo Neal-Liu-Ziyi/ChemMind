@@ -577,6 +577,13 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                 </section>
               )}
 
+              {view === "team" && capabilityStep && detail.memoryItems.length > 0 && (
+                <section className="workspace-section">
+                  <div className="section-heading compact-heading"><div><div className="section-kicker"><Clock3 size={15} /> Scoped state</div><h2>Memory Ledger</h2></div><span className="count-label">{detail.memoryItems.length}</span></div>
+                  <div className="compact-ledger">{detail.memoryItems.slice().reverse().map((memory) => <div key={memory.id}><span>{memory.scopeType}</span><strong>{memory.memoryType} · {statusLabel(memory.status)}</strong><small>{memory.trustLevel} · {memory.sourceRefs.length} source refs · {memory.expiresAt ? `expires ${formatTime(memory.expiresAt)}` : "lifecycle-bound"}</small></div>)}{detail.memoryEvents.slice().reverse().slice(0, 8).map((event) => <div key={event.id}><span>{event.eventType}</span><strong>{event.memoryId}</strong><small>{event.roleId || event.agentId || "harness"} · {formatTime(event.createdAt)}</small></div>)}</div>
+                </section>
+              )}
+
               {!!detail.approvals.length && (
                 <section className="workspace-section approval-section">
                   <div className="section-heading compact-heading"><div><div className="section-kicker"><ClipboardCheck size={15} /> Researcher control</div><h2>Approvals</h2></div><span className="count-label">{pendingApprovals.length} pending</span></div>

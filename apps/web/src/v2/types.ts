@@ -710,6 +710,41 @@ export interface AgentCapabilitySkillLifecycleEvent {
   createdAt: string;
 }
 
+export interface AgentMemoryItem {
+  id: string;
+  sequence: number;
+  scopeType: "agent-private" | "run-shared" | "project" | "program" | "user-preference" | "system-procedural";
+  scopeId: string;
+  memoryType: "working" | "episodic" | "semantic" | "procedural" | "preference";
+  status: "candidate" | "verified" | "active" | "superseded" | "rejected" | "expired" | "archived";
+  content: Record<string, unknown>;
+  sourceRefs: string[];
+  confidence: number;
+  importance: number;
+  trustLevel: string;
+  informationCutoff: string | null;
+  createdByAgentId: string | null;
+  createdInRunId: string | null;
+  projectId: string | null;
+  programId: string | null;
+  ownerAgentId: string | null;
+  supersedesMemoryId: string | null;
+  expiresAt: string | null;
+  createdAt: string;
+}
+
+export interface AgentMemoryEvent {
+  id: string;
+  sequence: number;
+  memoryId: string;
+  runId: string | null;
+  agentId: string | null;
+  roleId: string | null;
+  eventType: string;
+  payload: Record<string, unknown>;
+  createdAt: string;
+}
+
 export interface RetrievalEvaluationCase {
   caseId: string;
   version: number;
@@ -802,6 +837,8 @@ export interface AgentRunDetail {
   skillAuthorizations: AgentCapabilitySkillAuthorization[];
   skillLoads: AgentCapabilitySkillLoad[];
   skillLifecycleEvents: AgentCapabilitySkillLifecycleEvent[];
+  memoryItems: AgentMemoryItem[];
+  memoryEvents: AgentMemoryEvent[];
 }
 
 export interface AgentRunPayload {

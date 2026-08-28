@@ -1,6 +1,6 @@
 # Auto R V2 Agent 架构
 
-**文档状态：** V2 架构设计；V2.0–V2.4 foundation 已开始实现，V2.2 安全执行、检索、Citation/Evidence Draft 和受控 Tool lifecycle 切片已接通
+**文档状态：** V2 架构设计；V2.0–V2.5 foundation 已开始实现，V2.2 安全执行、检索、Citation/Evidence Draft、受控 Tool/Skill lifecycle 和 scoped Memory foundation 已接通
 
 **最后更新：** 2026-08-28
 
@@ -10,7 +10,7 @@
 
 这些边界已经接入两条真实 Run 执行切片：研究人员批准计划后，Harness 创建受限 Step，通过持久化 Capability Token 和 Tool Proxy 调用内部只读 `get-approved-brief-v1`，或让 Retrieval Worker 调用 `search-literature-v1`/`get-source-span-v1` 读取当前 Project 可见的 ready Program PDF。两条路径都写 Tool Invocation ledger、持久化 Context Manifest、通过独立 Verifier/Auditor，并只生成等待研究人员审核的 Draft。Citation Verifier、Evidence/Hypothesis/Reaction Draft、Formal Record Promotion Contract 和单事务 Promotion ledger 已连接；任何缺少批准版本、Project Source Span、字段 Citation、时间戳或 validated reactant/product SMILES 的 Promotion 都整体拒绝。
 
-Provider-neutral ModelAdapter、feature-flagged OpenAI-compatible Responses Adapter、model-call ledger、Provider Circuit、Failure Attribution/Recovery ledger 和 Durable Recovery Scheduler 已连接到受控 Retrieval Worker。Scheduler 独占已接受 `retry-provider` 的执行权，并以 Job、lease、heartbeat、Circuit recheck、abort、immutable Step Checkpoint 和 dead-letter 控制恢复。V2.4 的 typed Discovery、separate Authorization、Level 2 Schema Load/Release 和 Authorization/Load-bound Tool Invocation 也已接入 Retrieval Worker：deterministic Router 只产生 Level 1 candidate；Authorization 重新校验 Request/Decision/Run/Step/Task Envelope/Role/Registry；只有 authorized internal read-only candidate 的完整 Schema 可在 token budget 内进入 Context。Context Manifest 固定 Request/Authorization/Load ID 和 Tool version/hash，success/failure 都追加 Release；实际 Invocation 还必须在 active unreleased Load、当前 waiting-for-tool Run/Step、Task Envelope、Role Policy 和 fresh post-load Capability Token 下执行，并把三条 binding ID 写入 Invocation ledger。公开状态不含 Schema body、credential 或 Token，Load 也不等于 invocation authority；Release 后的迟到调用和幂等重放都会被拒绝。Discovery fingerprint 最多允许三轮，fallback 只记录 bounded eligibility，不隐式替换能力。模型执行与 Scheduler 后台循环均默认关闭。尚未连接通用 Run 生成循环、LangGraph 编排、LangChain Retriever Adapter、credential Vault resolution、Scoped Memory/RAG、通用 Verifier severity loop、trusted Skill lifecycle、provider fallback、完整 Episode Package 或外部 Tool。该切片不控制实验设备；Linux bwrap 执行保持禁用。
+Provider-neutral ModelAdapter、feature-flagged OpenAI-compatible Responses Adapter、model-call ledger、Provider Circuit、Failure Attribution/Recovery ledger 和 Durable Recovery Scheduler 已连接到受控 Retrieval Worker。Scheduler 独占已接受 `retry-provider` 的执行权，并以 Job、lease、heartbeat、Circuit recheck、abort、immutable Step Checkpoint 和 dead-letter 控制恢复。V2.4 的 typed Tool/Skill Discovery、separate Authorization、Level 2 Schema/Instruction Load/Release 和 Authorization/Load-bound Tool Invocation 已接入 Retrieval Worker：deterministic Router 只产生 Level 1 candidate；Authorization 重新校验 Request/Decision/Run/Step/Task Envelope/Role/Registry；只有 authorized internal Tool Schema 和 trusted Skill instruction 可在各自 token budget 内进入 Context。Context Manifest 固定 Tool/Skill Request/Authorization/Load ID、版本/hash、Skill evaluation version 和 scoped Memory 引用，success/failure 都追加 Release；实际 Tool Invocation 还必须在 active unreleased Load、当前 waiting-for-tool Run/Step、Task Envelope、Role Policy 和 fresh post-load Capability Token 下执行，并把三条 Tool binding ID 写入 Invocation ledger。Skill 本身是 Context-only procedural memory，不能调用 Tool 或扩大权限。V2.5 已加入 append-only agent-private/run-shared/project/program Memory 账本、显式访问 Grant、敏感信息拒绝、截止时间/生命周期过滤和 researcher-gated Candidate promotion 基础；Memory 只能作为 Context 输入。公开状态不含 Schema body、credential 或 Token，Load 也不等于 invocation authority；Release 后的迟到调用和幂等重放都会被拒绝。Discovery fingerprint 最多允许三轮，fallback 只记录 bounded eligibility，不隐式替换能力。模型执行与 Scheduler 后台循环均默认关闭。尚未连接通用 Run 生成循环、LangGraph 编排、LangChain Retriever Adapter、credential Vault resolution、完整 Memory 管理 API、dense/Graph/Agentic RAG、通用 Verifier severity loop、provider fallback、完整 Episode Package 或外部 Tool。该切片不控制实验设备；Linux bwrap 执行保持禁用。
 
 ## 1. 架构目标
 
@@ -711,6 +711,8 @@ active -> expired
 ```
 
 所有状态变化写入 append-only Memory Event，不原地抹除历史原因。
+
+**当前实现切片：** PostgreSQL 已建立 `agent_memory_items`、`agent_memory_events`、`agent_memory_access_grants` 和 `agent_memory_links`。Memory item 按 `scope_type/scope_id` 保存 working、episodic、semantic、procedural 或 preference 内容；创建时执行 secret-like 检查并保留 source refs、trust、confidence、importance、information cutoff、Run/Agent/Project/Program 归属和过期时间。Project/Program Memory 只有显式 Grant 且匹配当前 Run、Project、Program、Agent、Role 和 cutoff 才能召回；agent-private 只允许 owner Agent，run-shared 只允许同一 Run。查询自动排除 candidate、过期和 cutoff 之后的内容，并追加 `accessed` Event。Candidate 晋升必须带 researcher confirmation，产生新的 active Memory version 和 supersession/verification provenance；旧 item 和全部事件保留。当前 Retrieval Worker 已将授权 Memory 作为 Context Compiler 的 `memory` layer，尚未开放通用 Memory 写入 API、embedding 检索或所有 Worker 的自动接入。
 
 ### 7.9 Memory 检索和 Prompt 组装
 
@@ -2252,7 +2254,7 @@ Researcher-approved Plan
 
 Tool Registry 同时保存 Server/Tool 的版本、Schema、副作用、scope、privacy、trust、重试、成本/延迟和健康元数据；Invocation ledger 只保存非秘密的输入/输出 hash、结果和策略决定。真实凭证若在未来出现，只能由 Tool Proxy 在 Sandbox 外通过 opaque Credential Reference 解析，绝不能进入 Agent context、Session、Artifact 或日志。
 
-Context Compiler 当前只装配确定性安全执行所需的 Stable Policy、Role、Tool Contract、Mission、Run State 和 Output Contract，并记录 token 前后计数、加载能力、Schema hash、trust label、cutoff 和 Context hash；Scoped Memory、RAG Source Span、Playbook、Context Delta 和压缩 Profile 会在后续阶段加入。Verifier/Auditor 当前先执行 binding、Tool 状态、Finding Schema、安全边界和 approved Brief 版本校验，输出 `correct`/`insufficient-evidence`/`unsafe-invalid` 以及 Requirement/Source/Safety coverage；通用 Candidate severity loop 仍未开放。
+Context Compiler 当前装配 Stable Policy、Role、Tool/Skill Contract、Mission、Run State、Scoped Memory、Evidence/Source Span 和 Output Contract，并记录 token 前后计数、Tool/Skill 版本/hash、Memory 引用、trust label、cutoff 和 Context hash；Memory 内容必须先通过 scope、ACL、状态、敏感信息和 information cutoff 过滤，且不会改变 Policy 或 Workflow。Verifier/Auditor 当前先执行 binding、Tool 状态、Finding Schema、安全边界和 approved Brief 版本校验，输出 `correct`/`insufficient-evidence`/`unsafe-invalid` 以及 Requirement/Source/Safety coverage；通用 Candidate severity loop 仍未开放。
 
 该执行切片的所有状态转换由 Harness 通过 Workflow Protocol 校验；任何 Sandbox、Token、Schema、DLP、幂等、Context invariant 或权限失败都会阻断执行并记录失败，而不是让 Agent 自行绕过。Finding 审核通过也不会自动写入 Evidence、Reaction、Hypothesis 或 Experiment，正式科研记录仍需独立的 Verifier 和研究人员确认。
 
