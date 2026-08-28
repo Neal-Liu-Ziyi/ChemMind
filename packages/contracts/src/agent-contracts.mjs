@@ -464,6 +464,40 @@ export function validateMemoryLifecycleInput(input = {}) {
   };
 }
 
+export function validateMemoryManifestInput(input = {}) {
+  const softTokenBudget = integer(input.softTokenBudget ?? 1200, "softTokenBudget", { min: 128, max: 10000 });
+  const hardTokenLimit = integer(input.hardTokenLimit ?? 3000, "hardTokenLimit", { min: 128, max: 20000 });
+  if (hardTokenLimit < softTokenBudget) {
+    throw new AgentContractValidationError("hardTokenLimit cannot be lower than softTokenBudget", "hardTokenLimit");
+  }
+  return {
+    agentId: text(input.agentId, "agentId", { max: 240 }),
+    roleId: choice(input.roleId, "roleId", AGENT_ROLE_IDS),
+    purpose: text(input.purpose, "purpose", { max: 2000 }),
+    softTokenBudget,
+    hardTokenLimit,
+    maxItems: integer(input.maxItems ?? 20, "maxItems", { min: 1, max: 100 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 })
+  };
+}
+
+export function validateMemoryManifestDecisionInput(input = {}) {
+  if (input.researcherConfirmed !== true) {
+    throw new AgentContractValidationError("researcherConfirmed is required for Memory Manifest decisions", "researcherConfirmed");
+  }
+  const action = choice(input.action, "action", ["use-bounded", "increase-budget", "include-selected", "cancel"]);
+  return {
+    action,
+    requestedMemoryIds: stringList(input.requestedMemoryIds ?? [], "requestedMemoryIds", { maxItems: 100 }),
+    requestedSoftTokenBudget: action === "increase-budget"
+      ? integer(input.requestedSoftTokenBudget, "requestedSoftTokenBudget", { min: 128, max: 20000 })
+      : null,
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateResearchDraftPromotionInput(input = {}) {
   if (input.researcherConfirmed !== true) {
     throw new AgentContractValidationError(

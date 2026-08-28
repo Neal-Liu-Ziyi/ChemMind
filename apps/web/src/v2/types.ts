@@ -412,6 +412,7 @@ export interface AgentContextManifest {
   briefVersion: number;
   informationCutoff: string;
   memoryIds: string[];
+  memoryManifestId: string | null;
   capabilityRequestIds: string[];
   capabilityAuthorizationIds: string[];
   capabilityLoadIds: string[];
@@ -750,6 +751,60 @@ export interface AgentMemoryEvent {
   createdAt: string;
 }
 
+export interface AgentMemoryManifestDecision {
+  id: string;
+  action: "use-bounded" | "increase-budget" | "include-selected" | "cancel";
+  status: "approved" | "cancelled";
+  requestedMemoryIds: string[];
+  requestedSoftTokenBudget: number | null;
+  finalSelectedIds: string[];
+  finalSelectedTokens: number;
+  finalSoftTokenBudget: number;
+  reason: string;
+  createdAt: string;
+}
+
+export interface AgentMemoryManifest {
+  id: string;
+  sequence: number;
+  runId: string;
+  runStateVersion: number;
+  stepId: string | null;
+  projectId: string;
+  programId: string;
+  agentId: string;
+  roleId: string;
+  informationCutoff: string;
+  purpose: string;
+  manifestVersion: string;
+  status: "ready" | "awaiting-researcher";
+  effectiveStatus: "ready" | "awaiting-researcher" | "approved" | "cancelled";
+  candidateIds: string[];
+  candidateSummaries: Array<{
+    memoryId: string;
+    scopeType: string;
+    memoryType: string;
+    trustLevel: string;
+    effectiveStatus: string;
+    confidence: number;
+    importance: number;
+    estimatedModelInputTokens: number;
+    contentPreview: string;
+    sourceRefs: string[];
+  }>;
+  selectedIds: string[];
+  overflowIds: string[];
+  excluded: Array<{ memoryId: string; reasonCode: string; estimatedTokens: number }>;
+  tokenEstimates: Record<string, number>;
+  selectedTokens: number;
+  softTokenBudget: number;
+  hardTokenLimit: number;
+  maxItems: number;
+  selectionHash: string;
+  decision: AgentMemoryManifestDecision | null;
+  createdAt: string;
+}
+
 export interface AgentWorkerInvocation {
   id: string;
   sequence: number;
@@ -872,6 +927,7 @@ export interface AgentRunDetail {
   skillLifecycleEvents: AgentCapabilitySkillLifecycleEvent[];
   memoryItems: AgentMemoryItem[];
   memoryEvents: AgentMemoryEvent[];
+  memoryManifests: AgentMemoryManifest[];
   workerInvocations: AgentWorkerInvocation[];
 }
 
@@ -1224,4 +1280,5 @@ export interface SystemStatus {
 export interface ApiErrorBody {
   error?: string;
   field?: string;
+  details?: Record<string, unknown>;
 }

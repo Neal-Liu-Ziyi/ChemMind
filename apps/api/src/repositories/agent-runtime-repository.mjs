@@ -12,6 +12,7 @@ import {
   createRecoveryCheckpointWithClient,
   scheduleRecoveryJobWithClient
 } from "./recovery-job-repository.mjs";
+import { listRunMemoryManifests } from "./agent-memory-manifest-repository.mjs";
 
 const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
@@ -176,6 +177,7 @@ function mapContextManifest(row) {
     briefVersion: Number(row.brief_version),
     informationCutoff: iso(row.information_cutoff),
     memoryIds: row.memory_ids,
+    memoryManifestId: row.memory_manifest_id,
     playbookItemIds: row.playbook_item_ids,
     contextDeltaIds: row.context_delta_ids,
     artifactIds: row.artifact_ids,
@@ -896,7 +898,7 @@ export async function listAgentRuns(projectId) {
 }
 
 export async function getAgentRun(runId) {
-  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult] = await Promise.all([
+  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests] = await Promise.all([
     query(
       `SELECT run.*, project.name AS project_name, program.name AS program_name,
         version.title AS research_brief_title, version.research_mode,
@@ -971,7 +973,8 @@ export async function getAgentRun(runId) {
       [runId]
     ),
     query("SELECT event.* FROM agent_memory_events event JOIN agent_memory_items memory ON memory.id = event.memory_id WHERE memory.created_in_run_id = $1 ORDER BY event.sequence", [runId]),
-    query("SELECT * FROM agent_worker_invocations WHERE run_id = $1 ORDER BY sequence", [runId])
+    query("SELECT * FROM agent_worker_invocations WHERE run_id = $1 ORDER BY sequence", [runId]),
+    listRunMemoryManifests(runId)
   ]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   return {
@@ -1022,6 +1025,7 @@ export async function getAgentRun(runId) {
     skillLifecycleEvents: skillLifecycleResult.rows.map(mapSkillLifecycleEvent),
     memoryItems: memoryItemResult.rows.map(mapMemoryItem),
     memoryEvents: memoryEventResult.rows.map(mapMemoryEvent),
+    memoryManifests,
     workerInvocations: workerInvocationResult.rows.map(mapWorkerInvocation)
   };
 }

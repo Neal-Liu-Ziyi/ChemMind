@@ -72,6 +72,8 @@ import {
   getAgentRuntimeRegistry,
   getProjectAgentRuns,
   createAgentRunMemoryCandidate,
+  createAgentRunMemoryManifest,
+  decideAgentRunMemoryManifest,
   grantAgentRunMemoryAccess,
   planProjectAgentRun,
   promoteAgentResearchDrafts,
@@ -362,6 +364,22 @@ export async function handleApiRequest(req, res, url) {
         res,
         201,
         await createAgentRunMemoryCandidate(decodeURIComponent(agentRunMemoryCandidateMatch[1]), await readBody(req))
+      );
+    }
+    const agentRunMemoryManifestsMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/memory-manifests$/);
+    if (req.method === "POST" && agentRunMemoryManifestsMatch) {
+      return json(
+        res,
+        201,
+        await createAgentRunMemoryManifest(decodeURIComponent(agentRunMemoryManifestsMatch[1]), await readBody(req))
+      );
+    }
+    const agentMemoryManifestDecisionMatch = pathname.match(/^\/api\/memory-manifests\/([^/]+)\/decision$/);
+    if (req.method === "POST" && agentMemoryManifestDecisionMatch) {
+      return json(
+        res,
+        200,
+        await decideAgentRunMemoryManifest(decodeURIComponent(agentMemoryManifestDecisionMatch[1]), await readBody(req))
       );
     }
     const agentRunMemoryGrantMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/memory-grants$/);
@@ -1219,7 +1237,11 @@ export async function handleApiRequest(req, res, url) {
           "PYTHON_WORKER_DISABLED",
           "PYTHON_WORKER_ISOLATION_UNVERIFIED",
           "WORKER_INVOCATION_DUPLICATE",
-          "MEMORY_LIFECYCLE_TERMINAL"
+          "MEMORY_LIFECYCLE_TERMINAL",
+          "MEMORY_MANIFEST_DECIDED",
+          "MEMORY_MANIFEST_DECISION_REQUIRED",
+          "MEMORY_MANIFEST_CANCELLED",
+          "MEMORY_MANIFEST_STALE"
         ].includes(error.code)
         ? 409
       : error.code === "LITERATURE_SOURCE_MISSING"

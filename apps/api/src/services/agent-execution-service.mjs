@@ -44,7 +44,11 @@ import { persistContextManifest } from "../repositories/agent-context-repository
 import { readLiteratureSourceSpan, searchProgramLiterature } from "./literature-service.mjs";
 import { generateWithAgentModel, getAgentModelAdapterStatus } from "./model-adapter-service.mjs";
 import { verifyRecoveryJobDispatch } from "../repositories/recovery-job-repository.mjs";
-import { listAuthorizedAgentMemory } from "../repositories/agent-memory-repository.mjs";
+import {
+  createAgentMemoryManifest,
+  listRunMemoryManifests,
+  loadReadyMemoryManifestItems
+} from "../repositories/agent-memory-manifest-repository.mjs";
 
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 const ROLE_ID = "research-supervisor";
@@ -508,6 +512,38 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
     outputSchema: requestedTask.outputSchema,
     sideEffectLevel: requestedTask.sideEffectLevel
   });
+  const agentId = `retrieval-worker-${String(current.recoveryAttempts.length + 1).padStart(3, "0")}`;
+  const memoryPurpose = "literature-retrieval-context";
+  const existingMemoryManifests = await listRunMemoryManifests(runId);
+  let memoryManifest = [...existingMemoryManifests].reverse().find((manifest) =>
+    manifest.runStateVersion === current.run.stateVersion
+    && manifest.agentId === agentId
+    && manifest.roleId === requestedTask.workerRole
+    && manifest.purpose === memoryPurpose);
+  if (!memoryManifest) {
+    memoryManifest = await createAgentMemoryManifest({
+      runId,
+      agentId,
+      roleId: requestedTask.workerRole,
+      purpose: memoryPurpose,
+      softTokenBudget: 1200,
+      hardTokenLimit: 3000,
+      maxItems: 20,
+      idempotencyKey: `retrieval-memory:${current.run.stateVersion}:${agentId}`
+    });
+  }
+  if (memoryManifest.effectiveStatus === "awaiting-researcher") {
+    throw new ResourceSecurityError(
+      "Memory Context exceeds its soft model-input budget and requires a researcher decision",
+      "MEMORY_MANIFEST_DECISION_REQUIRED",
+      { manifestId: memoryManifest.id, selectedTokens: memoryManifest.selectedTokens, softTokenBudget: memoryManifest.softTokenBudget, overflowIds: memoryManifest.overflowIds }
+    );
+  }
+  if (memoryManifest.effectiveStatus === "cancelled") {
+    throw new ResourceSecurityError("Memory Context was cancelled by the researcher", "MEMORY_MANIFEST_CANCELLED", { manifestId: memoryManifest.id });
+  }
+  const loadedMemory = await loadReadyMemoryManifestItems(memoryManifest.id);
+  const scopedMemory = loadedMemory.memoryItems;
   const stepId = makeId("STEP");
   const artifactId = makeId("ART");
   const approvalRequestId = makeId("APR");
@@ -530,7 +566,6 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
   let capabilityLoadIds = [];
   let skillRequestId = null;
   let skillLoadIds = [];
-  let scopedMemory = [];
   try {
     const registeredTools = new Map(
       (await new PostgresToolRegistry().list()).map((registeredTool) => [registeredTool.toolId, registeredTool])
@@ -540,7 +575,6 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
     if (!registeredSearchTool || !registeredSourceTool) {
       throw new ResourceSecurityError("Literature Tools are not registered", "TOOL_NOT_REGISTERED");
     }
-    const agentId = `retrieval-worker-${String(current.recoveryAttempts.length + 1).padStart(3, "0")}`;
     const discovery = await discoverCapabilitiesForRun(runId, validateCapabilityRequestInput({
       stepId,
       agentId,
@@ -622,15 +656,6 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       throw new ResourceSecurityError("Trusted Skill instructions were not loaded", "SKILL_INSTRUCTIONS_LOAD_INSUFFICIENT", { requestId: skillRequestId });
     }
     skillLoadIds = skillAuthorization.loads.filter((load) => load.status === "loaded").map((load) => load.id);
-    scopedMemory = await listAuthorizedAgentMemory({
-      runId,
-      projectId: brief.projectId,
-      programId: current.run.programId,
-      agentId,
-      roleId: requestedTask.workerRole,
-      informationCutoff: brief.informationCutoff,
-      limit: 20
-    });
     capabilityLoadIds = authorization.loads.filter((load) => load.status === "loaded").map((load) => load.id);
     contextManifest = await persistContextManifest(compileContextManifest({
       run: { ...current.run, status: started.status, stateVersion: started.stateVersion },
@@ -650,6 +675,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       toolDefinitions: authorization.loadedDefinitions,
       skillDefinitions: skillAuthorization.loadedDefinitions,
       memoryItems: scopedMemory,
+      memoryManifestId: memoryManifest.id,
       capabilityRequestIds: [capabilityRequestId],
       capabilityAuthorizationIds: authorization.authorizations.filter((entry) => entry.status === "authorized").map((entry) => entry.id),
       capabilityLoadIds,
@@ -842,6 +868,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
         toolDefinitions: authorization.loadedDefinitions,
         skillDefinitions: skillAuthorization.loadedDefinitions,
         memoryItems: scopedMemory,
+        memoryManifestId: memoryManifest.id,
         sourceSpanIds,
         checkpointId: contextManifest.id,
         capabilityRequestIds: [capabilityRequestId],

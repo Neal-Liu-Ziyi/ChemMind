@@ -160,6 +160,12 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const [memoryLifecycleAction, setMemoryLifecycleAction] = useState<"expire" | "archive" | "revoke">("archive");
   const [memoryLifecycleReason, setMemoryLifecycleReason] = useState("");
   const [memoryLifecycleConfirmed, setMemoryLifecycleConfirmed] = useState(false);
+  const [memoryManifestDecisionId, setMemoryManifestDecisionId] = useState("");
+  const [memoryManifestAction, setMemoryManifestAction] = useState<"use-bounded" | "increase-budget" | "include-selected" | "cancel">("use-bounded");
+  const [memoryManifestBudget, setMemoryManifestBudget] = useState(1800);
+  const [memoryManifestSelectedIds, setMemoryManifestSelectedIds] = useState<string[]>([]);
+  const [memoryManifestReason, setMemoryManifestReason] = useState("");
+  const [memoryManifestConfirmed, setMemoryManifestConfirmed] = useState(false);
   const [recoverySummary, setRecoverySummary] = useState("");
   const [recoveryQuery, setRecoveryQuery] = useState("");
   const [recoverySourceCharacters, setRecoverySourceCharacters] = useState(250);
@@ -205,6 +211,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     enabled: Boolean(selectedRunId)
   });
   const detail = detailQuery.data;
+  const memoryManifestDecision = detail?.memoryManifests.find((manifest) => manifest.id === memoryManifestDecisionId) || null;
   const latestFailure = detail?.failureAttributions.at(-1);
   const capabilityStep = detail?.steps.at(-1);
   useEffect(() => {
@@ -297,7 +304,18 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
           ? "Model-assisted literature retrieval completed. Source Spans, model-call metadata and the Finding Draft are waiting for researcher review."
           : "Literature retrieval completed. Source Spans and the Finding Draft are waiting for researcher review; no model or external network ran.");
     },
-    onError: (error) => setNotice(error instanceof ApiError ? error.message : "Literature retrieval could not be completed."),
+    onError: async (error) => {
+      setNotice(error instanceof ApiError ? error.message : "Literature retrieval could not be completed.");
+      const manifestId = error instanceof ApiError ? String(error.details?.manifestId || "") : "";
+      if (manifestId) {
+        setMemoryManifestDecisionId(manifestId);
+        setMemoryManifestAction("use-bounded");
+        setMemoryManifestSelectedIds([]);
+        setMemoryManifestReason("");
+        setMemoryManifestConfirmed(false);
+        await queryClient.invalidateQueries({ queryKey: ["agent-run", selectedRunId] });
+      }
+    },
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["provider-health"] })
   });
 
@@ -338,6 +356,26 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
       setNotice(`Memory ${memoryLifecycleAction} event was appended. Historical content remains preserved for audit.`);
     },
     onError: (error) => setNotice(error instanceof ApiError ? error.message : "Memory lifecycle could not be changed.")
+  });
+
+  const decideMemoryManifest = useMutation({
+    mutationFn: () => api.decideAgentMemoryManifest(memoryManifestDecisionId, {
+      action: memoryManifestAction,
+      requestedMemoryIds: memoryManifestAction === "include-selected" ? memoryManifestSelectedIds : [],
+      requestedSoftTokenBudget: memoryManifestAction === "increase-budget" ? memoryManifestBudget : null,
+      reason: memoryManifestReason.trim(),
+      idempotencyKey: crypto.randomUUID()
+    }),
+    onSuccess: async (manifest) => {
+      setMemoryManifestDecisionId("");
+      setMemoryManifestReason("");
+      setMemoryManifestConfirmed(false);
+      await queryClient.invalidateQueries({ queryKey: ["agent-run", selectedRunId] });
+      setNotice(manifest.effectiveStatus === "cancelled"
+        ? "Memory Context selection was cancelled. No model API call was made."
+        : `Memory Context decision recorded at ${manifest.decision?.finalSelectedTokens || manifest.selectedTokens} estimated model input tokens. Run Search Literature again when ready.`);
+    },
+    onError: (error) => setNotice(error instanceof ApiError ? error.message : "Memory Context decision could not be recorded.")
   });
 
   const recoverRun = useMutation({
@@ -641,6 +679,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                 <section className="workspace-section">
                   <div className="section-heading compact-heading"><div><div className="section-kicker"><Clock3 size={15} /> Scoped state</div><h2>Memory Ledger</h2></div><span className="count-label">{detail.memoryItems.length}</span></div>
                   <div className="compact-ledger">{detail.memoryItems.slice().reverse().map((memory) => <div key={memory.id}><span>{memory.scopeType}</span><strong>{memory.memoryType} · {statusLabel(memory.effectiveStatus)}</strong><small>{memory.lifecycleReason || `${memory.trustLevel} · ${memory.sourceRefs.length} source refs · ${memory.expiresAt ? `expires ${formatTime(memory.expiresAt)}` : "lifecycle-bound"}`}</small>{!["expired", "archived", "revoked", "rejected", "superseded"].includes(memory.effectiveStatus) && <span className="record-actions"><button className="record-action" type="button" title="Archive Memory" aria-label={`Archive Memory ${memory.id}`} onClick={() => { setMemoryLifecycleId(memory.id); setMemoryLifecycleAction("archive"); setMemoryLifecycleReason(""); setMemoryLifecycleConfirmed(false); }}><Archive size={14} /></button><button className="record-action" type="button" title="Expire Memory" aria-label={`Expire Memory ${memory.id}`} onClick={() => { setMemoryLifecycleId(memory.id); setMemoryLifecycleAction("expire"); setMemoryLifecycleReason(""); setMemoryLifecycleConfirmed(false); }}><Clock3 size={14} /></button><button className="record-action danger-action" type="button" title="Revoke Memory" aria-label={`Revoke Memory ${memory.id}`} onClick={() => { setMemoryLifecycleId(memory.id); setMemoryLifecycleAction("revoke"); setMemoryLifecycleReason(""); setMemoryLifecycleConfirmed(false); }}><Ban size={14} /></button></span>}</div>)}{detail.memoryEvents.slice().reverse().slice(0, 8).map((event) => <div key={event.id}><span>{event.eventType}</span><strong>{event.memoryId}</strong><small>{event.roleId || event.agentId || "harness"} · {formatTime(event.createdAt)}</small></div>)}</div>
+                  {!!detail.memoryManifests.length && <div className="compact-ledger">{detail.memoryManifests.slice().reverse().map((manifest) => <div key={manifest.id}><span>Context selection · {statusLabel(manifest.effectiveStatus)}</span><strong>{manifest.decision?.finalSelectedTokens ?? manifest.selectedTokens}/{manifest.decision?.finalSoftTokenBudget ?? manifest.softTokenBudget} estimated model input tokens</strong><small>{manifest.selectedIds.length} selected · {manifest.overflowIds.length} awaiting decision · hard limit {manifest.hardTokenLimit}</small>{manifest.effectiveStatus === "awaiting-researcher" && <button className="button button-secondary" type="button" onClick={() => { setMemoryManifestDecisionId(manifest.id); setMemoryManifestAction("use-bounded"); setMemoryManifestBudget(Math.min(manifest.hardTokenLimit, Math.max(manifest.softTokenBudget + 128, manifest.selectedTokens + manifest.overflowIds.reduce((sum, id) => sum + Number(manifest.tokenEstimates[id] || 0), 0)))); setMemoryManifestSelectedIds([]); setMemoryManifestReason(""); setMemoryManifestConfirmed(false); }}>Review Token Budget</button>}</div>)}</div>}
                 </section>
               )}
 
@@ -675,6 +714,16 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
           )}
         </div>
       </div>
+
+      {memoryManifestDecisionId && memoryManifestDecision && (
+        <div className="dialog-backdrop" role="presentation">
+          <section className="confirmation-dialog" role="dialog" aria-modal="true" aria-labelledby="memory-manifest-title">
+            <div className="dialog-heading"><div><span className="section-kicker">Model input budget</span><h2 id="memory-manifest-title">Memory Context Requires A Decision</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setMemoryManifestDecisionId("")} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
+            <div className="dialog-content"><p>The Memory soft budget is exceeded. No model API call has been made and no model tokens have been consumed. The hard Context limit cannot be overridden.</p><div className="form-boundary"><Clock3 size={16} /><span><strong>{memoryManifestDecision.selectedTokens}/{memoryManifestDecision.softTokenBudget} selected estimated model input tokens</strong><small>{memoryManifestDecision.overflowIds.length} additional Memory item{memoryManifestDecision.overflowIds.length === 1 ? "" : "s"} · hard limit {memoryManifestDecision.hardTokenLimit}</small></span></div><label className="field-group"><span>Decision</span><select value={memoryManifestAction} onChange={(event) => setMemoryManifestAction(event.target.value as typeof memoryManifestAction)}><option value="use-bounded">Continue with current bounded selection</option><option value="increase-budget">Increase Memory soft budget</option><option value="include-selected">Include specific additional Memory</option><option value="cancel">Cancel Memory Context</option></select></label>{memoryManifestAction === "increase-budget" && <label className="field-group"><span>New Memory budget (estimated model input tokens)</span><input type="number" min={memoryManifestDecision.softTokenBudget + 1} max={memoryManifestDecision.hardTokenLimit} value={memoryManifestBudget} onChange={(event) => setMemoryManifestBudget(Number(event.target.value))} /></label>}{memoryManifestAction === "include-selected" && <div className="compact-ledger">{memoryManifestDecision.candidateSummaries.filter((candidate) => memoryManifestDecision.overflowIds.includes(candidate.memoryId)).map((candidate) => <label key={candidate.memoryId} className="researcher-confirmation"><input type="checkbox" checked={memoryManifestSelectedIds.includes(candidate.memoryId)} onChange={(event) => setMemoryManifestSelectedIds(event.target.checked ? [...memoryManifestSelectedIds, candidate.memoryId] : memoryManifestSelectedIds.filter((id) => id !== candidate.memoryId))} /><span className="check-box" aria-hidden="true">{memoryManifestSelectedIds.includes(candidate.memoryId) && <Check size={14} />}</span><span><strong>{candidate.memoryType} · {candidate.estimatedModelInputTokens} tokens</strong><small>{candidate.contentPreview}</small></span></label>)}</div>}<label className="field-group"><span>Decision reason</span><textarea rows={3} value={memoryManifestReason} onChange={(event) => setMemoryManifestReason(event.target.value)} required /></label><label className="researcher-confirmation"><input type="checkbox" checked={memoryManifestConfirmed} onChange={(event) => setMemoryManifestConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{memoryManifestConfirmed && <Check size={14} />}</span><span>I confirm this Memory Context decision as the researcher.</span></label></div>
+            <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setMemoryManifestDecisionId("")}>Decide Later</button><button className={`button ${memoryManifestAction === "cancel" ? "button-danger" : "button-primary"}`} type="button" disabled={!memoryManifestConfirmed || !memoryManifestReason.trim() || decideMemoryManifest.isPending || (memoryManifestAction === "include-selected" && !memoryManifestSelectedIds.length)} onClick={() => decideMemoryManifest.mutate()}>{memoryManifestAction === "cancel" ? <Ban size={16} /> : <CheckCircle2 size={16} />} Record Decision</button></div>
+          </section>
+        </div>
+      )}
 
       {memoryLifecycleId && (
         <div className="dialog-backdrop" role="presentation">

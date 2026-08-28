@@ -10,6 +10,7 @@ export { compileContextManifest } from "./context-compiler.mjs";
 export { verifyApprovedBriefFinding, verifyLiteratureRetrieval, verifyModelLiteratureFinding, verifyReactionInputAudit } from "./verifier.mjs";
 export { createLiteratureRetrievalTask } from "./retrieval-worker.mjs";
 export { evaluateRetrievalComparison, RETRIEVAL_EVALUATOR_VERSION } from "./retrieval-evaluator.mjs";
+export { decideMemorySelection, estimateMemoryTokens, planMemorySelection } from "./memory-selector.mjs";
 export { FAILURE_TYPES, RECOVERY_ROUTES, routeFailure } from "./failure-router.mjs";
 export {
   authorizeCapabilitySelection,

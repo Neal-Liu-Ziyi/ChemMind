@@ -53,6 +53,10 @@ const agentMemoryRepositoryUrl = new URL(
   "../apps/api/src/repositories/agent-memory-repository.mjs",
   import.meta.url
 ).href;
+const agentMemoryManifestRepositoryUrl = new URL(
+  "../apps/api/src/repositories/agent-memory-manifest-repository.mjs",
+  import.meta.url
+).href;
 const agentWorkerRepositoryUrl = new URL(
   "../apps/api/src/repositories/agent-worker-repository.mjs",
   import.meta.url
@@ -166,6 +170,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const agentToolRepository = await import(agentToolRepositoryUrl);
   const agentContextRepository = await import(agentContextRepositoryUrl);
   const agentMemoryRepository = await import(agentMemoryRepositoryUrl);
+  const agentMemoryManifestRepository = await import(agentMemoryManifestRepositoryUrl);
   const agentWorkerRepository = await import(agentWorkerRepositoryUrl);
   const retrievalEvaluationRepository = await import(retrievalEvaluationRepositoryUrl);
   const providerCircuitRepository = await import(providerCircuitRepositoryUrl);
@@ -1708,6 +1713,105 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     verifiedBy: "researcher",
     reason: "Duplicate promotion must fail."
   }), /Only an active candidate/);
+  const manifestMemories = [];
+  for (const [index, importance] of [0.95, 0.85].entries()) {
+    const memory = await agentMemoryRepository.createAgentMemoryItem({
+      scopeType: "project",
+      scopeId: created.project.id,
+      memoryType: "semantic",
+      status: "active",
+      content: { note: `Manifest overflow fixture ${index + 1}: ${"context ".repeat(80)}` },
+      sourceRefs: ["LIT-INTEGRATION:p1"],
+      confidence: 0.9,
+      importance,
+      trustLevel: "researcher-confirmed",
+      informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff,
+      createdByAgentId: "researcher",
+      createdInRunId: agentRunId,
+      projectId: created.project.id,
+      programId: created.project.programId
+    });
+    manifestMemories.push(memory);
+    await agentMemoryRepository.grantAgentMemoryAccess({
+      memoryId: memory.id,
+      runId: agentRunId,
+      projectId: created.project.id,
+      programId: created.project.programId,
+      granteeAgentId: "retrieval-worker-discovery-integration",
+      granteeRoleId: "retrieval-worker",
+      reason: "Authorize one Memory Manifest overflow fixture."
+    });
+  }
+  const modelCallsBeforeMemoryDecision = Number((await database.query("SELECT COUNT(*)::integer AS count FROM agent_model_calls WHERE run_id = $1", [agentRunId])).rows[0].count);
+  const memoryManifestRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/agent-runs/${agentRunId}/memory-manifests`,
+    {
+      agentId: "retrieval-worker-discovery-integration",
+      roleId: "retrieval-worker",
+      purpose: "integration-memory-context",
+      softTokenBudget: 128,
+      hardTokenLimit: 1000,
+      maxItems: 10,
+      idempotencyKey: "integration-memory-manifest-001"
+    }
+  );
+  assert.equal(memoryManifestRoute.statusCode, 201);
+  assert.equal(memoryManifestRoute.body.status, "awaiting-researcher");
+  assert.ok(memoryManifestRoute.body.overflowIds.length > 0);
+  assert.ok(memoryManifestRoute.body.excluded.some((item) => item.reasonCode === "MEMORY_SOFT_BUDGET_EXCEEDED"));
+  assert.equal(Number((await database.query("SELECT COUNT(*)::integer AS count FROM agent_model_calls WHERE run_id = $1", [agentRunId])).rows[0].count), modelCallsBeforeMemoryDecision);
+  const includedOverflowMemoryId = memoryManifestRoute.body.overflowIds[0];
+  const memoryManifestDecisionRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/memory-manifests/${memoryManifestRoute.body.id}/decision`,
+    {
+      action: "include-selected",
+      requestedMemoryIds: [includedOverflowMemoryId],
+      requestedSoftTokenBudget: null,
+      reason: "Include one additional high-value Memory while remaining below the hard Context limit.",
+      idempotencyKey: "integration-memory-manifest-decision-001",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(memoryManifestDecisionRoute.statusCode, 200);
+  assert.equal(memoryManifestDecisionRoute.body.effectiveStatus, "approved");
+  assert.equal(memoryManifestDecisionRoute.body.runStateVersion, Number((await database.query("SELECT state_version FROM agent_runs WHERE id = $1", [agentRunId])).rows[0].state_version));
+  assert.ok(memoryManifestDecisionRoute.body.decision.finalSelectedIds.includes(includedOverflowMemoryId));
+  assert.ok(memoryManifestDecisionRoute.body.decision.finalSelectedTokens <= memoryManifestRoute.body.hardTokenLimit);
+  const loadedMemoryManifest = await agentMemoryManifestRepository.loadReadyMemoryManifestItems(memoryManifestRoute.body.id);
+  assert.deepEqual(loadedMemoryManifest.memoryItems.map((memory) => memory.id), memoryManifestDecisionRoute.body.decision.finalSelectedIds);
+  const replayableMemoryContext = await agentContextRepository.persistContextManifest(compileContextManifest({
+    run: { ...agentApprovalRoute.body.run, status: "waiting-for-tool", stateVersion: recoveryStarted.stateVersion },
+    brief: {
+      id: researchBriefApprovedRoute.body.brief.id,
+      version: researchBriefApprovedRoute.body.brief.version,
+      researchMode: researchBriefApprovedRoute.body.brief.researchMode,
+      objective: researchBriefApprovedRoute.body.brief.objective,
+      scope: researchBriefApprovedRoute.body.brief.scope,
+      successCriteria: researchBriefApprovedRoute.body.brief.successCriteria,
+      safetyBoundaries: researchBriefApprovedRoute.body.brief.safetyBoundaries,
+      informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff
+    },
+    step: {
+      id: recoveryStepId,
+      objective: "Verify replayable Memory Manifest lineage.",
+      allowedTools: [],
+      allowedSkills: [],
+      allowedWorkerCapabilities: [],
+      allowedSources: [],
+      outputSchema: "memory-context-v1",
+      sideEffectLevel: "read-only"
+    },
+    roleId: "retrieval-worker",
+    agentId: "retrieval-worker-discovery-integration",
+    memoryItems: loadedMemoryManifest.memoryItems,
+    memoryManifestId: memoryManifestRoute.body.id
+  }));
+  assert.equal(replayableMemoryContext.memoryManifestId, memoryManifestRoute.body.id);
+  assert.deepEqual(replayableMemoryContext.memoryIds, memoryManifestDecisionRoute.body.decision.finalSelectedIds);
   await assert.rejects(
     agentMemoryRepository.createAgentMemoryItem({
       scopeType: "agent-private",
@@ -3364,6 +3468,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       workerInvocationStatus: workerInvocations[0]?.status,
       memoryEffectiveStatuses: agentRun.memoryItems.map((memory) => memory.effectiveStatus),
       memoryLifecycleEventTypes: agentRun.memoryEvents.map((event) => event.eventType),
+      memoryManifestCount: agentRun.memoryManifests.length,
+      memoryManifestStatuses: agentRun.memoryManifests.map((manifest) => manifest.effectiveStatus),
+      memoryManifestDecisionActions: agentRun.memoryManifests.map((manifest) => manifest.decision?.action).filter(Boolean),
+      replayableMemoryManifestId: agentRun.contextManifests.find((manifest) => manifest.id === process.env.TEST_MEMORY_CONTEXT_ID)?.memoryManifestId,
       auditTypes: state.events.map((event) => event.type),
       deletionBlockedByInheritance
     }));
@@ -3396,7 +3504,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       TEST_FEEDBACK_PROJECT_ID: feedbackProject.project.id,
       TEST_AGENT_RUN_ID: agentRunId,
       TEST_SANDBOX_ID: "SBX-INTEGRATION-001",
-      TEST_CAPABILITY_MANIFEST_ID: capabilityContextManifest.id
+      TEST_CAPABILITY_MANIFEST_ID: capabilityContextManifest.id,
+      TEST_MEMORY_CONTEXT_ID: replayableMemoryContext.id
     }
   });
   const persisted = JSON.parse(stdout.trim());
@@ -3421,6 +3530,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.ok(persisted.memoryEffectiveStatuses.includes("superseded"));
   assert.ok(persisted.memoryLifecycleEventTypes.includes("revoked"));
   assert.ok(persisted.memoryLifecycleEventTypes.includes("expired"));
+  assert.ok(persisted.memoryManifestCount >= 1);
+  assert.ok(persisted.memoryManifestStatuses.includes("approved"));
+  assert.ok(persisted.memoryManifestDecisionActions.includes("include-selected"));
+  assert.equal(persisted.replayableMemoryManifestId, memoryManifestRoute.body.id);
   assert.ok(persisted.agentSecurityEventCount >= 3);
   assert.equal(persisted.retrievalEvaluationCaseCount, 1);
   assert.equal(persisted.retrievalEvaluationRunCount, 1);

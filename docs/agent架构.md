@@ -747,6 +747,8 @@ scope and ACL
 
 如果一条 Memory 有 `supersedes`、`contradicts` 或 `derived_from` 关系，检索器必须同时加载必要的关联记录，不能只返回最新的正面摘要。
 
+**当前 Memory Manifest 实现：** 每次受控 Memory 检索先生成 append-only `memory-manifest-v1`，固定 Run state version、Project/Program、Agent/Role、information cutoff、purpose、候选摘要、selected/overflow/excluded ID 与原因、每条预计模型输入 Token、soft budget、不可覆盖 hard limit、item limit 和 selection hash。soft budget 表示准备发送给模型 API 的 Memory 输入配额，会影响 Token 消耗、费用、延迟和模型注意力；超过时状态为 `awaiting-researcher`，在科研人员决定前不创建执行 Step，也不调用模型。科研人员可以接受预算内选集、在 hard limit 内增加预算、指定额外 Memory 或取消。Decision append-only；只有 initial `ready` 或 researcher `approved` 的最终 ID 经最新 lifecycle/Grant/cutoff 复验后才追加 `accessed` Event并进入 Context，Context Manifest 保存 `memoryManifestId`。绝对 Context 上限和 safety/output 保留区不能由人工覆盖。下一步在该 Manifest 内加入 `supports`/`contradicts`/`derived-from`/`supersedes` 关系展开。
+
 ### 7.10 冲突、陈旧和遗忘管理
 
 - Scientific Records 和依赖它们的 Memory 使用 append-only + supersession，不直接覆盖。

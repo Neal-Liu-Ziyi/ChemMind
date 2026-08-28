@@ -69,6 +69,7 @@ test("Context Compiler emits a replayable, scoped manifest without secrets", () 
     capabilityLoadIds: ["CSL-001"],
     skillAuthorizationIds: ["CSA-001"],
     skillLoadIds: ["CSL-SKILL-001"],
+    memoryManifestId: "MMF-001",
     additionalContext: { retrieval: { query: "palladium ligand", sourceSpanIds: ["LIT-001:p3"] } }
   });
   assert.equal(manifest.manifestVersion, "context-manifest-v1");
@@ -78,6 +79,7 @@ test("Context Compiler emits a replayable, scoped manifest without secrets", () 
   assert.deepEqual(manifest.capabilityLoadIds, ["CSL-001"]);
   assert.deepEqual(manifest.skillAuthorizationIds, ["CSA-001"]);
   assert.deepEqual(manifest.skillLoadIds, ["CSL-SKILL-001"]);
+  assert.equal(manifest.memoryManifestId, "MMF-001");
   assert.deepEqual(manifest.skillVersions, ["literature-retrieval-skill-v1@1"]);
   assert.equal(manifest.context.skills[0].instructionHash, "sha256:skill");
   assert.equal(manifest.context.skills[0].instructions, "Do not guess structures.");

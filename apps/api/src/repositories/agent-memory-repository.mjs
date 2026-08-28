@@ -222,6 +222,17 @@ export async function grantAgentMemoryAccess({ memoryId, runId, projectId, progr
 
 export async function listAuthorizedAgentMemory({ runId, projectId, programId, agentId, roleId, informationCutoff, limit = 20 }) {
   if (!runId || !projectId || !programId || !agentId || !roleId || !informationCutoff) throw new Error("Scoped Memory query context is incomplete");
+  const memories = await listAuthorizedAgentMemoryCandidates({ runId, projectId, programId, agentId, roleId, informationCutoff, limit });
+  if (memories.length) {
+    await withTransaction(async (client) => {
+      for (const memory of memories) await appendEvent(client, { memoryId: memory.id, runId, agentId, roleId, eventType: "accessed", payload: { informationCutoff, scopeType: memory.scopeType } });
+    });
+  }
+  return memories;
+}
+
+export async function listAuthorizedAgentMemoryCandidates({ runId, projectId, programId, agentId, roleId, informationCutoff, limit = 100 }) {
+  if (!runId || !projectId || !programId || !agentId || !roleId || !informationCutoff) throw new Error("Scoped Memory query context is incomplete");
   await expireDueAgentMemory();
   const result = await query(
     `SELECT DISTINCT memory.*, lifecycle.event_type AS lifecycle_event_type,
@@ -255,12 +266,24 @@ export async function listAuthorizedAgentMemory({ runId, projectId, programId, a
      LIMIT $7`,
     [runId, projectId, programId, agentId, roleId, informationCutoff, Math.min(100, Math.max(1, Number(limit))), [...TERMINAL_MEMORY_EVENTS]]
   );
-  if (result.rowCount) {
-    await withTransaction(async (client) => {
-      for (const row of result.rows) await appendEvent(client, { memoryId: row.id, runId, agentId, roleId, eventType: "accessed", payload: { informationCutoff, scopeType: row.scope_type } });
-    });
-  }
   return result.rows.map(mapMemory);
+}
+
+export async function recordAgentMemoryAccess({ memoryIds, runId, agentId, roleId, informationCutoff }) {
+  const uniqueIds = [...new Set(memoryIds || [])];
+  if (!uniqueIds.length) return;
+  await withTransaction(async (client) => {
+    for (const memoryId of uniqueIds) {
+      await appendEvent(client, {
+        memoryId,
+        runId,
+        agentId,
+        roleId,
+        eventType: "accessed",
+        payload: { informationCutoff, selectedByMemoryManifest: true }
+      });
+    }
+  });
 }
 
 export async function promoteAgentMemoryCandidate({ memoryId, targetScopeType, targetScopeId, projectId, programId, researcherConfirmed, verifiedBy, reason }) {

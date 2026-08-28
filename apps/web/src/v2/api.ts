@@ -8,6 +8,7 @@ import type {
   AgentDraftPromotionResponse,
   AgentLiteratureRetrievalPayload,
   AgentMemoryItem,
+  AgentMemoryManifest,
   AgentModelAdapterStatus,
   AgentPythonWorkerStatus,
   AgentReactionInputAuditPayload,
@@ -33,11 +34,13 @@ import type {
 
 export class ApiError extends Error {
   field?: string;
+  details?: Record<string, unknown>;
 
-  constructor(message: string, field?: string) {
+  constructor(message: string, field?: string, details?: Record<string, unknown>) {
     super(message);
     this.name = "ApiError";
     this.field = field;
+    this.details = details;
   }
 }
 
@@ -50,7 +53,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   const body = await response.json().catch(() => ({})) as T & ApiErrorBody;
   if (!response.ok) {
-    throw new ApiError(body.error || `Request failed with status ${response.status}`, body.field);
+    throw new ApiError(body.error || `Request failed with status ${response.status}`, body.field, body.details);
   }
   return body;
 }
@@ -171,6 +174,14 @@ export const api = {
   ),
   transitionAgentMemory: (memoryId: string, payload: { action: "expire" | "archive" | "revoke"; reason: string; idempotencyKey: string }) => request<AgentMemoryItem>(
     `/api/agent-memories/${encodeURIComponent(memoryId)}/lifecycle`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  createAgentMemoryManifest: (runId: string, payload: { agentId: string; roleId: string; purpose: string; softTokenBudget: number; hardTokenLimit: number; maxItems: number; idempotencyKey: string }) => request<AgentMemoryManifest>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/memory-manifests`,
+    { method: "POST", body: JSON.stringify(payload) }
+  ),
+  decideAgentMemoryManifest: (manifestId: string, payload: { action: "use-bounded" | "increase-budget" | "include-selected" | "cancel"; requestedMemoryIds: string[]; requestedSoftTokenBudget: number | null; reason: string; idempotencyKey: string }) => request<AgentMemoryManifest>(
+    `/api/memory-manifests/${encodeURIComponent(manifestId)}/decision`,
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
   ),
   createAgentEvidenceDraft: (runId: string) => request<AgentRunDetail>(

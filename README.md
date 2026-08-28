@@ -66,6 +66,14 @@ Configured expiration is recorded automatically, and terminal Memory is removed
 from future grants, retrieval and Context assembly. Promotion creates one active
 successor and marks the Candidate superseded; scientific records remain the
 authority.
+
+Before authorized Memory enters model Context, Auto R now creates a replayable
+Memory Manifest. A soft Memory budget estimates additional model API input
+tokens. Overflow is not silently truncated: the researcher can accept the
+bounded selection, increase the soft budget within the hard Context limit,
+include named Memory items, or cancel. No model call or API token consumption
+occurs before that decision. Absolute Context and safety reserves remain hard
+limits.
 See `docs/worker-protocol.md`.
 
 ## Appearance And Local Data

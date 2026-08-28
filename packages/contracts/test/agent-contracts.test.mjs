@@ -18,7 +18,9 @@ import {
   validateMemoryCandidateInput,
   validateMemoryAccessGrantInput,
   validateMemoryPromotionInput,
-  validateMemoryLifecycleInput
+  validateMemoryLifecycleInput,
+  validateMemoryManifestInput,
+  validateMemoryManifestDecisionInput
 } from "../src/agent-contracts.mjs";
 
 test("agent run contract pins a Brief version, instruction, idempotency, and bounded budget", () => {
@@ -134,6 +136,22 @@ test("scoped Memory contracts keep candidates bounded and promotions explicit", 
     researcherConfirmed: true
   }).action, "revoke");
   assert.throws(() => validateMemoryLifecycleInput({ action: "archive", reason: "No confirmation", idempotencyKey: "x" }), AgentContractValidationError);
+  assert.equal(validateMemoryManifestInput({
+    agentId: "retrieval-worker-001",
+    roleId: "retrieval-worker",
+    purpose: "Prepare source-grounded retrieval Context.",
+    softTokenBudget: 1200,
+    hardTokenLimit: 3000,
+    maxItems: 20,
+    idempotencyKey: "memory-manifest-001"
+  }).softTokenBudget, 1200);
+  assert.equal(validateMemoryManifestDecisionInput({
+    action: "use-bounded",
+    reason: "Proceed with the budgeted Memory selection.",
+    idempotencyKey: "memory-manifest-decision-001",
+    researcherConfirmed: true
+  }).action, "use-bounded");
+  assert.throws(() => validateMemoryManifestInput({ agentId: "a", roleId: "retrieval-worker", purpose: "x", softTokenBudget: 3000, hardTokenLimit: 1200, idempotencyKey: "x" }), AgentContractValidationError);
 });
 
 test("artifact contract permits structured drafts but no scalar content", () => {
