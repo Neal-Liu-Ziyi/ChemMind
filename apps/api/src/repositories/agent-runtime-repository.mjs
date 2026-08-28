@@ -520,6 +520,10 @@ function mapMemoryItem(row) {
     scopeId: row.scope_id,
     memoryType: row.memory_type,
     status: row.status,
+    effectiveStatus: row.lifecycle_event_type || (row.expires_at && new Date(row.expires_at) <= new Date() ? "expired" : row.status),
+    lifecycleEventType: row.lifecycle_event_type || null,
+    lifecycleReason: row.lifecycle_payload?.reason || null,
+    lifecycleAt: iso(row.lifecycle_created_at),
     content: row.content,
     sourceRefs: row.source_refs,
     confidence: Number(row.confidence),
@@ -953,7 +957,19 @@ export async function getAgentRun(runId) {
     query("SELECT * FROM agent_capability_skill_authorizations WHERE run_id = $1 ORDER BY sequence", [runId]),
     query("SELECT * FROM agent_capability_skill_loads WHERE run_id = $1 ORDER BY sequence", [runId]),
     query("SELECT * FROM agent_capability_skill_lifecycle_events WHERE run_id = $1 ORDER BY sequence", [runId]),
-    query("SELECT * FROM agent_memory_items WHERE created_in_run_id = $1 ORDER BY sequence", [runId]),
+    query(
+      `SELECT memory.*, lifecycle.event_type AS lifecycle_event_type,
+        lifecycle.payload AS lifecycle_payload, lifecycle.created_at AS lifecycle_created_at
+       FROM agent_memory_items memory
+       LEFT JOIN LATERAL (
+         SELECT event_type, payload, created_at FROM agent_memory_events event
+         WHERE event.memory_id = memory.id
+           AND event.event_type IN ('rejected', 'superseded', 'expired', 'archived', 'revoked')
+         ORDER BY sequence DESC LIMIT 1
+       ) lifecycle ON TRUE
+       WHERE memory.created_in_run_id = $1 ORDER BY memory.sequence`,
+      [runId]
+    ),
     query("SELECT event.* FROM agent_memory_events event JOIN agent_memory_items memory ON memory.id = event.memory_id WHERE memory.created_in_run_id = $1 ORDER BY event.sequence", [runId]),
     query("SELECT * FROM agent_worker_invocations WHERE run_id = $1 ORDER BY sequence", [runId])
   ]);

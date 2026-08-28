@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Archive,
   Ban,
   Bot,
   Check,
@@ -155,6 +156,10 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const [auditReactantSmiles, setAuditReactantSmiles] = useState("");
   const [auditProductSmiles, setAuditProductSmiles] = useState("");
   const [auditReason, setAuditReason] = useState("Check whether the proposed Reactant and Product inputs are structurally complete.");
+  const [memoryLifecycleId, setMemoryLifecycleId] = useState("");
+  const [memoryLifecycleAction, setMemoryLifecycleAction] = useState<"expire" | "archive" | "revoke">("archive");
+  const [memoryLifecycleReason, setMemoryLifecycleReason] = useState("");
+  const [memoryLifecycleConfirmed, setMemoryLifecycleConfirmed] = useState(false);
   const [recoverySummary, setRecoverySummary] = useState("");
   const [recoveryQuery, setRecoveryQuery] = useState("");
   const [recoverySourceCharacters, setRecoverySourceCharacters] = useState(250);
@@ -317,6 +322,22 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
         : "Reaction Input Audit completed in the isolated Python Worker. The Audit Draft is waiting for researcher review; no chemistry encoding or formal record write occurred.");
     },
     onError: (error) => setNotice(error instanceof ApiError ? error.message : "Reaction Input Audit could not be completed.")
+  });
+
+  const transitionMemory = useMutation({
+    mutationFn: () => api.transitionAgentMemory(memoryLifecycleId, {
+      action: memoryLifecycleAction,
+      reason: memoryLifecycleReason.trim(),
+      idempotencyKey: crypto.randomUUID()
+    }),
+    onSuccess: async () => {
+      setMemoryLifecycleId("");
+      setMemoryLifecycleReason("");
+      setMemoryLifecycleConfirmed(false);
+      await queryClient.invalidateQueries({ queryKey: ["agent-run", selectedRunId] });
+      setNotice(`Memory ${memoryLifecycleAction} event was appended. Historical content remains preserved for audit.`);
+    },
+    onError: (error) => setNotice(error instanceof ApiError ? error.message : "Memory lifecycle could not be changed.")
   });
 
   const recoverRun = useMutation({
@@ -619,7 +640,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
               {view === "team" && capabilityStep && detail.memoryItems.length > 0 && (
                 <section className="workspace-section">
                   <div className="section-heading compact-heading"><div><div className="section-kicker"><Clock3 size={15} /> Scoped state</div><h2>Memory Ledger</h2></div><span className="count-label">{detail.memoryItems.length}</span></div>
-                  <div className="compact-ledger">{detail.memoryItems.slice().reverse().map((memory) => <div key={memory.id}><span>{memory.scopeType}</span><strong>{memory.memoryType} · {statusLabel(memory.status)}</strong><small>{memory.trustLevel} · {memory.sourceRefs.length} source refs · {memory.expiresAt ? `expires ${formatTime(memory.expiresAt)}` : "lifecycle-bound"}</small></div>)}{detail.memoryEvents.slice().reverse().slice(0, 8).map((event) => <div key={event.id}><span>{event.eventType}</span><strong>{event.memoryId}</strong><small>{event.roleId || event.agentId || "harness"} · {formatTime(event.createdAt)}</small></div>)}</div>
+                  <div className="compact-ledger">{detail.memoryItems.slice().reverse().map((memory) => <div key={memory.id}><span>{memory.scopeType}</span><strong>{memory.memoryType} · {statusLabel(memory.effectiveStatus)}</strong><small>{memory.lifecycleReason || `${memory.trustLevel} · ${memory.sourceRefs.length} source refs · ${memory.expiresAt ? `expires ${formatTime(memory.expiresAt)}` : "lifecycle-bound"}`}</small>{!["expired", "archived", "revoked", "rejected", "superseded"].includes(memory.effectiveStatus) && <span className="record-actions"><button className="record-action" type="button" title="Archive Memory" aria-label={`Archive Memory ${memory.id}`} onClick={() => { setMemoryLifecycleId(memory.id); setMemoryLifecycleAction("archive"); setMemoryLifecycleReason(""); setMemoryLifecycleConfirmed(false); }}><Archive size={14} /></button><button className="record-action" type="button" title="Expire Memory" aria-label={`Expire Memory ${memory.id}`} onClick={() => { setMemoryLifecycleId(memory.id); setMemoryLifecycleAction("expire"); setMemoryLifecycleReason(""); setMemoryLifecycleConfirmed(false); }}><Clock3 size={14} /></button><button className="record-action danger-action" type="button" title="Revoke Memory" aria-label={`Revoke Memory ${memory.id}`} onClick={() => { setMemoryLifecycleId(memory.id); setMemoryLifecycleAction("revoke"); setMemoryLifecycleReason(""); setMemoryLifecycleConfirmed(false); }}><Ban size={14} /></button></span>}</div>)}{detail.memoryEvents.slice().reverse().slice(0, 8).map((event) => <div key={event.id}><span>{event.eventType}</span><strong>{event.memoryId}</strong><small>{event.roleId || event.agentId || "harness"} · {formatTime(event.createdAt)}</small></div>)}</div>
                 </section>
               )}
 
@@ -654,6 +675,16 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
           )}
         </div>
       </div>
+
+      {memoryLifecycleId && (
+        <div className="dialog-backdrop" role="presentation">
+          <section className="confirmation-dialog" role="dialog" aria-modal="true" aria-labelledby="memory-lifecycle-title">
+            <div className="dialog-heading"><div><span className="section-kicker">Scoped Memory lifecycle</span><h2 id="memory-lifecycle-title">{statusLabel(memoryLifecycleAction)} Memory</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setMemoryLifecycleId("")} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
+            <div className="dialog-content"><p>This appends a terminal lifecycle event and immediately removes the Memory from future retrieval and Context assembly. Historical content and provenance remain available for audit.</p><label className="field-group"><span>Reason</span><textarea rows={3} value={memoryLifecycleReason} onChange={(event) => setMemoryLifecycleReason(event.target.value)} required /></label><label className="researcher-confirmation"><input type="checkbox" checked={memoryLifecycleConfirmed} onChange={(event) => setMemoryLifecycleConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{memoryLifecycleConfirmed && <Check size={14} />}</span><span>I confirm this terminal Memory lifecycle action as the researcher.</span></label></div>
+            <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setMemoryLifecycleId("")}>Keep Memory</button><button className={`button ${memoryLifecycleAction === "revoke" ? "button-danger" : "button-primary"}`} type="button" disabled={!memoryLifecycleConfirmed || !memoryLifecycleReason.trim() || transitionMemory.isPending} onClick={() => transitionMemory.mutate()}>{memoryLifecycleAction === "archive" ? <Archive size={16} /> : memoryLifecycleAction === "expire" ? <Clock3 size={16} /> : <Ban size={16} />} {statusLabel(memoryLifecycleAction)} Memory</button></div>
+          </section>
+        </div>
+      )}
 
       {cancelOpen && detail && (
         <div className="dialog-backdrop" role="presentation">

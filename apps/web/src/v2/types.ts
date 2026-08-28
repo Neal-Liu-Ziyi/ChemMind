@@ -718,6 +718,10 @@ export interface AgentMemoryItem {
   scopeId: string;
   memoryType: "working" | "episodic" | "semantic" | "procedural" | "preference";
   status: "candidate" | "verified" | "active" | "superseded" | "rejected" | "expired" | "archived";
+  effectiveStatus: "candidate" | "verified" | "active" | "superseded" | "rejected" | "expired" | "archived" | "revoked";
+  lifecycleEventType: string | null;
+  lifecycleReason: string | null;
+  lifecycleAt: string | null;
   content: Record<string, unknown>;
   sourceRefs: string[];
   confidence: number;

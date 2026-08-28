@@ -1594,6 +1594,120 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const authorizedMemoryRoute = await callApiRoute(handleApiRequest, "GET", `/api/agent-runs/${agentRunId}/memory?agentId=retrieval-worker-discovery-integration&roleId=retrieval-worker`);
   assert.equal(authorizedMemoryRoute.statusCode, 200);
   assert.deepEqual(new Set(authorizedMemoryRoute.body.memoryItems.map((memory) => memory.id)), new Set([privateMemory.id, sharedMemory.id]));
+  const revokedMemoryRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/agent-memories/${sharedMemory.id}/lifecycle`,
+    {
+      action: "revoke",
+      reason: "Integration test withdraws this Memory from future Context.",
+      idempotencyKey: "integration-memory-revoke-001",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(revokedMemoryRoute.statusCode, 200);
+  assert.equal(revokedMemoryRoute.body.status, "verified");
+  assert.equal(revokedMemoryRoute.body.effectiveStatus, "revoked");
+  const revokedMemoryReplayRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/agent-memories/${sharedMemory.id}/lifecycle`,
+    {
+      action: "revoke",
+      reason: "Idempotent replay.",
+      idempotencyKey: "integration-memory-revoke-001",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(revokedMemoryReplayRoute.statusCode, 200);
+  assert.equal(revokedMemoryReplayRoute.body.effectiveStatus, "revoked");
+  const terminalMemoryRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/agent-memories/${sharedMemory.id}/lifecycle`,
+    {
+      action: "archive",
+      reason: "A terminal Memory cannot change lifecycle again.",
+      idempotencyKey: "integration-memory-archive-after-revoke",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(terminalMemoryRoute.statusCode, 409);
+  await assert.rejects(agentMemoryRepository.grantAgentMemoryAccess({
+    memoryId: sharedMemory.id,
+    runId: agentRunId,
+    projectId: created.project.id,
+    programId: created.project.programId,
+    granteeAgentId: "chemistry-extractor-after-revoke",
+    granteeRoleId: "chemistry-extractor",
+    reason: "This grant must be blocked."
+  }), (error) => error.code === "MEMORY_LIFECYCLE_TERMINAL");
+  const authorizedAfterRevoke = await agentMemoryRepository.listAuthorizedAgentMemory({
+    runId: agentRunId,
+    projectId: created.project.id,
+    programId: created.project.programId,
+    agentId: "retrieval-worker-discovery-integration",
+    roleId: "retrieval-worker",
+    informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff
+  });
+  assert.deepEqual(authorizedAfterRevoke.map((memory) => memory.id), [privateMemory.id]);
+  const expiredMemory = await agentMemoryRepository.createAgentMemoryItem({
+    scopeType: "project",
+    scopeId: created.project.id,
+    memoryType: "episodic",
+    status: "active",
+    content: { note: "This Memory is already beyond its configured retention time." },
+    sourceRefs: [],
+    confidence: 0.5,
+    importance: 0.2,
+    trustLevel: "verified",
+    informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff,
+    createdByAgentId: "harness",
+    createdInRunId: agentRunId,
+    projectId: created.project.id,
+    programId: created.project.programId,
+    expiresAt: "2026-08-28T00:00:00.000Z"
+  });
+  assert.equal(expiredMemory.effectiveStatus, "expired");
+  assert.equal((await agentMemoryRepository.listAgentMemoryEvents(expiredMemory.id)).filter((event) => event.eventType === "expired").length, 1);
+  const memoryCandidate = await agentMemoryRepository.createAgentMemoryItem({
+    scopeType: "run-shared",
+    scopeId: agentRunId,
+    memoryType: "episodic",
+    status: "candidate",
+    content: { lesson: "Preserve exact Source Span page identity." },
+    sourceRefs: ["LIT-INTEGRATION:p1"],
+    confidence: 0.8,
+    importance: 0.7,
+    trustLevel: "agent-derived",
+    informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff,
+    createdByAgentId: "retrieval-worker-discovery-integration",
+    createdInRunId: agentRunId,
+    projectId: created.project.id,
+    programId: created.project.programId
+  });
+  const promotedMemory = await agentMemoryRepository.promoteAgentMemoryCandidate({
+    memoryId: memoryCandidate.id,
+    targetScopeType: "project",
+    targetScopeId: created.project.id,
+    projectId: created.project.id,
+    programId: created.project.programId,
+    researcherConfirmed: true,
+    verifiedBy: "researcher",
+    reason: "Promote one verified reusable retrieval lesson."
+  });
+  assert.equal(promotedMemory.effectiveStatus, "active");
+  assert.equal((await agentMemoryRepository.getAgentMemoryItem(memoryCandidate.id)).effectiveStatus, "superseded");
+  await assert.rejects(agentMemoryRepository.promoteAgentMemoryCandidate({
+    memoryId: memoryCandidate.id,
+    targetScopeType: "project",
+    targetScopeId: created.project.id,
+    projectId: created.project.id,
+    programId: created.project.programId,
+    researcherConfirmed: true,
+    verifiedBy: "researcher",
+    reason: "Duplicate promotion must fail."
+  }), /Only an active candidate/);
   await assert.rejects(
     agentMemoryRepository.createAgentMemoryItem({
       scopeType: "agent-private",
@@ -3248,6 +3362,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       capabilityLifecycleTypes: capabilityDiscovery.lifecycleEvents.map((event) => event.eventType),
       workerInvocationCount: workerInvocations.length,
       workerInvocationStatus: workerInvocations[0]?.status,
+      memoryEffectiveStatuses: agentRun.memoryItems.map((memory) => memory.effectiveStatus),
+      memoryLifecycleEventTypes: agentRun.memoryEvents.map((event) => event.eventType),
       auditTypes: state.events.map((event) => event.type),
       deletionBlockedByInheritance
     }));
@@ -3300,6 +3416,11 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.agentTokenStatus, "revoked");
   assert.equal(persisted.workerInvocationCount, 2);
   assert.equal(persisted.workerInvocationStatus, "limited");
+  assert.ok(persisted.memoryEffectiveStatuses.includes("revoked"));
+  assert.ok(persisted.memoryEffectiveStatuses.includes("expired"));
+  assert.ok(persisted.memoryEffectiveStatuses.includes("superseded"));
+  assert.ok(persisted.memoryLifecycleEventTypes.includes("revoked"));
+  assert.ok(persisted.memoryLifecycleEventTypes.includes("expired"));
   assert.ok(persisted.agentSecurityEventCount >= 3);
   assert.equal(persisted.retrievalEvaluationCaseCount, 1);
   assert.equal(persisted.retrievalEvaluationRunCount, 1);

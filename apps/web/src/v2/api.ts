@@ -7,6 +7,7 @@ import type {
   AgentDraftPromotionPayload,
   AgentDraftPromotionResponse,
   AgentLiteratureRetrievalPayload,
+  AgentMemoryItem,
   AgentModelAdapterStatus,
   AgentPythonWorkerStatus,
   AgentReactionInputAuditPayload,
@@ -167,6 +168,10 @@ export const api = {
   recoverAgentRun: (runId: string, payload: AgentRecoveryPayload) => request<AgentRunDetail>(
     `/api/agent-runs/${encodeURIComponent(runId)}/recovery`,
     { method: "POST", body: JSON.stringify(payload) }
+  ),
+  transitionAgentMemory: (memoryId: string, payload: { action: "expire" | "archive" | "revoke"; reason: string; idempotencyKey: string }) => request<AgentMemoryItem>(
+    `/api/agent-memories/${encodeURIComponent(memoryId)}/lifecycle`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
   ),
   createAgentEvidenceDraft: (runId: string) => request<AgentRunDetail>(
     `/api/agent-runs/${encodeURIComponent(runId)}/evidence-draft`,

@@ -76,6 +76,7 @@ import {
   planProjectAgentRun,
   promoteAgentResearchDrafts,
   promoteAgentMemory,
+  transitionAgentMemory,
   retrieveAgentRunLiterature
 } from "../services/agent-runtime-service.mjs";
 import {
@@ -377,6 +378,14 @@ export async function handleApiRequest(req, res, url) {
         res,
         201,
         await promoteAgentMemory(decodeURIComponent(agentMemoryPromotionMatch[1]), await readBody(req))
+      );
+    }
+    const agentMemoryLifecycleMatch = pathname.match(/^\/api\/agent-memories\/([^/]+)\/lifecycle$/);
+    if (req.method === "POST" && agentMemoryLifecycleMatch) {
+      return json(
+        res,
+        200,
+        await transitionAgentMemory(decodeURIComponent(agentMemoryLifecycleMatch[1]), await readBody(req))
       );
     }
 
@@ -1209,7 +1218,8 @@ export async function handleApiRequest(req, res, url) {
           "PYTHON_WORKER_NOT_READY",
           "PYTHON_WORKER_DISABLED",
           "PYTHON_WORKER_ISOLATION_UNVERIFIED",
-          "WORKER_INVOCATION_DUPLICATE"
+          "WORKER_INVOCATION_DUPLICATE",
+          "MEMORY_LIFECYCLE_TERMINAL"
         ].includes(error.code)
         ? 409
       : error.code === "LITERATURE_SOURCE_MISSING"

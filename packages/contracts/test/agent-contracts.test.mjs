@@ -17,7 +17,8 @@ import {
   validateTaskEnvelope,
   validateMemoryCandidateInput,
   validateMemoryAccessGrantInput,
-  validateMemoryPromotionInput
+  validateMemoryPromotionInput,
+  validateMemoryLifecycleInput
 } from "../src/agent-contracts.mjs";
 
 test("agent run contract pins a Brief version, instruction, idempotency, and bounded budget", () => {
@@ -126,6 +127,13 @@ test("scoped Memory contracts keep candidates bounded and promotions explicit", 
     researcherConfirmed: true
   }).researcherConfirmed, true);
   assert.throws(() => validateMemoryPromotionInput({ targetScopeType: "project", targetScopeId: "PRJ-001", reason: "missing" }), AgentContractValidationError);
+  assert.equal(validateMemoryLifecycleInput({
+    action: "revoke",
+    reason: "Source permission was withdrawn.",
+    idempotencyKey: "memory-revoke-001",
+    researcherConfirmed: true
+  }).action, "revoke");
+  assert.throws(() => validateMemoryLifecycleInput({ action: "archive", reason: "No confirmation", idempotencyKey: "x" }), AgentContractValidationError);
 });
 
 test("artifact contract permits structured drafts but no scalar content", () => {

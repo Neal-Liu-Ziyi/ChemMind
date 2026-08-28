@@ -7,6 +7,7 @@ import {
   validateMemoryAccessGrantInput,
   validateMemoryCandidateInput,
   validateMemoryPromotionInput,
+  validateMemoryLifecycleInput,
   validateResearchDraftPromotionInput,
   validateRunCancellationInput
 } from "@auto-r/contracts/agent";
@@ -21,9 +22,11 @@ import { getModelProviderStatus } from "./model-provider-config.mjs";
 import { promoteApprovedResearchDrafts } from "../repositories/research-state-repository.mjs";
 import {
   createAgentMemoryItem,
+  expireDueAgentMemory,
   grantAgentMemoryAccess,
   listAuthorizedAgentMemory,
-  promoteAgentMemoryCandidate
+  promoteAgentMemoryCandidate,
+  transitionAgentMemoryLifecycle
 } from "../repositories/agent-memory-repository.mjs";
 import { executeProjectAgentRun, retrieveLiteratureForAgentRun } from "./agent-execution-service.mjs";
 import { auditAgentRunReactionInput } from "./reaction-input-audit-service.mjs";
@@ -39,6 +42,7 @@ export async function getProjectAgentRuns(projectId) {
 }
 
 export async function getAgentRunDetail(runId) {
+  await expireDueAgentMemory();
   return getAgentRun(runId);
 }
 
@@ -93,6 +97,14 @@ export async function promoteAgentMemory(memoryId, payload) {
   if (input.targetScopeType === "project" && input.projectId !== input.targetScopeId) throw new AgentContractValidationError("Project Memory promotion target must match projectId", "targetScopeId");
   if (input.targetScopeType === "program" && input.programId !== input.targetScopeId) throw new AgentContractValidationError("Program Memory promotion target must match programId", "targetScopeId");
   return promoteAgentMemoryCandidate({ memoryId, ...input });
+}
+
+export async function transitionAgentMemory(memoryId, payload) {
+  return transitionAgentMemoryLifecycle({
+    memoryId,
+    ...validateMemoryLifecycleInput(payload),
+    actorId: "researcher"
+  });
 }
 
 export async function createProjectAgentRun(projectId, payload) {

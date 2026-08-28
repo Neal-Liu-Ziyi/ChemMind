@@ -714,6 +714,8 @@ active -> expired
 
 **当前实现切片：** PostgreSQL 已建立 `agent_memory_items`、`agent_memory_events`、`agent_memory_access_grants` 和 `agent_memory_links`。Memory item 按 `scope_type/scope_id` 保存 working、episodic、semantic、procedural 或 preference 内容；创建时执行 secret-like 检查并保留 source refs、trust、confidence、importance、information cutoff、Run/Agent/Project/Program 归属和过期时间。Project/Program Memory 只有显式 Grant 且匹配当前 Run、Project、Program、Agent、Role 和 cutoff 才能召回；agent-private 只允许 owner Agent，run-shared 只允许同一 Run。查询自动排除 candidate、过期和 cutoff 之后的内容，并追加 `accessed` Event。Candidate 晋升必须带 researcher confirmation，产生新的 active Memory version 和 supersession/verification provenance；旧 item 和全部事件保留。当前 Retrieval Worker 已将授权 Memory 作为 Context Compiler 的 `memory` layer；Run Memory audit、Candidate、Grant 和 researcher-confirmed Promotion API 已接入，尚未开放 embedding 检索或所有 Worker 的自动接入。
 
+**当前生命周期实现：** Memory item 继续完全不可变；`expire`、`archive` 和 `revoke` 通过带幂等键的 terminal Event 表达。`expiresAt` 到期时 Harness 先追加一次自动 `expired` Event。`effectiveStatus` 由 item 初始状态与最新 terminal Event 重建，终止后立即阻止 Grant、重复 Promotion、authorized retrieval 和 Context 装载。研究人员重复提交相同 idempotency key 返回同一结果，不同 terminal action 被拒绝。Candidate 成功晋升时产生唯一 active successor，并追加 `verified` 和 `superseded` provenance；历史内容不删除。Run/API/React audit 与跨重启重建已验证。下一步是把每次选择/排除及关系展开固化为 Memory Manifest。
+
 ### 7.9 Memory 检索和 Prompt 组装
 
 Agent 启动时构建 Memory Manifest：

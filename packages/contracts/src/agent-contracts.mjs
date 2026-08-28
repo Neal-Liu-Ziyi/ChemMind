@@ -452,6 +452,18 @@ export function validateMemoryPromotionInput(input = {}) {
   };
 }
 
+export function validateMemoryLifecycleInput(input = {}) {
+  if (input.researcherConfirmed !== true) {
+    throw new AgentContractValidationError("researcherConfirmed is required for Memory lifecycle changes", "researcherConfirmed");
+  }
+  return {
+    action: choice(input.action, "action", ["expire", "archive", "revoke"]),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateResearchDraftPromotionInput(input = {}) {
   if (input.researcherConfirmed !== true) {
     throw new AgentContractValidationError(

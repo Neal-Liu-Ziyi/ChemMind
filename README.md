@@ -59,6 +59,13 @@ It checks whether researcher-supplied Reactant/Product inputs contain the
 required structural fields, then returns a Review Draft. It does not run Python
 RDKit, validate chemical meaning, or write a Reaction record. The Python Worker
 feature flag remains off by default.
+
+Scoped Memory uses immutable items plus append-only lifecycle Events. Researcher
+actions can expire, archive or revoke a Memory without deleting its history.
+Configured expiration is recorded automatically, and terminal Memory is removed
+from future grants, retrieval and Context assembly. Promotion creates one active
+successor and marks the Candidate superseded; scientific records remain the
+authority.
 See `docs/worker-protocol.md`.
 
 ## Appearance And Local Data

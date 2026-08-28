@@ -7,6 +7,7 @@ const iso = (value) => value == null ? null : new Date(value).toISOString();
 const MEMORY_STATUSES = new Set(["candidate", "verified", "active", "superseded", "rejected", "expired", "archived"]);
 const MEMORY_TYPES = new Set(["working", "episodic", "semantic", "procedural", "preference"]);
 const SCOPES = new Set(["agent-private", "run-shared", "project", "program", "user-preference", "system-procedural"]);
+const TERMINAL_MEMORY_EVENTS = new Set(["rejected", "superseded", "expired", "archived", "revoked"]);
 
 function mapMemory(row) {
   return {
@@ -16,6 +17,10 @@ function mapMemory(row) {
     scopeId: row.scope_id,
     memoryType: row.memory_type,
     status: row.status,
+    effectiveStatus: row.lifecycle_event_type || (row.expires_at && new Date(row.expires_at) <= new Date() ? "expired" : row.status),
+    lifecycleEventType: row.lifecycle_event_type || null,
+    lifecycleReason: row.lifecycle_payload?.reason || null,
+    lifecycleAt: iso(row.lifecycle_created_at),
     content: row.content,
     sourceRefs: row.source_refs,
     confidence: Number(row.confidence),
@@ -53,12 +58,53 @@ function assertMemoryInput(input) {
   if (input.scopeType === "program" && !input.programId) throw new Error("Program Memory requires programId");
 }
 
-async function appendEvent(client, { memoryId, runId = null, agentId = null, roleId = null, eventType, payload }) {
+async function appendEvent(client, { memoryId, runId = null, agentId = null, roleId = null, eventType, payload, idempotencyKey = null }) {
   await client.query(
-    `INSERT INTO agent_memory_events (id, memory_id, run_id, agent_id, role_id, event_type, payload)
-     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
-    [makeId("MEME"), memoryId, runId, agentId, roleId, eventType, JSON.stringify(payload || {})]
+    `INSERT INTO agent_memory_events (id, memory_id, run_id, agent_id, role_id, event_type, payload, idempotency_key)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)`,
+    [makeId("MEME"), memoryId, runId, agentId, roleId, eventType, JSON.stringify(payload || {}), idempotencyKey]
   );
+}
+
+async function latestTerminalEvent(client, memoryId) {
+  const result = await client.query(
+    `SELECT * FROM agent_memory_events
+     WHERE memory_id = $1 AND event_type = ANY($2::text[])
+     ORDER BY sequence DESC LIMIT 1`,
+    [memoryId, [...TERMINAL_MEMORY_EVENTS]]
+  );
+  return result.rows[0] || null;
+}
+
+export async function expireDueAgentMemory(now = new Date()) {
+  let expiredCount = 0;
+  await withTransaction(async (client) => {
+    const due = await client.query(
+      `SELECT memory.* FROM agent_memory_items memory
+       WHERE memory.expires_at IS NOT NULL AND memory.expires_at <= $1
+         AND memory.status IN ('candidate', 'verified', 'active')
+         AND NOT EXISTS (
+           SELECT 1 FROM agent_memory_events event
+           WHERE event.memory_id = memory.id
+             AND event.event_type = ANY($2::text[])
+         )
+       ORDER BY memory.expires_at, memory.id
+       FOR UPDATE`,
+      [now, [...TERMINAL_MEMORY_EVENTS]]
+    );
+    for (const memory of due.rows) {
+      await appendEvent(client, {
+        memoryId: memory.id,
+        runId: memory.created_in_run_id,
+        agentId: "harness",
+        eventType: "expired",
+        idempotencyKey: `auto-expire:${memory.id}:${new Date(memory.expires_at).toISOString()}`,
+        payload: { reason: "Configured Memory expiration time elapsed", expiresAt: iso(memory.expires_at), automatic: true }
+      });
+      expiredCount += 1;
+    }
+  });
+  return { expiredCount };
 }
 
 export async function createAgentMemoryItem(input) {
@@ -114,7 +160,19 @@ export async function createAgentMemoryItem(input) {
 }
 
 export async function getAgentMemoryItem(memoryId) {
-  const result = await query("SELECT * FROM agent_memory_items WHERE id = $1", [memoryId]);
+  await expireDueAgentMemory();
+  const result = await query(
+    `SELECT memory.*, lifecycle.event_type AS lifecycle_event_type,
+      lifecycle.payload AS lifecycle_payload, lifecycle.created_at AS lifecycle_created_at
+     FROM agent_memory_items memory
+     LEFT JOIN LATERAL (
+       SELECT event_type, payload, created_at FROM agent_memory_events event
+       WHERE event.memory_id = memory.id AND event.event_type = ANY($2::text[])
+       ORDER BY sequence DESC LIMIT 1
+     ) lifecycle ON TRUE
+     WHERE memory.id = $1`,
+    [memoryId, [...TERMINAL_MEMORY_EVENTS]]
+  );
   if (!result.rowCount) throw new Error("Memory item not found");
   return mapMemory(result.rows[0]);
 }
@@ -127,6 +185,12 @@ export async function grantAgentMemoryAccess({ memoryId, runId, projectId, progr
     const memoryResult = await client.query("SELECT * FROM agent_memory_items WHERE id = $1 FOR SHARE", [memoryId]);
     if (!memoryResult.rowCount) throw new Error("Memory item not found");
     const memory = memoryResult.rows[0];
+    const terminal = await latestTerminalEvent(client, memoryId);
+    if (terminal || TERMINAL_MEMORY_EVENTS.has(memory.status) || (memory.expires_at && new Date(memory.expires_at) <= new Date())) {
+      const error = new Error("Terminal or expired Memory cannot receive a new access grant");
+      error.code = "MEMORY_LIFECYCLE_TERMINAL";
+      throw error;
+    }
     if (memory.project_id && memory.project_id !== projectId) throw new Error("Memory Project scope does not match grant Project");
     if (memory.program_id && memory.program_id !== programId) throw new Error("Memory Program scope does not match grant Program");
     grantId = makeId("MEG");
@@ -158,8 +222,10 @@ export async function grantAgentMemoryAccess({ memoryId, runId, projectId, progr
 
 export async function listAuthorizedAgentMemory({ runId, projectId, programId, agentId, roleId, informationCutoff, limit = 20 }) {
   if (!runId || !projectId || !programId || !agentId || !roleId || !informationCutoff) throw new Error("Scoped Memory query context is incomplete");
+  await expireDueAgentMemory();
   const result = await query(
-    `SELECT DISTINCT memory.*
+    `SELECT DISTINCT memory.*, lifecycle.event_type AS lifecycle_event_type,
+      lifecycle.payload AS lifecycle_payload, lifecycle.created_at AS lifecycle_created_at
      FROM agent_memory_items memory
      LEFT JOIN agent_memory_access_grants access_grant
        ON access_grant.memory_id = memory.id
@@ -169,7 +235,13 @@ export async function listAuthorizedAgentMemory({ runId, projectId, programId, a
       AND access_grant.grantee_agent_id = $4
       AND access_grant.grantee_role_id = $5
       AND (access_grant.expires_at IS NULL OR access_grant.expires_at > NOW())
+     LEFT JOIN LATERAL (
+       SELECT event_type, payload, created_at FROM agent_memory_events event
+       WHERE event.memory_id = memory.id AND event.event_type = ANY($8::text[])
+       ORDER BY sequence DESC LIMIT 1
+     ) lifecycle ON TRUE
      WHERE memory.status IN ('verified', 'active')
+       AND lifecycle.event_type IS NULL
        AND (memory.expires_at IS NULL OR memory.expires_at > NOW())
        AND (memory.information_cutoff IS NULL OR memory.information_cutoff <= $6)
        AND (
@@ -181,7 +253,7 @@ export async function listAuthorizedAgentMemory({ runId, projectId, programId, a
        )
      ORDER BY memory.importance DESC, memory.created_at DESC, memory.id
      LIMIT $7`,
-    [runId, projectId, programId, agentId, roleId, informationCutoff, Math.min(100, Math.max(1, Number(limit)))]
+    [runId, projectId, programId, agentId, roleId, informationCutoff, Math.min(100, Math.max(1, Number(limit))), [...TERMINAL_MEMORY_EVENTS]]
   );
   if (result.rowCount) {
     await withTransaction(async (client) => {
@@ -194,7 +266,7 @@ export async function listAuthorizedAgentMemory({ runId, projectId, programId, a
 export async function promoteAgentMemoryCandidate({ memoryId, targetScopeType, targetScopeId, projectId, programId, researcherConfirmed, verifiedBy, reason }) {
   if (researcherConfirmed !== true) throw new Error("Researcher confirmation is required for Memory promotion");
   const candidate = await getAgentMemoryItem(memoryId);
-  if (candidate.status !== "candidate") throw new Error("Only a candidate Memory can be promoted");
+  if (candidate.status !== "candidate" || candidate.effectiveStatus !== "candidate") throw new Error("Only an active candidate Memory can be promoted");
   const promoted = await createAgentMemoryItem({
     scopeType: targetScopeType || candidate.scopeType,
     scopeId: targetScopeId || candidate.scopeId,
@@ -214,10 +286,44 @@ export async function promoteAgentMemoryCandidate({ memoryId, targetScopeType, t
     supersedesMemoryId: candidate.id
   });
   await withTransaction(async (client) => {
-    await appendEvent(client, { memoryId: candidate.id, runId: candidate.createdInRunId, agentId: verifiedBy, eventType: "verified", payload: { promotedMemoryId: promoted.id, reason } });
+    await appendEvent(client, { memoryId: candidate.id, runId: candidate.createdInRunId, agentId: verifiedBy, eventType: "verified", idempotencyKey: `promotion-verified:${promoted.id}`, payload: { promotedMemoryId: promoted.id, reason } });
+    await appendEvent(client, { memoryId: candidate.id, runId: candidate.createdInRunId, agentId: verifiedBy, eventType: "superseded", idempotencyKey: `promotion-superseded:${promoted.id}`, payload: { promotedMemoryId: promoted.id, reason } });
     await appendEvent(client, { memoryId: promoted.id, runId: candidate.createdInRunId, agentId: verifiedBy, eventType: "verified", payload: { sourceCandidateId: candidate.id, reason } });
   });
   return promoted;
+}
+
+export async function transitionAgentMemoryLifecycle({ memoryId, action, reason, researcherConfirmed, idempotencyKey, actorId = "researcher" }) {
+  if (researcherConfirmed !== true) throw new Error("Researcher confirmation is required for Memory lifecycle changes");
+  const eventType = { expire: "expired", archive: "archived", revoke: "revoked" }[action];
+  if (!eventType) throw new Error("Unsupported Memory lifecycle action");
+  await withTransaction(async (client) => {
+    const memoryResult = await client.query("SELECT * FROM agent_memory_items WHERE id = $1 FOR UPDATE", [memoryId]);
+    if (!memoryResult.rowCount) throw new Error("Memory item not found");
+    const existingKey = await client.query(
+      "SELECT id, event_type FROM agent_memory_events WHERE memory_id = $1 AND idempotency_key = $2",
+      [memoryId, idempotencyKey]
+    );
+    if (existingKey.rowCount) {
+      if (existingKey.rows[0].event_type !== eventType) throw new Error("Memory lifecycle idempotency key was used for another action");
+      return;
+    }
+    const terminal = await latestTerminalEvent(client, memoryId);
+    if (terminal || TERMINAL_MEMORY_EVENTS.has(memoryResult.rows[0].status)) {
+      const error = new Error(`Memory lifecycle is already terminal: ${terminal?.event_type || memoryResult.rows[0].status}`);
+      error.code = "MEMORY_LIFECYCLE_TERMINAL";
+      throw error;
+    }
+    await appendEvent(client, {
+      memoryId,
+      runId: memoryResult.rows[0].created_in_run_id,
+      agentId: actorId,
+      eventType,
+      idempotencyKey,
+      payload: { action, reason, researcherConfirmed: true, previousStatus: memoryResult.rows[0].status }
+    });
+  });
+  return getAgentMemoryItem(memoryId);
 }
 
 export async function listAgentMemoryEvents(memoryId) {
