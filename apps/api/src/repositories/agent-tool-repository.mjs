@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import {
   authorizeCapabilitySelection,
+  capabilityRequestFingerprint,
   getRolePermissionPolicy,
   routeCapabilityRequest
 } from "@auto-r/agent";
@@ -213,6 +214,8 @@ function mapCapabilityRequest(row) {
     estimatedContextTokens: Number(row.estimated_context_tokens),
     reasonCodes: row.reason_codes,
     requestHash: row.request_hash,
+    requestFingerprint: row.request_fingerprint,
+    discoveryRound: Number(row.discovery_round),
     createdBy: row.created_by,
     createdAt: iso(row.created_at)
   };
@@ -387,17 +390,31 @@ export async function discoverCapabilitiesForRun(runId, input) {
     if (!runResult.rowCount) throw new Error("Agent Run not found");
     const run = runResult.rows[0];
     const requestHash = stableHash(input);
+    const requestFingerprint = capabilityRequestFingerprint(input);
     const existing = await client.query(
       "SELECT * FROM agent_capability_requests WHERE run_id = $1 AND idempotency_key = $2",
       [runId, input.idempotencyKey]
     );
-    if (existing.rowCount) {
+  if (existing.rowCount) {
       if (existing.rows[0].request_hash !== requestHash) {
         throw new Error("Capability Request idempotency key was already used with different input");
       }
       requestId = existing.rows[0].id;
       return;
     }
+    const priorRoundResult = await client.query(
+      `SELECT COUNT(*)::integer AS count
+       FROM agent_capability_requests
+       WHERE run_id = $1 AND step_id = $2 AND request_fingerprint = $3`,
+      [runId, input.stepId, requestFingerprint]
+    );
+    const priorRoundCount = Number(priorRoundResult.rows[0]?.count || 0);
+    if (priorRoundCount >= 3) {
+      const error = new Error("Capability Discovery loop budget is exhausted for this request fingerprint");
+      error.code = "CAPABILITY_DISCOVERY_LOOP_DETECTED";
+      throw error;
+    }
+    const discoveryRound = priorRoundCount + 1;
     if (["completed", "failed", "cancelled", "unsafe-invalid"].includes(run.status)) {
       throw new Error("Terminal Agent Run cannot request new capabilities");
     }
@@ -451,6 +468,19 @@ export async function discoverCapabilitiesForRun(runId, input) {
       rolePolicy: getRolePermissionPolicy(input.roleId),
       researchMode: run.research_mode
     });
+    const limitedRoute = priorRoundCount >= 2
+      ? {
+          ...routed,
+          status: "rejected",
+          selected: [],
+          reasonCodes: ["CAPABILITY_DISCOVERY_LOOP_DETECTED"],
+          decisions: routed.decisions.map((decision) => ({
+            ...decision,
+            rank: null,
+            reasonCodes: ["CAPABILITY_DISCOVERY_LOOP_DETECTED"]
+          }))
+        }
+      : routed;
     requestId = makeId("CPR");
     await client.query(
       `INSERT INTO agent_capability_requests (
@@ -459,20 +489,20 @@ export async function discoverCapabilitiesForRun(runId, input) {
         required_inputs, expected_output, required_scopes, side_effect_level,
         privacy_scope, latency_class, reason, max_candidates, schema_token_budget,
         status, selected_candidate_ids, estimated_context_tokens, reason_codes,
-        idempotency_key, request_hash
+        idempotency_key, request_hash, request_fingerprint, discovery_round
       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
         $14::jsonb, $15, $16::jsonb, $17, $18, $19, $20, $21, $22,
-        $23, $24::jsonb, $25, $26::jsonb, $27, $28)`,
+        $23, $24::jsonb, $25, $26::jsonb, $27, $28, $29, $30)`,
       [
         requestId, runId, input.stepId, run.project_id, run.program_id, input.agentId,
         input.roleId, run.information_cutoff, input.expectedRunStateVersion,
         input.serverDomain, input.capability, input.operation, input.target,
         JSON.stringify(input.requiredInputs), input.expectedOutput,
         JSON.stringify(input.requiredScopes), input.sideEffectLevel, input.privacyScope,
-        input.latencyClass, input.reason, input.maxCandidates, input.schemaTokenBudget, routed.status,
-        JSON.stringify(routed.selected.map((candidate) => candidate.toolId)),
-        routed.estimatedContextTokens, JSON.stringify(routed.reasonCodes),
-        input.idempotencyKey, requestHash
+        input.latencyClass, input.reason, input.maxCandidates, input.schemaTokenBudget, limitedRoute.status,
+        JSON.stringify(limitedRoute.selected.map((candidate) => candidate.toolId)),
+        limitedRoute.estimatedContextTokens, JSON.stringify(limitedRoute.reasonCodes),
+        input.idempotencyKey, requestHash, requestFingerprint, discoveryRound
       ]
     );
     await client.query(
@@ -481,7 +511,7 @@ export async function discoverCapabilitiesForRun(runId, input) {
       ) VALUES ($1, $2, $3, $4, 'requested', 'agent', $5::jsonb)`,
       [makeId("CPE"), requestId, runId, input.stepId, JSON.stringify({ capability: input.capability, operation: input.operation, serverDomain: input.serverDomain })]
     );
-    for (const decision of routed.decisions) {
+    for (const decision of limitedRoute.decisions) {
       const selected = decision.rank != null;
       const summary = {
         toolId: decision.toolId,
@@ -514,12 +544,12 @@ export async function discoverCapabilitiesForRun(runId, input) {
       `INSERT INTO agent_capability_discovery_events (
         id, request_id, run_id, step_id, event_type, actor_type, payload
       ) VALUES ($1, $2, $3, $4, 'request-resolved', 'harness', $5::jsonb)`,
-      [makeId("CPE"), requestId, runId, input.stepId, JSON.stringify({ status: routed.status, selectedCandidateIds: routed.selected.map((candidate) => candidate.toolId), estimatedContextTokens: routed.estimatedContextTokens, schemaLoaded: false })]
+          [makeId("CPE"), requestId, runId, input.stepId, JSON.stringify({ status: limitedRoute.status, selectedCandidateIds: limitedRoute.selected.map((candidate) => candidate.toolId), estimatedContextTokens: limitedRoute.estimatedContextTokens, schemaLoaded: false, discoveryRound, fallbackAvailable: limitedRoute.status === "rejected" && discoveryRound < 3, loopDetected: limitedRoute.reasonCodes.includes("CAPABILITY_DISCOVERY_LOOP_DETECTED") })]
     );
     await client.query(
       `INSERT INTO agent_session_events (id, run_id, step_id, event_type, actor_type, payload)
        VALUES ($1, $2, $3, 'capability-discovery-resolved', 'harness', $4::jsonb)`,
-      [makeId("ASE"), runId, input.stepId, JSON.stringify({ requestId, status: routed.status, selectedCandidateIds: routed.selected.map((candidate) => candidate.toolId), schemaLoaded: false })]
+      [makeId("ASE"), runId, input.stepId, JSON.stringify({ requestId, status: limitedRoute.status, selectedCandidateIds: limitedRoute.selected.map((candidate) => candidate.toolId), schemaLoaded: false, discoveryRound, loopDetected: limitedRoute.reasonCodes.includes("CAPABILITY_DISCOVERY_LOOP_DETECTED") })]
     );
   });
   const discovery = await getCapabilityDiscoveryForRun(runId);
@@ -527,6 +557,82 @@ export async function discoverCapabilitiesForRun(runId, input) {
     request: discovery.requests.find((request) => request.id === requestId),
     decisions: discovery.decisions.filter((decision) => decision.requestId === requestId),
     events: discovery.events.filter((event) => event.requestId === requestId)
+  };
+}
+
+export async function verifyCapabilityBindingForInvocation({
+  tokenRecord,
+  capabilityRequestId,
+  capabilityAuthorizationId,
+  capabilityLoadId,
+  runId,
+  projectId,
+  stepId,
+  agentId,
+  roleId,
+  toolId,
+  scopes,
+  sideEffectLevel
+}) {
+  const result = await query(
+    `SELECT request.*, auth.status AS authorization_status,
+      auth.request_run_state_version, auth.role_policy_version, auth.task_envelope_hash,
+      load.status AS load_status, load.registry_tool_version, load.input_schema_hash,
+      load.output_schema_hash, load.created_at AS load_created_at,
+      EXISTS (
+        SELECT 1 FROM agent_capability_lifecycle_events event
+        WHERE event.load_id = load.id AND event.event_type = 'released'
+      ) AS load_released,
+      run.state_version, run.status AS run_status,
+      step.status AS step_status, step.worker_role, step.allowed_tools,
+      step.side_effect_level AS step_side_effect_level
+     FROM agent_capability_requests request
+     JOIN agent_capability_authorizations auth
+       ON auth.request_id = request.id AND auth.tool_id = $3 AND auth.id = $4
+     JOIN agent_capability_schema_loads load
+       ON load.authorization_id = auth.id AND load.id = $5
+     JOIN agent_runs run ON run.id = request.run_id
+     JOIN agent_steps step ON step.id = request.step_id AND step.run_id = request.run_id
+     WHERE request.id = $1 AND request.run_id = $2`,
+    [capabilityRequestId, runId, toolId, capabilityAuthorizationId, capabilityLoadId]
+  );
+  const row = result.rows[0];
+  const fail = (message, code) => {
+    const error = new Error(message);
+    error.code = code;
+    throw error;
+  };
+  if (!row) fail("Capability invocation binding was not found", "CAPABILITY_BINDING_NOT_FOUND");
+  if (row.project_id !== projectId || row.step_id !== stepId || row.agent_id !== agentId || row.role_id !== roleId) {
+    fail("Capability invocation binding does not match the current Run, Project, Step or Agent", "CAPABILITY_BINDING_MISMATCH");
+  }
+  if (row.authorization_status !== "authorized") fail("Capability Authorization is not active", "CAPABILITY_AUTHORIZATION_REJECTED");
+  if (row.load_status !== "loaded" || row.load_released) fail("Capability Schema Load was released or is unavailable", "CAPABILITY_LOAD_RELEASED");
+  if (Number(row.state_version) !== Number(row.request_run_state_version)) fail("Run state changed after Capability Authorization", "CAPABILITY_RUN_STATE_VERSION_MISMATCH");
+  if (row.run_status !== "waiting-for-tool" || row.step_status !== "waiting-for-tool") fail("Capability invocation requires the active Tool Step", "CAPABILITY_STEP_NOT_ACTIVE");
+  if (row.worker_role !== roleId || !(row.allowed_tools || []).includes(toolId) || row.step_side_effect_level !== "draft-only") {
+    fail("Capability invocation does not match the Task Envelope", "CAPABILITY_TASK_BINDING_MISMATCH");
+  }
+  if (Number(row.request_run_state_version) !== Number(tokenRecord.runStateVersion || row.request_run_state_version)) {
+    fail("Capability Token Run state version is stale", "CAPABILITY_RUN_STATE_VERSION_MISMATCH");
+  }
+  if (!tokenRecord.issuedAt || new Date(tokenRecord.issuedAt) < new Date(row.load_created_at)) {
+    fail("Capability Token was not issued after the active Schema Load", "CAPABILITY_TOKEN_NOT_FRESH");
+  }
+  if (tokenRecord.tokenId == null || tokenRecord.toolId !== toolId || tokenRecord.runId !== runId || tokenRecord.projectId !== projectId) {
+    fail("Capability Token does not match the active Capability binding", "CAPABILITY_TOKEN_BINDING_MISMATCH");
+  }
+  if (tokenRecord.sideEffectLevel !== sideEffectLevel || (scopes || []).some((scope) => !tokenRecord.scopes.includes(scope))) {
+    fail("Capability Token scopes or side-effect level do not match the active binding", "CAPABILITY_TOKEN_SCOPE_MISMATCH");
+  }
+  return {
+    requestId: capabilityRequestId,
+    authorizationId: capabilityAuthorizationId,
+    loadId: capabilityLoadId,
+    toolId,
+    registryToolVersion: row.registry_tool_version,
+    inputSchemaHash: row.input_schema_hash,
+    outputSchemaHash: row.output_schema_hash
   };
 }
 
@@ -835,6 +941,9 @@ function mapInvocation(row) {
     agentId: row.agent_id,
     roleId: row.role_id,
     toolId: row.tool_id,
+    capabilityRequestId: row.capability_request_id,
+    capabilityAuthorizationId: row.capability_authorization_id,
+    capabilityLoadId: row.capability_load_id,
     tokenId: row.token_id,
     idempotencyKey: row.idempotency_key,
     status: row.status,
@@ -886,6 +995,9 @@ export class PostgresToolInvocationStore {
       agentId: metadata.agentId,
       roleId: metadata.roleId,
       toolId: metadata.toolId || parts.toolId,
+      capabilityRequestId: metadata.capabilityRequestId || null,
+      capabilityAuthorizationId: metadata.capabilityAuthorizationId || null,
+      capabilityLoadId: metadata.capabilityLoadId || null,
       tokenId: metadata.tokenId,
       idempotencyKey: metadata.idempotencyKey || parts.idempotencyKey,
       inputHash,
@@ -893,29 +1005,37 @@ export class PostgresToolInvocationStore {
       output: result.output,
       durationMs: metadata.durationMs ?? null
     };
+    let concurrent = false;
     await withTransaction(async (client) => {
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", [key]);
-      const concurrent = await client.query(
+      const concurrentResult = await client.query(
         `SELECT id FROM agent_tool_invocations
          WHERE run_id = $1 AND tool_id = $2 AND idempotency_key = $3
            AND status = 'completed' LIMIT 1`,
         [record.runId, record.toolId, record.idempotencyKey]
       );
-      if (concurrent.rowCount) return;
+      if (concurrentResult.rowCount) {
+        concurrent = true;
+        return;
+      }
       await client.query(
         `INSERT INTO agent_tool_invocations (
           id, run_id, step_id, project_id, agent_id, role_id, tool_id,
-          token_id, idempotency_key, status, input_hash, output_hash, output,
+          token_id, idempotency_key, capability_request_id, capability_authorization_id,
+          capability_load_id, status, input_hash, output_hash, output,
           policy_decision, reason_code, duration_ms
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'completed', $10, $11,
-          $12::jsonb, 'allowed', 'TOOL_EXECUTED', $13)`,
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'completed', $13, $14,
+          $15::jsonb, 'allowed', 'TOOL_EXECUTED', $16)`,
         [
           record.id, record.runId, record.stepId, record.projectId, record.agentId,
           record.roleId, record.toolId, record.tokenId, record.idempotencyKey,
-          record.inputHash, record.outputHash, JSON.stringify(record.output), record.durationMs
+          record.capabilityRequestId, record.capabilityAuthorizationId,
+          record.capabilityLoadId, record.inputHash, record.outputHash,
+          JSON.stringify(record.output), record.durationMs
         ]
       );
     });
+    if (concurrent) return this.get(key);
     return {
       ...result,
       invocationId: record.id
@@ -936,14 +1056,17 @@ export class PostgresToolInvocationStore {
     await query(
       `INSERT INTO agent_tool_invocations (
         id, run_id, step_id, project_id, agent_id, role_id, tool_id, token_id,
-        idempotency_key, status, input_hash, output_hash, output,
+        idempotency_key, capability_request_id, capability_authorization_id,
+        capability_load_id, status, input_hash, output_hash, output,
         policy_decision, reason_code, duration_ms
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'replayed', $10, $11,
-        $12::jsonb, 'allowed', 'IDEMPOTENCY_REPLAY', $13)`,
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'replayed', $13, $14,
+        $15::jsonb, 'allowed', 'IDEMPOTENCY_REPLAY', $16)`,
       [
         makeId("TIN"), row.run_id, row.step_id, row.project_id, row.agent_id,
         row.role_id, row.tool_id, row.token_id, row.idempotency_key,
-        row.input_hash, row.output_hash, JSON.stringify(row.output), row.duration_ms
+        row.capability_request_id, row.capability_authorization_id,
+        row.capability_load_id, row.input_hash, row.output_hash,
+        JSON.stringify(row.output), row.duration_ms
       ]
     );
   }

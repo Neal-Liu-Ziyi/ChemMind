@@ -1,8 +1,8 @@
 # Auto R V2 Agent 架构
 
-**文档状态：** V2 架构设计；V2.0–V2.3 foundation 已开始实现，V2.2 安全执行、检索和 Citation/Evidence Draft 切片已接通
+**文档状态：** V2 架构设计；V2.0–V2.4 foundation 已开始实现，V2.2 安全执行、检索、Citation/Evidence Draft 和受控 Tool lifecycle 切片已接通
 
-**最后更新：** 2026-08-27
+**最后更新：** 2026-08-28
 
 **适用范围：** Agent Definition/Prompt Governance、Harness Runtime、Workflow Protocol、Session、Sandbox、Resource Security、Agent 角色和协作、Active Tool/Skill Discovery、Memory、Program Experience、RAG/Graph RAG/Agentic RAG、Context Engineering/Playbook/Management/Folding/Compression、Candidate Verification/Revision/Regeneration、Failure Attribution、Verified Completion、Entropy、Human Intervention、Runtime Operations、Episode Evaluation、权限、安全和恢复。
 
@@ -10,7 +10,7 @@
 
 这些边界已经接入两条真实 Run 执行切片：研究人员批准计划后，Harness 创建受限 Step，通过持久化 Capability Token 和 Tool Proxy 调用内部只读 `get-approved-brief-v1`，或让 Retrieval Worker 调用 `search-literature-v1`/`get-source-span-v1` 读取当前 Project 可见的 ready Program PDF。两条路径都写 Tool Invocation ledger、持久化 Context Manifest、通过独立 Verifier/Auditor，并只生成等待研究人员审核的 Draft。Citation Verifier、Evidence/Hypothesis/Reaction Draft、Formal Record Promotion Contract 和单事务 Promotion ledger 已连接；任何缺少批准版本、Project Source Span、字段 Citation、时间戳或 validated reactant/product SMILES 的 Promotion 都整体拒绝。
 
-Provider-neutral ModelAdapter、feature-flagged OpenAI-compatible Responses Adapter、model-call ledger、Provider Circuit、Failure Attribution/Recovery ledger 和 Durable Recovery Scheduler 已连接到受控 Retrieval Worker。Scheduler 独占已接受 `retry-provider` 的执行权，并以 Job、lease、heartbeat、Circuit recheck、abort、immutable Step Checkpoint 和 dead-letter 控制恢复。V2.4 的 typed Discovery、separate Authorization 和 Level 2 Schema Load/Release 也已接入 Retrieval Worker：deterministic Router 只产生 Level 1 candidate；Authorization 重新校验 Request/Decision/Run/Step/Task Envelope/Role/Registry；只有 authorized internal read-only candidate 的完整 Schema 可在 token budget 内进入 Context。Context Manifest 固定 Request/Authorization/Load ID 和 Tool version/hash，success/failure 都追加 Release。公开状态不含 Schema body、credential 或 Token，Load 也不代表 invocation authority。模型执行与 Scheduler 后台循环均默认关闭。尚未连接通用 Run 生成循环、LangGraph 编排、LangChain Retriever Adapter、credential Vault resolution、Scoped Memory/RAG、通用 Verifier severity loop、Authorization/Load-bound Tool invocation、provider fallback、完整 Episode Package 或外部 Tool。该切片不控制实验设备；Linux bwrap 执行保持禁用。
+Provider-neutral ModelAdapter、feature-flagged OpenAI-compatible Responses Adapter、model-call ledger、Provider Circuit、Failure Attribution/Recovery ledger 和 Durable Recovery Scheduler 已连接到受控 Retrieval Worker。Scheduler 独占已接受 `retry-provider` 的执行权，并以 Job、lease、heartbeat、Circuit recheck、abort、immutable Step Checkpoint 和 dead-letter 控制恢复。V2.4 的 typed Discovery、separate Authorization、Level 2 Schema Load/Release 和 Authorization/Load-bound Tool Invocation 也已接入 Retrieval Worker：deterministic Router 只产生 Level 1 candidate；Authorization 重新校验 Request/Decision/Run/Step/Task Envelope/Role/Registry；只有 authorized internal read-only candidate 的完整 Schema 可在 token budget 内进入 Context。Context Manifest 固定 Request/Authorization/Load ID 和 Tool version/hash，success/failure 都追加 Release；实际 Invocation 还必须在 active unreleased Load、当前 waiting-for-tool Run/Step、Task Envelope、Role Policy 和 fresh post-load Capability Token 下执行，并把三条 binding ID 写入 Invocation ledger。公开状态不含 Schema body、credential 或 Token，Load 也不等于 invocation authority；Release 后的迟到调用和幂等重放都会被拒绝。Discovery fingerprint 最多允许三轮，fallback 只记录 bounded eligibility，不隐式替换能力。模型执行与 Scheduler 后台循环均默认关闭。尚未连接通用 Run 生成循环、LangGraph 编排、LangChain Retriever Adapter、credential Vault resolution、Scoped Memory/RAG、通用 Verifier severity loop、trusted Skill lifecycle、provider fallback、完整 Episode Package 或外部 Tool。该切片不控制实验设备；Linux bwrap 执行保持禁用。
 
 ## 1. 架构目标
 
@@ -363,7 +363,7 @@ Agent 不直接猜具体 MCP Tool 名称，而是描述能力：
 
 模糊请求必须被 Supervisor 拆解或澄清。Router 不因 `I need a chemistry tool` 等泛化描述加载大批候选 Schema。
 
-**当前实现切片：** Retrieval Worker 的固定文献执行路径在创建 active Step 后、建立 Sandbox/Token 前提交 `Capability Request v1`。Request 固定 Run state version、Step/Agent/Role、server domain、capability/operation/target、required inputs/output/scopes、side effect、Project privacy、latency、reason、candidate/token budget 和 idempotency hash。Router 对 Registry 最多 200 个候选执行 Project/Role/scope/side-effect/privacy/server-domain/status/health/trust/research-mode/role/latency 硬过滤，再做确定性词项匹配和 top-3/Context-token 截断。所有候选均写 append-only Decision 和 Event；API/UI 只看到 Level 1 name/summary/trust/side-effect/scope/version、score/rank/reason，不包含 input/output Schema、credential ref 或 Token。当前 `policy-eligible` 仍不是 `authorized` 或 `loaded`，实际固定 Tool 继续由既有 Task Envelope、Role Policy、Capability Token 和 Tool Proxy 独立控制。
+**当前实现切片：** Retrieval Worker 的固定文献执行路径在创建 active Step 后、建立 Sandbox/Token 前提交 `Capability Request v1`。Request 固定 Run state version、Step/Agent/Role、server domain、capability/operation/target、required inputs/output/scopes、side effect、Project privacy、latency、reason、candidate/token budget、semantic fingerprint 和 idempotency hash。Router 对 Registry 最多 200 个候选执行 Project/Role/scope/side-effect/privacy/server-domain/status/health/trust/research-mode/role/latency 硬过滤，再做确定性词项匹配和 top-3/Context-token 截断；同一 semantic fingerprint 最多允许三轮，后续请求得到 `CAPABILITY_DISCOVERY_LOOP_DETECTED`，不再加载新候选。所有候选均写 append-only Decision 和 Event；API/UI 只看到 Level 1 name/summary/trust/side-effect/scope/version、score/rank/reason，不包含 input/output Schema、credential ref 或 Token。当前 `policy-eligible` 仍不是 `authorized` 或 `loaded`，实际固定 Tool 继续由既有 Task Envelope、Role Policy、Capability Token 和 Tool Proxy 独立控制。
 
 ### 5.5 Tool Capability Registry
 
@@ -470,7 +470,7 @@ request capability
 
 每次请求、候选、拒绝、加载、调用和释放写入事件日志，并进入 Context Manifest。
 
-当前已实现 `requested → policy-eligible/rejected → authorized/rejected → loaded/rejected → released`。Authorization 固定 Request Run state、Role Policy version 和 Task Envelope hash；Load 固定 Registry Tool version、input/output Schema hash、token cost/budget，Schema body 只在 Harness 内存中交给 Context Compiler。Context Manifest 记录 Request、Authorization 和 Load ID。Release 不删除历史，只表示详细 Schema 已从 active Context 卸载。下一切片才允许 Tool Proxy 在同时验证 active Load 和 fresh Capability Token 后调用；在此之前，Load 不能成为独立 invocation authority。
+当前已实现 `requested → policy-eligible/rejected → authorized/rejected → loaded/rejected → invoked/replayed → released`。Authorization 固定 Request Run state、Role Policy version 和 Task Envelope hash；Load 固定 Registry Tool version、input/output Schema hash、token cost/budget，Schema body 只在 Harness 内存中交给 Context Compiler。Invocation 必须同时验证 active unreleased Load、Request/Authorization/Run/Project/Step/Role/Task binding 和 fresh post-load Capability Token，且 ledger 保存三条 binding ID；同一幂等键并发执行只产生一条完成记录，后续返回该记录的 receipt。Release 不删除历史，只表示详细 Schema 已从 active Context 卸载；Release 后即使带同一 Token 或幂等键也不能调用。Discovery loop 在同一 fingerprint 最多三轮，未命中时只产生带 `fallbackAvailable` 的审计结果，不能静默替换 Tool；如果存在同域的已授权候选，fallback 只允许由 Harness 按优先级评估并追加记录。trusted Skill 的 Discovery/Authorization/Load/Release 仍待下一阶段。
 
 评估指标：
 
@@ -2911,7 +2911,9 @@ H4: + Multi-Agent + Adaptive Context + Playbook + Folding
 - discovery、policy eligibility、authorization、loading、invocation 和 release lifecycle。
 - version/trust/privacy/side-effect/health/compatibility hard filters。
 - loaded-schema token budget、iterative discovery、fallback 和 loop detection。
-- Tool Proxy credentials、event log 和 Context Manifest integration；当前已完成最小 Tool/Server Registry、Schema/DLP/idempotency 及 Invocation ledger 基础，按需发现、分层路由和动态加载仍待实现。
+- Tool Proxy credentials、event log 和 Context Manifest integration。
+- 当前已交付：Retrieval Worker 的 typed Capability Request、deterministic hard-filter/ranking、semantic fingerprint 三轮 loop budget、separate Authorization、Level 2 Schema Load/Release、active Load + fresh post-load Token 的 Invocation binding、三条 lineage ID 的 Invocation ledger 和 concurrent exactly-once receipt。
+- 当前仍待实现：trusted Skill 的独立 Registry lifecycle、经过评估的 fallback decision、Skill instructions 的 taint/版本加载和动态 Tool/Skill 安装；Discovery 不能自动扩大权限或安装执行代码。
 
 ### V2.5：Agent Memory 和 State Management
 

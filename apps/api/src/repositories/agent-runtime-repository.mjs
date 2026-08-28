@@ -752,7 +752,8 @@ export async function getAgentRun(runId) {
     query("SELECT * FROM agent_workflow_transition_events WHERE run_id = $1 ORDER BY sequence", [runId]),
     query(
       `SELECT id, sequence, step_id, project_id, agent_id, role_id, tool_id, token_id,
-        idempotency_key, status, input_hash, output_hash, output, policy_decision,
+        idempotency_key, capability_request_id, capability_authorization_id,
+        capability_load_id, status, input_hash, output_hash, output, policy_decision,
         reason_code, duration_ms, created_at
        FROM agent_tool_invocations WHERE run_id = $1 ORDER BY sequence`,
       [runId]
@@ -786,6 +787,9 @@ export async function getAgentRun(runId) {
       agentId: row.agent_id,
       roleId: row.role_id,
       toolId: row.tool_id,
+      capabilityRequestId: row.capability_request_id,
+      capabilityAuthorizationId: row.capability_authorization_id,
+      capabilityLoadId: row.capability_load_id,
       tokenId: row.token_id,
       idempotencyKey: row.idempotency_key,
       status: row.status,

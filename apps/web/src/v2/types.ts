@@ -383,8 +383,10 @@ export interface AgentToolInvocation {
   projectId: string;
   agentId: string;
   roleId: string;
-  runStateVersion: number;
   toolId: string;
+  capabilityRequestId: string | null;
+  capabilityAuthorizationId: string | null;
+  capabilityLoadId: string | null;
   tokenId: string;
   idempotencyKey: string;
   status: string;

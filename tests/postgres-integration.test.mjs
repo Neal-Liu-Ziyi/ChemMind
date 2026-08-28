@@ -5,7 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
 import pg from "pg";
-import { compileContextManifest, routeFailure } from "../apps/agent/src/index.mjs";
+import { compileContextManifest, routeFailure, ToolProxy } from "../apps/agent/src/index.mjs";
 
 const { Pool } = pg;
 const run = promisify(execFile);
@@ -1331,6 +1331,77 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     toolIds: ["search-literature-v1", "get-source-span-v1", "get-approved-brief-v1"]
   });
   assert.deepEqual(new Set(capabilityAuthorizationReplay.loadedDefinitions.map((definition) => definition.toolId)), new Set(["search-literature-v1", "get-source-span-v1"]));
+  const invocationTokenService = agentSecurityRepository.createPersistedCapabilityTokenService();
+  const invocationToken = await invocationTokenService.issue({
+    roleId: "retrieval-worker",
+    agentId: "retrieval-worker-discovery-integration",
+    runId: agentRunId,
+    projectId: created.project.id,
+    toolId: "search-literature-v1",
+    scopes: ["literature:read"],
+    sideEffectLevel: "read-only",
+    resourceIds: [],
+    expiresInSeconds: 60
+  });
+  const invocationStore = new agentToolRepository.PostgresToolInvocationStore();
+  const invocationProxy = new ToolProxy({
+    registry: new Map((await new agentToolRepository.PostgresToolRegistry().list()).map((tool) => [tool.toolId, tool])),
+    tokenService: invocationTokenService,
+    idempotencyStore: invocationStore,
+    invocationRecorder: invocationStore,
+    requireCapabilityBinding: true,
+    capabilityBindingVerifier: agentToolRepository.verifyCapabilityBindingForInvocation,
+    invoke: async (definition, input, binding) => ({
+      runId: binding.runId,
+      projectId: binding.projectId,
+      query: input.query,
+      results: []
+    })
+  });
+  const searchAuthorization = capabilityAuthorizationResult.authorizations.find((authorization) => authorization.toolId === "search-literature-v1");
+  const searchLoad = loadedCapabilities.find((load) => load.toolId === "search-literature-v1");
+  const boundInvocation = await invocationProxy.invoke({
+    token: invocationToken.token,
+    roleId: "retrieval-worker",
+    agentId: "retrieval-worker-discovery-integration",
+    runId: agentRunId,
+    projectId: created.project.id,
+    stepId: recoveryStepId,
+    toolId: "search-literature-v1",
+    scopes: ["literature:read"],
+    sideEffectLevel: "read-only",
+    resourceIds: [],
+    input: { runId: agentRunId, query: "palladium ligand", maxResults: 1 },
+    idempotencyKey: "bound-invocation-001",
+    capabilityRequestId: capabilityRequestResult.request.id,
+    capabilityAuthorizationId: searchAuthorization.id,
+    capabilityLoadId: searchLoad.id
+  });
+  assert.equal(boundInvocation.output.results.length, 0);
+  assert.ok(boundInvocation.invocationId);
+  const invocationDetail = await agentRepository.getAgentRun(agentRunId);
+  const invocationRecord = invocationDetail.toolInvocations.find((invocation) => invocation.id === boundInvocation.invocationId);
+  assert.equal(invocationRecord.capabilityRequestId, capabilityRequestResult.request.id);
+  assert.equal(invocationRecord.capabilityAuthorizationId, searchAuthorization.id);
+  assert.equal(invocationRecord.capabilityLoadId, searchLoad.id);
+  const replayedInvocation = await invocationProxy.invoke({
+    token: invocationToken.token,
+    roleId: "retrieval-worker",
+    agentId: "retrieval-worker-discovery-integration",
+    runId: agentRunId,
+    projectId: created.project.id,
+    stepId: recoveryStepId,
+    toolId: "search-literature-v1",
+    scopes: ["literature:read"],
+    sideEffectLevel: "read-only",
+    resourceIds: [],
+    input: { runId: agentRunId, query: "palladium ligand", maxResults: 1 },
+    idempotencyKey: "bound-invocation-001",
+    capabilityRequestId: capabilityRequestResult.request.id,
+    capabilityAuthorizationId: searchAuthorization.id,
+    capabilityLoadId: searchLoad.id
+  });
+  assert.equal(replayedInvocation.replayed, true);
   const releasedCapabilities = await agentToolRepository.releaseLoadedCapabilitiesForRun({
     runId: agentRunId,
     requestId: capabilityRequestResult.request.id,
@@ -1344,6 +1415,26 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     reason: "Idempotent repeated release."
   });
   assert.equal(releasedCapabilities.lifecycleEvents.filter((event) => event.eventType === "released").length, 2);
+  await assert.rejects(
+    invocationProxy.invoke({
+      token: invocationToken.token,
+      roleId: "retrieval-worker",
+      agentId: "retrieval-worker-discovery-integration",
+      runId: agentRunId,
+      projectId: created.project.id,
+      stepId: recoveryStepId,
+      toolId: "search-literature-v1",
+      scopes: ["literature:read"],
+      sideEffectLevel: "read-only",
+      resourceIds: [],
+      input: { runId: agentRunId, query: "late invocation", maxResults: 1 },
+      idempotencyKey: "bound-invocation-after-release",
+      capabilityRequestId: capabilityRequestResult.request.id,
+      capabilityAuthorizationId: searchAuthorization.id,
+      capabilityLoadId: searchLoad.id
+    }),
+    (error) => error.code === "CAPABILITY_LOAD_RELEASED"
+  );
   const capabilityAuthorizationAfterRelease = await agentToolRepository.authorizeAndLoadCapabilitiesForRun({
     runId: agentRunId,
     requestId: capabilityRequestResult.request.id,
@@ -1353,6 +1444,30 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(capabilityAuthorizationAfterRelease.loadedDefinitions.length, 0);
   const capabilityIdempotentResult = await agentToolRepository.discoverCapabilitiesForRun(agentRunId, capabilityRequestPayload);
   assert.equal(capabilityIdempotentResult.request.id, capabilityRequestResult.request.id);
+  const loopRoundTwo = await agentToolRepository.discoverCapabilitiesForRun(agentRunId, {
+    ...capabilityRequestPayload,
+    idempotencyKey: "integration-capability-loop-round-2",
+    discoveryRound: 2
+  });
+  assert.equal(loopRoundTwo.request.discoveryRound, 2);
+  assert.equal(loopRoundTwo.request.status, "policy-eligible");
+  const loopRoundThree = await agentToolRepository.discoverCapabilitiesForRun(agentRunId, {
+    ...capabilityRequestPayload,
+    idempotencyKey: "integration-capability-loop-round-3",
+    discoveryRound: 3
+  });
+  assert.equal(loopRoundThree.request.discoveryRound, 3);
+  assert.equal(loopRoundThree.request.status, "rejected");
+  assert.deepEqual(loopRoundThree.request.reasonCodes, ["CAPABILITY_DISCOVERY_LOOP_DETECTED"]);
+  assert.equal(loopRoundThree.events.at(-1).payload.fallbackAvailable, false);
+  await assert.rejects(
+    agentToolRepository.discoverCapabilitiesForRun(agentRunId, {
+      ...capabilityRequestPayload,
+      idempotencyKey: "integration-capability-loop-round-4",
+      discoveryRound: 4
+    }),
+    /loop budget is exhausted/
+  );
   await assert.rejects(
     agentToolRepository.discoverCapabilitiesForRun(agentRunId, { ...capabilityRequestPayload, capability: "read an exact source span" }),
     /idempotency key was already used/

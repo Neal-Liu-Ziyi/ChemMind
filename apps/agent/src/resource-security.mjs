@@ -15,8 +15,8 @@ export const ROLE_PERMISSION_MATRIX = Object.freeze({
   "research-supervisor": Object.freeze({
     version: 2,
     readScopes: ["brief:read", "run:read", "artifact-metadata:read", "verified-state:read"],
-    writeScopes: ["task:propose", "run-state:propose", "approval:request"],
-    allowedTools: ["manage-run", "create-task", "request-approval", "get-approved-brief-v1"],
+    writeScopes: ["task:propose", "run-state:propose", "approval:request", "capability:request"],
+    allowedTools: ["manage-run", "create-task", "request-approval", "request-capability", "get-approved-brief-v1"],
     sideEffectLevels: ["read-only", "draft-only"],
     filesystemAreas: ["inputs", "scratch", "outputs"]
   }),

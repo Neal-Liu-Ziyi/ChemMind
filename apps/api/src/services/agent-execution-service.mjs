@@ -34,7 +34,8 @@ import {
   authorizeAndLoadCapabilitiesForRun,
   discoverCapabilitiesForRun,
   getApprovedBriefForRun,
-  releaseLoadedCapabilitiesForRun
+  releaseLoadedCapabilitiesForRun,
+  verifyCapabilityBindingForInvocation
 } from "../repositories/agent-tool-repository.mjs";
 import { persistContextManifest } from "../repositories/agent-context-repository.mjs";
 import { readLiteratureSourceSpan, searchProgramLiterature } from "./literature-service.mjs";
@@ -204,6 +205,8 @@ export async function executeProjectAgentRun(runId) {
   let sandbox;
   let issued;
   let contextManifest;
+  let capabilityRequestId = null;
+  let capabilityLoadIds = [];
   try {
     const registeredTools = new Map(
       (await new PostgresToolRegistry().list()).map((registeredTool) => [registeredTool.toolId, registeredTool])
@@ -213,6 +216,40 @@ export async function executeProjectAgentRun(runId) {
       throw new ResourceSecurityError("Approved internal Tool is not registered", "TOOL_NOT_REGISTERED");
     }
     const agentId = "research-supervisor-001";
+    const discovery = await discoverCapabilitiesForRun(runId, validateCapabilityRequestInput({
+      stepId,
+      agentId,
+      roleId: ROLE_ID,
+      expectedRunStateVersion: started.stateVersion,
+      serverDomain: "research-runtime",
+      capability: "read the approved Research Brief",
+      operation: "read",
+      target: "the exact approved Research Brief bound to this Run",
+      requiredInputs: ["runId"],
+      expectedOutput: "the approved Brief with version and safety boundaries",
+      requiredScopes: ["brief:read"],
+      sideEffectLevel: "read-only",
+      privacyScope: "project",
+      latencyClass: "interactive",
+      reason: "The deterministic Supervisor Step requires its fixed approved Brief Tool.",
+      maxCandidates: 1,
+      schemaTokenBudget: 600,
+      idempotencyKey: `brief-discovery:${stepId}`
+    }));
+    capabilityRequestId = discovery.request.id;
+    const authorization = await authorizeAndLoadCapabilitiesForRun({
+      runId,
+      requestId: capabilityRequestId,
+      expectedRunStateVersion: started.stateVersion,
+      toolIds: [toolId]
+    });
+    const loadedDefinition = authorization.loadedDefinitions.find((definition) => definition.toolId === toolId);
+    if (!loadedDefinition) {
+      throw new ResourceSecurityError("Capability Authorization did not load the approved Brief Tool Schema", "CAPABILITY_SCHEMA_LOAD_INSUFFICIENT", { requestId: capabilityRequestId });
+    }
+    capabilityLoadIds = authorization.loads.filter((load) => load.status === "loaded").map((load) => load.id);
+    const capabilityAuthorizationId = authorization.authorizations.find((entry) => entry.toolId === toolId)?.id;
+    const capabilityLoadId = authorization.loads.find((entry) => entry.toolId === toolId && entry.status === "loaded")?.id;
     contextManifest = await persistContextManifest(compileContextManifest({
       run: {
         ...current.run,
@@ -232,7 +269,10 @@ export async function executeProjectAgentRun(runId) {
       step: { ...task, id: stepId },
       roleId: ROLE_ID,
       agentId,
-      toolDefinitions: [registeredTool]
+      toolDefinitions: [loadedDefinition],
+      capabilityRequestIds: [capabilityRequestId],
+      capabilityAuthorizationIds: [capabilityAuthorizationId],
+      capabilityLoadIds: [capabilityLoadId]
     }));
     sandbox = await localSandboxProvider.provision({
       runId,
@@ -291,6 +331,8 @@ export async function executeProjectAgentRun(runId) {
       tokenService,
       idempotencyStore: invocationStore,
       invocationRecorder: invocationStore,
+      requireCapabilityBinding: true,
+      capabilityBindingVerifier: verifyCapabilityBindingForInvocation,
       invoke: async (definition, input) => {
         if (definition.toolId !== toolId || input.runId !== runId) {
           throw new ResourceSecurityError("Internal Tool input is outside the Run binding", "TOOL_INPUT_BINDING_MISMATCH");
@@ -310,7 +352,10 @@ export async function executeProjectAgentRun(runId) {
       sideEffectLevel: "read-only",
       resourceIds: [`${brief.briefId}:v${brief.briefVersion}`],
       input: request.input,
-      idempotencyKey
+      idempotencyKey,
+      capabilityRequestId,
+      capabilityAuthorizationId,
+      capabilityLoadId
     });
     const artifactContent = {
       findingType: "approved-brief-binding",
@@ -353,9 +398,25 @@ export async function executeProjectAgentRun(runId) {
       verificationReport,
       artifactContent
     });
+    await releaseLoadedCapabilitiesForRun({
+      runId,
+      requestId: capabilityRequestId,
+      loadIds: capabilityLoadIds,
+      reason: "Deterministic Brief Tool verification completed; remove Level 2 Schema from active Context."
+    });
+    capabilityLoadIds = [];
     await destroyResources(sandbox, issued);
     return completed;
   } catch (error) {
+    if (capabilityRequestId && capabilityLoadIds.length) {
+      await releaseLoadedCapabilitiesForRun({
+        runId,
+        requestId: capabilityRequestId,
+        loadIds: capabilityLoadIds,
+        reason: `Deterministic Tool execution ended before completion: ${error.code || "EXECUTION_FAILED"}`
+      }).catch(() => {});
+      capabilityLoadIds = [];
+    }
     await destroyResources(sandbox, issued);
     try {
       return await sessionStore.failDeterministicExecution(runId, started.stateVersion, stepId, error);
@@ -582,6 +643,8 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       tokenService,
       idempotencyStore: invocationStore,
       invocationRecorder: invocationStore,
+      requireCapabilityBinding: true,
+      capabilityBindingVerifier: verifyCapabilityBindingForInvocation,
       invoke: async (definition, input, binding) => {
         if (definition.toolId === searchToolId) {
           const searched = await searchProgramLiterature(binding.projectId, input.query, input.maxResults);
@@ -607,6 +670,11 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
         throw new ResourceSecurityError("Retrieval Worker requested an unsupported Tool", "TOOL_NOT_REGISTERED");
       }
     });
+    const capabilityBindingFor = (toolId) => ({
+      capabilityRequestId,
+      capabilityAuthorizationId: authorization.authorizations.find((entry) => entry.toolId === toolId)?.id,
+      capabilityLoadId: authorization.loads.find((entry) => entry.toolId === toolId && entry.status === "loaded")?.id
+    });
     const searchToken = await tokenService.issue({
       roleId: requestedTask.workerRole,
       agentId: sandbox.agentId,
@@ -631,7 +699,8 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       sideEffectLevel: "read-only",
       resourceIds: [],
       input: request.input,
-      idempotencyKey
+      idempotencyKey,
+      ...capabilityBindingFor(searchToolId)
     });
     const sourceSpans = [];
     const sourceInvocationIds = [];
@@ -662,7 +731,8 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
         sideEffectLevel: "read-only",
         resourceIds: [resourceId],
         input: { runId, documentId: result.documentId, pageNumber: result.pageNumber },
-        idempotencyKey: `literature-span-${index}-${result.documentId}-${result.pageNumber}`
+        idempotencyKey: `literature-span-${index}-${result.documentId}-${result.pageNumber}`,
+        ...capabilityBindingFor(sourceToolId)
       });
       sourceSpans.push(sourceInvocation.output);
       if (sourceInvocation.invocationId) sourceInvocationIds.push(sourceInvocation.invocationId);
@@ -708,9 +778,12 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
         step: { ...task, id: stepId },
         roleId: requestedTask.workerRole,
         agentId,
-        toolDefinitions: [registeredSearchTool, registeredSourceTool],
+        toolDefinitions: authorization.loadedDefinitions,
         sourceSpanIds,
         checkpointId: contextManifest.id,
+        capabilityRequestIds: [capabilityRequestId],
+        capabilityAuthorizationIds: authorization.authorizations.filter((entry) => entry.status === "authorized").map((entry) => entry.id),
+        capabilityLoadIds,
         additionalContext
       }));
       modelResult = await generateWithAgentModel({

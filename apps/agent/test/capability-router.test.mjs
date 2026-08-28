@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { authorizeCapabilitySelection, getRolePermissionPolicy, routeCapabilityRequest } from "../src/index.mjs";
+import { authorizeCapabilitySelection, capabilityRequestFingerprint, getRolePermissionPolicy, routeCapabilityRequest } from "../src/index.mjs";
 
 const candidates = [
   {
@@ -135,4 +135,11 @@ test("Capability Authorization loads bounded Level 2 Schemas without granting in
   assert.equal(overBudget[0].authorized, true);
   assert.equal(overBudget[0].loaded, false);
   assert.deepEqual(overBudget[0].loadReasonCodes, ["SCHEMA_TOKEN_BUDGET_EXCEEDED"]);
+});
+
+test("Capability Request fingerprint ignores idempotency keys for loop control", () => {
+  assert.equal(
+    capabilityRequestFingerprint({ ...request, idempotencyKey: "one" }),
+    capabilityRequestFingerprint({ ...request, idempotencyKey: "two" })
+  );
 });

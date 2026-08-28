@@ -134,6 +134,26 @@ export function routeCapabilityRequest({ request, candidates, rolePolicy, resear
   };
 }
 
+export function capabilityRequestFingerprint(request) {
+  const normalized = {
+    agentId: request.agentId,
+    roleId: request.roleId,
+    serverDomain: request.serverDomain,
+    capability: request.capability,
+    operation: request.operation,
+    target: request.target,
+    requiredInputs: [...(request.requiredInputs || [])].sort(),
+    expectedOutput: request.expectedOutput,
+    requiredScopes: [...(request.requiredScopes || [])].sort(),
+    sideEffectLevel: request.sideEffectLevel,
+    privacyScope: request.privacyScope,
+    latencyClass: request.latencyClass,
+    maxCandidates: request.maxCandidates,
+    schemaTokenBudget: request.schemaTokenBudget
+  };
+  return hash(normalized);
+}
+
 export function authorizeCapabilitySelection({ request, decisions, candidates, rolePolicy, step, requestedToolIds }) {
   const decisionByTool = new Map(decisions.map((decision) => [decision.toolId, decision]));
   const candidateByTool = new Map(candidates.map((candidate) => [candidate.toolId, candidate]));

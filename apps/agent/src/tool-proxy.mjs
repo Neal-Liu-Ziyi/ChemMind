@@ -114,7 +114,7 @@ export class CredentialReferenceResolver {
 }
 
 export class ToolProxy {
-  constructor({ registry, tokenService, idempotencyStore = new Map(), invocationRecorder = null, egressAllowlist = [], networkResolver, credentialResolver = null, invoke }) {
+  constructor({ registry, tokenService, idempotencyStore = new Map(), invocationRecorder = null, egressAllowlist = [], networkResolver, credentialResolver = null, capabilityBindingVerifier = null, requireCapabilityBinding = false, invoke }) {
     this.registry = registry;
     this.tokenService = tokenService;
     this.idempotencyStore = idempotencyStore;
@@ -122,6 +122,8 @@ export class ToolProxy {
     this.egressAllowlist = egressAllowlist;
     this.networkResolver = networkResolver;
     this.credentialResolver = credentialResolver;
+    this.capabilityBindingVerifier = capabilityBindingVerifier;
+    this.requireCapabilityBinding = requireCapabilityBinding === true;
     this.invokeImplementation = invoke;
   }
 
@@ -153,7 +155,10 @@ export class ToolProxy {
     resourceIds = [],
     input,
     idempotencyKey,
-    networkRequest
+    networkRequest,
+    capabilityRequestId = null,
+    capabilityAuthorizationId = null,
+    capabilityLoadId = null
   }) {
     assertCapabilityRequest({ roleId, toolId, scopes, sideEffectLevel });
     const definition = this.registry.get(toolId);
@@ -172,7 +177,7 @@ export class ToolProxy {
     if (!inputDlp.safe) {
       throw new ResourceSecurityError("Tool input contains sensitive data", "DLP_INPUT_BLOCKED", { findings: inputDlp.findings });
     }
-    await this.tokenService.verify(token, {
+    const tokenRecord = await this.tokenService.verify(token, {
       agentId,
       runId,
       projectId,
@@ -181,6 +186,29 @@ export class ToolProxy {
       sideEffectLevel,
       resourceIds
     });
+    if (this.requireCapabilityBinding && (!capabilityRequestId || !capabilityAuthorizationId || !capabilityLoadId)) {
+      throw new ResourceSecurityError("Tool invocation requires an active Capability Authorization and Schema Load", "CAPABILITY_BINDING_REQUIRED");
+    }
+    if (capabilityRequestId || capabilityAuthorizationId || capabilityLoadId) {
+      if (typeof this.capabilityBindingVerifier !== "function") {
+        throw new ResourceSecurityError("Capability invocation binding verifier is unavailable", "CAPABILITY_BINDING_VERIFIER_UNAVAILABLE");
+      }
+      await this.capabilityBindingVerifier({
+        tokenRecord,
+        capabilityRequestId,
+        capabilityAuthorizationId,
+        capabilityLoadId,
+        runId,
+        projectId,
+        stepId,
+        agentId,
+        roleId,
+        toolId,
+        scopes,
+        sideEffectLevel,
+        resourceIds
+      });
+    }
     if (!idempotencyKey || typeof idempotencyKey !== "string") {
       throw new ResourceSecurityError("Tool invocation requires an idempotency key", "IDEMPOTENCY_KEY_REQUIRED");
     }
@@ -233,7 +261,20 @@ export class ToolProxy {
       throw new ResourceSecurityError("Tool output contains sensitive data", "DLP_OUTPUT_BLOCKED", { findings: outputDlp.findings });
     }
     const result = { toolId, idempotencyKey, output, verified: false };
-    await this.writeIdempotent(key, result, { runId, projectId, stepId, agentId, roleId, toolId, idempotencyKey, input, tokenId: token.split(".", 1)[0] });
-    return result;
+    const persisted = await this.writeIdempotent(key, result, {
+      runId,
+      projectId,
+      stepId,
+      agentId,
+      roleId,
+      toolId,
+      idempotencyKey,
+      input,
+      tokenId: token.split(".", 1)[0],
+      capabilityRequestId,
+      capabilityAuthorizationId,
+      capabilityLoadId
+    });
+    return persisted ? { ...result, ...persisted } : result;
   }
 }

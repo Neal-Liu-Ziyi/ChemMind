@@ -170,7 +170,9 @@ test("Tool Proxy enforces schema, DLP, idempotency, egress, and capability bindi
     input: { sourceSpanId: "SPAN-001" },
     idempotencyKey: "span-001"
   };
-  assert.equal((await proxy.invoke(request)).output.text, "source text");
+  const firstInvocation = await proxy.invoke(request);
+  assert.equal(firstInvocation.output.text, "source text");
+  assert.equal(firstInvocation.invocationId, undefined);
   assert.equal((await proxy.invoke(request)).output.text, "source text");
   assert.equal(calls, 1);
   await assert.rejects(proxy.invoke({ ...request, input: { sourceSpanId: "SPAN-001", secret: "x" } }),
@@ -212,6 +214,49 @@ test("Tool Proxy enforces schema, DLP, idempotency, egress, and capability bindi
     return "credential-never-returned-to-agent";
   } });
   assert.equal(await resolver.resolve("vault://model/provider", { runId: "RUN-001" }), "credential-never-returned-to-agent");
+});
+
+test("Tool Proxy requires an active capability binding when the Harness enables the boundary", async () => {
+  const store = new MemoryTokenStore();
+  const tokenService = new CapabilityTokenService({ tokenStore: store });
+  const issued = await tokenService.issue({
+    roleId: "retrieval-worker",
+    agentId: "retrieval-001",
+    runId: "RUN-001",
+    projectId: "PRJ-001",
+    toolId: "get-source-span",
+    scopes: ["source-span:read"],
+    sideEffectLevel: "read-only",
+    resourceIds: ["SPAN-001"]
+  });
+  const proxy = new ToolProxy({
+    requireCapabilityBinding: true,
+    registry: new Map([[
+      "get-source-span",
+      { status: "active", sideEffectLevel: "read-only", requiredScopes: ["source-span:read"], inputSchema: { type: "object", required: ["sourceSpanId"], properties: { sourceSpanId: { type: "string" } } }, outputSchema: { type: "object", required: ["text"], properties: { text: { type: "string" } } } }
+    ]]),
+    tokenService,
+    capabilityBindingVerifier: async ({ tokenRecord, capabilityLoadId }) => {
+      assert.equal(tokenRecord.tokenId, issued.tokenId);
+      assert.equal(capabilityLoadId, "LOAD-001");
+    },
+    invoke: async () => ({ text: "source text" })
+  });
+  const request = {
+    token: issued.token,
+    roleId: "retrieval-worker",
+    agentId: "retrieval-001",
+    runId: "RUN-001",
+    projectId: "PRJ-001",
+    toolId: "get-source-span",
+    scopes: ["source-span:read"],
+    sideEffectLevel: "read-only",
+    resourceIds: ["SPAN-001"],
+    input: { sourceSpanId: "SPAN-001" },
+    idempotencyKey: "bound-001"
+  };
+  await assert.rejects(proxy.invoke(request), (error) => error.code === "CAPABILITY_BINDING_REQUIRED");
+  assert.equal((await proxy.invoke({ ...request, capabilityRequestId: "REQ-001", capabilityAuthorizationId: "AUTH-001", capabilityLoadId: "LOAD-001" })).output.text, "source text");
 });
 
 test("Process Sandbox fails closed when OS isolation is unavailable", async () => {
