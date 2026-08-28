@@ -50,11 +50,15 @@ test("Context Compiler emits a replayable, scoped manifest without secrets", () 
     agentId: "research-supervisor-001",
     toolDefinitions: [tool],
     capabilityRequestIds: ["CPR-001"],
+    capabilityAuthorizationIds: ["CPA-001"],
+    capabilityLoadIds: ["CSL-001"],
     additionalContext: { retrieval: { query: "palladium ligand", sourceSpanIds: ["LIT-001:p3"] } }
   });
   assert.equal(manifest.manifestVersion, "context-manifest-v1");
   assert.deepEqual(manifest.loadedCapabilityIds, [tool.toolId]);
   assert.deepEqual(manifest.capabilityRequestIds, ["CPR-001"]);
+  assert.deepEqual(manifest.capabilityAuthorizationIds, ["CPA-001"]);
+  assert.deepEqual(manifest.capabilityLoadIds, ["CSL-001"]);
   assert.equal(manifest.contextTokensBeforeCompression, manifest.contextTokensAfterCompression);
   assert.match(manifest.contextHash, /^sha256:[a-f0-9]{64}$/);
   assert.equal(JSON.stringify(manifest).includes("apiKey"), false);

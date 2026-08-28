@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getRolePermissionPolicy, routeCapabilityRequest } from "../src/index.mjs";
+import { authorizeCapabilitySelection, getRolePermissionPolicy, routeCapabilityRequest } from "../src/index.mjs";
 
 const candidates = [
   {
@@ -95,4 +95,44 @@ test("Capability Router records vague and role-ineligible requests as rejected",
   });
   assert.equal(wrongRole.status, "rejected");
   assert.ok(wrongRole.decisions[0].reasonCodes.includes("ROLE_CANNOT_REQUEST_CAPABILITY"));
+});
+
+test("Capability Authorization loads bounded Level 2 Schemas without granting invocation", () => {
+  const routed = routeCapabilityRequest({
+    request,
+    candidates,
+    rolePolicy: getRolePermissionPolicy("retrieval-worker"),
+    researchMode: "reaction-optimization"
+  });
+  const results = authorizeCapabilitySelection({
+    request: { ...request, selectedCandidateIds: routed.selected.map((candidate) => candidate.toolId) },
+    decisions: routed.decisions.map((decision) => ({
+      toolId: decision.toolId,
+      decision: decision.rank == null ? "rejected" : "policy-eligible",
+      rank: decision.rank
+    })),
+    candidates,
+    rolePolicy: getRolePermissionPolicy("retrieval-worker"),
+    step: { workerRole: "retrieval-worker", allowedTools: ["search-literature-v1"], sideEffectLevel: "draft-only" },
+    requestedToolIds: ["search-literature-v1", "unsafe-writer"]
+  });
+  assert.equal(results[0].authorized, true);
+  assert.equal(results[0].loaded, true);
+  assert.match(results[0].inputSchemaHash, /^sha256:/);
+  assert.ok(results[0].loadedDefinition.inputSchema);
+  assert.equal("credentialRef" in results[0], false);
+  assert.equal(results[1].authorized, false);
+  assert.ok(results[1].authorizationReasonCodes.includes("TOOL_NOT_ALLOWED_BY_TASK_ENVELOPE"));
+
+  const overBudget = authorizeCapabilitySelection({
+    request: { ...request, selectedCandidateIds: ["search-literature-v1"], schemaTokenBudget: 128 },
+    decisions: [{ toolId: "search-literature-v1", decision: "policy-eligible", rank: 1 }],
+    candidates: [{ ...candidates[0], inputSchema: { payload: "x".repeat(1000) } }],
+    rolePolicy: getRolePermissionPolicy("retrieval-worker"),
+    step: { workerRole: "retrieval-worker", allowedTools: ["search-literature-v1"], sideEffectLevel: "draft-only" },
+    requestedToolIds: ["search-literature-v1"]
+  });
+  assert.equal(overBudget[0].authorized, true);
+  assert.equal(overBudget[0].loaded, false);
+  assert.deepEqual(overBudget[0].loadReasonCodes, ["SCHEMA_TOKEN_BUDGET_EXCEEDED"]);
 });

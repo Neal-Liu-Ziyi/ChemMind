@@ -44,6 +44,8 @@ export function compileContextManifest({
   artifactIds = [],
   sessionEventIds = [],
   capabilityRequestIds = [],
+  capabilityAuthorizationIds = [],
+  capabilityLoadIds = [],
   checkpointId = null,
   recentInteractionIds = [],
   additionalContext = {}
@@ -116,6 +118,8 @@ export function compileContextManifest({
     sourceSpanIds: [...sourceSpanIds],
     sessionEventIds: [...sessionEventIds],
     capabilityRequestIds: [...capabilityRequestIds],
+    capabilityAuthorizationIds: [...capabilityAuthorizationIds],
+    capabilityLoadIds: [...capabilityLoadIds],
     loadedCapabilityIds: toolDefinitions.map((tool) => tool.toolId),
     toolSchemaVersions: toolDefinitions.map((tool) => `${tool.toolId}@${tool.version}`),
     skillVersions: [],

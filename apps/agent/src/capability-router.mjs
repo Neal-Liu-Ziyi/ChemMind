@@ -1,4 +1,7 @@
+import crypto from "node:crypto";
+
 const TRUSTED_TIERS = new Set(["internal", "verified"]);
+const SIDE_EFFECT_ORDER = Object.freeze({ "read-only": 0, "draft-only": 1, "researcher-confirmed": 2, "high-risk": 3 });
 const GENERIC_TERMS = new Set([
   "a", "an", "and", "capability", "chemistry", "data", "for", "i", "need",
   "operation", "research", "something", "the", "tool", "with"
@@ -6,6 +9,18 @@ const GENERIC_TERMS = new Set([
 
 function tokens(value) {
   return [...new Set(String(value || "").toLowerCase().match(/[a-z0-9][a-z0-9_-]+/g) || [])];
+}
+
+function stableValue(value) {
+  if (Array.isArray(value)) return value.map(stableValue);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right)).map(([key, child]) => [key, stableValue(child)]));
+  }
+  return value;
+}
+
+function hash(value) {
+  return `sha256:${crypto.createHash("sha256").update(JSON.stringify(stableValue(value))).digest("hex")}`;
 }
 
 function distinctiveRequestTerms(request) {
@@ -117,4 +132,54 @@ export function routeCapabilityRequest({ request, candidates, rolePolicy, resear
         ? ["CAPABILITY_REQUEST_TOO_VAGUE"]
         : ["NO_POLICY_ELIGIBLE_CAPABILITY"]
   };
+}
+
+export function authorizeCapabilitySelection({ request, decisions, candidates, rolePolicy, step, requestedToolIds }) {
+  const decisionByTool = new Map(decisions.map((decision) => [decision.toolId, decision]));
+  const candidateByTool = new Map(candidates.map((candidate) => [candidate.toolId, candidate]));
+  const allowedScopes = new Set([...(rolePolicy.readScopes || []), ...(rolePolicy.writeScopes || [])]);
+  const orderedIds = [...new Set(requestedToolIds)].sort((left, right) => {
+    const leftRank = decisionByTool.get(left)?.rank ?? Number.MAX_SAFE_INTEGER;
+    const rightRank = decisionByTool.get(right)?.rank ?? Number.MAX_SAFE_INTEGER;
+    return leftRank - rightRank || left.localeCompare(right);
+  });
+  let loadedTokens = 0;
+  return orderedIds.map((toolId) => {
+    const decision = decisionByTool.get(toolId);
+    const candidate = candidateByTool.get(toolId);
+    const authorizationReasons = [];
+    if (!candidate) authorizationReasons.push("TOOL_NOT_IN_REGISTRY");
+    if (!decision || decision.decision !== "policy-eligible" || decision.rank == null) authorizationReasons.push("DISCOVERY_DECISION_NOT_ELIGIBLE");
+    if (!(request.selectedCandidateIds || []).includes(toolId)) authorizationReasons.push("TOOL_NOT_SELECTED_BY_REQUEST");
+    if (!(step.allowedTools || []).includes(toolId)) authorizationReasons.push("TOOL_NOT_ALLOWED_BY_TASK_ENVELOPE");
+    if (step.workerRole !== request.roleId) authorizationReasons.push("STEP_ROLE_BINDING_MISMATCH");
+    if (!(rolePolicy.allowedTools || []).includes(toolId)) authorizationReasons.push("TOOL_NOT_ALLOWED_FOR_ROLE");
+    if (candidate && (candidate.requiredScopes || []).some((scope) => !(request.requiredScopes || []).includes(scope))) authorizationReasons.push("TOOL_REQUIRES_UNREQUESTED_SCOPE");
+    if (candidate && (candidate.requiredScopes || []).some((scope) => !allowedScopes.has(scope))) authorizationReasons.push("TOOL_SCOPE_NOT_ALLOWED_FOR_ROLE");
+    if (candidate && candidate.sideEffectLevel !== request.sideEffectLevel) authorizationReasons.push("SIDE_EFFECT_MISMATCH");
+    if (candidate && SIDE_EFFECT_ORDER[candidate.sideEffectLevel] > SIDE_EFFECT_ORDER[step.sideEffectLevel]) authorizationReasons.push("TOOL_EXCEEDS_STEP_SIDE_EFFECT");
+    if (candidate && (candidate.status !== "active" || candidate.serverStatus !== "active")) authorizationReasons.push("CAPABILITY_NOT_ACTIVE");
+    if (candidate && candidate.serverHealth !== "healthy") authorizationReasons.push("SERVER_NOT_HEALTHY");
+    if (candidate && (!TRUSTED_TIERS.has(candidate.trustTier) || !TRUSTED_TIERS.has(candidate.serverTrustTier))) authorizationReasons.push("TRUST_TIER_NOT_ELIGIBLE");
+    const authorized = authorizationReasons.length === 0;
+    const schemaTokens = candidate
+      ? Math.ceil(JSON.stringify({ inputSchema: candidate.inputSchema, outputSchema: candidate.outputSchema }).length / 4)
+      : 0;
+    const loadReasons = authorized && loadedTokens + schemaTokens > request.schemaTokenBudget
+      ? ["SCHEMA_TOKEN_BUDGET_EXCEEDED"]
+      : [];
+    const loaded = authorized && loadReasons.length === 0;
+    if (loaded) loadedTokens += schemaTokens;
+    return {
+      toolId,
+      authorized,
+      authorizationReasonCodes: authorized ? ["TASK_AND_ROLE_POLICY_AUTHORIZED"] : authorizationReasons,
+      loaded,
+      loadReasonCodes: loaded ? ["LEVEL_2_SCHEMA_LOADED"] : loadReasons.length ? loadReasons : ["AUTHORIZATION_REJECTED"],
+      schemaTokens,
+      inputSchemaHash: candidate ? hash(candidate.inputSchema) : null,
+      outputSchemaHash: candidate ? hash(candidate.outputSchema) : null,
+      loadedDefinition: loaded ? candidate : null
+    };
+  });
 }

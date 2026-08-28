@@ -10,7 +10,7 @@
 
 这些边界已经接入两条真实 Run 执行切片：研究人员批准计划后，Harness 创建受限 Step，通过持久化 Capability Token 和 Tool Proxy 调用内部只读 `get-approved-brief-v1`，或让 Retrieval Worker 调用 `search-literature-v1`/`get-source-span-v1` 读取当前 Project 可见的 ready Program PDF。两条路径都写 Tool Invocation ledger、持久化 Context Manifest、通过独立 Verifier/Auditor，并只生成等待研究人员审核的 Draft。Citation Verifier、Evidence/Hypothesis/Reaction Draft、Formal Record Promotion Contract 和单事务 Promotion ledger 已连接；任何缺少批准版本、Project Source Span、字段 Citation、时间戳或 validated reactant/product SMILES 的 Promotion 都整体拒绝。
 
-Provider-neutral ModelAdapter、feature-flagged OpenAI-compatible Responses Adapter、model-call ledger、Provider Circuit、Failure Attribution/Recovery ledger 和 Durable Recovery Scheduler 已连接到受控 Retrieval Worker。Scheduler 独占已接受 `retry-provider` 的执行权，并以 Job、lease、heartbeat、Circuit recheck、abort、immutable Step Checkpoint 和 dead-letter 控制恢复；研究人员可在 exact Run/Workflow/Recovery state 仍匹配时从 Checkpoint 创建一次 fresh-lineage replacement Job。V2.4 第一条 active Discovery 也已接入 Retrieval Worker：每个实际 Retrieval Step 在 Tool setup 前生成 typed Capability Request，经 deterministic hard filter/ranking 后只持久化 Level 1 Tool 候选与决策，并把 Request ID 写入 Context Manifest；Discovery 不授权、不加载完整 Schema、不发 Token、不解析 credential、不调用 Tool。模型执行与 Scheduler 后台循环均默认关闭。尚未连接通用 Run 生成循环、LangGraph 编排、LangChain Retriever Adapter、credential Vault resolution、Scoped Memory/RAG、通用 Verifier severity loop、Level 2 dynamic Schema lifecycle、provider fallback、完整 Episode Package 或外部 Tool。该切片不控制实验设备；Linux bwrap 执行保持禁用，直到最小 root filesystem 完成。
+Provider-neutral ModelAdapter、feature-flagged OpenAI-compatible Responses Adapter、model-call ledger、Provider Circuit、Failure Attribution/Recovery ledger 和 Durable Recovery Scheduler 已连接到受控 Retrieval Worker。Scheduler 独占已接受 `retry-provider` 的执行权，并以 Job、lease、heartbeat、Circuit recheck、abort、immutable Step Checkpoint 和 dead-letter 控制恢复。V2.4 的 typed Discovery、separate Authorization 和 Level 2 Schema Load/Release 也已接入 Retrieval Worker：deterministic Router 只产生 Level 1 candidate；Authorization 重新校验 Request/Decision/Run/Step/Task Envelope/Role/Registry；只有 authorized internal read-only candidate 的完整 Schema 可在 token budget 内进入 Context。Context Manifest 固定 Request/Authorization/Load ID 和 Tool version/hash，success/failure 都追加 Release。公开状态不含 Schema body、credential 或 Token，Load 也不代表 invocation authority。模型执行与 Scheduler 后台循环均默认关闭。尚未连接通用 Run 生成循环、LangGraph 编排、LangChain Retriever Adapter、credential Vault resolution、Scoped Memory/RAG、通用 Verifier severity loop、Authorization/Load-bound Tool invocation、provider fallback、完整 Episode Package 或外部 Tool。该切片不控制实验设备；Linux bwrap 执行保持禁用。
 
 ## 1. 架构目标
 
@@ -470,7 +470,7 @@ request capability
 
 每次请求、候选、拒绝、加载、调用和释放写入事件日志，并进入 Context Manifest。
 
-当前已实现 `requested → policy-eligible/rejected` 和 Request ID 的 Context Manifest 绑定。`authorized → loaded → released` 仍待下一切片；在这些状态实现前，Discovery 结果不能成为动态 Tool 调用输入。
+当前已实现 `requested → policy-eligible/rejected → authorized/rejected → loaded/rejected → released`。Authorization 固定 Request Run state、Role Policy version 和 Task Envelope hash；Load 固定 Registry Tool version、input/output Schema hash、token cost/budget，Schema body 只在 Harness 内存中交给 Context Compiler。Context Manifest 记录 Request、Authorization 和 Load ID。Release 不删除历史，只表示详细 Schema 已从 active Context 卸载。下一切片才允许 Tool Proxy 在同时验证 active Load 和 fresh Capability Token 后调用；在此之前，Load 不能成为独立 invocation authority。
 
 评估指标：
 

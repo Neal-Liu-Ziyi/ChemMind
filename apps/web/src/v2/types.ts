@@ -408,6 +408,9 @@ export interface AgentContextManifest {
   briefVersion: number;
   informationCutoff: string;
   memoryIds: string[];
+  capabilityRequestIds: string[];
+  capabilityAuthorizationIds: string[];
+  capabilityLoadIds: string[];
   loadedCapabilityIds: string[];
   toolSchemaVersions: string[];
   compressionProfileVersions: string[];
@@ -558,6 +561,56 @@ export interface AgentCapabilityDiscoveryEvent {
   createdAt: string;
 }
 
+export interface AgentCapabilityAuthorization {
+  id: string;
+  sequence: number;
+  requestId: string;
+  decisionId: string;
+  runId: string;
+  stepId: string;
+  toolId: string;
+  status: "authorized" | "rejected";
+  requestRunStateVersion: number;
+  rolePolicyVersion: number;
+  taskEnvelopeHash: string;
+  reasonCodes: string[];
+  createdAt: string;
+}
+
+export interface AgentCapabilityLoad {
+  id: string;
+  sequence: number;
+  authorizationId: string;
+  requestId: string;
+  runId: string;
+  stepId: string;
+  toolId: string;
+  loadLevel: 2;
+  status: "loaded" | "rejected";
+  registryToolVersion: string;
+  inputSchemaHash: string | null;
+  outputSchemaHash: string | null;
+  schemaTokenCount: number;
+  schemaTokenBudget: number;
+  reasonCodes: string[];
+  createdAt: string;
+}
+
+export interface AgentCapabilityLifecycleEvent {
+  id: string;
+  sequence: number;
+  requestId: string;
+  authorizationId: string | null;
+  loadId: string | null;
+  runId: string;
+  stepId: string;
+  toolId: string;
+  eventType: "authorized" | "authorization-rejected" | "schema-loaded" | "schema-load-rejected" | "released";
+  actorType: "harness" | "agent";
+  payload: Record<string, unknown>;
+  createdAt: string;
+}
+
 export interface RetrievalEvaluationCase {
   caseId: string;
   version: number;
@@ -642,6 +695,9 @@ export interface AgentRunDetail {
   capabilityRequests: AgentCapabilityRequest[];
   capabilityDecisions: AgentCapabilityDecision[];
   capabilityDiscoveryEvents: AgentCapabilityDiscoveryEvent[];
+  capabilityAuthorizations: AgentCapabilityAuthorization[];
+  capabilityLoads: AgentCapabilityLoad[];
+  capabilityLifecycleEvents: AgentCapabilityLifecycleEvent[];
 }
 
 export interface AgentRunPayload {

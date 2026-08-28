@@ -1,5 +1,9 @@
 import crypto from "node:crypto";
-import { getRolePermissionPolicy, routeCapabilityRequest } from "@auto-r/agent";
+import {
+  authorizeCapabilitySelection,
+  getRolePermissionPolicy,
+  routeCapabilityRequest
+} from "@auto-r/agent";
 import { query, withTransaction } from "./database.mjs";
 
 const INTERNAL_SERVER_ID = "capability-server-internal-research";
@@ -246,6 +250,64 @@ function mapDiscoveryEvent(row) {
   };
 }
 
+function mapCapabilityAuthorization(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    requestId: row.request_id,
+    decisionId: row.decision_id,
+    runId: row.run_id,
+    stepId: row.step_id,
+    toolId: row.tool_id,
+    status: row.status,
+    requestRunStateVersion: Number(row.request_run_state_version),
+    rolePolicyVersion: Number(row.role_policy_version),
+    taskEnvelopeHash: row.task_envelope_hash,
+    reasonCodes: row.reason_codes,
+    authorizedBy: row.authorized_by,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapCapabilityLoad(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    authorizationId: row.authorization_id,
+    requestId: row.request_id,
+    runId: row.run_id,
+    stepId: row.step_id,
+    toolId: row.tool_id,
+    loadLevel: Number(row.load_level),
+    status: row.status,
+    registryToolVersion: row.registry_tool_version,
+    inputSchemaHash: row.input_schema_hash,
+    outputSchemaHash: row.output_schema_hash,
+    schemaTokenCount: Number(row.schema_token_count),
+    schemaTokenBudget: Number(row.schema_token_budget),
+    reasonCodes: row.reason_codes,
+    loadedBy: row.loaded_by,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapCapabilityLifecycleEvent(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    requestId: row.request_id,
+    authorizationId: row.authorization_id,
+    loadId: row.load_id,
+    runId: row.run_id,
+    stepId: row.step_id,
+    toolId: row.tool_id,
+    eventType: row.event_type,
+    actorType: row.actor_type,
+    payload: row.payload,
+    createdAt: iso(row.created_at)
+  };
+}
+
 export async function initializeAgentToolRepository() {
   await query(
     `INSERT INTO capability_servers (
@@ -292,15 +354,21 @@ export async function initializeAgentToolRepository() {
 }
 
 export async function getCapabilityDiscoveryForRun(runId) {
-  const [requests, decisions, events] = await Promise.all([
+  const [requests, decisions, events, authorizations, loads, lifecycleEvents] = await Promise.all([
     query("SELECT * FROM agent_capability_requests WHERE run_id = $1 ORDER BY sequence", [runId]),
     query("SELECT * FROM agent_capability_decisions WHERE run_id = $1 ORDER BY sequence", [runId]),
-    query("SELECT * FROM agent_capability_discovery_events WHERE run_id = $1 ORDER BY sequence", [runId])
+    query("SELECT * FROM agent_capability_discovery_events WHERE run_id = $1 ORDER BY sequence", [runId]),
+    query("SELECT * FROM agent_capability_authorizations WHERE run_id = $1 ORDER BY sequence", [runId]),
+    query("SELECT * FROM agent_capability_schema_loads WHERE run_id = $1 ORDER BY sequence", [runId]),
+    query("SELECT * FROM agent_capability_lifecycle_events WHERE run_id = $1 ORDER BY sequence", [runId])
   ]);
   return {
     requests: requests.rows.map(mapCapabilityRequest),
     decisions: decisions.rows.map(mapCapabilityDecision),
-    events: events.rows.map(mapDiscoveryEvent)
+    events: events.rows.map(mapDiscoveryEvent),
+    authorizations: authorizations.rows.map(mapCapabilityAuthorization),
+    loads: loads.rows.map(mapCapabilityLoad),
+    lifecycleEvents: lifecycleEvents.rows.map(mapCapabilityLifecycleEvent)
   };
 }
 
@@ -460,6 +528,218 @@ export async function discoverCapabilitiesForRun(runId, input) {
     decisions: discovery.decisions.filter((decision) => decision.requestId === requestId),
     events: discovery.events.filter((event) => event.requestId === requestId)
   };
+}
+
+export async function authorizeAndLoadCapabilitiesForRun({
+  runId,
+  requestId,
+  expectedRunStateVersion,
+  toolIds
+}) {
+  let loadedDefinitions = [];
+  await withTransaction(async (client) => {
+    const runResult = await client.query("SELECT * FROM agent_runs WHERE id = $1 FOR UPDATE", [runId]);
+    if (!runResult.rowCount) throw new Error("Agent Run not found");
+    const run = runResult.rows[0];
+    if (Number(run.state_version) !== Number(expectedRunStateVersion)) {
+      throw new Error("Agent Run state changed before Capability Authorization");
+    }
+    const requestResult = await client.query(
+      `SELECT request.*, step.worker_role, step.allowed_tools, step.allowed_sources,
+        step.side_effect_level AS step_side_effect_level, step.output_schema,
+        step.budget AS step_budget, step.information_cutoff AS step_information_cutoff,
+        step.status AS step_status
+       FROM agent_capability_requests request
+       JOIN agent_steps step ON step.id = request.step_id AND step.run_id = request.run_id
+       WHERE request.id = $1 AND request.run_id = $2`,
+      [requestId, runId]
+    );
+    if (!requestResult.rowCount) throw new Error("Capability Request not found");
+    const requestRow = requestResult.rows[0];
+    if (requestRow.status !== "policy-eligible") throw new Error("Capability Request has no policy-eligible candidates");
+    if (Number(requestRow.run_state_version) !== Number(expectedRunStateVersion)) {
+      throw new Error("Capability Request Run state version is stale");
+    }
+    if (["completed", "failed", "cancelled", "unsafe-invalid"].includes(requestRow.step_status)) {
+      throw new Error("Capability Authorization requires an active Step");
+    }
+    const requestedToolIds = [...new Set(toolIds || [])];
+    if (!requestedToolIds.length || requestedToolIds.length > 3) {
+      throw new Error("Capability Authorization requires between one and three Tool candidates");
+    }
+    const decisionsResult = await client.query(
+      "SELECT * FROM agent_capability_decisions WHERE request_id = $1 AND tool_id = ANY($2::text[]) ORDER BY rank NULLS LAST, sequence",
+      [requestId, requestedToolIds]
+    );
+    if (decisionsResult.rowCount !== requestedToolIds.length) {
+      throw new Error("Capability Authorization requires an exact Discovery Decision for every Tool");
+    }
+    const toolsResult = await client.query(
+      `SELECT tool.*, server.trust_tier AS server_trust_tier,
+        server.permission_domain, server.health AS server_health,
+        server.status AS server_status
+       FROM capability_tools tool
+       JOIN capability_servers server ON server.id = tool.server_id
+       WHERE tool.id = ANY($1::text[]) ORDER BY tool.id`,
+      [requestedToolIds]
+    );
+    if (toolsResult.rowCount !== requestedToolIds.length) throw new Error("Capability Tool is no longer present in Registry");
+    const request = mapCapabilityRequest(requestRow);
+    const decisions = decisionsResult.rows.map(mapCapabilityDecision);
+    const candidates = toolsResult.rows.map((row) => ({
+      toolId: row.id,
+      serverId: row.server_id,
+      name: row.name,
+      capabilitySummary: row.capability_summary,
+      inputSchema: row.input_schema,
+      outputSchema: row.output_schema,
+      sideEffectLevel: row.side_effect_level,
+      requiredScopes: row.required_scopes,
+      privacyClasses: row.privacy_classes,
+      latencyClass: row.latency_class,
+      compatibility: row.compatibility,
+      trustTier: row.trust_tier,
+      version: row.version,
+      status: row.status,
+      permissionDomain: row.permission_domain,
+      serverTrustTier: row.server_trust_tier,
+      serverHealth: row.server_health,
+      serverStatus: row.server_status,
+      idempotencyStrategy: row.idempotency_strategy,
+      retryPolicy: row.retry_policy,
+      costClass: row.cost_class
+    }));
+    const step = {
+      id: requestRow.step_id,
+      workerRole: requestRow.worker_role,
+      allowedTools: requestRow.allowed_tools,
+      allowedSources: requestRow.allowed_sources,
+      sideEffectLevel: requestRow.step_side_effect_level,
+      outputSchema: requestRow.output_schema,
+      budget: requestRow.step_budget,
+      informationCutoff: iso(requestRow.step_information_cutoff)
+    };
+    const taskEnvelopeHash = `sha256:${stableHash(step)}`;
+    const rolePolicy = getRolePermissionPolicy(request.roleId);
+    const evaluated = authorizeCapabilitySelection({ request, decisions, candidates, rolePolicy, step, requestedToolIds });
+    const existing = await client.query(
+      `SELECT auth.tool_id, auth.id AS authorization_id,
+        load.id AS load_id, load.status AS load_status,
+        EXISTS (
+          SELECT 1 FROM agent_capability_lifecycle_events event
+          WHERE event.load_id = load.id AND event.event_type = 'released'
+        ) AS released
+       FROM agent_capability_authorizations auth
+       LEFT JOIN agent_capability_schema_loads load ON load.authorization_id = auth.id
+       WHERE auth.request_id = $1 AND auth.tool_id = ANY($2::text[])`,
+      [requestId, requestedToolIds]
+    );
+    if (existing.rowCount) {
+      if (existing.rowCount !== requestedToolIds.length) throw new Error("Capability Authorization ledger is incomplete");
+      const activeLoadedIds = new Set(existing.rows.filter((row) => row.load_status === "loaded" && !row.released).map((row) => row.tool_id));
+      loadedDefinitions = candidates.filter((candidate) => activeLoadedIds.has(candidate.toolId));
+      return;
+    }
+    for (const result of evaluated) {
+      const decision = decisions.find((entry) => entry.toolId === result.toolId);
+      const candidate = candidates.find((entry) => entry.toolId === result.toolId);
+      const authorizationId = makeId("CPA");
+      await client.query(
+        `INSERT INTO agent_capability_authorizations (
+          id, request_id, decision_id, run_id, step_id, tool_id, status,
+          request_run_state_version, role_policy_version, task_envelope_hash,
+          reason_codes
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)`,
+        [authorizationId, requestId, decision.id, runId, request.stepId, result.toolId,
+          result.authorized ? "authorized" : "rejected", request.runStateVersion,
+          rolePolicy.version, taskEnvelopeHash, JSON.stringify(result.authorizationReasonCodes)]
+      );
+      await client.query(
+        `INSERT INTO agent_capability_lifecycle_events (
+          id, request_id, authorization_id, load_id, run_id, step_id, tool_id,
+          event_type, actor_type, payload
+        ) VALUES ($1, $2, $3, NULL, $4, $5, $6, $7, 'harness', $8::jsonb)`,
+        [makeId("CPL"), requestId, authorizationId, runId, request.stepId, result.toolId,
+          result.authorized ? "authorized" : "authorization-rejected",
+          JSON.stringify({ reasonCodes: result.authorizationReasonCodes, rolePolicyVersion: rolePolicy.version, taskEnvelopeHash })]
+      );
+      const loadId = makeId("CSL");
+      await client.query(
+        `INSERT INTO agent_capability_schema_loads (
+          id, authorization_id, request_id, run_id, step_id, tool_id,
+          load_level, status, registry_tool_version, input_schema_hash,
+          output_schema_hash, schema_token_count, schema_token_budget, reason_codes
+        ) VALUES ($1, $2, $3, $4, $5, $6, 2, $7, $8, $9, $10, $11, $12, $13::jsonb)`,
+        [loadId, authorizationId, requestId, runId, request.stepId, result.toolId,
+          result.loaded ? "loaded" : "rejected", candidate.version,
+          result.loaded ? result.inputSchemaHash : null, result.loaded ? result.outputSchemaHash : null,
+          result.schemaTokens, request.schemaTokenBudget, JSON.stringify(result.loadReasonCodes)]
+      );
+      await client.query(
+        `INSERT INTO agent_capability_lifecycle_events (
+          id, request_id, authorization_id, load_id, run_id, step_id, tool_id,
+          event_type, actor_type, payload
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'harness', $9::jsonb)`,
+        [makeId("CPL"), requestId, authorizationId, loadId, runId, request.stepId,
+          result.toolId, result.loaded ? "schema-loaded" : "schema-load-rejected",
+          JSON.stringify({ loadLevel: 2, schemaTokenCount: result.schemaTokens, schemaTokenBudget: request.schemaTokenBudget, inputSchemaHash: result.loaded ? result.inputSchemaHash : null, outputSchemaHash: result.loaded ? result.outputSchemaHash : null, reasonCodes: result.loadReasonCodes })]
+      );
+      if (result.loaded) loadedDefinitions.push(result.loadedDefinition);
+    }
+    await client.query(
+      `INSERT INTO agent_session_events (id, run_id, step_id, event_type, actor_type, payload)
+       VALUES ($1, $2, $3, 'capability-schemas-loaded', 'harness', $4::jsonb)`,
+      [makeId("ASE"), runId, request.stepId, JSON.stringify({ requestId, loadedCapabilityIds: loadedDefinitions.map((definition) => definition.toolId), authorizationOnly: false, invocationStarted: false })]
+    );
+  });
+  const discovery = await getCapabilityDiscoveryForRun(runId);
+  return {
+    request: discovery.requests.find((request) => request.id === requestId),
+    authorizations: discovery.authorizations.filter((authorization) => authorization.requestId === requestId),
+    loads: discovery.loads.filter((load) => load.requestId === requestId),
+    lifecycleEvents: discovery.lifecycleEvents.filter((event) => event.requestId === requestId),
+    loadedDefinitions
+  };
+}
+
+export async function releaseLoadedCapabilitiesForRun({ runId, requestId, loadIds, reason }) {
+  await withTransaction(async (client) => {
+    const uniqueLoadIds = [...new Set(loadIds || [])];
+    if (!uniqueLoadIds.length) return;
+    const loads = await client.query(
+      `SELECT load.* FROM agent_capability_schema_loads load
+       WHERE load.id = ANY($1::text[]) AND load.run_id = $2 AND load.request_id = $3
+       FOR UPDATE`,
+      [uniqueLoadIds, runId, requestId]
+    );
+    if (loads.rowCount !== uniqueLoadIds.length) throw new Error("Capability release binding is incomplete");
+    let releasedAny = false;
+    for (const load of loads.rows) {
+      if (load.status !== "loaded") throw new Error("Only a loaded Capability Schema can be released");
+      const existing = await client.query(
+        "SELECT id FROM agent_capability_lifecycle_events WHERE load_id = $1 AND event_type = 'released'",
+        [load.id]
+      );
+      if (existing.rowCount) continue;
+      await client.query(
+        `INSERT INTO agent_capability_lifecycle_events (
+          id, request_id, authorization_id, load_id, run_id, step_id, tool_id,
+          event_type, actor_type, payload
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'released', 'harness', $8::jsonb)`,
+        [makeId("CPL"), requestId, load.authorization_id, load.id, runId,
+          load.step_id, load.tool_id, JSON.stringify({ reason, schemaRemovedFromActiveContext: true, invocationAuthorityRevoked: false })]
+      );
+      releasedAny = true;
+    }
+    if (releasedAny) {
+      await client.query(
+        `INSERT INTO agent_session_events (id, run_id, step_id, event_type, actor_type, payload)
+         VALUES ($1, $2, $3, 'capability-schemas-released', 'harness', $4::jsonb)`,
+        [makeId("ASE"), runId, loads.rows[0].step_id, JSON.stringify({ requestId, loadIds: uniqueLoadIds, reason })]
+      );
+    }
+  });
+  return getCapabilityDiscoveryForRun(runId);
 }
 
 export class PostgresToolRegistry {

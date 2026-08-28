@@ -31,8 +31,10 @@ import {
   APPROVED_BRIEF_TOOL_ID,
   PostgresToolInvocationStore,
   PostgresToolRegistry,
+  authorizeAndLoadCapabilitiesForRun,
   discoverCapabilitiesForRun,
-  getApprovedBriefForRun
+  getApprovedBriefForRun,
+  releaseLoadedCapabilitiesForRun
 } from "../repositories/agent-tool-repository.mjs";
 import { persistContextManifest } from "../repositories/agent-context-repository.mjs";
 import { readLiteratureSourceSpan, searchProgramLiterature } from "./literature-service.mjs";
@@ -458,6 +460,8 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
   let modelContextManifest;
   let modelResult;
   let modelVerificationReport;
+  let capabilityRequestId = null;
+  let capabilityLoadIds = [];
   try {
     const registeredTools = new Map(
       (await new PostgresToolRegistry().list()).map((registeredTool) => [registeredTool.toolId, registeredTool])
@@ -495,6 +499,21 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
         selectedCandidateIds: [...discoveredToolIds]
       });
     }
+    capabilityRequestId = discovery.request.id;
+    const authorization = await authorizeAndLoadCapabilitiesForRun({
+      runId,
+      requestId: capabilityRequestId,
+      expectedRunStateVersion: started.stateVersion,
+      toolIds: [searchToolId, sourceToolId]
+    });
+    const loadedToolIds = new Set(authorization.loadedDefinitions.map((definition) => definition.toolId));
+    if (![searchToolId, sourceToolId].every((toolId) => loadedToolIds.has(toolId))) {
+      throw new ResourceSecurityError("Capability Authorization did not load every required literature Tool Schema", "CAPABILITY_SCHEMA_LOAD_INSUFFICIENT", {
+        requestId: capabilityRequestId,
+        loadedCapabilityIds: [...loadedToolIds]
+      });
+    }
+    capabilityLoadIds = authorization.loads.filter((load) => load.status === "loaded").map((load) => load.id);
     contextManifest = await persistContextManifest(compileContextManifest({
       run: { ...current.run, status: started.status, stateVersion: started.stateVersion },
       brief: {
@@ -510,8 +529,10 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       step: { ...task, id: stepId },
       roleId: requestedTask.workerRole,
       agentId,
-      toolDefinitions: [registeredSearchTool, registeredSourceTool],
-      capabilityRequestIds: [discovery.request.id]
+      toolDefinitions: authorization.loadedDefinitions,
+      capabilityRequestIds: [capabilityRequestId],
+      capabilityAuthorizationIds: authorization.authorizations.filter((entry) => entry.status === "authorized").map((entry) => entry.id),
+      capabilityLoadIds
     }));
     sandbox = await localSandboxProvider.provision({
       runId,
@@ -751,6 +772,13 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
           modelReportVersion: modelVerificationReport.reportVersion
         }
       : verificationReport;
+    await releaseLoadedCapabilitiesForRun({
+      runId,
+      requestId: capabilityRequestId,
+      loadIds: capabilityLoadIds,
+      reason: "Retrieval verification completed; remove Level 2 Schemas from active Context."
+    });
+    capabilityLoadIds = [];
     assertExecutionActive();
     if (executionContext.recoveryJob) {
       await verifyRecoveryJobDispatch({ ...executionContext.recoveryJob, runId });
@@ -795,6 +823,17 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
     await destroyResources(sandbox, issuedTokens);
     return completed;
   } catch (error) {
+    if (capabilityRequestId && capabilityLoadIds.length) {
+      await releaseLoadedCapabilitiesForRun({
+        runId,
+        requestId: capabilityRequestId,
+        loadIds: capabilityLoadIds,
+        reason: `Retrieval execution ended before completion: ${error.code || "EXECUTION_FAILED"}`
+      }).catch((releaseError) => {
+        error.details = { ...(error.details || {}), capabilityReleaseError: releaseError.message };
+      });
+      capabilityLoadIds = [];
+    }
     await destroyResources(sandbox, issuedTokens);
     try {
       const workflow = getWorkflowProtocol(current.run.workflowProtocolId, current.run.workflowProtocolVersion);

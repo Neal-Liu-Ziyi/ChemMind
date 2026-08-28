@@ -180,6 +180,8 @@ function mapContextManifest(row) {
     sourceSpanIds: row.source_span_ids,
     sessionEventIds: row.session_event_ids,
     capabilityRequestIds: row.capability_request_ids,
+    capabilityAuthorizationIds: row.capability_authorization_ids,
+    capabilityLoadIds: row.capability_load_ids,
     loadedCapabilityIds: row.loaded_capability_ids,
     toolSchemaVersions: row.tool_schema_versions,
     skillVersions: row.skill_versions,
@@ -337,6 +339,62 @@ function mapCapabilityDiscoveryEvent(row) {
     requestId: row.request_id,
     runId: row.run_id,
     stepId: row.step_id,
+    eventType: row.event_type,
+    actorType: row.actor_type,
+    payload: row.payload,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapCapabilityAuthorization(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    requestId: row.request_id,
+    decisionId: row.decision_id,
+    runId: row.run_id,
+    stepId: row.step_id,
+    toolId: row.tool_id,
+    status: row.status,
+    requestRunStateVersion: Number(row.request_run_state_version),
+    rolePolicyVersion: Number(row.role_policy_version),
+    taskEnvelopeHash: row.task_envelope_hash,
+    reasonCodes: row.reason_codes,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapCapabilityLoad(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    authorizationId: row.authorization_id,
+    requestId: row.request_id,
+    runId: row.run_id,
+    stepId: row.step_id,
+    toolId: row.tool_id,
+    loadLevel: Number(row.load_level),
+    status: row.status,
+    registryToolVersion: row.registry_tool_version,
+    inputSchemaHash: row.input_schema_hash,
+    outputSchemaHash: row.output_schema_hash,
+    schemaTokenCount: Number(row.schema_token_count),
+    schemaTokenBudget: Number(row.schema_token_budget),
+    reasonCodes: row.reason_codes,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapCapabilityLifecycleEvent(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    requestId: row.request_id,
+    authorizationId: row.authorization_id,
+    loadId: row.load_id,
+    runId: row.run_id,
+    stepId: row.step_id,
+    toolId: row.tool_id,
     eventType: row.event_type,
     actorType: row.actor_type,
     payload: row.payload,
@@ -655,7 +713,7 @@ export async function listAgentRuns(projectId) {
 }
 
 export async function getAgentRun(runId) {
-  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult] = await Promise.all([
+  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult] = await Promise.all([
     query(
       `SELECT run.*, project.name AS project_name, program.name AS program_name,
         version.title AS research_brief_title, version.research_mode,
@@ -706,7 +764,10 @@ export async function getAgentRun(runId) {
     query("SELECT * FROM agent_recovery_attempts WHERE run_id = $1 ORDER BY sequence", [runId]),
     query("SELECT * FROM agent_capability_requests WHERE run_id = $1 ORDER BY sequence", [runId]),
     query("SELECT * FROM agent_capability_decisions WHERE run_id = $1 ORDER BY sequence", [runId]),
-    query("SELECT * FROM agent_capability_discovery_events WHERE run_id = $1 ORDER BY sequence", [runId])
+    query("SELECT * FROM agent_capability_discovery_events WHERE run_id = $1 ORDER BY sequence", [runId]),
+    query("SELECT * FROM agent_capability_authorizations WHERE run_id = $1 ORDER BY sequence", [runId]),
+    query("SELECT * FROM agent_capability_schema_loads WHERE run_id = $1 ORDER BY sequence", [runId]),
+    query("SELECT * FROM agent_capability_lifecycle_events WHERE run_id = $1 ORDER BY sequence", [runId])
   ]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   return {
@@ -743,7 +804,10 @@ export async function getAgentRun(runId) {
     recoveryAttempts: recoveryResult.rows.map(mapRecoveryAttempt),
     capabilityRequests: capabilityRequestResult.rows.map(mapCapabilityRequest),
     capabilityDecisions: capabilityDecisionResult.rows.map(mapCapabilityDecision),
-    capabilityDiscoveryEvents: capabilityEventResult.rows.map(mapCapabilityDiscoveryEvent)
+    capabilityDiscoveryEvents: capabilityEventResult.rows.map(mapCapabilityDiscoveryEvent),
+    capabilityAuthorizations: capabilityAuthorizationResult.rows.map(mapCapabilityAuthorization),
+    capabilityLoads: capabilityLoadResult.rows.map(mapCapabilityLoad),
+    capabilityLifecycleEvents: capabilityLifecycleResult.rows.map(mapCapabilityLifecycleEvent)
   };
 }
 

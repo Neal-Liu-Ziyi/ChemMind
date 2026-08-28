@@ -22,6 +22,8 @@ function mapManifest(row) {
     sourceSpanIds: row.source_span_ids,
     sessionEventIds: row.session_event_ids,
     capabilityRequestIds: row.capability_request_ids,
+    capabilityAuthorizationIds: row.capability_authorization_ids,
+    capabilityLoadIds: row.capability_load_ids,
     loadedCapabilityIds: row.loaded_capability_ids,
     toolSchemaVersions: row.tool_schema_versions,
     skillVersions: row.skill_versions,
@@ -65,15 +67,16 @@ export async function persistContextManifest(manifest) {
       id, run_id, step_id, agent_id, agent_role, manifest_version,
       context_contract_version, brief_version, information_cutoff, memory_ids,
       playbook_item_ids, context_delta_ids, artifact_ids, source_span_ids,
-      session_event_ids, capability_request_ids, loaded_capability_ids,
-      tool_schema_versions, skill_versions, compression_profile_versions,
+      session_event_ids, capability_request_ids, capability_authorization_ids,
+      capability_load_ids, loaded_capability_ids, tool_schema_versions,
+      skill_versions, compression_profile_versions,
       trust_labels, context_tokens_before_compression,
       context_tokens_after_compression, prompt_cache_key, checkpoint_id,
       context, context_hash
     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb,
       $12::jsonb, $13::jsonb, $14::jsonb, $15::jsonb, $16::jsonb, $17::jsonb,
-      $18::jsonb, $19::jsonb, $20::jsonb, $21::jsonb, $22, $23, $24, $25,
-      $26::jsonb, $27)
+      $18::jsonb, $19::jsonb, $20::jsonb, $21::jsonb, $22::jsonb, $23::jsonb,
+      $24, $25, $26, $27, $28::jsonb, $29)
     RETURNING *`,
     [
       id, manifest.runId, manifest.stepId, manifest.agentId, manifest.agentRole,
@@ -82,6 +85,7 @@ export async function persistContextManifest(manifest) {
       JSON.stringify(manifest.playbookItemIds), JSON.stringify(manifest.contextDeltaIds),
       JSON.stringify(manifest.artifactIds), JSON.stringify(manifest.sourceSpanIds),
       JSON.stringify(manifest.sessionEventIds), JSON.stringify(manifest.capabilityRequestIds),
+      JSON.stringify(manifest.capabilityAuthorizationIds), JSON.stringify(manifest.capabilityLoadIds),
       JSON.stringify(manifest.loadedCapabilityIds), JSON.stringify(manifest.toolSchemaVersions),
       JSON.stringify(manifest.skillVersions), JSON.stringify(manifest.compressionProfileVersions),
       JSON.stringify(manifest.trustLabels), manifest.contextTokensBeforeCompression,
@@ -127,4 +131,3 @@ export async function listRunVerificationReports(runId) {
   );
   return result.rows.map(mapVerification);
 }
-

@@ -5,7 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
 import pg from "pg";
-import { routeFailure } from "../apps/agent/src/index.mjs";
+import { compileContextManifest, routeFailure } from "../apps/agent/src/index.mjs";
 
 const { Pool } = pg;
 const run = promisify(execFile);
@@ -43,6 +43,10 @@ const agentSecurityRepositoryUrl = new URL(
 ).href;
 const agentToolRepositoryUrl = new URL(
   "../apps/api/src/repositories/agent-tool-repository.mjs",
+  import.meta.url
+).href;
+const agentContextRepositoryUrl = new URL(
+  "../apps/api/src/repositories/agent-context-repository.mjs",
   import.meta.url
 ).href;
 const retrievalEvaluationRepositoryUrl = new URL(
@@ -148,6 +152,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const agentRepository = await import(agentRepositoryUrl);
   const agentSecurityRepository = await import(agentSecurityRepositoryUrl);
   const agentToolRepository = await import(agentToolRepositoryUrl);
+  const agentContextRepository = await import(agentContextRepositoryUrl);
   const retrievalEvaluationRepository = await import(retrievalEvaluationRepositoryUrl);
   const providerCircuitRepository = await import(providerCircuitRepositoryUrl);
   const recoveryJobRepository = await import(recoveryJobRepositoryUrl);
@@ -1240,12 +1245,12 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     roleId: "retrieval-worker",
     expectedRunStateVersion: recoveryStarted.stateVersion,
     serverDomain: "research-runtime",
-    capability: "search chemistry literature",
+    capability: "search chemistry literature and read exact source spans",
     operation: "search",
     target: "approved Program PDF pages",
-    requiredInputs: ["query"],
-    expectedOutput: "source spans with citations",
-    requiredScopes: ["literature:read"],
+    requiredInputs: ["query", "documentId", "pageNumber", "informationCutoff"],
+    expectedOutput: "bounded source spans with document and page citations",
+    requiredScopes: ["literature:read", "source-span:read"],
     sideEffectLevel: "read-only",
     privacyScope: "project",
     latencyClass: "interactive",
@@ -1256,14 +1261,96 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   };
   const capabilityRequestResult = await agentToolRepository.discoverCapabilitiesForRun(agentRunId, capabilityRequestPayload);
   assert.equal(capabilityRequestResult.request.status, "policy-eligible");
-  assert.deepEqual(capabilityRequestResult.request.selectedCandidateIds, ["search-literature-v1"]);
-  const selectedCapability = capabilityRequestResult.decisions.find((decision) => decision.rank === 1);
+  assert.deepEqual(new Set(capabilityRequestResult.request.selectedCandidateIds), new Set(["search-literature-v1", "get-source-span-v1"]));
+  const selectedCapability = capabilityRequestResult.decisions.find((decision) => decision.toolId === "search-literature-v1");
   assert.equal(selectedCapability.toolId, "search-literature-v1");
+  assert.ok(selectedCapability.rank != null);
   assert.equal(selectedCapability.schemaLoaded, false);
   assert.equal(Object.hasOwn(selectedCapability.candidate, "inputSchema"), false);
   assert.equal(Object.hasOwn(selectedCapability.candidate, "outputSchema"), false);
   assert.equal(Object.hasOwn(selectedCapability.candidate, "credentialRef"), false);
   assert.equal(Object.hasOwn(selectedCapability.candidate, "token"), false);
+  const capabilityAuthorizationResult = await agentToolRepository.authorizeAndLoadCapabilitiesForRun({
+    runId: agentRunId,
+    requestId: capabilityRequestResult.request.id,
+    expectedRunStateVersion: recoveryStarted.stateVersion,
+    toolIds: ["search-literature-v1", "get-source-span-v1", "get-approved-brief-v1"]
+  });
+  assert.equal(capabilityAuthorizationResult.authorizations.length, 3);
+  assert.equal(capabilityAuthorizationResult.authorizations.find((authorization) => authorization.toolId === "search-literature-v1").status, "authorized");
+  assert.equal(capabilityAuthorizationResult.authorizations.find((authorization) => authorization.toolId === "get-source-span-v1").status, "authorized");
+  assert.equal(capabilityAuthorizationResult.authorizations.find((authorization) => authorization.toolId === "get-approved-brief-v1").status, "rejected");
+  assert.deepEqual(new Set(capabilityAuthorizationResult.loadedDefinitions.map((definition) => definition.toolId)), new Set(["search-literature-v1", "get-source-span-v1"]));
+  assert.ok(capabilityAuthorizationResult.loadedDefinitions.every((definition) => definition.inputSchema));
+  assert.ok(capabilityAuthorizationResult.loadedDefinitions.every((definition) => !Object.hasOwn(definition, "credentialRef")));
+  const loadedCapabilities = capabilityAuthorizationResult.loads.filter((load) => load.status === "loaded");
+  const loadedCapability = loadedCapabilities[0];
+  assert.match(loadedCapability.inputSchemaHash, /^sha256:/);
+  assert.match(loadedCapability.outputSchemaHash, /^sha256:/);
+  assert.ok(loadedCapability.schemaTokenCount > 0);
+  assert.equal(Object.hasOwn(loadedCapability, "inputSchema"), false);
+  const capabilityContextManifest = await agentContextRepository.persistContextManifest(compileContextManifest({
+    run: {
+      ...agentApprovalRoute.body.run,
+      status: "waiting-for-tool",
+      stateVersion: recoveryStarted.stateVersion
+    },
+    brief: {
+      id: researchBriefApprovedRoute.body.brief.id,
+      version: researchBriefApprovedRoute.body.brief.version,
+      researchMode: researchBriefApprovedRoute.body.brief.researchMode,
+      objective: researchBriefApprovedRoute.body.brief.objective,
+      scope: researchBriefApprovedRoute.body.brief.scope,
+      successCriteria: researchBriefApprovedRoute.body.brief.successCriteria,
+      safetyBoundaries: researchBriefApprovedRoute.body.brief.safetyBoundaries,
+      informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff
+    },
+    step: {
+      id: recoveryStepId,
+      objective: "Exercise capability authorization lineage.",
+      allowedTools: ["search-literature-v1", "get-source-span-v1"],
+      allowedSources: ["program-library"],
+      outputSchema: "retrieval-return-v1",
+      sideEffectLevel: "draft-only"
+    },
+    roleId: "retrieval-worker",
+    agentId: "retrieval-worker-discovery-integration",
+    toolDefinitions: capabilityAuthorizationResult.loadedDefinitions,
+    capabilityRequestIds: [capabilityRequestResult.request.id],
+    capabilityAuthorizationIds: capabilityAuthorizationResult.authorizations.filter((authorization) => authorization.status === "authorized").map((authorization) => authorization.id),
+    capabilityLoadIds: loadedCapabilities.map((load) => load.id)
+  }));
+  assert.equal(capabilityContextManifest.capabilityRequestIds.length, 1);
+  assert.equal(capabilityContextManifest.capabilityAuthorizationIds.length, 2);
+  assert.equal(capabilityContextManifest.capabilityLoadIds.length, 2);
+  assert.deepEqual(new Set(capabilityContextManifest.loadedCapabilityIds), new Set(["search-literature-v1", "get-source-span-v1"]));
+  const capabilityAuthorizationReplay = await agentToolRepository.authorizeAndLoadCapabilitiesForRun({
+    runId: agentRunId,
+    requestId: capabilityRequestResult.request.id,
+    expectedRunStateVersion: recoveryStarted.stateVersion,
+    toolIds: ["search-literature-v1", "get-source-span-v1", "get-approved-brief-v1"]
+  });
+  assert.deepEqual(new Set(capabilityAuthorizationReplay.loadedDefinitions.map((definition) => definition.toolId)), new Set(["search-literature-v1", "get-source-span-v1"]));
+  const releasedCapabilities = await agentToolRepository.releaseLoadedCapabilitiesForRun({
+    runId: agentRunId,
+    requestId: capabilityRequestResult.request.id,
+    loadIds: loadedCapabilities.map((load) => load.id),
+    reason: "Integration Step no longer requires the loaded Schema."
+  });
+  await agentToolRepository.releaseLoadedCapabilitiesForRun({
+    runId: agentRunId,
+    requestId: capabilityRequestResult.request.id,
+    loadIds: loadedCapabilities.map((load) => load.id),
+    reason: "Idempotent repeated release."
+  });
+  assert.equal(releasedCapabilities.lifecycleEvents.filter((event) => event.eventType === "released").length, 2);
+  const capabilityAuthorizationAfterRelease = await agentToolRepository.authorizeAndLoadCapabilitiesForRun({
+    runId: agentRunId,
+    requestId: capabilityRequestResult.request.id,
+    expectedRunStateVersion: recoveryStarted.stateVersion,
+    toolIds: ["search-literature-v1", "get-source-span-v1", "get-approved-brief-v1"]
+  });
+  assert.equal(capabilityAuthorizationAfterRelease.loadedDefinitions.length, 0);
   const capabilityIdempotentResult = await agentToolRepository.discoverCapabilitiesForRun(agentRunId, capabilityRequestPayload);
   assert.equal(capabilityIdempotentResult.request.id, capabilityRequestResult.request.id);
   await assert.rejects(
@@ -1295,6 +1382,14 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   );
   await assert.rejects(
     database.query("DELETE FROM agent_capability_decisions WHERE request_id = $1", [capabilityRequestResult.request.id]),
+    /append-only/
+  );
+  await assert.rejects(
+    database.query("UPDATE agent_capability_authorizations SET status = 'rejected' WHERE request_id = $1", [capabilityRequestResult.request.id]),
+    /append-only/
+  );
+  await assert.rejects(
+    database.query("DELETE FROM agent_capability_schema_loads WHERE request_id = $1", [capabilityRequestResult.request.id]),
     /append-only/
   );
   const recoveryError = new Error("Compiled model context exceeds the Run token budget");
@@ -2731,6 +2826,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       agentRecoveryAttemptCount: agentRun.recoveryAttempts.length,
       agentRecoveryAction: agentRun.recoveryAttempts[0]?.action,
       agentLatestRecoveryAction: agentRun.recoveryAttempts.at(-1)?.action,
+      agentCapabilityManifestAuthorizationCount: agentRun.contextManifests.find((manifest) => manifest.id === process.env.TEST_CAPABILITY_MANIFEST_ID)?.capabilityAuthorizationIds.length,
+      agentCapabilityManifestLoadCount: agentRun.contextManifests.find((manifest) => manifest.id === process.env.TEST_CAPABILITY_MANIFEST_ID)?.capabilityLoadIds.length,
       agentSandboxStatus: agentSecurity.sandboxes[0]?.status,
       agentTokenStatus: agentSecurity.tokens[0]?.status,
       agentSecurityEventCount: agentSecurity.events.length,
@@ -2745,7 +2842,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       deadLetterResolutionCount: recoveryJobs.resolutions.length,
         capabilityRequestStatuses: capabilityDiscovery.requests.map((request) => request.status),
         capabilityDecisionCount: capabilityDiscovery.decisions.length,
-        capabilityDiscoveryEventCount: capabilityDiscovery.events.length,
+      capabilityDiscoveryEventCount: capabilityDiscovery.events.length,
+      capabilityAuthorizationStatuses: capabilityDiscovery.authorizations.map((authorization) => authorization.status),
+      capabilityLoadStatuses: capabilityDiscovery.loads.map((load) => load.status),
+      capabilityLifecycleTypes: capabilityDiscovery.lifecycleEvents.map((event) => event.eventType),
       auditTypes: state.events.map((event) => event.type),
       deletionBlockedByInheritance
     }));
@@ -2775,7 +2875,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       TEST_BASELINE_PROJECT_ID: baselineProject.project.id,
       TEST_BASELINE_RUN_ID: baselineRun.id,
       TEST_FEEDBACK_PROJECT_ID: feedbackProject.project.id,
-      TEST_AGENT_RUN_ID: agentRunId
+      TEST_AGENT_RUN_ID: agentRunId,
+      TEST_CAPABILITY_MANIFEST_ID: capabilityContextManifest.id
     }
   });
   const persisted = JSON.parse(stdout.trim());
@@ -2806,6 +2907,11 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.deepEqual(new Set(persisted.capabilityRequestStatuses), new Set(["policy-eligible", "rejected"]));
   assert.ok(persisted.capabilityDecisionCount >= 6);
   assert.ok(persisted.capabilityDiscoveryEventCount >= 10);
+  assert.deepEqual(new Set(persisted.capabilityAuthorizationStatuses), new Set(["authorized", "rejected"]));
+  assert.deepEqual(new Set(persisted.capabilityLoadStatuses), new Set(["loaded", "rejected"]));
+  assert.equal(persisted.capabilityLifecycleTypes.filter((eventType) => eventType === "released").length, 2);
+  assert.equal(persisted.agentCapabilityManifestAuthorizationCount, 2);
+  assert.equal(persisted.agentCapabilityManifestLoadCount, 2);
   assert.equal(persisted.literatureTitle, "Durable literature source");
   assert.equal(persisted.literatureStatus, "ready");
   assert.equal(persisted.literatureLifecycleStatus, "active");
