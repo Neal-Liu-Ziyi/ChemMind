@@ -17,7 +17,7 @@ import {
   verifyModelLiteratureFinding,
   verifyApprovedBriefFinding
 } from "@auto-r/agent";
-import { validateTaskEnvelope } from "@auto-r/contracts/agent";
+import { validateCapabilityRequestInput, validateTaskEnvelope } from "@auto-r/contracts/agent";
 import {
   PostgresAgentSessionStore,
   getAgentRun
@@ -31,6 +31,7 @@ import {
   APPROVED_BRIEF_TOOL_ID,
   PostgresToolInvocationStore,
   PostgresToolRegistry,
+  discoverCapabilitiesForRun,
   getApprovedBriefForRun
 } from "../repositories/agent-tool-repository.mjs";
 import { persistContextManifest } from "../repositories/agent-context-repository.mjs";
@@ -467,6 +468,33 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       throw new ResourceSecurityError("Literature Tools are not registered", "TOOL_NOT_REGISTERED");
     }
     const agentId = `retrieval-worker-${String(current.recoveryAttempts.length + 1).padStart(3, "0")}`;
+    const discovery = await discoverCapabilitiesForRun(runId, validateCapabilityRequestInput({
+      stepId,
+      agentId,
+      roleId: requestedTask.workerRole,
+      expectedRunStateVersion: started.stateVersion,
+      serverDomain: "research-runtime",
+      capability: "search chemistry literature and read exact source spans",
+      operation: "search",
+      target: "approved Program PDF pages visible to the current Project",
+      requiredInputs: ["query", "documentId", "pageNumber", "informationCutoff"],
+      expectedOutput: "bounded source spans with document and page citations",
+      requiredScopes: ["literature:read", "source-span:read"],
+      sideEffectLevel: "read-only",
+      privacyScope: "project",
+      latencyClass: "interactive",
+      reason: "The Retrieval Worker requires the two fixed read-only literature capabilities in its Task Envelope.",
+      maxCandidates: 3,
+      schemaTokenBudget: 800,
+      idempotencyKey: `retrieval-discovery:${stepId}:literature-read`
+    }));
+    const discoveredToolIds = new Set(discovery.request.selectedCandidateIds);
+    if (![searchToolId, sourceToolId].every((toolId) => discoveredToolIds.has(toolId))) {
+      throw new ResourceSecurityError("Capability Discovery did not find every required literature Tool", "CAPABILITY_DISCOVERY_INSUFFICIENT", {
+        requestId: discovery.request.id,
+        selectedCandidateIds: [...discoveredToolIds]
+      });
+    }
     contextManifest = await persistContextManifest(compileContextManifest({
       run: { ...current.run, status: started.status, stateVersion: started.stateVersion },
       brief: {
@@ -482,7 +510,8 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       step: { ...task, id: stepId },
       roleId: requestedTask.workerRole,
       agentId,
-      toolDefinitions: [registeredSearchTool, registeredSourceTool]
+      toolDefinitions: [registeredSearchTool, registeredSourceTool],
+      capabilityRequestIds: [discovery.request.id]
     }));
     sandbox = await localSandboxProvider.provision({
       runId,

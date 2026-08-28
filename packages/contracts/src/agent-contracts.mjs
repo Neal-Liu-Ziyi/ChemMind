@@ -356,6 +356,37 @@ export function validateDeadLetterRequeueInput(input = {}) {
   };
 }
 
+export function validateCapabilityRequestInput(input = {}) {
+  const capability = text(input.capability, "capability", { max: 500 });
+  if (capability.length < 3) {
+    throw new AgentContractValidationError("capability must contain at least 3 characters", "capability");
+  }
+  const requiredScopes = stringList(input.requiredScopes ?? [], "requiredScopes", { maxItems: 20 });
+  if (!requiredScopes.length) {
+    throw new AgentContractValidationError("requiredScopes must contain at least one scope", "requiredScopes");
+  }
+  return {
+    stepId: text(input.stepId, "stepId", { max: 200 }),
+    agentId: text(input.agentId, "agentId", { max: 200 }),
+    roleId: choice(input.roleId, "roleId", AGENT_ROLE_IDS),
+    expectedRunStateVersion: integer(input.expectedRunStateVersion, "expectedRunStateVersion", { min: 1, max: 1_000_000 }),
+    serverDomain: text(input.serverDomain, "serverDomain", { max: 120 }),
+    capability,
+    operation: choice(input.operation, "operation", ["read", "search", "extract", "verify", "draft"]),
+    target: text(input.target, "target", { max: 1000 }),
+    requiredInputs: stringList(input.requiredInputs ?? [], "requiredInputs", { maxItems: 20 }),
+    expectedOutput: text(input.expectedOutput, "expectedOutput", { max: 1000 }),
+    requiredScopes,
+    sideEffectLevel: choice(input.sideEffectLevel, "sideEffectLevel", AGENT_SIDE_EFFECT_LEVELS),
+    privacyScope: choice(input.privacyScope, "privacyScope", ["project", "program", "public"]),
+    latencyClass: choice(input.latencyClass, "latencyClass", ["interactive", "background"]),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    maxCandidates: integer(input.maxCandidates ?? 3, "maxCandidates", { min: 1, max: 3 }),
+    schemaTokenBudget: integer(input.schemaTokenBudget ?? 800, "schemaTokenBudget", { min: 128, max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 })
+  };
+}
+
 export function validateResearchDraftPromotionInput(input = {}) {
   if (input.researcherConfirmed !== true) {
     throw new AgentContractValidationError(

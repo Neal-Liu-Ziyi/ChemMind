@@ -11,6 +11,7 @@ export { verifyApprovedBriefFinding, verifyLiteratureRetrieval, verifyModelLiter
 export { createLiteratureRetrievalTask } from "./retrieval-worker.mjs";
 export { evaluateRetrievalComparison, RETRIEVAL_EVALUATOR_VERSION } from "./retrieval-evaluator.mjs";
 export { FAILURE_TYPES, RECOVERY_ROUTES, routeFailure } from "./failure-router.mjs";
+export { routeCapabilityRequest } from "./capability-router.mjs";
 export {
   acquireProviderCircuitPermit,
   completeProviderCircuitRequest,

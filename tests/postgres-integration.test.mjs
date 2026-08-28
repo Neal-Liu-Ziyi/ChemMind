@@ -1234,6 +1234,69 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       idempotencyKey: "integration-recovery-step"
     }
   );
+  const capabilityRequestPayload = {
+    stepId: recoveryStepId,
+    agentId: "retrieval-worker-discovery-integration",
+    roleId: "retrieval-worker",
+    expectedRunStateVersion: recoveryStarted.stateVersion,
+    serverDomain: "research-runtime",
+    capability: "search chemistry literature",
+    operation: "search",
+    target: "approved Program PDF pages",
+    requiredInputs: ["query"],
+    expectedOutput: "source spans with citations",
+    requiredScopes: ["literature:read"],
+    sideEffectLevel: "read-only",
+    privacyScope: "project",
+    latencyClass: "interactive",
+    reason: "This Retrieval Step requires bounded lexical literature discovery.",
+    maxCandidates: 3,
+    schemaTokenBudget: 800,
+    idempotencyKey: "integration-capability-discovery"
+  };
+  const capabilityRequestResult = await agentToolRepository.discoverCapabilitiesForRun(agentRunId, capabilityRequestPayload);
+  assert.equal(capabilityRequestResult.request.status, "policy-eligible");
+  assert.deepEqual(capabilityRequestResult.request.selectedCandidateIds, ["search-literature-v1"]);
+  const selectedCapability = capabilityRequestResult.decisions.find((decision) => decision.rank === 1);
+  assert.equal(selectedCapability.toolId, "search-literature-v1");
+  assert.equal(selectedCapability.schemaLoaded, false);
+  assert.equal(Object.hasOwn(selectedCapability.candidate, "inputSchema"), false);
+  assert.equal(Object.hasOwn(selectedCapability.candidate, "outputSchema"), false);
+  assert.equal(Object.hasOwn(selectedCapability.candidate, "credentialRef"), false);
+  assert.equal(Object.hasOwn(selectedCapability.candidate, "token"), false);
+  const capabilityIdempotentResult = await agentToolRepository.discoverCapabilitiesForRun(agentRunId, capabilityRequestPayload);
+  assert.equal(capabilityIdempotentResult.request.id, capabilityRequestResult.request.id);
+  await assert.rejects(
+    agentToolRepository.discoverCapabilitiesForRun(agentRunId, { ...capabilityRequestPayload, capability: "read an exact source span" }),
+    /idempotency key was already used/
+  );
+  const vagueCapabilityResult = await agentToolRepository.discoverCapabilitiesForRun(agentRunId, {
+      ...capabilityRequestPayload,
+      capability: "tool",
+      operation: "read",
+      target: "something",
+      expectedOutput: "data",
+      idempotencyKey: "integration-capability-vague"
+    });
+  assert.equal(vagueCapabilityResult.request.status, "rejected");
+  assert.deepEqual(vagueCapabilityResult.request.reasonCodes, ["CAPABILITY_REQUEST_TOO_VAGUE"]);
+  await assert.rejects(
+    agentToolRepository.discoverCapabilitiesForRun(agentRunId, {
+      ...capabilityRequestPayload,
+      roleId: "chemistry-extractor",
+      agentId: "chemistry-extractor-discovery-integration",
+      idempotencyKey: "integration-capability-role-mismatch"
+    }),
+    /role must match the bound Step/
+  );
+  await assert.rejects(
+    database.query("UPDATE agent_capability_requests SET capability = 'changed' WHERE id = $1", [capabilityRequestResult.request.id]),
+    /append-only/
+  );
+  await assert.rejects(
+    database.query("DELETE FROM agent_capability_decisions WHERE request_id = $1", [capabilityRequestResult.request.id]),
+    /append-only/
+  );
   const recoveryError = new Error("Compiled model context exceeds the Run token budget");
   recoveryError.code = "MODEL_CONTEXT_BUDGET_EXCEEDED";
   recoveryError.details = { estimatedInputTokens: 6500, maxTotalTokens: 6000, modelExecutionStarted: false };
@@ -2540,8 +2603,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const database = await import(process.env.DATABASE_MODULE_URL);
     const literatureService = await import(process.env.LITERATURE_SERVICE_MODULE_URL);
     const researchService = await import(process.env.SERVICE_MODULE_URL);
-    const agentRepository = await import(process.env.AGENT_REPOSITORY_MODULE_URL);
-    const agentSecurityRepository = await import(process.env.AGENT_SECURITY_REPOSITORY_MODULE_URL);
+      const agentRepository = await import(process.env.AGENT_REPOSITORY_MODULE_URL);
+      const agentSecurityRepository = await import(process.env.AGENT_SECURITY_REPOSITORY_MODULE_URL);
+      const agentToolRepository = await import(process.env.AGENT_TOOL_REPOSITORY_MODULE_URL);
     const retrievalEvaluationRepository = await import(process.env.RETRIEVAL_EVALUATION_REPOSITORY_MODULE_URL);
     const providerCircuitRepository = await import(process.env.PROVIDER_CIRCUIT_REPOSITORY_MODULE_URL);
     const recoveryJobRepository = await import(process.env.RECOVERY_JOB_REPOSITORY_MODULE_URL);
@@ -2599,7 +2663,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       process.env.TEST_PROJECT_ID
     );
     const providerCircuit = await providerCircuitRepository.getProviderCircuitStatus("sha256:integration-fake-provider");
-    const recoveryJobs = await recoveryJobRepository.listRecoveryJobs({ runId: process.env.TEST_AGENT_RUN_ID });
+      const recoveryJobs = await recoveryJobRepository.listRecoveryJobs({ runId: process.env.TEST_AGENT_RUN_ID });
+      const capabilityDiscovery = await agentToolRepository.getCapabilityDiscoveryForRun(process.env.TEST_AGENT_RUN_ID);
     await repository.archiveProject(process.env.TEST_PROJECT_ID);
     let deletionBlockedByInheritance = false;
     try {
@@ -2678,6 +2743,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       recoveryJobEventCount: recoveryJobs.events.length,
       recoveryCheckpointCount: recoveryJobs.checkpoints.length,
       deadLetterResolutionCount: recoveryJobs.resolutions.length,
+        capabilityRequestStatuses: capabilityDiscovery.requests.map((request) => request.status),
+        capabilityDecisionCount: capabilityDiscovery.decisions.length,
+        capabilityDiscoveryEventCount: capabilityDiscovery.events.length,
       auditTypes: state.events.map((event) => event.type),
       deletionBlockedByInheritance
     }));
@@ -2693,6 +2761,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       SERVICE_MODULE_URL: serviceUrl,
       AGENT_REPOSITORY_MODULE_URL: agentRepositoryUrl,
       AGENT_SECURITY_REPOSITORY_MODULE_URL: agentSecurityRepositoryUrl,
+      AGENT_TOOL_REPOSITORY_MODULE_URL: agentToolRepositoryUrl,
       RETRIEVAL_EVALUATION_REPOSITORY_MODULE_URL: retrievalEvaluationRepositoryUrl,
       PROVIDER_CIRCUIT_REPOSITORY_MODULE_URL: providerCircuitRepositoryUrl,
       RECOVERY_JOB_REPOSITORY_MODULE_URL: recoveryJobRepositoryUrl,
@@ -2734,6 +2803,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.ok(persisted.recoveryJobEventCount >= 10);
   assert.equal(persisted.recoveryCheckpointCount, 1);
   assert.equal(persisted.deadLetterResolutionCount, 1);
+  assert.deepEqual(new Set(persisted.capabilityRequestStatuses), new Set(["policy-eligible", "rejected"]));
+  assert.ok(persisted.capabilityDecisionCount >= 6);
+  assert.ok(persisted.capabilityDiscoveryEventCount >= 10);
   assert.equal(persisted.literatureTitle, "Durable literature source");
   assert.equal(persisted.literatureStatus, "ready");
   assert.equal(persisted.literatureLifecycleStatus, "active");

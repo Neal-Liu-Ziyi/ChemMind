@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { getRolePermissionPolicy, routeCapabilityRequest } from "@auto-r/agent";
 import { query, withTransaction } from "./database.mjs";
 
 const INTERNAL_SERVER_ID = "capability-server-internal-research";
@@ -178,6 +179,73 @@ function stableHash(value) {
   return crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
+function mapCapabilityRequest(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    runId: row.run_id,
+    stepId: row.step_id,
+    projectId: row.project_id,
+    programId: row.program_id,
+    agentId: row.agent_id,
+    roleId: row.role_id,
+    runStateVersion: Number(row.run_state_version),
+    informationCutoff: iso(row.information_cutoff),
+    serverDomain: row.server_domain,
+    capability: row.capability,
+    operation: row.operation,
+    target: row.target,
+    requiredInputs: row.required_inputs,
+    expectedOutput: row.expected_output,
+    requiredScopes: row.required_scopes,
+    sideEffectLevel: row.side_effect_level,
+    privacyScope: row.privacy_scope,
+    latencyClass: row.latency_class,
+    reason: row.reason,
+    maxCandidates: Number(row.max_candidates),
+    schemaTokenBudget: Number(row.schema_token_budget),
+    status: row.status,
+    selectedCandidateIds: row.selected_candidate_ids,
+    estimatedContextTokens: Number(row.estimated_context_tokens),
+    reasonCodes: row.reason_codes,
+    requestHash: row.request_hash,
+    createdBy: row.created_by,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapCapabilityDecision(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    requestId: row.request_id,
+    runId: row.run_id,
+    serverId: row.server_id,
+    toolId: row.tool_id,
+    decision: row.decision,
+    rank: row.rank == null ? null : Number(row.rank),
+    score: Number(row.score),
+    reasonCodes: row.reason_codes,
+    candidate: row.level_one_summary,
+    schemaLoaded: row.schema_loaded,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapDiscoveryEvent(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    requestId: row.request_id,
+    runId: row.run_id,
+    stepId: row.step_id,
+    eventType: row.event_type,
+    actorType: row.actor_type,
+    payload: row.payload,
+    createdAt: iso(row.created_at)
+  };
+}
+
 export async function initializeAgentToolRepository() {
   await query(
     `INSERT INTO capability_servers (
@@ -221,6 +289,177 @@ export async function initializeAgentToolRepository() {
     ]
     );
   }
+}
+
+export async function getCapabilityDiscoveryForRun(runId) {
+  const [requests, decisions, events] = await Promise.all([
+    query("SELECT * FROM agent_capability_requests WHERE run_id = $1 ORDER BY sequence", [runId]),
+    query("SELECT * FROM agent_capability_decisions WHERE run_id = $1 ORDER BY sequence", [runId]),
+    query("SELECT * FROM agent_capability_discovery_events WHERE run_id = $1 ORDER BY sequence", [runId])
+  ]);
+  return {
+    requests: requests.rows.map(mapCapabilityRequest),
+    decisions: decisions.rows.map(mapCapabilityDecision),
+    events: events.rows.map(mapDiscoveryEvent)
+  };
+}
+
+export async function discoverCapabilitiesForRun(runId, input) {
+  let requestId;
+  await withTransaction(async (client) => {
+    const runResult = await client.query(
+      `SELECT run.*, version.research_mode
+       FROM agent_runs run
+       JOIN research_brief_versions version
+         ON version.brief_id = run.research_brief_id
+        AND version.version = run.research_brief_version
+       WHERE run.id = $1 FOR UPDATE OF run`,
+      [runId]
+    );
+    if (!runResult.rowCount) throw new Error("Agent Run not found");
+    const run = runResult.rows[0];
+    const requestHash = stableHash(input);
+    const existing = await client.query(
+      "SELECT * FROM agent_capability_requests WHERE run_id = $1 AND idempotency_key = $2",
+      [runId, input.idempotencyKey]
+    );
+    if (existing.rowCount) {
+      if (existing.rows[0].request_hash !== requestHash) {
+        throw new Error("Capability Request idempotency key was already used with different input");
+      }
+      requestId = existing.rows[0].id;
+      return;
+    }
+    if (["completed", "failed", "cancelled", "unsafe-invalid"].includes(run.status)) {
+      throw new Error("Terminal Agent Run cannot request new capabilities");
+    }
+    if (Number(run.state_version) !== input.expectedRunStateVersion) {
+      const error = new Error("Agent Run state changed before Capability Discovery");
+      error.code = "AGENT_RUN_CONFLICT";
+      throw error;
+    }
+    const stepResult = await client.query(
+      "SELECT * FROM agent_steps WHERE id = $1 AND run_id = $2",
+      [input.stepId, runId]
+    );
+    if (!stepResult.rowCount) throw new Error("Capability Request Step is not part of this Run");
+    if (stepResult.rows[0].worker_role !== input.roleId) {
+      throw new Error("Capability Request role must match the bound Step worker role");
+    }
+    if (["completed", "failed", "cancelled", "unsafe-invalid"].includes(stepResult.rows[0].status)) {
+      throw new Error("Capability Request requires an active Step");
+    }
+    const candidateResult = await client.query(
+      `SELECT tool.*, server.trust_tier AS server_trust_tier,
+        server.permission_domain, server.health AS server_health,
+        server.status AS server_status
+       FROM capability_tools tool
+       JOIN capability_servers server ON server.id = tool.server_id
+       ORDER BY server.id, tool.id LIMIT 200`
+    );
+    const candidates = candidateResult.rows.map((row) => ({
+      toolId: row.id,
+      serverId: row.server_id,
+      name: row.name,
+      capabilitySummary: row.capability_summary,
+      inputSchema: row.input_schema,
+      outputSchema: row.output_schema,
+      sideEffectLevel: row.side_effect_level,
+      requiredScopes: row.required_scopes,
+      privacyClasses: row.privacy_classes,
+      latencyClass: row.latency_class,
+      compatibility: row.compatibility,
+      trustTier: row.trust_tier,
+      version: row.version,
+      status: row.status,
+      permissionDomain: row.permission_domain,
+      serverTrustTier: row.server_trust_tier,
+      serverHealth: row.server_health,
+      serverStatus: row.server_status
+    }));
+    const routed = routeCapabilityRequest({
+      request: input,
+      candidates,
+      rolePolicy: getRolePermissionPolicy(input.roleId),
+      researchMode: run.research_mode
+    });
+    requestId = makeId("CPR");
+    await client.query(
+      `INSERT INTO agent_capability_requests (
+        id, run_id, step_id, project_id, program_id, agent_id, role_id,
+        information_cutoff, run_state_version, server_domain, capability, operation, target,
+        required_inputs, expected_output, required_scopes, side_effect_level,
+        privacy_scope, latency_class, reason, max_candidates, schema_token_budget,
+        status, selected_candidate_ids, estimated_context_tokens, reason_codes,
+        idempotency_key, request_hash
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+        $14::jsonb, $15, $16::jsonb, $17, $18, $19, $20, $21, $22,
+        $23, $24::jsonb, $25, $26::jsonb, $27, $28)`,
+      [
+        requestId, runId, input.stepId, run.project_id, run.program_id, input.agentId,
+        input.roleId, run.information_cutoff, input.expectedRunStateVersion,
+        input.serverDomain, input.capability, input.operation, input.target,
+        JSON.stringify(input.requiredInputs), input.expectedOutput,
+        JSON.stringify(input.requiredScopes), input.sideEffectLevel, input.privacyScope,
+        input.latencyClass, input.reason, input.maxCandidates, input.schemaTokenBudget, routed.status,
+        JSON.stringify(routed.selected.map((candidate) => candidate.toolId)),
+        routed.estimatedContextTokens, JSON.stringify(routed.reasonCodes),
+        input.idempotencyKey, requestHash
+      ]
+    );
+    await client.query(
+      `INSERT INTO agent_capability_discovery_events (
+        id, request_id, run_id, step_id, event_type, actor_type, payload
+      ) VALUES ($1, $2, $3, $4, 'requested', 'agent', $5::jsonb)`,
+      [makeId("CPE"), requestId, runId, input.stepId, JSON.stringify({ capability: input.capability, operation: input.operation, serverDomain: input.serverDomain })]
+    );
+    for (const decision of routed.decisions) {
+      const selected = decision.rank != null;
+      const summary = {
+        toolId: decision.toolId,
+        serverId: decision.serverId,
+        name: decision.name,
+        capabilitySummary: decision.capabilitySummary,
+        sideEffectLevel: decision.sideEffectLevel,
+        requiredScopes: decision.requiredScopes,
+        trustTier: decision.trustTier,
+        version: decision.version,
+        schemaLoaded: false
+      };
+      await client.query(
+        `INSERT INTO agent_capability_decisions (
+          id, request_id, run_id, server_id, tool_id, decision, rank, score,
+          reason_codes, level_one_summary, schema_loaded
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, FALSE)`,
+        [makeId("CPD"), requestId, runId, decision.serverId, decision.toolId,
+          selected ? "policy-eligible" : "rejected", decision.rank, decision.score,
+          JSON.stringify(decision.reasonCodes), JSON.stringify(summary)]
+      );
+      await client.query(
+        `INSERT INTO agent_capability_discovery_events (
+          id, request_id, run_id, step_id, event_type, actor_type, payload
+        ) VALUES ($1, $2, $3, $4, 'candidate-evaluated', 'harness', $5::jsonb)`,
+        [makeId("CPE"), requestId, runId, input.stepId, JSON.stringify({ toolId: decision.toolId, decision: selected ? "policy-eligible" : "rejected", rank: decision.rank, score: decision.score, reasonCodes: decision.reasonCodes })]
+      );
+    }
+    await client.query(
+      `INSERT INTO agent_capability_discovery_events (
+        id, request_id, run_id, step_id, event_type, actor_type, payload
+      ) VALUES ($1, $2, $3, $4, 'request-resolved', 'harness', $5::jsonb)`,
+      [makeId("CPE"), requestId, runId, input.stepId, JSON.stringify({ status: routed.status, selectedCandidateIds: routed.selected.map((candidate) => candidate.toolId), estimatedContextTokens: routed.estimatedContextTokens, schemaLoaded: false })]
+    );
+    await client.query(
+      `INSERT INTO agent_session_events (id, run_id, step_id, event_type, actor_type, payload)
+       VALUES ($1, $2, $3, 'capability-discovery-resolved', 'harness', $4::jsonb)`,
+      [makeId("ASE"), runId, input.stepId, JSON.stringify({ requestId, status: routed.status, selectedCandidateIds: routed.selected.map((candidate) => candidate.toolId), schemaLoaded: false })]
+    );
+  });
+  const discovery = await getCapabilityDiscoveryForRun(runId);
+  return {
+    request: discovery.requests.find((request) => request.id === requestId),
+    decisions: discovery.decisions.filter((decision) => decision.requestId === requestId),
+    events: discovery.events.filter((event) => event.requestId === requestId)
+  };
 }
 
 export class PostgresToolRegistry {

@@ -383,6 +383,7 @@ export interface AgentToolInvocation {
   projectId: string;
   agentId: string;
   roleId: string;
+  runStateVersion: number;
   toolId: string;
   tokenId: string;
   idempotencyKey: string;
@@ -491,6 +492,72 @@ export interface AgentRecoveryAttempt {
   createdAt: string;
 }
 
+export interface AgentCapabilityRequest {
+  id: string;
+  sequence: number;
+  runId: string;
+  stepId: string;
+  agentId: string;
+  roleId: string;
+  serverDomain: string;
+  capability: string;
+  operation: "read" | "search" | "extract" | "verify" | "draft";
+  target: string;
+  requiredInputs: string[];
+  expectedOutput: string;
+  requiredScopes: string[];
+  sideEffectLevel: "read-only" | "draft-only" | "researcher-confirmed" | "high-risk";
+  privacyScope: "project" | "program" | "public";
+  latencyClass: "interactive" | "background";
+  reason: string;
+  maxCandidates: number;
+  schemaTokenBudget: number;
+  status: "policy-eligible" | "rejected";
+  selectedCandidateIds: string[];
+  estimatedContextTokens: number;
+  reasonCodes: string[];
+  requestHash: string;
+  createdAt: string;
+}
+
+export interface AgentCapabilityDecision {
+  id: string;
+  sequence: number;
+  requestId: string;
+  runId: string;
+  serverId: string;
+  toolId: string;
+  decision: "policy-eligible" | "rejected";
+  rank: number | null;
+  score: number;
+  reasonCodes: string[];
+  candidate: {
+    toolId: string;
+    serverId: string;
+    name: string;
+    capabilitySummary: string;
+    sideEffectLevel: string;
+    requiredScopes: string[];
+    trustTier: string;
+    version: string;
+    schemaLoaded: false;
+  };
+  schemaLoaded: false;
+  createdAt: string;
+}
+
+export interface AgentCapabilityDiscoveryEvent {
+  id: string;
+  sequence: number;
+  requestId: string;
+  runId: string;
+  stepId: string;
+  eventType: string;
+  actorType: string;
+  payload: Record<string, unknown>;
+  createdAt: string;
+}
+
 export interface RetrievalEvaluationCase {
   caseId: string;
   version: number;
@@ -572,6 +639,9 @@ export interface AgentRunDetail {
   modelCalls: AgentModelCall[];
   failureAttributions: AgentFailureAttribution[];
   recoveryAttempts: AgentRecoveryAttempt[];
+  capabilityRequests: AgentCapabilityRequest[];
+  capabilityDecisions: AgentCapabilityDecision[];
+  capabilityDiscoveryEvents: AgentCapabilityDiscoveryEvent[];
 }
 
 export interface AgentRunPayload {

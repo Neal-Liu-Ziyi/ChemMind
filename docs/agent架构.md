@@ -10,7 +10,7 @@
 
 这些边界已经接入两条真实 Run 执行切片：研究人员批准计划后，Harness 创建受限 Step，通过持久化 Capability Token 和 Tool Proxy 调用内部只读 `get-approved-brief-v1`，或让 Retrieval Worker 调用 `search-literature-v1`/`get-source-span-v1` 读取当前 Project 可见的 ready Program PDF。两条路径都写 Tool Invocation ledger、持久化 Context Manifest、通过独立 Verifier/Auditor，并只生成等待研究人员审核的 Draft。Citation Verifier、Evidence/Hypothesis/Reaction Draft、Formal Record Promotion Contract 和单事务 Promotion ledger 已连接；任何缺少批准版本、Project Source Span、字段 Citation、时间戳或 validated reactant/product SMILES 的 Promotion 都整体拒绝。
 
-Provider-neutral ModelAdapter、feature-flagged OpenAI-compatible Responses Adapter、model-call ledger、Provider Circuit、Failure Attribution/Recovery ledger 和 Durable Recovery Scheduler 已连接到受控 Retrieval Worker。Scheduler 独占已接受 `retry-provider` 的执行权，并以 Job、lease、heartbeat、Circuit recheck、abort、immutable Step Checkpoint 和 dead-letter 控制恢复；研究人员可在 exact Run/Workflow/Recovery state 仍匹配时从 Checkpoint 创建一次 fresh-lineage replacement Job。模型执行与 Scheduler 后台循环均默认关闭。尚未连接通用 Run 生成循环、LangGraph 编排、LangChain Retriever Adapter、credential Vault resolution、Scoped Memory/RAG、通用 Verifier severity loop、provider fallback、完整 Episode Package 或外部 Tool。该切片不控制实验设备；Linux bwrap 执行保持禁用，直到最小 root filesystem 完成。
+Provider-neutral ModelAdapter、feature-flagged OpenAI-compatible Responses Adapter、model-call ledger、Provider Circuit、Failure Attribution/Recovery ledger 和 Durable Recovery Scheduler 已连接到受控 Retrieval Worker。Scheduler 独占已接受 `retry-provider` 的执行权，并以 Job、lease、heartbeat、Circuit recheck、abort、immutable Step Checkpoint 和 dead-letter 控制恢复；研究人员可在 exact Run/Workflow/Recovery state 仍匹配时从 Checkpoint 创建一次 fresh-lineage replacement Job。V2.4 第一条 active Discovery 也已接入 Retrieval Worker：每个实际 Retrieval Step 在 Tool setup 前生成 typed Capability Request，经 deterministic hard filter/ranking 后只持久化 Level 1 Tool 候选与决策，并把 Request ID 写入 Context Manifest；Discovery 不授权、不加载完整 Schema、不发 Token、不解析 credential、不调用 Tool。模型执行与 Scheduler 后台循环均默认关闭。尚未连接通用 Run 生成循环、LangGraph 编排、LangChain Retriever Adapter、credential Vault resolution、Scoped Memory/RAG、通用 Verifier severity loop、Level 2 dynamic Schema lifecycle、provider fallback、完整 Episode Package 或外部 Tool。该切片不控制实验设备；Linux bwrap 执行保持禁用，直到最小 root filesystem 完成。
 
 ## 1. 架构目标
 
@@ -363,6 +363,8 @@ Agent 不直接猜具体 MCP Tool 名称，而是描述能力：
 
 模糊请求必须被 Supervisor 拆解或澄清。Router 不因 `I need a chemistry tool` 等泛化描述加载大批候选 Schema。
 
+**当前实现切片：** Retrieval Worker 的固定文献执行路径在创建 active Step 后、建立 Sandbox/Token 前提交 `Capability Request v1`。Request 固定 Run state version、Step/Agent/Role、server domain、capability/operation/target、required inputs/output/scopes、side effect、Project privacy、latency、reason、candidate/token budget 和 idempotency hash。Router 对 Registry 最多 200 个候选执行 Project/Role/scope/side-effect/privacy/server-domain/status/health/trust/research-mode/role/latency 硬过滤，再做确定性词项匹配和 top-3/Context-token 截断。所有候选均写 append-only Decision 和 Event；API/UI 只看到 Level 1 name/summary/trust/side-effect/scope/version、score/rank/reason，不包含 input/output Schema、credential ref 或 Token。当前 `policy-eligible` 仍不是 `authorized` 或 `loaded`，实际固定 Tool 继续由既有 Task Envelope、Role Policy、Capability Token 和 Tool Proxy 独立控制。
+
 ### 5.5 Tool Capability Registry
 
 Registry 对 Tool、Server 和 Skill 保存版本化元数据：
@@ -467,6 +469,8 @@ request capability
 ### 5.11 Discovery 记录和评估
 
 每次请求、候选、拒绝、加载、调用和释放写入事件日志，并进入 Context Manifest。
+
+当前已实现 `requested → policy-eligible/rejected` 和 Request ID 的 Context Manifest 绑定。`authorized → loaded → released` 仍待下一切片；在这些状态实现前，Discovery 结果不能成为动态 Tool 调用输入。
 
 评估指标：
 
@@ -2415,7 +2419,7 @@ F_UNKNOWN       证据不足，无法可靠归因
 
 只有 Attribution 产生后，Harness 才允许 `retry`、`fallback`、`rollback`、`replan`、`escalate` 或 `fail`。输入、策略或环境没有变化时，阻止相同重试。
 
-**当前实现切片：** Retrieval Worker 已接入 deterministic Failure Router。Router 将 Context preflight、Provider postflight budget、Source 缺失、Verifier、Provider transient、Tool、permission/secret、auth、Sandbox 和 model-output 错误映射到统一 taxonomy，并生成 failure/strategy fingerprint、confidence、diagnostic action、recommended route 和 recovery budget。Attribution 与 Recovery Attempt 都是 append-only；recoverable failure 使用 `waiting-for-tool → blocked`，只有研究人员确认且匹配最新 Attribution 的 `reduce-context`、`revise-query` 或 `retry-provider` 才允许 `blocked → planned`。Context recovery 必须缩短 excerpt 或 output budget，query recovery 必须改变 query，provider retry 必须保留 bounded backoff；每个恢复 attempt 使用新的 Agent/Sandbox identity。相同 failure+strategy、预算耗尽、unsafe 或实际 token overspend 会升级或终止，不能原样循环。`reduce-context` 与 `insufficient-evidence → revise-query` 已完成真实浏览器、Evaluation 和数据库验证；429/timeout transient classification、第二次 retry budget、backoff persistence 和 UI countdown 已通过 fake/integration path。真实 Provider 故障注入、circuit breaker scheduler 和通用 Candidate recovery 仍待实现。
+**当前实现切片：** Retrieval Worker 已接入 deterministic Failure Router。Router 将 Context preflight、Provider postflight budget、Source 缺失、Verifier、Provider transient、Tool、permission/secret、auth、Sandbox 和 model-output 错误映射到统一 taxonomy，并生成 failure/strategy fingerprint、confidence、diagnostic action、recommended route 和 recovery budget。Attribution 与 Recovery Attempt 都是 append-only；recoverable failure 使用 `waiting-for-tool → blocked`，只有研究人员确认且匹配最新 Attribution 的 `reduce-context`、`revise-query` 或 `retry-provider` 才允许 `blocked → planned`。Context recovery 必须缩短 excerpt 或 output budget，query recovery 必须改变 query，provider retry 必须保留 bounded backoff；每个恢复 attempt 使用新的 Agent/Sandbox identity。相同 failure+strategy、预算耗尽、unsafe 或实际 token overspend 会升级或终止，不能原样循环。`reduce-context` 与 `insufficient-evidence → revise-query` 已完成真实浏览器、Evaluation 和数据库验证；429/timeout transient classification、第二次 retry budget、backoff persistence 和 UI countdown 已通过 fake/integration path。Provider Circuit、Durable Recovery Scheduler、immutable Checkpoint 和 researcher-confirmed one-time DLQ resume 已实现；对配置的真实 Provider 进行故障注入仍被禁止，通用 Candidate recovery 仍待实现。
 
 ### 15.3 Manage–Execute–Audit
 

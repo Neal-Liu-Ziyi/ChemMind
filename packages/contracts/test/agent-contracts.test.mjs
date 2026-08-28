@@ -11,6 +11,7 @@ import {
   validateResearchDraftPromotionInput,
   validateRecoveryDecisionInput,
   validateDeadLetterRequeueInput,
+  validateCapabilityRequestInput,
   validateRecoveryJobCancellationInput,
   validateRunCancellationInput,
   validateTaskEnvelope
@@ -28,6 +29,30 @@ test("agent run contract pins a Brief version, instruction, idempotency, and bou
   assert.equal(run.researchBriefVersion, 2);
   assert.throws(
     () => validateAgentRunInput({ ...run, budget: { ...run.budget, maxSteps: 0 } }),
+    AgentContractValidationError
+  );
+  assert.equal(validateCapabilityRequestInput({
+    stepId: "STEP-001",
+    agentId: "retrieval-worker-001",
+    roleId: "retrieval-worker",
+    expectedRunStateVersion: 4,
+    serverDomain: "research-runtime",
+    capability: "search chemistry literature",
+    operation: "search",
+    target: "approved Program PDF pages",
+    requiredInputs: ["query"],
+    expectedOutput: "source spans with citations",
+    requiredScopes: ["literature:read"],
+    sideEffectLevel: "read-only",
+    privacyScope: "project",
+    latencyClass: "interactive",
+    reason: "Lexical literature retrieval is required for this Step.",
+    maxCandidates: 2,
+    schemaTokenBudget: 500,
+    idempotencyKey: "capability-request-001"
+  }).maxCandidates, 2);
+  assert.throws(
+    () => validateCapabilityRequestInput({ requiredScopes: [] }),
     AgentContractValidationError
   );
   assert.deepEqual(validateDeadLetterRequeueInput({

@@ -281,6 +281,69 @@ function mapRecoveryAttempt(row) {
   };
 }
 
+function mapCapabilityRequest(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    runId: row.run_id,
+    stepId: row.step_id,
+    agentId: row.agent_id,
+    roleId: row.role_id,
+    runStateVersion: Number(row.run_state_version),
+    serverDomain: row.server_domain,
+    capability: row.capability,
+    operation: row.operation,
+    target: row.target,
+    requiredInputs: row.required_inputs,
+    expectedOutput: row.expected_output,
+    requiredScopes: row.required_scopes,
+    sideEffectLevel: row.side_effect_level,
+    privacyScope: row.privacy_scope,
+    latencyClass: row.latency_class,
+    reason: row.reason,
+    maxCandidates: Number(row.max_candidates),
+    schemaTokenBudget: Number(row.schema_token_budget),
+    status: row.status,
+    selectedCandidateIds: row.selected_candidate_ids,
+    estimatedContextTokens: Number(row.estimated_context_tokens),
+    reasonCodes: row.reason_codes,
+    requestHash: row.request_hash,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapCapabilityDecision(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    requestId: row.request_id,
+    runId: row.run_id,
+    serverId: row.server_id,
+    toolId: row.tool_id,
+    decision: row.decision,
+    rank: row.rank == null ? null : Number(row.rank),
+    score: Number(row.score),
+    reasonCodes: row.reason_codes,
+    candidate: row.level_one_summary,
+    schemaLoaded: row.schema_loaded,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapCapabilityDiscoveryEvent(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    requestId: row.request_id,
+    runId: row.run_id,
+    stepId: row.step_id,
+    eventType: row.event_type,
+    actorType: row.actor_type,
+    payload: row.payload,
+    createdAt: iso(row.created_at)
+  };
+}
+
 async function insertSessionEvent(client, { runId, stepId = null, eventType, actorType, payload }) {
   await client.query(
     `INSERT INTO agent_session_events (
@@ -592,7 +655,7 @@ export async function listAgentRuns(projectId) {
 }
 
 export async function getAgentRun(runId) {
-  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult] = await Promise.all([
+  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult] = await Promise.all([
     query(
       `SELECT run.*, project.name AS project_name, program.name AS program_name,
         version.title AS research_brief_title, version.research_mode,
@@ -640,7 +703,10 @@ export async function getAgentRun(runId) {
     query("SELECT * FROM agent_verification_reports WHERE run_id = $1 ORDER BY sequence", [runId]),
     query("SELECT * FROM agent_model_calls WHERE run_id = $1 ORDER BY sequence", [runId]),
     query("SELECT * FROM agent_failure_attributions WHERE run_id = $1 ORDER BY sequence", [runId]),
-    query("SELECT * FROM agent_recovery_attempts WHERE run_id = $1 ORDER BY sequence", [runId])
+    query("SELECT * FROM agent_recovery_attempts WHERE run_id = $1 ORDER BY sequence", [runId]),
+    query("SELECT * FROM agent_capability_requests WHERE run_id = $1 ORDER BY sequence", [runId]),
+    query("SELECT * FROM agent_capability_decisions WHERE run_id = $1 ORDER BY sequence", [runId]),
+    query("SELECT * FROM agent_capability_discovery_events WHERE run_id = $1 ORDER BY sequence", [runId])
   ]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   return {
@@ -674,7 +740,10 @@ export async function getAgentRun(runId) {
     verificationReports: verificationResult.rows.map(mapVerificationReport),
     modelCalls: modelCallResult.rows.map(mapModelCall),
     failureAttributions: failureResult.rows.map(mapFailureAttribution),
-    recoveryAttempts: recoveryResult.rows.map(mapRecoveryAttempt)
+    recoveryAttempts: recoveryResult.rows.map(mapRecoveryAttempt),
+    capabilityRequests: capabilityRequestResult.rows.map(mapCapabilityRequest),
+    capabilityDecisions: capabilityDecisionResult.rows.map(mapCapabilityDecision),
+    capabilityDiscoveryEvents: capabilityEventResult.rows.map(mapCapabilityDiscoveryEvent)
   };
 }
 

@@ -187,6 +187,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   });
   const detail = detailQuery.data;
   const latestFailure = detail?.failureAttributions.at(-1);
+  const capabilityStep = detail?.steps.at(-1);
   useEffect(() => {
     if (!latestFailure) return;
     const failedQuery = String(latestFailure.strategy?.query || retrievalQuery);
@@ -340,6 +341,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     },
     onError: (error) => setNotice(error instanceof ApiError ? error.message : "Dead-letter Recovery Job could not be requeued.")
   });
+
 
   const createEvidenceDraft = useMutation({
     mutationFn: () => api.createAgentEvidenceDraft(selectedRunId),
@@ -553,6 +555,13 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                   </div>
                 </div>
               </section>
+
+              {view === "team" && capabilityStep && (
+                <section className="workspace-section">
+                  <div className="section-heading compact-heading"><div><div className="section-kicker"><Wrench size={15} /> Active capability routing</div><h2>Capability Discovery</h2></div><span className="count-label">{detail.capabilityRequests.length}</span></div>
+                  <div className="compact-ledger">{detail.capabilityRequests.slice().reverse().map((request) => <div key={request.id}><span>{statusLabel(request.status)}</span><strong>{request.capability} · {request.selectedCandidateIds.length} selected</strong><small>{request.reasonCodes.join(", ")} · {request.estimatedContextTokens}/{request.schemaTokenBudget} Level 1 tokens</small></div>)}{detail.capabilityDecisions.slice().reverse().slice(0, 12).map((decision) => <div key={decision.id}><span>{decision.rank ? `Candidate ${decision.rank}` : "Rejected"}</span><strong>{decision.candidate.name} · {decision.score.toFixed(1)}</strong><small>{decision.reasonCodes.join(", ")} · Schema not loaded</small></div>)}{!detail.capabilityRequests.length && <div className="ledger-empty">No Capability Request recorded for this Run.</div>}</div>
+                </section>
+              )}
 
               {!!detail.approvals.length && (
                 <section className="workspace-section approval-section">
