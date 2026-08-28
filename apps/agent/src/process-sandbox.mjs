@@ -22,6 +22,8 @@ function sandboxProfile(root, scratch, outputs, runtimePath, runtimeType) {
     "(allow process-info*)",
     `(allow process-exec (literal \"${quoteSandboxPath(runtimePath)}\"))`,
     `(allow file-read* (literal \"${quoteSandboxPath(runtimePath)}\") (subpath \"${quoteSandboxPath(runtimeDirectory)}\") (subpath \"${quoteSandboxPath(runtimeLibraryDirectory)}\") ${pythonRuntimeReads} (subpath \"/opt/homebrew\") (subpath \"/usr/lib\") (subpath \"/System/Library\") (literal \"/dev/null\"))`,
+    "(allow file-read* (literal \"/Library\") (literal \"/Library/Developer\") (literal \"/Library/Developer/CommandLineTools\") (literal \"/Library/Developer/CommandLineTools/Library\") (literal \"/Library/Developer/CommandLineTools/Library/Frameworks\") (literal \"/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework\") (literal \"/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions\") (literal \"/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9\") (literal \"/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/bin\"))",
+    "(allow file-read-metadata (literal \"/\") (literal \"/Library\") (literal \"/Library/Developer\") (literal \"/Library/Developer/CommandLineTools\") (subpath \"/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework\"))",
     "(allow file-read* (literal \"/var\") (literal \"/private\") (literal \"/opt\") (literal \"/Users\"))",
     "(allow file-read-metadata (subpath \"/private/var\"))",
     `(allow file-read* (subpath \"${quoteSandboxPath(root)}\"))`,

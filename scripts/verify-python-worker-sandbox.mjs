@@ -16,7 +16,7 @@ const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 const attestationPath = path.join(projectRoot, "runtime", "state", "python-worker-isolation-attestation.json");
 const processSandboxSourcePath = path.join(projectRoot, "apps", "agent", "src", "process-sandbox.mjs");
 const workerSourcePath = path.join(projectRoot, "services", "chemistry-worker", "worker.py");
-const pythonCandidate = process.env.AUTO_R_PYTHON_EXECUTABLE || "/usr/bin/python3";
+const pythonCandidate = process.env.AUTO_R_PYTHON_EXECUTABLE || "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python";
 
 async function firstExisting(paths) {
   for (const candidate of paths) {
@@ -157,7 +157,8 @@ print(json.dumps({
     passedChecks.push(requireCheck(probe.unixSocket === false, "unix-socket-denied"));
     passedChecks.push(requireCheck(probe.subprocess === false, "subprocess-denied"));
     passedChecks.push(requireCheck(probe.scratchWrite === true, "scratch-write-allowed"));
-    passedChecks.push(requireCheck(probe.environmentKeys.every((key) => key.startsWith("AUTO_R_")), "environment-minimized", probe.environmentKeys.join(",")));
+    const allowedEnvironmentKeys = new Set(["LC_CTYPE", "__CF_USER_TEXT_ENCODING"]);
+    passedChecks.push(requireCheck(probe.environmentKeys.every((key) => key.startsWith("AUTO_R_") || allowedEnvironmentKeys.has(key)), "environment-minimized", probe.environmentKeys.join(",")));
 
     await local.writeTaskModule(sandbox, "sleep.py", "import time\ntime.sleep(5)\n");
     await provider.execute({ sandbox, taskModule: path.join(sandbox.root, "scratch", "sleep.py"), runtime: { type: "python", executable: pythonExecutable }, timeoutMs: 100 })
@@ -205,5 +206,9 @@ print(json.dumps({
 main().catch(async (error) => {
   await rm(attestationPath, { force: true }).catch(() => {});
   console.error(`Python Worker isolation verification failed: ${error.message}`);
+  if (error.code) console.error(`Code: ${error.code}`);
+  if (error.details?.exitCode != null) console.error(`Exit code: ${error.details.exitCode}`);
+  if (error.details?.signal) console.error(`Signal: ${error.details.signal}`);
+  if (error.details?.stderr) console.error(`Sandbox stderr:\n${String(error.details.stderr).slice(0, 8000)}`);
   process.exitCode = 1;
 });

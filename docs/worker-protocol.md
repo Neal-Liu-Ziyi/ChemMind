@@ -76,5 +76,11 @@ Runtime execution is disabled by default. `ready` also requires a valid
 attestation is bound to platform, architecture, Node version, Python runtime
 identity, ProcessSandbox source hash, Worker source hash, all required security
 checks and a 30-day lifetime. Editing the runtime or source invalidates it.
+On the current macOS Command Line Tools runtime the default executable is the
+final Python.app interpreter under `Python3.framework/Versions/3.9/Resources`.
+Neither `/usr/bin/python3` nor `CommandLineTools/usr/bin/python3` is used inside
+the Sandbox: the first is an Apple developer-tool shim and the second launches
+Python.app through `posix_spawn`, which would require an unnecessarily broad
+subprocess permission.
 Python RDKit, MolTransformer, dense RAG and Graph RAG are later Worker
 capabilities, not claims of this slice.

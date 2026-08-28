@@ -35,7 +35,7 @@ export class DisabledPythonWorkerAdapter {
 
 export class StdioPythonWorkerTransport {
   constructor({
-    pythonExecutable = process.env.AUTO_R_PYTHON_EXECUTABLE || "/usr/bin/python3",
+    pythonExecutable = process.env.AUTO_R_PYTHON_EXECUTABLE || "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python",
     workerScript = DEFAULT_WORKER_SCRIPT,
     allowHostExecution = false,
     spawnImplementation = spawn

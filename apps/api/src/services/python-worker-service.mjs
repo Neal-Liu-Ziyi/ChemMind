@@ -15,7 +15,7 @@ const workerSourcePath = path.join(projectRoot, "services", "chemistry-worker", 
 
 export async function getPythonWorkerStatus() {
   const enabled = process.env.AUTO_R_ENABLE_PYTHON_WORKERS === "true";
-  const pythonExecutable = process.env.AUTO_R_PYTHON_EXECUTABLE || "/usr/bin/python3";
+  const pythonExecutable = process.env.AUTO_R_PYTHON_EXECUTABLE || "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python";
   const isolation = await detectOsSandbox();
   let resolvedExecutable = null;
   let attestation = null;
