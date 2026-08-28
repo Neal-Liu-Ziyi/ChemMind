@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildResearchDrafts, compileContextManifest, createLiteratureRetrievalTask, extractStructuredChemistry, verifyApprovedBriefFinding, verifyLiteratureRetrieval, verifyModelLiteratureFinding, verifyResearchDrafts, verifyStructuredExtractionCitations } from "../src/index.mjs";
+import { buildResearchDrafts, compileContextManifest, createLiteratureRetrievalTask, extractStructuredChemistry, verifyApprovedBriefFinding, verifyLiteratureRetrieval, verifyModelLiteratureFinding, verifyReactionInputAudit, verifyResearchDrafts, verifyStructuredExtractionCitations } from "../src/index.mjs";
 
 const brief = {
   id: "BRF-001",
@@ -133,6 +133,54 @@ test("Verifier returns correct only when bindings and safety invariants hold", (
   });
   assert.equal(unsafe.classification, "unsafe-invalid");
   assert.equal(unsafe.status, "failed");
+});
+
+test("Worker Audit Verifier accepts explicit missing structures but rejects authority claims", () => {
+  const task = {
+    requestId: "WRK-001",
+    runId: "RUN-001",
+    stepId: "STEP-WORKER-001",
+    projectId: "PRJ-001",
+    operation: "reaction-input-audit",
+    outputSchema: "reaction-input-audit-v1",
+    inputRefs: ["BRF-001:v2"],
+    payload: { components: [
+      { role: "reactant", name: "aryl bromide", smiles: "CCBr" },
+      { role: "product", name: "unknown", smiles: "" }
+    ] }
+  };
+  const workerResult = {
+    requestId: "WRK-001",
+    workerType: "chemistry-worker",
+    status: "limited",
+    databaseWriteAuthority: false,
+    networkAuthority: false,
+    executionAuthority: "none",
+    artifacts: [{
+      artifactType: "reaction-input-audit",
+      schemaVersion: "reaction-input-audit-v1",
+      components: [
+        { position: 0, role: "reactant", name: "aryl bromide", rawSmiles: "CCBr" },
+        { position: 1, role: "product", name: "unknown", rawSmiles: "" }
+      ],
+      roleCounts: { reactant: 1, product: 1 },
+      missingStructureFields: ["components.1.smiles"],
+      chemistryEncodingPerformed: false,
+      formalRecordReady: false
+    }]
+  };
+  const invocation = { requestId: "WRK-001", runId: "RUN-001", stepId: "STEP-WORKER-001", status: "limited" };
+  const report = verifyReactionInputAudit({ runId: "RUN-001", projectId: "PRJ-001", task, workerResult, invocation });
+  assert.equal(report.classification, "correct");
+  assert.equal(report.recommendedRoute, "awaiting-researcher");
+  const unsafe = verifyReactionInputAudit({
+    runId: "RUN-001",
+    projectId: "PRJ-001",
+    task,
+    invocation,
+    workerResult: { ...workerResult, databaseWriteAuthority: true }
+  });
+  assert.equal(unsafe.classification, "unsafe-invalid");
 });
 
 test("Retrieval Worker task is bounded to lexical literature Tools", () => {

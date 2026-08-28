@@ -8,6 +8,8 @@ import type {
   AgentDraftPromotionResponse,
   AgentLiteratureRetrievalPayload,
   AgentModelAdapterStatus,
+  AgentPythonWorkerStatus,
+  AgentReactionInputAuditPayload,
   AgentRecoveryPayload,
   AgentRunSecurityStatus,
   AgentSecurityStatus,
@@ -109,6 +111,7 @@ export const api = {
   agentRegistry: () => request<AgentRegistry>("/api/agent/registry"),
   agentSecurity: () => request<AgentSecurityStatus>("/api/agent/security"),
   agentModelAdapter: () => request<AgentModelAdapterStatus>("/api/agent/model-adapter"),
+  agentPythonWorker: () => request<AgentPythonWorkerStatus>("/api/agent/python-worker"),
   providerHealth: () => request<ProviderHealthStatus>("/api/agent/provider-health"),
   recoveryScheduler: (projectId: string) => request<RecoverySchedulerStatus>(
     `/api/projects/${encodeURIComponent(projectId)}/recovery-scheduler`
@@ -155,6 +158,10 @@ export const api = {
   ),
   retrieveAgentRunLiterature: (runId: string, payload: AgentLiteratureRetrievalPayload) => request<AgentRunDetail>(
     `/api/agent-runs/${encodeURIComponent(runId)}/retrieve`,
+    { method: "POST", body: JSON.stringify(payload) }
+  ),
+  auditAgentRunReactionInput: (runId: string, payload: AgentReactionInputAuditPayload) => request<AgentRunDetail>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/reaction-input-audit`,
     { method: "POST", body: JSON.stringify(payload) }
   ),
   recoverAgentRun: (runId: string, payload: AgentRecoveryPayload) => request<AgentRunDetail>(

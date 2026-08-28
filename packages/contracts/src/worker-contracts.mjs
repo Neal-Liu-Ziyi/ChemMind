@@ -97,3 +97,29 @@ export function validateWorkerResult(input = {}, expected = {}) {
     error: input.error == null ? null : object(input.error, "error")
   };
 }
+
+const REACTION_COMPONENT_ROLES = new Set([
+  "reactant", "product", "reagent", "catalyst", "ligand",
+  "base", "additive", "solvent"
+]);
+
+export function validateReactionInputAuditInput(input = {}) {
+  if (!Array.isArray(input.components)) throw new WorkerContractValidationError("components must be an array", "components");
+  if (input.components.length > 200) throw new WorkerContractValidationError("components contains too many records", "components");
+  const components = input.components.map((component, index) => {
+    const normalized = object(component, `components.${index}`);
+    const role = text(normalized.role, `components.${index}.role`, { max: 40 });
+    if (!REACTION_COMPONENT_ROLES.has(role)) throw new WorkerContractValidationError(`components.${index}.role is not supported`, `components.${index}.role`);
+    return {
+      role,
+      name: text(normalized.name, `components.${index}.name`, { required: false, max: 500 }),
+      smiles: text(normalized.smiles, `components.${index}.smiles`, { required: false, max: 4000 })
+    };
+  });
+  return {
+    expectedRunStateVersion: integer(input.expectedRunStateVersion, "expectedRunStateVersion", 1, 1_000_000),
+    components,
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 })
+  };
+}

@@ -84,3 +84,11 @@ Python.app through `posix_spawn`, which would require an unnecessarily broad
 subprocess permission.
 Python RDKit, MolTransformer, dense RAG and Graph RAG are later Worker
 capabilities, not claims of this slice.
+
+The first production-shaped consumer is the Reaction Input Audit endpoint. It
+uses a Harness-owned `waiting-for-worker` Step, a default-empty independent
+Worker capability allowlist, ProcessSandbox execution, append-only Invocation
+lineage, Context Manifest, Node `worker-audit-verifier-v1`, a `review` Artifact
+and a distinct researcher `worker-audit` approval. Acceptance means the audit
+was reviewed; it does not mean the chemistry is valid and does not create a
+Reaction record.

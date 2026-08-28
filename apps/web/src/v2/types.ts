@@ -914,6 +914,17 @@ export interface AgentLiteratureRetrievalPayload {
   modelAssist?: boolean;
 }
 
+export interface AgentReactionInputAuditPayload {
+  expectedRunStateVersion: number;
+  components: Array<{
+    role: "reactant" | "product" | "reagent" | "catalyst" | "ligand" | "base" | "additive" | "solvent";
+    name: string;
+    smiles: string;
+  }>;
+  reason: string;
+  idempotencyKey: string;
+}
+
 export interface AgentRecoveryPayload {
   attributionId: string;
   expectedStateVersion: number;
@@ -980,6 +991,25 @@ export interface AgentModelAdapterStatus {
     keySource: string | null;
     reachable: boolean | null;
   };
+}
+
+export interface AgentPythonWorkerStatus {
+  enabled: boolean;
+  ready: boolean;
+  protocolVersion: string;
+  workerType: string;
+  workerVersion: string;
+  operations: string[];
+  pythonExecutableAvailable: boolean;
+  isolationAvailable: boolean;
+  isolationVerified: boolean;
+  isolation: string;
+  transportConnected: boolean;
+  invocationLedgerConnected: boolean;
+  databaseWriteAuthority: false;
+  networkAuthority: false;
+  formalRecordAuthority: false;
+  reason: string;
 }
 
 export interface ProviderHealthStatus {

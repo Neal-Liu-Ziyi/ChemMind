@@ -1294,6 +1294,43 @@ export class PostgresAgentSessionStore {
         });
         return;
       }
+      if (approval.approval_type === "worker-audit") {
+        const nextState = approved ? "planned" : "blocked";
+        await client.query(
+          `UPDATE agent_runs
+           SET status = $2, outcome = NULL,
+               proposed_state = proposed_state - 'pendingApprovalRequestId',
+               verified_state = verified_state || $3::jsonb,
+               state_version = state_version + 1, updated_at = NOW()
+           WHERE id = $1`,
+          [runId, nextState, JSON.stringify({
+            workerAuditApproved: approved,
+            workerAuditArtifactId: approval.artifact_id,
+            approvalDecisionReason: decision.reason,
+            scientificRecordWritten: false
+          })]
+        );
+        await insertTransition(
+          client,
+          runId,
+          { fromState: run.status, toState: nextState, reason: approved ? "researcher-approved-worker-audit" : "researcher-rejected-worker-audit" },
+          `${run.workflowProtocolId}@${run.workflowProtocolVersion}`,
+          "researcher"
+        );
+        await insertSessionEvent(client, {
+          runId,
+          eventType: `approval-${decision.decision}`,
+          actorType: "researcher",
+          payload: {
+            approvalRequestId,
+            artifactId: approval.artifact_id,
+            approvalType: approval.approval_type,
+            reason: decision.reason,
+            scientificRecordWritten: false
+          }
+        });
+        return;
+      }
       await client.query(
         `UPDATE agent_runs
          SET status = $2,
@@ -1343,11 +1380,12 @@ export class PostgresAgentSessionStore {
         throw new Error("Researcher approval is required before execution");
       }
       const protocol = getWorkflowProtocol(run.workflowProtocolId, run.workflowProtocolVersion);
+      const waitingState = task.executionTarget === "worker" ? "waiting-for-worker" : "waiting-for-tool";
       const transitions = [
         { fromState: "planned", toState: "queued", reason: "harness-queued-approved-plan" },
         { fromState: "queued", toState: "leased", reason: "harness-leased-deterministic-step" },
         { fromState: "leased", toState: "running", reason: "harness-started-deterministic-step" },
-        { fromState: "running", toState: "waiting-for-tool", reason: "tool-proxy-request-created" }
+        { fromState: "running", toState: waitingState, reason: waitingState === "waiting-for-worker" ? "worker-task-envelope-created" : "tool-proxy-request-created" }
       ];
       for (const transition of transitions) {
         assertWorkflowTransition(protocol, transition.fromState, transition.toState);
@@ -1359,8 +1397,8 @@ export class PostgresAgentSessionStore {
           output_schema, side_effect_level, status, proposed_state,
           verified_state, created_at, started_at
         ) VALUES ($1, $2, NULL, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb,
-          $10, $11::jsonb, $12, $13, 'waiting-for-tool', $14::jsonb,
-          $15::jsonb, NOW(), NOW())`,
+          $10, $11::jsonb, $12, $13, $14, $15::jsonb,
+          $16::jsonb, NOW(), NOW())`,
         [
           task.stepId,
           runId,
@@ -1375,7 +1413,8 @@ export class PostgresAgentSessionStore {
           JSON.stringify(task.budget),
           task.outputSchema,
           task.sideEffectLevel,
-          JSON.stringify({ toolId: task.toolId, idempotencyKey: task.idempotencyKey }),
+          waitingState,
+          JSON.stringify({ toolId: task.toolId || null, workerOperation: task.workerOperation || null, idempotencyKey: task.idempotencyKey }),
           JSON.stringify({ taskContractValid: true, modelExecutionStarted: false, scientificRecordWritten: false })
         ]
       );
@@ -1383,14 +1422,15 @@ export class PostgresAgentSessionStore {
       for (const transition of transitions) await insertTransition(client, runId, transition, policyVersion);
       await client.query(
         `UPDATE agent_runs
-         SET status = 'waiting-for-tool', proposed_state = proposed_state || $2::jsonb,
-             verified_state = verified_state || $3::jsonb,
+         SET status = $2, proposed_state = proposed_state || $3::jsonb,
+             verified_state = verified_state || $4::jsonb,
              state_version = state_version + 1, updated_at = NOW()
          WHERE id = $1`,
         [
           runId,
-          JSON.stringify({ executionStepId: task.stepId, pendingToolId: task.toolId, idempotencyKey: task.idempotencyKey }),
-          JSON.stringify({ executionStarted: true, modelExecutionStarted: false, toolRequestCreated: true })
+          waitingState,
+          JSON.stringify({ executionStepId: task.stepId, pendingToolId: task.toolId || null, pendingWorkerOperation: task.workerOperation || null, idempotencyKey: task.idempotencyKey }),
+          JSON.stringify({ executionStarted: true, modelExecutionStarted: false, toolRequestCreated: waitingState === "waiting-for-tool", workerTaskCreated: waitingState === "waiting-for-worker" })
         ]
       );
       await insertSessionEvent(client, {
@@ -1398,9 +1438,9 @@ export class PostgresAgentSessionStore {
         stepId: task.stepId,
         eventType: "step-started",
         actorType: "harness",
-        payload: { workerRole: task.workerRole, toolId: task.toolId, sideEffectLevel: task.sideEffectLevel }
+        payload: { workerRole: task.workerRole, toolId: task.toolId || null, workerOperation: task.workerOperation || null, executionTarget: task.executionTarget || "tool", sideEffectLevel: task.sideEffectLevel }
       });
-      execution = { ...run, status: "waiting-for-tool", stateVersion: run.stateVersion + 1, projectId: run.projectId, stepId: task.stepId };
+      execution = { ...run, status: waitingState, stateVersion: run.stateVersion + 1, projectId: run.projectId, stepId: task.stepId };
     });
     return execution;
   }
@@ -1408,11 +1448,12 @@ export class PostgresAgentSessionStore {
   async completeDeterministicExecution(runId, expectedStateVersion, result) {
     await withTransaction(async (client) => {
       const run = await getRawRun(client, runId, true);
-      assertExpectedRun(run, expectedStateVersion, "waiting-for-tool");
+      const waitingState = result.executionSource === "worker" ? "waiting-for-worker" : "waiting-for-tool";
+      assertExpectedRun(run, expectedStateVersion, waitingState);
       const protocol = getWorkflowProtocol(run.workflowProtocolId, run.workflowProtocolVersion);
       const transitions = [
-        { fromState: "waiting-for-tool", toState: "running", reason: "tool-result-received" },
-        { fromState: "running", toState: "verifying", reason: "tool-result-verification-started" },
+        { fromState: waitingState, toState: "running", reason: waitingState === "waiting-for-worker" ? "worker-result-received" : "tool-result-received" },
+        { fromState: "running", toState: "verifying", reason: waitingState === "waiting-for-worker" ? "worker-result-verification-started" : "tool-result-verification-started" },
         { fromState: "verifying", toState: "waiting-for-researcher", reason: "finding-draft-review-required" }
       ];
       for (const transition of transitions) assertWorkflowTransition(protocol, transition.fromState, transition.toState);
@@ -1424,12 +1465,15 @@ export class PostgresAgentSessionStore {
         `UPDATE agent_steps
          SET status = 'completed', proposed_state = proposed_state || $2::jsonb,
              verified_state = verified_state || $3::jsonb, completed_at = NOW()
-         WHERE id = $1 AND run_id = $4 AND status = 'waiting-for-tool'`,
+         WHERE id = $1 AND run_id = $4 AND status = $5`,
         [
           result.stepId,
-          JSON.stringify({ artifactId: result.artifactId, toolInvocationId: result.toolInvocationId || null, toolInvocationIds: result.toolInvocationIds || [] }),
-          JSON.stringify({ toolResultSchemaValid: true, toolProxyVerified: true, modelExecutionStarted }),
-          runId
+          JSON.stringify({ artifactId: result.artifactId, toolInvocationId: result.toolInvocationId || null, toolInvocationIds: result.toolInvocationIds || [], workerInvocationId: result.workerInvocationId || null }),
+          JSON.stringify(waitingState === "waiting-for-worker"
+            ? { workerResultSchemaValid: true, workerResultVerified: true, modelExecutionStarted }
+            : { toolResultSchemaValid: true, toolProxyVerified: true, modelExecutionStarted }),
+          runId,
+          waitingState
         ]
       );
       await client.query(
@@ -1437,8 +1481,8 @@ export class PostgresAgentSessionStore {
           id, run_id, step_id, artifact_type, current_version, status,
           required_reviewer, risk_level, created_by_role
         ) VALUES ($1, $2, $3, $4, 1, 'awaiting-review', 'researcher',
-          'scientific-record', $5)`,
-        [result.artifactId, runId, result.stepId, artifactType, createdByRole]
+          $5, $6)`,
+        [result.artifactId, runId, result.stepId, artifactType, result.riskLevel || "scientific-record", createdByRole]
       );
       await client.query(
         `INSERT INTO agent_artifact_versions (
@@ -1488,10 +1532,14 @@ export class PostgresAgentSessionStore {
         `INSERT INTO agent_approval_requests (
           id, run_id, artifact_id, approval_type, requested_action,
           rationale, risk_level, required_reviewer, status, requested_by_role
-        ) VALUES ($1, $2, $3, 'scientific-record', 'review-finding-draft',
-          $4, 'scientific-record', 'researcher', 'pending', $5)`,
+        ) VALUES ($1, $2, $3, $4, $5,
+          $6, $7, 'researcher', 'pending', $8)`,
         [result.approvalRequestId, runId, result.artifactId,
-          result.approvalRationale || "Review the Tool-derived finding before it can inform any scientific record or experiment proposal.", createdByRole]
+          result.approvalType || "scientific-record",
+          result.requestedAction || "review-finding-draft",
+          result.approvalRationale || "Review the Tool-derived finding before it can inform any scientific record or experiment proposal.",
+          result.riskLevel || "scientific-record",
+          createdByRole]
       );
       const policyVersion = `${run.workflowProtocolId}@${run.workflowProtocolVersion}`;
       for (const transition of transitions) await insertTransition(client, runId, transition, policyVersion);
@@ -1504,19 +1552,21 @@ export class PostgresAgentSessionStore {
          WHERE id = $1`,
         [
           runId,
-          JSON.stringify({ findingArtifactId: result.artifactId, pendingApprovalRequestId: result.approvalRequestId, toolInvocationId: result.toolInvocationId, contextManifestId: result.contextManifestId, verificationReportId }),
-          JSON.stringify({ toolResultVerified: true, verifierPassed: true, modelExecutionStarted, verificationReportId, recoveryPending: false, executionBlocked: false, scientificRecordWritten: false })
+          JSON.stringify({ findingArtifactId: result.artifactId, pendingApprovalRequestId: result.approvalRequestId, toolInvocationId: result.toolInvocationId || null, workerInvocationId: result.workerInvocationId || null, contextManifestId: result.contextManifestId, verificationReportId }),
+          JSON.stringify({ toolResultVerified: waitingState === "waiting-for-tool", workerResultVerified: waitingState === "waiting-for-worker", verifierPassed: true, modelExecutionStarted, verificationReportId, recoveryPending: false, executionBlocked: false, scientificRecordWritten: false })
         ]
       );
       await insertSessionEvent(client, {
         runId,
         stepId: result.stepId,
-        eventType: "tool-result-recorded",
+        eventType: waitingState === "waiting-for-worker" ? "worker-result-recorded" : "tool-result-recorded",
         actorType: "harness",
         payload: {
           toolId: result.toolId,
           toolIds,
           toolInvocationId: result.toolInvocationId,
+          workerInvocationId: result.workerInvocationId || null,
+          workerOperation: result.workerOperation || null,
           artifactId: result.artifactId,
           contextManifestId: result.contextManifestId,
           verificationReportId
@@ -1549,7 +1599,8 @@ export class PostgresAgentSessionStore {
   async failDeterministicExecution(runId, expectedStateVersion, stepId, error, failureContext = {}) {
     await withTransaction(async (client) => {
       const run = await getRawRun(client, runId, true);
-      assertExpectedRun(run, expectedStateVersion, "waiting-for-tool");
+      const waitingState = failureContext.executionSource === "worker" ? "waiting-for-worker" : "waiting-for-tool";
+      assertExpectedRun(run, expectedStateVersion, waitingState);
       const protocol = getWorkflowProtocol(run.workflowProtocolId, run.workflowProtocolVersion);
       const rawDetails = error.details && typeof error.details === "object" ? error.details : {};
       const serializedDetails = JSON.stringify(rawDetails);
@@ -1578,7 +1629,7 @@ export class PostgresAgentSessionStore {
         terminalStatus: "failed"
       };
       const targetStatus = routing.terminalStatus;
-      assertWorkflowTransition(protocol, "waiting-for-tool", targetStatus);
+      assertWorkflowTransition(protocol, waitingState, targetStatus);
       const attributionId = makeId("FAT");
       await client.query(
         `INSERT INTO agent_failure_attributions (
@@ -1602,14 +1653,14 @@ export class PostgresAgentSessionStore {
         `UPDATE agent_steps
          SET status = 'failed', error = $2::jsonb,
              verified_state = verified_state || $4::jsonb, completed_at = NOW()
-         WHERE id = $1 AND run_id = $3 AND status = 'waiting-for-tool'`,
+         WHERE id = $1 AND run_id = $3 AND status = $5`,
         [stepId, JSON.stringify(failure), runId, JSON.stringify({
           modelExecutionStarted,
           contextManifestId: failureContext.contextManifestId || details.contextManifestId || null,
           modelCallId: failureContext.modelCallId || details.modelCallId || null
-        })]
+        }), waitingState]
       );
-      await insertTransition(client, runId, { fromState: "waiting-for-tool", toState: targetStatus, reason: `failure-attributed-${routing.recommendedRoute}` }, `${run.workflowProtocolId}@${run.workflowProtocolVersion}`);
+      await insertTransition(client, runId, { fromState: waitingState, toState: targetStatus, reason: `failure-attributed-${routing.recommendedRoute}` }, `${run.workflowProtocolId}@${run.workflowProtocolVersion}`);
       const terminal = ["failed", "unsafe-invalid"].includes(targetStatus);
       await client.query(
         `UPDATE agent_runs

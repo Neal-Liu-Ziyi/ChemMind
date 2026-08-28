@@ -7,7 +7,7 @@ export {
 } from "./workflow-protocols.mjs";
 export { HarnessRuntime } from "./harness-runtime.mjs";
 export { compileContextManifest } from "./context-compiler.mjs";
-export { verifyApprovedBriefFinding, verifyLiteratureRetrieval, verifyModelLiteratureFinding } from "./verifier.mjs";
+export { verifyApprovedBriefFinding, verifyLiteratureRetrieval, verifyModelLiteratureFinding, verifyReactionInputAudit } from "./verifier.mjs";
 export { createLiteratureRetrievalTask } from "./retrieval-worker.mjs";
 export { evaluateRetrievalComparison, RETRIEVAL_EVALUATOR_VERSION } from "./retrieval-evaluator.mjs";
 export { FAILURE_TYPES, RECOVERY_ROUTES, routeFailure } from "./failure-router.mjs";

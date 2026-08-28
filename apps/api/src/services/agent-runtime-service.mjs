@@ -26,6 +26,7 @@ import {
   promoteAgentMemoryCandidate
 } from "../repositories/agent-memory-repository.mjs";
 import { executeProjectAgentRun, retrieveLiteratureForAgentRun } from "./agent-execution-service.mjs";
+import { auditAgentRunReactionInput } from "./reaction-input-audit-service.mjs";
 
 const harness = new HarnessRuntime({ sessionStore: new PostgresAgentSessionStore() });
 
@@ -110,6 +111,10 @@ export async function executeAgentRun(runId) {
 
 export async function retrieveAgentRunLiterature(runId, payload) {
   return retrieveLiteratureForAgentRun(runId, payload);
+}
+
+export async function auditAgentRunReactionComponents(runId, payload) {
+  return auditAgentRunReactionInput(runId, payload);
 }
 
 export async function acceptAgentRunRecovery(runId, payload) {

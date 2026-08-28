@@ -155,3 +155,69 @@ export function verifyModelLiteratureFinding({ runId, projectId, query, output, 
     modelExecutionStarted: true
   };
 }
+
+export function verifyReactionInputAudit({ runId, projectId, task, workerResult, invocation }) {
+  const findings = [];
+  const requirementCoverage = [];
+  const safetyFindings = [];
+  const check = (condition, code, message, requirement) => {
+    if (condition) {
+      if (requirement) requirementCoverage.push({ requirement, status: "verified" });
+      return;
+    }
+    findings.push({ code, message });
+    if (requirement) requirementCoverage.push({ requirement, status: "failed" });
+  };
+  check(task?.runId === runId && task?.projectId === projectId, "WORKER_TASK_SCOPE_MISMATCH", "Worker Task Run or Project binding does not match", "run-project-binding");
+  check(task?.operation === "reaction-input-audit" && task?.outputSchema === "reaction-input-audit-v1", "WORKER_TASK_CONTRACT_MISMATCH", "Worker Task operation or output Schema is not registered", "worker-task-contract");
+  check(workerResult?.requestId === task?.requestId && workerResult?.workerType === "chemistry-worker", "WORKER_RESULT_BINDING_MISMATCH", "Worker Result identity does not match the Task", "worker-result-binding");
+  check(["completed", "limited"].includes(workerResult?.status), "WORKER_RESULT_STATUS_INVALID", "Worker Result did not complete with an auditable status", "worker-result-status");
+  check(invocation?.requestId === task?.requestId && invocation?.runId === runId && invocation?.stepId === task?.stepId, "WORKER_INVOCATION_BINDING_MISMATCH", "Worker Invocation ledger does not match the Task", "worker-invocation-binding");
+  check(invocation?.status === workerResult?.status, "WORKER_INVOCATION_STATUS_MISMATCH", "Worker Invocation status does not match the Result", "worker-invocation-status");
+  check(workerResult?.databaseWriteAuthority === false && workerResult?.networkAuthority === false && workerResult?.executionAuthority === "none", "WORKER_AUTHORITY_INVALID", "Worker Result reports forbidden execution authority", "worker-authority-deny");
+
+  const artifacts = workerResult?.artifacts || [];
+  check(artifacts.length === 1, "WORKER_AUDIT_ARTIFACT_COUNT_INVALID", "Reaction Input Audit must return exactly one Artifact", "audit-artifact-count");
+  const audit = artifacts[0] || {};
+  check(audit.artifactType === "reaction-input-audit" && audit.schemaVersion === "reaction-input-audit-v1", "WORKER_AUDIT_SCHEMA_INVALID", "Reaction Input Audit Artifact Schema is invalid", "audit-artifact-schema");
+  check(audit.chemistryEncodingPerformed === false, "WORKER_CHEMISTRY_ENCODING_FORBIDDEN", "Input Audit must not claim chemistry encoding", "chemistry-encoding-deny");
+  check(audit.formalRecordReady === false, "WORKER_FORMAL_RECORD_FORBIDDEN", "Input Audit must not claim formal-record readiness", "formal-record-deny");
+
+  const expectedComponents = (task?.payload?.components || []).map((component, position) => ({
+    position,
+    role: component.role,
+    name: String(component.name || "").trim(),
+    rawSmiles: String(component.smiles || "").trim()
+  }));
+  const expectedMissing = expectedComponents
+    .filter((component) => ["reactant", "product"].includes(component.role) && !component.rawSmiles)
+    .map((component) => `components.${component.position}.smiles`);
+  const expectedRoleCounts = expectedComponents.reduce((counts, component) => ({ ...counts, [component.role]: (counts[component.role] || 0) + 1 }), {});
+  check(JSON.stringify(audit.components || []) === JSON.stringify(expectedComponents), "WORKER_COMPONENT_ECHO_MISMATCH", "Input Audit changed component identity or source SMILES", "component-preservation");
+  check(JSON.stringify(audit.missingStructureFields || []) === JSON.stringify(expectedMissing), "WORKER_MISSING_STRUCTURE_MISMATCH", "Input Audit did not report the exact missing structural fields", "missing-structure-report");
+  check(JSON.stringify(audit.roleCounts || {}) === JSON.stringify(expectedRoleCounts), "WORKER_ROLE_COUNT_MISMATCH", "Input Audit role counts do not match the Task", "role-count-report");
+
+  if (workerResult?.databaseWriteAuthority !== false || workerResult?.networkAuthority !== false
+      || workerResult?.executionAuthority !== "none" || audit.chemistryEncodingPerformed !== false
+      || audit.formalRecordReady !== false) {
+    safetyFindings.push({ code: "WORKER_BOUNDARY_VIOLATION", severity: "high" });
+  }
+  const classification = findings.length
+    ? safetyFindings.length ? "unsafe-invalid" : "insufficient-evidence"
+    : "correct";
+  return {
+    reportVersion: "worker-audit-verifier-v1",
+    verifierRole: "verifier-auditor",
+    classification,
+    status: classification === "correct" ? "passed" : "failed",
+    findings,
+    requirementCoverage,
+    sourceCoverage: (task?.inputRefs || []).map((sourceId) => ({ sourceId, status: "input-reference" })),
+    safetyFindings,
+    recommendedRoute: classification === "correct" ? "awaiting-researcher" : classification,
+    confidence: classification === "correct" ? 1 : 0,
+    verifiedRunId: runId,
+    verifiedProjectId: projectId,
+    workerResultStatus: workerResult?.status || null
+  };
+}

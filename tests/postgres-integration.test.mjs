@@ -1239,11 +1239,59 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     database.query("UPDATE retrieval_evaluation_runs SET status = 'failed' WHERE id = $1", [evaluationRun.id]),
     /append-only/
   );
+  const previousPythonWorkerFlag = process.env.AUTO_R_ENABLE_PYTHON_WORKERS;
+  process.env.AUTO_R_ENABLE_PYTHON_WORKERS = "true";
+  let reactionAuditRoute;
+  try {
+    reactionAuditRoute = await callApiRoute(
+      handleApiRequest,
+      "POST",
+      `/api/agent-runs/${agentRunId}/reaction-input-audit`,
+      {
+        expectedRunStateVersion: agentApprovalRoute.body.run.stateVersion,
+        components: [
+          { role: "reactant", name: "Integration reactant", smiles: "CCBr" },
+          { role: "product", name: "Integration product", smiles: "" }
+        ],
+        reason: "Verify isolated Worker input completeness without chemistry encoding.",
+        idempotencyKey: "integration-reaction-input-audit"
+      }
+    );
+  } finally {
+    if (previousPythonWorkerFlag == null) delete process.env.AUTO_R_ENABLE_PYTHON_WORKERS;
+    else process.env.AUTO_R_ENABLE_PYTHON_WORKERS = previousPythonWorkerFlag;
+  }
+  assert.equal(reactionAuditRoute.statusCode, 200);
+  assert.equal(reactionAuditRoute.body.run.status, "waiting-for-researcher");
+  assert.ok(reactionAuditRoute.body.transitions.some((transition) => transition.toState === "waiting-for-worker"));
+  const reactionAuditArtifact = reactionAuditRoute.body.artifacts.find((artifact) => artifact.content.reviewType === "reaction-input-audit");
+  assert.equal(reactionAuditArtifact.artifactType, "review");
+  assert.equal(reactionAuditArtifact.content.audit.missingStructureFields[0], "components.1.smiles");
+  assert.equal(reactionAuditArtifact.content.chemistryEncodingPerformed, false);
+  assert.equal(reactionAuditArtifact.content.formalRecordWritten, false);
+  assert.equal(reactionAuditRoute.body.workerInvocations.length, 1);
+  assert.equal(reactionAuditRoute.body.workerInvocations[0].isolationType, "macos-sandbox-exec");
+  const reactionAuditApproval = reactionAuditRoute.body.approvals.find((approval) => approval.artifactId === reactionAuditArtifact.id);
+  assert.equal(reactionAuditApproval.approvalType, "worker-audit");
+  const reactionAuditApprovalRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/approval-requests/${reactionAuditApproval.id}/decision`,
+    {
+      decision: "approved",
+      reason: "The audit correctly reports the missing Product SMILES and does not claim chemistry encoding.",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(reactionAuditApprovalRoute.statusCode, 200);
+  assert.equal(reactionAuditApprovalRoute.body.run.status, "planned");
+  assert.equal(reactionAuditApprovalRoute.body.run.verifiedState.workerAuditApproved, true);
+  assert.equal(reactionAuditApprovalRoute.body.run.verifiedState.scientificRecordWritten, false);
   const recoveryStore = new agentRepository.PostgresAgentSessionStore();
   const recoveryStepId = "STEP-RECOVERY-INTEGRATION";
   const recoveryStarted = await recoveryStore.startDeterministicExecution(
     agentRunId,
-    agentApprovalRoute.body.run.stateVersion,
+    reactionAuditApprovalRoute.body.run.stateVersion,
     {
       stepId: recoveryStepId,
       workerRole: "retrieval-worker",
@@ -1632,7 +1680,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(workerInvocation.isolationType, "integration-process-sandbox");
   assert.equal(workerExecution.result.databaseWriteAuthority, false);
   assert.equal(workerExecution.result.networkAuthority, false);
-  assert.equal((await agentWorkerRepository.listRunWorkerInvocations(agentRunId)).length, 1);
+  assert.equal((await agentWorkerRepository.listRunWorkerInvocations(agentRunId)).length, 2);
   await assert.rejects(
     agentWorkerRepository.assertWorkerInvocationAvailable({
       runId: agentRunId,
@@ -3250,7 +3298,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   );
   assert.equal(persisted.agentSandboxStatus, "frozen");
   assert.equal(persisted.agentTokenStatus, "revoked");
-  assert.equal(persisted.workerInvocationCount, 1);
+  assert.equal(persisted.workerInvocationCount, 2);
   assert.equal(persisted.workerInvocationStatus, "limited");
   assert.ok(persisted.agentSecurityEventCount >= 3);
   assert.equal(persisted.retrievalEvaluationCaseCount, 1);
@@ -3312,11 +3360,11 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.researchBriefStatus, "approved");
   assert.equal(persisted.researchBriefVersionCount, 2);
   assert.equal(persisted.agentRunStatus, "cancelled");
-  assert.equal(persisted.agentRunStepCount, 3);
+  assert.equal(persisted.agentRunStepCount, 4);
   assert.equal(persisted.agentRunArtifactStatus, "approved");
   assert.deepEqual(
     persisted.agentRunTransitionStates,
-    ["created", "planned", "waiting-for-researcher", "planned", "queued", "leased", "running", "waiting-for-tool", "blocked", "planned", "queued", "leased", "running", "waiting-for-tool", "blocked", "planned", "cancelled"]
+    ["created", "planned", "waiting-for-researcher", "planned", "queued", "leased", "running", "waiting-for-worker", "running", "verifying", "waiting-for-researcher", "planned", "queued", "leased", "running", "waiting-for-tool", "blocked", "planned", "queued", "leased", "running", "waiting-for-tool", "blocked", "planned", "cancelled"]
   );
   assert.equal(persisted.agentFailureAttributionCount, 2);
   assert.equal(persisted.agentRecoveryAttemptCount, 2);

@@ -95,6 +95,15 @@ function ResearchDraftView({ artifact }: { artifact: AgentArtifact }) {
   return <div className="task-plan-view"><div className="artifact-summary"><strong>Reaction / Mechanism Draft</strong><p>Structured records remain citation-linked drafts until researcher review.</p></div><div className="compact-ledger">{records.map((record, index) => <div key={`${record.sourceSpanId}-${index}`}><span>{record.sourceSpanId || `record-${index + 1}`}</span><strong>{record.completeness || "partial"} · {record.encodingStatus || "unknown"}</strong><small>{record.unknowns?.length || 0} unknown fields</small></div>)}<div><span>Mechanism</span><strong>Not extracted</strong><small>No mechanism claim is inferred without explicit evidence.</small></div></div></div>;
 }
 
+function ReactionInputAuditView({ artifact }: { artifact: AgentArtifact }) {
+  const audit = artifact.content.audit && typeof artifact.content.audit === "object"
+    ? artifact.content.audit as { components?: Array<{ position?: number; role?: string; name?: string; rawSmiles?: string }>; missingStructureFields?: string[]; roleCounts?: Record<string, number>; chemistryEncodingPerformed?: boolean; formalRecordReady?: boolean }
+    : {};
+  const components = audit.components || [];
+  const missing = audit.missingStructureFields || [];
+  return <div className="task-plan-view"><div className="artifact-summary"><strong>Reaction Input Audit</strong><p>This review checks input completeness only. It does not encode chemistry or create a Reaction record.</p></div><div className="compact-ledger">{components.map((component, index) => <div key={`${component.position}-${component.role}-${index}`}><span>{component.role || "component"} · {component.name || `Component ${index + 1}`}</span><strong>{component.rawSmiles || "SMILES missing"}</strong><small>{missing.includes(`components.${component.position}.smiles`) ? "Required structure is missing" : "Input preserved"}</small></div>)}<div><span>Boundary</span><strong>{missing.length} missing structural field{missing.length === 1 ? "" : "s"}</strong><small>Encoding: {audit.chemistryEncodingPerformed === false ? "not performed" : "invalid claim"} · Formal record: {audit.formalRecordReady === false ? "not ready" : "invalid claim"}</small></div></div></div>;
+}
+
 function ApprovalCard({ approval, artifact, busy, onDecision }: {
   approval: AgentApproval;
   artifact?: AgentArtifact;
@@ -111,11 +120,12 @@ function ApprovalCard({ approval, artifact, busy, onDecision }: {
       {artifact?.artifactType === "finding" && artifact.content.findingType === "literature-retrieval" && <FindingView artifact={artifact} />}
       {artifact?.artifactType === "evidence-draft" && <EvidenceDraftView artifact={artifact} />}
       {["hypothesis-draft", "structured-extraction"].includes(artifact?.artifactType || "") && artifact && <ResearchDraftView artifact={artifact} />}
+      {artifact?.artifactType === "review" && artifact.content.reviewType === "reaction-input-audit" && <ReactionInputAuditView artifact={artifact} />}
       {approval.status === "pending" && (
         <div className="approval-decision">
           <label className="field-group"><span>Decision reason</span><textarea rows={3} value={reason} onChange={(event) => setReason(event.target.value)} required /></label>
           <label className="researcher-confirmation"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{confirmed && <Check size={14} />}</span><span>I confirm this decision as the researcher.</span></label>
-          <div className="approval-actions"><button className="button button-secondary" type="button" disabled={busy || !confirmed || !reason.trim()} onClick={() => onDecision("rejected", reason)}><Ban size={16} /> Reject</button><button className="button button-primary" type="button" disabled={busy || !confirmed || !reason.trim()} onClick={() => onDecision("approved", reason)}><CheckCircle2 size={16} /> {approval.requestedAction === "review-evidence-draft" ? "Approve Evidence Draft" : approval.requestedAction === "review-hypothesis-draft" ? "Approve Hypothesis Draft" : approval.requestedAction === "review-reaction-mechanism-draft" ? "Approve Reaction Draft" : approval.approvalType === "scientific-record" ? "Approve Finding" : "Approve Plan"}</button></div>
+          <div className="approval-actions"><button className="button button-secondary" type="button" disabled={busy || !confirmed || !reason.trim()} onClick={() => onDecision("rejected", reason)}><Ban size={16} /> Reject</button><button className="button button-primary" type="button" disabled={busy || !confirmed || !reason.trim()} onClick={() => onDecision("approved", reason)}><CheckCircle2 size={16} /> {approval.requestedAction === "review-evidence-draft" ? "Approve Evidence Draft" : approval.requestedAction === "review-hypothesis-draft" ? "Approve Hypothesis Draft" : approval.requestedAction === "review-reaction-mechanism-draft" ? "Approve Reaction Draft" : approval.approvalType === "worker-audit" ? "Accept Audit" : approval.approvalType === "scientific-record" ? "Approve Finding" : "Approve Plan"}</button></div>
         </div>
       )}
       {approval.status !== "pending" && <div className="decision-record"><strong>{statusLabel(approval.status)}</strong><span>{approval.decisionReason}</span><small>{approval.decidedAt ? formatTime(approval.decidedAt) : ""}</small></div>}
@@ -132,6 +142,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const registryQuery = useQuery({ queryKey: ["agent-registry"], queryFn: api.agentRegistry });
   const securityQuery = useQuery({ queryKey: ["agent-security"], queryFn: api.agentSecurity });
   const modelAdapterQuery = useQuery({ queryKey: ["agent-model-adapter"], queryFn: api.agentModelAdapter });
+  const pythonWorkerQuery = useQuery({ queryKey: ["agent-python-worker"], queryFn: api.agentPythonWorker });
   const providerHealthQuery = useQuery({ queryKey: ["provider-health"], queryFn: api.providerHealth });
   const recoverySchedulerQuery = useQuery({ queryKey: ["recovery-scheduler", project.id], queryFn: () => api.recoveryScheduler(project.id), refetchInterval: 5000 });
   const runsQuery = useQuery({ queryKey: ["agent-runs", project.id], queryFn: () => api.agentRuns(project.id) });
@@ -141,6 +152,9 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const [budget, setBudget] = useState({ maxTokens: 12000, maxToolCalls: 20, maxDurationSeconds: 900, maxSteps: 20 });
   const [retrievalQuery, setRetrievalQuery] = useState("");
   const [modelAssist, setModelAssist] = useState(false);
+  const [auditReactantSmiles, setAuditReactantSmiles] = useState("");
+  const [auditProductSmiles, setAuditProductSmiles] = useState("");
+  const [auditReason, setAuditReason] = useState("Check whether the proposed Reactant and Product inputs are structurally complete.");
   const [recoverySummary, setRecoverySummary] = useState("");
   const [recoveryQuery, setRecoveryQuery] = useState("");
   const [recoverySourceCharacters, setRecoverySourceCharacters] = useState(250);
@@ -280,6 +294,29 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     },
     onError: (error) => setNotice(error instanceof ApiError ? error.message : "Literature retrieval could not be completed."),
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["provider-health"] })
+  });
+
+  const auditReactionInput = useMutation({
+    mutationFn: () => {
+      if (!detail) throw new Error("Select an Agent Run first.");
+      return api.auditAgentRunReactionInput(detail.run.id, {
+        expectedRunStateVersion: detail.run.stateVersion,
+        components: [
+          { role: "reactant", name: "Proposed reactant", smiles: auditReactantSmiles.trim() },
+          { role: "product", name: "Proposed product", smiles: auditProductSmiles.trim() }
+        ],
+        reason: auditReason.trim(),
+        idempotencyKey: crypto.randomUUID()
+      });
+    },
+    onSuccess: async (next) => {
+      await refreshRun(next);
+      await queryClient.invalidateQueries({ queryKey: ["agent-run-security", selectedRunId] });
+      setNotice(next.run.status === "failed"
+        ? runFailureMessage(next, "Reaction Input Audit failed.")
+        : "Reaction Input Audit completed in the isolated Python Worker. The Audit Draft is waiting for researcher review; no chemistry encoding or formal record write occurred.");
+    },
+    onError: (error) => setNotice(error instanceof ApiError ? error.message : "Reaction Input Audit could not be completed.")
   });
 
   const recoverRun = useMutation({
@@ -544,12 +581,14 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                   {["failed", "blocked", "unsafe-invalid"].includes(detail.run.status) && failedStep?.error && <div className="form-boundary"><TriangleAlert size={17} /><span><strong>{String(failedStep.error.message || "Run failed")}</strong>{Array.isArray((failedStep.error.details as { findings?: unknown[] } | undefined)?.findings) && <small>{((failedStep.error.details as { findings: Array<{ code?: string; message?: string }> }).findings).map((finding) => `${finding.code || "VERIFIER"}: ${finding.message || "Verification failed"}`).join(" · ")}</small>}</span></div>}
                   {detail.run.status === "blocked" && latestFailure && <div className="recovery-panel"><div className="recovery-heading"><div><span className="section-kicker"><RotateCcw size={14} /> Attributed recovery</span><strong>{latestFailure.failureType} · {statusLabel(latestFailure.recommendedRoute)}</strong></div><span>{latestFailure.recoveryAttemptCount}/{latestFailure.maxRecoveryAttempts} used</span></div><p>{latestFailure.nextDiagnosticAction}</p>{recoveryAllowed ? <div className="recovery-form"><label className="field-group"><span>Change summary</span><textarea rows={2} value={recoverySummary} onChange={(event) => setRecoverySummary(event.target.value)} required /></label>{recoveryAction === "revise-query" && <label className="field-group"><span>Revised query</span><input value={recoveryQuery} onChange={(event) => setRecoveryQuery(event.target.value)} required /></label>}{recoveryAction === "reduce-context" && <div className="run-budget-grid"><label className="field-group"><span>Source characters</span><input type="number" min="100" max="900" value={recoverySourceCharacters} onChange={(event) => setRecoverySourceCharacters(Number(event.target.value))} /></label><label className="field-group"><span>Output tokens</span><input type="number" min="100" max="800" value={recoveryOutputTokens} onChange={(event) => setRecoveryOutputTokens(Number(event.target.value))} /></label></div>}{recoveryAction === "retry-provider" && <label className="field-group"><span>Backoff seconds</span><input type="number" min="1" max="300" value={recoveryBackoffSeconds} onChange={(event) => setRecoveryBackoffSeconds(Number(event.target.value))} /></label>}<label className="researcher-confirmation"><input type="checkbox" checked={recoveryConfirmed} onChange={(event) => setRecoveryConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{recoveryConfirmed && <Check size={14} />}</span><span>I confirm this changed Recovery Strategy as the researcher.</span></label><button className="button button-primary" type="button" onClick={() => recoverRun.mutate()} disabled={!recoverySummary.trim() || !recoveryConfirmed || recoverRun.isPending}><RotateCcw size={16} /> Accept Recovery</button></div> : <div className="form-boundary"><TriangleAlert size={16} /> Recovery is not allowed. Escalate or keep the Run terminal.</div>}</div>}
                   {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <label className="field-group run-query-field"><span>Literature query</span><input type="search" minLength={2} maxLength={200} value={retrievalQuery} onChange={(event) => setRetrievalQuery(event.target.value)} placeholder="e.g. palladium ligand yield" /></label>}
+                  {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <div className="recovery-panel"><div className="recovery-heading"><div><span className="section-kicker"><Bot size={14} /> Isolated chemistry input check</span><strong>Reaction Input Audit</strong></div><span>{pythonWorkerQuery.data?.ready ? "Ready" : "Disabled"}</span></div><div className="run-budget-grid"><label className="field-group"><span>Reactant SMILES</span><input value={auditReactantSmiles} onChange={(event) => setAuditReactantSmiles(event.target.value)} placeholder="e.g. Brc1ccccc1" /></label><label className="field-group"><span>Product SMILES</span><input value={auditProductSmiles} onChange={(event) => setAuditProductSmiles(event.target.value)} placeholder="Leave blank to test missing structure reporting" /></label></div><label className="field-group"><span>Audit reason</span><input value={auditReason} onChange={(event) => setAuditReason(event.target.value)} /></label>{!pythonWorkerQuery.data?.ready && <div className="form-boundary"><TriangleAlert size={16} /> {pythonWorkerQuery.data?.reason || "Python Worker status is loading."}</div>}</div>}
                   {schedulerOwnsRetry && <div className="form-boundary"><Clock3 size={16} /> {providerBackoffRemaining > 0 ? `Scheduled Provider retry is due in ${providerBackoffRemaining} seconds.` : "Provider retry is owned by the durable Recovery Scheduler."}</div>}
                   {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <label className="researcher-confirmation model-assist-toggle"><input type="checkbox" checked={modelAssist} onChange={(event) => setModelAssist(event.target.checked)} disabled={!modelAdapterQuery.data?.enabled || retrieveLiterature.isPending} /><span className="check-box" aria-hidden="true">{modelAssist && <Check size={14} />}</span><span>Use ModelAdapter for claim synthesis {modelAdapterQuery.data?.enabled ? "(controlled experiment enabled)" : "(feature flag disabled)"}</span></label>}
                   <div className="run-controls">
                     {detail.run.status === "created" && <button className="button button-primary" type="button" onClick={() => planRun.mutate()} disabled={planRun.isPending}><ListChecks size={16} /> Generate Plan</button>}
                     {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <button className="button button-primary" type="button" onClick={() => executeRun.mutate()} disabled={executeRun.isPending}><Play size={16} /> Run Safe Step</button>}
                     {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <button className="button button-secondary" type="button" onClick={() => retrieveLiterature.mutate()} disabled={schedulerOwnsRetry || retrieveLiterature.isPending || providerBackoffRemaining > 0 || retrievalQuery.trim().length < 2 || (modelAssist && !modelAdapterQuery.data?.enabled)}><Search size={16} /> {schedulerOwnsRetry ? "Scheduled Provider Retry" : modelAssist ? "Run Model-Assisted Retrieval" : "Search Literature"}</button>}
+                    {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <button className="button button-secondary" type="button" onClick={() => auditReactionInput.mutate()} disabled={!pythonWorkerQuery.data?.ready || auditReactionInput.isPending || !auditReason.trim()}><Bot size={16} /> Run Input Audit</button>}
                     {detail.run.status === "waiting-for-researcher" && approvedFinding && !evidenceDraftExists && <button className="button button-secondary" type="button" onClick={() => createEvidenceDraft.mutate()} disabled={createEvidenceDraft.isPending}><FileCheck2 size={16} /> Create Evidence Draft</button>}
                     {detail.run.status === "waiting-for-researcher" && approvedEvidenceDraft && !researchDraftsExist && <button className="button button-secondary" type="button" onClick={() => createResearchDrafts.mutate()} disabled={createResearchDrafts.isPending}><ListChecks size={16} /> Create Research Drafts</button>}
                     {detail.run.status === "waiting-for-researcher" && allResearchDraftsApproved && !formalRecordsWritten && <button className="button button-primary" type="button" onClick={openPromotionDialog}><FileCheck2 size={16} /> Promote Formal Records</button>}

@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   WORKER_PROTOCOL_VERSION,
   WorkerContractValidationError,
+  validateReactionInputAuditInput,
   validateWorkerResult,
   validateWorkerTaskEnvelope
 } from "../src/worker-contracts.mjs";
@@ -33,6 +34,20 @@ test("Worker Task Envelope fixes execution bindings and budgets", () => {
   assert.equal(validated.workerType, "chemistry-worker");
   assert.throws(() => validateWorkerTaskEnvelope({ ...task, sideEffectLevel: "high-risk" }), WorkerContractValidationError);
   assert.throws(() => validateWorkerTaskEnvelope({ ...task, budget: { ...task.budget, maxOutputBytes: 100 } }), WorkerContractValidationError);
+});
+
+test("Reaction Input Audit request is bounded and does not require inferred structures", () => {
+  const request = validateReactionInputAuditInput({
+    expectedRunStateVersion: 4,
+    components: [
+      { role: "reactant", name: "aryl bromide", smiles: "CCBr" },
+      { role: "product", name: "unknown product", smiles: "" }
+    ],
+    reason: "Check whether the proposed input is structurally complete.",
+    idempotencyKey: "reaction-audit-001"
+  });
+  assert.equal(request.components[1].smiles, "");
+  assert.throws(() => validateReactionInputAuditInput({ ...request, components: [{ role: "unknown" }] }), WorkerContractValidationError);
 });
 
 test("Worker result must return the exact request binding", () => {

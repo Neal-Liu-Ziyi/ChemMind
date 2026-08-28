@@ -57,8 +57,10 @@ import {
 } from "../services/research-service.mjs";
 import { ContractValidationError } from "../../../../packages/contracts/src/research-contracts.mjs";
 import { AgentContractValidationError } from "@auto-r/contracts/agent";
+import { WorkerContractValidationError } from "@auto-r/contracts/worker";
 import {
   acceptAgentRunRecovery,
+  auditAgentRunReactionComponents,
   cancelProjectAgentRun,
   createProjectAgentRun,
   createAgentEvidenceDraft,
@@ -272,6 +274,18 @@ export async function handleApiRequest(req, res, url) {
         200,
         await retrieveAgentRunLiterature(
           decodeURIComponent(agentRunRetrieveMatch[1]),
+          await readBody(req)
+        )
+      );
+    }
+
+    const agentRunReactionAuditMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/reaction-input-audit$/);
+    if (req.method === "POST" && agentRunReactionAuditMatch) {
+      return json(
+        res,
+        200,
+        await auditAgentRunReactionComponents(
+          decodeURIComponent(agentRunReactionAuditMatch[1]),
           await readBody(req)
         )
       );
@@ -1178,6 +1192,7 @@ export async function handleApiRequest(req, res, url) {
   } catch (error) {
     const status = error instanceof ContractValidationError
       || error instanceof AgentContractValidationError
+      || error instanceof WorkerContractValidationError
       ? 422
       : [
           "EVIDENCE_REFERENCED",
@@ -1190,7 +1205,11 @@ export async function handleApiRequest(req, res, url) {
           "ILLEGAL_WORKFLOW_TRANSITION",
           "MODEL_ADAPTER_DISABLED",
           "MEMORY_SECRET_LIKE_CONTENT",
-          "SKILL_DISCOVERY_LOOP_DETECTED"
+          "SKILL_DISCOVERY_LOOP_DETECTED",
+          "PYTHON_WORKER_NOT_READY",
+          "PYTHON_WORKER_DISABLED",
+          "PYTHON_WORKER_ISOLATION_UNVERIFIED",
+          "WORKER_INVOCATION_DUPLICATE"
         ].includes(error.code)
         ? 409
       : error.code === "LITERATURE_SOURCE_MISSING"
