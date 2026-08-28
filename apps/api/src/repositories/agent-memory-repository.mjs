@@ -173,7 +173,7 @@ export async function listAuthorizedAgentMemory({ runId, projectId, programId, a
        AND (memory.expires_at IS NULL OR memory.expires_at > NOW())
        AND (memory.information_cutoff IS NULL OR memory.information_cutoff <= $6)
        AND (
-         (memory.scope_type = 'agent-private' AND memory.scope_id = $4 AND memory.owner_agent_id = $4)
+         (memory.scope_type = 'agent-private' AND memory.scope_id = $4 AND memory.owner_agent_id = $4 AND memory.created_in_run_id = $1)
          OR (memory.scope_type = 'run-shared' AND memory.scope_id = $1)
          OR (memory.scope_type = 'project' AND memory.scope_id = $2 AND access_grant.id IS NOT NULL)
          OR (memory.scope_type = 'program' AND memory.scope_id = $3 AND access_grant.id IS NOT NULL)
