@@ -82,6 +82,23 @@ v2 pins that graph and must carry required opposing or superseded context with a
 selected Memory. Relationship soft-budget overflow pauses before model use; if
 the required context cannot fit the hard limit, the request can only be
 cancelled and split into a smaller Context.
+
+Dense Memory retrieval now has an evaluation-only foundation. Immutable
+Embedding Profiles, vectors, lifecycle invalidations and evaluation results are
+stored in PostgreSQL with exact content and vector hashes. A default-off Ollama
+Adapter follows `POST /api/embed`, sends `truncate: false`, and rejects
+secret-like or malformed input/output. No embedding model is configured or
+downloaded by default, and dense candidates do not enter Memory Manifest until
+one exact model/dimension Profile passes evaluation and receives researcher
+approval. The current PostgreSQL array storage is bounded; pgvector indexing is
+a later migration after the Profile dimension is stable.
+
+Embedding Profile approval is a separate append-only researcher decision bound
+to the exact Profile version, passing Evaluation ID, Profile/Evaluation hashes
+and full model manifest digest. A previous evaluation cannot approve a changed
+model or dimension, and one Profile version cannot receive a second terminal
+decision. Local Ollama configuration remains in ignored `.env`; the enable flag
+stays off until real chemistry retrieval cases pass.
 See `docs/worker-protocol.md`.
 
 ## Appearance And Local Data

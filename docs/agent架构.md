@@ -707,12 +707,60 @@ agent_memory_relations
   researcher_confirmed
   idempotency_key
 
+agent_embedding_profiles
+  id + version
+  status
+  provider_type
+  model_ref
+  dimensions
+  distance_metric
+  normalization
+  input_schema_version
+  max_input_characters
+  configuration
+  content_hash
+  researcher_confirmed
+
 agent_memory_embeddings
+  id
   memory_id
-  embedding_profile
-  embedding_model
+  profile_id + profile_version
+  record_status
+  memory_input_hash
+  source_refs_hash
+  information_cutoff
+  dimensions
   embedding
+  vector_norm
+  vector_hash
+  request_hash
   created_at
+
+agent_memory_embedding_events
+  embedding_id
+  memory_id
+  event_type
+  reason_code
+  source_memory_event_id
+
+agent_embedding_profile_evaluations
+  profile_id + profile_version
+  evaluator_version
+  status
+  case_definitions
+  metrics
+  gates
+  evaluation_hash
+
+agent_embedding_profile_approvals
+  profile_id + profile_version
+  evaluation_id
+  decision
+  profile_content_hash
+  evaluation_hash
+  model_digest
+  reason
+  researcher_confirmed
 ```
 
 推荐状态：
@@ -725,7 +773,7 @@ active -> expired
 
 所有状态变化写入 append-only Memory Event，不原地抹除历史原因。
 
-**当前实现切片：** PostgreSQL 已建立 `agent_memory_items`、`agent_memory_events`、`agent_memory_access_grants`、`agent_memory_links` 和独立的 `agent_memory_relations` append-only 账本。Memory item 按 `scope_type/scope_id` 保存 working、episodic、semantic、procedural 或 preference 内容；创建时执行 secret-like 检查并保留 source refs、trust、confidence、importance、information cutoff、Run/Agent/Project/Program 归属和过期时间。Project/Program Memory 只有显式 Grant 且匹配当前 Run、Project、Program、Agent、Role 和 cutoff 才能召回；agent-private 只允许 owner Agent，run-shared 只允许同一 Run。查询自动排除 candidate、过期和 cutoff 之后的内容，并追加 `accessed` Event。Candidate 晋升必须带 researcher confirmation，产生新的 active Memory version、supersession/verification provenance 和 `supersedes` edge；旧 item 和全部事件保留。科研人员可以在 React/API 中为有来源的 Memory 添加 `supports`、`contradicts` 或 `derived-from`，而 `supersedes` 只由真实版本晋升产生。当前 Retrieval Worker 已将授权 Memory 作为 Context Compiler 的 `memory` layer；尚未开放 embedding 检索或所有 Worker 的自动接入。
+**当前实现切片：** PostgreSQL 已建立 `agent_memory_items`、`agent_memory_events`、`agent_memory_access_grants`、`agent_memory_links`、`agent_memory_relations` 以及 evaluation-only Embedding 四表账本。Memory item 按 `scope_type/scope_id` 保存 working、episodic、semantic、procedural 或 preference 内容；Project/Program Memory 只有显式 Grant 且匹配 Run/Project/Program/Agent/Role/cutoff 才能召回。Candidate 晋升产生新的 active Memory、`supersedes` provenance 和关系边。科研人员可以添加 `supports`、`contradicts` 或 `derived-from`。Embedding Profile 固定 provider/model/version/dimensions/input schema/normalization/configuration hash；Embedding record 固定 Memory input/source/vector/request hash。Memory 的 `rejected`、`superseded`、`expired`、`archived` 或 `revoked` Event 由 PostgreSQL trigger 追加 embedding invalidation，失效向量不得进入排名。当前 Retrieval Worker 已将授权 Memory 作为 Context Compiler 的 `memory` layer；live embedding 与 dense Manifest selection 仍关闭。
 
 **当前生命周期实现：** Memory item 继续完全不可变；`expire`、`archive` 和 `revoke` 通过带幂等键的 terminal Event 表达。`expiresAt` 到期时 Harness 先追加一次自动 `expired` Event。`effectiveStatus` 由 item 初始状态与最新 terminal Event 重建，终止后立即阻止 Grant、重复 Promotion、authorized retrieval 和 Context 装载。研究人员重复提交相同 idempotency key 返回同一结果，不同 terminal action 被拒绝。Candidate 成功晋升时产生唯一 active successor，并追加 `verified`、`superseded` 和关系 provenance；历史内容不删除。Run/API/React audit 与跨重启重建已验证。
 
@@ -760,7 +808,7 @@ scope and ACL
 
 如果一条 Memory 有 `supersedes`、`contradicts` 或 `derived-from` 关系，检索器必须同时加载必要的关联记录，不能只返回最新的正面摘要。
 
-**当前 Memory Manifest 实现：** 每次受控 Memory 检索先生成 append-only `memory-manifest-v2`，固定 Run state version、Project/Program、Agent/Role、information cutoff、purpose、基础候选、候选摘要、selected/overflow/excluded ID 与原因、每条预计模型输入 Token、soft budget、不可覆盖 hard limit、item limit、关系边、required/relationship-overflow ID、关系软预算、review reason、block flag、relationship hash 和 selection hash。`contradicts` 与 `supersedes` 双向展开，`derived-from` 从派生项追溯来源，`supports` 保留在审计图但不强制装载。关系展开超过软预算时状态为 `awaiting-researcher`；研究人员可以确认当前含必要冲突的有界集合、在 hard limit 内增加预算、指定额外 Memory 或取消。每一种非取消 Decision 都重新计算新增 Memory 的关系闭包，不能借 `include-selected` 只加入冲突的一侧。必要关联超出 hard Context 或 item limit 时只能取消并拆分 Context，不能覆盖硬限制。在科研人员决定前不创建执行 Step，也不调用模型。只有 initial `ready` 或 researcher `approved` 的最终 ID 经最新 Run state、lifecycle、Grant、cutoff 和 relationship hash 复验后才追加 `accessed` Event并进入 Context；Context Manifest 保存 `memoryManifestId`。下一步是不可变 embedding profile/record 与通过评估门槛的 dense ranking。
+**当前 Memory Manifest 实现：** 每次受控 Memory 检索先生成 append-only `memory-manifest-v2`，固定 Run state version、Project/Program、Agent/Role、information cutoff、purpose、基础候选、候选摘要、selected/overflow/excluded ID 与原因、每条预计模型输入 Token、soft/hard/item limit、关系边、required/relationship-overflow ID、关系预算/reason/block/hash 和 selection hash。`contradicts` 与 `supersedes` 双向展开，`derived-from` 追溯来源。每一种非取消 Decision 都重新计算关系闭包。必要关联超出 hard Context 或 item limit 时只能取消并拆分 Context。在科研人员决定前不创建 Step，也不调用模型。只有 ready/approved 的最终 ID 经 Run state、lifecycle、Grant、cutoff 和 relationship hash 复验后进入 Context。Embedding 候选目前不会进入 Manifest；必须等 local Ollama Profile 获得 passing evaluation 和 researcher approval 后，才允许在关系展开之前作为受控候选来源。
 
 ### 7.10 冲突、陈旧和遗忘管理
 
@@ -814,7 +862,9 @@ Query
 - 查找论文中的产率、溶剂和催化剂。
 - 根据指定 Source Span 生成结构化记录。
 
-当前可用的 V1 基线是 Program PDF 的页面级 lexical search：只有解析状态为 `ready` 且存在 `literature_pages` 时才返回命中。长期停留在 `processing` 或 `failed` 且没有 Evidence/页面依赖的文献可以由研究人员触发安全 reprocess；PDF 原文和页面记录仍保持可追溯。V2 已将这个 baseline 封装为 `search-literature-v1` 和 `get-source-span-v1`，由 Retrieval Worker 在 Sandbox、Capability Token、Tool Proxy、Context Manifest 和 Verifier 边界内调用。Dense、Graph 和 Agentic 检索尚未接入。
+当前可用的 V1 基线是 Program PDF 的页面级 lexical search：只有解析状态为 `ready` 且存在 `literature_pages` 时才返回命中。V2 已将 baseline 封装为 `search-literature-v1` 和 `get-source-span-v1`，由 Retrieval Worker 在 Sandbox、Capability Token、Tool Proxy、Context Manifest 和 Verifier 边界内调用。
+
+**当前 Dense foundation：** 非 LLM 核心已实现 Memory input hash、有限维向量验证、L2 normalization、cosine similarity、稳定排序、ACL/lifecycle/cutoff filter、Recall@K、MRR 和 zero-leak gate；PostgreSQL 保存 immutable Profile/Embedding/Invalidation/Evaluation/Approval ledger。默认关闭的 Ollama Adapter 按官方 `POST /api/embed` 契约发送 `model`、`input`、`dimensions` 和 `truncate:false`，输入先做 secret-like 检查，响应必须满足条数、维度、finite 和 normalization 约束。Profile 不能直接以 approved 创建；Approval 必须显式绑定 `profile_id + version`、该版本的 passing Evaluation ID、Profile/Evaluation hash 和完整模型 manifest digest，同一版本只有一个终局决定。批准前 dense ranking 失败关闭；批准后仍执行 ACL、lifecycle、cutoff、input-hash 与 invalidation 复验。目标 Mac 的本机 `.env` 已配置 `qwen3-embedding:0.6b`/1024 维且开关保持 false；一次获授权的无科研数据 probe 验证输出 norm=1。当前没有 application Profile、没有 pgvector index，`ready=false` 和 `denseManifestSelectionEnabled=false`。测试 fixture 不代表真实化学语义质量。Graph 和 Agentic 检索尚未接入。
 
 ### 8.2 Agentic RAG
 

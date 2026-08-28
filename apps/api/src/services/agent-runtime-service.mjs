@@ -11,6 +11,7 @@ import {
   validateMemoryRelationInput,
   validateMemoryManifestInput,
   validateMemoryManifestDecisionInput,
+  validateEmbeddingProfileDecisionInput,
   validateResearchDraftPromotionInput,
   validateRunCancellationInput
 } from "@auto-r/contracts/agent";
@@ -38,11 +39,43 @@ import {
 } from "../repositories/agent-memory-manifest-repository.mjs";
 import { executeProjectAgentRun, retrieveLiteratureForAgentRun } from "./agent-execution-service.mjs";
 import { auditAgentRunReactionInput } from "./reaction-input-audit-service.mjs";
+import {
+  getAgentEmbeddingRuntimeStatus,
+  recordAgentEmbeddingProfileApproval
+} from "../repositories/agent-embedding-repository.mjs";
 
 const harness = new HarnessRuntime({ sessionStore: new PostgresAgentSessionStore() });
 
 export async function getAgentRuntimeRegistry() {
   return getAgentRegistry();
+}
+
+export async function getAgentEmbeddingRuntime() {
+  const status = await getAgentEmbeddingRuntimeStatus();
+  const model = String(process.env.OLLAMA_EMBEDDING_MODEL || "").trim();
+  const dimensions = Number(process.env.OLLAMA_EMBEDDING_DIMENSIONS || 0);
+  const enabled = String(process.env.AUTO_R_ENABLE_OLLAMA_EMBEDDINGS || "").toLowerCase() === "true";
+  return {
+    ...status,
+    adapter: {
+      type: "ollama",
+      enabled,
+      configured: Boolean(model && Number.isInteger(dimensions) && dimensions >= 2 && dimensions <= 4096),
+      baseUrl: String(process.env.OLLAMA_EMBEDDING_BASE_URL || "http://127.0.0.1:11434").replace(/\/+$/, ""),
+      model: model || null,
+      dimensions: Number.isInteger(dimensions) && dimensions > 0 ? dimensions : null,
+      reachable: null
+    }
+  };
+}
+
+export async function decideAgentEmbeddingProfile(profileId, profileVersion, payload) {
+  return recordAgentEmbeddingProfileApproval({
+    profileId,
+    profileVersion,
+    ...validateEmbeddingProfileDecisionInput(payload),
+    createdBy: "researcher"
+  });
 }
 
 export async function getProjectAgentRuns(projectId) {

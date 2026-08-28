@@ -11,6 +11,21 @@ export { verifyApprovedBriefFinding, verifyLiteratureRetrieval, verifyModelLiter
 export { createLiteratureRetrievalTask } from "./retrieval-worker.mjs";
 export { evaluateRetrievalComparison, RETRIEVAL_EVALUATOR_VERSION } from "./retrieval-evaluator.mjs";
 export { decideMemorySelection, estimateMemoryTokens, planMemorySelection } from "./memory-selector.mjs";
+export {
+  canonicalMemoryEmbeddingInput,
+  cosineSimilarity,
+  DENSE_RETRIEVAL_EVALUATOR_VERSION,
+  EMBEDDING_INPUT_SCHEMA_VERSION,
+  evaluateDenseRetrievalProfile,
+  memoryEmbeddingInputHash,
+  normalizeEmbeddingVector,
+  rankDenseMemoryCandidates
+} from "./embedding-runtime.mjs";
+export {
+  DisabledEmbeddingAdapter,
+  EmbeddingAdapterError,
+  OllamaEmbeddingAdapter
+} from "./embedding-adapter.mjs";
 export { FAILURE_TYPES, RECOVERY_ROUTES, routeFailure } from "./failure-router.mjs";
 export {
   authorizeCapabilitySelection,

@@ -1081,6 +1081,69 @@ export interface AgentModelAdapterStatus {
   };
 }
 
+export interface AgentEmbeddingRuntimeStatus {
+  ready: boolean;
+  reason: string;
+  storage: string;
+  vectorIndex: boolean;
+  adapterConnected: boolean;
+  denseManifestSelectionEnabled: boolean;
+  adapter: {
+    type: "ollama";
+    enabled: boolean;
+    configured: boolean;
+    baseUrl: string;
+    model: string | null;
+    dimensions: number | null;
+    reachable: boolean | null;
+  };
+  inputSchemaVersion: string;
+  profiles: Array<{
+    id: string;
+    version: number;
+    status: "evaluation" | "approved" | "disabled";
+    providerType: string;
+    modelRef: string;
+    dimensions: number;
+    distanceMetric: string;
+    normalization: string;
+    inputSchemaVersion: string;
+    maxInputCharacters: number;
+    contentHash: string;
+    createdBy: string;
+    researcherConfirmed: boolean;
+    createdAt: string;
+  }>;
+  evaluations: Array<{
+    id: string;
+    profileId: string;
+    profileVersion: number;
+    evaluatorVersion: string;
+    status: "passed" | "limited" | "failed";
+    metrics: Record<string, number>;
+    gates: Record<string, boolean>;
+    evaluationHash: string;
+    createdBy: string;
+    createdAt: string;
+  }>;
+  approvals: Array<{
+    id: string;
+    profileId: string;
+    profileVersion: number;
+    evaluationId: string;
+    decision: "approved" | "rejected";
+    profileContentHash: string;
+    evaluationHash: string;
+    modelDigest: string;
+    reason: string;
+    researcherConfirmed: true;
+    createdBy: string;
+    createdAt: string;
+  }>;
+  embeddingCount: number;
+  invalidationCount: number;
+}
+
 export interface AgentPythonWorkerStatus {
   enabled: boolean;
   ready: boolean;

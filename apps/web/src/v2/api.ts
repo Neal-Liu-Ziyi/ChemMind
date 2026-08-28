@@ -6,6 +6,7 @@ import type {
   AgentRunPayload,
   AgentDraftPromotionPayload,
   AgentDraftPromotionResponse,
+  AgentEmbeddingRuntimeStatus,
   AgentLiteratureRetrievalPayload,
   AgentMemoryItem,
   AgentMemoryManifest,
@@ -116,6 +117,11 @@ export const api = {
   agentRegistry: () => request<AgentRegistry>("/api/agent/registry"),
   agentSecurity: () => request<AgentSecurityStatus>("/api/agent/security"),
   agentModelAdapter: () => request<AgentModelAdapterStatus>("/api/agent/model-adapter"),
+  agentEmbeddingRuntime: () => request<AgentEmbeddingRuntimeStatus>("/api/agent/embedding-runtime"),
+  decideEmbeddingProfile: (profileId: string, profileVersion: number, payload: { evaluationId: string; decision: "approved" | "rejected"; expectedProfileContentHash: string; expectedEvaluationHash: string; modelDigest: string; reason: string; idempotencyKey: string }) => request<AgentEmbeddingRuntimeStatus["approvals"][number]>(
+    `/api/embedding-profiles/${encodeURIComponent(profileId)}/versions/${profileVersion}/decision`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
   agentPythonWorker: () => request<AgentPythonWorkerStatus>("/api/agent/python-worker"),
   providerHealth: () => request<ProviderHealthStatus>("/api/agent/provider-health"),
   recoveryScheduler: (projectId: string) => request<RecoverySchedulerStatus>(

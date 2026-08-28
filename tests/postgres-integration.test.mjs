@@ -57,6 +57,10 @@ const agentMemoryManifestRepositoryUrl = new URL(
   "../apps/api/src/repositories/agent-memory-manifest-repository.mjs",
   import.meta.url
 ).href;
+const agentEmbeddingRepositoryUrl = new URL(
+  "../apps/api/src/repositories/agent-embedding-repository.mjs",
+  import.meta.url
+).href;
 const agentWorkerRepositoryUrl = new URL(
   "../apps/api/src/repositories/agent-worker-repository.mjs",
   import.meta.url
@@ -171,6 +175,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const agentContextRepository = await import(agentContextRepositoryUrl);
   const agentMemoryRepository = await import(agentMemoryRepositoryUrl);
   const agentMemoryManifestRepository = await import(agentMemoryManifestRepositoryUrl);
+  const agentEmbeddingRepository = await import(agentEmbeddingRepositoryUrl);
   const agentWorkerRepository = await import(agentWorkerRepositoryUrl);
   const retrievalEvaluationRepository = await import(retrievalEvaluationRepositoryUrl);
   const providerCircuitRepository = await import(providerCircuitRepositoryUrl);
@@ -1762,6 +1767,173 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   );
   assert.equal(memoryRelationRoute.statusCode, 201);
   assert.equal(memoryRelationRoute.body.relationshipType, "contradicts");
+  const evaluationEmbeddingProfile = await agentEmbeddingRepository.createAgentEmbeddingProfile({
+    profileId: "memory-embedding-evaluation-v1",
+    status: "evaluation",
+    providerType: "test",
+    modelRef: "deterministic-fixture-v1",
+    dimensions: 3,
+    configuration: { purpose: "integration-only", externalModelUsed: false, modelDigest: "a".repeat(64) },
+    createdBy: "integration-harness",
+    researcherConfirmed: false,
+    idempotencyKey: "integration-embedding-profile-001"
+  });
+  await assert.rejects(agentEmbeddingRepository.createAgentEmbeddingProfile({
+    profileId: "memory-embedding-evaluation-v1",
+    status: "approved",
+    providerType: "test",
+    modelRef: "deterministic-fixture-v1",
+    dimensions: 3,
+    configuration: { purpose: "must-not-bypass-version-bound-approval" },
+    createdBy: "integration-researcher",
+    researcherConfirmed: true,
+    idempotencyKey: "integration-embedding-profile-approval-bypass"
+  }), (error) => error.code === "EMBEDDING_PROFILE_APPROVAL_NOT_CONNECTED");
+  const memoryEmbeddingRecords = [];
+  for (const [index, memory] of manifestMemories.entries()) {
+    memoryEmbeddingRecords.push(await agentEmbeddingRepository.createAgentMemoryEmbeddingRecord({
+      memoryId: memory.id,
+      profileId: evaluationEmbeddingProfile.id,
+      profileVersion: evaluationEmbeddingProfile.version,
+      vector: index === 0 ? [1, 0, 0] : index === 1 ? [0.8, 0.2, 0] : [0, 1, 0],
+      createdInRunId: agentRunId,
+      createdBy: "integration-harness",
+      idempotencyKey: `integration-memory-embedding-${index + 1}`
+    }));
+  }
+  const embeddingEvaluation = await agentEmbeddingRepository.recordAgentEmbeddingProfileEvaluation({
+    profileId: evaluationEmbeddingProfile.id,
+    profileVersion: evaluationEmbeddingProfile.version,
+    cases: [{
+      caseId: "integration-dense-case-001",
+      queryVector: [1, 0, 0],
+      expectedMemoryIds: [manifestMemories[0].id],
+      maxResults: 2,
+      candidates: memoryEmbeddingRecords.map((embedding, index) => ({
+        memoryId: embedding.memoryId,
+        embeddingId: embedding.id,
+        vector: embedding.vector,
+        authorized: true,
+        lifecycleEligible: true,
+        cutoffEligible: true,
+        importance: manifestMemories[index].importance,
+        sourceRefs: manifestMemories[index].sourceRefs
+      }))
+    }],
+    idempotencyKey: "integration-embedding-evaluation-001"
+  });
+  assert.equal(embeddingEvaluation.status, "passed");
+  const embeddingRetrievalContext = {
+    runId: agentRunId,
+    projectId: created.project.id,
+    programId: created.project.programId,
+    agentId: "retrieval-worker-discovery-integration",
+    roleId: "retrieval-worker",
+    informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff
+  };
+  await assert.rejects(agentEmbeddingRepository.rankAuthorizedAgentMemoryEmbeddings({
+    profileId: evaluationEmbeddingProfile.id,
+    profileVersion: evaluationEmbeddingProfile.version,
+    queryVector: [1, 0, 0],
+    context: embeddingRetrievalContext
+  }), (error) => error.code === "EMBEDDING_PROFILE_NOT_APPROVED");
+  const staleEmbeddingProfileApprovalRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/embedding-profiles/${evaluationEmbeddingProfile.id}/versions/${evaluationEmbeddingProfile.version}/decision`,
+    {
+      evaluationId: embeddingEvaluation.id,
+      decision: "approved",
+      expectedProfileContentHash: evaluationEmbeddingProfile.contentHash,
+      expectedEvaluationHash: embeddingEvaluation.evaluationHash,
+      modelDigest: "b".repeat(64),
+      reason: "A different model digest must never inherit this Evaluation.",
+      idempotencyKey: "integration-embedding-profile-stale-decision",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(staleEmbeddingProfileApprovalRoute.statusCode, 409);
+  const embeddingProfileApprovalRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/embedding-profiles/${evaluationEmbeddingProfile.id}/versions/${evaluationEmbeddingProfile.version}/decision`,
+    {
+      evaluationId: embeddingEvaluation.id,
+      decision: "approved",
+      expectedProfileContentHash: evaluationEmbeddingProfile.contentHash,
+      expectedEvaluationHash: embeddingEvaluation.evaluationHash,
+      modelDigest: "a".repeat(64),
+      reason: "Approve the exact deterministic integration Profile after all dense privacy and recall gates passed.",
+      idempotencyKey: "integration-embedding-profile-decision-001",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(embeddingProfileApprovalRoute.statusCode, 200);
+  assert.equal(embeddingProfileApprovalRoute.body.decision, "approved");
+  const replayedEmbeddingProfileApprovalRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/embedding-profiles/${evaluationEmbeddingProfile.id}/versions/${evaluationEmbeddingProfile.version}/decision`,
+    {
+      evaluationId: embeddingEvaluation.id,
+      decision: "approved",
+      expectedProfileContentHash: evaluationEmbeddingProfile.contentHash,
+      expectedEvaluationHash: embeddingEvaluation.evaluationHash,
+      modelDigest: "a".repeat(64),
+      reason: "Approve the exact deterministic integration Profile after all dense privacy and recall gates passed.",
+      idempotencyKey: "integration-embedding-profile-decision-001",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(replayedEmbeddingProfileApprovalRoute.statusCode, 200);
+  assert.equal(replayedEmbeddingProfileApprovalRoute.body.id, embeddingProfileApprovalRoute.body.id);
+  const conflictingEmbeddingProfileReplayRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/embedding-profiles/${evaluationEmbeddingProfile.id}/versions/${evaluationEmbeddingProfile.version}/decision`,
+    {
+      evaluationId: embeddingEvaluation.id,
+      decision: "approved",
+      expectedProfileContentHash: evaluationEmbeddingProfile.contentHash,
+      expectedEvaluationHash: embeddingEvaluation.evaluationHash,
+      modelDigest: "a".repeat(64),
+      reason: "Changed reason under the same idempotency key must be rejected.",
+      idempotencyKey: "integration-embedding-profile-decision-001",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(conflictingEmbeddingProfileReplayRoute.statusCode, 409);
+  const duplicateEmbeddingProfileDecisionRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/embedding-profiles/${evaluationEmbeddingProfile.id}/versions/${evaluationEmbeddingProfile.version}/decision`,
+    {
+      evaluationId: embeddingEvaluation.id,
+      decision: "rejected",
+      expectedProfileContentHash: evaluationEmbeddingProfile.contentHash,
+      expectedEvaluationHash: embeddingEvaluation.evaluationHash,
+      modelDigest: "a".repeat(64),
+      reason: "A second terminal decision must be rejected.",
+      idempotencyKey: "integration-embedding-profile-second-decision",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(duplicateEmbeddingProfileDecisionRoute.statusCode, 409);
+  const rankedEmbeddingMemories = await agentEmbeddingRepository.rankAuthorizedAgentMemoryEmbeddings({
+    profileId: evaluationEmbeddingProfile.id,
+    profileVersion: evaluationEmbeddingProfile.version,
+    queryVector: [1, 0, 0],
+    context: embeddingRetrievalContext,
+    maxResults: 2
+  });
+  assert.equal(rankedEmbeddingMemories[0].memoryId, manifestMemories[0].id);
+  const embeddingRuntimeRoute = await callApiRoute(handleApiRequest, "GET", "/api/agent/embedding-runtime");
+  assert.equal(embeddingRuntimeRoute.statusCode, 200);
+  assert.equal(embeddingRuntimeRoute.body.ready, false);
+  assert.equal(embeddingRuntimeRoute.body.reason, "embedding-adapter-not-connected");
+  assert.equal(embeddingRuntimeRoute.body.approvals.length, 1);
+  assert.equal(embeddingRuntimeRoute.body.embeddingCount, 3);
+  assert.equal(embeddingRuntimeRoute.body.vectorIndex, false);
   const modelCallsBeforeMemoryDecision = Number((await database.query("SELECT COUNT(*)::integer AS count FROM agent_model_calls WHERE run_id = $1", [agentRunId])).rows[0].count);
   const memoryManifestRoute = await callApiRoute(
     handleApiRequest,
@@ -1840,6 +2012,20 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   }));
   assert.equal(replayableMemoryContext.memoryManifestId, memoryManifestRoute.body.id);
   assert.deepEqual(replayableMemoryContext.memoryIds, memoryManifestDecisionRoute.body.decision.finalSelectedIds);
+  const archivedEmbeddedMemoryRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/agent-memories/${manifestMemories[2].id}/lifecycle`,
+    {
+      action: "archive",
+      reason: "Verify that terminal Memory lifecycle invalidates its derived embedding.",
+      idempotencyKey: "integration-embedded-memory-archive-001",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(archivedEmbeddedMemoryRoute.statusCode, 200);
+  assert.equal((await agentEmbeddingRepository.getAgentMemoryEmbedding(memoryEmbeddingRecords[2].id)).effectiveStatus, "invalidated");
+  assert.equal((await agentEmbeddingRepository.getAgentEmbeddingRuntimeStatus()).invalidationCount, 1);
   await assert.rejects(
     agentMemoryRepository.createAgentMemoryItem({
       scopeType: "agent-private",
@@ -3346,6 +3532,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       const agentSecurityRepository = await import(process.env.AGENT_SECURITY_REPOSITORY_MODULE_URL);
       const agentToolRepository = await import(process.env.AGENT_TOOL_REPOSITORY_MODULE_URL);
       const agentWorkerRepository = await import(process.env.AGENT_WORKER_REPOSITORY_MODULE_URL);
+      const agentEmbeddingRepository = await import(process.env.AGENT_EMBEDDING_REPOSITORY_MODULE_URL);
     const retrievalEvaluationRepository = await import(process.env.RETRIEVAL_EVALUATION_REPOSITORY_MODULE_URL);
     const providerCircuitRepository = await import(process.env.PROVIDER_CIRCUIT_REPOSITORY_MODULE_URL);
     const recoveryJobRepository = await import(process.env.RECOVERY_JOB_REPOSITORY_MODULE_URL);
@@ -3406,6 +3593,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       const recoveryJobs = await recoveryJobRepository.listRecoveryJobs({ runId: process.env.TEST_AGENT_RUN_ID });
       const capabilityDiscovery = await agentToolRepository.getCapabilityDiscoveryForRun(process.env.TEST_AGENT_RUN_ID);
       const workerInvocations = await agentWorkerRepository.listRunWorkerInvocations(process.env.TEST_AGENT_RUN_ID);
+      const embeddingRuntime = await agentEmbeddingRepository.getAgentEmbeddingRuntimeStatus();
     await repository.archiveProject(process.env.TEST_PROJECT_ID);
     let deletionBlockedByInheritance = false;
     try {
@@ -3502,6 +3690,13 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       memoryRelationCount: agentRun.memoryRelations.length,
       memoryRelationTypes: agentRun.memoryRelations.map((relation) => relation.relationshipType),
       memoryManifestRelationshipHashes: agentRun.memoryManifests.map((manifest) => manifest.relationshipHash),
+      embeddingProfileCount: embeddingRuntime.profiles.length,
+      embeddingEvaluationStatuses: embeddingRuntime.evaluations.map((evaluation) => evaluation.status),
+      embeddingApprovalDecisions: embeddingRuntime.approvals.map((approval) => approval.decision),
+      embeddingRuntimeReason: embeddingRuntime.reason,
+      embeddingRecordCount: embeddingRuntime.embeddingCount,
+      embeddingInvalidationCount: embeddingRuntime.invalidationCount,
+      denseManifestSelectionEnabled: embeddingRuntime.denseManifestSelectionEnabled,
       replayableMemoryManifestId: agentRun.contextManifests.find((manifest) => manifest.id === process.env.TEST_MEMORY_CONTEXT_ID)?.memoryManifestId,
       auditTypes: state.events.map((event) => event.type),
       deletionBlockedByInheritance
@@ -3520,6 +3715,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       AGENT_SECURITY_REPOSITORY_MODULE_URL: agentSecurityRepositoryUrl,
       AGENT_TOOL_REPOSITORY_MODULE_URL: agentToolRepositoryUrl,
       AGENT_WORKER_REPOSITORY_MODULE_URL: agentWorkerRepositoryUrl,
+      AGENT_EMBEDDING_REPOSITORY_MODULE_URL: agentEmbeddingRepositoryUrl,
       RETRIEVAL_EVALUATION_REPOSITORY_MODULE_URL: retrievalEvaluationRepositoryUrl,
       PROVIDER_CIRCUIT_REPOSITORY_MODULE_URL: providerCircuitRepositoryUrl,
       RECOVERY_JOB_REPOSITORY_MODULE_URL: recoveryJobRepositoryUrl,
@@ -3568,6 +3764,13 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.ok(persisted.memoryRelationTypes.includes("contradicts"));
   assert.ok(persisted.memoryRelationTypes.includes("supersedes"));
   assert.ok(persisted.memoryManifestRelationshipHashes.every((value) => typeof value === "string" && value.startsWith("sha256:")));
+  assert.equal(persisted.embeddingProfileCount, 1);
+  assert.ok(persisted.embeddingEvaluationStatuses.includes("passed"));
+  assert.deepEqual(persisted.embeddingApprovalDecisions, ["approved"]);
+  assert.equal(persisted.embeddingRuntimeReason, "embedding-adapter-not-connected");
+  assert.equal(persisted.embeddingRecordCount, 3);
+  assert.equal(persisted.embeddingInvalidationCount, 1);
+  assert.equal(persisted.denseManifestSelectionEnabled, false);
   assert.equal(persisted.replayableMemoryManifestId, memoryManifestRoute.body.id);
   assert.ok(persisted.agentSecurityEventCount >= 3);
   assert.equal(persisted.retrievalEvaluationCaseCount, 1);

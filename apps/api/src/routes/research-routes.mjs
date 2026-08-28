@@ -69,6 +69,8 @@ import {
   executeAgentRun,
   getAgentRunDetail,
   getAgentRunMemory,
+  getAgentEmbeddingRuntime,
+  decideAgentEmbeddingProfile,
   getAgentRuntimeRegistry,
   getProjectAgentRuns,
   createAgentRunMemoryCandidate,
@@ -186,6 +188,21 @@ export async function handleApiRequest(req, res, url) {
 
     if (req.method === "GET" && pathname === "/api/agent/model-adapter") {
       return json(res, 200, await getAgentModelAdapterStatus());
+    }
+    if (req.method === "GET" && pathname === "/api/agent/embedding-runtime") {
+      return json(res, 200, await getAgentEmbeddingRuntime());
+    }
+    const embeddingProfileDecisionMatch = pathname.match(/^\/api\/embedding-profiles\/([^/]+)\/versions\/(\d+)\/decision$/);
+    if (req.method === "POST" && embeddingProfileDecisionMatch) {
+      return json(
+        res,
+        200,
+        await decideAgentEmbeddingProfile(
+          decodeURIComponent(embeddingProfileDecisionMatch[1]),
+          Number(embeddingProfileDecisionMatch[2]),
+          await readBody(req)
+        )
+      );
     }
 
     if (req.method === "GET" && pathname === "/api/agent/provider-health") {
@@ -1252,7 +1269,12 @@ export async function handleApiRequest(req, res, url) {
           "MEMORY_MANIFEST_CANCELLED",
           "MEMORY_MANIFEST_STALE",
           "MEMORY_RELATIONSHIP_HARD_LIMIT",
-          "MEMORY_RELATIONSHIP_REQUIRED"
+          "MEMORY_RELATIONSHIP_REQUIRED",
+          "EMBEDDING_PROFILE_DECIDED",
+          "EMBEDDING_PROFILE_IDEMPOTENCY_CONFLICT",
+          "EMBEDDING_PROFILE_STALE",
+          "EMBEDDING_PROFILE_EVALUATION_REQUIRED",
+          "EMBEDDING_PROFILE_NOT_APPROVED"
         ].includes(error.code)
         ? 409
       : error.code === "LITERATURE_SOURCE_MISSING"

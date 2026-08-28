@@ -143,6 +143,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const registryQuery = useQuery({ queryKey: ["agent-registry"], queryFn: api.agentRegistry });
   const securityQuery = useQuery({ queryKey: ["agent-security"], queryFn: api.agentSecurity });
   const modelAdapterQuery = useQuery({ queryKey: ["agent-model-adapter"], queryFn: api.agentModelAdapter });
+  const embeddingRuntimeQuery = useQuery({ queryKey: ["agent-embedding-runtime"], queryFn: api.agentEmbeddingRuntime });
   const pythonWorkerQuery = useQuery({ queryKey: ["agent-python-worker"], queryFn: api.agentPythonWorker });
   const providerHealthQuery = useQuery({ queryKey: ["provider-health"], queryFn: api.providerHealth });
   const recoverySchedulerQuery = useQuery({ queryKey: ["recovery-scheduler", project.id], queryFn: () => api.recoveryScheduler(project.id), refetchInterval: 5000 });
@@ -610,6 +611,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
       </header>
 
       <div className="runtime-boundary"><ShieldCheck size={18} /><div><strong>{modelAdapterQuery.data?.enabled ? "Controlled ModelAdapter experiment enabled" : "Model execution disabled by feature flag"}</strong><span>{modelAdapterQuery.data?.enabled ? "Model output remains Source Span-bound, independently verified and researcher-gated." : "Deterministic Run, Tool, Sandbox, verification and approval controls remain active."}</span></div></div>
+      <div className="runtime-boundary"><Search size={18} /><div><strong>{embeddingRuntimeQuery.data?.ready ? "Dense Memory retrieval ready" : "Dense Memory retrieval not enabled"}</strong><span>{embeddingRuntimeQuery.data ? `${embeddingRuntimeQuery.data.adapter.model || "No Ollama embedding model configured"} · ${embeddingRuntimeQuery.data.profiles.length} Profile · ${embeddingRuntimeQuery.data.evaluations.length} evaluation · ${embeddingRuntimeQuery.data.approvals.length} decision · ${embeddingRuntimeQuery.data.embeddingCount} vector · ${embeddingRuntimeQuery.data.invalidationCount} invalidated · ${statusLabel(embeddingRuntimeQuery.data.reason)}` : "Loading immutable Embedding Profile and evaluation status."}</span></div></div>
       {notice && <div className="connection-notice" role="status"><CheckCircle2 size={16} />{notice}</div>}
 
       {view === "team" && (

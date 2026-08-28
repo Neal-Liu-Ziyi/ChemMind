@@ -532,6 +532,34 @@ export function validateMemoryManifestDecisionInput(input = {}) {
   };
 }
 
+export function validateEmbeddingProfileDecisionInput(input = {}) {
+  if (input.researcherConfirmed !== true) {
+    throw new AgentContractValidationError("researcherConfirmed is required for Embedding Profile decisions", "researcherConfirmed");
+  }
+  const expectedProfileContentHash = text(input.expectedProfileContentHash, "expectedProfileContentHash", { max: 80 });
+  const expectedEvaluationHash = text(input.expectedEvaluationHash, "expectedEvaluationHash", { max: 80 });
+  const modelDigest = text(input.modelDigest, "modelDigest", { max: 64 });
+  if (!/^sha256:[a-f0-9]{64}$/i.test(expectedProfileContentHash)) {
+    throw new AgentContractValidationError("expectedProfileContentHash must be a SHA-256 hash", "expectedProfileContentHash");
+  }
+  if (!/^sha256:[a-f0-9]{64}$/i.test(expectedEvaluationHash)) {
+    throw new AgentContractValidationError("expectedEvaluationHash must be a SHA-256 hash", "expectedEvaluationHash");
+  }
+  if (!/^[a-f0-9]{64}$/i.test(modelDigest)) {
+    throw new AgentContractValidationError("modelDigest must be the full Ollama manifest digest", "modelDigest");
+  }
+  return {
+    evaluationId: text(input.evaluationId, "evaluationId", { max: 240 }),
+    decision: choice(input.decision, "decision", ["approved", "rejected"]),
+    expectedProfileContentHash,
+    expectedEvaluationHash,
+    modelDigest: modelDigest.toLowerCase(),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateResearchDraftPromotionInput(input = {}) {
   if (input.researcherConfirmed !== true) {
     throw new AgentContractValidationError(

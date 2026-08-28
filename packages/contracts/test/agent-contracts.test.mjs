@@ -21,7 +21,8 @@ import {
   validateMemoryLifecycleInput,
   validateMemoryRelationInput,
   validateMemoryManifestInput,
-  validateMemoryManifestDecisionInput
+  validateMemoryManifestDecisionInput,
+  validateEmbeddingProfileDecisionInput
 } from "../src/agent-contracts.mjs";
 
 test("agent run contract pins a Brief version, instruction, idempotency, and bounded budget", () => {
@@ -163,6 +164,17 @@ test("scoped Memory contracts keep candidates bounded and promotions explicit", 
     researcherConfirmed: true
   }).action, "use-bounded");
   assert.throws(() => validateMemoryManifestInput({ agentId: "a", roleId: "retrieval-worker", purpose: "x", softTokenBudget: 3000, hardTokenLimit: 1200, idempotencyKey: "x" }), AgentContractValidationError);
+  assert.equal(validateEmbeddingProfileDecisionInput({
+    evaluationId: "EMEV-001",
+    decision: "approved",
+    expectedProfileContentHash: `sha256:${"a".repeat(64)}`,
+    expectedEvaluationHash: `sha256:${"b".repeat(64)}`,
+    modelDigest: "c".repeat(64),
+    reason: "Approve the exact evaluated local model Profile.",
+    idempotencyKey: "embedding-profile-approval-001",
+    researcherConfirmed: true
+  }).decision, "approved");
+  assert.throws(() => validateEmbeddingProfileDecisionInput({ evaluationId: "EMEV-001", decision: "approved", expectedProfileContentHash: "bad", expectedEvaluationHash: "bad", modelDigest: "bad", reason: "invalid", idempotencyKey: "x", researcherConfirmed: true }), AgentContractValidationError);
 });
 
 test("artifact contract permits structured drafts but no scalar content", () => {
