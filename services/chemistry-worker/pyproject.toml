@@ -1,0 +1,11 @@
+[project]
+name = "auto-r-chemistry-worker"
+version = "0.1.0"
+requires-python = ">=3.9"
+dependencies = []
+
+[tool.auto-r]
+protocol = "worker-protocol-v1"
+database_authority = false
+network_authority = false
+formal_record_authority = false

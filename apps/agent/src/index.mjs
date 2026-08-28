@@ -36,6 +36,12 @@ export {
 } from "./model-adapter.mjs";
 export { ProcessSandboxProvider, detectOsSandbox } from "./process-sandbox.mjs";
 export {
+  DisabledPythonWorkerAdapter,
+  PythonWorkerAdapter,
+  StdioPythonWorkerTransport,
+  WorkerAdapterError
+} from "./python-worker-adapter.mjs";
+export {
   CredentialReferenceResolver,
   ToolProxy,
   scanForSensitiveData,

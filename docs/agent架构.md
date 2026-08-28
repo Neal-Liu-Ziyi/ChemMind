@@ -2043,7 +2043,29 @@ HarnessRuntime.resume(runId, checkpointId)
 
 Model、Harness、Session、Sandbox 和 Environment 可以独立失败、升级和替换。所有实现通过版本化 Adapter Contract 连接，避免把供应商 API、容器路径或 Tool 凭证写死在 Agent Prompt 中。
 
-### 14.2.1 LangGraph / LangChain 的适配边界
+### 14.2.1 Node Control Plane 与 Python Worker Plane
+
+Auto R 采用混合后端，而不是把 Agent 逻辑放在浏览器，也不是把整个 Harness 重写成 Python：
+
+```text
+React UI
+  -> Node API / Harness control plane
+      -> Run、Workflow、权限、Capability、Context、Memory、Verifier、Ledger
+      -> versioned Worker Task Envelope
+          -> isolated Python Chemistry/RAG Worker execution plane
+          -> structured Worker Result
+      -> Node Verifier / Approval / PostgreSQL write
+```
+
+- `apps/agent/*.mjs` 和 `apps/api/*.mjs` 都运行在 Node 后端，不属于 React bundle。
+- Node Harness 是权限、状态和科研账本的唯一控制面。
+- Python Worker 适合 RDKit、embedding、reranker、MolTransformer、Graph 构建和数值分析，但只能处理被传入的最小数据。
+- Worker 不持有数据库凭证、Capability Token、外部网络、任意文件路径、Workflow transition、approval 或 formal-record authority。
+- Worker Return 必须通过 Node Contract、secret scan、request binding、budget 和独立 Verifier；只有 Node Repository 可以写正式记录。
+
+**当前实现切片：** `worker-protocol-v1` 已定义 Run/Step/Project/Agent/Role、operation、input refs、allowed capabilities、information cutoff、payload、time/output budget、output schema 和 side-effect binding。Node `PythonWorkerAdapter` 在进程前后执行 Contract 与 secret scan，并记录 request/response hash。`services/chemistry-worker` 当前只支持 `health` 与 `reaction-input-audit`；后者检查 reactant/product 和缺失 SMILES，明确返回 `chemistryEncodingPerformed=false`、`formalRecordReady=false`。Host execution 默认拒绝，API 状态保持 `ready=false`，直到 macOS/Linux OS ProcessSandbox transport 接通。当前没有声称 Python RDKit 或 Chemistry Model 已投入运行。
+
+### 14.2.2 LangGraph / LangChain 的适配边界
 
 当前 Auto R **没有直接依赖 LangChain 或 LangGraph**。确定性 Run、Workflow State、权限、Sandbox、Capability Token、Tool Proxy、Context Manifest、Verifier、Researcher Approval 和正式科研记录仍由 Auto R 自己控制。框架的 checkpoint、conversation state 或 memory 不能替代 PostgreSQL SessionStore、Research State、Memory 或审计账本。
 

@@ -16,6 +16,7 @@
     "db:stop": "docker compose stop postgres",
     "db:logs": "docker compose logs -f postgres",
     "test": "node --test",
+    "test:python-worker": "node --test apps/agent/test/python-worker-adapter.test.mjs packages/contracts/test/worker-contracts.test.mjs",
     "test:core": "node --test packages/research-core/test/*.test.mjs",
     "test:integration": "RUN_DATABASE_TESTS=1 node --test tests/postgres-integration.test.mjs"
   },

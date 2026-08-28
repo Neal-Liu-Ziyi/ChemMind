@@ -1,0 +1,68 @@
+# Auto R Worker Protocol
+
+`worker-protocol-v1` connects the Node Harness control plane to isolated Python
+computation Workers. It is not a direct browser-to-Python API.
+
+```text
+React
+  -> Node REST API
+  -> Node Harness: policy, Run, Context, Capability, audit
+  -> isolated Worker Transport
+  -> Python Chemistry/RAG Worker
+  -> structured Worker Result
+  -> Node Verifier and PostgreSQL Ledger
+```
+
+## Task Envelope
+
+Every request fixes protocol, Run, Step, Project, Agent, Role, operation,
+information cutoff, input references, allowed capabilities, budgets, output
+contract and side-effect level. The payload is bounded and secret-scanned.
+
+```json
+{
+  "protocolVersion": "worker-protocol-v1",
+  "requestId": "WRK-REQ-001",
+  "runId": "RUN-001",
+  "stepId": "STEP-001",
+  "projectId": "PRJ-001",
+  "agentId": "chemistry-extractor-001",
+  "roleId": "chemistry-extractor",
+  "workerType": "chemistry-worker",
+  "operation": "reaction-input-audit",
+  "inputRefs": ["ART-001"],
+  "allowedCapabilities": ["reaction-input-audit"],
+  "informationCutoff": "2026-08-28T00:00:00.000Z",
+  "payload": { "components": [] },
+  "budget": { "maxDurationMs": 5000, "maxOutputBytes": 100000 },
+  "outputSchema": "reaction-input-audit-v1",
+  "sideEffectLevel": "read-only"
+}
+```
+
+## Worker Result
+
+The Worker returns only structured Artifacts, Observations, uncertainties,
+metrics and a bounded error. Request identity must match exactly. The Node
+adapter validates and secret-scans the result, then adds request/response hashes.
+
+The Worker never receives or returns:
+
+- database credentials or direct database authority;
+- Capability Token values or Tool credentials;
+- arbitrary filesystem paths;
+- external network authority;
+- Workflow transition or approval authority;
+- permission to write Evidence, Hypothesis, Reaction or Experiment records.
+
+## Current Slice
+
+`services/chemistry-worker` implements `health` and
+`reaction-input-audit` using the Python standard library. The audit checks input
+roles and missing structural fields; it explicitly reports that chemistry
+encoding was not performed and that the result is not ready for a formal record.
+
+The Node adapter and real stdin/stdout smoke test exist. Runtime execution is
+disabled by default, and the status endpoint remains `ready: false` until an OS
+ProcessSandbox transport is connected. Python RDKit, MolTransformer, dense RAG
+and Graph RAG are later Worker capabilities, not claims of this slice.

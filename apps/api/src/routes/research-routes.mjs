@@ -82,6 +82,7 @@ import {
   getAgentSecurityBoundary
 } from "../services/agent-security-service.mjs";
 import { getAgentModelAdapterStatus, getAgentProviderHealthStatus } from "../services/model-adapter-service.mjs";
+import { getPythonWorkerStatus } from "../services/python-worker-service.mjs";
 import {
   createProjectRetrievalEvaluation,
   getProjectRetrievalEvaluations,
@@ -183,6 +184,9 @@ export async function handleApiRequest(req, res, url) {
 
     if (req.method === "GET" && pathname === "/api/agent/provider-health") {
       return json(res, 200, await getAgentProviderHealthStatus());
+    }
+    if (req.method === "GET" && pathname === "/api/agent/python-worker") {
+      return json(res, 200, await getPythonWorkerStatus());
     }
 
     const projectRecoverySchedulerMatch = pathname.match(/^\/api\/projects\/([^/]+)\/recovery-scheduler$/);

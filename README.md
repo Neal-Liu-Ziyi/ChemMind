@@ -40,6 +40,19 @@ npm test
 npm run test:integration
 ```
 
+## Backend Worker Boundary
+
+Auto R uses a Node.js control plane and isolated Python computation Workers.
+React calls only the Node REST API. Run state, permissions, Capability Tokens,
+Context, Memory, verification, approval and PostgreSQL writes remain in Node.
+Python Workers receive bounded `worker-protocol-v1` envelopes and return
+structured draft results without database, network or formal-record authority.
+
+The first `services/chemistry-worker` slice supports only health and Reaction
+input auditing. It does not yet provide Python RDKit or model inference. Runtime
+execution remains disabled until an OS ProcessSandbox transport is connected.
+See `docs/worker-protocol.md`.
+
 ## Appearance And Local Data
 
 Open `Settings` at the bottom of the left sidebar to choose `Standard`, `Comfortable`, or `Large` text. The preference applies across every workbench module and is remembered by that browser; `Comfortable` is the default.
