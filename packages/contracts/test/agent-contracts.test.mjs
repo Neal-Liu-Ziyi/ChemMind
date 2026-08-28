@@ -14,7 +14,10 @@ import {
   validateCapabilityRequestInput,
   validateRecoveryJobCancellationInput,
   validateRunCancellationInput,
-  validateTaskEnvelope
+  validateTaskEnvelope,
+  validateMemoryCandidateInput,
+  validateMemoryAccessGrantInput,
+  validateMemoryPromotionInput
 } from "../src/agent-contracts.mjs";
 
 test("agent run contract pins a Brief version, instruction, idempotency, and bounded budget", () => {
@@ -91,6 +94,36 @@ test("task envelope fixes role, scope, budgets, output schema, and side-effect l
     () => validateTaskEnvelope({ ...task, sideEffectLevel: "host-write" }),
     AgentContractValidationError
   );
+});
+
+test("scoped Memory contracts keep candidates bounded and promotions explicit", () => {
+  const candidate = validateMemoryCandidateInput({
+    scopeType: "agent-private",
+    scopeId: "retrieval-worker-001",
+    memoryType: "working",
+    content: { currentGoal: "check source span" },
+    sourceRefs: ["LIT-001:p2"],
+    confidence: 0.7,
+    importance: 0.4,
+    ownerAgentId: "retrieval-worker-001"
+  });
+  assert.equal(candidate.status, undefined);
+  assert.equal(validateMemoryAccessGrantInput({
+    memoryId: "MEM-001",
+    projectId: "PRJ-001",
+    programId: "PRG-001",
+    granteeAgentId: "retrieval-worker-001",
+    granteeRoleId: "retrieval-worker",
+    reason: "Run-scoped review",
+    expiresAt: "2026-08-28T00:00:00Z"
+  }).accessLevel, "read");
+  assert.equal(validateMemoryPromotionInput({
+    targetScopeType: "project",
+    targetScopeId: "PRJ-001",
+    reason: "Researcher reviewed the reusable constraint.",
+    researcherConfirmed: true
+  }).researcherConfirmed, true);
+  assert.throws(() => validateMemoryPromotionInput({ targetScopeType: "project", targetScopeId: "PRJ-001", reason: "missing" }), AgentContractValidationError);
 });
 
 test("artifact contract permits structured drafts but no scalar content", () => {

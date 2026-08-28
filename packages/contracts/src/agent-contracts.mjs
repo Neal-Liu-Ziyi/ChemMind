@@ -389,6 +389,68 @@ export function validateCapabilityRequestInput(input = {}) {
   };
 }
 
+export function validateMemoryCandidateInput(input = {}) {
+  if (!input.content || typeof input.content !== "object" || Array.isArray(input.content)) {
+    throw new AgentContractValidationError("content must be an object", "content");
+  }
+  if (JSON.stringify(input.content).length > 12000) {
+    throw new AgentContractValidationError("content must be 12000 characters or fewer", "content");
+  }
+  const informationCutoff = input.informationCutoff == null || input.informationCutoff === ""
+    ? null
+    : new Date(input.informationCutoff);
+  if (informationCutoff && !Number.isFinite(informationCutoff.getTime())) {
+    throw new AgentContractValidationError("informationCutoff must be a valid timestamp", "informationCutoff");
+  }
+  const confidence = Number(input.confidence ?? 0);
+  const importance = Number(input.importance ?? 0);
+  if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) throw new AgentContractValidationError("confidence must be between 0 and 1", "confidence");
+  if (!Number.isFinite(importance) || importance < 0 || importance > 1) throw new AgentContractValidationError("importance must be between 0 and 1", "importance");
+  return {
+    scopeType: choice(input.scopeType, "scopeType", ["agent-private", "run-shared", "project"]),
+    scopeId: text(input.scopeId, "scopeId", { max: 240 }),
+    memoryType: choice(input.memoryType, "memoryType", ["working", "episodic", "semantic", "procedural", "preference"]),
+    content: input.content,
+    sourceRefs: stringList(input.sourceRefs ?? [], "sourceRefs", { maxItems: 50 }),
+    confidence,
+    importance,
+    informationCutoff: informationCutoff ? informationCutoff.toISOString() : null,
+    ownerAgentId: text(input.ownerAgentId, "ownerAgentId", { required: false, max: 200 }) || null
+  };
+}
+
+export function validateMemoryAccessGrantInput(input = {}) {
+  const expiresAt = input.expiresAt == null || input.expiresAt === "" ? null : new Date(input.expiresAt);
+  if (expiresAt && !Number.isFinite(expiresAt.getTime())) {
+    throw new AgentContractValidationError("expiresAt must be a valid timestamp", "expiresAt");
+  }
+  return {
+    memoryId: text(input.memoryId, "memoryId", { max: 240 }),
+    projectId: text(input.projectId, "projectId", { max: 240 }),
+    programId: text(input.programId, "programId", { max: 240 }),
+    granteeAgentId: text(input.granteeAgentId, "granteeAgentId", { max: 240 }),
+    granteeRoleId: choice(input.granteeRoleId, "granteeRoleId", AGENT_ROLE_IDS),
+    accessLevel: choice(input.accessLevel ?? "read", "accessLevel", ["read", "append"]),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    expiresAt: expiresAt ? expiresAt.toISOString() : null
+  };
+}
+
+export function validateMemoryPromotionInput(input = {}) {
+  if (input.researcherConfirmed !== true) {
+    throw new AgentContractValidationError("researcherConfirmed is required for Memory promotion", "researcherConfirmed");
+  }
+  return {
+    targetScopeType: choice(input.targetScopeType, "targetScopeType", ["project", "program"]),
+    targetScopeId: text(input.targetScopeId, "targetScopeId", { max: 240 }),
+    projectId: text(input.projectId, "projectId", { required: false, max: 240 }) || null,
+    programId: text(input.programId, "programId", { required: false, max: 240 }) || null,
+    verifiedBy: text(input.verifiedBy, "verifiedBy", { required: false, max: 240 }) || "researcher",
+    reason: text(input.reason, "reason", { max: 2000 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateResearchDraftPromotionInput(input = {}) {
   if (input.researcherConfirmed !== true) {
     throw new AgentContractValidationError(

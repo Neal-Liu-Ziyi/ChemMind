@@ -66,10 +66,14 @@ import {
   decideAgentApproval,
   executeAgentRun,
   getAgentRunDetail,
+  getAgentRunMemory,
   getAgentRuntimeRegistry,
   getProjectAgentRuns,
+  createAgentRunMemoryCandidate,
+  grantAgentRunMemoryAccess,
   planProjectAgentRun,
   promoteAgentResearchDrafts,
+  promoteAgentMemory,
   retrieveAgentRunLiterature
 } from "../services/agent-runtime-service.mjs";
 import {
@@ -317,6 +321,44 @@ export async function handleApiRequest(req, res, url) {
         res,
         200,
         await getAgentRunSecurityBoundary(decodeURIComponent(agentRunSecurityMatch[1]))
+      );
+    }
+
+    const agentRunMemoryMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/memory$/);
+    if (req.method === "GET" && agentRunMemoryMatch) {
+      return json(
+        res,
+        200,
+        await getAgentRunMemory(decodeURIComponent(agentRunMemoryMatch[1]), {
+          agentId: url.searchParams.get("agentId") || null,
+          roleId: url.searchParams.get("roleId") || null,
+          informationCutoff: url.searchParams.get("informationCutoff") || null,
+          limit: url.searchParams.get("limit") || null
+        })
+      );
+    }
+    const agentRunMemoryCandidateMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/memory-candidates$/);
+    if (req.method === "POST" && agentRunMemoryCandidateMatch) {
+      return json(
+        res,
+        201,
+        await createAgentRunMemoryCandidate(decodeURIComponent(agentRunMemoryCandidateMatch[1]), await readBody(req))
+      );
+    }
+    const agentRunMemoryGrantMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/memory-grants$/);
+    if (req.method === "POST" && agentRunMemoryGrantMatch) {
+      return json(
+        res,
+        201,
+        await grantAgentRunMemoryAccess(decodeURIComponent(agentRunMemoryGrantMatch[1]), await readBody(req))
+      );
+    }
+    const agentMemoryPromotionMatch = pathname.match(/^\/api\/agent-memories\/([^/]+)\/promote$/);
+    if (req.method === "POST" && agentMemoryPromotionMatch) {
+      return json(
+        res,
+        201,
+        await promoteAgentMemory(decodeURIComponent(agentMemoryPromotionMatch[1]), await readBody(req))
       );
     }
 
@@ -1142,7 +1184,9 @@ export async function handleApiRequest(req, res, url) {
           "EXPERIMENT_RESULT_CONFLICT",
           "AGENT_RUN_CONFLICT",
           "ILLEGAL_WORKFLOW_TRANSITION",
-          "MODEL_ADAPTER_DISABLED"
+          "MODEL_ADAPTER_DISABLED",
+          "MEMORY_SECRET_LIKE_CONTENT",
+          "SKILL_DISCOVERY_LOOP_DETECTED"
         ].includes(error.code)
         ? 409
       : error.code === "LITERATURE_SOURCE_MISSING"
@@ -1165,7 +1209,8 @@ export async function handleApiRequest(req, res, url) {
           "Approval Request not found",
           "Approved Research Brief version not found",
           "Retrieval Evaluation Case not found",
-          "Failure Attribution not found"
+          "Failure Attribution not found",
+          "Memory item not found"
         ].includes(error.message)
         ? 404
         : error.message === "Request body is too large"

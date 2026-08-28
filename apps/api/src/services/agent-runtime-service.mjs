@@ -1,8 +1,12 @@
-import { HarnessRuntime } from "@auto-r/agent";
+import { HarnessRuntime, getRolePermissionPolicy } from "@auto-r/agent";
 import {
+  AgentContractValidationError,
   validateAgentRunInput,
   validateApprovalDecisionInput,
   validateRecoveryDecisionInput,
+  validateMemoryAccessGrantInput,
+  validateMemoryCandidateInput,
+  validateMemoryPromotionInput,
   validateResearchDraftPromotionInput,
   validateRunCancellationInput
 } from "@auto-r/contracts/agent";
@@ -15,6 +19,12 @@ import {
 } from "../repositories/agent-runtime-repository.mjs";
 import { getModelProviderStatus } from "./model-provider-config.mjs";
 import { promoteApprovedResearchDrafts } from "../repositories/research-state-repository.mjs";
+import {
+  createAgentMemoryItem,
+  grantAgentMemoryAccess,
+  listAuthorizedAgentMemory,
+  promoteAgentMemoryCandidate
+} from "../repositories/agent-memory-repository.mjs";
 import { executeProjectAgentRun, retrieveLiteratureForAgentRun } from "./agent-execution-service.mjs";
 
 const harness = new HarnessRuntime({ sessionStore: new PostgresAgentSessionStore() });
@@ -29,6 +39,59 @@ export async function getProjectAgentRuns(projectId) {
 
 export async function getAgentRunDetail(runId) {
   return getAgentRun(runId);
+}
+
+export async function getAgentRunMemory(runId, queryInput = {}) {
+  const detail = await getAgentRun(runId);
+  if (!queryInput.agentId || !queryInput.roleId) {
+    return { memoryItems: detail.memoryItems, memoryEvents: detail.memoryEvents, mode: "run-audit" };
+  }
+  getRolePermissionPolicy(queryInput.roleId);
+  const informationCutoff = new Date(queryInput.informationCutoff || detail.run.informationCutoff);
+  if (!Number.isFinite(informationCutoff.getTime())) throw new AgentContractValidationError("informationCutoff must be a valid timestamp", "informationCutoff");
+  return {
+    memoryItems: await listAuthorizedAgentMemory({
+      runId,
+      projectId: detail.run.projectId,
+      programId: detail.run.programId,
+      agentId: queryInput.agentId,
+      roleId: queryInput.roleId,
+      informationCutoff: informationCutoff.toISOString(),
+      limit: queryInput.limit || 20
+    }),
+    memoryEvents: detail.memoryEvents,
+    mode: "authorized-context"
+  };
+}
+
+export async function createAgentRunMemoryCandidate(runId, payload) {
+  const detail = await getAgentRun(runId);
+  const input = validateMemoryCandidateInput(payload);
+  if (input.scopeType === "agent-private" && input.scopeId !== input.ownerAgentId) throw new AgentContractValidationError("Agent-private Memory scope must match ownerAgentId", "scopeId");
+  if (input.scopeType === "run-shared" && input.scopeId !== runId) throw new AgentContractValidationError("Run-shared Memory scope must match the current Run", "scopeId");
+  if (input.scopeType === "project" && input.scopeId !== detail.run.projectId) throw new AgentContractValidationError("Project Memory scope must match the current Project", "scopeId");
+  return createAgentMemoryItem({
+    ...input,
+    createdByAgentId: input.ownerAgentId || "researcher",
+    createdInRunId: runId,
+    projectId: detail.run.projectId,
+    programId: detail.run.programId,
+    status: "candidate",
+    trustLevel: "agent-derived"
+  });
+}
+
+export async function grantAgentRunMemoryAccess(runId, payload) {
+  const detail = await getAgentRun(runId);
+  const input = validateMemoryAccessGrantInput({ ...payload, projectId: detail.run.projectId, programId: detail.run.programId });
+  return grantAgentMemoryAccess({ ...input, runId });
+}
+
+export async function promoteAgentMemory(memoryId, payload) {
+  const input = validateMemoryPromotionInput(payload);
+  if (input.targetScopeType === "project" && input.projectId !== input.targetScopeId) throw new AgentContractValidationError("Project Memory promotion target must match projectId", "targetScopeId");
+  if (input.targetScopeType === "program" && input.programId !== input.targetScopeId) throw new AgentContractValidationError("Program Memory promotion target must match programId", "targetScopeId");
+  return promoteAgentMemoryCandidate({ memoryId, ...input });
 }
 
 export async function createProjectAgentRun(projectId, payload) {

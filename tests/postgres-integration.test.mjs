@@ -1524,6 +1524,12 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff
   });
   assert.deepEqual(new Set(authorizedMemory.map((memory) => memory.id)), new Set([privateMemory.id, sharedMemory.id]));
+  const memoryAuditRoute = await callApiRoute(handleApiRequest, "GET", `/api/agent-runs/${agentRunId}/memory`);
+  assert.equal(memoryAuditRoute.statusCode, 200);
+  assert.ok(memoryAuditRoute.body.memoryItems.some((memory) => memory.id === privateMemory.id));
+  const authorizedMemoryRoute = await callApiRoute(handleApiRequest, "GET", `/api/agent-runs/${agentRunId}/memory?agentId=retrieval-worker-discovery-integration&roleId=retrieval-worker`);
+  assert.equal(authorizedMemoryRoute.statusCode, 200);
+  assert.deepEqual(new Set(authorizedMemoryRoute.body.memoryItems.map((memory) => memory.id)), new Set([privateMemory.id, sharedMemory.id]));
   await assert.rejects(
     agentMemoryRepository.createAgentMemoryItem({
       scopeType: "agent-private",

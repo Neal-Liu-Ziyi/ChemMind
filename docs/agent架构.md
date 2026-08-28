@@ -712,7 +712,7 @@ active -> expired
 
 所有状态变化写入 append-only Memory Event，不原地抹除历史原因。
 
-**当前实现切片：** PostgreSQL 已建立 `agent_memory_items`、`agent_memory_events`、`agent_memory_access_grants` 和 `agent_memory_links`。Memory item 按 `scope_type/scope_id` 保存 working、episodic、semantic、procedural 或 preference 内容；创建时执行 secret-like 检查并保留 source refs、trust、confidence、importance、information cutoff、Run/Agent/Project/Program 归属和过期时间。Project/Program Memory 只有显式 Grant 且匹配当前 Run、Project、Program、Agent、Role 和 cutoff 才能召回；agent-private 只允许 owner Agent，run-shared 只允许同一 Run。查询自动排除 candidate、过期和 cutoff 之后的内容，并追加 `accessed` Event。Candidate 晋升必须带 researcher confirmation，产生新的 active Memory version 和 supersession/verification provenance；旧 item 和全部事件保留。当前 Retrieval Worker 已将授权 Memory 作为 Context Compiler 的 `memory` layer，尚未开放通用 Memory 写入 API、embedding 检索或所有 Worker 的自动接入。
+**当前实现切片：** PostgreSQL 已建立 `agent_memory_items`、`agent_memory_events`、`agent_memory_access_grants` 和 `agent_memory_links`。Memory item 按 `scope_type/scope_id` 保存 working、episodic、semantic、procedural 或 preference 内容；创建时执行 secret-like 检查并保留 source refs、trust、confidence、importance、information cutoff、Run/Agent/Project/Program 归属和过期时间。Project/Program Memory 只有显式 Grant 且匹配当前 Run、Project、Program、Agent、Role 和 cutoff 才能召回；agent-private 只允许 owner Agent，run-shared 只允许同一 Run。查询自动排除 candidate、过期和 cutoff 之后的内容，并追加 `accessed` Event。Candidate 晋升必须带 researcher confirmation，产生新的 active Memory version 和 supersession/verification provenance；旧 item 和全部事件保留。当前 Retrieval Worker 已将授权 Memory 作为 Context Compiler 的 `memory` layer；Run Memory audit、Candidate、Grant 和 researcher-confirmed Promotion API 已接入，尚未开放 embedding 检索或所有 Worker 的自动接入。
 
 ### 7.9 Memory 检索和 Prompt 组装
 
