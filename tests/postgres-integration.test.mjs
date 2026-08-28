@@ -1598,6 +1598,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   try {
     workerExecution = await pythonWorkerExecutionService.executeIsolatedPythonWorkerTask(workerTask, {
       idempotencyKey: "worker-integration-001",
+      attestationVerifier: async () => ({ ready: true, attestationReasons: [] }),
       processSandboxProvider: {
         inspect: async () => ({ available: true, type: "integration-process-sandbox", command: "integration" }),
         execute: async (input) => {

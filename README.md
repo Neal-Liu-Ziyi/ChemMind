@@ -51,8 +51,8 @@ structured draft results without database, network or formal-record authority.
 The first `services/chemistry-worker` slice supports only health and Reaction
 input auditing. It does not yet provide Python RDKit or model inference. The
 Python ProcessSandbox transport and Invocation ledger are implemented, but
-runtime remains disabled until the target host passes isolation tests and the
-local verification flag is set.
+runtime remains disabled until the target host passes `./verify-python-worker-sandbox.sh`
+and produces a current source/runtime-bound attestation.
 See `docs/worker-protocol.md`.
 
 ## Appearance And Local Data

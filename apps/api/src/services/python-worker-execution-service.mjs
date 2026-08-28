@@ -19,6 +19,7 @@ import {
   destroySandboxRecord,
   registerSandbox
 } from "../repositories/agent-security-repository.mjs";
+import { getPythonWorkerStatus } from "./python-worker-service.mjs";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 const workerSourcePath = path.join(projectRoot, "services", "chemistry-worker", "worker.py");
@@ -39,11 +40,19 @@ export async function executeIsolatedPythonWorkerTask(input, {
   signal = null,
   pythonExecutable = process.env.AUTO_R_PYTHON_EXECUTABLE || "/usr/bin/python3",
   localSandboxProvider = new LocalSandboxProvider({ rootDir: sandboxRoot }),
-  processSandboxProvider = null
+  processSandboxProvider = null,
+  attestationVerifier = getPythonWorkerStatus
 } = {}) {
   if (process.env.AUTO_R_ENABLE_PYTHON_WORKERS !== "true") {
     const error = new Error("Python Worker execution is disabled");
     error.code = "PYTHON_WORKER_DISABLED";
+    throw error;
+  }
+  const workerStatus = await attestationVerifier();
+  if (!workerStatus?.ready) {
+    const error = new Error("Python Worker isolation has not been verified for this host and source version");
+    error.code = "PYTHON_WORKER_ISOLATION_UNVERIFIED";
+    error.details = { reasons: workerStatus?.attestationReasons || ["ATTESTATION_MISSING"] };
     throw error;
   }
   const task = validateWorkerTaskEnvelope(input);

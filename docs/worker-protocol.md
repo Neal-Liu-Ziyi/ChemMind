@@ -70,8 +70,11 @@ timeout/cancellation, and records non-secret request/response hashes, status,
 version, isolation, counts and duration. Step authorization uses a separate
 `allowedWorkerCapabilities` list; existing Steps default to no Worker access.
 
-Runtime execution is disabled by default. `ready` also requires
-`AUTO_R_PYTHON_WORKER_ISOLATION_VERIFIED=true`, which must not be set until the
-target host passes repository/Home/secret/socket/network, timeout and
-cancellation tests. Python RDKit, MolTransformer, dense RAG and Graph RAG are
-later Worker capabilities, not claims of this slice.
+Runtime execution is disabled by default. `ready` also requires a valid
+`runtime/state/python-worker-isolation-attestation.json` produced by running
+`./verify-python-worker-sandbox.sh` outside nested Agent/Codex sandboxes. The
+attestation is bound to platform, architecture, Node version, Python runtime
+identity, ProcessSandbox source hash, Worker source hash, all required security
+checks and a 30-day lifetime. Editing the runtime or source invalidates it.
+Python RDKit, MolTransformer, dense RAG and Graph RAG are later Worker
+capabilities, not claims of this slice.

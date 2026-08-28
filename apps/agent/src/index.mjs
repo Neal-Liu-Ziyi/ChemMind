@@ -43,6 +43,15 @@ export {
   WorkerAdapterError
 } from "./python-worker-adapter.mjs";
 export {
+  attestationHash,
+  fileSha256,
+  pythonRuntimeIdentity,
+  PYTHON_WORKER_ATTESTATION_MAX_AGE_MS,
+  PYTHON_WORKER_ATTESTATION_VERSION,
+  sealPythonWorkerAttestation,
+  validatePythonWorkerAttestation
+} from "./python-worker-attestation.mjs";
+export {
   CredentialReferenceResolver,
   ToolProxy,
   scanForSensitiveData,

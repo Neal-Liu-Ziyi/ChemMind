@@ -9,7 +9,6 @@ test("Python Worker status is fail-closed until isolated transport is connected"
     const status = await getPythonWorkerStatus();
     assert.equal(status.enabled, false);
     assert.equal(status.ready, false);
-    assert.equal(status.isolationVerified, false);
     assert.equal(status.controlPlane, "node-harness");
     assert.equal(status.transportConnected, true);
     assert.equal(status.invocationLedgerConnected, true);
