@@ -383,7 +383,8 @@ export function validateCapabilityRequestInput(input = {}) {
     reason: text(input.reason, "reason", { max: 2000 }),
     maxCandidates: integer(input.maxCandidates ?? 3, "maxCandidates", { min: 1, max: 3 }),
     schemaTokenBudget: integer(input.schemaTokenBudget ?? 800, "schemaTokenBudget", { min: 128, max: 2000 }),
-    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 })
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    discoveryRound: integer(input.discoveryRound ?? 1, "discoveryRound", { min: 1, max: 3 })
   };
 }
 
