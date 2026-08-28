@@ -9,8 +9,10 @@ test("Python Worker status is fail-closed until isolated transport is connected"
     const status = await getPythonWorkerStatus();
     assert.equal(status.enabled, false);
     assert.equal(status.ready, false);
+    assert.equal(status.isolationVerified, false);
     assert.equal(status.controlPlane, "node-harness");
-    assert.equal(status.isolation, "process-sandbox-transport-required");
+    assert.equal(status.transportConnected, true);
+    assert.equal(status.invocationLedgerConnected, true);
     assert.equal(status.databaseWriteAuthority, false);
     assert.equal(status.networkAuthority, false);
     assert.equal(status.formalRecordAuthority, false);

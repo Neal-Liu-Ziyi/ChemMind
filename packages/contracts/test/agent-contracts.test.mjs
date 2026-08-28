@@ -82,6 +82,7 @@ test("task envelope fixes role, scope, budgets, output schema, and side-effect l
     objective: "Create a reviewable plan.",
     inputRefs: ["BRV-001"],
     allowedTools: [],
+    allowedWorkerCapabilities: ["reaction-input-audit"],
     allowedSources: ["project-evidence"],
     informationCutoff: "2026-08-26T00:00:00.000Z",
     budget: { maxToolCalls: 0, maxTokens: 2000, maxDurationSeconds: 60 },
@@ -90,6 +91,7 @@ test("task envelope fixes role, scope, budgets, output schema, and side-effect l
   });
   assert.equal(task.workerRole, "research-supervisor");
   assert.equal(task.sideEffectLevel, "draft-only");
+  assert.deepEqual(task.allowedWorkerCapabilities, ["reaction-input-audit"]);
   assert.throws(
     () => validateTaskEnvelope({ ...task, sideEffectLevel: "host-write" }),
     AgentContractValidationError

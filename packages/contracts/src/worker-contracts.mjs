@@ -46,6 +46,7 @@ export function validateWorkerTaskEnvelope(input = {}) {
       : (() => { throw new WorkerContractValidationError("protocolVersion is not supported", "protocolVersion"); })(),
     requestId: text(input.requestId, "requestId", { max: 240 }),
     runId: text(input.runId, "runId", { max: 240 }),
+    runStateVersion: integer(input.runStateVersion, "runStateVersion", 1, 1_000_000),
     stepId: text(input.stepId, "stepId", { max: 240 }),
     projectId: text(input.projectId, "projectId", { max: 240 }),
     agentId: text(input.agentId, "agentId", { max: 240 }),

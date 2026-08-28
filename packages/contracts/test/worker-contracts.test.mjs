@@ -11,6 +11,7 @@ const task = {
   protocolVersion: WORKER_PROTOCOL_VERSION,
   requestId: "WRK-REQ-001",
   runId: "RUN-001",
+  runStateVersion: 4,
   stepId: "STEP-001",
   projectId: "PRJ-001",
   agentId: "chemistry-extractor-001",

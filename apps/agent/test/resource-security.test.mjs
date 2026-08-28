@@ -272,6 +272,32 @@ test("Process Sandbox fails closed when OS isolation is unavailable", async () =
   assert.equal(typeof isolation.available, "boolean");
 });
 
+test("Process Sandbox enforces runtime-specific task module types", async (t) => {
+  const rootDir = await mkdtemp(path.join(os.tmpdir(), "auto-r-runtime-type-test-"));
+  const local = new LocalSandboxProvider({ rootDir });
+  const sandbox = await local.provision({
+    runId: "RUN-RUNTIME-TYPE",
+    agentId: "chemistry-001",
+    projectId: "PRJ-001",
+    roleId: "chemistry-extractor"
+  });
+  t.after(async () => {
+    await local.destroy(sandbox);
+    await rm(rootDir, { recursive: true, force: true });
+  });
+  const taskModule = path.join(sandbox.root, "scratch", "task.mjs");
+  await writeFile(taskModule, "console.log('{}');");
+  const provider = new ProcessSandboxProvider({
+    sandboxProvider: local,
+    osSandbox: async () => ({ available: true, type: "test-isolation", command: "/usr/bin/true" })
+  });
+  await assert.rejects(provider.execute({
+    sandbox,
+    taskModule,
+    runtime: { type: "python", executable: "/usr/bin/python3" }
+  }), (error) => error.code === "PROCESS_MODULE_TYPE_FORBIDDEN");
+});
+
 test("Process Sandbox runs only inside the OS boundary when available", { skip: process.platform !== "darwin", concurrency: false }, async (t) => {
   const rootDir = await mkdtemp(path.join(os.tmpdir(), "auto-r-process-test-"));
   const local = new LocalSandboxProvider({ rootDir });
@@ -307,6 +333,69 @@ console.log(JSON.stringify({ sandbox: process.env.AUTO_R_SANDBOX_ID, cwd: proces
   assert.equal(result.isolation, "macos-sandbox-exec");
   assert.equal(output.sandbox, sandbox.sandboxId);
   assert.equal(output.hostRead, "blocked");
+  assert.match(output.cwd, /scratch$/);
+});
+
+test("Python Process Sandbox blocks repository reads and network access", { skip: process.platform !== "darwin", concurrency: false }, async (t) => {
+  const rootDir = await mkdtemp(path.join(os.tmpdir(), "auto-r-python-process-test-"));
+  const local = new LocalSandboxProvider({ rootDir });
+  const sandbox = await local.provision({
+    runId: "RUN-PYTHON-OS-TEST",
+    agentId: "chemistry-001",
+    projectId: "PRJ-001",
+    roleId: "chemistry-extractor",
+    quota: { maxFileBytes: 200_000, maxTotalBytes: 500_000, maxFiles: 10 }
+  });
+  t.after(async () => {
+    await local.destroy(sandbox);
+    await rm(rootDir, { recursive: true, force: true });
+  });
+  const taskModule = path.join(sandbox.root, "scratch", "worker.py");
+  await local.writeTaskModule(sandbox, "worker.py", `import json, socket, subprocess, sys
+request = json.loads(sys.stdin.readline())
+host_read = "blocked"
+network = "blocked"
+child_process = "blocked"
+try:
+    open(${JSON.stringify(path.join(process.cwd(), ".env"))}, "r", encoding="utf-8").read()
+    host_read = "allowed"
+except Exception:
+    pass
+try:
+    socket.create_connection(("127.0.0.1", 9), timeout=0.1)
+    network = "allowed"
+except Exception:
+    pass
+try:
+    subprocess.run(["/usr/bin/true"], check=True)
+    child_process = "allowed"
+except Exception:
+    pass
+print(json.dumps({"requestId": request["requestId"], "hostRead": host_read, "network": network, "childProcess": child_process, "cwd": __import__("os").getcwd()}))
+`);
+  const provider = new ProcessSandboxProvider({ sandboxProvider: local });
+  let result;
+  try {
+    result = await provider.execute({
+      sandbox,
+      taskModule,
+      runtime: { type: "python", executable: "/usr/bin/python3" },
+      stdin: `${JSON.stringify({ requestId: "REQ-PYTHON-001" })}\n`,
+      timeoutMs: 10_000,
+      outputByteLimit: 100_000
+    });
+  } catch (error) {
+    if (/sandbox_apply: Operation not permitted/.test(error.details?.stderr || "")) {
+      t.skip("macOS host denied nested sandbox-exec for this test process");
+      return;
+    }
+    throw error;
+  }
+  const output = JSON.parse(result.stdout.trim());
+  assert.equal(output.requestId, "REQ-PYTHON-001");
+  assert.equal(output.hostRead, "blocked");
+  assert.equal(output.network, "blocked");
+  assert.equal(output.childProcess, "blocked");
   assert.match(output.cwd, /scratch$/);
 });
 

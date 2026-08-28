@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   DisabledPythonWorkerAdapter,
+  ProcessSandboxPythonWorkerTransport,
   PythonWorkerAdapter,
   StdioPythonWorkerTransport
 } from "../src/index.mjs";
@@ -10,6 +11,7 @@ const task = {
   protocolVersion: "worker-protocol-v1",
   requestId: "WRK-REQ-001",
   runId: "RUN-001",
+  runStateVersion: 4,
   stepId: "STEP-001",
   projectId: "PRJ-001",
   agentId: "chemistry-extractor-001",
@@ -61,4 +63,22 @@ test("Python Worker adapter blocks secret-like Task content before process execu
   });
   await assert.rejects(adapter.execute({ ...task, payload: { apiKey: "secret-value" } }), (error) => error.code === "PYTHON_WORKER_SECRET_BLOCKED");
   assert.equal(called, false);
+});
+
+test("Python ProcessSandbox transport passes only bounded runtime inputs", async () => {
+  let captured;
+  const transport = new ProcessSandboxPythonWorkerTransport({
+    processSandboxProvider: { execute: async (input) => {
+      captured = input;
+      return { stdout: JSON.stringify({ ok: true }) };
+    } },
+    sandbox: { sandboxId: "SBX-001", quota: { maxFileBytes: 100000, maxTotalBytes: 100000 } },
+    workerModule: "/tmp/sandbox/scratch/worker.py",
+    pythonExecutable: "/usr/bin/python3"
+  });
+  assert.deepEqual(JSON.parse(await transport.execute(task)), { ok: true });
+  assert.equal(captured.runtime.type, "python");
+  assert.equal(captured.stdin, `${JSON.stringify(task)}\n`);
+  assert.equal(captured.outputByteLimit, task.budget.maxOutputBytes);
+  assert.deepEqual(captured.env, { AUTO_R_WORKER_PROTOCOL: "worker-protocol-v1" });
 });

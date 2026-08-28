@@ -24,6 +24,7 @@ contract and side-effect level. The payload is bounded and secret-scanned.
   "protocolVersion": "worker-protocol-v1",
   "requestId": "WRK-REQ-001",
   "runId": "RUN-001",
+  "runStateVersion": 4,
   "stepId": "STEP-001",
   "projectId": "PRJ-001",
   "agentId": "chemistry-extractor-001",
@@ -62,7 +63,15 @@ The Worker never receives or returns:
 roles and missing structural fields; it explicitly reports that chemistry
 encoding was not performed and that the result is not ready for a formal record.
 
-The Node adapter and real stdin/stdout smoke test exist. Runtime execution is
-disabled by default, and the status endpoint remains `ready: false` until an OS
-ProcessSandbox transport is connected. Python RDKit, MolTransformer, dense RAG
-and Graph RAG are later Worker capabilities, not claims of this slice.
+The Node adapter, isolated ProcessSandbox transport and append-only Worker
+Invocation ledger now exist. The Harness copies only the approved `.py`
+entrypoint into a per-Run Sandbox, passes the Task over bounded stdin, propagates
+timeout/cancellation, and records non-secret request/response hashes, status,
+version, isolation, counts and duration. Step authorization uses a separate
+`allowedWorkerCapabilities` list; existing Steps default to no Worker access.
+
+Runtime execution is disabled by default. `ready` also requires
+`AUTO_R_PYTHON_WORKER_ISOLATION_VERIFIED=true`, which must not be set until the
+target host passes repository/Home/secret/socket/network, timeout and
+cancellation tests. Python RDKit, MolTransformer, dense RAG and Graph RAG are
+later Worker capabilities, not claims of this slice.

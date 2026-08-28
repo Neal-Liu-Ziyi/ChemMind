@@ -10,20 +10,23 @@ function quoteSandboxPath(value) {
   return String(value).replaceAll("\\", "\\\\").replaceAll('"', '\\"');
 }
 
-function sandboxProfile(root, scratch, outputs, nodePath) {
-  const runtimeDirectory = path.dirname(nodePath);
+function sandboxProfile(root, scratch, outputs, runtimePath, runtimeType) {
+  const runtimeDirectory = path.dirname(runtimePath);
   const runtimeLibraryDirectory = path.resolve(runtimeDirectory, "../lib");
+  const pythonRuntimeReads = runtimeType === "python"
+    ? '(subpath "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework") (subpath "/Library/Python")'
+    : "";
   return [
     "(version 1)",
     "(import \"system.sb\")",
-    "(allow process*)",
-    `(allow process-exec (literal \"${quoteSandboxPath(nodePath)}\"))`,
-    `(allow file-read* (literal \"${quoteSandboxPath(nodePath)}\") (subpath \"${quoteSandboxPath(runtimeDirectory)}\") (subpath \"${quoteSandboxPath(runtimeLibraryDirectory)}\") (subpath \"/opt/homebrew\") (subpath \"/usr/lib\") (subpath \"/System/Library\") (literal \"/dev/null\"))`,
+    "(allow process-info*)",
+    `(allow process-exec (literal \"${quoteSandboxPath(runtimePath)}\"))`,
+    `(allow file-read* (literal \"${quoteSandboxPath(runtimePath)}\") (subpath \"${quoteSandboxPath(runtimeDirectory)}\") (subpath \"${quoteSandboxPath(runtimeLibraryDirectory)}\") ${pythonRuntimeReads} (subpath \"/opt/homebrew\") (subpath \"/usr/lib\") (subpath \"/System/Library\") (literal \"/dev/null\"))`,
     "(allow file-read* (literal \"/var\") (literal \"/private\") (literal \"/opt\") (literal \"/Users\"))",
     "(allow file-read-metadata (subpath \"/private/var\"))",
     `(allow file-read* (subpath \"${quoteSandboxPath(root)}\"))`,
     `(allow file-write* (subpath \"${quoteSandboxPath(scratch)}\") (subpath \"${quoteSandboxPath(outputs)}\"))`,
-    `(deny file-read* (subpath \"${quoteSandboxPath(process.cwd())}\") (subpath \"${quoteSandboxPath(os.homedir())}\") (literal \"${quoteSandboxPath(path.join(process.cwd(), ".env"))}\") (literal \"${quoteSandboxPath(path.join(process.cwd(), "OpenAI_apikey.txt"))}\") (subpath \"${quoteSandboxPath(path.join(process.cwd(), ".git"))}\"))`,
+    `(deny file-read* (subpath \"${quoteSandboxPath(process.cwd())}\") (subpath \"${quoteSandboxPath(os.homedir())}\") (literal \"${quoteSandboxPath(path.join(process.cwd(), ".env"))}\") (literal \"${quoteSandboxPath(path.join(process.cwd(), "OpenAI_apikey.txt"))}\") (literal \"${quoteSandboxPath(path.join(process.cwd(), "apikey.txt"))}\") (subpath \"${quoteSandboxPath(path.join(process.cwd(), ".git"))}\"))`,
     "(deny network*)"
   ].join(" ");
 }
@@ -49,7 +52,7 @@ export async function detectOsSandbox() {
   return { available: false, type: "unavailable", command: null };
 }
 
-function validateTaskModule(sandbox, taskModule) {
+function validateTaskModule(sandbox, taskModule, runtimeType) {
   const root = path.resolve(sandbox.root);
   const modulePath = path.resolve(taskModule);
   if (!modulePath.startsWith(`${root}${path.sep}`)) {
@@ -58,9 +61,9 @@ function validateTaskModule(sandbox, taskModule) {
       "PROCESS_MODULE_ESCAPE"
     );
   }
-  if (!/[.]m?js$/i.test(modulePath)) {
+  if (!(runtimeType === "python" ? /[.]py$/i : /[.]m?js$/i).test(modulePath)) {
     throw new ResourceSecurityError(
-      "Process task module must be JavaScript",
+      `Process task module must match the ${runtimeType} runtime`,
       "PROCESS_MODULE_TYPE_FORBIDDEN"
     );
   }
@@ -78,7 +81,7 @@ export class ProcessSandboxProvider {
     return this.osSandbox();
   }
 
-  async execute({ sandbox, taskModule, args = [], timeoutMs = 60_000, env = {}, signal = null }) {
+  async execute({ sandbox, taskModule, args = [], timeoutMs = 60_000, env = {}, signal = null, runtime = null, stdin = null, outputByteLimit = null }) {
     const isolation = await this.osSandbox();
     if (!isolation.available) {
       throw new ResourceSecurityError(
@@ -97,7 +100,21 @@ export class ProcessSandboxProvider {
         "SANDBOX_ROOT_FORBIDDEN"
       );
     }
-    const moduleCandidate = validateTaskModule(sandbox, taskModule);
+    const runtimeType = runtime?.type || "node";
+    if (!["node", "python"].includes(runtimeType)) {
+      throw new ResourceSecurityError("Process runtime is not supported", "PROCESS_RUNTIME_UNSUPPORTED");
+    }
+    const runtimeCandidate = runtimeType === "node" ? process.execPath : runtime?.executable;
+    if (!runtimeCandidate || !path.isAbsolute(runtimeCandidate) || runtimeCandidate.includes("\0")) {
+      throw new ResourceSecurityError("Process runtime executable is invalid", "PROCESS_RUNTIME_INVALID");
+    }
+    let runtimePath;
+    try {
+      runtimePath = await realpath(runtimeCandidate);
+    } catch {
+      throw new ResourceSecurityError("Process runtime executable is unavailable", "PROCESS_RUNTIME_UNAVAILABLE");
+    }
+    const moduleCandidate = validateTaskModule(sandbox, taskModule, runtimeType);
     const modulePath = await realpath(moduleCandidate);
     if (modulePath !== sandboxRoot && !modulePath.startsWith(`${sandboxRoot}${path.sep}`)) {
       throw new ResourceSecurityError(
@@ -115,6 +132,14 @@ export class ProcessSandboxProvider {
     if (!env || typeof env !== "object" || Object.keys(env).some((key) => !/^AUTO_R_[A-Z0-9_]+$/.test(key))) {
       throw new ResourceSecurityError("Process environment contains a forbidden key", "PROCESS_ENV_FORBIDDEN");
     }
+    const stdinBuffer = stdin == null ? Buffer.alloc(0) : Buffer.from(String(stdin), "utf8");
+    if (stdinBuffer.length > sandbox.quota.maxFileBytes) {
+      throw new ResourceSecurityError("Process stdin exceeded quota", "PROCESS_STDIN_QUOTA_EXCEEDED");
+    }
+    const boundedOutputBytes = outputByteLimit == null ? sandbox.quota.maxTotalBytes : Number(outputByteLimit);
+    if (!Number.isInteger(boundedOutputBytes) || boundedOutputBytes < 1 || boundedOutputBytes > sandbox.quota.maxTotalBytes) {
+      throw new ResourceSecurityError("Process output budget is invalid", "PROCESS_OUTPUT_BUDGET_INVALID");
+    }
     const scratch = await realpath(path.join(sandboxRoot, "scratch"));
     const outputs = await realpath(path.join(sandboxRoot, "outputs"));
     const baseEnv = {
@@ -128,7 +153,8 @@ export class ProcessSandboxProvider {
       ? isolation.command
       : isolation.command;
     const commandArgs = isolation.type === "macos-sandbox-exec"
-      ? ["-p", sandboxProfile(sandboxRoot, scratch, outputs, process.execPath), process.execPath, modulePath, ...args]
+      ? ["-p", sandboxProfile(sandboxRoot, scratch, outputs, runtimePath, runtimeType), runtimePath,
+          ...(runtimeType === "python" ? ["-I", "-B"] : []), modulePath, ...args]
       : [
           "--die-with-parent",
           "--unshare-net",
@@ -136,7 +162,8 @@ export class ProcessSandboxProvider {
           "--bind", scratch, scratch,
           "--bind", outputs, outputs,
           "--chdir", scratch,
-          process.execPath,
+          runtimePath,
+          ...(runtimeType === "python" ? ["-I", "-B"] : []),
           modulePath,
           ...args
         ];
@@ -149,9 +176,10 @@ export class ProcessSandboxProvider {
       const child = spawn(command, commandArgs, {
         cwd: scratch,
         env: baseEnv,
-        stdio: ["ignore", "pipe", "pipe"],
+        stdio: ["pipe", "pipe", "pipe"],
         windowsHide: true
       });
+      child.stdin.on("error", () => {});
       const stdout = [];
       const stderr = [];
       let outputBytes = 0;
@@ -164,7 +192,7 @@ export class ProcessSandboxProvider {
       signal?.addEventListener("abort", abort, { once: true });
       const collect = (target) => (chunk) => {
         outputBytes += chunk.length;
-        if (outputBytes > (sandbox.quota?.maxTotalBytes || 10_000_000)) {
+        if (outputBytes > boundedOutputBytes) {
           child.kill("SIGKILL");
           return;
         }
@@ -193,7 +221,7 @@ export class ProcessSandboxProvider {
           stdout: Buffer.concat(stdout).toString("utf8"),
           stderr: Buffer.concat(stderr).toString("utf8")
         };
-        if (outputBytes > (sandbox.quota?.maxTotalBytes || 10_000_000)) {
+        if (outputBytes > boundedOutputBytes) {
           reject(new ResourceSecurityError("Sandbox process output exceeded quota", "PROCESS_OUTPUT_QUOTA_EXCEEDED", result));
         } else if (cancelled) {
           reject(new ResourceSecurityError("Sandbox process was cancelled", "PROCESS_CANCELLED", result));
@@ -205,6 +233,7 @@ export class ProcessSandboxProvider {
           resolve(result);
         }
       });
+      child.stdin.end(stdinBuffer);
     });
   }
 }

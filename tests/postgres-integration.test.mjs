@@ -53,6 +53,10 @@ const agentMemoryRepositoryUrl = new URL(
   "../apps/api/src/repositories/agent-memory-repository.mjs",
   import.meta.url
 ).href;
+const agentWorkerRepositoryUrl = new URL(
+  "../apps/api/src/repositories/agent-worker-repository.mjs",
+  import.meta.url
+).href;
 const retrievalEvaluationRepositoryUrl = new URL(
   "../apps/api/src/repositories/retrieval-evaluation-repository.mjs",
   import.meta.url
@@ -67,6 +71,10 @@ const recoveryJobRepositoryUrl = new URL(
 ).href;
 const recoverySchedulerServiceUrl = new URL(
   "../apps/api/src/services/recovery-scheduler-service.mjs",
+  import.meta.url
+).href;
+const pythonWorkerExecutionServiceUrl = new URL(
+  "../apps/api/src/services/python-worker-execution-service.mjs",
   import.meta.url
 ).href;
 
@@ -158,10 +166,12 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const agentToolRepository = await import(agentToolRepositoryUrl);
   const agentContextRepository = await import(agentContextRepositoryUrl);
   const agentMemoryRepository = await import(agentMemoryRepositoryUrl);
+  const agentWorkerRepository = await import(agentWorkerRepositoryUrl);
   const retrievalEvaluationRepository = await import(retrievalEvaluationRepositoryUrl);
   const providerCircuitRepository = await import(providerCircuitRepositoryUrl);
   const recoveryJobRepository = await import(recoveryJobRepositoryUrl);
   const recoverySchedulerService = await import(recoverySchedulerServiceUrl);
+  const pythonWorkerExecutionService = await import(pythonWorkerExecutionServiceUrl);
   const database = await import(databaseUrl);
   const literatureService = await import(literatureServiceUrl);
   const service = await import(serviceUrl);
@@ -1101,6 +1111,11 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const providerHealthRoute = await callApiRoute(handleApiRequest, "GET", "/api/agent/provider-health");
   assert.equal(providerHealthRoute.statusCode, 200);
   assert.equal(providerHealthRoute.body.policy.policyId, "model-provider-circuit-v1");
+  const pythonWorkerStatusRoute = await callApiRoute(handleApiRequest, "GET", "/api/agent/python-worker");
+  assert.equal(pythonWorkerStatusRoute.statusCode, 200);
+  assert.equal(pythonWorkerStatusRoute.body.transportConnected, true);
+  assert.equal(pythonWorkerStatusRoute.body.invocationLedgerConnected, true);
+  assert.equal(pythonWorkerStatusRoute.body.ready, false);
   const unapprovedRunRoute = await callApiRoute(
     handleApiRequest,
     "POST",
@@ -1236,6 +1251,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       inputRefs: [`${researchBriefApprovedRoute.body.brief.id}:v2`],
       allowedTools: ["search-literature-v1", "get-source-span-v1"],
       allowedSkills: ["literature-retrieval-skill-v1"],
+      allowedWorkerCapabilities: ["reaction-input-audit"],
       allowedSources: ["program-library"],
       informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff,
       budget: { maxToolCalls: 4, maxTokens: 6000, maxDurationSeconds: 180 },
@@ -1545,6 +1561,94 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     database.query("UPDATE agent_memory_items SET status = 'expired' WHERE id = $1", [privateMemory.id]),
     /append-only/
   );
+  const workerTask = {
+    protocolVersion: "worker-protocol-v1",
+    requestId: "WRK-REQ-INTEGRATION-001",
+    runId: agentRunId,
+    runStateVersion: recoveryStarted.stateVersion,
+    stepId: recoveryStepId,
+    projectId: created.project.id,
+    agentId: "chemistry-extractor-integration",
+    roleId: "retrieval-worker",
+    workerType: "chemistry-worker",
+    operation: "reaction-input-audit",
+    inputRefs: [],
+    allowedCapabilities: ["reaction-input-audit"],
+    informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff,
+    payload: { components: [] },
+    budget: { maxDurationMs: 5000, maxOutputBytes: 100000 },
+    outputSchema: "reaction-input-audit-v1",
+    sideEffectLevel: "read-only"
+  };
+  await assert.rejects(
+    agentWorkerRepository.verifyWorkerTaskBinding(workerTask),
+    (error) => error.code === "WORKER_STEP_NOT_ACTIVE"
+  );
+  await database.query("UPDATE agent_runs SET status = 'waiting-for-worker' WHERE id = $1", [agentRunId]);
+  await database.query("UPDATE agent_steps SET status = 'waiting-for-worker' WHERE id = $1", [recoveryStepId]);
+  const workerBinding = await agentWorkerRepository.verifyWorkerTaskBinding(workerTask);
+  assert.deepEqual(workerBinding.allowedWorkerCapabilities, ["reaction-input-audit"]);
+  await assert.rejects(
+    agentWorkerRepository.verifyWorkerTaskBinding({ ...workerTask, operation: "python-rdkit-encode" }),
+    (error) => error.code === "WORKER_CAPABILITY_NOT_ALLOWED"
+  );
+  const previousPythonWorkersEnabled = process.env.AUTO_R_ENABLE_PYTHON_WORKERS;
+  process.env.AUTO_R_ENABLE_PYTHON_WORKERS = "true";
+  let workerExecution;
+  try {
+    workerExecution = await pythonWorkerExecutionService.executeIsolatedPythonWorkerTask(workerTask, {
+      idempotencyKey: "worker-integration-001",
+      processSandboxProvider: {
+        inspect: async () => ({ available: true, type: "integration-process-sandbox", command: "integration" }),
+        execute: async (input) => {
+          assert.equal(input.runtime.type, "python");
+          assert.match(input.taskModule, /worker[.]py$/);
+          const request = JSON.parse(input.stdin);
+          return {
+            stdout: JSON.stringify({
+              protocolVersion: "worker-protocol-v1",
+              requestId: request.requestId,
+              workerType: "chemistry-worker",
+              workerVersion: "chemistry-worker-v1",
+              outputSchema: "reaction-input-audit-v1",
+              status: "limited",
+              artifacts: [{ artifactType: "reaction-input-audit", formalRecordReady: false, chemistryEncodingPerformed: false }],
+              observations: [{ kind: "input-contract-audit" }],
+              uncertainties: ["No reactant component was supplied."],
+              metrics: { componentCount: 0 },
+              error: null
+            })
+          };
+        }
+      }
+    });
+  } finally {
+    if (previousPythonWorkersEnabled == null) delete process.env.AUTO_R_ENABLE_PYTHON_WORKERS;
+    else process.env.AUTO_R_ENABLE_PYTHON_WORKERS = previousPythonWorkersEnabled;
+  }
+  const workerInvocation = workerExecution.invocation;
+  assert.equal(workerInvocation.status, "limited");
+  assert.equal(workerInvocation.isolationType, "integration-process-sandbox");
+  assert.equal(workerExecution.result.databaseWriteAuthority, false);
+  assert.equal(workerExecution.result.networkAuthority, false);
+  assert.equal((await agentWorkerRepository.listRunWorkerInvocations(agentRunId)).length, 1);
+  await assert.rejects(
+    agentWorkerRepository.assertWorkerInvocationAvailable({
+      runId: agentRunId,
+      workerType: "chemistry-worker",
+      operation: "reaction-input-audit",
+      idempotencyKey: "worker-integration-001"
+    }),
+    (error) => error.code === "WORKER_INVOCATION_DUPLICATE"
+  );
+  await assert.rejects(
+    database.query("UPDATE agent_worker_invocations SET status = 'failed' WHERE id = $1", [workerInvocation.id]),
+    /append-only/
+  );
+  const workerRunSecurity = await agentSecurityRepository.getRunSecurityStatus(agentRunId);
+  assert.ok(workerRunSecurity.sandboxes.some((sandbox) => sandbox.providerType === "process-python" && sandbox.status === "destroyed"));
+  await database.query("UPDATE agent_runs SET status = 'waiting-for-tool' WHERE id = $1", [agentRunId]);
+  await database.query("UPDATE agent_steps SET status = 'waiting-for-tool' WHERE id = $1", [recoveryStepId]);
   await assert.rejects(
     invocationProxy.invoke({
       token: invocationToken.token,
@@ -2017,7 +2121,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       maxTotalBytes: 10000000
     }
   });
-  assert.equal(runSecurityWithToken.sandboxes[0].status, "provisioned");
+  assert.equal(runSecurityWithToken.sandboxes.find((sandbox) => sandbox.id === "SBX-INTEGRATION-001").status, "provisioned");
   assert.equal(runSecurityWithToken.tokens[0].status, "active");
   assert.equal("tokenHash" in runSecurityWithToken.tokens[0], false);
   const invalidKillSwitchRoute = await callApiRoute(
@@ -2035,7 +2139,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   );
   assert.equal(killSwitchRoute.statusCode, 200);
   const revokedSecurity = killSwitchRoute.body;
-  assert.equal(revokedSecurity.sandboxes[0].status, "frozen");
+  assert.equal(revokedSecurity.sandboxes.find((sandbox) => sandbox.id === "SBX-INTEGRATION-001").status, "frozen");
   assert.equal(revokedSecurity.tokens[0].status, "revoked");
   assert.ok(revokedSecurity.events.some((event) => event.reasonCode === "RUN_KILL_SWITCH"));
   const agentSecurityEventId = revokedSecurity.events[0].id;
@@ -2946,6 +3050,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       const agentRepository = await import(process.env.AGENT_REPOSITORY_MODULE_URL);
       const agentSecurityRepository = await import(process.env.AGENT_SECURITY_REPOSITORY_MODULE_URL);
       const agentToolRepository = await import(process.env.AGENT_TOOL_REPOSITORY_MODULE_URL);
+      const agentWorkerRepository = await import(process.env.AGENT_WORKER_REPOSITORY_MODULE_URL);
     const retrievalEvaluationRepository = await import(process.env.RETRIEVAL_EVALUATION_REPOSITORY_MODULE_URL);
     const providerCircuitRepository = await import(process.env.PROVIDER_CIRCUIT_REPOSITORY_MODULE_URL);
     const recoveryJobRepository = await import(process.env.RECOVERY_JOB_REPOSITORY_MODULE_URL);
@@ -3005,6 +3110,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const providerCircuit = await providerCircuitRepository.getProviderCircuitStatus("sha256:integration-fake-provider");
       const recoveryJobs = await recoveryJobRepository.listRecoveryJobs({ runId: process.env.TEST_AGENT_RUN_ID });
       const capabilityDiscovery = await agentToolRepository.getCapabilityDiscoveryForRun(process.env.TEST_AGENT_RUN_ID);
+      const workerInvocations = await agentWorkerRepository.listRunWorkerInvocations(process.env.TEST_AGENT_RUN_ID);
     await repository.archiveProject(process.env.TEST_PROJECT_ID);
     let deletionBlockedByInheritance = false;
     try {
@@ -3073,7 +3179,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       agentLatestRecoveryAction: agentRun.recoveryAttempts.at(-1)?.action,
       agentCapabilityManifestAuthorizationCount: agentRun.contextManifests.find((manifest) => manifest.id === process.env.TEST_CAPABILITY_MANIFEST_ID)?.capabilityAuthorizationIds.length,
       agentCapabilityManifestLoadCount: agentRun.contextManifests.find((manifest) => manifest.id === process.env.TEST_CAPABILITY_MANIFEST_ID)?.capabilityLoadIds.length,
-      agentSandboxStatus: agentSecurity.sandboxes[0]?.status,
+      agentSandboxStatus: agentSecurity.sandboxes.find((sandbox) => sandbox.id === process.env.TEST_SANDBOX_ID)?.status,
       agentTokenStatus: agentSecurity.tokens[0]?.status,
       agentSecurityEventCount: agentSecurity.events.length,
       retrievalEvaluationCaseCount: retrievalEvaluations.cases.length,
@@ -3091,6 +3197,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       capabilityAuthorizationStatuses: capabilityDiscovery.authorizations.map((authorization) => authorization.status),
       capabilityLoadStatuses: capabilityDiscovery.loads.map((load) => load.status),
       capabilityLifecycleTypes: capabilityDiscovery.lifecycleEvents.map((event) => event.eventType),
+      workerInvocationCount: workerInvocations.length,
+      workerInvocationStatus: workerInvocations[0]?.status,
       auditTypes: state.events.map((event) => event.type),
       deletionBlockedByInheritance
     }));
@@ -3107,6 +3215,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       AGENT_REPOSITORY_MODULE_URL: agentRepositoryUrl,
       AGENT_SECURITY_REPOSITORY_MODULE_URL: agentSecurityRepositoryUrl,
       AGENT_TOOL_REPOSITORY_MODULE_URL: agentToolRepositoryUrl,
+      AGENT_WORKER_REPOSITORY_MODULE_URL: agentWorkerRepositoryUrl,
       RETRIEVAL_EVALUATION_REPOSITORY_MODULE_URL: retrievalEvaluationRepositoryUrl,
       PROVIDER_CIRCUIT_REPOSITORY_MODULE_URL: providerCircuitRepositoryUrl,
       RECOVERY_JOB_REPOSITORY_MODULE_URL: recoveryJobRepositoryUrl,
@@ -3121,6 +3230,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       TEST_BASELINE_RUN_ID: baselineRun.id,
       TEST_FEEDBACK_PROJECT_ID: feedbackProject.project.id,
       TEST_AGENT_RUN_ID: agentRunId,
+      TEST_SANDBOX_ID: "SBX-INTEGRATION-001",
       TEST_CAPABILITY_MANIFEST_ID: capabilityContextManifest.id
     }
   });
@@ -3139,6 +3249,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   );
   assert.equal(persisted.agentSandboxStatus, "frozen");
   assert.equal(persisted.agentTokenStatus, "revoked");
+  assert.equal(persisted.workerInvocationCount, 1);
+  assert.equal(persisted.workerInvocationStatus, "limited");
   assert.ok(persisted.agentSecurityEventCount >= 3);
   assert.equal(persisted.retrievalEvaluationCaseCount, 1);
   assert.equal(persisted.retrievalEvaluationRunCount, 1);

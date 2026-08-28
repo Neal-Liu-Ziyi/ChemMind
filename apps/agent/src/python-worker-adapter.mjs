@@ -106,6 +106,33 @@ export class StdioPythonWorkerTransport {
   }
 }
 
+export class ProcessSandboxPythonWorkerTransport {
+  constructor({ processSandboxProvider, sandbox, workerModule, pythonExecutable, signal = null }) {
+    this.processSandboxProvider = processSandboxProvider;
+    this.sandbox = sandbox;
+    this.workerModule = workerModule;
+    this.pythonExecutable = pythonExecutable;
+    this.signal = signal;
+  }
+
+  async execute(task) {
+    if (!this.processSandboxProvider?.execute || !this.sandbox || !this.workerModule) {
+      throw new WorkerAdapterError("Python ProcessSandbox transport is incomplete", "PYTHON_WORKER_TRANSPORT_UNAVAILABLE");
+    }
+    const result = await this.processSandboxProvider.execute({
+      sandbox: this.sandbox,
+      taskModule: this.workerModule,
+      runtime: { type: "python", executable: this.pythonExecutable },
+      stdin: `${JSON.stringify(task)}\n`,
+      timeoutMs: task.budget.maxDurationMs,
+      outputByteLimit: task.budget.maxOutputBytes,
+      env: { AUTO_R_WORKER_PROTOCOL: task.protocolVersion },
+      signal: this.signal
+    });
+    return result.stdout;
+  }
+}
+
 export class PythonWorkerAdapter {
   constructor({ enabled = false, transport } = {}) {
     this.enabled = enabled === true;
@@ -116,9 +143,11 @@ export class PythonWorkerAdapter {
     return {
       enabled: this.enabled,
       protocolVersion: "worker-protocol-v1",
-      isolation: this.transport instanceof StdioPythonWorkerTransport && !this.transport.allowHostExecution
-        ? "required"
-        : "transport-managed"
+      isolation: this.transport instanceof ProcessSandboxPythonWorkerTransport
+        ? "process-sandbox"
+        : this.transport instanceof StdioPythonWorkerTransport && !this.transport.allowHostExecution
+          ? "required"
+          : "transport-managed"
     };
   }
 

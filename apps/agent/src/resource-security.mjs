@@ -244,8 +244,8 @@ export class LocalSandboxProvider {
       throw new ResourceSecurityError("Sandbox task module exceeds size limit", "FILE_QUOTA_EXCEEDED");
     }
     const target = await this.resolvePath(sandbox, "scratch", relativePath);
-    if (path.extname(target).toLowerCase() !== ".mjs") {
-      throw new ResourceSecurityError("Sandbox task module must be an .mjs file", "TASK_MODULE_TYPE_INVALID");
+    if (![".mjs", ".py"].includes(path.extname(target).toLowerCase())) {
+      throw new ResourceSecurityError("Sandbox task module must be an .mjs or .py file", "TASK_MODULE_TYPE_INVALID");
     }
     const scratchRoot = path.join(sandbox.root, "scratch");
     const entries = await readdir(scratchRoot, { recursive: true });

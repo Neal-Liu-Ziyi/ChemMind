@@ -37,6 +37,7 @@ export {
 export { ProcessSandboxProvider, detectOsSandbox } from "./process-sandbox.mjs";
 export {
   DisabledPythonWorkerAdapter,
+  ProcessSandboxPythonWorkerTransport,
   PythonWorkerAdapter,
   StdioPythonWorkerTransport,
   WorkerAdapterError

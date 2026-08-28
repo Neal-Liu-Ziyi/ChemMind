@@ -63,6 +63,7 @@ function mapStep(row) {
     inputRefs: row.input_refs,
     allowedTools: row.allowed_tools,
     allowedSkills: row.allowed_skills || [],
+    allowedWorkerCapabilities: row.allowed_worker_capabilities || [],
     allowedSources: row.allowed_sources,
     informationCutoff: iso(row.information_cutoff),
     budget: row.budget,
@@ -550,6 +551,36 @@ function mapMemoryEvent(row) {
   };
 }
 
+function mapWorkerInvocation(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    requestId: row.request_id,
+    runId: row.run_id,
+    stepId: row.step_id,
+    projectId: row.project_id,
+    agentId: row.agent_id,
+    roleId: row.role_id,
+    workerType: row.worker_type,
+    workerVersion: row.worker_version,
+    protocolVersion: row.protocol_version,
+    operation: row.operation,
+    outputSchema: row.output_schema,
+    sideEffectLevel: row.side_effect_level,
+    idempotencyKey: row.idempotency_key,
+    status: row.status,
+    requestHash: row.request_hash,
+    responseHash: row.response_hash,
+    isolationType: row.isolation_type,
+    durationMs: row.duration_ms == null ? null : Number(row.duration_ms),
+    artifactCount: Number(row.artifact_count),
+    observationCount: Number(row.observation_count),
+    uncertaintyCount: Number(row.uncertainty_count),
+    errorCode: row.error_code,
+    createdAt: iso(row.created_at)
+  };
+}
+
 async function insertSessionEvent(client, { runId, stepId = null, eventType, actorType, payload }) {
   await client.query(
     `INSERT INTO agent_session_events (
@@ -861,7 +892,7 @@ export async function listAgentRuns(projectId) {
 }
 
 export async function getAgentRun(runId) {
-  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult] = await Promise.all([
+  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult] = await Promise.all([
     query(
       `SELECT run.*, project.name AS project_name, program.name AS program_name,
         version.title AS research_brief_title, version.research_mode,
@@ -923,7 +954,8 @@ export async function getAgentRun(runId) {
     query("SELECT * FROM agent_capability_skill_loads WHERE run_id = $1 ORDER BY sequence", [runId]),
     query("SELECT * FROM agent_capability_skill_lifecycle_events WHERE run_id = $1 ORDER BY sequence", [runId]),
     query("SELECT * FROM agent_memory_items WHERE created_in_run_id = $1 ORDER BY sequence", [runId]),
-    query("SELECT event.* FROM agent_memory_events event JOIN agent_memory_items memory ON memory.id = event.memory_id WHERE memory.created_in_run_id = $1 ORDER BY event.sequence", [runId])
+    query("SELECT event.* FROM agent_memory_events event JOIN agent_memory_items memory ON memory.id = event.memory_id WHERE memory.created_in_run_id = $1 ORDER BY event.sequence", [runId]),
+    query("SELECT * FROM agent_worker_invocations WHERE run_id = $1 ORDER BY sequence", [runId])
   ]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   return {
@@ -973,7 +1005,8 @@ export async function getAgentRun(runId) {
     skillLoads: skillLoadResult.rows.map(mapSkillLoad),
     skillLifecycleEvents: skillLifecycleResult.rows.map(mapSkillLifecycleEvent),
     memoryItems: memoryItemResult.rows.map(mapMemoryItem),
-    memoryEvents: memoryEventResult.rows.map(mapMemoryEvent)
+    memoryEvents: memoryEventResult.rows.map(mapMemoryEvent),
+    workerInvocations: workerInvocationResult.rows.map(mapWorkerInvocation)
   };
 }
 
@@ -1041,13 +1074,13 @@ export class PostgresAgentSessionStore {
       await client.query(
         `INSERT INTO agent_steps (
           id, run_id, parent_step_id, worker_role, objective, input_refs,
-          allowed_tools, allowed_skills, allowed_sources, information_cutoff, budget,
+          allowed_tools, allowed_skills, allowed_worker_capabilities, allowed_sources, information_cutoff, budget,
           output_schema, side_effect_level, status, proposed_state,
           verified_state, created_at, started_at, completed_at
         ) VALUES (
-          $1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb,
-          $10, $11::jsonb, $12, $13, 'completed', $14::jsonb,
-          $15::jsonb, NOW(), NOW(), NOW()
+          $1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10::jsonb,
+          $11, $12::jsonb, $13, $14, 'completed', $15::jsonb,
+          $16::jsonb, NOW(), NOW(), NOW()
         )`,
         [
           proposal.stepId,
@@ -1058,6 +1091,7 @@ export class PostgresAgentSessionStore {
           JSON.stringify(proposal.taskEnvelope.inputRefs),
           JSON.stringify(proposal.taskEnvelope.allowedTools),
           JSON.stringify(proposal.taskEnvelope.allowedSkills || []),
+          JSON.stringify(proposal.taskEnvelope.allowedWorkerCapabilities || []),
           JSON.stringify(proposal.taskEnvelope.allowedSources),
           proposal.taskEnvelope.informationCutoff,
           JSON.stringify(proposal.taskEnvelope.budget),
@@ -1321,12 +1355,12 @@ export class PostgresAgentSessionStore {
       await client.query(
         `INSERT INTO agent_steps (
           id, run_id, parent_step_id, worker_role, objective, input_refs,
-          allowed_tools, allowed_skills, allowed_sources, information_cutoff, budget,
+          allowed_tools, allowed_skills, allowed_worker_capabilities, allowed_sources, information_cutoff, budget,
           output_schema, side_effect_level, status, proposed_state,
           verified_state, created_at, started_at
-        ) VALUES ($1, $2, NULL, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb,
-          $9, $10::jsonb, $11, $12, 'waiting-for-tool', $13::jsonb,
-          $14::jsonb, NOW(), NOW())`,
+        ) VALUES ($1, $2, NULL, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb,
+          $10, $11::jsonb, $12, $13, 'waiting-for-tool', $14::jsonb,
+          $15::jsonb, NOW(), NOW())`,
         [
           task.stepId,
           runId,
@@ -1335,6 +1369,7 @@ export class PostgresAgentSessionStore {
           JSON.stringify(task.inputRefs),
           JSON.stringify(task.allowedTools),
           JSON.stringify(task.allowedSkills || []),
+          JSON.stringify(task.allowedWorkerCapabilities || []),
           JSON.stringify(task.allowedSources),
           task.informationCutoff,
           JSON.stringify(task.budget),

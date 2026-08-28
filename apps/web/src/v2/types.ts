@@ -288,6 +288,7 @@ export interface AgentStep {
   inputRefs: string[];
   allowedTools: string[];
   allowedSkills: string[];
+  allowedWorkerCapabilities: string[];
   allowedSources: string[];
   informationCutoff: string;
   budget: Record<string, number>;
@@ -745,6 +746,34 @@ export interface AgentMemoryEvent {
   createdAt: string;
 }
 
+export interface AgentWorkerInvocation {
+  id: string;
+  sequence: number;
+  requestId: string;
+  runId: string;
+  stepId: string;
+  projectId: string;
+  agentId: string;
+  roleId: string;
+  workerType: string;
+  workerVersion: string | null;
+  protocolVersion: string;
+  operation: string;
+  outputSchema: string;
+  sideEffectLevel: "read-only" | "draft-only";
+  idempotencyKey: string;
+  status: "completed" | "limited" | "failed" | "cancelled" | "timed-out" | "denied";
+  requestHash: string;
+  responseHash: string | null;
+  isolationType: string;
+  durationMs: number | null;
+  artifactCount: number;
+  observationCount: number;
+  uncertaintyCount: number;
+  errorCode: string | null;
+  createdAt: string;
+}
+
 export interface RetrievalEvaluationCase {
   caseId: string;
   version: number;
@@ -839,6 +868,7 @@ export interface AgentRunDetail {
   skillLifecycleEvents: AgentCapabilitySkillLifecycleEvent[];
   memoryItems: AgentMemoryItem[];
   memoryEvents: AgentMemoryEvent[];
+  workerInvocations: AgentWorkerInvocation[];
 }
 
 export interface AgentRunPayload {

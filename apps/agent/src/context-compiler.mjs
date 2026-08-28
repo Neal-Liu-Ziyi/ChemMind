@@ -116,6 +116,7 @@ export function compileContextManifest({
       sideEffectLevel: step.sideEffectLevel,
       allowedTools: step.allowedTools || [],
       allowedSkills: step.allowedSkills || [],
+      allowedWorkerCapabilities: step.allowedWorkerCapabilities || [],
       allowedSources: step.allowedSources || []
     },
     ...additionalContext
