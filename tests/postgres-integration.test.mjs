@@ -1230,6 +1230,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       objective: "Exercise attribution-before-recovery in the integration database.",
       inputRefs: [`${researchBriefApprovedRoute.body.brief.id}:v2`],
       allowedTools: ["search-literature-v1", "get-source-span-v1"],
+      allowedSkills: ["literature-retrieval-skill-v1"],
       allowedSources: ["program-library"],
       informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff,
       budget: { maxToolCalls: 4, maxTokens: 6000, maxDurationSeconds: 180 },
@@ -1270,6 +1271,39 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(Object.hasOwn(selectedCapability.candidate, "outputSchema"), false);
   assert.equal(Object.hasOwn(selectedCapability.candidate, "credentialRef"), false);
   assert.equal(Object.hasOwn(selectedCapability.candidate, "token"), false);
+  const skillRequestResult = await agentToolRepository.discoverSkillsForRun(agentRunId, {
+    stepId: recoveryStepId,
+    agentId: "retrieval-worker-discovery-integration",
+    roleId: "retrieval-worker",
+    expectedRunStateVersion: recoveryStarted.stateVersion,
+    serverDomain: "research-runtime",
+    capability: "source grounded chemistry literature retrieval workflow",
+    operation: "search",
+    target: "approved Program PDF pages",
+    requiredInputs: ["query", "documentId", "pageNumber"],
+    expectedOutput: "bounded Source Spans with citation provenance",
+    requiredScopes: ["literature:read", "source-span:read"],
+    sideEffectLevel: "draft-only",
+    privacyScope: "project",
+    latencyClass: "interactive",
+    reason: "The Retrieval Worker requires trusted instructions as Context only.",
+    maxCandidates: 1,
+    instructionTokenBudget: 600,
+    idempotencyKey: "integration-skill-discovery"
+  });
+  assert.equal(skillRequestResult.request.status, "policy-eligible");
+  assert.deepEqual(skillRequestResult.request.selectedSkillIds, ["literature-retrieval-skill-v1"]);
+  assert.equal(Object.hasOwn(skillRequestResult.decisions[0].candidate, "instructions"), false);
+  const skillAuthorizationResult = await agentToolRepository.authorizeAndLoadSkillsForRun({
+    runId: agentRunId,
+    requestId: skillRequestResult.request.id,
+    expectedRunStateVersion: recoveryStarted.stateVersion,
+    skillIds: ["literature-retrieval-skill-v1"]
+  });
+  assert.equal(skillAuthorizationResult.authorizations[0].status, "authorized");
+  assert.equal(skillAuthorizationResult.loads[0].status, "loaded");
+  assert.equal(skillAuthorizationResult.loadedDefinitions[0].instructions.includes("Do not use external network"), true);
+  assert.equal(Object.hasOwn(skillAuthorizationResult.loadedDefinitions[0], "credentialRef"), false);
   const capabilityAuthorizationResult = await agentToolRepository.authorizeAndLoadCapabilitiesForRun({
     runId: agentRunId,
     requestId: capabilityRequestResult.request.id,
@@ -1309,6 +1343,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       id: recoveryStepId,
       objective: "Exercise capability authorization lineage.",
       allowedTools: ["search-literature-v1", "get-source-span-v1"],
+      allowedSkills: ["literature-retrieval-skill-v1"],
       allowedSources: ["program-library"],
       outputSchema: "retrieval-return-v1",
       sideEffectLevel: "draft-only"
@@ -1318,12 +1353,19 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     toolDefinitions: capabilityAuthorizationResult.loadedDefinitions,
     capabilityRequestIds: [capabilityRequestResult.request.id],
     capabilityAuthorizationIds: capabilityAuthorizationResult.authorizations.filter((authorization) => authorization.status === "authorized").map((authorization) => authorization.id),
-    capabilityLoadIds: loadedCapabilities.map((load) => load.id)
+    capabilityLoadIds: loadedCapabilities.map((load) => load.id),
+    skillDefinitions: skillAuthorizationResult.loadedDefinitions,
+    skillAuthorizationIds: skillAuthorizationResult.authorizations.filter((authorization) => authorization.status === "authorized").map((authorization) => authorization.id),
+    skillLoadIds: skillAuthorizationResult.loads.filter((load) => load.status === "loaded").map((load) => load.id)
   }));
   assert.equal(capabilityContextManifest.capabilityRequestIds.length, 1);
   assert.equal(capabilityContextManifest.capabilityAuthorizationIds.length, 2);
   assert.equal(capabilityContextManifest.capabilityLoadIds.length, 2);
   assert.deepEqual(new Set(capabilityContextManifest.loadedCapabilityIds), new Set(["search-literature-v1", "get-source-span-v1"]));
+  assert.deepEqual(capabilityContextManifest.skillAuthorizationIds.length, 1);
+  assert.deepEqual(capabilityContextManifest.skillLoadIds.length, 1);
+  assert.deepEqual(capabilityContextManifest.skillVersions, ["literature-retrieval-skill-v1@1"]);
+  assert.equal(capabilityContextManifest.context.skills[0].instructions.includes("Do not use external network"), true);
   const capabilityAuthorizationReplay = await agentToolRepository.authorizeAndLoadCapabilitiesForRun({
     runId: agentRunId,
     requestId: capabilityRequestResult.request.id,
@@ -1415,6 +1457,19 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     reason: "Idempotent repeated release."
   });
   assert.equal(releasedCapabilities.lifecycleEvents.filter((event) => event.eventType === "released").length, 2);
+  const releasedSkills = await agentToolRepository.releaseLoadedSkillsForRun({
+    runId: agentRunId,
+    requestId: skillRequestResult.request.id,
+    loadIds: skillAuthorizationResult.loads.filter((load) => load.status === "loaded").map((load) => load.id),
+    reason: "Integration Step no longer requires trusted Skill instructions."
+  });
+  await agentToolRepository.releaseLoadedSkillsForRun({
+    runId: agentRunId,
+    requestId: skillRequestResult.request.id,
+    loadIds: skillAuthorizationResult.loads.filter((load) => load.status === "loaded").map((load) => load.id),
+    reason: "Idempotent repeated Skill release."
+  });
+  assert.equal(releasedSkills.skillLifecycleEvents.filter((event) => event.eventType === "released").length, 1);
   await assert.rejects(
     invocationProxy.invoke({
       token: invocationToken.token,

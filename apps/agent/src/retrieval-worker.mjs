@@ -8,6 +8,7 @@ export function createLiteratureRetrievalTask({ runId, query, maxResults = 8 }) 
     objective: "Search the approved Program literature and return exact Source Spans for researcher review.",
     inputRefs: [],
     allowedTools: ["search-literature-v1", "get-source-span-v1"],
+    allowedSkills: ["literature-retrieval-skill-v1"],
     allowedSources: ["program-library"],
     outputSchema: "retrieval-return-v1",
     sideEffectLevel: "draft-only",
@@ -20,4 +21,3 @@ export function createLiteratureRetrievalTask({ runId, query, maxResults = 8 }) 
     }
   };
 }
-

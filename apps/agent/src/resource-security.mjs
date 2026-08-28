@@ -13,18 +13,20 @@ import path from "node:path";
 
 export const ROLE_PERMISSION_MATRIX = Object.freeze({
   "research-supervisor": Object.freeze({
-    version: 2,
+    version: 3,
     readScopes: ["brief:read", "run:read", "artifact-metadata:read", "verified-state:read"],
     writeScopes: ["task:propose", "run-state:propose", "approval:request", "capability:request"],
     allowedTools: ["manage-run", "create-task", "request-approval", "request-capability", "get-approved-brief-v1"],
+    allowedSkills: ["research-planning-skill-v1"],
     sideEffectLevels: ["read-only", "draft-only"],
     filesystemAreas: ["inputs", "scratch", "outputs"]
   }),
   "retrieval-worker": Object.freeze({
-    version: 2,
+    version: 3,
     readScopes: ["literature:read", "source-span:read", "retrieval-index:read"],
     writeScopes: ["finding:draft", "coverage:draft", "capability:request"],
     allowedTools: ["search-literature", "get-source-span", "search-literature-v1", "get-source-span-v1", "request-capability"],
+    allowedSkills: ["literature-retrieval-skill-v1"],
     sideEffectLevels: ["read-only", "draft-only"],
     filesystemAreas: ["inputs", "scratch", "outputs"]
   }),
@@ -33,6 +35,7 @@ export const ROLE_PERMISSION_MATRIX = Object.freeze({
     readScopes: ["source-span:read", "schema:read", "encoding-result:read"],
     writeScopes: ["structured-extraction:draft"],
     allowedTools: ["get-source-span", "encode-smiles", "create-structured-draft"],
+    allowedSkills: ["chemistry-extraction-skill-v1"],
     sideEffectLevels: ["read-only", "draft-only"],
     filesystemAreas: ["inputs", "scratch", "outputs"]
   }),
@@ -41,6 +44,7 @@ export const ROLE_PERMISSION_MATRIX = Object.freeze({
     readScopes: ["artifact:read", "source-span:read", "manifest:read", "environment-evidence:read"],
     writeScopes: ["review:create", "verification-report:create", "failure:attribute"],
     allowedTools: ["get-artifact", "get-source-span", "verify-assertion", "create-review"],
+    allowedSkills: ["citation-review-skill-v1"],
     sideEffectLevels: ["read-only", "draft-only"],
     filesystemAreas: ["inputs", "scratch", "outputs"]
   })

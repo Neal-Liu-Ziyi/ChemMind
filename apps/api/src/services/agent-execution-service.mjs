@@ -32,9 +32,12 @@ import {
   PostgresToolInvocationStore,
   PostgresToolRegistry,
   authorizeAndLoadCapabilitiesForRun,
+  authorizeAndLoadSkillsForRun,
   discoverCapabilitiesForRun,
+  discoverSkillsForRun,
   getApprovedBriefForRun,
   releaseLoadedCapabilitiesForRun,
+  releaseLoadedSkillsForRun,
   verifyCapabilityBindingForInvocation
 } from "../repositories/agent-tool-repository.mjs";
 import { persistContextManifest } from "../repositories/agent-context-repository.mjs";
@@ -493,6 +496,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
     objective: requestedTask.objective,
     inputRefs: [`${brief.briefId}:v${brief.briefVersion}`],
     allowedTools: requestedTask.allowedTools,
+    allowedSkills: requestedTask.allowedSkills,
     allowedSources: requestedTask.allowedSources,
     informationCutoff: brief.informationCutoff,
     budget: {
@@ -523,6 +527,8 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
   let modelVerificationReport;
   let capabilityRequestId = null;
   let capabilityLoadIds = [];
+  let skillRequestId = null;
+  let skillLoadIds = [];
   try {
     const registeredTools = new Map(
       (await new PostgresToolRegistry().list()).map((registeredTool) => [registeredTool.toolId, registeredTool])
@@ -574,6 +580,46 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
         loadedCapabilityIds: [...loadedToolIds]
       });
     }
+    const skillDiscovery = await discoverSkillsForRun(runId, {
+      stepId,
+      agentId,
+      roleId: requestedTask.workerRole,
+      expectedRunStateVersion: started.stateVersion,
+      serverDomain: "research-runtime",
+      capability: "source-grounded chemistry literature retrieval workflow",
+      operation: "search",
+      target: "approved Program PDF pages visible to the current Project",
+      requiredInputs: ["query", "documentId", "pageNumber"],
+      expectedOutput: "bounded Source Spans with citation provenance",
+      requiredScopes: ["literature:read", "source-span:read"],
+      sideEffectLevel: "draft-only",
+      privacyScope: "project",
+      latencyClass: "interactive",
+      reason: "The Retrieval Worker requires the trusted, evaluated retrieval instructions as Context only.",
+      maxCandidates: 1,
+      instructionTokenBudget: 600,
+      idempotencyKey: `retrieval-skill-discovery:${stepId}:literature-retrieval`
+    });
+    const discoveredSkillIds = new Set(skillDiscovery.request.selectedSkillIds);
+    const skillId = "literature-retrieval-skill-v1";
+    if (!discoveredSkillIds.has(skillId)) {
+      throw new ResourceSecurityError("Trusted literature retrieval Skill was not discovered", "SKILL_DISCOVERY_INSUFFICIENT", {
+        requestId: skillDiscovery.request.id,
+        selectedSkillIds: [...discoveredSkillIds]
+      });
+    }
+    skillRequestId = skillDiscovery.request.id;
+    const skillAuthorization = await authorizeAndLoadSkillsForRun({
+      runId,
+      requestId: skillRequestId,
+      expectedRunStateVersion: started.stateVersion,
+      skillIds: [skillId]
+    });
+    const loadedSkill = skillAuthorization.loadedDefinitions.find((skill) => skill.skillId === skillId);
+    if (!loadedSkill) {
+      throw new ResourceSecurityError("Trusted Skill instructions were not loaded", "SKILL_INSTRUCTIONS_LOAD_INSUFFICIENT", { requestId: skillRequestId });
+    }
+    skillLoadIds = skillAuthorization.loads.filter((load) => load.status === "loaded").map((load) => load.id);
     capabilityLoadIds = authorization.loads.filter((load) => load.status === "loaded").map((load) => load.id);
     contextManifest = await persistContextManifest(compileContextManifest({
       run: { ...current.run, status: started.status, stateVersion: started.stateVersion },
@@ -591,9 +637,12 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       roleId: requestedTask.workerRole,
       agentId,
       toolDefinitions: authorization.loadedDefinitions,
+      skillDefinitions: skillAuthorization.loadedDefinitions,
       capabilityRequestIds: [capabilityRequestId],
       capabilityAuthorizationIds: authorization.authorizations.filter((entry) => entry.status === "authorized").map((entry) => entry.id),
-      capabilityLoadIds
+      capabilityLoadIds,
+      skillAuthorizationIds: skillAuthorization.authorizations.filter((entry) => entry.status === "authorized").map((entry) => entry.id),
+      skillLoadIds
     }));
     sandbox = await localSandboxProvider.provision({
       runId,
@@ -779,11 +828,14 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
         roleId: requestedTask.workerRole,
         agentId,
         toolDefinitions: authorization.loadedDefinitions,
+        skillDefinitions: skillAuthorization.loadedDefinitions,
         sourceSpanIds,
         checkpointId: contextManifest.id,
         capabilityRequestIds: [capabilityRequestId],
         capabilityAuthorizationIds: authorization.authorizations.filter((entry) => entry.status === "authorized").map((entry) => entry.id),
         capabilityLoadIds,
+        skillAuthorizationIds: skillAuthorization.authorizations.filter((entry) => entry.status === "authorized").map((entry) => entry.id),
+        skillLoadIds,
         additionalContext
       }));
       modelResult = await generateWithAgentModel({
@@ -852,6 +904,13 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       reason: "Retrieval verification completed; remove Level 2 Schemas from active Context."
     });
     capabilityLoadIds = [];
+    await releaseLoadedSkillsForRun({
+      runId,
+      requestId: skillRequestId,
+      loadIds: skillLoadIds,
+      reason: "Retrieval verification completed; remove trusted Skill instructions from active Context."
+    });
+    skillLoadIds = [];
     assertExecutionActive();
     if (executionContext.recoveryJob) {
       await verifyRecoveryJobDispatch({ ...executionContext.recoveryJob, runId });
@@ -906,6 +965,17 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
         error.details = { ...(error.details || {}), capabilityReleaseError: releaseError.message };
       });
       capabilityLoadIds = [];
+    }
+    if (skillRequestId && skillLoadIds.length) {
+      await releaseLoadedSkillsForRun({
+        runId,
+        requestId: skillRequestId,
+        loadIds: skillLoadIds,
+        reason: `Retrieval execution ended before completion: ${error.code || "EXECUTION_FAILED"}`
+      }).catch((releaseError) => {
+        error.details = { ...(error.details || {}), skillReleaseError: releaseError.message };
+      });
+      skillLoadIds = [];
     }
     await destroyResources(sandbox, issuedTokens);
     try {

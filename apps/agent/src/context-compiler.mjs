@@ -30,6 +30,23 @@ function toolManifest(tool) {
   };
 }
 
+function skillManifest(skill) {
+  return {
+    skillId: skill.skillId,
+    serverId: skill.serverId,
+    version: skill.version,
+    requiredTools: skill.requiredTools || [],
+    requiredScopes: skill.requiredScopes || [],
+    sideEffectLevel: skill.sideEffectLevel,
+    instructions: skill.instructions,
+    evaluationVersion: skill.evaluationVersion,
+    instructionHash: skill.instructionHash,
+    instructionTokenCount: Number(skill.instructionTokenCount || 0),
+    trustTier: skill.trustTier,
+    status: skill.status
+  };
+}
+
 export function compileContextManifest({
   run,
   brief,
@@ -37,6 +54,7 @@ export function compileContextManifest({
   roleId,
   agentId,
   toolDefinitions = [],
+  skillDefinitions = [],
   memoryItems = [],
   playbookItemIds = [],
   contextDeltaIds = [],
@@ -46,6 +64,8 @@ export function compileContextManifest({
   capabilityRequestIds = [],
   capabilityAuthorizationIds = [],
   capabilityLoadIds = [],
+  skillAuthorizationIds = [],
+  skillLoadIds = [],
   checkpointId = null,
   recentInteractionIds = [],
   additionalContext = {}
@@ -54,7 +74,7 @@ export function compileContextManifest({
     throw new Error("Context Manifest requires Run, Brief, Step, Role and Agent bindings");
   }
   const memoryIds = memoryItems.map((item) => item.id).filter(Boolean);
-  const protectedContextKeys = new Set(["stablePolicy", "agentRole", "capabilities", "mission", "runState", "memory", "evidence", "artifacts", "recentInteractions", "output"]);
+  const protectedContextKeys = new Set(["stablePolicy", "agentRole", "capabilities", "skills", "mission", "runState", "memory", "evidence", "artifacts", "recentInteractions", "output"]);
   const conflictingKey = Object.keys(additionalContext).find((key) => protectedContextKeys.has(key));
   if (conflictingKey) throw new Error(`Additional Context cannot replace protected layer: ${conflictingKey}`);
   const context = {
@@ -66,6 +86,7 @@ export function compileContextManifest({
     },
     agentRole: { roleId, agentId, contextContractVersion: `${roleId}-context-v1` },
     capabilities: toolDefinitions.map(toolManifest),
+    skills: skillDefinitions.map(skillManifest),
     mission: {
       briefId: brief.id || brief.briefId,
       briefVersion: Number(brief.version || brief.briefVersion),
@@ -94,6 +115,7 @@ export function compileContextManifest({
       schema: step.outputSchema,
       sideEffectLevel: step.sideEffectLevel,
       allowedTools: step.allowedTools || [],
+      allowedSkills: step.allowedSkills || [],
       allowedSources: step.allowedSources || []
     },
     ...additionalContext
@@ -120,9 +142,11 @@ export function compileContextManifest({
     capabilityRequestIds: [...capabilityRequestIds],
     capabilityAuthorizationIds: [...capabilityAuthorizationIds],
     capabilityLoadIds: [...capabilityLoadIds],
+    skillAuthorizationIds: [...skillAuthorizationIds],
+    skillLoadIds: [...skillLoadIds],
     loadedCapabilityIds: toolDefinitions.map((tool) => tool.toolId),
     toolSchemaVersions: toolDefinitions.map((tool) => `${tool.toolId}@${tool.version}`),
-    skillVersions: [],
+    skillVersions: skillDefinitions.map((skill) => `${skill.skillId}@${skill.version}`),
     compressionProfileVersions: [],
     trustLabels: [
       { layer: "stable-policy", trust: "system", taint: "none" },

@@ -25,6 +25,20 @@ const tool = {
   status: "active"
 };
 
+const skill = {
+  skillId: "literature-retrieval-skill-v1",
+  serverId: "capability-server-internal-research",
+  version: "1",
+  requiredTools: ["search-literature-v1"],
+  requiredScopes: ["literature:read"],
+  sideEffectLevel: "draft-only",
+  instructionHash: "sha256:skill",
+  instructionTokenCount: 40,
+  trustTier: "internal",
+  status: "active",
+  instructions: "Do not guess structures."
+};
+
 test("Context Compiler emits a replayable, scoped manifest without secrets", () => {
   const manifest = compileContextManifest({
     run: {
@@ -49,9 +63,12 @@ test("Context Compiler emits a replayable, scoped manifest without secrets", () 
     roleId: "research-supervisor",
     agentId: "research-supervisor-001",
     toolDefinitions: [tool],
+    skillDefinitions: [skill],
     capabilityRequestIds: ["CPR-001"],
     capabilityAuthorizationIds: ["CPA-001"],
     capabilityLoadIds: ["CSL-001"],
+    skillAuthorizationIds: ["CSA-001"],
+    skillLoadIds: ["CSL-SKILL-001"],
     additionalContext: { retrieval: { query: "palladium ligand", sourceSpanIds: ["LIT-001:p3"] } }
   });
   assert.equal(manifest.manifestVersion, "context-manifest-v1");
@@ -59,6 +76,11 @@ test("Context Compiler emits a replayable, scoped manifest without secrets", () 
   assert.deepEqual(manifest.capabilityRequestIds, ["CPR-001"]);
   assert.deepEqual(manifest.capabilityAuthorizationIds, ["CPA-001"]);
   assert.deepEqual(manifest.capabilityLoadIds, ["CSL-001"]);
+  assert.deepEqual(manifest.skillAuthorizationIds, ["CSA-001"]);
+  assert.deepEqual(manifest.skillLoadIds, ["CSL-SKILL-001"]);
+  assert.deepEqual(manifest.skillVersions, ["literature-retrieval-skill-v1@1"]);
+  assert.equal(manifest.context.skills[0].instructionHash, "sha256:skill");
+  assert.equal(manifest.context.skills[0].instructions, "Do not guess structures.");
   assert.equal(manifest.contextTokensBeforeCompression, manifest.contextTokensAfterCompression);
   assert.match(manifest.contextHash, /^sha256:[a-f0-9]{64}$/);
   assert.equal(JSON.stringify(manifest).includes("apiKey"), false);

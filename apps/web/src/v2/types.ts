@@ -287,6 +287,7 @@ export interface AgentStep {
   objective: string;
   inputRefs: string[];
   allowedTools: string[];
+  allowedSkills: string[];
   allowedSources: string[];
   informationCutoff: string;
   budget: Record<string, number>;
@@ -413,6 +414,8 @@ export interface AgentContextManifest {
   capabilityRequestIds: string[];
   capabilityAuthorizationIds: string[];
   capabilityLoadIds: string[];
+  skillAuthorizationIds: string[];
+  skillLoadIds: string[];
   loadedCapabilityIds: string[];
   toolSchemaVersions: string[];
   compressionProfileVersions: string[];
@@ -613,6 +616,100 @@ export interface AgentCapabilityLifecycleEvent {
   createdAt: string;
 }
 
+export interface AgentCapabilitySkillRequest {
+  id: string;
+  sequence: number;
+  runId: string;
+  stepId: string;
+  agentId: string;
+  roleId: string;
+  capability: string;
+  operation: string;
+  target: string;
+  requiredInputs: string[];
+  expectedOutput: string;
+  requiredScopes: string[];
+  sideEffectLevel: string;
+  privacyScope: string;
+  latencyClass: string;
+  reason: string;
+  maxCandidates: number;
+  instructionTokenBudget: number;
+  status: "policy-eligible" | "rejected";
+  selectedSkillIds: string[];
+  estimatedContextTokens: number;
+  reasonCodes: string[];
+  requestHash: string;
+  requestFingerprint: string;
+  discoveryRound: number;
+  createdAt: string;
+}
+
+export interface AgentCapabilitySkillDecision {
+  id: string;
+  sequence: number;
+  requestId: string;
+  runId: string;
+  serverId: string;
+  skillId: string;
+  decision: "policy-eligible" | "rejected";
+  rank: number | null;
+  score: number;
+  reasonCodes: string[];
+  candidate: Record<string, unknown>;
+  instructionsLoaded: boolean;
+  createdAt: string;
+}
+
+export interface AgentCapabilitySkillAuthorization {
+  id: string;
+  sequence: number;
+  requestId: string;
+  decisionId: string;
+  runId: string;
+  stepId: string;
+  skillId: string;
+  status: "authorized" | "rejected";
+  requestRunStateVersion: number;
+  rolePolicyVersion: number;
+  taskEnvelopeHash: string;
+  reasonCodes: string[];
+  createdAt: string;
+}
+
+export interface AgentCapabilitySkillLoad {
+  id: string;
+  sequence: number;
+  authorizationId: string;
+  requestId: string;
+  runId: string;
+  stepId: string;
+  skillId: string;
+  loadLevel: 2;
+  status: "loaded" | "rejected";
+  registrySkillVersion: string;
+  instructionHash: string | null;
+  instructionTokenCount: number;
+  instructionTokenBudget: number;
+  reasonCodes: string[];
+  createdAt: string;
+}
+
+export interface AgentCapabilitySkillLifecycleEvent {
+  id: string;
+  sequence: number;
+  requestId: string;
+  authorizationId: string | null;
+  loadId: string | null;
+  runId: string;
+  stepId: string;
+  skillId: string;
+  eventType: "candidate-evaluated" | "request-resolved" | "authorized" | "authorization-rejected" | "instructions-loaded" | "instructions-load-rejected" | "released";
+  actorType: "harness" | "agent";
+  payload: Record<string, unknown>;
+  createdAt: string;
+}
+
 export interface RetrievalEvaluationCase {
   caseId: string;
   version: number;
@@ -700,6 +797,11 @@ export interface AgentRunDetail {
   capabilityAuthorizations: AgentCapabilityAuthorization[];
   capabilityLoads: AgentCapabilityLoad[];
   capabilityLifecycleEvents: AgentCapabilityLifecycleEvent[];
+  skillRequests: AgentCapabilitySkillRequest[];
+  skillDecisions: AgentCapabilitySkillDecision[];
+  skillAuthorizations: AgentCapabilitySkillAuthorization[];
+  skillLoads: AgentCapabilitySkillLoad[];
+  skillLifecycleEvents: AgentCapabilitySkillLifecycleEvent[];
 }
 
 export interface AgentRunPayload {

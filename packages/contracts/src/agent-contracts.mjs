@@ -172,6 +172,7 @@ export function validateTaskEnvelope(input = {}) {
     objective: text(input.objective, "objective", { max: 8000 }),
     inputRefs: stringList(input.inputRefs ?? [], "inputRefs"),
     allowedTools: stringList(input.allowedTools ?? [], "allowedTools"),
+    allowedSkills: stringList(input.allowedSkills ?? [], "allowedSkills"),
     allowedSources: stringList(input.allowedSources ?? [], "allowedSources"),
     informationCutoff: new Date(input.informationCutoff).toISOString(),
     budget: {

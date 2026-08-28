@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { authorizeCapabilitySelection, capabilityRequestFingerprint, getRolePermissionPolicy, routeCapabilityRequest } from "../src/index.mjs";
+import { authorizeCapabilitySelection, authorizeSkillSelection, capabilityRequestFingerprint, getRolePermissionPolicy, routeCapabilityRequest, routeSkillRequest } from "../src/index.mjs";
 
 const candidates = [
   {
@@ -60,6 +60,41 @@ const request = {
   maxCandidates: 2,
   schemaTokenBudget: 500
 };
+
+const skillRequest = {
+  ...request,
+  capability: "source grounded literature retrieval workflow",
+  operation: "search",
+  expectedOutput: "bounded Source Spans with citation provenance",
+  sideEffectLevel: "draft-only",
+  requiredScopes: ["literature:read", "source-span:read"],
+  maxCandidates: 1,
+  instructionTokenBudget: 600,
+  selectedSkillIds: ["literature-retrieval-skill-v1"]
+};
+
+const skills = [{
+  skillId: "literature-retrieval-skill-v1",
+  serverId: "internal",
+  name: "Literature retrieval",
+  capabilitySummary: "Find exact source spans in approved chemistry literature.",
+  instructions: "Search only approved literature and preserve page citations.",
+  requiredTools: ["search-literature-v1", "get-source-span-v1"],
+  requiredScopes: ["literature:read", "source-span:read"],
+  privacyClasses: ["project"],
+  compatibility: { agentRoles: ["retrieval-worker"], researchModes: ["reaction-optimization"] },
+  sideEffectLevel: "draft-only",
+  trustTier: "internal",
+  version: "1",
+  status: "active",
+  instructionHash: "sha256:skill",
+  instructionTokenCount: 40,
+  permissionDomain: "research-runtime",
+  serverTrustTier: "internal",
+  serverHealth: "healthy",
+  serverStatus: "active",
+  latencyClass: "low"
+}];
 
 test("Capability Router returns bounded Level 1 candidates after hard policy filters", () => {
   const result = routeCapabilityRequest({
@@ -142,4 +177,37 @@ test("Capability Request fingerprint ignores idempotency keys for loop control",
     capabilityRequestFingerprint({ ...request, idempotencyKey: "one" }),
     capabilityRequestFingerprint({ ...request, idempotencyKey: "two" })
   );
+});
+
+test("Trusted Skill routing exposes summaries without instruction bodies", () => {
+  const routed = routeSkillRequest({
+    request: skillRequest,
+    candidates: skills,
+    rolePolicy: getRolePermissionPolicy("retrieval-worker"),
+    researchMode: "reaction-optimization"
+  });
+  assert.equal(routed.status, "policy-eligible");
+  assert.deepEqual(routed.selected.map((skill) => skill.skillId), ["literature-retrieval-skill-v1"]);
+  assert.equal(routed.selected[0].instructionsLoaded, false);
+  assert.equal("instructions" in routed.selected[0], false);
+});
+
+test("Trusted Skill authorization loads only bounded Level 2 instructions", () => {
+  const evaluated = authorizeSkillSelection({
+    request: skillRequest,
+    decisions: [{ skillId: "literature-retrieval-skill-v1", decision: "policy-eligible", rank: 1 }],
+    candidates: skills,
+    rolePolicy: getRolePermissionPolicy("retrieval-worker"),
+    step: {
+      workerRole: "retrieval-worker",
+      allowedTools: ["search-literature-v1", "get-source-span-v1"],
+      allowedSkills: ["literature-retrieval-skill-v1"],
+      sideEffectLevel: "draft-only"
+    },
+    requestedSkillIds: ["literature-retrieval-skill-v1"]
+  });
+  assert.equal(evaluated[0].authorized, true);
+  assert.equal(evaluated[0].loaded, true);
+  assert.equal(evaluated[0].loadedDefinition.instructions, skills[0].instructions);
+  assert.equal(evaluated[0].instructionHash, "sha256:skill");
 });

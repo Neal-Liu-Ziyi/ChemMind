@@ -62,6 +62,7 @@ function mapStep(row) {
     objective: row.objective,
     inputRefs: row.input_refs,
     allowedTools: row.allowed_tools,
+    allowedSkills: row.allowed_skills || [],
     allowedSources: row.allowed_sources,
     informationCutoff: iso(row.information_cutoff),
     budget: row.budget,
@@ -182,6 +183,8 @@ function mapContextManifest(row) {
     capabilityRequestIds: row.capability_request_ids,
     capabilityAuthorizationIds: row.capability_authorization_ids,
     capabilityLoadIds: row.capability_load_ids,
+    skillAuthorizationIds: row.skill_authorization_ids || [],
+    skillLoadIds: row.skill_load_ids || [],
     loadedCapabilityIds: row.loaded_capability_ids,
     toolSchemaVersions: row.tool_schema_versions,
     skillVersions: row.skill_versions,
@@ -395,6 +398,112 @@ function mapCapabilityLifecycleEvent(row) {
     runId: row.run_id,
     stepId: row.step_id,
     toolId: row.tool_id,
+    eventType: row.event_type,
+    actorType: row.actor_type,
+    payload: row.payload,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapSkillRequest(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    runId: row.run_id,
+    stepId: row.step_id,
+    agentId: row.agent_id,
+    roleId: row.role_id,
+    runStateVersion: Number(row.run_state_version),
+    serverDomain: row.server_domain,
+    capability: row.capability,
+    operation: row.operation,
+    target: row.target,
+    requiredInputs: row.required_inputs,
+    expectedOutput: row.expected_output,
+    requiredScopes: row.required_scopes,
+    sideEffectLevel: row.side_effect_level,
+    privacyScope: row.privacy_scope,
+    latencyClass: row.latency_class,
+    reason: row.reason,
+    maxCandidates: Number(row.max_candidates),
+    instructionTokenBudget: Number(row.instruction_token_budget),
+    status: row.status,
+    selectedSkillIds: row.selected_skill_ids,
+    estimatedContextTokens: Number(row.estimated_context_tokens),
+    reasonCodes: row.reason_codes,
+    requestHash: row.request_hash,
+    requestFingerprint: row.request_fingerprint,
+    discoveryRound: Number(row.discovery_round),
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapSkillDecision(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    requestId: row.request_id,
+    runId: row.run_id,
+    serverId: row.server_id,
+    skillId: row.skill_id,
+    decision: row.decision,
+    rank: row.rank == null ? null : Number(row.rank),
+    score: Number(row.score),
+    reasonCodes: row.reason_codes,
+    candidate: row.level_one_summary,
+    instructionsLoaded: row.instructions_loaded,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapSkillAuthorization(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    requestId: row.request_id,
+    decisionId: row.decision_id,
+    runId: row.run_id,
+    stepId: row.step_id,
+    skillId: row.skill_id,
+    status: row.status,
+    requestRunStateVersion: Number(row.request_run_state_version),
+    rolePolicyVersion: Number(row.role_policy_version),
+    taskEnvelopeHash: row.task_envelope_hash,
+    reasonCodes: row.reason_codes,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapSkillLoad(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    authorizationId: row.authorization_id,
+    requestId: row.request_id,
+    runId: row.run_id,
+    stepId: row.step_id,
+    skillId: row.skill_id,
+    loadLevel: Number(row.load_level),
+    status: row.status,
+    registrySkillVersion: row.registry_skill_version,
+    instructionHash: row.instruction_hash,
+    instructionTokenCount: Number(row.instruction_token_count),
+    instructionTokenBudget: Number(row.instruction_token_budget),
+    reasonCodes: row.reason_codes,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapSkillLifecycleEvent(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    requestId: row.request_id,
+    authorizationId: row.authorization_id,
+    loadId: row.load_id,
+    runId: row.run_id,
+    stepId: row.step_id,
+    skillId: row.skill_id,
     eventType: row.event_type,
     actorType: row.actor_type,
     payload: row.payload,
@@ -713,7 +822,7 @@ export async function listAgentRuns(projectId) {
 }
 
 export async function getAgentRun(runId) {
-  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult] = await Promise.all([
+  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult] = await Promise.all([
     query(
       `SELECT run.*, project.name AS project_name, program.name AS program_name,
         version.title AS research_brief_title, version.research_mode,
@@ -768,7 +877,12 @@ export async function getAgentRun(runId) {
     query("SELECT * FROM agent_capability_discovery_events WHERE run_id = $1 ORDER BY sequence", [runId]),
     query("SELECT * FROM agent_capability_authorizations WHERE run_id = $1 ORDER BY sequence", [runId]),
     query("SELECT * FROM agent_capability_schema_loads WHERE run_id = $1 ORDER BY sequence", [runId]),
-    query("SELECT * FROM agent_capability_lifecycle_events WHERE run_id = $1 ORDER BY sequence", [runId])
+    query("SELECT * FROM agent_capability_lifecycle_events WHERE run_id = $1 ORDER BY sequence", [runId]),
+    query("SELECT * FROM agent_capability_skill_requests WHERE run_id = $1 ORDER BY sequence", [runId]),
+    query("SELECT * FROM agent_capability_skill_decisions WHERE run_id = $1 ORDER BY sequence", [runId]),
+    query("SELECT * FROM agent_capability_skill_authorizations WHERE run_id = $1 ORDER BY sequence", [runId]),
+    query("SELECT * FROM agent_capability_skill_loads WHERE run_id = $1 ORDER BY sequence", [runId]),
+    query("SELECT * FROM agent_capability_skill_lifecycle_events WHERE run_id = $1 ORDER BY sequence", [runId])
   ]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   return {
@@ -811,7 +925,12 @@ export async function getAgentRun(runId) {
     capabilityDiscoveryEvents: capabilityEventResult.rows.map(mapCapabilityDiscoveryEvent),
     capabilityAuthorizations: capabilityAuthorizationResult.rows.map(mapCapabilityAuthorization),
     capabilityLoads: capabilityLoadResult.rows.map(mapCapabilityLoad),
-    capabilityLifecycleEvents: capabilityLifecycleResult.rows.map(mapCapabilityLifecycleEvent)
+    capabilityLifecycleEvents: capabilityLifecycleResult.rows.map(mapCapabilityLifecycleEvent),
+    skillRequests: skillRequestResult.rows.map(mapSkillRequest),
+    skillDecisions: skillDecisionResult.rows.map(mapSkillDecision),
+    skillAuthorizations: skillAuthorizationResult.rows.map(mapSkillAuthorization),
+    skillLoads: skillLoadResult.rows.map(mapSkillLoad),
+    skillLifecycleEvents: skillLifecycleResult.rows.map(mapSkillLifecycleEvent)
   };
 }
 
@@ -879,13 +998,13 @@ export class PostgresAgentSessionStore {
       await client.query(
         `INSERT INTO agent_steps (
           id, run_id, parent_step_id, worker_role, objective, input_refs,
-          allowed_tools, allowed_sources, information_cutoff, budget,
+          allowed_tools, allowed_skills, allowed_sources, information_cutoff, budget,
           output_schema, side_effect_level, status, proposed_state,
           verified_state, created_at, started_at, completed_at
         ) VALUES (
-          $1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb,
-          $9, $10::jsonb, $11, $12, 'completed', $13::jsonb,
-          $14::jsonb, NOW(), NOW(), NOW()
+          $1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb,
+          $10, $11::jsonb, $12, $13, 'completed', $14::jsonb,
+          $15::jsonb, NOW(), NOW(), NOW()
         )`,
         [
           proposal.stepId,
@@ -895,6 +1014,7 @@ export class PostgresAgentSessionStore {
           proposal.taskEnvelope.objective,
           JSON.stringify(proposal.taskEnvelope.inputRefs),
           JSON.stringify(proposal.taskEnvelope.allowedTools),
+          JSON.stringify(proposal.taskEnvelope.allowedSkills || []),
           JSON.stringify(proposal.taskEnvelope.allowedSources),
           proposal.taskEnvelope.informationCutoff,
           JSON.stringify(proposal.taskEnvelope.budget),
@@ -1158,12 +1278,12 @@ export class PostgresAgentSessionStore {
       await client.query(
         `INSERT INTO agent_steps (
           id, run_id, parent_step_id, worker_role, objective, input_refs,
-          allowed_tools, allowed_sources, information_cutoff, budget,
+          allowed_tools, allowed_skills, allowed_sources, information_cutoff, budget,
           output_schema, side_effect_level, status, proposed_state,
           verified_state, created_at, started_at
-        ) VALUES ($1, $2, NULL, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb,
-          $8, $9::jsonb, $10, $11, 'waiting-for-tool', $12::jsonb,
-          $13::jsonb, NOW(), NOW())`,
+        ) VALUES ($1, $2, NULL, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb,
+          $9, $10::jsonb, $11, $12, 'waiting-for-tool', $13::jsonb,
+          $14::jsonb, NOW(), NOW())`,
         [
           task.stepId,
           runId,
@@ -1171,6 +1291,7 @@ export class PostgresAgentSessionStore {
           task.objective,
           JSON.stringify(task.inputRefs),
           JSON.stringify(task.allowedTools),
+          JSON.stringify(task.allowedSkills || []),
           JSON.stringify(task.allowedSources),
           task.informationCutoff,
           JSON.stringify(task.budget),

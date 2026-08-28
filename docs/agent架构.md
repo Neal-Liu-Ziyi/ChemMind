@@ -363,7 +363,7 @@ Agent 不直接猜具体 MCP Tool 名称，而是描述能力：
 
 模糊请求必须被 Supervisor 拆解或澄清。Router 不因 `I need a chemistry tool` 等泛化描述加载大批候选 Schema。
 
-**当前实现切片：** Retrieval Worker 的固定文献执行路径在创建 active Step 后、建立 Sandbox/Token 前提交 `Capability Request v1`。Request 固定 Run state version、Step/Agent/Role、server domain、capability/operation/target、required inputs/output/scopes、side effect、Project privacy、latency、reason、candidate/token budget、semantic fingerprint 和 idempotency hash。Router 对 Registry 最多 200 个候选执行 Project/Role/scope/side-effect/privacy/server-domain/status/health/trust/research-mode/role/latency 硬过滤，再做确定性词项匹配和 top-3/Context-token 截断；同一 semantic fingerprint 最多允许三轮，后续请求得到 `CAPABILITY_DISCOVERY_LOOP_DETECTED`，不再加载新候选。所有候选均写 append-only Decision 和 Event；API/UI 只看到 Level 1 name/summary/trust/side-effect/scope/version、score/rank/reason，不包含 input/output Schema、credential ref 或 Token。当前 `policy-eligible` 仍不是 `authorized` 或 `loaded`，实际固定 Tool 继续由既有 Task Envelope、Role Policy、Capability Token 和 Tool Proxy 独立控制。
+**当前实现切片：** Retrieval Worker 的固定文献执行路径在创建 active Step 后、建立 Sandbox/Token 前提交 typed Tool Request 和 Skill Request。Request 固定 Run state version、Step/Agent/Role、server domain、capability/operation/target、required inputs/output/scopes、side effect、Project privacy、latency、reason、candidate/token budget、semantic fingerprint 和 idempotency hash。Router 对 Registry 候选执行 Project/Role/scope/side-effect/privacy/server-domain/status/health/trust/research-mode/role/latency 硬过滤，再做确定性词项匹配和 top-k/Context-token 截断；同一 semantic fingerprint 最多允许三轮，后续请求得到 loop-detected 结果，不再加载新候选。所有候选均写 append-only Decision 和 Event；API/UI 只看到 Level 1 name/summary/trust/side-effect/scope/version、score/rank/reason，不包含 Tool input/output Schema、Skill 正文、credential ref 或 Token。`policy-eligible` 仍不是 `authorized` 或 `loaded`，实际 Tool 继续由既有 Task Envelope、Role Policy、Capability Token 和 Tool Proxy 独立控制。
 
 ### 5.5 Tool Capability Registry
 
@@ -382,8 +382,10 @@ capability_tools
   trust_tier, version, status
 
 capability_skills
-  id, name, role_scope, capability_summary, instructions_ref,
-  required_tools, evaluation_version, trust_tier,
+  id, server_id, name, capability_summary, instructions,
+  required_tools, required_scopes, privacy_classes, compatibility,
+  latency_class, side_effect_level, evaluation_version,
+  instruction_hash, instruction_token_count, trust_tier,
   version, status
 
 capability_embeddings
@@ -416,7 +418,7 @@ Level 2: selected Tool input/output Schema or selected Skill instructions
 Level 3: invocation-time credential reference and policy decision
 ```
 
-只有确定 Tool/Skill 后才加载完整 Schema/Instructions。Step 结束、Capability 被释放、授权变化或 Tool 失效时，Context Compiler 移除详细定义，但 Context Manifest 和 Durable Session 保留版本引用。
+只有确定 Tool/Skill 后才加载完整 Schema/Instructions。Tool Schema 和 Skill 指令分别受独立 token budget 约束；Skill 指令只能作为受 taint 标记的 procedural Context，不能改变 Policy、Task Envelope、Tool allowlist 或科学事实。Step 结束、Capability 被释放、授权变化或 Tool/Skill 失效时，Context Compiler 移除详细定义，但 Context Manifest 和 Durable Session 保留版本、hash、授权和加载引用。
 
 ### 5.8 Discovery、Authorization 和 Invocation Lifecycle
 
@@ -470,7 +472,7 @@ request capability
 
 每次请求、候选、拒绝、加载、调用和释放写入事件日志，并进入 Context Manifest。
 
-当前已实现 `requested → policy-eligible/rejected → authorized/rejected → loaded/rejected → invoked/replayed → released`。Authorization 固定 Request Run state、Role Policy version 和 Task Envelope hash；Load 固定 Registry Tool version、input/output Schema hash、token cost/budget，Schema body 只在 Harness 内存中交给 Context Compiler。Invocation 必须同时验证 active unreleased Load、Request/Authorization/Run/Project/Step/Role/Task binding 和 fresh post-load Capability Token，且 ledger 保存三条 binding ID；同一幂等键并发执行只产生一条完成记录，后续返回该记录的 receipt。Release 不删除历史，只表示详细 Schema 已从 active Context 卸载；Release 后即使带同一 Token 或幂等键也不能调用。Discovery loop 在同一 fingerprint 最多三轮，未命中时只产生带 `fallbackAvailable` 的审计结果，不能静默替换 Tool；如果存在同域的已授权候选，fallback 只允许由 Harness 按优先级评估并追加记录。trusted Skill 的 Discovery/Authorization/Load/Release 仍待下一阶段。
+当前 Tool 已实现 `requested → policy-eligible/rejected → authorized/rejected → schema-loaded/rejected → invoked/replayed → released`；Trusted Skill 已实现 `requested → policy-eligible/rejected → authorized/rejected → instructions-loaded/rejected → released`。两条链都固定 Request Run state、Role Policy version 和 Task Envelope hash，并写入 append-only Decision/Lifecycle 记录。Tool Load 固定 Registry Tool version、input/output Schema hash、token cost/budget；Skill Load 固定 Registry Skill version、instruction hash、evaluation version、token cost/budget。完整 Schema/指令只在 Harness 的 Level 2 Context 中出现，公开 Run 记录只暴露摘要、hash、版本、状态、原因和 lineage，不暴露 credential 或 Token。Tool Invocation 必须同时验证 active unreleased Tool Load、Request/Authorization/Run/Project/Step/Role/Task binding 和 fresh post-load Capability Token，且 ledger 保存三条 binding ID；Skill 本身不产生 Invocation。Release 不删除历史，只表示详细 Schema/指令已从 active Context 卸载；Tool Release 后调用会被拒绝，Skill Release 后不能继续作为当前 Context。Discovery loop 在同一 fingerprint 最多三轮，未命中时只产生带 `fallbackAvailable` 的审计结果，不能静默替换 Tool 或 Skill；fallback 只能由 Harness 在新的 Request、独立策略和 Verifier 结果下评估。
 
 评估指标：
 

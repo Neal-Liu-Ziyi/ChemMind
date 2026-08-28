@@ -450,6 +450,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const recoveryCheckpoints = (recoverySchedulerQuery.data?.checkpoints || []).filter((checkpoint) => checkpoint.runId === detail?.run.id);
   const requeueCheckpoint = recoveryCheckpoints.find((checkpoint) => checkpoint.id === recoveryJobRequeueCheckpointId);
   const releasedCapabilityLoadIds = new Set(detail?.capabilityLifecycleEvents.filter((event) => event.eventType === "released").map((event) => event.loadId).filter(Boolean) || []);
+  const releasedSkillLoadIds = new Set(detail?.skillLifecycleEvents.filter((event) => event.eventType === "released").map((event) => event.loadId).filter(Boolean) || []);
   const activeSandboxCount = runSecurityQuery.data?.sandboxes.filter((sandbox) => sandbox.status === "provisioned").length || 0;
   const activeTokenCount = runSecurityQuery.data?.tokens.filter((token) => token.status === "active").length || 0;
   const failedStep = detail?.steps.find((step) => step.status === "failed");
@@ -561,6 +562,18 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                 <section className="workspace-section">
                   <div className="section-heading compact-heading"><div><div className="section-kicker"><Wrench size={15} /> Active capability routing</div><h2>Capability Discovery</h2></div><span className="count-label">{detail.capabilityRequests.length}</span></div>
                   <div className="compact-ledger">{detail.capabilityRequests.slice().reverse().map((request) => <div key={request.id}><span>{statusLabel(request.status)}</span><strong>{request.capability} · {request.selectedCandidateIds.length} selected</strong><small>{request.reasonCodes.join(", ")} · {request.estimatedContextTokens}/{request.schemaTokenBudget} Level 1 tokens</small></div>)}{detail.capabilityDecisions.slice().reverse().slice(0, 12).map((decision) => <div key={decision.id}><span>{decision.rank ? `Candidate ${decision.rank}` : "Rejected"}</span><strong>{decision.candidate.name} · {decision.score.toFixed(1)}</strong><small>{decision.reasonCodes.join(", ")} · Level 1</small></div>)}{detail.capabilityAuthorizations.slice().reverse().slice(0, 8).map((authorization) => <div key={authorization.id}><span>{statusLabel(authorization.status)}</span><strong>{authorization.toolId} · Role Policy v{authorization.rolePolicyVersion}</strong><small>{authorization.reasonCodes.join(", ")} · Task {authorization.taskEnvelopeHash.slice(0, 18)}…</small></div>)}{detail.capabilityLoads.slice().reverse().slice(0, 8).map((load) => <div key={load.id}><span>{releasedCapabilityLoadIds.has(load.id) ? "Released" : statusLabel(load.status)}</span><strong>{load.toolId}@{load.registryToolVersion} · Level {load.loadLevel}</strong><small>{load.schemaTokenCount}/{load.schemaTokenBudget} Schema tokens · {load.reasonCodes.join(", ")}</small></div>)}{!detail.capabilityRequests.length && <div className="ledger-empty">No Capability Request recorded for this Run.</div>}</div>
+                </section>
+              )}
+
+              {view === "team" && capabilityStep && (detail.skillRequests.length > 0 || detail.skillLoads.length > 0) && (
+                <section className="workspace-section">
+                  <div className="section-heading compact-heading"><div><div className="section-kicker"><Bot size={15} /> Trusted instructions</div><h2>Skill Lifecycle</h2></div><span className="count-label">{detail.skillRequests.length}</span></div>
+                  <div className="compact-ledger">
+                    {detail.skillRequests.slice().reverse().map((request) => <div key={request.id}><span>{statusLabel(request.status)}</span><strong>{request.capability} · {request.selectedSkillIds.length} selected</strong><small>{request.reasonCodes.join(", ")} · round {request.discoveryRound} · {request.estimatedContextTokens}/{request.instructionTokenBudget} Level 1 tokens</small></div>)}
+                    {detail.skillDecisions.slice().reverse().slice(0, 8).map((decision) => <div key={decision.id}><span>{decision.rank ? `Candidate ${decision.rank}` : "Rejected"}</span><strong>{decision.skillId} · {decision.score.toFixed(1)}</strong><small>{decision.reasonCodes.join(", ")} · instruction body withheld at Level 1</small></div>)}
+                    {detail.skillAuthorizations.slice().reverse().slice(0, 8).map((authorization) => <div key={authorization.id}><span>{statusLabel(authorization.status)}</span><strong>{authorization.skillId} · Role Policy v{authorization.rolePolicyVersion}</strong><small>{authorization.reasonCodes.join(", ")} · Task {authorization.taskEnvelopeHash.slice(0, 18)}…</small></div>)}
+                    {detail.skillLoads.slice().reverse().slice(0, 8).map((load) => <div key={load.id}><span>{releasedSkillLoadIds.has(load.id) ? "Released" : statusLabel(load.status)}</span><strong>{load.skillId}@{load.registrySkillVersion} · Level {load.loadLevel}</strong><small>{load.instructionTokenCount}/{load.instructionTokenBudget} instruction tokens · {load.reasonCodes.join(", ")}</small></div>)}
+                  </div>
                 </section>
               )}
 

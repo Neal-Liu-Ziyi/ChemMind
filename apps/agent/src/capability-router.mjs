@@ -203,3 +203,141 @@ export function authorizeCapabilitySelection({ request, decisions, candidates, r
     };
   });
 }
+
+function skillCandidateSummary(candidate, score, rank, reasonCodes) {
+  return {
+    skillId: candidate.skillId,
+    serverId: candidate.serverId,
+    name: candidate.name,
+    capabilitySummary: candidate.capabilitySummary,
+    requiredTools: candidate.requiredTools || [],
+    requiredScopes: candidate.requiredScopes || [],
+    sideEffectLevel: candidate.sideEffectLevel,
+    trustTier: candidate.trustTier,
+    version: candidate.version,
+    instructionTokenCount: Number(candidate.instructionTokenCount || 0),
+    score,
+    rank,
+    reasonCodes,
+    instructionsLoaded: false
+  };
+}
+
+function skillHardFilterReasons(request, candidate, rolePolicy, researchMode) {
+  const reasons = [];
+  const allowedScopes = new Set([...(rolePolicy.readScopes || []), ...(rolePolicy.writeScopes || [])]);
+  if (!(rolePolicy.writeScopes || []).includes("capability:request")) reasons.push("ROLE_CANNOT_REQUEST_CAPABILITY");
+  if (!(rolePolicy.allowedSkills || []).includes(candidate.skillId)) reasons.push("SKILL_NOT_ALLOWED_FOR_ROLE");
+  if (!(rolePolicy.sideEffectLevels || []).includes(request.sideEffectLevel)) reasons.push("SIDE_EFFECT_NOT_ALLOWED_FOR_ROLE");
+  if ((request.requiredScopes || []).some((scope) => !allowedScopes.has(scope))) reasons.push("REQUEST_SCOPE_NOT_ALLOWED_FOR_ROLE");
+  if (candidate.serverStatus !== "active") reasons.push("SERVER_NOT_ACTIVE");
+  if (candidate.serverHealth !== "healthy") reasons.push("SERVER_NOT_HEALTHY");
+  if (!TRUSTED_TIERS.has(candidate.serverTrustTier) || !TRUSTED_TIERS.has(candidate.trustTier)) reasons.push("TRUST_TIER_NOT_ELIGIBLE");
+  if (candidate.permissionDomain !== request.serverDomain) reasons.push("SERVER_DOMAIN_MISMATCH");
+  if (candidate.status !== "active") reasons.push("SKILL_NOT_ACTIVE");
+  if (candidate.sideEffectLevel !== request.sideEffectLevel) reasons.push("SIDE_EFFECT_MISMATCH");
+  if (!(candidate.privacyClasses || []).includes(request.privacyScope)) reasons.push("PRIVACY_SCOPE_MISMATCH");
+  if ((candidate.requiredScopes || []).some((scope) => !(request.requiredScopes || []).includes(scope))) reasons.push("SKILL_REQUIRES_UNREQUESTED_SCOPE");
+  if ((candidate.requiredScopes || []).some((scope) => !allowedScopes.has(scope))) reasons.push("SKILL_SCOPE_NOT_ALLOWED_FOR_ROLE");
+  if (!(candidate.compatibility?.agentRoles || []).includes(request.roleId)) reasons.push("AGENT_ROLE_INCOMPATIBLE");
+  if (!(candidate.compatibility?.researchModes || []).includes(researchMode)) reasons.push("RESEARCH_MODE_INCOMPATIBLE");
+  if (request.latencyClass === "interactive" && !["low", "interactive"].includes(candidate.latencyClass)) reasons.push("LATENCY_CLASS_INCOMPATIBLE");
+  return reasons;
+}
+
+export function routeSkillRequest({ request, candidates, rolePolicy, researchMode }) {
+  const requestTerms = distinctiveRequestTerms(request);
+  const vague = requestTerms.length < 2;
+  const evaluated = candidates.map((candidate) => {
+    const reasonCodes = vague
+      ? ["CAPABILITY_REQUEST_TOO_VAGUE"]
+      : skillHardFilterReasons(request, candidate, rolePolicy, researchMode);
+    const score = reasonCodes.length ? 0 : relevanceScore(requestTerms, {
+      ...candidate,
+      requiredScopes: [...(candidate.requiredScopes || []), ...(candidate.requiredTools || [])]
+    });
+    if (!reasonCodes.length && score <= 1) reasonCodes.push("CAPABILITY_RELEVANCE_INSUFFICIENT");
+    return { candidate, eligible: reasonCodes.length === 0, score: reasonCodes.length ? 0 : score, reasonCodes };
+  });
+  const ranked = evaluated
+    .filter((entry) => entry.eligible)
+    .sort((left, right) => right.score - left.score || left.candidate.skillId.localeCompare(right.candidate.skillId));
+  const tokenBudget = Number(request.instructionTokenBudget || request.schemaTokenBudget || 0);
+  const selected = [];
+  let estimatedTokens = 0;
+  for (const entry of ranked) {
+    if (selected.length >= Number(request.maxCandidates || 1)) break;
+    const summary = skillCandidateSummary(entry.candidate, entry.score, selected.length + 1, ["POLICY_ELIGIBLE"]);
+    const summaryTokens = Math.ceil(JSON.stringify(summary).length / 4);
+    if (estimatedTokens + summaryTokens > tokenBudget) continue;
+    estimatedTokens += summaryTokens;
+    selected.push(summary);
+  }
+  const selectedIds = new Set(selected.map((skill) => skill.skillId));
+  const decisions = evaluated.map((entry) => {
+    const selectedCandidate = selected.find((skill) => skill.skillId === entry.candidate.skillId);
+    const reasonCodes = entry.eligible && !selectedIds.has(entry.candidate.skillId)
+      ? ["CANDIDATE_LIMIT_OR_TOKEN_BUDGET"]
+      : entry.reasonCodes;
+    return skillCandidateSummary(entry.candidate, entry.score, selectedCandidate?.rank || null, selectedCandidate ? ["POLICY_ELIGIBLE"] : reasonCodes);
+  });
+  return {
+    status: selected.length ? "policy-eligible" : "rejected",
+    selected,
+    decisions,
+    estimatedContextTokens: estimatedTokens,
+    reasonCodes: selected.length
+      ? ["POLICY_ELIGIBLE_SKILLS_FOUND"]
+      : vague
+        ? ["CAPABILITY_REQUEST_TOO_VAGUE"]
+        : ["NO_POLICY_ELIGIBLE_SKILL"]
+  };
+}
+
+export function authorizeSkillSelection({ request, decisions, candidates, rolePolicy, step, requestedSkillIds }) {
+  const decisionBySkill = new Map(decisions.map((decision) => [decision.skillId, decision]));
+  const candidateBySkill = new Map(candidates.map((candidate) => [candidate.skillId, candidate]));
+  const allowedScopes = new Set([...(rolePolicy.readScopes || []), ...(rolePolicy.writeScopes || [])]);
+  const orderedIds = [...new Set(requestedSkillIds)].sort((left, right) => {
+    const leftRank = decisionBySkill.get(left)?.rank ?? Number.MAX_SAFE_INTEGER;
+    const rightRank = decisionBySkill.get(right)?.rank ?? Number.MAX_SAFE_INTEGER;
+    return leftRank - rightRank || left.localeCompare(right);
+  });
+  let loadedTokens = 0;
+  return orderedIds.map((skillId) => {
+    const decision = decisionBySkill.get(skillId);
+    const candidate = candidateBySkill.get(skillId);
+    const authorizationReasons = [];
+    if (!candidate) authorizationReasons.push("SKILL_NOT_IN_REGISTRY");
+    if (!decision || decision.decision !== "policy-eligible" || decision.rank == null) authorizationReasons.push("DISCOVERY_DECISION_NOT_ELIGIBLE");
+    if (!(request.selectedSkillIds || []).includes(skillId)) authorizationReasons.push("SKILL_NOT_SELECTED_BY_REQUEST");
+    if (!(step.allowedSkills || []).includes(skillId)) authorizationReasons.push("SKILL_NOT_ALLOWED_BY_TASK_ENVELOPE");
+    if (step.workerRole !== request.roleId) authorizationReasons.push("STEP_ROLE_BINDING_MISMATCH");
+    if (!(rolePolicy.allowedSkills || []).includes(skillId)) authorizationReasons.push("SKILL_NOT_ALLOWED_FOR_ROLE");
+    if (candidate && (candidate.requiredScopes || []).some((scope) => !(request.requiredScopes || []).includes(scope))) authorizationReasons.push("SKILL_REQUIRES_UNREQUESTED_SCOPE");
+    if (candidate && (candidate.requiredScopes || []).some((scope) => !allowedScopes.has(scope))) authorizationReasons.push("SKILL_SCOPE_NOT_ALLOWED_FOR_ROLE");
+    if (candidate && candidate.sideEffectLevel !== request.sideEffectLevel) authorizationReasons.push("SIDE_EFFECT_MISMATCH");
+    if (candidate && SIDE_EFFECT_ORDER[candidate.sideEffectLevel] > SIDE_EFFECT_ORDER[step.sideEffectLevel]) authorizationReasons.push("SKILL_EXCEEDS_STEP_SIDE_EFFECT");
+    if (candidate && (candidate.status !== "active" || candidate.serverStatus !== "active")) authorizationReasons.push("SKILL_NOT_ACTIVE");
+    if (candidate && candidate.serverHealth !== "healthy") authorizationReasons.push("SERVER_NOT_HEALTHY");
+    if (candidate && (!TRUSTED_TIERS.has(candidate.trustTier) || !TRUSTED_TIERS.has(candidate.serverTrustTier))) authorizationReasons.push("TRUST_TIER_NOT_ELIGIBLE");
+    if (candidate && (candidate.requiredTools || []).some((toolId) => !(step.allowedTools || []).includes(toolId))) authorizationReasons.push("SKILL_TOOL_OUTSIDE_TASK_ENVELOPE");
+    const authorized = authorizationReasons.length === 0;
+    const instructionTokens = candidate ? Number(candidate.instructionTokenCount || 0) : 0;
+    const loadReasons = authorized && loadedTokens + instructionTokens > Number(request.instructionTokenBudget || request.schemaTokenBudget || 0)
+      ? ["INSTRUCTION_TOKEN_BUDGET_EXCEEDED"]
+      : [];
+    const loaded = authorized && loadReasons.length === 0;
+    if (loaded) loadedTokens += instructionTokens;
+    return {
+      skillId,
+      authorized,
+      authorizationReasonCodes: authorized ? ["TASK_AND_ROLE_POLICY_AUTHORIZED"] : authorizationReasons,
+      loaded,
+      loadReasonCodes: loaded ? ["LEVEL_2_INSTRUCTIONS_LOADED"] : loadReasons.length ? loadReasons : ["AUTHORIZATION_REJECTED"],
+      instructionTokens,
+      instructionHash: candidate?.instructionHash || null,
+      loadedDefinition: loaded ? candidate : null
+    };
+  });
+}

@@ -1,9 +1,11 @@
 import crypto from "node:crypto";
 import {
   authorizeCapabilitySelection,
+  authorizeSkillSelection,
   capabilityRequestFingerprint,
   getRolePermissionPolicy,
-  routeCapabilityRequest
+  routeCapabilityRequest,
+  routeSkillRequest
 } from "@auto-r/agent";
 import { query, withTransaction } from "./database.mjs";
 
@@ -180,6 +182,85 @@ const definitions = Object.freeze({
   [sourceSpanDefinition.toolId]: sourceSpanDefinition
 });
 
+function makeSkill(input) {
+  return Object.freeze({
+    ...input,
+    instructionHash: `sha256:${stableHash(input.instructions)}`,
+    instructionTokenCount: Math.ceil(input.instructions.length / 4)
+  });
+}
+
+const skillDefinitions = Object.freeze({
+  "research-planning-skill-v1": makeSkill({
+    skillId: "research-planning-skill-v1",
+    serverId: INTERNAL_SERVER_ID,
+    name: "Research planning",
+    capabilitySummary: "Structure a researcher-confirmed brief into bounded tasks and review gates.",
+    instructions: "Use only the approved Research Brief. Decompose the objective into observable tasks, keep each task within its Role and Tool envelope, state why each task is needed, and stop before proposing any consequential action. Never invent evidence, credentials, or permissions.",
+    requiredTools: [APPROVED_BRIEF_TOOL_ID],
+    requiredScopes: ["brief:read"],
+    privacyClasses: ["project"],
+    compatibility: { agentRoles: ["research-supervisor"], researchModes: ["reaction-optimization", "reaction-discovery", "mechanism"] },
+    latencyClass: "low",
+    sideEffectLevel: "draft-only",
+    trustTier: "internal",
+    version: "1",
+    status: "active",
+    evaluationVersion: "skill-eval-v1"
+  }),
+  "literature-retrieval-skill-v1": makeSkill({
+    skillId: "literature-retrieval-skill-v1",
+    serverId: INTERNAL_SERVER_ID,
+    name: "Literature retrieval",
+    capabilitySummary: "Find exact source spans in the approved Program literature and preserve citation provenance.",
+    instructions: "Search only the approved Program literature through the loaded read-only Tools. Prefer exact Source Spans, preserve document and page identifiers, and report uncertainty when text is unavailable. Do not use external network access, guess chemical structures, or promote findings into formal records.",
+    requiredTools: ["search-literature-v1", "get-source-span-v1"],
+    requiredScopes: ["literature:read", "source-span:read"],
+    privacyClasses: ["project"],
+    compatibility: { agentRoles: ["retrieval-worker"], researchModes: ["reaction-optimization", "reaction-discovery", "mechanism"] },
+    latencyClass: "low",
+    sideEffectLevel: "draft-only",
+    trustTier: "internal",
+    version: "1",
+    status: "active",
+    evaluationVersion: "skill-eval-v1"
+  }),
+  "chemistry-extraction-skill-v1": makeSkill({
+    skillId: "chemistry-extraction-skill-v1",
+    serverId: INTERNAL_SERVER_ID,
+    name: "Chemistry extraction",
+    capabilitySummary: "Extract source-grounded chemistry fields without guessing missing structures.",
+    instructions: "Extract only fields supported by the Source Span. Preserve raw SMILES and record explicit missing or ambiguous values. Do not infer reactants, products, catalysts, or conditions from unrelated context, and leave formal promotion to the researcher gate.",
+    requiredTools: ["get-source-span-v1"],
+    requiredScopes: ["source-span:read"],
+    privacyClasses: ["project"],
+    compatibility: { agentRoles: ["chemistry-extractor"], researchModes: ["reaction-optimization", "reaction-discovery", "mechanism"] },
+    latencyClass: "low",
+    sideEffectLevel: "draft-only",
+    trustTier: "internal",
+    version: "1",
+    status: "active",
+    evaluationVersion: "skill-eval-v1"
+  }),
+  "citation-review-skill-v1": makeSkill({
+    skillId: "citation-review-skill-v1",
+    serverId: INTERNAL_SERVER_ID,
+    name: "Citation review",
+    capabilitySummary: "Check claims against exact Source Spans before researcher review.",
+    instructions: "For every claim, require an exact Source Span or mark it unsupported. Check page identifiers, quote fidelity, and cutoff compliance. Return review findings only; never rewrite evidence or bypass the verification and approval gates.",
+    requiredTools: ["get-source-span-v1"],
+    requiredScopes: ["source-span:read"],
+    privacyClasses: ["project"],
+    compatibility: { agentRoles: ["verifier-auditor"], researchModes: ["reaction-optimization", "reaction-discovery", "mechanism"] },
+    latencyClass: "low",
+    sideEffectLevel: "draft-only",
+    trustTier: "internal",
+    version: "1",
+    status: "active",
+    evaluationVersion: "skill-eval-v1"
+  })
+});
+
 function stableHash(value) {
   return crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
@@ -311,6 +392,118 @@ function mapCapabilityLifecycleEvent(row) {
   };
 }
 
+function mapSkillRequest(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    runId: row.run_id,
+    stepId: row.step_id,
+    projectId: row.project_id,
+    programId: row.program_id,
+    agentId: row.agent_id,
+    roleId: row.role_id,
+    runStateVersion: Number(row.run_state_version),
+    informationCutoff: iso(row.information_cutoff),
+    serverDomain: row.server_domain,
+    capability: row.capability,
+    operation: row.operation,
+    target: row.target,
+    requiredInputs: row.required_inputs,
+    expectedOutput: row.expected_output,
+    requiredScopes: row.required_scopes,
+    sideEffectLevel: row.side_effect_level,
+    privacyScope: row.privacy_scope,
+    latencyClass: row.latency_class,
+    reason: row.reason,
+    maxCandidates: Number(row.max_candidates),
+    instructionTokenBudget: Number(row.instruction_token_budget),
+    status: row.status,
+    selectedSkillIds: row.selected_skill_ids,
+    estimatedContextTokens: Number(row.estimated_context_tokens),
+    reasonCodes: row.reason_codes,
+    requestHash: row.request_hash,
+    requestFingerprint: row.request_fingerprint,
+    discoveryRound: Number(row.discovery_round),
+    createdBy: row.created_by,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapSkillDecision(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    requestId: row.request_id,
+    runId: row.run_id,
+    serverId: row.server_id,
+    skillId: row.skill_id,
+    decision: row.decision,
+    rank: row.rank == null ? null : Number(row.rank),
+    score: Number(row.score),
+    reasonCodes: row.reason_codes,
+    candidate: row.level_one_summary,
+    instructionsLoaded: row.instructions_loaded,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapSkillAuthorization(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    requestId: row.request_id,
+    decisionId: row.decision_id,
+    runId: row.run_id,
+    stepId: row.step_id,
+    skillId: row.skill_id,
+    status: row.status,
+    requestRunStateVersion: Number(row.request_run_state_version),
+    rolePolicyVersion: Number(row.role_policy_version),
+    taskEnvelopeHash: row.task_envelope_hash,
+    reasonCodes: row.reason_codes,
+    authorizedBy: row.authorized_by,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapSkillLoad(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    authorizationId: row.authorization_id,
+    requestId: row.request_id,
+    runId: row.run_id,
+    stepId: row.step_id,
+    skillId: row.skill_id,
+    loadLevel: Number(row.load_level),
+    status: row.status,
+    registrySkillVersion: row.registry_skill_version,
+    instructionHash: row.instruction_hash,
+    instructionTokenCount: Number(row.instruction_token_count),
+    instructionTokenBudget: Number(row.instruction_token_budget),
+    reasonCodes: row.reason_codes,
+    loadedBy: row.loaded_by,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapSkillLifecycleEvent(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    requestId: row.request_id,
+    authorizationId: row.authorization_id,
+    loadId: row.load_id,
+    runId: row.run_id,
+    stepId: row.step_id,
+    skillId: row.skill_id,
+    eventType: row.event_type,
+    actorType: row.actor_type,
+    payload: row.payload,
+    createdAt: iso(row.created_at)
+  };
+}
+
 export async function initializeAgentToolRepository() {
   await query(
     `INSERT INTO capability_servers (
@@ -354,16 +547,40 @@ export async function initializeAgentToolRepository() {
     ]
     );
   }
+  for (const skill of Object.values(skillDefinitions)) {
+    await query(
+      `INSERT INTO capability_skills (
+        id, server_id, name, capability_summary, instructions, required_tools,
+        required_scopes, privacy_classes, compatibility, latency_class, side_effect_level,
+        trust_tier, version, status, evaluation_version, instruction_hash,
+        instruction_token_count
+      ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb,
+        $10, $11, $12, $13, $14, $15, $16, $17)
+      ON CONFLICT (id) DO NOTHING`,
+      [
+        skill.skillId, skill.serverId, skill.name, skill.capabilitySummary, skill.instructions,
+        JSON.stringify(skill.requiredTools), JSON.stringify(skill.requiredScopes),
+        JSON.stringify(skill.privacyClasses), JSON.stringify(skill.compatibility), skill.latencyClass,
+        skill.sideEffectLevel, skill.trustTier, skill.version, skill.status,
+        skill.evaluationVersion, skill.instructionHash, skill.instructionTokenCount
+      ]
+    );
+  }
 }
 
 export async function getCapabilityDiscoveryForRun(runId) {
-  const [requests, decisions, events, authorizations, loads, lifecycleEvents] = await Promise.all([
+  const [requests, decisions, events, authorizations, loads, lifecycleEvents, skillRequests, skillDecisions, skillAuthorizations, skillLoads, skillLifecycleEvents] = await Promise.all([
     query("SELECT * FROM agent_capability_requests WHERE run_id = $1 ORDER BY sequence", [runId]),
     query("SELECT * FROM agent_capability_decisions WHERE run_id = $1 ORDER BY sequence", [runId]),
     query("SELECT * FROM agent_capability_discovery_events WHERE run_id = $1 ORDER BY sequence", [runId]),
     query("SELECT * FROM agent_capability_authorizations WHERE run_id = $1 ORDER BY sequence", [runId]),
     query("SELECT * FROM agent_capability_schema_loads WHERE run_id = $1 ORDER BY sequence", [runId]),
-    query("SELECT * FROM agent_capability_lifecycle_events WHERE run_id = $1 ORDER BY sequence", [runId])
+    query("SELECT * FROM agent_capability_lifecycle_events WHERE run_id = $1 ORDER BY sequence", [runId]),
+    query("SELECT * FROM agent_capability_skill_requests WHERE run_id = $1 ORDER BY sequence", [runId]),
+    query("SELECT * FROM agent_capability_skill_decisions WHERE run_id = $1 ORDER BY sequence", [runId]),
+    query("SELECT * FROM agent_capability_skill_authorizations WHERE run_id = $1 ORDER BY sequence", [runId]),
+    query("SELECT * FROM agent_capability_skill_loads WHERE run_id = $1 ORDER BY sequence", [runId]),
+    query("SELECT * FROM agent_capability_skill_lifecycle_events WHERE run_id = $1 ORDER BY sequence", [runId])
   ]);
   return {
     requests: requests.rows.map(mapCapabilityRequest),
@@ -371,7 +588,12 @@ export async function getCapabilityDiscoveryForRun(runId) {
     events: events.rows.map(mapDiscoveryEvent),
     authorizations: authorizations.rows.map(mapCapabilityAuthorization),
     loads: loads.rows.map(mapCapabilityLoad),
-    lifecycleEvents: lifecycleEvents.rows.map(mapCapabilityLifecycleEvent)
+    lifecycleEvents: lifecycleEvents.rows.map(mapCapabilityLifecycleEvent),
+    skillRequests: skillRequests.rows.map(mapSkillRequest),
+    skillDecisions: skillDecisions.rows.map(mapSkillDecision),
+    skillAuthorizations: skillAuthorizations.rows.map(mapSkillAuthorization),
+    skillLoads: skillLoads.rows.map(mapSkillLoad),
+    skillLifecycleEvents: skillLifecycleEvents.rows.map(mapSkillLifecycleEvent)
   };
 }
 
@@ -846,6 +1068,328 @@ export async function releaseLoadedCapabilitiesForRun({ runId, requestId, loadId
     }
   });
   return getCapabilityDiscoveryForRun(runId);
+}
+
+function skillCandidateFromRow(row) {
+  return {
+    skillId: row.id,
+    serverId: row.server_id,
+    name: row.name,
+    capabilitySummary: row.capability_summary,
+    instructions: row.instructions,
+    requiredTools: row.required_tools,
+    requiredScopes: row.required_scopes,
+    privacyClasses: row.privacy_classes,
+    compatibility: row.compatibility,
+    sideEffectLevel: row.side_effect_level,
+    trustTier: row.trust_tier,
+    version: row.version,
+    status: row.status,
+    evaluationVersion: row.evaluation_version,
+    instructionHash: row.instruction_hash,
+    instructionTokenCount: Number(row.instruction_token_count),
+    permissionDomain: row.permission_domain,
+    serverTrustTier: row.server_trust_tier,
+    serverHealth: row.server_health,
+    serverStatus: row.server_status,
+    latencyClass: row.latency_class
+  };
+}
+
+async function listSkillCandidates(client, skillIds = null) {
+  const params = [];
+  const filter = skillIds?.length ? "WHERE skill.id = ANY($1::text[])" : "";
+  if (skillIds?.length) params.push(skillIds);
+  const result = await client.query(
+    `SELECT skill.*, server.trust_tier AS server_trust_tier,
+      server.permission_domain, server.health AS server_health,
+      server.status AS server_status, server.id AS server_id
+     FROM capability_skills skill
+     JOIN capability_servers server ON server.id = skill.server_id
+     ${filter}
+     ORDER BY skill.id`,
+    params
+  );
+  return result.rows.map(skillCandidateFromRow);
+}
+
+export async function discoverSkillsForRun(runId, input) {
+  let requestId;
+  await withTransaction(async (client) => {
+    const runResult = await client.query(
+      `SELECT run.*, version.research_mode
+       FROM agent_runs run
+       JOIN research_brief_versions version
+         ON version.brief_id = run.research_brief_id
+        AND version.version = run.research_brief_version
+       WHERE run.id = $1 FOR UPDATE OF run`,
+      [runId]
+    );
+    if (!runResult.rowCount) throw new Error("Agent Run not found");
+    const run = runResult.rows[0];
+    const requestHash = stableHash(input);
+    const requestFingerprint = capabilityRequestFingerprint(input);
+    const existing = await client.query(
+      "SELECT * FROM agent_capability_skill_requests WHERE run_id = $1 AND idempotency_key = $2",
+      [runId, input.idempotencyKey]
+    );
+    if (existing.rowCount) {
+      if (existing.rows[0].request_hash !== requestHash) throw new Error("Skill Request idempotency key was already used with different input");
+      requestId = existing.rows[0].id;
+      return;
+    }
+    const priorRoundResult = await client.query(
+      `SELECT COUNT(*)::integer AS count FROM agent_capability_skill_requests
+       WHERE run_id = $1 AND step_id = $2 AND request_fingerprint = $3`,
+      [runId, input.stepId, requestFingerprint]
+    );
+    const priorRoundCount = Number(priorRoundResult.rows[0]?.count || 0);
+    if (priorRoundCount >= 3) {
+      const error = new Error("Skill Discovery loop budget is exhausted for this request fingerprint");
+      error.code = "SKILL_DISCOVERY_LOOP_DETECTED";
+      throw error;
+    }
+    const stepResult = await client.query("SELECT * FROM agent_steps WHERE id = $1 AND run_id = $2", [input.stepId, runId]);
+    if (!stepResult.rowCount) throw new Error("Skill Request Step is not part of this Run");
+    if (stepResult.rows[0].worker_role !== input.roleId) throw new Error("Skill Request role must match the bound Step worker role");
+    if (["completed", "failed", "cancelled", "unsafe-invalid"].includes(stepResult.rows[0].status)) throw new Error("Skill Request requires an active Step");
+    if (Number(run.state_version) !== Number(input.expectedRunStateVersion)) {
+      const error = new Error("Agent Run state changed before Skill Discovery");
+      error.code = "AGENT_RUN_CONFLICT";
+      throw error;
+    }
+    const candidates = await listSkillCandidates(client);
+    const routed = routeSkillRequest({ request: input, candidates, rolePolicy: getRolePermissionPolicy(input.roleId), researchMode: run.research_mode });
+    const limitedRoute = priorRoundCount >= 2
+      ? { ...routed, status: "rejected", selected: [], reasonCodes: ["SKILL_DISCOVERY_LOOP_DETECTED"], decisions: routed.decisions.map((decision) => ({ ...decision, rank: null, reasonCodes: ["SKILL_DISCOVERY_LOOP_DETECTED"] })) }
+      : routed;
+    requestId = makeId("CSR");
+    await client.query(
+      `INSERT INTO agent_capability_skill_requests (
+        id, run_id, step_id, project_id, program_id, agent_id, role_id,
+        information_cutoff, run_state_version, server_domain, capability, operation, target,
+        required_inputs, expected_output, required_scopes, side_effect_level,
+        privacy_scope, latency_class, reason, max_candidates, instruction_token_budget,
+        status, selected_skill_ids, estimated_context_tokens, reason_codes,
+        idempotency_key, request_hash, request_fingerprint, discovery_round
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
+        $14::jsonb, $15, $16::jsonb, $17, $18, $19, $20, $21, $22, $23,
+        $24::jsonb, $25, $26::jsonb, $27, $28, $29, $30)`,
+      [requestId, runId, input.stepId, run.project_id, run.program_id, input.agentId, input.roleId,
+        run.information_cutoff, input.expectedRunStateVersion, input.serverDomain, input.capability,
+        input.operation, input.target, JSON.stringify(input.requiredInputs), input.expectedOutput,
+        JSON.stringify(input.requiredScopes), input.sideEffectLevel, input.privacyScope, input.latencyClass,
+        input.reason, input.maxCandidates, input.instructionTokenBudget, limitedRoute.status,
+        JSON.stringify(limitedRoute.selected.map((skill) => skill.skillId)), limitedRoute.estimatedContextTokens,
+        JSON.stringify(limitedRoute.reasonCodes), input.idempotencyKey, requestHash, requestFingerprint, priorRoundCount + 1]
+    );
+    for (const decision of limitedRoute.decisions) {
+      const selected = decision.rank != null;
+      await client.query(
+        `INSERT INTO agent_capability_skill_decisions (
+          id, request_id, run_id, server_id, skill_id, decision, rank, score,
+          reason_codes, level_one_summary, instructions_loaded
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb, FALSE)`,
+        [makeId("CSD"), requestId, runId, decision.serverId, decision.skillId,
+          selected ? "policy-eligible" : "rejected", decision.rank, decision.score,
+          JSON.stringify(decision.reasonCodes), JSON.stringify({
+            skillId: decision.skillId,
+            serverId: decision.serverId,
+            name: decision.name,
+            capabilitySummary: decision.capabilitySummary,
+            requiredTools: decision.requiredTools,
+            requiredScopes: decision.requiredScopes,
+            sideEffectLevel: decision.sideEffectLevel,
+            trustTier: decision.trustTier,
+            version: decision.version,
+            instructionTokenCount: decision.instructionTokenCount,
+            instructionsLoaded: false
+          })]
+      );
+      await client.query(
+        `INSERT INTO agent_capability_skill_lifecycle_events (
+          id, request_id, run_id, step_id, skill_id, event_type, actor_type, payload
+        ) VALUES ($1, $2, $3, $4, $5, 'candidate-evaluated', 'harness', $6::jsonb)`,
+        [makeId("CSL"), requestId, runId, input.stepId, decision.skillId,
+          JSON.stringify({ decision: selected ? "policy-eligible" : "rejected", rank: decision.rank, score: decision.score, reasonCodes: decision.reasonCodes })]
+      );
+    }
+    const auditSkillId = limitedRoute.selected[0]?.skillId || limitedRoute.decisions[0]?.skillId;
+    if (auditSkillId) {
+      await client.query(
+        `INSERT INTO agent_capability_skill_lifecycle_events (
+          id, request_id, run_id, step_id, skill_id, event_type, actor_type, payload
+        ) VALUES ($1, $2, $3, $4, $5, 'request-resolved', 'harness', $6::jsonb)`,
+        [makeId("CSL"), requestId, runId, input.stepId, auditSkillId, JSON.stringify({ status: limitedRoute.status, discoveryRound: priorRoundCount + 1, fallbackAvailable: limitedRoute.status === "rejected" && priorRoundCount + 1 < 3 })]
+      );
+    }
+    await client.query(
+      `INSERT INTO agent_session_events (id, run_id, step_id, event_type, actor_type, payload)
+       VALUES ($1, $2, $3, 'capability-skill-discovery-resolved', 'harness', $4::jsonb)`,
+      [makeId("ASE"), runId, input.stepId, JSON.stringify({ requestId, status: limitedRoute.status, selectedSkillIds: limitedRoute.selected.map((skill) => skill.skillId), discoveryRound: priorRoundCount + 1, fallbackAvailable: limitedRoute.status === "rejected" && priorRoundCount + 1 < 3 })]
+    );
+  });
+  const discovery = await getCapabilityDiscoveryForRun(runId);
+  return {
+    request: discovery.skillRequests.find((request) => request.id === requestId),
+    decisions: discovery.skillDecisions.filter((decision) => decision.requestId === requestId),
+    events: discovery.skillLifecycleEvents.filter((event) => event.requestId === requestId)
+  };
+}
+
+export async function authorizeAndLoadSkillsForRun({ runId, requestId, expectedRunStateVersion, skillIds }) {
+  let loadedDefinitions = [];
+  await withTransaction(async (client) => {
+    const runResult = await client.query("SELECT * FROM agent_runs WHERE id = $1 FOR UPDATE", [runId]);
+    if (!runResult.rowCount) throw new Error("Agent Run not found");
+    const run = runResult.rows[0];
+    if (Number(run.state_version) !== Number(expectedRunStateVersion)) throw new Error("Agent Run state changed before Skill Authorization");
+    const requestResult = await client.query(
+      `SELECT request.*, step.worker_role, step.allowed_tools, step.allowed_skills,
+        step.allowed_sources, step.side_effect_level AS step_side_effect_level,
+        step.output_schema, step.budget AS step_budget, step.information_cutoff AS step_information_cutoff,
+        step.status AS step_status
+       FROM agent_capability_skill_requests request
+       JOIN agent_steps step ON step.id = request.step_id AND step.run_id = request.run_id
+       WHERE request.id = $1 AND request.run_id = $2`,
+      [requestId, runId]
+    );
+    if (!requestResult.rowCount) throw new Error("Skill Request not found");
+    const requestRow = requestResult.rows[0];
+    if (requestRow.status !== "policy-eligible") throw new Error("Skill Request has no policy-eligible candidates");
+    if (Number(requestRow.run_state_version) !== Number(expectedRunStateVersion)) throw new Error("Skill Request Run state version is stale");
+    if (["completed", "failed", "cancelled", "unsafe-invalid"].includes(requestRow.step_status)) throw new Error("Skill Authorization requires an active Step");
+    const requestedSkillIds = [...new Set(skillIds || [])];
+    if (!requestedSkillIds.length || requestedSkillIds.length > 3) throw new Error("Skill Authorization requires between one and three candidates");
+    const decisionsResult = await client.query("SELECT * FROM agent_capability_skill_decisions WHERE request_id = $1 AND skill_id = ANY($2::text[]) ORDER BY rank NULLS LAST, sequence", [requestId, requestedSkillIds]);
+    if (decisionsResult.rowCount !== requestedSkillIds.length) throw new Error("Skill Authorization requires an exact Discovery Decision for every Skill");
+    const candidates = await listSkillCandidates(client, requestedSkillIds);
+    if (candidates.length !== requestedSkillIds.length) throw new Error("Skill is no longer present in Registry");
+    const request = mapSkillRequest(requestRow);
+    const decisions = decisionsResult.rows.map(mapSkillDecision);
+    const step = {
+      id: requestRow.step_id,
+      workerRole: requestRow.worker_role,
+      allowedTools: requestRow.allowed_tools,
+      allowedSkills: requestRow.allowed_skills,
+      allowedSources: requestRow.allowed_sources,
+      sideEffectLevel: requestRow.step_side_effect_level,
+      outputSchema: requestRow.output_schema,
+      budget: requestRow.step_budget,
+      informationCutoff: iso(requestRow.step_information_cutoff)
+    };
+    const taskEnvelopeHash = `sha256:${stableHash(step)}`;
+    const rolePolicy = getRolePermissionPolicy(request.roleId);
+    const evaluated = authorizeSkillSelection({ request, decisions, candidates, rolePolicy, step, requestedSkillIds });
+    const existing = await client.query(
+      `SELECT auth.skill_id, auth.id AS authorization_id, load.id AS load_id,
+        load.status AS load_status,
+        EXISTS (SELECT 1 FROM agent_capability_skill_lifecycle_events event WHERE event.load_id = load.id AND event.event_type = 'released') AS released
+       FROM agent_capability_skill_authorizations auth
+       LEFT JOIN agent_capability_skill_loads load ON load.authorization_id = auth.id
+       WHERE auth.request_id = $1 AND auth.skill_id = ANY($2::text[])`,
+      [requestId, requestedSkillIds]
+    );
+    if (existing.rowCount) {
+      if (existing.rowCount !== requestedSkillIds.length) throw new Error("Skill Authorization ledger is incomplete");
+      const activeLoadedIds = new Set(existing.rows.filter((row) => row.load_status === "loaded" && !row.released).map((row) => row.skill_id));
+      loadedDefinitions = candidates.filter((candidate) => activeLoadedIds.has(candidate.skillId));
+      return;
+    }
+    for (const result of evaluated) {
+      const decision = decisions.find((entry) => entry.skillId === result.skillId);
+      const candidate = candidates.find((entry) => entry.skillId === result.skillId);
+      const authorizationId = makeId("CSA");
+      await client.query(
+        `INSERT INTO agent_capability_skill_authorizations (
+          id, request_id, decision_id, run_id, step_id, skill_id, status,
+          request_run_state_version, role_policy_version, task_envelope_hash, reason_codes
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)`,
+        [authorizationId, requestId, decision.id, runId, request.stepId, result.skillId,
+          result.authorized ? "authorized" : "rejected", request.runStateVersion, rolePolicy.version,
+          taskEnvelopeHash, JSON.stringify(result.authorizationReasonCodes)]
+      );
+      const loadId = makeId("CSL");
+      await client.query(
+        `INSERT INTO agent_capability_skill_loads (
+          id, authorization_id, request_id, run_id, step_id, skill_id, load_level, status,
+          registry_skill_version, instruction_hash, instruction_token_count,
+          instruction_token_budget, reason_codes
+        ) VALUES ($1, $2, $3, $4, $5, $6, 2, $7, $8, $9, $10, $11, $12::jsonb)`,
+        [loadId, authorizationId, requestId, runId, request.stepId, result.skillId,
+          result.loaded ? "loaded" : "rejected", candidate.version,
+          result.loaded ? result.instructionHash : null, result.instructionTokens,
+          request.instructionTokenBudget, JSON.stringify(result.loadReasonCodes)]
+      );
+      await client.query(
+        `INSERT INTO agent_capability_skill_lifecycle_events (
+          id, request_id, authorization_id, load_id, run_id, step_id, skill_id,
+          event_type, actor_type, payload
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'harness', $9::jsonb)`,
+        [makeId("CSL"), requestId, authorizationId, loadId, runId, request.stepId, result.skillId,
+          result.authorized ? (result.loaded ? "instructions-loaded" : "instructions-load-rejected") : "authorization-rejected",
+          JSON.stringify({ loadLevel: 2, instructionHash: result.loaded ? result.instructionHash : null, instructionTokenCount: result.instructionTokens, instructionTokenBudget: request.instructionTokenBudget, reasonCodes: result.loaded ? result.loadReasonCodes : result.authorizationReasonCodes })]
+      );
+      if (result.loaded) loadedDefinitions.push(result.loadedDefinition);
+    }
+    await client.query(
+      `INSERT INTO agent_session_events (id, run_id, step_id, event_type, actor_type, payload)
+       VALUES ($1, $2, $3, 'capability-skills-loaded', 'harness', $4::jsonb)`,
+      [makeId("ASE"), runId, request.stepId, JSON.stringify({ requestId, loadedSkillIds: loadedDefinitions.map((skill) => skill.skillId), authorizationOnly: false })]
+    );
+  });
+  const discovery = await getCapabilityDiscoveryForRun(runId);
+  return {
+    request: discovery.skillRequests.find((request) => request.id === requestId),
+    authorizations: discovery.skillAuthorizations.filter((authorization) => authorization.requestId === requestId),
+    loads: discovery.skillLoads.filter((load) => load.requestId === requestId),
+    lifecycleEvents: discovery.skillLifecycleEvents.filter((event) => event.requestId === requestId),
+    loadedDefinitions
+  };
+}
+
+export async function releaseLoadedSkillsForRun({ runId, requestId, loadIds, reason }) {
+  await withTransaction(async (client) => {
+    const uniqueLoadIds = [...new Set(loadIds || [])];
+    if (!uniqueLoadIds.length) return;
+    const loads = await client.query(
+      `SELECT load.* FROM agent_capability_skill_loads load
+       WHERE load.id = ANY($1::text[]) AND load.run_id = $2 AND load.request_id = $3 FOR UPDATE`,
+      [uniqueLoadIds, runId, requestId]
+    );
+    if (loads.rowCount !== uniqueLoadIds.length) throw new Error("Skill release binding is incomplete");
+    for (const load of loads.rows) {
+      if (load.status !== "loaded") throw new Error("Only a loaded Skill can be released");
+      const existing = await client.query("SELECT id FROM agent_capability_skill_lifecycle_events WHERE load_id = $1 AND event_type = 'released'", [load.id]);
+      if (existing.rowCount) continue;
+      await client.query(
+        `INSERT INTO agent_capability_skill_lifecycle_events (
+          id, request_id, authorization_id, load_id, run_id, step_id, skill_id,
+          event_type, actor_type, payload
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'released', 'harness', $8::jsonb)`,
+        [makeId("CSL"), requestId, load.authorization_id, load.id, runId, load.step_id, load.skill_id,
+          JSON.stringify({ reason, instructionsRemovedFromActiveContext: true })]
+      );
+    }
+    await client.query(
+      `INSERT INTO agent_session_events (id, run_id, step_id, event_type, actor_type, payload)
+       VALUES ($1, $2, $3, 'capability-skills-released', 'harness', $4::jsonb)`,
+      [makeId("ASE"), runId, loads.rows[0].step_id, JSON.stringify({ requestId, loadIds: uniqueLoadIds, reason })]
+    );
+  });
+  return getCapabilityDiscoveryForRun(runId);
+}
+
+export class PostgresSkillRegistry {
+  async list() {
+    const result = await query(
+      `SELECT skill.*, server.permission_domain, server.trust_tier AS server_trust_tier,
+        server.health AS server_health, server.status AS server_status
+       FROM capability_skills skill JOIN capability_servers server ON server.id = skill.server_id
+       WHERE skill.status = 'active' ORDER BY skill.id`
+    );
+    return result.rows.map(skillCandidateFromRow);
+  }
 }
 
 export class PostgresToolRegistry {
