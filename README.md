@@ -99,6 +99,12 @@ and full model manifest digest. A previous evaluation cannot approve a changed
 model or dimension, and one Profile version cannot receive a second terminal
 decision. Local Ollama configuration remains in ignored `.env`; the enable flag
 stays off until real chemistry retrieval cases pass.
+
+The Agent Team can register the configured loopback Ollama model as an
+evaluation-only Profile. Registration pins the installed manifest digest and
+verifies one fixed non-research probe; it cannot accept an external host, embed
+Project content, approve the Profile, or enable dense retrieval. Evaluation is
+a separate next action.
 See `docs/worker-protocol.md`.
 
 ## Appearance And Local Data

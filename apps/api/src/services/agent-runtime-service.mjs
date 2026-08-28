@@ -43,6 +43,7 @@ import {
   getAgentEmbeddingRuntimeStatus,
   recordAgentEmbeddingProfileApproval
 } from "../repositories/agent-embedding-repository.mjs";
+import { registerConfiguredEmbeddingProfile } from "./embedding-profile-service.mjs";
 
 const harness = new HarnessRuntime({ sessionStore: new PostgresAgentSessionStore() });
 
@@ -76,6 +77,10 @@ export async function decideAgentEmbeddingProfile(profileId, profileVersion, pay
     ...validateEmbeddingProfileDecisionInput(payload),
     createdBy: "researcher"
   });
+}
+
+export async function registerAgentEmbeddingProfile(payload) {
+  return registerConfiguredEmbeddingProfile(payload);
 }
 
 export async function getProjectAgentRuns(projectId) {

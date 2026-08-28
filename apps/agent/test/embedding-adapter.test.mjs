@@ -29,6 +29,24 @@ test("Ollama Adapter uses the current embed contract without silent truncation",
   assert.match(result.responseHash, /^sha256:/);
 });
 
+test("Ollama Adapter inspects and pins the exact installed manifest digest", async () => {
+  const digest = "a".repeat(64);
+  const adapter = new OllamaEmbeddingAdapter({
+    model: "qwen3-embedding:0.6b",
+    dimensions: 1024,
+    enabled: true,
+    egressAuthorizer: async ({ url, method }) => {
+      assert.equal(url, "http://127.0.0.1:11434/api/tags");
+      assert.equal(method, "GET");
+    },
+    fetchImplementation: async () => new Response(JSON.stringify({ models: [{ name: "qwen3-embedding:0.6b", digest, size: 639000000, details: { family: "qwen3", parameter_size: "0.6B", quantization_level: "Q8_0" } }] }), { status: 200, headers: { "Content-Type": "application/json" } })
+  });
+  const inspected = await adapter.inspectModel();
+  assert.equal(inspected.digest, digest);
+  assert.equal(inspected.parameterSize, "0.6B");
+  assert.match(inspected.metadataHash, /^sha256:/);
+});
+
 test("Ollama Adapter blocks secret-like input before local transmission", async () => {
   let called = false;
   const adapter = new OllamaEmbeddingAdapter({

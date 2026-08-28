@@ -71,6 +71,7 @@ import {
   getAgentRunMemory,
   getAgentEmbeddingRuntime,
   decideAgentEmbeddingProfile,
+  registerAgentEmbeddingProfile,
   getAgentRuntimeRegistry,
   getProjectAgentRuns,
   createAgentRunMemoryCandidate,
@@ -191,6 +192,9 @@ export async function handleApiRequest(req, res, url) {
     }
     if (req.method === "GET" && pathname === "/api/agent/embedding-runtime") {
       return json(res, 200, await getAgentEmbeddingRuntime());
+    }
+    if (req.method === "POST" && pathname === "/api/agent/embedding-profiles/register") {
+      return json(res, 201, await registerAgentEmbeddingProfile(await readBody(req)));
     }
     const embeddingProfileDecisionMatch = pathname.match(/^\/api\/embedding-profiles\/([^/]+)\/versions\/(\d+)\/decision$/);
     if (req.method === "POST" && embeddingProfileDecisionMatch) {

@@ -1144,6 +1144,22 @@ export interface AgentEmbeddingRuntimeStatus {
   invalidationCount: number;
 }
 
+export interface EmbeddingProfileRegistrationResponse {
+  profile: AgentEmbeddingRuntimeStatus["profiles"][number];
+  verification: {
+    model: string;
+    modelDigest: string;
+    dimensions: number;
+    normalized: boolean;
+    promptEvalCount: number;
+    modelMetadataHash: string;
+    probeRequestHash: string;
+    probeResponseHash: string;
+    externalNetworkUsed: false;
+    researchDataUsed: false;
+  };
+}
+
 export interface AgentPythonWorkerStatus {
   enabled: boolean;
   ready: boolean;

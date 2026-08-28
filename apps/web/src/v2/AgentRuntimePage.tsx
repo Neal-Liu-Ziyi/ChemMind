@@ -174,6 +174,9 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const [memoryManifestSelectedIds, setMemoryManifestSelectedIds] = useState<string[]>([]);
   const [memoryManifestReason, setMemoryManifestReason] = useState("");
   const [memoryManifestConfirmed, setMemoryManifestConfirmed] = useState(false);
+  const [embeddingRegistrationOpen, setEmbeddingRegistrationOpen] = useState(false);
+  const [embeddingRegistrationReason, setEmbeddingRegistrationReason] = useState("Register this exact local Ollama model for evaluation-only chemistry retrieval testing.");
+  const [embeddingRegistrationConfirmed, setEmbeddingRegistrationConfirmed] = useState(false);
   const [recoverySummary, setRecoverySummary] = useState("");
   const [recoveryQuery, setRecoveryQuery] = useState("");
   const [recoverySourceCharacters, setRecoverySourceCharacters] = useState(250);
@@ -406,6 +409,28 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     onError: (error) => setNotice(error instanceof ApiError ? error.message : "Memory Context decision could not be recorded.")
   });
 
+  const registerEmbeddingProfile = useMutation({
+    mutationFn: () => {
+      const adapter = embeddingRuntimeQuery.data?.adapter;
+      if (!adapter?.model || !adapter.dimensions) throw new Error("Ollama Embedding configuration is incomplete.");
+      return api.registerEmbeddingProfile({
+        profileId: `ollama-${adapter.model.replace(/[^a-zA-Z0-9.-]+/g, "-")}`,
+        expectedModel: adapter.model,
+        expectedDimensions: adapter.dimensions,
+        maxInputCharacters: 12000,
+        reason: embeddingRegistrationReason.trim(),
+        idempotencyKey: crypto.randomUUID()
+      });
+    },
+    onSuccess: async (result) => {
+      setEmbeddingRegistrationOpen(false);
+      setEmbeddingRegistrationConfirmed(false);
+      await queryClient.invalidateQueries({ queryKey: ["agent-embedding-runtime"] });
+      setNotice(`Evaluation Profile ${result.profile.id} v${result.profile.version} registered at ${result.verification.dimensions} dimensions. No research data was embedded and Profile Approval was not requested.`);
+    },
+    onError: (error) => setNotice(error instanceof ApiError ? error.message : error instanceof Error ? error.message : "Embedding Profile registration failed.")
+  });
+
   const recoverRun = useMutation({
     mutationFn: () => {
       if (!detail || !latestFailure || !["reduce-context", "revise-query", "retry-provider"].includes(latestFailure.recommendedRoute)) {
@@ -611,7 +636,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
       </header>
 
       <div className="runtime-boundary"><ShieldCheck size={18} /><div><strong>{modelAdapterQuery.data?.enabled ? "Controlled ModelAdapter experiment enabled" : "Model execution disabled by feature flag"}</strong><span>{modelAdapterQuery.data?.enabled ? "Model output remains Source Span-bound, independently verified and researcher-gated." : "Deterministic Run, Tool, Sandbox, verification and approval controls remain active."}</span></div></div>
-      <div className="runtime-boundary"><Search size={18} /><div><strong>{embeddingRuntimeQuery.data?.ready ? "Dense Memory retrieval ready" : "Dense Memory retrieval not enabled"}</strong><span>{embeddingRuntimeQuery.data ? `${embeddingRuntimeQuery.data.adapter.model || "No Ollama embedding model configured"} · ${embeddingRuntimeQuery.data.profiles.length} Profile · ${embeddingRuntimeQuery.data.evaluations.length} evaluation · ${embeddingRuntimeQuery.data.approvals.length} decision · ${embeddingRuntimeQuery.data.embeddingCount} vector · ${embeddingRuntimeQuery.data.invalidationCount} invalidated · ${statusLabel(embeddingRuntimeQuery.data.reason)}` : "Loading immutable Embedding Profile and evaluation status."}</span></div></div>
+      <div className="runtime-boundary"><Search size={18} /><div><strong>{embeddingRuntimeQuery.data?.ready ? "Dense Memory retrieval ready" : "Dense Memory retrieval not enabled"}</strong><span>{embeddingRuntimeQuery.data ? `${embeddingRuntimeQuery.data.adapter.model || "No Ollama embedding model configured"} · ${embeddingRuntimeQuery.data.profiles.length} Profile · ${embeddingRuntimeQuery.data.evaluations.length} evaluation · ${embeddingRuntimeQuery.data.approvals.length} decision · ${embeddingRuntimeQuery.data.embeddingCount} vector · ${embeddingRuntimeQuery.data.invalidationCount} invalidated · ${statusLabel(embeddingRuntimeQuery.data.reason)}` : "Loading immutable Embedding Profile and evaluation status."}</span></div>{embeddingRuntimeQuery.data?.adapter.configured && embeddingRuntimeQuery.data.profiles.length === 0 && <button className="button button-secondary" type="button" onClick={() => { setEmbeddingRegistrationConfirmed(false); setEmbeddingRegistrationOpen(true); }}><Plus size={15} /> Register Evaluation Profile</button>}</div>
       {notice && <div className="connection-notice" role="status"><CheckCircle2 size={16} />{notice}</div>}
 
       {view === "team" && (
@@ -744,6 +769,16 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
           )}
         </div>
       </div>
+
+      {embeddingRegistrationOpen && embeddingRuntimeQuery.data && (
+        <div className="dialog-backdrop" role="presentation">
+          <section className="confirmation-dialog" role="dialog" aria-modal="true" aria-labelledby="embedding-registration-title">
+            <div className="dialog-heading"><div><span className="section-kicker">Local dense retrieval foundation</span><h2 id="embedding-registration-title">Register Evaluation Profile</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setEmbeddingRegistrationOpen(false)} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
+            <div className="dialog-content"><p>This checks the exact installed Ollama manifest and sends one fixed non-research probe. It writes an evaluation-only Profile; it does not embed Project data, approve the Profile, enable dense retrieval or contact an external host.</p><div className="form-boundary"><Search size={16} /><span><strong>{embeddingRuntimeQuery.data.adapter.model}</strong><small>{embeddingRuntimeQuery.data.adapter.dimensions} dimensions · {embeddingRuntimeQuery.data.adapter.baseUrl}</small></span></div><label className="field-group"><span>Registration reason</span><textarea rows={3} value={embeddingRegistrationReason} onChange={(event) => setEmbeddingRegistrationReason(event.target.value)} required /></label><label className="researcher-confirmation"><input type="checkbox" checked={embeddingRegistrationConfirmed} onChange={(event) => setEmbeddingRegistrationConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{embeddingRegistrationConfirmed && <Check size={14} />}</span><span>I confirm this local evaluation-only Profile registration as the researcher.</span></label></div>
+            <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setEmbeddingRegistrationOpen(false)}>Cancel</button><button className="button button-primary" type="button" disabled={!embeddingRegistrationConfirmed || !embeddingRegistrationReason.trim() || registerEmbeddingProfile.isPending} onClick={() => registerEmbeddingProfile.mutate()}><CheckCircle2 size={16} /> Register Profile</button></div>
+          </section>
+        </div>
+      )}
 
       {memoryRelationOpen && detail && (
         <div className="dialog-backdrop" role="presentation">

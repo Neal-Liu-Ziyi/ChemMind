@@ -560,6 +560,21 @@ export function validateEmbeddingProfileDecisionInput(input = {}) {
   };
 }
 
+export function validateEmbeddingProfileRegistrationInput(input = {}) {
+  if (input.researcherConfirmed !== true) {
+    throw new AgentContractValidationError("researcherConfirmed is required for Embedding Profile registration", "researcherConfirmed");
+  }
+  return {
+    profileId: text(input.profileId, "profileId", { max: 120 }),
+    expectedModel: text(input.expectedModel, "expectedModel", { max: 240 }),
+    expectedDimensions: integer(input.expectedDimensions, "expectedDimensions", { min: 2, max: 4096 }),
+    maxInputCharacters: integer(input.maxInputCharacters ?? 12000, "maxInputCharacters", { min: 128, max: 100000 }),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateResearchDraftPromotionInput(input = {}) {
   if (input.researcherConfirmed !== true) {
     throw new AgentContractValidationError(

@@ -22,7 +22,8 @@ import {
   validateMemoryRelationInput,
   validateMemoryManifestInput,
   validateMemoryManifestDecisionInput,
-  validateEmbeddingProfileDecisionInput
+  validateEmbeddingProfileDecisionInput,
+  validateEmbeddingProfileRegistrationInput
 } from "../src/agent-contracts.mjs";
 
 test("agent run contract pins a Brief version, instruction, idempotency, and bounded budget", () => {
@@ -175,6 +176,15 @@ test("scoped Memory contracts keep candidates bounded and promotions explicit", 
     researcherConfirmed: true
   }).decision, "approved");
   assert.throws(() => validateEmbeddingProfileDecisionInput({ evaluationId: "EMEV-001", decision: "approved", expectedProfileContentHash: "bad", expectedEvaluationHash: "bad", modelDigest: "bad", reason: "invalid", idempotencyKey: "x", researcherConfirmed: true }), AgentContractValidationError);
+  assert.equal(validateEmbeddingProfileRegistrationInput({
+    profileId: "ollama-qwen3-embedding-0.6b",
+    expectedModel: "qwen3-embedding:0.6b",
+    expectedDimensions: 1024,
+    reason: "Register the exact local model for evaluation only.",
+    idempotencyKey: "embedding-profile-register-001",
+    researcherConfirmed: true
+  }).expectedDimensions, 1024);
+  assert.throws(() => validateEmbeddingProfileRegistrationInput({ profileId: "x", expectedModel: "m", expectedDimensions: 0, reason: "invalid", idempotencyKey: "x", researcherConfirmed: true }), AgentContractValidationError);
 });
 
 test("artifact contract permits structured drafts but no scalar content", () => {

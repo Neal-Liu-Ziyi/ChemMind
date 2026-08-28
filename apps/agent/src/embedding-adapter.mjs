@@ -51,6 +51,43 @@ export class OllamaEmbeddingAdapter {
     };
   }
 
+  async inspectModel({ signal = null } = {}) {
+    if (!this.enabled) throw new EmbeddingAdapterError("Ollama Embedding Adapter is disabled", "EMBEDDING_ADAPTER_DISABLED");
+    if (!this.baseUrl || !this.model || !Number.isInteger(this.dimensions) || this.dimensions < 2 || this.dimensions > 4096) {
+      throw new EmbeddingAdapterError("Ollama Embedding configuration is incomplete", "EMBEDDING_ADAPTER_INCOMPLETE");
+    }
+    if (typeof this.egressAuthorizer !== "function") {
+      throw new EmbeddingAdapterError("Ollama local egress has not been authorized by the Harness", "EMBEDDING_EGRESS_AUTHORIZATION_REQUIRED");
+    }
+    const url = `${this.baseUrl}/api/tags`;
+    await this.egressAuthorizer({ url, method: "GET", dataClass: "embedding-model-metadata" });
+    let response;
+    try {
+      const requestSignal = signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(this.timeoutMs)])
+        : AbortSignal.timeout(this.timeoutMs);
+      response = await this.fetchImplementation(url, { method: "GET", signal: requestSignal });
+    } catch (error) {
+      throw new EmbeddingAdapterError(`Ollama model inspection failed: ${error.message}`, "EMBEDDING_PROVIDER_REQUEST_FAILED");
+    }
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new EmbeddingAdapterError(`Ollama model inspection returned HTTP ${response.status}`, "EMBEDDING_PROVIDER_REJECTED", { status: response.status });
+    const model = (body.models || []).find((item) => item.name === this.model || item.model === this.model);
+    if (!model) throw new EmbeddingAdapterError("Configured Ollama Embedding model is not installed", "EMBEDDING_MODEL_NOT_INSTALLED", { model: this.model });
+    const digest = String(model.digest || "").toLowerCase();
+    if (!/^[a-f0-9]{64}$/.test(digest)) throw new EmbeddingAdapterError("Ollama model manifest digest is invalid", "EMBEDDING_MODEL_DIGEST_INVALID");
+    return {
+      model: this.model,
+      digest,
+      sizeBytes: Number(model.size || 0),
+      modifiedAt: model.modified_at || null,
+      family: model.details?.family || null,
+      parameterSize: model.details?.parameter_size || null,
+      quantizationLevel: model.details?.quantization_level || null,
+      metadataHash: stableHash({ model: this.model, digest, size: model.size || 0, details: model.details || {} })
+    };
+  }
+
   async embed({ inputs, signal = null }) {
     if (!this.enabled) throw new EmbeddingAdapterError("Ollama Embedding Adapter is disabled", "EMBEDDING_ADAPTER_DISABLED");
     if (!this.baseUrl || !this.model || !Number.isInteger(this.dimensions) || this.dimensions < 2 || this.dimensions > 4096) {
