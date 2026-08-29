@@ -918,6 +918,8 @@ Graph Relation
 
 **Graph 融合核心：** `rank-fusion-v1` 使用 weighted Reciprocal Rank Fusion 合并 lexical、dense 和 graph 候选，保留每个通道的 rank/score、Graph node 或 embedding ID、合并 source refs 和稳定 fusion hash；任何 `authorized=false`、生命周期无效或 cutoff 不满足的候选都会在合并前丢弃。`graph-retrieval-evaluator-v1` 检查节点 Recall、Source Ref coverage 和 zero-leak，结果可作为后续 Run-scoped Graph+Vector query 的 evaluation 输入。当前融合尚未接入 Dense Manifest 或自动 Agentic RAG。
 
+**当前 Fusion Service 边界：** `apps/api/src/services/retrieval-fusion-service.mjs` 提供 Run-scoped 的适配器接口。它只接受显式 `scopeVerified=true` 且最多 200 条候选的 lexical/dense/graph 结果，绑定 researcher-approved planned Run、Project/Program 和 information cutoff，再调用 `rank-fusion-v1`。未完成适用域过滤的适配器、缺失的 dense adapter 或越界 channel 会 fail closed；服务只返回 query hash、候选 ID、通道、分数和 Source Ref。当前尚未接生产 lexical/Graph/Dense reader、持久化 Fusion Audit 或 Agentic Executor 自动调用。
+
 ### 8.4 化学结构检索
 
 文本 embedding 不能替代化学结构检索。需要独立支持：
