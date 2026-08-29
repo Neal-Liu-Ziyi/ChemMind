@@ -35,6 +35,10 @@ import {
   validatePlaybookCandidateInput,
   validatePlaybookFeedbackInput,
   validateProgramExperienceCandidateInput,
+  validateCandidateCreateInput,
+  validateCandidateVerificationInput,
+  validateCandidateRevisionInput,
+  validateCandidateFindingCloseInput,
   validateAgenticRetrievalPlanInput
 } from "../src/agent-contracts.mjs";
 
@@ -310,6 +314,10 @@ test("scoped Memory contracts keep candidates bounded and promotions explicit", 
     idempotencyKey: "program-experience-001",
     researcherConfirmed: true
   }).programId, "PRG-001");
+  assert.equal(validateCandidateCreateInput({ runId: "RUN-001", projectId: "PRJ-001", stepId: "STEP-001", artifactType: "experiment-proposal", content: { variable: "solvent" }, createdByAgentId: "experiment-agent", idempotencyKey: "candidate-create-001" }).artifactType, "experiment-proposal");
+  assert.equal(validateCandidateVerificationInput({ candidateVersionId: "CAND-001-V1", classification: "minor-fix", findings: [{ code: "MISSING_CONTROL" }], reason: "Add the missing control.", idempotencyKey: "candidate-verify-001" }).classification, "minor-fix");
+  assert.equal(validateCandidateRevisionInput({ candidateVersionId: "CAND-001-V1", content: { variable: "base" }, changedFields: ["variable"], verifierFindingIds: ["F-1"], changeReason: "Added the required control.", createdByAgentId: "reviser-001", idempotencyKey: "candidate-revise-001" }).revisionType, "minor-fix");
+  assert.equal(validateCandidateFindingCloseInput({ candidateVersionId: "CAND-001-V2", reason: "Resolved.", idempotencyKey: "candidate-close-001", researcherConfirmed: true }).researcherConfirmed, true);
   assert.equal(validateAgenticRetrievalPlanInput({
     agentId: "supervisor-001",
     roleId: "research-supervisor",

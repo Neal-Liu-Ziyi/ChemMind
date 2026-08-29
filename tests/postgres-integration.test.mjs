@@ -1364,6 +1364,50 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       idempotencyKey: "integration-recovery-step"
     }
   );
+  const candidateCreateRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/candidates`, {
+    projectId: created.project.id,
+    stepId: recoveryStepId,
+    artifactType: "experiment-proposal",
+    content: { variables: ["solvent"], expectedOutcome: "higher yield", controls: [] },
+    sourceSpanIds: ["LIT-INTEGRATION:p1"],
+    createdByAgentId: "experiment-agent-integration",
+    idempotencyKey: "integration-candidate-create-001"
+  });
+  assert.equal(candidateCreateRoute.statusCode, 201, JSON.stringify(candidateCreateRoute.body));
+  const candidate = candidateCreateRoute.body.candidate;
+  const candidateVersionId = candidate.currentVersion.id;
+  const candidateVerifyRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidates/${candidate.id}/verify`, {
+    candidateVersionId,
+    classification: "minor-fix",
+    findings: [{ code: "MISSING_CONTROL", message: "Add a matched control." }],
+    reason: "The proposal needs one explicit control before review.",
+    idempotencyKey: "integration-candidate-verify-001"
+  });
+  assert.equal(candidateVerifyRoute.statusCode, 200, JSON.stringify(candidateVerifyRoute.body));
+  const candidateFindingId = candidateVerifyRoute.body.finding.id;
+  assert.equal(candidateVerifyRoute.body.finding.route, "revise");
+  const candidateRevisionRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidates/${candidate.id}/revise`, {
+    candidateVersionId,
+    content: { variables: ["solvent"], expectedOutcome: "higher yield", controls: ["no-catalyst control"] },
+    sourceSpanIds: ["LIT-INTEGRATION:p1"],
+    changedFields: ["controls"],
+    verifierFindingIds: [candidateFindingId],
+    revisionType: "minor-fix",
+    changeReason: "Added the matched no-catalyst control required by the Verifier.",
+    createdByAgentId: "reviser-agent-integration",
+    idempotencyKey: "integration-candidate-revision-001"
+  });
+  assert.equal(candidateRevisionRoute.statusCode, 201);
+  const candidateV2Id = candidateRevisionRoute.body.version.id;
+  const candidateCloseRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidate-findings/${candidateFindingId}/close`, {
+    candidateVersionId,
+    reason: "The revised Candidate Version adds the required control.",
+    idempotencyKey: "integration-candidate-close-001",
+    researcherConfirmed: true
+  });
+  assert.equal(candidateCloseRoute.statusCode, 200);
+  assert.equal(candidateCloseRoute.body.candidate.openFindings.length, 0);
+  assert.equal(candidateCloseRoute.body.candidate.currentVersion.id, candidateV2Id);
   const capabilityRequestPayload = {
     stepId: recoveryStepId,
     agentId: "retrieval-worker-discovery-integration",
@@ -4037,6 +4081,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       agentRunStatus: agentRun.run.status,
       agentRunStepCount: agentRun.steps.length,
       agentRunArtifactStatus: agentRun.artifacts[0]?.status,
+      candidateCount: agentRun.candidates.length,
+      candidateVersionCount: agentRun.candidates[0]?.versions.length || 0,
+      candidateOpenFindingCount: agentRun.candidates[0]?.openFindings.length || 0,
+      candidateCurrentVersion: agentRun.candidates[0]?.currentVersion?.version || null,
       agentRunTransitionStates: agentRun.transitions.map((transition) => transition.toState),
       agentFailureAttributionCount: agentRun.failureAttributions.length,
       agentRecoveryAttemptCount: agentRun.recoveryAttempts.length,
@@ -4263,6 +4311,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.agentRunStatus, "cancelled");
   assert.equal(persisted.agentRunStepCount, 4);
   assert.equal(persisted.agentRunArtifactStatus, "approved");
+  assert.equal(persisted.candidateCount, 1);
+  assert.equal(persisted.candidateVersionCount, 2);
+  assert.equal(persisted.candidateOpenFindingCount, 0);
+  assert.equal(persisted.candidateCurrentVersion, 2);
   assert.deepEqual(
     persisted.agentRunTransitionStates,
     ["created", "planned", "waiting-for-researcher", "planned", "queued", "leased", "running", "waiting-for-worker", "running", "verifying", "waiting-for-researcher", "planned", "queued", "leased", "running", "waiting-for-tool", "blocked", "planned", "queued", "leased", "running", "waiting-for-tool", "blocked", "planned", "cancelled"]

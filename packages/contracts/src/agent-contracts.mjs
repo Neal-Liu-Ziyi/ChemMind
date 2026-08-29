@@ -821,6 +821,57 @@ export function validateProgramExperienceCandidateInput(input = {}) {
   return { ...base, programId: text(input.programId, "programId", { max: 240 }), sourceProjectIds, researcherConfirmed: true };
 }
 
+export function validateCandidateCreateInput(input = {}) {
+  const content = objectInput(input.content, "content");
+  const sourceSpanIds = stringListOrEmpty(input.sourceSpanIds, "sourceSpanIds");
+  return {
+    runId: text(input.runId, "runId", { max: 240 }),
+    projectId: text(input.projectId, "projectId", { max: 240 }),
+    stepId: text(input.stepId, "stepId", { max: 240 }),
+    artifactType: choice(input.artifactType, "artifactType", ["task-plan", "finding", "structured-extraction", "evidence-draft", "hypothesis-draft", "experiment-proposal", "result-analysis", "review"]),
+    content,
+    sourceSpanIds,
+    createdByAgentId: text(input.createdByAgentId, "createdByAgentId", { max: 240 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 })
+  };
+}
+
+export function validateCandidateVerificationInput(input = {}) {
+  const findings = Array.isArray(input.findings) ? input.findings : [];
+  if (findings.length > 50 || findings.some((finding) => !finding || typeof finding !== "object" || Array.isArray(finding))) throw new AgentContractValidationError("findings must be an array of bounded objects", "findings");
+  return {
+    candidateVersionId: text(input.candidateVersionId, "candidateVersionId", { max: 240 }),
+    classification: choice(input.classification, "classification", ["correct", "minor-fix", "major-revision", "critically-flawed", "insufficient-evidence", "unsafe-invalid"]),
+    findings,
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: input.researcherConfirmed === true
+  };
+}
+
+export function validateCandidateRevisionInput(input = {}) {
+  return {
+    candidateVersionId: text(input.candidateVersionId, "candidateVersionId", { max: 240 }),
+    content: objectInput(input.content, "content"),
+    sourceSpanIds: stringListOrEmpty(input.sourceSpanIds, "sourceSpanIds"),
+    changedFields: stringListOrEmpty(input.changedFields, "changedFields", 50),
+    verifierFindingIds: stringListOrEmpty(input.verifierFindingIds, "verifierFindingIds", 50),
+    revisionType: choice(input.revisionType ?? "minor-fix", "revisionType", ["minor-fix", "major-revision", "regeneration"]),
+    changeReason: text(input.changeReason, "changeReason", { max: 2000 }),
+    createdByAgentId: text(input.createdByAgentId, "createdByAgentId", { max: 240 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 })
+  };
+}
+
+export function validateCandidateFindingCloseInput(input = {}) {
+  return {
+    candidateVersionId: text(input.candidateVersionId, "candidateVersionId", { max: 240 }),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: input.researcherConfirmed === true
+  };
+}
+
 export function validateAgenticRetrievalPlanInput(input = {}) {
   if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Agentic Retrieval Plans", "researcherConfirmed");
   const allowedChannels = stringList(input.allowedChannels ?? [], "allowedChannels", { maxItems: 4 });

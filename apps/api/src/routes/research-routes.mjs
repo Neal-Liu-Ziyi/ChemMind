@@ -122,6 +122,13 @@ import {
   recordPlaybookFeedback
 } from "../services/playbook-service.mjs";
 import {
+  closeRunCandidateFinding,
+  createRunCandidate,
+  listRunCandidates,
+  reviseRunCandidate,
+  verifyRunCandidate
+} from "../services/candidate-service.mjs";
+import {
   MAX_PDF_SIZE,
   archiveProjectLiteratureDocument,
   createProjectLiteratureEvidence,
@@ -272,6 +279,26 @@ export async function handleApiRequest(req, res, url) {
         decodeURIComponent(agentRunGraphEvaluationRunMatch[2]),
         await readBody(req)
       ));
+    }
+    const agentRunCandidatesMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/candidates$/);
+    if (req.method === "GET" && agentRunCandidatesMatch) {
+      return json(res, 200, await listRunCandidates(decodeURIComponent(agentRunCandidatesMatch[1])));
+    }
+    if (req.method === "POST" && agentRunCandidatesMatch) {
+      const body = await readBody(req);
+      return json(res, 201, await createRunCandidate({ ...body, runId: decodeURIComponent(agentRunCandidatesMatch[1]) }));
+    }
+    const candidateVerifyMatch = pathname.match(/^\/api\/candidates\/([^/]+)\/verify$/);
+    if (req.method === "POST" && candidateVerifyMatch) {
+      return json(res, 200, await verifyRunCandidate(decodeURIComponent(candidateVerifyMatch[1]), await readBody(req)));
+    }
+    const candidateRevisionMatch = pathname.match(/^\/api\/candidates\/([^/]+)\/revise$/);
+    if (req.method === "POST" && candidateRevisionMatch) {
+      return json(res, 201, await reviseRunCandidate(decodeURIComponent(candidateRevisionMatch[1]), await readBody(req)));
+    }
+    const candidateFindingCloseMatch = pathname.match(/^\/api\/candidate-findings\/([^/]+)\/close$/);
+    if (req.method === "POST" && candidateFindingCloseMatch) {
+      return json(res, 200, await closeRunCandidateFinding(decodeURIComponent(candidateFindingCloseMatch[1]), await readBody(req)));
     }
     const agentRunAgenticRetrievalPlanMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/agentic-retrieval\/plans$/);
     if (req.method === "POST" && agentRunAgenticRetrievalPlanMatch) {
@@ -1404,7 +1431,10 @@ export async function handleApiRequest(req, res, url) {
           "AGENTIC_RETRIEVAL_SECRET_BLOCKED",
           "PLAYBOOK_SECRET_LIKE_CONTENT",
           "PROGRAM_EXPERIENCE_PRIVACY_BLOCKED",
-          "PROGRAM_EXPERIENCE_RESEARCHER_CONFIRMATION_REQUIRED"
+          "PROGRAM_EXPERIENCE_RESEARCHER_CONFIRMATION_REQUIRED",
+          "CANDIDATE_SECRET_LIKE_CONTENT",
+          "CANDIDATE_REVISION_FIELD_FORBIDDEN",
+          "CANDIDATE_FINDING_CONFIRMATION_REQUIRED"
         ].includes(error.code)
         ? 409
       : error.code === "LITERATURE_SOURCE_MISSING"

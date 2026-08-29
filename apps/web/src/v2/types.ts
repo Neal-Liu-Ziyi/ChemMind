@@ -987,6 +987,7 @@ export interface AgentRunDetail {
   graphEvaluationCases: AgentGraphEvaluationCase[];
   graphEvaluationRuns: AgentGraphEvaluationRun[];
   retrievalFusionAudits: AgentRetrievalFusionAudit[];
+  candidates: AgentCandidate[];
   agenticRetrieval: { plans: AgenticRetrievalPlan[]; events: AgenticRetrievalEvent[]; outcomes: AgenticRetrievalOutcome[] };
   workerInvocations: AgentWorkerInvocation[];
 }
@@ -1337,6 +1338,62 @@ export interface AgentRetrievalFusionAudit {
   fusionHash: string;
   reason: string;
   researcherConfirmed: true;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentCandidateVersion {
+  id: string;
+  candidateVersionId: string;
+  sequence: number;
+  candidateId: string;
+  runId: string;
+  stepId: string;
+  version: number;
+  parentVersionId: string | null;
+  artifactId: string | null;
+  artifactType: string;
+  content: Record<string, unknown>;
+  contentHash: string;
+  sourceSpanIds: string[];
+  changedFields: string[];
+  verifierFindingIds: string[];
+  revisionType: string | null;
+  changeReason: string;
+  createdByAgentId: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentCandidateFinding {
+  id: string;
+  sequence: number;
+  candidateId: string;
+  candidateVersionId: string;
+  classification: string;
+  route: string;
+  status: "open" | "closed";
+  findings: Array<Record<string, unknown>>;
+  findingHash: string;
+  reason: string;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentCandidate {
+  id: string;
+  sequence: number;
+  runId: string;
+  projectId: string;
+  artifactType: string;
+  scope: string;
+  currentVersion: AgentCandidateVersion | null;
+  versions: AgentCandidateVersion[];
+  findings: AgentCandidateFinding[];
+  openFindings: AgentCandidateFinding[];
+  events: Array<Record<string, unknown>>;
   createdBy: string;
   idempotencyKey: string;
   createdAt: string;
