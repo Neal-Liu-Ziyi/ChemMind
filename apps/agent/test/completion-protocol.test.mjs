@@ -38,6 +38,13 @@ test("Completion Protocol classifies unsafe and assisted outcomes", () => {
   assert.equal(assisted.outcome, "assisted_verified_success");
 });
 
+test("Completion Protocol blocks unresolved Candidate Actions", () => {
+  const pending = assessRunCompletion({ detail: { ...detail, candidateActions: [{ id: "CANA-1", status: "waiting-for-adapter" }] }, outcomeRecordPresent: true });
+  assert.equal(pending.eligible, false);
+  assert.ok(pending.reasons.includes("CANDIDATE_ACTIONS_UNRESOLVED"));
+  assert.deepEqual(pending.unresolvedCandidateActionIds, ["CANA-1"]);
+});
+
 test("Episode Package Manifest is bound to the Completion hash", () => {
   const completion = assessRunCompletion({ detail, outcomeRecordPresent: true });
   const manifest = buildEpisodePackageManifest({ detail, completion });

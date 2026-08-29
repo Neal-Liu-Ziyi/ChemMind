@@ -107,6 +107,8 @@ export function buildResearchStateSnapshot({ detail, brief, checkpoint, scientif
     review: {
       pendingApprovalIds: unique(pendingApprovals),
       openFindingIds: unique(openFindingIds),
+      pendingCandidateActionIds: unique((detail.candidateActions || []).filter((action) => ["queued", "waiting-for-adapter", "awaiting-researcher", "running"].includes(action.status)).map((action) => action.id)),
+      blockedCandidateActionIds: unique((detail.candidateActions || []).filter((action) => action.status === "blocked").map((action) => action.id)),
       unsafeVerificationIds: unique(unsafeVerificationIds)
     },
     recovery: {
@@ -133,11 +135,14 @@ export function buildResearchStateSnapshot({ detail, brief, checkpoint, scientif
       workerInvocationIds: unique((detail.workerInvocations || []).map((item) => item.id)),
       modelCallIds: unique((detail.modelCalls || []).map((item) => item.id)),
       contextManifestIds: unique((detail.contextManifests || []).map((item) => item.id)),
+      candidateActionIds: unique((detail.candidateActions || []).map((item) => item.id)),
+      candidateActionEventIds: unique((detail.candidateActions || []).flatMap((item) => (item.events || []).map((event) => event.id))),
       ledgerCounts: {
         events: (detail.events || []).length,
         transitions: (detail.transitions || []).length,
         artifacts: (detail.artifacts || []).length,
         candidates: (detail.candidates || []).length,
+        candidateActions: (detail.candidateActions || []).length,
         verifications: (detail.verificationReports || []).length,
         checkpoints: (detail.contextCheckpoints || []).length
       }

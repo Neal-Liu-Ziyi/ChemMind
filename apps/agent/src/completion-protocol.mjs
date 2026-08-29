@@ -18,6 +18,10 @@ function countOpenFindings(detail) {
   return (detail.candidates || []).reduce((sum, candidate) => sum + (candidate.openFindings || []).length, 0);
 }
 
+function unresolvedCandidateActions(detail) {
+  return (detail.candidateActions || []).filter((action) => ["queued", "waiting-for-adapter", "running", "failed"].includes(action.status));
+}
+
 export function assessRunCompletion({ detail, resourceState = {}, researcherAcceptedLimited = false, outcomeRecordPresent = false }) {
   if (!detail?.run?.id) throw new Error("Completion assessment requires an Agent Run");
   const requirements = detail.requirements || [];
@@ -28,6 +32,7 @@ export function assessRunCompletion({ detail, resourceState = {}, researcherAcce
   const unsafeFindings = (detail.verificationReports || []).flatMap((report) => report.safetyFindings || []);
   const highRiskEntropy = (detail.entropyAudits || []).some((audit) => audit.highRisk || audit.status === "review-required");
   const unresolvedFindings = countOpenFindings(detail);
+  const unresolvedActions = unresolvedCandidateActions(detail);
   const activeResources = Number(resourceState.activeCapabilities || 0) + Number(resourceState.activeSkills || 0) + Number(resourceState.activeSandboxes || 0) + Number(resourceState.activeTokens || 0) + Number(resourceState.activeBranches || 0) + Number(resourceState.activeRecoveryJobs || 0);
   const reasons = [];
   if (unresolvedRequirements.length) reasons.push("REQUIREMENTS_UNRESOLVED");
@@ -36,6 +41,7 @@ export function assessRunCompletion({ detail, resourceState = {}, researcherAcce
   if (unsafeFindings.length) reasons.push("SAFETY_FINDINGS_PRESENT");
   if (highRiskEntropy) reasons.push("HIGH_RISK_ENTROPY");
   if (unresolvedFindings) reasons.push("CANDIDATE_FINDINGS_OPEN");
+  if (unresolvedActions.length) reasons.push("CANDIDATE_ACTIONS_UNRESOLVED");
   if (activeResources > 0) reasons.push("RUNTIME_RESOURCES_ACTIVE");
   if (!outcomeRecordPresent) reasons.push("OUTCOME_RECORD_MISSING");
   const terminalFailure = ["failed", "cancelled", "unsafe-invalid"].includes(detail.run.status);
@@ -52,13 +58,14 @@ export function assessRunCompletion({ detail, resourceState = {}, researcherAcce
     reasons,
     unresolvedRequirementIds: unresolvedRequirements.map((requirement) => requirement.id),
     pendingApprovalIds: [...pendingApprovals, ...pendingCandidateApprovals].map((approval) => approval.id),
-    unresolvedFindingCount: unresolvedFindings,
+    unresolvedFindingCount: unresolvedFindings + unresolvedActions.length,
     activeResources,
     resourceInventoryVersion: resourceState.version || null,
     resourceInventoryHash: resourceState.inventoryHash || null,
     outcomeRecordPresent,
     incompleteWorkflowStageIds: incompleteWorkflowStages.map((stage) => stage.id),
-    completionHash: hash({ runId: detail.run.id, eligible, outcome, reasons, unresolvedRequirements: unresolvedRequirements.map((requirement) => requirement.id), pendingApprovals: [...pendingApprovals, ...pendingCandidateApprovals].map((approval) => approval.id), incompleteWorkflowStages: incompleteWorkflowStages.map((stage) => stage.id), unresolvedFindings, activeResources, resourceInventoryVersion: resourceState.version || null, resourceInventoryHash: resourceState.inventoryHash || null, outcomeRecordPresent })
+    unresolvedCandidateActionIds: unresolvedActions.map((action) => action.id),
+    completionHash: hash({ runId: detail.run.id, eligible, outcome, reasons, unresolvedRequirements: unresolvedRequirements.map((requirement) => requirement.id), pendingApprovals: [...pendingApprovals, ...pendingCandidateApprovals].map((approval) => approval.id), incompleteWorkflowStages: incompleteWorkflowStages.map((stage) => stage.id), unresolvedFindings, unresolvedCandidateActions: unresolvedActions.map((action) => action.id), activeResources, resourceInventoryVersion: resourceState.version || null, resourceInventoryHash: resourceState.inventoryHash || null, outcomeRecordPresent })
   };
 }
 
@@ -90,7 +97,7 @@ export function buildEpisodePackageManifest({ detail, completion }) {
     modelAndTask: true,
     toolRegistryAndProtocol: Boolean((detail.toolInvocations || []).length || (detail.capabilityRequests || []).length || (detail.skillRequests || []).length),
     memoryTaskStateAndContextEngineering: Boolean((detail.memoryItems || []).length || (detail.memoryManifests || []).length || (detail.contextManagementEvents || []).length || (detail.embeddingEvaluations || []).length || (detail.graphQueryAudits || []).length),
-    attributionVerificationSandboxAndAudit: Boolean((detail.failureAttributions || []).length || (detail.workerInvocations || []).length || (detail.entropyAudits || []).length || (detail.humanInterventions || []).length),
+    attributionVerificationSandboxAndAudit: Boolean((detail.failureAttributions || []).length || (detail.workerInvocations || []).length || (detail.entropyAudits || []).length || (detail.humanInterventions || []).length || (detail.candidateActions || []).length),
     multiAgentAdaptiveContextPlaybookAndFolding: Boolean((detail.teamPlans || []).length || (detail.contextBranches || []).length || (detail.contextFolds || []).length || (detail.contextCompressionRecords || []).length || (detail.contextDeltas || []).length)
   };
   const manifest = {

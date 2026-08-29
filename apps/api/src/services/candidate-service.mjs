@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
 import {
+  detectCandidateNoProgress,
   routeCandidateVerification,
-  validateCandidateRevision
+  scanForSensitiveData
 } from "@auto-r/agent";
 import {
   validateCandidateCreateInput,
@@ -13,11 +14,16 @@ import { getAgentRun } from "../repositories/agent-runtime-repository.mjs";
 import {
   closeAgentCandidateFinding,
   createAgentCandidate,
-  createAgentCandidateRevision,
   getAgentCandidate,
   recordAgentCandidateFinding,
   listRunAgentCandidates
 } from "../repositories/agent-candidate-repository.mjs";
+import {
+  createCandidateActionRecord,
+  executeCandidateRevisionActionRecord,
+  getCandidateAction,
+  getCandidateActionByFindingId
+} from "../repositories/candidate-action-repository.mjs";
 
 const stableHash = (value) => `sha256:${crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;
 const allowedFields = Object.freeze({
@@ -47,56 +53,75 @@ export async function verifyRunCandidate(candidateId, payload, dependencies = {}
   const candidate = await (dependencies.getCandidate || getAgentCandidate)(candidateId);
   const version = candidate.versions.find((item) => item.id === input.candidateVersionId);
   if (!version) throw new Error("Candidate Verification must target an existing Candidate Version");
+  const dlp = scanForSensitiveData({ findings: input.findings, reason: input.reason });
+  if (!dlp.safe) throw new Error("Candidate Verification contains secret-like data");
+  const revisionBudget = { maxMinorFixes: 1, maxReplans: 1, maxRegenerations: 1, maxRetrievals: 2 };
   const usedBudget = {
     minorFixes: candidate.findings.filter((finding) => finding.route === "revise").length,
     replans: candidate.findings.filter((finding) => finding.route === "replan").length,
     regenerations: candidate.findings.filter((finding) => finding.route === "regenerate").length,
     retrievals: candidate.findings.filter((finding) => finding.route === "retrieve").length
   };
-  const routing = routeCandidateVerification({ candidateVersion: version, classification: input.classification, findings: input.findings, usedBudget });
+  let routing = routeCandidateVerification({ candidateVersion: version, classification: input.classification, findings: input.findings, revisionBudget, usedBudget });
+  const findingHash = stableHash(input.findings);
+  const previousMatching = [...candidate.findings].reverse().find((finding) => finding.candidateVersionId !== version.id && finding.findingHash === findingHash);
+  if (previousMatching) {
+    const progress = detectCandidateNoProgress({ previousFindingIds: [previousMatching.findingHash], currentFindingIds: [findingHash], changedFields: version.changedFields, attemptNumber: 2, maxAttempts: 2 });
+    if (progress.noProgress) routing = { ...routing, route: "block", status: "blocked", budgetExhausted: true, reasonCode: progress.reasonCode };
+  }
   const recordFinding = dependencies.recordFinding || recordAgentCandidateFinding;
-  return recordFinding({
+  const recorded = await recordFinding({
     candidateId,
     candidateVersionId: version.id,
     classification: input.classification,
     route: routing.route,
     findings: input.findings,
-    findingHash: stableHash(input.findings),
+    findingHash,
     reason: input.reason,
     createdBy: "verifier-auditor",
     idempotencyKey: input.idempotencyKey
   });
+  const createAction = dependencies.createAction || createCandidateActionRecord;
+  const allowed = routing.route === "revise" ? (allowedFields[candidate.artifactType] || []) : [];
+  const budgetLimit = routing.budgetKey === "minorFixes" ? revisionBudget.maxMinorFixes
+    : routing.budgetKey === "replans" ? revisionBudget.maxReplans
+      : routing.budgetKey === "regenerations" ? revisionBudget.maxRegenerations
+        : routing.budgetKey === "retrievals" ? revisionBudget.maxRetrievals : 0;
+  const actionDefinition = {
+    candidateId,
+    candidateVersionId: version.id,
+    findingId: recorded.finding.id,
+    runId: candidate.runId,
+    projectId: candidate.projectId,
+    route: routing.route,
+    allowedFields: allowed,
+    budget: { budgetKey: routing.budgetKey, limit: budgetLimit, usedBudget: routing.usedBudget, exhausted: routing.budgetExhausted },
+    attemptNumber: routing.budgetKey ? Number(routing.usedBudget[routing.budgetKey] || 0) : 0,
+    reasonCode: routing.reasonCode,
+    reason: input.reason
+  };
+  const actionResult = await createAction({ ...actionDefinition, requestHash: stableHash(actionDefinition), idempotencyKey: `${input.idempotencyKey}:action` });
+  return { ...recorded, action: actionResult.action, routing };
 }
 
 export async function reviseRunCandidate(candidateId, payload, dependencies = {}) {
   const input = (dependencies.validateRevision || validateCandidateRevisionInput)(payload);
-  const candidate = await (dependencies.getCandidate || getAgentCandidate)(candidateId);
-  const previous = candidate.currentVersion;
-  if (!previous || previous.id !== input.candidateVersionId) throw new Error("Candidate revision must target the current Candidate Version");
-  const permitted = allowedFields[candidate.artifactType] || [];
-  const forbidden = input.changedFields.filter((field) => !permitted.includes(field));
-  if (forbidden.length) {
-    const error = new Error("Candidate revision changes a field not permitted for this artifact type");
-    error.code = "CANDIDATE_REVISION_FIELD_FORBIDDEN";
-    error.details = { forbidden, artifactType: candidate.artifactType };
-    throw error;
-  }
-  const openFindingIds = candidate.openFindings.map((finding) => finding.id);
-  if (openFindingIds.length && !input.verifierFindingIds.length) throw new Error("Candidate revision must bind its open Verifier Findings");
-  const result = await (dependencies.createRevision || createAgentCandidateRevision)({
-    candidateId,
-    stepId: input.stepId || previous.stepId,
+  const action = await (dependencies.getAction || getCandidateAction)(input.candidateActionId);
+  if (action.candidateId !== candidateId || action.candidateVersionId !== input.candidateVersionId) throw new Error("Candidate revision Action binding is invalid");
+  return (dependencies.executeAction || executeCandidateRevisionActionRecord)(action.id, {
+    expectedCandidateVersionId: input.candidateVersionId,
     content: input.content,
     sourceSpanIds: input.sourceSpanIds,
     changedFields: input.changedFields,
-    allowedFields: permitted,
-    verifierFindingIds: input.verifierFindingIds,
-    revisionType: input.revisionType,
     changeReason: input.changeReason,
-    createdByAgentId: input.createdByAgentId,
-    idempotencyKey: input.idempotencyKey
+    idempotencyKey: input.idempotencyKey,
+    researcherConfirmed: true
   });
-  return result;
+}
+
+export async function executeRunCandidateRevisionAction(actionId, payload, dependencies = {}) {
+  const action = await (dependencies.getAction || getCandidateAction)(actionId);
+  return reviseRunCandidate(action.candidateId, { ...payload, candidateActionId: actionId }, { ...dependencies, getAction: async () => action });
 }
 
 export async function closeRunCandidateFinding(findingId, payload, dependencies = {}) {
@@ -106,5 +131,7 @@ export async function closeRunCandidateFinding(findingId, payload, dependencies 
     error.code = "CANDIDATE_FINDING_CONFIRMATION_REQUIRED";
     throw error;
   }
+  const action = await (dependencies.getActionByFinding || getCandidateActionByFindingId)(findingId);
+  if (action && !["completed", "blocked", "awaiting-researcher", "cancelled"].includes(action.status)) throw new Error("Candidate Finding cannot close while its Harness Action is unresolved");
   return (dependencies.closeFinding || closeAgentCandidateFinding)({ findingId, ...input, createdBy: "researcher" });
 }

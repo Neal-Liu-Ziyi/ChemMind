@@ -2725,7 +2725,9 @@ Candidate 内容使用 immutable versions；当前指针和 Workflow state 可�
 - 超过预算后返回 `blocked` 或 `review-required`，不能无限自我批评。
 - 每次 route、Finding closure、reopen 和 budget 消耗进入 Workflow/Episode trace。
 
-**当前实现切片：** `apps/agent/src/candidate-lifecycle.mjs` 固定 `candidate-lifecycle-v1` 的 Candidate Version、severity route、revision/retrieval budget 和 no-progress 判定。`correct` 进入 researcher review；`minor-fix`、`major-revision`、`critically-flawed` 和 `insufficient-evidence` 分别进入 bounded revise/replan/regenerate/retrieve；`unsafe-invalid` 或耗尽 budget 进入 blocked。Revision 必须引用精确 parent version、所有 Verifier Finding 和允许字段，不能修改 Approval Policy、原始科学记录或 Verification Criteria。Migration 053 已接入 PostgreSQL Candidate/Version/Finding/Event Graph；API 支持创建 Candidate、记录 Verifier Finding、按 artifact 类型限制字段修订并由研究员关闭 Finding，Run Detail 可重建审计。当前仍需把 severity route 接到 Workflow transitions、自动 Reviser/Planner/Generator regeneration、按状态关闭 Finding 和 React Review Queue。
+**当前实现切片：** `apps/agent/src/candidate-lifecycle.mjs` 固定 `candidate-lifecycle-v1` 的 Candidate Version、severity route、revision/retrieval budget 和 no-progress 判定。`correct` 进入 researcher review；`minor-fix`、`major-revision`、`critically-flawed` 和 `insufficient-evidence` 分别进入 bounded revise/replan/regenerate/retrieve；`unsafe-invalid`、重复 Finding 或耗尽 budget 进入 blocked。Revision 必须引用精确 parent version、Verifier Finding、Action、允许字段和 researcher confirmation，不能修改 Approval Policy、原始科学记录或 Verification Criteria。
+
+Migration 053 提供 append-only Candidate/Version/Finding/Event Graph；Migration 076 新增 append-only Candidate Action/Event ledger。通用 Candidate Verification API 将每次 route、exact Candidate Version/Finding、字段白名单、预算 key/limit/used、attempt、reason code 和 request hash 固定为 Harness-owned Action；已在专用 Stage 事务内完成 `correct` Verification/Approval 的 Proposal/Analysis Candidate 继续由 Migration 062 审批账本治理，不重复创建 Action。`minor-fix` 创建 `queued` Action；研究人员在字段级窗口填写并确认修订内容后，`researcher-guided-reviser-v1` 只能经 Action API 产生下一 immutable Version，Harness 在事务内追加 `started/completed` Event，结果只保存 Version/content/diff/Finding hash binding。当前不是模型自动生成修订；自动 Reviser Adapter 仍未接入。空 diff、相同 content、terminal Run 或 stale Version 失败关闭；同一 Finding 在修订后重复出现时生成 `CANDIDATE_NO_PROGRESS_BUDGET_EXHAUSTED` blocked Action。未解决 Action 进入 Completion 和 Research State gate；Finding 在 Action 未达到 `completed`、`blocked`、`awaiting-researcher` 或 `cancelled` 前不能关闭。React Agent Team/Review Queue 显示 route、预算、状态和 Event；只有 `queued revise` 提供字段级确认窗口。`replan`、`regenerate` 和 `retrieve` 目前明确记录为 `waiting-for-adapter`，不生成伪结果；下一步仍需连接 Workflow transition、Reviser/Planner/Generator/Retrieval Adapter、fresh re-verification 和状态化 Finding closure。
 
 ## 16. Entropy 和 Human Intervention Audit
 
@@ -3204,6 +3206,7 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 - Planner/Generator replan/regenerate routes。
 - revision/verifier/retrieval budgets 和 no-progress detection。
 - researcher approval gate and workflow event trace。
+- 当前已交付：immutable Graph、severity policy、Migration 076 Harness Action ledger、exact Action-bound researcher-guided minor Reviser、字段 diff/parent/Finding binding、重复 Finding no-progress block、Completion/Research State gate 和 React review controls。自动 Reviser、`replan/regenerate/retrieve` Adapter、fresh verification closure 和通用 Workflow transition 仍待完成，V2.15 保持 In Progress。
 
 ### V2.16：Entropy 和 Intervention Audit
 

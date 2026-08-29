@@ -1574,6 +1574,7 @@ export interface AgentRunDetail {
   retrievalFusionAudits: AgentRetrievalFusionAudit[];
   fusionVerifications: AgentRetrievalFusionVerification[];
   candidates: AgentCandidate[];
+  candidateActions: AgentCandidateAction[];
   scientificCandidateApprovals: ScientificCandidateApproval[];
   scientificCandidateApprovalEvents: ScientificCandidateApprovalEvent[];
   proposalExperimentLinks: Array<{ id: string; sequence: number; runId: string; projectId: string; proposalCandidateId: string; proposalCandidateVersionId: string; experimentId: string; researchCandidateId: string; hypothesisId: string; proposalHash: string; executionAuthority: "researcher-only"; createdBy: string; createdAt: string }>;
@@ -2067,6 +2068,48 @@ export interface AgentCandidate {
   findings: AgentCandidateFinding[];
   openFindings: AgentCandidateFinding[];
   events: Array<Record<string, unknown>>;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentCandidateActionEvent {
+  id: string;
+  sequence: number;
+  actionId: string;
+  candidateId: string;
+  candidateVersionId: string;
+  findingId: string;
+  eventType: "queued" | "waiting-for-adapter" | "awaiting-researcher" | "blocked" | "started" | "completed" | "no-progress" | "failed" | "cancelled";
+  fromStatus: string | null;
+  toStatus: string;
+  result: Record<string, unknown>;
+  resultHash: string;
+  reason: string;
+  actorType: string;
+  researcherConfirmed: boolean;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentCandidateAction {
+  id: string;
+  sequence: number;
+  candidateId: string;
+  candidateVersionId: string;
+  findingId: string;
+  runId: string;
+  projectId: string;
+  actionVersion: string;
+  route: "awaiting-researcher" | "revise" | "replan" | "regenerate" | "retrieve" | "block";
+  allowedFields: string[];
+  budget: { budgetKey?: string | null; limit?: number; usedBudget?: Record<string, number>; exhausted?: boolean };
+  attemptNumber: number;
+  requestHash: string;
+  reasonCode: string;
+  reason: string;
+  status: "queued" | "waiting-for-adapter" | "awaiting-researcher" | "blocked" | "running" | "completed" | "failed" | "cancelled";
+  events: AgentCandidateActionEvent[];
   createdBy: string;
   idempotencyKey: string;
   createdAt: string;

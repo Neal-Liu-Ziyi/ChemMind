@@ -155,10 +155,11 @@ export async function createAgentCandidate(input) {
   return { candidate: await getAgentCandidate(stored.candidateId), created: stored.created };
 }
 
-export async function createAgentCandidateRevision({ candidateId, stepId, content, sourceSpanIds = [], changedFields = [], allowedFields = [], verifierFindingIds = [], revisionType, changeReason, createdByAgentId, idempotencyKey }) {
-  const existing = await query("SELECT * FROM agent_candidate_versions WHERE idempotency_key = $1", [idempotencyKey]);
-  if (existing.rowCount) return { candidate: await getAgentCandidate(candidateId), version: mapVersion(existing.rows[0]), created: false };
-  const current = (await getCandidateRows(candidateId)).versions.at(-1);
+export async function createAgentCandidateRevisionWithClient(client, { candidateId, stepId, content, sourceSpanIds = [], changedFields = [], allowedFields = [], verifierFindingIds = [], revisionType, changeReason, createdByAgentId, idempotencyKey }) {
+  const existing = await client.query("SELECT * FROM agent_candidate_versions WHERE idempotency_key = $1", [idempotencyKey]);
+  if (existing.rowCount) return { candidateId, version: mapVersion(existing.rows[0]), created: false };
+  const currentResult = await client.query("SELECT * FROM agent_candidate_versions WHERE candidate_id = $1 ORDER BY version DESC LIMIT 1 FOR UPDATE", [candidateId]);
+  const current = currentResult.rows[0];
   if (!current) throw new Error("Candidate has no current version");
   const nextVersion = buildCandidateVersion({ candidateId, version: Number(current.version) + 1, parentVersionId: current.id, artifactType: current.artifact_type, content, runId: current.run_id, stepId, sourceSpanIds, createdByAgentId, changedFields, changeReason });
   nextVersion.verifierFindingIds = [...new Set(verifierFindingIds)].sort();
@@ -169,7 +170,7 @@ export async function createAgentCandidateRevision({ candidateId, stepId, conten
     error.code = "CANDIDATE_SECRET_LIKE_CONTENT";
     throw error;
   }
-  const result = await query(
+  const result = await client.query(
     `INSERT INTO agent_candidate_versions (
       id, candidate_id, run_id, step_id, version, parent_version_id,
       artifact_id, artifact_type, content, content_hash, source_span_ids,
@@ -182,12 +183,20 @@ export async function createAgentCandidateRevision({ candidateId, stepId, conten
       JSON.stringify(content), nextVersion.contentHash, JSON.stringify(nextVersion.sourceSpanIds), JSON.stringify(nextVersion.changedFields),
       JSON.stringify(nextVersion.verifierFindingIds), revisionType || "minor-fix", nextVersion.changeReason, createdByAgentId, idempotencyKey]
   );
-  await query(
+  await client.query(
     `INSERT INTO agent_candidate_events (id, candidate_id, candidate_version_id, event_type, payload, created_by, idempotency_key)
      VALUES ($1, $2, $3, 'version-created', $4::jsonb, $5, $6)`,
     [makeId("CANE"), candidateId, nextVersion.candidateVersionId, JSON.stringify({ revisionType: revisionType || "minor-fix", changedFields: nextVersion.changedFields, verifierFindingIds: nextVersion.verifierFindingIds }), createdByAgentId, `${idempotencyKey}:event`]
   );
-  return { candidate: await getAgentCandidate(candidateId), version: mapVersion(result.rows[0]), created: true };
+  return { candidateId, version: mapVersion(result.rows[0]), created: true };
+}
+
+export async function createAgentCandidateRevision(input) {
+  let stored;
+  await withTransaction(async (client) => {
+    stored = await createAgentCandidateRevisionWithClient(client, input);
+  });
+  return { candidate: await getAgentCandidate(input.candidateId), version: stored.version, created: stored.created };
 }
 
 export async function recordAgentCandidateFinding({ candidateId, candidateVersionId, classification, route, findings, findingHash, reason, createdBy = "verifier-auditor", idempotencyKey }) {

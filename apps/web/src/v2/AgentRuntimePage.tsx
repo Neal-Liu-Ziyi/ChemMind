@@ -62,6 +62,19 @@ function reactionComponentLines(value: string) {
   });
 }
 
+function editableCandidateValue(value: unknown) {
+  return typeof value === "string" ? value : JSON.stringify(value ?? null, null, 2);
+}
+
+function parseCandidateValue(value: string, previous: unknown, field: string) {
+  if (typeof previous === "string") return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    throw new Error(`${field} must contain valid JSON for its current value type.`);
+  }
+}
+
 function runFailureMessage(detail: AgentRunDetail, fallback: string) {
   const failedStep = [...detail.steps].reverse().find((step) => step.status === "failed");
   const message = failedStep?.error?.message;
@@ -333,6 +346,11 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const [conversationCompactionTokensAfter, setConversationCompactionTokensAfter] = useState(2400);
   const [conversationCompactionReason, setConversationCompactionReason] = useState("");
   const [conversationCompactionConfirmed, setConversationCompactionConfirmed] = useState(false);
+  const [candidateRevisionActionId, setCandidateRevisionActionId] = useState("");
+  const [candidateRevisionFields, setCandidateRevisionFields] = useState<string[]>([]);
+  const [candidateRevisionValues, setCandidateRevisionValues] = useState<Record<string, string>>({});
+  const [candidateRevisionReason, setCandidateRevisionReason] = useState("");
+  const [candidateRevisionConfirmed, setCandidateRevisionConfirmed] = useState(false);
 
   const runs = runsQuery.data?.runs || [];
   useEffect(() => {
@@ -362,6 +380,9 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const compressionRollbackTargetProfile = compressionRollbackDrift ? compressionRuntimeQuery.data?.profiles.find((profile) => profile.id === compressionRollbackDrift.profileId && profile.version === compressionRollbackDrift.parentProfileVersion && profile.effectiveStatus === "eligible") || null : null;
   const compressionRollbackCheckpoint = compressionRollbackCurrentProfile ? [...(detail?.contextCheckpoints || [])].reverse().find((checkpoint) => ((checkpoint.snapshot as { compressionProfileVersions?: string[] }).compressionProfileVersions || []).includes(compressionRollbackCurrentProfile.profileRef)) || null : null;
   const conversationCompactionSnapshot = detail?.researchStateSnapshots.find((snapshot) => snapshot.id === conversationCompactionSnapshotId) || null;
+  const candidateRevisionAction = detail?.candidateActions.find((action) => action.id === candidateRevisionActionId) || null;
+  const candidateRevisionCandidate = candidateRevisionAction ? detail?.candidates.find((candidate) => candidate.id === candidateRevisionAction.candidateId) || null : null;
+  const candidateRevisionVersion = candidateRevisionCandidate?.versions.find((version) => version.id === candidateRevisionAction?.candidateVersionId) || null;
   const latestFailure = detail?.failureAttributions.at(-1);
   const capabilityStep = detail?.steps.at(-1);
   useEffect(() => {
@@ -401,6 +422,42 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     setSelectedRunId(next.run.id);
     await queryClient.invalidateQueries({ queryKey: ["agent-runs", project.id] });
   };
+
+  const openCandidateRevision = (actionId: string) => {
+    const action = detail?.candidateActions.find((item) => item.id === actionId);
+    const candidate = detail?.candidates.find((item) => item.id === action?.candidateId);
+    const version = candidate?.versions.find((item) => item.id === action?.candidateVersionId);
+    if (!action || !version) return;
+    setCandidateRevisionActionId(action.id);
+    setCandidateRevisionFields([]);
+    setCandidateRevisionValues(Object.fromEntries(action.allowedFields.map((field) => [field, editableCandidateValue(version.content[field])])));
+    setCandidateRevisionReason("Resolve the exact Verifier Finding through the bounded Reviser field allowlist.");
+    setCandidateRevisionConfirmed(false);
+  };
+
+  const executeCandidateRevision = useMutation({
+    mutationFn: () => {
+      if (!candidateRevisionAction || !candidateRevisionVersion) throw new Error("Candidate Revision Action is unavailable.");
+      const content = { ...candidateRevisionVersion.content };
+      for (const field of candidateRevisionFields) content[field] = parseCandidateValue(candidateRevisionValues[field] || "", candidateRevisionVersion.content[field], field);
+      return api.reviseCandidateAction(candidateRevisionAction.id, {
+        candidateVersionId: candidateRevisionVersion.id,
+        content,
+        sourceSpanIds: candidateRevisionVersion.sourceSpanIds,
+        changedFields: candidateRevisionFields,
+        revisionType: "minor-fix",
+        changeReason: candidateRevisionReason.trim(),
+        idempotencyKey: crypto.randomUUID()
+      });
+    },
+    onSuccess: async (result) => {
+      setCandidateRevisionActionId("");
+      setCandidateRevisionConfirmed(false);
+      await queryClient.invalidateQueries({ queryKey: ["agent-run", selectedRunId] });
+      setNotice(result.noProgress ? "Candidate Action was blocked because the proposed revision made no progress." : `Candidate ${result.version?.id || "revision"} was appended and remains subject to fresh verification.`);
+    },
+    onError: (error) => setNotice(error instanceof ApiError || error instanceof Error ? error.message : "Candidate revision could not be recorded.")
+  });
 
   const createRun = useMutation({
     mutationFn: () => api.createAgentRun(project.id, {
@@ -1319,6 +1376,18 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                 </section>
               )}
 
+              {!!detail.candidateActions.length && (
+                <section className="workspace-section">
+                  <div className="section-heading compact-heading"><div><div className="section-kicker"><GitBranch size={15} /> Harness-owned revision loop</div><h2>Candidate Actions</h2></div><span className="count-label">{detail.candidateActions.length}</span></div>
+                  <div className="compact-ledger">{detail.candidateActions.slice().reverse().map((action) => {
+                    const candidate = detail.candidates.find((item) => item.id === action.candidateId);
+                    const stale = candidate?.currentVersion?.id !== action.candidateVersionId;
+                    const latestEvent = action.events.at(-1);
+                    return <div key={action.id}><span>{statusLabel(action.route)} · {statusLabel(action.status)}</span><strong>{candidate?.artifactType || "Candidate"} · {action.candidateVersionId}</strong><small>{action.reasonCode} · attempt {action.attemptNumber}/{action.budget.limit ?? "--"} · {latestEvent?.resultHash.slice(0, 18) || action.requestHash.slice(0, 18)}…</small>{action.route === "revise" && action.status === "queued" && <button className="button button-secondary" type="button" onClick={() => openCandidateRevision(action.id)} disabled={stale}><GitBranch size={14} /> Review Revision</button>}{action.status === "waiting-for-adapter" && <small>{statusLabel(action.route)} Adapter is not connected; no Candidate or Workflow state was changed.</small>}{stale && action.status === "queued" && <small>Current Candidate Version changed; this Action cannot execute.</small>}</div>;
+                  })}</div>
+                </section>
+              )}
+
               {!!detail.approvals.length && (
                 <section className="workspace-section approval-section">
                   <div className="section-heading compact-heading"><div><div className="section-kicker"><ClipboardCheck size={15} /> Researcher control</div><h2>Approvals</h2></div><span className="count-label">{pendingApprovals.length} pending</span></div>
@@ -1421,6 +1490,16 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
             <div className="dialog-heading"><div><span className="section-kicker">Scoped Memory lifecycle</span><h2 id="memory-lifecycle-title">{statusLabel(memoryLifecycleAction)} Memory</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setMemoryLifecycleId("")} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
             <div className="dialog-content"><p>This appends a terminal lifecycle event and immediately removes the Memory from future retrieval and Context assembly. Historical content and provenance remain available for audit.</p><label className="field-group"><span>Reason</span><textarea rows={3} value={memoryLifecycleReason} onChange={(event) => setMemoryLifecycleReason(event.target.value)} required /></label><label className="researcher-confirmation"><input type="checkbox" checked={memoryLifecycleConfirmed} onChange={(event) => setMemoryLifecycleConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{memoryLifecycleConfirmed && <Check size={14} />}</span><span>I confirm this terminal Memory lifecycle action as the researcher.</span></label></div>
             <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setMemoryLifecycleId("")}>Keep Memory</button><button className={`button ${memoryLifecycleAction === "revoke" ? "button-danger" : "button-primary"}`} type="button" disabled={!memoryLifecycleConfirmed || !memoryLifecycleReason.trim() || transitionMemory.isPending} onClick={() => transitionMemory.mutate()}>{memoryLifecycleAction === "archive" ? <Archive size={16} /> : memoryLifecycleAction === "expire" ? <Clock3 size={16} /> : <Ban size={16} />} {statusLabel(memoryLifecycleAction)} Memory</button></div>
+          </section>
+        </div>
+      )}
+
+      {candidateRevisionAction && candidateRevisionVersion && (
+        <div className="dialog-overlay">
+          <section className="confirmation-dialog" role="dialog" aria-modal="true" aria-labelledby="candidate-revision-title">
+            <div className="dialog-heading"><div><span className="section-kicker">Researcher-guided Reviser</span><h2 id="candidate-revision-title">Revise Candidate Version</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setCandidateRevisionActionId("")} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
+            <div className="dialog-content"><div className="form-boundary"><GitBranch size={16} /><span><strong>{candidateRevisionVersion.id}</strong><small>{candidateRevisionAction.reasonCode} · only selected allowlisted fields can change</small></span></div><div className="candidate-revision-fields">{candidateRevisionAction.allowedFields.map((field) => { const selected = candidateRevisionFields.includes(field); return <div key={field}><label className="researcher-confirmation"><input type="checkbox" checked={selected} onChange={(event) => setCandidateRevisionFields(event.target.checked ? [...candidateRevisionFields, field] : candidateRevisionFields.filter((item) => item !== field))} /><span className="check-box" aria-hidden="true">{selected && <Check size={14} />}</span><span>{field}</span></label><textarea rows={3} value={candidateRevisionValues[field] || ""} onChange={(event) => setCandidateRevisionValues({ ...candidateRevisionValues, [field]: event.target.value })} disabled={!selected} aria-label={`${field} revised value`} /></div>; })}</div><label className="field-group"><span>Revision reason</span><textarea rows={3} value={candidateRevisionReason} onChange={(event) => setCandidateRevisionReason(event.target.value)} required /></label><label className="researcher-confirmation"><input type="checkbox" checked={candidateRevisionConfirmed} onChange={(event) => setCandidateRevisionConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{candidateRevisionConfirmed && <Check size={14} />}</span><span>I confirm this exact field-level Candidate revision as the researcher.</span></label></div>
+            <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setCandidateRevisionActionId("")}>Cancel</button><button className="button button-primary" type="button" onClick={() => executeCandidateRevision.mutate()} disabled={!candidateRevisionFields.length || !candidateRevisionReason.trim() || !candidateRevisionConfirmed || executeCandidateRevision.isPending}><GitBranch size={16} /> Append Revision</button></div>
           </section>
         </div>
       )}

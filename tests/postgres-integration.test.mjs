@@ -1577,20 +1577,35 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   });
   assert.equal(candidateVerifyRoute.statusCode, 200, JSON.stringify(candidateVerifyRoute.body));
   const candidateFindingId = candidateVerifyRoute.body.finding.id;
+  const candidateActionId = candidateVerifyRoute.body.action.id;
   assert.equal(candidateVerifyRoute.body.finding.route, "revise");
-  const candidateRevisionRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidates/${candidate.id}/revise`, {
+  assert.equal(candidateVerifyRoute.body.action.status, "queued");
+  assert.equal(candidateVerifyRoute.body.action.attemptNumber, 1);
+  const candidateRevisionRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidate-actions/${candidateActionId}/revise`, {
     candidateVersionId,
     content: { variables: ["solvent"], expectedOutcome: "higher yield", controls: ["no-catalyst control"] },
     sourceSpanIds: ["LIT-INTEGRATION:p1"],
     changedFields: ["controls"],
-    verifierFindingIds: [candidateFindingId],
     revisionType: "minor-fix",
     changeReason: "Added the matched no-catalyst control required by the Verifier.",
-    createdByAgentId: "reviser-agent-integration",
-    idempotencyKey: "integration-candidate-revision-001"
+    idempotencyKey: "integration-candidate-revision-001",
+    researcherConfirmed: true
   });
   assert.equal(candidateRevisionRoute.statusCode, 201);
+  assert.equal(candidateRevisionRoute.body.action.status, "completed");
+  assert.equal(candidateRevisionRoute.body.action.events.at(-1).actorType, "harness");
   const candidateV2Id = candidateRevisionRoute.body.version.id;
+  const repeatedFindingRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidates/${candidate.id}/verify`, {
+    candidateVersionId: candidateV2Id,
+    classification: "minor-fix",
+    findings: [{ code: "MISSING_CONTROL", message: "Add a matched control." }],
+    reason: "The same Finding after revision must hit the no-progress budget.",
+    idempotencyKey: "integration-candidate-verify-no-progress"
+  });
+  assert.equal(repeatedFindingRoute.statusCode, 200, JSON.stringify(repeatedFindingRoute.body));
+  assert.equal(repeatedFindingRoute.body.finding.route, "block");
+  assert.equal(repeatedFindingRoute.body.action.status, "blocked");
+  assert.equal(repeatedFindingRoute.body.action.reasonCode, "CANDIDATE_NO_PROGRESS_BUDGET_EXHAUSTED");
   const candidateCloseRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidate-findings/${candidateFindingId}/close`, {
     candidateVersionId,
     reason: "The revised Candidate Version adds the required control.",
@@ -1598,7 +1613,14 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     researcherConfirmed: true
   });
   assert.equal(candidateCloseRoute.statusCode, 200);
-  assert.equal(candidateCloseRoute.body.candidate.openFindings.length, 0);
+  const repeatedFindingCloseRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidate-findings/${repeatedFindingRoute.body.finding.id}/close`, {
+    candidateVersionId: candidateV2Id,
+    reason: "The repeated Finding was escalated and reviewed as blocked.",
+    idempotencyKey: "integration-candidate-close-no-progress",
+    researcherConfirmed: true
+  });
+  assert.equal(repeatedFindingCloseRoute.statusCode, 200);
+  assert.equal(repeatedFindingCloseRoute.body.candidate.openFindings.length, 0);
   assert.equal(candidateCloseRoute.body.candidate.currentVersion.id, candidateV2Id);
   const entropyAuditRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/entropy-audits`, {
     resources: [
@@ -5146,6 +5168,14 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     /append-only/
   );
   await assert.rejects(
+    verifier.query("UPDATE agent_candidate_actions SET reason = 'changed' WHERE id = $1", [candidateActionId]),
+    /append-only/
+  );
+  await assert.rejects(
+    verifier.query("DELETE FROM agent_candidate_action_events WHERE action_id = $1", [candidateActionId]),
+    /append-only/
+  );
+  await assert.rejects(
     verifier.query(
       "UPDATE hypothesis_versions SET change_reason = 'changed' WHERE hypothesis_id = $1",
       [firstHypothesisId]
@@ -5411,6 +5441,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       candidateVersionCount: agentRun.candidates.reduce((sum, candidate) => sum + candidate.versions.length, 0),
       candidateOpenFindingCount: agentRun.candidates.reduce((sum, candidate) => sum + candidate.openFindings.length, 0),
       candidateCurrentVersion: Math.max(...agentRun.candidates.map((candidate) => candidate.currentVersion?.version || 0)),
+      candidateActionCount: agentRun.candidateActions.length,
+      candidateActionStatuses: agentRun.candidateActions.map((action) => action.status),
+      candidateActionRoutes: agentRun.candidateActions.map((action) => action.route),
+      candidateActionEventTypes: agentRun.candidateActions.flatMap((action) => action.events.map((event) => event.eventType)),
       teamPlanCount: agentRun.teamPlans.length,
       teamTaskCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.tasks.length, 0),
       teamHandoffCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.handoffs.length, 0),
@@ -5802,6 +5836,11 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.candidateVersionCount, 2);
   assert.equal(persisted.candidateOpenFindingCount, 0);
   assert.equal(persisted.candidateCurrentVersion, 2);
+  assert.equal(persisted.candidateActionCount, 2);
+  assert.deepEqual(persisted.candidateActionStatuses, ["completed", "blocked"]);
+  assert.deepEqual(persisted.candidateActionRoutes, ["revise", "block"]);
+  assert.ok(persisted.candidateActionEventTypes.includes("started"));
+  assert.ok(persisted.candidateActionEventTypes.includes("completed"));
   assert.equal(persisted.teamPlanCount, 2);
   assert.equal(persisted.teamTaskCount, 4);
   assert.equal(persisted.teamHandoffCount, 3);

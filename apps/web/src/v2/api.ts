@@ -162,6 +162,7 @@ const agentRunDetailArrayFields = [
   "retrievalFusionAudits",
   "fusionVerifications",
   "candidates",
+  "candidateActions",
   "scientificCandidateApprovals",
   "scientificCandidateApprovalEvents",
   "proposalExperimentLinks",
@@ -378,13 +379,17 @@ export const api = {
     `/api/agent-runs/${encodeURIComponent(runId)}/candidates`,
     { method: "POST", body: JSON.stringify({ ...payload, runId }) }
   ),
-  verifyCandidate: (candidateId: string, payload: { candidateVersionId: string; classification: string; findings: Array<Record<string, unknown>>; reason: string; idempotencyKey: string }) => request<{ candidate: AgentCandidate; finding: AgentCandidateFinding; created: boolean }>(
+  verifyCandidate: (candidateId: string, payload: { candidateVersionId: string; classification: string; findings: Array<Record<string, unknown>>; reason: string; idempotencyKey: string }) => request<{ candidate: AgentCandidate; finding: AgentCandidateFinding; action: import("./types").AgentCandidateAction; routing: Record<string, unknown>; created: boolean }>(
     `/api/candidates/${encodeURIComponent(candidateId)}/verify`,
     { method: "POST", body: JSON.stringify(payload) }
   ),
-  reviseCandidate: (candidateId: string, payload: { candidateVersionId: string; content: Record<string, unknown>; sourceSpanIds: string[]; changedFields: string[]; verifierFindingIds: string[]; revisionType: string; changeReason: string; createdByAgentId: string; idempotencyKey: string }) => request<{ candidate: AgentCandidate; version: AgentCandidateVersion; created: boolean }>(
+  reviseCandidate: (candidateId: string, payload: { candidateActionId: string; candidateVersionId: string; content: Record<string, unknown>; sourceSpanIds: string[]; changedFields: string[]; revisionType: string; changeReason: string; idempotencyKey: string }) => request<{ candidate: AgentCandidate; version: AgentCandidateVersion | null; action: import("./types").AgentCandidateAction; noProgress: boolean; created: boolean }>(
     `/api/candidates/${encodeURIComponent(candidateId)}/revise`,
-    { method: "POST", body: JSON.stringify(payload) }
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  reviseCandidateAction: (actionId: string, payload: { candidateVersionId: string; content: Record<string, unknown>; sourceSpanIds: string[]; changedFields: string[]; revisionType: "minor-fix"; changeReason: string; idempotencyKey: string }) => request<{ candidate: AgentCandidate; version: AgentCandidateVersion | null; action: import("./types").AgentCandidateAction; noProgress: boolean; created: boolean }>(
+    `/api/candidate-actions/${encodeURIComponent(actionId)}/revise`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
   ),
   closeCandidateFinding: (findingId: string, payload: { candidateVersionId: string; reason: string; idempotencyKey: string }) => request<{ candidate: AgentCandidate; created: boolean }>(
     `/api/candidate-findings/${encodeURIComponent(findingId)}/close`,

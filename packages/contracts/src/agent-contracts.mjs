@@ -1269,7 +1269,9 @@ export function validateCandidateVerificationInput(input = {}) {
 }
 
 export function validateCandidateRevisionInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Candidate revision Actions", "researcherConfirmed");
   return {
+    candidateActionId: text(input.candidateActionId, "candidateActionId", { max: 240 }),
     candidateVersionId: text(input.candidateVersionId, "candidateVersionId", { max: 240 }),
     content: objectInput(input.content, "content"),
     sourceSpanIds: stringListOrEmpty(input.sourceSpanIds, "sourceSpanIds"),
@@ -1277,8 +1279,8 @@ export function validateCandidateRevisionInput(input = {}) {
     verifierFindingIds: stringListOrEmpty(input.verifierFindingIds, "verifierFindingIds", 50),
     revisionType: choice(input.revisionType ?? "minor-fix", "revisionType", ["minor-fix", "major-revision", "regeneration"]),
     changeReason: text(input.changeReason, "changeReason", { max: 2000 }),
-    createdByAgentId: text(input.createdByAgentId, "createdByAgentId", { max: 240 }),
-    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 })
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
   };
 }
 
