@@ -2796,6 +2796,26 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(graphOnlyAgenticExecutionRoute.statusCode, 200);
   assert.equal(graphOnlyAgenticExecutionRoute.body.outcome.status, "completed");
   assert.equal(graphOnlyAgenticExecutionRoute.body.outcome.evidenceCoverage, 1);
+  const lexicalOnlyAgenticPlanRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/agentic-retrieval/plans`, {
+    agentId: "research-supervisor-integration",
+    roleId: "research-supervisor",
+    queryText: "oxidative addition",
+    researchMode: "reaction-optimization",
+    maxWorkers: 1,
+    maxToolCalls: 2,
+    maxTokens: 1200,
+    maxDurationSeconds: 30,
+    evidenceCoverageTarget: 1,
+    allowedChannels: ["lexical"],
+    reason: "Run the approved lexical Agentic channel through Tool Proxy.",
+    idempotencyKey: "integration-agentic-lexical-plan-001",
+    researcherConfirmed: true
+  });
+  assert.equal(lexicalOnlyAgenticPlanRoute.statusCode, 201);
+  const lexicalOnlyAgenticExecutionRoute = await callApiRoute(handleApiRequest, "POST", `/api/agentic-retrieval-plans/${lexicalOnlyAgenticPlanRoute.body.plan.id}/execute`, {});
+  assert.equal(lexicalOnlyAgenticExecutionRoute.statusCode, 200, JSON.stringify(lexicalOnlyAgenticExecutionRoute.body));
+  assert.equal(lexicalOnlyAgenticExecutionRoute.body.outcome.status, "completed");
+  assert.equal(lexicalOnlyAgenticExecutionRoute.body.outcome.toolCalls, 2);
   const previousEmbeddingEvaluationEnv = {
     enabled: process.env.AUTO_R_ENABLE_OLLAMA_EMBEDDINGS,
     model: process.env.OLLAMA_EMBEDDING_MODEL,
@@ -4383,9 +4403,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.programExperienceHelpfulCount, 1);
   assert.equal(persisted.contextDeltaCount, 1);
   assert.deepEqual(persisted.contextDeltaStatuses, ["applied"]);
-  assert.equal(persisted.agenticPlanCount, 2);
-  assert.deepEqual(persisted.agenticPlanIntents, ["exact-conditions", "broad-literature"]);
+  assert.equal(persisted.agenticPlanCount, 3);
+  assert.deepEqual(persisted.agenticPlanIntents, ["exact-conditions", "broad-literature", "broad-literature"]);
   assert.ok(persisted.agenticPlanEventCount >= 1);
+  assert.deepEqual(persisted.agenticOutcomeStatuses, ["completed", "completed"]);
   assert.deepEqual(persisted.embeddingApprovalDecisions, ["approved"]);
   assert.equal(persisted.embeddingRuntimeReason, "embedding-adapter-not-connected");
   assert.equal(persisted.embeddingRecordCount, 5);
@@ -4407,7 +4428,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.ok(persisted.capabilityDiscoveryEventCount >= 10);
   assert.deepEqual(new Set(persisted.capabilityAuthorizationStatuses), new Set(["authorized", "rejected"]));
   assert.deepEqual(new Set(persisted.capabilityLoadStatuses), new Set(["loaded", "rejected"]));
-  assert.equal(persisted.capabilityLifecycleTypes.filter((eventType) => eventType === "released").length, 2);
+  assert.equal(persisted.capabilityLifecycleTypes.filter((eventType) => eventType === "released").length, 4);
   assert.equal(persisted.agentCapabilityManifestAuthorizationCount, 2);
   assert.equal(persisted.agentCapabilityManifestLoadCount, 2);
   assert.equal(persisted.literatureTitle, "Durable literature source");
@@ -4452,7 +4473,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.researchBriefStatus, "approved");
   assert.equal(persisted.researchBriefVersionCount, 2);
   assert.equal(persisted.agentRunStatus, "cancelled");
-  assert.equal(persisted.agentRunStepCount, 4);
+  assert.equal(persisted.agentRunStepCount, 5);
   assert.equal(persisted.agentRunArtifactStatus, "approved");
   assert.equal(persisted.candidateCount, 1);
   assert.equal(persisted.candidateVersionCount, 2);

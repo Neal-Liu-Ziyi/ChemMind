@@ -807,7 +807,7 @@ export async function verifyCapabilityBindingForInvocation({
       ) AS load_released,
       run.state_version, run.status AS run_status,
       step.status AS step_status, step.worker_role, step.allowed_tools,
-      step.side_effect_level AS step_side_effect_level
+      step.side_effect_level AS step_side_effect_level, step.proposed_state AS step_proposed_state
      FROM agent_capability_requests request
      JOIN agent_capability_authorizations auth
        ON auth.request_id = request.id AND auth.tool_id = $3 AND auth.id = $4
@@ -831,7 +831,8 @@ export async function verifyCapabilityBindingForInvocation({
   if (row.authorization_status !== "authorized") fail("Capability Authorization is not active", "CAPABILITY_AUTHORIZATION_REJECTED");
   if (row.load_status !== "loaded" || row.load_released) fail("Capability Schema Load was released or is unavailable", "CAPABILITY_LOAD_RELEASED");
   if (Number(row.state_version) !== Number(row.request_run_state_version)) fail("Run state changed after Capability Authorization", "CAPABILITY_RUN_STATE_VERSION_MISMATCH");
-  if (row.run_status !== "waiting-for-tool" || row.step_status !== "waiting-for-tool") fail("Capability invocation requires the active Tool Step", "CAPABILITY_STEP_NOT_ACTIVE");
+  const agenticBranchStep = row.step_proposed_state?.agenticPlanId && row.step_proposed_state?.agenticBranchId;
+  if ((!agenticBranchStep && row.run_status !== "waiting-for-tool") || row.step_status !== "waiting-for-tool") fail("Capability invocation requires the active Tool Step", "CAPABILITY_STEP_NOT_ACTIVE");
   if (row.worker_role !== roleId || !(row.allowed_tools || []).includes(toolId) || row.step_side_effect_level !== "draft-only") {
     fail("Capability invocation does not match the Task Envelope", "CAPABILITY_TASK_BINDING_MISMATCH");
   }

@@ -134,7 +134,7 @@ export async function planAgenticRetrieval(runId, payload) {
 
 export async function executeAgenticRetrieval(planId, payload) {
   const planRecord = await getAgenticRetrievalPlan(planId);
-  const unsupportedChannels = planRecord.plan.channels.filter((channel) => channel !== "graph");
+  const unsupportedChannels = planRecord.plan.channels.filter((channel) => !["graph", "lexical"].includes(channel));
   if (unsupportedChannels.length) {
     const error = new Error("Agentic channel adapters are not connected");
     error.code = "AGENTIC_RETRIEVAL_EXECUTION_ADAPTER_NOT_CONNECTED";

@@ -1094,6 +1094,31 @@ export async function getAgentRun(runId) {
   };
 }
 
+export async function createAgenticBranchStep({ runId, stepId, workerRole, objective, inputRefs = [], allowedTools = [], allowedSkills = [], allowedWorkerCapabilities = [], allowedSources = ["program-library"], informationCutoff, budget, outputSchema, sideEffectLevel = "draft-only", agenticPlanId, agenticBranchId }) {
+  await query(
+    `INSERT INTO agent_steps (
+      id, run_id, parent_step_id, worker_role, objective, input_refs,
+      allowed_tools, allowed_skills, allowed_worker_capabilities, allowed_sources,
+      information_cutoff, budget, output_schema, side_effect_level, status,
+      proposed_state, verified_state, created_at, started_at
+    ) VALUES ($1, $2, NULL, $3, $4, $5::jsonb, $6::jsonb, $7::jsonb, $8::jsonb,
+      $9::jsonb, $10, $11::jsonb, $12, $13, 'waiting-for-tool', $14::jsonb,
+      $15::jsonb, NOW(), NOW())`,
+    [stepId, runId, workerRole, objective, JSON.stringify(inputRefs), JSON.stringify(allowedTools), JSON.stringify(allowedSkills), JSON.stringify(allowedWorkerCapabilities), JSON.stringify(allowedSources), informationCutoff, JSON.stringify(budget), outputSchema, sideEffectLevel, JSON.stringify({ agenticPlanId, agenticBranchId, executionTarget: "agentic-tool" }), JSON.stringify({ agenticBranch: true, modelExecutionStarted: false, scientificRecordWritten: false })]
+  );
+  return stepId;
+}
+
+export async function completeAgenticBranchStep({ runId, stepId, status = "completed", verifiedState = {} }) {
+  if (!["completed", "failed", "blocked"].includes(status)) throw new Error("Agentic branch Step terminal status is invalid");
+  await query(
+    `UPDATE agent_steps SET status = $3, verified_state = verified_state || $4::jsonb, completed_at = NOW()
+     WHERE id = $1 AND run_id = $2 AND status = 'waiting-for-tool'`,
+    [stepId, runId, status, JSON.stringify({ ...verifiedState, agenticBranchCompleted: true })]
+  );
+  return stepId;
+}
+
 async function getRawRun(client, runId, lock = false) {
   const result = await client.query(
     `SELECT * FROM agent_runs WHERE id = $1${lock ? " FOR UPDATE" : ""}`,

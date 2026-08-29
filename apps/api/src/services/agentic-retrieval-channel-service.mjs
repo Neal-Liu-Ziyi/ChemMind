@@ -1,4 +1,30 @@
+import crypto from "node:crypto";
+import os from "node:os";
+import path from "node:path";
+import {
+  CapabilityTokenService,
+  LocalSandboxProvider,
+  ProcessSandboxProvider,
+  ResourceSecurityError,
+  ToolProxy
+} from "@auto-r/agent";
+import { validateCapabilityRequestInput } from "@auto-r/contracts/agent";
 import { queryAgentKnowledgeGraph } from "../repositories/agent-graph-repository.mjs";
+import {
+  PostgresCapabilityTokenStore,
+  destroySandboxRecord,
+  registerSandbox
+} from "../repositories/agent-security-repository.mjs";
+import {
+  PostgresToolInvocationStore,
+  PostgresToolRegistry,
+  authorizeAndLoadCapabilitiesForRun,
+  discoverCapabilitiesForRun,
+  releaseLoadedCapabilitiesForRun,
+  verifyCapabilityBindingForInvocation
+} from "../repositories/agent-tool-repository.mjs";
+import { createAgenticBranchStep, completeAgenticBranchStep } from "../repositories/agent-runtime-repository.mjs";
+import { readLiteratureSourceSpan, searchProgramLiterature } from "./literature-service.mjs";
 
 function estimateTokens(value) {
   return Math.max(1, Math.ceil(JSON.stringify(value).length / 4));
@@ -59,6 +85,129 @@ export async function executeAgenticGraphBranch({ plan, planRecord, branch, run,
   };
 }
 
+const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
+const stableHash = (value) => `sha256:${crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;
+
+export async function executeAgenticLexicalBranch({ plan, planRecord, branch, run, signal = null, dependencies = {} }) {
+  if (branch.channel !== "lexical") {
+    const error = new Error(`Agentic channel ${branch.channel} adapter is not connected`);
+    error.code = "AGENTIC_CHANNEL_ADAPTER_NOT_CONNECTED";
+    error.details = { channel: branch.channel };
+    throw error;
+  }
+  const agentId = `${planRecord?.agentId || "retrieval-worker"}-${branch.branchId}`;
+  const stepId = `STEP-${planRecord?.id || plan.planHash.slice(0, 24)}-${branch.branchId}`;
+  const toolIds = ["search-literature-v1", "get-source-span-v1"];
+  const maxToolCalls = Math.max(1, Math.min(Number(branch.maxToolCalls || 1), 6));
+  await (dependencies.createBranchStep || createAgenticBranchStep)({
+    runId: run.id,
+    stepId,
+    workerRole: branch.workerRole,
+    objective: branch.objective,
+    inputRefs: [],
+    allowedTools: toolIds,
+    allowedSkills: [],
+    allowedWorkerCapabilities: [],
+    allowedSources: ["program-library"],
+    informationCutoff: run.informationCutoff,
+    budget: { maxToolCalls, maxTokens: Number(branch.maxTokens || 512), maxDurationSeconds: Number(branch.maxDurationSeconds || 30) },
+    outputSchema: "retrieval-return-v1",
+    sideEffectLevel: "draft-only",
+    agenticPlanId: planRecord?.id || null,
+    agenticBranchId: branch.branchId
+  });
+  let sandbox;
+  let sandboxProvider;
+  let processProvider;
+  let capabilityRequestId = null;
+  let capabilityLoadIds = [];
+  const issuedTokens = [];
+  let branchStatus = "completed";
+  try {
+    const registryEntries = await new PostgresToolRegistry().list();
+    const registry = new Map(registryEntries.map((entry) => [entry.toolId, entry]));
+    if (!toolIds.every((toolId) => registry.has(toolId))) throw new ResourceSecurityError("Agentic lexical Tools are not registered", "TOOL_NOT_REGISTERED");
+    const expectedStateVersion = Number(run.stateVersion || planRecord?.runStateVersion || 1);
+    const discovery = await discoverCapabilitiesForRun(run.id, validateCapabilityRequestInput({
+      stepId,
+      agentId,
+      roleId: branch.workerRole,
+      expectedRunStateVersion: expectedStateVersion,
+      serverDomain: "research-runtime",
+      capability: "search chemistry literature and read exact source spans",
+      operation: "search",
+      target: "approved Program PDF pages visible to the current Project",
+      requiredInputs: ["query", "documentId", "pageNumber"],
+      expectedOutput: "bounded source spans with document and page citations",
+      requiredScopes: ["literature:read", "source-span:read"],
+      sideEffectLevel: "read-only",
+      privacyScope: "project",
+      latencyClass: "interactive",
+      reason: "Agentic lexical branch requires the fixed internal literature Tools.",
+      maxCandidates: 3,
+      schemaTokenBudget: 800,
+      idempotencyKey: `agentic-lexical-discovery:${planRecord?.id || plan.planHash}:${branch.branchId}`
+    }));
+    capabilityRequestId = discovery.request.id;
+    const authorization = await authorizeAndLoadCapabilitiesForRun({ runId: run.id, requestId: capabilityRequestId, expectedRunStateVersion: expectedStateVersion, toolIds });
+    const loadedToolIds = new Set(authorization.loadedDefinitions.map((definition) => definition.toolId));
+    if (!toolIds.every((toolId) => loadedToolIds.has(toolId))) throw new ResourceSecurityError("Agentic lexical Tool Schema loading was incomplete", "CAPABILITY_SCHEMA_LOAD_INSUFFICIENT");
+    capabilityLoadIds = authorization.loads.filter((load) => load.status === "loaded").map((load) => load.id);
+    sandboxProvider = dependencies.sandboxProvider || new LocalSandboxProvider({ rootDir: process.env.AUTO_R_SANDBOX_ROOT || path.join(os.tmpdir(), "auto-r-sandboxes"), defaultQuota: { maxFileBytes: 200_000, maxTotalBytes: 1_000_000, maxFiles: 20 } });
+    processProvider = dependencies.processSandboxProvider || new ProcessSandboxProvider({ sandboxProvider });
+    sandbox = await sandboxProvider.provision({ runId: run.id, agentId, projectId: run.projectId, roleId: branch.workerRole, inputRefs: [], quota: { maxFileBytes: 200_000, maxTotalBytes: 1_000_000, maxFiles: 20 } });
+    await registerSandbox({ sandboxId: sandbox.sandboxId, runId: run.id, projectId: run.projectId, agentId: sandbox.agentId, roleId: branch.workerRole, providerType: "process", rootRef: `${run.id}/${sandbox.agentId}`, resourcePolicy: { filesystem: "inputs-read-scratch-write-outputs-write", network: "deny", hostAccess: false, quota: sandbox.quota, isolation: "agentic-lexical" } });
+    await sandboxProvider.writeTaskModule(sandbox, "agentic-request.mjs", "const request = JSON.parse(process.env.AUTO_R_AGENTIC_REQUEST_JSON || 'null'); if (!request) process.exit(2); process.stdout.write(JSON.stringify(request));\n");
+    const processResult = await processProvider.execute({ sandbox, taskModule: path.join(sandbox.root, "scratch", "agentic-request.mjs"), timeoutMs: Math.min(120_000, Number(branch.maxDurationSeconds || 30) * 1000), env: { AUTO_R_AGENTIC_REQUEST_JSON: JSON.stringify({ runId: run.id, branchId: branch.branchId, query: branch.queryText }) }, signal });
+    let request;
+    try { request = JSON.parse(processResult.stdout.trim()); } catch { throw new ResourceSecurityError("Agentic lexical Worker returned invalid request", "AGENTIC_LEXICAL_REQUEST_INVALID"); }
+    if (request.runId !== run.id || request.branchId !== branch.branchId || request.query !== branch.queryText) throw new ResourceSecurityError("Agentic lexical Worker request binding mismatch", "AGENTIC_LEXICAL_REQUEST_BINDING_MISMATCH");
+    const tokenService = new CapabilityTokenService({ tokenStore: new PostgresCapabilityTokenStore() });
+    const invocationStore = new PostgresToolInvocationStore();
+    const proxy = new ToolProxy({ registry, tokenService, idempotencyStore: invocationStore, invocationRecorder: invocationStore, requireCapabilityBinding: true, capabilityBindingVerifier: verifyCapabilityBindingForInvocation, invoke: async (definition, input, binding) => {
+      if (definition.toolId === "search-literature-v1") {
+        const searched = await searchProgramLiterature(binding.projectId, input.query, input.maxResults);
+        return { runId: binding.runId, projectId: binding.projectId, query: input.query, results: searched.results.map(({ documentId, documentTitle, pageNumber, quote, context, rank }) => ({ documentId, documentTitle, pageNumber, quote, context, rank })) };
+      }
+      if (definition.toolId === "get-source-span-v1") {
+        const span = await readLiteratureSourceSpan(binding.projectId, input.documentId, input.pageNumber);
+        const { documentId, documentTitle, pageNumber, printedPageLabel, textContent, textItems } = span.sourceSpan;
+        return { runId: binding.runId, projectId: binding.projectId, documentId, documentTitle, pageNumber, printedPageLabel, textContent, textItems };
+      }
+      throw new ResourceSecurityError("Unsupported Agentic lexical Tool", "TOOL_NOT_REGISTERED");
+    } });
+    const bindingFor = (toolId) => ({ capabilityRequestId, capabilityAuthorizationId: authorization.authorizations.find((item) => item.toolId === toolId)?.id, capabilityLoadId: authorization.loads.find((item) => item.toolId === toolId && item.status === "loaded")?.id });
+    const searchToken = await tokenService.issue({ roleId: branch.workerRole, agentId: sandbox.agentId, runId: run.id, projectId: run.projectId, toolId: "search-literature-v1", scopes: ["literature:read"], sideEffectLevel: "read-only", resourceIds: [], expiresInSeconds: Math.min(900, Number(branch.maxDurationSeconds || 30)) });
+    issuedTokens.push(searchToken);
+    const searched = await proxy.invoke({ token: searchToken.token, roleId: branch.workerRole, agentId: sandbox.agentId, runId: run.id, projectId: run.projectId, stepId, toolId: "search-literature-v1", scopes: ["literature:read"], sideEffectLevel: "read-only", input: { runId: run.id, query: request.query, maxResults: Math.min(20, Math.max(1, maxToolCalls - 1)) }, idempotencyKey: `agentic-lexical-search:${planRecord?.id || plan.planHash}:${branch.branchId}`, ...bindingFor("search-literature-v1") });
+    const sourceRefs = [];
+    const sourceSpans = [];
+    for (const result of searched.output.results.slice(0, Math.max(0, maxToolCalls - 1))) {
+      if (signal?.aborted) throw new ResourceSecurityError("Agentic lexical branch was cancelled", "AGENTIC_LEXICAL_BRANCH_ABORTED");
+      const sourceRef = `${result.documentId}:p${result.pageNumber}`;
+      const sourceToken = await tokenService.issue({ roleId: branch.workerRole, agentId: sandbox.agentId, runId: run.id, projectId: run.projectId, toolId: "get-source-span-v1", scopes: ["source-span:read"], sideEffectLevel: "read-only", resourceIds: [sourceRef], expiresInSeconds: Math.min(900, Number(branch.maxDurationSeconds || 30)) });
+      issuedTokens.push(sourceToken);
+      const source = await proxy.invoke({ token: sourceToken.token, roleId: branch.workerRole, agentId: sandbox.agentId, runId: run.id, projectId: run.projectId, stepId, toolId: "get-source-span-v1", scopes: ["source-span:read"], sideEffectLevel: "read-only", resourceIds: [sourceRef], input: { runId: run.id, documentId: result.documentId, pageNumber: result.pageNumber }, idempotencyKey: `agentic-lexical-span:${planRecord?.id || plan.planHash}:${branch.branchId}:${sourceRef}`, ...bindingFor("get-source-span-v1") });
+      sourceRefs.push(sourceRef);
+      sourceSpans.push(source.output);
+    }
+    return { observations: [{ sourceRefs: [...new Set(sourceRefs)].sort(), coverage: sourceRefs.length ? 1 : 0, safetyPassed: true, permissionPassed: true, toolCalls: 1 + sourceSpans.length, tokens: estimateTokens({ sourceRefs, sourceSpans: sourceSpans.map((span) => `${span.documentId}:p${span.pageNumber}`) }), returnArtifact: { type: "literature-retrieval-return-v1" } }], toolCalls: 1 + sourceSpans.length, tokens: estimateTokens({ sourceRefs }), returnArtifact: { type: "literature-retrieval-return-v1" } };
+  } catch (error) {
+    branchStatus = "failed";
+    throw error;
+  } finally {
+    if (capabilityRequestId && capabilityLoadIds.length) await releaseLoadedCapabilitiesForRun({ runId: run.id, requestId: capabilityRequestId, loadIds: capabilityLoadIds, reason: "Agentic lexical branch completed or failed." }).catch(() => {});
+    for (const token of issuedTokens) await new PostgresCapabilityTokenStore().revoke(token.tokenId, "agentic-branch-complete").catch(() => {});
+    if (sandbox) {
+      if (sandboxProvider?.destroy) await sandboxProvider.destroy(sandbox).catch(() => {});
+      await destroySandboxRecord(sandbox.sandboxId).catch(() => {});
+    }
+    await (dependencies.completeBranchStep || completeAgenticBranchStep)({ runId: run.id, stepId, status: branchStatus, verifiedState: { agenticChannel: "lexical" } }).catch(() => {});
+  }
+}
+
 export async function executeAgenticRetrievalBranch(args) {
+  if (args.branch.channel === "lexical") return executeAgenticLexicalBranch(args);
+  if (args.branch.channel === "graph") return executeAgenticGraphBranch(args);
   return executeAgenticGraphBranch(args);
 }

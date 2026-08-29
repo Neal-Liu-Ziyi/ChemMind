@@ -19,5 +19,5 @@ test("Graph Agentic channel returns source-grounded bounded observations", async
 });
 
 test("Agentic channel adapter fails closed for channels without a production adapter", async () => {
-  await assert.rejects(() => executeAgenticRetrievalBranch({ plan, planRecord, branch: { ...branch, channel: "lexical" }, run }), (error) => error.code === "AGENTIC_CHANNEL_ADAPTER_NOT_CONNECTED");
+  await assert.rejects(() => executeAgenticRetrievalBranch({ plan, planRecord, branch: { ...branch, channel: "dense" }, run }), (error) => error.code === "AGENTIC_CHANNEL_ADAPTER_NOT_CONNECTED");
 });
