@@ -163,6 +163,7 @@ const agentRunDetailArrayFields = [
   "fusionVerifications",
   "candidates",
   "candidateActions",
+  "candidateGeneratorRoutingDecisions",
   "scientificCandidateApprovals",
   "scientificCandidateApprovalEvents",
   "proposalExperimentLinks",
@@ -276,6 +277,7 @@ export const api = {
   agentSecurity: () => request<AgentSecurityStatus>("/api/agent/security"),
   agentModelAdapter: () => request<AgentModelAdapterStatus>("/api/agent/model-adapter"),
   modelProviderRegistry: () => request<ModelProviderRegistryStatus>("/api/agent/model-providers"),
+  candidateGeneratorRegistry: () => request<import("./types").AgentCandidateGeneratorRegistryStatus>("/api/agent/candidate-generators"),
   agentEmbeddingRuntime: () => request<AgentEmbeddingRuntimeStatus>("/api/agent/embedding-runtime"),
   contextCompressionRuntime: () => request<AgentContextCompressionRuntimeStatus>("/api/agent/compression-runtime"),
   registerContextCompressionProfile: (payload: { profileId: string; profileType: "history" | "observation"; agentRole: string; observationType: string | null; guidelines: string[]; preservedInvariantTypes: string[]; removedCategories: string[]; preservationContractVersion: string; parentVersion: number | null; reason: string; idempotencyKey: string }) => request<AgentContextCompressionProfile>(

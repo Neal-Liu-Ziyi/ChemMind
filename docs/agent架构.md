@@ -2739,6 +2739,8 @@ Migration 080 连接 approved Replan 到第一个 evaluated replacement Generato
 
 Migration 081 连接 `critically-flawed -> regenerate` 的 `task-plan` 全量 replacement。`candidate-critical-task-plan-generator-v1` 明确不读取 flawed Candidate content 作为生成输入，只从 approved Brief、Workflow Registry snapshot、Run state 和 critical Finding bindings 重建 title/objective/research mode/stages/dependencies/stop conditions/safety boundaries；Version diff 使用 `__fullReplacement__` marker，表示旧内容整体丢弃。`candidate-critical-task-plan-verifier-v1` 重算 Action/Candidate/Finding/Run/Brief/Workflow/content/generation hashes，验证 Workflow stage/role/output mapping、dependencies、stop conditions、`sourceCandidateContentUsed=false` 和 DLP。通过后创建 regeneration vNext、fresh correct Finding/Action；`agent_candidate_critical_generation_returns` 固定 discarded/new Version、old/new Finding、fresh Action、Brief/Workflow 和 Generator/Verifier hashes，同一事务关闭旧 critical Finding并完成旧 Action。Fresh Action 仍需研究人员接受。非 task-plan schema fail closed。
 
+Migration 082 新增 versioned Candidate Generator Registry 和 append-only Routing Decision。Profile 固定 artifact type、route、exact required input types、allowed output fields、Generator/Verifier versions、priority、Model/Tool execution flags、trust/evaluation/status 和 content hash。当前启动时只登记三个代码定义且测试通过的 deterministic Profile：source-grounded `finding+retrieve`、approved-Replan `task-plan+replan`、Brief/Workflow-bound `task-plan+regenerate`。`candidate-generator-router-v1` 对每个 Profile记录 hard-filter reason，只允许 artifact/route/input exact match、`evaluated+passed+active`、Model/Tool flags 都为 false 的唯一最高优先级 Profile；歧义或无匹配即 blocked，fallback 永远 false。三个真实 Generator 服务必须在生成前持久化 selected Decision，并把 Decision ID 写入 Return。Return 完成事务再次校验 Action、Profile hash、Generator/Verifier versions、trust/evaluation/status 和 fallback。Registry/Profile/Decision 都 append-only，Run Detail 与 React 显示选择或阻断原因。
+
 ## 16. Entropy 和 Human Intervention Audit
 
 ### 16.1 Entropy 定义
@@ -3216,7 +3218,7 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 - Planner/Generator replan/regenerate routes。
 - revision/verifier/retrieval budgets 和 no-progress detection。
 - researcher approval gate and workflow event trace。
-- 当前已交付：immutable Graph、severity policy、Migration 076 Action ledger、researcher-guided minor Reviser、Migration 077/078 Retrieval regeneration/fresh closure、Migration 079/080 major Replan/task-plan replacement、Migration 081 critical task-plan full replacement、完整 lineage/no-progress/Completion/Research State gate/React controls。自动 Reviser、非 task-plan major/critical replacement 和通用 Workflow transition 仍待完成，V2.15 保持 In Progress。
+- 当前已交付：immutable Graph、severity policy、Migration 076 Action ledger、researcher-guided minor Reviser、Migration 077-081 initial finding/task-plan routes、Migration 082 exact evaluated Generator Registry/Router/Return lineage、no-progress/Completion/Research State gate/React controls。Registry 中尚无 remaining Candidate schema Adapter，自动 Reviser和通用 Workflow transition 仍待完成，V2.15 保持 In Progress。
 
 ### V2.16：Entropy 和 Intervention Audit
 

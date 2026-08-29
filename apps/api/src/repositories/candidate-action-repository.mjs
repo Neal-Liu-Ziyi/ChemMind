@@ -15,6 +15,22 @@ function stableValue(value) {
 
 const hash = (value) => `sha256:${crypto.createHash("sha256").update(JSON.stringify(stableValue(value))).digest("hex")}`;
 
+async function assertGeneratorRoutingWithClient(client, { decisionId, actionId, profileHash, generatorVersion, verifierVersion }) {
+  const result = await client.query(
+    `SELECT decision.status, decision.action_id, decision.selected_profile_hash,
+      decision.fallback_allowed, profile.generator_version, profile.verifier_version,
+      profile.status AS profile_status, profile.trust_level, profile.evaluation_status
+     FROM agent_candidate_generator_routing_decisions decision
+     JOIN agent_candidate_generator_profiles profile
+       ON profile.profile_id = decision.selected_profile_id
+      AND profile.version = decision.selected_profile_version
+     WHERE decision.id = $1`,
+    [decisionId]
+  );
+  const row = result.rows[0];
+  if (!row || row.status !== "selected" || row.action_id !== actionId || row.selected_profile_hash !== profileHash || row.fallback_allowed !== false || row.generator_version !== generatorVersion || row.verifier_version !== verifierVersion || row.profile_status !== "active" || row.trust_level !== "evaluated" || row.evaluation_status !== "passed") throw new Error("Candidate Generator routing decision is invalid");
+}
+
 function mapEvent(row) {
   return {
     id: row.id,
@@ -84,6 +100,7 @@ function mapRegenerationReturn(row) {
     generationHash: row.generation_hash,
     verifierVersion: row.verifier_version,
     verificationHash: row.verification_hash,
+    generatorRoutingDecisionId: row.generator_routing_decision_id,
     changedFields: row.changed_fields,
     sourceSpanIds: row.source_span_ids,
     returnVersion: row.return_version,
@@ -168,6 +185,7 @@ function mapReplanGenerationReturn(row) {
     generationHash: row.generation_hash,
     verifierVersion: row.verifier_version,
     verificationHash: row.verification_hash,
+    generatorRoutingDecisionId: row.generator_routing_decision_id,
     changedFields: row.changed_fields,
     returnVersion: row.return_version,
     status: row.status,
@@ -201,6 +219,7 @@ function mapCriticalGenerationReturn(row) {
     generationHash: row.generation_hash,
     verifierVersion: row.verifier_version,
     verificationHash: row.verification_hash,
+    generatorRoutingDecisionId: row.generator_routing_decision_id,
     changedFields: row.changed_fields,
     returnVersion: row.return_version,
     status: row.status,
@@ -550,6 +569,8 @@ export async function completeCandidateRegenerationActionRecord(actionId, input)
     generationHash: input.generationHash,
     verifierVersion: input.verifierVersion,
     verificationHash: input.verificationHash,
+    generatorRoutingDecisionId: input.generatorRoutingDecisionId,
+    generatorProfileHash: input.generatorProfileHash,
     changedFields: [...new Set(input.changedFields || [])].sort(),
     sourceSpanIds: [...new Set(input.sourceSpanIds || [])].sort(),
     requiresResearcherReview: true
@@ -566,6 +587,7 @@ export async function completeCandidateRegenerationActionRecord(actionId, input)
     }
     const action = await getActionWithClient(client, actionId, true);
     if (action.route !== "retrieve" || action.status !== "awaiting-researcher" || action.findingId !== input.originalFindingId || action.candidateVersionId !== input.parentCandidateVersionId || action.retrievalReturn?.id !== input.retrievalReturnId) throw new Error("Candidate Regeneration Return Action binding is invalid");
+    await assertGeneratorRoutingWithClient(client, { decisionId: input.generatorRoutingDecisionId, actionId, profileHash: input.generatorProfileHash, generatorVersion: input.generatorVersion, verifierVersion: input.verifierVersion });
     const binding = await client.query(
       `SELECT run.status AS run_status, version.id AS current_version_id,
         version.changed_fields AS current_changed_fields,
@@ -611,19 +633,20 @@ export async function completeCandidateRegenerationActionRecord(actionId, input)
         parent_candidate_version_id, candidate_version_id, original_finding_id,
         verification_finding_id, verification_action_id, run_id,
         generator_version, generation_hash, verifier_version, verification_hash,
-        changed_fields, source_span_ids, return_version, status, return_hash,
+        generator_routing_decision_id, changed_fields, source_span_ids, return_version, status, return_hash,
         reason, researcher_confirmed, created_by, idempotency_key
       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-        $12, $13, $14, $15::jsonb, $16::jsonb,
-        'candidate-regeneration-return-v1', 'awaiting-researcher', $17,
-        $18, TRUE, 'source-grounded-candidate-generator-v1', $19)`,
+        $12, $13, $14, $15, $16::jsonb, $17::jsonb,
+        'candidate-regeneration-return-v1', 'awaiting-researcher', $18,
+        $19, TRUE, 'source-grounded-candidate-generator-v1', $20)`,
       [returnId, action.id, input.retrievalReturnId, action.candidateId,
         input.parentCandidateVersionId, input.candidateVersionId,
         input.originalFindingId, input.verificationFindingId,
         input.verificationActionId, action.runId, input.generatorVersion,
         input.generationHash, input.verifierVersion, input.verificationHash,
-        JSON.stringify(descriptor.changedFields), JSON.stringify(descriptor.sourceSpanIds),
-        returnHash, input.reason, input.idempotencyKey]
+        input.generatorRoutingDecisionId, JSON.stringify(descriptor.changedFields),
+        JSON.stringify(descriptor.sourceSpanIds), returnHash, input.reason,
+        input.idempotencyKey]
     );
     const result = { regenerationReturnId: returnId, returnHash, originalFindingClosedEventId: closeEventId, ...descriptor };
     await client.query(
@@ -896,6 +919,8 @@ export async function completeCandidateReplanGenerationActionRecord(actionId, in
     generationHash: input.generationHash,
     verifierVersion: input.verifierVersion,
     verificationHash: input.verificationHash,
+    generatorRoutingDecisionId: input.generatorRoutingDecisionId,
+    generatorProfileHash: input.generatorProfileHash,
     changedFields: [...new Set(input.changedFields || [])].sort(),
     requiresResearcherReview: true
   };
@@ -911,6 +936,7 @@ export async function completeCandidateReplanGenerationActionRecord(actionId, in
     }
     const action = await getActionWithClient(client, actionId, true);
     if (action.route !== "replan" || action.status !== "waiting-for-adapter" || action.findingId !== input.originalFindingId || action.candidateVersionId !== input.parentCandidateVersionId || action.replanReturn?.id !== input.replanReturnId || action.replanReturn?.decision?.id !== input.replanDecisionId || action.replanReturn?.decision?.decision !== "approved") throw new Error("Candidate Replan Generation Return Action binding is invalid");
+    await assertGeneratorRoutingWithClient(client, { decisionId: input.generatorRoutingDecisionId, actionId, profileHash: input.generatorProfileHash, generatorVersion: input.generatorVersion, verifierVersion: input.verifierVersion });
     const binding = await client.query(
       `SELECT run.status AS run_status, version.id AS current_version_id,
         version.changed_fields AS current_changed_fields,
@@ -955,19 +981,20 @@ export async function completeCandidateReplanGenerationActionRecord(actionId, in
         parent_candidate_version_id, candidate_version_id, original_finding_id,
         verification_finding_id, verification_action_id, run_id,
         generator_version, generation_hash, verifier_version, verification_hash,
-        changed_fields, return_version, status, return_hash, reason,
+        generator_routing_decision_id, changed_fields, return_version, status, return_hash, reason,
         researcher_confirmed, created_by, idempotency_key
       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-        $13, $14, $15, $16::jsonb, 'candidate-replan-generation-return-v1',
-        'awaiting-researcher', $17, $18, TRUE,
-        'candidate-replan-task-plan-generator-v1', $19)`,
+        $13, $14, $15, $16, $17::jsonb, 'candidate-replan-generation-return-v1',
+        'awaiting-researcher', $18, $19, TRUE,
+        'candidate-replan-task-plan-generator-v1', $20)`,
       [returnId, action.id, input.replanReturnId, input.replanDecisionId,
         action.candidateId, input.parentCandidateVersionId,
         input.candidateVersionId, input.originalFindingId,
         input.verificationFindingId, input.verificationActionId, action.runId,
         input.generatorVersion, input.generationHash, input.verifierVersion,
-        input.verificationHash, JSON.stringify(descriptor.changedFields),
-        returnHash, input.reason, input.idempotencyKey]
+        input.verificationHash, input.generatorRoutingDecisionId,
+        JSON.stringify(descriptor.changedFields), returnHash, input.reason,
+        input.idempotencyKey]
     );
     const result = { replanGenerationReturnId: returnId, returnHash, originalFindingClosedEventId: closeEventId, ...descriptor };
     await client.query(
@@ -1055,6 +1082,8 @@ export async function completeCandidateCriticalGenerationActionRecord(actionId, 
     generationHash: input.generationHash,
     verifierVersion: input.verifierVersion,
     verificationHash: input.verificationHash,
+    generatorRoutingDecisionId: input.generatorRoutingDecisionId,
+    generatorProfileHash: input.generatorProfileHash,
     changedFields: ["__fullReplacement__"],
     flawedContentReused: false,
     requiresResearcherReview: true
@@ -1071,6 +1100,7 @@ export async function completeCandidateCriticalGenerationActionRecord(actionId, 
     }
     const action = await getActionWithClient(client, actionId, true);
     if (action.route !== "regenerate" || action.status !== "waiting-for-adapter" || action.findingId !== input.originalFindingId || action.candidateVersionId !== input.discardedCandidateVersionId) throw new Error("Critical Generation Return Action binding is invalid");
+    await assertGeneratorRoutingWithClient(client, { decisionId: input.generatorRoutingDecisionId, actionId, profileHash: input.generatorProfileHash, generatorVersion: input.generatorVersion, verifierVersion: input.verifierVersion });
     const binding = await client.query(
       `SELECT run.status AS run_status, version.id AS current_version_id,
         version.changed_fields AS current_changed_fields,
@@ -1115,20 +1145,21 @@ export async function completeCandidateCriticalGenerationActionRecord(actionId, 
         verification_action_id, run_id, research_brief_id,
         research_brief_version, workflow_protocol_id, workflow_protocol_version,
         generator_version, generation_hash, verifier_version, verification_hash,
-        changed_fields, return_version, status, return_hash, reason,
+        generator_routing_decision_id, changed_fields, return_version, status, return_hash, reason,
         researcher_confirmed, created_by, idempotency_key
       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-        $13, $14, $15, $16, $17, $18::jsonb,
-        'candidate-critical-generation-return-v1', 'awaiting-researcher', $19,
-        $20, TRUE, 'candidate-critical-task-plan-generator-v1', $21)`,
+        $13, $14, $15, $16, $17, $18, $19::jsonb,
+        'candidate-critical-generation-return-v1', 'awaiting-researcher', $20,
+        $21, TRUE, 'candidate-critical-task-plan-generator-v1', $22)`,
       [returnId, action.id, action.candidateId, input.discardedCandidateVersionId,
         input.candidateVersionId, input.originalFindingId,
         input.verificationFindingId, input.verificationActionId, action.runId,
         input.researchBriefId, input.researchBriefVersion,
         input.workflowProtocolId, input.workflowProtocolVersion,
         input.generatorVersion, input.generationHash, input.verifierVersion,
-        input.verificationHash, JSON.stringify(["__fullReplacement__"]),
-        returnHash, input.reason, input.idempotencyKey]
+        input.verificationHash, input.generatorRoutingDecisionId,
+        JSON.stringify(["__fullReplacement__"]), returnHash, input.reason,
+        input.idempotencyKey]
     );
     const result = { criticalGenerationReturnId: returnId, returnHash, originalFindingClosedEventId: closeEventId, ...descriptor };
     await client.query(

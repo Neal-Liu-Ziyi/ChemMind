@@ -1,0 +1,20 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { listCandidateGeneratorDefinitions, routeCandidateGenerator } from "../src/index.mjs";
+
+test("Candidate Generator Router selects only an exact evaluated Adapter", () => {
+  const profiles = listCandidateGeneratorDefinitions();
+  const routed = routeCandidateGenerator({ profiles, action: { id: "CANA-1", route: "replan" }, artifactType: "task-plan", requiredInputTypes: ["replan-return", "approved-replan-decision", "candidate-version", "finding"] });
+  assert.equal(routed.status, "selected");
+  assert.equal(routed.selectedProfileId, "approved-replan-task-plan-generator");
+  assert.equal(routed.fallbackAllowed, false);
+});
+
+test("Candidate Generator Router fails closed across schema and input boundaries", () => {
+  const profiles = listCandidateGeneratorDefinitions();
+  const unsupported = routeCandidateGenerator({ profiles, action: { id: "CANA-2", route: "regenerate" }, artifactType: "hypothesis-draft", requiredInputTypes: ["approved-research-brief", "candidate-version", "finding", "workflow-snapshot"] });
+  assert.equal(unsupported.status, "blocked");
+  assert.equal(unsupported.selectedProfileId, null);
+  const wrongInputs = routeCandidateGenerator({ profiles, action: { id: "CANA-3", route: "retrieve" }, artifactType: "finding", requiredInputTypes: ["candidate-version", "finding"] });
+  assert.equal(wrongInputs.status, "blocked");
+});

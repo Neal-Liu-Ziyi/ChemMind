@@ -1,0 +1,110 @@
+import crypto from "node:crypto";
+import { CANDIDATE_REGENERATOR_VERSION, CANDIDATE_REGENERATION_VERIFIER_VERSION } from "./candidate-regeneration.mjs";
+import { CANDIDATE_REPLAN_GENERATOR_VERSION, CANDIDATE_REPLAN_GENERATION_VERIFIER_VERSION } from "./candidate-replan-generation.mjs";
+import { CANDIDATE_CRITICAL_GENERATOR_VERSION, CANDIDATE_CRITICAL_VERIFIER_VERSION } from "./candidate-critical-generation.mjs";
+
+export const CANDIDATE_GENERATOR_PROFILE_VERSION = "candidate-generator-profile-v1";
+export const CANDIDATE_GENERATOR_ROUTER_VERSION = "candidate-generator-router-v1";
+
+function stableValue(value) {
+  if (Array.isArray(value)) return value.map(stableValue);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right)).map(([key, child]) => [key, stableValue(child)]));
+  return value;
+}
+
+const hash = (value) => `sha256:${crypto.createHash("sha256").update(JSON.stringify(stableValue(value))).digest("hex")}`;
+const unique = (values) => [...new Set(values || [])].sort();
+
+const BASE_PROFILES = Object.freeze([
+  {
+    profileId: "source-grounded-finding-regenerator",
+    version: 1,
+    adapterType: "deterministic",
+    artifactType: "finding",
+    routes: ["retrieve"],
+    requiredInputTypes: ["approved-retrieval-return", "candidate-version", "finding"],
+    allowedOutputFields: ["summary", "claims", "unknowns"],
+    generatorVersion: CANDIDATE_REGENERATOR_VERSION,
+    verifierVersion: CANDIDATE_REGENERATION_VERIFIER_VERSION,
+    trustLevel: "evaluated",
+    evaluationStatus: "passed",
+    status: "active",
+    priority: 100,
+    modelExecution: false,
+    toolExecution: false
+  },
+  {
+    profileId: "approved-replan-task-plan-generator",
+    version: 1,
+    adapterType: "deterministic",
+    artifactType: "task-plan",
+    routes: ["replan"],
+    requiredInputTypes: ["approved-replan-decision", "candidate-version", "finding", "replan-return"],
+    allowedOutputFields: ["stages", "dependencies", "stopConditions"],
+    generatorVersion: CANDIDATE_REPLAN_GENERATOR_VERSION,
+    verifierVersion: CANDIDATE_REPLAN_GENERATION_VERIFIER_VERSION,
+    trustLevel: "evaluated",
+    evaluationStatus: "passed",
+    status: "active",
+    priority: 100,
+    modelExecution: false,
+    toolExecution: false
+  },
+  {
+    profileId: "critical-task-plan-generator",
+    version: 1,
+    adapterType: "deterministic",
+    artifactType: "task-plan",
+    routes: ["regenerate"],
+    requiredInputTypes: ["approved-research-brief", "candidate-version", "finding", "workflow-snapshot"],
+    allowedOutputFields: ["__fullReplacement__"],
+    generatorVersion: CANDIDATE_CRITICAL_GENERATOR_VERSION,
+    verifierVersion: CANDIDATE_CRITICAL_VERIFIER_VERSION,
+    trustLevel: "evaluated",
+    evaluationStatus: "passed",
+    status: "active",
+    priority: 100,
+    modelExecution: false,
+    toolExecution: false
+  }
+]);
+
+export function listCandidateGeneratorDefinitions() {
+  return BASE_PROFILES.map((profile) => {
+    const descriptor = { profileVersion: CANDIDATE_GENERATOR_PROFILE_VERSION, ...profile, routes: unique(profile.routes), requiredInputTypes: unique(profile.requiredInputTypes), allowedOutputFields: unique(profile.allowedOutputFields) };
+    return Object.freeze({ ...descriptor, profileHash: hash(descriptor) });
+  });
+}
+
+export function routeCandidateGenerator({ profiles, action, artifactType, requiredInputTypes = [] }) {
+  if (!action?.id || !action.route || !artifactType) throw new Error("Candidate Generator routing input is invalid");
+  const requestedInputs = unique(requiredInputTypes);
+  const decisions = (profiles || []).map((profile) => {
+    const reasons = [];
+    if (profile.status !== "active") reasons.push("PROFILE_INACTIVE");
+    if (profile.trustLevel !== "evaluated" || profile.evaluationStatus !== "passed") reasons.push("PROFILE_NOT_EVALUATED");
+    if (profile.artifactType !== artifactType) reasons.push("ARTIFACT_TYPE_MISMATCH");
+    if (!(profile.routes || []).includes(action.route)) reasons.push("ROUTE_MISMATCH");
+    if (hash(unique(profile.requiredInputTypes || [])) !== hash(requestedInputs)) reasons.push("REQUIRED_INPUTS_MISMATCH");
+    if (profile.modelExecution !== false || profile.toolExecution !== false) reasons.push("EXECUTION_BOUNDARY_MISMATCH");
+    return { profileId: profile.profileId, profileVersion: Number(profile.version), profileHash: profile.profileHash, eligible: reasons.length === 0, reasonCodes: reasons, priority: Number(profile.priority || 0) };
+  });
+  const eligible = decisions.filter((decision) => decision.eligible).sort((left, right) => right.priority - left.priority || left.profileId.localeCompare(right.profileId));
+  const ambiguous = eligible.length > 1 && eligible[0].priority === eligible[1].priority;
+  const selected = ambiguous ? null : eligible[0] || null;
+  const result = {
+    routerVersion: CANDIDATE_GENERATOR_ROUTER_VERSION,
+    actionId: action.id,
+    route: action.route,
+    artifactType,
+    requiredInputTypes: requestedInputs,
+    status: selected ? "selected" : "blocked",
+    selectedProfileId: selected?.profileId || null,
+    selectedProfileVersion: selected?.profileVersion || null,
+    selectedProfileHash: selected?.profileHash || null,
+    fallbackAllowed: false,
+    reasonCodes: ambiguous ? ["AMBIGUOUS_TOP_PRIORITY_PROFILE"] : selected ? ["EXACT_EVALUATED_PROFILE_SELECTED"] : ["NO_EXACT_EVALUATED_PROFILE"],
+    decisions
+  };
+  return { ...result, routingHash: hash(result) };
+}

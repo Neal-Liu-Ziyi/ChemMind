@@ -117,6 +117,10 @@ const episodeEvaluationServiceUrl = new URL(
   "../apps/api/src/services/episode-evaluation-service.mjs",
   import.meta.url
 ).href;
+const candidateGeneratorRepositoryUrl = new URL(
+  "../apps/api/src/repositories/candidate-generator-repository.mjs",
+  import.meta.url
+).href;
 
 async function callApiRoute(handleApiRequest, method, pathname, payload) {
   let statusCode = null;
@@ -1703,6 +1707,11 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const freshCandidateActionId = candidateRegenerationRoute.body.freshVerificationAction.id;
   const freshCandidateFindingId = candidateRegenerationRoute.body.freshVerificationAction.findingId;
   const candidateRegenerationReturnId = candidateRegenerationRoute.body.candidateRegenerationReturn.id;
+  const candidateSourceGeneratorDecision = candidateRegenerationRoute.body.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === candidateRetrievalActionId);
+  assert.equal(candidateSourceGeneratorDecision.status, "selected");
+  assert.equal(candidateSourceGeneratorDecision.selectedProfileId, "source-grounded-finding-regenerator");
+  assert.equal(candidateSourceGeneratorDecision.fallbackAllowed, false);
+  assert.equal(candidateRegenerationRoute.body.candidateRegenerationReturn.generatorRoutingDecisionId, candidateSourceGeneratorDecision.id);
   const candidateFreshReviewRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidate-findings/${freshCandidateFindingId}/close`, {
     candidateVersionId: regeneratedCandidate.currentVersion.id,
     reason: "Accept the exact source-grounded regenerated Candidate after fresh Verification.",
@@ -1803,6 +1812,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(candidateReplanGenerationRoute.body.run.status, "planned");
   assert.deepEqual(candidateReplanGenerationRoute.body.workflowStages.slice(0, 2).map((stage) => stage.status), ["completed", "ready"]);
   const candidateReplanGenerationReturnId = candidateReplanGenerationRoute.body.candidateReplanGenerationReturn.id;
+  const candidateReplanGeneratorDecision = candidateReplanGenerationRoute.body.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === candidateReplanActionId);
+  assert.equal(candidateReplanGeneratorDecision.selectedProfileId, "approved-replan-task-plan-generator");
+  assert.equal(candidateReplanGeneratorDecision.fallbackAllowed, false);
+  assert.equal(candidateReplanGenerationRoute.body.candidateReplanGenerationReturn.generatorRoutingDecisionId, candidateReplanGeneratorDecision.id);
   const candidateReplanFreshFindingId = candidateReplanGenerationRoute.body.freshVerificationAction.findingId;
   const candidateReplanFreshReviewRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidate-findings/${candidateReplanFreshFindingId}/close`, {
     candidateVersionId: replacementCandidate.currentVersion.id,
@@ -1869,6 +1882,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(candidateCriticalGenerationRoute.body.run.status, "planned");
   assert.deepEqual(candidateCriticalGenerationRoute.body.workflowStages.slice(0, 2).map((stage) => stage.status), ["completed", "ready"]);
   const candidateCriticalGenerationReturnId = candidateCriticalGenerationRoute.body.candidateCriticalGenerationReturn.id;
+  const candidateCriticalGeneratorDecision = candidateCriticalGenerationRoute.body.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === candidateCriticalActionId);
+  assert.equal(candidateCriticalGeneratorDecision.selectedProfileId, "critical-task-plan-generator");
+  assert.equal(candidateCriticalGeneratorDecision.fallbackAllowed, false);
+  assert.equal(candidateCriticalGenerationRoute.body.candidateCriticalGenerationReturn.generatorRoutingDecisionId, candidateCriticalGeneratorDecision.id);
   const candidateCriticalFreshReviewRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidate-findings/${candidateCriticalGenerationRoute.body.freshVerificationAction.findingId}/close`, {
     candidateVersionId: criticalReplacementCandidate.currentVersion.id,
     reason: "Accept the full replacement Candidate after fresh deterministic Verification.",
@@ -5457,6 +5474,14 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     /append-only/
   );
   await assert.rejects(
+    verifier.query("UPDATE agent_candidate_generator_profiles SET status = 'retired' WHERE profile_id = 'critical-task-plan-generator' AND version = 1"),
+    /append-only/
+  );
+  await assert.rejects(
+    verifier.query("DELETE FROM agent_candidate_generator_routing_decisions WHERE id = $1", [candidateSourceGeneratorDecision.id]),
+    /append-only/
+  );
+  await assert.rejects(
     verifier.query(
       "UPDATE hypothesis_versions SET change_reason = 'changed' WHERE hypothesis_id = $1",
       [firstHypothesisId]
@@ -5571,6 +5596,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const providerCircuitRepository = await import(process.env.PROVIDER_CIRCUIT_REPOSITORY_MODULE_URL);
     const recoveryJobRepository = await import(process.env.RECOVERY_JOB_REPOSITORY_MODULE_URL);
     const episodeEvaluationService = await import(process.env.EPISODE_EVALUATION_SERVICE_MODULE_URL);
+    const candidateGeneratorRepository = await import(process.env.CANDIDATE_GENERATOR_REPOSITORY_MODULE_URL);
     await repository.initializeResearchRepository();
     const state = await repository.loadState(process.env.TEST_PROJECT_ID);
     const history = await repository.getHypothesisHistory(
@@ -5660,6 +5686,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       const workerInvocations = await agentWorkerRepository.listRunWorkerInvocations(process.env.TEST_AGENT_RUN_ID);
       const embeddingRuntime = await agentEmbeddingRepository.getAgentEmbeddingRuntimeStatus();
       const episodeEvaluations = await episodeEvaluationService.getProjectEpisodeEvaluations(process.env.TEST_PROJECT_ID);
+      const candidateGeneratorProfiles = await candidateGeneratorRepository.listCandidateGeneratorProfiles();
     await repository.archiveProject(process.env.TEST_PROJECT_ID);
     let deletionBlockedByInheritance = false;
     try {
@@ -5760,6 +5787,11 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       candidateCriticalFullReplacementMarker: candidateCriticalRun.candidates[0]?.currentVersion?.changedFields?.[0] || null,
       candidateCriticalRunStatus: candidateCriticalRun.run.status,
       candidateCriticalWorkflowStatuses: candidateCriticalRun.workflowStages.slice(0, 2).map((stage) => stage.status),
+      candidateGeneratorProfileCount: candidateGeneratorProfiles.length,
+      candidateGeneratorProfileIds: candidateGeneratorProfiles.map((profile) => profile.profileId),
+      candidateGeneratorDecisionProfiles: [...candidateRetrievalRun.candidateGeneratorRoutingDecisions, ...candidateReplanRun.candidateGeneratorRoutingDecisions, ...candidateCriticalRun.candidateGeneratorRoutingDecisions].map((decision) => decision.selectedProfileId),
+      candidateGeneratorFallbackFlags: [...candidateRetrievalRun.candidateGeneratorRoutingDecisions, ...candidateReplanRun.candidateGeneratorRoutingDecisions, ...candidateCriticalRun.candidateGeneratorRoutingDecisions].map((decision) => decision.fallbackAllowed),
+      candidateGeneratorReturnBindings: [candidateRetrievalRun.candidateActions[0]?.regenerationReturn?.generatorRoutingDecisionId === candidateRetrievalRun.candidateGeneratorRoutingDecisions[0]?.id, candidateReplanRun.candidateActions[0]?.replanGenerationReturn?.generatorRoutingDecisionId === candidateReplanRun.candidateGeneratorRoutingDecisions[0]?.id, candidateCriticalRun.candidateActions[0]?.criticalGenerationReturn?.generatorRoutingDecisionId === candidateCriticalRun.candidateGeneratorRoutingDecisions[0]?.id],
       teamPlanCount: agentRun.teamPlans.length,
       teamTaskCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.tasks.length, 0),
       teamHandoffCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.handoffs.length, 0),
@@ -5937,6 +5969,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       PROVIDER_CIRCUIT_REPOSITORY_MODULE_URL: providerCircuitRepositoryUrl,
       RECOVERY_JOB_REPOSITORY_MODULE_URL: recoveryJobRepositoryUrl,
       EPISODE_EVALUATION_SERVICE_MODULE_URL: episodeEvaluationServiceUrl,
+      CANDIDATE_GENERATOR_REPOSITORY_MODULE_URL: candidateGeneratorRepositoryUrl,
       TEST_PROJECT_ID: created.project.id,
       TEST_PROJECT_NAME: created.project.name,
       TEST_CONNECTED_PROJECT_ID: promotion.project.id,
@@ -6190,6 +6223,11 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.candidateCriticalFullReplacementMarker, "__fullReplacement__");
   assert.equal(persisted.candidateCriticalRunStatus, "planned");
   assert.deepEqual(persisted.candidateCriticalWorkflowStatuses, ["completed", "ready"]);
+  assert.equal(persisted.candidateGeneratorProfileCount, 3);
+  assert.deepEqual(new Set(persisted.candidateGeneratorProfileIds), new Set(["source-grounded-finding-regenerator", "approved-replan-task-plan-generator", "critical-task-plan-generator"]));
+  assert.deepEqual(new Set(persisted.candidateGeneratorDecisionProfiles), new Set(["source-grounded-finding-regenerator", "approved-replan-task-plan-generator", "critical-task-plan-generator"]));
+  assert.ok(persisted.candidateGeneratorFallbackFlags.every((flag) => flag === false));
+  assert.deepEqual(persisted.candidateGeneratorReturnBindings, [true, true, true]);
   assert.equal(persisted.teamPlanCount, 2);
   assert.equal(persisted.teamTaskCount, 4);
   assert.equal(persisted.teamHandoffCount, 3);

@@ -58,6 +58,7 @@ import {
 } from "../repositories/candidate-action-repository.mjs";
 import { retrieveLiteratureForAgentRun } from "./agent-execution-service.mjs";
 import { getResearchBrief } from "../repositories/research-brief-repository.mjs";
+import { getCandidateGeneratorRegistryStatus, routeCandidateGeneratorForAction } from "../repositories/candidate-generator-repository.mjs";
 
 const stableHash = (value) => `sha256:${crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;
 const allowedFields = Object.freeze({
@@ -70,6 +71,22 @@ const allowedFields = Object.freeze({
   "result-analysis": ["observedOutcome", "hypothesisImpact", "limitations"],
   review: ["summary", "findings", "recommendedRoute"]
 });
+
+async function requireCandidateGeneratorRoute({ action, candidate, requiredInputTypes, expectedProfileId, expectedGeneratorVersion, expectedVerifierVersion, idempotencyKey, dependencies }) {
+  const routeGenerator = dependencies.routeGenerator || routeCandidateGeneratorForAction;
+  const decision = await routeGenerator(action.id, { candidate, artifactType: candidate.artifactType, requiredInputTypes, idempotencyKey });
+  if (decision.status !== "selected" || decision.fallbackAllowed !== false || decision.selectedProfileId !== expectedProfileId || decision.selectedProfile?.generatorVersion !== expectedGeneratorVersion || decision.selectedProfile?.verifierVersion !== expectedVerifierVersion || decision.selectedProfile?.profileHash !== decision.selectedProfileHash) {
+    const error = new Error("No exact evaluated Candidate Generator Adapter is available");
+    error.code = "CANDIDATE_GENERATOR_NOT_AVAILABLE";
+    error.details = { routingDecisionId: decision.id, reasonCodes: decision.reasonCodes };
+    throw error;
+  }
+  return decision;
+}
+
+export async function getCandidateGeneratorStatus() {
+  return getCandidateGeneratorRegistryStatus();
+}
 
 export async function createRunCandidate(payload, dependencies = {}) {
   const input = (dependencies.validateCreate || validateCandidateCreateInput)(payload);
@@ -256,6 +273,7 @@ export async function executeRunCandidateRegenerationAction(actionId, payload, d
   const parentVersion = candidate.versions.find((version) => version.id === action.candidateVersionId);
   if (!parentVersion) throw new Error("Candidate regeneration parent Version is unavailable");
   const parentCandidate = { ...candidate, currentVersion: parentVersion };
+  const generatorRouting = await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: ["approved-retrieval-return", "candidate-version", "finding"], expectedProfileId: "source-grounded-finding-regenerator", expectedGeneratorVersion: CANDIDATE_REGENERATOR_VERSION, expectedVerifierVersion: CANDIDATE_REGENERATION_VERIFIER_VERSION, idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
   const buildGeneration = dependencies.buildGeneration || buildSourceGroundedCandidateRegeneration;
   const generation = buildGeneration({ action, candidate: parentCandidate, retrievalReturn: action.retrievalReturn, retrievalArtifact });
   const verifyGeneration = dependencies.verifyGeneration || verifySourceGroundedCandidateRegeneration;
@@ -300,6 +318,8 @@ export async function executeRunCandidateRegenerationAction(actionId, payload, d
     generationHash: generation.generationHash,
     verifierVersion: CANDIDATE_REGENERATION_VERIFIER_VERSION,
     verificationHash: verification.verificationHash,
+    generatorRoutingDecisionId: generatorRouting.id,
+    generatorProfileHash: generatorRouting.selectedProfileHash,
     changedFields: generation.changedFields,
     sourceSpanIds: generation.sourceSpanIds,
     reason: input.reason,
@@ -358,6 +378,7 @@ export async function executeRunCandidateReplanGeneration(actionId, payload, dep
   const parentVersion = candidate?.versions.find((version) => version.id === action.candidateVersionId);
   if (!candidate || !parentVersion) throw new Error("Candidate Replan replacement parent is unavailable");
   const parentCandidate = { ...candidate, currentVersion: parentVersion };
+  const generatorRouting = await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: ["approved-replan-decision", "candidate-version", "finding", "replan-return"], expectedProfileId: "approved-replan-task-plan-generator", expectedGeneratorVersion: CANDIDATE_REPLAN_GENERATOR_VERSION, expectedVerifierVersion: CANDIDATE_REPLAN_GENERATION_VERIFIER_VERSION, idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
   const buildGeneration = dependencies.buildGeneration || buildTaskPlanCandidateReplacement;
   const generation = buildGeneration({ action, candidate: parentCandidate, replanReturn: action.replanReturn });
   const verifyGeneration = dependencies.verifyGeneration || verifyTaskPlanCandidateReplacement;
@@ -405,6 +426,8 @@ export async function executeRunCandidateReplanGeneration(actionId, payload, dep
     generationHash: generation.generationHash,
     verifierVersion: CANDIDATE_REPLAN_GENERATION_VERIFIER_VERSION,
     verificationHash: verification.verificationHash,
+    generatorRoutingDecisionId: generatorRouting.id,
+    generatorProfileHash: generatorRouting.selectedProfileHash,
     changedFields: generation.changedFields,
     reason: input.reason,
     idempotencyKey: `${input.idempotencyKey}:return`,
@@ -428,6 +451,7 @@ export async function executeRunCandidateCriticalGeneration(actionId, payload, d
   const brief = briefState.versions.find((item) => item.id === detail.run.researchBriefId && item.version === detail.run.researchBriefVersion);
   if (!candidate || !parentVersion || !finding || !brief) throw new Error("Critical Candidate replacement frozen input is unavailable");
   const parentCandidate = { ...candidate, currentVersion: parentVersion };
+  const generatorRouting = await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: ["approved-research-brief", "candidate-version", "finding", "workflow-snapshot"], expectedProfileId: "critical-task-plan-generator", expectedGeneratorVersion: CANDIDATE_CRITICAL_GENERATOR_VERSION, expectedVerifierVersion: CANDIDATE_CRITICAL_VERIFIER_VERSION, idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
   const buildGeneration = dependencies.buildGeneration || buildCriticalTaskPlanReplacement;
   const generation = buildGeneration({ action, candidate: parentCandidate, finding, run: detail.run, brief, workflowStages: detail.workflowStages });
   const verifyGeneration = dependencies.verifyGeneration || verifyCriticalTaskPlanReplacement;
@@ -477,6 +501,8 @@ export async function executeRunCandidateCriticalGeneration(actionId, payload, d
     generationHash: generation.generationHash,
     verifierVersion: CANDIDATE_CRITICAL_VERIFIER_VERSION,
     verificationHash: verification.verificationHash,
+    generatorRoutingDecisionId: generatorRouting.id,
+    generatorProfileHash: generatorRouting.selectedProfileHash,
     reason: input.reason,
     idempotencyKey: `${input.idempotencyKey}:return`,
     researcherConfirmed: true

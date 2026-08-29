@@ -1575,6 +1575,7 @@ export interface AgentRunDetail {
   fusionVerifications: AgentRetrievalFusionVerification[];
   candidates: AgentCandidate[];
   candidateActions: AgentCandidateAction[];
+  candidateGeneratorRoutingDecisions: AgentCandidateGeneratorRoutingDecision[];
   scientificCandidateApprovals: ScientificCandidateApproval[];
   scientificCandidateApprovalEvents: ScientificCandidateApprovalEvent[];
   proposalExperimentLinks: Array<{ id: string; sequence: number; runId: string; projectId: string; proposalCandidateId: string; proposalCandidateVersionId: string; experimentId: string; researchCandidateId: string; hypothesisId: string; proposalHash: string; executionAuthority: "researcher-only"; createdBy: string; createdAt: string }>;
@@ -2135,6 +2136,7 @@ export interface AgentCandidateRegenerationReturn {
   generationHash: string;
   verifierVersion: string;
   verificationHash: string;
+  generatorRoutingDecisionId: string;
   changedFields: string[];
   sourceSpanIds: string[];
   returnVersion: string;
@@ -2210,6 +2212,7 @@ export interface AgentCandidateReplanGenerationReturn {
   generationHash: string;
   verifierVersion: string;
   verificationHash: string;
+  generatorRoutingDecisionId: string;
   changedFields: string[];
   returnVersion: string;
   status: "awaiting-researcher";
@@ -2240,6 +2243,7 @@ export interface AgentCandidateCriticalGenerationReturn {
   generationHash: string;
   verifierVersion: string;
   verificationHash: string;
+  generatorRoutingDecisionId: string;
   changedFields: string[];
   returnVersion: string;
   status: "awaiting-researcher";
@@ -2249,6 +2253,61 @@ export interface AgentCandidateCriticalGenerationReturn {
   createdBy: string;
   idempotencyKey: string;
   createdAt: string;
+}
+
+export interface AgentCandidateGeneratorProfile {
+  profileId: string;
+  version: number;
+  profileVersion: string;
+  adapterType: "deterministic" | "model-assisted";
+  artifactType: string;
+  routes: string[];
+  requiredInputTypes: string[];
+  allowedOutputFields: string[];
+  generatorVersion: string;
+  verifierVersion: string;
+  trustLevel: string;
+  evaluationStatus: string;
+  status: string;
+  priority: number;
+  modelExecution: boolean;
+  toolExecution: boolean;
+  profileHash: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface AgentCandidateGeneratorRoutingDecision {
+  id: string;
+  sequence: number;
+  actionId: string;
+  candidateId: string;
+  candidateVersionId: string;
+  findingId: string;
+  runId: string;
+  projectId: string;
+  routerVersion: string;
+  route: string;
+  artifactType: string;
+  requiredInputTypes: string[];
+  status: "selected" | "blocked";
+  candidateDecisions: Array<Record<string, unknown>>;
+  selectedProfileId: string | null;
+  selectedProfileVersion: number | null;
+  selectedProfileHash: string | null;
+  fallbackAllowed: false;
+  reasonCodes: string[];
+  routingHash: string;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentCandidateGeneratorRegistryStatus {
+  profileVersion: string;
+  routerVersion: string;
+  fallbackDefault: "deny";
+  profiles: AgentCandidateGeneratorProfile[];
 }
 
 export interface AgentCandidateAction {

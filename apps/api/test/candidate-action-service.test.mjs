@@ -4,6 +4,7 @@ import test from "node:test";
 import { closeRunCandidateFinding, decideRunCandidateReplanAction, executeRunCandidateCriticalGeneration, executeRunCandidateRegenerationAction, executeRunCandidateReplanAction, executeRunCandidateReplanGeneration, executeRunCandidateRetrievalAction, reviseRunCandidate, verifyRunCandidate } from "../src/services/candidate-service.mjs";
 
 const findingHash = (value) => `sha256:${crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;
+const generatorRoute = (profileId, generatorVersion, verifierVersion) => async () => ({ id: `CGRD-${profileId}`, status: "selected", fallbackAllowed: false, selectedProfileId: profileId, selectedProfileHash: `sha256:${"f".repeat(64)}`, selectedProfile: { profileHash: `sha256:${"f".repeat(64)}`, generatorVersion, verifierVersion } });
 
 function candidate(overrides = {}) {
   const version = { id: "CAND-1-V1", candidateVersionId: "CAND-1-V1", candidateId: "CAND-1", version: 1, changedFields: [], content: { controls: [] } };
@@ -85,6 +86,7 @@ test("approved Retrieval Return regenerates a Version and requires fresh Candida
     getAction: async () => action,
     getRun: async () => ({ run: { id: "RUN-1", stateVersion: 8 }, candidates: [current], artifacts: [{ id: "ART-R" }] }),
     buildGeneration: () => ({ content: { summary: "Grounded", claims: [{ quote: "reported" }], unknowns: [] }, sourceSpanIds: ["LIT-1:p3"], changedFields: ["summary", "claims"], generationHash: "sha256:generation" }),
+    routeGenerator: generatorRoute("source-grounded-finding-regenerator", "source-grounded-candidate-generator-v1", "source-grounded-candidate-verifier-v1"),
     verifyGeneration: () => ({ status: "passed", classification: "correct", findings: [], verificationHash: "sha256:verification", sourceCoverage: 1 }),
     createVersion: async () => ({ version: { id: "CAND-1-V2" }, created: true }),
     verifyCandidate: async () => ({ finding: { id: "CANF-FRESH" }, action: { id: "CANA-FRESH", route: "awaiting-researcher", status: "awaiting-researcher" } }),
@@ -145,6 +147,7 @@ test("approved Replan generates a replacement Candidate and fresh review Action"
     getAction: async () => action,
     getRun: async () => ({ run: { id: "RUN-1", stateVersion: 6, status: "planned" }, candidates: [current] }),
     buildGeneration: () => ({ content: { stages: [], dependencies: [], stopConditions: ["stop"] }, changedFields: ["stages"], generationHash: "sha256:generation" }),
+    routeGenerator: generatorRoute("approved-replan-task-plan-generator", "candidate-replan-task-plan-generator-v1", "candidate-replan-task-plan-verifier-v1"),
     verifyGeneration: () => ({ status: "passed", classification: "correct", verificationHash: "sha256:verification" }),
     createVersion: async () => ({ version: { id: "CAND-1-V2" }, created: true }),
     verifyCandidate: async () => ({ finding: { id: "CANF-FRESH" }, action: { id: "CANA-FRESH", status: "awaiting-researcher" } }),
@@ -164,6 +167,7 @@ test("critically flawed Candidate is fully replaced and freshly verified", async
     getRun: async () => ({ run: { id: "RUN-1", stateVersion: 7, status: "planned", projectId: "PRJ-1", researchBriefId: "BRF-1", researchBriefVersion: 1, workflowProtocolId: "reaction-optimization-v1", workflowProtocolVersion: 2 }, candidates: [current], workflowStages: [] }),
     getBrief: async () => ({ versions: [{ id: "BRF-1", version: 1 }] }),
     buildGeneration: () => ({ content: { stages: [], dependencies: [], stopConditions: [], sourceCandidateContentUsed: false }, generationHash: "sha256:generation" }),
+    routeGenerator: generatorRoute("critical-task-plan-generator", "candidate-critical-task-plan-generator-v1", "candidate-critical-task-plan-verifier-v1"),
     verifyGeneration: () => ({ status: "passed", classification: "correct", verificationHash: "sha256:verification" }),
     createVersion: async () => ({ version: { id: "CAND-1-V2" }, created: true }),
     verifyCandidate: async () => ({ finding: { id: "CANF-FRESH" }, action: { id: "CANA-FRESH", status: "awaiting-researcher" } }),

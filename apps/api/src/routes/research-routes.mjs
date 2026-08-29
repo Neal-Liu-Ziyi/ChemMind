@@ -131,6 +131,7 @@ import {
   executeRunCandidateCriticalGeneration,
   executeRunCandidateReplanAction,
   executeRunCandidateReplanGeneration,
+  getCandidateGeneratorStatus,
   executeRunCandidateRetrievalAction,
   executeRunCandidateRevisionAction,
   listRunCandidates,
@@ -248,6 +249,9 @@ export async function handleApiRequest(req, res, url) {
     }
     if (req.method === "GET" && pathname === "/api/agent/model-providers") {
       return json(res, 200, await getModelProviderRegistryStatus());
+    }
+    if (req.method === "GET" && pathname === "/api/agent/candidate-generators") {
+      return json(res, 200, await getCandidateGeneratorStatus());
     }
     if (req.method === "GET" && pathname === "/api/agent/embedding-runtime") {
       return json(res, 200, await getAgentEmbeddingRuntime());

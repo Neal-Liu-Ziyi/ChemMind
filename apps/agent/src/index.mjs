@@ -70,6 +70,7 @@ export { buildSourceGroundedCandidateRegeneration, verifySourceGroundedCandidate
 export { buildCandidateReplan, verifyCandidateReplan, CANDIDATE_REPLAN_VERSION, CANDIDATE_REPLAN_VERIFIER_VERSION } from "./candidate-replan.mjs";
 export { buildTaskPlanCandidateReplacement, verifyTaskPlanCandidateReplacement, CANDIDATE_REPLAN_GENERATOR_VERSION, CANDIDATE_REPLAN_GENERATION_VERIFIER_VERSION } from "./candidate-replan-generation.mjs";
 export { buildCriticalTaskPlanReplacement, verifyCriticalTaskPlanReplacement, CANDIDATE_CRITICAL_GENERATOR_VERSION, CANDIDATE_CRITICAL_VERIFIER_VERSION } from "./candidate-critical-generation.mjs";
+export { listCandidateGeneratorDefinitions, routeCandidateGenerator, CANDIDATE_GENERATOR_PROFILE_VERSION, CANDIDATE_GENERATOR_ROUTER_VERSION } from "./candidate-generator-registry.mjs";
 export { FAILURE_ATTRIBUTION_VERSION, FAILURE_EVIDENCE_VERSION, FAILURE_TYPES, RECOVERY_ROUTES, routeFailure } from "./failure-router.mjs";
 export {
   authorizeCapabilitySelection,
