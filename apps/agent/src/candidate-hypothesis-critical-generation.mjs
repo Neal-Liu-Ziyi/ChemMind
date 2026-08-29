@@ -14,7 +14,7 @@ function stableValue(value) {
 const hash = (value) => `sha256:${crypto.createHash("sha256").update(JSON.stringify(stableValue(value)) ?? "undefined").digest("hex")}`;
 const unique = (values) => [...new Set(values || [])].sort();
 
-function bindEvidence(candidate, evidenceArtifact) {
+export function bindHypothesisEvidence(candidate, evidenceArtifact) {
   if (!evidenceArtifact?.id || evidenceArtifact.artifactType !== "evidence-draft" || evidenceArtifact.status !== "approved" || candidate?.currentVersion?.content?.evidenceDraftArtifactId !== evidenceArtifact.id) throw new Error("Hypothesis replacement requires the exact approved Evidence Draft");
   const sourceSpanIds = unique(candidate.currentVersion.sourceSpanIds || []);
   const evidenceSourceIds = unique(evidenceArtifact.sourceSpanIds || evidenceArtifact.content?.sourceSpanIds || []);
@@ -22,7 +22,7 @@ function bindEvidence(candidate, evidenceArtifact) {
   return { sourceSpanIds, evidenceSourceIds };
 }
 
-function hypothesisContent(runId, evidenceArtifact) {
+export function buildCanonicalHypothesisCandidateContent(runId, evidenceArtifact) {
   const draft = buildResearchDrafts({ runId, evidenceDraftArtifactId: evidenceArtifact.id, evidenceDraft: evidenceArtifact.content }).hypothesisDraft;
   return {
     ...draft,
@@ -36,8 +36,8 @@ function hypothesisContent(runId, evidenceArtifact) {
 
 export function buildCriticalHypothesisDraftReplacement({ action, candidate, finding, run, brief, evidenceArtifact }) {
   if (!action?.id || action.route !== "regenerate" || candidate?.artifactType !== "hypothesis-draft" || candidate?.currentVersion?.id !== action.candidateVersionId || finding?.id !== action.findingId || finding?.classification !== "critically-flawed" || run?.id !== action.runId || brief?.id !== run.researchBriefId || Number(brief?.version) !== Number(run.researchBriefVersion)) throw new Error("Critical Hypothesis replacement binding is invalid");
-  const { sourceSpanIds } = bindEvidence(candidate, evidenceArtifact);
-  const content = hypothesisContent(run.id, evidenceArtifact);
+  const { sourceSpanIds } = bindHypothesisEvidence(candidate, evidenceArtifact);
+  const content = buildCanonicalHypothesisCandidateContent(run.id, evidenceArtifact);
   const descriptor = { generatorVersion: CANDIDATE_HYPOTHESIS_CRITICAL_GENERATOR_VERSION, actionId: action.id, candidateId: candidate.id, discardedCandidateVersionId: candidate.currentVersion.id, discardedCandidateContentHash: candidate.currentVersion.contentHash, findingId: finding.id, findingHash: finding.findingHash, runId: run.id, runStateVersion: Number(run.stateVersion), researchBriefId: brief.id, researchBriefVersion: Number(brief.version), evidenceDraftArtifactId: evidenceArtifact.id, evidenceDraftArtifactVersion: Number(evidenceArtifact.version), evidenceDraftContentHash: hash(evidenceArtifact.content), sourceSpanIds, contentHash: hash(content), changedFields: ["__fullReplacement__"], sourceCandidateContentUsed: false, modelCalls: 0, toolCalls: 0 };
   return { ...descriptor, content, generationHash: hash(descriptor) };
 }
@@ -47,9 +47,9 @@ export function verifyCriticalHypothesisDraftReplacement({ action, candidate, fi
   if (generation?.generatorVersion !== CANDIDATE_HYPOTHESIS_CRITICAL_GENERATOR_VERSION || generation?.generationHash !== hash(Object.fromEntries(Object.entries(generation || {}).filter(([key]) => !["content", "generationHash"].includes(key))))) findings.push({ code: "HYPOTHESIS_GENERATION_HASH_INVALID" });
   if (generation?.actionId !== action?.id || generation?.candidateId !== candidate?.id || generation?.discardedCandidateVersionId !== candidate?.currentVersion?.id || generation?.discardedCandidateContentHash !== candidate?.currentVersion?.contentHash || generation?.findingId !== finding?.id || generation?.findingHash !== finding?.findingHash || generation?.runId !== run?.id || Number(generation?.runStateVersion) !== Number(run?.stateVersion) || generation?.researchBriefId !== brief?.id || Number(generation?.researchBriefVersion) !== Number(brief?.version) || generation?.evidenceDraftArtifactId !== evidenceArtifact?.id || Number(generation?.evidenceDraftArtifactVersion) !== Number(evidenceArtifact?.version) || generation?.evidenceDraftContentHash !== hash(evidenceArtifact?.content)) findings.push({ code: "HYPOTHESIS_GENERATION_BINDING_INVALID" });
   let sourceSpanIds = [];
-  try { sourceSpanIds = bindEvidence(candidate, evidenceArtifact).sourceSpanIds; } catch { findings.push({ code: "HYPOTHESIS_EVIDENCE_BINDING_INVALID" }); }
+  try { sourceSpanIds = bindHypothesisEvidence(candidate, evidenceArtifact).sourceSpanIds; } catch { findings.push({ code: "HYPOTHESIS_EVIDENCE_BINDING_INVALID" }); }
   if (hash(generation?.sourceSpanIds || []) !== hash(sourceSpanIds)) findings.push({ code: "HYPOTHESIS_EVIDENCE_BINDING_INVALID" });
-  const expectedContent = hypothesisContent(run?.id, evidenceArtifact || {});
+  const expectedContent = buildCanonicalHypothesisCandidateContent(run?.id, evidenceArtifact || {});
   if (generation?.contentHash !== hash(generation?.content || {}) || hash(generation?.content || {}) !== hash(expectedContent) || generation?.sourceCandidateContentUsed !== false || generation?.content?.sourceCandidateContentUsed !== false || hash(generation?.changedFields || []) !== hash(["__fullReplacement__"]) || Number(generation?.modelCalls) !== 0 || Number(generation?.toolCalls) !== 0) findings.push({ code: "HYPOTHESIS_CONTENT_INVALID" });
   const reports = verifyResearchDrafts({ evidenceDraftArtifactId: evidenceArtifact?.id, hypothesisDraft: generation?.content || {}, structuredDraft: { evidenceDraftArtifactId: evidenceArtifact?.id, sourceSpanIds, reactionRecords: [], formalRecordWritten: false } });
   if (reports.hypothesisReport.status !== "passed" || generation?.content?.assertionStatus !== "inferred" || generation?.content?.causalStatus !== "not-established" || Number(generation?.content?.confidence) > 0.4 || !Array.isArray(generation?.content?.falsifiers) || generation.content.falsifiers.length < 2 || generation?.content?.formalRecordWritten !== false) findings.push({ code: "HYPOTHESIS_CAUSAL_BOUNDARY_INVALID" });

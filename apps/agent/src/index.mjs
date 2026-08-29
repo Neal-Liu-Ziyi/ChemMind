@@ -78,6 +78,7 @@ export { buildCriticalStructuredExtractionReplacement, verifyCriticalStructuredE
 export { buildStructuredExtractionReplanReplacement, verifyStructuredExtractionReplanReplacement, CANDIDATE_STRUCTURED_REPLAN_GENERATOR_VERSION, CANDIDATE_STRUCTURED_REPLAN_VERIFIER_VERSION } from "./candidate-structured-replan-generation.mjs";
 export { buildSourceGroundedStructuredRegeneration, verifySourceGroundedStructuredRegeneration, CANDIDATE_STRUCTURED_REGENERATOR_VERSION, CANDIDATE_STRUCTURED_REGENERATION_VERIFIER_VERSION } from "./candidate-structured-retrieval-regeneration.mjs";
 export { buildCriticalHypothesisDraftReplacement, verifyCriticalHypothesisDraftReplacement, CANDIDATE_HYPOTHESIS_CRITICAL_GENERATOR_VERSION, CANDIDATE_HYPOTHESIS_CRITICAL_VERIFIER_VERSION } from "./candidate-hypothesis-critical-generation.mjs";
+export { buildHypothesisDraftReplanReplacement, verifyHypothesisDraftReplanReplacement, CANDIDATE_HYPOTHESIS_REPLAN_GENERATOR_VERSION, CANDIDATE_HYPOTHESIS_REPLAN_VERIFIER_VERSION } from "./candidate-hypothesis-replan-generation.mjs";
 export { FAILURE_ATTRIBUTION_VERSION, FAILURE_EVIDENCE_VERSION, FAILURE_TYPES, RECOVERY_ROUTES, routeFailure } from "./failure-router.mjs";
 export {
   authorizeCapabilitySelection,

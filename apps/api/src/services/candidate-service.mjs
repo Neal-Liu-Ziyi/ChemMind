@@ -8,6 +8,7 @@ import {
   buildStructuredExtractionReplanReplacement,
   buildSourceGroundedStructuredRegeneration,
   buildCriticalHypothesisDraftReplacement,
+  buildHypothesisDraftReplanReplacement,
   buildSourceGroundedCandidateRegeneration,
   buildCandidateReplan,
   buildTaskPlanCandidateReplacement,
@@ -31,6 +32,8 @@ import {
   CANDIDATE_STRUCTURED_REGENERATION_VERIFIER_VERSION,
   CANDIDATE_HYPOTHESIS_CRITICAL_GENERATOR_VERSION,
   CANDIDATE_HYPOTHESIS_CRITICAL_VERIFIER_VERSION,
+  CANDIDATE_HYPOTHESIS_REPLAN_GENERATOR_VERSION,
+  CANDIDATE_HYPOTHESIS_REPLAN_VERIFIER_VERSION,
   detectCandidateNoProgress,
   routeCandidateVerification,
   scanForSensitiveData,
@@ -43,6 +46,7 @@ import {
   verifyStructuredExtractionReplanReplacement,
   verifySourceGroundedStructuredRegeneration,
   verifyCriticalHypothesisDraftReplacement,
+  verifyHypothesisDraftReplanReplacement,
   verifyTaskPlanCandidateReplacement,
   verifySourceGroundedCandidateRegeneration
 } from "@auto-r/agent";
@@ -449,6 +453,9 @@ export async function executeRunCandidateReplanGeneration(actionId, payload, dep
   const parentVersion = candidate?.versions.find((version) => version.id === action.candidateVersionId);
   if (!candidate || !parentVersion) throw new Error("Candidate Replan replacement parent is unavailable");
   const parentCandidate = { ...candidate, currentVersion: parentVersion };
+  const evidenceArtifact = candidate.artifactType === "hypothesis-draft"
+    ? detail.artifacts.find((artifact) => artifact.id === parentVersion.content?.evidenceDraftArtifactId && artifact.artifactType === "evidence-draft" && artifact.status === "approved")
+    : null;
   const adapter = candidate.artifactType === "task-plan" ? {
     profileId: "approved-replan-task-plan-generator",
     requiredInputTypes: ["approved-replan-decision", "candidate-version", "finding", "replan-return"],
@@ -470,6 +477,13 @@ export async function executeRunCandidateReplanGeneration(actionId, payload, dep
     verifierVersion: CANDIDATE_STRUCTURED_REPLAN_VERIFIER_VERSION,
     build: buildStructuredExtractionReplanReplacement,
     verify: verifyStructuredExtractionReplanReplacement
+  } : candidate.artifactType === "hypothesis-draft" ? {
+    profileId: "approved-replan-hypothesis-draft-generator",
+    requiredInputTypes: ["approved-evidence-draft", "approved-replan-decision", "approved-research-brief", "candidate-version", "finding", "replan-return"],
+    generatorVersion: CANDIDATE_HYPOTHESIS_REPLAN_GENERATOR_VERSION,
+    verifierVersion: CANDIDATE_HYPOTHESIS_REPLAN_VERIFIER_VERSION,
+    build: buildHypothesisDraftReplanReplacement,
+    verify: verifyHypothesisDraftReplanReplacement
   } : null;
   if (!adapter) {
     await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: [], expectedProfileId: "unsupported", expectedGeneratorVersion: "unsupported", expectedVerifierVersion: "unsupported", idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
@@ -477,17 +491,18 @@ export async function executeRunCandidateReplanGeneration(actionId, payload, dep
   }
   let brief = null;
   let sourceRecords = [];
-  if (["evidence-draft", "structured-extraction"].includes(candidate.artifactType)) {
+  if (["evidence-draft", "structured-extraction", "hypothesis-draft"].includes(candidate.artifactType)) {
     const briefState = await (dependencies.getBrief || getResearchBrief)(detail.run.projectId);
     brief = briefState.versions.find((item) => item.id === detail.run.researchBriefId && item.version === detail.run.researchBriefVersion);
     if (!brief) throw new Error("Candidate Replan approved Brief is unavailable");
-    sourceRecords = await loadVerifiedCandidateSourceRecords(detail.run.projectId, parentCandidate, dependencies);
+    if (["evidence-draft", "structured-extraction"].includes(candidate.artifactType)) sourceRecords = await loadVerifiedCandidateSourceRecords(detail.run.projectId, parentCandidate, dependencies);
   }
+  if (candidate.artifactType === "hypothesis-draft" && !evidenceArtifact) throw new Error("Hypothesis Replan approved Evidence Draft is unavailable");
   const generatorRouting = await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: adapter.requiredInputTypes, expectedProfileId: adapter.profileId, expectedGeneratorVersion: adapter.generatorVersion, expectedVerifierVersion: adapter.verifierVersion, idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
   const buildGeneration = dependencies.buildGeneration || adapter.build;
-  const generation = await buildGeneration({ action, candidate: parentCandidate, replanReturn: action.replanReturn, brief, sourceRecords });
+  const generation = await buildGeneration({ action, candidate: parentCandidate, replanReturn: action.replanReturn, run: detail.run, brief, sourceRecords, evidenceArtifact });
   const verifyGeneration = dependencies.verifyGeneration || adapter.verify;
-  const verification = await verifyGeneration({ action, candidate: parentCandidate, replanReturn: action.replanReturn, brief, sourceRecords, generation });
+  const verification = await verifyGeneration({ action, candidate: parentCandidate, replanReturn: action.replanReturn, run: detail.run, brief, sourceRecords, evidenceArtifact, generation });
   if (verification.status !== "passed" || verification.classification !== "correct") {
     const error = new Error("Candidate Replan replacement failed fresh Verification");
     error.code = "CANDIDATE_REPLAN_GENERATION_VERIFICATION_FAILED";

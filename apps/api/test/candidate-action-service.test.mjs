@@ -255,6 +255,32 @@ test("approved Structured Replan reruns deterministic extraction with explicit u
   assert.equal(completion.artifactType, "structured-extraction");
 });
 
+test("approved Hypothesis Replan restores Evidence-bound causal uncertainty", async () => {
+  const returnHash = `sha256:${"a".repeat(64)}`;
+  const decisionHash = `sha256:${"b".repeat(64)}`;
+  const version = { id: "CAND-H-V1", candidateVersionId: "CAND-H-V1", candidateId: "CAND-H", version: 1, contentHash: "sha256:parent", sourceSpanIds: ["LIT-1:p2"], content: { evidenceDraftArtifactId: "ART-E", statement: "Causality is proven." } };
+  const replanReturn = { id: "CARP-H", actionId: "CANA-H", findingId: "CANF-H", runId: "RUN-1", researchBriefId: "BRF-1", researchBriefVersion: 1, returnHash, planHash: "sha256:plan", decision: { id: "CARD-H", decision: "approved", decisionHash }, plan: { artifactType: "hypothesis-draft" } };
+  const action = { id: "CANA-H", candidateId: "CAND-H", candidateVersionId: version.id, findingId: "CANF-H", runId: "RUN-1", route: "replan", status: "waiting-for-adapter", replanReturn, replanGenerationReturn: null };
+  const current = { id: "CAND-H", runId: "RUN-1", projectId: "PRJ-1", artifactType: "hypothesis-draft", currentVersion: version, versions: [version], findings: [] };
+  const evidenceArtifact = { id: "ART-E", artifactType: "evidence-draft", version: 1, status: "approved", sourceSpanIds: ["LIT-1:p2"], content: { title: "Evidence", sourceSpanIds: ["LIT-1:p2"], sourceCitations: [{ sourceSpanId: "LIT-1:p2" }], structuredChemistry: [{ conditions: { catalysts: ["Pd"], reportedYieldPercent: 82 } }], limitations: ["substrate-smiles"] } };
+  let createdInput;
+  let completion;
+  const result = await executeRunCandidateReplanGeneration(action.id, { candidateVersionId: version.id, expectedRunStateVersion: 6, replanReturnId: replanReturn.id, replanDecisionId: replanReturn.decision.id, expectedReplanReturnHash: returnHash, expectedReplanDecisionHash: decisionHash, reason: "Generate hypothesis replacement.", idempotencyKey: "hypothesis-replan-generation-1", researcherConfirmed: true }, {
+    getAction: async () => action,
+    getRun: async () => ({ run: { id: "RUN-1", stateVersion: 6, status: "planned", projectId: "PRJ-1", researchBriefId: "BRF-1", researchBriefVersion: 1 }, candidates: [current], artifacts: [evidenceArtifact] }),
+    getBrief: async () => ({ versions: [{ id: "BRF-1", version: 1, title: "Hypothesis brief" }] }),
+    routeGenerator: generatorRoute("approved-replan-hypothesis-draft-generator", "candidate-replan-hypothesis-draft-generator-v1", "candidate-replan-hypothesis-draft-verifier-v1"),
+    createVersion: async (_actionId, input) => { createdInput = input; return { version: { id: "CAND-H-V2" }, created: true }; },
+    verifyCandidate: async () => ({ finding: { id: "CANF-FRESH" }, action: { id: "CANA-FRESH", status: "awaiting-researcher" } }),
+    completeGeneration: async (_actionId, input) => { completion = input; return { action: { ...action, status: "completed" }, replanGenerationReturn: { id: "CAGP-H", ...input }, created: true }; }
+  });
+  assert.equal(result.candidateAction.status, "completed");
+  assert.equal(createdInput.expectedArtifactType, "hypothesis-draft");
+  assert.equal(createdInput.content.causalStatus, "not-established");
+  assert.equal(createdInput.content.falsifiers.length, 2);
+  assert.equal(completion.artifactType, "hypothesis-draft");
+});
+
 test("critically flawed Candidate is fully replaced and freshly verified", async () => {
   const action = { id: "CANA-CRITICAL", candidateId: "CAND-1", candidateVersionId: "CAND-1-V1", findingId: "CANF-CRITICAL", runId: "RUN-1", route: "regenerate", status: "waiting-for-adapter", criticalGenerationReturn: null };
   const current = candidate({ artifactType: "task-plan", findings: [{ id: "CANF-CRITICAL", classification: "critically-flawed" }] });

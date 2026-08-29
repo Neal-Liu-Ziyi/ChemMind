@@ -2755,6 +2755,8 @@ Migration 085 完成 `evidence-draft + insufficient-evidence -> retrieve -> rege
 
 第 10 个 Profile 连接 `hypothesis-draft + critically-flawed -> regenerate`。Hypothesis 的权威上游不是任意 PDF Context，而是 Candidate 固定且同 Run `approved` 的 exact Evidence Draft Artifact；服务从 Run ledger 重新读取 Artifact/version/content/Source IDs，不接受客户端 Evidence body。`candidate-critical-hypothesis-draft-generator-v1` 复用 deterministic Research Draft builder，从 approved Evidence structuredChemistry/sourceCitations/limitations 生成 statement、variables、Evidence link 和 bounded confidence，并额外固定 `assertionStatus=inferred`、`causalStatus=not-established`、两条 falsifiers、`formalRecordWritten=false` 与不复用 flawed content。独立 Verifier 重算 Action/Candidate/Finding/Run/Brief/Evidence/version/content/Source/generation hashes，运行 Hypothesis Draft verifier并检查 causal/uncertainty/falsifier/formal-write/DLP/zero Model/Tool 边界。旧 critical Finding 仅在 fresh correct Finding/Action 与 typed Return 同时有效后关闭；Formal Hypothesis 与 Workflow Stage 不改变。
 
+第 11 个 Profile 连接 `hypothesis-draft + major-revision -> replan`。内部 canonical contract 将 exact same-Run approved Evidence Draft 确定性映射为 causal-uncertain Hypothesis content；Critical/Replan 分别验证自身 Action/Finding/Replan/Decision/Brief/upstream/hash bindings。研究人员批准 exact Replan 后，`candidate-replan-hypothesis-draft-generator-v1` 才能生成 vNext，Evidence/version/content/Source IDs 均重新从 Run ledger 固定，客户端不能提供 Evidence body；`candidate-replan-hypothesis-draft-verifier-v1` 重算 parent/Replan/Decision/Evidence/Source/content/diff/generation hashes并检查 inferred/reported separation、confidence、falsifiers、formal-write、DLP和zero Model/Tool。Replan 专用 allowlist覆盖完整 canonical output，普通 minor Reviser 权限不变。旧 major Finding 仅在 fresh correct Finding/Action 与 Return 同时有效后关闭。
+
 ## 16. Entropy 和 Human Intervention Audit
 
 ### 16.1 Entropy 定义
@@ -3232,7 +3234,7 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 - Planner/Generator replan/regenerate routes。
 - revision/verifier/retrieval budgets 和 no-progress detection。
 - researcher approval gate and workflow event trace。
-- 当前已交付：immutable Graph、severity policy、Migration 076 Action ledger、researcher-guided minor Reviser、Migration 077-081 initial finding/task-plan routes、Migration 082 exact evaluated Generator Registry/Router/Return lineage、Migration 083-085 source-grounded Evidence routes、Structured critical/major/insufficient routes、critical Hypothesis replacement、no-progress/Completion/Research State gate/React controls。Evidence 与 Structured 的六类 severity 已有 governed path；Hypothesis major/insufficient、Proposal/Analysis/Review schema Adapter、自动 Reviser和通用 Workflow transition 仍待完成，V2.15 保持 In Progress。
+- 当前已交付：immutable Graph、severity policy、Migration 076 Action ledger、researcher-guided minor Reviser、Migration 077-081 initial finding/task-plan routes、Migration 082 exact evaluated Generator Registry/Router/Return lineage、Migration 083-085 source-grounded Evidence routes、Structured critical/major/insufficient routes、Hypothesis critical/major replacement、no-progress/Completion/Research State gate/React controls。Evidence 与 Structured 的六类 severity 已有 governed path；Hypothesis insufficient、Proposal/Analysis/Review schema Adapter、自动 Reviser和通用 Workflow transition 仍待完成，V2.15 保持 In Progress。
 
 ### V2.16：Entropy 和 Intervention Audit
 
