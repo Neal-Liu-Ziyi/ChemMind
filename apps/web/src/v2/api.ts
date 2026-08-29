@@ -84,6 +84,108 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body;
 }
 
+const agentRunDetailArrayFields = [
+  "steps",
+  "requirements",
+  "requirementReviewEvents",
+  "artifacts",
+  "approvals",
+  "events",
+  "transitions",
+  "toolInvocations",
+  "contextManifests",
+  "contextManagementEvents",
+  "contextBranches",
+  "contextFolds",
+  "contextCheckpoints",
+  "contextResumeEvents",
+  "verificationReports",
+  "modelCalls",
+  "providerRoutingDecisions",
+  "workflowStages",
+  "workflowStageEvents",
+  "failureAttributions",
+  "recoveryAttempts",
+  "capabilityRequests",
+  "capabilityDecisions",
+  "capabilityDiscoveryEvents",
+  "capabilityAuthorizations",
+  "capabilityLoads",
+  "capabilityLifecycleEvents",
+  "skillRequests",
+  "skillDecisions",
+  "skillAuthorizations",
+  "skillLoads",
+  "skillLifecycleEvents",
+  "memoryItems",
+  "memoryEvents",
+  "memoryManifests",
+  "memoryRelations",
+  "embeddingEvaluations",
+  "embeddingEvaluationCases",
+  "embeddingEvaluationSets",
+  "graphQueryAudits",
+  "graphNodes",
+  "graphEdges",
+  "graphEvaluationCases",
+  "graphEvaluationRuns",
+  "retrievalFusionAudits",
+  "fusionVerifications",
+  "candidates",
+  "scientificCandidateApprovals",
+  "scientificCandidateApprovalEvents",
+  "proposalExperimentLinks",
+  "scientificRunHandoffs",
+  "entropyAudits",
+  "humanInterventions",
+  "completions",
+  "episodePackages",
+  "contextDeltas",
+  "teamPlans",
+  "workerInvocations"
+] as const satisfies ReadonlyArray<keyof AgentRunDetail>;
+
+export function normalizeAgentRunDetail(detail: AgentRunDetail): AgentRunDetail {
+  const collections = Object.fromEntries(
+    agentRunDetailArrayFields.map((field) => [field, Array.isArray(detail[field]) ? detail[field] : []])
+  );
+  const contextManifests = (Array.isArray(detail.contextManifests) ? detail.contextManifests : []).map((manifest) => ({
+    ...manifest,
+    memoryIds: Array.isArray(manifest.memoryIds) ? manifest.memoryIds : [],
+    capabilityRequestIds: Array.isArray(manifest.capabilityRequestIds) ? manifest.capabilityRequestIds : [],
+    capabilityAuthorizationIds: Array.isArray(manifest.capabilityAuthorizationIds) ? manifest.capabilityAuthorizationIds : [],
+    capabilityLoadIds: Array.isArray(manifest.capabilityLoadIds) ? manifest.capabilityLoadIds : [],
+    skillAuthorizationIds: Array.isArray(manifest.skillAuthorizationIds) ? manifest.skillAuthorizationIds : [],
+    skillLoadIds: Array.isArray(manifest.skillLoadIds) ? manifest.skillLoadIds : [],
+    loadedCapabilityIds: Array.isArray(manifest.loadedCapabilityIds) ? manifest.loadedCapabilityIds : [],
+    toolSchemaVersions: Array.isArray(manifest.toolSchemaVersions) ? manifest.toolSchemaVersions : [],
+    compressionProfileVersions: Array.isArray(manifest.compressionProfileVersions) ? manifest.compressionProfileVersions : [],
+    foldedContextIds: Array.isArray(manifest.foldedContextIds) ? manifest.foldedContextIds : [],
+    trustLabels: Array.isArray(manifest.trustLabels) ? manifest.trustLabels : []
+  }));
+  const contextManagementEvents = (Array.isArray(detail.contextManagementEvents) ? detail.contextManagementEvents : []).map((event) => ({
+    ...event,
+    actionSummary: event.actionSummary && typeof event.actionSummary === "object" ? event.actionSummary : {},
+    itemIds: Array.isArray(event.itemIds) ? event.itemIds : [],
+    compressionProfileVersions: Array.isArray(event.compressionProfileVersions) ? event.compressionProfileVersions : []
+  }));
+  return {
+    ...detail,
+    ...collections,
+    contextManifests,
+    contextManagementEvents,
+    agenticRetrieval: {
+      plans: Array.isArray(detail.agenticRetrieval?.plans) ? detail.agenticRetrieval.plans : [],
+      events: Array.isArray(detail.agenticRetrieval?.events) ? detail.agenticRetrieval.events : [],
+      outcomes: Array.isArray(detail.agenticRetrieval?.outcomes) ? detail.agenticRetrieval.outcomes : []
+    }
+  } as AgentRunDetail;
+}
+
+async function requestAgentRunDetail(path: string, init?: RequestInit): Promise<AgentRunDetail> {
+  return normalizeAgentRunDetail(await request<AgentRunDetail>(path, init));
+}
+
 export const api = {
   programs: () => request<{ programs: Program[] }>("/api/programs"),
   createProgram: (payload: ProgramPayload) => request<{ program: Program }>("/api/programs", {
@@ -275,7 +377,7 @@ export const api = {
     `/api/agent-runs/${encodeURIComponent(runId)}/result-analyses`,
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
   ),
-  decideScientificCandidateApproval: (approvalId: string, decision: "approved" | "rejected", reason: string) => request<AgentRunDetail>(
+  decideScientificCandidateApproval: (approvalId: string, decision: "approved" | "rejected", reason: string) => requestAgentRunDetail(
     `/api/scientific-candidate-approvals/${encodeURIComponent(approvalId)}/decision`,
     { method: "POST", body: JSON.stringify({ decision, reason, researcherConfirmed: true }) }
   ),
@@ -314,33 +416,33 @@ export const api = {
   agentRuns: (projectId: string) => request<{ runs: AgentRun[] }>(
     `/api/projects/${encodeURIComponent(projectId)}/agent-runs`
   ),
-  createAgentRun: (projectId: string, payload: AgentRunPayload) => request<AgentRunDetail>(
+  createAgentRun: (projectId: string, payload: AgentRunPayload) => requestAgentRunDetail(
     `/api/projects/${encodeURIComponent(projectId)}/agent-runs`,
     { method: "POST", body: JSON.stringify(payload) }
   ),
-  agentRun: (runId: string) => request<AgentRunDetail>(
+  agentRun: (runId: string) => requestAgentRunDetail(
     `/api/agent-runs/${encodeURIComponent(runId)}`
   ),
   agentRunSecurity: (runId: string) => request<AgentRunSecurityStatus>(
     `/api/agent-runs/${encodeURIComponent(runId)}/security`
   ),
-  planAgentRun: (runId: string) => request<AgentRunDetail>(
+  planAgentRun: (runId: string) => requestAgentRunDetail(
     `/api/agent-runs/${encodeURIComponent(runId)}/plan`,
     { method: "POST" }
   ),
-  executeAgentRun: (runId: string) => request<AgentRunDetail>(
+  executeAgentRun: (runId: string) => requestAgentRunDetail(
     `/api/agent-runs/${encodeURIComponent(runId)}/execute`,
     { method: "POST" }
   ),
-  retrieveAgentRunLiterature: (runId: string, payload: AgentLiteratureRetrievalPayload) => request<AgentRunDetail>(
+  retrieveAgentRunLiterature: (runId: string, payload: AgentLiteratureRetrievalPayload) => requestAgentRunDetail(
     `/api/agent-runs/${encodeURIComponent(runId)}/retrieve`,
     { method: "POST", body: JSON.stringify(payload) }
   ),
-  auditAgentRunReactionInput: (runId: string, payload: AgentReactionInputAuditPayload) => request<AgentRunDetail>(
+  auditAgentRunReactionInput: (runId: string, payload: AgentReactionInputAuditPayload) => requestAgentRunDetail(
     `/api/agent-runs/${encodeURIComponent(runId)}/reaction-input-audit`,
     { method: "POST", body: JSON.stringify(payload) }
   ),
-  recoverAgentRun: (runId: string, payload: AgentRecoveryPayload) => request<AgentRunDetail>(
+  recoverAgentRun: (runId: string, payload: AgentRecoveryPayload) => requestAgentRunDetail(
     `/api/agent-runs/${encodeURIComponent(runId)}/recovery`,
     { method: "POST", body: JSON.stringify(payload) }
   ),
@@ -360,11 +462,11 @@ export const api = {
     `/api/memory-manifests/${encodeURIComponent(manifestId)}/decision`,
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
   ),
-  createAgentEvidenceDraft: (runId: string) => request<AgentRunDetail>(
+  createAgentEvidenceDraft: (runId: string) => requestAgentRunDetail(
     `/api/agent-runs/${encodeURIComponent(runId)}/evidence-draft`,
     { method: "POST" }
   ),
-  createAgentResearchDrafts: (runId: string) => request<AgentRunDetail>(
+  createAgentResearchDrafts: (runId: string) => requestAgentRunDetail(
     `/api/agent-runs/${encodeURIComponent(runId)}/research-drafts`,
     { method: "POST" }
   ),
@@ -372,7 +474,7 @@ export const api = {
     `/api/agent-runs/${encodeURIComponent(runId)}/promote-records`,
     { method: "POST", body: JSON.stringify(payload) }
   ),
-  cancelAgentRun: (runId: string, reason: string) => request<AgentRunDetail>(
+  cancelAgentRun: (runId: string, reason: string) => requestAgentRunDetail(
     `/api/agent-runs/${encodeURIComponent(runId)}/cancel`,
     { method: "POST", body: JSON.stringify({ reason, researcherConfirmed: true }) }
   ),
@@ -384,7 +486,7 @@ export const api = {
     approvalRequestId: string,
     decision: "approved" | "rejected",
     reason: string
-  ) => request<AgentRunDetail>(
+  ) => requestAgentRunDetail(
     `/api/approval-requests/${encodeURIComponent(approvalRequestId)}/decision`,
     { method: "POST", body: JSON.stringify({ decision, reason, researcherConfirmed: true }) }
   ),

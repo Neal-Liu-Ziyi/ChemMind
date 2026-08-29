@@ -945,13 +945,16 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     onError: (error) => setNotice(error instanceof ApiError ? error.message : "Kill Switch could not be activated.")
   });
 
-  const workflow = registryQuery.data?.workflows
+  const workflow = (registryQuery.data?.workflows || [])
     .filter((item) => item.status === "active" && item.researchMode === brief?.researchMode)
     .sort((left, right) => right.version - left.version)[0];
+  const workflowStages = Array.isArray(workflow?.workflowStages) ? workflow.workflowStages : [];
+  const workflowRuntimeReady = workflowStages.length > 0;
   const canCreate = project.status === "active"
     && brief?.status === "approved"
     && brief.researcherConfirmed
-    && Boolean(workflow);
+    && Boolean(workflow)
+    && workflowRuntimeReady;
   const terminal = detail ? ["completed", "failed", "cancelled", "unsafe-invalid"].includes(detail.run.status) : true;
   const pendingApprovals = detail?.approvals.filter((approval) => approval.status === "pending") || [];
   const approvedRequirements = detail?.requirements.filter((requirement) => requirement.status === "verified").length || 0;
@@ -1049,8 +1052,10 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
             <section className="workspace-section create-run-section">
               <div className="section-heading compact-heading"><div><div className="section-kicker"><Plus size={15} /> New governed session</div><h2>Create Run</h2></div></div>
               <form className="create-run-form" onSubmit={(event: FormEvent) => { event.preventDefault(); createRun.mutate(); }}>
-                {!canCreate && <div className="form-boundary"><TriangleAlert size={17} /> An approved Brief with a matching active Workflow Protocol is required.</div>}
-                {canCreate && workflow && <div className="form-boundary"><ShieldCheck size={17} /> {workflow.name} · {workflow.workflowStages.length} governed stages · protocol v{workflow.version}</div>}
+                {!canCreate && workflow && !workflowRuntimeReady
+                  ? <div className="form-boundary"><TriangleAlert size={17} /> The running API has an older Workflow schema. Restart Auto R before creating a Run.</div>
+                  : !canCreate && <div className="form-boundary"><TriangleAlert size={17} /> An approved Brief with a matching active Workflow Protocol is required.</div>}
+                {canCreate && workflow && <div className="form-boundary"><ShieldCheck size={17} /> {workflow.name} · {workflowStages.length} governed stages · protocol v{workflow.version}</div>}
                 <fieldset className="form-fieldset" disabled={!canCreate || createRun.isPending}>
                   <label className="field-group"><span>Run instruction</span><textarea rows={3} value={runInstruction} onChange={(event) => setRunInstruction(event.target.value)} required /></label>
                   <div className="run-budget-grid">
