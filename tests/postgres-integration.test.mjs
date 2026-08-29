@@ -3391,7 +3391,19 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       artifactContent: {
         findingType: "literature-retrieval",
         query: "integration source",
+        results: [{ documentId: "LIT-INTEGRATION", pageNumber: 1, quote: "Palladium catalyst at 80 C gave 75% yield." }],
         sourceSpans: [{ sourceSpanId: "LIT-INTEGRATION:p1" }],
+        citationReports: [{ classification: "correct", sourceSpanId: "LIT-INTEGRATION:p1", pageNumber: 1, status: "reported", quote: "Palladium catalyst at 80 C gave 75% yield." }],
+        structuredExtractions: [{
+          sourceSpanId: "LIT-INTEGRATION:p1",
+          documentId: "LIT-INTEGRATION",
+          documentTitle: "Integration literature",
+          pageNumber: 1,
+          substrates: [],
+          products: [],
+          conditions: { catalysts: ["Pd"], temperatureC: 80, reportedYieldPercent: 75 },
+          unknowns: ["reactant-smiles", "product-smiles"]
+        }],
         retrieval: { externalNetworkUsed: false, modelExecutionStarted: false }
       }
     }
@@ -3404,6 +3416,47 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     researcherConfirmed: true
   });
   assert.deepEqual(literatureStageApproved.body.workflowStages.slice(0, 3).map((stage) => stage.status), ["completed", "completed", "ready"]);
+  const evidenceDraftStageRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${literatureStageRunId}/evidence-draft`);
+  assert.equal(evidenceDraftStageRoute.statusCode, 200, JSON.stringify(evidenceDraftStageRoute.body));
+  const evidenceDraftStageArtifact = evidenceDraftStageRoute.body.artifacts.find((artifact) => artifact.artifactType === "evidence-draft");
+  const evidenceDraftStageApproval = evidenceDraftStageRoute.body.approvals.find((approval) => approval.artifactId === evidenceDraftStageArtifact.id);
+  assert.equal(evidenceDraftStageRoute.body.workflowStages[2].status, "in-progress");
+  assert.ok(evidenceDraftStageRoute.body.workflowStages[2].verificationIds.length >= 1);
+  const evidenceDraftStageApproved = await callApiRoute(handleApiRequest, "POST", `/api/approval-requests/${evidenceDraftStageApproval.id}/decision`, {
+    decision: "approved",
+    reason: "The reported fields, citations, unknowns and reported/inferred separation are correct.",
+    researcherConfirmed: true
+  });
+  assert.equal(evidenceDraftStageApproved.statusCode, 200);
+  assert.equal(evidenceDraftStageApproved.body.workflowStages[2].status, "in-progress");
+  const researchDraftStageRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${literatureStageRunId}/research-drafts`);
+  assert.equal(researchDraftStageRoute.statusCode, 200, JSON.stringify(researchDraftStageRoute.body));
+  assert.deepEqual(researchDraftStageRoute.body.workflowStages.slice(2, 4).map((stage) => stage.status), ["waiting-approval", "pending"]);
+  const structuredStageArtifact = researchDraftStageRoute.body.artifacts.find((artifact) => artifact.artifactType === "structured-extraction");
+  const hypothesisStageArtifact = researchDraftStageRoute.body.artifacts.find((artifact) => artifact.artifactType === "hypothesis-draft");
+  const structuredStageApproval = researchDraftStageRoute.body.approvals.find((approval) => approval.artifactId === structuredStageArtifact.id);
+  const hypothesisStageApproval = researchDraftStageRoute.body.approvals.find((approval) => approval.artifactId === hypothesisStageArtifact.id);
+  const earlyHypothesisApproval = await callApiRoute(handleApiRequest, "POST", `/api/approval-requests/${hypothesisStageApproval.id}/decision`, {
+    decision: "approved",
+    reason: "This must be blocked until Structured Extraction is approved.",
+    researcherConfirmed: true
+  });
+  assert.equal(earlyHypothesisApproval.statusCode, 400);
+  assert.match(earlyHypothesisApproval.body.error, /prior Stage approval/);
+  const structuredStageApproved = await callApiRoute(handleApiRequest, "POST", `/api/approval-requests/${structuredStageApproval.id}/decision`, {
+    decision: "approved",
+    reason: "The citation-linked structured extraction preserves unknown structures.",
+    researcherConfirmed: true
+  });
+  assert.equal(structuredStageApproved.statusCode, 200);
+  assert.deepEqual(structuredStageApproved.body.workflowStages.slice(2, 4).map((stage) => stage.status), ["completed", "waiting-approval"]);
+  const hypothesisStageApproved = await callApiRoute(handleApiRequest, "POST", `/api/approval-requests/${hypothesisStageApproval.id}/decision`, {
+    decision: "approved",
+    reason: "The Hypothesis remains causal-uncertain and is bound to approved Evidence.",
+    researcherConfirmed: true
+  });
+  assert.equal(hypothesisStageApproved.statusCode, 200);
+  assert.deepEqual(hypothesisStageApproved.body.workflowStages.slice(2, 5).map((stage) => stage.status), ["completed", "completed", "ready"]);
   const connectionRouteProject = await repository.createProject({
     programId: created.project.programId,
     name: "Connections route verification",
@@ -4619,7 +4672,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.deepEqual(persisted.workflowStageStatuses.slice(0, 2), ["completed", "in-progress"]);
   assert.ok(persisted.workflowStageVerificationCounts[1] >= 1);
   assert.ok(persisted.workflowStageEventCount >= 8);
-  assert.deepEqual(persisted.literatureStageRunStatuses.slice(0, 3), ["completed", "completed", "ready"]);
+  assert.deepEqual(persisted.literatureStageRunStatuses.slice(0, 5), ["completed", "completed", "completed", "completed", "ready"]);
   assert.equal(persisted.programExperienceCount, 1);
   assert.deepEqual(persisted.programExperienceStatuses, ["active"]);
   assert.equal(persisted.programExperienceHelpfulCount, 1);

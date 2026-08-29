@@ -106,10 +106,11 @@ function ReactionInputAuditView({ artifact }: { artifact: AgentArtifact }) {
   return <div className="task-plan-view"><div className="artifact-summary"><strong>Reaction Input Audit</strong><p>This review checks input completeness only. It does not encode chemistry or create a Reaction record.</p></div><div className="compact-ledger">{components.map((component, index) => <div key={`${component.position}-${component.role}-${index}`}><span>{component.role || "component"} · {component.name || `Component ${index + 1}`}</span><strong>{component.rawSmiles || "SMILES missing"}</strong><small>{missing.includes(`components.${component.position}.smiles`) ? "Required structure is missing" : "Input preserved"}</small></div>)}<div><span>Boundary</span><strong>{missing.length} missing structural field{missing.length === 1 ? "" : "s"}</strong><small>Encoding: {audit.chemistryEncodingPerformed === false ? "not performed" : "invalid claim"} · Formal record: {audit.formalRecordReady === false ? "not ready" : "invalid claim"}</small></div></div></div>;
 }
 
-function ApprovalCard({ approval, artifact, busy, onDecision }: {
+function ApprovalCard({ approval, artifact, busy, blockedReason, onDecision }: {
   approval: AgentApproval;
   artifact?: AgentArtifact;
   busy: boolean;
+  blockedReason?: string;
   onDecision: (decision: "approved" | "rejected", reason: string) => void;
 }) {
   const [reason, setReason] = useState("");
@@ -125,9 +126,10 @@ function ApprovalCard({ approval, artifact, busy, onDecision }: {
       {artifact?.artifactType === "review" && artifact.content.reviewType === "reaction-input-audit" && <ReactionInputAuditView artifact={artifact} />}
       {approval.status === "pending" && (
         <div className="approval-decision">
+          {blockedReason && <div className="form-boundary"><TriangleAlert size={16} /> {blockedReason}</div>}
           <label className="field-group"><span>Decision reason</span><textarea rows={3} value={reason} onChange={(event) => setReason(event.target.value)} required /></label>
           <label className="researcher-confirmation"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{confirmed && <Check size={14} />}</span><span>I confirm this decision as the researcher.</span></label>
-          <div className="approval-actions"><button className="button button-secondary" type="button" disabled={busy || !confirmed || !reason.trim()} onClick={() => onDecision("rejected", reason)}><Ban size={16} /> Reject</button><button className="button button-primary" type="button" disabled={busy || !confirmed || !reason.trim()} onClick={() => onDecision("approved", reason)}><CheckCircle2 size={16} /> {approval.requestedAction === "review-evidence-draft" ? "Approve Evidence Draft" : approval.requestedAction === "review-hypothesis-draft" ? "Approve Hypothesis Draft" : approval.requestedAction === "review-reaction-mechanism-draft" ? "Approve Reaction Draft" : approval.approvalType === "worker-audit" ? "Accept Audit" : approval.approvalType === "scientific-record" ? "Approve Finding" : "Approve Plan"}</button></div>
+          <div className="approval-actions"><button className="button button-secondary" type="button" disabled={busy || Boolean(blockedReason) || !confirmed || !reason.trim()} onClick={() => onDecision("rejected", reason)}><Ban size={16} /> Reject</button><button className="button button-primary" type="button" disabled={busy || Boolean(blockedReason) || !confirmed || !reason.trim()} onClick={() => onDecision("approved", reason)}><CheckCircle2 size={16} /> {approval.requestedAction === "review-evidence-draft" ? "Approve Evidence Draft" : approval.requestedAction === "review-hypothesis-draft" ? "Approve Hypothesis Draft" : approval.requestedAction === "review-reaction-mechanism-draft" ? "Approve Reaction Draft" : approval.approvalType === "worker-audit" ? "Accept Audit" : approval.approvalType === "scientific-record" ? "Approve Finding" : "Approve Plan"}</button></div>
         </div>
       )}
       {approval.status !== "pending" && <div className="decision-record"><strong>{statusLabel(approval.status)}</strong><span>{approval.decisionReason}</span><small>{approval.decidedAt ? formatTime(approval.decidedAt) : ""}</small></div>}
@@ -887,7 +889,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
               {!!detail.approvals.length && (
                 <section className="workspace-section approval-section">
                   <div className="section-heading compact-heading"><div><div className="section-kicker"><ClipboardCheck size={15} /> Researcher control</div><h2>Approvals</h2></div><span className="count-label">{pendingApprovals.length} pending</span></div>
-                  <div className="approval-list">{detail.approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} artifact={detail.artifacts.find((artifact) => artifact.id === approval.artifactId)} busy={decideApproval.isPending} onDecision={(decision, reason) => decideApproval.mutate({ approvalId: approval.id, decision, reason })} />)}</div>
+                  <div className="approval-list">{detail.approvals.map((approval) => { const artifact = detail.artifacts.find((item) => item.id === approval.artifactId); const stage = artifact ? detail.workflowStages.find((item) => item.outputArtifactType === artifact.artifactType && item.artifactIds.includes(artifact.id)) : undefined; const blockedReason = stage && stage.status !== "waiting-approval" && stage.status !== "completed" ? `Complete the prior Workflow Stage before reviewing Stage ${stage.stageIndex + 1}: ${statusLabel(stage.stageId)}.` : undefined; return <ApprovalCard key={approval.id} approval={approval} artifact={artifact} busy={decideApproval.isPending} blockedReason={blockedReason} onDecision={(decision, reason) => decideApproval.mutate({ approvalId: approval.id, decision, reason })} />; })}</div>
                 </section>
               )}
 

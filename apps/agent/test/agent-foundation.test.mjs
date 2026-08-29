@@ -34,4 +34,12 @@ test("research-mode Workflows define governed stages and reject transition bypas
     );
   }
   assert.equal(listWorkflowProtocols().filter((item) => item.researchMode === "reaction-optimization").length, 2);
+  assert.deepEqual(
+    getWorkflowProtocolForResearchMode("reaction-optimization").workflowStages.slice(2, 4).map((stage) => stage.outputArtifactType),
+    ["structured-extraction", "hypothesis-draft"]
+  );
+  assert.deepEqual(
+    getWorkflowProtocolForResearchMode("mechanism").workflowStages.slice(2, 4).map((stage) => stage.outputArtifactType),
+    ["evidence-draft", "hypothesis-draft"]
+  );
 });

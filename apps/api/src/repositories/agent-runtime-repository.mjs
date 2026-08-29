@@ -42,8 +42,10 @@ import { listRunAgentTeamPlans } from "./agent-team-repository.mjs";
 import { listRunRetrievalFusionVerifications } from "./retrieval-fusion-verification-repository.mjs";
 import { listRunModelProviderRoutingDecisions } from "./model-provider-registry-repository.mjs";
 import {
+  appendRunWorkflowStageEvidenceWithClient,
   assertRunWorkflowStageStatusWithClient,
   findRunWorkflowStageByArtifactWithClient,
+  findRunWorkflowStageByOutputWithClient,
   initializeRunWorkflowStagesWithClient,
   listRunWorkflowStages,
   transitionRunWorkflowStageWithClient
@@ -1382,7 +1384,10 @@ export class PostgresAgentSessionStore {
     let runId;
     await withTransaction(async (client) => {
       const approvalResult = await client.query(
-        "SELECT * FROM agent_approval_requests WHERE id = $1 FOR UPDATE",
+        `SELECT approval.*, artifact.artifact_type
+         FROM agent_approval_requests approval
+         JOIN agent_artifacts artifact ON artifact.id = approval.artifact_id
+         WHERE approval.id = $1 FOR UPDATE OF approval, artifact`,
         [approvalRequestId]
       );
       if (!approvalResult.rowCount) throw new Error("Approval Request not found");
@@ -1410,25 +1415,54 @@ export class PostgresAgentSessionStore {
           runId,
           artifactId: approval.artifact_id
         });
-        if (workflowStage?.stageIndex === 1) {
+        if (workflowStage && workflowStage.outputArtifactType === approval.artifact_type) {
+          if (workflowStage.status !== "waiting-approval") {
+            const error = new Error(`Workflow Stage ${workflowStage.stageId} is ${workflowStage.status}; prior Stage approval is required`);
+            error.code = "WORKFLOW_STAGE_NOT_READY";
+            throw error;
+          }
           await transitionRunWorkflowStageWithClient(client, {
             runId,
             stageIndex: workflowStage.stageIndex,
             toStatus: approved ? "completed" : "blocked",
-            reason: approved ? "researcher-approved-literature-stage" : "researcher-rejected-literature-stage",
+            reason: approved ? `researcher-approved-${workflowStage.stageId}` : `researcher-rejected-${workflowStage.stageId}`,
             actorType: "researcher",
             artifactIds: [approval.artifact_id],
             approvalIds: [approvalRequestId],
-            expectedOutputArtifactType: "finding"
+            expectedOutputArtifactType: approval.artifact_type
           });
           if (approved) {
-            await transitionRunWorkflowStageWithClient(client, {
+            const nextStage = await transitionRunWorkflowStageWithClient(client, {
               runId,
-              stageIndex: 2,
+              stageIndex: workflowStage.stageIndex + 1,
               toStatus: "ready",
-              reason: "literature-grounding-stage-completed",
-              actorType: "harness"
+              reason: `${workflowStage.stageId}-completed`,
+              actorType: "harness",
+              allowMissing: true
             });
+            if (nextStage?.approvalIds.length) {
+              const pendingStageApproval = await client.query(
+                `SELECT approval.id, approval.artifact_id
+                 FROM agent_approval_requests approval
+                 JOIN agent_artifacts artifact ON artifact.id = approval.artifact_id
+                 WHERE approval.id = ANY($1::text[])
+                   AND approval.status = 'pending'
+                   AND artifact.artifact_type = $2
+                 ORDER BY approval.requested_at, approval.id LIMIT 1`,
+                [nextStage.approvalIds, nextStage.outputArtifactType]
+              );
+              if (pendingStageApproval.rowCount) {
+                await transitionRunWorkflowStageWithClient(client, {
+                  runId,
+                  stageIndex: nextStage.stageIndex,
+                  toStatus: "waiting-approval",
+                  reason: "precomputed-stage-output-awaiting-researcher",
+                  artifactIds: [pendingStageApproval.rows[0].artifact_id],
+                  approvalIds: [pendingStageApproval.rows[0].id],
+                  expectedOutputArtifactType: nextStage.outputArtifactType
+                });
+              }
+            }
           }
         }
         if (!approved) {
@@ -2077,6 +2111,7 @@ export class PostgresAgentSessionStore {
       }
       const draftArtifactId = makeId("ART");
       const approvalRequestId = makeId("APR");
+      const verificationReportId = makeId("VRF");
       const draftContent = {
         draftType: "literature-evidence-v1",
         title: `Evidence Draft: ${finding.content.query}`,
@@ -2106,6 +2141,22 @@ export class PostgresAgentSessionStore {
         [makeId("ARV"), runId, finding.step_id, draftArtifactId, JSON.stringify(draftContent), JSON.stringify(draftContent.sourceSpanIds)]
       );
       await client.query(
+        `INSERT INTO agent_verification_reports (
+          id, run_id, step_id, artifact_id, verifier_role, report_version,
+          classification, status, findings, requirement_coverage, source_coverage,
+          safety_findings, recommended_route, confidence
+        ) VALUES ($1, $2, $3, $4, 'verifier-auditor', 'evidence-draft-verifier-v1',
+          'correct', 'passed', '[]'::jsonb, $5::jsonb, $6::jsonb,
+          '[]'::jsonb, 'awaiting-researcher', 1)`,
+        [verificationReportId, runId, finding.step_id, draftArtifactId,
+          JSON.stringify([
+            { requirement: "reported-content-only", status: draftContent.evidenceBasis === "reported" ? "verified" : "failed" },
+            { requirement: "reported-inferred-separation", status: "verified" },
+            { requirement: "citation-linked-evidence", status: draftContent.sourceSpanIds.length ? "verified" : "failed" }
+          ]),
+          JSON.stringify(draftContent.sourceSpanIds.map((sourceId) => ({ sourceId, status: "linked" })))]
+      );
+      await client.query(
         `INSERT INTO agent_approval_requests (
           id, run_id, artifact_id, approval_type, requested_action,
           rationale, risk_level, required_reviewer, status, requested_by_role
@@ -2114,6 +2165,45 @@ export class PostgresAgentSessionStore {
         [approvalRequestId, runId, draftArtifactId,
           "Confirm the field-level citations and limitations before this Evidence Draft can enter the formal Evidence Ledger."]
       );
+      const evidenceStage = await findRunWorkflowStageByOutputWithClient(client, {
+        runId,
+        outputArtifactType: "evidence-draft"
+      });
+      const structuredStage = evidenceStage || await findRunWorkflowStageByOutputWithClient(client, {
+        runId,
+        outputArtifactType: "structured-extraction"
+      });
+      if (structuredStage) {
+        if (structuredStage.outputArtifactType === "evidence-draft") {
+          await transitionRunWorkflowStageWithClient(client, {
+            runId,
+            stageIndex: structuredStage.stageIndex,
+            toStatus: "waiting-approval",
+            reason: "mechanistic-evidence-verified-awaiting-researcher",
+            artifactIds: [draftArtifactId],
+            verificationIds: [verificationReportId],
+            approvalIds: [approvalRequestId],
+            expectedOutputArtifactType: "evidence-draft"
+          });
+        } else {
+          if (structuredStage.status === "ready") {
+            await transitionRunWorkflowStageWithClient(client, {
+              runId,
+              stageIndex: structuredStage.stageIndex,
+              toStatus: "in-progress",
+              reason: "structured-extraction-stage-started"
+            });
+          }
+          await appendRunWorkflowStageEvidenceWithClient(client, {
+            runId,
+            stageIndex: structuredStage.stageIndex,
+            reason: "citation-verified-evidence-draft-recorded",
+            artifactIds: [draftArtifactId],
+            verificationIds: [verificationReportId],
+            approvalIds: [approvalRequestId]
+          });
+        }
+      }
       await client.query(
         `UPDATE agent_runs
          SET proposed_state = proposed_state || $2::jsonb,
@@ -2123,7 +2213,7 @@ export class PostgresAgentSessionStore {
         [
           runId,
           JSON.stringify({ evidenceDraftArtifactId: draftArtifactId, pendingEvidenceDraftApprovalId: approvalRequestId }),
-          JSON.stringify({ citationVerificationPassed: true, evidenceDraftCreated: true, scientificRecordWritten: false })
+          JSON.stringify({ citationVerificationPassed: true, evidenceDraftCreated: true, evidenceDraftVerificationReportId: verificationReportId, scientificRecordWritten: false })
         ]
       );
       await insertSessionEvent(client, {
@@ -2248,6 +2338,37 @@ export class PostgresAgentSessionStore {
             'scientific-record', 'researcher', 'pending', $6)`,
           [approvalRequestId, runId, definition.artifactId, definition.requestedAction, definition.rationale, definition.createdByRole]
         );
+        const workflowStage = await findRunWorkflowStageByOutputWithClient(client, {
+          runId,
+          outputArtifactType: definition.artifactType
+        });
+        if (workflowStage) {
+          if (["ready", "in-progress"].includes(workflowStage.status)) {
+            await transitionRunWorkflowStageWithClient(client, {
+              runId,
+              stageIndex: workflowStage.stageIndex,
+              toStatus: "waiting-approval",
+              reason: `${definition.artifactType}-verified-awaiting-researcher`,
+              artifactIds: [definition.artifactId],
+              verificationIds: [verificationReportId],
+              approvalIds: [approvalRequestId],
+              expectedOutputArtifactType: definition.artifactType
+            });
+          } else if (workflowStage.status === "pending") {
+            await appendRunWorkflowStageEvidenceWithClient(client, {
+              runId,
+              stageIndex: workflowStage.stageIndex,
+              reason: `${definition.artifactType}-precomputed-pending-prior-stage`,
+              artifactIds: [definition.artifactId],
+              verificationIds: [verificationReportId],
+              approvalIds: [approvalRequestId]
+            });
+          } else {
+            const error = new Error(`Workflow Stage ${workflowStage.stageId} cannot accept a new ${definition.artifactType}`);
+            error.code = "WORKFLOW_STAGE_NOT_READY";
+            throw error;
+          }
+        }
         await insertSessionEvent(client, {
           runId,
           stepId: evidenceArtifact.step_id,
