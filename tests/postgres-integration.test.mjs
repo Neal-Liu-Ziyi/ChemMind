@@ -77,6 +77,10 @@ const retrievalFusionRepositoryUrl = new URL(
   "../apps/api/src/repositories/retrieval-fusion-repository.mjs",
   import.meta.url
 ).href;
+const agentPlaybookRepositoryUrl = new URL(
+  "../apps/api/src/repositories/agent-playbook-repository.mjs",
+  import.meta.url
+).href;
 const providerCircuitRepositoryUrl = new URL(
   "../apps/api/src/repositories/provider-circuit-repository.mjs",
   import.meta.url
@@ -1167,6 +1171,39 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentRunCreatedRoute.body.run.verifiedState.executionStarted, false);
   assert.ok(agentRunCreatedRoute.body.requirements.length > 0);
   const agentRunId = agentRunCreatedRoute.body.run.id;
+  const programExperienceCandidateRoute = await callApiRoute(handleApiRequest, "POST", `/api/programs/${created.project.programId}/experience/candidates`, {
+    category: "retrieval-strategy",
+    statement: "Preserve exact Source Span page identity before normalizing extracted fields.",
+    applicability: { researchModes: ["reaction-optimization", "mechanism"] },
+    nonApplicability: ["Do not apply to unlinked summaries without a Source Span."],
+    counterexamples: ["A broad landscape note may not contain a page-level extraction."],
+    sourceProjectIds: [created.project.id],
+    sourceRunIds: [agentRunId],
+    supportingRecordIds: [evidenceId],
+    privacyClass: "de-identified",
+    confidence: 0.9,
+    reason: "Create a reusable Program-level retrieval lesson.",
+    idempotencyKey: "integration-program-experience-001",
+    researcherConfirmed: true
+  });
+  assert.equal(programExperienceCandidateRoute.statusCode, 201);
+  const programExperienceId = programExperienceCandidateRoute.body.item.id;
+  const programExperienceActivationRoute = await callApiRoute(handleApiRequest, "POST", `/api/program-experience/${programExperienceId}/activate`, {
+    reason: "Privacy and generalization review passed for this de-identified lesson.",
+    idempotencyKey: "integration-program-experience-activate-001",
+    researcherConfirmed: true
+  });
+  assert.equal(programExperienceActivationRoute.statusCode, 200);
+  assert.equal(programExperienceActivationRoute.body.item.status, "active");
+  const programExperienceFeedbackRoute = await callApiRoute(handleApiRequest, "POST", `/api/playbook-items/${programExperienceId}/events`, {
+    eventType: "helpful",
+    payload: { runId: agentRunId },
+    reason: "The lesson keeps page provenance visible during extraction.",
+    idempotencyKey: "integration-program-experience-feedback-001",
+    researcherConfirmed: true
+  });
+  assert.equal(programExperienceFeedbackRoute.statusCode, 200);
+  assert.equal(programExperienceFeedbackRoute.body.item.helpfulCount, 1);
   const agentRunIdempotentRoute = await callApiRoute(
     handleApiRequest,
     "POST",
@@ -3854,6 +3891,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       const agentEmbeddingRepository = await import(process.env.AGENT_EMBEDDING_REPOSITORY_MODULE_URL);
     const retrievalEvaluationRepository = await import(process.env.RETRIEVAL_EVALUATION_REPOSITORY_MODULE_URL);
     const retrievalFusionRepository = await import(process.env.RETRIEVAL_FUSION_REPOSITORY_MODULE_URL);
+    const agentPlaybookRepository = await import(process.env.AGENT_PLAYBOOK_REPOSITORY_MODULE_URL);
     const providerCircuitRepository = await import(process.env.PROVIDER_CIRCUIT_REPOSITORY_MODULE_URL);
     const recoveryJobRepository = await import(process.env.RECOVERY_JOB_REPOSITORY_MODULE_URL);
     await repository.initializeResearchRepository();
@@ -3926,6 +3964,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       idempotencyKey: "integration-retrieval-fusion-001"
     });
     const agentRunAfterFusionAudit = await agentRepository.getAgentRun(process.env.TEST_AGENT_RUN_ID);
+    const programExperienceItems = await agentPlaybookRepository.listAgentPlaybookItems({ scopeType: "program", scopeId: process.env.TEST_PROGRAM_ID });
     const agentSecurity = await agentSecurityRepository.getRunSecurityStatus(
       process.env.TEST_AGENT_RUN_ID
     );
@@ -4051,6 +4090,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       retrievalFusionAuditCreated: fusionAudit.created,
       retrievalFusionAuditCount: agentRunAfterFusionAudit.retrievalFusionAudits.length,
       retrievalFusionAuditChannels: agentRunAfterFusionAudit.retrievalFusionAudits[0]?.channels,
+      programExperienceCount: programExperienceItems.length,
+      programExperienceStatuses: programExperienceItems.map((item) => item.status),
+      programExperienceHelpfulCount: programExperienceItems[0]?.helpfulCount || 0,
       agenticPlanCount: agentRunAfterFusionAudit.agenticRetrieval.plans.length,
       agenticPlanIntents: agentRunAfterFusionAudit.agenticRetrieval.plans.map((plan) => plan.intent),
       agenticPlanEventCount: agentRunAfterFusionAudit.agenticRetrieval.events.length,
@@ -4081,6 +4123,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       AGENT_EMBEDDING_REPOSITORY_MODULE_URL: agentEmbeddingRepositoryUrl,
       RETRIEVAL_EVALUATION_REPOSITORY_MODULE_URL: retrievalEvaluationRepositoryUrl,
       RETRIEVAL_FUSION_REPOSITORY_MODULE_URL: retrievalFusionRepositoryUrl,
+      AGENT_PLAYBOOK_REPOSITORY_MODULE_URL: agentPlaybookRepositoryUrl,
       PROVIDER_CIRCUIT_REPOSITORY_MODULE_URL: providerCircuitRepositoryUrl,
       RECOVERY_JOB_REPOSITORY_MODULE_URL: recoveryJobRepositoryUrl,
       TEST_PROJECT_ID: created.project.id,
@@ -4146,6 +4189,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.retrievalFusionAuditCreated, true);
   assert.equal(persisted.retrievalFusionAuditCount, 1);
   assert.deepEqual(persisted.retrievalFusionAuditChannels, ["lexical", "graph"]);
+  assert.equal(persisted.programExperienceCount, 1);
+  assert.deepEqual(persisted.programExperienceStatuses, ["active"]);
+  assert.equal(persisted.programExperienceHelpfulCount, 1);
   assert.equal(persisted.agenticPlanCount, 2);
   assert.deepEqual(persisted.agenticPlanIntents, ["exact-conditions", "broad-literature"]);
   assert.ok(persisted.agenticPlanEventCount >= 1);

@@ -32,6 +32,9 @@ import {
   validateGraphQueryInput,
   validateGraphEvaluationCaseInput,
   validateGraphEvaluationRunInput,
+  validatePlaybookCandidateInput,
+  validatePlaybookFeedbackInput,
+  validateProgramExperienceCandidateInput,
   validateAgenticRetrievalPlanInput
 } from "../src/agent-contracts.mjs";
 
@@ -284,6 +287,29 @@ test("scoped Memory contracts keep candidates bounded and promotions explicit", 
     idempotencyKey: "graph-evaluation-001",
     researcherConfirmed: true
   }).graphQueryAuditId, "GQA-001");
+  assert.equal(validatePlaybookCandidateInput({
+    scopeType: "run",
+    scopeId: "RUN-001",
+    category: "retrieval-strategy",
+    content: "Preserve table-row units before normalization.",
+    applicability: { researchModes: ["reaction-optimization"] },
+    sourceRunIds: ["RUN-001"],
+    reason: "Candidate workflow lesson.",
+    idempotencyKey: "playbook-001"
+  }).scopeType, "run");
+  assert.equal(validatePlaybookFeedbackInput({ eventType: "helpful", payload: { stepId: "STEP-001" }, reason: "It prevented a missing unit.", idempotencyKey: "playbook-feedback-001" }).eventType, "helpful");
+  assert.equal(validateProgramExperienceCandidateInput({
+    programId: "PRG-001",
+    category: "experiment-design",
+    statement: "Change one discriminating variable per mechanism experiment.",
+    applicability: { researchModes: ["mechanism"] },
+    sourceProjectIds: ["PRJ-001"],
+    sourceRunIds: ["RUN-001"],
+    supportingRecordIds: ["EVD-001"],
+    reason: "Promote a bounded high-level lesson.",
+    idempotencyKey: "program-experience-001",
+    researcherConfirmed: true
+  }).programId, "PRG-001");
   assert.equal(validateAgenticRetrievalPlanInput({
     agentId: "supervisor-001",
     roleId: "research-supervisor",

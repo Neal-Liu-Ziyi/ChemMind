@@ -1611,6 +1611,8 @@ Run-local lesson
 - `helpful` 提高排序；`harmful` 触发 Program Review；`not-applicable` 补充边界；冲突和反例生成新版本或 deprecate，不删除历史。
 - Program 管理界面应提供 Candidates、Active、Conflicted 和 Deprecated 视图及来源、反馈和版本。
 
+**当前实现切片：** Migration 052 已建立 `agent_playbook_items` 和 `agent_playbook_item_events`。Playbook/Program Experience Candidate 通过 API 保存原子化内容、scope、applicability、non-applicability、counterexamples、source Project/Run/Artifact/Source refs、privacy class、trust/status/version 和 confidence；事件账本追加激活、helpful/harmful/neutral/not-applicable、conflict、deprecated、rollback，状态和计数由事件重建。候选创建执行 secret-like 检查；Program Experience 激活要求 de-identified/shareable privacy、generalization/privacy review 和显式 researcher confirmation。当前尚未把 Generator/Reflector 自动接到 Run 结束，也未把条目自动加载进 Context Compiler；Program UI、语义去重/冲突评估和跨项目 held-out gate 仍待实现。
+
 ### 12.12 Online 和 Offline Adaptation
 
 - Online：当前 Run 使用即时执行反馈生成 Run-local Candidate Delta；不得自动推广到更大 scope。

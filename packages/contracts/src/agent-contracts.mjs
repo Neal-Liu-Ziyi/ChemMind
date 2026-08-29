@@ -750,6 +750,77 @@ export function validateGraphEvaluationRunInput(input = {}) {
   };
 }
 
+function objectInput(value, field) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new AgentContractValidationError(`${field} must be an object`, field);
+  return value;
+}
+
+function stringListOrEmpty(value, field, maxItems = 100) {
+  return stringList(value ?? [], field, { maxItems });
+}
+
+export function validatePlaybookCandidateInput(input = {}) {
+  const applicability = objectInput(input.applicability ?? {}, "applicability");
+  const sourceRunIds = stringListOrEmpty(input.sourceRunIds, "sourceRunIds");
+  const sourceEventIds = stringListOrEmpty(input.sourceEventIds, "sourceEventIds");
+  const sourceArtifactIds = stringListOrEmpty(input.sourceArtifactIds, "sourceArtifactIds");
+  const sourceSpanIds = stringListOrEmpty(input.sourceSpanIds, "sourceSpanIds");
+  const supportingRecordIds = stringListOrEmpty(input.supportingRecordIds, "supportingRecordIds");
+  if (![sourceRunIds, sourceEventIds, sourceArtifactIds, sourceSpanIds, supportingRecordIds].some((list) => list.length)) throw new AgentContractValidationError("At least one provenance reference is required", "sourceRunIds");
+  const confidence = Number(input.confidence ?? 0.5);
+  if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) throw new AgentContractValidationError("confidence must be between 0 and 1", "confidence");
+  return {
+    scopeType: choice(input.scopeType ?? "run", "scopeType", ["run", "project", "program", "agent-role"]),
+    scopeId: text(input.scopeId, "scopeId", { max: 240 }),
+    programId: text(input.programId ?? "", "programId", { required: false, max: 240 }),
+    projectId: text(input.projectId ?? "", "projectId", { required: false, max: 240 }),
+    runId: text(input.runId ?? "", "runId", { required: false, max: 240 }),
+    category: text(input.category, "category", { max: 120 }),
+    content: text(input.content, "content", { max: 4000 }),
+    applicability,
+    nonApplicability: stringListOrEmpty(input.nonApplicability, "nonApplicability"),
+    counterexamples: stringListOrEmpty(input.counterexamples, "counterexamples"),
+    sourceRunIds,
+    sourceEventIds,
+    sourceArtifactIds,
+    sourceSpanIds,
+    supportingRecordIds,
+    privacyClass: choice(input.privacyClass ?? "private", "privacyClass", ["private", "project", "program", "de-identified", "public"]),
+    confidence,
+    evaluationVersion: text(input.evaluationVersion ?? "", "evaluationVersion", { required: false, max: 120 }),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: input.researcherConfirmed === true
+  };
+}
+
+export function validatePlaybookFeedbackInput(input = {}) {
+  const eventType = choice(input.eventType, "eventType", ["helpful", "harmful", "neutral", "not-applicable", "conflict", "deprecated", "rollback"]);
+  if (["conflict", "deprecated", "rollback"].includes(eventType) && input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for this Playbook event", "researcherConfirmed");
+  return {
+    eventType,
+    payload: objectInput(input.payload ?? {}, "payload"),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: input.researcherConfirmed === true
+  };
+}
+
+export function validateProgramExperienceCandidateInput(input = {}) {
+  const base = validatePlaybookCandidateInput({
+    ...input,
+    scopeType: "program",
+    scopeId: input.programId,
+    programId: input.programId,
+    content: input.statement,
+    privacyClass: input.privacyClass ?? "program"
+  });
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Program Experience candidates", "researcherConfirmed");
+  const sourceProjectIds = stringListOrEmpty(input.sourceProjectIds, "sourceProjectIds");
+  if (!sourceProjectIds.length) throw new AgentContractValidationError("sourceProjectIds must contain at least one source Project", "sourceProjectIds");
+  return { ...base, programId: text(input.programId, "programId", { max: 240 }), sourceProjectIds, researcherConfirmed: true };
+}
+
 export function validateAgenticRetrievalPlanInput(input = {}) {
   if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Agentic Retrieval Plans", "researcherConfirmed");
   const allowedChannels = stringList(input.allowedChannels ?? [], "allowedChannels", { maxItems: 4 });

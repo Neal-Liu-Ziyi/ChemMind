@@ -115,6 +115,13 @@ import {
   requeueRecoverySchedulerJob
 } from "../services/recovery-scheduler-service.mjs";
 import {
+  activateProgramExperience,
+  createPlaybookCandidate,
+  createProgramExperienceCandidate,
+  listProgramExperience,
+  recordPlaybookFeedback
+} from "../services/playbook-service.mjs";
+import {
   MAX_PDF_SIZE,
   archiveProjectLiteratureDocument,
   createProjectLiteratureEvidence,
@@ -589,6 +596,28 @@ export async function handleApiRequest(req, res, url) {
         200,
         await getResearchProgramLandscape(decodeURIComponent(programLandscapeMatch[1]))
       );
+    }
+
+    const programExperienceMatch = pathname.match(/^\/api\/programs\/([^/]+)\/experience$/);
+    if (req.method === "GET" && programExperienceMatch) {
+      return json(res, 200, await listProgramExperience(decodeURIComponent(programExperienceMatch[1])));
+    }
+    const programExperienceCandidateMatch = pathname.match(/^\/api\/programs\/([^/]+)\/experience\/candidates$/);
+    if (req.method === "POST" && programExperienceCandidateMatch) {
+      const body = await readBody(req);
+      return json(res, 201, await createProgramExperienceCandidate({ ...body, programId: decodeURIComponent(programExperienceCandidateMatch[1]) }));
+    }
+    const programExperienceActivationMatch = pathname.match(/^\/api\/program-experience\/([^/]+)\/activate$/);
+    if (req.method === "POST" && programExperienceActivationMatch) {
+      return json(res, 200, await activateProgramExperience(decodeURIComponent(programExperienceActivationMatch[1]), await readBody(req)));
+    }
+    const playbookCandidateMatch = pathname.match(/^\/api\/playbook-items\/candidates$/);
+    if (req.method === "POST" && playbookCandidateMatch) {
+      return json(res, 201, await createPlaybookCandidate(await readBody(req)));
+    }
+    const playbookEventMatch = pathname.match(/^\/api\/playbook-items\/([^/]+)\/events$/);
+    if (req.method === "POST" && playbookEventMatch) {
+      return json(res, 200, await recordPlaybookFeedback(decodeURIComponent(playbookEventMatch[1]), await readBody(req)));
     }
 
     const programLandscapeClaimsMatch = pathname.match(
@@ -1372,7 +1401,10 @@ export async function handleApiRequest(req, res, url) {
           "AGENTIC_RETRIEVAL_IDEMPOTENCY_CONFLICT",
           "AGENTIC_RETRIEVAL_EXECUTION_ADAPTER_NOT_CONNECTED",
           "AGENTIC_CHANNEL_ADAPTER_NOT_CONNECTED",
-          "AGENTIC_RETRIEVAL_SECRET_BLOCKED"
+          "AGENTIC_RETRIEVAL_SECRET_BLOCKED",
+          "PLAYBOOK_SECRET_LIKE_CONTENT",
+          "PROGRAM_EXPERIENCE_PRIVACY_BLOCKED",
+          "PROGRAM_EXPERIENCE_RESEARCHER_CONFIRMATION_REQUIRED"
         ].includes(error.code)
         ? 409
       : error.code === "LITERATURE_SOURCE_MISSING"
