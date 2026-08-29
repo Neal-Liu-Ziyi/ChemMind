@@ -138,6 +138,7 @@ import { createNextRunFromAnalysis, createRunExperimentProposal, createRunResult
 import { executeAgentTeamPlan } from "../services/agent-team-execution-service.mjs";
 import { createRunContextBranch, foldRunContextBranch, returnRunContextBranch } from "../services/context-branch-service.mjs";
 import { createRunContextCheckpoint, resumeRunContextCheckpoint } from "../services/context-checkpoint-service.mjs";
+import { createRunContextProcessEvaluationCase, executeRunContextProcessEvaluationCase } from "../services/context-process-evaluation-service.mjs";
 import {
   MAX_PDF_SIZE,
   archiveProjectLiteratureDocument,
@@ -316,6 +317,21 @@ export async function handleApiRequest(req, res, url) {
     const agentRunEntropyAuditMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/entropy-audits$/);
     const agentRunContextBranchMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/context-branches$/);
     const agentRunContextCheckpointMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/context-checkpoints$/);
+    const agentRunContextProcessEvaluationCaseMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/context-process-evaluation-cases$/);
+    const agentRunContextProcessEvaluationRunMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/context-process-evaluation-cases\/([^/]+)\/run$/);
+    if (req.method === "POST" && agentRunContextProcessEvaluationRunMatch) {
+      return json(res, 201, await executeRunContextProcessEvaluationCase(
+        decodeURIComponent(agentRunContextProcessEvaluationRunMatch[1]),
+        decodeURIComponent(agentRunContextProcessEvaluationRunMatch[2]),
+        await readBody(req)
+      ));
+    }
+    if (req.method === "POST" && agentRunContextProcessEvaluationCaseMatch) {
+      return json(res, 201, await createRunContextProcessEvaluationCase(
+        decodeURIComponent(agentRunContextProcessEvaluationCaseMatch[1]),
+        await readBody(req)
+      ));
+    }
     if (req.method === "POST" && agentRunContextCheckpointMatch) {
       return json(res, 201, await createRunContextCheckpoint(
         decodeURIComponent(agentRunContextCheckpointMatch[1]),

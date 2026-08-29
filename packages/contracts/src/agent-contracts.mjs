@@ -776,6 +776,56 @@ export function validateGraphEvaluationRunInput(input = {}) {
   };
 }
 
+export function validateContextProcessEvaluationCaseInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Context Process Evaluation Cases", "researcherConfirmed");
+  const expectedRequiredIds = stringList(input.expectedRequiredIds ?? [], "expectedRequiredIds", { maxItems: 200 });
+  const expectedSourceRefs = stringList(input.expectedSourceRefs ?? [], "expectedSourceRefs", { maxItems: 200 });
+  const allowedContextIds = stringList(input.allowedContextIds ?? [], "allowedContextIds", { maxItems: 500 });
+  const allowedSourceRefs = stringList(input.allowedSourceRefs ?? [], "allowedSourceRefs", { maxItems: 500 });
+  const expectedFoldIds = stringList(input.expectedFoldIds ?? [], "expectedFoldIds", { maxItems: 50 });
+  if (!expectedRequiredIds.length) throw new AgentContractValidationError("expectedRequiredIds must contain held-out required IDs", "expectedRequiredIds");
+  if (!expectedSourceRefs.length) throw new AgentContractValidationError("expectedSourceRefs must contain held-out Source Refs", "expectedSourceRefs");
+  if (!expectedFoldIds.length) throw new AgentContractValidationError("expectedFoldIds must contain at least one Fold", "expectedFoldIds");
+  if (expectedRequiredIds.some((id) => !allowedContextIds.includes(id))) throw new AgentContractValidationError("expectedRequiredIds must be a subset of allowedContextIds", "expectedRequiredIds");
+  if (expectedSourceRefs.some((ref) => !allowedSourceRefs.includes(ref))) throw new AgentContractValidationError("expectedSourceRefs must be a subset of allowedSourceRefs", "expectedSourceRefs");
+  if (expectedFoldIds.some((id) => !allowedContextIds.includes(id))) throw new AgentContractValidationError("expectedFoldIds must be a subset of allowedContextIds", "expectedFoldIds");
+  const threshold = (value, field, defaultValue) => {
+    const number = Number(value ?? defaultValue);
+    if (!Number.isFinite(number) || number < 0 || number > 1) throw new AgentContractValidationError(`${field} must be between 0 and 1`, field);
+    return number;
+  };
+  return {
+    name: text(input.name, "name", { max: 240 }),
+    split: choice(input.split ?? "held-out", "split", ["held-out"]),
+    baselineContextManifestId: text(input.baselineContextManifestId, "baselineContextManifestId", { max: 240 }),
+    evaluatedContextManifestId: text(input.evaluatedContextManifestId, "evaluatedContextManifestId", { max: 240 }),
+    checkpointId: text(input.checkpointId, "checkpointId", { max: 240 }),
+    expectedRequiredIds,
+    expectedSourceRefs,
+    allowedContextIds,
+    allowedSourceRefs,
+    expectedFoldIds,
+    thresholds: {
+      minRequiredIdRecall: threshold(input.thresholds?.minRequiredIdRecall, "thresholds.minRequiredIdRecall", 1),
+      minSourceRecall: threshold(input.thresholds?.minSourceRecall, "thresholds.minSourceRecall", 1),
+      minTokenReductionRatio: threshold(input.thresholds?.minTokenReductionRatio, "thresholds.minTokenReductionRatio", 0)
+    },
+    requireMaskingEvidence: input.requireMaskingEvidence !== false,
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateContextProcessEvaluationRunInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Context Process Evaluation Runs", "researcherConfirmed");
+  return {
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
 function objectInput(value, field) {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new AgentContractValidationError(`${field} must be an object`, field);
   return value;

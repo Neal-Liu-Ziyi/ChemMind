@@ -568,6 +568,58 @@ export interface AgentContextResumeEvent {
   createdAt: string;
 }
 
+export interface AgentContextProcessEvaluationCase {
+  id: string;
+  sequence: number;
+  runId: string;
+  projectId: string;
+  caseVersion: string;
+  evaluatorVersion: string;
+  name: string;
+  split: "held-out";
+  baselineContextManifestId: string;
+  evaluatedContextManifestId: string;
+  checkpointId: string;
+  baselineContextHash: string;
+  evaluatedContextHash: string;
+  checkpointHash: string;
+  expectedRequiredIds: string[];
+  expectedSourceRefs: string[];
+  allowedContextIds: string[];
+  allowedSourceRefs: string[];
+  expectedFoldIds: string[];
+  thresholds: { minRequiredIdRecall: number; minSourceRecall: number; minTokenReductionRatio: number };
+  requireMaskingEvidence: boolean;
+  definitionHash: string;
+  reason: string;
+  status: "active" | "retired";
+  researcherConfirmed: boolean;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentContextProcessEvaluationRun {
+  id: string;
+  sequence: number;
+  caseId: string;
+  runId: string;
+  projectId: string;
+  evaluatorVersion: string;
+  executionMode: "replay-only";
+  status: "passed" | "limited" | "failed";
+  metrics: { requiredIdRecall: number; sourceRecall: number; crossScopeLeakCount: number; foldCompleteness: number; maskingSafety: number; checkpointReplay: number; tokensBefore: number; tokensAfter: number; tokenReductionRatio: number };
+  gates: Record<string, boolean>;
+  findings: Record<string, unknown>;
+  externalCalls: { model: number; tool: number; worker: number };
+  evaluationHash: string;
+  reason: string;
+  researcherConfirmed: boolean;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
 export interface AgentVerificationReport {
   id: string;
   sequence: number;
@@ -1084,6 +1136,8 @@ export interface AgentRunDetail {
   contextFolds: AgentContextFold[];
   contextCheckpoints: AgentContextCheckpoint[];
   contextResumeEvents: AgentContextResumeEvent[];
+  contextProcessEvaluationCases: AgentContextProcessEvaluationCase[];
+  contextProcessEvaluationRuns: AgentContextProcessEvaluationRun[];
   verificationReports: AgentVerificationReport[];
   modelCalls: AgentModelCall[];
   providerRoutingDecisions: ModelProviderRoutingDecision[];

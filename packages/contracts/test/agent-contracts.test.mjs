@@ -34,6 +34,8 @@ import {
   validateGraphQueryInput,
   validateGraphEvaluationCaseInput,
   validateGraphEvaluationRunInput,
+  validateContextProcessEvaluationCaseInput,
+  validateContextProcessEvaluationRunInput,
   validatePlaybookCandidateInput,
   validatePlaybookFeedbackInput,
   validateProgramExperienceCandidateInput,
@@ -45,6 +47,32 @@ import {
   validateResultAnalysisInput,
   validateAgenticRetrievalPlanInput
 } from "../src/agent-contracts.mjs";
+
+test("Context process evaluation is immutable, held-out, and researcher-confirmed", () => {
+  const evaluationCase = validateContextProcessEvaluationCaseInput({
+    name: "Held-out Context replay quality",
+    split: "held-out",
+    baselineContextManifestId: "CTX-BASE",
+    evaluatedContextManifestId: "CTX-EVALUATED",
+    checkpointId: "CCP-1",
+    expectedRequiredIds: ["MEM-1", "CFD-1"],
+    expectedSourceRefs: ["LIT:p1"],
+    allowedContextIds: ["MEM-1", "CFD-1"],
+    allowedSourceRefs: ["LIT:p1"],
+    expectedFoldIds: ["CFD-1"],
+    thresholds: { minRequiredIdRecall: 1, minSourceRecall: 1, minTokenReductionRatio: 0.5 },
+    requireMaskingEvidence: true,
+    reason: "Measure the frozen Context trajectory without external execution.",
+    idempotencyKey: "context-process-case-1",
+    researcherConfirmed: true
+  });
+  assert.equal(evaluationCase.split, "held-out");
+  assert.equal(evaluationCase.thresholds.minTokenReductionRatio, 0.5);
+  assert.equal(validateContextProcessEvaluationRunInput({ reason: "Replay the immutable Case.", idempotencyKey: "context-process-run-1", researcherConfirmed: true }).researcherConfirmed, true);
+  assert.throws(() => validateContextProcessEvaluationCaseInput({ ...evaluationCase, split: "calibration" }), AgentContractValidationError);
+  assert.throws(() => validateContextProcessEvaluationCaseInput({ ...evaluationCase, allowedContextIds: ["CFD-1"] }), AgentContractValidationError);
+  assert.throws(() => validateContextProcessEvaluationRunInput({ reason: "No confirmation", idempotencyKey: "context-process-run-2" }), AgentContractValidationError);
+});
 
 test("agent run contract pins a Brief version, instruction, idempotency, and bounded budget", () => {
   const run = validateAgentRunInput({

@@ -2473,8 +2473,67 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   }));
   assert.equal(resumedContextManifest.contextCheckpointId, contextCheckpointRoute.body.checkpoint.id);
   assert.equal(resumedContextManifest.context.contextResume.resumeHash, contextResumeRoute.body.resume.resumeHash);
+  const contextProcessEvaluationCaseRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/context-process-evaluation-cases`, {
+    name: "Held-out Context fold and resume quality",
+    split: "held-out",
+    baselineContextManifestId: branchableContext.id,
+    evaluatedContextManifestId: resumedContextManifest.id,
+    checkpointId: contextCheckpointRoute.body.checkpoint.id,
+    expectedRequiredIds: [manifestMemories[0].id, agentArtifactId, contextFoldRoute.body.fold.id],
+    expectedSourceRefs: ["LIT-INTEGRATION:p1"],
+    allowedContextIds: [manifestMemories[0].id, agentArtifactId, contextFoldRoute.body.fold.id],
+    allowedSourceRefs: ["LIT-INTEGRATION:p1"],
+    expectedFoldIds: [contextFoldRoute.body.fold.id],
+    thresholds: { minRequiredIdRecall: 1, minSourceRecall: 1, minTokenReductionRatio: 0.1 },
+    requireMaskingEvidence: true,
+    reason: "Freeze held-out labels for the persisted mask, fold, checkpoint and resume trajectory.",
+    idempotencyKey: "integration-context-process-evaluation-case-001",
+    researcherConfirmed: true
+  });
+  assert.equal(contextProcessEvaluationCaseRoute.statusCode, 201, JSON.stringify(contextProcessEvaluationCaseRoute.body));
+  assert.equal(contextProcessEvaluationCaseRoute.body.case.split, "held-out");
+  const externalLedgerBeforeContextEvaluation = (await database.query(
+    `SELECT
+      (SELECT COUNT(*)::integer FROM agent_model_calls WHERE run_id = $1) AS model_calls,
+      (SELECT COUNT(*)::integer FROM agent_tool_invocations WHERE run_id = $1) AS tool_calls,
+      (SELECT COUNT(*)::integer FROM agent_worker_invocations WHERE run_id = $1) AS worker_calls`,
+    [agentRunId]
+  )).rows[0];
+  const contextProcessEvaluationRunRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/context-process-evaluation-cases/${contextProcessEvaluationCaseRoute.body.case.id}/run`, {
+    reason: "Replay only immutable records; do not invoke a model, Tool or Worker.",
+    idempotencyKey: "integration-context-process-evaluation-run-001",
+    researcherConfirmed: true
+  });
+  assert.equal(contextProcessEvaluationRunRoute.statusCode, 201, JSON.stringify(contextProcessEvaluationRunRoute.body));
+  assert.equal(contextProcessEvaluationRunRoute.body.run.status, "passed");
+  assert.equal(contextProcessEvaluationRunRoute.body.run.executionMode, "replay-only");
+  assert.deepEqual(contextProcessEvaluationRunRoute.body.run.externalCalls, { model: 0, tool: 0, worker: 0 });
+  assert.equal(contextProcessEvaluationRunRoute.body.run.metrics.requiredIdRecall, 1);
+  assert.equal(contextProcessEvaluationRunRoute.body.run.metrics.sourceRecall, 1);
+  assert.equal(contextProcessEvaluationRunRoute.body.run.metrics.crossScopeLeakCount, 0);
+  assert.ok(contextProcessEvaluationRunRoute.body.run.metrics.tokenReductionRatio >= 0.1);
+  const externalLedgerAfterContextEvaluation = (await database.query(
+    `SELECT
+      (SELECT COUNT(*)::integer FROM agent_model_calls WHERE run_id = $1) AS model_calls,
+      (SELECT COUNT(*)::integer FROM agent_tool_invocations WHERE run_id = $1) AS tool_calls,
+      (SELECT COUNT(*)::integer FROM agent_worker_invocations WHERE run_id = $1) AS worker_calls`,
+    [agentRunId]
+  )).rows[0];
+  assert.deepEqual(externalLedgerAfterContextEvaluation, externalLedgerBeforeContextEvaluation);
+  const replayedContextProcessEvaluationRunRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/context-process-evaluation-cases/${contextProcessEvaluationCaseRoute.body.case.id}/run`, {
+    reason: "Replay only immutable records; do not invoke a model, Tool or Worker.",
+    idempotencyKey: "integration-context-process-evaluation-run-001",
+    researcherConfirmed: true
+  });
+  assert.equal(replayedContextProcessEvaluationRunRoute.statusCode, 201);
+  assert.equal(replayedContextProcessEvaluationRunRoute.body.created, false);
+  assert.equal(replayedContextProcessEvaluationRunRoute.body.run.id, contextProcessEvaluationRunRoute.body.run.id);
   await assert.rejects(
     database.query("UPDATE agent_context_checkpoint_resume_events SET reason = 'changed' WHERE id = $1", [contextResumeRoute.body.resume.id]),
+    /append-only/
+  );
+  await assert.rejects(
+    database.query("UPDATE agent_context_process_evaluation_runs SET reason = 'changed' WHERE id = $1", [contextProcessEvaluationRunRoute.body.run.id]),
     /append-only/
   );
   const archivedEmbeddedMemoryRoute = await callApiRoute(
@@ -4887,6 +4946,11 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       contextCheckpointCount: agentRunAfterFusionAudit.contextCheckpoints.length,
       contextResumeCount: agentRunAfterFusionAudit.contextResumeEvents.length,
       resumedManifestCount: agentRunAfterFusionAudit.contextManifests.filter((manifest) => manifest.contextCheckpointId).length,
+      contextProcessEvaluationCaseCount: agentRunAfterFusionAudit.contextProcessEvaluationCases.length,
+      contextProcessEvaluationRunCount: agentRunAfterFusionAudit.contextProcessEvaluationRuns.length,
+      contextProcessEvaluationStatuses: agentRunAfterFusionAudit.contextProcessEvaluationRuns.map((evaluation) => evaluation.status),
+      contextProcessEvaluationExecutionModes: agentRunAfterFusionAudit.contextProcessEvaluationRuns.map((evaluation) => evaluation.executionMode),
+      contextProcessEvaluationExternalCalls: agentRunAfterFusionAudit.contextProcessEvaluationRuns.map((evaluation) => evaluation.externalCalls),
       agenticPlanCount: agentRunAfterFusionAudit.agenticRetrieval.plans.length,
       agenticPlanIntents: agentRunAfterFusionAudit.agenticRetrieval.plans.map((plan) => plan.intent),
       agenticPlanEventCount: agentRunAfterFusionAudit.agenticRetrieval.events.length,
@@ -5023,6 +5087,11 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.contextCheckpointCount, 1);
   assert.equal(persisted.contextResumeCount, 1);
   assert.equal(persisted.resumedManifestCount, 1);
+  assert.equal(persisted.contextProcessEvaluationCaseCount, 1);
+  assert.equal(persisted.contextProcessEvaluationRunCount, 1);
+  assert.deepEqual(persisted.contextProcessEvaluationStatuses, ["passed"]);
+  assert.deepEqual(persisted.contextProcessEvaluationExecutionModes, ["replay-only"]);
+  assert.deepEqual(persisted.contextProcessEvaluationExternalCalls, [{ model: 0, tool: 0, worker: 0 }]);
   assert.equal(persisted.agenticPlanCount, 4);
   assert.deepEqual(persisted.agenticPlanIntents, ["exact-conditions", "broad-literature", "broad-literature", "structure-similarity"]);
   assert.ok(persisted.agenticPlanEventCount >= 1);

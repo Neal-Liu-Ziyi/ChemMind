@@ -61,6 +61,7 @@ export {
 } from "./context-management.mjs";
 export { buildContextBranchTask, buildContextBranchReturn, foldContextBranchReturn, CONTEXT_BRANCH_PROTOCOL_VERSION, CONTEXT_FOLD_VERSION } from "./context-branching.mjs";
 export { buildContextCheckpoint, validateContextCheckpointResume, CONTEXT_CHECKPOINT_VERSION, CONTEXT_RESUME_VERSION } from "./context-checkpoint.mjs";
+export { evaluateContextProcess, CONTEXT_PROCESS_EVALUATOR_VERSION } from "./context-process-evaluator.mjs";
 export { FAILURE_TYPES, RECOVERY_ROUTES, routeFailure } from "./failure-router.mjs";
 export {
   authorizeCapabilitySelection,

@@ -23,6 +23,8 @@ import type {
   AgentContextDelta,
   AgentContextBranch,
   AgentContextCheckpoint,
+  AgentContextProcessEvaluationCase,
+  AgentContextProcessEvaluationRun,
   AgentContextResumeEvent,
   AgentTeamPlan,
   AgenticRetrievalPlan,
@@ -99,6 +101,8 @@ const agentRunDetailArrayFields = [
   "contextFolds",
   "contextCheckpoints",
   "contextResumeEvents",
+  "contextProcessEvaluationCases",
+  "contextProcessEvaluationRuns",
   "verificationReports",
   "modelCalls",
   "providerRoutingDecisions",
@@ -336,6 +340,14 @@ export const api = {
   ),
   resumeContextCheckpoint: (checkpointId: string, payload: { reason: string; idempotencyKey: string }) => request<{ resume: AgentContextResumeEvent; created: boolean }>(
     `/api/context-checkpoints/${encodeURIComponent(checkpointId)}/resume`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  createContextProcessEvaluationCase: (runId: string, payload: { name: string; baselineContextManifestId: string; evaluatedContextManifestId: string; checkpointId: string; expectedRequiredIds: string[]; expectedSourceRefs: string[]; allowedContextIds: string[]; allowedSourceRefs: string[]; expectedFoldIds: string[]; thresholds: { minRequiredIdRecall: number; minSourceRecall: number; minTokenReductionRatio: number }; requireMaskingEvidence: boolean; reason: string; idempotencyKey: string }) => request<{ case: AgentContextProcessEvaluationCase; created: boolean }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/context-process-evaluation-cases`,
+    { method: "POST", body: JSON.stringify({ ...payload, split: "held-out", researcherConfirmed: true }) }
+  ),
+  executeContextProcessEvaluationCase: (runId: string, caseId: string, payload: { reason: string; idempotencyKey: string }) => request<{ run: AgentContextProcessEvaluationRun; created: boolean }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/context-process-evaluation-cases/${encodeURIComponent(caseId)}/run`,
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
   ),
   proposeContextDelta: (payload: { targetScopeType: string; targetScopeId: string; operation?: string; targetPlaybookItemId?: string | null; lesson: { category: string; content: string; evidence?: Record<string, unknown>; applicability?: Record<string, unknown>; nonApplicability?: string[] }; expectedBenefit: string; risk: string; createdByReflectorId: string; confidence?: number; idempotencyKey: string }) => request<{ delta: AgentContextDelta; created: boolean }>(
