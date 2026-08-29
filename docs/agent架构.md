@@ -2664,6 +2664,8 @@ Candidate 内容使用 immutable versions；当前指针和 Workflow state 可�
 - 超过预算后返回 `blocked` 或 `review-required`，不能无限自我批评。
 - 每次 route、Finding closure、reopen 和 budget 消耗进入 Workflow/Episode trace。
 
+**当前实现切片：** `apps/agent/src/candidate-lifecycle.mjs` 固定 `candidate-lifecycle-v1` 的 Candidate Version、severity route、revision/retrieval budget 和 no-progress 判定。`correct` 进入 researcher review；`minor-fix`、`major-revision`、`critically-flawed` 和 `insufficient-evidence` 分别进入 bounded revise/replan/regenerate/retrieve；`unsafe-invalid` 或耗尽 budget 进入 blocked。Revision 必须引用精确 parent version、所有 Verifier Finding 和允许字段，不能修改 Approval Policy、原始科学记录或 Verification Criteria。当前仍需把该核心接到 PostgreSQL Candidate Version Graph、Finding closure、Run Workflow transitions、Reviser/Planner/Generator API 和 React Review Queue。
+
 ## 16. Entropy 和 Human Intervention Audit
 
 ### 16.1 Entropy 定义

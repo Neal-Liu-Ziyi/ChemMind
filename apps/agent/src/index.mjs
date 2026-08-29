@@ -69,6 +69,12 @@ export { extractStructuredChemistry } from "./chemistry-extractor.mjs";
 export { verifyStructuredExtractionCitations } from "./citation-verifier.mjs";
 export { buildResearchDrafts, verifyResearchDrafts } from "./research-draft-builder.mjs";
 export {
+  buildCandidateVersion,
+  routeCandidateVerification,
+  detectCandidateNoProgress,
+  validateCandidateRevision
+} from "./candidate-lifecycle.mjs";
+export {
   DisabledModelAdapter,
   estimateModelInputTokens,
   ModelAdapterError,
