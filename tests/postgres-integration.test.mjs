@@ -85,6 +85,10 @@ const contextDeltaRepositoryUrl = new URL(
   "../apps/api/src/repositories/context-delta-repository.mjs",
   import.meta.url
 ).href;
+const agentTeamExecutionServiceUrl = new URL(
+  "../apps/api/src/services/agent-team-execution-service.mjs",
+  import.meta.url
+).href;
 const providerCircuitRepositoryUrl = new URL(
   "../apps/api/src/repositories/provider-circuit-repository.mjs",
   import.meta.url
@@ -1318,6 +1322,24 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   });
   assert.equal(teamReturnRoute.statusCode, 201);
   assert.equal(teamReturnRoute.body.returnRecord.status, "completed");
+  const teamExecutionPlanRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/team-plans`, {
+    supervisorAgentId: "research-supervisor-integration",
+    objective: "Execute two bounded Workers in parallel for an integration-only Team run.",
+    maxWorkers: 2,
+    sharedMemoryIds: [],
+    workers: [
+      { taskId: "TASK-EXEC-RETRIEVAL", workerRole: "retrieval-worker", objective: "Return a source reference.", inputRefs: ["LIT-INTEGRATION:p1"], outputSchema: "retrieval-return-v1", maxTokens: 600, maxToolCalls: 1, maxDurationSeconds: 30 },
+      { taskId: "TASK-EXEC-EXTRACT", workerRole: "chemistry-extractor", objective: "Return an extraction unknown.", inputRefs: ["LIT-INTEGRATION:p1"], outputSchema: "reaction-extraction-v1", maxTokens: 600, maxToolCalls: 1, maxDurationSeconds: 30 }
+    ],
+    idempotencyKey: "integration-team-execution-plan-001"
+  });
+  assert.equal(teamExecutionPlanRoute.statusCode, 201);
+  const teamExecutionService = await import(agentTeamExecutionServiceUrl);
+  const teamExecutionResult = await teamExecutionService.executeAgentTeamPlan(teamExecutionPlanRoute.body.plan.id, { idempotencyKey: "integration-team-execution-001" }, {
+    workerExecutor: async ({ task }) => ({ status: "completed", returnArtifact: { type: task.outputSchema, schemaVersion: task.outputSchema }, sourceSpanIds: ["LIT-INTEGRATION:p1"], claims: [{ claim: `Completed ${task.taskKey}` }], unknowns: [], conflicts: [] })
+  });
+  assert.equal(teamExecutionResult.merge.complete, true);
+  assert.equal(teamExecutionResult.results.length, 2);
   const evaluationCaseResult = await retrievalEvaluationRepository.createRetrievalEvaluationCase(created.project.id, {
     sourceRunId: agentRunId,
     name: "Integration retrieval evaluation",
@@ -4436,10 +4458,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.candidateVersionCount, 2);
   assert.equal(persisted.candidateOpenFindingCount, 0);
   assert.equal(persisted.candidateCurrentVersion, 2);
-  assert.equal(persisted.teamPlanCount, 1);
-  assert.equal(persisted.teamTaskCount, 2);
-  assert.equal(persisted.teamHandoffCount, 1);
-  assert.equal(persisted.teamReturnCount, 1);
+  assert.equal(persisted.teamPlanCount, 2);
+  assert.equal(persisted.teamTaskCount, 4);
+  assert.equal(persisted.teamHandoffCount, 3);
+  assert.equal(persisted.teamReturnCount, 3);
   assert.ok(persisted.playbookContextManifestIds.includes(programExperienceId), JSON.stringify(persisted.playbookContextManifestIds));
   assert.equal(persisted.entropyAuditCount, 1);
   assert.deepEqual(persisted.entropyAuditStatuses, ["review-required"]);

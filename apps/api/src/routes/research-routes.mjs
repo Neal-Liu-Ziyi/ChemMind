@@ -132,6 +132,7 @@ import { recordRunEntropyAudit, recordRunHumanIntervention } from "../services/o
 import { recordRunCompletion } from "../services/completion-service.mjs";
 import { applyContextDelta, getContextDeltaList, proposeContextDelta } from "../services/context-delta-service.mjs";
 import { createRunTeamPlan, createTeamHandoff, createTeamReturn } from "../services/agent-team-service.mjs";
+import { executeAgentTeamPlan } from "../services/agent-team-execution-service.mjs";
 import {
   MAX_PDF_SIZE,
   archiveProjectLiteratureDocument,
@@ -341,6 +342,10 @@ export async function handleApiRequest(req, res, url) {
     const teamPlanReturnMatch = pathname.match(/^\/api\/team-plans\/([^/]+)\/returns$/);
     if (req.method === "POST" && teamPlanReturnMatch) {
       return json(res, 201, await createTeamReturn(decodeURIComponent(teamPlanReturnMatch[1]), await readBody(req)));
+    }
+    const teamPlanExecutionMatch = pathname.match(/^\/api\/team-plans\/([^/]+)\/execute$/);
+    if (req.method === "POST" && teamPlanExecutionMatch) {
+      return json(res, 200, await executeAgentTeamPlan(decodeURIComponent(teamPlanExecutionMatch[1]), await readBody(req)));
     }
     const agentRunAgenticRetrievalPlanMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/agentic-retrieval\/plans$/);
     if (req.method === "POST" && agentRunAgenticRetrievalPlanMatch) {

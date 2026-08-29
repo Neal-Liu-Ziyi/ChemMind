@@ -79,7 +79,7 @@ CREATE TABLE agent_team_events (
   plan_id TEXT NOT NULL REFERENCES agent_team_plans(id) ON DELETE CASCADE,
   task_id TEXT REFERENCES agent_team_tasks(id) ON DELETE CASCADE,
   run_id TEXT NOT NULL REFERENCES agent_runs(id) ON DELETE CASCADE,
-  event_type TEXT NOT NULL CHECK (event_type IN ('planned', 'task-created', 'handoff', 'return', 'completed', 'partial', 'failed', 'blocked')),
+  event_type TEXT NOT NULL CHECK (event_type IN ('planned', 'running', 'task-created', 'handoff', 'return', 'completed', 'partial', 'failed', 'blocked')),
   payload JSONB NOT NULL CHECK (jsonb_typeof(payload) = 'object'),
   payload_hash TEXT NOT NULL,
   created_by TEXT NOT NULL,

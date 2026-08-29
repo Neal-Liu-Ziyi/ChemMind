@@ -53,6 +53,7 @@ async function loadPlan(planId) {
     query("SELECT * FROM agent_team_events WHERE plan_id = $1 ORDER BY sequence", [planId])
   ]);
   if (!plan.rowCount) throw new Error("Team Plan not found");
+  const terminalEvent = [...events.rows].reverse().find((event) => ["completed", "partial", "failed", "blocked"].includes(event.event_type));
   return {
     id: plan.rows[0].id,
     sequence: Number(plan.rows[0].sequence),
@@ -63,7 +64,7 @@ async function loadPlan(planId) {
     objective: plan.rows[0].objective,
     plan: plan.rows[0].plan,
     planHash: plan.rows[0].plan_hash,
-    status: plan.rows[0].status,
+    status: terminalEvent?.event_type || plan.rows[0].status,
     researcherConfirmed: plan.rows[0].researcher_confirmed,
     createdBy: plan.rows[0].created_by,
     idempotencyKey: plan.rows[0].idempotency_key,
@@ -141,4 +142,15 @@ export async function createAgentTeamReturn({ planId, taskId, runId, status, ret
     [makeId("TSE"), planId, taskId, runId, status, JSON.stringify({ returnHash, findingCount: findings.length, unknownCount: unknowns.length, conflictCount: conflicts.length }), returnHash, createdBy, `${idempotencyKey}:event`]
   );
   return { returnRecord: mapReturn(result.rows[0]), created: true };
+}
+
+export async function appendAgentTeamEvent({ planId, taskId = null, runId, eventType, payload = {}, payloadHash = hash(payload), createdBy, idempotencyKey }) {
+  const existing = await query("SELECT * FROM agent_team_events WHERE idempotency_key = $1", [idempotencyKey]);
+  if (existing.rowCount) return mapEvent(existing.rows[0]);
+  const result = await query(
+    `INSERT INTO agent_team_events (id, plan_id, task_id, run_id, event_type, payload, payload_hash, created_by, idempotency_key)
+     VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9) RETURNING *`,
+    [makeId("TSE"), planId, taskId, runId, eventType, JSON.stringify(payload), payloadHash, createdBy, idempotencyKey]
+  );
+  return mapEvent(result.rows[0]);
 }

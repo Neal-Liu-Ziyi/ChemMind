@@ -297,7 +297,7 @@ Agent 之间不传递长篇自由文本，而是传递结构化 Artifact。
 - Agent 失败时，重试单个 Step，不重跑整个 Run。
 - Agent 之间不通过隐式共享记忆传递权限。
 
-**当前实现切片：** `apps/agent/src/multi-agent-coordinator.mjs` 固定 `multi-agent-protocol-v1`。Supervisor 只能把任务拆给已注册的 `retrieval-worker`、`chemistry-extractor` 或 `verifier-auditor`，并为每个 Worker 固定 input refs、Tool/Skill、shared Memory allowlist、output Schema、cutoff 和独立预算。`multi-agent-handoff-v1` 只传 Artifact/Source/授权 Memory ID 和 typed Return Schema；超出任务 allowlist 的 Memory 会被移除。`multi-agent-merge-v1` 保留每个 Worker 的 Finding、unknown 和 conflict，不把冲突压平。Migration 057 已持久化 Team Plan/Task/Handoff/Return/Event，并通过 API 和重启测试重建。当前仍需真正通过 Tool/Sandbox 的并行 Worker 调度、Verifier merge、取消/重试和完整 React Team 操作面。
+**当前实现切片：** `apps/agent/src/multi-agent-coordinator.mjs` 固定 `multi-agent-protocol-v1`。Supervisor 只能把任务拆给已注册的 `retrieval-worker`、`chemistry-extractor` 或 `verifier-auditor`，并为每个 Worker 固定 input refs、Tool/Skill、shared Memory allowlist、output Schema、cutoff 和独立预算。`multi-agent-handoff-v1` 只传 Artifact/Source/授权 Memory ID 和 typed Return Schema；超出任务 allowlist 的 Memory 会被移除。`multi-agent-merge-v1` 保留每个 Worker 的 Finding、unknown 和 conflict，不把冲突压平。Migration 057 已持久化 Team Plan/Task/Handoff/Return/Event；Harness Dispatcher 在并发前检查 Run/Plan、限制 `maxWorkers`、调用注入 Worker、验证精确 Return Schema 并追加 terminal merge 事件，API/重启测试覆盖两个并行 Worker。当前仍需生产 Tool/Sandbox Worker 适配、独立 Verifier merge policy、取消/重试和完整 React Team 操作面。
 
 ## 5. Active Tool 和 Skill Discovery
 
