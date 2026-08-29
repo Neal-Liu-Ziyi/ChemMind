@@ -428,6 +428,27 @@ export interface AgentContextManifest {
   createdAt: string;
 }
 
+export interface AgentContextManagementEvent {
+  id: string;
+  sequence: number;
+  runId: string;
+  stepId: string;
+  contextManifestId: string;
+  controllerVersion: string;
+  actionSummary: Record<string, number>;
+  itemIds: Array<{ id: string; kind: string; action: string; reasonCode: string; estimatedTokens: number; required: boolean }>;
+  beforeTokens: number;
+  afterTokens: number;
+  softTokenLimit: number;
+  hardTokenLimit: number;
+  preservationContractHash: string | null;
+  controllerHash: string;
+  compressionProfileVersions: string[];
+  reason: string;
+  createdBy: string;
+  createdAt: string;
+}
+
 export interface AgentVerificationReport {
   id: string;
   sequence: number;
@@ -937,6 +958,7 @@ export interface AgentRunDetail {
   transitions: WorkflowTransitionEvent[];
   toolInvocations: AgentToolInvocation[];
   contextManifests: AgentContextManifest[];
+  contextManagementEvents: AgentContextManagementEvent[];
   verificationReports: AgentVerificationReport[];
   modelCalls: AgentModelCall[];
   failureAttributions: AgentFailureAttribution[];

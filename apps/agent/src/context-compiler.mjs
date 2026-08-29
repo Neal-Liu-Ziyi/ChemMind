@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { manageContext } from "./context-management.mjs";
 
 const stableValue = (value) => {
   if (Array.isArray(value)) return value.map(stableValue);
@@ -69,7 +70,8 @@ export function compileContextManifest({
   skillLoadIds = [],
   checkpointId = null,
   recentInteractionIds = [],
-  additionalContext = {}
+  additionalContext = {},
+  contextManagement = null
 }) {
   if (!run?.id || !brief || !step?.id || !roleId || !agentId) {
     throw new Error("Context Manifest requires Run, Brief, Step, Role and Agent bindings");
@@ -122,7 +124,23 @@ export function compileContextManifest({
     },
     ...additionalContext
   };
+  const managedContext = contextManagement
+    ? manageContext({
+      items: contextManagement.items || [],
+      softTokenLimit: contextManagement.softTokenLimit,
+      hardTokenLimit: contextManagement.hardTokenLimit,
+      preservationContract: contextManagement.preservationContract,
+      maxBranchItems: contextManagement.maxBranchItems
+    })
+    : null;
+  if (managedContext) context.contextManagement = managedContext;
   const contextTokensBeforeCompression = estimateTokens(context);
+  const compressedContextTokens = contextManagement?.compressedContextTokens == null
+    ? contextTokensBeforeCompression
+    : Number(contextManagement.compressedContextTokens);
+  if (!Number.isInteger(compressedContextTokens) || compressedContextTokens < 0 || compressedContextTokens > contextTokensBeforeCompression) {
+    throw new Error("Context compression token count must be between zero and the pre-compression estimate");
+  }
   const manifest = {
     manifestVersion: "context-manifest-v1",
     runId: run.id,
@@ -150,7 +168,7 @@ export function compileContextManifest({
     loadedCapabilityIds: toolDefinitions.map((tool) => tool.toolId),
     toolSchemaVersions: toolDefinitions.map((tool) => `${tool.toolId}@${tool.version}`),
     skillVersions: skillDefinitions.map((skill) => `${skill.skillId}@${skill.version}`),
-    compressionProfileVersions: [],
+    compressionProfileVersions: contextManagement?.compressionProfileVersions || [],
     trustLabels: [
       { layer: "stable-policy", trust: "system", taint: "none" },
       { layer: "mission", trust: "researcher-confirmed", taint: "none" },
@@ -158,7 +176,7 @@ export function compileContextManifest({
       { layer: "memory", trust: memoryItems.length ? "scoped-filtered" : "none", taint: "untrusted-content-isolated" }
     ],
     contextTokensBeforeCompression,
-    contextTokensAfterCompression: contextTokensBeforeCompression,
+    contextTokensAfterCompression: compressedContextTokens,
     promptCacheKey: `${roleId}-context-v1`,
     checkpointId,
     context,

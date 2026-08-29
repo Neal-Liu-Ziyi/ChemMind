@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildResearchDrafts, compileContextManifest, createLiteratureRetrievalTask, extractStructuredChemistry, verifyApprovedBriefFinding, verifyLiteratureRetrieval, verifyModelLiteratureFinding, verifyReactionInputAudit, verifyResearchDrafts, verifyStructuredExtractionCitations } from "../src/index.mjs";
+import { buildPreservationContract, buildResearchDrafts, compileContextManifest, createLiteratureRetrievalTask, extractStructuredChemistry, verifyApprovedBriefFinding, verifyLiteratureRetrieval, verifyModelLiteratureFinding, verifyReactionInputAudit, verifyResearchDrafts, verifyStructuredExtractionCitations } from "../src/index.mjs";
 
 const brief = {
   id: "BRF-001",
@@ -95,6 +95,37 @@ test("Context Compiler emits a replayable, scoped manifest without secrets", () 
     agentId: "research-supervisor-001",
     additionalContext: { stablePolicy: { hostAccess: true } }
   }), /cannot replace protected layer/);
+});
+
+test("Context Manifest records Harness-owned management decisions and Preservation Contract", () => {
+  const preservationContract = buildPreservationContract({
+    requiredIds: ["EVD-001"],
+    requiredSourceRefs: ["LIT-001:p3"],
+    requiredFields: ["unit"],
+    outputSchema: "finding-v1",
+    reason: "Keep source, evidence ID and units visible after compression."
+  });
+  const manifest = compileContextManifest({
+    run: { id: "RUN-002", status: "waiting-for-tool", stateVersion: 4, budget: { maxTokens: 4000 }, proposedState: {}, verifiedState: {} },
+    brief,
+    step: { id: "STEP-002", objective: "Review evidence", allowedTools: [], allowedSources: [], outputSchema: "finding-v1", sideEffectLevel: "draft-only" },
+    roleId: "retrieval-worker",
+    agentId: "retrieval-worker-001",
+    contextManagement: {
+      items: [
+        { id: "EVD-001", kind: "source-ref", required: true, sourceRefs: ["LIT-001:p3"] },
+        { id: "large-output", kind: "tool-output", persistable: true, value: "x".repeat(1000) }
+      ],
+      softTokenLimit: 128,
+      hardTokenLimit: 1000,
+      preservationContract,
+      compressionProfileVersions: ["observation-compression-v1"]
+    }
+  });
+  assert.equal(manifest.context.contextManagement.controllerVersion, "context-management-v1");
+  assert.ok(manifest.context.contextManagement.externalizedIds.includes("large-output"));
+  assert.deepEqual(manifest.compressionProfileVersions, ["observation-compression-v1"]);
+  assert.equal(manifest.context.contextManagement.preservationContractHash, preservationContract.contractHash);
 });
 
 test("Verifier returns correct only when bindings and safety invariants hold", () => {

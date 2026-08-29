@@ -5,7 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
 import pg from "pg";
-import { compileContextManifest, routeFailure, ToolProxy } from "../apps/agent/src/index.mjs";
+import { buildPreservationContract, compileContextManifest, routeFailure, ToolProxy } from "../apps/agent/src/index.mjs";
 
 const { Pool } = pg;
 const run = promisify(execFile);
@@ -2023,10 +2023,29 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     roleId: "retrieval-worker",
     agentId: "retrieval-worker-discovery-integration",
     memoryItems: loadedMemoryManifest.memoryItems,
-    memoryManifestId: memoryManifestRoute.body.id
+    memoryManifestId: memoryManifestRoute.body.id,
+    contextManagement: {
+      items: [
+        { id: manifestMemories[0].id, kind: "memory", required: true },
+        { id: "TOOL-OBSERVATION-001", kind: "tool-output", persistable: true, value: "x".repeat(1800) }
+      ],
+      softTokenLimit: 128,
+      hardTokenLimit: 1000,
+      preservationContract: buildPreservationContract({
+        requiredIds: [manifestMemories[0].id],
+        outputSchema: "memory-context-v1",
+        reason: "Keep the selected Memory identity while externalizing the large observation."
+      }),
+      compressionProfileVersions: ["observation-compression-v1"]
+    }
   }));
   assert.equal(replayableMemoryContext.memoryManifestId, memoryManifestRoute.body.id);
   assert.deepEqual(replayableMemoryContext.memoryIds, memoryManifestDecisionRoute.body.decision.finalSelectedIds);
+  const contextManagementEvents = await agentContextRepository.listRunContextManagementEvents(agentRunId);
+  assert.equal(contextManagementEvents.length, 1);
+  assert.equal(contextManagementEvents[0].contextManifestId, replayableMemoryContext.id);
+  assert.ok(contextManagementEvents[0].actionSummary.externalize >= 1);
+  assert.equal(contextManagementEvents[0].preservationContractHash, replayableMemoryContext.context.contextManagement.preservationContractHash);
   const archivedEmbeddedMemoryRoute = await callApiRoute(
     handleApiRequest,
     "POST",

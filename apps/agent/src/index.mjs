@@ -40,6 +40,17 @@ export {
   classifyRetrievalIntent,
   planAgenticRetrieval
 } from "./agentic-retrieval-planner.mjs";
+export {
+  buildPreservationContract,
+  classifyContextAction,
+  compressHistory,
+  compressObservation,
+  CONTEXT_MANAGEMENT_VERSION,
+  HISTORY_COMPRESSION_VERSION,
+  manageContext,
+  OBSERVATION_COMPRESSION_VERSION,
+  validateCompressedContext
+} from "./context-management.mjs";
 export { FAILURE_TYPES, RECOVERY_ROUTES, routeFailure } from "./failure-router.mjs";
 export {
   authorizeCapabilitySelection,
