@@ -2221,6 +2221,36 @@ export interface AgentCandidateReplanGenerationReturn {
   createdAt: string;
 }
 
+export interface AgentCandidateCriticalGenerationReturn {
+  id: string;
+  sequence: number;
+  actionId: string;
+  candidateId: string;
+  discardedCandidateVersionId: string;
+  candidateVersionId: string;
+  originalFindingId: string;
+  verificationFindingId: string;
+  verificationActionId: string;
+  runId: string;
+  researchBriefId: string;
+  researchBriefVersion: number;
+  workflowProtocolId: string;
+  workflowProtocolVersion: number;
+  generatorVersion: string;
+  generationHash: string;
+  verifierVersion: string;
+  verificationHash: string;
+  changedFields: string[];
+  returnVersion: string;
+  status: "awaiting-researcher";
+  returnHash: string;
+  reason: string;
+  researcherConfirmed: boolean;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
 export interface AgentCandidateAction {
   id: string;
   sequence: number;
@@ -2243,6 +2273,7 @@ export interface AgentCandidateAction {
   regenerationReturn: AgentCandidateRegenerationReturn | null;
   replanReturn: AgentCandidateReplanReturn | null;
   replanGenerationReturn: AgentCandidateReplanGenerationReturn | null;
+  criticalGenerationReturn: AgentCandidateCriticalGenerationReturn | null;
   createdBy: string;
   idempotencyKey: string;
   createdAt: string;

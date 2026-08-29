@@ -1813,6 +1813,71 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(candidateReplanFreshReviewRoute.statusCode, 200, JSON.stringify(candidateReplanFreshReviewRoute.body));
   assert.equal(candidateReplanFreshReviewRoute.body.action.status, "completed");
   assert.equal(candidateReplanFreshReviewRoute.body.candidate.openFindings.length, 0);
+  const candidateCriticalRunCreated = await callApiRoute(handleApiRequest, "POST", `/api/projects/${created.project.id}/agent-runs`, {
+    ...agentRunInput,
+    runInstruction: "Discard and replace one critically flawed Task Plan Candidate from authoritative state.",
+    idempotencyKey: "integration-candidate-critical-run"
+  });
+  assert.equal(candidateCriticalRunCreated.statusCode, 201, JSON.stringify(candidateCriticalRunCreated.body));
+  const candidateCriticalRunId = candidateCriticalRunCreated.body.run.id;
+  const candidateCriticalRunPlanned = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${candidateCriticalRunId}/plan`);
+  const candidateCriticalPlanApproval = candidateCriticalRunPlanned.body.approvals.find((approval) => approval.approvalType === "run-plan");
+  const candidateCriticalPlanApproved = await callApiRoute(handleApiRequest, "POST", `/api/approval-requests/${candidateCriticalPlanApproval.id}/decision`, {
+    decision: "approved",
+    reason: "Approve the bounded critical replacement integration Run.",
+    researcherConfirmed: true
+  });
+  const candidateCriticalCandidateRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${candidateCriticalRunId}/candidates`, {
+    projectId: created.project.id,
+    stepId: candidateCriticalPlanApproved.body.steps[0].id,
+    artifactType: "task-plan",
+    content: { flawedMarker: "must-not-survive", stages: [{ id: "invalid" }] },
+    sourceSpanIds: [],
+    createdByAgentId: "planner-integration",
+    idempotencyKey: "integration-candidate-critical-candidate"
+  });
+  assert.equal(candidateCriticalCandidateRoute.statusCode, 201, JSON.stringify(candidateCriticalCandidateRoute.body));
+  const candidateCriticalCandidate = candidateCriticalCandidateRoute.body.candidate;
+  const candidateCriticalVerifyRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidates/${candidateCriticalCandidate.id}/verify`, {
+    candidateVersionId: candidateCriticalCandidate.currentVersion.id,
+    classification: "critically-flawed",
+    findings: [{ code: "PLAN_CORE_INVALID", message: "Discard this Candidate plan instead of revising it." }],
+    reason: "The Candidate plan is critically flawed and cannot be reused.",
+    idempotencyKey: "integration-candidate-critical-verify"
+  });
+  assert.equal(candidateCriticalVerifyRoute.statusCode, 200, JSON.stringify(candidateCriticalVerifyRoute.body));
+  assert.equal(candidateCriticalVerifyRoute.body.action.route, "regenerate");
+  assert.equal(candidateCriticalVerifyRoute.body.action.status, "waiting-for-adapter");
+  const candidateCriticalActionId = candidateCriticalVerifyRoute.body.action.id;
+  const candidateCriticalGenerationRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidate-actions/${candidateCriticalActionId}/generate-critical-replacement`, {
+    candidateVersionId: candidateCriticalCandidate.currentVersion.id,
+    expectedRunStateVersion: candidateCriticalPlanApproved.body.run.stateVersion,
+    reason: "Discard the flawed content and rebuild only from the approved Brief and Workflow.",
+    idempotencyKey: "integration-candidate-critical-generation",
+    researcherConfirmed: true
+  });
+  assert.equal(candidateCriticalGenerationRoute.statusCode, 201, JSON.stringify(candidateCriticalGenerationRoute.body));
+  assert.equal(candidateCriticalGenerationRoute.body.candidateAction.status, "completed");
+  assert.equal(candidateCriticalGenerationRoute.body.candidateCriticalGenerationReturn.status, "awaiting-researcher");
+  assert.equal(candidateCriticalGenerationRoute.body.freshVerificationAction.status, "awaiting-researcher");
+  const criticalReplacementCandidate = candidateCriticalGenerationRoute.body.candidates.find((item) => item.id === candidateCriticalCandidate.id);
+  assert.equal(criticalReplacementCandidate.currentVersion.version, 2);
+  assert.equal(criticalReplacementCandidate.currentVersion.changedFields[0], "__fullReplacement__");
+  assert.equal("flawedMarker" in criticalReplacementCandidate.currentVersion.content, false);
+  assert.equal(criticalReplacementCandidate.currentVersion.content.sourceCandidateContentUsed, false);
+  assert.equal(criticalReplacementCandidate.openFindings.length, 1);
+  assert.equal(candidateCriticalGenerationRoute.body.run.status, "planned");
+  assert.deepEqual(candidateCriticalGenerationRoute.body.workflowStages.slice(0, 2).map((stage) => stage.status), ["completed", "ready"]);
+  const candidateCriticalGenerationReturnId = candidateCriticalGenerationRoute.body.candidateCriticalGenerationReturn.id;
+  const candidateCriticalFreshReviewRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidate-findings/${candidateCriticalGenerationRoute.body.freshVerificationAction.findingId}/close`, {
+    candidateVersionId: criticalReplacementCandidate.currentVersion.id,
+    reason: "Accept the full replacement Candidate after fresh deterministic Verification.",
+    idempotencyKey: "integration-candidate-critical-review",
+    researcherConfirmed: true
+  });
+  assert.equal(candidateCriticalFreshReviewRoute.statusCode, 200, JSON.stringify(candidateCriticalFreshReviewRoute.body));
+  assert.equal(candidateCriticalFreshReviewRoute.body.action.status, "completed");
+  assert.equal(candidateCriticalFreshReviewRoute.body.candidate.openFindings.length, 0);
   const entropyAuditRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/entropy-audits`, {
     resources: [
       { id: "BR-ABANDONED-001", category: "abandoned-branch", severity: 1, evidenceEventIds: ["EV-1"] },
@@ -5388,6 +5453,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     /append-only/
   );
   await assert.rejects(
+    verifier.query("DELETE FROM agent_candidate_critical_generation_returns WHERE id = $1", [candidateCriticalGenerationReturnId]),
+    /append-only/
+  );
+  await assert.rejects(
     verifier.query(
       "UPDATE hypothesis_versions SET change_reason = 'changed' WHERE hypothesis_id = $1",
       [firstHypothesisId]
@@ -5553,6 +5622,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const nextScientificRun = await agentRepository.getAgentRun(process.env.TEST_NEXT_SCIENTIFIC_RUN_ID);
     const candidateRetrievalRun = await agentRepository.getAgentRun(process.env.TEST_CANDIDATE_RETRIEVAL_RUN_ID);
     const candidateReplanRun = await agentRepository.getAgentRun(process.env.TEST_CANDIDATE_REPLAN_RUN_ID);
+    const candidateCriticalRun = await agentRepository.getAgentRun(process.env.TEST_CANDIDATE_CRITICAL_RUN_ID);
     const graphAuditForFusion = agentRun.graphQueryAudits[0];
     const fusionAudit = await retrievalFusionRepository.createRetrievalFusionAudit({
       runId: process.env.TEST_AGENT_RUN_ID,
@@ -5681,6 +5751,15 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       candidateReplanRunStatus: candidateReplanRun.run.status,
       candidateReplanWorkflowStatuses: candidateReplanRun.workflowStages.slice(0, 2).map((stage) => stage.status),
       candidateReplanPermissionExpansionFlags: candidateReplanRun.candidateActions.map((action) => action.replanReturn?.plan?.invariants?.permissionExpansionAllowed).filter((value) => value != null),
+      candidateCriticalActionCount: candidateCriticalRun.candidateActions.length,
+      candidateCriticalActionStatuses: candidateCriticalRun.candidateActions.map((action) => action.status),
+      candidateCriticalReturnCount: candidateCriticalRun.candidateActions.filter((action) => action.criticalGenerationReturn).length,
+      candidateCriticalVersionCount: candidateCriticalRun.candidates[0]?.versions.length || 0,
+      candidateCriticalOpenFindingCount: candidateCriticalRun.candidates[0]?.openFindings.length || 0,
+      candidateCriticalFlawedMarkerPresent: Object.hasOwn(candidateCriticalRun.candidates[0]?.currentVersion?.content || {}, "flawedMarker"),
+      candidateCriticalFullReplacementMarker: candidateCriticalRun.candidates[0]?.currentVersion?.changedFields?.[0] || null,
+      candidateCriticalRunStatus: candidateCriticalRun.run.status,
+      candidateCriticalWorkflowStatuses: candidateCriticalRun.workflowStages.slice(0, 2).map((stage) => stage.status),
       teamPlanCount: agentRun.teamPlans.length,
       teamTaskCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.tasks.length, 0),
       teamHandoffCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.handoffs.length, 0),
@@ -5873,6 +5952,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       TEST_NEXT_SCIENTIFIC_RUN_ID: nextScientificRunId,
       TEST_CANDIDATE_RETRIEVAL_RUN_ID: candidateRetrievalRunId,
       TEST_CANDIDATE_REPLAN_RUN_ID: candidateReplanRunId,
+      TEST_CANDIDATE_CRITICAL_RUN_ID: candidateCriticalRunId,
       TEST_SANDBOX_ID: "SBX-INTEGRATION-001",
       TEST_CAPABILITY_MANIFEST_ID: capabilityContextManifest.id,
       TEST_MEMORY_CONTEXT_ID: replayableMemoryContext.id,
@@ -6101,6 +6181,15 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.candidateReplanRunStatus, "planned");
   assert.deepEqual(persisted.candidateReplanWorkflowStatuses, ["completed", "ready"]);
   assert.deepEqual(persisted.candidateReplanPermissionExpansionFlags, [false]);
+  assert.equal(persisted.candidateCriticalActionCount, 2);
+  assert.deepEqual(persisted.candidateCriticalActionStatuses, ["completed", "completed"]);
+  assert.equal(persisted.candidateCriticalReturnCount, 1);
+  assert.equal(persisted.candidateCriticalVersionCount, 2);
+  assert.equal(persisted.candidateCriticalOpenFindingCount, 0);
+  assert.equal(persisted.candidateCriticalFlawedMarkerPresent, false);
+  assert.equal(persisted.candidateCriticalFullReplacementMarker, "__fullReplacement__");
+  assert.equal(persisted.candidateCriticalRunStatus, "planned");
+  assert.deepEqual(persisted.candidateCriticalWorkflowStatuses, ["completed", "ready"]);
   assert.equal(persisted.teamPlanCount, 2);
   assert.equal(persisted.teamTaskCount, 4);
   assert.equal(persisted.teamHandoffCount, 3);

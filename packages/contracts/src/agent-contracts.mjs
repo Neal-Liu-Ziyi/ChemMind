@@ -1359,6 +1359,17 @@ export function validateCandidateReplanGenerationInput(input = {}) {
   };
 }
 
+export function validateCandidateCriticalGenerationInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for critical Candidate replacement", "researcherConfirmed");
+  return {
+    candidateVersionId: text(input.candidateVersionId, "candidateVersionId", { max: 240 }),
+    expectedRunStateVersion: integer(input.expectedRunStateVersion, "expectedRunStateVersion", { min: 1, max: 1_000_000_000 }),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateCandidateFindingCloseInput(input = {}) {
   return {
     candidateVersionId: text(input.candidateVersionId, "candidateVersionId", { max: 240 }),

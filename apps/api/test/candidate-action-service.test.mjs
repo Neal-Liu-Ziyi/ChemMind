@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import test from "node:test";
-import { closeRunCandidateFinding, decideRunCandidateReplanAction, executeRunCandidateRegenerationAction, executeRunCandidateReplanAction, executeRunCandidateReplanGeneration, executeRunCandidateRetrievalAction, reviseRunCandidate, verifyRunCandidate } from "../src/services/candidate-service.mjs";
+import { closeRunCandidateFinding, decideRunCandidateReplanAction, executeRunCandidateCriticalGeneration, executeRunCandidateRegenerationAction, executeRunCandidateReplanAction, executeRunCandidateReplanGeneration, executeRunCandidateRetrievalAction, reviseRunCandidate, verifyRunCandidate } from "../src/services/candidate-service.mjs";
 
 const findingHash = (value) => `sha256:${crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;
 
@@ -152,5 +152,25 @@ test("approved Replan generates a replacement Candidate and fresh review Action"
   });
   assert.equal(result.candidateAction.status, "completed");
   assert.equal(result.freshVerificationAction.status, "awaiting-researcher");
+  assert.equal(completion.candidateVersionId, "CAND-1-V2");
+});
+
+test("critically flawed Candidate is fully replaced and freshly verified", async () => {
+  const action = { id: "CANA-CRITICAL", candidateId: "CAND-1", candidateVersionId: "CAND-1-V1", findingId: "CANF-CRITICAL", runId: "RUN-1", route: "regenerate", status: "waiting-for-adapter", criticalGenerationReturn: null };
+  const current = candidate({ findings: [{ id: "CANF-CRITICAL", classification: "critically-flawed" }] });
+  let completion;
+  const result = await executeRunCandidateCriticalGeneration(action.id, { candidateVersionId: action.candidateVersionId, expectedRunStateVersion: 7, reason: "Discard and replace.", idempotencyKey: "critical-generation-1", researcherConfirmed: true }, {
+    getAction: async () => action,
+    getRun: async () => ({ run: { id: "RUN-1", stateVersion: 7, status: "planned", projectId: "PRJ-1", researchBriefId: "BRF-1", researchBriefVersion: 1, workflowProtocolId: "reaction-optimization-v1", workflowProtocolVersion: 2 }, candidates: [current], workflowStages: [] }),
+    getBrief: async () => ({ versions: [{ id: "BRF-1", version: 1 }] }),
+    buildGeneration: () => ({ content: { stages: [], dependencies: [], stopConditions: [], sourceCandidateContentUsed: false }, generationHash: "sha256:generation" }),
+    verifyGeneration: () => ({ status: "passed", classification: "correct", verificationHash: "sha256:verification" }),
+    createVersion: async () => ({ version: { id: "CAND-1-V2" }, created: true }),
+    verifyCandidate: async () => ({ finding: { id: "CANF-FRESH" }, action: { id: "CANA-FRESH", status: "awaiting-researcher" } }),
+    completeGeneration: async (_actionId, input) => { completion = input; return { action: { ...action, status: "completed" }, criticalGenerationReturn: { id: "CAGC-1", ...input }, created: true }; }
+  });
+  assert.equal(result.candidateAction.status, "completed");
+  assert.equal(result.freshVerificationAction.status, "awaiting-researcher");
+  assert.equal(completion.discardedCandidateVersionId, "CAND-1-V1");
   assert.equal(completion.candidateVersionId, "CAND-1-V2");
 });

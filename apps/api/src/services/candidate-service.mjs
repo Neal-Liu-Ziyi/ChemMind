@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import {
+  buildCriticalTaskPlanReplacement,
   buildSourceGroundedCandidateRegeneration,
   buildCandidateReplan,
   buildTaskPlanCandidateReplacement,
@@ -7,15 +8,19 @@ import {
   CANDIDATE_REGENERATOR_VERSION,
   CANDIDATE_REPLAN_GENERATION_VERIFIER_VERSION,
   CANDIDATE_REPLAN_GENERATOR_VERSION,
+  CANDIDATE_CRITICAL_GENERATOR_VERSION,
+  CANDIDATE_CRITICAL_VERIFIER_VERSION,
   detectCandidateNoProgress,
   routeCandidateVerification,
   scanForSensitiveData,
   verifyCandidateReplan,
+  verifyCriticalTaskPlanReplacement,
   verifyTaskPlanCandidateReplacement,
   verifySourceGroundedCandidateRegeneration
 } from "@auto-r/agent";
 import {
   validateCandidateCreateInput,
+  validateCandidateCriticalGenerationInput,
   validateCandidateFindingCloseInput,
   validateCandidateRegenerationActionInput,
   validateCandidateReplanActionInput,
@@ -35,7 +40,9 @@ import {
 } from "../repositories/agent-candidate-repository.mjs";
 import {
   createCandidateActionRecord,
+  createCandidateCriticalGenerationVersionRecord,
   completeCandidateRegenerationActionRecord,
+  completeCandidateCriticalGenerationActionRecord,
   completeCandidateResearcherReviewActionRecord,
   completeCandidateRetrievalActionRecord,
   createCandidateRegenerationVersionRecord,
@@ -404,6 +411,77 @@ export async function executeRunCandidateReplanGeneration(actionId, payload, dep
     researcherConfirmed: true
   });
   return { ...await (dependencies.getRun || getAgentRun)(action.runId), candidateAction: completed.action, candidateReplanGenerationReturn: completed.replanGenerationReturn, freshVerificationAction: fresh.action, replayed: false };
+}
+
+export async function executeRunCandidateCriticalGeneration(actionId, payload, dependencies = {}) {
+  const input = (dependencies.validateGeneration || validateCandidateCriticalGenerationInput)(payload);
+  const getAction = dependencies.getAction || getCandidateAction;
+  const action = await getAction(actionId);
+  if (action.criticalGenerationReturn) return { ...await (dependencies.getRun || getAgentRun)(action.runId), candidateAction: action, candidateCriticalGenerationReturn: action.criticalGenerationReturn, replayed: true };
+  if (action.route !== "regenerate" || action.status !== "waiting-for-adapter" || action.candidateVersionId !== input.candidateVersionId) throw new Error("Critical Candidate replacement Action binding is invalid");
+  const detail = await (dependencies.getRun || getAgentRun)(action.runId);
+  if (detail.run.stateVersion !== input.expectedRunStateVersion || ["completed", "failed", "cancelled", "unsafe-invalid"].includes(detail.run.status)) throw new Error("Critical Candidate replacement Run state is stale or terminal");
+  const candidate = detail.candidates.find((item) => item.id === action.candidateId);
+  const parentVersion = candidate?.versions.find((version) => version.id === action.candidateVersionId);
+  const finding = candidate?.findings.find((item) => item.id === action.findingId);
+  const briefState = await (dependencies.getBrief || getResearchBrief)(detail.run.projectId);
+  const brief = briefState.versions.find((item) => item.id === detail.run.researchBriefId && item.version === detail.run.researchBriefVersion);
+  if (!candidate || !parentVersion || !finding || !brief) throw new Error("Critical Candidate replacement frozen input is unavailable");
+  const parentCandidate = { ...candidate, currentVersion: parentVersion };
+  const buildGeneration = dependencies.buildGeneration || buildCriticalTaskPlanReplacement;
+  const generation = buildGeneration({ action, candidate: parentCandidate, finding, run: detail.run, brief, workflowStages: detail.workflowStages });
+  const verifyGeneration = dependencies.verifyGeneration || verifyCriticalTaskPlanReplacement;
+  const verification = verifyGeneration({ action, candidate: parentCandidate, finding, run: detail.run, brief, workflowStages: detail.workflowStages, generation });
+  if (verification.status !== "passed" || verification.classification !== "correct") {
+    const error = new Error("Critical Candidate replacement failed fresh Verification");
+    error.code = "CANDIDATE_CRITICAL_GENERATION_VERIFICATION_FAILED";
+    error.details = { findings: verification.findings, verificationHash: verification.verificationHash };
+    throw error;
+  }
+  const createVersion = dependencies.createVersion || createCandidateCriticalGenerationVersionRecord;
+  const generated = await createVersion(actionId, {
+    expectedCandidateVersionId: input.candidateVersionId,
+    expectedRunStateVersion: input.expectedRunStateVersion,
+    findingId: action.findingId,
+    researchBriefId: brief.id,
+    researchBriefVersion: brief.version,
+    workflowProtocolId: detail.run.workflowProtocolId,
+    workflowProtocolVersion: detail.run.workflowProtocolVersion,
+    content: generation.content,
+    generatorVersion: CANDIDATE_CRITICAL_GENERATOR_VERSION,
+    generationHash: generation.generationHash,
+    reason: input.reason,
+    idempotencyKey: input.idempotencyKey,
+    researcherConfirmed: true
+  });
+  const verifyCandidate = dependencies.verifyCandidate || verifyRunCandidate;
+  const fresh = await verifyCandidate(action.candidateId, {
+    candidateVersionId: generated.version.id,
+    classification: "correct",
+    findings: [{ code: "CRITICAL_REPLACEMENT_VERIFIED", generatorVersion: CANDIDATE_CRITICAL_GENERATOR_VERSION, generationHash: generation.generationHash, verifierVersion: CANDIDATE_CRITICAL_VERIFIER_VERSION, verificationHash: verification.verificationHash }],
+    reason: `Fresh ${CANDIDATE_CRITICAL_VERIFIER_VERSION} passed for the full replacement Candidate Version.`,
+    idempotencyKey: `${input.idempotencyKey}:fresh-verification`
+  });
+  const completeGeneration = dependencies.completeGeneration || completeCandidateCriticalGenerationActionRecord;
+  const completed = await completeGeneration(actionId, {
+    discardedCandidateVersionId: action.candidateVersionId,
+    candidateVersionId: generated.version.id,
+    originalFindingId: action.findingId,
+    verificationFindingId: fresh.finding.id,
+    verificationActionId: fresh.action.id,
+    researchBriefId: brief.id,
+    researchBriefVersion: brief.version,
+    workflowProtocolId: detail.run.workflowProtocolId,
+    workflowProtocolVersion: detail.run.workflowProtocolVersion,
+    generatorVersion: CANDIDATE_CRITICAL_GENERATOR_VERSION,
+    generationHash: generation.generationHash,
+    verifierVersion: CANDIDATE_CRITICAL_VERIFIER_VERSION,
+    verificationHash: verification.verificationHash,
+    reason: input.reason,
+    idempotencyKey: `${input.idempotencyKey}:return`,
+    researcherConfirmed: true
+  });
+  return { ...await (dependencies.getRun || getAgentRun)(action.runId), candidateAction: completed.action, candidateCriticalGenerationReturn: completed.criticalGenerationReturn, freshVerificationAction: fresh.action, replayed: false };
 }
 
 export async function closeRunCandidateFinding(findingId, payload, dependencies = {}) {
