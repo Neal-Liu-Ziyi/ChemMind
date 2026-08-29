@@ -1,25 +1,21 @@
-import { assessRunCompletion, buildEpisodePackageManifest } from "@auto-r/agent";
+import { assessRunCompletion, buildEpisodePackageManifest, inventoryCompletionResources } from "@auto-r/agent";
 import { getAgentRun } from "../repositories/agent-runtime-repository.mjs";
 import {
   createCompletionRecord,
   createEpisodePackage,
   finalizeEligibleRunCompletion
 } from "../repositories/completion-repository.mjs";
-
-function boundedResourceState(input = {}) {
-  const fields = ["activeCapabilities", "activeSkills", "activeSandboxes", "activeTokens", "activeBranches", "avoidableInterventionCount"];
-  const result = {};
-  for (const field of fields) {
-    const value = Number(input[field] || 0);
-    if (!Number.isInteger(value) || value < 0 || value > 10000) throw new Error(`Completion ${field} is invalid`);
-    result[field] = value;
-  }
-  return result;
-}
+import { getRunSecurityStatus } from "../repositories/agent-security-repository.mjs";
+import { listRecoveryJobs } from "../repositories/recovery-job-repository.mjs";
 
 export async function recordRunCompletion(runId, payload = {}, dependencies = {}) {
   const detail = await (dependencies.getRun || getAgentRun)(runId);
-  const resourceState = boundedResourceState(payload.resourceState || {});
+  const [security, recovery] = await Promise.all([
+    (dependencies.getSecurity || getRunSecurityStatus)(runId),
+    (dependencies.getRecovery || listRecoveryJobs)({ runId })
+  ]);
+  const inventory = (dependencies.inventoryResources || inventoryCompletionResources)({ detail, security, recovery });
+  const resourceState = { ...inventory.counts, version: inventory.version, inventoryHash: inventory.inventoryHash };
   const outcomeRecordPresent = Boolean(detail.run.outcome || String(payload.outcomeRecordHash || "").match(/^sha256:[a-f0-9]{64}$/));
   const assessment = assessRunCompletion({
     detail,

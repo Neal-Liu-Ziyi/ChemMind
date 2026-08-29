@@ -3570,6 +3570,27 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     requirementReviewState = { ...requirementReviewState, requirements: requirementDecision.body.requirements };
   }
   assert.ok(requirementReviewState.requirements.every((requirement) => requirement.status === "verified"));
+  await agentSecurityRepository.registerSandbox({
+    sandboxId: "SBX-COMPLETION-INVENTORY-INTEGRATION",
+    runId: literatureStageRunId,
+    projectId: created.project.id,
+    agentId: "completion-inventory-auditor",
+    roleId: "verifier-auditor",
+    providerType: "local-filesystem",
+    rootRef: `${literatureStageRunId}/completion-inventory-auditor`,
+    resourcePolicy: { filesystem: "bounded-test", network: "deny", hostAccess: false }
+  });
+  const forgedZeroResourceCompletion = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${literatureStageRunId}/completion`, {
+    resourceState: { activeCapabilities: 0, activeSkills: 0, activeSandboxes: 0, activeTokens: 0, activeBranches: 0, activeRecoveryJobs: 0 },
+    outcomeRecordHash: stageResultAnalysis.body.candidate.currentVersion.contentHash,
+    reason: "Client-provided zeros must not hide the provisioned Sandbox.",
+    idempotencyKey: "integration-stage-forged-zero-resources",
+    researcherConfirmed: true
+  });
+  assert.equal(forgedZeroResourceCompletion.statusCode, 200);
+  assert.equal(forgedZeroResourceCompletion.body.completion.eligible, false);
+  assert.ok(forgedZeroResourceCompletion.body.completion.reasons.includes("RUNTIME_RESOURCES_ACTIVE"));
+  await agentSecurityRepository.destroySandboxRecord("SBX-COMPLETION-INVENTORY-INTEGRATION", "completion-inventory-test-finished");
   const stageFinalCompletion = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${literatureStageRunId}/completion`, {
     resourceState: { activeCapabilities: 0, activeSkills: 0, activeSandboxes: 0, activeTokens: 0, activeBranches: 0, avoidableInterventionCount: 0 },
     outcomeRecordHash: stageResultAnalysis.body.candidate.currentVersion.contentHash,
@@ -4726,6 +4747,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       literatureStageCandidateOpenFindingCount: literatureStageRun.candidates.reduce((sum, candidate) => sum + candidate.openFindings.length, 0),
       literatureStageCompletionReasons: literatureStageRun.completions.at(-1)?.reasons || [],
       literatureStageCompletionEligible: literatureStageRun.completions.at(-1)?.eligible || false,
+      literatureStageResourceInventoryHash: literatureStageRun.episodePackages.at(-1)?.manifest.resourceInventory?.hash || null,
       scientificHandoffCount: literatureStageRun.scientificRunHandoffs.length,
       nextScientificRunStatus: nextScientificRun.run.status,
       nextScientificRunPredecessorId: nextScientificRun.run.proposedState.predecessorRunId,
@@ -4854,6 +4876,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.literatureStageCandidateOpenFindingCount, 0);
   assert.equal(persisted.literatureStageCompletionReasons.includes("WORKFLOW_STAGES_INCOMPLETE"), false);
   assert.equal(persisted.literatureStageCompletionEligible, true);
+  assert.match(persisted.literatureStageResourceInventoryHash, /^sha256:/);
   assert.equal(persisted.scientificHandoffCount, 1);
   assert.equal(persisted.nextScientificRunStatus, "created");
   assert.equal(persisted.nextScientificRunPredecessorId, literatureStageRunId);

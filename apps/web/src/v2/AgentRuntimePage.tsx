@@ -894,18 +894,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
       const analysisCandidate = detail.candidates.find((candidate) => candidate.id === analysisApproval?.candidateId);
       const outcomeRecordHash = analysisCandidate?.versions.find((version) => version.id === analysisApproval?.candidateVersionId)?.contentHash;
       if (!outcomeRecordHash) throw new Error("Approved Result Analysis outcome record is required.");
-      const releasedCapabilities = new Set(detail.capabilityLifecycleEvents.filter((event) => event.eventType === "released").map((event) => event.loadId));
-      const releasedSkills = new Set(detail.skillLifecycleEvents.filter((event) => event.eventType === "released").map((event) => event.loadId));
-      const resourceState = {
-        activeCapabilities: detail.capabilityLoads.filter((load) => load.status === "loaded" && !releasedCapabilities.has(load.id)).length,
-        activeSkills: detail.skillLoads.filter((load) => load.status === "loaded" && !releasedSkills.has(load.id)).length,
-        activeSandboxes: (runSecurityQuery.data?.sandboxes || []).filter((sandbox) => sandbox.status === "active").length,
-        activeTokens: (runSecurityQuery.data?.tokens || []).filter((token) => token.status === "active").length,
-        activeBranches: detail.teamPlans.flatMap((plan) => plan.tasks || []).filter((task) => !["completed", "failed", "cancelled"].includes(task.status)).length,
-        avoidableInterventionCount: detail.humanInterventions.filter((intervention) => intervention.avoidable).length
-      };
       return api.recordCompletion(selectedRunId, {
-        resourceState,
         researcherAcceptedLimited: completionAcceptLimited,
         outcomeRecordHash,
         reason: completionReason,

@@ -27,7 +27,7 @@ export function assessRunCompletion({ detail, resourceState = {}, researcherAcce
   const unsafeFindings = (detail.verificationReports || []).flatMap((report) => report.safetyFindings || []);
   const highRiskEntropy = (detail.entropyAudits || []).some((audit) => audit.highRisk || audit.status === "review-required");
   const unresolvedFindings = countOpenFindings(detail);
-  const activeResources = Number(resourceState.activeCapabilities || 0) + Number(resourceState.activeSkills || 0) + Number(resourceState.activeSandboxes || 0) + Number(resourceState.activeTokens || 0) + Number(resourceState.activeBranches || 0);
+  const activeResources = Number(resourceState.activeCapabilities || 0) + Number(resourceState.activeSkills || 0) + Number(resourceState.activeSandboxes || 0) + Number(resourceState.activeTokens || 0) + Number(resourceState.activeBranches || 0) + Number(resourceState.activeRecoveryJobs || 0);
   const reasons = [];
   if (unresolvedRequirements.length) reasons.push("REQUIREMENTS_UNRESOLVED");
   if (pendingApprovals.length || pendingCandidateApprovals.length) reasons.push("APPROVALS_PENDING");
@@ -53,9 +53,11 @@ export function assessRunCompletion({ detail, resourceState = {}, researcherAcce
     pendingApprovalIds: [...pendingApprovals, ...pendingCandidateApprovals].map((approval) => approval.id),
     unresolvedFindingCount: unresolvedFindings,
     activeResources,
+    resourceInventoryVersion: resourceState.version || null,
+    resourceInventoryHash: resourceState.inventoryHash || null,
     outcomeRecordPresent,
     incompleteWorkflowStageIds: incompleteWorkflowStages.map((stage) => stage.id),
-    completionHash: hash({ runId: detail.run.id, eligible, outcome, reasons, unresolvedRequirements: unresolvedRequirements.map((requirement) => requirement.id), pendingApprovals: [...pendingApprovals, ...pendingCandidateApprovals].map((approval) => approval.id), incompleteWorkflowStages: incompleteWorkflowStages.map((stage) => stage.id), unresolvedFindings, activeResources, outcomeRecordPresent })
+    completionHash: hash({ runId: detail.run.id, eligible, outcome, reasons, unresolvedRequirements: unresolvedRequirements.map((requirement) => requirement.id), pendingApprovals: [...pendingApprovals, ...pendingCandidateApprovals].map((approval) => approval.id), incompleteWorkflowStages: incompleteWorkflowStages.map((stage) => stage.id), unresolvedFindings, activeResources, resourceInventoryVersion: resourceState.version || null, resourceInventoryHash: resourceState.inventoryHash || null, outcomeRecordPresent })
   };
 }
 
@@ -72,6 +74,11 @@ export function buildEpisodePackageManifest({ detail, completion, environment = 
     completionHash: completion.completionHash,
     outcome: completion.outcome,
     completionEligible: completion.eligible,
+    resourceInventory: {
+      version: completion.resourceInventoryVersion || null,
+      hash: completion.resourceInventoryHash || null,
+      activeResources: completion.activeResources
+    },
     environment: {
       modelProviderRef: environment.modelProviderRef || detail.run.modelProviderRef || null,
       modelRef: environment.modelRef || detail.run.modelRef || null,
