@@ -140,6 +140,7 @@ export function buildResearchStateSnapshot({ detail, brief, checkpoint, scientif
       candidateRetrievalReturnIds: unique((detail.candidateActions || []).map((item) => item.retrievalReturn?.id)),
       candidateRegenerationReturnIds: unique((detail.candidateActions || []).map((item) => item.regenerationReturn?.id)),
       candidateReplanReturnIds: unique((detail.candidateActions || []).map((item) => item.replanReturn?.id)),
+      candidateReplanGenerationReturnIds: unique((detail.candidateActions || []).map((item) => item.replanGenerationReturn?.id)),
       ledgerCounts: {
         events: (detail.events || []).length,
         transitions: (detail.transitions || []).length,

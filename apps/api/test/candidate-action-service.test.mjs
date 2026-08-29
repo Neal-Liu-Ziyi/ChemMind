@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import test from "node:test";
-import { closeRunCandidateFinding, decideRunCandidateReplanAction, executeRunCandidateRegenerationAction, executeRunCandidateReplanAction, executeRunCandidateRetrievalAction, reviseRunCandidate, verifyRunCandidate } from "../src/services/candidate-service.mjs";
+import { closeRunCandidateFinding, decideRunCandidateReplanAction, executeRunCandidateRegenerationAction, executeRunCandidateReplanAction, executeRunCandidateReplanGeneration, executeRunCandidateRetrievalAction, reviseRunCandidate, verifyRunCandidate } from "../src/services/candidate-service.mjs";
 
 const findingHash = (value) => `sha256:${crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;
 
@@ -134,4 +134,23 @@ test("approved Replan decision returns Action to waiting-for-adapter", async () 
   });
   assert.equal(result.candidateAction.status, "waiting-for-adapter");
   assert.equal(result.candidateReplanDecision.decision, "approved");
+});
+
+test("approved Replan generates a replacement Candidate and fresh review Action", async () => {
+  const replanReturn = { id: "CARP-1", actionId: "CANA-REPLAN", returnHash: `sha256:${"a".repeat(64)}`, decision: { id: "CARD-1", decision: "approved", decisionHash: `sha256:${"b".repeat(64)}` } };
+  const action = { id: "CANA-REPLAN", candidateId: "CAND-1", candidateVersionId: "CAND-1-V1", findingId: "CANF-1", runId: "RUN-1", route: "replan", status: "waiting-for-adapter", replanReturn, replanGenerationReturn: null };
+  const current = candidate();
+  let completion;
+  const result = await executeRunCandidateReplanGeneration(action.id, { candidateVersionId: action.candidateVersionId, expectedRunStateVersion: 6, replanReturnId: replanReturn.id, replanDecisionId: replanReturn.decision.id, expectedReplanReturnHash: replanReturn.returnHash, expectedReplanDecisionHash: replanReturn.decision.decisionHash, reason: "Generate replacement.", idempotencyKey: "replan-generation-1", researcherConfirmed: true }, {
+    getAction: async () => action,
+    getRun: async () => ({ run: { id: "RUN-1", stateVersion: 6, status: "planned" }, candidates: [current] }),
+    buildGeneration: () => ({ content: { stages: [], dependencies: [], stopConditions: ["stop"] }, changedFields: ["stages"], generationHash: "sha256:generation" }),
+    verifyGeneration: () => ({ status: "passed", classification: "correct", verificationHash: "sha256:verification" }),
+    createVersion: async () => ({ version: { id: "CAND-1-V2" }, created: true }),
+    verifyCandidate: async () => ({ finding: { id: "CANF-FRESH" }, action: { id: "CANA-FRESH", status: "awaiting-researcher" } }),
+    completeGeneration: async (_actionId, input) => { completion = input; return { action: { ...action, status: "completed" }, replanGenerationReturn: { id: "CAGP-1", ...input }, created: true }; }
+  });
+  assert.equal(result.candidateAction.status, "completed");
+  assert.equal(result.freshVerificationAction.status, "awaiting-researcher");
+  assert.equal(completion.candidateVersionId, "CAND-1-V2");
 });

@@ -2,12 +2,16 @@ import crypto from "node:crypto";
 import {
   buildSourceGroundedCandidateRegeneration,
   buildCandidateReplan,
+  buildTaskPlanCandidateReplacement,
   CANDIDATE_REGENERATION_VERIFIER_VERSION,
   CANDIDATE_REGENERATOR_VERSION,
+  CANDIDATE_REPLAN_GENERATION_VERIFIER_VERSION,
+  CANDIDATE_REPLAN_GENERATOR_VERSION,
   detectCandidateNoProgress,
   routeCandidateVerification,
   scanForSensitiveData,
   verifyCandidateReplan,
+  verifyTaskPlanCandidateReplacement,
   verifySourceGroundedCandidateRegeneration
 } from "@auto-r/agent";
 import {
@@ -16,6 +20,7 @@ import {
   validateCandidateRegenerationActionInput,
   validateCandidateReplanActionInput,
   validateCandidateReplanDecisionInput,
+  validateCandidateReplanGenerationInput,
   validateCandidateRetrievalActionInput,
   validateCandidateRevisionInput,
   validateCandidateVerificationInput
@@ -35,6 +40,8 @@ import {
   completeCandidateRetrievalActionRecord,
   createCandidateRegenerationVersionRecord,
   createCandidateReplanReturnRecord,
+  createCandidateReplanGenerationVersionRecord,
+  completeCandidateReplanGenerationActionRecord,
   decideCandidateReplanReturnRecord,
   executeCandidateRevisionActionRecord,
   failCandidateRetrievalActionRecord,
@@ -330,6 +337,73 @@ export async function decideRunCandidateReplanAction(actionId, payload, dependen
   const decideReplan = dependencies.decideReplan || decideCandidateReplanReturnRecord;
   const decided = await decideReplan(actionId, input);
   return { ...await (dependencies.getRun || getAgentRun)(action.runId), candidateAction: decided.action, candidateReplanReturn: decided.replanReturn, candidateReplanDecision: decided.decision };
+}
+
+export async function executeRunCandidateReplanGeneration(actionId, payload, dependencies = {}) {
+  const input = (dependencies.validateGeneration || validateCandidateReplanGenerationInput)(payload);
+  const getAction = dependencies.getAction || getCandidateAction;
+  const action = await getAction(actionId);
+  if (action.replanGenerationReturn) return { ...await (dependencies.getRun || getAgentRun)(action.runId), candidateAction: action, candidateReplanGenerationReturn: action.replanGenerationReturn, replayed: true };
+  if (action.route !== "replan" || action.status !== "waiting-for-adapter" || !action.replanReturn?.decision || action.replanReturn.decision.decision !== "approved" || action.candidateVersionId !== input.candidateVersionId || action.replanReturn.id !== input.replanReturnId || action.replanReturn.returnHash !== input.expectedReplanReturnHash || action.replanReturn.decision.id !== input.replanDecisionId || action.replanReturn.decision.decisionHash !== input.expectedReplanDecisionHash) throw new Error("Candidate Replan replacement binding is invalid");
+  const detail = await (dependencies.getRun || getAgentRun)(action.runId);
+  if (detail.run.stateVersion !== input.expectedRunStateVersion || ["completed", "failed", "cancelled", "unsafe-invalid"].includes(detail.run.status)) throw new Error("Candidate Replan replacement Run state is stale or terminal");
+  const candidate = detail.candidates.find((item) => item.id === action.candidateId);
+  const parentVersion = candidate?.versions.find((version) => version.id === action.candidateVersionId);
+  if (!candidate || !parentVersion) throw new Error("Candidate Replan replacement parent is unavailable");
+  const parentCandidate = { ...candidate, currentVersion: parentVersion };
+  const buildGeneration = dependencies.buildGeneration || buildTaskPlanCandidateReplacement;
+  const generation = buildGeneration({ action, candidate: parentCandidate, replanReturn: action.replanReturn });
+  const verifyGeneration = dependencies.verifyGeneration || verifyTaskPlanCandidateReplacement;
+  const verification = verifyGeneration({ action, candidate: parentCandidate, replanReturn: action.replanReturn, generation });
+  if (verification.status !== "passed" || verification.classification !== "correct") {
+    const error = new Error("Candidate Replan replacement failed fresh Verification");
+    error.code = "CANDIDATE_REPLAN_GENERATION_VERIFICATION_FAILED";
+    error.details = { findings: verification.findings, verificationHash: verification.verificationHash };
+    throw error;
+  }
+  const createVersion = dependencies.createVersion || createCandidateReplanGenerationVersionRecord;
+  const generated = await createVersion(actionId, {
+    expectedCandidateVersionId: input.candidateVersionId,
+    expectedRunStateVersion: input.expectedRunStateVersion,
+    replanReturnId: input.replanReturnId,
+    expectedReplanReturnHash: input.expectedReplanReturnHash,
+    replanDecisionId: input.replanDecisionId,
+    expectedReplanDecisionHash: input.expectedReplanDecisionHash,
+    content: generation.content,
+    changedFields: generation.changedFields,
+    generatorVersion: CANDIDATE_REPLAN_GENERATOR_VERSION,
+    generationHash: generation.generationHash,
+    reason: input.reason,
+    idempotencyKey: input.idempotencyKey,
+    researcherConfirmed: true
+  });
+  const verifyCandidate = dependencies.verifyCandidate || verifyRunCandidate;
+  const fresh = await verifyCandidate(action.candidateId, {
+    candidateVersionId: generated.version.id,
+    classification: "correct",
+    findings: [{ code: "REPLAN_REPLACEMENT_VERIFIED", generatorVersion: CANDIDATE_REPLAN_GENERATOR_VERSION, generationHash: generation.generationHash, verifierVersion: CANDIDATE_REPLAN_GENERATION_VERIFIER_VERSION, verificationHash: verification.verificationHash }],
+    reason: `Fresh ${CANDIDATE_REPLAN_GENERATION_VERIFIER_VERSION} passed for the replacement Candidate Version.`,
+    idempotencyKey: `${input.idempotencyKey}:fresh-verification`
+  });
+  const completeGeneration = dependencies.completeGeneration || completeCandidateReplanGenerationActionRecord;
+  const completed = await completeGeneration(actionId, {
+    replanReturnId: input.replanReturnId,
+    replanDecisionId: input.replanDecisionId,
+    parentCandidateVersionId: action.candidateVersionId,
+    candidateVersionId: generated.version.id,
+    originalFindingId: action.findingId,
+    verificationFindingId: fresh.finding.id,
+    verificationActionId: fresh.action.id,
+    generatorVersion: CANDIDATE_REPLAN_GENERATOR_VERSION,
+    generationHash: generation.generationHash,
+    verifierVersion: CANDIDATE_REPLAN_GENERATION_VERIFIER_VERSION,
+    verificationHash: verification.verificationHash,
+    changedFields: generation.changedFields,
+    reason: input.reason,
+    idempotencyKey: `${input.idempotencyKey}:return`,
+    researcherConfirmed: true
+  });
+  return { ...await (dependencies.getRun || getAgentRun)(action.runId), candidateAction: completed.action, candidateReplanGenerationReturn: completed.replanGenerationReturn, freshVerificationAction: fresh.action, replayed: false };
 }
 
 export async function closeRunCandidateFinding(findingId, payload, dependencies = {}) {

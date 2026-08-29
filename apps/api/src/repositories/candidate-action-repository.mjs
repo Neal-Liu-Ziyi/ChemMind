@@ -149,7 +149,38 @@ function mapReplanReturn(row, decision = null) {
   };
 }
 
-function mapAction(row, events = [], retrievalReturn = null, regenerationReturn = null, replanReturn = null) {
+function mapReplanGenerationReturn(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    actionId: row.action_id,
+    replanReturnId: row.replan_return_id,
+    replanDecisionId: row.replan_decision_id,
+    candidateId: row.candidate_id,
+    parentCandidateVersionId: row.parent_candidate_version_id,
+    candidateVersionId: row.candidate_version_id,
+    originalFindingId: row.original_finding_id,
+    verificationFindingId: row.verification_finding_id,
+    verificationActionId: row.verification_action_id,
+    runId: row.run_id,
+    generatorVersion: row.generator_version,
+    generationHash: row.generation_hash,
+    verifierVersion: row.verifier_version,
+    verificationHash: row.verification_hash,
+    changedFields: row.changed_fields,
+    returnVersion: row.return_version,
+    status: row.status,
+    returnHash: row.return_hash,
+    reason: row.reason,
+    researcherConfirmed: row.researcher_confirmed,
+    createdBy: row.created_by,
+    idempotencyKey: row.idempotency_key,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapAction(row, events = [], retrievalReturn = null, regenerationReturn = null, replanReturn = null, replanGenerationReturn = null) {
   const latest = events.at(-1) || null;
   return {
     id: row.id,
@@ -172,6 +203,7 @@ function mapAction(row, events = [], retrievalReturn = null, regenerationReturn 
     retrievalReturn,
     regenerationReturn,
     replanReturn,
+    replanGenerationReturn,
     createdBy: row.created_by,
     idempotencyKey: row.idempotency_key,
     createdAt: iso(row.created_at)
@@ -186,7 +218,8 @@ async function getActionWithClient(client, actionId, lock = false) {
   const regenerationReturn = await client.query("SELECT * FROM agent_candidate_regeneration_returns WHERE action_id = $1", [actionId]);
   const replanReturn = await client.query("SELECT * FROM agent_candidate_replan_returns WHERE action_id = $1", [actionId]);
   const replanDecision = replanReturn.rowCount ? await client.query("SELECT * FROM agent_candidate_replan_decisions WHERE replan_return_id = $1", [replanReturn.rows[0].id]) : { rowCount: 0 };
-  return mapAction(action.rows[0], events.rows.map(mapEvent), retrievalReturn.rowCount ? mapRetrievalReturn(retrievalReturn.rows[0]) : null, regenerationReturn.rowCount ? mapRegenerationReturn(regenerationReturn.rows[0]) : null, replanReturn.rowCount ? mapReplanReturn(replanReturn.rows[0], replanDecision.rowCount ? mapReplanDecision(replanDecision.rows[0]) : null) : null);
+  const replanGenerationReturn = await client.query("SELECT * FROM agent_candidate_replan_generation_returns WHERE action_id = $1", [actionId]);
+  return mapAction(action.rows[0], events.rows.map(mapEvent), retrievalReturn.rowCount ? mapRetrievalReturn(retrievalReturn.rows[0]) : null, regenerationReturn.rowCount ? mapRegenerationReturn(regenerationReturn.rows[0]) : null, replanReturn.rowCount ? mapReplanReturn(replanReturn.rows[0], replanDecision.rowCount ? mapReplanDecision(replanDecision.rows[0]) : null) : null, replanGenerationReturn.rowCount ? mapReplanGenerationReturn(replanGenerationReturn.rows[0]) : null);
 }
 
 export async function getCandidateAction(actionId) {
@@ -763,6 +796,160 @@ export async function decideCandidateReplanReturnRecord(actionId, input) {
   });
   const action = await getCandidateAction(actionId);
   return { action, replanReturn: action.replanReturn, decision: action.replanReturn?.decision, created };
+}
+
+export async function createCandidateReplanGenerationVersionRecord(actionId, input) {
+  if (input.researcherConfirmed !== true) throw new Error("Researcher confirmation is required for Candidate Replan generation");
+  let version;
+  let created = false;
+  await withTransaction(async (client) => {
+    const action = await getActionWithClient(client, actionId, true);
+    if (action.route !== "replan" || action.status !== "waiting-for-adapter" || !action.replanReturn?.decision || action.replanReturn.decision.decision !== "approved" || action.replanReturn.id !== input.replanReturnId || action.replanReturn.returnHash !== input.expectedReplanReturnHash || action.replanReturn.decision.id !== input.replanDecisionId || action.replanReturn.decision.decisionHash !== input.expectedReplanDecisionHash || action.candidateVersionId !== input.expectedCandidateVersionId) throw new Error("Candidate Replan generation binding is invalid");
+    const binding = await client.query(
+      `SELECT run.status AS run_status, run.state_version,
+        candidate.artifact_type, version.id AS current_version_id,
+        version.parent_version_id AS current_parent_version_id,
+        version.idempotency_key AS current_version_idempotency_key
+       FROM agent_candidate_records candidate
+       JOIN agent_runs run ON run.id = candidate.run_id
+       JOIN LATERAL (
+         SELECT id, parent_version_id, idempotency_key FROM agent_candidate_versions WHERE candidate_id = candidate.id
+         ORDER BY version DESC LIMIT 1
+       ) version ON TRUE
+       WHERE candidate.id = $1 AND candidate.run_id = $2 AND candidate.project_id = $3`,
+      [action.candidateId, action.runId, action.projectId]
+    );
+    const findingClosed = await client.query("SELECT 1 FROM agent_candidate_events WHERE finding_id = $1 AND event_type = 'finding-closed' LIMIT 1", [action.findingId]);
+    const row = binding.rows[0];
+    const currentIsParent = row?.current_version_id === action.candidateVersionId;
+    const currentIsReplay = row?.current_parent_version_id === action.candidateVersionId && row?.current_version_idempotency_key === `${input.idempotencyKey}:version`;
+    if (!row || ["completed", "failed", "cancelled", "unsafe-invalid"].includes(row.run_status) || Number(row.state_version) !== Number(input.expectedRunStateVersion) || row.artifact_type !== "task-plan" || (!currentIsParent && !currentIsReplay) || findingClosed.rowCount) throw new Error("Candidate Replan generation current state is invalid");
+    const parentVersion = await client.query("SELECT step_id FROM agent_candidate_versions WHERE id = $1", [action.candidateVersionId]);
+    if (!parentVersion.rowCount) throw new Error("Candidate Replan parent Version is unavailable");
+    const generated = await createAgentCandidateRevisionWithClient(client, {
+      candidateId: action.candidateId,
+      stepId: parentVersion.rows[0].step_id,
+      content: input.content,
+      sourceSpanIds: [],
+      changedFields: input.changedFields,
+      allowedFields: ["stages", "dependencies", "stopConditions"],
+      verifierFindingIds: [action.findingId],
+      revisionType: "major-revision",
+      changeReason: input.reason,
+      createdByAgentId: input.generatorVersion,
+      idempotencyKey: `${input.idempotencyKey}:version`
+    });
+    version = generated.version;
+    created = generated.created;
+  });
+  return { candidate: await getAgentCandidate((await getCandidateAction(actionId)).candidateId), version, created };
+}
+
+export async function completeCandidateReplanGenerationActionRecord(actionId, input) {
+  if (input.researcherConfirmed !== true) throw new Error("Researcher confirmation is required for Candidate Replan Generation Return");
+  const descriptor = {
+    returnVersion: "candidate-replan-generation-return-v1",
+    actionId,
+    replanReturnId: input.replanReturnId,
+    replanDecisionId: input.replanDecisionId,
+    parentCandidateVersionId: input.parentCandidateVersionId,
+    candidateVersionId: input.candidateVersionId,
+    originalFindingId: input.originalFindingId,
+    verificationFindingId: input.verificationFindingId,
+    verificationActionId: input.verificationActionId,
+    generatorVersion: input.generatorVersion,
+    generationHash: input.generationHash,
+    verifierVersion: input.verifierVersion,
+    verificationHash: input.verificationHash,
+    changedFields: [...new Set(input.changedFields || [])].sort(),
+    requiresResearcherReview: true
+  };
+  const returnHash = hash(descriptor);
+  let returnId;
+  let created = false;
+  await withTransaction(async (client) => {
+    const existing = await client.query("SELECT * FROM agent_candidate_replan_generation_returns WHERE idempotency_key = $1 OR action_id = $2 ORDER BY sequence LIMIT 1", [input.idempotencyKey, actionId]);
+    if (existing.rowCount) {
+      if (existing.rows[0].return_hash !== returnHash || existing.rows[0].action_id !== actionId) throw new Error("Candidate Replan Generation Return idempotency conflict");
+      returnId = existing.rows[0].id;
+      return;
+    }
+    const action = await getActionWithClient(client, actionId, true);
+    if (action.route !== "replan" || action.status !== "waiting-for-adapter" || action.findingId !== input.originalFindingId || action.candidateVersionId !== input.parentCandidateVersionId || action.replanReturn?.id !== input.replanReturnId || action.replanReturn?.decision?.id !== input.replanDecisionId || action.replanReturn?.decision?.decision !== "approved") throw new Error("Candidate Replan Generation Return Action binding is invalid");
+    const binding = await client.query(
+      `SELECT run.status AS run_status, version.id AS current_version_id,
+        version.changed_fields AS current_changed_fields,
+        version.created_by_agent_id AS current_created_by_agent_id,
+        finding.candidate_id AS verification_candidate_id,
+        finding.candidate_version_id AS verification_candidate_version_id,
+        finding.classification, finding.route AS verification_route,
+        finding.findings AS verification_findings,
+        verification_action.finding_id AS verification_action_finding_id,
+        verification_action.route AS verification_action_route
+       FROM agent_candidate_records candidate
+       JOIN agent_runs run ON run.id = candidate.run_id
+       JOIN LATERAL (
+         SELECT id, changed_fields, created_by_agent_id FROM agent_candidate_versions WHERE candidate_id = candidate.id
+         ORDER BY version DESC LIMIT 1
+       ) version ON TRUE
+       JOIN agent_candidate_findings finding ON finding.id = $4
+       JOIN agent_candidate_actions verification_action ON verification_action.id = $5
+       WHERE candidate.id = $1 AND candidate.run_id = $2 AND candidate.project_id = $3`,
+      [action.candidateId, action.runId, action.projectId, input.verificationFindingId, input.verificationActionId]
+    );
+    const alreadyClosed = await client.query("SELECT 1 FROM agent_candidate_events WHERE finding_id = $1 AND event_type = 'finding-closed' LIMIT 1", [action.findingId]);
+    const verificationEvidence = (binding.rows[0]?.verification_findings || []).find((finding) => finding.code === "REPLAN_REPLACEMENT_VERIFIED");
+    const diffMatches = hash([...(binding.rows[0]?.current_changed_fields || [])].sort()) === hash(descriptor.changedFields);
+    const row = binding.rows[0];
+    if (!row || ["completed", "failed", "cancelled", "unsafe-invalid"].includes(row.run_status) || row.current_version_id !== input.candidateVersionId || row.current_created_by_agent_id !== input.generatorVersion || !diffMatches || row.verification_candidate_id !== action.candidateId || row.verification_candidate_version_id !== input.candidateVersionId || row.classification !== "correct" || row.verification_route !== "awaiting-researcher" || row.verification_action_finding_id !== input.verificationFindingId || row.verification_action_route !== "awaiting-researcher" || verificationEvidence?.generatorVersion !== input.generatorVersion || verificationEvidence?.generationHash !== input.generationHash || verificationEvidence?.verifierVersion !== input.verifierVersion || verificationEvidence?.verificationHash !== input.verificationHash || alreadyClosed.rowCount) throw new Error("Candidate Replan replacement fresh Verification binding is invalid");
+    const closeEventId = makeId("CANE");
+    await client.query(
+      `INSERT INTO agent_candidate_events (
+        id, candidate_id, candidate_version_id, finding_id, event_type,
+        payload, created_by, idempotency_key
+      ) VALUES ($1, $2, $3, $4, 'finding-closed', $5::jsonb,
+        'candidate-replan-task-plan-verifier-v1', $6)`,
+      [closeEventId, action.candidateId, action.candidateVersionId, action.findingId,
+        JSON.stringify({ reason: "Superseded by approved Replan replacement and fresh Verification.", replacementCandidateVersionId: input.candidateVersionId, verificationFindingId: input.verificationFindingId, verificationHash: input.verificationHash }),
+        `${input.idempotencyKey}:original-finding-closed`]
+    );
+    returnId = makeId("CAGP");
+    await client.query(
+      `INSERT INTO agent_candidate_replan_generation_returns (
+        id, action_id, replan_return_id, replan_decision_id, candidate_id,
+        parent_candidate_version_id, candidate_version_id, original_finding_id,
+        verification_finding_id, verification_action_id, run_id,
+        generator_version, generation_hash, verifier_version, verification_hash,
+        changed_fields, return_version, status, return_hash, reason,
+        researcher_confirmed, created_by, idempotency_key
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+        $13, $14, $15, $16::jsonb, 'candidate-replan-generation-return-v1',
+        'awaiting-researcher', $17, $18, TRUE,
+        'candidate-replan-task-plan-generator-v1', $19)`,
+      [returnId, action.id, input.replanReturnId, input.replanDecisionId,
+        action.candidateId, input.parentCandidateVersionId,
+        input.candidateVersionId, input.originalFindingId,
+        input.verificationFindingId, input.verificationActionId, action.runId,
+        input.generatorVersion, input.generationHash, input.verifierVersion,
+        input.verificationHash, JSON.stringify(descriptor.changedFields),
+        returnHash, input.reason, input.idempotencyKey]
+    );
+    const result = { replanGenerationReturnId: returnId, returnHash, originalFindingClosedEventId: closeEventId, ...descriptor };
+    await client.query(
+      `INSERT INTO agent_candidate_action_events (
+        id, action_id, candidate_id, candidate_version_id, finding_id,
+        event_type, from_status, to_status, result, result_hash, reason,
+        actor_type, researcher_confirmed, idempotency_key
+      ) VALUES ($1, $2, $3, $4, $5, 'completed', 'waiting-for-adapter',
+        'completed', $6::jsonb, $7, $8, 'generator', TRUE, $9)`,
+      [makeId("CAAE"), action.id, action.candidateId, action.candidateVersionId,
+        action.findingId, JSON.stringify(result), hash(result), input.reason,
+        `${input.idempotencyKey}:action-completed`]
+    );
+    created = true;
+  });
+  const action = await getCandidateAction(actionId);
+  return { action, replanGenerationReturn: action.replanGenerationReturn, created };
 }
 
 export async function executeCandidateRevisionActionRecord(actionId, input) {

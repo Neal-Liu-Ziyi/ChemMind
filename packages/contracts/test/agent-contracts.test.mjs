@@ -62,6 +62,7 @@ import {
   validateCandidateRegenerationActionInput,
   validateCandidateReplanActionInput,
   validateCandidateReplanDecisionInput,
+  validateCandidateReplanGenerationInput,
   validateCandidateFindingCloseInput,
   validateExperimentProposalInput,
   validateResultAnalysisInput,
@@ -471,6 +472,7 @@ test("scoped Memory contracts keep candidates bounded and promotions explicit", 
   assert.equal(validateCandidateRegenerationActionInput({ candidateVersionId: "CAND-001-V1", expectedRunStateVersion: 8, expectedRetrievalReturnHash: `sha256:${"a".repeat(64)}`, reason: "Regenerate from the approved Return.", idempotencyKey: "candidate-regenerate-001", researcherConfirmed: true }).researcherConfirmed, true);
   assert.equal(validateCandidateReplanActionInput({ candidateVersionId: "CAND-001-V1", expectedRunStateVersion: 9, reason: "Create a replacement Candidate plan.", idempotencyKey: "candidate-replan-001", researcherConfirmed: true }).expectedRunStateVersion, 9);
   assert.equal(validateCandidateReplanDecisionInput({ replanReturnId: "CARP-1", decision: "approved", expectedPlanHash: `sha256:${"b".repeat(64)}`, expectedVerificationHash: `sha256:${"c".repeat(64)}`, reason: "Approve the immutable Replan Return.", idempotencyKey: "candidate-replan-decision-001", researcherConfirmed: true }).decision, "approved");
+  assert.equal(validateCandidateReplanGenerationInput({ candidateVersionId: "CAND-001-V1", expectedRunStateVersion: 9, replanReturnId: "CARP-1", replanDecisionId: "CARD-1", expectedReplanReturnHash: `sha256:${"d".repeat(64)}`, expectedReplanDecisionHash: `sha256:${"e".repeat(64)}`, reason: "Generate replacement Candidate.", idempotencyKey: "candidate-replan-generation-001", researcherConfirmed: true }).replanDecisionId, "CARD-1");
   assert.equal(validateCandidateFindingCloseInput({ candidateVersionId: "CAND-001-V2", reason: "Resolved.", idempotencyKey: "candidate-close-001", researcherConfirmed: true }).researcherConfirmed, true);
   assert.equal(validateExperimentProposalInput({ hypothesisId: "HYP-1", stepId: "STEP-1", objective: "Test ligand effect", variable: "ligand", baselineValue: "L0", testValue: "L1", measurement: "yield", expectedOutcome: "increase", falsifyingOutcome: "no increase", rationale: "single-variable test", sourceSpanIds: ["LIT:p1"], idempotencyKey: "proposal-001" }).variable, "ligand");
   assert.equal(validateResultAnalysisInput({ proposalCandidateId: "CAND-1", experimentResultId: "EXR-1", observedValue: 80, expectedValue: 75, tolerance: 5, stepId: "STEP-1", idempotencyKey: "analysis-001", researcherConfirmed: true }).observedValue, 80);

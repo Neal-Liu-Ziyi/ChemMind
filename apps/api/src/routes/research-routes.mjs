@@ -129,6 +129,7 @@ import {
   decideRunCandidateReplanAction,
   executeRunCandidateRegenerationAction,
   executeRunCandidateReplanAction,
+  executeRunCandidateReplanGeneration,
   executeRunCandidateRetrievalAction,
   executeRunCandidateRevisionAction,
   listRunCandidates,
@@ -359,6 +360,13 @@ export async function handleApiRequest(req, res, url) {
     if (req.method === "POST" && candidateActionReplanDecisionMatch) {
       return json(res, 200, await decideRunCandidateReplanAction(
         decodeURIComponent(candidateActionReplanDecisionMatch[1]),
+        await readBody(req)
+      ));
+    }
+    const candidateActionReplanGenerationMatch = pathname.match(/^\/api\/candidate-actions\/([^/]+)\/generate-replacement$/);
+    if (req.method === "POST" && candidateActionReplanGenerationMatch) {
+      return json(res, 201, await executeRunCandidateReplanGeneration(
+        decodeURIComponent(candidateActionReplanGenerationMatch[1]),
         await readBody(req)
       ));
     }

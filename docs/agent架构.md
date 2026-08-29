@@ -2735,6 +2735,8 @@ Migration 078 完成 Return regeneration 和 fresh verification：Retrieval Arti
 
 Migration 079 连接 `major-revision -> replan`。`candidate-replan-v1` 冻结 exact Candidate Version/content hash、Verifier Finding/hash、Run state、approved Brief version、Workflow protocol/version、Stage snapshot 和现有 Run budget，生成固定四阶段 `scope reassessment -> replacement generation -> fresh verification -> researcher review`。所有阶段 `allowedTools=[]`，Replan 不能修改当前 Candidate、Brief、Workflow、verification criteria、Stage state 或权限。`candidate-replan-verifier-v1` 独立重算 plan hash、bindings、roles/schema、budget 和 invariants，并执行 DLP；Model/Tool call 均为零。`agent_candidate_replan_returns` 保存 immutable plan 和 verification hashes，Action 进入 `awaiting-researcher`。研究人员以 exact plan/verifier hash 批准或拒绝：批准只把 Action 转为 `waiting-for-adapter` 并声明 Generator required，拒绝转 `blocked`；两者都写 append-only Decision/Event，Candidate/Run/Workflow 仍不变。React 提供 Create Replan 和 exact-hash Approve/Reject。下一步是把 approved Replan Return 交给 bounded replacement Generator 和 fresh verification。
 
+Migration 080 连接 approved Replan 到第一个 evaluated replacement Generator，当前只支持 `task-plan` Candidate。`candidate-replan-task-plan-generator-v1` 将批准 Replan 的 stage IDs/objectives/roles/output schemas 确定性映射为新的 `stages`，生成顺序 dependencies 和强制 fresh-verification/researcher-rejection stop conditions，不接收客户端 Candidate content，不调用 Model/Tool，也不更新 Run Plan 或 Workflow。`candidate-replan-task-plan-verifier-v1` 重算 Replan/Decision/parent/content/generation hash、stage/dependency/stop-condition mapping 和 DLP。通过后创建 immutable major-revision vNext，再由通用 Verification API 创建 fresh correct Finding/Action。`agent_candidate_replan_generation_returns` 固定 Replan/Decision、parent/new Version、old/new Finding、fresh Action、Generator/Verifier/diff hashes；同一事务关闭旧 major Finding并完成旧 Replan Action。Fresh correct Action 仍需研究人员接受。非 `task-plan` schema 保持明确 unsupported，不进行猜测式生成。
+
 ## 16. Entropy 和 Human Intervention Audit
 
 ### 16.1 Entropy 定义
@@ -3212,7 +3214,7 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 - Planner/Generator replan/regenerate routes。
 - revision/verifier/retrieval budgets 和 no-progress detection。
 - researcher approval gate and workflow event trace。
-- 当前已交付：immutable Graph、severity policy、Migration 076 Harness Action ledger、exact Action-bound researcher-guided minor Reviser、Migration 077 governed Candidate Retrieval Return、Migration 078 deterministic Return regeneration/fresh verification/Finding closure、Migration 079 major-revision Replan Return/Decision、字段/parent/Finding/Brief/Workflow/Context/Tool/Verifier lineage、重复 Finding no-progress block、Completion/Research State gate 和 React review controls。Approved Replan 到 replacement Candidate、自动 Reviser、critically-flawed `regenerate` Adapter 和通用 Workflow transition 仍待完成，V2.15 保持 In Progress。
+- 当前已交付：immutable Graph、severity policy、Migration 076 Action ledger、researcher-guided minor Reviser、Migration 077/078 Retrieval regeneration/fresh closure、Migration 079 major Replan Return/Decision、Migration 080 approved-Replan task-plan replacement/fresh closure、完整 parent/Finding/Brief/Workflow/Context/Tool/Verifier lineage、no-progress、Completion/Research State gate 和 React controls。自动 Reviser、非 task-plan replacement、critically-flawed direct `regenerate` 和通用 Workflow transition 仍待完成，V2.15 保持 In Progress。
 
 ### V2.16：Entropy 和 Intervention Audit
 

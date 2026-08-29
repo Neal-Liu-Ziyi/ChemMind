@@ -2193,6 +2193,34 @@ export interface AgentCandidateReplanReturn {
   decision: AgentCandidateReplanDecision | null;
 }
 
+export interface AgentCandidateReplanGenerationReturn {
+  id: string;
+  sequence: number;
+  actionId: string;
+  replanReturnId: string;
+  replanDecisionId: string;
+  candidateId: string;
+  parentCandidateVersionId: string;
+  candidateVersionId: string;
+  originalFindingId: string;
+  verificationFindingId: string;
+  verificationActionId: string;
+  runId: string;
+  generatorVersion: string;
+  generationHash: string;
+  verifierVersion: string;
+  verificationHash: string;
+  changedFields: string[];
+  returnVersion: string;
+  status: "awaiting-researcher";
+  returnHash: string;
+  reason: string;
+  researcherConfirmed: boolean;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
 export interface AgentCandidateAction {
   id: string;
   sequence: number;
@@ -2214,6 +2242,7 @@ export interface AgentCandidateAction {
   retrievalReturn: AgentCandidateRetrievalReturn | null;
   regenerationReturn: AgentCandidateRegenerationReturn | null;
   replanReturn: AgentCandidateReplanReturn | null;
+  replanGenerationReturn: AgentCandidateReplanGenerationReturn | null;
   createdBy: string;
   idempotencyKey: string;
   createdAt: string;
