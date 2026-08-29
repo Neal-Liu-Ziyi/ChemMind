@@ -620,6 +620,70 @@ export interface AgentContextProcessEvaluationRun {
   createdAt: string;
 }
 
+export interface AgentContextCompressionProfile {
+  id: string;
+  version: number;
+  profileRef: string;
+  status: "evaluation" | "disabled";
+  effectiveStatus: "evaluation" | "disabled";
+  profileType: "history" | "observation";
+  agentRole: string;
+  observationType: string | null;
+  guidelines: string[];
+  preservedInvariantTypes: string[];
+  removedCategories: string[];
+  preservationContractVersion: string;
+  parentVersion: number | null;
+  contentHash: string;
+  reason: string;
+  researcherConfirmed: boolean;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentContextCompressionRecord {
+  id: string;
+  sequence: number;
+  runId: string;
+  projectId: string;
+  profileId: string;
+  profileVersion: number;
+  profileRef: string;
+  compressionType: "history" | "observation";
+  contextManifestId: string;
+  compressorKind: "deterministic" | "model";
+  compressorProvider: string | null;
+  compressorModelVersion: string | null;
+  sourceEventIds: string[];
+  preservationContractVersion: string;
+  preservationContractHash: string;
+  preservedInvariantTypes: string[];
+  removedCategories: string[];
+  inputHash: string;
+  outputHash: string;
+  tokensBefore: number;
+  tokensAfter: number;
+  validationStatus: "passed" | "failed";
+  checkpointId: string | null;
+  externalCalls: { model: number; tool: number; worker: number };
+  recordHash: string;
+  reason: string;
+  researcherConfirmed: boolean;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentContextCompressionRuntimeStatus {
+  runtimeVersion: string;
+  productionProfileEnabled: boolean;
+  reason: string;
+  profiles: AgentContextCompressionProfile[];
+  profileCount: number;
+  recordCount: number;
+}
+
 export interface AgentVerificationReport {
   id: string;
   sequence: number;
@@ -1138,6 +1202,7 @@ export interface AgentRunDetail {
   contextResumeEvents: AgentContextResumeEvent[];
   contextProcessEvaluationCases: AgentContextProcessEvaluationCase[];
   contextProcessEvaluationRuns: AgentContextProcessEvaluationRun[];
+  contextCompressionRecords: AgentContextCompressionRecord[];
   verificationReports: AgentVerificationReport[];
   modelCalls: AgentModelCall[];
   providerRoutingDecisions: ModelProviderRoutingDecision[];

@@ -826,6 +826,45 @@ export function validateContextProcessEvaluationRunInput(input = {}) {
   };
 }
 
+export function validateCompressionProfileInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Compression Profiles", "researcherConfirmed");
+  const profileId = text(input.profileId, "profileId", { max: 120 });
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(profileId)) throw new AgentContractValidationError("profileId must use lowercase kebab-case", "profileId");
+  const guidelines = stringList(input.guidelines ?? [], "guidelines", { maxItems: 40 });
+  const preservedInvariantTypes = stringList(input.preservedInvariantTypes ?? [], "preservedInvariantTypes", { maxItems: 20 });
+  const removedCategories = stringList(input.removedCategories ?? [], "removedCategories", { maxItems: 20 });
+  const supportedInvariants = ["required-id", "source-ref", "numeric-unit", "negative-evidence", "execution-state", "auth-reference", "guardrail", "recovery-state"];
+  if (!guidelines.length) throw new AgentContractValidationError("guidelines must contain at least one bounded rule", "guidelines");
+  if (!preservedInvariantTypes.length || preservedInvariantTypes.some((value) => !supportedInvariants.includes(value))) throw new AgentContractValidationError("preservedInvariantTypes contains an unsupported invariant", "preservedInvariantTypes");
+  return {
+    profileId,
+    profileType: choice(input.profileType, "profileType", ["history", "observation"]),
+    agentRole: choice(input.agentRole, "agentRole", AGENT_ROLE_IDS),
+    observationType: text(input.observationType, "observationType", { required: false, max: 120 }) || null,
+    guidelines,
+    preservedInvariantTypes,
+    removedCategories,
+    preservationContractVersion: text(input.preservationContractVersion ?? "context-preservation-v1", "preservationContractVersion", { max: 120 }),
+    parentVersion: input.parentVersion == null ? null : integer(input.parentVersion, "parentVersion", { min: 1, max: 1_000_000 }),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateContextCompressionRecordInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Context Compression records", "researcherConfirmed");
+  return {
+    profileId: text(input.profileId, "profileId", { max: 120 }),
+    profileVersion: integer(input.profileVersion, "profileVersion", { min: 1, max: 1_000_000 }),
+    contextManifestId: text(input.contextManifestId, "contextManifestId", { max: 240 }),
+    compressionType: choice(input.compressionType, "compressionType", ["history", "observation"]),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
 function objectInput(value, field) {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new AgentContractValidationError(`${field} must be an object`, field);
   return value;

@@ -36,6 +36,8 @@ import {
   validateGraphEvaluationRunInput,
   validateContextProcessEvaluationCaseInput,
   validateContextProcessEvaluationRunInput,
+  validateCompressionProfileInput,
+  validateContextCompressionRecordInput,
   validatePlaybookCandidateInput,
   validatePlaybookFeedbackInput,
   validateProgramExperienceCandidateInput,
@@ -72,6 +74,27 @@ test("Context process evaluation is immutable, held-out, and researcher-confirme
   assert.throws(() => validateContextProcessEvaluationCaseInput({ ...evaluationCase, split: "calibration" }), AgentContractValidationError);
   assert.throws(() => validateContextProcessEvaluationCaseInput({ ...evaluationCase, allowedContextIds: ["CFD-1"] }), AgentContractValidationError);
   assert.throws(() => validateContextProcessEvaluationRunInput({ reason: "No confirmation", idempotencyKey: "context-process-run-2" }), AgentContractValidationError);
+});
+
+test("Compression Profiles are short, versionable, and cannot claim direct eligibility", () => {
+  const profile = validateCompressionProfileInput({
+    profileId: "literature-observation",
+    profileType: "observation",
+    agentRole: "retrieval-worker",
+    observationType: "literature",
+    guidelines: ["Keep exact Source Span IDs and reported numeric conditions.", "Externalize raw page bodies after hashing."],
+    preservedInvariantTypes: ["required-id", "source-ref", "numeric-unit", "auth-reference", "guardrail"],
+    removedCategories: ["display-format", "duplicate-passage"],
+    preservationContractVersion: "context-preservation-v1",
+    reason: "Register a candidate deterministic Profile for held-out evaluation.",
+    idempotencyKey: "compression-profile-1",
+    researcherConfirmed: true
+  });
+  assert.equal(profile.profileType, "observation");
+  assert.equal(validateContextCompressionRecordInput({ profileId: profile.profileId, profileVersion: 1, contextManifestId: "CTX-1", compressionType: "observation", reason: "Bind the Harness result.", idempotencyKey: "compression-record-1", researcherConfirmed: true }).profileVersion, 1);
+  assert.throws(() => validateCompressionProfileInput({ ...profile, profileId: "Bad Profile" }), AgentContractValidationError);
+  assert.throws(() => validateCompressionProfileInput({ ...profile, guidelines: [] }), AgentContractValidationError);
+  assert.throws(() => validateContextCompressionRecordInput({ profileId: profile.profileId, profileVersion: 1, contextManifestId: "CTX-1", compressionType: "observation", reason: "Missing confirmation", idempotencyKey: "compression-record-2" }), AgentContractValidationError);
 });
 
 test("agent run contract pins a Brief version, instruction, idempotency, and bounded budget", () => {

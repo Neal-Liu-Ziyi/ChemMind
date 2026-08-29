@@ -2473,6 +2473,74 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   }));
   assert.equal(resumedContextManifest.contextCheckpointId, contextCheckpointRoute.body.checkpoint.id);
   assert.equal(resumedContextManifest.context.contextResume.resumeHash, contextResumeRoute.body.resume.resumeHash);
+  const compressionProfileRoute = await callApiRoute(handleApiRequest, "POST", "/api/agent/compression-profiles", {
+    profileId: "literature-observation",
+    profileType: "observation",
+    agentRole: "retrieval-worker",
+    observationType: "literature",
+    guidelines: [
+      "Keep exact Source Span, Artifact and Memory IDs plus numeric conditions and units.",
+      "Replace non-required raw page bodies with deterministic hashes."
+    ],
+    preservedInvariantTypes: ["required-id", "source-ref", "numeric-unit", "negative-evidence", "auth-reference", "guardrail"],
+    removedCategories: ["raw-body", "display-format", "duplicate-passage"],
+    preservationContractVersion: "context-preservation-v1",
+    parentVersion: null,
+    reason: "Register an evaluation-only deterministic literature Observation Profile.",
+    idempotencyKey: "integration-context-compression-profile-001",
+    researcherConfirmed: true
+  });
+  assert.equal(compressionProfileRoute.statusCode, 201, JSON.stringify(compressionProfileRoute.body));
+  assert.equal(compressionProfileRoute.body.profileRef, "literature-observation-v1");
+  assert.equal(compressionProfileRoute.body.status, "evaluation");
+  const actualCompressedContextManifest = await agentContextRepository.persistContextManifest(compileContextManifest({
+    run: { ...agentApprovalRoute.body.run, status: "waiting-for-tool", stateVersion: recoveryStarted.stateVersion },
+    brief: { id: researchBriefApprovedRoute.body.brief.id, version: researchBriefApprovedRoute.body.brief.version, researchMode: researchBriefApprovedRoute.body.brief.researchMode, objective: researchBriefApprovedRoute.body.brief.objective, scope: researchBriefApprovedRoute.body.brief.scope, successCriteria: researchBriefApprovedRoute.body.brief.successCriteria, safetyBoundaries: researchBriefApprovedRoute.body.brief.safetyBoundaries, informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff },
+    step: { id: recoveryStepId, objective: "Create an actual deterministic compressed Observation.", allowedTools: [], allowedSkills: [], allowedWorkerCapabilities: [], allowedSources: ["program-library"], outputSchema: "compressed-literature-observation-v1", sideEffectLevel: "read-only" },
+    roleId: "retrieval-worker",
+    agentId: "retrieval-worker-compression-integration",
+    artifactIds: [agentArtifactId],
+    sourceSpanIds: ["LIT-INTEGRATION:p1"],
+    sessionEventIds: [agentApprovalRoute.body.events[0].id],
+    contextManagement: {
+      items: [],
+      softTokenLimit: 128,
+      hardTokenLimit: 2000,
+      preservationContract: buildPreservationContract({ requiredIds: [agentArtifactId, manifestMemories[0].id], requiredSourceRefs: ["LIT-INTEGRATION:p1"], requiredFields: ["temperature", "unit", "credentialRef", "negativeEvidence"], guardrailFields: ["approvalPolicy"], permissionRefs: ["CAP-REF-INTEGRATION"], outputSchema: "compressed-literature-observation-v1", reason: "Preserve scientific, authorization and guardrail state in the compressed Observation." }),
+      observationCompression: {
+        profileVersion: compressionProfileRoute.body.profileRef,
+        task: { requiredFields: ["temperature", "unit", "credentialRef", "negativeEvidence"] },
+        observation: { artifactId: agentArtifactId, memoryId: manifestMemories[0].id, sourceRefs: ["LIT-INTEGRATION:p1"], temperature: 80, unit: "C", negativeEvidence: "No conversion under the baseline condition.", credentialRef: "vault://provider/model", permissionRefs: ["CAP-REF-INTEGRATION"], approvalPolicy: "researcher-gated", rawBody: "reported condition ".repeat(250) },
+        maxTokens: 300
+      }
+    }
+  }));
+  assert.ok(actualCompressedContextManifest.contextTokensAfterCompression < actualCompressedContextManifest.contextTokensBeforeCompression);
+  assert.equal(actualCompressedContextManifest.context.compression.observation.observation.rawBody, undefined);
+  assert.equal(actualCompressedContextManifest.context.compression.observation.observation.credentialRef, "vault://provider/model");
+  const contextCompressionRecordRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/context-compressions`, {
+    profileId: compressionProfileRoute.body.id,
+    profileVersion: compressionProfileRoute.body.version,
+    contextManifestId: actualCompressedContextManifest.id,
+    compressionType: "observation",
+    reason: "Bind the actual Harness compression snapshot to the immutable evaluation Profile.",
+    idempotencyKey: "integration-context-compression-record-001",
+    researcherConfirmed: true
+  });
+  assert.equal(contextCompressionRecordRoute.statusCode, 201, JSON.stringify(contextCompressionRecordRoute.body));
+  assert.equal(contextCompressionRecordRoute.body.record.profileRef, compressionProfileRoute.body.profileRef);
+  assert.ok(contextCompressionRecordRoute.body.record.tokensAfter < contextCompressionRecordRoute.body.record.tokensBefore);
+  assert.deepEqual(contextCompressionRecordRoute.body.record.externalCalls, { model: 0, tool: 0, worker: 0 });
+  assert.equal(JSON.stringify(contextCompressionRecordRoute.body.record).includes("reported condition"), false);
+  const compressionRuntimeRoute = await callApiRoute(handleApiRequest, "GET", "/api/agent/compression-runtime");
+  assert.equal(compressionRuntimeRoute.statusCode, 200);
+  assert.equal(compressionRuntimeRoute.body.productionProfileEnabled, false);
+  assert.equal(compressionRuntimeRoute.body.profileCount, 1);
+  assert.equal(compressionRuntimeRoute.body.recordCount, 1);
+  await assert.rejects(
+    database.query("UPDATE agent_context_compression_records SET reason = 'changed' WHERE id = $1", [contextCompressionRecordRoute.body.record.id]),
+    /append-only/
+  );
   const contextProcessEvaluationCaseRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/context-process-evaluation-cases`, {
     name: "Held-out Context fold and resume quality",
     split: "held-out",
@@ -4951,6 +5019,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       contextProcessEvaluationStatuses: agentRunAfterFusionAudit.contextProcessEvaluationRuns.map((evaluation) => evaluation.status),
       contextProcessEvaluationExecutionModes: agentRunAfterFusionAudit.contextProcessEvaluationRuns.map((evaluation) => evaluation.executionMode),
       contextProcessEvaluationExternalCalls: agentRunAfterFusionAudit.contextProcessEvaluationRuns.map((evaluation) => evaluation.externalCalls),
+      contextCompressionRecordCount: agentRunAfterFusionAudit.contextCompressionRecords.length,
+      contextCompressionProfileRefs: agentRunAfterFusionAudit.contextCompressionRecords.map((record) => record.profileRef),
+      contextCompressionTokenReductions: agentRunAfterFusionAudit.contextCompressionRecords.map((record) => record.tokensBefore - record.tokensAfter),
+      contextCompressionProfileCount: Number((await database.query("SELECT COUNT(*)::integer AS count FROM agent_context_compression_profiles")).rows[0].count),
       agenticPlanCount: agentRunAfterFusionAudit.agenticRetrieval.plans.length,
       agenticPlanIntents: agentRunAfterFusionAudit.agenticRetrieval.plans.map((plan) => plan.intent),
       agenticPlanEventCount: agentRunAfterFusionAudit.agenticRetrieval.events.length,
@@ -5092,6 +5164,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.deepEqual(persisted.contextProcessEvaluationStatuses, ["passed"]);
   assert.deepEqual(persisted.contextProcessEvaluationExecutionModes, ["replay-only"]);
   assert.deepEqual(persisted.contextProcessEvaluationExternalCalls, [{ model: 0, tool: 0, worker: 0 }]);
+  assert.equal(persisted.contextCompressionRecordCount, 1);
+  assert.deepEqual(persisted.contextCompressionProfileRefs, ["literature-observation-v1"]);
+  assert.ok(persisted.contextCompressionTokenReductions[0] > 0);
+  assert.equal(persisted.contextCompressionProfileCount, 1);
   assert.equal(persisted.agenticPlanCount, 4);
   assert.deepEqual(persisted.agenticPlanIntents, ["exact-conditions", "broad-literature", "broad-literature", "structure-similarity"]);
   assert.ok(persisted.agenticPlanEventCount >= 1);

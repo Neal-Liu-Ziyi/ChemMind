@@ -139,6 +139,7 @@ import { executeAgentTeamPlan } from "../services/agent-team-execution-service.m
 import { createRunContextBranch, foldRunContextBranch, returnRunContextBranch } from "../services/context-branch-service.mjs";
 import { createRunContextCheckpoint, resumeRunContextCheckpoint } from "../services/context-checkpoint-service.mjs";
 import { createRunContextProcessEvaluationCase, executeRunContextProcessEvaluationCase } from "../services/context-process-evaluation-service.mjs";
+import { getContextCompressionRuntimeStatus, recordRunContextCompression, registerContextCompressionProfile } from "../services/context-compression-service.mjs";
 import {
   MAX_PDF_SIZE,
   archiveProjectLiteratureDocument,
@@ -315,6 +316,19 @@ export async function handleApiRequest(req, res, url) {
       return json(res, 200, await closeRunCandidateFinding(decodeURIComponent(candidateFindingCloseMatch[1]), await readBody(req)));
     }
     const agentRunEntropyAuditMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/entropy-audits$/);
+    if (req.method === "GET" && pathname === "/api/agent/compression-runtime") {
+      return json(res, 200, await getContextCompressionRuntimeStatus());
+    }
+    if (req.method === "POST" && pathname === "/api/agent/compression-profiles") {
+      return json(res, 201, await registerContextCompressionProfile(await readBody(req)));
+    }
+    const agentRunContextCompressionMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/context-compressions$/);
+    if (req.method === "POST" && agentRunContextCompressionMatch) {
+      return json(res, 201, await recordRunContextCompression(
+        decodeURIComponent(agentRunContextCompressionMatch[1]),
+        await readBody(req)
+      ));
+    }
     const agentRunContextBranchMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/context-branches$/);
     const agentRunContextCheckpointMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/context-checkpoints$/);
     const agentRunContextProcessEvaluationCaseMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/context-process-evaluation-cases$/);

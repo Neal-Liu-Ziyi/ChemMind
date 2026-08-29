@@ -129,7 +129,9 @@ export function compressHistory({ events = [], preservationContract, maxTokens, 
     preservedSourceRefs: [...new Set(details.flatMap((detail) => detail.sourceRefs))].sort(),
     details,
     originalEventCount: events.length,
+    originalTokens: sizeTokens({ previousSummary, events }),
     compressedTokens: sizeTokens(summary),
+    originalHash: hash({ previousSummary, events }),
     preservationContractHash: preservationContract.contractHash
   };
   return { ...result, summaryHash: hash(result) };
@@ -157,6 +159,7 @@ export function compressObservation({ task, observation, preservationContract, m
     externalized,
     originalTokens: sizeTokens(observation),
     compressedTokens: sizeTokens(compact),
+    originalHash: hash(observation),
     preservationContractHash: preservationContract.contractHash
   };
   return { ...result, observationHash: hash(result) };
@@ -172,8 +175,18 @@ export function validateCompressedContext({ compressed, preservationContract }) 
   const text = JSON.stringify(compressed);
   const missingIds = preservationContract.requiredIds.filter((id) => !text.includes(id));
   const missingRefs = preservationContract.requiredSourceRefs.filter((ref) => !text.includes(ref));
-  const missingFields = preservationContract.requiredFields.filter((field) => !Object.hasOwn(compressed.observation || compressed, field));
-  const result = { valid: missingIds.length === 0 && missingRefs.length === 0 && missingFields.length === 0, missingIds, missingRefs, missingFields, contractHash: preservationContract.contractHash };
+  const missingFields = preservationContract.requiredFields.filter((field) => !Object.hasOwn(compressed.observation || compressed, field) && !text.includes(`"${field}"`));
+  const missingGuardrailFields = preservationContract.guardrailFields.filter((field) => !Object.hasOwn(compressed.observation || compressed, field) && !text.includes(`"${field}"`));
+  const missingPermissionRefs = preservationContract.permissionRefs.filter((ref) => !text.includes(ref));
+  const result = {
+    valid: missingIds.length === 0 && missingRefs.length === 0 && missingFields.length === 0 && missingGuardrailFields.length === 0 && missingPermissionRefs.length === 0,
+    missingIds,
+    missingRefs,
+    missingFields,
+    missingGuardrailFields,
+    missingPermissionRefs,
+    contractHash: preservationContract.contractHash
+  };
   if (!result.valid) {
     const error = new Error("Compressed Context violates its Preservation Contract");
     error.code = "CONTEXT_COMPRESSION_INVARIANT_FAILED";

@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { manageContext, maskContextObservation } from "./context-management.mjs";
+import { compressHistory, compressObservation, manageContext, maskContextObservation, validateCompressedContext } from "./context-management.mjs";
 import { scanForSensitiveData } from "./tool-proxy.mjs";
 
 const stableValue = (value) => {
@@ -128,7 +128,7 @@ export function compileContextManifest({
     if (!dlp.safe) throw new Error("Folded Context contains secret-like data");
   }
   if (contextResume && (contextResume.receipt?.runId !== run.id || contextResume.receipt?.oldTokensReusable !== false || contextResume.receipt?.oldSandboxReusable !== false)) throw new Error("Context Resume receipt is invalid for this Run");
-  const protectedContextKeys = new Set(["stablePolicy", "agentRole", "capabilities", "skills", "mission", "runState", "memory", "evidence", "artifacts", "recentInteractions", "output", "playbook", "foldedContext", "observationMasking", "contextResume"]);
+  const protectedContextKeys = new Set(["stablePolicy", "agentRole", "capabilities", "skills", "mission", "runState", "memory", "evidence", "artifacts", "recentInteractions", "output", "playbook", "foldedContext", "observationMasking", "contextResume", "compression"]);
   const conflictingKey = Object.keys(additionalContext).find((key) => protectedContextKeys.has(key));
   if (conflictingKey) throw new Error(`Additional Context cannot replace protected layer: ${conflictingKey}`);
   const context = {
@@ -185,6 +185,34 @@ export function compileContextManifest({
     maxArrayItems: Number(contextManagement.maxObservationArrayItems || 20)
   }));
   if (maskedObservations.length) context.observationMasking = { items: maskedObservations };
+  const compression = {};
+  if (contextManagement?.historyCompression) {
+    const request = contextManagement.historyCompression;
+    const result = compressHistory({
+      events: request.events || [],
+      preservationContract: contextManagement.preservationContract,
+      maxTokens: Number(request.maxTokens),
+      previousSummary: request.previousSummary || null
+    });
+    validateCompressedContext({ compressed: result, preservationContract: contextManagement.preservationContract });
+    compression.history = { profileVersion: String(request.profileVersion || result.compressionVersion), preservationContractVersion: contextManagement.preservationContract.contractVersion, ...result };
+  }
+  if (contextManagement?.observationCompression) {
+    const request = contextManagement.observationCompression;
+    const result = compressObservation({
+      task: request.task,
+      observation: request.observation,
+      preservationContract: contextManagement.preservationContract,
+      maxTokens: Number(request.maxTokens)
+    });
+    validateCompressedContext({ compressed: result, preservationContract: contextManagement.preservationContract });
+    compression.observation = { profileVersion: String(request.profileVersion || result.compressionVersion), preservationContractVersion: contextManagement.preservationContract.contractVersion, ...result };
+  }
+  if (Object.keys(compression).length) {
+    const compressionSafety = scanForSensitiveData(compression);
+    if (!compressionSafety.safe) throw new Error("Compressed Context contains secret-like data");
+    context.compression = compression;
+  }
   const managedContext = contextManagement
     ? manageContext({
       items: contextManagement.items || [],
@@ -195,13 +223,11 @@ export function compileContextManifest({
     })
     : null;
   if (managedContext) context.contextManagement = managedContext;
-  const contextTokensBeforeCompression = estimateTokens(context);
-  const compressedContextTokens = contextManagement?.compressedContextTokens == null
-    ? contextTokensBeforeCompression
-    : Number(contextManagement.compressedContextTokens);
-  if (!Number.isInteger(compressedContextTokens) || compressedContextTokens < 0 || compressedContextTokens > contextTokensBeforeCompression) {
-    throw new Error("Context compression token count must be between zero and the pre-compression estimate");
-  }
+  if (contextManagement?.compressedContextTokens != null) throw new Error("Context compression token counts must be derived from Harness compression output");
+  const contextTokensAfterCompression = estimateTokens(context);
+  const compressionSavings = Object.values(compression).reduce((sum, result) => sum + Math.max(0, Number(result.originalTokens) - Number(result.compressedTokens)), 0);
+  const contextTokensBeforeCompression = contextTokensAfterCompression + compressionSavings;
+  const generatedProfileVersions = Object.values(compression).map((result) => result.profileVersion);
   const manifest = {
     manifestVersion: "context-manifest-v1",
     runId: run.id,
@@ -230,16 +256,17 @@ export function compileContextManifest({
     loadedCapabilityIds: toolDefinitions.map((tool) => tool.toolId),
     toolSchemaVersions: toolDefinitions.map((tool) => `${tool.toolId}@${tool.version}`),
     skillVersions: skillDefinitions.map((skill) => `${skill.skillId}@${skill.version}`),
-    compressionProfileVersions: contextManagement?.compressionProfileVersions || [],
+    compressionProfileVersions: [...new Set([...(contextManagement?.compressionProfileVersions || []), ...generatedProfileVersions])],
     trustLabels: [
       { layer: "stable-policy", trust: "system", taint: "none" },
       { layer: "mission", trust: "researcher-confirmed", taint: "none" },
       { layer: "capability-registry", trust: "internal-registry", taint: "none" },
       { layer: "memory", trust: memoryItems.length ? "scoped-filtered" : "none", taint: "untrusted-content-isolated" },
-      { layer: "folded-context", trust: foldedContextItems.length ? "verified-branch-return" : "none", taint: "raw-observation-excluded" }
+      { layer: "folded-context", trust: foldedContextItems.length ? "verified-branch-return" : "none", taint: "raw-observation-excluded" },
+      { layer: "compression", trust: Object.keys(compression).length ? "harness-deterministic" : "none", taint: "raw-payload-externalized" }
     ],
     contextTokensBeforeCompression,
-    contextTokensAfterCompression: compressedContextTokens,
+    contextTokensAfterCompression,
     promptCacheKey: `${roleId}-context-v1`,
     checkpointId,
     contextCheckpointId,

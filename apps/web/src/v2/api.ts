@@ -25,6 +25,9 @@ import type {
   AgentContextCheckpoint,
   AgentContextProcessEvaluationCase,
   AgentContextProcessEvaluationRun,
+  AgentContextCompressionProfile,
+  AgentContextCompressionRecord,
+  AgentContextCompressionRuntimeStatus,
   AgentContextResumeEvent,
   AgentTeamPlan,
   AgenticRetrievalPlan,
@@ -103,6 +106,7 @@ const agentRunDetailArrayFields = [
   "contextResumeEvents",
   "contextProcessEvaluationCases",
   "contextProcessEvaluationRuns",
+  "contextCompressionRecords",
   "verificationReports",
   "modelCalls",
   "providerRoutingDecisions",
@@ -249,6 +253,15 @@ export const api = {
   agentModelAdapter: () => request<AgentModelAdapterStatus>("/api/agent/model-adapter"),
   modelProviderRegistry: () => request<ModelProviderRegistryStatus>("/api/agent/model-providers"),
   agentEmbeddingRuntime: () => request<AgentEmbeddingRuntimeStatus>("/api/agent/embedding-runtime"),
+  contextCompressionRuntime: () => request<AgentContextCompressionRuntimeStatus>("/api/agent/compression-runtime"),
+  registerContextCompressionProfile: (payload: { profileId: string; profileType: "history" | "observation"; agentRole: string; observationType: string | null; guidelines: string[]; preservedInvariantTypes: string[]; removedCategories: string[]; preservationContractVersion: string; parentVersion: number | null; reason: string; idempotencyKey: string }) => request<AgentContextCompressionProfile>(
+    "/api/agent/compression-profiles",
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  recordContextCompression: (runId: string, payload: { profileId: string; profileVersion: number; contextManifestId: string; compressionType: "history" | "observation"; reason: string; idempotencyKey: string }) => request<{ record: AgentContextCompressionRecord; created: boolean }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/context-compressions`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
   registerEmbeddingProfile: (payload: { profileId: string; expectedModel: string; expectedDimensions: number; maxInputCharacters: number; reason: string; idempotencyKey: string }) => request<EmbeddingProfileRegistrationResponse>(
     "/api/agent/embedding-profiles/register",
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }

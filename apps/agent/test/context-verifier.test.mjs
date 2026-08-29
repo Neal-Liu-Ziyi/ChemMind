@@ -156,7 +156,7 @@ test("Context Manifest records Harness-owned management decisions and Preservati
     roleId: "retrieval-worker",
     agentId: "retrieval-worker-001",
     contextManagement: { items: [], softTokenLimit: 128, hardTokenLimit: 256, compressedContextTokens: 999999 }
-  }), /between zero and the pre-compression estimate/);
+  }), /must be derived from Harness compression output/);
 });
 
 test("Verifier returns correct only when bindings and safety invariants hold", () => {

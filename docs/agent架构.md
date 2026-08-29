@@ -1711,7 +1711,7 @@ History Compressor 可以利用 Previous Summary；Observation Compressor 必须
 
 Observation 使用 `mask/filter -> externalize -> structured selection -> LLM compression` 的优先级。原始 Observation 在任何过滤前先持久化；能用 Schema、字段 allowlist、重复检测或 Source ID 解决的问题，不调用 LLM Compressor。只有任务相关性依赖语义判断时才进行模型压缩。
 
-**当前实现切片：** History/Observation 的确定性基础已分别固定为 `history-compression-v1` 和 `observation-compression-v1`。History Compressor 保留可识别的 Run/Step/Artifact/Evidence/Memory/Source 引用、权限/guardrail/negative evidence 事件和前序摘要；Observation Compressor 保留受保护字段并把非必要大字段替换为 hash 引用。两者先执行 secret-like 检查，结果通过 Preservation Contract 验证后才可继续；模型辅助压缩、原始 payload 的专用外置存储和 held-out 质量评估仍未启用。
+**当前实现切片：** History/Observation 的确定性基础已分别固定为 `history-compression-v1` 和 `observation-compression-v1`。History Compressor 保留可识别的 Run/Step/Artifact/Evidence/Memory/Source 引用、权限/guardrail/negative evidence 事件和前序摘要；Observation Compressor 保留受保护字段并把非必要大字段替换为 hash 引用。两者先执行 secret-like 检查，结果通过 Preservation Contract 的 required ID、Source Ref、field、guardrail field 和 permission reference 验证后才可继续。Context Compiler 不再接受调用方直接传入 `compressedContextTokens`；只有 Harness 实际生成 History/Observation compression snapshot 后，才根据 `originalTokens/compressedTokens` 计算 Manifest before/after 账本，并把 snapshot、input/output hash、Profile 和 Contract version 放入 protected `compression` layer。模型辅助压缩、原始 payload 的专用外置存储和 held-out Profile 质量评估仍未启用。
 
 ### 13.3 Subagent Context Folding
 
@@ -1915,6 +1915,8 @@ verifier-context-v1
 ```
 
 在 Harness 运行时，Context Controller 决策与 Manifest 绑定写入 `agent_context_management_events`。该 append-only 账本记录动作计数、item 引用、前后 token 估计、soft/hard limit、Preservation Contract hash、Controller/Compression Profile 版本和稳定 hash；它不复制正文，也不允许 Agent 修改或删除。这样可以在 Run Replay 中区分“原始状态仍可恢复”和“active Context 只保留压缩视图”，并为之后的 ACON 风格 baseline/compressed trajectory 对照提供可审计输入。
+
+Migration 069 增加 `agent_context_compression_profiles` 和 `agent_context_compression_records`。Profile 是短小、版本化、evaluation-only 的 guideline candidate，固定 History/Observation 类型、Agent Role、Observation 类型、Preservation Contract version、必须保留的不变量类型和可移除类别；新版本必须显式引用最新 parent version。Record 不能接收客户端提供的压缩正文或 token 数，它只从当前 Run 的已持久化 Context Manifest 读取 Harness 生成的 protected compression snapshot，重新检查 exact Profile ref、Role/type、Contract version/hash、DLP、input/output hash 和 token ledger 后追加。当前 deterministic Record 的 `externalCalls` 固定为 Model/Tool/Worker 全零，Profile 仍不能自动变成 eligible/production。held-out Case/Run/Set、drift/regression evaluation 和独立 researcher eligibility decision 是下一交付门槛。
 
 积累足够的高质量压缩样本后，可以评估把 Compressor 蒸馏到更小模型；大模型继续负责失败分析和 Profile 优化。蒸馏不是 V2 第一条垂直切片的前置条件。
 

@@ -44,7 +44,7 @@ test("History and Observation compression preserve IDs, refs, units and guardrai
   });
   assert.ok(history.summary.includes("EVD-001"));
   assert.ok(history.summary.includes("MEM-001"));
-  const observation = compressObservation({ task: { requiredFields: ["temperature", "unit"] }, observation: { evidenceId: "EVD-001", memoryId: "MEM-001", temperature: 80, unit: "C", sourceRefs: ["LIT:p1"], irrelevant: "z".repeat(3000) }, preservationContract: contract, maxTokens: 200 });
+  const observation = compressObservation({ task: { requiredFields: ["temperature", "unit"] }, observation: { evidenceId: "EVD-001", memoryId: "MEM-001", temperature: 80, unit: "C", sourceRefs: ["LIT:p1"], permission: "CAP-001", permissionRefs: ["CAP-001"], irrelevant: "z".repeat(3000) }, preservationContract: contract, maxTokens: 200 });
   assert.equal(observation.observation.temperature, 80);
   assert.ok(observation.externalized.length > 0);
   assert.doesNotThrow(() => validateCompressedContext({ compressed: observation, preservationContract: contract }));
