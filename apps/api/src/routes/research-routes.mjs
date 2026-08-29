@@ -143,6 +143,7 @@ import { getContextCompressionRuntimeStatus, recordRunContextCompression, regist
 import { createRunCompressionEvaluationCase, decideCompressionProfile, executeCompressionEvaluationSet, executeRunCompressionEvaluationCase } from "../services/compression-profile-evaluation-service.mjs";
 import { createCompressionDivergence, decideCompressionGuidelineCandidate } from "../services/compression-guideline-service.mjs";
 import { executeCompressionProfileDrift, rollbackCompressionProfile } from "../services/compression-profile-drift-service.mjs";
+import { createRunConversationCompactionReceipt, createRunResearchStateSnapshot } from "../services/research-state-snapshot-service.mjs";
 import {
   MAX_PDF_SIZE,
   archiveProjectLiteratureDocument,
@@ -390,6 +391,20 @@ export async function handleApiRequest(req, res, url) {
       return json(res, 201, await rollbackCompressionProfile(
         decodeURIComponent(compressionProfileRollbackMatch[1]),
         Number(compressionProfileRollbackMatch[2]),
+        await readBody(req)
+      ));
+    }
+    const researchStateSnapshotMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/research-state-snapshots$/);
+    if (req.method === "POST" && researchStateSnapshotMatch) {
+      return json(res, 201, await createRunResearchStateSnapshot(
+        decodeURIComponent(researchStateSnapshotMatch[1]),
+        await readBody(req)
+      ));
+    }
+    const conversationCompactionMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/conversation-compactions$/);
+    if (req.method === "POST" && conversationCompactionMatch) {
+      return json(res, 201, await createRunConversationCompactionReceipt(
+        decodeURIComponent(conversationCompactionMatch[1]),
         await readBody(req)
       ));
     }

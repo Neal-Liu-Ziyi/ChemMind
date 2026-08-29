@@ -37,6 +37,8 @@ import type {
   AgentCompressionGuidelineDecision,
   AgentCompressionProfileDriftEvaluation,
   AgentCompressionProfileRollback,
+  AgentResearchStateSnapshot,
+  AgentConversationCompactionReceipt,
   AgentContextResumeEvent,
   AgentTeamPlan,
   AgenticRetrievalPlan,
@@ -124,6 +126,8 @@ const agentRunDetailArrayFields = [
   "compressionGuidelineDecisions",
   "compressionProfileDriftEvaluations",
   "compressionProfileRollbacks",
+  "researchStateSnapshots",
+  "conversationCompactionReceipts",
   "verificationReports",
   "modelCalls",
   "providerRoutingDecisions",
@@ -309,6 +313,14 @@ export const api = {
   ),
   rollbackCompressionProfile: (profileId: string, profileVersion: number, payload: { targetProfileVersion: number; driftEvaluationId: string; runId: string; checkpointId: string; expectedCurrentProfileHash: string; expectedTargetProfileHash: string; expectedDriftHash: string; expectedCheckpointHash: string; reason: string; idempotencyKey: string }) => request<{ rollback: AgentCompressionProfileRollback; created: boolean }>(
     `/api/agent/compression-profiles/${encodeURIComponent(profileId)}/versions/${profileVersion}/rollback`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  createResearchStateSnapshot: (runId: string, payload: { checkpointId: string; reason: string; idempotencyKey: string }) => request<{ snapshot: AgentResearchStateSnapshot; created: boolean }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/research-state-snapshots`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  createConversationCompaction: (runId: string, payload: { researchStateSnapshotId: string; checkpointId: string; contextManifestId: string; providerProfileId: string; providerSessionRef: string; providerCompactionRef: string; summaryHash: string; tokensBefore: number; tokensAfter: number; reason: string; idempotencyKey: string }) => request<{ compaction: AgentConversationCompactionReceipt; created: boolean }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/conversation-compactions`,
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
   ),
   registerEmbeddingProfile: (payload: { profileId: string; expectedModel: string; expectedDimensions: number; maxInputCharacters: number; reason: string; idempotencyKey: string }) => request<EmbeddingProfileRegistrationResponse>(

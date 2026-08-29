@@ -97,6 +97,10 @@ const modelProviderRegistryServiceUrl = new URL(
   "../apps/api/src/services/model-provider-registry-service.mjs",
   import.meta.url
 ).href;
+const modelProviderRegistryRepositoryUrl = new URL(
+  "../apps/api/src/repositories/model-provider-registry-repository.mjs",
+  import.meta.url
+).href;
 const recoveryJobRepositoryUrl = new URL(
   "../apps/api/src/repositories/recovery-job-repository.mjs",
   import.meta.url
@@ -205,6 +209,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const retrievalEvaluationRepository = await import(retrievalEvaluationRepositoryUrl);
   const providerCircuitRepository = await import(providerCircuitRepositoryUrl);
   const modelProviderRegistryService = await import(modelProviderRegistryServiceUrl);
+  const modelProviderRegistryRepository = await import(modelProviderRegistryRepositoryUrl);
   const recoveryJobRepository = await import(recoveryJobRepositoryUrl);
   const recoverySchedulerService = await import(recoverySchedulerServiceUrl);
   const pythonWorkerExecutionService = await import(pythonWorkerExecutionServiceUrl);
@@ -2860,6 +2865,80 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(compressionRollbackRoute.body.rollback.receipt.oldTokensReusable, false);
   assert.equal(compressionRollbackRoute.body.rollback.receipt.productionActivationChanged, false);
   await assert.rejects(database.query("UPDATE agent_compression_profile_rollbacks SET reason = 'changed' WHERE id = $1", [compressionRollbackRoute.body.rollback.id]), /append-only/);
+  const researchStateSnapshotRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/research-state-snapshots`, {
+    checkpointId: candidateCheckpointRoute.body.checkpoint.id,
+    reason: "Rebuild the bounded current Research State from authoritative Run ledgers after rollback.",
+    idempotencyKey: "integration-research-state-snapshot-001",
+    researcherConfirmed: true
+  });
+  assert.equal(researchStateSnapshotRoute.statusCode, 201, JSON.stringify(researchStateSnapshotRoute.body));
+  assert.equal(researchStateSnapshotRoute.body.snapshot.rawPayloadIncluded, false);
+  assert.equal(researchStateSnapshotRoute.body.snapshot.hiddenReasoningIncluded, false);
+  assert.equal(researchStateSnapshotRoute.body.snapshot.authoritativeFactsCopied, false);
+  assert.equal(researchStateSnapshotRoute.body.snapshot.snapshot.recovery.checkpointId, candidateCheckpointRoute.body.checkpoint.id);
+  const compactionProvider = await modelProviderRegistryRepository.registerModelProviderProfile({
+    profileId: "integration-compaction-provider",
+    version: 1,
+    status: "active",
+    providerKind: "general-llm",
+    protocol: "openai-compatible-responses",
+    modelRef: "integration-no-network-model",
+    deploymentStatus: "available",
+    evaluationStatus: "passed",
+    capabilities: ["structured-generation"],
+    researchModes: ["reaction-optimization"],
+    dataClasses: ["model-context"],
+    sideEffectLevels: ["draft-only"],
+    dataBoundary: "test-no-network",
+    credentialRefType: null,
+    endpointHash: `sha256:${"7".repeat(64)}`,
+    fallbackGroup: null,
+    priority: 1,
+    profileHash: `sha256:${"8".repeat(64)}`
+  });
+  const conversationCompactionRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/conversation-compactions`, {
+    researchStateSnapshotId: researchStateSnapshotRoute.body.snapshot.id,
+    checkpointId: candidateCheckpointRoute.body.checkpoint.id,
+    contextManifestId: candidateManifestOne.id,
+    providerProfileId: compactionProvider.profileId,
+    providerSessionRef: "provider-session-integration-001",
+    providerCompactionRef: "provider-compaction-integration-001",
+    summaryHash: `sha256:${"6".repeat(64)}`,
+    tokensBefore: 12000,
+    tokensAfter: 2400,
+    reason: "Record a continuation-only provider compaction receipt without storing its summary.",
+    idempotencyKey: "integration-conversation-compaction-001",
+    researcherConfirmed: true
+  });
+  assert.equal(conversationCompactionRoute.statusCode, 201, JSON.stringify(conversationCompactionRoute.body));
+  assert.equal(conversationCompactionRoute.body.compaction.platformSummaryAuthoritative, false);
+  assert.equal(conversationCompactionRoute.body.compaction.summaryContentStored, false);
+  assert.equal(conversationCompactionRoute.body.compaction.rawConversationIncluded, false);
+  assert.equal(JSON.stringify(conversationCompactionRoute.body.compaction).includes("provider-session-integration-001"), false);
+  const compactedContextManifest = await agentContextRepository.persistContextManifest(compileContextManifest({
+    run: { ...agentApprovalRoute.body.run, status: "waiting-for-tool", stateVersion: recoveryStarted.stateVersion },
+    brief: { id: researchBriefApprovedRoute.body.brief.id, version: researchBriefApprovedRoute.body.brief.version, researchMode: researchBriefApprovedRoute.body.brief.researchMode, objective: researchBriefApprovedRoute.body.brief.objective, scope: researchBriefApprovedRoute.body.brief.scope, successCriteria: researchBriefApprovedRoute.body.brief.successCriteria, safetyBoundaries: researchBriefApprovedRoute.body.brief.safetyBoundaries, informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff },
+    step: { id: recoveryStepId, objective: "Continue from Research State and provider compaction receipt.", allowedTools: [], allowedSkills: [], allowedWorkerCapabilities: [], allowedSources: [], outputSchema: "research-state-continuation-v1", sideEffectLevel: "read-only" },
+    roleId: "retrieval-worker",
+    agentId: "retrieval-worker-state-continuation-integration",
+    researchStateSnapshot: researchStateSnapshotRoute.body.snapshot,
+    conversationCompaction: conversationCompactionRoute.body.compaction
+  }));
+  assert.equal(compactedContextManifest.researchStateSnapshotId, researchStateSnapshotRoute.body.snapshot.id);
+  assert.equal(compactedContextManifest.conversationCompactionReceiptId, conversationCompactionRoute.body.compaction.id);
+  assert.equal(compactedContextManifest.context.researchState.rawPayloadIncluded, false);
+  assert.equal(compactedContextManifest.context.conversationCompaction.platformSummaryAuthoritative, false);
+  assert.throws(() => compileContextManifest({
+    run: { ...agentApprovalRoute.body.run, status: "waiting-for-tool", stateVersion: recoveryStarted.stateVersion },
+    brief: { id: researchBriefApprovedRoute.body.brief.id, version: researchBriefApprovedRoute.body.brief.version, researchMode: researchBriefApprovedRoute.body.brief.researchMode, objective: researchBriefApprovedRoute.body.brief.objective, informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff },
+    step: { id: recoveryStepId, objective: "Attempt an invalid override.", allowedTools: [], allowedSources: [], outputSchema: "invalid-v1", sideEffectLevel: "read-only" },
+    roleId: "retrieval-worker",
+    agentId: "retrieval-worker-invalid-override",
+    researchStateSnapshot: researchStateSnapshotRoute.body.snapshot,
+    additionalContext: { researchState: { forged: true } }
+  }), /cannot replace protected layer/);
+  await assert.rejects(database.query("UPDATE agent_research_state_snapshots SET reason = 'changed' WHERE id = $1", [researchStateSnapshotRoute.body.snapshot.id]), /append-only/);
+  await assert.rejects(database.query("UPDATE agent_conversation_compaction_receipts SET reason = 'changed' WHERE id = $1", [conversationCompactionRoute.body.compaction.id]), /append-only/);
   const contextProcessEvaluationCaseRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/context-process-evaluation-cases`, {
     name: "Held-out Context fold and resume quality",
     split: "held-out",
@@ -5359,6 +5438,12 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       compressionProfileRollbackCount: agentRunAfterFusionAudit.compressionProfileRollbacks.length,
       compressionProfileRollbackTargets: agentRunAfterFusionAudit.compressionProfileRollbacks.map((rollback) => rollback.targetProfileVersion),
       compressionProfileRollbackFreshCompression: agentRunAfterFusionAudit.compressionProfileRollbacks.map((rollback) => rollback.receipt.requiresFreshCompression),
+      researchStateSnapshotCount: agentRunAfterFusionAudit.researchStateSnapshots.length,
+      researchStateSnapshotRawPayloadFlags: agentRunAfterFusionAudit.researchStateSnapshots.map((snapshot) => snapshot.rawPayloadIncluded),
+      conversationCompactionCount: agentRunAfterFusionAudit.conversationCompactionReceipts.length,
+      conversationCompactionAuthorityFlags: agentRunAfterFusionAudit.conversationCompactionReceipts.map((receipt) => receipt.platformSummaryAuthoritative),
+      conversationCompactionSummaryStoredFlags: agentRunAfterFusionAudit.conversationCompactionReceipts.map((receipt) => receipt.summaryContentStored),
+      stateContinuationManifestCount: agentRunAfterFusionAudit.contextManifests.filter((manifest) => manifest.researchStateSnapshotId && manifest.conversationCompactionReceiptId).length,
       agenticPlanCount: agentRunAfterFusionAudit.agenticRetrieval.plans.length,
       agenticPlanIntents: agentRunAfterFusionAudit.agenticRetrieval.plans.map((plan) => plan.intent),
       agenticPlanEventCount: agentRunAfterFusionAudit.agenticRetrieval.events.length,
@@ -5521,6 +5606,12 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.compressionProfileRollbackCount, 1);
   assert.deepEqual(persisted.compressionProfileRollbackTargets, [1]);
   assert.deepEqual(persisted.compressionProfileRollbackFreshCompression, [true]);
+  assert.equal(persisted.researchStateSnapshotCount, 1);
+  assert.deepEqual(persisted.researchStateSnapshotRawPayloadFlags, [false]);
+  assert.equal(persisted.conversationCompactionCount, 1);
+  assert.deepEqual(persisted.conversationCompactionAuthorityFlags, [false]);
+  assert.deepEqual(persisted.conversationCompactionSummaryStoredFlags, [false]);
+  assert.equal(persisted.stateContinuationManifestCount, 1);
   assert.equal(persisted.agenticPlanCount, 4);
   assert.deepEqual(persisted.agenticPlanIntents, ["exact-conditions", "broad-literature", "broad-literature", "structure-similarity"]);
   assert.ok(persisted.agenticPlanEventCount >= 1);

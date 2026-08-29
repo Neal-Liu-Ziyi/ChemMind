@@ -46,6 +46,8 @@ import {
   validateCompressionGuidelineDecisionInput,
   validateCompressionProfileDriftInput,
   validateCompressionProfileRollbackInput,
+  validateResearchStateSnapshotInput,
+  validateConversationCompactionInput,
   validatePlaybookCandidateInput,
   validatePlaybookFeedbackInput,
   validateProgramExperienceCandidateInput,
@@ -151,6 +153,13 @@ test("Compression drift and rollback require matched Sets, Checkpoint and exact 
   const rollback = validateCompressionProfileRollbackInput({ targetProfileVersion: 1, driftEvaluationId: "CPDR-1", runId: "RUN-1", checkpointId: "CCP-1", expectedCurrentProfileHash: `sha256:${"1".repeat(64)}`, expectedTargetProfileHash: `sha256:${"2".repeat(64)}`, expectedDriftHash: `sha256:${"3".repeat(64)}`, expectedCheckpointHash: `sha256:${"4".repeat(64)}`, reason: "Rollback to the last eligible Profile under a raw-free Checkpoint.", idempotencyKey: "rollback-1", researcherConfirmed: true });
   assert.equal(rollback.targetProfileVersion, 1);
   assert.throws(() => validateCompressionProfileDriftInput({ parentSetId: "CPSET-1", candidateSetId: "CPSET-2", thresholds: { minMatchedBenchmarks: 1 }, reason: "Too few.", idempotencyKey: "drift-2", researcherConfirmed: true }), AgentContractValidationError);
+});
+
+test("Research State and Conversation Compaction inputs contain only bindings and hashes", () => {
+  assert.equal(validateResearchStateSnapshotInput({ checkpointId: "CCP-1", reason: "Rebuild the state from authoritative ledgers.", idempotencyKey: "research-state-1", researcherConfirmed: true }).checkpointId, "CCP-1");
+  const compaction = validateConversationCompactionInput({ researchStateSnapshotId: "RSS-1", checkpointId: "CCP-1", contextManifestId: "CTX-1", providerProfileId: "configured-general-llm", providerSessionRef: "session-reference-1", providerCompactionRef: "compaction-reference-1", summaryHash: `sha256:${"5".repeat(64)}`, tokensBefore: 10000, tokensAfter: 2000, reason: "Record a continuation-only provider compaction receipt.", idempotencyKey: "compaction-1", researcherConfirmed: true });
+  assert.equal(compaction.tokensAfter, 2000);
+  assert.throws(() => validateConversationCompactionInput({ ...compaction, summaryHash: "raw summary" }), AgentContractValidationError);
 });
 
 test("agent run contract pins a Brief version, instruction, idempotency, and bounded budget", () => {

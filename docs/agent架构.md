@@ -1924,6 +1924,8 @@ Migration 071、`compression-divergence-v1` 和 `compression-guideline-generator
 
 Migration 072、`compression-profile-drift-v1` 和 `compression-profile-rollback-v1` 连接 matched drift 与 recovery。Compression Case 新增稳定 `benchmarkKey`；parent/candidate Sets 必须覆盖相同至少两个 held-out benchmark keys，不能用 calibration 或不相交任务掩盖回归。Drift 比较 ID/Source/numeric-unit/negative/auth/guardrail recall delta、token benefit、process/task/conclusion、secret 和 unsupported scalar；candidate Set 非 passed、任何 harmful regression 或 token benefit 超阈值损失都使 Drift `failed`。v2+ Profile 的 eligibility decision 必须引用 passing Drift 和 exact hash。Rollback 只接受 failed Drift、较早的 eligible target、当前 candidate Profile exact hashes，以及一个 snapshot 中包含 candidate Profile ref 的 raw-free Context Checkpoint；服务调用标准 Checkpoint Resume，再写 `requiresFreshCompression=true`、旧 Capability/Skill Loads、Tokens、Sandbox 均不可复用且 production activation 不变的 receipt。Drift/rollback 全部 append-only，React 提供 Compare Drift 和 researcher-confirmed Rollback 窗口。
 
+Migration 073、`research-state-snapshot-v1` 和 `conversation-compaction-receipt-v1` 完成状态连续性。Research State 不接受客户端正文；服务从 exact Brief version、Run/Workflow Stages、Steps、Requirements、Artifact/Candidate versions、审批、Verifier、Failure/Recovery、Memory、scientific-loop IDs、Session/Tool/Worker/Model/Context provenance 和 raw-free Checkpoint 重建 bounded Snapshot。它保存 active scientific IDs、completed/pending/failed work、blockers、safe variable/unknown entries、cutoff、next goal 和 ledger hashes，明确 `rawPayloadIncluded=false`、`hiddenReasoningIncluded=false`、`authoritativeScientificFactsCopied=false`。Conversation Compaction 只接受 active/available Responses Provider 的 opaque session/compaction references，并只保存其 hashes、summary hash 和 token ledger；receipt 固定 `continuationOnly=true`、`platformSummaryAuthoritative=false`、不保存 summary/raw conversation、不授予 scientific/approval authority、不复用旧执行权限。后续 Context Manifest 把两者放入不可由 additional Context 覆盖的 protected layers，并持久化 exact IDs；平台摘要不能替代 Durable Session、Memory、Research State、审批或科研记录。
+
 积累足够的高质量压缩样本后，可以评估把 Compressor 蒸馏到更小模型；大模型继续负责失败分析和 Profile 优化。蒸馏不是 V2 第一条垂直切片的前置条件。
 
 ### 13.8 Credential 和认证状态
@@ -3178,7 +3180,7 @@ H4: + Multi-Agent + Adaptive Context + Playbook + Folding
 - IDs、单位、negative evidence 和 provenance 保留。
 - compression drift evaluation。
 - optional small-compressor distillation after sufficient evaluated trajectories。
-- 当前已交付：deterministic History/Observation compression、完整 Preservation validation、actual-output token ledger、Migration 069 Profile/Record、Migration 070 held-out Case/Run/Set、outcome evidence provenance、exact-hash researcher eligibility、Migration 071 first-divergence/bounded guideline selection，以及 Migration 072 matched drift/rollback/Checkpoint Resume；production activation 仍关闭。Research State 和 conversation compaction 待完成。
+- 当前已交付：deterministic History/Observation compression、完整 Preservation validation、actual-output token ledger、Migration 069 Profile/Record、Migration 070 held-out Case/Run/Set、outcome evidence provenance、exact-hash researcher eligibility、Migration 071 first-divergence/bounded guideline selection、Migration 072 matched drift/rollback/Checkpoint Resume，以及 Migration 073 Research State/Conversation Compaction protected continuation。Production activation 仍关闭；model-assisted Compressor 和小模型蒸馏保留为经过足够 evaluated trajectories 后的可选扩展。V2.13 完成。
 
 ### V2.14：Failure Attribution 和 Verified Completion
 

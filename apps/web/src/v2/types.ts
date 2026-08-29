@@ -470,10 +470,73 @@ export interface AgentContextManifest {
   compressionProfileVersions: string[];
   foldedContextIds: string[];
   contextCheckpointId: string | null;
+  researchStateSnapshotId: string | null;
+  conversationCompactionReceiptId: string | null;
   trustLabels: Array<Record<string, string>>;
   contextTokensBeforeCompression: number;
   contextTokensAfterCompression: number;
   contextHash: string;
+  createdAt: string;
+}
+
+export interface AgentResearchStateSnapshot {
+  id: string;
+  sequence: number;
+  runId: string;
+  projectId: string;
+  programId: string;
+  snapshotVersion: string;
+  runStateVersion: number;
+  runStatus: string;
+  researchBriefId: string;
+  researchBriefVersion: number;
+  contextManifestId: string;
+  checkpointId: string;
+  checkpointHash: string;
+  sourceLedgerHash: string;
+  snapshot: Record<string, unknown>;
+  snapshotHash: string;
+  rawPayloadIncluded: false;
+  hiddenReasoningIncluded: false;
+  authoritativeFactsCopied: false;
+  reason: string;
+  researcherConfirmed: boolean;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentConversationCompactionReceipt {
+  id: string;
+  sequence: number;
+  runId: string;
+  projectId: string;
+  researchStateSnapshotId: string;
+  researchStateSnapshotHash: string;
+  checkpointId: string;
+  checkpointHash: string;
+  contextManifestId: string;
+  contextHash: string;
+  providerProfileId: string;
+  providerProfileVersion: number;
+  providerProfileHash: string;
+  providerSessionRefHash: string;
+  providerCompactionRefHash: string;
+  summaryHash: string;
+  tokensBefore: number;
+  tokensAfter: number;
+  receiptVersion: string;
+  receipt: Record<string, unknown>;
+  compactionHash: string;
+  continuationOnly: true;
+  platformSummaryAuthoritative: false;
+  summaryContentStored: false;
+  rawConversationIncluded: false;
+  oldAuthorityReusable: false;
+  reason: string;
+  researcherConfirmed: boolean;
+  createdBy: string;
+  idempotencyKey: string;
   createdAt: string;
 }
 
@@ -1454,6 +1517,8 @@ export interface AgentRunDetail {
   compressionGuidelineDecisions: AgentCompressionGuidelineDecision[];
   compressionProfileDriftEvaluations: AgentCompressionProfileDriftEvaluation[];
   compressionProfileRollbacks: AgentCompressionProfileRollback[];
+  researchStateSnapshots: AgentResearchStateSnapshot[];
+  conversationCompactionReceipts: AgentConversationCompactionReceipt[];
   verificationReports: AgentVerificationReport[];
   modelCalls: AgentModelCall[];
   providerRoutingDecisions: ModelProviderRoutingDecision[];

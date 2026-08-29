@@ -1036,6 +1036,39 @@ export function validateCompressionProfileRollbackInput(input = {}) {
   };
 }
 
+export function validateResearchStateSnapshotInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Research State Snapshot creation", "researcherConfirmed");
+  return {
+    checkpointId: text(input.checkpointId, "checkpointId", { max: 240 }),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateConversationCompactionInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Conversation Compaction receipts", "researcherConfirmed");
+  const summaryHash = text(input.summaryHash, "summaryHash", { max: 120 });
+  if (!/^sha256:[a-f0-9]{64}$/.test(summaryHash)) throw new AgentContractValidationError("summaryHash must be a SHA-256 hash", "summaryHash");
+  const tokensBefore = integer(input.tokensBefore, "tokensBefore", { min: 1, max: 10_000_000 });
+  const tokensAfter = integer(input.tokensAfter, "tokensAfter", { min: 0, max: 10_000_000 });
+  if (tokensAfter > tokensBefore) throw new AgentContractValidationError("tokensAfter cannot exceed tokensBefore", "tokensAfter");
+  return {
+    researchStateSnapshotId: text(input.researchStateSnapshotId, "researchStateSnapshotId", { max: 240 }),
+    checkpointId: text(input.checkpointId, "checkpointId", { max: 240 }),
+    contextManifestId: text(input.contextManifestId, "contextManifestId", { max: 240 }),
+    providerProfileId: text(input.providerProfileId, "providerProfileId", { max: 240 }),
+    providerSessionRef: text(input.providerSessionRef, "providerSessionRef", { max: 500 }),
+    providerCompactionRef: text(input.providerCompactionRef, "providerCompactionRef", { max: 500 }),
+    summaryHash,
+    tokensBefore,
+    tokensAfter,
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateCompressionDivergenceInput(input = {}) {
   if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Compression Divergence analysis", "researcherConfirmed");
   return {

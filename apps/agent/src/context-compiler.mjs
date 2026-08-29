@@ -110,6 +110,8 @@ export function compileContextManifest({
   checkpointId = null,
   contextCheckpointId = null,
   contextResume = null,
+  researchStateSnapshot = null,
+  conversationCompaction = null,
   recentInteractionIds = [],
   additionalContext = {},
   contextManagement = null,
@@ -128,7 +130,9 @@ export function compileContextManifest({
     if (!dlp.safe) throw new Error("Folded Context contains secret-like data");
   }
   if (contextResume && (contextResume.receipt?.runId !== run.id || contextResume.receipt?.oldTokensReusable !== false || contextResume.receipt?.oldSandboxReusable !== false)) throw new Error("Context Resume receipt is invalid for this Run");
-  const protectedContextKeys = new Set(["stablePolicy", "agentRole", "capabilities", "skills", "mission", "runState", "memory", "evidence", "artifacts", "recentInteractions", "output", "playbook", "foldedContext", "observationMasking", "contextResume", "compression"]);
+  if (researchStateSnapshot && (researchStateSnapshot.runId !== run.id || researchStateSnapshot.snapshot?.run?.id !== run.id || researchStateSnapshot.rawPayloadIncluded !== false || !researchStateSnapshot.snapshotHash)) throw new Error("Research State Snapshot is invalid for this Run");
+  if (conversationCompaction && (conversationCompaction.runId !== run.id || conversationCompaction.researchStateSnapshotId !== researchStateSnapshot?.id || conversationCompaction.researchStateSnapshotHash !== researchStateSnapshot?.snapshotHash || conversationCompaction.platformSummaryAuthoritative !== false || conversationCompaction.oldAuthorityReusable !== false || !conversationCompaction.compactionHash)) throw new Error("Conversation Compaction receipt is invalid for this Run");
+  const protectedContextKeys = new Set(["stablePolicy", "agentRole", "capabilities", "skills", "mission", "runState", "memory", "evidence", "artifacts", "recentInteractions", "output", "playbook", "foldedContext", "observationMasking", "contextResume", "compression", "researchState", "conversationCompaction"]);
   const conflictingKey = Object.keys(additionalContext).find((key) => protectedContextKeys.has(key));
   if (conflictingKey) throw new Error(`Additional Context cannot replace protected layer: ${conflictingKey}`);
   const context = {
@@ -165,6 +169,8 @@ export function compileContextManifest({
     playbook: compilePlaybookContext({ items: playbookItems, researchMode: brief.researchMode || brief.research_mode || null, roleId, maxTokens: playbookContextBudget }),
     foldedContext: { items: foldedContextItems.map((item) => ({ id: item.id, foldHash: item.foldHash, ...item.snapshot })) },
     contextResume: contextResume ? { id: contextResume.id, resumeHash: contextResume.resumeHash, ...contextResume.receipt } : null,
+    researchState: researchStateSnapshot ? { id: researchStateSnapshot.id, snapshotHash: researchStateSnapshot.snapshotHash, ...researchStateSnapshot.snapshot } : null,
+    conversationCompaction: conversationCompaction ? { id: conversationCompaction.id, compactionHash: conversationCompaction.compactionHash, ...conversationCompaction.receipt } : null,
     evidence: { sourceSpanIds: [...sourceSpanIds] },
     artifacts: { ids: [...artifactIds] },
     recentInteractions: { ids: [...recentInteractionIds], sessionEventIds: [...sessionEventIds] },
@@ -178,6 +184,8 @@ export function compileContextManifest({
     },
     ...additionalContext
   };
+  const stateSafety = scanForSensitiveData({ researchState: context.researchState, conversationCompaction: context.conversationCompaction });
+  if (!stateSafety.safe) throw new Error("Research State or Conversation Compaction Context contains secret-like data");
   const maskedObservations = (contextManagement?.observations || []).map((observation) => maskContextObservation({
     observation,
     preservationContract: contextManagement.preservationContract || null,
@@ -263,13 +271,17 @@ export function compileContextManifest({
       { layer: "capability-registry", trust: "internal-registry", taint: "none" },
       { layer: "memory", trust: memoryItems.length ? "scoped-filtered" : "none", taint: "untrusted-content-isolated" },
       { layer: "folded-context", trust: foldedContextItems.length ? "verified-branch-return" : "none", taint: "raw-observation-excluded" },
-      { layer: "compression", trust: Object.keys(compression).length ? "harness-deterministic" : "none", taint: "raw-payload-externalized" }
+      { layer: "compression", trust: Object.keys(compression).length ? "harness-deterministic" : "none", taint: "raw-payload-externalized" },
+      { layer: "research-state", trust: researchStateSnapshot ? "authoritative-ledger-derived" : "none", taint: "raw-payload-excluded" },
+      { layer: "conversation-compaction", trust: conversationCompaction ? "continuation-only" : "none", taint: "platform-summary-non-authoritative" }
     ],
     contextTokensBeforeCompression,
     contextTokensAfterCompression,
     promptCacheKey: `${roleId}-context-v1`,
     checkpointId,
     contextCheckpointId,
+    researchStateSnapshotId: researchStateSnapshot?.id || null,
+    conversationCompactionReceiptId: conversationCompaction?.id || null,
     context,
     contextHash: hash(context)
   };
