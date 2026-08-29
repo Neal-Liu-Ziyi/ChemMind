@@ -16,7 +16,8 @@ function stableValue(value) {
 const hash = (value) => `sha256:${crypto.createHash("sha256").update(JSON.stringify(stableValue(value))).digest("hex")}`;
 const REPLAN_GENERATION_ALLOWED_FIELDS = Object.freeze({
   "task-plan": ["stages", "dependencies", "stopConditions"],
-  "evidence-draft": ["title", "summary", "limitations", "sourceCitations"]
+  "evidence-draft": ["title", "summary", "limitations", "sourceCitations"],
+  "structured-extraction": ["components", "conditions", "unknowns", "sourceCitations", "citationReports", "extractionVersions", "sourceCandidateContentUsed"]
 });
 const REGENERATION_ALLOWED_FIELDS = Object.freeze({
   finding: ["summary", "claims", "unknowns"],

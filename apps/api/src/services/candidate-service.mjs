@@ -5,6 +5,7 @@ import {
   buildEvidenceDraftReplanReplacement,
   buildSourceGroundedEvidenceRegeneration,
   buildCriticalStructuredExtractionReplacement,
+  buildStructuredExtractionReplanReplacement,
   buildSourceGroundedCandidateRegeneration,
   buildCandidateReplan,
   buildTaskPlanCandidateReplacement,
@@ -22,6 +23,8 @@ import {
   CANDIDATE_EVIDENCE_REGENERATION_VERIFIER_VERSION,
   CANDIDATE_STRUCTURED_CRITICAL_GENERATOR_VERSION,
   CANDIDATE_STRUCTURED_CRITICAL_VERIFIER_VERSION,
+  CANDIDATE_STRUCTURED_REPLAN_GENERATOR_VERSION,
+  CANDIDATE_STRUCTURED_REPLAN_VERIFIER_VERSION,
   detectCandidateNoProgress,
   routeCandidateVerification,
   scanForSensitiveData,
@@ -31,6 +34,7 @@ import {
   verifyEvidenceDraftReplanReplacement,
   verifySourceGroundedEvidenceRegeneration,
   verifyCriticalStructuredExtractionReplacement,
+  verifyStructuredExtractionReplanReplacement,
   verifyTaskPlanCandidateReplacement,
   verifySourceGroundedCandidateRegeneration
 } from "@auto-r/agent";
@@ -445,6 +449,13 @@ export async function executeRunCandidateReplanGeneration(actionId, payload, dep
     verifierVersion: CANDIDATE_EVIDENCE_REPLAN_VERIFIER_VERSION,
     build: buildEvidenceDraftReplanReplacement,
     verify: verifyEvidenceDraftReplanReplacement
+  } : candidate.artifactType === "structured-extraction" ? {
+    profileId: "approved-replan-structured-extraction-generator",
+    requiredInputTypes: ["approved-replan-decision", "approved-research-brief", "candidate-version", "finding", "replan-return", "verified-source-spans"],
+    generatorVersion: CANDIDATE_STRUCTURED_REPLAN_GENERATOR_VERSION,
+    verifierVersion: CANDIDATE_STRUCTURED_REPLAN_VERIFIER_VERSION,
+    build: buildStructuredExtractionReplanReplacement,
+    verify: verifyStructuredExtractionReplanReplacement
   } : null;
   if (!adapter) {
     await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: [], expectedProfileId: "unsupported", expectedGeneratorVersion: "unsupported", expectedVerifierVersion: "unsupported", idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
@@ -452,17 +463,17 @@ export async function executeRunCandidateReplanGeneration(actionId, payload, dep
   }
   let brief = null;
   let sourceRecords = [];
-  if (candidate.artifactType === "evidence-draft") {
+  if (["evidence-draft", "structured-extraction"].includes(candidate.artifactType)) {
     const briefState = await (dependencies.getBrief || getResearchBrief)(detail.run.projectId);
     brief = briefState.versions.find((item) => item.id === detail.run.researchBriefId && item.version === detail.run.researchBriefVersion);
-    if (!brief) throw new Error("Evidence Replan approved Brief is unavailable");
+    if (!brief) throw new Error("Candidate Replan approved Brief is unavailable");
     sourceRecords = await loadVerifiedCandidateSourceRecords(detail.run.projectId, parentCandidate, dependencies);
   }
   const generatorRouting = await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: adapter.requiredInputTypes, expectedProfileId: adapter.profileId, expectedGeneratorVersion: adapter.generatorVersion, expectedVerifierVersion: adapter.verifierVersion, idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
   const buildGeneration = dependencies.buildGeneration || adapter.build;
-  const generation = buildGeneration({ action, candidate: parentCandidate, replanReturn: action.replanReturn, brief, sourceRecords });
+  const generation = await buildGeneration({ action, candidate: parentCandidate, replanReturn: action.replanReturn, brief, sourceRecords });
   const verifyGeneration = dependencies.verifyGeneration || adapter.verify;
-  const verification = verifyGeneration({ action, candidate: parentCandidate, replanReturn: action.replanReturn, brief, sourceRecords, generation });
+  const verification = await verifyGeneration({ action, candidate: parentCandidate, replanReturn: action.replanReturn, brief, sourceRecords, generation });
   if (verification.status !== "passed" || verification.classification !== "correct") {
     const error = new Error("Candidate Replan replacement failed fresh Verification");
     error.code = "CANDIDATE_REPLAN_GENERATION_VERIFICATION_FAILED";

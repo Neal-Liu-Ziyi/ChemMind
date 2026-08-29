@@ -16,6 +16,8 @@ test("Candidate Generator Router selects only an exact evaluated Adapter", () =>
   assert.equal(evidenceRetrieval.selectedProfileId, "source-grounded-evidence-draft-regenerator");
   const structuredCritical = routeCandidateGenerator({ profiles, action: { id: "CANA-S", route: "regenerate" }, artifactType: "structured-extraction", requiredInputTypes: ["verified-source-spans", "finding", "candidate-version", "approved-research-brief"] });
   assert.equal(structuredCritical.selectedProfileId, "critical-structured-extraction-generator");
+  const structuredReplan = routeCandidateGenerator({ profiles, action: { id: "CANA-SR", route: "replan" }, artifactType: "structured-extraction", requiredInputTypes: ["verified-source-spans", "replan-return", "finding", "candidate-version", "approved-research-brief", "approved-replan-decision"] });
+  assert.equal(structuredReplan.selectedProfileId, "approved-replan-structured-extraction-generator");
 });
 
 test("Candidate Generator Router fails closed across schema and input boundaries", () => {

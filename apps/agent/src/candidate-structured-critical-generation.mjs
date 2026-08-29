@@ -15,7 +15,7 @@ function stableValue(value) {
 const hash = (value) => `sha256:${crypto.createHash("sha256").update(JSON.stringify(stableValue(value))).digest("hex")}`;
 const unique = (values) => [...new Set(values || [])].sort();
 
-function bindSources(candidate, sourceRecords) {
+export function bindStructuredCandidateSources(candidate, sourceRecords) {
   const sourceSpanIds = unique(candidate?.currentVersion?.sourceSpanIds || []);
   const recordsById = new Map(sourceRecords.map((record) => [record.sourceSpanId, record]));
   if (!sourceSpanIds.length || recordsById.size !== sourceRecords.length || sourceSpanIds.length !== recordsById.size || sourceSpanIds.some((id) => !recordsById.has(id))) throw new Error("Structured replacement requires the exact Candidate Source set");
@@ -24,7 +24,7 @@ function bindSources(candidate, sourceRecords) {
   return { sourceSpanIds, records };
 }
 
-async function structuredContent(records) {
+export async function buildCanonicalStructuredCandidateContent(records) {
   const extractions = await Promise.all(records.map((record) => extractStructuredChemistry({ sourceSpan: record, sourceSpanId: record.sourceSpanId })));
   const citationReports = extractions.map((extraction, index) => verifyStructuredExtractionCitations({ extraction, sourceSpan: records[index] }));
   if (citationReports.some((report) => report.status !== "passed" || report.classification !== "correct")) throw new Error("Structured replacement field-level Citation Verification failed");
@@ -44,8 +44,8 @@ async function structuredContent(records) {
 
 export async function buildCriticalStructuredExtractionReplacement({ action, candidate, finding, run, brief, sourceRecords = [] }) {
   if (!action?.id || action.route !== "regenerate" || candidate?.artifactType !== "structured-extraction" || candidate?.currentVersion?.id !== action.candidateVersionId || finding?.id !== action.findingId || finding?.classification !== "critically-flawed" || run?.id !== action.runId || brief?.id !== run.researchBriefId || Number(brief?.version) !== Number(run.researchBriefVersion)) throw new Error("Critical Structured Extraction replacement binding is invalid");
-  const { sourceSpanIds, records } = bindSources(candidate, sourceRecords);
-  const content = await structuredContent(records);
+  const { sourceSpanIds, records } = bindStructuredCandidateSources(candidate, sourceRecords);
+  const content = await buildCanonicalStructuredCandidateContent(records);
   const descriptor = { generatorVersion: CANDIDATE_STRUCTURED_CRITICAL_GENERATOR_VERSION, actionId: action.id, candidateId: candidate.id, discardedCandidateVersionId: candidate.currentVersion.id, discardedCandidateContentHash: candidate.currentVersion.contentHash, findingId: finding.id, findingHash: finding.findingHash, runId: run.id, runStateVersion: Number(run.stateVersion), researchBriefId: brief.id, researchBriefVersion: Number(brief.version), sourceSpanIds, sourceRecordHashes: records.map((record) => hash({ sourceSpanId: record.sourceSpanId, quote: record.quote, textHash: hash(record.textContent) })), contentHash: hash(content), changedFields: ["__fullReplacement__"], sourceCandidateContentUsed: false, modelCalls: 0, toolCalls: 0 };
   return { ...descriptor, content, generationHash: hash(descriptor) };
 }
@@ -55,11 +55,11 @@ export async function verifyCriticalStructuredExtractionReplacement({ action, ca
   if (generation?.generatorVersion !== CANDIDATE_STRUCTURED_CRITICAL_GENERATOR_VERSION || generation?.generationHash !== hash(Object.fromEntries(Object.entries(generation || {}).filter(([key]) => !["content", "generationHash"].includes(key))))) findings.push({ code: "STRUCTURED_GENERATION_HASH_INVALID" });
   if (generation?.actionId !== action?.id || generation?.candidateId !== candidate?.id || generation?.discardedCandidateVersionId !== candidate?.currentVersion?.id || generation?.discardedCandidateContentHash !== candidate?.currentVersion?.contentHash || generation?.findingId !== finding?.id || generation?.findingHash !== finding?.findingHash || generation?.runId !== run?.id || Number(generation?.runStateVersion) !== Number(run?.stateVersion) || generation?.researchBriefId !== brief?.id || Number(generation?.researchBriefVersion) !== Number(brief?.version)) findings.push({ code: "STRUCTURED_GENERATION_BINDING_INVALID" });
   let bound = { sourceSpanIds: [], records: [] };
-  try { bound = bindSources(candidate, sourceRecords); } catch { findings.push({ code: "STRUCTURED_SOURCE_BINDING_INVALID" }); }
+  try { bound = bindStructuredCandidateSources(candidate, sourceRecords); } catch { findings.push({ code: "STRUCTURED_SOURCE_BINDING_INVALID" }); }
   const expectedHashes = bound.records.map((record) => hash({ sourceSpanId: record.sourceSpanId, quote: record.quote, textHash: hash(record.textContent) }));
   if (hash(generation?.sourceSpanIds || []) !== hash(bound.sourceSpanIds) || hash(generation?.sourceRecordHashes || []) !== hash(expectedHashes)) findings.push({ code: "STRUCTURED_SOURCE_BINDING_INVALID" });
   let expectedContent = null;
-  try { expectedContent = await structuredContent(bound.records); } catch { findings.push({ code: "STRUCTURED_CITATION_VERIFICATION_FAILED" }); }
+  try { expectedContent = await buildCanonicalStructuredCandidateContent(bound.records); } catch { findings.push({ code: "STRUCTURED_CITATION_VERIFICATION_FAILED" }); }
   if (!expectedContent || generation?.contentHash !== hash(generation?.content || {}) || hash(generation?.content || {}) !== hash(expectedContent) || generation?.sourceCandidateContentUsed !== false || generation?.content?.sourceCandidateContentUsed !== false || hash(generation?.changedFields || []) !== hash(["__fullReplacement__"]) || Number(generation?.modelCalls) !== 0 || Number(generation?.toolCalls) !== 0) findings.push({ code: "STRUCTURED_CONTENT_INVALID" });
   if ((generation?.content?.components || []).some((component) => !component.rawSmiles || !["substrate", "product"].includes(component.role))) findings.push({ code: "STRUCTURED_COMPONENT_GUESSED" });
   if ((generation?.content?.citationReports || []).some((report) => report.status !== "passed" || report.classification !== "correct")) findings.push({ code: "STRUCTURED_CITATION_VERIFICATION_FAILED" });

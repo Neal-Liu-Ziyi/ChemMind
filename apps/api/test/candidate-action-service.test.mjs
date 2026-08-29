@@ -206,6 +206,32 @@ test("approved Evidence Replan regenerates from the exact local Source set", asy
   assert.deepEqual(completion.sourceSpanIds, ["LIT-1:p2"]);
 });
 
+test("approved Structured Replan reruns deterministic extraction with explicit unknowns", async () => {
+  const returnHash = `sha256:${"a".repeat(64)}`;
+  const decisionHash = `sha256:${"b".repeat(64)}`;
+  const version = { id: "CAND-S-V1", candidateVersionId: "CAND-S-V1", candidateId: "CAND-S", version: 1, contentHash: "sha256:parent", sourceSpanIds: ["LIT-1:p2"], content: { components: [{ role: "substrate", rawSmiles: "invented" }], conditions: [], unknowns: [], sourceCitations: [{ sourceSpanId: "LIT-1:p2", quote: "palladium catalyst was used" }] } };
+  const replanReturn = { id: "CARP-S", actionId: "CANA-S", findingId: "CANF-S", researchBriefId: "BRF-1", researchBriefVersion: 1, returnHash, planHash: "sha256:plan", decision: { id: "CARD-S", decision: "approved", decisionHash }, plan: { artifactType: "structured-extraction" } };
+  const action = { id: "CANA-S", candidateId: "CAND-S", candidateVersionId: version.id, findingId: "CANF-S", runId: "RUN-1", route: "replan", status: "waiting-for-adapter", replanReturn, replanGenerationReturn: null };
+  const current = { id: "CAND-S", runId: "RUN-1", projectId: "PRJ-1", artifactType: "structured-extraction", currentVersion: version, versions: [version], findings: [] };
+  let createdInput;
+  let completion;
+  const result = await executeRunCandidateReplanGeneration(action.id, { candidateVersionId: version.id, expectedRunStateVersion: 6, replanReturnId: replanReturn.id, replanDecisionId: replanReturn.decision.id, expectedReplanReturnHash: returnHash, expectedReplanDecisionHash: decisionHash, reason: "Generate structured replacement.", idempotencyKey: "structured-replan-generation-1", researcherConfirmed: true }, {
+    getAction: async () => action,
+    getRun: async () => ({ run: { id: "RUN-1", stateVersion: 6, status: "planned", projectId: "PRJ-1", researchBriefId: "BRF-1", researchBriefVersion: 1 }, candidates: [current] }),
+    getBrief: async () => ({ versions: [{ id: "BRF-1", version: 1, title: "Structured brief" }] }),
+    readSourceSpan: async () => ({ sourceSpan: { documentId: "LIT-1", documentTitle: "Paper", pageNumber: 2, textContent: "The palladium catalyst was used in THF with K2CO3 at 80 C for 2 h." } }),
+    routeGenerator: generatorRoute("approved-replan-structured-extraction-generator", "candidate-replan-structured-extraction-generator-v1", "candidate-replan-structured-extraction-verifier-v1"),
+    createVersion: async (_actionId, input) => { createdInput = input; return { version: { id: "CAND-S-V2" }, created: true }; },
+    verifyCandidate: async () => ({ finding: { id: "CANF-FRESH" }, action: { id: "CANA-FRESH", status: "awaiting-researcher" } }),
+    completeGeneration: async (_actionId, input) => { completion = input; return { action: { ...action, status: "completed" }, replanGenerationReturn: { id: "CAGP-S", ...input }, created: true }; }
+  });
+  assert.equal(result.candidateAction.status, "completed");
+  assert.equal(createdInput.expectedArtifactType, "structured-extraction");
+  assert.deepEqual(createdInput.content.components, []);
+  assert.ok(createdInput.content.unknowns.includes("substrate-smiles"));
+  assert.equal(completion.artifactType, "structured-extraction");
+});
+
 test("critically flawed Candidate is fully replaced and freshly verified", async () => {
   const action = { id: "CANA-CRITICAL", candidateId: "CAND-1", candidateVersionId: "CAND-1-V1", findingId: "CANF-CRITICAL", runId: "RUN-1", route: "regenerate", status: "waiting-for-adapter", criticalGenerationReturn: null };
   const current = candidate({ artifactType: "task-plan", findings: [{ id: "CANF-CRITICAL", classification: "critically-flawed" }] });
