@@ -984,6 +984,8 @@ export interface AgentRunDetail {
   graphQueryAudits: AgentGraphQueryAudit[];
   graphNodes: AgentGraphNode[];
   graphEdges: AgentGraphEdge[];
+  graphEvaluationCases: AgentGraphEvaluationCase[];
+  graphEvaluationRuns: AgentGraphEvaluationRun[];
   agenticRetrieval: { plans: AgenticRetrievalPlan[]; events: AgenticRetrievalEvent[]; outcomes: AgenticRetrievalOutcome[] };
   workerInvocations: AgentWorkerInvocation[];
 }
@@ -1265,6 +1267,51 @@ export interface AgentGraphQueryAudit {
   snapshotHash: string;
   createdBy: string;
   researcherConfirmed: true;
+  createdAt: string;
+}
+
+export interface AgentGraphEvaluationCase {
+  id: string;
+  sequence: number;
+  projectId: string;
+  sourceRunId: string;
+  agentId: string;
+  roleId: string;
+  informationCutoff: string;
+  name: string;
+  split: "calibration" | "held-out";
+  queryText: string;
+  queryHash: string;
+  graphQueryAuditId: string;
+  expectedNodeIds: string[];
+  expectedSourceRefs: string[];
+  reason: string;
+  status: "active" | "retired";
+  researcherConfirmed: true;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentGraphEvaluationRun {
+  id: string;
+  sequence: number;
+  caseId: string;
+  runId: string;
+  projectId: string;
+  graphQueryAuditId: string;
+  evaluatorVersion: string;
+  status: "passed" | "limited" | "failed";
+  metrics: Record<string, number>;
+  gates: Record<string, boolean>;
+  returnedNodeIds: string[];
+  returnedSourceRefs: string[];
+  unauthorizedLeakCount: number;
+  evaluationHash: string;
+  reason: string;
+  researcherConfirmed: true;
+  createdBy: string;
+  idempotencyKey: string;
   createdAt: string;
 }
 

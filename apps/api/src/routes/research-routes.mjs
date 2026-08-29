@@ -80,6 +80,8 @@ import {
   createAgentGraphEdge,
   queryAgentGraph,
   projectAgentGraph,
+  createAgentGraphEvaluationCase,
+  executeAgentGraphEvaluationCase,
   planAgenticRetrieval,
   executeAgenticRetrieval,
   getAgentRuntimeRegistry,
@@ -251,6 +253,18 @@ export async function handleApiRequest(req, res, url) {
     const agentRunGraphProjectionMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/graph-projection$/);
     if (req.method === "POST" && agentRunGraphProjectionMatch) {
       return json(res, 200, await projectAgentGraph(decodeURIComponent(agentRunGraphProjectionMatch[1])));
+    }
+    const agentRunGraphEvaluationCaseMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/graph-evaluation-cases$/);
+    if (req.method === "POST" && agentRunGraphEvaluationCaseMatch) {
+      return json(res, 201, await createAgentGraphEvaluationCase(decodeURIComponent(agentRunGraphEvaluationCaseMatch[1]), await readBody(req)));
+    }
+    const agentRunGraphEvaluationRunMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/graph-evaluation-cases\/([^/]+)\/run$/);
+    if (req.method === "POST" && agentRunGraphEvaluationRunMatch) {
+      return json(res, 201, await executeAgentGraphEvaluationCase(
+        decodeURIComponent(agentRunGraphEvaluationRunMatch[1]),
+        decodeURIComponent(agentRunGraphEvaluationRunMatch[2]),
+        await readBody(req)
+      ));
     }
     const agentRunAgenticRetrievalPlanMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/agentic-retrieval\/plans$/);
     if (req.method === "POST" && agentRunAgenticRetrievalPlanMatch) {

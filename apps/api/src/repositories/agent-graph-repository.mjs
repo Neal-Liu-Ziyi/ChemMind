@@ -69,6 +69,7 @@ function mapQueryAudit(row) {
     agentId: row.agent_id,
     roleId: row.role_id,
     informationCutoff: iso(row.information_cutoff),
+    queryText: row.query_text,
     queryHash: row.query_hash,
     startNodeIds: row.start_node_ids,
     relationshipTypes: row.relationship_types,
@@ -132,6 +133,21 @@ export async function createAgentGraphEdge({ runId, projectId, programId, input 
 export async function getAgentGraphQueryAuditByIdempotencyKey(idempotencyKey) {
   const result = await query("SELECT * FROM agent_graph_query_audits WHERE idempotency_key = $1", [idempotencyKey]);
   return result.rowCount ? mapQueryAudit(result.rows[0]) : null;
+}
+
+export async function getAgentGraphQueryAudit(auditId) {
+  const result = await query("SELECT * FROM agent_graph_query_audits WHERE id = $1", [auditId]);
+  if (!result.rowCount) throw new Error("Graph Query Audit not found");
+  return mapQueryAudit(result.rows[0]);
+}
+
+export async function getAgentGraphQuerySnapshot(auditId) {
+  const audit = await getAgentGraphQueryAudit(auditId);
+  const [nodes, edges] = await Promise.all([
+    query("SELECT * FROM agent_graph_nodes WHERE id = ANY($1::text[]) ORDER BY sequence", [audit.returnedNodeIds]),
+    query("SELECT * FROM agent_graph_edges WHERE id = ANY($1::text[]) ORDER BY sequence", [audit.returnedEdgeIds])
+  ]);
+  return { audit, nodes: nodes.rows.map(mapNode), edges: edges.rows.map(mapEdge) };
 }
 
 export async function queryAgentKnowledgeGraph({ runId, projectId, programId, agentId, roleId, informationCutoff, queryText, startNodeIds = [], relationshipTypes = [], maxHops = 2, maxNodes = 100, createdBy = "researcher", idempotencyKey }) {

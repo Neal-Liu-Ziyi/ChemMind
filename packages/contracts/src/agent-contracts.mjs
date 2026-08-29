@@ -719,6 +719,37 @@ export function validateGraphQueryInput(input = {}) {
   };
 }
 
+export function validateGraphEvaluationCaseInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Graph Evaluation Cases", "researcherConfirmed");
+  const expectedNodeIds = stringList(input.expectedNodeIds ?? [], "expectedNodeIds", { maxItems: 200 });
+  const expectedSourceRefs = stringList(input.expectedSourceRefs ?? [], "expectedSourceRefs", { maxItems: 100 });
+  if (!expectedNodeIds.length) throw new AgentContractValidationError("expectedNodeIds must contain at least one node", "expectedNodeIds");
+  if (!expectedSourceRefs.length) throw new AgentContractValidationError("expectedSourceRefs must contain at least one provenance reference", "expectedSourceRefs");
+  return {
+    agentId: text(input.agentId, "agentId", { max: 240 }),
+    roleId: choice(input.roleId, "roleId", AGENT_ROLE_IDS),
+    name: text(input.name, "name", { max: 240 }),
+    split: choice(input.split ?? "held-out", "split", ["calibration", "held-out"]),
+    queryText: text(input.queryText, "queryText", { max: 1000 }),
+    graphQueryAuditId: text(input.graphQueryAuditId, "graphQueryAuditId", { max: 240 }),
+    expectedNodeIds,
+    expectedSourceRefs,
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateGraphEvaluationRunInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Graph Evaluation Runs", "researcherConfirmed");
+  return {
+    graphQueryAuditId: text(input.graphQueryAuditId, "graphQueryAuditId", { max: 240 }),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateAgenticRetrievalPlanInput(input = {}) {
   if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Agentic Retrieval Plans", "researcherConfirmed");
   const allowedChannels = stringList(input.allowedChannels ?? [], "allowedChannels", { maxItems: 4 });

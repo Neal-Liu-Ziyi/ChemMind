@@ -2469,6 +2469,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const graphQueryRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/graph-query`, {
     agentId: "retrieval-worker-discovery-integration",
     roleId: "retrieval-worker",
+    queryText: "Suzuki coupling",
     startNodeIds: [graphReactionNodeId],
     relationshipTypes: ["uses", "has-condition"],
     maxHops: 1,
@@ -2484,6 +2485,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const replayedGraphQueryRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/graph-query`, {
     agentId: "retrieval-worker-discovery-integration",
     roleId: "retrieval-worker",
+    queryText: "Suzuki coupling",
     startNodeIds: [graphReactionNodeId],
     relationshipTypes: ["uses", "has-condition"],
     maxHops: 1,
@@ -2494,6 +2496,31 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   });
   assert.equal(replayedGraphQueryRoute.statusCode, 200);
   assert.equal(replayedGraphQueryRoute.body.replayed, true);
+  const graphEvaluationCaseRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/graph-evaluation-cases`, {
+    agentId: "retrieval-worker-discovery-integration",
+    roleId: "retrieval-worker",
+    name: "Suzuki graph held-out integration",
+    split: "held-out",
+    queryText: "Suzuki coupling",
+    graphQueryAuditId: graphQueryRoute.body.audit.id,
+    expectedNodeIds: [graphReactionNodeId, graphMoleculeNodeId, graphConditionNodeId],
+    expectedSourceRefs: ["LIT-INTEGRATION:p1"],
+    reason: "Measure Graph node and provenance recall against the held-out query audit.",
+    idempotencyKey: "integration-graph-evaluation-case-001",
+    researcherConfirmed: true
+  });
+  assert.equal(graphEvaluationCaseRoute.statusCode, 201, JSON.stringify(graphEvaluationCaseRoute.body));
+  const graphEvaluationRunRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/graph-evaluation-cases/${graphEvaluationCaseRoute.body.case.id}/run`, {
+    graphQueryAuditId: graphQueryRoute.body.audit.id,
+    reason: "Run the held-out Graph quality gate.",
+    idempotencyKey: "integration-graph-evaluation-run-001",
+    researcherConfirmed: true
+  });
+  assert.equal(graphEvaluationRunRoute.statusCode, 201);
+  assert.equal(graphEvaluationRunRoute.body.run.status, "passed");
+  assert.equal(graphEvaluationRunRoute.body.run.metrics.recall, 1);
+  assert.equal(graphEvaluationRunRoute.body.run.metrics.sourceCoverage, 1);
+  assert.equal(graphEvaluationRunRoute.body.run.unauthorizedLeakCount, 0);
   const graphProjectionRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/graph-projection`);
   assert.equal(graphProjectionRoute.statusCode, 200);
   assert.ok(graphProjectionRoute.body.createdNodeCount >= 3);
@@ -3970,6 +3997,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       graphQueryEdgeCount: agentRun.graphQueryAudits[0]?.returnedEdgeIds.length || 0,
       graphNodeCount: agentRun.graphNodes.length,
       graphEdgeCount: agentRun.graphEdges.length,
+      graphEvaluationCaseCount: agentRun.graphEvaluationCases.length,
+      graphEvaluationRunCount: agentRun.graphEvaluationRuns.length,
+      graphEvaluationStatuses: agentRun.graphEvaluationRuns.map((run) => run.status),
       agenticPlanCount: agentRun.agenticRetrieval.plans.length,
       agenticPlanIntents: agentRun.agenticRetrieval.plans.map((plan) => plan.intent),
       agenticPlanEventCount: agentRun.agenticRetrieval.events.length,
@@ -4057,6 +4087,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.graphQueryEdgeCount, 2);
   assert.ok(persisted.graphNodeCount >= 3);
   assert.ok(persisted.graphEdgeCount >= 2);
+  assert.equal(persisted.graphEvaluationCaseCount, 1);
+  assert.equal(persisted.graphEvaluationRunCount, 1);
+  assert.deepEqual(persisted.graphEvaluationStatuses, ["passed"]);
   assert.equal(persisted.agenticPlanCount, 1);
   assert.deepEqual(persisted.agenticPlanIntents, ["exact-conditions"]);
   assert.ok(persisted.agenticPlanEventCount >= 1);

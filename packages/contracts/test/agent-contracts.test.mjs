@@ -30,6 +30,8 @@ import {
   validateGraphNodeInput,
   validateGraphEdgeInput,
   validateGraphQueryInput,
+  validateGraphEvaluationCaseInput,
+  validateGraphEvaluationRunInput,
   validateAgenticRetrievalPlanInput
 } from "../src/agent-contracts.mjs";
 
@@ -263,6 +265,25 @@ test("scoped Memory contracts keep candidates bounded and promotions explicit", 
     idempotencyKey: "graph-query-001",
     researcherConfirmed: true
   }).maxHops, 2);
+  assert.equal(validateGraphEvaluationCaseInput({
+    agentId: "retrieval-worker-001",
+    roleId: "retrieval-worker",
+    name: "Suzuki graph held-out",
+    split: "held-out",
+    queryText: "palladium condition",
+    graphQueryAuditId: "GQA-001",
+    expectedNodeIds: ["GN-001"],
+    expectedSourceRefs: ["LIT-001:p1"],
+    reason: "Measure graph node and provenance recall.",
+    idempotencyKey: "graph-case-001",
+    researcherConfirmed: true
+  }).split, "held-out");
+  assert.equal(validateGraphEvaluationRunInput({
+    graphQueryAuditId: "GQA-001",
+    reason: "Run the held-out Graph query evaluation.",
+    idempotencyKey: "graph-evaluation-001",
+    researcherConfirmed: true
+  }).graphQueryAuditId, "GQA-001");
   assert.equal(validateAgenticRetrievalPlanInput({
     agentId: "supervisor-001",
     roleId: "research-supervisor",

@@ -26,6 +26,10 @@ import {
 } from "./agent-graph-repository.mjs";
 import { listRunAgenticRetrievalPlans } from "./agentic-retrieval-repository.mjs";
 import { listRunContextManagementEvents } from "./agent-context-repository.mjs";
+import {
+  listRunAgentGraphEvaluationCases,
+  listRunAgentGraphEvaluationRuns
+} from "./agent-graph-evaluation-repository.mjs";
 
 const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
@@ -911,7 +915,7 @@ export async function listAgentRuns(projectId) {
 }
 
 export async function getAgentRun(runId) {
-  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents] = await Promise.all([
+  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents, graphEvaluationCases, graphEvaluationRuns] = await Promise.all([
     query(
       `SELECT run.*, project.name AS project_name, program.name AS program_name,
         version.title AS research_brief_title, version.research_mode,
@@ -996,7 +1000,9 @@ export async function getAgentRun(runId) {
     listRunAgentGraphNodes(runId),
     listRunAgentGraphEdges(runId),
     listRunAgenticRetrievalPlans(runId),
-    listRunContextManagementEvents(runId)
+    listRunContextManagementEvents(runId),
+    listRunAgentGraphEvaluationCases(runId),
+    listRunAgentGraphEvaluationRuns(runId)
   ]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   return {
@@ -1057,6 +1063,8 @@ export async function getAgentRun(runId) {
     graphEdges,
     agenticRetrieval,
     contextManagementEvents,
+    graphEvaluationCases,
+    graphEvaluationRuns,
     workerInvocations: workerInvocationResult.rows.map(mapWorkerInvocation)
   };
 }

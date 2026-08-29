@@ -11,6 +11,8 @@ import type {
   AgentEmbeddingEvaluationCase,
   AgentEmbeddingEvaluationSet,
   AgentGraphQueryAudit,
+  AgentGraphEvaluationCase,
+  AgentGraphEvaluationRun,
   AgenticRetrievalPlan,
   EmbeddingProfileRegistrationResponse,
   AgentLiteratureRetrievalPayload,
@@ -159,6 +161,14 @@ export const api = {
   projectGraph: (runId: string) => request<{ runId: string; projectId: string; programId: string; nodeCount: number; edgeCount: number; createdNodeCount: number; createdEdgeCount: number; projectionHash: string }>(
     `/api/agent-runs/${encodeURIComponent(runId)}/graph-projection`,
     { method: "POST" }
+  ),
+  createGraphEvaluationCase: (runId: string, payload: { agentId: string; roleId: string; name: string; split: "calibration" | "held-out"; queryText: string; graphQueryAuditId: string; expectedNodeIds: string[]; expectedSourceRefs: string[]; reason: string; idempotencyKey: string }) => request<{ case: AgentGraphEvaluationCase; created: boolean }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/graph-evaluation-cases`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  executeGraphEvaluationCase: (runId: string, caseId: string, payload: { graphQueryAuditId: string; reason: string; idempotencyKey: string }) => request<{ run: AgentGraphEvaluationRun; created: boolean }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/graph-evaluation-cases/${encodeURIComponent(caseId)}/run`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
   ),
   planAgenticRetrieval: (runId: string, payload: { agentId: string; roleId: string; queryText: string; researchMode: string; maxWorkers: number; maxToolCalls: number; maxTokens: number; maxDurationSeconds: number; evidenceCoverageTarget: number; allowedChannels: string[]; reason: string; idempotencyKey: string }) => request<{ plan: AgenticRetrievalPlan; created: boolean }>(
     `/api/agent-runs/${encodeURIComponent(runId)}/agentic-retrieval/plans`,
