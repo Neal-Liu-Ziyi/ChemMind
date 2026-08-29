@@ -2353,6 +2353,92 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(contextManagementEvents[0].contextManifestId, replayableMemoryContext.id);
   assert.ok(contextManagementEvents[0].actionSummary.externalize >= 1);
   assert.equal(contextManagementEvents[0].preservationContractHash, replayableMemoryContext.context.contextManagement.preservationContractHash);
+  const branchableContext = await agentContextRepository.persistContextManifest(compileContextManifest({
+    run: { ...agentApprovalRoute.body.run, status: "waiting-for-tool", stateVersion: recoveryStarted.stateVersion },
+    brief: {
+      id: researchBriefApprovedRoute.body.brief.id,
+      version: researchBriefApprovedRoute.body.brief.version,
+      researchMode: researchBriefApprovedRoute.body.brief.researchMode,
+      objective: researchBriefApprovedRoute.body.brief.objective,
+      scope: researchBriefApprovedRoute.body.brief.scope,
+      successCriteria: researchBriefApprovedRoute.body.brief.successCriteria,
+      safetyBoundaries: researchBriefApprovedRoute.body.brief.safetyBoundaries,
+      informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff
+    },
+    step: { id: recoveryStepId, objective: "Branch one independent evidence cluster.", allowedTools: [], allowedSkills: [], allowedWorkerCapabilities: [], allowedSources: ["program-library"], outputSchema: "context-branch-test-v1", sideEffectLevel: "read-only" },
+    roleId: "retrieval-worker",
+    agentId: "retrieval-worker-discovery-integration",
+    memoryItems: [loadedMemoryManifest.memoryItems[0]],
+    artifactIds: [agentArtifactId],
+    sourceSpanIds: ["LIT-INTEGRATION:p1"],
+    contextManagement: {
+      items: [
+        { id: manifestMemories[0].id, kind: "memory", required: true },
+        { id: "INDEPENDENT-EVIDENCE-CLUSTER", kind: "evidence-cluster", independent: true, value: "branchable evidence ".repeat(50) }
+      ],
+      softTokenLimit: 128,
+      hardTokenLimit: 1000,
+      preservationContract: buildPreservationContract({ requiredIds: [manifestMemories[0].id], requiredSourceRefs: ["LIT-INTEGRATION:p1"], outputSchema: "context-branch-test-v1", reason: "Preserve the parent evidence and Memory scope through branch/fold." }),
+      compressionProfileVersions: ["observation-compression-v1"]
+    }
+  }));
+  assert.ok(branchableContext.context.contextManagement.branchedIds.includes("INDEPENDENT-EVIDENCE-CLUSTER"));
+  const contextBranchRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/context-branches`, {
+    parentContextManifestId: branchableContext.id,
+    branchItemId: "INDEPENDENT-EVIDENCE-CLUSTER",
+    objective: "Summarize the independent evidence cluster without expanding scope.",
+    inputRefs: ["LIT-INTEGRATION:p1", agentArtifactId, manifestMemories[0].id],
+    allowedSourceSpanIds: ["LIT-INTEGRATION:p1"],
+    allowedArtifactIds: [agentArtifactId],
+    allowedMemoryIds: [manifestMemories[0].id],
+    maxTokens: 600,
+    maxToolCalls: 0,
+    maxDurationSeconds: 60,
+    idempotencyKey: "integration-context-branch-001",
+    researcherConfirmed: true
+  });
+  assert.equal(contextBranchRoute.statusCode, 201, JSON.stringify(contextBranchRoute.body));
+  const contextBranchId = contextBranchRoute.body.branch.id;
+  const invalidContextBranchReturn = await callApiRoute(handleApiRequest, "POST", `/api/context-branches/${contextBranchId}/return`, {
+    status: "completed",
+    summary: "Out-of-scope return must fail.",
+    sourceSpanIds: ["LIT-INTEGRATION:p2"],
+    artifactIds: [],
+    memoryIds: [],
+    findings: [],
+    unknowns: [],
+    conflicts: [],
+    tokensUsed: 20,
+    researcherConfirmed: true
+  });
+  assert.equal(invalidContextBranchReturn.statusCode, 400);
+  const contextBranchReturnRoute = await callApiRoute(handleApiRequest, "POST", `/api/context-branches/${contextBranchId}/return`, {
+    status: "completed",
+    summary: "The bounded source reports one condition; concentration remains unknown.",
+    sourceSpanIds: ["LIT-INTEGRATION:p1"],
+    artifactIds: [agentArtifactId],
+    memoryIds: [manifestMemories[0].id],
+    findings: [{ code: "CONDITION_REPORTED", sourceSpanId: "LIT-INTEGRATION:p1" }],
+    unknowns: ["concentration"],
+    conflicts: [],
+    tokensUsed: 120,
+    researcherConfirmed: true
+  });
+  assert.equal(contextBranchReturnRoute.statusCode, 200, JSON.stringify(contextBranchReturnRoute.body));
+  assert.equal(contextBranchReturnRoute.body.branch.status, "returned");
+  const contextFoldRoute = await callApiRoute(handleApiRequest, "POST", `/api/context-branches/${contextBranchId}/fold`, { researcherConfirmed: true });
+  assert.equal(contextFoldRoute.statusCode, 200, JSON.stringify(contextFoldRoute.body));
+  assert.equal(contextFoldRoute.body.fold.snapshot.rawObservationIncluded, false);
+  const foldedContextManifest = await agentContextRepository.persistContextManifest(compileContextManifest({
+    run: { ...agentApprovalRoute.body.run, status: "waiting-for-tool", stateVersion: recoveryStarted.stateVersion },
+    brief: { id: researchBriefApprovedRoute.body.brief.id, version: researchBriefApprovedRoute.body.brief.version, researchMode: researchBriefApprovedRoute.body.brief.researchMode, objective: researchBriefApprovedRoute.body.brief.objective, scope: researchBriefApprovedRoute.body.brief.scope, successCriteria: researchBriefApprovedRoute.body.brief.successCriteria, safetyBoundaries: researchBriefApprovedRoute.body.brief.safetyBoundaries, informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff },
+    step: { id: recoveryStepId, objective: "Load the verified folded Context.", allowedTools: [], allowedSkills: [], allowedWorkerCapabilities: [], allowedSources: [], outputSchema: "folded-context-v1", sideEffectLevel: "read-only" },
+    roleId: "retrieval-worker",
+    agentId: "retrieval-worker-fold-consumer",
+    foldedContextItems: [contextFoldRoute.body.fold]
+  }));
+  assert.deepEqual(foldedContextManifest.foldedContextIds, [contextFoldRoute.body.fold.id]);
+  assert.equal(foldedContextManifest.context.foldedContext.items[0].rawObservationIncluded, false);
   const archivedEmbeddedMemoryRoute = await callApiRoute(
     handleApiRequest,
     "POST",
@@ -4757,6 +4843,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       programExperienceHelpfulCount: programExperienceItems[0]?.helpfulCount || 0,
       contextDeltaCount: runContextDeltas.length,
       contextDeltaStatuses: runContextDeltas.map((delta) => delta.status),
+      contextBranchStatuses: agentRunAfterFusionAudit.contextBranches.map((branch) => branch.status),
+      contextFoldHashes: agentRunAfterFusionAudit.contextFolds.map((fold) => fold.foldHash),
+      foldedManifestCount: agentRunAfterFusionAudit.contextManifests.filter((manifest) => manifest.foldedContextIds.length > 0).length,
       agenticPlanCount: agentRunAfterFusionAudit.agenticRetrieval.plans.length,
       agenticPlanIntents: agentRunAfterFusionAudit.agenticRetrieval.plans.map((plan) => plan.intent),
       agenticPlanEventCount: agentRunAfterFusionAudit.agenticRetrieval.events.length,
@@ -4886,6 +4975,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.programExperienceHelpfulCount, 1);
   assert.equal(persisted.contextDeltaCount, 1);
   assert.deepEqual(persisted.contextDeltaStatuses, ["applied"]);
+  assert.deepEqual(persisted.contextBranchStatuses, ["folded"]);
+  assert.equal(persisted.contextFoldHashes.length, 1);
+  assert.match(persisted.contextFoldHashes[0], /^sha256:/);
+  assert.equal(persisted.foldedManifestCount, 1);
   assert.equal(persisted.agenticPlanCount, 4);
   assert.deepEqual(persisted.agenticPlanIntents, ["exact-conditions", "broad-literature", "broad-literature", "structure-similarity"]);
   assert.ok(persisted.agenticPlanEventCount >= 1);

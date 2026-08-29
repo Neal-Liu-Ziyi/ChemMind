@@ -21,6 +21,7 @@ import type {
   AgentCompletionRecord,
   AgentEpisodePackage,
   AgentContextDelta,
+  AgentContextBranch,
   AgentTeamPlan,
   AgenticRetrievalPlan,
   EmbeddingProfileRegistrationResponse,
@@ -212,6 +213,18 @@ export const api = {
   recordCompletion: (runId: string, payload: { resourceState?: Record<string, number>; researcherAcceptedLimited?: boolean; outcomeRecordHash?: string; environment?: Record<string, unknown>; traceCounts?: Record<string, number>; reason?: string; idempotencyKey: string }) => request<{ completion: AgentCompletionRecord; episode: AgentEpisodePackage; created: boolean }>(
     `/api/agent-runs/${encodeURIComponent(runId)}/completion`,
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  createContextBranch: (runId: string, payload: { parentContextManifestId: string; branchItemId: string; objective: string; inputRefs: string[]; allowedSourceSpanIds: string[]; allowedArtifactIds: string[]; allowedMemoryIds: string[]; maxTokens: number; maxToolCalls: number; maxDurationSeconds: number; idempotencyKey: string }) => request<{ branch: AgentContextBranch; created: boolean }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/context-branches`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  returnContextBranch: (branchId: string, payload: { status: "completed" | "limited" | "failed"; summary: string; sourceSpanIds: string[]; artifactIds: string[]; memoryIds: string[]; findings: Array<Record<string, unknown>>; unknowns: string[]; conflicts: string[]; tokensUsed: number }) => request<{ branch: AgentContextBranch; returnRecord: Record<string, unknown> }>(
+    `/api/context-branches/${encodeURIComponent(branchId)}/return`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  foldContextBranch: (branchId: string) => request<{ branch: AgentContextBranch; fold: Record<string, unknown> }>(
+    `/api/context-branches/${encodeURIComponent(branchId)}/fold`,
+    { method: "POST", body: JSON.stringify({ researcherConfirmed: true }) }
   ),
   proposeContextDelta: (payload: { targetScopeType: string; targetScopeId: string; operation?: string; targetPlaybookItemId?: string | null; lesson: { category: string; content: string; evidence?: Record<string, unknown>; applicability?: Record<string, unknown>; nonApplicability?: string[] }; expectedBenefit: string; risk: string; createdByReflectorId: string; confidence?: number; idempotencyKey: string }) => request<{ delta: AgentContextDelta; created: boolean }>(
     "/api/context-deltas",

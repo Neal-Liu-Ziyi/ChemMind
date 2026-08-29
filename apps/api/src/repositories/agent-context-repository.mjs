@@ -19,6 +19,7 @@ function mapManifest(row) {
     memoryManifestId: row.memory_manifest_id,
     playbookItemIds: row.playbook_item_ids,
     contextDeltaIds: row.context_delta_ids,
+    foldedContextIds: row.folded_context_ids || [],
     artifactIds: row.artifact_ids,
     sourceSpanIds: row.source_span_ids,
     sessionEventIds: row.session_event_ids,
@@ -141,7 +142,7 @@ export async function persistContextManifest(manifest) {
       `INSERT INTO agent_context_manifests (
       id, run_id, step_id, agent_id, agent_role, manifest_version,
       context_contract_version, brief_version, information_cutoff, memory_ids,
-      memory_manifest_id, playbook_item_ids, context_delta_ids, artifact_ids, source_span_ids,
+      memory_manifest_id, playbook_item_ids, context_delta_ids, folded_context_ids, artifact_ids, source_span_ids,
       session_event_ids, capability_request_ids, capability_authorization_ids,
       capability_load_ids, skill_authorization_ids, skill_load_ids,
       loaded_capability_ids, tool_schema_versions,
@@ -152,14 +153,14 @@ export async function persistContextManifest(manifest) {
     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12::jsonb,
       $13::jsonb, $14::jsonb, $15::jsonb, $16::jsonb, $17::jsonb, $18::jsonb,
       $19::jsonb, $20::jsonb, $21::jsonb, $22::jsonb, $23::jsonb, $24::jsonb,
-      $25::jsonb, $26::jsonb, $27, $28, $29, $30, $31::jsonb, $32)
+      $25::jsonb, $26::jsonb, $27::jsonb, $28, $29, $30, $31, $32::jsonb, $33)
       RETURNING *`,
       [
       id, manifest.runId, manifest.stepId, manifest.agentId, manifest.agentRole,
       manifest.manifestVersion, manifest.contextContractVersion, manifest.briefVersion,
       manifest.informationCutoff, JSON.stringify(manifest.memoryIds),
       manifest.memoryManifestId, JSON.stringify(manifest.playbookItemIds), JSON.stringify(manifest.contextDeltaIds),
-      JSON.stringify(manifest.artifactIds), JSON.stringify(manifest.sourceSpanIds),
+      JSON.stringify(manifest.foldedContextIds || []), JSON.stringify(manifest.artifactIds), JSON.stringify(manifest.sourceSpanIds),
       JSON.stringify(manifest.sessionEventIds), JSON.stringify(manifest.capabilityRequestIds),
       JSON.stringify(manifest.capabilityAuthorizationIds), JSON.stringify(manifest.capabilityLoadIds),
       JSON.stringify(manifest.skillAuthorizationIds), JSON.stringify(manifest.skillLoadIds),

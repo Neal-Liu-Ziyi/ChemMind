@@ -112,13 +112,20 @@ export function compileContextManifest({
   additionalContext = {},
   contextManagement = null,
   playbookItems = [],
-  playbookContextBudget = 1200
+  playbookContextBudget = 1200,
+  foldedContextItems = []
 }) {
   if (!run?.id || !brief || !step?.id || !roleId || !agentId) {
     throw new Error("Context Manifest requires Run, Brief, Step, Role and Agent bindings");
   }
   const memoryIds = memoryItems.map((item) => item.id).filter(Boolean);
-  const protectedContextKeys = new Set(["stablePolicy", "agentRole", "capabilities", "skills", "mission", "runState", "memory", "evidence", "artifacts", "recentInteractions", "output", "playbook"]);
+  if (!Array.isArray(foldedContextItems) || foldedContextItems.length > 8) throw new Error("Folded Context input is invalid");
+  for (const item of foldedContextItems) {
+    if (!item?.id || !item?.foldHash || item.snapshot?.rawObservationIncluded !== false) throw new Error("Folded Context item is not a verified compact snapshot");
+    const dlp = scanForSensitiveData(item.snapshot);
+    if (!dlp.safe) throw new Error("Folded Context contains secret-like data");
+  }
+  const protectedContextKeys = new Set(["stablePolicy", "agentRole", "capabilities", "skills", "mission", "runState", "memory", "evidence", "artifacts", "recentInteractions", "output", "playbook", "foldedContext"]);
   const conflictingKey = Object.keys(additionalContext).find((key) => protectedContextKeys.has(key));
   if (conflictingKey) throw new Error(`Additional Context cannot replace protected layer: ${conflictingKey}`);
   const context = {
@@ -153,6 +160,7 @@ export function compileContextManifest({
     },
     memory: { ids: memoryIds, scopes: memoryItems.map((item) => item.scope || item.scopeType).filter(Boolean) },
     playbook: compilePlaybookContext({ items: playbookItems, researchMode: brief.researchMode || brief.research_mode || null, roleId, maxTokens: playbookContextBudget }),
+    foldedContext: { items: foldedContextItems.map((item) => ({ id: item.id, foldHash: item.foldHash, ...item.snapshot })) },
     evidence: { sourceSpanIds: [...sourceSpanIds] },
     artifacts: { ids: [...artifactIds] },
     recentInteractions: { ids: [...recentInteractionIds], sessionEventIds: [...sessionEventIds] },
@@ -199,6 +207,7 @@ export function compileContextManifest({
     memoryManifestId,
     playbookItemIds: playbookItemIds.length ? [...playbookItemIds] : [...context.playbook.selectedIds],
     contextDeltaIds: [...contextDeltaIds],
+    foldedContextIds: foldedContextItems.map((item) => item.id),
     artifactIds: [...artifactIds],
     sourceSpanIds: [...sourceSpanIds],
     sessionEventIds: [...sessionEventIds],
@@ -215,7 +224,8 @@ export function compileContextManifest({
       { layer: "stable-policy", trust: "system", taint: "none" },
       { layer: "mission", trust: "researcher-confirmed", taint: "none" },
       { layer: "capability-registry", trust: "internal-registry", taint: "none" },
-      { layer: "memory", trust: memoryItems.length ? "scoped-filtered" : "none", taint: "untrusted-content-isolated" }
+      { layer: "memory", trust: memoryItems.length ? "scoped-filtered" : "none", taint: "untrusted-content-isolated" },
+      { layer: "folded-context", trust: foldedContextItems.length ? "verified-branch-return" : "none", taint: "raw-observation-excluded" }
     ],
     contextTokensBeforeCompression,
     contextTokensAfterCompression: compressedContextTokens,

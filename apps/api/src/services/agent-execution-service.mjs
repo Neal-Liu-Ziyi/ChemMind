@@ -282,6 +282,7 @@ export async function executeProjectAgentRun(runId) {
       agentId,
       toolDefinitions: [loadedDefinition],
       playbookItems,
+      foldedContextItems: current.contextFolds || [],
       capabilityRequestIds: [capabilityRequestId],
       capabilityAuthorizationIds: [capabilityAuthorizationId],
       capabilityLoadIds: [capabilityLoadId]
@@ -697,6 +698,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       skillDefinitions: skillAuthorization.loadedDefinitions,
       memoryItems: scopedMemory,
       playbookItems,
+      foldedContextItems: current.contextFolds || [],
       memoryManifestId: memoryManifest.id,
       capabilityRequestIds: [capabilityRequestId],
       capabilityAuthorizationIds: authorization.authorizations.filter((entry) => entry.status === "authorized").map((entry) => entry.id),
@@ -900,6 +902,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
         toolDefinitions: authorization.loadedDefinitions,
         skillDefinitions: skillAuthorization.loadedDefinitions,
         memoryItems: scopedMemory,
+        foldedContextItems: current.contextFolds || [],
         memoryManifestId: memoryManifest.id,
         sourceSpanIds,
         checkpointId: contextManifest.id,

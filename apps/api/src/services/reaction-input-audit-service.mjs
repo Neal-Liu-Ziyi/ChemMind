@@ -108,6 +108,7 @@ export async function auditAgentRunReactionInput(runId, payload, {
       step: { ...task, id: stepId },
       roleId: "chemistry-extractor",
       agentId,
+      foldedContextItems: current.contextFolds || [],
       additionalContext: {
         workerInput: { operation: workerTask.operation, components: input.components, reason: input.reason },
         workerResult: {

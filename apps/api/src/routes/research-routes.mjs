@@ -136,6 +136,7 @@ import { applyContextDelta, getContextDeltaList, proposeContextDelta } from "../
 import { createRunTeamPlan, createTeamHandoff, createTeamReturn } from "../services/agent-team-service.mjs";
 import { createNextRunFromAnalysis, createRunExperimentProposal, createRunResultAnalysis, decideRunScientificCandidateApproval, getRunScientificLoopInputs, submitRunProposalExperimentResult } from "../services/scientific-loop-service.mjs";
 import { executeAgentTeamPlan } from "../services/agent-team-execution-service.mjs";
+import { createRunContextBranch, foldRunContextBranch, returnRunContextBranch } from "../services/context-branch-service.mjs";
 import {
   MAX_PDF_SIZE,
   archiveProjectLiteratureDocument,
@@ -312,6 +313,27 @@ export async function handleApiRequest(req, res, url) {
       return json(res, 200, await closeRunCandidateFinding(decodeURIComponent(candidateFindingCloseMatch[1]), await readBody(req)));
     }
     const agentRunEntropyAuditMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/entropy-audits$/);
+    const agentRunContextBranchMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/context-branches$/);
+    if (req.method === "POST" && agentRunContextBranchMatch) {
+      return json(res, 201, await createRunContextBranch(
+        decodeURIComponent(agentRunContextBranchMatch[1]),
+        await readBody(req)
+      ));
+    }
+    const contextBranchReturnMatch = pathname.match(/^\/api\/context-branches\/([^/]+)\/return$/);
+    if (req.method === "POST" && contextBranchReturnMatch) {
+      return json(res, 200, await returnRunContextBranch(
+        decodeURIComponent(contextBranchReturnMatch[1]),
+        await readBody(req)
+      ));
+    }
+    const contextBranchFoldMatch = pathname.match(/^\/api\/context-branches\/([^/]+)\/fold$/);
+    if (req.method === "POST" && contextBranchFoldMatch) {
+      return json(res, 200, await foldRunContextBranch(
+        decodeURIComponent(contextBranchFoldMatch[1]),
+        await readBody(req)
+      ));
+    }
     if (req.method === "POST" && agentRunEntropyAuditMatch) {
       const body = await readBody(req);
       return json(res, 201, await recordRunEntropyAudit(decodeURIComponent(agentRunEntropyAuditMatch[1]), body));

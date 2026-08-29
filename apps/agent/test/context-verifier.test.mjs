@@ -70,6 +70,7 @@ test("Context Compiler emits a replayable, scoped manifest without secrets", () 
     skillAuthorizationIds: ["CSA-001"],
     skillLoadIds: ["CSL-SKILL-001"],
     memoryManifestId: "MMF-001",
+    foldedContextItems: [{ id: "CFD-001", foldHash: "sha256:fold", snapshot: { rawObservationIncluded: false, summary: "Folded branch summary", sourceSpanIds: ["LIT-001:p3"], artifactIds: [], memoryIds: [] } }],
     additionalContext: { retrieval: { query: "palladium ligand", sourceSpanIds: ["LIT-001:p3"] } }
   });
   assert.equal(manifest.manifestVersion, "context-manifest-v1");
@@ -80,6 +81,8 @@ test("Context Compiler emits a replayable, scoped manifest without secrets", () 
   assert.deepEqual(manifest.skillAuthorizationIds, ["CSA-001"]);
   assert.deepEqual(manifest.skillLoadIds, ["CSL-SKILL-001"]);
   assert.equal(manifest.memoryManifestId, "MMF-001");
+  assert.deepEqual(manifest.foldedContextIds, ["CFD-001"]);
+  assert.equal(manifest.context.foldedContext.items[0].rawObservationIncluded, false);
   assert.deepEqual(manifest.skillVersions, ["literature-retrieval-skill-v1@1"]);
   assert.equal(manifest.context.skills[0].instructionHash, "sha256:skill");
   assert.equal(manifest.context.skills[0].instructions, "Do not guess structures.");

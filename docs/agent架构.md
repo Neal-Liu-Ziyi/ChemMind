@@ -1330,7 +1330,9 @@ on repeated exploration or tool-error loop:
   block identical retry unless inputs or strategy changed
 ```
 
-**当前实现切片：** `apps/agent/src/context-management.mjs` 提供 Harness-owned `context-management-v1` Controller。它按 item 的大小、required/guardrail/permission/source-ref 属性、persistable/independent 标记和 soft/hard token budget 确定性产生 `keep`、`externalize`、`branch`、`compress` 或 `split` 决策，并限制 branch 数量。Context Compiler 将 Controller 结果嵌入 Context Manifest；压缩 token 计数必须是非负且不超过压缩前估计。带管理结果的 Manifest 在同一事务中追加 `agent_context_management_events`（Migration 049），只保存 item ID、动作/原因、预算、Preservation Contract hash、Controller hash 和 Compression Profile version，不保存原始 Observation。model-assisted Literature Worker 已在 ModelAdapter 前绑定查询任务、Source Span 和输出契约的 Preservation Contract，并写入该管理事件；Run Detail/React Audit 显示事件。`filter`、typed Return Artifact、branch/fold 生命周期和 checkpoint/resume 仍待后续切片。
+**当前实现切片：** `apps/agent/src/context-management.mjs` 提供 Harness-owned `context-management-v1` Controller。它按 item 的大小、required/guardrail/permission/source-ref 属性、persistable/independent 标记和 soft/hard token budget 确定性产生 `keep`、`externalize`、`branch`、`compress` 或 `split` 决策，并限制 branch 数量。Context Compiler 将 Controller 结果嵌入 Context Manifest；压缩 token 计数必须是非负且不超过压缩前估计。带管理结果的 Manifest 在同一事务中追加 `agent_context_management_events`（Migration 049），只保存 item ID、动作/原因、预算、Preservation Contract hash、Controller hash 和 Compression Profile version，不保存原始 Observation。model-assisted Literature Worker 已在 ModelAdapter 前绑定查询任务、Source Span 和输出契约的 Preservation Contract，并写入该管理事件；Run Detail/React Audit 显示事件。
+
+Migration 066 和 `context-branch-protocol-v1` 已连接 single-level branch/return/fold。Branch 只能来自父 Manifest 的实际 Controller `branch` decision，只能引用父 Manifest 已授权的 Source Span、Artifact 和 Memory IDs，固定 depth=1、独立 token/tool/time budget、read-only side effect 和 no permission expansion。Return 是 typed bounded summary、IDs、findings、unknowns、conflicts 和 usage；越权 ID、secret-like content 或超预算失败关闭。`context-fold-v1` 只接受 verified completed/limited Return，生成 `rawObservationIncluded=false` 的 immutable snapshot/hash。后续 Context Compiler 通过 `folded_context_ids` 加载 snapshot，不能用 additional Context 覆盖，也不复制原始 Observation；所有 Worker/model Context path 已接入 Run folds。Branch/Return/Fold/Event 和 React audit 可重启重放。Deterministic masking/filter、通用 Context checkpoint/resume 和 process-quality held-out evaluation 仍待实现。
 
 soft/hard threshold 和 Observation threshold 必须按 Agent role、tool type、task difficulty 和评估结果配置。论文中的固定比例可以作为实验起点，不能直接成为所有 Chemistry Agent 的生产常量。
 
@@ -3147,6 +3149,7 @@ H4: + Multi-Agent + Adaptive Context + Playbook + Folding
 - branch scope、budget、failure-loop 和 Return completeness validation。
 - Durable Session retention 和 active-context folding。
 - context management event log 和 process-quality evaluation。
+- 当前已交付：Controller、soft/hard/branch budgets、single-level scoped Branch Task、typed Return、verified Fold snapshot、后续 Manifest load 和 append-only/restart audit；mask/filter、通用 checkpoint/resume 和 process-quality evaluation 待完成。
 
 ### V2.13：Adaptive Context Optimization、Compression 和 Recovery
 

@@ -468,6 +468,7 @@ export interface AgentContextManifest {
   loadedCapabilityIds: string[];
   toolSchemaVersions: string[];
   compressionProfileVersions: string[];
+  foldedContextIds: string[];
   trustLabels: Array<Record<string, string>>;
   contextTokensBeforeCompression: number;
   contextTokensAfterCompression: number;
@@ -492,6 +493,41 @@ export interface AgentContextManagementEvent {
   controllerHash: string;
   compressionProfileVersions: string[];
   reason: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface AgentContextBranch {
+  id: string;
+  sequence: number;
+  runId: string;
+  parentStepId: string;
+  parentContextManifestId: string;
+  branchItemId: string;
+  agentId: string;
+  roleId: string;
+  objective: string;
+  task: Record<string, unknown>;
+  taskHash: string;
+  status: "planned" | "running" | "returned" | "failed" | "cancelled" | "folded";
+  returnRecord: null | { id: string; status: string; returnArtifact: Record<string, unknown>; returnHash: string; verified: boolean; createdAt: string };
+  fold: AgentContextFold | null;
+  events: Array<Record<string, unknown>>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AgentContextFold {
+  id: string;
+  sequence: number;
+  branchId: string;
+  branchReturnId: string;
+  runId: string;
+  parentContextManifestId: string;
+  foldVersion: string;
+  snapshot: Record<string, unknown>;
+  foldHash: string;
+  preservationContractHash: string | null;
   createdBy: string;
   createdAt: string;
 }
@@ -1008,6 +1044,8 @@ export interface AgentRunDetail {
   toolInvocations: AgentToolInvocation[];
   contextManifests: AgentContextManifest[];
   contextManagementEvents: AgentContextManagementEvent[];
+  contextBranches: AgentContextBranch[];
+  contextFolds: AgentContextFold[];
   verificationReports: AgentVerificationReport[];
   modelCalls: AgentModelCall[];
   providerRoutingDecisions: ModelProviderRoutingDecision[];

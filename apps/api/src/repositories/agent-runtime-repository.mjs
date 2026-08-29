@@ -45,6 +45,7 @@ import { listRunScientificCandidateApprovals } from "./scientific-candidate-appr
 import { listRunRequirementReviewEvents } from "./requirement-review-repository.mjs";
 import { listRunAgentProposalExperimentLinks } from "./research-state-repository.mjs";
 import { listRunScientificHandoffs } from "./scientific-run-handoff-repository.mjs";
+import { listRunContextBranches, listRunContextFolds } from "./context-branch-repository.mjs";
 import {
   appendRunWorkflowStageEvidenceWithClient,
   assertRunWorkflowStageStatusWithClient,
@@ -222,6 +223,7 @@ function mapContextManifest(row) {
     memoryManifestId: row.memory_manifest_id,
     playbookItemIds: row.playbook_item_ids,
     contextDeltaIds: row.context_delta_ids,
+    foldedContextIds: row.folded_context_ids || [],
     artifactIds: row.artifact_ids,
     sourceSpanIds: row.source_span_ids,
     sessionEventIds: row.session_event_ids,
@@ -961,7 +963,7 @@ export async function listAgentRuns(projectId) {
 }
 
 export async function getAgentRun(runId) {
-  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents, graphEvaluationCases, graphEvaluationRuns, retrievalFusionAudits, fusionVerifications, candidates, entropyAudits, humanInterventions, completions, episodePackages, contextDeltas, teamPlans, providerRoutingDecisions, workflowStageRuntime, scientificCandidateApprovalRuntime, requirementReviewEvents, proposalExperimentLinks, scientificRunHandoffs] = await Promise.all([
+  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents, graphEvaluationCases, graphEvaluationRuns, retrievalFusionAudits, fusionVerifications, candidates, entropyAudits, humanInterventions, completions, episodePackages, contextDeltas, teamPlans, providerRoutingDecisions, workflowStageRuntime, scientificCandidateApprovalRuntime, requirementReviewEvents, proposalExperimentLinks, scientificRunHandoffs, contextBranches, contextFolds] = await Promise.all([
     query(
       `SELECT run.*, project.name AS project_name, program.name AS program_name,
         version.title AS research_brief_title, version.research_mode,
@@ -1063,7 +1065,9 @@ export async function getAgentRun(runId) {
     listRunScientificCandidateApprovals(runId),
     listRunRequirementReviewEvents(runId),
     listRunAgentProposalExperimentLinks(runId),
-    listRunScientificHandoffs(runId)
+    listRunScientificHandoffs(runId),
+    listRunContextBranches(runId),
+    listRunContextFolds(runId)
   ]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   return {
@@ -1143,6 +1147,8 @@ export async function getAgentRun(runId) {
     requirementReviewEvents,
     proposalExperimentLinks,
     scientificRunHandoffs,
+    contextBranches,
+    contextFolds,
     workerInvocations: workerInvocationResult.rows.map(mapWorkerInvocation)
   };
 }

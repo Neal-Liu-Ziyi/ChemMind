@@ -57,6 +57,7 @@ export {
   OBSERVATION_COMPRESSION_VERSION,
   validateCompressedContext
 } from "./context-management.mjs";
+export { buildContextBranchTask, buildContextBranchReturn, foldContextBranchReturn, CONTEXT_BRANCH_PROTOCOL_VERSION, CONTEXT_FOLD_VERSION } from "./context-branching.mjs";
 export { FAILURE_TYPES, RECOVERY_ROUTES, routeFailure } from "./failure-router.mjs";
 export {
   authorizeCapabilitySelection,
