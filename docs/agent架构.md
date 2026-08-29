@@ -1324,7 +1324,7 @@ on repeated exploration or tool-error loop:
   block identical retry unless inputs or strategy changed
 ```
 
-**当前实现切片：** `apps/agent/src/context-management.mjs` 提供 Harness-owned `context-management-v1` Controller。它按 item 的大小、required/guardrail/permission/source-ref 属性、persistable/independent 标记和 soft/hard token budget 确定性产生 `keep`、`externalize`、`branch`、`compress` 或 `split` 决策，并限制 branch 数量。Context Compiler 将 Controller 结果嵌入 Context Manifest；压缩 token 计数必须是非负且不超过压缩前估计。带管理结果的 Manifest 在同一事务中追加 `agent_context_management_events`（Migration 049），只保存 item ID、动作/原因、预算、Preservation Contract hash、Controller hash 和 Compression Profile version，不保存原始 Observation。Run Detail/React Audit 显示该事件。`filter`、typed Return Artifact、branch/fold 生命周期和 checkpoint/resume 仍待后续切片。
+**当前实现切片：** `apps/agent/src/context-management.mjs` 提供 Harness-owned `context-management-v1` Controller。它按 item 的大小、required/guardrail/permission/source-ref 属性、persistable/independent 标记和 soft/hard token budget 确定性产生 `keep`、`externalize`、`branch`、`compress` 或 `split` 决策，并限制 branch 数量。Context Compiler 将 Controller 结果嵌入 Context Manifest；压缩 token 计数必须是非负且不超过压缩前估计。带管理结果的 Manifest 在同一事务中追加 `agent_context_management_events`（Migration 049），只保存 item ID、动作/原因、预算、Preservation Contract hash、Controller hash 和 Compression Profile version，不保存原始 Observation。model-assisted Literature Worker 已在 ModelAdapter 前绑定查询任务、Source Span 和输出契约的 Preservation Contract，并写入该管理事件；Run Detail/React Audit 显示事件。`filter`、typed Return Artifact、branch/fold 生命周期和 checkpoint/resume 仍待后续切片。
 
 soft/hard threshold 和 Observation threshold 必须按 Agent role、tool type、task difficulty 和评估结果配置。论文中的固定比例可以作为实验起点，不能直接成为所有 Chemistry Agent 的生产常量。
 

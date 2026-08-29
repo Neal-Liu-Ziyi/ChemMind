@@ -7,6 +7,7 @@ import {
   ProcessSandboxProvider,
   ResourceSecurityError,
   ToolProxy,
+  buildPreservationContract,
   compileContextManifest,
   createLiteratureRetrievalTask,
   verifyStructuredExtractionCitations,
@@ -859,6 +860,16 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
         sourceSpans,
         sourceTextCharacters
       });
+      const contextPreservationContract = buildPreservationContract({
+        requiredIds: sourceSpanIds,
+        requiredSourceRefs: sourceSpanIds,
+        requiredFields: ["retrieval", "modelInstructions"],
+        guardrailFields: ["modelInstructions"],
+        outputSchema: "literature-finding-v1",
+        reason: "Preserve the exact Source Span bindings, retrieval task and output guardrails during Context management."
+      });
+      const contextSoftTokenLimit = Math.max(512, Math.min(maxTotalTokens - maxOutputTokens, 4_000));
+      const contextHardTokenLimit = Math.max(contextSoftTokenLimit, Math.min(maxTotalTokens - maxOutputTokens, 8_000));
       modelContextManifest = await persistContextManifest(compileContextManifest({
         run: { ...current.run, status: started.status, stateVersion: started.stateVersion },
         brief: {
@@ -885,6 +896,17 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
         capabilityLoadIds,
         skillAuthorizationIds: skillAuthorization.authorizations.filter((entry) => entry.status === "authorized").map((entry) => entry.id),
         skillLoadIds,
+        contextManagement: {
+          items: [
+            { id: `TASK-${stepId}`, kind: "task", required: true },
+            ...sourceSpanIds.map((sourceSpanId) => ({ id: sourceSpanId, kind: "source-ref", required: true, sourceRefs: [sourceSpanId], persistable: true })),
+            { id: "MODEL-INSTRUCTIONS", kind: "guardrail", required: true }
+          ],
+          softTokenLimit: contextSoftTokenLimit,
+          hardTokenLimit: contextHardTokenLimit,
+          preservationContract: contextPreservationContract,
+          compressionProfileVersions: ["literature-observation-v1"]
+        },
         additionalContext
       }));
       modelResult = await generateWithAgentModel({

@@ -126,6 +126,14 @@ test("Context Manifest records Harness-owned management decisions and Preservati
   assert.ok(manifest.context.contextManagement.externalizedIds.includes("large-output"));
   assert.deepEqual(manifest.compressionProfileVersions, ["observation-compression-v1"]);
   assert.equal(manifest.context.contextManagement.preservationContractHash, preservationContract.contractHash);
+  assert.throws(() => compileContextManifest({
+    run: { id: "RUN-002", status: "waiting-for-tool", stateVersion: 4, budget: { maxTokens: 4000 }, proposedState: {}, verifiedState: {} },
+    brief,
+    step: { id: "STEP-002", objective: "Review evidence", allowedTools: [], allowedSources: [], outputSchema: "finding-v1", sideEffectLevel: "draft-only" },
+    roleId: "retrieval-worker",
+    agentId: "retrieval-worker-001",
+    contextManagement: { items: [], softTokenLimit: 128, hardTokenLimit: 256, compressedContextTokens: 999999 }
+  }), /between zero and the pre-compression estimate/);
 });
 
 test("Verifier returns correct only when bindings and safety invariants hold", () => {
