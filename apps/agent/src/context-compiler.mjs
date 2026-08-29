@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { manageContext } from "./context-management.mjs";
+import { manageContext, maskContextObservation } from "./context-management.mjs";
 import { scanForSensitiveData } from "./tool-proxy.mjs";
 
 const stableValue = (value) => {
@@ -125,7 +125,7 @@ export function compileContextManifest({
     const dlp = scanForSensitiveData(item.snapshot);
     if (!dlp.safe) throw new Error("Folded Context contains secret-like data");
   }
-  const protectedContextKeys = new Set(["stablePolicy", "agentRole", "capabilities", "skills", "mission", "runState", "memory", "evidence", "artifacts", "recentInteractions", "output", "playbook", "foldedContext"]);
+  const protectedContextKeys = new Set(["stablePolicy", "agentRole", "capabilities", "skills", "mission", "runState", "memory", "evidence", "artifacts", "recentInteractions", "output", "playbook", "foldedContext", "observationMasking"]);
   const conflictingKey = Object.keys(additionalContext).find((key) => protectedContextKeys.has(key));
   if (conflictingKey) throw new Error(`Additional Context cannot replace protected layer: ${conflictingKey}`);
   const context = {
@@ -174,6 +174,13 @@ export function compileContextManifest({
     },
     ...additionalContext
   };
+  const maskedObservations = (contextManagement?.observations || []).map((observation) => maskContextObservation({
+    observation,
+    preservationContract: contextManagement.preservationContract || null,
+    maxInlineCharacters: Number(contextManagement.maxInlineObservationCharacters || 500),
+    maxArrayItems: Number(contextManagement.maxObservationArrayItems || 20)
+  }));
+  if (maskedObservations.length) context.observationMasking = { items: maskedObservations };
   const managedContext = contextManagement
     ? manageContext({
       items: contextManagement.items || [],

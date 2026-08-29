@@ -4,6 +4,7 @@ import { scanForSensitiveData } from "./tool-proxy.mjs";
 export const CONTEXT_MANAGEMENT_VERSION = "context-management-v1";
 export const HISTORY_COMPRESSION_VERSION = "history-compression-v1";
 export const OBSERVATION_COMPRESSION_VERSION = "observation-compression-v1";
+export const OBSERVATION_MASKING_VERSION = "observation-masking-v1";
 
 function stableValue(value) {
   if (Array.isArray(value)) return value.map(stableValue);
@@ -40,12 +41,62 @@ export function classifyContextAction({ item, currentTokens, softTokenLimit, har
   if (!item || typeof item !== "object") throw new Error("Context item is invalid");
   const tokens = sizeTokens(item);
   const required = item.required === true || item.kind === "guardrail" || item.kind === "permission" || item.kind === "source-ref";
+  if (!required && (item.filter === true || item.relevance === "irrelevant")) return { action: "filter", reasonCode: "CONTEXT_ITEM_POLICY_FILTERED", estimatedTokens: tokens, required };
   if (tokens > hardTokenLimit) return { action: required ? "split" : "externalize", reasonCode: "CONTEXT_ITEM_EXCEEDS_HARD_LIMIT", estimatedTokens: tokens, required };
   if (currentTokens + tokens <= softTokenLimit) return { action: "keep", reasonCode: "CONTEXT_WITHIN_SOFT_LIMIT", estimatedTokens: tokens, required };
   if (required) return { action: "keep", reasonCode: "CONTEXT_REQUIRED_OVER_SOFT_LIMIT", estimatedTokens: tokens, required };
   if (independent && tokens > Math.floor(softTokenLimit * 0.25)) return { action: "branch", reasonCode: "CONTEXT_INDEPENDENT_WORK_BRANCH", estimatedTokens: tokens, required };
   if (item.persistable === true) return { action: "externalize", reasonCode: "CONTEXT_PERSISTABLE_PAYLOAD", estimatedTokens: tokens, required };
   return { action: "compress", reasonCode: "CONTEXT_SOFT_LIMIT_EXCEEDED", estimatedTokens: tokens, required };
+}
+
+export function maskContextObservation({ observation, preservationContract = null, maxInlineCharacters = 500, maxArrayItems = 20 }) {
+  if (!observation || typeof observation !== "object" || Array.isArray(observation)) throw new Error("Observation masking input is invalid");
+  if (!Number.isInteger(maxInlineCharacters) || maxInlineCharacters < 32 || !Number.isInteger(maxArrayItems) || maxArrayItems < 1) throw new Error("Observation masking limits are invalid");
+  const sensitive = scanForSensitiveData(observation);
+  const sensitivePaths = new Set(sensitive.findings.map((finding) => finding.path));
+  const maskedPaths = [];
+  const externalized = [];
+  const requiredFields = new Set(preservationContract?.requiredFields || []);
+  const walk = (value, path, key = null) => {
+    if (sensitivePaths.has(path)) {
+      maskedPaths.push(hash(path));
+      return { omit: true };
+    }
+    if (typeof value === "string" && value.length > maxInlineCharacters && !PROTECTED_KEYS.has(key) && !requiredFields.has(key)) {
+      externalized.push({ pathHash: hash(path), valueHash: hash(value), characters: value.length });
+      return { value: { externalized: true, valueHash: hash(value), characters: value.length } };
+    }
+    if (Array.isArray(value)) {
+      const items = value.slice(0, maxArrayItems).map((item, index) => walk(item, `${path}.${index}`)).filter((item) => !item.omit).map((item) => item.value);
+      if (value.length > maxArrayItems) externalized.push({ pathHash: hash(path), valueHash: hash(value.slice(maxArrayItems)), itemCount: value.length - maxArrayItems });
+      return { value: items };
+    }
+    if (value && typeof value === "object") {
+      const output = {};
+      const redactedFieldHashes = [];
+      for (const [childKey, child] of Object.entries(value)) {
+        const childResult = walk(child, `${path}.${childKey}`, childKey);
+        if (childResult.omit) redactedFieldHashes.push(hash(childKey));
+        else output[childKey] = childResult.value;
+      }
+      if (redactedFieldHashes.length) output._redactedFieldHashes = redactedFieldHashes.sort();
+      return { value: output };
+    }
+    return { value };
+  };
+  const maskedObservation = walk(observation, "input").value;
+  const outputSafety = scanForSensitiveData(maskedObservation);
+  if (!outputSafety.safe) throw new Error("Observation masking output remains sensitive");
+  const result = {
+    maskingVersion: OBSERVATION_MASKING_VERSION,
+    observation: maskedObservation,
+    maskedPathHashes: maskedPaths.sort(),
+    externalized,
+    originalHash: hash(observation),
+    preservationContractHash: preservationContract?.contractHash || null
+  };
+  return { ...result, maskedHash: hash(result) };
 }
 
 export function compressHistory({ events = [], preservationContract, maxTokens, previousSummary = null }) {
@@ -152,6 +203,7 @@ export function manageContext({ items, softTokenLimit, hardTokenLimit, preservat
     decisions,
     keptIds: decisions.filter((decision) => decision.action === "keep").map((decision) => decision.id),
     externalizedIds: decisions.filter((decision) => decision.action === "externalize").map((decision) => decision.id),
+    filteredIds: decisions.filter((decision) => decision.action === "filter").map((decision) => decision.id),
     branchedIds: decisions.filter((decision) => decision.action === "branch").map((decision) => decision.id),
     compressedIds: decisions.filter((decision) => decision.action === "compress").map((decision) => decision.id),
     splitIds: decisions.filter((decision) => decision.action === "split").map((decision) => decision.id),

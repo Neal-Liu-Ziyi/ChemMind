@@ -5,6 +5,7 @@ import {
   compressHistory,
   compressObservation,
   manageContext,
+  maskContextObservation,
   validateCompressedContext
 } from "../src/index.mjs";
 
@@ -52,4 +53,33 @@ test("History and Observation compression preserve IDs, refs, units and guardrai
 test("Compression fails closed on missing preservation fields", () => {
   const compressed = { preservationContractHash: contract.contractHash, observation: { temperature: 80, unit: "C" } };
   assert.throws(() => validateCompressedContext({ compressed, preservationContract: contract }), (error) => error.code === "CONTEXT_COMPRESSION_INVARIANT_FAILED");
+});
+
+test("Observation masking removes credentials and externalizes raw payload while preserving scientific bindings", () => {
+  const masked = maskContextObservation({
+    observation: { id: "OBS-1", sourceRefs: ["LIT:p1"], temperature: 80, unit: "C", apiKey: "secret-value", rawBody: "x".repeat(1000), errorCode: "E_TIMEOUT" },
+    preservationContract: contract,
+    maxInlineCharacters: 100
+  });
+  assert.equal(masked.observation.id, "OBS-1");
+  assert.deepEqual(masked.observation.sourceRefs, ["LIT:p1"]);
+  assert.equal(masked.observation.temperature, 80);
+  assert.equal(masked.observation.apiKey, undefined);
+  assert.equal(masked.observation.rawBody.externalized, true);
+  assert.ok(masked.maskedPathHashes.length > 0);
+  assert.match(masked.maskedHash, /^sha256:/);
+});
+
+test("Context Controller records explicit filter actions without filtering required state", () => {
+  const managed = manageContext({
+    items: [
+      { id: "NOISE-1", kind: "tool-output", relevance: "irrelevant", value: "noise" },
+      { id: "LIT:p1", kind: "source-ref", required: true, filter: true }
+    ],
+    softTokenLimit: 128,
+    hardTokenLimit: 512,
+    preservationContract: contract
+  });
+  assert.deepEqual(managed.filteredIds, ["NOISE-1"]);
+  assert.ok(managed.keptIds.includes("LIT:p1"));
 });

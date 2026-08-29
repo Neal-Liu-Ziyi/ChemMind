@@ -2374,15 +2374,21 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     contextManagement: {
       items: [
         { id: manifestMemories[0].id, kind: "memory", required: true },
-        { id: "INDEPENDENT-EVIDENCE-CLUSTER", kind: "evidence-cluster", independent: true, value: "branchable evidence ".repeat(50) }
+        { id: "INDEPENDENT-EVIDENCE-CLUSTER", kind: "evidence-cluster", independent: true, value: "branchable evidence ".repeat(50) },
+        { id: "IRRELEVANT-RAW-LOG", kind: "tool-output", relevance: "irrelevant", value: "noise" }
       ],
       softTokenLimit: 128,
       hardTokenLimit: 1000,
       preservationContract: buildPreservationContract({ requiredIds: [manifestMemories[0].id], requiredSourceRefs: ["LIT-INTEGRATION:p1"], outputSchema: "context-branch-test-v1", reason: "Preserve the parent evidence and Memory scope through branch/fold." }),
+      observations: [{ id: "OBS-INTEGRATION", sourceRefs: ["LIT-INTEGRATION:p1"], unit: "C", apiKey: "must-not-persist", rawBody: "x".repeat(1000) }],
+      maxInlineObservationCharacters: 100,
       compressionProfileVersions: ["observation-compression-v1"]
     }
   }));
   assert.ok(branchableContext.context.contextManagement.branchedIds.includes("INDEPENDENT-EVIDENCE-CLUSTER"));
+  assert.ok(branchableContext.context.contextManagement.filteredIds.includes("IRRELEVANT-RAW-LOG"));
+  assert.equal(branchableContext.context.observationMasking.items[0].observation.apiKey, undefined);
+  assert.equal(branchableContext.context.observationMasking.items[0].observation.rawBody.externalized, true);
   const contextBranchRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/context-branches`, {
     parentContextManifestId: branchableContext.id,
     branchItemId: "INDEPENDENT-EVIDENCE-CLUSTER",

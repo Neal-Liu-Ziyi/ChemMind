@@ -89,7 +89,7 @@ function mapContextManagementEvent(row) {
 
 function actionSummary(contextManagement) {
   return Object.fromEntries(
-    ["keep", "externalize", "branch", "compress", "split"].map((action) => [
+    ["keep", "filter", "externalize", "branch", "compress", "split"].map((action) => [
       action,
       (contextManagement.decisions || []).filter((decision) => decision.action === action).length
     ])

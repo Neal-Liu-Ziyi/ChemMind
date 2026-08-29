@@ -54,6 +54,8 @@ export {
   CONTEXT_MANAGEMENT_VERSION,
   HISTORY_COMPRESSION_VERSION,
   manageContext,
+  maskContextObservation,
+  OBSERVATION_MASKING_VERSION,
   OBSERVATION_COMPRESSION_VERSION,
   validateCompressedContext
 } from "./context-management.mjs";

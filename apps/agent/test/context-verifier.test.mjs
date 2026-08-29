@@ -138,6 +138,8 @@ test("Context Manifest records Harness-owned management decisions and Preservati
       softTokenLimit: 128,
       hardTokenLimit: 1000,
       preservationContract,
+      observations: [{ id: "EVD-001", sourceRefs: ["LIT-001:p3"], unit: "C", apiKey: "secret-value", rawBody: "x".repeat(1000) }],
+      maxInlineObservationCharacters: 100,
       compressionProfileVersions: ["observation-compression-v1"]
     }
   });
@@ -145,6 +147,8 @@ test("Context Manifest records Harness-owned management decisions and Preservati
   assert.ok(manifest.context.contextManagement.externalizedIds.includes("large-output"));
   assert.deepEqual(manifest.compressionProfileVersions, ["observation-compression-v1"]);
   assert.equal(manifest.context.contextManagement.preservationContractHash, preservationContract.contractHash);
+  assert.equal(manifest.context.observationMasking.items[0].observation.apiKey, undefined);
+  assert.equal(manifest.context.observationMasking.items[0].observation.rawBody.externalized, true);
   assert.throws(() => compileContextManifest({
     run: { id: "RUN-002", status: "waiting-for-tool", stateVersion: 4, budget: { maxTokens: 4000 }, proposedState: {}, verifiedState: {} },
     brief,

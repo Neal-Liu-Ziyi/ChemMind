@@ -1334,6 +1334,8 @@ on repeated exploration or tool-error loop:
 
 Migration 066 和 `context-branch-protocol-v1` 已连接 single-level branch/return/fold。Branch 只能来自父 Manifest 的实际 Controller `branch` decision，只能引用父 Manifest 已授权的 Source Span、Artifact 和 Memory IDs，固定 depth=1、独立 token/tool/time budget、read-only side effect 和 no permission expansion。Return 是 typed bounded summary、IDs、findings、unknowns、conflicts 和 usage；越权 ID、secret-like content 或超预算失败关闭。`context-fold-v1` 只接受 verified completed/limited Return，生成 `rawObservationIncluded=false` 的 immutable snapshot/hash。后续 Context Compiler 通过 `folded_context_ids` 加载 snapshot，不能用 additional Context 覆盖，也不复制原始 Observation；所有 Worker/model Context path 已接入 Run folds。Branch/Return/Fold/Event 和 React audit 可重启重放。Deterministic masking/filter、通用 Context checkpoint/resume 和 process-quality held-out evaluation 仍待实现。
 
+`observation-masking-v1` 和真实 `filter` action 已加入 Controller/Compiler。明确 irrelevant/non-required item 进入 `filteredIds`，required guardrail/source/permission 即使带 filter 标记也保留。Observation masking 删除 credential/secret paths，只保存 path hash；长 raw body/log 只保存 value hash、长度和 externalized marker；ID、Source refs、status/error、unit、negative evidence、permission 和 Preservation-required fields 保留。Masked output 再次 DLP 扫描后才进入 Context Manifest，`observationMasking` 是 protected layer，additional Context 不能覆盖。Migration 049 action summary 记录 filter 数量但不保存原值。通用 Context checkpoint/resume 和 process-quality held-out evaluation 仍待实现。
+
 soft/hard threshold 和 Observation threshold 必须按 Agent role、tool type、task difficulty 和评估结果配置。论文中的固定比例可以作为实验起点，不能直接成为所有 Chemistry Agent 的生产常量。
 
 每次决策写入 `agent_context_management_events`（当前实现按一次 Manifest 聚合记录）：
@@ -3149,7 +3151,7 @@ H4: + Multi-Agent + Adaptive Context + Playbook + Folding
 - branch scope、budget、failure-loop 和 Return completeness validation。
 - Durable Session retention 和 active-context folding。
 - context management event log 和 process-quality evaluation。
-- 当前已交付：Controller、soft/hard/branch budgets、single-level scoped Branch Task、typed Return、verified Fold snapshot、后续 Manifest load 和 append-only/restart audit；mask/filter、通用 checkpoint/resume 和 process-quality evaluation 待完成。
+- 当前已交付：Controller、soft/hard/branch budgets、deterministic mask/filter、single-level scoped Branch Task、typed Return、verified Fold snapshot、后续 Manifest load 和 append-only/restart audit；通用 checkpoint/resume 和 process-quality evaluation 待完成。
 
 ### V2.13：Adaptive Context Optimization、Compression 和 Recovery
 
