@@ -109,6 +109,8 @@ export async function auditAgentRunReactionInput(runId, payload, {
       roleId: "chemistry-extractor",
       agentId,
       foldedContextItems: current.contextFolds || [],
+      contextCheckpointId: current.contextResumeEvents?.at(-1)?.checkpointId || null,
+      contextResume: current.contextResumeEvents?.at(-1) || null,
       additionalContext: {
         workerInput: { operation: workerTask.operation, components: input.components, reason: input.reason },
         workerResult: {

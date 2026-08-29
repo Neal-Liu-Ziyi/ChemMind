@@ -2445,6 +2445,38 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   }));
   assert.deepEqual(foldedContextManifest.foldedContextIds, [contextFoldRoute.body.fold.id]);
   assert.equal(foldedContextManifest.context.foldedContext.items[0].rawObservationIncluded, false);
+  const contextCheckpointRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/context-checkpoints`, {
+    contextManifestId: foldedContextManifest.id,
+    nextGoal: "Continue with a fresh retrieval Step using only the verified Fold snapshot.",
+    idempotencyKey: "integration-context-checkpoint-001",
+    researcherConfirmed: true
+  });
+  assert.equal(contextCheckpointRoute.statusCode, 201, JSON.stringify(contextCheckpointRoute.body));
+  assert.equal(contextCheckpointRoute.body.checkpoint.snapshot.rawContextIncluded, false);
+  const contextResumeRoute = await callApiRoute(handleApiRequest, "POST", `/api/context-checkpoints/${contextCheckpointRoute.body.checkpoint.id}/resume`, {
+    reason: "Resume folded Context under fresh execution authority.",
+    idempotencyKey: "integration-context-resume-001",
+    researcherConfirmed: true
+  });
+  assert.equal(contextResumeRoute.statusCode, 200, JSON.stringify(contextResumeRoute.body));
+  assert.equal(contextResumeRoute.body.resume.receipt.oldTokensReusable, false);
+  assert.equal(contextResumeRoute.body.resume.receipt.oldSandboxReusable, false);
+  const resumedContextManifest = await agentContextRepository.persistContextManifest(compileContextManifest({
+    run: { ...agentApprovalRoute.body.run, status: "waiting-for-tool", stateVersion: recoveryStarted.stateVersion },
+    brief: { id: researchBriefApprovedRoute.body.brief.id, version: researchBriefApprovedRoute.body.brief.version, researchMode: researchBriefApprovedRoute.body.brief.researchMode, objective: researchBriefApprovedRoute.body.brief.objective, scope: researchBriefApprovedRoute.body.brief.scope, successCriteria: researchBriefApprovedRoute.body.brief.successCriteria, safetyBoundaries: researchBriefApprovedRoute.body.brief.safetyBoundaries, informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff },
+    step: { id: recoveryStepId, objective: "Resume the verified folded Context.", allowedTools: [], allowedSkills: [], allowedWorkerCapabilities: [], allowedSources: [], outputSchema: "context-resume-v1", sideEffectLevel: "read-only" },
+    roleId: "retrieval-worker",
+    agentId: "retrieval-worker-resume-consumer",
+    foldedContextItems: [contextFoldRoute.body.fold],
+    contextCheckpointId: contextCheckpointRoute.body.checkpoint.id,
+    contextResume: contextResumeRoute.body.resume
+  }));
+  assert.equal(resumedContextManifest.contextCheckpointId, contextCheckpointRoute.body.checkpoint.id);
+  assert.equal(resumedContextManifest.context.contextResume.resumeHash, contextResumeRoute.body.resume.resumeHash);
+  await assert.rejects(
+    database.query("UPDATE agent_context_checkpoint_resume_events SET reason = 'changed' WHERE id = $1", [contextResumeRoute.body.resume.id]),
+    /append-only/
+  );
   const archivedEmbeddedMemoryRoute = await callApiRoute(
     handleApiRequest,
     "POST",
@@ -4852,6 +4884,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       contextBranchStatuses: agentRunAfterFusionAudit.contextBranches.map((branch) => branch.status),
       contextFoldHashes: agentRunAfterFusionAudit.contextFolds.map((fold) => fold.foldHash),
       foldedManifestCount: agentRunAfterFusionAudit.contextManifests.filter((manifest) => manifest.foldedContextIds.length > 0).length,
+      contextCheckpointCount: agentRunAfterFusionAudit.contextCheckpoints.length,
+      contextResumeCount: agentRunAfterFusionAudit.contextResumeEvents.length,
+      resumedManifestCount: agentRunAfterFusionAudit.contextManifests.filter((manifest) => manifest.contextCheckpointId).length,
       agenticPlanCount: agentRunAfterFusionAudit.agenticRetrieval.plans.length,
       agenticPlanIntents: agentRunAfterFusionAudit.agenticRetrieval.plans.map((plan) => plan.intent),
       agenticPlanEventCount: agentRunAfterFusionAudit.agenticRetrieval.events.length,
@@ -4984,7 +5019,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.deepEqual(persisted.contextBranchStatuses, ["folded"]);
   assert.equal(persisted.contextFoldHashes.length, 1);
   assert.match(persisted.contextFoldHashes[0], /^sha256:/);
-  assert.equal(persisted.foldedManifestCount, 1);
+  assert.equal(persisted.foldedManifestCount, 2);
+  assert.equal(persisted.contextCheckpointCount, 1);
+  assert.equal(persisted.contextResumeCount, 1);
+  assert.equal(persisted.resumedManifestCount, 1);
   assert.equal(persisted.agenticPlanCount, 4);
   assert.deepEqual(persisted.agenticPlanIntents, ["exact-conditions", "broad-literature", "broad-literature", "structure-similarity"]);
   assert.ok(persisted.agenticPlanEventCount >= 1);

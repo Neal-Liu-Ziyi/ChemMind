@@ -137,6 +137,7 @@ import { createRunTeamPlan, createTeamHandoff, createTeamReturn } from "../servi
 import { createNextRunFromAnalysis, createRunExperimentProposal, createRunResultAnalysis, decideRunScientificCandidateApproval, getRunScientificLoopInputs, submitRunProposalExperimentResult } from "../services/scientific-loop-service.mjs";
 import { executeAgentTeamPlan } from "../services/agent-team-execution-service.mjs";
 import { createRunContextBranch, foldRunContextBranch, returnRunContextBranch } from "../services/context-branch-service.mjs";
+import { createRunContextCheckpoint, resumeRunContextCheckpoint } from "../services/context-checkpoint-service.mjs";
 import {
   MAX_PDF_SIZE,
   archiveProjectLiteratureDocument,
@@ -314,6 +315,20 @@ export async function handleApiRequest(req, res, url) {
     }
     const agentRunEntropyAuditMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/entropy-audits$/);
     const agentRunContextBranchMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/context-branches$/);
+    const agentRunContextCheckpointMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/context-checkpoints$/);
+    if (req.method === "POST" && agentRunContextCheckpointMatch) {
+      return json(res, 201, await createRunContextCheckpoint(
+        decodeURIComponent(agentRunContextCheckpointMatch[1]),
+        await readBody(req)
+      ));
+    }
+    const contextCheckpointResumeMatch = pathname.match(/^\/api\/context-checkpoints\/([^/]+)\/resume$/);
+    if (req.method === "POST" && contextCheckpointResumeMatch) {
+      return json(res, 200, await resumeRunContextCheckpoint(
+        decodeURIComponent(contextCheckpointResumeMatch[1]),
+        await readBody(req)
+      ));
+    }
     if (req.method === "POST" && agentRunContextBranchMatch) {
       return json(res, 201, await createRunContextBranch(
         decodeURIComponent(agentRunContextBranchMatch[1]),

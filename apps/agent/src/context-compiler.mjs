@@ -108,6 +108,8 @@ export function compileContextManifest({
   skillAuthorizationIds = [],
   skillLoadIds = [],
   checkpointId = null,
+  contextCheckpointId = null,
+  contextResume = null,
   recentInteractionIds = [],
   additionalContext = {},
   contextManagement = null,
@@ -125,7 +127,8 @@ export function compileContextManifest({
     const dlp = scanForSensitiveData(item.snapshot);
     if (!dlp.safe) throw new Error("Folded Context contains secret-like data");
   }
-  const protectedContextKeys = new Set(["stablePolicy", "agentRole", "capabilities", "skills", "mission", "runState", "memory", "evidence", "artifacts", "recentInteractions", "output", "playbook", "foldedContext", "observationMasking"]);
+  if (contextResume && (contextResume.receipt?.runId !== run.id || contextResume.receipt?.oldTokensReusable !== false || contextResume.receipt?.oldSandboxReusable !== false)) throw new Error("Context Resume receipt is invalid for this Run");
+  const protectedContextKeys = new Set(["stablePolicy", "agentRole", "capabilities", "skills", "mission", "runState", "memory", "evidence", "artifacts", "recentInteractions", "output", "playbook", "foldedContext", "observationMasking", "contextResume"]);
   const conflictingKey = Object.keys(additionalContext).find((key) => protectedContextKeys.has(key));
   if (conflictingKey) throw new Error(`Additional Context cannot replace protected layer: ${conflictingKey}`);
   const context = {
@@ -161,6 +164,7 @@ export function compileContextManifest({
     memory: { ids: memoryIds, scopes: memoryItems.map((item) => item.scope || item.scopeType).filter(Boolean) },
     playbook: compilePlaybookContext({ items: playbookItems, researchMode: brief.researchMode || brief.research_mode || null, roleId, maxTokens: playbookContextBudget }),
     foldedContext: { items: foldedContextItems.map((item) => ({ id: item.id, foldHash: item.foldHash, ...item.snapshot })) },
+    contextResume: contextResume ? { id: contextResume.id, resumeHash: contextResume.resumeHash, ...contextResume.receipt } : null,
     evidence: { sourceSpanIds: [...sourceSpanIds] },
     artifacts: { ids: [...artifactIds] },
     recentInteractions: { ids: [...recentInteractionIds], sessionEventIds: [...sessionEventIds] },
@@ -238,6 +242,7 @@ export function compileContextManifest({
     contextTokensAfterCompression: compressedContextTokens,
     promptCacheKey: `${roleId}-context-v1`,
     checkpointId,
+    contextCheckpointId,
     context,
     contextHash: hash(context)
   };

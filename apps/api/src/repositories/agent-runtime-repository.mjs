@@ -46,6 +46,7 @@ import { listRunRequirementReviewEvents } from "./requirement-review-repository.
 import { listRunAgentProposalExperimentLinks } from "./research-state-repository.mjs";
 import { listRunScientificHandoffs } from "./scientific-run-handoff-repository.mjs";
 import { listRunContextBranches, listRunContextFolds } from "./context-branch-repository.mjs";
+import { listRunContextCheckpoints, listRunContextResumeEvents } from "./context-checkpoint-repository.mjs";
 import {
   appendRunWorkflowStageEvidenceWithClient,
   assertRunWorkflowStageStatusWithClient,
@@ -241,6 +242,7 @@ function mapContextManifest(row) {
     contextTokensAfterCompression: Number(row.context_tokens_after_compression),
     promptCacheKey: row.prompt_cache_key,
     checkpointId: row.checkpoint_id,
+    contextCheckpointId: row.context_checkpoint_id,
     context: row.context,
     contextHash: row.context_hash,
     createdAt: iso(row.created_at)
@@ -963,7 +965,7 @@ export async function listAgentRuns(projectId) {
 }
 
 export async function getAgentRun(runId) {
-  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents, graphEvaluationCases, graphEvaluationRuns, retrievalFusionAudits, fusionVerifications, candidates, entropyAudits, humanInterventions, completions, episodePackages, contextDeltas, teamPlans, providerRoutingDecisions, workflowStageRuntime, scientificCandidateApprovalRuntime, requirementReviewEvents, proposalExperimentLinks, scientificRunHandoffs, contextBranches, contextFolds] = await Promise.all([
+  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents, graphEvaluationCases, graphEvaluationRuns, retrievalFusionAudits, fusionVerifications, candidates, entropyAudits, humanInterventions, completions, episodePackages, contextDeltas, teamPlans, providerRoutingDecisions, workflowStageRuntime, scientificCandidateApprovalRuntime, requirementReviewEvents, proposalExperimentLinks, scientificRunHandoffs, contextBranches, contextFolds, contextCheckpoints, contextResumeEvents] = await Promise.all([
     query(
       `SELECT run.*, project.name AS project_name, program.name AS program_name,
         version.title AS research_brief_title, version.research_mode,
@@ -1067,7 +1069,9 @@ export async function getAgentRun(runId) {
     listRunAgentProposalExperimentLinks(runId),
     listRunScientificHandoffs(runId),
     listRunContextBranches(runId),
-    listRunContextFolds(runId)
+    listRunContextFolds(runId),
+    listRunContextCheckpoints(runId),
+    listRunContextResumeEvents(runId)
   ]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   return {
@@ -1149,6 +1153,8 @@ export async function getAgentRun(runId) {
     scientificRunHandoffs,
     contextBranches,
     contextFolds,
+    contextCheckpoints,
+    contextResumeEvents,
     workerInvocations: workerInvocationResult.rows.map(mapWorkerInvocation)
   };
 }

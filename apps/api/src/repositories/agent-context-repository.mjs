@@ -37,6 +37,7 @@ function mapManifest(row) {
     contextTokensAfterCompression: row.context_tokens_after_compression,
     promptCacheKey: row.prompt_cache_key,
     checkpointId: row.checkpoint_id,
+    contextCheckpointId: row.context_checkpoint_id,
     context: row.context,
     contextHash: row.context_hash,
     createdAt: iso(row.created_at)
@@ -149,11 +150,11 @@ export async function persistContextManifest(manifest) {
       skill_versions, compression_profile_versions,
       trust_labels, context_tokens_before_compression,
       context_tokens_after_compression, prompt_cache_key, checkpoint_id,
-      context, context_hash
+      context_checkpoint_id, context, context_hash
     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12::jsonb,
       $13::jsonb, $14::jsonb, $15::jsonb, $16::jsonb, $17::jsonb, $18::jsonb,
       $19::jsonb, $20::jsonb, $21::jsonb, $22::jsonb, $23::jsonb, $24::jsonb,
-      $25::jsonb, $26::jsonb, $27::jsonb, $28, $29, $30, $31, $32::jsonb, $33)
+      $25::jsonb, $26::jsonb, $27::jsonb, $28, $29, $30, $31, $32, $33::jsonb, $34)
       RETURNING *`,
       [
       id, manifest.runId, manifest.stepId, manifest.agentId, manifest.agentRole,
@@ -168,7 +169,7 @@ export async function persistContextManifest(manifest) {
       JSON.stringify(manifest.skillVersions), JSON.stringify(manifest.compressionProfileVersions),
       JSON.stringify(manifest.trustLabels), manifest.contextTokensBeforeCompression,
       manifest.contextTokensAfterCompression, manifest.promptCacheKey, manifest.checkpointId,
-        JSON.stringify(manifest.context), manifest.contextHash
+        manifest.contextCheckpointId, JSON.stringify(manifest.context), manifest.contextHash
       ]
     );
     const persistedManifest = mapManifest(result.rows[0]);

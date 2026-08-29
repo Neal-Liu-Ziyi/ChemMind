@@ -22,6 +22,8 @@ import type {
   AgentEpisodePackage,
   AgentContextDelta,
   AgentContextBranch,
+  AgentContextCheckpoint,
+  AgentContextResumeEvent,
   AgentTeamPlan,
   AgenticRetrievalPlan,
   EmbeddingProfileRegistrationResponse,
@@ -225,6 +227,14 @@ export const api = {
   foldContextBranch: (branchId: string) => request<{ branch: AgentContextBranch; fold: Record<string, unknown> }>(
     `/api/context-branches/${encodeURIComponent(branchId)}/fold`,
     { method: "POST", body: JSON.stringify({ researcherConfirmed: true }) }
+  ),
+  createContextCheckpoint: (runId: string, payload: { contextManifestId: string; nextGoal: string; idempotencyKey: string }) => request<{ checkpoint: AgentContextCheckpoint; created: boolean }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/context-checkpoints`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  resumeContextCheckpoint: (checkpointId: string, payload: { reason: string; idempotencyKey: string }) => request<{ resume: AgentContextResumeEvent; created: boolean }>(
+    `/api/context-checkpoints/${encodeURIComponent(checkpointId)}/resume`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
   ),
   proposeContextDelta: (payload: { targetScopeType: string; targetScopeId: string; operation?: string; targetPlaybookItemId?: string | null; lesson: { category: string; content: string; evidence?: Record<string, unknown>; applicability?: Record<string, unknown>; nonApplicability?: string[] }; expectedBenefit: string; risk: string; createdByReflectorId: string; confidence?: number; idempotencyKey: string }) => request<{ delta: AgentContextDelta; created: boolean }>(
     "/api/context-deltas",

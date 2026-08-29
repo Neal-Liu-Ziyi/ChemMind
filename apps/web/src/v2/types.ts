@@ -469,6 +469,7 @@ export interface AgentContextManifest {
   toolSchemaVersions: string[];
   compressionProfileVersions: string[];
   foldedContextIds: string[];
+  contextCheckpointId: string | null;
   trustLabels: Array<Record<string, string>>;
   contextTokensBeforeCompression: number;
   contextTokensAfterCompression: number;
@@ -529,6 +530,41 @@ export interface AgentContextFold {
   foldHash: string;
   preservationContractHash: string | null;
   createdBy: string;
+  createdAt: string;
+}
+
+export interface AgentContextCheckpoint {
+  id: string;
+  sequence: number;
+  runId: string;
+  contextManifestId: string;
+  checkpointVersion: string;
+  runStateVersion: number;
+  runStatus: string;
+  workflowProtocolId: string;
+  workflowProtocolVersion: number;
+  snapshot: Record<string, unknown>;
+  checkpointHash: string;
+  preservationContractHash: string | null;
+  nextGoal: string;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentContextResumeEvent {
+  id: string;
+  sequence: number;
+  checkpointId: string;
+  runId: string;
+  resumeVersion: string;
+  resumedAtRunStateVersion: number;
+  receipt: Record<string, unknown>;
+  resumeHash: string;
+  reason: string;
+  researcherConfirmed: boolean;
+  createdBy: string;
+  idempotencyKey: string;
   createdAt: string;
 }
 
@@ -1046,6 +1082,8 @@ export interface AgentRunDetail {
   contextManagementEvents: AgentContextManagementEvent[];
   contextBranches: AgentContextBranch[];
   contextFolds: AgentContextFold[];
+  contextCheckpoints: AgentContextCheckpoint[];
+  contextResumeEvents: AgentContextResumeEvent[];
   verificationReports: AgentVerificationReport[];
   modelCalls: AgentModelCall[];
   providerRoutingDecisions: ModelProviderRoutingDecision[];
