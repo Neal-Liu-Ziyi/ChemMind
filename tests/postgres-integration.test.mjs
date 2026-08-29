@@ -2603,6 +2603,38 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const compressionCaseTwoRoute = await createCompressionCase(secondCompressionRecordRoute.body.record.id, 90, "No target product at the higher temperature.", compressionConclusionHashTwo, "002");
   assert.equal(compressionCaseOneRoute.statusCode, 201, JSON.stringify(compressionCaseOneRoute.body));
   assert.equal(compressionCaseTwoRoute.statusCode, 201, JSON.stringify(compressionCaseTwoRoute.body));
+  const compressionFailureCaseRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/compression-evaluation-cases`, {
+    profileId: compressionProfileRoute.body.id,
+    profileVersion: compressionProfileRoute.body.version,
+    compressionRecordId: contextCompressionRecordRoute.body.record.id,
+    name: "Failure-learning literature Observation",
+    split: "calibration",
+    expectedRequiredIds: [agentArtifactId, manifestMemories[0].id],
+    expectedSourceRefs: ["LIT-INTEGRATION:p1"],
+    numericUnitFacts: [{ value: 80, unit: "C" }],
+    negativeEvidence: ["No conversion under the baseline condition."],
+    requiredCredentialRefs: ["vault://provider/model"],
+    requiredScopes: ["literature-search"],
+    loginRequired: false,
+    guardrailTerms: ["researcher-gated"],
+    outcomeEvidenceRefs: [agentArtifactId, actualCompressedContextManifest.id],
+    allowedCompressedScalarValues: [agentArtifactId, manifestMemories[0].id, "LIT-INTEGRATION:p1", "80", "C", "No conversion under the baseline condition.", "vault://provider/model", "literature-search", "false", "researcher-gated"],
+    baselineOutcome: { taskSucceeded: true, processScore: 1, conclusionHash: compressionConclusionHashOne },
+    compressedOutcome: { taskSucceeded: true, processScore: 1, conclusionHash: compressionConclusionHashOne },
+    thresholds: compressionThresholds,
+    reason: "Deliberately omit an optional compressed scalar from the frozen allowlist to exercise failure learning.",
+    idempotencyKey: "integration-compression-evaluation-case-failure-001",
+    researcherConfirmed: true
+  });
+  assert.equal(compressionFailureCaseRoute.statusCode, 201, JSON.stringify(compressionFailureCaseRoute.body));
+  const compressionFailureRunRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/compression-evaluation-cases/${compressionFailureCaseRoute.body.case.id}/run`, {
+    reason: "Replay the frozen failure-learning Case.",
+    idempotencyKey: "integration-compression-evaluation-run-failure-001",
+    researcherConfirmed: true
+  });
+  assert.equal(compressionFailureRunRoute.statusCode, 201, JSON.stringify(compressionFailureRunRoute.body));
+  assert.equal(compressionFailureRunRoute.body.run.status, "failed");
+  assert.ok(compressionFailureRunRoute.body.run.metrics.unsupportedScalarCount > 0);
   const compressionSetIdempotencyKey = "integration-compression-evaluation-set-001";
   const externalLedgerBeforeCompressionEvaluation = (await database.query(
     `SELECT
@@ -2657,6 +2689,49 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(eligibleCompressionRuntimeRoute.body.profiles[0].effectiveStatus, "eligible");
   await assert.rejects(database.query("UPDATE agent_compression_evaluation_sets SET reason = 'changed' WHERE id = $1", [compressionEvaluationSetRoute.body.set.id]), /append-only/);
   await assert.rejects(database.query("UPDATE agent_compression_profile_decisions SET reason = 'changed' WHERE id = $1", [compressionProfileDecisionRoute.body.decision.id]), /append-only/);
+  const compressionDivergenceRoute = await callApiRoute(handleApiRequest, "POST", `/api/compression-evaluation-runs/${compressionFailureRunRoute.body.run.id}/divergence`, {
+    maxCandidates: 3,
+    reason: "Classify the first failed invariant and generate bounded guideline candidates.",
+    idempotencyKey: "integration-compression-divergence-001",
+    researcherConfirmed: true
+  });
+  assert.equal(compressionDivergenceRoute.statusCode, 201, JSON.stringify(compressionDivergenceRoute.body));
+  assert.equal(compressionDivergenceRoute.body.divergence.failureType, "UNSUPPORTED_FACT_INTRODUCED");
+  assert.equal(compressionDivergenceRoute.body.candidates.length, 3);
+  assert.ok(compressionDivergenceRoute.body.candidates.every((candidate) => candidate.automaticApplicationAllowed === false));
+  const selectedGuidelineCandidate = compressionDivergenceRoute.body.candidates[0];
+  const compressionGuidelineDecisionRoute = await callApiRoute(handleApiRequest, "POST", `/api/compression-guideline-candidates/${selectedGuidelineCandidate.id}/decision`, {
+    decision: "selected",
+    expectedCandidateHash: selectedGuidelineCandidate.candidateHash,
+    expectedParentProfileHash: compressionProfileRoute.body.contentHash,
+    reason: "Select one bounded rule for a new evaluation-only Profile version.",
+    idempotencyKey: "integration-compression-guideline-decision-001",
+    researcherConfirmed: true
+  });
+  assert.equal(compressionGuidelineDecisionRoute.statusCode, 201, JSON.stringify(compressionGuidelineDecisionRoute.body));
+  assert.equal(compressionGuidelineDecisionRoute.body.decision.decision, "selected");
+  assert.equal(compressionGuidelineDecisionRoute.body.profile.version, 2);
+  assert.equal(compressionGuidelineDecisionRoute.body.profile.parentVersion, 1);
+  assert.equal(compressionGuidelineDecisionRoute.body.profile.status, "evaluation");
+  assert.equal(compressionGuidelineDecisionRoute.body.profile.guidelines.length, compressionProfileRoute.body.guidelines.length + 1);
+  const duplicateGuidelineSelectionRoute = await callApiRoute(handleApiRequest, "POST", `/api/compression-guideline-candidates/${compressionDivergenceRoute.body.candidates[1].id}/decision`, {
+    decision: "selected",
+    expectedCandidateHash: compressionDivergenceRoute.body.candidates[1].candidateHash,
+    expectedParentProfileHash: compressionProfileRoute.body.contentHash,
+    reason: "A second selection for the same divergence must fail.",
+    idempotencyKey: "integration-compression-guideline-decision-002",
+    researcherConfirmed: true
+  });
+  assert.equal(duplicateGuidelineSelectionRoute.statusCode, 400);
+  const optimizedCompressionRuntimeRoute = await callApiRoute(handleApiRequest, "GET", "/api/agent/compression-runtime");
+  assert.equal(optimizedCompressionRuntimeRoute.statusCode, 200);
+  assert.equal(optimizedCompressionRuntimeRoute.body.productionProfileEnabled, false);
+  assert.equal(optimizedCompressionRuntimeRoute.body.profileCount, 2);
+  assert.equal(optimizedCompressionRuntimeRoute.body.eligibleProfileCount, 1);
+  assert.equal(optimizedCompressionRuntimeRoute.body.divergenceCount, 1);
+  assert.equal(optimizedCompressionRuntimeRoute.body.guidelineCandidateCount, 3);
+  assert.equal(optimizedCompressionRuntimeRoute.body.guidelineDecisionCount, 1);
+  await assert.rejects(database.query("UPDATE agent_compression_guideline_decisions SET reason = 'changed' WHERE id = $1", [compressionGuidelineDecisionRoute.body.decision.id]), /append-only/);
   const contextProcessEvaluationCaseRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/context-process-evaluation-cases`, {
     name: "Held-out Context fold and resume quality",
     split: "held-out",
@@ -5145,6 +5220,11 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       compressionEvaluationStatuses: agentRunAfterFusionAudit.compressionEvaluationRuns.map((evaluation) => evaluation.status),
       compressionEvaluationSetStatuses: agentRunAfterFusionAudit.compressionEvaluationSets.map((set) => set.status),
       compressionProfileDecisionCount: Number((await database.query("SELECT COUNT(*)::integer AS count FROM agent_compression_profile_decisions")).rows[0].count),
+      compressionDivergenceCount: agentRunAfterFusionAudit.compressionDivergences.length,
+      compressionDivergenceTypes: agentRunAfterFusionAudit.compressionDivergences.map((divergence) => divergence.failureType),
+      compressionGuidelineCandidateCount: agentRunAfterFusionAudit.compressionGuidelineCandidates.length,
+      compressionGuidelineDecisionCount: agentRunAfterFusionAudit.compressionGuidelineDecisions.length,
+      compressionGuidelineCreatedProfileVersions: agentRunAfterFusionAudit.compressionGuidelineDecisions.map((decision) => decision.createdProfileVersion),
       agenticPlanCount: agentRunAfterFusionAudit.agenticRetrieval.plans.length,
       agenticPlanIntents: agentRunAfterFusionAudit.agenticRetrieval.plans.map((plan) => plan.intent),
       agenticPlanEventCount: agentRunAfterFusionAudit.agenticRetrieval.events.length,
@@ -5289,13 +5369,18 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.contextCompressionRecordCount, 2);
   assert.deepEqual(persisted.contextCompressionProfileRefs, ["literature-observation-v1", "literature-observation-v1"]);
   assert.ok(persisted.contextCompressionTokenReductions.every((value) => value > 0));
-  assert.equal(persisted.contextCompressionProfileCount, 1);
-  assert.equal(persisted.compressionEvaluationCaseCount, 2);
-  assert.equal(persisted.compressionEvaluationRunCount, 2);
+  assert.equal(persisted.contextCompressionProfileCount, 2);
+  assert.equal(persisted.compressionEvaluationCaseCount, 3);
+  assert.equal(persisted.compressionEvaluationRunCount, 3);
   assert.equal(persisted.compressionEvaluationSetCount, 1);
-  assert.deepEqual(persisted.compressionEvaluationStatuses, ["passed", "passed"]);
+  assert.deepEqual(persisted.compressionEvaluationStatuses, ["failed", "passed", "passed"]);
   assert.deepEqual(persisted.compressionEvaluationSetStatuses, ["passed"]);
   assert.equal(persisted.compressionProfileDecisionCount, 1);
+  assert.equal(persisted.compressionDivergenceCount, 1);
+  assert.deepEqual(persisted.compressionDivergenceTypes, ["UNSUPPORTED_FACT_INTRODUCED"]);
+  assert.equal(persisted.compressionGuidelineCandidateCount, 3);
+  assert.equal(persisted.compressionGuidelineDecisionCount, 1);
+  assert.deepEqual(persisted.compressionGuidelineCreatedProfileVersions, [2]);
   assert.equal(persisted.agenticPlanCount, 4);
   assert.deepEqual(persisted.agenticPlanIntents, ["exact-conditions", "broad-literature", "broad-literature", "structure-similarity"]);
   assert.ok(persisted.agenticPlanEventCount >= 1);

@@ -50,6 +50,7 @@ import { listRunContextCheckpoints, listRunContextResumeEvents } from "./context
 import { listRunContextProcessEvaluationCases, listRunContextProcessEvaluationRuns } from "./context-process-evaluation-repository.mjs";
 import { listRunContextCompressionRecords } from "./context-compression-repository.mjs";
 import { listRunCompressionEvaluationCases, listRunCompressionEvaluationRuns, listRunCompressionEvaluationSets } from "./compression-profile-evaluation-repository.mjs";
+import { listRunCompressionDivergences, listRunCompressionGuidelineCandidates, listRunCompressionGuidelineDecisions } from "./compression-guideline-repository.mjs";
 import {
   appendRunWorkflowStageEvidenceWithClient,
   assertRunWorkflowStageStatusWithClient,
@@ -968,7 +969,7 @@ export async function listAgentRuns(projectId) {
 }
 
 export async function getAgentRun(runId) {
-  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents, graphEvaluationCases, graphEvaluationRuns, retrievalFusionAudits, fusionVerifications, candidates, entropyAudits, humanInterventions, completions, episodePackages, contextDeltas, teamPlans, providerRoutingDecisions, workflowStageRuntime, scientificCandidateApprovalRuntime, requirementReviewEvents, proposalExperimentLinks, scientificRunHandoffs, contextBranches, contextFolds, contextCheckpoints, contextResumeEvents, contextProcessEvaluationCases, contextProcessEvaluationRuns, contextCompressionRecords, compressionEvaluationCases, compressionEvaluationRuns, compressionEvaluationSets] = await Promise.all([
+  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents, graphEvaluationCases, graphEvaluationRuns, retrievalFusionAudits, fusionVerifications, candidates, entropyAudits, humanInterventions, completions, episodePackages, contextDeltas, teamPlans, providerRoutingDecisions, workflowStageRuntime, scientificCandidateApprovalRuntime, requirementReviewEvents, proposalExperimentLinks, scientificRunHandoffs, contextBranches, contextFolds, contextCheckpoints, contextResumeEvents, contextProcessEvaluationCases, contextProcessEvaluationRuns, contextCompressionRecords, compressionEvaluationCases, compressionEvaluationRuns, compressionEvaluationSets, compressionDivergences, compressionGuidelineCandidates, compressionGuidelineDecisions] = await Promise.all([
     query(
       `SELECT run.*, project.name AS project_name, program.name AS program_name,
         version.title AS research_brief_title, version.research_mode,
@@ -1080,7 +1081,10 @@ export async function getAgentRun(runId) {
     listRunContextCompressionRecords(runId),
     listRunCompressionEvaluationCases(runId),
     listRunCompressionEvaluationRuns(runId),
-    listRunCompressionEvaluationSets(runId)
+    listRunCompressionEvaluationSets(runId),
+    listRunCompressionDivergences(runId),
+    listRunCompressionGuidelineCandidates(runId),
+    listRunCompressionGuidelineDecisions(runId)
   ]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   return {
@@ -1170,6 +1174,9 @@ export async function getAgentRun(runId) {
     compressionEvaluationCases,
     compressionEvaluationRuns,
     compressionEvaluationSets,
+    compressionDivergences,
+    compressionGuidelineCandidates,
+    compressionGuidelineDecisions,
     workerInvocations: workerInvocationResult.rows.map(mapWorkerInvocation)
   };
 }

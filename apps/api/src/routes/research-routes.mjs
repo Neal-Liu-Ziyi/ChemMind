@@ -141,6 +141,7 @@ import { createRunContextCheckpoint, resumeRunContextCheckpoint } from "../servi
 import { createRunContextProcessEvaluationCase, executeRunContextProcessEvaluationCase } from "../services/context-process-evaluation-service.mjs";
 import { getContextCompressionRuntimeStatus, recordRunContextCompression, registerContextCompressionProfile } from "../services/context-compression-service.mjs";
 import { createRunCompressionEvaluationCase, decideCompressionProfile, executeCompressionEvaluationSet, executeRunCompressionEvaluationCase } from "../services/compression-profile-evaluation-service.mjs";
+import { createCompressionDivergence, decideCompressionGuidelineCandidate } from "../services/compression-guideline-service.mjs";
 import {
   MAX_PDF_SIZE,
   archiveProjectLiteratureDocument,
@@ -358,6 +359,20 @@ export async function handleApiRequest(req, res, url) {
       return json(res, 201, await decideCompressionProfile(
         decodeURIComponent(compressionProfileDecisionMatch[1]),
         Number(compressionProfileDecisionMatch[2]),
+        await readBody(req)
+      ));
+    }
+    const compressionDivergenceMatch = pathname.match(/^\/api\/compression-evaluation-runs\/([^/]+)\/divergence$/);
+    if (req.method === "POST" && compressionDivergenceMatch) {
+      return json(res, 201, await createCompressionDivergence(
+        decodeURIComponent(compressionDivergenceMatch[1]),
+        await readBody(req)
+      ));
+    }
+    const compressionGuidelineDecisionMatch = pathname.match(/^\/api\/compression-guideline-candidates\/([^/]+)\/decision$/);
+    if (req.method === "POST" && compressionGuidelineDecisionMatch) {
+      return json(res, 201, await decideCompressionGuidelineCandidate(
+        decodeURIComponent(compressionGuidelineDecisionMatch[1]),
         await readBody(req)
       ));
     }

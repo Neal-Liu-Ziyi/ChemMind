@@ -682,11 +682,17 @@ export interface AgentContextCompressionRuntimeStatus {
   profiles: AgentContextCompressionProfile[];
   evaluationSets: AgentCompressionEvaluationSet[];
   decisions: AgentCompressionProfileDecision[];
+  divergences: AgentCompressionDivergence[];
+  guidelineCandidates: AgentCompressionGuidelineCandidate[];
+  guidelineDecisions: AgentCompressionGuidelineDecision[];
   profileCount: number;
   recordCount: number;
   eligibleProfileCount: number;
   evaluationSetCount: number;
   decisionCount: number;
+  divergenceCount: number;
+  guidelineCandidateCount: number;
+  guidelineDecisionCount: number;
 }
 
 export interface AgentCompressionEvaluationCase {
@@ -783,6 +789,74 @@ export interface AgentCompressionProfileDecision {
   decision: "eligible" | "rejected";
   profileContentHash: string;
   setHash: string;
+  reason: string;
+  researcherConfirmed: boolean;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentCompressionDivergence {
+  id: string;
+  sequence: number;
+  runId: string;
+  projectId: string;
+  profileId: string;
+  profileVersion: number;
+  evaluationCaseId: string;
+  evaluationRunId: string;
+  divergenceVersion: string;
+  profileContentHash: string;
+  evaluationHash: string;
+  failureType: string;
+  severity: "minor" | "major" | "critical";
+  firstDivergencePoint: string;
+  evidence: unknown[];
+  outcomeEvidenceRefs: string[];
+  recoverable: boolean;
+  divergenceHash: string;
+  reason: string;
+  researcherConfirmed: boolean;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentCompressionGuidelineCandidate {
+  id: string;
+  sequence: number;
+  divergenceId: string;
+  runId: string;
+  projectId: string;
+  parentProfileId: string;
+  parentProfileVersion: number;
+  parentProfileContentHash: string;
+  generatorVersion: string;
+  rank: number;
+  operation: "append-guideline";
+  guideline: string;
+  targetFailureType: string;
+  expectedBenefit: string;
+  risk: string;
+  applicability: Record<string, unknown>;
+  automaticApplicationAllowed: false;
+  candidateHash: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface AgentCompressionGuidelineDecision {
+  id: string;
+  sequence: number;
+  candidateId: string;
+  divergenceId: string;
+  parentProfileId: string;
+  parentProfileVersion: number;
+  decision: "selected" | "rejected";
+  candidateHash: string;
+  parentProfileContentHash: string;
+  createdProfileVersion: number | null;
+  createdProfileContentHash: string | null;
   reason: string;
   researcherConfirmed: boolean;
   createdBy: string;
@@ -1312,6 +1386,9 @@ export interface AgentRunDetail {
   compressionEvaluationCases: AgentCompressionEvaluationCase[];
   compressionEvaluationRuns: AgentCompressionEvaluationRun[];
   compressionEvaluationSets: AgentCompressionEvaluationSet[];
+  compressionDivergences: AgentCompressionDivergence[];
+  compressionGuidelineCandidates: AgentCompressionGuidelineCandidate[];
+  compressionGuidelineDecisions: AgentCompressionGuidelineDecision[];
   verificationReports: AgentVerificationReport[];
   modelCalls: AgentModelCall[];
   providerRoutingDecisions: ModelProviderRoutingDecision[];

@@ -13,6 +13,7 @@ import {
   listContextCompressionProfiles
 } from "../repositories/context-compression-repository.mjs";
 import { getCompressionProfileDecision, listCompressionEvaluationSets, listCompressionProfileDecisions } from "../repositories/compression-profile-evaluation-repository.mjs";
+import { listCompressionDivergences, listCompressionGuidelineCandidates, listCompressionGuidelineDecisions } from "../repositories/compression-guideline-repository.mjs";
 
 function stableValue(value) {
   if (Array.isArray(value)) return value.map(stableValue);
@@ -106,11 +107,14 @@ export async function recordRunContextCompression(runId, payload, dependencies =
 }
 
 export async function getContextCompressionRuntimeStatus() {
-  const [profileRows, counts, evaluationSets, decisions] = await Promise.all([
+  const [profileRows, counts, evaluationSets, decisions, divergences, guidelineCandidates, guidelineDecisions] = await Promise.all([
     listContextCompressionProfiles(),
     getContextCompressionRuntimeCounts(),
     listCompressionEvaluationSets(),
-    listCompressionProfileDecisions()
+    listCompressionProfileDecisions(),
+    listCompressionDivergences(),
+    listCompressionGuidelineCandidates(),
+    listCompressionGuidelineDecisions()
   ]);
   const decisionByProfile = new Map(decisions.map((decision) => [`${decision.profileId}:${decision.profileVersion}`, decision]));
   const profiles = profileRows.map((profile) => ({ ...profile, effectiveStatus: decisionByProfile.get(`${profile.id}:${profile.version}`)?.decision || profile.status }));
@@ -122,9 +126,15 @@ export async function getContextCompressionRuntimeStatus() {
     profiles,
     evaluationSets,
     decisions,
+    divergences,
+    guidelineCandidates,
+    guidelineDecisions,
     eligibleProfileCount,
     evaluationSetCount: evaluationSets.length,
     decisionCount: decisions.length,
+    divergenceCount: divergences.length,
+    guidelineCandidateCount: guidelineCandidates.length,
+    guidelineDecisionCount: guidelineDecisions.length,
     ...counts
   };
 }

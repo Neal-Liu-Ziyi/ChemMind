@@ -993,6 +993,31 @@ export function validateCompressionProfileDecisionInput(input = {}) {
   };
 }
 
+export function validateCompressionDivergenceInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Compression Divergence analysis", "researcherConfirmed");
+  return {
+    maxCandidates: integer(input.maxCandidates ?? 3, "maxCandidates", { min: 1, max: 3 }),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateCompressionGuidelineDecisionInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Compression Guideline decisions", "researcherConfirmed");
+  const expectedCandidateHash = text(input.expectedCandidateHash, "expectedCandidateHash", { max: 120 });
+  const expectedParentProfileHash = text(input.expectedParentProfileHash, "expectedParentProfileHash", { max: 120 });
+  if (!/^sha256:[a-f0-9]{64}$/.test(expectedCandidateHash) || !/^sha256:[a-f0-9]{64}$/.test(expectedParentProfileHash)) throw new AgentContractValidationError("Compression Guideline decision hashes must be SHA-256", "expectedCandidateHash");
+  return {
+    decision: choice(input.decision, "decision", ["selected", "rejected"]),
+    expectedCandidateHash,
+    expectedParentProfileHash,
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
 function objectInput(value, field) {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new AgentContractValidationError(`${field} must be an object`, field);
   return value;

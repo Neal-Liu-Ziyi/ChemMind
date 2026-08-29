@@ -1920,6 +1920,8 @@ Migration 069 增加 `agent_context_compression_profiles` 和 `agent_context_com
 
 Migration 070、`compression-profile-evaluator-v1` 和 `compression-profile-set-evaluator-v1` 连接 held-out Profile gate。Case 冻结 exact Profile/Record/Manifest hash、scientific/auth/guardrail ground truth、baseline/compressed outcome label 与当前 Run 内的 Artifact/Verification/Completion/Episode/Context evidence refs；Run 只重放 protected snapshot，测量 ID/Source、numeric-unit、negative evidence、credentialRef/scope/login、guardrail、secret absence、unsupported scalar、task/process regression、conclusion drift 和 token reduction。Set 只在至少两个不同 Compression Record 的 held-out Cases 上聚合，calibration Case 不计入晋级覆盖率；任何 secret、unsupported fact、auth/guardrail loss、task regression 或 conclusion drift 都失败关闭。Profile 只有在 passing Set 之后，才能由独立、exact Profile/Set hash 的 researcher decision 标为 `eligible`；并发 decision 由事务锁串行化。`eligible` 不等于 production activation，`productionProfileEnabled=false` 保持不变；`rejected` Profile 不能增加 Record/Case。ACON failure/divergence guideline optimization、parent-vs-child drift、rollback/recovery 仍是下一门槛。
 
+Migration 071、`compression-divergence-v1` 和 `compression-guideline-generator-v1` 连接 failure-driven guideline candidate gate。只有 `failed` 或 `limited` Compression Evaluation Run 可以生成 Divergence；Harness 按 safety/invariant/process 优先级确定 first divergence point，并分类 `SECRET_LITERAL_LEAK`、`UNSUPPORTED_FACT_INTRODUCED`、`SOURCE_SPAN_LOST`、`NUMERIC_OR_UNIT_DISTORTION`、`NEGATIVE_EVIDENCE_LOST`、`AUTH_REFERENCE_OR_SCOPE_LOST`、`INSTRUCTION_DRIFT`、`MISSING_CRITICAL_FACT`、`PREMATURE_COMPLETION`、`INEFFICIENT_LOOP`、`REDUNDANT_REDISCOVERY` 或 `LOST_VARIABLE_OR_STATE`。每个 Divergence 最多生成三条短、DLP-safe、hash-bound、`automaticApplicationAllowed=false` 的 guideline candidates。研究人员必须用 exact Candidate/parent Profile hash 选择或拒绝；一次 Divergence 最多选择一条，事务锁保证并发终局一致。选择只把一条 guideline 追加到 parent，原子创建下一版 `evaluation` Profile；不改变 parent、不继承 eligible 状态、不启用生产。parent-vs-child matched held-out drift 和 rollback/checkpoint recovery 仍待实现。
+
 积累足够的高质量压缩样本后，可以评估把 Compressor 蒸馏到更小模型；大模型继续负责失败分析和 Profile 优化。蒸馏不是 V2 第一条垂直切片的前置条件。
 
 ### 13.8 Credential 和认证状态
@@ -3174,7 +3176,7 @@ H4: + Multi-Agent + Adaptive Context + Playbook + Folding
 - IDs、单位、negative evidence 和 provenance 保留。
 - compression drift evaluation。
 - optional small-compressor distillation after sufficient evaluated trajectories。
-- 当前已交付：deterministic History/Observation compression、完整 Preservation validation、actual-output token ledger、Migration 069 Profile/Record、Migration 070 held-out Case/Run/Set、outcome evidence provenance 和 exact-hash researcher eligibility；production activation 仍关闭。Failure-driven guideline optimization、跨版本 drift/rollback、Research State、compression recovery 和 conversation compaction 待完成。
+- 当前已交付：deterministic History/Observation compression、完整 Preservation validation、actual-output token ledger、Migration 069 Profile/Record、Migration 070 held-out Case/Run/Set、outcome evidence provenance、exact-hash researcher eligibility，以及 Migration 071 first-divergence/bounded guideline candidate/researcher selection；production activation 仍关闭。跨版本 matched drift、rollback/checkpoint recovery、Research State 和 conversation compaction 待完成。
 
 ### V2.14：Failure Attribution 和 Verified Completion
 

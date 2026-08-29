@@ -73,6 +73,12 @@ export async function getCompressionEvaluationRunByIdempotencyKey(idempotencyKey
   return result.rowCount ? mapRun(result.rows[0]) : null;
 }
 
+export async function getCompressionEvaluationRun(evaluationRunId) {
+  const result = await query("SELECT * FROM agent_compression_evaluation_runs WHERE id = $1", [evaluationRunId]);
+  if (!result.rowCount) throw new Error("Compression Evaluation Run not found");
+  return mapRun(result.rows[0]);
+}
+
 export async function listRunCompressionEvaluationRuns(runId) {
   const result = await query("SELECT * FROM agent_compression_evaluation_runs WHERE run_id = $1 ORDER BY sequence", [runId]);
   return result.rows.map(mapRun);

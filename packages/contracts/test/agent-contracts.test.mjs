@@ -42,6 +42,8 @@ import {
   validateCompressionEvaluationRunInput,
   validateCompressionEvaluationSetInput,
   validateCompressionProfileDecisionInput,
+  validateCompressionDivergenceInput,
+  validateCompressionGuidelineDecisionInput,
   validatePlaybookCandidateInput,
   validatePlaybookFeedbackInput,
   validateProgramExperienceCandidateInput,
@@ -132,6 +134,13 @@ test("Compression held-out evaluation requires complete frozen invariants and se
   assert.equal(validateCompressionProfileDecisionInput({ evaluationSetId: "CPSET-1", decision: "eligible", expectedProfileContentHash: conclusionHash, expectedSetHash: `sha256:${"b".repeat(64)}`, reason: "Approve only the exact passing Set.", idempotencyKey: "compression-decision-1", researcherConfirmed: true }).decision, "eligible");
   assert.throws(() => validateCompressionEvaluationCaseInput({ ...evaluationCase, allowedCompressedScalarValues: ["ART-1"] }), AgentContractValidationError);
   assert.throws(() => validateCompressionEvaluationSetInput({ profileId: evaluationCase.profileId, profileVersion: 1, caseIds: ["CPC-1"], reason: "Too small.", idempotencyKey: "compression-set-2", researcherConfirmed: true }), AgentContractValidationError);
+});
+
+test("Compression failure learning is bounded and requires exact-hash researcher selection", () => {
+  assert.equal(validateCompressionDivergenceInput({ maxCandidates: 3, reason: "Classify one failed held-out Case.", idempotencyKey: "divergence-1", researcherConfirmed: true }).maxCandidates, 3);
+  assert.equal(validateCompressionGuidelineDecisionInput({ decision: "selected", expectedCandidateHash: `sha256:${"c".repeat(64)}`, expectedParentProfileHash: `sha256:${"d".repeat(64)}`, reason: "Select one bounded guideline candidate.", idempotencyKey: "guideline-decision-1", researcherConfirmed: true }).decision, "selected");
+  assert.throws(() => validateCompressionDivergenceInput({ maxCandidates: 4, reason: "Too many.", idempotencyKey: "divergence-2", researcherConfirmed: true }), AgentContractValidationError);
+  assert.throws(() => validateCompressionGuidelineDecisionInput({ decision: "selected", expectedCandidateHash: "bad", expectedParentProfileHash: "bad", reason: "Bad hashes.", idempotencyKey: "guideline-decision-2", researcherConfirmed: true }), AgentContractValidationError);
 });
 
 test("agent run contract pins a Brief version, instruction, idempotency, and bounded budget", () => {

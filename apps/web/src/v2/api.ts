@@ -32,6 +32,9 @@ import type {
   AgentCompressionEvaluationRun,
   AgentCompressionEvaluationSet,
   AgentCompressionProfileDecision,
+  AgentCompressionDivergence,
+  AgentCompressionGuidelineCandidate,
+  AgentCompressionGuidelineDecision,
   AgentContextResumeEvent,
   AgentTeamPlan,
   AgenticRetrievalPlan,
@@ -114,6 +117,9 @@ const agentRunDetailArrayFields = [
   "compressionEvaluationCases",
   "compressionEvaluationRuns",
   "compressionEvaluationSets",
+  "compressionDivergences",
+  "compressionGuidelineCandidates",
+  "compressionGuidelineDecisions",
   "verificationReports",
   "modelCalls",
   "providerRoutingDecisions",
@@ -283,6 +289,14 @@ export const api = {
   ),
   decideCompressionProfile: (profileId: string, profileVersion: number, payload: { evaluationSetId: string; decision: "eligible" | "rejected"; expectedProfileContentHash: string; expectedSetHash: string; reason: string; idempotencyKey: string }) => request<{ decision: AgentCompressionProfileDecision; created: boolean }>(
     `/api/agent/compression-profiles/${encodeURIComponent(profileId)}/versions/${profileVersion}/decision`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  createCompressionDivergence: (evaluationRunId: string, payload: { maxCandidates: number; reason: string; idempotencyKey: string }) => request<{ divergence: AgentCompressionDivergence; candidates: AgentCompressionGuidelineCandidate[]; created: boolean }>(
+    `/api/compression-evaluation-runs/${encodeURIComponent(evaluationRunId)}/divergence`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  decideCompressionGuideline: (candidateId: string, payload: { decision: "selected" | "rejected"; expectedCandidateHash: string; expectedParentProfileHash: string; reason: string; idempotencyKey: string }) => request<{ decision: AgentCompressionGuidelineDecision; profile: AgentContextCompressionProfile | null; created: boolean }>(
+    `/api/compression-guideline-candidates/${encodeURIComponent(candidateId)}/decision`,
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
   ),
   registerEmbeddingProfile: (payload: { profileId: string; expectedModel: string; expectedDimensions: number; maxInputCharacters: number; reason: string; idempotencyKey: string }) => request<EmbeddingProfileRegistrationResponse>(
