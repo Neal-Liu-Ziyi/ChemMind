@@ -81,6 +81,10 @@ const agentPlaybookRepositoryUrl = new URL(
   "../apps/api/src/repositories/agent-playbook-repository.mjs",
   import.meta.url
 ).href;
+const contextDeltaRepositoryUrl = new URL(
+  "../apps/api/src/repositories/context-delta-repository.mjs",
+  import.meta.url
+).href;
 const providerCircuitRepositoryUrl = new URL(
   "../apps/api/src/repositories/provider-circuit-repository.mjs",
   import.meta.url
@@ -1205,6 +1209,32 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   });
   assert.equal(programExperienceFeedbackRoute.statusCode, 200);
   assert.equal(programExperienceFeedbackRoute.body.item.helpfulCount, 1);
+  const contextDeltaRoute = await callApiRoute(handleApiRequest, "POST", "/api/context-deltas", {
+    targetScopeType: "run",
+    targetScopeId: agentRunId,
+    operation: "add",
+    lesson: {
+      category: "retrieval-strategy",
+      content: "Keep exact Source Span page identity in every retrieval return.",
+      evidence: { runIds: [agentRunId], projectIds: [created.project.id], sourceSpanIds: ["LIT-INTEGRATION:p1"], recordIds: [evidenceId] },
+      applicability: { researchModes: ["reaction-optimization"] },
+      nonApplicability: ["Do not apply to unlinked summaries."]
+    },
+    expectedBenefit: "Preserve citation replayability",
+    risk: "May increase Context tokens",
+    createdByReflectorId: "reflector-integration",
+    confidence: 0.9,
+    idempotencyKey: "integration-context-delta-001"
+  });
+  assert.equal(contextDeltaRoute.statusCode, 201);
+  const contextDeltaId = contextDeltaRoute.body.delta.id;
+  const contextDeltaApplyRoute = await callApiRoute(handleApiRequest, "POST", `/api/context-deltas/${contextDeltaId}/apply`, {
+    reason: "Researcher approved this Run-local Context Delta.",
+    idempotencyKey: "integration-context-delta-apply-001",
+    researcherConfirmed: true
+  });
+  assert.equal(contextDeltaApplyRoute.statusCode, 200);
+  assert.equal(contextDeltaApplyRoute.body.delta.status, "applied");
   const agentRunIdempotentRoute = await callApiRoute(
     handleApiRequest,
     "POST",
@@ -3973,6 +4003,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const retrievalEvaluationRepository = await import(process.env.RETRIEVAL_EVALUATION_REPOSITORY_MODULE_URL);
     const retrievalFusionRepository = await import(process.env.RETRIEVAL_FUSION_REPOSITORY_MODULE_URL);
     const agentPlaybookRepository = await import(process.env.AGENT_PLAYBOOK_REPOSITORY_MODULE_URL);
+    const contextDeltaRepository = await import(process.env.CONTEXT_DELTA_REPOSITORY_MODULE_URL);
     const providerCircuitRepository = await import(process.env.PROVIDER_CIRCUIT_REPOSITORY_MODULE_URL);
     const recoveryJobRepository = await import(process.env.RECOVERY_JOB_REPOSITORY_MODULE_URL);
     await repository.initializeResearchRepository();
@@ -4046,6 +4077,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     });
     const agentRunAfterFusionAudit = await agentRepository.getAgentRun(process.env.TEST_AGENT_RUN_ID);
     const programExperienceItems = await agentPlaybookRepository.listAgentPlaybookItems({ scopeType: "program", scopeId: process.env.TEST_PROGRAM_ID });
+    const runContextDeltas = await contextDeltaRepository.listContextDeltas({ targetScopeType: "run", targetScopeId: process.env.TEST_AGENT_RUN_ID });
     const agentSecurity = await agentSecurityRepository.getRunSecurityStatus(
       process.env.TEST_AGENT_RUN_ID
     );
@@ -4187,6 +4219,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       programExperienceCount: programExperienceItems.length,
       programExperienceStatuses: programExperienceItems.map((item) => item.status),
       programExperienceHelpfulCount: programExperienceItems[0]?.helpfulCount || 0,
+      contextDeltaCount: runContextDeltas.length,
+      contextDeltaStatuses: runContextDeltas.map((delta) => delta.status),
       agenticPlanCount: agentRunAfterFusionAudit.agenticRetrieval.plans.length,
       agenticPlanIntents: agentRunAfterFusionAudit.agenticRetrieval.plans.map((plan) => plan.intent),
       agenticPlanEventCount: agentRunAfterFusionAudit.agenticRetrieval.events.length,
@@ -4218,6 +4252,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       RETRIEVAL_EVALUATION_REPOSITORY_MODULE_URL: retrievalEvaluationRepositoryUrl,
       RETRIEVAL_FUSION_REPOSITORY_MODULE_URL: retrievalFusionRepositoryUrl,
       AGENT_PLAYBOOK_REPOSITORY_MODULE_URL: agentPlaybookRepositoryUrl,
+      CONTEXT_DELTA_REPOSITORY_MODULE_URL: contextDeltaRepositoryUrl,
       PROVIDER_CIRCUIT_REPOSITORY_MODULE_URL: providerCircuitRepositoryUrl,
       RECOVERY_JOB_REPOSITORY_MODULE_URL: recoveryJobRepositoryUrl,
       TEST_PROJECT_ID: created.project.id,
@@ -4287,6 +4322,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.programExperienceCount, 1);
   assert.deepEqual(persisted.programExperienceStatuses, ["active"]);
   assert.equal(persisted.programExperienceHelpfulCount, 1);
+  assert.equal(persisted.contextDeltaCount, 1);
+  assert.deepEqual(persisted.contextDeltaStatuses, ["applied"]);
   assert.equal(persisted.agenticPlanCount, 2);
   assert.deepEqual(persisted.agenticPlanIntents, ["exact-conditions", "broad-literature"]);
   assert.ok(persisted.agenticPlanEventCount >= 1);

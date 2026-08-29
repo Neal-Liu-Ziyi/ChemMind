@@ -130,6 +130,7 @@ import {
 } from "../services/candidate-service.mjs";
 import { recordRunEntropyAudit, recordRunHumanIntervention } from "../services/operations-audit-service.mjs";
 import { recordRunCompletion } from "../services/completion-service.mjs";
+import { applyContextDelta, getContextDeltaList, proposeContextDelta } from "../services/context-delta-service.mjs";
 import {
   MAX_PDF_SIZE,
   archiveProjectLiteratureDocument,
@@ -316,6 +317,17 @@ export async function handleApiRequest(req, res, url) {
     if (req.method === "POST" && agentRunCompletionMatch) {
       const body = await readBody(req);
       return json(res, 200, await recordRunCompletion(decodeURIComponent(agentRunCompletionMatch[1]), body));
+    }
+    if (req.method === "POST" && pathname === "/api/context-deltas") {
+      return json(res, 201, await proposeContextDelta(await readBody(req)));
+    }
+    const contextDeltasScopeMatch = pathname.match(/^\/api\/context-deltas\/scope\/([^/]+)\/([^/]+)$/);
+    if (req.method === "GET" && contextDeltasScopeMatch) {
+      return json(res, 200, await getContextDeltaList({ targetScopeType: decodeURIComponent(contextDeltasScopeMatch[1]), targetScopeId: decodeURIComponent(contextDeltasScopeMatch[2]) }));
+    }
+    const contextDeltaApplyMatch = pathname.match(/^\/api\/context-deltas\/([^/]+)\/apply$/);
+    if (req.method === "POST" && contextDeltaApplyMatch) {
+      return json(res, 200, await applyContextDelta(decodeURIComponent(contextDeltaApplyMatch[1]), await readBody(req)));
     }
     const agentRunAgenticRetrievalPlanMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/agentic-retrieval\/plans$/);
     if (req.method === "POST" && agentRunAgenticRetrievalPlanMatch) {
@@ -1454,6 +1466,7 @@ export async function handleApiRequest(req, res, url) {
           "CANDIDATE_FINDING_CONFIRMATION_REQUIRED",
           "ENTROPY_AUDIT_IDEMPOTENCY_CONFLICT",
           "HUMAN_INTERVENTION_IDEMPOTENCY_CONFLICT"
+          ,"CONTEXT_DELTA_RESEARCHER_CONFIRMATION_REQUIRED"
         ].includes(error.code)
         ? 409
       : error.code === "LITERATURE_SOURCE_MISSING"

@@ -1620,7 +1620,7 @@ Run-local lesson
 - 同一个任务可以多 epoch 回放，但必须固定 information cutoff，防止未来信息污染。
 - 没有明确反馈信号时，只允许记录 Candidate，不自动更新 active Playbook。
 
-**当前实现切片：** `apps/agent/src/playbook-adaptation.mjs` 固定 `reflector-v1` 和 `context-curator-v1`。Reflector 从 Failure Attribution 和可避免 Human Intervention 生成有 Run/Event 引用的短 lesson；Curator 将 lesson 转成 `context-delta-v1`，执行 secret-like 检查、scope/operation/target 校验和 confidence 约束。Deterministic Merger 对同 scope/category/content 的 active Item 返回 duplicate，对 clarify/supersede/deprecate/conflict 等操作要求精确目标，禁止整体重写。当前 Delta 仍需进入独立 append-only 账本、Apply/rollback transaction、held-out 评估和 Run 结束自动触发。
+**当前实现切片：** `apps/agent/src/playbook-adaptation.mjs` 固定 `reflector-v1` 和 `context-curator-v1`。Reflector 从 Failure Attribution 和可避免 Human Intervention 生成有 Run/Event 引用的短 lesson；Curator 将 lesson 转成 `context-delta-v1`，执行 secret-like 检查、scope/operation/target 校验和 confidence 约束。Migration 056 的 `agent_context_deltas`/`agent_context_delta_events` 保存候选和 Apply/duplicate/rejected/conflict/rollback 事件；研究员确认后，`add` Delta 才能在绑定 scope 创建 active Playbook Item，其它尚未接通的操作明确 rejected。Deterministic Merger 对同 scope/category/content 的 active Item 返回 duplicate，禁止整体重写。held-out 评估、rollback orchestrator、Run 结束自动触发和 UI 仍待实现。
 
 ### 12.13 Playbook 检索和 Context 使用
 

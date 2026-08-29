@@ -992,6 +992,7 @@ export interface AgentRunDetail {
   humanInterventions: AgentHumanIntervention[];
   completions: AgentCompletionRecord[];
   episodePackages: AgentEpisodePackage[];
+  contextDeltas: AgentContextDelta[];
   agenticRetrieval: { plans: AgenticRetrievalPlan[]; events: AgenticRetrievalEvent[]; outcomes: AgenticRetrievalOutcome[] };
   workerInvocations: AgentWorkerInvocation[];
 }
@@ -1474,6 +1475,32 @@ export interface AgentEpisodePackage {
   manifestHash: string;
   completionHash: string;
   createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentContextDelta {
+  id: string;
+  sequence: number;
+  targetScopeType: string;
+  targetScopeId: string;
+  programId: string | null;
+  projectId: string | null;
+  runId: string | null;
+  operation: string;
+  targetPlaybookItemId: string | null;
+  candidateContent: string;
+  category: string;
+  evidence: Record<string, unknown>;
+  applicability: Record<string, unknown>;
+  nonApplicability: string[];
+  expectedBenefit: string;
+  risk: string;
+  confidence: number;
+  createdByReflectorId: string;
+  curatorVersion: string;
+  status: string;
+  deltaHash: string;
   idempotencyKey: string;
   createdAt: string;
 }

@@ -20,6 +20,7 @@ import type {
   AgentHumanIntervention,
   AgentCompletionRecord,
   AgentEpisodePackage,
+  AgentContextDelta,
   AgenticRetrievalPlan,
   EmbeddingProfileRegistrationResponse,
   AgentLiteratureRetrievalPayload,
@@ -205,6 +206,14 @@ export const api = {
   recordCompletion: (runId: string, payload: { resourceState?: Record<string, number>; researcherAcceptedLimited?: boolean; outcomeRecordHash?: string; environment?: Record<string, unknown>; traceCounts?: Record<string, number>; reason?: string; idempotencyKey: string }) => request<{ completion: AgentCompletionRecord; episode: AgentEpisodePackage; created: boolean }>(
     `/api/agent-runs/${encodeURIComponent(runId)}/completion`,
     { method: "POST", body: JSON.stringify(payload) }
+  ),
+  proposeContextDelta: (payload: { targetScopeType: string; targetScopeId: string; operation?: string; targetPlaybookItemId?: string | null; lesson: { category: string; content: string; evidence?: Record<string, unknown>; applicability?: Record<string, unknown>; nonApplicability?: string[] }; expectedBenefit: string; risk: string; createdByReflectorId: string; confidence?: number; idempotencyKey: string }) => request<{ delta: AgentContextDelta; created: boolean }>(
+    "/api/context-deltas",
+    { method: "POST", body: JSON.stringify(payload) }
+  ),
+  applyContextDelta: (deltaId: string, payload: { reason: string; idempotencyKey: string }) => request<{ delta: AgentContextDelta }>(
+    `/api/context-deltas/${encodeURIComponent(deltaId)}/apply`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
   ),
   planAgenticRetrieval: (runId: string, payload: { agentId: string; roleId: string; queryText: string; researchMode: string; maxWorkers: number; maxToolCalls: number; maxTokens: number; maxDurationSeconds: number; evidenceCoverageTarget: number; allowedChannels: string[]; reason: string; idempotencyKey: string }) => request<{ plan: AgenticRetrievalPlan; created: boolean }>(
     `/api/agent-runs/${encodeURIComponent(runId)}/agentic-retrieval/plans`,
