@@ -3,6 +3,7 @@ import {
   assertWorkflowTransition,
   buildResearchDrafts,
   getWorkflowProtocol,
+  getHarnessProfile,
   listAgentDefinitions,
   listWorkflowProtocols,
   scanForSensitiveData,
@@ -67,6 +68,16 @@ import {
 const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 const iso = (value) => value == null ? null : new Date(value).toISOString();
+
+function stableValue(value) {
+  if (Array.isArray(value)) return value.map(stableValue);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right)).map(([key, child]) => [key, stableValue(child)]));
+  return value;
+}
+
+function contentHash(value) {
+  return `sha256:${crypto.createHash("sha256").update(JSON.stringify(stableValue(value))).digest("hex")}`;
+}
 
 function mapRun(row) {
   return {
@@ -785,6 +796,7 @@ export async function getAgentRegistry() {
 }
 
 export async function createAgentRun(projectId, input, providerStatus) {
+  const harnessLevel = input.harnessLevel || "H4";
   const existing = await query(
     "SELECT id FROM agent_runs WHERE project_id = $1 AND idempotency_key = $2",
     [projectId, input.idempotencyKey]
@@ -835,6 +847,49 @@ export async function createAgentRun(projectId, input, providerStatus) {
     const roleVersions = Object.fromEntries(
       listAgentDefinitions().map((role) => [role.roleId, role.version])
     );
+    const evidenceResult = await client.query("SELECT id, type, evidence_basis, observed_at, available_to_system_at FROM evidence_records WHERE project_id = $1 AND available_to_system_at <= $2 ORDER BY id", [projectId, context.information_cutoff]);
+    const hypothesisResult = await client.query(`SELECT hypothesis.id, version.status, version.version AS current_version
+        FROM hypotheses hypothesis
+        JOIN LATERAL (
+          SELECT status, version FROM hypothesis_versions
+          WHERE hypothesis_id = hypothesis.id AND created_at <= $2
+          ORDER BY version DESC LIMIT 1
+        ) version ON TRUE
+        WHERE hypothesis.project_id = $1 ORDER BY hypothesis.id`, [projectId, context.information_cutoff]);
+    const reactionResult = await client.query("SELECT id, revision_number, outcome, source_evidence_id, available_to_system_at FROM reaction_records WHERE project_id = $1 AND available_to_system_at <= $2 ORDER BY id", [projectId, context.information_cutoff]);
+    const literatureResult = await client.query("SELECT link.document_id AS id, document.sha256, document.status, document.page_count, document.extracted_page_count FROM project_literature_links link JOIN literature_documents document ON document.id = link.document_id WHERE link.project_id = $1 ORDER BY link.document_id", [projectId]);
+    const inheritedResult = await client.query("SELECT id, source_project_id, record_type, record_id, source_version FROM project_inherited_records WHERE target_project_id = $1 ORDER BY id", [projectId]);
+    const initialDataManifest = {
+      manifestVersion: "initial-data-manifest-v1",
+      projectId,
+      programId: context.program_id,
+      informationCutoff: iso(context.information_cutoff),
+      evidence: evidenceResult.rows.map((row) => ({ id: row.id, type: row.type, evidenceBasis: row.evidence_basis, observedAt: iso(row.observed_at), availableToSystemAt: iso(row.available_to_system_at) })),
+      hypotheses: hypothesisResult.rows.map((row) => ({ id: row.id, status: row.status, version: Number(row.current_version) })),
+      reactions: reactionResult.rows.map((row) => ({ id: row.id, revision: Number(row.revision_number), outcome: row.outcome, sourceEvidenceId: row.source_evidence_id, availableToSystemAt: iso(row.available_to_system_at) })),
+      literature: literatureResult.rows.map((row) => ({ id: row.id, sha256: row.sha256, status: row.status, pageCount: row.page_count == null ? null : Number(row.page_count), extractedPageCount: Number(row.extracted_page_count) })),
+      inheritedRecords: inheritedResult.rows.map((row) => ({ id: row.id, sourceProjectId: row.source_project_id, recordType: row.record_type, recordId: row.record_id, sourceVersion: row.source_version == null ? null : Number(row.source_version) }))
+    };
+    const taskManifest = {
+      manifestVersion: "episode-task-manifest-v1",
+      researchBriefId: context.brief_id,
+      researchBriefVersion: Number(context.version),
+      researchMode: context.research_mode,
+      workflowProtocolId: protocol.protocol_id,
+      workflowProtocolVersion: Number(protocol.version),
+      workflowEvaluationVersion: protocol.evaluation_version,
+      runInstruction: input.runInstruction,
+      informationCutoff: iso(context.information_cutoff),
+      approvalPolicy: context.approval_policy,
+      successCriteria: context.success_criteria,
+      safetyBoundaries: context.safety_boundaries,
+      requestedOutputs: context.requested_outputs
+    };
+    const harnessProfile = getHarnessProfile(harnessLevel);
+    const harnessProfileHash = contentHash(harnessProfile);
+    const taskManifestHash = contentHash(taskManifest);
+    const initialDataManifestHash = contentHash(initialDataManifest);
+    const episodeFactorRecordHash = contentHash({ factorVersion: "run-episode-factors-v1", runId, projectId, programId: context.program_id, harnessLevel, harnessProfileHash, taskManifestHash, initialDataManifestHash });
     const verifiedState = {
       briefBinding: {
         briefId: context.brief_id,
@@ -843,6 +898,11 @@ export async function createAgentRun(projectId, input, providerStatus) {
         researcherConfirmed: context.researcher_confirmed
       },
       scope: { projectId, programId: context.program_id },
+      harnessLevel,
+      harnessProfileHash,
+      taskManifestHash,
+      initialDataManifestHash,
+      episodeFactorRecordHash,
       workflowBindingVerified: true,
       executionStarted: false
     };
@@ -874,14 +934,29 @@ export async function createAgentRun(projectId, input, providerStatus) {
         JSON.stringify({
           roleDefinitions: roleVersions,
           workflowEvaluation: protocol.evaluation_version,
-          databaseMigration: "020_agent_runtime_foundation.sql",
+          databaseMigration: "075_episode_harness_evaluations.sql",
           resourceSecurityMigration: "021_agent_resource_security.sql",
           toolRegistryMigration: "022_agent_tool_registry.sql",
-          harness: "deterministic-foundation-v1"
+          harness: "deterministic-foundation-v1",
+          episodeEvaluation: "episode-harness-evaluator-v1",
+          harnessProfile: "harness-ladder-profile-v1"
         }),
         JSON.stringify(verifiedState),
         input.idempotencyKey
       ]
+    );
+    await client.query(
+      `INSERT INTO agent_run_episode_factors (
+        run_id, project_id, program_id, factor_version, harness_level,
+        harness_profile, harness_profile_hash, task_manifest, task_manifest_hash,
+        initial_data_manifest, initial_data_manifest_hash, record_hash
+      ) VALUES ($1, $2, $3, 'run-episode-factors-v1', $4, $5::jsonb, $6,
+        $7::jsonb, $8, $9::jsonb, $10, $11)`,
+      [runId, projectId, context.program_id, harnessLevel,
+        JSON.stringify(harnessProfile), harnessProfileHash,
+        JSON.stringify(taskManifest), taskManifestHash,
+        JSON.stringify(initialDataManifest), initialDataManifestHash,
+        episodeFactorRecordHash]
     );
     await initializeRunWorkflowStagesWithClient(client, {
       runId,
@@ -981,7 +1056,7 @@ export async function listAgentRuns(projectId) {
 }
 
 export async function getAgentRun(runId) {
-  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents, graphEvaluationCases, graphEvaluationRuns, retrievalFusionAudits, fusionVerifications, candidates, entropyAudits, humanInterventions, completions, episodePackages, contextDeltas, teamPlans, providerRoutingDecisions, workflowStageRuntime, scientificCandidateApprovalRuntime, requirementReviewEvents, proposalExperimentLinks, scientificRunHandoffs, contextBranches, contextFolds, contextCheckpoints, contextResumeEvents, contextProcessEvaluationCases, contextProcessEvaluationRuns, contextCompressionRecords, compressionEvaluationCases, compressionEvaluationRuns, compressionEvaluationSets, compressionDivergences, compressionGuidelineCandidates, compressionGuidelineDecisions, compressionProfileDriftEvaluations, compressionProfileRollbacks, researchStateSnapshots, conversationCompactionReceipts] = await Promise.all([
+  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents, graphEvaluationCases, graphEvaluationRuns, retrievalFusionAudits, fusionVerifications, candidates, entropyAudits, humanInterventions, completions, episodePackages, contextDeltas, teamPlans, providerRoutingDecisions, workflowStageRuntime, scientificCandidateApprovalRuntime, requirementReviewEvents, proposalExperimentLinks, scientificRunHandoffs, contextBranches, contextFolds, contextCheckpoints, contextResumeEvents, contextProcessEvaluationCases, contextProcessEvaluationRuns, contextCompressionRecords, compressionEvaluationCases, compressionEvaluationRuns, compressionEvaluationSets, compressionDivergences, compressionGuidelineCandidates, compressionGuidelineDecisions, compressionProfileDriftEvaluations, compressionProfileRollbacks, researchStateSnapshots, conversationCompactionReceipts, episodeFactorResult] = await Promise.all([
     query(
       `SELECT run.*, project.name AS project_name, program.name AS program_name,
         version.title AS research_brief_title, version.research_mode,
@@ -1100,7 +1175,8 @@ export async function getAgentRun(runId) {
     listRunCompressionProfileDriftEvaluations(runId),
     listRunCompressionProfileRollbacks(runId),
     listRunResearchStateSnapshots(runId),
-    listRunConversationCompactionReceipts(runId)
+    listRunConversationCompactionReceipts(runId),
+    query("SELECT * FROM agent_run_episode_factors WHERE run_id = $1", [runId])
   ]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   return {
@@ -1170,6 +1246,21 @@ export async function getAgentRun(runId) {
     humanInterventions,
     completions,
     episodePackages,
+    episodeFactors: episodeFactorResult.rowCount ? {
+      runId: episodeFactorResult.rows[0].run_id,
+      projectId: episodeFactorResult.rows[0].project_id,
+      programId: episodeFactorResult.rows[0].program_id,
+      factorVersion: episodeFactorResult.rows[0].factor_version,
+      harnessLevel: episodeFactorResult.rows[0].harness_level,
+      harnessProfile: episodeFactorResult.rows[0].harness_profile,
+      harnessProfileHash: episodeFactorResult.rows[0].harness_profile_hash,
+      taskManifest: episodeFactorResult.rows[0].task_manifest,
+      taskManifestHash: episodeFactorResult.rows[0].task_manifest_hash,
+      initialDataManifest: episodeFactorResult.rows[0].initial_data_manifest,
+      initialDataManifestHash: episodeFactorResult.rows[0].initial_data_manifest_hash,
+      recordHash: episodeFactorResult.rows[0].record_hash,
+      createdAt: iso(episodeFactorResult.rows[0].created_at)
+    } : null,
     contextDeltas,
     teamPlans,
     providerRoutingDecisions,

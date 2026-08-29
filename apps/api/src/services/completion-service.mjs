@@ -43,9 +43,7 @@ export async function recordRunCompletion(runId, payload = {}, dependencies = {}
   };
   const episodeManifest = buildEpisodePackageManifest({
     detail,
-    completion: assessment,
-    environment: payload.environment || {},
-    traceCounts: payload.traceCounts || {}
+    completion: assessment
   });
   const episodeInput = {
     runId,

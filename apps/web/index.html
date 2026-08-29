@@ -7,7 +7,13 @@
     <title>Auto R V2</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <main style="min-height:100vh;display:flex;align-items:center;justify-content:center;gap:10px;color:#5f6f69;font:600 14px system-ui,sans-serif">
+        <span style="width:16px;height:16px;border:2px solid #c9d6d1;border-top-color:#167563;border-radius:50%;animation:auto-r-spin .8s linear infinite"></span>
+        Loading Auto R
+      </main>
+    </div>
+    <style>@keyframes auto-r-spin{to{transform:rotate(360deg)}}</style>
     <script type="module" src="/src/v2/main.tsx"></script>
   </body>
 </html>

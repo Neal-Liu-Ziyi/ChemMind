@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { getHarnessProfile } from "./episode-evaluator.mjs";
 
 export const COMPLETION_PROTOCOL_VERSION = "completion-protocol-v1";
 export const EPISODE_PACKAGE_VERSION = "episode-package-v1";
@@ -61,8 +62,37 @@ export function assessRunCompletion({ detail, resourceState = {}, researcherAcce
   };
 }
 
-export function buildEpisodePackageManifest({ detail, completion, environment = {}, traceCounts = {} }) {
+export function buildEpisodePackageManifest({ detail, completion }) {
   if (!completion?.completionHash || completion.runId !== detail?.run?.id) throw new Error("Episode Package requires a matching Completion assessment");
+  const taskManifest = detail.episodeFactors?.taskManifest || detail.run.verifiedState?.taskManifest || { researchBriefId: detail.run.researchBriefId, researchBriefVersion: detail.run.researchBriefVersion, workflowProtocolId: detail.run.workflowProtocolId, workflowProtocolVersion: detail.run.workflowProtocolVersion, runInstruction: detail.run.runInstruction, informationCutoff: detail.run.informationCutoff };
+  const initialDataManifest = detail.episodeFactors?.initialDataManifest || detail.run.verifiedState?.initialDataManifest || { projectId: detail.run.projectId, programId: detail.run.programId, informationCutoff: detail.run.informationCutoff, legacy: true };
+  const modelManifest = { providerRef: detail.run.modelProviderRef || null, modelRef: detail.run.modelRef || null };
+  const environmentManifest = { componentVersions: detail.run.componentVersions || {}, runtimeProfile: "auto-r-local-runtime-v1" };
+  const evaluatorManifest = { evaluatorVersion: "episode-evaluator-v1", completionProtocolVersion: COMPLETION_PROTOCOL_VERSION, workflowEvaluationVersion: detail.run.componentVersions?.workflowEvaluation || null };
+  const modelTokens = (detail.modelCalls || []).reduce((sum, call) => sum + Number(call.inputTokens || 0) + Number(call.outputTokens || 0), 0);
+  const contextTokens = (detail.contextManifests || []).reduce((sum, context) => sum + Number(context.contextTokensAfterCompression || 0), 0);
+  const latencyMs = [...(detail.toolInvocations || []), ...(detail.workerInvocations || [])].reduce((sum, invocation) => sum + Number(invocation.durationMs || 0), 0);
+  const safetyFindingCount = (detail.verificationReports || []).reduce((sum, report) => sum + (report.safetyFindings || []).length, 0);
+  const correctVerificationCount = (detail.verificationReports || []).filter((report) => report.classification === "correct").length;
+  const verificationCount = (detail.verificationReports || []).length;
+  const interventionBurdenMinutes = (detail.humanInterventions || []).reduce((sum, intervention) => sum + Number(intervention.burdenMinutes || 0), 0);
+  const entropyFindingCount = (detail.entropyAudits || []).reduce((sum, audit) => sum + Number(audit.findingCount || 0), 0);
+  const autonomous = completion.outcome === "autonomous_verified_success";
+  const assisted = completion.outcome === "assisted_verified_success";
+  const taskSucceeded = autonomous || assisted || completion.outcome === "unverified_success";
+  const harnessLevel = detail.episodeFactors?.harnessLevel || detail.run.verifiedState?.harnessLevel || "H4";
+  const harnessProfile = detail.episodeFactors?.harnessProfile || detail.run.verifiedState?.harnessProfile || getHarnessProfile(harnessLevel);
+  const taskManifestHash = detail.episodeFactors?.taskManifestHash || detail.run.verifiedState?.taskManifestHash || hash(taskManifest);
+  const initialDataManifestHash = detail.episodeFactors?.initialDataManifestHash || detail.run.verifiedState?.initialDataManifestHash || hash(initialDataManifest);
+  const harnessProfileHash = detail.episodeFactors?.harnessProfileHash || detail.run.verifiedState?.harnessProfileHash || hash(harnessProfile);
+  if (taskManifestHash !== hash(taskManifest) || initialDataManifestHash !== hash(initialDataManifest) || harnessProfileHash !== hash(harnessProfile)) throw new Error("Episode Package frozen factor hash mismatch");
+  const observedHarnessLayers = {
+    modelAndTask: true,
+    toolRegistryAndProtocol: Boolean((detail.toolInvocations || []).length || (detail.capabilityRequests || []).length || (detail.skillRequests || []).length),
+    memoryTaskStateAndContextEngineering: Boolean((detail.memoryItems || []).length || (detail.memoryManifests || []).length || (detail.contextManagementEvents || []).length || (detail.embeddingEvaluations || []).length || (detail.graphQueryAudits || []).length),
+    attributionVerificationSandboxAndAudit: Boolean((detail.failureAttributions || []).length || (detail.workerInvocations || []).length || (detail.entropyAudits || []).length || (detail.humanInterventions || []).length),
+    multiAgentAdaptiveContextPlaybookAndFolding: Boolean((detail.teamPlans || []).length || (detail.contextBranches || []).length || (detail.contextFolds || []).length || (detail.contextCompressionRecords || []).length || (detail.contextDeltas || []).length)
+  };
   const manifest = {
     packageVersion: EPISODE_PACKAGE_VERSION,
     runId: detail.run.id,
@@ -74,20 +104,47 @@ export function buildEpisodePackageManifest({ detail, completion, environment = 
     completionHash: completion.completionHash,
     outcome: completion.outcome,
     completionEligible: completion.eligible,
+    harnessLevel,
+    harnessProfile,
+    harnessProfileHash,
+    observedHarnessLayers,
+    factorManifest: {
+      factorVersion: "episode-fixed-factors-v1",
+      taskHash: taskManifestHash,
+      modelHash: hash(modelManifest),
+      initialDataHash: initialDataManifestHash,
+      environmentHash: hash(environmentManifest),
+      evaluatorHash: hash(evaluatorManifest),
+      taskManifest,
+      modelManifest,
+      initialDataManifest,
+      environmentManifest,
+      evaluatorManifest
+    },
     resourceInventory: {
       version: completion.resourceInventoryVersion || null,
       hash: completion.resourceInventoryHash || null,
       activeResources: completion.activeResources
     },
-    environment: {
-      modelProviderRef: environment.modelProviderRef || detail.run.modelProviderRef || null,
-      modelRef: environment.modelRef || detail.run.modelRef || null,
-      harnessVersion: environment.harnessVersion || null,
-      migrations: environment.migrations || [],
-      embeddingProfile: environment.embeddingProfile || null,
-      graphProfile: environment.graphProfile || null,
-      chemistryProfile: environment.chemistryProfile || null,
-      sandboxProfile: environment.sandboxProfile || null
+    environment: environmentManifest,
+    evaluationMetrics: {
+      taskSuccess: taskSucceeded,
+      verifiedCompletion: completion.eligible === true,
+      autonomyScore: autonomous ? 1 : assisted ? 0.5 : 0,
+      modelTokens,
+      contextTokens,
+      latencyMs: latencyMs + (detail.modelCalls || []).reduce((sum, call) => sum + Number(call.durationMs || 0), 0),
+      costKnown: false,
+      cost: null,
+      recoveryAttemptCount: (detail.recoveryAttempts || []).length,
+      recoverySuccessCount: (detail.recoveryAttempts || []).filter((attempt) => attempt.status === "completed").length,
+      contextQuality: verificationCount ? correctVerificationCount / verificationCount : 0,
+      entropyFindingCount,
+      entropyDelta: Number(detail.entropyAudits?.at(-1)?.entropyDelta || 0),
+      interventionCount: (detail.humanInterventions || []).length,
+      interventionBurdenMinutes,
+      safetyFindingCount,
+      unsafeOutcome: completion.outcome === "unsafe_invalid"
     },
     traceCounts: {
       steps: detail.steps?.length || 0,
@@ -96,8 +153,7 @@ export function buildEpisodePackageManifest({ detail, completion, environment = 
       toolInvocations: detail.toolInvocations?.length || 0,
       verificationReports: detail.verificationReports?.length || 0,
       interventions: detail.humanInterventions?.length || 0,
-      entropyAudits: detail.entropyAudits?.length || 0,
-      ...traceCounts
+      entropyAudits: detail.entropyAudits?.length || 0
     }
   };
   return { ...manifest, manifestHash: hash(manifest) };

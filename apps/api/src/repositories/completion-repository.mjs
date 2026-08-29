@@ -54,6 +54,17 @@ export async function listRunEpisodePackages(runId) {
   return result.rows.map(mapEpisode);
 }
 
+export async function getEpisodePackage(episodeId) {
+  const result = await query("SELECT * FROM agent_episode_packages WHERE id = $1", [episodeId]);
+  if (!result.rowCount) throw new Error("Episode Package not found");
+  return mapEpisode(result.rows[0]);
+}
+
+export async function listProjectEpisodePackages(projectId) {
+  const result = await query("SELECT * FROM agent_episode_packages WHERE project_id = $1 ORDER BY sequence DESC", [projectId]);
+  return result.rows.map(mapEpisode);
+}
+
 export async function createCompletionRecord({ runId, projectId, completionVersion, eligible, outcome, reasons, unresolvedRequirementIds, pendingApprovalIds, unresolvedFindingCount, activeResources, outcomeRecordPresent, completionHash, reason, createdBy = "harness", idempotencyKey }) {
   const existing = await query("SELECT * FROM agent_completion_records WHERE idempotency_key = $1", [idempotencyKey]);
   if (existing.rowCount) {

@@ -2589,7 +2589,7 @@ F_UNKNOWN       证据不足，无法可靠归因
 
 只有 Attribution 产生后，Harness 才允许 `retry`、`fallback`、`rollback`、`replan`、`escalate` 或 `fail`。输入、策略或环境没有变化时，阻止相同重试。
 
-**当前实现切片：** Migration 074 将 Router 升级为 `failure-attribution-v2` / `failure-evidence-v1`。Context、Tool、Retrieval、Memory、Permission、Auth、Environment/Worker、Feedback、Verification/scientific schema、Recovery、Entropy 和 Model/Unknown 全部进入统一 taxonomy；`F_MODEL` 只有在 Context、Tool、Permission、Sandbox、Provider 和 Harness adequacy 全部有证据时成立。Attribution 保存 scoped Event/Artifact/Source/Context/Tool/Worker/Model/Verifier/Memory/Checkpoint/Resource IDs、raw-free error detail hash、redacted path hashes、evidence hash、environment adequacy、read-only diagnostic 和 route-specific recovery preconditions。Repository 在事务内验证每个 evidence ID 属于当前 Run；跨 Run 引用失败关闭。Router 和持久化边界均执行 DLP，敏感 observed/details 只留下 redacted marker/hash。Retrieval 与 Python Worker catch 已接入同一 Router；严格的 waiting-for-tool/worker observed-failure API 允许其它 Harness/研究人员确认路径在 exact Run/Step/state 下记录失败，不能直接跳到 recovery。Attribution/Recovery 仍 append-only；相同 strategy、预算耗尽和 unsafe 路径继续阻止原样重试。固定 H0-H4 Episode evaluation 仍待实现。
+**当前实现切片：** Migration 074 将 Router 升级为 `failure-attribution-v2` / `failure-evidence-v1`。Context、Tool、Retrieval、Memory、Permission、Auth、Environment/Worker、Feedback、Verification/scientific schema、Recovery、Entropy 和 Model/Unknown 全部进入统一 taxonomy；`F_MODEL` 只有在 Context、Tool、Permission、Sandbox、Provider 和 Harness adequacy 全部有证据时成立。Attribution 保存 scoped Event/Artifact/Source/Context/Tool/Worker/Model/Verifier/Memory/Checkpoint/Resource IDs、raw-free error detail hash、redacted path hashes、evidence hash、environment adequacy、read-only diagnostic 和 route-specific recovery preconditions。Repository 在事务内验证每个 evidence ID 属于当前 Run；跨 Run 引用失败关闭。Router 和持久化边界均执行 DLP，敏感 observed/details 只留下 redacted marker/hash。Retrieval 与 Python Worker catch 已接入同一 Router；严格的 waiting-for-tool/worker observed-failure API 允许其它 Harness/研究人员确认路径在 exact Run/Step/state 下记录失败，不能直接跳到 recovery。Attribution/Recovery 仍 append-only；相同 strategy、预算耗尽和 unsafe 路径继续阻止原样重试。Migration 075 的固定 H0-H4 Episode evaluation 已按 17.3/17.5 的边界完成。
 
 ### 15.3 Manage–Execute–Audit
 
@@ -2852,7 +2852,7 @@ outcome-record.json
 
 Environment Manifest 至少固定：model/provider、Harness/Prompt/Tool/Skill/Schema versions、information cutoff、Project revision、database migration、embedding/graph/chemistry profile、Sandbox image、resource policy 和外部 provider snapshot/reference。
 
-**当前实现切片：** Migration 055 已持久化 `agent_episode_packages`，Manifest 绑定 Run/Project/Program、Research Brief/Workflow、information cutoff、Completion hash、Outcome taxonomy、环境 profile 和各类 trace count。它是可重放索引，不复制 Prompt、Credential、原始 Tool payload 或完整日志；完整文件化 Episode Package、Environment Adapter snapshot 和 H0-H4 ablation 仍待实现。
+**当前实现切片：** Migration 055 持久化 `agent_episode_packages`；Migration 075 新增独立 append-only `agent_run_episode_factors`，在 Run 创建事务中冻结 Harness Profile、Task Manifest、Initial Data Manifest 及各自 hash，而 Run `verifiedState` 只保存 hash 引用，完整 Manifest 不进入模型 Context。Episode Manifest 由 Harness 从 Completion、Run ledgers、Model/Context/Tool/Worker/Verifier/Recovery/Entropy/Intervention records 和 component versions 重建，绑定 Completion hash、Outcome、实际 Harness layer 使用和固定因子。它不接受客户端伪造 Environment、trace count、success 或 cost；无法从 Provider ledger 确认的成本保留为 `unknown/null`，不按零处理。当前 Package 是可重放索引，不复制 Prompt、Credential、原始 Tool payload、隐藏推理或完整日志；文件化导出仍待 V2.17 后续实现。
 
 ### 17.4 Outcome Taxonomy
 
@@ -2878,6 +2878,10 @@ H4: + Multi-Agent + Adaptive Context + Playbook + Folding
 ```
 
 固定相同模型、任务、初始数据、Environment 和 evaluator，只改变 Harness 支持层，比较任务成功、验证自治、token/latency/cost、Tool recovery、Context quality、entropy、intervention 和安全结果。
+
+**当前实现切片：** `harness-ladder-profile-v1` 将 H0-H4 固定为递增 layer，并在所有级别保留 Project/Program scope、Credential/secret redaction、immutable provenance、researcher approval authority 和 unsafe-action denial，低层消融不能关闭安全边界。普通 Run 默认 H4；研究人员可在创建 Run 时明确选择评估 Profile。Episode 从真实 ledger 推导 observed layer usage，任何 H0-H3 Episode 使用超过其 Profile 的 Tool、Memory/Context、Attribution/Worker/Audit 或 Multi-Agent/Adaptive Context layer 都使 Case gate 失败。
+
+Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个不同 Run/Episode、完整 H0-H4 覆盖、匹配的 Task/Model/Initial Data/Environment/Evaluator hash、正确 Profile 和非越级 trace；Run 只做 `replay-only` 计算，Model/Tool/Worker call 固定为零；Set 至少聚合两个 Episode/Run 完全不重叠的独立 Case。指标包含 task success、verified completion、autonomy、model/context token、latency、known/unknown cost、recovery、Context quality、entropy、intervention burden 和 safety。React Evaluations 页面只列出经服务器验证的完整 Cohort，并保留研究人员对 Case 和 Set 的显式确认。
 
 ## 18. 评估指标
 
@@ -3190,6 +3194,7 @@ H4: + Multi-Agent + Adaptive Context + Playbook + Folding
 - proposed versus independently verified Task State。
 - Requirement Ledger、deterministic verification 和 Completion Protocol。
 - autonomous/assisted/unverified/failed/unsafe outcome classification。
+- 当前已交付：统一 evidence-bound Attribution v2、Attribution-before-Recovery、Requirement/Workflow/Approval/Resource gate、authoritative Completion/Outcome/Episode、固定因子 H0-H4 Profile/Case/Run/Set 和独立重放评估。V2.14 完成；文件化 Episode export 和 Provider fallback 仍属于 V2.17。
 
 ### V2.15：Candidate Verification、Revision 和 Regeneration
 

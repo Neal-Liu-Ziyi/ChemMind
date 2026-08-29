@@ -20,6 +20,7 @@ import type {
   AgentHumanIntervention,
   AgentCompletionRecord,
   AgentEpisodePackage,
+  EpisodeEvaluationsResponse,
   AgentContextDelta,
   AgentContextBranch,
   AgentContextCheckpoint,
@@ -201,6 +202,7 @@ export function normalizeAgentRunDetail(detail: AgentRunDetail): AgentRunDetail 
   return {
     ...detail,
     ...collections,
+    episodeFactors: detail.episodeFactors || null,
     contextManifests,
     contextManagementEvents,
     agenticRetrieval: {
@@ -495,6 +497,24 @@ export const api = {
   retrievalEvaluations: (projectId: string) => request<RetrievalEvaluationsResponse>(
     `/api/projects/${encodeURIComponent(projectId)}/retrieval-evaluations`
   ),
+  episodeEvaluations: (projectId: string) => request<EpisodeEvaluationsResponse>(
+    `/api/projects/${encodeURIComponent(projectId)}/episode-evaluations`
+  ),
+  createEpisodeEvaluationCase: (projectId: string, payload: { name: string; episodePackageIds: string[]; reason: string; idempotencyKey: string; researcherConfirmed: true }) =>
+    request<{ case: EpisodeEvaluationsResponse["cases"][number]; created: boolean }>(
+      `/api/projects/${encodeURIComponent(projectId)}/episode-evaluation-cases`,
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
+  runEpisodeEvaluationCase: (caseId: string, payload: { reason: string; idempotencyKey: string; researcherConfirmed: true }) =>
+    request<{ run: EpisodeEvaluationsResponse["runs"][number]; created: boolean }>(
+      `/api/episode-evaluation-cases/${encodeURIComponent(caseId)}/run`,
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
+  createEpisodeEvaluationSet: (projectId: string, payload: { caseIds: string[]; minCases: number; reason: string; idempotencyKey: string; researcherConfirmed: true }) =>
+    request<{ set: EpisodeEvaluationsResponse["sets"][number]; created: boolean }>(
+      `/api/projects/${encodeURIComponent(projectId)}/episode-evaluation-sets`,
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
   createRetrievalEvaluation: (projectId: string, payload: RetrievalEvaluationPayload) => request<RetrievalEvaluationsResponse>(
     `/api/projects/${encodeURIComponent(projectId)}/retrieval-evaluations`,
     { method: "POST", body: JSON.stringify(payload) }

@@ -155,6 +155,7 @@ export function validateAgentRunInput(input = {}) {
       "workflowProtocolId",
       { max: 200 }
     ),
+    harnessLevel: choice(input.harnessLevel ?? "H4", "harnessLevel", ["H0", "H1", "H2", "H3", "H4"]),
     runInstruction: text(input.runInstruction, "runInstruction", { max: 8000 }),
     idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
     budget: {
@@ -1107,6 +1108,38 @@ export function validateObservedFailureInput(input = {}) {
     },
     strategy: input.strategy,
     maxRecoveryAttempts: integer(input.maxRecoveryAttempts ?? 0, "maxRecoveryAttempts", { min: 0, max: 10 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateEpisodeEvaluationCaseInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Episode Evaluation Cases", "researcherConfirmed");
+  const episodePackageIds = stringList(input.episodePackageIds ?? [], "episodePackageIds", { maxItems: 5 });
+  if (episodePackageIds.length !== 5) throw new AgentContractValidationError("episodePackageIds must contain exactly five H0-H4 packages", "episodePackageIds");
+  return {
+    name: text(input.name, "name", { max: 240 }),
+    episodePackageIds,
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateEpisodeEvaluationRunInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Episode Evaluation Runs", "researcherConfirmed");
+  return { reason: text(input.reason, "reason", { max: 2000 }), idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }), researcherConfirmed: true };
+}
+
+export function validateEpisodeEvaluationSetInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Episode Evaluation Sets", "researcherConfirmed");
+  const caseIds = stringList(input.caseIds ?? [], "caseIds", { maxItems: 100 });
+  if (caseIds.length < 2) throw new AgentContractValidationError("caseIds must contain at least two Cases", "caseIds");
+  if (new Set(caseIds).size !== caseIds.length) throw new AgentContractValidationError("caseIds must be unique", "caseIds");
+  return {
+    caseIds,
+    minCases: integer(input.minCases ?? 2, "minCases", { min: 2, max: 100 }),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
     researcherConfirmed: true
   };
 }

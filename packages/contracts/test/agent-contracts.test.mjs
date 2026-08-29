@@ -49,6 +49,9 @@ import {
   validateResearchStateSnapshotInput,
   validateConversationCompactionInput,
   validateObservedFailureInput,
+  validateEpisodeEvaluationCaseInput,
+  validateEpisodeEvaluationRunInput,
+  validateEpisodeEvaluationSetInput,
   validatePlaybookCandidateInput,
   validatePlaybookFeedbackInput,
   validateProgramExperienceCandidateInput,
@@ -170,6 +173,15 @@ test("Observed Failure input is state-bound and evidence-only", () => {
   assert.throws(() => validateObservedFailureInput({ ...failure, researcherConfirmed: false }), AgentContractValidationError);
 });
 
+test("H0-H4 Episode evaluation requires five packages and multi-Case Sets", () => {
+  const episodePackageIds = ["H0", "H1", "H2", "H3", "H4"].map((level) => `EPI-${level}`);
+  assert.equal(validateEpisodeEvaluationCaseInput({ name: "Fixed harness ladder", episodePackageIds, reason: "Compare H0-H4.", idempotencyKey: "episode-case-1", researcherConfirmed: true }).episodePackageIds.length, 5);
+  assert.equal(validateEpisodeEvaluationRunInput({ reason: "Replay.", idempotencyKey: "episode-run-1", researcherConfirmed: true }).researcherConfirmed, true);
+  assert.equal(validateEpisodeEvaluationSetInput({ caseIds: ["HEC-1", "HEC-2"], minCases: 2, reason: "Aggregate two tasks.", idempotencyKey: "episode-set-1", researcherConfirmed: true }).minCases, 2);
+  assert.throws(() => validateEpisodeEvaluationSetInput({ caseIds: ["HEC-1", "HEC-1"], minCases: 2, reason: "Duplicate.", idempotencyKey: "episode-set-duplicate", researcherConfirmed: true }), AgentContractValidationError);
+  assert.throws(() => validateEpisodeEvaluationCaseInput({ name: "Incomplete", episodePackageIds: episodePackageIds.slice(0, 4), reason: "bad", idempotencyKey: "bad", researcherConfirmed: true }), AgentContractValidationError);
+});
+
 test("agent run contract pins a Brief version, instruction, idempotency, and bounded budget", () => {
   const run = validateAgentRunInput({
     researchBriefId: "BRF-001",
@@ -180,6 +192,7 @@ test("agent run contract pins a Brief version, instruction, idempotency, and bou
     budget: { maxTokens: 12000, maxToolCalls: 20, maxDurationSeconds: 900, maxSteps: 20 }
   });
   assert.equal(run.workflowProtocolId, "reaction-optimization-v1");
+  assert.equal(run.harnessLevel, "H4");
   assert.throws(
     () => validateAgentRunInput({ ...run, workflowProtocolId: undefined }),
     AgentContractValidationError

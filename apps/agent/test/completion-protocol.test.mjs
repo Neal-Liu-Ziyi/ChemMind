@@ -40,9 +40,11 @@ test("Completion Protocol classifies unsafe and assisted outcomes", () => {
 
 test("Episode Package Manifest is bound to the Completion hash", () => {
   const completion = assessRunCompletion({ detail, outcomeRecordPresent: true });
-  const manifest = buildEpisodePackageManifest({ detail, completion, environment: { harnessVersion: "harness-v1" } });
+  const manifest = buildEpisodePackageManifest({ detail, completion });
   assert.equal(manifest.outcome, "autonomous_verified_success");
-  assert.equal(manifest.environment.harnessVersion, "harness-v1");
+  assert.equal(manifest.harnessLevel, "H4");
+  assert.match(manifest.factorManifest.taskHash, /^sha256:/);
+  assert.equal(manifest.evaluationMetrics.costKnown, false);
   assert.match(manifest.manifestHash, /^sha256:/);
   assert.throws(() => buildEpisodePackageManifest({ detail, completion: { ...completion, runId: "RUN-other" } }), /matching Completion/);
 });

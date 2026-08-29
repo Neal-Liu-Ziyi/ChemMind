@@ -146,6 +146,12 @@ import { executeCompressionProfileDrift, rollbackCompressionProfile } from "../s
 import { createRunConversationCompactionReceipt, createRunResearchStateSnapshot } from "../services/research-state-snapshot-service.mjs";
 import { recordObservedRunFailure } from "../services/observed-failure-service.mjs";
 import {
+  createProjectEpisodeEvaluationCase,
+  executeEpisodeEvaluationCase,
+  executeProjectEpisodeEvaluationSet,
+  getProjectEpisodeEvaluations
+} from "../services/episode-evaluation-service.mjs";
+import {
   MAX_PDF_SIZE,
   archiveProjectLiteratureDocument,
   createProjectLiteratureEvidence,
@@ -600,6 +606,34 @@ export async function handleApiRequest(req, res, url) {
     if (req.method === "POST" && projectRetrievalEvaluationsMatch) {
       return json(res, 201, await createProjectRetrievalEvaluation(
         decodeURIComponent(projectRetrievalEvaluationsMatch[1]),
+        await readBody(req)
+      ));
+    }
+
+    const projectEpisodeEvaluationsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/episode-evaluations$/);
+    if (req.method === "GET" && projectEpisodeEvaluationsMatch) {
+      return json(res, 200, await getProjectEpisodeEvaluations(
+        decodeURIComponent(projectEpisodeEvaluationsMatch[1])
+      ));
+    }
+    const projectEpisodeEvaluationCasesMatch = pathname.match(/^\/api\/projects\/([^/]+)\/episode-evaluation-cases$/);
+    if (req.method === "POST" && projectEpisodeEvaluationCasesMatch) {
+      return json(res, 201, await createProjectEpisodeEvaluationCase(
+        decodeURIComponent(projectEpisodeEvaluationCasesMatch[1]),
+        await readBody(req)
+      ));
+    }
+    const episodeEvaluationCaseRunMatch = pathname.match(/^\/api\/episode-evaluation-cases\/([^/]+)\/run$/);
+    if (req.method === "POST" && episodeEvaluationCaseRunMatch) {
+      return json(res, 201, await executeEpisodeEvaluationCase(
+        decodeURIComponent(episodeEvaluationCaseRunMatch[1]),
+        await readBody(req)
+      ));
+    }
+    const projectEpisodeEvaluationSetsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/episode-evaluation-sets$/);
+    if (req.method === "POST" && projectEpisodeEvaluationSetsMatch) {
+      return json(res, 201, await executeProjectEpisodeEvaluationSet(
+        decodeURIComponent(projectEpisodeEvaluationSetsMatch[1]),
         await readBody(req)
       ));
     }

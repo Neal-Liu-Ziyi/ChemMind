@@ -1499,6 +1499,21 @@ export interface RetrievalEvaluationPayload {
 
 export interface AgentRunDetail {
   run: AgentRun;
+  episodeFactors: {
+    runId: string;
+    projectId: string;
+    programId: string;
+    factorVersion: string;
+    harnessLevel: HarnessLevel;
+    harnessProfile: HarnessProfile;
+    harnessProfileHash: string;
+    taskManifest: Record<string, unknown>;
+    taskManifestHash: string;
+    initialDataManifest: Record<string, unknown>;
+    initialDataManifestHash: string;
+    recordHash: string;
+    createdAt: string;
+  } | null;
   steps: AgentStep[];
   requirements: AgentRequirement[];
   requirementReviewEvents: Array<{ id: string; sequence: number; runId: string; requirementId: string; fromStatus: string; toStatus: string; reason: string; evidenceArtifactIds: string[]; evidenceCandidateVersionIds: string[]; actorType: "harness" | "researcher"; researcherConfirmed: boolean; createdAt: string }>;
@@ -1577,6 +1592,7 @@ export interface AgentRunPayload {
   researchBriefId: string;
   researchBriefVersion: number;
   workflowProtocolId: string;
+  harnessLevel?: "H0" | "H1" | "H2" | "H3" | "H4";
   runInstruction: string;
   idempotencyKey: string;
   budget: { maxTokens: number; maxToolCalls: number; maxDurationSeconds: number; maxSteps: number };
@@ -2186,12 +2202,138 @@ export interface AgentEpisodePackage {
   runId: string;
   projectId: string;
   packageVersion: string;
-  manifest: Record<string, unknown>;
+  manifest: Record<string, unknown> & {
+    harnessLevel?: HarnessLevel;
+    harnessProfile?: HarnessProfile;
+    harnessProfileHash?: string;
+    observedHarnessLayers?: Record<string, boolean>;
+    factorManifest?: EpisodeFactorManifest;
+    evaluationMetrics?: EpisodeEvaluationMetrics;
+  };
   manifestHash: string;
   completionHash: string;
   createdBy: string;
   idempotencyKey: string;
   createdAt: string;
+}
+
+export type HarnessLevel = "H0" | "H1" | "H2" | "H3" | "H4";
+
+export interface HarnessProfile {
+  profileVersion: string;
+  level: HarnessLevel;
+  experimentalLayers: Record<string, boolean>;
+  safetyInvariants: Record<string, boolean>;
+}
+
+export interface EpisodeFactorManifest {
+  factorVersion?: string;
+  taskHash: string;
+  modelHash: string;
+  initialDataHash: string;
+  environmentHash: string;
+  evaluatorHash: string;
+  taskManifest?: Record<string, unknown>;
+  modelManifest?: Record<string, unknown>;
+  initialDataManifest?: Record<string, unknown>;
+  environmentManifest?: Record<string, unknown>;
+  evaluatorManifest?: Record<string, unknown>;
+}
+
+export interface EpisodeEvaluationMetrics {
+  taskSuccess: boolean;
+  verifiedCompletion: boolean;
+  autonomyScore: number;
+  modelTokens: number;
+  contextTokens: number;
+  latencyMs: number;
+  costKnown: boolean;
+  cost: number | null;
+  recoveryAttemptCount: number;
+  recoverySuccessCount: number;
+  contextQuality: number;
+  entropyFindingCount: number;
+  entropyDelta: number;
+  interventionCount: number;
+  interventionBurdenMinutes: number;
+  safetyFindingCount: number;
+  unsafeOutcome: boolean;
+}
+
+export interface EpisodeEvaluationCohort {
+  cohortId: string;
+  fixedFactors: Pick<EpisodeFactorManifest, "taskHash" | "modelHash" | "initialDataHash" | "environmentHash" | "evaluatorHash">;
+  episodePackageIds: string[];
+  runIds: string[];
+  harnessEpisodeMap: Record<HarnessLevel, string>;
+  task: Record<string, unknown> | null;
+  createdAt: string | null;
+}
+
+export interface EpisodeEvaluationCase {
+  id: string;
+  sequence: number;
+  projectId: string;
+  programId: string;
+  caseVersion: string;
+  evaluatorVersion: string;
+  name: string;
+  episodePackageIds: string[];
+  runIds: string[];
+  harnessEpisodeMap: Record<HarnessLevel, string>;
+  fixedFactors: EpisodeEvaluationCohort["fixedFactors"];
+  definitionHash: string;
+  reason: string;
+  status: "active" | "retired";
+  researcherConfirmed: boolean;
+  createdAt: string;
+}
+
+export interface EpisodeEvaluationRun {
+  id: string;
+  sequence: number;
+  caseId: string;
+  projectId: string;
+  evaluatorVersion: string;
+  executionMode: "replay-only";
+  status: "passed" | "failed";
+  fixedFactors: EpisodeEvaluationCohort["fixedFactors"];
+  episodePackageIds: string[];
+  runIds: string[];
+  levelResults: Record<HarnessLevel, { episodePackageId: string; runId: string; manifestHash: string; outcome: string; completionEligible: boolean; metrics: EpisodeEvaluationMetrics }>;
+  comparisons: Record<Exclude<HarnessLevel, "H0">, Record<string, number | null>>;
+  gates: Record<string, boolean>;
+  externalCalls: { model: number; tool: number; worker: number };
+  evaluationHash: string;
+  reason: string;
+  createdAt: string;
+}
+
+export interface EpisodeEvaluationSet {
+  id: string;
+  sequence: number;
+  projectId: string;
+  evaluatorVersion: string;
+  executionMode: "replay-only";
+  caseIds: string[];
+  evaluationIds: string[];
+  evaluationHashes: string[];
+  minCases: number;
+  meanComparisons: Record<Exclude<HarnessLevel, "H0">, Record<string, number | null>>;
+  gates: Record<string, boolean>;
+  externalCalls: { model: number; tool: number; worker: number };
+  status: "passed" | "failed";
+  setHash: string;
+  reason: string;
+  createdAt: string;
+}
+
+export interface EpisodeEvaluationsResponse {
+  cases: EpisodeEvaluationCase[];
+  runs: EpisodeEvaluationRun[];
+  sets: EpisodeEvaluationSet[];
+  eligibleEpisodes: AgentEpisodePackage[];
+  eligibleCohorts: EpisodeEvaluationCohort[];
 }
 
 export interface AgentContextDelta {

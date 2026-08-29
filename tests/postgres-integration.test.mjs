@@ -113,6 +113,10 @@ const pythonWorkerExecutionServiceUrl = new URL(
   "../apps/api/src/services/python-worker-execution-service.mjs",
   import.meta.url
 ).href;
+const episodeEvaluationServiceUrl = new URL(
+  "../apps/api/src/services/episode-evaluation-service.mjs",
+  import.meta.url
+).href;
 
 async function callApiRoute(handleApiRequest, method, pathname, payload) {
   let statusCode = null;
@@ -3994,6 +3998,67 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   );
   assert.equal(agentRunsRoute.statusCode, 200);
   assert.equal(agentRunsRoute.body.runs[0].id, agentRunId);
+  const harnessEpisodeGroups = [];
+  for (let groupIndex = 0; groupIndex < 2; groupIndex += 1) {
+    const episodePackageIds = [];
+    for (const harnessLevel of ["H0", "H1", "H2", "H3", "H4"]) {
+      const harnessRun = await callApiRoute(handleApiRequest, "POST", `/api/projects/${created.project.id}/agent-runs`, {
+        ...agentRunInput,
+        harnessLevel,
+        runInstruction: "Execute the fixed reaction-optimization Episode benchmark without changing task factors.",
+        idempotencyKey: `episode-harness-${groupIndex}-${harnessLevel}`
+      });
+      assert.equal(harnessRun.statusCode, 201, JSON.stringify(harnessRun.body));
+      assert.equal(harnessRun.body.run.verifiedState.harnessLevel, harnessLevel);
+      assert.equal(harnessRun.body.episodeFactors.harnessProfile.level, harnessLevel);
+      assert.match(harnessRun.body.run.verifiedState.harnessProfileHash, /^sha256:/);
+      const completion = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${harnessRun.body.run.id}/completion`, {
+        reason: "Record the fixed Harness-level Episode for replay-only evaluation.",
+        idempotencyKey: `episode-harness-completion-${groupIndex}-${harnessLevel}`,
+        researcherConfirmed: false
+      });
+      assert.equal(completion.statusCode, 200, JSON.stringify(completion.body));
+      assert.equal(completion.body.episode.manifest.harnessLevel, harnessLevel);
+      assert.equal(completion.body.episode.manifest.harnessProfile.level, harnessLevel);
+      assert.equal(completion.body.episode.manifest.evaluationMetrics.costKnown, false);
+      episodePackageIds.push(completion.body.episode.id);
+    }
+    harnessEpisodeGroups.push(episodePackageIds);
+  }
+  const eligibleEpisodeRoute = await callApiRoute(handleApiRequest, "GET", `/api/projects/${created.project.id}/episode-evaluations`);
+  assert.equal(eligibleEpisodeRoute.statusCode, 200, JSON.stringify(eligibleEpisodeRoute.body));
+  assert.equal(eligibleEpisodeRoute.body.eligibleCohorts.length, 2);
+  const episodeEvaluationCaseIds = [];
+  for (const [index, cohort] of eligibleEpisodeRoute.body.eligibleCohorts.entries()) {
+    const createdCase = await callApiRoute(handleApiRequest, "POST", `/api/projects/${created.project.id}/episode-evaluation-cases`, {
+      name: `Fixed Harness Episode Case ${index + 1}`,
+      episodePackageIds: cohort.episodePackageIds,
+      reason: "Freeze the exact H0-H4 factor-matched integration cohort.",
+      idempotencyKey: `episode-evaluation-case-${index + 1}`,
+      researcherConfirmed: true
+    });
+    assert.equal(createdCase.statusCode, 201, JSON.stringify(createdCase.body));
+    episodeEvaluationCaseIds.push(createdCase.body.case.id);
+    const replayed = await callApiRoute(handleApiRequest, "POST", `/api/episode-evaluation-cases/${createdCase.body.case.id}/run`, {
+      reason: "Replay this frozen Case without external calls.",
+      idempotencyKey: `episode-evaluation-run-${index + 1}`,
+      researcherConfirmed: true
+    });
+    assert.equal(replayed.statusCode, 201, JSON.stringify(replayed.body));
+    assert.equal(replayed.body.run.status, "passed");
+    assert.deepEqual(replayed.body.run.externalCalls, { model: 0, tool: 0, worker: 0 });
+  }
+  const episodeEvaluationSetRoute = await callApiRoute(handleApiRequest, "POST", `/api/projects/${created.project.id}/episode-evaluation-sets`, {
+    caseIds: episodeEvaluationCaseIds,
+    minCases: 2,
+    reason: "Aggregate two independent fixed-factor Harness Cases.",
+    idempotencyKey: "episode-evaluation-set-001",
+    researcherConfirmed: true
+  });
+  assert.equal(episodeEvaluationSetRoute.statusCode, 201, JSON.stringify(episodeEvaluationSetRoute.body));
+  assert.equal(episodeEvaluationSetRoute.body.set.status, "passed");
+  assert.equal(episodeEvaluationSetRoute.body.set.gates.independentEpisodesAndRuns, true);
+  const episodeEvaluationSetId = episodeEvaluationSetRoute.body.set.id;
   const literatureStageRunCreated = await callApiRoute(handleApiRequest, "POST", `/api/projects/${created.project.id}/agent-runs`, {
     ...agentRunInput,
     runInstruction: "Verify the governed Literature Workflow Stage without external execution.",
@@ -5069,6 +5134,18 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     /append-only/
   );
   await assert.rejects(
+    verifier.query("UPDATE agent_episode_evaluation_cases SET reason = 'changed' WHERE id = $1", [episodeEvaluationCaseIds[0]]),
+    /append-only/
+  );
+  await assert.rejects(
+    verifier.query("DELETE FROM agent_episode_evaluation_runs WHERE case_id = $1", [episodeEvaluationCaseIds[0]]),
+    /append-only/
+  );
+  await assert.rejects(
+    verifier.query("UPDATE agent_episode_evaluation_sets SET reason = 'changed' WHERE id = $1", [episodeEvaluationSetId]),
+    /append-only/
+  );
+  await assert.rejects(
     verifier.query(
       "UPDATE hypothesis_versions SET change_reason = 'changed' WHERE hypothesis_id = $1",
       [firstHypothesisId]
@@ -5182,6 +5259,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const contextDeltaRepository = await import(process.env.CONTEXT_DELTA_REPOSITORY_MODULE_URL);
     const providerCircuitRepository = await import(process.env.PROVIDER_CIRCUIT_REPOSITORY_MODULE_URL);
     const recoveryJobRepository = await import(process.env.RECOVERY_JOB_REPOSITORY_MODULE_URL);
+    const episodeEvaluationService = await import(process.env.EPISODE_EVALUATION_SERVICE_MODULE_URL);
     await repository.initializeResearchRepository();
     const state = await repository.loadState(process.env.TEST_PROJECT_ID);
     const history = await repository.getHypothesisHistory(
@@ -5267,6 +5345,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       const capabilityDiscovery = await agentToolRepository.getCapabilityDiscoveryForRun(process.env.TEST_AGENT_RUN_ID);
       const workerInvocations = await agentWorkerRepository.listRunWorkerInvocations(process.env.TEST_AGENT_RUN_ID);
       const embeddingRuntime = await agentEmbeddingRepository.getAgentEmbeddingRuntimeStatus();
+      const episodeEvaluations = await episodeEvaluationService.getProjectEpisodeEvaluations(process.env.TEST_PROJECT_ID);
     await repository.archiveProject(process.env.TEST_PROJECT_ID);
     let deletionBlockedByInheritance = false;
     try {
@@ -5345,6 +5424,12 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       completionEligible: agentRun.completions.at(-1)?.eligible || false,
       completionOutcome: agentRun.completions.at(-1)?.outcome || null,
       episodePackageCount: agentRun.episodePackages.length,
+      harnessEpisodeCaseCount: episodeEvaluations.cases.length,
+      harnessEpisodeRunCount: episodeEvaluations.runs.length,
+      harnessEpisodeSetCount: episodeEvaluations.sets.length,
+      harnessEpisodeSetStatuses: episodeEvaluations.sets.map((set) => set.status),
+      harnessEpisodeExternalCalls: episodeEvaluations.runs.map((run) => run.externalCalls),
+      harnessEpisodeCohortCount: episodeEvaluations.eligibleCohorts.length,
       agentRunTransitionStates: agentRun.transitions.map((transition) => transition.toState),
       agentFailureAttributionCount: agentRun.failureAttributions.length,
       agentFailureAttributionVersions: agentRun.failureAttributions.map((failure) => failure.attributionVersion),
@@ -5502,6 +5587,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       CONTEXT_DELTA_REPOSITORY_MODULE_URL: contextDeltaRepositoryUrl,
       PROVIDER_CIRCUIT_REPOSITORY_MODULE_URL: providerCircuitRepositoryUrl,
       RECOVERY_JOB_REPOSITORY_MODULE_URL: recoveryJobRepositoryUrl,
+      EPISODE_EVALUATION_SERVICE_MODULE_URL: episodeEvaluationServiceUrl,
       TEST_PROJECT_ID: created.project.id,
       TEST_PROJECT_NAME: created.project.name,
       TEST_CONNECTED_PROJECT_ID: promotion.project.id,
@@ -5729,6 +5815,12 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.completionEligible, false);
   assert.equal(persisted.completionOutcome, "review_required");
   assert.equal(persisted.episodePackageCount, 1);
+  assert.equal(persisted.harnessEpisodeCaseCount, 2);
+  assert.equal(persisted.harnessEpisodeRunCount, 4);
+  assert.equal(persisted.harnessEpisodeSetCount, 1);
+  assert.deepEqual(persisted.harnessEpisodeSetStatuses, ["passed"]);
+  assert.ok(persisted.harnessEpisodeExternalCalls.every((calls) => calls.model === 0 && calls.tool === 0 && calls.worker === 0));
+  assert.equal(persisted.harnessEpisodeCohortCount, 2);
   assert.deepEqual(
     persisted.agentRunTransitionStates,
     ["created", "planned", "waiting-for-researcher", "planned", "queued", "leased", "running", "waiting-for-worker", "running", "verifying", "waiting-for-researcher", "planned", "queued", "leased", "running", "waiting-for-tool", "blocked", "planned", "queued", "leased", "running", "waiting-for-tool", "blocked", "planned", "cancelled"]

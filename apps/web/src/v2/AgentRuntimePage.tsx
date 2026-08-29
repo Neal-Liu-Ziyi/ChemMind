@@ -190,6 +190,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const [selectedRunId, setSelectedRunId] = useState("");
   const [notice, setNotice] = useState("");
   const [runInstruction, setRunInstruction] = useState("Prepare a bounded reaction optimization research plan from the approved Brief.");
+  const [harnessLevel, setHarnessLevel] = useState<"H0" | "H1" | "H2" | "H3" | "H4">("H4");
   const [budget, setBudget] = useState({ maxTokens: 12000, maxToolCalls: 20, maxDurationSeconds: 900, maxSteps: 20 });
   const [retrievalQuery, setRetrievalQuery] = useState("");
   const [modelAssist, setModelAssist] = useState(false);
@@ -406,6 +407,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
       researchBriefId: brief!.id,
       researchBriefVersion: brief!.version,
       workflowProtocolId: workflow!.protocolId,
+      harnessLevel,
       runInstruction,
       idempotencyKey: crypto.randomUUID(),
       budget
@@ -1231,6 +1233,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                 <fieldset className="form-fieldset" disabled={!canCreate || createRun.isPending}>
                   <label className="field-group"><span>Run instruction</span><textarea rows={3} value={runInstruction} onChange={(event) => setRunInstruction(event.target.value)} required /></label>
                   <div className="run-budget-grid">
+                    <label className="field-group"><span>Harness profile</span><select value={harnessLevel} onChange={(event) => setHarnessLevel(event.target.value as typeof harnessLevel)}><option value="H0">H0 · Model + Task</option><option value="H1">H1 · Tool Protocol</option><option value="H2">H2 · Memory + Context</option><option value="H3">H3 · Verification + Audit</option><option value="H4">H4 · Full Harness</option></select></label>
                     <label className="field-group"><span>Max tokens</span><input type="number" min="1000" max="2000000" value={budget.maxTokens} onChange={(event) => setBudget({ ...budget, maxTokens: Number(event.target.value) })} /></label>
                     <label className="field-group"><span>Tool calls</span><input type="number" min="0" max="10000" value={budget.maxToolCalls} onChange={(event) => setBudget({ ...budget, maxToolCalls: Number(event.target.value) })} /></label>
                     <label className="field-group"><span>Duration seconds</span><input type="number" min="30" max="604800" value={budget.maxDurationSeconds} onChange={(event) => setBudget({ ...budget, maxDurationSeconds: Number(event.target.value) })} /></label>
@@ -1247,7 +1250,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
               <section className="workspace-section run-overview">
                 <div className="section-heading compact-heading"><div><div className="section-kicker"><Play size={15} /> Workflow instance</div><h2>{detail.run.researchBriefTitle}</h2></div><span className={`status-badge status-${detail.run.status}`}>{statusLabel(detail.run.status)}</span></div>
                 <div className="run-overview-body">
-                  <div className="run-facts"><div><small>Brief</small><strong>v{detail.run.researchBriefVersion}</strong></div><div><small>Workflow</small><strong>{detail.run.workflowProtocolId}@{detail.run.workflowProtocolVersion}</strong></div><div><small>Requirements</small><strong>{approvedRequirements}/{detail.requirements.length}</strong></div><div><small>State version</small><strong>{detail.run.stateVersion}</strong></div></div>
+                  <div className="run-facts"><div><small>Brief</small><strong>v{detail.run.researchBriefVersion}</strong></div><div><small>Workflow</small><strong>{detail.run.workflowProtocolId}@{detail.run.workflowProtocolVersion}</strong></div><div><small>Harness</small><strong>{String(detail.run.verifiedState.harnessLevel || "H4")}</strong></div><div><small>Requirements</small><strong>{approvedRequirements}/{detail.requirements.length}</strong></div><div><small>State version</small><strong>{detail.run.stateVersion}</strong></div></div>
                   <div className="compact-ledger">{detail.workflowStages.map((stage) => <div key={stage.id}><span>Stage {stage.stageIndex + 1} · {statusLabel(stage.status)}</span><strong>{statusLabel(stage.stageId)} · {stage.outputArtifactType}</strong><small>{stage.primaryRole} · {statusLabel(stage.verificationGate)}{stage.researcherApprovalRequired ? " · researcher approval" : ""}</small></div>)}</div>
                   <p>{detail.run.runInstruction}</p>
                   {["failed", "blocked", "unsafe-invalid"].includes(detail.run.status) && failedStep?.error && <div className="form-boundary"><TriangleAlert size={17} /><span><strong>{String(failedStep.error.message || "Run failed")}</strong>{Array.isArray((failedStep.error.details as { findings?: unknown[] } | undefined)?.findings) && <small>{((failedStep.error.details as { findings: Array<{ code?: string; message?: string }> }).findings).map((finding) => `${finding.code || "VERIFIER"}: ${finding.message || "Verification failed"}`).join(" · ")}</small>}</span></div>}
