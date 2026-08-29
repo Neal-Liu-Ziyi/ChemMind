@@ -19,6 +19,16 @@ test("Completion Protocol requires settled evidence, approvals, resources and ou
   const pending = assessRunCompletion({ detail: { ...detail, approvals: [{ id: "APR-1", status: "pending" }] }, outcomeRecordPresent: true });
   assert.equal(pending.eligible, false);
   assert.ok(pending.reasons.includes("APPROVALS_PENDING"));
+  const workflowPending = assessRunCompletion({
+    detail: {
+      ...detail,
+      workflowStages: [{ id: "WST-1", status: "completed" }, { id: "WST-2", status: "ready" }],
+      scientificCandidateApprovals: [{ id: "SCA-1", status: "pending" }]
+    },
+    outcomeRecordPresent: true
+  });
+  assert.ok(workflowPending.reasons.includes("WORKFLOW_STAGES_INCOMPLETE"));
+  assert.ok(workflowPending.reasons.includes("APPROVALS_PENDING"));
 });
 
 test("Completion Protocol classifies unsafe and assisted outcomes", () => {

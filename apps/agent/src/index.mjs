@@ -84,7 +84,7 @@ export { auditEntropy, buildHumanIntervention } from "./entropy-audit.mjs";
 export { assessRunCompletion, buildEpisodePackageManifest } from "./completion-protocol.mjs";
 export { reflectRunTrajectory, curateContextDelta, mergeContextDelta } from "./playbook-adaptation.mjs";
 export { planMultiAgentTasks, buildMultiAgentHandoff, mergeMultiAgentFindings } from "./multi-agent-coordinator.mjs";
-export { buildExperimentProposal, analyzeExperimentResult } from "./scientific-loop.mjs";
+export { buildExperimentProposal, analyzeExperimentResult, verifyExperimentProposal, verifyResultAnalysis } from "./scientific-loop.mjs";
 export { defineModelProviderProfile, routeModelProvider } from "./model-provider-router.mjs";
 export {
   DisabledModelAdapter,

@@ -22,13 +22,16 @@ export function assessRunCompletion({ detail, resourceState = {}, researcherAcce
   const requirements = detail.requirements || [];
   const unresolvedRequirements = requirements.filter((requirement) => requirement.status !== "verified" && !(researcherAcceptedLimited && requirement.status === "limited"));
   const pendingApprovals = (detail.approvals || []).filter((approval) => approval.status === "pending");
+  const pendingCandidateApprovals = (detail.scientificCandidateApprovals || []).filter((approval) => approval.status === "pending");
+  const incompleteWorkflowStages = (detail.workflowStages || []).filter((stage) => stage.status !== "completed");
   const unsafeFindings = (detail.verificationReports || []).flatMap((report) => report.safetyFindings || []);
   const highRiskEntropy = (detail.entropyAudits || []).some((audit) => audit.highRisk || audit.status === "review-required");
   const unresolvedFindings = countOpenFindings(detail);
   const activeResources = Number(resourceState.activeCapabilities || 0) + Number(resourceState.activeSkills || 0) + Number(resourceState.activeSandboxes || 0) + Number(resourceState.activeTokens || 0) + Number(resourceState.activeBranches || 0);
   const reasons = [];
   if (unresolvedRequirements.length) reasons.push("REQUIREMENTS_UNRESOLVED");
-  if (pendingApprovals.length) reasons.push("APPROVALS_PENDING");
+  if (pendingApprovals.length || pendingCandidateApprovals.length) reasons.push("APPROVALS_PENDING");
+  if (incompleteWorkflowStages.length) reasons.push("WORKFLOW_STAGES_INCOMPLETE");
   if (unsafeFindings.length) reasons.push("SAFETY_FINDINGS_PRESENT");
   if (highRiskEntropy) reasons.push("HIGH_RISK_ENTROPY");
   if (unresolvedFindings) reasons.push("CANDIDATE_FINDINGS_OPEN");
@@ -47,11 +50,12 @@ export function assessRunCompletion({ detail, resourceState = {}, researcherAcce
     outcome,
     reasons,
     unresolvedRequirementIds: unresolvedRequirements.map((requirement) => requirement.id),
-    pendingApprovalIds: pendingApprovals.map((approval) => approval.id),
+    pendingApprovalIds: [...pendingApprovals, ...pendingCandidateApprovals].map((approval) => approval.id),
     unresolvedFindingCount: unresolvedFindings,
     activeResources,
     outcomeRecordPresent,
-    completionHash: hash({ runId: detail.run.id, eligible, outcome, reasons, unresolvedRequirements: unresolvedRequirements.map((requirement) => requirement.id), pendingApprovals: pendingApprovals.map((approval) => approval.id), unresolvedFindings, activeResources, outcomeRecordPresent })
+    incompleteWorkflowStageIds: incompleteWorkflowStages.map((stage) => stage.id),
+    completionHash: hash({ runId: detail.run.id, eligible, outcome, reasons, unresolvedRequirements: unresolvedRequirements.map((requirement) => requirement.id), pendingApprovals: [...pendingApprovals, ...pendingCandidateApprovals].map((approval) => approval.id), incompleteWorkflowStages: incompleteWorkflowStages.map((stage) => stage.id), unresolvedFindings, activeResources, outcomeRecordPresent })
   };
 }
 

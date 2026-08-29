@@ -47,6 +47,7 @@ import type {
   RecoverySchedulerStatus,
   ResearchBriefPayload,
   ResearchBriefResponse,
+  ScientificCandidateApproval,
   RetrievalEvaluationPayload,
   RetrievalEvaluationsResponse,
   SystemStatus
@@ -230,13 +231,17 @@ export const api = {
     `/api/team-plans/${encodeURIComponent(planId)}/returns`,
     { method: "POST", body: JSON.stringify(payload) }
   ),
-  createExperimentProposal: (runId: string, payload: { hypothesisId: string; stepId: string; objective: string; variable: string; baselineValue: string; testValue: string; fixedVariables: Record<string, unknown>; controls: string[]; measurement: string; expectedOutcome: string; falsifyingOutcome: string; rationale: string; sourceSpanIds: string[]; safetyBoundaries: string[]; stopConditions: string[]; idempotencyKey: string }) => request<{ candidate: AgentCandidate; created: boolean }>(
+  createExperimentProposal: (runId: string, payload: { hypothesisId: string; stepId: string; objective: string; variable: string; baselineValue: string; testValue: string; fixedVariables: Record<string, unknown>; controls: string[]; measurement: string; expectedOutcome: string; falsifyingOutcome: string; rationale: string; sourceSpanIds: string[]; safetyBoundaries: string[]; stopConditions: string[]; idempotencyKey: string }) => request<{ candidate: AgentCandidate; approval: ScientificCandidateApproval; created: boolean }>(
     `/api/agent-runs/${encodeURIComponent(runId)}/experiment-proposals`,
     { method: "POST", body: JSON.stringify(payload) }
   ),
-  createResultAnalysis: (runId: string, payload: { proposalCandidateId: string; experimentResultId: string; observedValue?: number | null; expectedValue?: number | null; tolerance?: number | null; limitations: string[]; stepId: string; idempotencyKey: string }) => request<{ candidate: AgentCandidate; created: boolean }>(
+  createResultAnalysis: (runId: string, payload: { proposalCandidateId: string; experimentResultId: string; observedValue?: number | null; expectedValue?: number | null; tolerance?: number | null; limitations: string[]; stepId: string; idempotencyKey: string }) => request<{ candidate: AgentCandidate; approval: ScientificCandidateApproval; created: boolean }>(
     `/api/agent-runs/${encodeURIComponent(runId)}/result-analyses`,
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  decideScientificCandidateApproval: (approvalId: string, decision: "approved" | "rejected", reason: string) => request<AgentRunDetail>(
+    `/api/scientific-candidate-approvals/${encodeURIComponent(approvalId)}/decision`,
+    { method: "POST", body: JSON.stringify({ decision, reason, researcherConfirmed: true }) }
   ),
   planAgenticRetrieval: (runId: string, payload: { agentId: string; roleId: string; queryText: string; researchMode: string; maxWorkers: number; maxToolCalls: number; maxTokens: number; maxDurationSeconds: number; evidenceCoverageTarget: number; allowedChannels: string[]; reason: string; idempotencyKey: string }) => request<{ plan: AgenticRetrievalPlan; created: boolean }>(
     `/api/agent-runs/${encodeURIComponent(runId)}/agentic-retrieval/plans`,

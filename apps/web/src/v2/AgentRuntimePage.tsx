@@ -28,7 +28,8 @@ import type {
   AgentRun,
   AgentRunDetail,
   Project,
-  ResearchBrief
+  ResearchBrief,
+  ScientificCandidateApproval
 } from "./types";
 
 function formatTime(value: string) {
@@ -135,6 +136,18 @@ function ApprovalCard({ approval, artifact, busy, blockedReason, onDecision }: {
       {approval.status !== "pending" && <div className="decision-record"><strong>{statusLabel(approval.status)}</strong><span>{approval.decisionReason}</span><small>{approval.decidedAt ? formatTime(approval.decidedAt) : ""}</small></div>}
     </article>
   );
+}
+
+function ScientificCandidateApprovalCard({ approval, content, busy, onDecision }: {
+  approval: ScientificCandidateApproval;
+  content?: Record<string, unknown>;
+  busy: boolean;
+  onDecision: (decision: "approved" | "rejected", reason: string) => void;
+}) {
+  const [reason, setReason] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const isProposal = approval.approvalType === "experiment-proposal";
+  return <article className="approval-card"><div className="approval-heading"><div><span className="section-kicker"><ClipboardCheck size={14} /> Candidate approval</span><h3>{isProposal ? "Experiment Proposal" : "Result Analysis"}</h3></div><span className={`record-status status-${approval.status}`}>{approval.status}</span></div><p>{approval.rationale}</p><div className="compact-ledger"><div><span>Candidate Version</span><strong>{approval.candidateVersionId}</strong><small>{approval.candidateId}</small></div>{isProposal ? <><div><span>Experiment</span><strong>{String((content?.experiment as { change?: { variable?: string } } | undefined)?.change?.variable || "Single-variable proposal")}</strong><small>{String(content?.objective || "Review the exact proposed experiment.")}</small></div><div><span>Execution authority</span><strong>{String(content?.executionAuthority || "researcher-only")}</strong><small>Approval does not permit Auto R to run a wet-lab experiment.</small></div></> : <><div><span>Classification</span><strong>{statusLabel(String(content?.classification || "inconclusive"))}</strong><small>{String(content?.observedOutcome || "Researcher-confirmed formal result")}</small></div><div><span>Next action</span><strong>{String(content?.hypothesisImpact || "unchanged")}</strong><small>{String(content?.nextAction || "No action proposed")}</small></div></>}</div>{approval.status === "pending" ? <div className="approval-decision"><label className="field-group"><span>Decision reason</span><textarea rows={3} value={reason} onChange={(event) => setReason(event.target.value)} required /></label><label className="researcher-confirmation"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{confirmed && <Check size={14} />}</span><span>I confirm this Candidate decision as the researcher.</span></label><div className="approval-actions"><button className="button button-secondary" type="button" disabled={busy || !confirmed || !reason.trim()} onClick={() => onDecision("rejected", reason)}><Ban size={16} /> Reject</button><button className="button button-primary" type="button" disabled={busy || !confirmed || !reason.trim()} onClick={() => onDecision("approved", reason)}><CheckCircle2 size={16} /> {isProposal ? "Approve Proposal" : "Approve Analysis"}</button></div></div> : <div className="decision-record"><strong>{statusLabel(approval.status)}</strong><span>{approval.decisionReason}</span><small>{approval.decidedAt ? formatTime(approval.decidedAt) : ""}</small></div>}</article>;
 }
 
 export function AgentRuntimePage({ project, brief, view = "team" }: {
@@ -678,6 +691,15 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     onError: (error) => setNotice(error instanceof ApiError ? error.message : "Approval could not be recorded.")
   });
 
+  const decideScientificCandidateApproval = useMutation({
+    mutationFn: ({ approvalId, decision, reason }: { approvalId: string; decision: "approved" | "rejected"; reason: string }) => api.decideScientificCandidateApproval(approvalId, decision, reason),
+    onSuccess: async (next) => {
+      await refreshRun(next);
+      setNotice("Scientific Candidate decision recorded. Workflow Stage state was updated without granting experiment execution authority.");
+    },
+    onError: (error) => setNotice(error instanceof ApiError ? error.message : "Scientific Candidate decision could not be recorded.")
+  });
+
   const cancelRun = useMutation({
     mutationFn: () => api.cancelAgentRun(selectedRunId, cancelReason),
     onSuccess: async (next) => {
@@ -896,7 +918,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
               {view === "team" && (
                 <div className="runtime-detail-grid">
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><FileCheck2 size={15} /> Proposed output</div><h2>Artifacts</h2></div><span className="count-label">{detail.artifacts.length}</span></div><div className="compact-ledger">{detail.artifacts.map((artifact) => <div key={artifact.id}><span>{artifact.artifactType}</span><strong>v{artifact.version} · {statusLabel(artifact.status)}</strong><small>{artifact.createdByRole}</small></div>)}</div></section>
-                  <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><GitBranch size={15} /> Candidate versions</div><h2>Verification Loop</h2></div><span className="count-label">{detail.candidates.length}</span></div><div className="compact-ledger">{detail.candidates.map((candidate) => <div key={candidate.id}><span>{candidate.artifactType} · {candidate.currentVersion ? `v${candidate.currentVersion.version}` : "no version"}</span><strong>{candidate.openFindings.length ? `${candidate.openFindings.length} open Finding${candidate.openFindings.length === 1 ? "" : "s"}` : "No open Findings"}</strong><small>{candidate.currentVersion?.candidateVersionId || candidate.id} · {candidate.currentVersion?.changedFields.join(", ") || "initial candidate"}</small></div>)}{!detail.candidates.length && <div className="ledger-empty">No Candidate Version Graph record for this Run.</div>}</div></section>
+                  <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><GitBranch size={15} /> Candidate versions</div><h2>Verification + Scientific Approval</h2></div><span className="count-label">{detail.candidates.length}</span></div><div className="compact-ledger">{detail.candidates.map((candidate) => <div key={candidate.id}><span>{candidate.artifactType} · {candidate.currentVersion ? `v${candidate.currentVersion.version}` : "no version"}</span><strong>{candidate.openFindings.length ? `${candidate.openFindings.length} open Finding${candidate.openFindings.length === 1 ? "" : "s"}` : "No open Findings"}</strong><small>{candidate.currentVersion?.candidateVersionId || candidate.id} · {candidate.currentVersion?.changedFields.join(", ") || "initial candidate"}</small></div>)}{!detail.candidates.length && <div className="ledger-empty">No Candidate Version Graph record for this Run.</div>}</div>{detail.scientificCandidateApprovals.map((approval) => { const candidate = detail.candidates.find((item) => item.id === approval.candidateId); const version = candidate?.versions.find((item) => item.id === approval.candidateVersionId); return <ScientificCandidateApprovalCard key={approval.id} approval={approval} content={version?.content} busy={decideScientificCandidateApproval.isPending} onDecision={(decision, reason) => decideScientificCandidateApproval.mutate({ approvalId: approval.id, decision, reason })} />; })}</section>
                   {!!detail.teamPlans.length && <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><UsersRound size={15} /> Agent Team</div><h2>Task / Handoff / Return</h2></div><span className="count-label">{detail.teamPlans.reduce((sum, plan) => sum + plan.tasks.length, 0)} tasks</span></div><div className="compact-ledger">{detail.teamPlans.slice().reverse().map((plan) => <div key={plan.id}><span>{plan.status} · {plan.supervisorAgentId}</span><strong>{plan.tasks.length} tasks · {plan.handoffs.length} handoffs · {plan.returns.length} returns</strong><small>{plan.planHash.slice(0, 18)}… · {plan.objective}</small></div>)}</div></section>}
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><TriangleAlert size={15} /> Entropy</div><h2>Residue Audit</h2></div><span className="count-label">{detail.entropyAudits.length}</span></div><div className="compact-ledger">{detail.entropyAudits.slice().reverse().map((audit) => <div key={audit.id}><span>{statusLabel(audit.status)}{audit.highRisk ? " · high risk" : ""}</span><strong>{audit.findingCount} findings · delta {audit.entropyDelta}</strong><small>{audit.auditHash.slice(0, 18)}… · {audit.reason}</small></div>)}{!detail.entropyAudits.length && <div className="ledger-empty">No Entropy Audit recorded for this Run.</div>}</div></section>
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><UsersRound size={15} /> Human intervention</div><h2>Intervention Ledger</h2></div><span className="count-label">{detail.humanInterventions.length}</span></div><div className="compact-ledger">{detail.humanInterventions.slice().reverse().map((intervention) => <div key={intervention.id}><span>{intervention.interventionType} · {intervention.avoidable ? "avoidable" : "required governance"}</span><strong>burden {intervention.burdenMinutes} min · level {intervention.burdenLevel}</strong><small>{intervention.harnessGap || "no Harness gap"} · {intervention.reason}</small></div>)}{!detail.humanInterventions.length && <div className="ledger-empty">No Human Intervention recorded for this Run.</div>}</div></section>

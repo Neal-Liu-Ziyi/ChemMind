@@ -21,6 +21,7 @@ function mapStage(row) {
     artifactIds: row.artifact_ids,
     verificationIds: row.verification_ids,
     approvalIds: row.approval_ids,
+    candidateVersionIds: row.candidate_version_ids || [],
     stateVersion: Number(row.state_version),
     startedAt: iso(row.started_at),
     completedAt: iso(row.completed_at),
@@ -84,6 +85,7 @@ export async function transitionRunWorkflowStageWithClient(client, {
   artifactIds = [],
   verificationIds = [],
   approvalIds = [],
+  candidateVersionIds = [],
   allowMissing = false,
   expectedOutputArtifactType = null
 }) {
@@ -108,13 +110,14 @@ export async function transitionRunWorkflowStageWithClient(client, {
          artifact_ids = COALESCE((SELECT jsonb_agg(DISTINCT value) FROM jsonb_array_elements(artifact_ids || $4::jsonb)), '[]'::jsonb),
          verification_ids = COALESCE((SELECT jsonb_agg(DISTINCT value) FROM jsonb_array_elements(verification_ids || $5::jsonb)), '[]'::jsonb),
          approval_ids = COALESCE((SELECT jsonb_agg(DISTINCT value) FROM jsonb_array_elements(approval_ids || $6::jsonb)), '[]'::jsonb),
+         candidate_version_ids = COALESCE((SELECT jsonb_agg(DISTINCT value) FROM jsonb_array_elements(candidate_version_ids || $7::jsonb)), '[]'::jsonb),
          state_version = state_version + 1,
          started_at = CASE WHEN started_at IS NULL AND $3 <> 'pending' THEN NOW() ELSE started_at END,
          completed_at = CASE WHEN $3 = 'completed' THEN NOW() ELSE completed_at END,
          updated_at = NOW()
      WHERE run_id = $1 AND stage_index = $2
      RETURNING *`,
-    [runId, stageIndex, toStatus, JSON.stringify(artifactIds), JSON.stringify(verificationIds), JSON.stringify(approvalIds)]
+    [runId, stageIndex, toStatus, JSON.stringify(artifactIds), JSON.stringify(verificationIds), JSON.stringify(approvalIds), JSON.stringify(candidateVersionIds)]
   );
   await client.query(
     `INSERT INTO agent_workflow_stage_events (
@@ -122,7 +125,7 @@ export async function transitionRunWorkflowStageWithClient(client, {
       reason, actor_type, payload
     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb)`,
     [makeId("WSE"), runId, current.id, stageIndex, current.status, toStatus,
-      reason, actorType, JSON.stringify({ artifactIds, verificationIds, approvalIds })]
+      reason, actorType, JSON.stringify({ artifactIds, verificationIds, approvalIds, candidateVersionIds })]
   );
   return mapStage(updated.rows[0]);
 }
@@ -171,6 +174,7 @@ export async function appendRunWorkflowStageEvidence({
   artifactIds = [],
   verificationIds = [],
   approvalIds = [],
+  candidateVersionIds = [],
   allowMissing = false
 }) {
   return withTransaction((client) => appendRunWorkflowStageEvidenceWithClient(client, {
@@ -180,6 +184,7 @@ export async function appendRunWorkflowStageEvidence({
     artifactIds,
     verificationIds,
     approvalIds,
+    candidateVersionIds,
     allowMissing
   }));
 }
@@ -191,6 +196,7 @@ export async function appendRunWorkflowStageEvidenceWithClient(client, {
   artifactIds = [],
   verificationIds = [],
   approvalIds = [],
+  candidateVersionIds = [],
   allowMissing = false
 }) {
   const stage = await assertRunWorkflowStageStatusWithClient(client, {
@@ -205,10 +211,11 @@ export async function appendRunWorkflowStageEvidenceWithClient(client, {
      SET artifact_ids = COALESCE((SELECT jsonb_agg(DISTINCT value) FROM jsonb_array_elements(artifact_ids || $3::jsonb)), '[]'::jsonb),
          verification_ids = COALESCE((SELECT jsonb_agg(DISTINCT value) FROM jsonb_array_elements(verification_ids || $4::jsonb)), '[]'::jsonb),
          approval_ids = COALESCE((SELECT jsonb_agg(DISTINCT value) FROM jsonb_array_elements(approval_ids || $5::jsonb)), '[]'::jsonb),
+         candidate_version_ids = COALESCE((SELECT jsonb_agg(DISTINCT value) FROM jsonb_array_elements(candidate_version_ids || $6::jsonb)), '[]'::jsonb),
          state_version = state_version + 1, updated_at = NOW()
      WHERE run_id = $1 AND stage_index = $2
      RETURNING *`,
-    [runId, stageIndex, JSON.stringify(artifactIds), JSON.stringify(verificationIds), JSON.stringify(approvalIds)]
+    [runId, stageIndex, JSON.stringify(artifactIds), JSON.stringify(verificationIds), JSON.stringify(approvalIds), JSON.stringify(candidateVersionIds)]
   );
   await client.query(
     `INSERT INTO agent_workflow_stage_events (
@@ -216,7 +223,7 @@ export async function appendRunWorkflowStageEvidenceWithClient(client, {
       reason, actor_type, payload
     ) VALUES ($1, $2, $3, $4, $5, $5, $6, 'harness', $7::jsonb)`,
     [makeId("WSE"), runId, stage.id, stageIndex, stage.status, reason,
-      JSON.stringify({ artifactIds, verificationIds, approvalIds, evidenceOnly: true })]
+      JSON.stringify({ artifactIds, verificationIds, approvalIds, candidateVersionIds, evidenceOnly: true })]
   );
   return mapStage(updated.rows[0]);
 }
@@ -227,6 +234,16 @@ export async function findRunWorkflowStageByOutputWithClient(client, { runId, ou
      WHERE run_id = $1 AND output_artifact_type = $2
      ORDER BY stage_index LIMIT 1 FOR UPDATE`,
     [runId, outputArtifactType]
+  );
+  return result.rowCount ? mapStage(result.rows[0]) : null;
+}
+
+export async function findRunWorkflowStageByCandidateVersionWithClient(client, { runId, candidateVersionId }) {
+  const result = await client.query(
+    `SELECT * FROM agent_workflow_stage_instances
+     WHERE run_id = $1 AND candidate_version_ids ? $2
+     ORDER BY stage_index LIMIT 1 FOR UPDATE`,
+    [runId, candidateVersionId]
   );
   return result.rowCount ? mapStage(result.rows[0]) : null;
 }

@@ -264,6 +264,7 @@ export interface WorkflowStageInstance {
   artifactIds: string[];
   verificationIds: string[];
   approvalIds: string[];
+  candidateVersionIds: string[];
   stateVersion: number;
   startedAt: string | null;
   completedAt: string | null;
@@ -1038,6 +1039,8 @@ export interface AgentRunDetail {
   retrievalFusionAudits: AgentRetrievalFusionAudit[];
   fusionVerifications: AgentRetrievalFusionVerification[];
   candidates: AgentCandidate[];
+  scientificCandidateApprovals: ScientificCandidateApproval[];
+  scientificCandidateApprovalEvents: ScientificCandidateApprovalEvent[];
   entropyAudits: AgentEntropyAudit[];
   humanInterventions: AgentHumanIntervention[];
   completions: AgentCompletionRecord[];
@@ -1528,6 +1531,39 @@ export interface AgentCandidate {
   events: Array<Record<string, unknown>>;
   createdBy: string;
   idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface ScientificCandidateApproval {
+  id: string;
+  runId: string;
+  candidateId: string;
+  candidateVersionId: string;
+  approvalType: "experiment-proposal" | "result-analysis";
+  requestedAction: string;
+  rationale: string;
+  riskLevel: string;
+  requiredReviewer: "researcher";
+  status: "pending" | "approved" | "rejected" | "cancelled";
+  decisionReason: string | null;
+  researcherConfirmed: boolean;
+  requestedByRole: string;
+  requestedAt: string;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  idempotencyKey: string;
+}
+
+export interface ScientificCandidateApprovalEvent {
+  id: string;
+  sequence: number;
+  runId: string;
+  approvalId: string;
+  candidateId: string;
+  candidateVersionId: string;
+  eventType: string;
+  actorType: "harness" | "researcher";
+  payload: Record<string, unknown>;
   createdAt: string;
 }
 

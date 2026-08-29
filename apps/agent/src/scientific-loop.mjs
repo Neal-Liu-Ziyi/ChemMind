@@ -78,3 +78,45 @@ export function analyzeExperimentResult({ runId, proposalCandidateId, proposal, 
   };
   return { ...analysis, analysisHash: hash(analysis) };
 }
+
+function scientificVerification(kind, findings, bindings) {
+  const verification = {
+    verifierVersion: "scientific-loop-verifier-v1",
+    kind,
+    classification: findings.length ? "unsafe-invalid" : "correct",
+    status: findings.length ? "failed" : "passed",
+    findings,
+    bindings
+  };
+  return { ...verification, verificationHash: hash(verification) };
+}
+
+export function verifyExperimentProposal(proposal) {
+  const findings = [];
+  if (proposal?.proposalVersion !== EXPERIMENT_PROPOSAL_VERSION) findings.push({ code: "PROPOSAL_VERSION_INVALID", message: "Experiment Proposal version is invalid" });
+  if (!proposal?.hypothesisArtifactId) findings.push({ code: "PROPOSAL_HYPOTHESIS_MISSING", message: "Experiment Proposal has no formal Hypothesis binding" });
+  if (!proposal?.sourceSpanIds?.length) findings.push({ code: "PROPOSAL_SOURCE_MISSING", message: "Experiment Proposal has no Source Span" });
+  if (!proposal?.experiment?.change?.variable || proposal.experiment.change.baselineValue === proposal.experiment.change.testValue) findings.push({ code: "PROPOSAL_VARIABLE_INVALID", message: "Experiment Proposal must change exactly one discriminating variable" });
+  if (!proposal?.experiment?.measurement || !proposal?.experiment?.expectedOutcome || !proposal?.experiment?.falsifyingOutcome) findings.push({ code: "PROPOSAL_OUTCOME_INVALID", message: "Experiment Proposal must define measurement, expected and falsifying outcomes" });
+  if (proposal?.executionAuthority !== "researcher-only" || proposal?.formalRecordWritten !== false) findings.push({ code: "PROPOSAL_AUTHORITY_INVALID", message: "Experiment Proposal cannot claim execution or formal-record authority" });
+  return scientificVerification("experiment-proposal", findings, {
+    runId: proposal?.runId || null,
+    hypothesisArtifactId: proposal?.hypothesisArtifactId || null,
+    sourceSpanIds: proposal?.sourceSpanIds || []
+  });
+}
+
+export function verifyResultAnalysis(analysis) {
+  const findings = [];
+  if (analysis?.analysisVersion !== RESULT_ANALYSIS_VERSION) findings.push({ code: "ANALYSIS_VERSION_INVALID", message: "Result Analysis version is invalid" });
+  if (!analysis?.proposalCandidateId || !analysis?.experimentResultId) findings.push({ code: "ANALYSIS_BINDING_MISSING", message: "Result Analysis must bind the Proposal and formal Experiment Result" });
+  if (!analysis?.sourceRecordIds?.length) findings.push({ code: "ANALYSIS_SOURCE_MISSING", message: "Result Analysis has no formal source record" });
+  if (!analysis?.observedOutcome || !analysis?.classification || !analysis?.hypothesisImpact || !analysis?.nextAction) findings.push({ code: "ANALYSIS_CONTENT_INCOMPLETE", message: "Result Analysis must state observation, classification, Hypothesis impact and next action" });
+  if (analysis?.status !== "draft" || analysis?.formalRecordWritten !== false) findings.push({ code: "ANALYSIS_AUTHORITY_INVALID", message: "Result Analysis must remain a draft Candidate" });
+  return scientificVerification("result-analysis", findings, {
+    runId: analysis?.runId || null,
+    proposalCandidateId: analysis?.proposalCandidateId || null,
+    experimentResultId: analysis?.experimentResultId || null,
+    sourceRecordIds: analysis?.sourceRecordIds || []
+  });
+}

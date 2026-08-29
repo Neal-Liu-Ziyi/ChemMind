@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createRunExperimentProposal, createRunResultAnalysis } from "../src/services/scientific-loop-service.mjs";
 
-const runDetail = { run: { id: "RUN-SCI-SVC-1", projectId: "PRJ-1", status: "planned", verifiedState: { planApproved: true } } };
+const runDetail = {
+  run: { id: "RUN-SCI-SVC-1", projectId: "PRJ-1", status: "planned", verifiedState: { planApproved: true } },
+  workflowStages: Array.from({ length: 6 }, (_, stageIndex) => ({ stageIndex, status: stageIndex >= 4 ? "ready" : "completed" }))
+};
 
 test("Experiment Proposal service requires active formal Hypothesis and creates a draft Candidate", async () => {
   let candidateInput;
@@ -23,7 +26,8 @@ test("Result Analysis service accepts only researcher-confirmed formal results",
   let analysisInput;
   const result = await createRunResultAnalysis(runDetail.run.id, { proposalCandidateId: "CAND-1", experimentResultId: "EXR-1", observedValue: 82, expectedValue: 80, tolerance: 5, limitations: [], stepId: "STEP-2", idempotencyKey: "analysis-svc-1", researcherConfirmed: true }, {
     getRun: async () => runDetail,
-    getCandidate: async () => ({ id: "CAND-1", runId: runDetail.run.id, artifactType: "experiment-proposal", currentVersion: { content: proposal } }),
+    getCandidate: async () => ({ id: "CAND-1", runId: runDetail.run.id, artifactType: "experiment-proposal", currentVersion: { id: "CVER-1", content: proposal } }),
+    getProposalApproval: async () => ({ candidateVersionId: "CVER-1", status: "approved" }),
     loadState: async () => ({ experimentResults: [{ id: "EXR-1", researcherConfirmed: true, evidenceId: "EVD-1", reactionId: "RXN-1", summary: "completed" }] }),
     createCandidate: async (input) => { analysisInput = input; return { candidate: { id: "CAND-2" }, created: true }; }
   });

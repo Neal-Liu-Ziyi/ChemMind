@@ -41,6 +41,7 @@ import { listContextDeltas } from "./context-delta-repository.mjs";
 import { listRunAgentTeamPlans } from "./agent-team-repository.mjs";
 import { listRunRetrievalFusionVerifications } from "./retrieval-fusion-verification-repository.mjs";
 import { listRunModelProviderRoutingDecisions } from "./model-provider-registry-repository.mjs";
+import { listRunScientificCandidateApprovals } from "./scientific-candidate-approval-repository.mjs";
 import {
   appendRunWorkflowStageEvidenceWithClient,
   assertRunWorkflowStageStatusWithClient,
@@ -955,7 +956,7 @@ export async function listAgentRuns(projectId) {
 }
 
 export async function getAgentRun(runId) {
-  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents, graphEvaluationCases, graphEvaluationRuns, retrievalFusionAudits, fusionVerifications, candidates, entropyAudits, humanInterventions, completions, episodePackages, contextDeltas, teamPlans, providerRoutingDecisions, workflowStageRuntime] = await Promise.all([
+  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents, graphEvaluationCases, graphEvaluationRuns, retrievalFusionAudits, fusionVerifications, candidates, entropyAudits, humanInterventions, completions, episodePackages, contextDeltas, teamPlans, providerRoutingDecisions, workflowStageRuntime, scientificCandidateApprovalRuntime] = await Promise.all([
     query(
       `SELECT run.*, project.name AS project_name, program.name AS program_name,
         version.title AS research_brief_title, version.research_mode,
@@ -1053,7 +1054,8 @@ export async function getAgentRun(runId) {
     listContextDeltas({ targetScopeType: "run", targetScopeId: runId }),
     listRunAgentTeamPlans(runId),
     listRunModelProviderRoutingDecisions(runId),
-    listRunWorkflowStages(runId)
+    listRunWorkflowStages(runId),
+    listRunScientificCandidateApprovals(runId)
   ]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   return {
@@ -1128,6 +1130,8 @@ export async function getAgentRun(runId) {
     providerRoutingDecisions,
     workflowStages: workflowStageRuntime.stages,
     workflowStageEvents: workflowStageRuntime.events,
+    scientificCandidateApprovals: scientificCandidateApprovalRuntime.approvals,
+    scientificCandidateApprovalEvents: scientificCandidateApprovalRuntime.events,
     workerInvocations: workerInvocationResult.rows.map(mapWorkerInvocation)
   };
 }
@@ -2419,6 +2423,43 @@ export class PostgresAgentSessionStore {
          WHERE run_id = $1 AND status = 'pending'`,
         [runId, cancellation.reason]
       );
+      const candidateApprovals = await client.query(
+        `SELECT * FROM agent_scientific_candidate_approvals
+         WHERE run_id = $1 AND status = 'pending' FOR UPDATE`,
+        [runId]
+      );
+      for (const approval of candidateApprovals.rows) {
+        await client.query(
+          `UPDATE agent_scientific_candidate_approvals
+           SET status = 'cancelled', decision_reason = $2, researcher_confirmed = TRUE,
+               decided_by = 'researcher', decided_at = NOW()
+           WHERE id = $1`,
+          [approval.id, cancellation.reason]
+        );
+        await client.query(
+          `INSERT INTO agent_scientific_candidate_approval_events (
+            id, run_id, approval_id, candidate_id, candidate_version_id,
+            event_type, actor_type, payload
+          ) VALUES ($1, $2, $3, $4, $5, 'cancelled', 'researcher', $6::jsonb)`,
+          [makeId("SCE"), runId, approval.id, approval.candidate_id,
+            approval.candidate_version_id, JSON.stringify({ reason: cancellation.reason })]
+        );
+      }
+      const openStages = await client.query(
+        `SELECT stage_index FROM agent_workflow_stage_instances
+         WHERE run_id = $1 AND status NOT IN ('completed', 'cancelled')
+         ORDER BY stage_index FOR UPDATE`,
+        [runId]
+      );
+      for (const stage of openStages.rows) {
+        await transitionRunWorkflowStageWithClient(client, {
+          runId,
+          stageIndex: Number(stage.stage_index),
+          toStatus: "cancelled",
+          reason: "researcher-cancelled-run",
+          actorType: "researcher"
+        });
+      }
       await client.query(
         `UPDATE agent_runs
          SET status = 'cancelled', outcome = 'cancelled',

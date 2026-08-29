@@ -1475,8 +1475,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     stopConditions: ["Stop after the matched comparison."],
     idempotencyKey: "integration-experiment-proposal-001"
   });
-  assert.equal(experimentProposalRoute.statusCode, 201, JSON.stringify(experimentProposalRoute.body));
-  assert.equal(experimentProposalRoute.body.candidate.currentVersion.content.executionAuthority, "researcher-only");
+  assert.equal(experimentProposalRoute.statusCode, 400);
+  assert.match(experimentProposalRoute.body.error, /Workflow Stage 5/);
   const previousPythonWorkerFlag = process.env.AUTO_R_ENABLE_PYTHON_WORKERS;
   process.env.AUTO_R_ENABLE_PYTHON_WORKERS = "true";
   let reactionAuditRoute;
@@ -3457,6 +3457,83 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   });
   assert.equal(hypothesisStageApproved.statusCode, 200);
   assert.deepEqual(hypothesisStageApproved.body.workflowStages.slice(2, 5).map((stage) => stage.status), ["completed", "completed", "ready"]);
+  const stageExperimentProposal = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${literatureStageRunId}/experiment-proposals`, {
+    hypothesisId: firstHypothesisId,
+    stepId: literatureStageRunPlanned.body.steps[0].id,
+    objective: "Test whether one ligand change improves yield.",
+    variable: "ligand",
+    baselineValue: "L0",
+    testValue: "L1",
+    fixedVariables: { substrate: "integration substrate", temperatureC: 80 },
+    controls: ["no-ligand control"],
+    measurement: "isolated yield",
+    expectedOutcome: "Yield increases by at least 10 percentage points.",
+    falsifyingOutcome: "Yield is unchanged or lower.",
+    rationale: "A single-variable matched comparison directly tests the active formal Hypothesis.",
+    sourceSpanIds: ["LIT-INTEGRATION:p1"],
+    safetyBoundaries: ["Researcher performs the experiment outside Auto R."],
+    stopConditions: ["Stop after the matched comparison."],
+    idempotencyKey: "integration-stage-experiment-proposal-001"
+  });
+  assert.equal(stageExperimentProposal.statusCode, 201, JSON.stringify(stageExperimentProposal.body));
+  assert.equal(stageExperimentProposal.body.candidate.currentVersion.content.executionAuthority, "researcher-only");
+  assert.equal(stageExperimentProposal.body.approval.status, "pending");
+  const stageProposalRun = await callApiRoute(handleApiRequest, "GET", `/api/agent-runs/${literatureStageRunId}`);
+  assert.equal(stageProposalRun.body.workflowStages[4].status, "waiting-approval");
+  const stageProposalApproved = await callApiRoute(handleApiRequest, "POST", `/api/scientific-candidate-approvals/${stageExperimentProposal.body.approval.id}/decision`, {
+    decision: "approved",
+    reason: "The Proposal states exactly what to run and why; execution remains researcher-only.",
+    researcherConfirmed: true
+  });
+  assert.equal(stageProposalApproved.statusCode, 200);
+  assert.deepEqual(stageProposalApproved.body.workflowStages.slice(4, 6).map((stage) => stage.status), ["completed", "ready"]);
+  const stageExperimentResultId = "EXR-WORKFLOW-STAGE-INTEGRATION";
+  await database.query(
+    `INSERT INTO experiment_result_records (
+      id, project_id, experiment_id, candidate_id, hypothesis_id, evidence_id,
+      reaction_id, hypothesis_outcome, reaction_outcome, information_cutoff,
+      observed_at, available_to_system_at, submission_key, summary,
+      evidence_confidence, researcher_confirmed, provenance
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'supported', 'success', $8,
+      $9, $10, $11, $12, 0.9, TRUE, $13::jsonb)`,
+    [stageExperimentResultId, created.project.id, "EXP-WORKFLOW-STAGE-INTEGRATION",
+      stageExperimentProposal.body.candidate.id, firstHypothesisId, evidenceId,
+      reactionId, researchBriefApprovedRoute.body.brief.informationCutoff,
+      "2026-08-29T01:00:00.000Z", "2026-08-29T02:00:00.000Z",
+      "workflow-stage-result-integration", "The matched comparison improved yield as expected.",
+      JSON.stringify({ source: "researcher-confirmed-stage-integration" })]
+  );
+  const stageResultAnalysis = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${literatureStageRunId}/result-analyses`, {
+    proposalCandidateId: stageExperimentProposal.body.candidate.id,
+    experimentResultId: stageExperimentResultId,
+    observedValue: 82,
+    expectedValue: 80,
+    tolerance: 5,
+    limitations: ["single researcher-confirmed comparison"],
+    stepId: literatureStageRunPlanned.body.steps[0].id,
+    idempotencyKey: "integration-stage-result-analysis-001",
+    researcherConfirmed: true
+  });
+  assert.equal(stageResultAnalysis.statusCode, 201, JSON.stringify(stageResultAnalysis.body));
+  assert.equal(stageResultAnalysis.body.candidate.currentVersion.content.classification, "matches-expectation");
+  const stageAnalysisRun = await callApiRoute(handleApiRequest, "GET", `/api/agent-runs/${literatureStageRunId}`);
+  assert.equal(stageAnalysisRun.body.workflowStages[5].status, "waiting-approval");
+  const stageAnalysisApproved = await callApiRoute(handleApiRequest, "POST", `/api/scientific-candidate-approvals/${stageResultAnalysis.body.approval.id}/decision`, {
+    decision: "approved",
+    reason: "The Analysis is bound to the approved Proposal and researcher-confirmed formal result.",
+    researcherConfirmed: true
+  });
+  assert.equal(stageAnalysisApproved.statusCode, 200);
+  assert.equal(stageAnalysisApproved.body.workflowStages[5].status, "completed");
+  const stageCompletion = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${literatureStageRunId}/completion`, {
+    resourceState: { activeCapabilities: 0, activeSkills: 0, activeSandboxes: 0, activeTokens: 0, activeBranches: 0, avoidableInterventionCount: 0 },
+    outcomeRecordHash: `sha256:${"a".repeat(64)}`,
+    reason: "Assess Completion after all six Workflow Stages close.",
+    idempotencyKey: "integration-stage-completion-001"
+  });
+  assert.equal(stageCompletion.statusCode, 200);
+  assert.equal(stageCompletion.body.completion.reasons.includes("WORKFLOW_STAGES_INCOMPLETE"), false);
+  assert.equal(stageCompletion.body.completion.reasons.includes("APPROVALS_PENDING"), false);
   const connectionRouteProject = await repository.createProject({
     programId: created.project.programId,
     name: "Connections route verification",
@@ -4558,6 +4635,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       workflowStageVerificationCounts: agentRunAfterFusionAudit.workflowStages.map((stage) => stage.verificationIds.length),
       workflowStageEventCount: agentRunAfterFusionAudit.workflowStageEvents.length,
       literatureStageRunStatuses: literatureStageRun.workflowStages.map((stage) => stage.status),
+      literatureStageCandidateApprovalStatuses: literatureStageRun.scientificCandidateApprovals.map((approval) => approval.status),
+      literatureStageCandidateCount: literatureStageRun.candidates.length,
+      literatureStageCandidateOpenFindingCount: literatureStageRun.candidates.reduce((sum, candidate) => sum + candidate.openFindings.length, 0),
+      literatureStageCompletionReasons: literatureStageRun.completions.at(-1)?.reasons || [],
       programExperienceCount: programExperienceItems.length,
       programExperienceStatuses: programExperienceItems.map((item) => item.status),
       programExperienceHelpfulCount: programExperienceItems[0]?.helpfulCount || 0,
@@ -4669,10 +4750,14 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.providerRoutingDecisionCount, 1);
   assert.deepEqual(persisted.providerRoutingDecisionStatuses, ["selected"]);
   assert.equal(persisted.workflowStageCount, 6);
-  assert.deepEqual(persisted.workflowStageStatuses.slice(0, 2), ["completed", "in-progress"]);
+  assert.deepEqual(persisted.workflowStageStatuses, ["completed", "cancelled", "cancelled", "cancelled", "cancelled", "cancelled"]);
   assert.ok(persisted.workflowStageVerificationCounts[1] >= 1);
   assert.ok(persisted.workflowStageEventCount >= 8);
-  assert.deepEqual(persisted.literatureStageRunStatuses.slice(0, 5), ["completed", "completed", "completed", "completed", "ready"]);
+  assert.deepEqual(persisted.literatureStageRunStatuses, ["completed", "completed", "completed", "completed", "completed", "completed"]);
+  assert.deepEqual(persisted.literatureStageCandidateApprovalStatuses, ["approved", "approved"]);
+  assert.equal(persisted.literatureStageCandidateCount, 2);
+  assert.equal(persisted.literatureStageCandidateOpenFindingCount, 0);
+  assert.equal(persisted.literatureStageCompletionReasons.includes("WORKFLOW_STAGES_INCOMPLETE"), false);
   assert.equal(persisted.programExperienceCount, 1);
   assert.deepEqual(persisted.programExperienceStatuses, ["active"]);
   assert.equal(persisted.programExperienceHelpfulCount, 1);
@@ -4750,8 +4835,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.agentRunStatus, "cancelled");
   assert.equal(persisted.agentRunStepCount, 5);
   assert.equal(persisted.agentRunArtifactStatus, "approved");
-  assert.equal(persisted.candidateCount, 2);
-  assert.equal(persisted.candidateVersionCount, 3);
+  assert.equal(persisted.candidateCount, 1);
+  assert.equal(persisted.candidateVersionCount, 2);
   assert.equal(persisted.candidateOpenFindingCount, 0);
   assert.equal(persisted.candidateCurrentVersion, 2);
   assert.equal(persisted.teamPlanCount, 2);

@@ -106,46 +106,53 @@ export async function listRunAgentCandidates(runId) {
   return Promise.all(candidates.rows.map(async (row) => mapCandidate(await getCandidateRows(row.id))));
 }
 
-export async function createAgentCandidate({ runId, projectId, artifactType, scope = "run", stepId, content, sourceSpanIds = [], createdByAgentId, idempotencyKey }) {
+export async function createAgentCandidateWithClient(client, { runId, projectId, artifactType, scope = "run", stepId, content, sourceSpanIds = [], createdByAgentId, idempotencyKey }) {
   const dlp = scanForSensitiveData(content);
   if (!dlp.safe) {
     const error = new Error("Candidate content contains secret-like data");
     error.code = "CANDIDATE_SECRET_LIKE_CONTENT";
     throw error;
   }
+  const existing = await client.query("SELECT id FROM agent_candidate_records WHERE idempotency_key = $1", [idempotencyKey]);
+  if (existing.rowCount) {
+    const version = await client.query(
+      "SELECT id FROM agent_candidate_versions WHERE candidate_id = $1 ORDER BY version DESC LIMIT 1",
+      [existing.rows[0].id]
+    );
+    return { candidateId: existing.rows[0].id, candidateVersionId: version.rows[0]?.id || null, created: false };
+  }
   const candidateId = `CAND-${crypto.randomUUID()}`;
   const version = buildCandidateVersion({ candidateId, version: 1, artifactType, content, runId, stepId, sourceSpanIds, createdByAgentId });
-  let storedId;
+  await client.query(
+    `INSERT INTO agent_candidate_records (id, run_id, project_id, artifact_type, scope, created_by, idempotency_key)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [candidateId, runId, projectId, artifactType, scope, createdByAgentId, idempotencyKey]
+  );
+  await client.query(
+    `INSERT INTO agent_candidate_versions (
+      id, candidate_id, run_id, step_id, version, parent_version_id,
+      artifact_id, artifact_type, content, content_hash, source_span_ids,
+      changed_fields, verifier_finding_ids, revision_type, change_reason,
+      created_by_agent_id, idempotency_key
+    ) VALUES ($1, $2, $3, $4, 1, NULL, NULL, $5, $6::jsonb, $7, $8::jsonb,
+      $9::jsonb, $10::jsonb, 'initial', $11, $12, $13)`,
+    [version.candidateVersionId, candidateId, runId, stepId, artifactType, JSON.stringify(content), version.contentHash,
+      JSON.stringify(version.sourceSpanIds), JSON.stringify([]), JSON.stringify([]), version.changeReason, createdByAgentId, `${idempotencyKey}:version-1`]
+  );
+  await client.query(
+    `INSERT INTO agent_candidate_events (id, candidate_id, candidate_version_id, event_type, payload, created_by, idempotency_key)
+     VALUES ($1, $2, $3, 'created', $4::jsonb, $5, $6)`,
+    [makeId("CANE"), candidateId, version.candidateVersionId, JSON.stringify({ artifactType, sourceSpanCount: sourceSpanIds.length }), createdByAgentId, `${idempotencyKey}:created`]
+  );
+  return { candidateId, candidateVersionId: version.candidateVersionId, created: true };
+}
+
+export async function createAgentCandidate(input) {
+  let stored;
   await withTransaction(async (client) => {
-    const existing = await client.query("SELECT id FROM agent_candidate_records WHERE idempotency_key = $1", [idempotencyKey]);
-    if (existing.rowCount) {
-      storedId = existing.rows[0].id;
-      return;
-    }
-    await client.query(
-      `INSERT INTO agent_candidate_records (id, run_id, project_id, artifact_type, scope, created_by, idempotency_key)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-      [candidateId, runId, projectId, artifactType, scope, createdByAgentId, idempotencyKey]
-    );
-    await client.query(
-      `INSERT INTO agent_candidate_versions (
-        id, candidate_id, run_id, step_id, version, parent_version_id,
-        artifact_id, artifact_type, content, content_hash, source_span_ids,
-        changed_fields, verifier_finding_ids, revision_type, change_reason,
-        created_by_agent_id, idempotency_key
-      ) VALUES ($1, $2, $3, $4, 1, NULL, NULL, $5, $6::jsonb, $7, $8::jsonb,
-        $9::jsonb, $10::jsonb, 'initial', $11, $12, $13)`,
-      [version.candidateVersionId, candidateId, runId, stepId, artifactType, JSON.stringify(content), version.contentHash,
-        JSON.stringify(version.sourceSpanIds), JSON.stringify([]), JSON.stringify([]), version.changeReason, createdByAgentId, `${idempotencyKey}:version-1`]
-    );
-    await client.query(
-      `INSERT INTO agent_candidate_events (id, candidate_id, candidate_version_id, event_type, payload, created_by, idempotency_key)
-       VALUES ($1, $2, $3, 'created', $4::jsonb, $5, $6)`,
-      [makeId("CANE"), candidateId, version.candidateVersionId, JSON.stringify({ artifactType, sourceSpanCount: sourceSpanIds.length }), createdByAgentId, `${idempotencyKey}:created`]
-    );
-    storedId = candidateId;
+    stored = await createAgentCandidateWithClient(client, input);
   });
-  return { candidate: await getAgentCandidate(storedId), created: storedId === candidateId };
+  return { candidate: await getAgentCandidate(stored.candidateId), created: stored.created };
 }
 
 export async function createAgentCandidateRevision({ candidateId, stepId, content, sourceSpanIds = [], changedFields = [], allowedFields = [], verifierFindingIds = [], revisionType, changeReason, createdByAgentId, idempotencyKey }) {
