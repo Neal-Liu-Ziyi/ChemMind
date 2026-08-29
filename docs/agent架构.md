@@ -2747,6 +2747,8 @@ Migration 084 连接 `evidence-draft + major-revision` 的 approved Replan repla
 
 Migration 085 完成 `evidence-draft + insufficient-evidence -> retrieve -> regenerate`。Retrieval 阶段仍复用受 Sandbox/Capability/Skill/Token/Tool Proxy/Context/Citation Verifier 控制的本地 Program PDF Worker；Return 的 Artifact 和 Approval 必须精确批准。`source-grounded-evidence-draft-regenerator` 仅匹配 `evidence-draft + retrieve + approved-retrieval-return/candidate-version/finding`。`source-grounded-evidence-draft-generator-v1` 只读取 Return 冻结的 Source Span，在 Retrieval Artifact 中逐条找 exact quote/context，重建 title、无 unsupported/inferred 结论的 summary、reported Citations 和两条 limitations，旧 narrative 不进入输出，Model/Tool 调用均为零。`source-grounded-evidence-draft-verifier-v1` 独立重算 parent/Return/Artifact/Source-set/Source-record/content/diff/generation hashes、quote equality、coverage、limitations、DLP 和执行计数。Regeneration Return 新增 artifact type并绑定第 6 个 Routing Decision；旧 insufficient Finding 仅在 vNext fresh correct Finding/Action 有效后关闭。Formal Evidence 与 Workflow Stage 不改变，研究人员仍须接受 vNext。
 
+第 7 个 Profile 连接 `structured-extraction + critically-flawed -> regenerate`，复用 Migration 083 已泛化的 Critical Return，不新增表。`critical-structured-extraction-generator` 只接受 approved Brief、exact Candidate/Finding 和 verified Source Spans。`candidate-critical-structured-extraction-generator-v1` 逐个重新读取本地页面，调用现有 `deterministic-chemistry-extraction-v1` 和 `citation-verifier-v1`；components 只来自明确标注的 substrate/product SMILES，缺失结构保持 unknown，不从化学名称猜 SMILES/SMARTS；conditions、reported Source Citations 和逐字段 Citation Reports 一并进入 full replacement。`candidate-critical-structured-extraction-verifier-v1` 独立重跑 extraction/citation pipeline，重算 Action/Candidate/Finding/Run/Brief/Source/content/generation hashes，检查所有 Citation Reports passed、无 guessed component、DLP 和 zero Model/Tool。旧 critical Finding 只在 fresh correct Finding/Action 与 typed Return 同时有效后关闭；Formal Reaction/Evidence、Run Plan 和 Workflow Stage 不改变，vNext 仍需研究人员接受。
+
 ## 16. Entropy 和 Human Intervention Audit
 
 ### 16.1 Entropy 定义
@@ -3224,7 +3226,7 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 - Planner/Generator replan/regenerate routes。
 - revision/verifier/retrieval budgets 和 no-progress detection。
 - researcher approval gate and workflow event trace。
-- 当前已交付：immutable Graph、severity policy、Migration 076 Action ledger、researcher-guided minor Reviser、Migration 077-081 initial finding/task-plan routes、Migration 082 exact evaluated Generator Registry/Router/Return lineage、Migration 083-085 source-grounded Evidence critical/major/insufficient routes、no-progress/Completion/Research State gate/React controls。`evidence-draft` 的六类 severity 已有 governed path；其余 Candidate schema Adapter、自动 Reviser和通用 Workflow transition 仍待完成，V2.15 保持 In Progress。
+- 当前已交付：immutable Graph、severity policy、Migration 076 Action ledger、researcher-guided minor Reviser、Migration 077-081 initial finding/task-plan routes、Migration 082 exact evaluated Generator Registry/Router/Return lineage、Migration 083-085 source-grounded Evidence critical/major/insufficient routes、critical Structured Extraction replacement、no-progress/Completion/Research State gate/React controls。`evidence-draft` 的六类 severity 已有 governed path；Structured major/insufficient、其余 Candidate schema Adapter、自动 Reviser和通用 Workflow transition 仍待完成，V2.15 保持 In Progress。
 
 ### V2.16：Entropy 和 Intervention Audit
 

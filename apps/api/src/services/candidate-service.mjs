@@ -4,6 +4,7 @@ import {
   buildCriticalEvidenceDraftReplacement,
   buildEvidenceDraftReplanReplacement,
   buildSourceGroundedEvidenceRegeneration,
+  buildCriticalStructuredExtractionReplacement,
   buildSourceGroundedCandidateRegeneration,
   buildCandidateReplan,
   buildTaskPlanCandidateReplacement,
@@ -19,6 +20,8 @@ import {
   CANDIDATE_EVIDENCE_REPLAN_VERIFIER_VERSION,
   CANDIDATE_EVIDENCE_REGENERATOR_VERSION,
   CANDIDATE_EVIDENCE_REGENERATION_VERIFIER_VERSION,
+  CANDIDATE_STRUCTURED_CRITICAL_GENERATOR_VERSION,
+  CANDIDATE_STRUCTURED_CRITICAL_VERIFIER_VERSION,
   detectCandidateNoProgress,
   routeCandidateVerification,
   scanForSensitiveData,
@@ -27,6 +30,7 @@ import {
   verifyCriticalEvidenceDraftReplacement,
   verifyEvidenceDraftReplanReplacement,
   verifySourceGroundedEvidenceRegeneration,
+  verifyCriticalStructuredExtractionReplacement,
   verifyTaskPlanCandidateReplacement,
   verifySourceGroundedCandidateRegeneration
 } from "@auto-r/agent";
@@ -101,20 +105,20 @@ export async function getCandidateGeneratorStatus() {
   return getCandidateGeneratorRegistryStatus();
 }
 
-async function loadVerifiedEvidenceSourceRecords(projectId, candidate, dependencies = {}) {
+async function loadVerifiedCandidateSourceRecords(projectId, candidate, dependencies = {}) {
   const readSourceSpan = dependencies.readSourceSpan || readLiteratureSourceSpan;
   const records = [];
   for (const sourceSpanId of candidate.currentVersion?.sourceSpanIds || []) {
     const match = String(sourceSpanId).match(/^(.*):p(\d+)$/);
-    if (!match) throw new Error("Evidence Draft Candidate Source Span ID is invalid");
+    if (!match) throw new Error("Candidate Source Span ID is invalid");
     const result = await readSourceSpan(projectId, match[1], Number(match[2]));
     const span = result.sourceSpan;
     const citation = (candidate.currentVersion.content.sourceCitations || []).find((item) => item.sourceSpanId === sourceSpanId);
     const quote = String(citation?.quote || "").trim();
-    if (!quote || !String(span.textContent || "").includes(quote)) throw new Error("Evidence Draft Candidate citation is not an exact Source quote");
+    if (!quote || !String(span.textContent || "").includes(quote)) throw new Error("Candidate citation is not an exact Source quote");
     records.push({ sourceSpanId, documentId: span.documentId, documentTitle: span.documentTitle, pageNumber: span.pageNumber, quote, textContent: span.textContent });
   }
-  if (!records.length) throw new Error("Evidence Draft Candidate requires at least one exact Source Span");
+  if (!records.length) throw new Error("Candidate requires at least one exact Source Span");
   return records;
 }
 
@@ -452,7 +456,7 @@ export async function executeRunCandidateReplanGeneration(actionId, payload, dep
     const briefState = await (dependencies.getBrief || getResearchBrief)(detail.run.projectId);
     brief = briefState.versions.find((item) => item.id === detail.run.researchBriefId && item.version === detail.run.researchBriefVersion);
     if (!brief) throw new Error("Evidence Replan approved Brief is unavailable");
-    sourceRecords = await loadVerifiedEvidenceSourceRecords(detail.run.projectId, parentCandidate, dependencies);
+    sourceRecords = await loadVerifiedCandidateSourceRecords(detail.run.projectId, parentCandidate, dependencies);
   }
   const generatorRouting = await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: adapter.requiredInputTypes, expectedProfileId: adapter.profileId, expectedGeneratorVersion: adapter.generatorVersion, expectedVerifierVersion: adapter.verifierVersion, idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
   const buildGeneration = dependencies.buildGeneration || adapter.build;
@@ -545,16 +549,24 @@ export async function executeRunCandidateCriticalGeneration(actionId, payload, d
     verifierVersion: CANDIDATE_EVIDENCE_CRITICAL_VERIFIER_VERSION,
     build: buildCriticalEvidenceDraftReplacement,
     verify: verifyCriticalEvidenceDraftReplacement
+  } : candidate.artifactType === "structured-extraction" ? {
+    profileId: "critical-structured-extraction-generator",
+    requiredInputTypes: ["approved-research-brief", "candidate-version", "finding", "verified-source-spans"],
+    generatorVersion: CANDIDATE_STRUCTURED_CRITICAL_GENERATOR_VERSION,
+    verifierVersion: CANDIDATE_STRUCTURED_CRITICAL_VERIFIER_VERSION,
+    build: buildCriticalStructuredExtractionReplacement,
+    verify: verifyCriticalStructuredExtractionReplacement
   } : null;
   if (!adapter) {
     await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: [], expectedProfileId: "unsupported", expectedGeneratorVersion: "unsupported", expectedVerifierVersion: "unsupported", idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
+    throw new Error("Critical Candidate replacement artifact type is unsupported");
   }
-  const sourceRecords = candidate.artifactType === "evidence-draft" ? await loadVerifiedEvidenceSourceRecords(detail.run.projectId, parentCandidate, dependencies) : [];
+  const sourceRecords = ["evidence-draft", "structured-extraction"].includes(candidate.artifactType) ? await loadVerifiedCandidateSourceRecords(detail.run.projectId, parentCandidate, dependencies) : [];
   const generatorRouting = await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: adapter.requiredInputTypes, expectedProfileId: adapter.profileId, expectedGeneratorVersion: adapter.generatorVersion, expectedVerifierVersion: adapter.verifierVersion, idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
   const buildGeneration = dependencies.buildGeneration || adapter.build;
-  const generation = buildGeneration({ action, candidate: parentCandidate, finding, run: detail.run, brief, workflowStages: detail.workflowStages, sourceRecords });
+  const generation = await buildGeneration({ action, candidate: parentCandidate, finding, run: detail.run, brief, workflowStages: detail.workflowStages, sourceRecords });
   const verifyGeneration = dependencies.verifyGeneration || adapter.verify;
-  const verification = verifyGeneration({ action, candidate: parentCandidate, finding, run: detail.run, brief, workflowStages: detail.workflowStages, sourceRecords, generation });
+  const verification = await verifyGeneration({ action, candidate: parentCandidate, finding, run: detail.run, brief, workflowStages: detail.workflowStages, sourceRecords, generation });
   if (verification.status !== "passed" || verification.classification !== "correct") {
     const error = new Error("Critical Candidate replacement failed fresh Verification");
     error.code = "CANDIDATE_CRITICAL_GENERATION_VERIFICATION_FAILED";

@@ -2058,6 +2058,59 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   });
   assert.equal(candidateEvidenceRetrievalFreshReviewRoute.body.action.status, "completed");
   assert.equal(candidateEvidenceRetrievalFreshReviewRoute.body.candidate.openFindings.length, 0);
+  const candidateStructuredRunCreated = await callApiRoute(handleApiRequest, "POST", `/api/projects/${created.project.id}/agent-runs`, {
+    ...agentRunInput,
+    runInstruction: "Replace one critically flawed Structured Extraction without guessing molecular structures.",
+    idempotencyKey: "integration-candidate-structured-run"
+  });
+  const candidateStructuredRunId = candidateStructuredRunCreated.body.run.id;
+  const candidateStructuredRunPlanned = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${candidateStructuredRunId}/plan`);
+  const candidateStructuredPlanApproval = candidateStructuredRunPlanned.body.approvals.find((approval) => approval.approvalType === "run-plan");
+  const candidateStructuredPlanApproved = await callApiRoute(handleApiRequest, "POST", `/api/approval-requests/${candidateStructuredPlanApproval.id}/decision`, { decision: "approved", reason: "Approve the Structured replacement integration Run.", researcherConfirmed: true });
+  const candidateStructuredCandidateRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${candidateStructuredRunId}/candidates`, {
+    projectId: created.project.id,
+    stepId: candidateStructuredPlanApproved.body.steps[0].id,
+    artifactType: "structured-extraction",
+    content: { components: [{ role: "substrate", rawSmiles: "invented-structure" }], conditions: [], unknowns: [], sourceCitations: [{ sourceSpanId: `${literatureDocument.id}:p1`, documentId: literatureDocument.id, pageNumber: 1, quote: exactEvidenceQuote }] },
+    sourceSpanIds: [`${literatureDocument.id}:p1`],
+    createdByAgentId: "chemistry-extractor-integration",
+    idempotencyKey: "integration-candidate-structured-candidate"
+  });
+  const candidateStructuredCandidate = candidateStructuredCandidateRoute.body.candidate;
+  const candidateStructuredVerifyRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidates/${candidateStructuredCandidate.id}/verify`, {
+    candidateVersionId: candidateStructuredCandidate.currentVersion.id,
+    classification: "critically-flawed",
+    findings: [{ code: "STRUCTURE_NOT_SOURCE_GROUNDED", message: "Discard the invented molecular structure and re-extract exact reported fields." }],
+    reason: "The Structured Extraction contains an invented substrate structure.",
+    idempotencyKey: "integration-candidate-structured-verify"
+  });
+  const candidateStructuredActionId = candidateStructuredVerifyRoute.body.action.id;
+  const candidateStructuredGenerationRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidate-actions/${candidateStructuredActionId}/generate-critical-replacement`, {
+    candidateVersionId: candidateStructuredCandidate.currentVersion.id,
+    expectedRunStateVersion: candidateStructuredPlanApproved.body.run.stateVersion,
+    reason: "Rebuild only through the deterministic Chemistry Extractor and field-level Citation Verifier.",
+    idempotencyKey: "integration-candidate-structured-generation",
+    researcherConfirmed: true
+  });
+  assert.equal(candidateStructuredGenerationRoute.statusCode, 201, JSON.stringify(candidateStructuredGenerationRoute.body));
+  const structuredReplacement = candidateStructuredGenerationRoute.body.candidates.find((item) => item.id === candidateStructuredCandidate.id);
+  assert.equal(structuredReplacement.currentVersion.version, 2);
+  assert.deepEqual(structuredReplacement.currentVersion.content.components, []);
+  assert.ok(structuredReplacement.currentVersion.content.unknowns.includes("substrate-smiles"));
+  assert.ok(structuredReplacement.currentVersion.content.unknowns.includes("product-smiles"));
+  assert.ok(structuredReplacement.currentVersion.content.citationReports.every((report) => report.status === "passed"));
+  assert.equal(candidateStructuredGenerationRoute.body.candidateCriticalGenerationReturn.artifactType, "structured-extraction");
+  const candidateStructuredGeneratorDecision = candidateStructuredGenerationRoute.body.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === candidateStructuredActionId);
+  assert.equal(candidateStructuredGeneratorDecision.selectedProfileId, "critical-structured-extraction-generator");
+  assert.equal(candidateStructuredGenerationRoute.body.candidateCriticalGenerationReturn.generatorRoutingDecisionId, candidateStructuredGeneratorDecision.id);
+  const candidateStructuredFreshReviewRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidate-findings/${candidateStructuredGenerationRoute.body.freshVerificationAction.findingId}/close`, {
+    candidateVersionId: structuredReplacement.currentVersion.id,
+    reason: "Accept the freshly verified Structured Extraction with explicit unknown structures.",
+    idempotencyKey: "integration-candidate-structured-review",
+    researcherConfirmed: true
+  });
+  assert.equal(candidateStructuredFreshReviewRoute.body.action.status, "completed");
+  assert.equal(candidateStructuredFreshReviewRoute.body.candidate.openFindings.length, 0);
   const entropyAuditRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/entropy-audits`, {
     resources: [
       { id: "BR-ABANDONED-001", category: "abandoned-branch", severity: 1, evidenceEventIds: ["EV-1"] },
@@ -5813,6 +5866,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const candidateReplanRun = await agentRepository.getAgentRun(process.env.TEST_CANDIDATE_REPLAN_RUN_ID);
     const candidateCriticalRun = await agentRepository.getAgentRun(process.env.TEST_CANDIDATE_CRITICAL_RUN_ID);
     const candidateEvidenceRun = await agentRepository.getAgentRun(process.env.TEST_CANDIDATE_EVIDENCE_RUN_ID);
+    const candidateStructuredRun = await agentRepository.getAgentRun(process.env.TEST_CANDIDATE_STRUCTURED_RUN_ID);
     const graphAuditForFusion = agentRun.graphQueryAudits[0];
     const fusionAudit = await retrievalFusionRepository.createRetrievalFusionAudit({
       runId: process.env.TEST_AGENT_RUN_ID,
@@ -5970,11 +6024,19 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       candidateEvidenceCurrentCitationStatuses: candidateEvidenceRun.candidates[0]?.currentVersion?.content?.sourceCitations?.map((citation) => citation.assertionStatus) || [],
       candidateEvidenceQuote: candidateEvidenceRun.candidates[0]?.currentVersion?.content?.sourceCitations?.[0]?.quote || null,
       candidateEvidenceSummary: candidateEvidenceRun.candidates[0]?.currentVersion?.content?.summary || null,
+      candidateStructuredActionCount: candidateStructuredRun.candidateActions.length,
+      candidateStructuredActionStatuses: candidateStructuredRun.candidateActions.map((action) => action.status),
+      candidateStructuredReturnCount: candidateStructuredRun.candidateActions.filter((action) => action.criticalGenerationReturn).length,
+      candidateStructuredVersionCount: candidateStructuredRun.candidates[0]?.versions.length || 0,
+      candidateStructuredOpenFindingCount: candidateStructuredRun.candidates[0]?.openFindings.length || 0,
+      candidateStructuredComponentCount: candidateStructuredRun.candidates[0]?.currentVersion?.content?.components?.length || 0,
+      candidateStructuredUnknowns: candidateStructuredRun.candidates[0]?.currentVersion?.content?.unknowns || [],
+      candidateStructuredCitationStatuses: candidateStructuredRun.candidates[0]?.currentVersion?.content?.citationReports?.map((report) => report.status) || [],
       candidateGeneratorProfileCount: candidateGeneratorProfiles.length,
       candidateGeneratorProfileIds: candidateGeneratorProfiles.map((profile) => profile.profileId),
-      candidateGeneratorDecisionProfiles: [...candidateRetrievalRun.candidateGeneratorRoutingDecisions, ...candidateReplanRun.candidateGeneratorRoutingDecisions, ...candidateCriticalRun.candidateGeneratorRoutingDecisions, ...candidateEvidenceRun.candidateGeneratorRoutingDecisions].map((decision) => decision.selectedProfileId),
-      candidateGeneratorFallbackFlags: [...candidateRetrievalRun.candidateGeneratorRoutingDecisions, ...candidateReplanRun.candidateGeneratorRoutingDecisions, ...candidateCriticalRun.candidateGeneratorRoutingDecisions, ...candidateEvidenceRun.candidateGeneratorRoutingDecisions].map((decision) => decision.fallbackAllowed),
-      candidateGeneratorReturnBindings: [candidateRetrievalRun.candidateActions[0]?.regenerationReturn?.generatorRoutingDecisionId === candidateRetrievalRun.candidateGeneratorRoutingDecisions[0]?.id, candidateReplanRun.candidateActions[0]?.replanGenerationReturn?.generatorRoutingDecisionId === candidateReplanRun.candidateGeneratorRoutingDecisions[0]?.id, candidateCriticalRun.candidateActions[0]?.criticalGenerationReturn?.generatorRoutingDecisionId === candidateCriticalRun.candidateGeneratorRoutingDecisions[0]?.id, candidateEvidenceRun.candidateActions[0]?.criticalGenerationReturn?.generatorRoutingDecisionId === candidateEvidenceRun.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === candidateEvidenceRun.candidateActions[0]?.id)?.id, candidateEvidenceRun.candidateActions.find((action) => action.replanGenerationReturn)?.replanGenerationReturn?.generatorRoutingDecisionId === candidateEvidenceRun.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === candidateEvidenceRun.candidateActions.find((action) => action.replanGenerationReturn)?.id)?.id, candidateEvidenceRun.candidateActions.find((action) => action.regenerationReturn)?.regenerationReturn?.generatorRoutingDecisionId === candidateEvidenceRun.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === candidateEvidenceRun.candidateActions.find((action) => action.regenerationReturn)?.id)?.id],
+      candidateGeneratorDecisionProfiles: [...candidateRetrievalRun.candidateGeneratorRoutingDecisions, ...candidateReplanRun.candidateGeneratorRoutingDecisions, ...candidateCriticalRun.candidateGeneratorRoutingDecisions, ...candidateEvidenceRun.candidateGeneratorRoutingDecisions, ...candidateStructuredRun.candidateGeneratorRoutingDecisions].map((decision) => decision.selectedProfileId),
+      candidateGeneratorFallbackFlags: [...candidateRetrievalRun.candidateGeneratorRoutingDecisions, ...candidateReplanRun.candidateGeneratorRoutingDecisions, ...candidateCriticalRun.candidateGeneratorRoutingDecisions, ...candidateEvidenceRun.candidateGeneratorRoutingDecisions, ...candidateStructuredRun.candidateGeneratorRoutingDecisions].map((decision) => decision.fallbackAllowed),
+      candidateGeneratorReturnBindings: [candidateRetrievalRun.candidateActions[0]?.regenerationReturn?.generatorRoutingDecisionId === candidateRetrievalRun.candidateGeneratorRoutingDecisions[0]?.id, candidateReplanRun.candidateActions[0]?.replanGenerationReturn?.generatorRoutingDecisionId === candidateReplanRun.candidateGeneratorRoutingDecisions[0]?.id, candidateCriticalRun.candidateActions[0]?.criticalGenerationReturn?.generatorRoutingDecisionId === candidateCriticalRun.candidateGeneratorRoutingDecisions[0]?.id, candidateEvidenceRun.candidateActions[0]?.criticalGenerationReturn?.generatorRoutingDecisionId === candidateEvidenceRun.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === candidateEvidenceRun.candidateActions[0]?.id)?.id, candidateEvidenceRun.candidateActions.find((action) => action.replanGenerationReturn)?.replanGenerationReturn?.generatorRoutingDecisionId === candidateEvidenceRun.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === candidateEvidenceRun.candidateActions.find((action) => action.replanGenerationReturn)?.id)?.id, candidateEvidenceRun.candidateActions.find((action) => action.regenerationReturn)?.regenerationReturn?.generatorRoutingDecisionId === candidateEvidenceRun.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === candidateEvidenceRun.candidateActions.find((action) => action.regenerationReturn)?.id)?.id, candidateStructuredRun.candidateActions[0]?.criticalGenerationReturn?.generatorRoutingDecisionId === candidateStructuredRun.candidateGeneratorRoutingDecisions[0]?.id],
       teamPlanCount: agentRun.teamPlans.length,
       teamTaskCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.tasks.length, 0),
       teamHandoffCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.handoffs.length, 0),
@@ -6170,6 +6232,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       TEST_CANDIDATE_REPLAN_RUN_ID: candidateReplanRunId,
       TEST_CANDIDATE_CRITICAL_RUN_ID: candidateCriticalRunId,
       TEST_CANDIDATE_EVIDENCE_RUN_ID: candidateEvidenceRunId,
+      TEST_CANDIDATE_STRUCTURED_RUN_ID: candidateStructuredRunId,
       TEST_SANDBOX_ID: "SBX-INTEGRATION-001",
       TEST_CAPABILITY_MANIFEST_ID: capabilityContextManifest.id,
       TEST_MEMORY_CONTEXT_ID: replayableMemoryContext.id,
@@ -6426,11 +6489,20 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.ok(persisted.candidateEvidenceCurrentCitationStatuses.every((status) => status === "reported"));
   assert.equal(persisted.candidateEvidenceQuote, evidenceRetrievalQuote);
   assert.equal(persisted.candidateEvidenceSummary.includes("Unsupported broad conclusion"), false);
-  assert.equal(persisted.candidateGeneratorProfileCount, 6);
-  assert.deepEqual(new Set(persisted.candidateGeneratorProfileIds), new Set(["source-grounded-finding-regenerator", "approved-replan-task-plan-generator", "critical-task-plan-generator", "critical-evidence-draft-generator", "approved-replan-evidence-draft-generator", "source-grounded-evidence-draft-regenerator"]));
-  assert.deepEqual(new Set(persisted.candidateGeneratorDecisionProfiles), new Set(["source-grounded-finding-regenerator", "approved-replan-task-plan-generator", "critical-task-plan-generator", "critical-evidence-draft-generator", "approved-replan-evidence-draft-generator", "source-grounded-evidence-draft-regenerator"]));
+  assert.equal(persisted.candidateStructuredActionCount, 2);
+  assert.deepEqual(persisted.candidateStructuredActionStatuses, ["completed", "completed"]);
+  assert.equal(persisted.candidateStructuredReturnCount, 1);
+  assert.equal(persisted.candidateStructuredVersionCount, 2);
+  assert.equal(persisted.candidateStructuredOpenFindingCount, 0);
+  assert.equal(persisted.candidateStructuredComponentCount, 0);
+  assert.ok(persisted.candidateStructuredUnknowns.includes("substrate-smiles"));
+  assert.ok(persisted.candidateStructuredUnknowns.includes("product-smiles"));
+  assert.ok(persisted.candidateStructuredCitationStatuses.every((status) => status === "passed"));
+  assert.equal(persisted.candidateGeneratorProfileCount, 7);
+  assert.deepEqual(new Set(persisted.candidateGeneratorProfileIds), new Set(["source-grounded-finding-regenerator", "approved-replan-task-plan-generator", "critical-task-plan-generator", "critical-evidence-draft-generator", "approved-replan-evidence-draft-generator", "source-grounded-evidence-draft-regenerator", "critical-structured-extraction-generator"]));
+  assert.deepEqual(new Set(persisted.candidateGeneratorDecisionProfiles), new Set(["source-grounded-finding-regenerator", "approved-replan-task-plan-generator", "critical-task-plan-generator", "critical-evidence-draft-generator", "approved-replan-evidence-draft-generator", "source-grounded-evidence-draft-regenerator", "critical-structured-extraction-generator"]));
   assert.ok(persisted.candidateGeneratorFallbackFlags.every((flag) => flag === false));
-  assert.deepEqual(persisted.candidateGeneratorReturnBindings, [true, true, true, true, true, true]);
+  assert.deepEqual(persisted.candidateGeneratorReturnBindings, [true, true, true, true, true, true, true]);
   assert.equal(persisted.teamPlanCount, 2);
   assert.equal(persisted.teamTaskCount, 4);
   assert.equal(persisted.teamHandoffCount, 3);

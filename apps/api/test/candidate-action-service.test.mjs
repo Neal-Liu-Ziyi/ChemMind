@@ -246,3 +246,26 @@ test("critically flawed Evidence Draft is rebuilt from verified exact Source quo
   assert.equal(completion.artifactType, "evidence-draft");
   assert.deepEqual(completion.sourceSpanIds, ["LIT-1:p2"]);
 });
+
+test("critically flawed Structured Extraction is rebuilt by the deterministic Chemistry Extractor", async () => {
+  const action = { id: "CANA-STRUCT", candidateId: "CAND-S", candidateVersionId: "CAND-S-V1", findingId: "CANF-S", runId: "RUN-1", route: "regenerate", status: "waiting-for-adapter", criticalGenerationReturn: null };
+  const version = { id: "CAND-S-V1", candidateVersionId: "CAND-S-V1", candidateId: "CAND-S", version: 1, contentHash: "sha256:flawed", sourceSpanIds: ["LIT-1:p2"], content: { components: [{ role: "substrate", rawSmiles: "invented" }], conditions: [], unknowns: [], sourceCitations: [{ sourceSpanId: "LIT-1:p2", quote: "palladium catalyst was used" }] } };
+  const current = { id: "CAND-S", runId: "RUN-1", projectId: "PRJ-1", artifactType: "structured-extraction", currentVersion: version, versions: [version], findings: [{ id: "CANF-S", classification: "critically-flawed", findingHash: "sha256:finding" }] };
+  let createdInput;
+  let completion;
+  const result = await executeRunCandidateCriticalGeneration(action.id, { candidateVersionId: version.id, expectedRunStateVersion: 7, reason: "Rebuild structured extraction.", idempotencyKey: "structured-critical-1", researcherConfirmed: true }, {
+    getAction: async () => action,
+    getRun: async () => ({ run: { id: "RUN-1", stateVersion: 7, status: "planned", projectId: "PRJ-1", researchBriefId: "BRF-1", researchBriefVersion: 1, workflowProtocolId: "reaction-optimization-v1", workflowProtocolVersion: 2 }, candidates: [current], workflowStages: [] }),
+    getBrief: async () => ({ versions: [{ id: "BRF-1", version: 1, title: "Structured brief" }] }),
+    readSourceSpan: async () => ({ sourceSpan: { documentId: "LIT-1", documentTitle: "Paper", pageNumber: 2, textContent: "The palladium catalyst was used in THF with K2CO3 at 80 C for 2 h." } }),
+    routeGenerator: generatorRoute("critical-structured-extraction-generator", "candidate-critical-structured-extraction-generator-v1", "candidate-critical-structured-extraction-verifier-v1"),
+    createVersion: async (_actionId, input) => { createdInput = input; return { version: { id: "CAND-S-V2" }, created: true }; },
+    verifyCandidate: async () => ({ finding: { id: "CANF-FRESH" }, action: { id: "CANA-FRESH", status: "awaiting-researcher" } }),
+    completeGeneration: async (_actionId, input) => { completion = input; return { action: { ...action, status: "completed" }, criticalGenerationReturn: { id: "CAGC-S", ...input }, created: true }; }
+  });
+  assert.equal(result.candidateAction.status, "completed");
+  assert.equal(createdInput.expectedArtifactType, "structured-extraction");
+  assert.deepEqual(createdInput.content.components, []);
+  assert.ok(createdInput.content.unknowns.includes("substrate-smiles"));
+  assert.equal(completion.artifactType, "structured-extraction");
+});

@@ -5,6 +5,7 @@ import { CANDIDATE_CRITICAL_GENERATOR_VERSION, CANDIDATE_CRITICAL_VERIFIER_VERSI
 import { CANDIDATE_EVIDENCE_CRITICAL_GENERATOR_VERSION, CANDIDATE_EVIDENCE_CRITICAL_VERIFIER_VERSION } from "./candidate-evidence-generation.mjs";
 import { CANDIDATE_EVIDENCE_REPLAN_GENERATOR_VERSION, CANDIDATE_EVIDENCE_REPLAN_VERIFIER_VERSION } from "./candidate-evidence-replan-generation.mjs";
 import { CANDIDATE_EVIDENCE_REGENERATOR_VERSION, CANDIDATE_EVIDENCE_REGENERATION_VERIFIER_VERSION } from "./candidate-evidence-retrieval-regeneration.mjs";
+import { CANDIDATE_STRUCTURED_CRITICAL_GENERATOR_VERSION, CANDIDATE_STRUCTURED_CRITICAL_VERIFIER_VERSION } from "./candidate-structured-critical-generation.mjs";
 
 export const CANDIDATE_GENERATOR_PROFILE_VERSION = "candidate-generator-profile-v1";
 export const CANDIDATE_GENERATOR_ROUTER_VERSION = "candidate-generator-router-v1";
@@ -114,6 +115,23 @@ const BASE_PROFILES = Object.freeze([
     allowedOutputFields: ["title", "summary", "limitations", "sourceCitations"],
     generatorVersion: CANDIDATE_EVIDENCE_REGENERATOR_VERSION,
     verifierVersion: CANDIDATE_EVIDENCE_REGENERATION_VERIFIER_VERSION,
+    trustLevel: "evaluated",
+    evaluationStatus: "passed",
+    status: "active",
+    priority: 100,
+    modelExecution: false,
+    toolExecution: false
+  },
+  {
+    profileId: "critical-structured-extraction-generator",
+    version: 1,
+    adapterType: "deterministic",
+    artifactType: "structured-extraction",
+    routes: ["regenerate"],
+    requiredInputTypes: ["approved-research-brief", "candidate-version", "finding", "verified-source-spans"],
+    allowedOutputFields: ["__fullReplacement__"],
+    generatorVersion: CANDIDATE_STRUCTURED_CRITICAL_GENERATOR_VERSION,
+    verifierVersion: CANDIDATE_STRUCTURED_CRITICAL_VERIFIER_VERSION,
     trustLevel: "evaluated",
     evaluationStatus: "passed",
     status: "active",
