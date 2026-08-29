@@ -131,6 +131,7 @@ import {
 import { recordRunEntropyAudit, recordRunHumanIntervention } from "../services/operations-audit-service.mjs";
 import { recordRunCompletion } from "../services/completion-service.mjs";
 import { applyContextDelta, getContextDeltaList, proposeContextDelta } from "../services/context-delta-service.mjs";
+import { createRunTeamPlan, createTeamHandoff, createTeamReturn } from "../services/agent-team-service.mjs";
 import {
   MAX_PDF_SIZE,
   archiveProjectLiteratureDocument,
@@ -328,6 +329,18 @@ export async function handleApiRequest(req, res, url) {
     const contextDeltaApplyMatch = pathname.match(/^\/api\/context-deltas\/([^/]+)\/apply$/);
     if (req.method === "POST" && contextDeltaApplyMatch) {
       return json(res, 200, await applyContextDelta(decodeURIComponent(contextDeltaApplyMatch[1]), await readBody(req)));
+    }
+    const agentRunTeamPlanMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/team-plans$/);
+    if (req.method === "POST" && agentRunTeamPlanMatch) {
+      return json(res, 201, await createRunTeamPlan(decodeURIComponent(agentRunTeamPlanMatch[1]), await readBody(req)));
+    }
+    const teamPlanHandoffMatch = pathname.match(/^\/api\/team-plans\/([^/]+)\/handoffs$/);
+    if (req.method === "POST" && teamPlanHandoffMatch) {
+      return json(res, 201, await createTeamHandoff(decodeURIComponent(teamPlanHandoffMatch[1]), await readBody(req)));
+    }
+    const teamPlanReturnMatch = pathname.match(/^\/api\/team-plans\/([^/]+)\/returns$/);
+    if (req.method === "POST" && teamPlanReturnMatch) {
+      return json(res, 201, await createTeamReturn(decodeURIComponent(teamPlanReturnMatch[1]), await readBody(req)));
     }
     const agentRunAgenticRetrievalPlanMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/agentic-retrieval\/plans$/);
     if (req.method === "POST" && agentRunAgenticRetrievalPlanMatch) {
@@ -1465,8 +1478,9 @@ export async function handleApiRequest(req, res, url) {
           "CANDIDATE_REVISION_FIELD_FORBIDDEN",
           "CANDIDATE_FINDING_CONFIRMATION_REQUIRED",
           "ENTROPY_AUDIT_IDEMPOTENCY_CONFLICT",
-          "HUMAN_INTERVENTION_IDEMPOTENCY_CONFLICT"
-          ,"CONTEXT_DELTA_RESEARCHER_CONFIRMATION_REQUIRED"
+          "HUMAN_INTERVENTION_IDEMPOTENCY_CONFLICT",
+          "CONTEXT_DELTA_RESEARCHER_CONFIRMATION_REQUIRED",
+          "TEAM_RUN_NOT_READY"
         ].includes(error.code)
         ? 409
       : error.code === "LITERATURE_SOURCE_MISSING"

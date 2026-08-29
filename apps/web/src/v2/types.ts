@@ -993,6 +993,7 @@ export interface AgentRunDetail {
   completions: AgentCompletionRecord[];
   episodePackages: AgentEpisodePackage[];
   contextDeltas: AgentContextDelta[];
+  teamPlans: AgentTeamPlan[];
   agenticRetrieval: { plans: AgenticRetrievalPlan[]; events: AgenticRetrievalEvent[]; outcomes: AgenticRetrievalOutcome[] };
   workerInvocations: AgentWorkerInvocation[];
 }
@@ -1501,6 +1502,50 @@ export interface AgentContextDelta {
   curatorVersion: string;
   status: string;
   deltaHash: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentTeamTask {
+  id: string;
+  sequence: number;
+  planId: string;
+  runId: string;
+  taskKey: string;
+  workerRole: string;
+  objective: string;
+  inputRefs: string[];
+  allowedTools: string[];
+  allowedSkills: string[];
+  sharedMemoryIds: string[];
+  outputSchema: string;
+  maxTokens: number;
+  maxToolCalls: number;
+  maxDurationSeconds: number;
+  sideEffectLevel: string;
+  informationCutoff: string;
+  status: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentTeamPlan {
+  id: string;
+  sequence: number;
+  runId: string;
+  projectId: string;
+  programId: string;
+  supervisorAgentId: string;
+  objective: string;
+  plan: Record<string, unknown>;
+  planHash: string;
+  status: string;
+  researcherConfirmed: true;
+  tasks: AgentTeamTask[];
+  handoffs: Array<Record<string, unknown>>;
+  returns: Array<Record<string, unknown>>;
+  events: Array<Record<string, unknown>>;
+  createdBy: string;
   idempotencyKey: string;
   createdAt: string;
 }

@@ -21,6 +21,7 @@ import type {
   AgentCompletionRecord,
   AgentEpisodePackage,
   AgentContextDelta,
+  AgentTeamPlan,
   AgenticRetrievalPlan,
   EmbeddingProfileRegistrationResponse,
   AgentLiteratureRetrievalPayload,
@@ -214,6 +215,18 @@ export const api = {
   applyContextDelta: (deltaId: string, payload: { reason: string; idempotencyKey: string }) => request<{ delta: AgentContextDelta }>(
     `/api/context-deltas/${encodeURIComponent(deltaId)}/apply`,
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  createTeamPlan: (runId: string, payload: { supervisorAgentId: string; objective: string; workers: Array<Record<string, unknown>>; maxWorkers: number; sharedMemoryIds: string[]; idempotencyKey: string }) => request<{ plan: AgentTeamPlan; created: boolean }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/team-plans`,
+    { method: "POST", body: JSON.stringify(payload) }
+  ),
+  createTeamHandoff: (planId: string, payload: { taskKey: string; sourceArtifactIds?: string[]; sourceSpanIds?: string[]; memoryIds?: string[]; knownUnknowns?: string[]; conflicts?: string[]; returnArtifact: { type: string; schemaVersion: string }; idempotencyKey: string }) => request<{ handoff: Record<string, unknown>; created: boolean }>(
+    `/api/team-plans/${encodeURIComponent(planId)}/handoffs`,
+    { method: "POST", body: JSON.stringify(payload) }
+  ),
+  createTeamReturn: (planId: string, payload: { taskKey: string; status: string; returnArtifact: { type: string; schemaVersion: string }; sourceArtifactIds?: string[]; sourceSpanIds?: string[]; claims?: Array<Record<string, unknown>>; unknowns?: string[]; conflicts?: string[]; idempotencyKey: string }) => request<{ returnRecord: Record<string, unknown>; created: boolean }>(
+    `/api/team-plans/${encodeURIComponent(planId)}/returns`,
+    { method: "POST", body: JSON.stringify(payload) }
   ),
   planAgenticRetrieval: (runId: string, payload: { agentId: string; roleId: string; queryText: string; researchMode: string; maxWorkers: number; maxToolCalls: number; maxTokens: number; maxDurationSeconds: number; evidenceCoverageTarget: number; allowedChannels: string[]; reason: string; idempotencyKey: string }) => request<{ plan: AgenticRetrievalPlan; created: boolean }>(
     `/api/agent-runs/${encodeURIComponent(runId)}/agentic-retrieval/plans`,

@@ -38,6 +38,7 @@ import {
 } from "./agent-operations-audit-repository.mjs";
 import { listRunCompletions, listRunEpisodePackages } from "./completion-repository.mjs";
 import { listContextDeltas } from "./context-delta-repository.mjs";
+import { listRunAgentTeamPlans } from "./agent-team-repository.mjs";
 
 const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
@@ -923,7 +924,7 @@ export async function listAgentRuns(projectId) {
 }
 
 export async function getAgentRun(runId) {
-  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents, graphEvaluationCases, graphEvaluationRuns, retrievalFusionAudits, candidates, entropyAudits, humanInterventions, completions, episodePackages, contextDeltas] = await Promise.all([
+  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents, graphEvaluationCases, graphEvaluationRuns, retrievalFusionAudits, candidates, entropyAudits, humanInterventions, completions, episodePackages, contextDeltas, teamPlans] = await Promise.all([
     query(
       `SELECT run.*, project.name AS project_name, program.name AS program_name,
         version.title AS research_brief_title, version.research_mode,
@@ -1017,7 +1018,8 @@ export async function getAgentRun(runId) {
     listRunHumanInterventions(runId),
     listRunCompletions(runId),
     listRunEpisodePackages(runId),
-    listContextDeltas({ targetScopeType: "run", targetScopeId: runId })
+    listContextDeltas({ targetScopeType: "run", targetScopeId: runId }),
+    listRunAgentTeamPlans(runId)
   ]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   return {
@@ -1087,6 +1089,7 @@ export async function getAgentRun(runId) {
     completions,
     episodePackages,
     contextDeltas,
+    teamPlans,
     workerInvocations: workerInvocationResult.rows.map(mapWorkerInvocation)
   };
 }

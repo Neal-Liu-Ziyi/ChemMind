@@ -1171,7 +1171,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     `/api/projects/${created.project.id}/agent-runs`,
     agentRunInput
   );
-  assert.equal(agentRunCreatedRoute.statusCode, 201);
+  assert.equal(agentRunCreatedRoute.statusCode, 201, JSON.stringify(agentRunCreatedRoute.body));
   assert.equal(agentRunCreatedRoute.body.run.status, "created");
   assert.equal(agentRunCreatedRoute.body.run.verifiedState.executionStarted, false);
   assert.ok(agentRunCreatedRoute.body.requirements.length > 0);
@@ -1285,6 +1285,39 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentApprovalRoute.body.artifacts[0].status, "approved");
   assert.equal(agentApprovalRoute.body.run.verifiedState.planApproved, true);
   assert.equal(agentApprovalRoute.body.run.verifiedState.executionStarted, false);
+  const teamPlanRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/team-plans`, {
+    supervisorAgentId: "research-supervisor-integration",
+    objective: "Split source retrieval and chemistry extraction into bounded Worker tasks.",
+    maxWorkers: 2,
+    sharedMemoryIds: [],
+    workers: [
+      { taskId: "TASK-RETRIEVAL", workerRole: "retrieval-worker", objective: "Find exact Source Spans.", inputRefs: [`${researchBriefApprovedRoute.body.brief.id}:v2`], allowedTools: ["search-literature-v1"], outputSchema: "retrieval-return-v1", maxTokens: 600, maxToolCalls: 2, maxDurationSeconds: 30 },
+      { taskId: "TASK-EXTRACT", workerRole: "chemistry-extractor", objective: "Extract documented conditions.", inputRefs: ["TASK-RETRIEVAL"], outputSchema: "reaction-extraction-v1", maxTokens: 600, maxToolCalls: 1, maxDurationSeconds: 30 }
+    ],
+    idempotencyKey: "integration-team-plan-001"
+  });
+  assert.equal(teamPlanRoute.statusCode, 201);
+  const teamPlanId = teamPlanRoute.body.plan.id;
+  const teamHandoffRoute = await callApiRoute(handleApiRequest, "POST", `/api/team-plans/${teamPlanId}/handoffs`, {
+    taskKey: "TASK-RETRIEVAL",
+    sourceSpanIds: ["LIT-INTEGRATION:p1"],
+    memoryIds: [],
+    returnArtifact: { type: "retrieval-return", schemaVersion: "retrieval-return-v1" },
+    idempotencyKey: "integration-team-handoff-001"
+  });
+  assert.equal(teamHandoffRoute.statusCode, 201, JSON.stringify(teamHandoffRoute.body));
+  const teamReturnRoute = await callApiRoute(handleApiRequest, "POST", `/api/team-plans/${teamPlanId}/returns`, {
+    taskKey: "TASK-RETRIEVAL",
+    status: "completed",
+    sourceSpanIds: ["LIT-INTEGRATION:p1"],
+    claims: [{ claim: "Source Span retrieved", sourceSpanId: "LIT-INTEGRATION:p1" }],
+    unknowns: [],
+    conflicts: ["No concentration reported"],
+    returnArtifact: { type: "retrieval-return", schemaVersion: "retrieval-return-v1" },
+    idempotencyKey: "integration-team-return-001"
+  });
+  assert.equal(teamReturnRoute.statusCode, 201);
+  assert.equal(teamReturnRoute.body.returnRecord.status, "completed");
   const evaluationCaseResult = await retrievalEvaluationRepository.createRetrievalEvaluationCase(created.project.id, {
     sourceRunId: agentRunId,
     name: "Integration retrieval evaluation",
@@ -4154,6 +4187,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       candidateVersionCount: agentRun.candidates[0]?.versions.length || 0,
       candidateOpenFindingCount: agentRun.candidates[0]?.openFindings.length || 0,
       candidateCurrentVersion: agentRun.candidates[0]?.currentVersion?.version || null,
+      teamPlanCount: agentRun.teamPlans.length,
+      teamTaskCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.tasks.length, 0),
+      teamHandoffCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.handoffs.length, 0),
+      teamReturnCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.returns.length, 0),
       playbookContextManifestIds: [...new Set(agentRun.contextManifests.flatMap((manifest) => manifest.playbookItemIds || []))],
       entropyAuditCount: agentRun.entropyAudits.length,
       entropyAuditStatuses: agentRun.entropyAudits.map((audit) => audit.status),
@@ -4399,6 +4436,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.candidateVersionCount, 2);
   assert.equal(persisted.candidateOpenFindingCount, 0);
   assert.equal(persisted.candidateCurrentVersion, 2);
+  assert.equal(persisted.teamPlanCount, 1);
+  assert.equal(persisted.teamTaskCount, 2);
+  assert.equal(persisted.teamHandoffCount, 1);
+  assert.equal(persisted.teamReturnCount, 1);
   assert.ok(persisted.playbookContextManifestIds.includes(programExperienceId), JSON.stringify(persisted.playbookContextManifestIds));
   assert.equal(persisted.entropyAuditCount, 1);
   assert.deepEqual(persisted.entropyAuditStatuses, ["review-required"]);
