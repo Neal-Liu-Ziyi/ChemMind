@@ -7,6 +7,7 @@ import {
   findRunWorkflowStageByOutputWithClient,
   transitionRunWorkflowStageWithClient
 } from "./workflow-stage-repository.mjs";
+import { reconcileWorkflowRequirementsWithClient } from "./requirement-review-repository.mjs";
 
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 const iso = (value) => value ? new Date(value).toISOString() : null;
@@ -213,6 +214,9 @@ export async function decideScientificCandidateApproval(approvalId, { decision, 
         actorType: "harness",
         allowMissing: true
       });
+      if (stage.stageIndex === 5) {
+        await reconcileWorkflowRequirementsWithClient(client, runId);
+      }
     }
   });
   const [approval, candidate] = await Promise.all([

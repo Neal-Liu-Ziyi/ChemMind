@@ -4,6 +4,7 @@ import {
   AgentContractValidationError,
   validateAgentRunInput,
   validateApprovalDecisionInput,
+  validateRequirementDecisionInput,
   validateArtifactInput,
   validateKillSwitchInput,
   validateLiteratureRetrievalInput,
@@ -433,4 +434,9 @@ test("approval and cancellation decisions require explicit researcher confirmati
     observedAt: "2026-08-25T00:00:00.000Z",
     availableToSystemAt: "2026-08-25T00:01:00.000Z"
   }).researcherConfirmed, true);
+});
+
+test("Requirement decisions are concurrency-bound and researcher-confirmed", () => {
+  assert.equal(validateRequirementDecisionInput({ expectedCurrentStatus: "pending", status: "verified", reason: "Evidence reviewed.", evidenceArtifactIds: ["ART-1"], evidenceCandidateVersionIds: ["CVER-1"], researcherConfirmed: true }).status, "verified");
+  assert.throws(() => validateRequirementDecisionInput({ expectedCurrentStatus: "pending", status: "verified", reason: "Missing confirmation." }), AgentContractValidationError);
 });

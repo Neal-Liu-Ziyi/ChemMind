@@ -231,6 +231,20 @@ export function validateApprovalDecisionInput(input = {}) {
   };
 }
 
+export function validateRequirementDecisionInput(input = {}) {
+  if (input.researcherConfirmed !== true) {
+    throw new AgentContractValidationError("researcherConfirmed is required for a Requirement decision", "researcherConfirmed");
+  }
+  return {
+    expectedCurrentStatus: choice(input.expectedCurrentStatus, "expectedCurrentStatus", ["pending", "limited", "failed"]),
+    status: choice(input.status, "status", ["verified", "limited", "failed"]),
+    reason: text(input.reason, "reason", { max: 4000 }),
+    evidenceArtifactIds: stringList(input.evidenceArtifactIds ?? [], "evidenceArtifactIds", { maxItems: 100 }),
+    evidenceCandidateVersionIds: stringList(input.evidenceCandidateVersionIds ?? [], "evidenceCandidateVersionIds", { maxItems: 100 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateRunCancellationInput(input = {}) {
   return {
     reason: text(input.reason, "reason", { max: 4000 }),

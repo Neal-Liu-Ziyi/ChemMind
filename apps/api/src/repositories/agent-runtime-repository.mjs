@@ -42,6 +42,7 @@ import { listRunAgentTeamPlans } from "./agent-team-repository.mjs";
 import { listRunRetrievalFusionVerifications } from "./retrieval-fusion-verification-repository.mjs";
 import { listRunModelProviderRoutingDecisions } from "./model-provider-registry-repository.mjs";
 import { listRunScientificCandidateApprovals } from "./scientific-candidate-approval-repository.mjs";
+import { listRunRequirementReviewEvents } from "./requirement-review-repository.mjs";
 import {
   appendRunWorkflowStageEvidenceWithClient,
   assertRunWorkflowStageStatusWithClient,
@@ -127,6 +128,7 @@ function mapRequirement(row) {
     verificationMethod: row.verification_method,
     expected: row.expected,
     evidenceArtifactIds: row.evidence_artifact_ids,
+    evidenceCandidateVersionIds: row.evidence_candidate_version_ids || [],
     status: row.status,
     verifiedBy: row.verified_by,
     limitations: row.limitations,
@@ -956,7 +958,7 @@ export async function listAgentRuns(projectId) {
 }
 
 export async function getAgentRun(runId) {
-  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents, graphEvaluationCases, graphEvaluationRuns, retrievalFusionAudits, fusionVerifications, candidates, entropyAudits, humanInterventions, completions, episodePackages, contextDeltas, teamPlans, providerRoutingDecisions, workflowStageRuntime, scientificCandidateApprovalRuntime] = await Promise.all([
+  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents, graphEvaluationCases, graphEvaluationRuns, retrievalFusionAudits, fusionVerifications, candidates, entropyAudits, humanInterventions, completions, episodePackages, contextDeltas, teamPlans, providerRoutingDecisions, workflowStageRuntime, scientificCandidateApprovalRuntime, requirementReviewEvents] = await Promise.all([
     query(
       `SELECT run.*, project.name AS project_name, program.name AS program_name,
         version.title AS research_brief_title, version.research_mode,
@@ -1055,7 +1057,8 @@ export async function getAgentRun(runId) {
     listRunAgentTeamPlans(runId),
     listRunModelProviderRoutingDecisions(runId),
     listRunWorkflowStages(runId),
-    listRunScientificCandidateApprovals(runId)
+    listRunScientificCandidateApprovals(runId),
+    listRunRequirementReviewEvents(runId)
   ]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   return {
@@ -1132,6 +1135,7 @@ export async function getAgentRun(runId) {
     workflowStageEvents: workflowStageRuntime.events,
     scientificCandidateApprovals: scientificCandidateApprovalRuntime.approvals,
     scientificCandidateApprovalEvents: scientificCandidateApprovalRuntime.events,
+    requirementReviewEvents,
     workerInvocations: workerInvocationResult.rows.map(mapWorkerInvocation)
   };
 }

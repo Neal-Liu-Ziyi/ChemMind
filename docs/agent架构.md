@@ -2483,7 +2483,9 @@ Stage 2 Literature Grounding 已连接两条路径。普通 Retrieval 必须在 
 
 Stage 3/4 已按研究模式连接。Evidence Draft 现在生成独立 `evidence-draft-verifier-v1`，检查 reported-only、reported/inferred separation 和 Citation coverage。Optimization/Discovery 的 Stage 3 输出是 `structured-extraction`：Evidence Draft 只作为 Stage evidence 启动 `in-progress`，Structured Extraction 的 Verifier/Approval 才能完成 Stage 3；Hypothesis Draft 可以预计算，但其 Stage 4 保持 `pending`，提前审批会事务性失败。Structured Extraction 批准后，Stage 4 自动变为 `waiting-approval`，随后 Hypothesis 批准才激活 Stage 5。Mechanism 的 Stage 3 输出是 `evidence-draft`，因此其 Evidence 审批先完成 reported/inferred gate，再激活 Hypothesis Stage；Structured Extraction 是 ancillary Draft，不会替代 mechanistic Evidence。Review Queue 会显示并禁用尚未到达 Stage 的审批。
 
-Stage 5/6 已连接 immutable Candidate Version、independent `scientific-loop-verifier-v1` 和 Migration 062 Candidate Approval。Experiment Proposal 只有在 Stage 5 ready、Run 已批准且当前 Project 有 active formal Hypothesis 时才能创建；Verifier 检查单变量、measurement、expected/falsifying outcome、Source Span 和 `executionAuthority=researcher-only`。审批只完成 Proposal Stage 并激活 Result Analysis，不授予 Auto R 实验执行权。Stage 6 只接受 exact approved Proposal Candidate Version 和 researcher-confirmed formal Experiment Result；Analysis 必须记录 observation、classification、Hypothesis impact、next action 和 formal source records。研究人员批准后 Stage 6 completed。Completion Protocol 现在同时检查 Artifact/Candidate approvals 和全部 Workflow Stages；Stage 6 完成仍不能绕过 unresolved Requirements、Entropy、资源、Finding 或 Outcome Record。Run cancellation 会取消 pending Candidate approvals 并把所有未完成 Stage 标为 cancelled，保留事件。科学输入选择/创建 UI 和 Completion terminal transition 仍待连接。
+Stage 5/6 已连接 immutable Candidate Version、independent `scientific-loop-verifier-v1` 和 Migration 062 Candidate Approval。Experiment Proposal 只有在 Stage 5 ready、Run 已批准且当前 Project 有 active formal Hypothesis 时才能创建；Verifier 检查单变量、measurement、expected/falsifying outcome、Source Span 和 `executionAuthority=researcher-only`。审批只完成 Proposal Stage 并激活 Result Analysis，不授予 Auto R 实验执行权。Stage 6 只接受 exact approved Proposal Candidate Version 和 researcher-confirmed formal Experiment Result；Analysis 必须记录 observation、classification、Hypothesis impact、next action 和 formal source records。研究人员批准后 Stage 6 completed。Run cancellation 会取消 pending Candidate approvals 并把所有未完成 Stage 标为 cancelled，保留事件。
+
+Migration 063 完成 Requirement Review 和 terminal Completion。六个 Stage 全部完成后，Harness 根据 Stage 的 Artifact/Candidate/Verifier/Approval refs 自动验证 `workflow` Requirements；success criterion、safety boundary 和 requested output 仍由研究人员以 exact approved Artifact/Candidate Version 为证据逐项决定，事件 append-only、带 expected current status 防并发覆盖。Completion Protocol 同时检查两类 approval、所有 Stage、Requirements、Findings、Entropy、active resources 和 approved Result Analysis outcome hash。eligible assessment 还需研究人员确认，随后在一个事务写 Completion Record、Episode Package、合法 Workflow transition chain、Run outcome 和 terminal `completed`。React 提供 scoped Scientific Loop Inputs、Proposal/Analysis 表单、Candidate 审批、Requirement Review 和 Finalize Run；表单只显示 current Project/Run 的 active Hypothesis、approved Proposal Version 和 researcher-confirmed Result。V2 的真实结果录入界面和 next-step Proposal automation 仍待连接。
 
 ### 14.13 Side-effect Levels
 
@@ -3053,7 +3055,7 @@ H4: + Multi-Agent + Adaptive Context + Playbook + Folding
 - retry/revision/regeneration/token/time/cost budgets。
 - Workflow Instance、append-only transition events、resume 和 migration。
 - Harness-only state transitions 和 illegal-transition security checks。
-- 当前已交付：三个模式的 pinned 六阶段协议、per-Run Stage Instance/Event ledger、Stage 1-4 Artifact/Verifier/Approval 门禁，以及 Stage 5/6 Candidate Version/Verifier/Researcher Approval；Completion 会拒绝任何未完成 Stage。科学输入表单、Requirement resolution 和 terminal transition 仍待连接。
+- 当前已交付：三个模式的 pinned 六阶段协议、per-Run Stage/Event ledger、Artifact/Candidate Verifier/Approval 门禁、Requirement Review、scientific input/forms 和 eligible terminal Completion。该 V2.3 Registry/State Machine 初始范围已完成；新增 Workflow 仍须新版本和相同测试门禁。
 
 ### V2.4：Active Tool 和 Skill Discovery
 

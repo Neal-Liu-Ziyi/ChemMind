@@ -357,6 +357,7 @@ export interface AgentRequirement {
   verificationMethod: string;
   expected: string;
   evidenceArtifactIds: string[];
+  evidenceCandidateVersionIds: string[];
   status: string;
   verifiedBy: string | null;
   limitations: string[];
@@ -999,6 +1000,7 @@ export interface AgentRunDetail {
   run: AgentRun;
   steps: AgentStep[];
   requirements: AgentRequirement[];
+  requirementReviewEvents: Array<{ id: string; sequence: number; runId: string; requirementId: string; fromStatus: string; toStatus: string; reason: string; evidenceArtifactIds: string[]; evidenceCandidateVersionIds: string[]; actorType: "harness" | "researcher"; researcherConfirmed: boolean; createdAt: string }>;
   artifacts: AgentArtifact[];
   approvals: AgentApproval[];
   events: AgentSessionEvent[];
@@ -1565,6 +1567,16 @@ export interface ScientificCandidateApprovalEvent {
   actorType: "harness" | "researcher";
   payload: Record<string, unknown>;
   createdAt: string;
+}
+
+export interface ScientificLoopInputs {
+  runId: string;
+  projectId: string;
+  researchMode: ResearchMode;
+  currentStage: WorkflowStageInstance | null;
+  hypotheses: Array<{ id: string; title: string; statement: string; status: string; confidence: number }>;
+  approvedProposals: Array<{ candidateId: string; candidateVersionId: string; objective: string; variable: string; proposalHash: string }>;
+  experimentResults: Array<{ id: string; experimentId: string; summary: string; hypothesisOutcome: string; reactionOutcome: string; evidenceId: string; reactionId: string; observedAt: string }>;
 }
 
 export interface AgentEntropyAudit {

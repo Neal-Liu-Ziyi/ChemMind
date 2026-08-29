@@ -12,6 +12,46 @@ export async function decideRunScientificCandidateApproval(approvalId, payload) 
   const decision = await decideScientificCandidateApproval(approvalId, validateApprovalDecisionInput(payload));
   return { ...await getAgentRun(decision.runId), candidateApprovalDecision: decision.approval };
 }
+
+export async function getRunScientificLoopInputs(runId) {
+  const detail = await getAgentRun(runId);
+  const state = await loadState(detail.run.projectId);
+  const approvedByCandidate = new Map(
+    detail.scientificCandidateApprovals
+      .filter((approval) => approval.approvalType === "experiment-proposal" && approval.status === "approved")
+      .map((approval) => [approval.candidateId, approval])
+  );
+  return {
+    runId,
+    projectId: detail.run.projectId,
+    researchMode: detail.run.researchMode,
+    currentStage: detail.workflowStages.find((stage) => !["completed", "cancelled"].includes(stage.status)) || null,
+    hypotheses: (state.hypotheses || [])
+      .filter((hypothesis) => hypothesis.status !== "retired")
+      .map((hypothesis) => ({ id: hypothesis.id, title: hypothesis.title, statement: hypothesis.statement, status: hypothesis.status, confidence: hypothesis.confidence })),
+    approvedProposals: detail.candidates
+      .filter((candidate) => candidate.artifactType === "experiment-proposal" && candidate.currentVersion && approvedByCandidate.get(candidate.id)?.candidateVersionId === candidate.currentVersion.id)
+      .map((candidate) => ({
+        candidateId: candidate.id,
+        candidateVersionId: candidate.currentVersion.id,
+        objective: candidate.currentVersion.content.objective,
+        variable: candidate.currentVersion.content.experiment?.change?.variable,
+        proposalHash: candidate.currentVersion.content.proposalHash
+      })),
+    experimentResults: (state.experimentResults || [])
+      .filter((result) => result.researcherConfirmed === true)
+      .map((result) => ({
+        id: result.id,
+        experimentId: result.experimentId,
+        summary: result.summary,
+        hypothesisOutcome: result.hypothesisOutcome,
+        reactionOutcome: result.reactionOutcome,
+        evidenceId: result.evidenceId,
+        reactionId: result.reactionId,
+        observedAt: result.observedAt
+      }))
+  };
+}
 import { loadState } from "../repositories/research-state-repository.mjs";
 
 export async function createRunExperimentProposal(runId, payload, dependencies = {}) {

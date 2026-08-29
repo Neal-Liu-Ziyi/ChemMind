@@ -41,6 +41,18 @@ function statusLabel(value: string) {
   return value.replaceAll("-", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
+function textLines(value: string) {
+  return value.split("\n").map((item) => item.trim()).filter(Boolean);
+}
+
+function keyValueLines(value: string) {
+  return Object.fromEntries(textLines(value).map((line) => {
+    const separator = line.indexOf("=");
+    if (separator < 1 || separator === line.length - 1) throw new Error("Each fixed variable must use Name=Value on its own line.");
+    return [line.slice(0, separator).trim(), line.slice(separator + 1).trim()];
+  }));
+}
+
 function runFailureMessage(detail: AgentRunDetail, fallback: string) {
   const failedStep = [...detail.steps].reverse().find((step) => step.status === "failed");
   const message = failedStep?.error?.message;
@@ -237,6 +249,38 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const [promotionAvailableAt, setPromotionAvailableAt] = useState("");
   const [promotionReason, setPromotionReason] = useState("");
   const [promotionConfirmed, setPromotionConfirmed] = useState(false);
+  const [proposalOpen, setProposalOpen] = useState(false);
+  const [proposalHypothesisId, setProposalHypothesisId] = useState("");
+  const [proposalObjective, setProposalObjective] = useState("");
+  const [proposalVariable, setProposalVariable] = useState("");
+  const [proposalBaselineValue, setProposalBaselineValue] = useState("");
+  const [proposalTestValue, setProposalTestValue] = useState("");
+  const [proposalFixedVariables, setProposalFixedVariables] = useState("");
+  const [proposalControls, setProposalControls] = useState("");
+  const [proposalMeasurement, setProposalMeasurement] = useState("");
+  const [proposalExpectedOutcome, setProposalExpectedOutcome] = useState("");
+  const [proposalFalsifyingOutcome, setProposalFalsifyingOutcome] = useState("");
+  const [proposalRationale, setProposalRationale] = useState("");
+  const [proposalSourceRefs, setProposalSourceRefs] = useState("");
+  const [proposalSafety, setProposalSafety] = useState("");
+  const [proposalStops, setProposalStops] = useState("");
+  const [analysisOpen, setAnalysisOpen] = useState(false);
+  const [analysisProposalId, setAnalysisProposalId] = useState("");
+  const [analysisResultId, setAnalysisResultId] = useState("");
+  const [analysisObservedValue, setAnalysisObservedValue] = useState("");
+  const [analysisExpectedValue, setAnalysisExpectedValue] = useState("");
+  const [analysisTolerance, setAnalysisTolerance] = useState("");
+  const [analysisLimitations, setAnalysisLimitations] = useState("");
+  const [requirementReviewId, setRequirementReviewId] = useState("");
+  const [requirementReviewStatus, setRequirementReviewStatus] = useState<"verified" | "limited" | "failed">("verified");
+  const [requirementReviewReason, setRequirementReviewReason] = useState("");
+  const [requirementEvidenceIds, setRequirementEvidenceIds] = useState<string[]>([]);
+  const [requirementCandidateEvidenceIds, setRequirementCandidateEvidenceIds] = useState<string[]>([]);
+  const [requirementReviewConfirmed, setRequirementReviewConfirmed] = useState(false);
+  const [completionOpen, setCompletionOpen] = useState(false);
+  const [completionReason, setCompletionReason] = useState("");
+  const [completionAcceptLimited, setCompletionAcceptLimited] = useState(false);
+  const [completionConfirmed, setCompletionConfirmed] = useState(false);
 
   const runs = runsQuery.data?.runs || [];
   useEffect(() => {
@@ -254,6 +298,11 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     enabled: Boolean(selectedRunId)
   });
   const detail = detailQuery.data;
+  const scientificInputsQuery = useQuery({
+    queryKey: ["scientific-loop-inputs", selectedRunId],
+    queryFn: () => api.scientificLoopInputs(selectedRunId),
+    enabled: Boolean(selectedRunId)
+  });
   const memoryManifestDecision = detail?.memoryManifests.find((manifest) => manifest.id === memoryManifestDecisionId) || null;
   const latestFailure = detail?.failureAttributions.at(-1);
   const capabilityStep = detail?.steps.at(-1);
@@ -700,6 +749,117 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     onError: (error) => setNotice(error instanceof ApiError ? error.message : "Scientific Candidate decision could not be recorded.")
   });
 
+  const createExperimentProposal = useMutation({
+    mutationFn: () => {
+      const stepId = detail?.steps[0]?.id;
+      if (!stepId || !proposalHypothesisId) throw new Error("A planned Step and active Hypothesis are required.");
+      return api.createExperimentProposal(selectedRunId, {
+        hypothesisId: proposalHypothesisId,
+        stepId,
+        objective: proposalObjective,
+        variable: proposalVariable,
+        baselineValue: proposalBaselineValue,
+        testValue: proposalTestValue,
+        fixedVariables: keyValueLines(proposalFixedVariables),
+        controls: textLines(proposalControls),
+        measurement: proposalMeasurement,
+        expectedOutcome: proposalExpectedOutcome,
+        falsifyingOutcome: proposalFalsifyingOutcome,
+        rationale: proposalRationale,
+        sourceSpanIds: textLines(proposalSourceRefs),
+        safetyBoundaries: textLines(proposalSafety),
+        stopConditions: textLines(proposalStops),
+        idempotencyKey: crypto.randomUUID()
+      });
+    },
+    onSuccess: async () => {
+      await refreshRun(await api.agentRun(selectedRunId));
+      await queryClient.invalidateQueries({ queryKey: ["scientific-loop-inputs", selectedRunId] });
+      setProposalOpen(false);
+      setNotice("Experiment Proposal Candidate created and independently verified. Researcher approval is required; Auto R cannot execute it.");
+    },
+    onError: (error) => setNotice(error instanceof ApiError || error instanceof Error ? error.message : "Experiment Proposal could not be created.")
+  });
+
+  const createResultAnalysis = useMutation({
+    mutationFn: () => {
+      const stepId = detail?.steps[0]?.id;
+      if (!stepId || !analysisProposalId || !analysisResultId) throw new Error("An approved Proposal and formal Experiment Result are required.");
+      const numberOrNull = (value: string) => value.trim() ? Number(value) : null;
+      return api.createResultAnalysis(selectedRunId, {
+        proposalCandidateId: analysisProposalId,
+        experimentResultId: analysisResultId,
+        observedValue: numberOrNull(analysisObservedValue),
+        expectedValue: numberOrNull(analysisExpectedValue),
+        tolerance: numberOrNull(analysisTolerance),
+        limitations: textLines(analysisLimitations),
+        stepId,
+        idempotencyKey: crypto.randomUUID()
+      });
+    },
+    onSuccess: async () => {
+      await refreshRun(await api.agentRun(selectedRunId));
+      await queryClient.invalidateQueries({ queryKey: ["scientific-loop-inputs", selectedRunId] });
+      setAnalysisOpen(false);
+      setNotice("Result Analysis Candidate created from the approved Proposal and researcher-confirmed formal result.");
+    },
+    onError: (error) => setNotice(error instanceof ApiError || error instanceof Error ? error.message : "Result Analysis could not be created.")
+  });
+
+  const decideRequirement = useMutation({
+    mutationFn: () => {
+      const requirement = detail?.requirements.find((item) => item.id === requirementReviewId);
+      if (!requirement || requirement.status === "verified") throw new Error("Select an unresolved Requirement.");
+      return api.decideRequirement(selectedRunId, requirement.id, {
+        expectedCurrentStatus: requirement.status as "pending" | "limited" | "failed",
+        status: requirementReviewStatus,
+        reason: requirementReviewReason,
+        evidenceArtifactIds: requirementEvidenceIds,
+        evidenceCandidateVersionIds: requirementCandidateEvidenceIds
+      });
+    },
+    onSuccess: async () => {
+      await refreshRun(await api.agentRun(selectedRunId));
+      setRequirementReviewId("");
+      setRequirementReviewConfirmed(false);
+      setNotice("Requirement decision recorded with approved Artifact evidence.");
+    },
+    onError: (error) => setNotice(error instanceof ApiError || error instanceof Error ? error.message : "Requirement decision could not be recorded.")
+  });
+
+  const finalizeCompletion = useMutation({
+    mutationFn: () => {
+      if (!detail) throw new Error("Run detail is unavailable.");
+      const analysisApproval = [...detail.scientificCandidateApprovals].reverse().find((approval) => approval.approvalType === "result-analysis" && approval.status === "approved");
+      const analysisCandidate = detail.candidates.find((candidate) => candidate.id === analysisApproval?.candidateId);
+      const outcomeRecordHash = analysisCandidate?.versions.find((version) => version.id === analysisApproval?.candidateVersionId)?.contentHash;
+      if (!outcomeRecordHash) throw new Error("Approved Result Analysis outcome record is required.");
+      const releasedCapabilities = new Set(detail.capabilityLifecycleEvents.filter((event) => event.eventType === "released").map((event) => event.loadId));
+      const releasedSkills = new Set(detail.skillLifecycleEvents.filter((event) => event.eventType === "released").map((event) => event.loadId));
+      const resourceState = {
+        activeCapabilities: detail.capabilityLoads.filter((load) => load.status === "loaded" && !releasedCapabilities.has(load.id)).length,
+        activeSkills: detail.skillLoads.filter((load) => load.status === "loaded" && !releasedSkills.has(load.id)).length,
+        activeSandboxes: (runSecurityQuery.data?.sandboxes || []).filter((sandbox) => sandbox.status === "active").length,
+        activeTokens: (runSecurityQuery.data?.tokens || []).filter((token) => token.status === "active").length,
+        activeBranches: detail.teamPlans.flatMap((plan) => plan.tasks || []).filter((task) => !["completed", "failed", "cancelled"].includes(task.status)).length,
+        avoidableInterventionCount: detail.humanInterventions.filter((intervention) => intervention.avoidable).length
+      };
+      return api.recordCompletion(selectedRunId, {
+        resourceState,
+        researcherAcceptedLimited: completionAcceptLimited,
+        outcomeRecordHash,
+        reason: completionReason,
+        idempotencyKey: crypto.randomUUID()
+      });
+    },
+    onSuccess: async () => {
+      await refreshRun(await api.agentRun(selectedRunId));
+      setCompletionOpen(false);
+      setNotice("Completion Protocol passed. The Run and Episode Package are now terminal and replayable.");
+    },
+    onError: (error) => setNotice(error instanceof ApiError || error instanceof Error ? error.message : "Completion could not be finalized.")
+  });
+
   const cancelRun = useMutation({
     mutationFn: () => api.cancelAgentRun(selectedRunId, cancelReason),
     onSuccess: async (next) => {
@@ -731,6 +891,8 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const terminal = detail ? ["completed", "failed", "cancelled", "unsafe-invalid"].includes(detail.run.status) : true;
   const pendingApprovals = detail?.approvals.filter((approval) => approval.status === "pending") || [];
   const approvedRequirements = detail?.requirements.filter((requirement) => requirement.status === "verified").length || 0;
+  const allWorkflowStagesCompleted = Boolean(detail?.workflowStages.length) && detail!.workflowStages.every((stage) => stage.status === "completed");
+  const unresolvedRequirements = detail?.requirements.filter((requirement) => requirement.status !== "verified") || [];
   const roleBindings = workflow?.roleBindings || {};
   const approvedFinding = detail?.artifacts.some((artifact) => artifact.artifactType === "finding" && artifact.status === "approved");
   const evidenceDraftExists = detail?.artifacts.some((artifact) => artifact.artifactType === "evidence-draft");
@@ -865,6 +1027,9 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                     {detail.run.status === "waiting-for-researcher" && approvedFinding && !evidenceDraftExists && <button className="button button-secondary" type="button" onClick={() => createEvidenceDraft.mutate()} disabled={createEvidenceDraft.isPending}><FileCheck2 size={16} /> Create Evidence Draft</button>}
                     {detail.run.status === "waiting-for-researcher" && approvedEvidenceDraft && !researchDraftsExist && <button className="button button-secondary" type="button" onClick={() => createResearchDrafts.mutate()} disabled={createResearchDrafts.isPending}><ListChecks size={16} /> Create Research Drafts</button>}
                     {detail.run.status === "waiting-for-researcher" && allResearchDraftsApproved && !formalRecordsWritten && <button className="button button-primary" type="button" onClick={openPromotionDialog}><FileCheck2 size={16} /> Promote Formal Records</button>}
+                    {detail.workflowStages[4]?.status === "ready" && <button className="button button-primary" type="button" onClick={() => { const inputs = scientificInputsQuery.data; setProposalHypothesisId(inputs?.hypotheses[0]?.id || ""); setProposalObjective("Test one variable against the active Hypothesis."); setProposalSourceRefs(detail.artifacts.flatMap((artifact) => artifact.sourceSpanIds || []).filter(Boolean).join("\n")); setProposalOpen(true); }} disabled={!scientificInputsQuery.data?.hypotheses.length}><Plus size={16} /> Draft Experiment Proposal</button>}
+                    {detail.workflowStages[5]?.status === "ready" && <button className="button button-primary" type="button" onClick={() => { const inputs = scientificInputsQuery.data; setAnalysisProposalId(inputs?.approvedProposals[0]?.candidateId || ""); setAnalysisResultId(inputs?.experimentResults[0]?.id || ""); setAnalysisOpen(true); }} disabled={!scientificInputsQuery.data?.approvedProposals.length || !scientificInputsQuery.data?.experimentResults.length}><ListChecks size={16} /> Analyze Experiment Result</button>}
+                    {allWorkflowStagesCompleted && !terminal && <button className="button button-primary" type="button" onClick={() => { setCompletionReason("Finalize this verified scientific Run and persist its Episode Package."); setCompletionAcceptLimited(false); setCompletionConfirmed(false); setCompletionOpen(true); }} disabled={unresolvedRequirements.some((requirement) => !["verified", "limited"].includes(requirement.status))}><CheckCircle2 size={16} /> Finalize Run</button>}
                     {!terminal && <><button className="button button-secondary" type="button" onClick={() => { setCancelReason(""); setCancelConfirmed(false); setCancelOpen(true); }}><Ban size={16} /> Cancel Run</button><button className="button button-danger" type="button" onClick={() => { setKillReason(""); setKillConfirmed(false); setKillOpen(true); }}><ShieldCheck size={16} /> Kill Switch</button></>}
                   </div>
                 </div>
@@ -924,7 +1089,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><UsersRound size={15} /> Human intervention</div><h2>Intervention Ledger</h2></div><span className="count-label">{detail.humanInterventions.length}</span></div><div className="compact-ledger">{detail.humanInterventions.slice().reverse().map((intervention) => <div key={intervention.id}><span>{intervention.interventionType} · {intervention.avoidable ? "avoidable" : "required governance"}</span><strong>burden {intervention.burdenMinutes} min · level {intervention.burdenLevel}</strong><small>{intervention.harnessGap || "no Harness gap"} · {intervention.reason}</small></div>)}{!detail.humanInterventions.length && <div className="ledger-empty">No Human Intervention recorded for this Run.</div>}</div></section>
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><ShieldCheck size={15} /> Completion</div><h2>Episode Package</h2></div><span className="count-label">{detail.completions.length}</span></div><div className="compact-ledger">{detail.completions.slice().reverse().map((completion) => <div key={completion.id}><span>{completion.outcome} · {completion.eligible ? "eligible" : "review required"}</span><strong>{completion.reasons.length ? completion.reasons.join(" · ") : "All completion gates passed"}</strong><small>{completion.completionHash.slice(0, 18)}… · {completion.outcomeRecordPresent ? "outcome recorded" : "outcome record missing"}</small></div>)}{detail.episodePackages.slice().reverse().map((episode) => <div key={episode.id}><span>{episode.packageVersion}</span><strong>{episode.manifest.traceCounts ? `${String(episode.manifest.traceCounts)} traces` : "Manifest persisted"}</strong><small>{episode.manifestHash.slice(0, 18)}… · bound to completion {episode.completionHash.slice(0, 18)}…</small></div>)}{!detail.completions.length && !detail.episodePackages.length && <div className="ledger-empty">No Completion Record or Episode Package recorded.</div>}</div></section>
                   {!!detail.contextDeltas.length && <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><GitBranch size={15} /> Context adaptation</div><h2>Delta Candidates</h2></div><span className="count-label">{detail.contextDeltas.length}</span></div><div className="compact-ledger">{detail.contextDeltas.map((delta) => <div key={delta.id}><span>{delta.operation} · {delta.status}</span><strong>{delta.category} · {Math.round(delta.confidence * 100)}%</strong><small>{delta.deltaHash.slice(0, 18)}… · {delta.expectedBenefit || delta.risk}</small></div>)}</div></section>}
-                  <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><ListChecks size={15} /> Completion evidence</div><h2>Requirements</h2></div><span className="count-label">{detail.requirements.length}</span></div><div className="requirement-list">{detail.requirements.map((requirement) => <div key={requirement.id}><span className={`requirement-status status-${requirement.status}`} /><div><strong>{requirement.statement}</strong><small>{requirement.requirementType} · {requirement.status}</small></div></div>)}</div></section>
+                  <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><ListChecks size={15} /> Completion evidence</div><h2>Requirements</h2></div><span className="count-label">{detail.requirements.length}</span></div><div className="requirement-list">{detail.requirements.map((requirement) => <div key={requirement.id}><span className={`requirement-status status-${requirement.status}`} /><div><strong>{requirement.statement}</strong><small>{requirement.requirementType} · {requirement.status}</small></div>{allWorkflowStagesCompleted && requirement.status !== "verified" && <button className="button button-secondary" type="button" onClick={() => { setRequirementReviewId(requirement.id); setRequirementReviewStatus("verified"); setRequirementReviewReason(""); setRequirementEvidenceIds([]); setRequirementCandidateEvidenceIds([]); setRequirementReviewConfirmed(false); }}><ClipboardCheck size={14} /> Review</button>}</div>)}</div></section>
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><Wrench size={15} /> Tool trace</div><h2>Invocations</h2></div><span className="count-label">{detail.toolInvocations.length}</span></div><div className="compact-ledger">{detail.toolInvocations.map((invocation) => <div key={invocation.id}><span>{invocation.toolId}</span><strong>{statusLabel(invocation.status)} · {invocation.policyDecision}</strong><small>{invocation.reasonCode} · {invocation.durationMs ?? "--"} ms</small></div>)}{!detail.toolInvocations.length && <div className="ledger-empty">No Tool invocation recorded.</div>}</div></section>
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><Bot size={15} /> Worker trace</div><h2>Python Workers</h2></div><span className="count-label">{detail.workerInvocations.length}</span></div><div className="compact-ledger">{detail.workerInvocations.map((invocation) => <div key={invocation.id}><span>{invocation.workerType}</span><strong>{invocation.operation} · {statusLabel(invocation.status)}</strong><small>{invocation.workerVersion || "unknown version"} · {invocation.isolationType} · {invocation.durationMs ?? "--"} ms</small></div>)}{!detail.workerInvocations.length && <div className="ledger-empty">No isolated Worker invocation recorded.</div>}</div></section>
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><Bot size={15} /> Model trace</div><h2>Provider Routing + Model Calls</h2></div><span className="count-label">{detail.providerRoutingDecisions.length + detail.modelCalls.length}</span></div><div className="compact-ledger">{detail.providerRoutingDecisions.map((decision) => <div key={decision.id}><span>{decision.routerVersion} · {decision.operation}</span><strong>{statusLabel(decision.status)} · {decision.selectedProfileId || "No eligible Provider"}</strong><small>{decision.fallbackAllowed ? `${decision.fallbackProfileIds.length} approved fallback(s)` : "Fallback denied"} · {formatTime(decision.createdAt)}</small></div>)}{detail.modelCalls.map((call) => <div key={call.id}><span>{call.protocol} · {call.model}</span><strong>{statusLabel(call.status)} · {call.inputTokens ?? "--"}/{call.outputTokens ?? "--"} tokens</strong><small>{call.errorCode || `${call.requestHash.slice(0, 18)}…`} · {call.routingDecisionId ? `route ${call.routingDecisionId.slice(0, 14)}… · ` : ""}{formatTime(call.createdAt)}</small></div>)}{!detail.providerRoutingDecisions.length && !detail.modelCalls.length && <div className="ledger-empty">No Provider route or model call recorded.</div>}</div></section>
@@ -1042,6 +1207,46 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
             <div className="dialog-heading"><div><span className="section-kicker">Dead-letter resolution</span><h2 id="requeue-recovery-job-title">Requeue From Checkpoint</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setRecoveryJobRequeueId("")} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
             <div className="dialog-content"><p>This creates one new Job and fresh lease from the immutable recovery boundary. It does not reuse the failed Worker, Token or lease.</p><div className="form-boundary"><Clock3 size={16} /><span><strong>Run state v{requeueCheckpoint.runStateVersion} · {requeueCheckpoint.workflowProtocolId}@{requeueCheckpoint.workflowProtocolVersion}</strong><small>{requeueCheckpoint.nextGoal}</small><small>{requeueCheckpoint.outputArtifactIds.length} Artifacts · {requeueCheckpoint.sourceSpanIds.length} Source Spans · {requeueCheckpoint.toolInvocationIds.length} Tool calls</small></span></div><label className="field-group"><span>Resolution reason</span><textarea rows={3} value={recoveryJobRequeueReason} onChange={(event) => setRecoveryJobRequeueReason(event.target.value)} required /></label><label className="researcher-confirmation"><input type="checkbox" checked={recoveryJobRequeueConfirmed} onChange={(event) => setRecoveryJobRequeueConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{recoveryJobRequeueConfirmed && <Check size={14} />}</span><span>I confirm this one-time requeue from the exact Checkpoint.</span></label></div>
             <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setRecoveryJobRequeueId("")}>Keep In DLQ</button><button className="button button-primary" type="button" disabled={!recoveryJobRequeueConfirmed || !recoveryJobRequeueReason.trim() || requeueRecoveryJob.isPending || detail.run.stateVersion !== requeueCheckpoint.runStateVersion} onClick={() => requeueRecoveryJob.mutate()}><RotateCcw size={16} /> Requeue Once</button></div>
+          </section>
+        </div>
+      )}
+
+      {requirementReviewId && detail && (
+        <div className="dialog-backdrop" role="presentation">
+          <section className="confirmation-dialog" role="dialog" aria-modal="true" aria-labelledby="requirement-title">
+            <div className="dialog-heading"><div><span className="section-kicker">Completion Requirement</span><h2 id="requirement-title">Review Requirement</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setRequirementReviewId("")} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
+            <div className="dialog-content"><strong>{detail.requirements.find((requirement) => requirement.id === requirementReviewId)?.statement}</strong><label className="field-group"><span>Decision</span><select value={requirementReviewStatus} onChange={(event) => setRequirementReviewStatus(event.target.value as typeof requirementReviewStatus)}><option value="verified">Verified</option><option value="limited">Limited</option><option value="failed">Failed</option></select></label><label className="field-group"><span>Approved Artifact evidence</span><div className="compact-ledger">{detail.artifacts.filter((artifact) => artifact.status === "approved").map((artifact) => <label key={artifact.id} className="researcher-confirmation"><input type="checkbox" checked={requirementEvidenceIds.includes(artifact.id)} onChange={(event) => setRequirementEvidenceIds(event.target.checked ? [...requirementEvidenceIds, artifact.id] : requirementEvidenceIds.filter((id) => id !== artifact.id))} /><span className="check-box" aria-hidden="true">{requirementEvidenceIds.includes(artifact.id) && <Check size={14} />}</span><span><strong>{statusLabel(artifact.artifactType)}</strong><small>{artifact.id}</small></span></label>)}</div></label><label className="field-group"><span>Approved Candidate Version evidence</span><div className="compact-ledger">{detail.scientificCandidateApprovals.filter((approval) => approval.status === "approved").map((approval) => <label key={approval.candidateVersionId} className="researcher-confirmation"><input type="checkbox" checked={requirementCandidateEvidenceIds.includes(approval.candidateVersionId)} onChange={(event) => setRequirementCandidateEvidenceIds(event.target.checked ? [...requirementCandidateEvidenceIds, approval.candidateVersionId] : requirementCandidateEvidenceIds.filter((id) => id !== approval.candidateVersionId))} /><span className="check-box" aria-hidden="true">{requirementCandidateEvidenceIds.includes(approval.candidateVersionId) && <Check size={14} />}</span><span><strong>{statusLabel(approval.approvalType)}</strong><small>{approval.candidateVersionId}</small></span></label>)}</div></label><label className="field-group"><span>Scientific reason</span><textarea rows={3} value={requirementReviewReason} onChange={(event) => setRequirementReviewReason(event.target.value)} required /></label><label className="researcher-confirmation"><input type="checkbox" checked={requirementReviewConfirmed} onChange={(event) => setRequirementReviewConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{requirementReviewConfirmed && <Check size={14} />}</span><span>I confirm this Requirement decision and evidence as the researcher.</span></label></div>
+            <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setRequirementReviewId("")}>Cancel</button><button className="button button-primary" type="button" onClick={() => decideRequirement.mutate()} disabled={decideRequirement.isPending || !requirementReviewConfirmed || !requirementReviewReason.trim() || (requirementReviewStatus === "verified" && !requirementEvidenceIds.length && !requirementCandidateEvidenceIds.length)}><CheckCircle2 size={16} /> Record Requirement</button></div>
+          </section>
+        </div>
+      )}
+
+      {completionOpen && detail && (
+        <div className="dialog-backdrop" role="presentation">
+          <section className="confirmation-dialog" role="dialog" aria-modal="true" aria-labelledby="completion-title">
+            <div className="dialog-heading"><div><span className="section-kicker">Verified Completion</span><h2 id="completion-title">Finalize Run</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setCompletionOpen(false)} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
+            <div className="dialog-content"><div className="form-boundary"><ShieldCheck size={16} /><span><strong>{detail.workflowStages.filter((stage) => stage.status === "completed").length}/{detail.workflowStages.length} Stages completed</strong><small>{detail.requirements.filter((requirement) => requirement.status === "verified").length} verified · {detail.requirements.filter((requirement) => requirement.status === "limited").length} limited Requirements</small></span></div>{detail.requirements.some((requirement) => requirement.status === "limited") && <label className="researcher-confirmation"><input type="checkbox" checked={completionAcceptLimited} onChange={(event) => setCompletionAcceptLimited(event.target.checked)} /><span className="check-box" aria-hidden="true">{completionAcceptLimited && <Check size={14} />}</span><span>I accept the explicitly recorded limited Requirements for this Run.</span></label>}<label className="field-group"><span>Completion reason</span><textarea rows={3} value={completionReason} onChange={(event) => setCompletionReason(event.target.value)} required /></label><label className="researcher-confirmation"><input type="checkbox" checked={completionConfirmed} onChange={(event) => setCompletionConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{completionConfirmed && <Check size={14} />}</span><span>I confirm terminal Completion and immutable Episode packaging.</span></label></div>
+            <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setCompletionOpen(false)}>Keep Run Open</button><button className="button button-primary" type="button" onClick={() => finalizeCompletion.mutate()} disabled={finalizeCompletion.isPending || !completionConfirmed || !completionReason.trim() || (detail.requirements.some((requirement) => requirement.status === "limited") && !completionAcceptLimited)}><CheckCircle2 size={16} /> Complete Run</button></div>
+          </section>
+        </div>
+      )}
+
+      {proposalOpen && detail && scientificInputsQuery.data && (
+        <div className="dialog-backdrop" role="presentation">
+          <section className="confirmation-dialog" role="dialog" aria-modal="true" aria-labelledby="proposal-title">
+            <div className="dialog-heading"><div><span className="section-kicker">Workflow Stage 5</span><h2 id="proposal-title">Experiment Proposal</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setProposalOpen(false)} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
+            <div className="dialog-content"><div className="form-boundary"><ShieldCheck size={16} /><span><strong>Researcher-only execution</strong><small>This creates a verified Candidate for review. It cannot operate laboratory equipment or record an experimental result.</small></span></div><label className="field-group"><span>Formal Hypothesis</span><select value={proposalHypothesisId} onChange={(event) => setProposalHypothesisId(event.target.value)}>{scientificInputsQuery.data.hypotheses.map((hypothesis) => <option key={hypothesis.id} value={hypothesis.id}>{hypothesis.title} · {Math.round(Number(hypothesis.confidence || 0) * 100)}%</option>)}</select></label><label className="field-group"><span>Objective</span><textarea rows={2} value={proposalObjective} onChange={(event) => setProposalObjective(event.target.value)} required /></label><div className="run-budget-grid"><label className="field-group"><span>Changed variable</span><input value={proposalVariable} onChange={(event) => setProposalVariable(event.target.value)} required /></label><label className="field-group"><span>Baseline value</span><input value={proposalBaselineValue} onChange={(event) => setProposalBaselineValue(event.target.value)} required /></label><label className="field-group"><span>Test value</span><input value={proposalTestValue} onChange={(event) => setProposalTestValue(event.target.value)} required /></label></div><label className="field-group"><span>Fixed variables</span><textarea rows={3} value={proposalFixedVariables} onChange={(event) => setProposalFixedVariables(event.target.value)} placeholder={"substrate=...\ntemperature=..."} required /></label><label className="field-group"><span>Controls</span><textarea rows={2} value={proposalControls} onChange={(event) => setProposalControls(event.target.value)} /></label><label className="field-group"><span>Measurement</span><input value={proposalMeasurement} onChange={(event) => setProposalMeasurement(event.target.value)} required /></label><label className="field-group"><span>Expected outcome</span><textarea rows={2} value={proposalExpectedOutcome} onChange={(event) => setProposalExpectedOutcome(event.target.value)} required /></label><label className="field-group"><span>Falsifying outcome</span><textarea rows={2} value={proposalFalsifyingOutcome} onChange={(event) => setProposalFalsifyingOutcome(event.target.value)} required /></label><label className="field-group"><span>Why this experiment</span><textarea rows={3} value={proposalRationale} onChange={(event) => setProposalRationale(event.target.value)} required /></label><label className="field-group"><span>Source references</span><textarea rows={2} value={proposalSourceRefs} onChange={(event) => setProposalSourceRefs(event.target.value)} required /></label><label className="field-group"><span>Safety boundaries</span><textarea rows={2} value={proposalSafety} onChange={(event) => setProposalSafety(event.target.value)} required /></label><label className="field-group"><span>Stop conditions</span><textarea rows={2} value={proposalStops} onChange={(event) => setProposalStops(event.target.value)} required /></label></div>
+            <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setProposalOpen(false)}>Cancel</button><button className="button button-primary" type="button" onClick={() => createExperimentProposal.mutate()} disabled={createExperimentProposal.isPending || !proposalHypothesisId || !proposalObjective.trim() || !proposalVariable.trim() || !proposalBaselineValue.trim() || !proposalTestValue.trim() || !proposalFixedVariables.trim() || !proposalMeasurement.trim() || !proposalExpectedOutcome.trim() || !proposalFalsifyingOutcome.trim() || !proposalRationale.trim() || !proposalSourceRefs.trim() || !proposalSafety.trim() || !proposalStops.trim()}><FileCheck2 size={16} /> Create Proposal Candidate</button></div>
+          </section>
+        </div>
+      )}
+
+      {analysisOpen && detail && scientificInputsQuery.data && (
+        <div className="dialog-backdrop" role="presentation">
+          <section className="confirmation-dialog" role="dialog" aria-modal="true" aria-labelledby="analysis-title">
+            <div className="dialog-heading"><div><span className="section-kicker">Workflow Stage 6</span><h2 id="analysis-title">Result Analysis</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setAnalysisOpen(false)} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
+            <div className="dialog-content"><label className="field-group"><span>Approved Proposal</span><select value={analysisProposalId} onChange={(event) => setAnalysisProposalId(event.target.value)}>{scientificInputsQuery.data.approvedProposals.map((proposal) => <option key={proposal.candidateId} value={proposal.candidateId}>{String(proposal.objective)} · {String(proposal.variable)}</option>)}</select></label><label className="field-group"><span>Researcher-confirmed Experiment Result</span><select value={analysisResultId} onChange={(event) => setAnalysisResultId(event.target.value)}>{scientificInputsQuery.data.experimentResults.map((result) => <option key={result.id} value={result.id}>{result.summary} · {statusLabel(result.reactionOutcome)}</option>)}</select></label><div className="run-budget-grid"><label className="field-group"><span>Observed value</span><input type="number" value={analysisObservedValue} onChange={(event) => setAnalysisObservedValue(event.target.value)} /></label><label className="field-group"><span>Expected value</span><input type="number" value={analysisExpectedValue} onChange={(event) => setAnalysisExpectedValue(event.target.value)} /></label><label className="field-group"><span>Tolerance</span><input type="number" min="0" value={analysisTolerance} onChange={(event) => setAnalysisTolerance(event.target.value)} /></label></div><label className="field-group"><span>Limitations</span><textarea rows={3} value={analysisLimitations} onChange={(event) => setAnalysisLimitations(event.target.value)} /></label><div className="form-boundary"><ClipboardCheck size={16} /><span><strong>Draft interpretation</strong><small>The Analysis remains a Candidate until independent verification and researcher approval.</small></span></div></div>
+            <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setAnalysisOpen(false)}>Cancel</button><button className="button button-primary" type="button" onClick={() => createResultAnalysis.mutate()} disabled={createResultAnalysis.isPending || !analysisProposalId || !analysisResultId}><ListChecks size={16} /> Create Analysis Candidate</button></div>
           </section>
         </div>
       )}

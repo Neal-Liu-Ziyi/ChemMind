@@ -66,6 +66,7 @@ import {
   createAgentEvidenceDraft,
   createAgentResearchDrafts,
   decideAgentApproval,
+  decideAgentRunRequirement,
   executeAgentRun,
   getAgentRunDetail,
   getAgentRunMemory,
@@ -133,7 +134,7 @@ import { recordRunEntropyAudit, recordRunHumanIntervention } from "../services/o
 import { recordRunCompletion } from "../services/completion-service.mjs";
 import { applyContextDelta, getContextDeltaList, proposeContextDelta } from "../services/context-delta-service.mjs";
 import { createRunTeamPlan, createTeamHandoff, createTeamReturn } from "../services/agent-team-service.mjs";
-import { createRunExperimentProposal, createRunResultAnalysis, decideRunScientificCandidateApproval } from "../services/scientific-loop-service.mjs";
+import { createRunExperimentProposal, createRunResultAnalysis, decideRunScientificCandidateApproval, getRunScientificLoopInputs } from "../services/scientific-loop-service.mjs";
 import { executeAgentTeamPlan } from "../services/agent-team-execution-service.mjs";
 import {
   MAX_PDF_SIZE,
@@ -353,6 +354,10 @@ export async function handleApiRequest(req, res, url) {
       return json(res, 200, await executeAgentTeamPlan(decodeURIComponent(teamPlanExecutionMatch[1]), await readBody(req)));
     }
     const agentRunExperimentProposalMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/experiment-proposals$/);
+    const agentRunScientificLoopInputsMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/scientific-loop-inputs$/);
+    if (req.method === "GET" && agentRunScientificLoopInputsMatch) {
+      return json(res, 200, await getRunScientificLoopInputs(decodeURIComponent(agentRunScientificLoopInputsMatch[1])));
+    }
     if (req.method === "POST" && agentRunExperimentProposalMatch) {
       return json(res, 201, await createRunExperimentProposal(decodeURIComponent(agentRunExperimentProposalMatch[1]), await readBody(req)));
     }
@@ -454,6 +459,14 @@ export async function handleApiRequest(req, res, url) {
     }
 
     const agentRunPlanMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/plan$/);
+    const agentRunRequirementDecisionMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/requirements\/([^/]+)\/decision$/);
+    if (req.method === "POST" && agentRunRequirementDecisionMatch) {
+      return json(res, 200, await decideAgentRunRequirement(
+        decodeURIComponent(agentRunRequirementDecisionMatch[1]),
+        decodeURIComponent(agentRunRequirementDecisionMatch[2]),
+        await readBody(req)
+      ));
+    }
     if (req.method === "POST" && agentRunPlanMatch) {
       return json(
         res,

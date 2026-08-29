@@ -2,7 +2,8 @@ import { assessRunCompletion, buildEpisodePackageManifest } from "@auto-r/agent"
 import { getAgentRun } from "../repositories/agent-runtime-repository.mjs";
 import {
   createCompletionRecord,
-  createEpisodePackage
+  createEpisodePackage,
+  finalizeEligibleRunCompletion
 } from "../repositories/completion-repository.mjs";
 
 function boundedResourceState(input = {}) {
@@ -27,8 +28,7 @@ export async function recordRunCompletion(runId, payload = {}, dependencies = {}
     outcomeRecordPresent
   });
   const baseKey = String(payload.idempotencyKey || `completion:${runId}:${assessment.completionHash}`).trim();
-  const createCompletion = dependencies.createCompletion || createCompletionRecord;
-  const completion = await createCompletion({
+  const completionInput = {
     runId,
     projectId: detail.run.projectId,
     completionVersion: assessment.completionVersion,
@@ -44,15 +44,14 @@ export async function recordRunCompletion(runId, payload = {}, dependencies = {}
     reason: String(payload.reason || "Harness completion assessment.").trim(),
     createdBy: "harness",
     idempotencyKey: `${baseKey}:completion`
-  });
+  };
   const episodeManifest = buildEpisodePackageManifest({
     detail,
     completion: assessment,
     environment: payload.environment || {},
     traceCounts: payload.traceCounts || {}
   });
-  const createEpisode = dependencies.createEpisode || createEpisodePackage;
-  const episode = await createEpisode({
+  const episodeInput = {
     runId,
     projectId: detail.run.projectId,
     packageVersion: episodeManifest.packageVersion,
@@ -61,6 +60,14 @@ export async function recordRunCompletion(runId, payload = {}, dependencies = {}
     completionHash: assessment.completionHash,
     createdBy: "harness",
     idempotencyKey: `${baseKey}:episode`
-  });
+  };
+  if (assessment.eligible && !dependencies.createCompletion && !dependencies.createEpisode) {
+    if (payload.researcherConfirmed !== true) throw new Error("Researcher confirmation is required to finalize an eligible Run");
+    return finalizeEligibleRunCompletion({ completion: completionInput, episode: episodeInput });
+  }
+  const createCompletion = dependencies.createCompletion || createCompletionRecord;
+  const completion = await createCompletion(completionInput);
+  const createEpisode = dependencies.createEpisode || createEpisodePackage;
+  const episode = await createEpisode(episodeInput);
   return { completion: completion.completion || completion, episode: episode.episode || episode, created: Boolean(completion.created && episode.created) };
 }

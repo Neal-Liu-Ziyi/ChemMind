@@ -3,6 +3,7 @@ import {
   AgentContractValidationError,
   validateAgentRunInput,
   validateApprovalDecisionInput,
+  validateRequirementDecisionInput,
   validateRecoveryDecisionInput,
   validateMemoryAccessGrantInput,
   validateMemoryCandidateInput,
@@ -57,6 +58,7 @@ import { executeAgenticRetrievalPlan } from "./agentic-retrieval-execution-servi
 import { createRunGraphEvaluationCase, executeRunGraphEvaluationCase } from "./graph-evaluation-service.mjs";
 import { assertAgenticChannelAvailability, executeAgenticRetrievalBranch } from "./agentic-retrieval-channel-service.mjs";
 import { getAgenticRetrievalPlan } from "../repositories/agentic-retrieval-repository.mjs";
+import { decideRunRequirement } from "../repositories/requirement-review-repository.mjs";
 
 const harness = new HarnessRuntime({ sessionStore: new PostgresAgentSessionStore() });
 
@@ -293,6 +295,14 @@ export async function decideAgentApproval(approvalRequestId, payload) {
     approvalRequestId,
     validateApprovalDecisionInput(payload)
   );
+}
+
+export async function decideAgentRunRequirement(runId, requirementId, payload) {
+  return decideRunRequirement({
+    runId,
+    requirementId,
+    ...validateRequirementDecisionInput(payload)
+  });
 }
 
 export async function cancelProjectAgentRun(runId, payload) {

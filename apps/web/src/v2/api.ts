@@ -48,6 +48,7 @@ import type {
   ResearchBriefPayload,
   ResearchBriefResponse,
   ScientificCandidateApproval,
+  ScientificLoopInputs,
   RetrievalEvaluationPayload,
   RetrievalEvaluationsResponse,
   SystemStatus
@@ -209,7 +210,7 @@ export const api = {
   ),
   recordCompletion: (runId: string, payload: { resourceState?: Record<string, number>; researcherAcceptedLimited?: boolean; outcomeRecordHash?: string; environment?: Record<string, unknown>; traceCounts?: Record<string, number>; reason?: string; idempotencyKey: string }) => request<{ completion: AgentCompletionRecord; episode: AgentEpisodePackage; created: boolean }>(
     `/api/agent-runs/${encodeURIComponent(runId)}/completion`,
-    { method: "POST", body: JSON.stringify(payload) }
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
   ),
   proposeContextDelta: (payload: { targetScopeType: string; targetScopeId: string; operation?: string; targetPlaybookItemId?: string | null; lesson: { category: string; content: string; evidence?: Record<string, unknown>; applicability?: Record<string, unknown>; nonApplicability?: string[] }; expectedBenefit: string; risk: string; createdByReflectorId: string; confidence?: number; idempotencyKey: string }) => request<{ delta: AgentContextDelta; created: boolean }>(
     "/api/context-deltas",
@@ -234,6 +235,9 @@ export const api = {
   createExperimentProposal: (runId: string, payload: { hypothesisId: string; stepId: string; objective: string; variable: string; baselineValue: string; testValue: string; fixedVariables: Record<string, unknown>; controls: string[]; measurement: string; expectedOutcome: string; falsifyingOutcome: string; rationale: string; sourceSpanIds: string[]; safetyBoundaries: string[]; stopConditions: string[]; idempotencyKey: string }) => request<{ candidate: AgentCandidate; approval: ScientificCandidateApproval; created: boolean }>(
     `/api/agent-runs/${encodeURIComponent(runId)}/experiment-proposals`,
     { method: "POST", body: JSON.stringify(payload) }
+  ),
+  scientificLoopInputs: (runId: string) => request<ScientificLoopInputs>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/scientific-loop-inputs`
   ),
   createResultAnalysis: (runId: string, payload: { proposalCandidateId: string; experimentResultId: string; observedValue?: number | null; expectedValue?: number | null; tolerance?: number | null; limitations: string[]; stepId: string; idempotencyKey: string }) => request<{ candidate: AgentCandidate; approval: ScientificCandidateApproval; created: boolean }>(
     `/api/agent-runs/${encodeURIComponent(runId)}/result-analyses`,
@@ -351,6 +355,10 @@ export const api = {
   ) => request<AgentRunDetail>(
     `/api/approval-requests/${encodeURIComponent(approvalRequestId)}/decision`,
     { method: "POST", body: JSON.stringify({ decision, reason, researcherConfirmed: true }) }
+  ),
+  decideRequirement: (runId: string, requirementId: string, payload: { expectedCurrentStatus: "pending" | "limited" | "failed"; status: "verified" | "limited" | "failed"; reason: string; evidenceArtifactIds: string[]; evidenceCandidateVersionIds: string[] }) => request<{ requirements: AgentRunDetail["requirements"]; events: AgentRunDetail["requirementReviewEvents"] }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/requirements/${encodeURIComponent(requirementId)}/decision`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
   ),
   researchBrief: (projectId: string) => request<ResearchBriefResponse>(
     `/api/projects/${encodeURIComponent(projectId)}/research-brief`
