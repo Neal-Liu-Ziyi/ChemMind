@@ -76,6 +76,7 @@ export {
 } from "./candidate-lifecycle.mjs";
 export { auditEntropy, buildHumanIntervention } from "./entropy-audit.mjs";
 export { assessRunCompletion, buildEpisodePackageManifest } from "./completion-protocol.mjs";
+export { reflectRunTrajectory, curateContextDelta, mergeContextDelta } from "./playbook-adaptation.mjs";
 export {
   DisabledModelAdapter,
   estimateModelInputTokens,
