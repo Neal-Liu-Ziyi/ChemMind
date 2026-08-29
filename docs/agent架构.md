@@ -2753,6 +2753,8 @@ Migration 085 完成 `evidence-draft + insufficient-evidence -> retrieve -> rege
 
 第 9 个 Profile 完成 `structured-extraction + insufficient-evidence -> retrieve -> regenerate`，复用 Migration 085 typed Regeneration Return。Retrieval 仍由现有 Sandbox/Capability/Skill/Token/Tool Proxy/Context/Citation 边界执行；`source-grounded-structured-extraction-regenerator` 只在 Return Artifact 和 Approval 精确通过后可选。Generator 将 Return 冻结的 Source Spans 映射为带 exact quote 的 canonical source records，然后调用同一 deterministic Chemistry Extractor/field-level Citation contract；旧 Candidate content 和非 Return Source 不进入输出，缺失 SMILES/SMARTS 保持 unknown，Model/Tool 为零。独立 Verifier 重算 parent/Return/Artifact/Source/content/diff/generation hashes、canonical extraction、Citation status、no-guessed-component 和 DLP。旧 insufficient Finding 仅在 fresh correct Finding/Action 与 Return 同时有效后关闭；Formal records 与 Workflow Stage 不变。
 
+第 10 个 Profile 连接 `hypothesis-draft + critically-flawed -> regenerate`。Hypothesis 的权威上游不是任意 PDF Context，而是 Candidate 固定且同 Run `approved` 的 exact Evidence Draft Artifact；服务从 Run ledger 重新读取 Artifact/version/content/Source IDs，不接受客户端 Evidence body。`candidate-critical-hypothesis-draft-generator-v1` 复用 deterministic Research Draft builder，从 approved Evidence structuredChemistry/sourceCitations/limitations 生成 statement、variables、Evidence link 和 bounded confidence，并额外固定 `assertionStatus=inferred`、`causalStatus=not-established`、两条 falsifiers、`formalRecordWritten=false` 与不复用 flawed content。独立 Verifier 重算 Action/Candidate/Finding/Run/Brief/Evidence/version/content/Source/generation hashes，运行 Hypothesis Draft verifier并检查 causal/uncertainty/falsifier/formal-write/DLP/zero Model/Tool 边界。旧 critical Finding 仅在 fresh correct Finding/Action 与 typed Return 同时有效后关闭；Formal Hypothesis 与 Workflow Stage 不改变。
+
 ## 16. Entropy 和 Human Intervention Audit
 
 ### 16.1 Entropy 定义
@@ -3230,7 +3232,7 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 - Planner/Generator replan/regenerate routes。
 - revision/verifier/retrieval budgets 和 no-progress detection。
 - researcher approval gate and workflow event trace。
-- 当前已交付：immutable Graph、severity policy、Migration 076 Action ledger、researcher-guided minor Reviser、Migration 077-081 initial finding/task-plan routes、Migration 082 exact evaluated Generator Registry/Router/Return lineage、Migration 083-085 source-grounded Evidence routes、Structured critical/major/insufficient routes、no-progress/Completion/Research State gate/React controls。`evidence-draft` 与 `structured-extraction` 的六类 severity 已有 governed path；Hypothesis/Proposal/Analysis/Review schema Adapter、自动 Reviser和通用 Workflow transition 仍待完成，V2.15 保持 In Progress。
+- 当前已交付：immutable Graph、severity policy、Migration 076 Action ledger、researcher-guided minor Reviser、Migration 077-081 initial finding/task-plan routes、Migration 082 exact evaluated Generator Registry/Router/Return lineage、Migration 083-085 source-grounded Evidence routes、Structured critical/major/insufficient routes、critical Hypothesis replacement、no-progress/Completion/Research State gate/React controls。Evidence 与 Structured 的六类 severity 已有 governed path；Hypothesis major/insufficient、Proposal/Analysis/Review schema Adapter、自动 Reviser和通用 Workflow transition 仍待完成，V2.15 保持 In Progress。
 
 ### V2.16：Entropy 和 Intervention Audit
 

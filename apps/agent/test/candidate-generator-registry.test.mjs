@@ -20,11 +20,13 @@ test("Candidate Generator Router selects only an exact evaluated Adapter", () =>
   assert.equal(structuredReplan.selectedProfileId, "approved-replan-structured-extraction-generator");
   const structuredRetrieval = routeCandidateGenerator({ profiles, action: { id: "CANA-ST", route: "retrieve" }, artifactType: "structured-extraction", requiredInputTypes: ["finding", "candidate-version", "approved-retrieval-return"] });
   assert.equal(structuredRetrieval.selectedProfileId, "source-grounded-structured-extraction-regenerator");
+  const hypothesisCritical = routeCandidateGenerator({ profiles, action: { id: "CANA-H", route: "regenerate" }, artifactType: "hypothesis-draft", requiredInputTypes: ["finding", "candidate-version", "approved-research-brief", "approved-evidence-draft"] });
+  assert.equal(hypothesisCritical.selectedProfileId, "critical-hypothesis-draft-generator");
 });
 
 test("Candidate Generator Router fails closed across schema and input boundaries", () => {
   const profiles = listCandidateGeneratorDefinitions();
-  const unsupported = routeCandidateGenerator({ profiles, action: { id: "CANA-2", route: "regenerate" }, artifactType: "hypothesis-draft", requiredInputTypes: ["approved-research-brief", "candidate-version", "finding", "workflow-snapshot"] });
+  const unsupported = routeCandidateGenerator({ profiles, action: { id: "CANA-2", route: "regenerate" }, artifactType: "experiment-proposal", requiredInputTypes: ["approved-research-brief", "candidate-version", "finding", "workflow-snapshot"] });
   assert.equal(unsupported.status, "blocked");
   assert.equal(unsupported.selectedProfileId, null);
   const wrongInputs = routeCandidateGenerator({ profiles, action: { id: "CANA-3", route: "retrieve" }, artifactType: "finding", requiredInputTypes: ["candidate-version", "finding"] });

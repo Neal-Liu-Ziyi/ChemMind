@@ -7,6 +7,7 @@ import {
   buildCriticalStructuredExtractionReplacement,
   buildStructuredExtractionReplanReplacement,
   buildSourceGroundedStructuredRegeneration,
+  buildCriticalHypothesisDraftReplacement,
   buildSourceGroundedCandidateRegeneration,
   buildCandidateReplan,
   buildTaskPlanCandidateReplacement,
@@ -28,6 +29,8 @@ import {
   CANDIDATE_STRUCTURED_REPLAN_VERIFIER_VERSION,
   CANDIDATE_STRUCTURED_REGENERATOR_VERSION,
   CANDIDATE_STRUCTURED_REGENERATION_VERIFIER_VERSION,
+  CANDIDATE_HYPOTHESIS_CRITICAL_GENERATOR_VERSION,
+  CANDIDATE_HYPOTHESIS_CRITICAL_VERIFIER_VERSION,
   detectCandidateNoProgress,
   routeCandidateVerification,
   scanForSensitiveData,
@@ -39,6 +42,7 @@ import {
   verifyCriticalStructuredExtractionReplacement,
   verifyStructuredExtractionReplanReplacement,
   verifySourceGroundedStructuredRegeneration,
+  verifyCriticalHypothesisDraftReplacement,
   verifyTaskPlanCandidateReplacement,
   verifySourceGroundedCandidateRegeneration
 } from "@auto-r/agent";
@@ -556,6 +560,9 @@ export async function executeRunCandidateCriticalGeneration(actionId, payload, d
   const brief = briefState.versions.find((item) => item.id === detail.run.researchBriefId && item.version === detail.run.researchBriefVersion);
   if (!candidate || !parentVersion || !finding || !brief) throw new Error("Critical Candidate replacement frozen input is unavailable");
   const parentCandidate = { ...candidate, currentVersion: parentVersion };
+  const evidenceArtifact = candidate.artifactType === "hypothesis-draft"
+    ? detail.artifacts.find((artifact) => artifact.id === parentVersion.content?.evidenceDraftArtifactId && artifact.artifactType === "evidence-draft" && artifact.status === "approved")
+    : null;
   const adapter = candidate.artifactType === "task-plan" ? {
     profileId: "critical-task-plan-generator",
     requiredInputTypes: ["approved-research-brief", "candidate-version", "finding", "workflow-snapshot"],
@@ -577,17 +584,25 @@ export async function executeRunCandidateCriticalGeneration(actionId, payload, d
     verifierVersion: CANDIDATE_STRUCTURED_CRITICAL_VERIFIER_VERSION,
     build: buildCriticalStructuredExtractionReplacement,
     verify: verifyCriticalStructuredExtractionReplacement
+  } : candidate.artifactType === "hypothesis-draft" ? {
+    profileId: "critical-hypothesis-draft-generator",
+    requiredInputTypes: ["approved-evidence-draft", "approved-research-brief", "candidate-version", "finding"],
+    generatorVersion: CANDIDATE_HYPOTHESIS_CRITICAL_GENERATOR_VERSION,
+    verifierVersion: CANDIDATE_HYPOTHESIS_CRITICAL_VERIFIER_VERSION,
+    build: buildCriticalHypothesisDraftReplacement,
+    verify: verifyCriticalHypothesisDraftReplacement
   } : null;
   if (!adapter) {
     await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: [], expectedProfileId: "unsupported", expectedGeneratorVersion: "unsupported", expectedVerifierVersion: "unsupported", idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
     throw new Error("Critical Candidate replacement artifact type is unsupported");
   }
+  if (candidate.artifactType === "hypothesis-draft" && !evidenceArtifact) throw new Error("Critical Hypothesis replacement approved Evidence Draft is unavailable");
   const sourceRecords = ["evidence-draft", "structured-extraction"].includes(candidate.artifactType) ? await loadVerifiedCandidateSourceRecords(detail.run.projectId, parentCandidate, dependencies) : [];
   const generatorRouting = await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: adapter.requiredInputTypes, expectedProfileId: adapter.profileId, expectedGeneratorVersion: adapter.generatorVersion, expectedVerifierVersion: adapter.verifierVersion, idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
   const buildGeneration = dependencies.buildGeneration || adapter.build;
-  const generation = await buildGeneration({ action, candidate: parentCandidate, finding, run: detail.run, brief, workflowStages: detail.workflowStages, sourceRecords });
+  const generation = await buildGeneration({ action, candidate: parentCandidate, finding, run: detail.run, brief, workflowStages: detail.workflowStages, sourceRecords, evidenceArtifact });
   const verifyGeneration = dependencies.verifyGeneration || adapter.verify;
-  const verification = await verifyGeneration({ action, candidate: parentCandidate, finding, run: detail.run, brief, workflowStages: detail.workflowStages, sourceRecords, generation });
+  const verification = await verifyGeneration({ action, candidate: parentCandidate, finding, run: detail.run, brief, workflowStages: detail.workflowStages, sourceRecords, evidenceArtifact, generation });
   if (verification.status !== "passed" || verification.classification !== "correct") {
     const error = new Error("Critical Candidate replacement failed fresh Verification");
     error.code = "CANDIDATE_CRITICAL_GENERATION_VERIFICATION_FAILED";

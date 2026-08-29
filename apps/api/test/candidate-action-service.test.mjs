@@ -318,3 +318,26 @@ test("critically flawed Structured Extraction is rebuilt by the deterministic Ch
   assert.ok(createdInput.content.unknowns.includes("substrate-smiles"));
   assert.equal(completion.artifactType, "structured-extraction");
 });
+
+test("critically flawed Hypothesis Draft is rebuilt only from approved Evidence", async () => {
+  const action = { id: "CANA-H", candidateId: "CAND-H", candidateVersionId: "CAND-H-V1", findingId: "CANF-H", runId: "RUN-1", route: "regenerate", status: "waiting-for-adapter", criticalGenerationReturn: null };
+  const version = { id: "CAND-H-V1", candidateVersionId: "CAND-H-V1", candidateId: "CAND-H", version: 1, contentHash: "sha256:flawed", sourceSpanIds: ["LIT-1:p2"], content: { evidenceDraftArtifactId: "ART-E", statement: "Causality is proven." } };
+  const current = { id: "CAND-H", runId: "RUN-1", projectId: "PRJ-1", artifactType: "hypothesis-draft", currentVersion: version, versions: [version], findings: [{ id: "CANF-H", classification: "critically-flawed", findingHash: "sha256:finding" }] };
+  const evidenceArtifact = { id: "ART-E", artifactType: "evidence-draft", version: 1, status: "approved", sourceSpanIds: ["LIT-1:p2"], content: { title: "Evidence", sourceSpanIds: ["LIT-1:p2"], sourceCitations: [{ sourceSpanId: "LIT-1:p2" }], structuredChemistry: [{ conditions: { catalysts: ["Pd"], reportedYieldPercent: 82 } }], limitations: ["substrate-smiles"] } };
+  let createdInput;
+  let completion;
+  const result = await executeRunCandidateCriticalGeneration(action.id, { candidateVersionId: version.id, expectedRunStateVersion: 7, reason: "Rebuild hypothesis.", idempotencyKey: "hypothesis-critical-1", researcherConfirmed: true }, {
+    getAction: async () => action,
+    getRun: async () => ({ run: { id: "RUN-1", stateVersion: 7, status: "planned", projectId: "PRJ-1", researchBriefId: "BRF-1", researchBriefVersion: 1, workflowProtocolId: "reaction-optimization-v1", workflowProtocolVersion: 2 }, candidates: [current], artifacts: [evidenceArtifact], workflowStages: [] }),
+    getBrief: async () => ({ versions: [{ id: "BRF-1", version: 1, title: "Hypothesis brief" }] }),
+    routeGenerator: generatorRoute("critical-hypothesis-draft-generator", "candidate-critical-hypothesis-draft-generator-v1", "candidate-critical-hypothesis-draft-verifier-v1"),
+    createVersion: async (_actionId, input) => { createdInput = input; return { version: { id: "CAND-H-V2" }, created: true }; },
+    verifyCandidate: async () => ({ finding: { id: "CANF-FRESH" }, action: { id: "CANA-FRESH", status: "awaiting-researcher" } }),
+    completeGeneration: async (_actionId, input) => { completion = input; return { action: { ...action, status: "completed" }, criticalGenerationReturn: { id: "CAGC-H", ...input }, created: true }; }
+  });
+  assert.equal(result.candidateAction.status, "completed");
+  assert.equal(createdInput.expectedArtifactType, "hypothesis-draft");
+  assert.equal(createdInput.content.assertionStatus, "inferred");
+  assert.equal(createdInput.content.causalStatus, "not-established");
+  assert.equal(completion.artifactType, "hypothesis-draft");
+});
