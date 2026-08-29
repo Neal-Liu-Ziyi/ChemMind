@@ -74,6 +74,7 @@ test("Context Compression Record accepts only the exact Harness snapshot and Pro
   }, {
     getRun: async () => ({ run: { id: "RUN-1", projectId: "PRJ-1" }, contextManifests: [manifest] }),
     getProfile: async () => profile,
+    getDecision: async () => null,
     createRecord: async (input) => { stored = input; return { record: input, created: true }; }
   });
   assert.equal(result.created, true);
@@ -82,7 +83,7 @@ test("Context Compression Record accepts only the exact Harness snapshot and Pro
   assert.ok(stored.tokensAfter < stored.tokensBefore);
   assert.match(stored.recordHash, /^sha256:/);
   await assert.rejects(
-    recordRunContextCompression("RUN-1", { profileId: profile.id, profileVersion: 2, contextManifestId: manifest.id, compressionType: "observation", reason: "Wrong version.", idempotencyKey: "record-2", researcherConfirmed: true }, { getRun: async () => ({ run: { id: "RUN-1", projectId: "PRJ-1" }, contextManifests: [manifest] }), getProfile: async () => ({ ...profile, version: 2, profileRef: "literature-observation-v2" }) }),
+    recordRunContextCompression("RUN-1", { profileId: profile.id, profileVersion: 2, contextManifestId: manifest.id, compressionType: "observation", reason: "Wrong version.", idempotencyKey: "record-2", researcherConfirmed: true }, { getRun: async () => ({ run: { id: "RUN-1", projectId: "PRJ-1" }, contextManifests: [manifest] }), getProfile: async () => ({ ...profile, version: 2, profileRef: "literature-observation-v2" }), getDecision: async () => null }),
     /exact Compression Profile version/
   );
 });

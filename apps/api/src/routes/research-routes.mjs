@@ -140,6 +140,7 @@ import { createRunContextBranch, foldRunContextBranch, returnRunContextBranch } 
 import { createRunContextCheckpoint, resumeRunContextCheckpoint } from "../services/context-checkpoint-service.mjs";
 import { createRunContextProcessEvaluationCase, executeRunContextProcessEvaluationCase } from "../services/context-process-evaluation-service.mjs";
 import { getContextCompressionRuntimeStatus, recordRunContextCompression, registerContextCompressionProfile } from "../services/context-compression-service.mjs";
+import { createRunCompressionEvaluationCase, decideCompressionProfile, executeCompressionEvaluationSet, executeRunCompressionEvaluationCase } from "../services/compression-profile-evaluation-service.mjs";
 import {
   MAX_PDF_SIZE,
   archiveProjectLiteratureDocument,
@@ -326,6 +327,37 @@ export async function handleApiRequest(req, res, url) {
     if (req.method === "POST" && agentRunContextCompressionMatch) {
       return json(res, 201, await recordRunContextCompression(
         decodeURIComponent(agentRunContextCompressionMatch[1]),
+        await readBody(req)
+      ));
+    }
+    const agentRunCompressionEvaluationCaseMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/compression-evaluation-cases$/);
+    const agentRunCompressionEvaluationRunMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/compression-evaluation-cases\/([^/]+)\/run$/);
+    if (req.method === "POST" && agentRunCompressionEvaluationRunMatch) {
+      return json(res, 201, await executeRunCompressionEvaluationCase(
+        decodeURIComponent(agentRunCompressionEvaluationRunMatch[1]),
+        decodeURIComponent(agentRunCompressionEvaluationRunMatch[2]),
+        await readBody(req)
+      ));
+    }
+    if (req.method === "POST" && agentRunCompressionEvaluationCaseMatch) {
+      return json(res, 201, await createRunCompressionEvaluationCase(
+        decodeURIComponent(agentRunCompressionEvaluationCaseMatch[1]),
+        await readBody(req)
+      ));
+    }
+    const compressionEvaluationSetMatch = pathname.match(/^\/api\/agent\/compression-profiles\/([^/]+)\/versions\/(\d+)\/evaluation-sets$/);
+    if (req.method === "POST" && compressionEvaluationSetMatch) {
+      return json(res, 201, await executeCompressionEvaluationSet({
+        ...(await readBody(req)),
+        profileId: decodeURIComponent(compressionEvaluationSetMatch[1]),
+        profileVersion: Number(compressionEvaluationSetMatch[2])
+      }));
+    }
+    const compressionProfileDecisionMatch = pathname.match(/^\/api\/agent\/compression-profiles\/([^/]+)\/versions\/(\d+)\/decision$/);
+    if (req.method === "POST" && compressionProfileDecisionMatch) {
+      return json(res, 201, await decideCompressionProfile(
+        decodeURIComponent(compressionProfileDecisionMatch[1]),
+        Number(compressionProfileDecisionMatch[2]),
         await readBody(req)
       ));
     }

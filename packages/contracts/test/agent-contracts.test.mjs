@@ -38,6 +38,10 @@ import {
   validateContextProcessEvaluationRunInput,
   validateCompressionProfileInput,
   validateContextCompressionRecordInput,
+  validateCompressionEvaluationCaseInput,
+  validateCompressionEvaluationRunInput,
+  validateCompressionEvaluationSetInput,
+  validateCompressionProfileDecisionInput,
   validatePlaybookCandidateInput,
   validatePlaybookFeedbackInput,
   validateProgramExperienceCandidateInput,
@@ -95,6 +99,39 @@ test("Compression Profiles are short, versionable, and cannot claim direct eligi
   assert.throws(() => validateCompressionProfileInput({ ...profile, profileId: "Bad Profile" }), AgentContractValidationError);
   assert.throws(() => validateCompressionProfileInput({ ...profile, guidelines: [] }), AgentContractValidationError);
   assert.throws(() => validateContextCompressionRecordInput({ profileId: profile.profileId, profileVersion: 1, contextManifestId: "CTX-1", compressionType: "observation", reason: "Missing confirmation", idempotencyKey: "compression-record-2" }), AgentContractValidationError);
+});
+
+test("Compression held-out evaluation requires complete frozen invariants and separate eligibility", () => {
+  const conclusionHash = `sha256:${"a".repeat(64)}`;
+  const evaluationCase = validateCompressionEvaluationCaseInput({
+    profileId: "literature-observation",
+    profileVersion: 1,
+    compressionRecordId: "CMPR-1",
+    name: "Held-out literature compression",
+    split: "held-out",
+    expectedRequiredIds: ["ART-1"],
+    expectedSourceRefs: ["LIT:p1"],
+    numericUnitFacts: [{ value: 80, unit: "C" }],
+    negativeEvidence: ["No conversion."],
+    requiredCredentialRefs: ["vault://provider/model"],
+    requiredScopes: ["literature-search"],
+    loginRequired: false,
+    guardrailTerms: ["researcher-gated"],
+    outcomeEvidenceRefs: ["ART-1", "CTX-1"],
+    allowedCompressedScalarValues: ["ART-1", "LIT:p1", "80", "C", "No conversion.", "vault://provider/model", "literature-search", "false", "researcher-gated"],
+    baselineOutcome: { taskSucceeded: true, processScore: 1, conclusionHash },
+    compressedOutcome: { taskSucceeded: true, processScore: 1, conclusionHash },
+    thresholds: { minTokenReductionRatio: 0.5 },
+    reason: "Freeze the full invariant and outcome labels.",
+    idempotencyKey: "compression-case-1",
+    researcherConfirmed: true
+  });
+  assert.equal(evaluationCase.numericUnitFacts[0].value, "80");
+  assert.equal(validateCompressionEvaluationRunInput({ reason: "Replay the Case.", idempotencyKey: "compression-run-1", researcherConfirmed: true }).researcherConfirmed, true);
+  assert.equal(validateCompressionEvaluationSetInput({ profileId: evaluationCase.profileId, profileVersion: 1, caseIds: ["CPC-1", "CPC-2"], thresholdPolicy: { minHeldOutCases: 2 }, reason: "Require distinct held-out Cases.", idempotencyKey: "compression-set-1", researcherConfirmed: true }).caseIds.length, 2);
+  assert.equal(validateCompressionProfileDecisionInput({ evaluationSetId: "CPSET-1", decision: "eligible", expectedProfileContentHash: conclusionHash, expectedSetHash: `sha256:${"b".repeat(64)}`, reason: "Approve only the exact passing Set.", idempotencyKey: "compression-decision-1", researcherConfirmed: true }).decision, "eligible");
+  assert.throws(() => validateCompressionEvaluationCaseInput({ ...evaluationCase, allowedCompressedScalarValues: ["ART-1"] }), AgentContractValidationError);
+  assert.throws(() => validateCompressionEvaluationSetInput({ profileId: evaluationCase.profileId, profileVersion: 1, caseIds: ["CPC-1"], reason: "Too small.", idempotencyKey: "compression-set-2", researcherConfirmed: true }), AgentContractValidationError);
 });
 
 test("agent run contract pins a Brief version, instruction, idempotency, and bounded budget", () => {

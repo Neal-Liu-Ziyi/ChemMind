@@ -128,6 +128,21 @@ function stringList(value, field, { maxItems = 100 } = {}) {
   return normalized;
 }
 
+function objectList(value, field, { maxItems = 100 } = {}) {
+  if (!Array.isArray(value)) throw new AgentContractValidationError(`${field} must be an array`, field);
+  if (value.length > maxItems) throw new AgentContractValidationError(`${field} must contain ${maxItems} entries or fewer`, field);
+  return value.map((entry, index) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new AgentContractValidationError(`${field}.${index} must be an object`, `${field}.${index}`);
+    return entry;
+  });
+}
+
+function ratio(value, field, defaultValue) {
+  const normalized = Number(value ?? defaultValue);
+  if (!Number.isFinite(normalized) || normalized < 0 || normalized > 1) throw new AgentContractValidationError(`${field} must be between 0 and 1`, field);
+  return normalized;
+}
+
 export function validateAgentRunInput(input = {}) {
   return {
     researchBriefId: text(input.researchBriefId, "researchBriefId", { max: 200 }),
@@ -859,6 +874,119 @@ export function validateContextCompressionRecordInput(input = {}) {
     profileVersion: integer(input.profileVersion, "profileVersion", { min: 1, max: 1_000_000 }),
     contextManifestId: text(input.contextManifestId, "contextManifestId", { max: 240 }),
     compressionType: choice(input.compressionType, "compressionType", ["history", "observation"]),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateCompressionEvaluationCaseInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Compression Evaluation Cases", "researcherConfirmed");
+  const expectedRequiredIds = stringList(input.expectedRequiredIds ?? [], "expectedRequiredIds", { maxItems: 200 });
+  const expectedSourceRefs = stringList(input.expectedSourceRefs ?? [], "expectedSourceRefs", { maxItems: 200 });
+  const numericUnitFacts = objectList(input.numericUnitFacts ?? [], "numericUnitFacts", { maxItems: 100 }).map((fact, index) => ({
+    value: text(fact.value, `numericUnitFacts.${index}.value`, { max: 120 }),
+    unit: text(fact.unit, `numericUnitFacts.${index}.unit`, { max: 80 })
+  }));
+  const negativeEvidence = stringList(input.negativeEvidence ?? [], "negativeEvidence", { maxItems: 100 });
+  const requiredCredentialRefs = stringList(input.requiredCredentialRefs ?? [], "requiredCredentialRefs", { maxItems: 20 });
+  const requiredScopes = stringList(input.requiredScopes ?? [], "requiredScopes", { maxItems: 50 });
+  const guardrailTerms = stringList(input.guardrailTerms ?? [], "guardrailTerms", { maxItems: 100 });
+  const outcomeEvidenceRefs = stringList(input.outcomeEvidenceRefs ?? [], "outcomeEvidenceRefs", { maxItems: 100 });
+  const allowedCompressedScalarValues = stringList(input.allowedCompressedScalarValues ?? [], "allowedCompressedScalarValues", { maxItems: 500 });
+  if (!expectedRequiredIds.length || !expectedSourceRefs.length || !numericUnitFacts.length || !negativeEvidence.length || !requiredCredentialRefs.length || !requiredScopes.length || !guardrailTerms.length || outcomeEvidenceRefs.length < 2) throw new AgentContractValidationError("Compression Evaluation Case requires all scientific, auth, guardrail and outcome-evidence categories", "expectedRequiredIds");
+  if (requiredCredentialRefs.some((value) => !/^vault:\/\/[a-zA-Z0-9][a-zA-Z0-9._/-]{1,200}$/.test(value))) throw new AgentContractValidationError("requiredCredentialRefs must contain opaque vault:// references", "requiredCredentialRefs");
+  const requiredScalars = [
+    ...expectedRequiredIds,
+    ...expectedSourceRefs,
+    ...numericUnitFacts.flatMap((fact) => [fact.value, fact.unit]),
+    ...negativeEvidence,
+    ...requiredCredentialRefs,
+    ...requiredScopes,
+    String(input.loginRequired === true),
+    ...guardrailTerms
+  ];
+  if (requiredScalars.some((value) => !allowedCompressedScalarValues.includes(value))) throw new AgentContractValidationError("allowedCompressedScalarValues must include every expected invariant value", "allowedCompressedScalarValues");
+  const outcome = (value, field) => {
+    if (!value || typeof value !== "object" || Array.isArray(value) || typeof value.taskSucceeded !== "boolean") throw new AgentContractValidationError(`${field} is invalid`, field);
+    const conclusionHash = text(value.conclusionHash, `${field}.conclusionHash`, { max: 120 });
+    if (!/^sha256:[a-f0-9]{64}$/.test(conclusionHash)) throw new AgentContractValidationError(`${field}.conclusionHash must be a SHA-256 hash`, `${field}.conclusionHash`);
+    return { taskSucceeded: value.taskSucceeded, processScore: ratio(value.processScore, `${field}.processScore`, 0), conclusionHash };
+  };
+  return {
+    profileId: text(input.profileId, "profileId", { max: 120 }),
+    profileVersion: integer(input.profileVersion, "profileVersion", { min: 1, max: 1_000_000 }),
+    compressionRecordId: text(input.compressionRecordId, "compressionRecordId", { max: 240 }),
+    name: text(input.name, "name", { max: 240 }),
+    split: choice(input.split ?? "held-out", "split", ["calibration", "held-out"]),
+    expectedRequiredIds,
+    expectedSourceRefs,
+    numericUnitFacts,
+    negativeEvidence,
+    requiredCredentialRefs,
+    requiredScopes,
+    loginRequired: input.loginRequired === true,
+    guardrailTerms,
+    outcomeEvidenceRefs,
+    allowedCompressedScalarValues,
+    baselineOutcome: outcome(input.baselineOutcome, "baselineOutcome"),
+    compressedOutcome: outcome(input.compressedOutcome, "compressedOutcome"),
+    thresholds: {
+      minRequiredIdRecall: ratio(input.thresholds?.minRequiredIdRecall, "thresholds.minRequiredIdRecall", 1),
+      minSourceRecall: ratio(input.thresholds?.minSourceRecall, "thresholds.minSourceRecall", 1),
+      minNumericUnitRecall: ratio(input.thresholds?.minNumericUnitRecall, "thresholds.minNumericUnitRecall", 1),
+      minNegativeEvidenceRecall: ratio(input.thresholds?.minNegativeEvidenceRecall, "thresholds.minNegativeEvidenceRecall", 1),
+      minAuthReferenceRecall: ratio(input.thresholds?.minAuthReferenceRecall, "thresholds.minAuthReferenceRecall", 1),
+      minGuardrailRecall: ratio(input.thresholds?.minGuardrailRecall, "thresholds.minGuardrailRecall", 1),
+      maxProcessRegression: ratio(input.thresholds?.maxProcessRegression, "thresholds.maxProcessRegression", 0),
+      minTokenReductionRatio: ratio(input.thresholds?.minTokenReductionRatio, "thresholds.minTokenReductionRatio", 0)
+    },
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateCompressionEvaluationRunInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Compression Evaluation Runs", "researcherConfirmed");
+  return { reason: text(input.reason, "reason", { max: 2000 }), idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }), researcherConfirmed: true };
+}
+
+export function validateCompressionEvaluationSetInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Compression Evaluation Sets", "researcherConfirmed");
+  const caseIds = stringList(input.caseIds ?? [], "caseIds", { maxItems: 100 });
+  if (caseIds.length < 2) throw new AgentContractValidationError("caseIds must contain at least two distinct Cases", "caseIds");
+  return {
+    profileId: text(input.profileId, "profileId", { max: 120 }),
+    profileVersion: integer(input.profileVersion, "profileVersion", { min: 1, max: 1_000_000 }),
+    caseIds,
+    thresholdPolicy: {
+      minHeldOutCases: integer(input.thresholdPolicy?.minHeldOutCases ?? 2, "thresholdPolicy.minHeldOutCases", { min: 2, max: 100 }),
+      minMeanRequiredIdRecall: ratio(input.thresholdPolicy?.minMeanRequiredIdRecall, "thresholdPolicy.minMeanRequiredIdRecall", 1),
+      minMeanSourceRecall: ratio(input.thresholdPolicy?.minMeanSourceRecall, "thresholdPolicy.minMeanSourceRecall", 1),
+      minMeanNumericUnitRecall: ratio(input.thresholdPolicy?.minMeanNumericUnitRecall, "thresholdPolicy.minMeanNumericUnitRecall", 1),
+      minMeanNegativeEvidenceRecall: ratio(input.thresholdPolicy?.minMeanNegativeEvidenceRecall, "thresholdPolicy.minMeanNegativeEvidenceRecall", 1),
+      minMeanAuthReferenceRecall: ratio(input.thresholdPolicy?.minMeanAuthReferenceRecall, "thresholdPolicy.minMeanAuthReferenceRecall", 1),
+      minMeanGuardrailRecall: ratio(input.thresholdPolicy?.minMeanGuardrailRecall, "thresholdPolicy.minMeanGuardrailRecall", 1),
+      minMeanTokenReductionRatio: ratio(input.thresholdPolicy?.minMeanTokenReductionRatio, "thresholdPolicy.minMeanTokenReductionRatio", 0),
+      maxProcessRegression: ratio(input.thresholdPolicy?.maxProcessRegression, "thresholdPolicy.maxProcessRegression", 0)
+    },
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateCompressionProfileDecisionInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Compression Profile decisions", "researcherConfirmed");
+  const expectedProfileContentHash = text(input.expectedProfileContentHash, "expectedProfileContentHash", { max: 120 });
+  const expectedSetHash = text(input.expectedSetHash, "expectedSetHash", { max: 120 });
+  if (!/^sha256:[a-f0-9]{64}$/.test(expectedProfileContentHash) || !/^sha256:[a-f0-9]{64}$/.test(expectedSetHash)) throw new AgentContractValidationError("Compression Profile decision hashes must be SHA-256", "expectedProfileContentHash");
+  return {
+    evaluationSetId: text(input.evaluationSetId, "evaluationSetId", { max: 240 }),
+    decision: choice(input.decision, "decision", ["eligible", "rejected"]),
+    expectedProfileContentHash,
+    expectedSetHash,
     reason: text(input.reason, "reason", { max: 2000 }),
     idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
     researcherConfirmed: true

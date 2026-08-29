@@ -12,6 +12,7 @@ import {
   getContextCompressionRuntimeCounts,
   listContextCompressionProfiles
 } from "../repositories/context-compression-repository.mjs";
+import { getCompressionProfileDecision, listCompressionEvaluationSets, listCompressionProfileDecisions } from "../repositories/compression-profile-evaluation-repository.mjs";
 
 function stableValue(value) {
   if (Array.isArray(value)) return value.map(stableValue);
@@ -58,6 +59,8 @@ export async function recordRunContextCompression(runId, payload, dependencies =
   if (!manifest) throw new Error("Context Compression Manifest is outside this Run");
   const profile = await (dependencies.getProfile || getContextCompressionProfile)(input.profileId, input.profileVersion);
   if (profile.status !== "evaluation") throw new Error("Context Compression Record requires an evaluation Profile");
+  const terminalDecision = await (dependencies.getDecision || getCompressionProfileDecision)(profile.id, profile.version);
+  if (terminalDecision?.decision === "rejected") throw new Error("Rejected Compression Profile cannot create new Records");
   if (profile.profileType !== input.compressionType || profile.agentRole !== manifest.agentRole) throw new Error("Compression Profile does not match the Manifest Role/type");
   const snapshot = manifest.context?.compression?.[input.compressionType];
   if (!snapshot) throw new Error("Context Manifest has no Harness compression snapshot of this type");
@@ -103,12 +106,25 @@ export async function recordRunContextCompression(runId, payload, dependencies =
 }
 
 export async function getContextCompressionRuntimeStatus() {
-  const [profiles, counts] = await Promise.all([listContextCompressionProfiles(), getContextCompressionRuntimeCounts()]);
+  const [profileRows, counts, evaluationSets, decisions] = await Promise.all([
+    listContextCompressionProfiles(),
+    getContextCompressionRuntimeCounts(),
+    listCompressionEvaluationSets(),
+    listCompressionProfileDecisions()
+  ]);
+  const decisionByProfile = new Map(decisions.map((decision) => [`${decision.profileId}:${decision.profileVersion}`, decision]));
+  const profiles = profileRows.map((profile) => ({ ...profile, effectiveStatus: decisionByProfile.get(`${profile.id}:${profile.version}`)?.decision || profile.status }));
+  const eligibleProfileCount = profiles.filter((profile) => profile.effectiveStatus === "eligible").length;
   return {
     runtimeVersion: "context-compression-runtime-v1",
     productionProfileEnabled: false,
-    reason: "held-out-profile-evaluation-not-yet-complete",
+    reason: eligibleProfileCount ? "eligible-profiles-await-production-activation" : "held-out-profile-evaluation-required",
     profiles,
+    evaluationSets,
+    decisions,
+    eligibleProfileCount,
+    evaluationSetCount: evaluationSets.length,
+    decisionCount: decisions.length,
     ...counts
   };
 }

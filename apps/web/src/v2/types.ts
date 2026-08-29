@@ -625,7 +625,7 @@ export interface AgentContextCompressionProfile {
   version: number;
   profileRef: string;
   status: "evaluation" | "disabled";
-  effectiveStatus: "evaluation" | "disabled";
+  effectiveStatus: "evaluation" | "eligible" | "rejected" | "disabled";
   profileType: "history" | "observation";
   agentRole: string;
   observationType: string | null;
@@ -680,8 +680,114 @@ export interface AgentContextCompressionRuntimeStatus {
   productionProfileEnabled: boolean;
   reason: string;
   profiles: AgentContextCompressionProfile[];
+  evaluationSets: AgentCompressionEvaluationSet[];
+  decisions: AgentCompressionProfileDecision[];
   profileCount: number;
   recordCount: number;
+  eligibleProfileCount: number;
+  evaluationSetCount: number;
+  decisionCount: number;
+}
+
+export interface AgentCompressionEvaluationCase {
+  id: string;
+  sequence: number;
+  runId: string;
+  projectId: string;
+  profileId: string;
+  profileVersion: number;
+  compressionRecordId: string;
+  caseVersion: string;
+  evaluatorVersion: string;
+  name: string;
+  split: "calibration" | "held-out";
+  profileContentHash: string;
+  compressionRecordHash: string;
+  contextManifestHash: string;
+  expectedRequiredIds: string[];
+  expectedSourceRefs: string[];
+  numericUnitFacts: Array<{ value: string; unit: string }>;
+  negativeEvidence: string[];
+  requiredCredentialRefs: string[];
+  requiredScopes: string[];
+  loginRequired: boolean;
+  guardrailTerms: string[];
+  outcomeEvidenceRefs: string[];
+  allowedCompressedScalarValues: string[];
+  baselineOutcome: { taskSucceeded: boolean; processScore: number; conclusionHash: string };
+  compressedOutcome: { taskSucceeded: boolean; processScore: number; conclusionHash: string };
+  thresholds: Record<string, number>;
+  definitionHash: string;
+  reason: string;
+  status: "active" | "retired";
+  researcherConfirmed: boolean;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentCompressionEvaluationRun {
+  id: string;
+  sequence: number;
+  caseId: string;
+  runId: string;
+  projectId: string;
+  profileId: string;
+  profileVersion: number;
+  compressionRecordId: string;
+  evaluatorVersion: string;
+  executionMode: "replay-only";
+  status: "passed" | "limited" | "failed";
+  metrics: Record<string, number>;
+  gates: Record<string, boolean>;
+  findings: Record<string, unknown>;
+  externalCalls: { model: number; tool: number; worker: number };
+  evaluationHash: string;
+  reason: string;
+  researcherConfirmed: boolean;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentCompressionEvaluationSet {
+  id: string;
+  sequence: number;
+  profileId: string;
+  profileVersion: number;
+  evaluatorVersion: string;
+  executionMode: "replay-only";
+  sourceRunIds: string[];
+  caseIds: string[];
+  evaluationIds: string[];
+  compressionRecordIds: string[];
+  thresholdPolicy: Record<string, number>;
+  metrics: Record<string, number>;
+  gates: Record<string, boolean>;
+  externalCalls: { model: number; tool: number; worker: number };
+  status: "passed" | "limited" | "failed";
+  setHash: string;
+  reason: string;
+  researcherConfirmed: boolean;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentCompressionProfileDecision {
+  id: string;
+  sequence: number;
+  profileId: string;
+  profileVersion: number;
+  evaluationSetId: string;
+  decision: "eligible" | "rejected";
+  profileContentHash: string;
+  setHash: string;
+  reason: string;
+  researcherConfirmed: boolean;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
 }
 
 export interface AgentVerificationReport {
@@ -1203,6 +1309,9 @@ export interface AgentRunDetail {
   contextProcessEvaluationCases: AgentContextProcessEvaluationCase[];
   contextProcessEvaluationRuns: AgentContextProcessEvaluationRun[];
   contextCompressionRecords: AgentContextCompressionRecord[];
+  compressionEvaluationCases: AgentCompressionEvaluationCase[];
+  compressionEvaluationRuns: AgentCompressionEvaluationRun[];
+  compressionEvaluationSets: AgentCompressionEvaluationSet[];
   verificationReports: AgentVerificationReport[];
   modelCalls: AgentModelCall[];
   providerRoutingDecisions: ModelProviderRoutingDecision[];

@@ -28,6 +28,10 @@ import type {
   AgentContextCompressionProfile,
   AgentContextCompressionRecord,
   AgentContextCompressionRuntimeStatus,
+  AgentCompressionEvaluationCase,
+  AgentCompressionEvaluationRun,
+  AgentCompressionEvaluationSet,
+  AgentCompressionProfileDecision,
   AgentContextResumeEvent,
   AgentTeamPlan,
   AgenticRetrievalPlan,
@@ -107,6 +111,9 @@ const agentRunDetailArrayFields = [
   "contextProcessEvaluationCases",
   "contextProcessEvaluationRuns",
   "contextCompressionRecords",
+  "compressionEvaluationCases",
+  "compressionEvaluationRuns",
+  "compressionEvaluationSets",
   "verificationReports",
   "modelCalls",
   "providerRoutingDecisions",
@@ -260,6 +267,22 @@ export const api = {
   ),
   recordContextCompression: (runId: string, payload: { profileId: string; profileVersion: number; contextManifestId: string; compressionType: "history" | "observation"; reason: string; idempotencyKey: string }) => request<{ record: AgentContextCompressionRecord; created: boolean }>(
     `/api/agent-runs/${encodeURIComponent(runId)}/context-compressions`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  createCompressionEvaluationCase: (runId: string, payload: { profileId: string; profileVersion: number; compressionRecordId: string; name: string; split: "calibration" | "held-out"; expectedRequiredIds: string[]; expectedSourceRefs: string[]; numericUnitFacts: Array<{ value: string | number; unit: string }>; negativeEvidence: string[]; requiredCredentialRefs: string[]; requiredScopes: string[]; loginRequired: boolean; guardrailTerms: string[]; outcomeEvidenceRefs: string[]; allowedCompressedScalarValues: string[]; baselineOutcome: { taskSucceeded: boolean; processScore: number; conclusionHash: string }; compressedOutcome: { taskSucceeded: boolean; processScore: number; conclusionHash: string }; thresholds: Record<string, number>; reason: string; idempotencyKey: string }) => request<{ case: AgentCompressionEvaluationCase; created: boolean }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/compression-evaluation-cases`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  executeCompressionEvaluationCase: (runId: string, caseId: string, payload: { reason: string; idempotencyKey: string }) => request<{ run: AgentCompressionEvaluationRun; created: boolean }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/compression-evaluation-cases/${encodeURIComponent(caseId)}/run`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  executeCompressionEvaluationSet: (profileId: string, profileVersion: number, payload: { caseIds: string[]; thresholdPolicy: Record<string, number>; reason: string; idempotencyKey: string }) => request<{ set: AgentCompressionEvaluationSet; created: boolean }>(
+    `/api/agent/compression-profiles/${encodeURIComponent(profileId)}/versions/${profileVersion}/evaluation-sets`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  decideCompressionProfile: (profileId: string, profileVersion: number, payload: { evaluationSetId: string; decision: "eligible" | "rejected"; expectedProfileContentHash: string; expectedSetHash: string; reason: string; idempotencyKey: string }) => request<{ decision: AgentCompressionProfileDecision; created: boolean }>(
+    `/api/agent/compression-profiles/${encodeURIComponent(profileId)}/versions/${profileVersion}/decision`,
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
   ),
   registerEmbeddingProfile: (payload: { profileId: string; expectedModel: string; expectedDimensions: number; maxInputCharacters: number; reason: string; idempotencyKey: string }) => request<EmbeddingProfileRegistrationResponse>(

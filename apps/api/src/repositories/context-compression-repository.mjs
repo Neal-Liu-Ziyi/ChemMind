@@ -145,6 +145,12 @@ export async function createContextCompressionRecord(input) {
   return { record: mapRecord(bound.rows[0]), created: false };
 }
 
+export async function getContextCompressionRecord(recordId) {
+  const result = await query("SELECT * FROM agent_context_compression_records WHERE id = $1", [recordId]);
+  if (!result.rowCount) throw new Error("Context Compression Record not found");
+  return mapRecord(result.rows[0]);
+}
+
 export async function listRunContextCompressionRecords(runId) {
   const result = await query("SELECT * FROM agent_context_compression_records WHERE run_id = $1 ORDER BY sequence", [runId]);
   return result.rows.map(mapRecord);
