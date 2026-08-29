@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildPreservationContract, buildResearchDrafts, compileContextManifest, createLiteratureRetrievalTask, extractStructuredChemistry, verifyApprovedBriefFinding, verifyLiteratureRetrieval, verifyModelLiteratureFinding, verifyReactionInputAudit, verifyResearchDrafts, verifyStructuredExtractionCitations } from "../src/index.mjs";
+import { buildPreservationContract, buildResearchDrafts, compileContextManifest, compilePlaybookContext, createLiteratureRetrievalTask, extractStructuredChemistry, verifyApprovedBriefFinding, verifyLiteratureRetrieval, verifyModelLiteratureFinding, verifyReactionInputAudit, verifyResearchDrafts, verifyStructuredExtractionCitations } from "../src/index.mjs";
 
 const brief = {
   id: "BRF-001",
@@ -95,6 +95,22 @@ test("Context Compiler emits a replayable, scoped manifest without secrets", () 
     agentId: "research-supervisor-001",
     additionalContext: { stablePolicy: { hostAccess: true } }
   }), /cannot replace protected layer/);
+});
+
+test("Playbook Context selects only active applicable items within a bounded budget", () => {
+  const result = compilePlaybookContext({
+    researchMode: "reaction-optimization",
+    roleId: "retrieval-worker",
+    maxItems: 2,
+    maxTokens: 500,
+    items: [
+      { id: "PB-A", status: "active", trustLevel: "verified", version: 2, category: "retrieval-strategy", content: "Keep Source Span page identity.", applicability: { researchModes: ["reaction-optimization"], agentRoles: ["retrieval-worker"] }, sourceRunIds: ["RUN-1"] },
+      { id: "PB-B", status: "active", trustLevel: "verified", category: "mechanism", content: "Mechanism only.", applicability: { researchModes: ["mechanism"] } },
+      { id: "PB-C", status: "candidate", trustLevel: "candidate", category: "noise", content: "Candidate.", applicability: {} }
+    ]
+  });
+  assert.deepEqual(result.selectedIds, ["PB-A"]);
+  assert.ok(result.estimatedTokens <= 500);
 });
 
 test("Context Manifest records Harness-owned management decisions and Preservation Contract", () => {

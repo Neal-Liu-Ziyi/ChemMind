@@ -50,6 +50,7 @@ import {
   listRunMemoryManifests,
   loadReadyMemoryManifestItems
 } from "../repositories/agent-memory-manifest-repository.mjs";
+import { listAgentPlaybookItems } from "../repositories/agent-playbook-repository.mjs";
 
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 const ROLE_ID = "research-supervisor";
@@ -183,6 +184,7 @@ export async function executeProjectAgentRun(runId) {
     );
   }
   const brief = await getApprovedBriefForRun(runId);
+  const playbookItems = await listAgentPlaybookItems({ programId: current.run.programId, status: "active", limit: 50 });
   const toolId = APPROVED_BRIEF_TOOL_ID;
   const stepId = makeId("STEP");
   const artifactId = makeId("ART");
@@ -279,6 +281,7 @@ export async function executeProjectAgentRun(runId) {
       roleId: ROLE_ID,
       agentId,
       toolDefinitions: [loadedDefinition],
+      playbookItems,
       capabilityRequestIds: [capabilityRequestId],
       capabilityAuthorizationIds: [capabilityAuthorizationId],
       capabilityLoadIds: [capabilityLoadId]
@@ -471,6 +474,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
   }
   const brief = await getApprovedBriefForRun(runId);
   const recoveryStrategy = current.run.proposedState?.recoveryStrategy || null;
+  const playbookItems = await listAgentPlaybookItems({ programId: current.run.programId, status: "active", limit: 50 });
   if (recoveryStrategy?.action === "retry-provider") {
     if (!executionContext.recoveryJob) {
       throw new ResourceSecurityError("Provider retry is owned by the durable Recovery Scheduler", "RECOVERY_SCHEDULER_REQUIRED");
@@ -685,6 +689,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       toolDefinitions: authorization.loadedDefinitions,
       skillDefinitions: skillAuthorization.loadedDefinitions,
       memoryItems: scopedMemory,
+      playbookItems,
       memoryManifestId: memoryManifest.id,
       capabilityRequestIds: [capabilityRequestId],
       capabilityAuthorizationIds: authorization.authorizations.filter((entry) => entry.status === "authorized").map((entry) => entry.id),
@@ -907,6 +912,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
           preservationContract: contextPreservationContract,
           compressionProfileVersions: ["literature-observation-v1"]
         },
+        playbookItems,
         additionalContext
       }));
       modelResult = await generateWithAgentModel({

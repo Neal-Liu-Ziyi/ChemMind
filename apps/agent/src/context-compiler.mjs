@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { manageContext } from "./context-management.mjs";
+import { scanForSensitiveData } from "./tool-proxy.mjs";
 
 const stableValue = (value) => {
   if (Array.isArray(value)) return value.map(stableValue);
@@ -15,6 +16,44 @@ function hash(value) {
 
 function estimateTokens(value) {
   return Math.ceil(JSON.stringify(value).length / 4);
+}
+
+export function compilePlaybookContext({ items = [], researchMode = null, roleId = null, maxItems = 12, maxTokens = 1200 } = {}) {
+  if (!Array.isArray(items) || items.length > 200 || !Number.isInteger(maxItems) || maxItems < 1 || maxItems > 50 || !Number.isInteger(maxTokens) || maxTokens < 128) throw new Error("Playbook Context input is invalid");
+  const selected = [];
+  let tokens = 0;
+  for (const item of items) {
+    if (!item?.id || item.status !== "active" || item.trustLevel === "candidate") continue;
+    const applicability = item.applicability || {};
+    const modes = applicability.researchModes || applicability.research_modes || [];
+    const roles = applicability.agentRoles || applicability.agent_roles || [];
+    if (modes.length && researchMode && !modes.includes(researchMode)) continue;
+    if (roles.length && roleId && !roles.includes(roleId)) continue;
+    const safe = scanForSensitiveData({ content: item.content, applicability, nonApplicability: item.nonApplicability, counterexamples: item.counterexamples });
+    if (!safe.safe) {
+      const error = new Error("Playbook Context contains secret-like content");
+      error.code = "PLAYBOOK_CONTEXT_SECRET_BLOCKED";
+      throw error;
+    }
+    const compact = {
+      id: item.id,
+      version: Number(item.version || 1),
+      category: item.category,
+      content: item.content,
+      applicability,
+      nonApplicability: item.nonApplicability || [],
+      counterexamples: item.counterexamples || [],
+      sourceRunIds: item.sourceRunIds || [],
+      sourceProjectIds: item.sourceProjectIds || [],
+      confidence: Number(item.confidence || 0),
+      trustLevel: item.trustLevel
+    };
+    const itemTokens = estimateTokens(compact);
+    if (selected.length >= maxItems || tokens + itemTokens > maxTokens) continue;
+    selected.push(compact);
+    tokens += itemTokens;
+  }
+  return { items: selected, selectedIds: selected.map((item) => item.id), estimatedTokens: tokens, maxItems, maxTokens, compilerVersion: "playbook-context-v1" };
 }
 
 function toolManifest(tool) {
@@ -71,13 +110,15 @@ export function compileContextManifest({
   checkpointId = null,
   recentInteractionIds = [],
   additionalContext = {},
-  contextManagement = null
+  contextManagement = null,
+  playbookItems = [],
+  playbookContextBudget = 1200
 }) {
   if (!run?.id || !brief || !step?.id || !roleId || !agentId) {
     throw new Error("Context Manifest requires Run, Brief, Step, Role and Agent bindings");
   }
   const memoryIds = memoryItems.map((item) => item.id).filter(Boolean);
-  const protectedContextKeys = new Set(["stablePolicy", "agentRole", "capabilities", "skills", "mission", "runState", "memory", "evidence", "artifacts", "recentInteractions", "output"]);
+  const protectedContextKeys = new Set(["stablePolicy", "agentRole", "capabilities", "skills", "mission", "runState", "memory", "evidence", "artifacts", "recentInteractions", "output", "playbook"]);
   const conflictingKey = Object.keys(additionalContext).find((key) => protectedContextKeys.has(key));
   if (conflictingKey) throw new Error(`Additional Context cannot replace protected layer: ${conflictingKey}`);
   const context = {
@@ -111,6 +152,7 @@ export function compileContextManifest({
       nextObjective: step.objective
     },
     memory: { ids: memoryIds, scopes: memoryItems.map((item) => item.scope || item.scopeType).filter(Boolean) },
+    playbook: compilePlaybookContext({ items: playbookItems, researchMode: brief.researchMode || brief.research_mode || null, roleId, maxTokens: playbookContextBudget }),
     evidence: { sourceSpanIds: [...sourceSpanIds] },
     artifacts: { ids: [...artifactIds] },
     recentInteractions: { ids: [...recentInteractionIds], sessionEventIds: [...sessionEventIds] },
@@ -155,7 +197,7 @@ export function compileContextManifest({
     informationCutoff: brief.informationCutoff || brief.information_cutoff,
     memoryIds,
     memoryManifestId,
-    playbookItemIds: [...playbookItemIds],
+    playbookItemIds: playbookItemIds.length ? [...playbookItemIds] : [...context.playbook.selectedIds],
     contextDeltaIds: [...contextDeltaIds],
     artifactIds: [...artifactIds],
     sourceSpanIds: [...sourceSpanIds],

@@ -187,6 +187,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const agentContextRepository = await import(agentContextRepositoryUrl);
   const agentMemoryRepository = await import(agentMemoryRepositoryUrl);
   const agentMemoryManifestRepository = await import(agentMemoryManifestRepositoryUrl);
+  const agentPlaybookRepository = await import(agentPlaybookRepositoryUrl);
   const agentEmbeddingRepository = await import(agentEmbeddingRepositoryUrl);
   const agentWorkerRepository = await import(agentWorkerRepositoryUrl);
   const retrievalEvaluationRepository = await import(retrievalEvaluationRepositoryUrl);
@@ -1553,6 +1554,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     },
     roleId: "retrieval-worker",
     agentId: "retrieval-worker-discovery-integration",
+    playbookItems: await agentPlaybookRepository.listAgentPlaybookItems({ scopeType: "program", scopeId: created.project.programId, status: "active" }),
     toolDefinitions: capabilityAuthorizationResult.loadedDefinitions,
     capabilityRequestIds: [capabilityRequestResult.request.id],
     capabilityAuthorizationIds: capabilityAuthorizationResult.authorizations.filter((authorization) => authorization.status === "authorized").map((authorization) => authorization.id),
@@ -4120,6 +4122,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       candidateVersionCount: agentRun.candidates[0]?.versions.length || 0,
       candidateOpenFindingCount: agentRun.candidates[0]?.openFindings.length || 0,
       candidateCurrentVersion: agentRun.candidates[0]?.currentVersion?.version || null,
+      playbookContextManifestIds: [...new Set(agentRun.contextManifests.flatMap((manifest) => manifest.playbookItemIds || []))],
       entropyAuditCount: agentRun.entropyAudits.length,
       entropyAuditStatuses: agentRun.entropyAudits.map((audit) => audit.status),
       humanInterventionCount: agentRun.humanInterventions.length,
@@ -4230,7 +4233,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       TEST_AGENT_RUN_ID: agentRunId,
       TEST_SANDBOX_ID: "SBX-INTEGRATION-001",
       TEST_CAPABILITY_MANIFEST_ID: capabilityContextManifest.id,
-      TEST_MEMORY_CONTEXT_ID: replayableMemoryContext.id
+      TEST_MEMORY_CONTEXT_ID: replayableMemoryContext.id,
+      TEST_PROGRAM_EXPERIENCE_ID: programExperienceId
     }
   });
   const persisted = JSON.parse(stdout.trim());
@@ -4358,6 +4362,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.candidateVersionCount, 2);
   assert.equal(persisted.candidateOpenFindingCount, 0);
   assert.equal(persisted.candidateCurrentVersion, 2);
+  assert.ok(persisted.playbookContextManifestIds.includes(programExperienceId), JSON.stringify(persisted.playbookContextManifestIds));
   assert.equal(persisted.entropyAuditCount, 1);
   assert.deepEqual(persisted.entropyAuditStatuses, ["review-required"]);
   assert.equal(persisted.humanInterventionCount, 1);

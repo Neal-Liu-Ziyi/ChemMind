@@ -24,15 +24,19 @@ function mapEvent(row) {
 function applyEvents(row, events) {
   const counts = { helpful: 0, harmful: 0, neutral: 0, notApplicable: 0 };
   let status = row.status;
+  let trustLevel = row.trust_level;
   for (const event of events) {
     if (event.event_type === "helpful") counts.helpful += 1;
     if (event.event_type === "harmful") counts.harmful += 1;
     if (event.event_type === "neutral") counts.neutral += 1;
     if (event.event_type === "not-applicable") counts.notApplicable += 1;
-    if (["activated", "conflicted", "deprecated", "superseded"].includes(event.event_type)) status = event.event_type === "activated" ? "active" : event.event_type;
+    if (["activated", "conflicted", "deprecated", "superseded"].includes(event.event_type)) {
+      status = event.event_type === "activated" ? "active" : event.event_type;
+      if (event.event_type === "activated") trustLevel = "researcher-confirmed";
+    }
     if (event.event_type === "conflict") status = "conflicted";
   }
-  return { status, ...counts };
+  return { status, trustLevel, ...counts };
 }
 
 function mapItem(row, events = []) {
@@ -58,7 +62,7 @@ function mapItem(row, events = []) {
     supportingRecordIds: row.supporting_record_ids,
     privacyClass: row.privacy_class,
     confidence: Number(row.confidence),
-    trustLevel: row.trust_level,
+    trustLevel: effective.trustLevel,
     status: effective.status,
     version: Number(row.version),
     supersedesItemId: row.supersedes_item_id,
