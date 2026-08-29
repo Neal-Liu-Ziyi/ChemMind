@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { fuseRetrievalCandidates } from "@auto-r/agent";
 import { getAgentRun } from "../repositories/agent-runtime-repository.mjs";
+import { createRetrievalFusionAudit } from "../repositories/retrieval-fusion-repository.mjs";
 
 const hash = (value) => `sha256:${crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;
 
@@ -25,6 +26,11 @@ function normalizeChannelResult(channel, result) {
 export async function fuseRunRetrieval(runId, payload = {}, dependencies = {}) {
   const detail = await (dependencies.getRun || getAgentRun)(runId);
   assertRunReady(detail);
+  const agentId = String(payload.agentId || "").trim();
+  const roleId = String(payload.roleId || "").trim();
+  const reason = String(payload.reason || "").trim();
+  const idempotencyKey = String(payload.idempotencyKey || "").trim();
+  if (!agentId || !roleId || !reason || !idempotencyKey) throw new Error("Retrieval Fusion requires Agent, Role, reason and idempotencyKey bindings");
   const queryText = String(payload.queryText || "").trim();
   if (!queryText || queryText.length > 2000) throw new Error("Retrieval Fusion queryText is invalid");
   if (payload.channels != null && !Array.isArray(payload.channels)) throw new Error("Retrieval Fusion channels must be an array");
@@ -59,14 +65,42 @@ export async function fuseRunRetrieval(runId, payload = {}, dependencies = {}) {
     rankConstant: Number(payload.rankConstant ?? 60),
     maxResults
   });
-  return {
+  const result = {
     runId,
     projectId: detail.run.projectId,
     programId: detail.run.programId,
+    agentId,
+    roleId,
     queryHash: hash(queryText),
     informationCutoff: detail.run.informationCutoff,
     channels,
     channelCandidateCounts: Object.fromEntries(channels.map((channel) => [channel, byChannel[channel].length])),
     ...fusion
   };
+  const persistAudit = dependencies.persistAudit === false
+    ? null
+    : dependencies.persistAudit || createRetrievalFusionAudit;
+  if (!persistAudit) return result;
+  const audit = await persistAudit({
+    runId,
+    projectId: detail.run.projectId,
+    programId: detail.run.programId,
+    agentId,
+    roleId,
+    informationCutoff: detail.run.informationCutoff,
+    queryHash: result.queryHash,
+    channels,
+    channelCandidateCounts: result.channelCandidateCounts,
+    weights: payload.weights || { lexical: 1, dense: 1, graph: 1 },
+    rankConstant: Number(payload.rankConstant ?? 60),
+    maxResults,
+    candidateIds: result.candidates.map((candidate) => candidate.memoryId),
+    fusedCandidates: result.candidates,
+    sourceRefs: [...new Set(result.candidates.flatMap((candidate) => candidate.sourceRefs || []))].sort(),
+    fusionHash: result.fusionHash,
+    reason,
+    createdBy: agentId,
+    idempotencyKey
+  });
+  return { ...result, audit: audit.audit || audit, created: audit.created ?? true };
 }

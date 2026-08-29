@@ -73,6 +73,10 @@ const retrievalEvaluationRepositoryUrl = new URL(
   "../apps/api/src/repositories/retrieval-evaluation-repository.mjs",
   import.meta.url
 ).href;
+const retrievalFusionRepositoryUrl = new URL(
+  "../apps/api/src/repositories/retrieval-fusion-repository.mjs",
+  import.meta.url
+).href;
 const providerCircuitRepositoryUrl = new URL(
   "../apps/api/src/repositories/provider-circuit-repository.mjs",
   import.meta.url
@@ -3829,6 +3833,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       const agentWorkerRepository = await import(process.env.AGENT_WORKER_REPOSITORY_MODULE_URL);
       const agentEmbeddingRepository = await import(process.env.AGENT_EMBEDDING_REPOSITORY_MODULE_URL);
     const retrievalEvaluationRepository = await import(process.env.RETRIEVAL_EVALUATION_REPOSITORY_MODULE_URL);
+    const retrievalFusionRepository = await import(process.env.RETRIEVAL_FUSION_REPOSITORY_MODULE_URL);
     const providerCircuitRepository = await import(process.env.PROVIDER_CIRCUIT_REPOSITORY_MODULE_URL);
     const recoveryJobRepository = await import(process.env.RECOVERY_JOB_REPOSITORY_MODULE_URL);
     await repository.initializeResearchRepository();
@@ -3878,6 +3883,29 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       process.env.TEST_PROJECT_ID
     );
     const agentRun = await agentRepository.getAgentRun(process.env.TEST_AGENT_RUN_ID);
+    const graphAuditForFusion = agentRun.graphQueryAudits[0];
+    const fusionAudit = await retrievalFusionRepository.createRetrievalFusionAudit({
+      runId: process.env.TEST_AGENT_RUN_ID,
+      projectId: agentRun.run.projectId,
+      programId: agentRun.run.programId,
+      agentId: "retrieval-worker-discovery-integration",
+      roleId: "retrieval-worker",
+      informationCutoff: agentRun.run.informationCutoff,
+      queryHash: "sha256:integration-fusion-query",
+      channels: ["lexical", "graph"],
+      channelCandidateCounts: { lexical: 1, graph: graphAuditForFusion.returnedNodeIds.length },
+      weights: { lexical: 1, dense: 0, graph: 1 },
+      rankConstant: 60,
+      maxResults: 10,
+      candidateIds: graphAuditForFusion.returnedNodeIds,
+      fusedCandidates: graphAuditForFusion.returnedNodeIds.map((id, index) => ({ memoryId: id, rank: index + 1, channels: ["graph"], sourceRefs: ["LIT-INTEGRATION:p1"] })),
+      sourceRefs: ["LIT-INTEGRATION:p1"],
+      fusionHash: "sha256:integration-fusion-result",
+      reason: "Persist the bounded Graph and lexical fusion audit.",
+      createdBy: "retrieval-worker-discovery-integration",
+      idempotencyKey: "integration-retrieval-fusion-001"
+    });
+    const agentRunAfterFusionAudit = await agentRepository.getAgentRun(process.env.TEST_AGENT_RUN_ID);
     const agentSecurity = await agentSecurityRepository.getRunSecurityStatus(
       process.env.TEST_AGENT_RUN_ID
     );
@@ -4000,6 +4028,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       graphEvaluationCaseCount: agentRun.graphEvaluationCases.length,
       graphEvaluationRunCount: agentRun.graphEvaluationRuns.length,
       graphEvaluationStatuses: agentRun.graphEvaluationRuns.map((run) => run.status),
+      retrievalFusionAuditCreated: fusionAudit.created,
+      retrievalFusionAuditCount: agentRunAfterFusionAudit.retrievalFusionAudits.length,
+      retrievalFusionAuditChannels: agentRunAfterFusionAudit.retrievalFusionAudits[0]?.channels,
       agenticPlanCount: agentRun.agenticRetrieval.plans.length,
       agenticPlanIntents: agentRun.agenticRetrieval.plans.map((plan) => plan.intent),
       agenticPlanEventCount: agentRun.agenticRetrieval.events.length,
@@ -4028,6 +4059,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       AGENT_WORKER_REPOSITORY_MODULE_URL: agentWorkerRepositoryUrl,
       AGENT_EMBEDDING_REPOSITORY_MODULE_URL: agentEmbeddingRepositoryUrl,
       RETRIEVAL_EVALUATION_REPOSITORY_MODULE_URL: retrievalEvaluationRepositoryUrl,
+      RETRIEVAL_FUSION_REPOSITORY_MODULE_URL: retrievalFusionRepositoryUrl,
       PROVIDER_CIRCUIT_REPOSITORY_MODULE_URL: providerCircuitRepositoryUrl,
       RECOVERY_JOB_REPOSITORY_MODULE_URL: recoveryJobRepositoryUrl,
       TEST_PROJECT_ID: created.project.id,
@@ -4090,6 +4122,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.graphEvaluationCaseCount, 1);
   assert.equal(persisted.graphEvaluationRunCount, 1);
   assert.deepEqual(persisted.graphEvaluationStatuses, ["passed"]);
+  assert.equal(persisted.retrievalFusionAuditCreated, true);
+  assert.equal(persisted.retrievalFusionAuditCount, 1);
+  assert.deepEqual(persisted.retrievalFusionAuditChannels, ["lexical", "graph"]);
   assert.equal(persisted.agenticPlanCount, 1);
   assert.deepEqual(persisted.agenticPlanIntents, ["exact-conditions"]);
   assert.ok(persisted.agenticPlanEventCount >= 1);

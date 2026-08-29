@@ -986,6 +986,7 @@ export interface AgentRunDetail {
   graphEdges: AgentGraphEdge[];
   graphEvaluationCases: AgentGraphEvaluationCase[];
   graphEvaluationRuns: AgentGraphEvaluationRun[];
+  retrievalFusionAudits: AgentRetrievalFusionAudit[];
   agenticRetrieval: { plans: AgenticRetrievalPlan[]; events: AgenticRetrievalEvent[]; outcomes: AgenticRetrievalOutcome[] };
   workerInvocations: AgentWorkerInvocation[];
 }
@@ -1308,6 +1309,32 @@ export interface AgentGraphEvaluationRun {
   returnedSourceRefs: string[];
   unauthorizedLeakCount: number;
   evaluationHash: string;
+  reason: string;
+  researcherConfirmed: true;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentRetrievalFusionAudit {
+  id: string;
+  sequence: number;
+  runId: string;
+  projectId: string;
+  programId: string;
+  agentId: string;
+  roleId: string;
+  informationCutoff: string;
+  queryHash: string;
+  channels: string[];
+  channelCandidateCounts: Record<string, number>;
+  weights: Record<string, number>;
+  rankConstant: number;
+  maxResults: number;
+  candidateIds: string[];
+  fusedCandidates: Array<Record<string, unknown>>;
+  sourceRefs: string[];
+  fusionHash: string;
   reason: string;
   researcherConfirmed: true;
   createdBy: string;
