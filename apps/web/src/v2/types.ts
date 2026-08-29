@@ -2132,6 +2132,7 @@ export interface AgentCandidateRegenerationReturn {
   verificationFindingId: string;
   verificationActionId: string;
   runId: string;
+  artifactType: string;
   generatorVersion: string;
   generationHash: string;
   verifierVersion: string;

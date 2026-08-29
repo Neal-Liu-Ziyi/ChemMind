@@ -3,6 +3,7 @@ import {
   buildCriticalTaskPlanReplacement,
   buildCriticalEvidenceDraftReplacement,
   buildEvidenceDraftReplanReplacement,
+  buildSourceGroundedEvidenceRegeneration,
   buildSourceGroundedCandidateRegeneration,
   buildCandidateReplan,
   buildTaskPlanCandidateReplacement,
@@ -16,6 +17,8 @@ import {
   CANDIDATE_EVIDENCE_CRITICAL_VERIFIER_VERSION,
   CANDIDATE_EVIDENCE_REPLAN_GENERATOR_VERSION,
   CANDIDATE_EVIDENCE_REPLAN_VERIFIER_VERSION,
+  CANDIDATE_EVIDENCE_REGENERATOR_VERSION,
+  CANDIDATE_EVIDENCE_REGENERATION_VERIFIER_VERSION,
   detectCandidateNoProgress,
   routeCandidateVerification,
   scanForSensitiveData,
@@ -23,6 +26,7 @@ import {
   verifyCriticalTaskPlanReplacement,
   verifyCriticalEvidenceDraftReplacement,
   verifyEvidenceDraftReplanReplacement,
+  verifySourceGroundedEvidenceRegeneration,
   verifyTaskPlanCandidateReplacement,
   verifySourceGroundedCandidateRegeneration
 } from "@auto-r/agent";
@@ -299,10 +303,27 @@ export async function executeRunCandidateRegenerationAction(actionId, payload, d
   const parentVersion = candidate.versions.find((version) => version.id === action.candidateVersionId);
   if (!parentVersion) throw new Error("Candidate regeneration parent Version is unavailable");
   const parentCandidate = { ...candidate, currentVersion: parentVersion };
-  const generatorRouting = await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: ["approved-retrieval-return", "candidate-version", "finding"], expectedProfileId: "source-grounded-finding-regenerator", expectedGeneratorVersion: CANDIDATE_REGENERATOR_VERSION, expectedVerifierVersion: CANDIDATE_REGENERATION_VERIFIER_VERSION, idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
-  const buildGeneration = dependencies.buildGeneration || buildSourceGroundedCandidateRegeneration;
+  const adapter = candidate.artifactType === "finding" ? {
+    profileId: "source-grounded-finding-regenerator",
+    generatorVersion: CANDIDATE_REGENERATOR_VERSION,
+    verifierVersion: CANDIDATE_REGENERATION_VERIFIER_VERSION,
+    build: buildSourceGroundedCandidateRegeneration,
+    verify: verifySourceGroundedCandidateRegeneration
+  } : candidate.artifactType === "evidence-draft" ? {
+    profileId: "source-grounded-evidence-draft-regenerator",
+    generatorVersion: CANDIDATE_EVIDENCE_REGENERATOR_VERSION,
+    verifierVersion: CANDIDATE_EVIDENCE_REGENERATION_VERIFIER_VERSION,
+    build: buildSourceGroundedEvidenceRegeneration,
+    verify: verifySourceGroundedEvidenceRegeneration
+  } : null;
+  if (!adapter) {
+    await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: [], expectedProfileId: "unsupported", expectedGeneratorVersion: "unsupported", expectedVerifierVersion: "unsupported", idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
+    throw new Error("Candidate regeneration artifact type is unsupported");
+  }
+  const generatorRouting = await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: ["approved-retrieval-return", "candidate-version", "finding"], expectedProfileId: adapter.profileId, expectedGeneratorVersion: adapter.generatorVersion, expectedVerifierVersion: adapter.verifierVersion, idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
+  const buildGeneration = dependencies.buildGeneration || adapter.build;
   const generation = buildGeneration({ action, candidate: parentCandidate, retrievalReturn: action.retrievalReturn, retrievalArtifact });
-  const verifyGeneration = dependencies.verifyGeneration || verifySourceGroundedCandidateRegeneration;
+  const verifyGeneration = dependencies.verifyGeneration || adapter.verify;
   const verification = verifyGeneration({ action, candidate: parentCandidate, retrievalReturn: action.retrievalReturn, retrievalArtifact, generation });
   if (verification.status !== "passed" || verification.classification !== "correct") {
     const error = new Error("Source-grounded Candidate regeneration failed fresh Verification");
@@ -315,10 +336,11 @@ export async function executeRunCandidateRegenerationAction(actionId, payload, d
     expectedCandidateVersionId: input.candidateVersionId,
     expectedRunStateVersion: input.expectedRunStateVersion,
     expectedRetrievalReturnHash: input.expectedRetrievalReturnHash,
+    expectedArtifactType: candidate.artifactType,
     content: generation.content,
     sourceSpanIds: generation.sourceSpanIds,
     changedFields: generation.changedFields,
-    generatorVersion: CANDIDATE_REGENERATOR_VERSION,
+    generatorVersion: adapter.generatorVersion,
     generationHash: generation.generationHash,
     reason: input.reason,
     idempotencyKey: input.idempotencyKey,
@@ -328,8 +350,8 @@ export async function executeRunCandidateRegenerationAction(actionId, payload, d
   const fresh = await verifyCandidate(action.candidateId, {
     candidateVersionId: regenerated.version.id,
     classification: "correct",
-    findings: [{ code: "SOURCE_GROUNDED_REGENERATION_VERIFIED", generatorVersion: CANDIDATE_REGENERATOR_VERSION, generationHash: generation.generationHash, verifierVersion: CANDIDATE_REGENERATION_VERIFIER_VERSION, verificationHash: verification.verificationHash, sourceCoverage: verification.sourceCoverage }],
-    reason: `Fresh ${CANDIDATE_REGENERATION_VERIFIER_VERSION} passed for the regenerated Candidate Version.`,
+    findings: [{ code: "SOURCE_GROUNDED_REGENERATION_VERIFIED", artifactType: candidate.artifactType, generatorVersion: adapter.generatorVersion, generationHash: generation.generationHash, verifierVersion: adapter.verifierVersion, verificationHash: verification.verificationHash, sourceCoverage: verification.sourceCoverage }],
+    reason: `Fresh ${adapter.verifierVersion} passed for the regenerated Candidate Version.`,
     idempotencyKey: `${input.idempotencyKey}:fresh-verification`
   });
   const completeRegeneration = dependencies.completeRegeneration || completeCandidateRegenerationActionRecord;
@@ -340,9 +362,10 @@ export async function executeRunCandidateRegenerationAction(actionId, payload, d
     originalFindingId: action.findingId,
     verificationFindingId: fresh.finding.id,
     verificationActionId: fresh.action.id,
-    generatorVersion: CANDIDATE_REGENERATOR_VERSION,
+    artifactType: candidate.artifactType,
+    generatorVersion: adapter.generatorVersion,
     generationHash: generation.generationHash,
-    verifierVersion: CANDIDATE_REGENERATION_VERIFIER_VERSION,
+    verifierVersion: adapter.verifierVersion,
     verificationHash: verification.verificationHash,
     generatorRoutingDecisionId: generatorRouting.id,
     generatorProfileHash: generatorRouting.selectedProfileHash,

@@ -18,6 +18,10 @@ const REPLAN_GENERATION_ALLOWED_FIELDS = Object.freeze({
   "task-plan": ["stages", "dependencies", "stopConditions"],
   "evidence-draft": ["title", "summary", "limitations", "sourceCitations"]
 });
+const REGENERATION_ALLOWED_FIELDS = Object.freeze({
+  finding: ["summary", "claims", "unknowns"],
+  "evidence-draft": ["title", "summary", "limitations", "sourceCitations"]
+});
 
 async function assertGeneratorRoutingWithClient(client, { decisionId, actionId, profileHash, generatorVersion, verifierVersion }) {
   const result = await client.query(
@@ -100,6 +104,7 @@ function mapRegenerationReturn(row) {
     verificationFindingId: row.verification_finding_id,
     verificationActionId: row.verification_action_id,
     runId: row.run_id,
+    artifactType: row.artifact_type,
     generatorVersion: row.generator_version,
     generationHash: row.generation_hash,
     verifierVersion: row.verifier_version,
@@ -518,13 +523,16 @@ export async function failCandidateRetrievalActionRecord(actionId, input) {
 
 export async function createCandidateRegenerationVersionRecord(actionId, input) {
   if (input.researcherConfirmed !== true) throw new Error("Researcher confirmation is required for Candidate regeneration");
+  const allowedFields = REGENERATION_ALLOWED_FIELDS[input.expectedArtifactType];
+  if (!allowedFields) throw new Error("Candidate regeneration artifact type is unsupported");
   let version;
   let created = false;
   await withTransaction(async (client) => {
     const action = await getActionWithClient(client, actionId, true);
     if (action.route !== "retrieve" || action.status !== "awaiting-researcher" || !action.retrievalReturn || action.retrievalReturn.returnHash !== input.expectedRetrievalReturnHash || action.candidateVersionId !== input.expectedCandidateVersionId) throw new Error("Candidate regeneration Action or Retrieval Return binding is invalid");
     const binding = await client.query(
-      `SELECT run.status AS run_status, run.state_version, version.id AS current_version_id,
+      `SELECT run.status AS run_status, run.state_version, candidate.artifact_type,
+        version.id AS current_version_id,
         version.parent_version_id AS current_parent_version_id,
         version.idempotency_key AS current_version_idempotency_key,
         artifact.status AS artifact_status, approval.status AS approval_status
@@ -542,14 +550,14 @@ export async function createCandidateRegenerationVersionRecord(actionId, input) 
     const originalClosed = await client.query("SELECT 1 FROM agent_candidate_events WHERE finding_id = $1 AND event_type = 'finding-closed' LIMIT 1", [action.findingId]);
     const currentIsParent = binding.rows[0]?.current_version_id === action.candidateVersionId;
     const currentIsIdempotentRegeneration = binding.rows[0]?.current_parent_version_id === action.candidateVersionId && binding.rows[0]?.current_version_idempotency_key === `${input.idempotencyKey}:version`;
-    if (!binding.rowCount || binding.rows[0].run_status !== "waiting-for-researcher" || Number(binding.rows[0].state_version) !== Number(input.expectedRunStateVersion) || (!currentIsParent && !currentIsIdempotentRegeneration) || binding.rows[0].artifact_status !== "approved" || binding.rows[0].approval_status !== "approved" || originalClosed.rowCount) throw new Error("Candidate regeneration requires the approved Retrieval Return and open original Finding");
+    if (!binding.rowCount || binding.rows[0].run_status !== "waiting-for-researcher" || Number(binding.rows[0].state_version) !== Number(input.expectedRunStateVersion) || binding.rows[0].artifact_type !== input.expectedArtifactType || (!currentIsParent && !currentIsIdempotentRegeneration) || binding.rows[0].artifact_status !== "approved" || binding.rows[0].approval_status !== "approved" || originalClosed.rowCount) throw new Error("Candidate regeneration requires the approved Retrieval Return and open original Finding");
     const regenerated = await createAgentCandidateRevisionWithClient(client, {
       candidateId: action.candidateId,
       stepId: action.retrievalReturn.stepId,
       content: input.content,
       sourceSpanIds: input.sourceSpanIds,
       changedFields: input.changedFields,
-      allowedFields: ["summary", "claims", "unknowns"],
+      allowedFields,
       verifierFindingIds: [action.findingId],
       revisionType: "regeneration",
       changeReason: input.reason,
@@ -573,6 +581,7 @@ export async function completeCandidateRegenerationActionRecord(actionId, input)
     originalFindingId: input.originalFindingId,
     verificationFindingId: input.verificationFindingId,
     verificationActionId: input.verificationActionId,
+    artifactType: input.artifactType,
     generatorVersion: input.generatorVersion,
     generationHash: input.generationHash,
     verifierVersion: input.verifierVersion,
@@ -601,6 +610,7 @@ export async function completeCandidateRegenerationActionRecord(actionId, input)
         version.changed_fields AS current_changed_fields,
         version.source_span_ids AS current_source_span_ids,
         version.created_by_agent_id AS current_created_by_agent_id,
+        candidate.artifact_type,
         finding.candidate_id AS verification_candidate_id,
         finding.candidate_version_id AS verification_candidate_version_id,
         finding.classification, finding.route AS verification_route,
@@ -622,16 +632,16 @@ export async function completeCandidateRegenerationActionRecord(actionId, input)
     const verificationEvidence = (binding.rows[0]?.verification_findings || []).find((finding) => finding.code === "SOURCE_GROUNDED_REGENERATION_VERIFIED");
     const versionDiffMatches = hash([...(binding.rows[0]?.current_changed_fields || [])].sort()) === hash(descriptor.changedFields);
     const versionSourcesMatch = hash([...(binding.rows[0]?.current_source_span_ids || [])].sort()) === hash(descriptor.sourceSpanIds);
-    if (!binding.rowCount || binding.rows[0].run_status !== "waiting-for-researcher" || binding.rows[0].current_version_id !== input.candidateVersionId || binding.rows[0].current_created_by_agent_id !== input.generatorVersion || !versionDiffMatches || !versionSourcesMatch || binding.rows[0].verification_candidate_id !== action.candidateId || binding.rows[0].verification_candidate_version_id !== input.candidateVersionId || binding.rows[0].classification !== "correct" || binding.rows[0].verification_route !== "awaiting-researcher" || binding.rows[0].verification_action_finding_id !== input.verificationFindingId || binding.rows[0].verification_action_route !== "awaiting-researcher" || verificationEvidence?.generatorVersion !== input.generatorVersion || verificationEvidence?.generationHash !== input.generationHash || verificationEvidence?.verifierVersion !== input.verifierVersion || verificationEvidence?.verificationHash !== input.verificationHash || alreadyClosed.rowCount) throw new Error("Candidate fresh Verification or Finding closure binding is invalid");
+    if (!binding.rowCount || binding.rows[0].run_status !== "waiting-for-researcher" || binding.rows[0].artifact_type !== input.artifactType || binding.rows[0].current_version_id !== input.candidateVersionId || binding.rows[0].current_created_by_agent_id !== input.generatorVersion || !versionDiffMatches || !versionSourcesMatch || binding.rows[0].verification_candidate_id !== action.candidateId || binding.rows[0].verification_candidate_version_id !== input.candidateVersionId || binding.rows[0].classification !== "correct" || binding.rows[0].verification_route !== "awaiting-researcher" || binding.rows[0].verification_action_finding_id !== input.verificationFindingId || binding.rows[0].verification_action_route !== "awaiting-researcher" || verificationEvidence?.artifactType !== input.artifactType || verificationEvidence?.generatorVersion !== input.generatorVersion || verificationEvidence?.generationHash !== input.generationHash || verificationEvidence?.verifierVersion !== input.verifierVersion || verificationEvidence?.verificationHash !== input.verificationHash || alreadyClosed.rowCount) throw new Error("Candidate fresh Verification or Finding closure binding is invalid");
     const closeEventId = makeId("CANE");
     await client.query(
       `INSERT INTO agent_candidate_events (
         id, candidate_id, candidate_version_id, finding_id, event_type,
         payload, created_by, idempotency_key
-      ) VALUES ($1, $2, $3, $4, 'finding-closed', $5::jsonb,
-        'source-grounded-candidate-verifier-v1', $6)`,
+      ) VALUES ($1, $2, $3, $4, 'finding-closed', $5::jsonb, $6, $7)`,
       [closeEventId, action.candidateId, action.candidateVersionId, action.findingId,
         JSON.stringify({ reason: "Superseded by source-grounded regeneration and fresh Verification.", regenerationCandidateVersionId: input.candidateVersionId, verificationFindingId: input.verificationFindingId, verificationHash: input.verificationHash }),
+        input.verifierVersion,
         `${input.idempotencyKey}:original-finding-closed`]
     );
     returnId = makeId("CAGR");
@@ -640,21 +650,22 @@ export async function completeCandidateRegenerationActionRecord(actionId, input)
         id, action_id, retrieval_return_id, candidate_id,
         parent_candidate_version_id, candidate_version_id, original_finding_id,
         verification_finding_id, verification_action_id, run_id,
+        artifact_type,
         generator_version, generation_hash, verifier_version, verification_hash,
         generator_routing_decision_id, changed_fields, source_span_ids, return_version, status, return_hash,
         reason, researcher_confirmed, created_by, idempotency_key
       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-        $12, $13, $14, $15, $16::jsonb, $17::jsonb,
-        'candidate-regeneration-return-v1', 'awaiting-researcher', $18,
-        $19, TRUE, 'source-grounded-candidate-generator-v1', $20)`,
+        $12, $13, $14, $15, $16, $17::jsonb, $18::jsonb,
+        'candidate-regeneration-return-v1', 'awaiting-researcher', $19,
+        $20, TRUE, $21, $22)`,
       [returnId, action.id, input.retrievalReturnId, action.candidateId,
         input.parentCandidateVersionId, input.candidateVersionId,
         input.originalFindingId, input.verificationFindingId,
-        input.verificationActionId, action.runId, input.generatorVersion,
+        input.verificationActionId, action.runId, input.artifactType, input.generatorVersion,
         input.generationHash, input.verifierVersion, input.verificationHash,
         input.generatorRoutingDecisionId, JSON.stringify(descriptor.changedFields),
         JSON.stringify(descriptor.sourceSpanIds), returnHash, input.reason,
-        input.idempotencyKey]
+        input.generatorVersion, input.idempotencyKey]
     );
     const result = { regenerationReturnId: returnId, returnHash, originalFindingClosedEventId: closeEventId, ...descriptor };
     await client.query(

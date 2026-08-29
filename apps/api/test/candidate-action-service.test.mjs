@@ -80,7 +80,7 @@ test("Candidate retrieve Action preserves Step, Context, Tool, Verifier and Sour
 
 test("approved Retrieval Return regenerates a Version and requires fresh Candidate review", async () => {
   const action = { id: "CANA-R", candidateId: "CAND-1", candidateVersionId: "CAND-1-V1", findingId: "CANF-R", runId: "RUN-1", projectId: "PRJ-1", route: "retrieve", status: "awaiting-researcher", retrievalReturn: { id: "CARR-1", artifactId: "ART-R", returnHash: `sha256:${"a".repeat(64)}`, sourceSpanIds: ["LIT-1:p3"] }, regenerationReturn: null };
-  const current = candidate();
+  const current = candidate({ artifactType: "finding" });
   let completion;
   const result = await executeRunCandidateRegenerationAction(action.id, { candidateVersionId: action.candidateVersionId, expectedRunStateVersion: 8, expectedRetrievalReturnHash: action.retrievalReturn.returnHash, reason: "Regenerate from approved evidence.", idempotencyKey: "regenerate-1", researcherConfirmed: true }, {
     getAction: async () => action,
@@ -96,6 +96,28 @@ test("approved Retrieval Return regenerates a Version and requires fresh Candida
   assert.equal(result.freshVerificationAction.status, "awaiting-researcher");
   assert.equal(completion.candidateVersionId, "CAND-1-V2");
   assert.equal(completion.verificationFindingId, "CANF-FRESH");
+});
+
+test("approved Retrieval Return regenerates an exact-source Evidence Draft", async () => {
+  const returnHash = `sha256:${"a".repeat(64)}`;
+  const action = { id: "CANA-E", candidateId: "CAND-E", candidateVersionId: "CAND-E-V1", findingId: "CANF-E", runId: "RUN-1", projectId: "PRJ-1", route: "retrieve", status: "awaiting-researcher", retrievalReturn: { id: "CARR-E", actionId: "CANA-E", artifactId: "ART-E", returnHash, sourceSpanIds: ["LIT-1:p3"] }, regenerationReturn: null };
+  const version = { id: "CAND-E-V1", candidateVersionId: "CAND-E-V1", candidateId: "CAND-E", version: 1, contentHash: "sha256:old", content: { title: "Old", summary: "Unsupported", limitations: [], sourceCitations: [] } };
+  const current = { id: "CAND-E", artifactType: "evidence-draft", currentVersion: version, versions: [version] };
+  const artifact = { id: "ART-E", content: { candidateAction: { actionId: action.id }, results: [{ documentId: "LIT-1", pageNumber: 3, quote: "Pd catalyst was reported." }], sourceSpans: [{ documentId: "LIT-1", documentTitle: "Paper", pageNumber: 3, textContent: "Pd catalyst was reported." }] } };
+  let createdInput;
+  let completion;
+  const result = await executeRunCandidateRegenerationAction(action.id, { candidateVersionId: version.id, expectedRunStateVersion: 8, expectedRetrievalReturnHash: returnHash, reason: "Regenerate exact-source Evidence.", idempotencyKey: "evidence-regenerate-1", researcherConfirmed: true }, {
+    getAction: async () => action,
+    getRun: async () => ({ run: { id: "RUN-1", stateVersion: 8 }, candidates: [current], artifacts: [artifact] }),
+    routeGenerator: generatorRoute("source-grounded-evidence-draft-regenerator", "source-grounded-evidence-draft-generator-v1", "source-grounded-evidence-draft-verifier-v1"),
+    createVersion: async (_actionId, input) => { createdInput = input; return { version: { id: "CAND-E-V2" }, created: true }; },
+    verifyCandidate: async () => ({ finding: { id: "CANF-FRESH" }, action: { id: "CANA-FRESH", route: "awaiting-researcher", status: "awaiting-researcher" } }),
+    completeRegeneration: async (_actionId, input) => { completion = input; return { action: { ...action, status: "completed" }, regenerationReturn: { id: "CAGR-E", ...input }, created: true }; }
+  });
+  assert.equal(result.candidateAction.status, "completed");
+  assert.equal(createdInput.expectedArtifactType, "evidence-draft");
+  assert.deepEqual(createdInput.sourceSpanIds, ["LIT-1:p3"]);
+  assert.equal(completion.artifactType, "evidence-draft");
 });
 
 test("Finding closure completes only its awaiting-researcher Action", async () => {

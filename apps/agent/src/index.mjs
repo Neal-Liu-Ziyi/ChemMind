@@ -73,6 +73,7 @@ export { buildCriticalTaskPlanReplacement, verifyCriticalTaskPlanReplacement, CA
 export { listCandidateGeneratorDefinitions, routeCandidateGenerator, CANDIDATE_GENERATOR_PROFILE_VERSION, CANDIDATE_GENERATOR_ROUTER_VERSION } from "./candidate-generator-registry.mjs";
 export { buildCriticalEvidenceDraftReplacement, verifyCriticalEvidenceDraftReplacement, CANDIDATE_EVIDENCE_CRITICAL_GENERATOR_VERSION, CANDIDATE_EVIDENCE_CRITICAL_VERIFIER_VERSION } from "./candidate-evidence-generation.mjs";
 export { buildEvidenceDraftReplanReplacement, verifyEvidenceDraftReplanReplacement, CANDIDATE_EVIDENCE_REPLAN_GENERATOR_VERSION, CANDIDATE_EVIDENCE_REPLAN_VERIFIER_VERSION } from "./candidate-evidence-replan-generation.mjs";
+export { buildSourceGroundedEvidenceRegeneration, verifySourceGroundedEvidenceRegeneration, CANDIDATE_EVIDENCE_REGENERATOR_VERSION, CANDIDATE_EVIDENCE_REGENERATION_VERIFIER_VERSION } from "./candidate-evidence-retrieval-regeneration.mjs";
 export { FAILURE_ATTRIBUTION_VERSION, FAILURE_EVIDENCE_VERSION, FAILURE_TYPES, RECOVERY_ROUTES, routeFailure } from "./failure-router.mjs";
 export {
   authorizeCapabilitySelection,
