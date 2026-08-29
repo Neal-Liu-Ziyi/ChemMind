@@ -211,6 +211,8 @@ function mapCriticalGenerationReturn(row) {
     verificationFindingId: row.verification_finding_id,
     verificationActionId: row.verification_action_id,
     runId: row.run_id,
+    artifactType: row.artifact_type,
+    sourceSpanIds: row.source_span_ids,
     researchBriefId: row.research_brief_id,
     researchBriefVersion: Number(row.research_brief_version),
     workflowProtocolId: row.workflow_protocol_id,
@@ -1042,14 +1044,14 @@ export async function createCandidateCriticalGenerationVersionRecord(actionId, i
     const row = binding.rows[0];
     const currentIsParent = row?.current_version_id === action.candidateVersionId;
     const currentIsReplay = row?.current_parent_version_id === action.candidateVersionId && row?.current_version_idempotency_key === `${input.idempotencyKey}:version`;
-    if (!row || ["completed", "failed", "cancelled", "unsafe-invalid"].includes(row.run_status) || Number(row.state_version) !== Number(input.expectedRunStateVersion) || row.research_brief_id !== input.researchBriefId || Number(row.research_brief_version) !== Number(input.researchBriefVersion) || row.workflow_protocol_id !== input.workflowProtocolId || Number(row.workflow_protocol_version) !== Number(input.workflowProtocolVersion) || row.artifact_type !== "task-plan" || row.classification !== "critically-flawed" || (!currentIsParent && !currentIsReplay) || findingClosed.rowCount) throw new Error("Critical Candidate replacement frozen state is invalid");
+    if (!row || ["completed", "failed", "cancelled", "unsafe-invalid"].includes(row.run_status) || Number(row.state_version) !== Number(input.expectedRunStateVersion) || row.research_brief_id !== input.researchBriefId || Number(row.research_brief_version) !== Number(input.researchBriefVersion) || row.workflow_protocol_id !== input.workflowProtocolId || Number(row.workflow_protocol_version) !== Number(input.workflowProtocolVersion) || row.artifact_type !== input.expectedArtifactType || row.classification !== "critically-flawed" || (!currentIsParent && !currentIsReplay) || findingClosed.rowCount) throw new Error("Critical Candidate replacement frozen state is invalid");
     const parentVersion = await client.query("SELECT step_id FROM agent_candidate_versions WHERE id = $1", [action.candidateVersionId]);
     if (!parentVersion.rowCount) throw new Error("Critical Candidate parent Version is unavailable");
     const generated = await createAgentCandidateRevisionWithClient(client, {
       candidateId: action.candidateId,
       stepId: parentVersion.rows[0].step_id,
       content: input.content,
-      sourceSpanIds: [],
+      sourceSpanIds: input.sourceSpanIds || [],
       changedFields: ["__fullReplacement__"],
       allowedFields: ["__fullReplacement__"],
       verifierFindingIds: [action.findingId],
@@ -1078,6 +1080,8 @@ export async function completeCandidateCriticalGenerationActionRecord(actionId, 
     researchBriefVersion: input.researchBriefVersion,
     workflowProtocolId: input.workflowProtocolId,
     workflowProtocolVersion: input.workflowProtocolVersion,
+    artifactType: input.artifactType,
+    sourceSpanIds: [...new Set(input.sourceSpanIds || [])].sort(),
     generatorVersion: input.generatorVersion,
     generationHash: input.generationHash,
     verifierVersion: input.verifierVersion,
@@ -1104,6 +1108,7 @@ export async function completeCandidateCriticalGenerationActionRecord(actionId, 
     const binding = await client.query(
       `SELECT run.status AS run_status, version.id AS current_version_id,
         version.changed_fields AS current_changed_fields,
+        version.source_span_ids AS current_source_span_ids,
         version.created_by_agent_id AS current_created_by_agent_id,
         finding.candidate_id AS verification_candidate_id,
         finding.candidate_version_id AS verification_candidate_version_id,
@@ -1114,7 +1119,7 @@ export async function completeCandidateCriticalGenerationActionRecord(actionId, 
        FROM agent_candidate_records candidate
        JOIN agent_runs run ON run.id = candidate.run_id
        JOIN LATERAL (
-         SELECT id, changed_fields, created_by_agent_id FROM agent_candidate_versions WHERE candidate_id = candidate.id
+         SELECT id, changed_fields, source_span_ids, created_by_agent_id FROM agent_candidate_versions WHERE candidate_id = candidate.id
          ORDER BY version DESC LIMIT 1
        ) version ON TRUE
        JOIN agent_candidate_findings finding ON finding.id = $4
@@ -1125,16 +1130,17 @@ export async function completeCandidateCriticalGenerationActionRecord(actionId, 
     const alreadyClosed = await client.query("SELECT 1 FROM agent_candidate_events WHERE finding_id = $1 AND event_type = 'finding-closed' LIMIT 1", [action.findingId]);
     const row = binding.rows[0];
     const evidence = (row?.verification_findings || []).find((finding) => finding.code === "CRITICAL_REPLACEMENT_VERIFIED");
-    if (!row || ["completed", "failed", "cancelled", "unsafe-invalid"].includes(row.run_status) || row.current_version_id !== input.candidateVersionId || row.current_created_by_agent_id !== input.generatorVersion || hash([...(row.current_changed_fields || [])].sort()) !== hash(["__fullReplacement__"]) || row.verification_candidate_id !== action.candidateId || row.verification_candidate_version_id !== input.candidateVersionId || row.classification !== "correct" || row.verification_route !== "awaiting-researcher" || row.verification_action_finding_id !== input.verificationFindingId || row.verification_action_route !== "awaiting-researcher" || evidence?.generatorVersion !== input.generatorVersion || evidence?.generationHash !== input.generationHash || evidence?.verifierVersion !== input.verifierVersion || evidence?.verificationHash !== input.verificationHash || alreadyClosed.rowCount) throw new Error("Critical replacement fresh Verification binding is invalid");
+    if (!row || ["completed", "failed", "cancelled", "unsafe-invalid"].includes(row.run_status) || row.current_version_id !== input.candidateVersionId || row.current_created_by_agent_id !== input.generatorVersion || hash([...(row.current_changed_fields || [])].sort()) !== hash(["__fullReplacement__"]) || hash([...(row.current_source_span_ids || [])].sort()) !== hash(descriptor.sourceSpanIds) || row.verification_candidate_id !== action.candidateId || row.verification_candidate_version_id !== input.candidateVersionId || row.classification !== "correct" || row.verification_route !== "awaiting-researcher" || row.verification_action_finding_id !== input.verificationFindingId || row.verification_action_route !== "awaiting-researcher" || evidence?.artifactType !== input.artifactType || evidence?.generatorVersion !== input.generatorVersion || evidence?.generationHash !== input.generationHash || evidence?.verifierVersion !== input.verifierVersion || evidence?.verificationHash !== input.verificationHash || alreadyClosed.rowCount) throw new Error("Critical replacement fresh Verification binding is invalid");
     const closeEventId = makeId("CANE");
     await client.query(
       `INSERT INTO agent_candidate_events (
         id, candidate_id, candidate_version_id, finding_id, event_type,
         payload, created_by, idempotency_key
       ) VALUES ($1, $2, $3, $4, 'finding-closed', $5::jsonb,
-        'candidate-critical-task-plan-verifier-v1', $6)`,
+        $6, $7)`,
       [closeEventId, action.candidateId, action.candidateVersionId, action.findingId,
         JSON.stringify({ reason: "Discarded and replaced after fresh Critical Candidate Verification.", replacementCandidateVersionId: input.candidateVersionId, verificationFindingId: input.verificationFindingId, verificationHash: input.verificationHash }),
+        input.verifierVersion,
         `${input.idempotencyKey}:original-finding-closed`]
     );
     returnId = makeId("CAGC");
@@ -1142,24 +1148,25 @@ export async function completeCandidateCriticalGenerationActionRecord(actionId, 
       `INSERT INTO agent_candidate_critical_generation_returns (
         id, action_id, candidate_id, discarded_candidate_version_id,
         candidate_version_id, original_finding_id, verification_finding_id,
-        verification_action_id, run_id, research_brief_id,
-        research_brief_version, workflow_protocol_id, workflow_protocol_version,
+        verification_action_id, run_id, artifact_type, source_span_ids,
+        research_brief_id, research_brief_version, workflow_protocol_id, workflow_protocol_version,
         generator_version, generation_hash, verifier_version, verification_hash,
         generator_routing_decision_id, changed_fields, return_version, status, return_hash, reason,
         researcher_confirmed, created_by, idempotency_key
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-        $13, $14, $15, $16, $17, $18, $19::jsonb,
-        'candidate-critical-generation-return-v1', 'awaiting-researcher', $20,
-        $21, TRUE, 'candidate-critical-task-plan-generator-v1', $22)`,
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb,
+        $12, $13, $14, $15, $16, $17, $18, $19, $20, $21::jsonb,
+        'candidate-critical-generation-return-v1', 'awaiting-researcher', $22,
+        $23, TRUE, $24, $25)`,
       [returnId, action.id, action.candidateId, input.discardedCandidateVersionId,
         input.candidateVersionId, input.originalFindingId,
         input.verificationFindingId, input.verificationActionId, action.runId,
+        input.artifactType, JSON.stringify(descriptor.sourceSpanIds),
         input.researchBriefId, input.researchBriefVersion,
         input.workflowProtocolId, input.workflowProtocolVersion,
         input.generatorVersion, input.generationHash, input.verifierVersion,
         input.verificationHash, input.generatorRoutingDecisionId,
         JSON.stringify(["__fullReplacement__"]), returnHash, input.reason,
-        input.idempotencyKey]
+        input.generatorVersion, input.idempotencyKey]
     );
     const result = { criticalGenerationReturnId: returnId, returnHash, originalFindingClosedEventId: closeEventId, ...descriptor };
     await client.query(

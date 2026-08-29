@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import {
   buildCriticalTaskPlanReplacement,
+  buildCriticalEvidenceDraftReplacement,
   buildSourceGroundedCandidateRegeneration,
   buildCandidateReplan,
   buildTaskPlanCandidateReplacement,
@@ -10,11 +11,14 @@ import {
   CANDIDATE_REPLAN_GENERATOR_VERSION,
   CANDIDATE_CRITICAL_GENERATOR_VERSION,
   CANDIDATE_CRITICAL_VERIFIER_VERSION,
+  CANDIDATE_EVIDENCE_CRITICAL_GENERATOR_VERSION,
+  CANDIDATE_EVIDENCE_CRITICAL_VERIFIER_VERSION,
   detectCandidateNoProgress,
   routeCandidateVerification,
   scanForSensitiveData,
   verifyCandidateReplan,
   verifyCriticalTaskPlanReplacement,
+  verifyCriticalEvidenceDraftReplacement,
   verifyTaskPlanCandidateReplacement,
   verifySourceGroundedCandidateRegeneration
 } from "@auto-r/agent";
@@ -59,6 +63,7 @@ import {
 import { retrieveLiteratureForAgentRun } from "./agent-execution-service.mjs";
 import { getResearchBrief } from "../repositories/research-brief-repository.mjs";
 import { getCandidateGeneratorRegistryStatus, routeCandidateGeneratorForAction } from "../repositories/candidate-generator-repository.mjs";
+import { readLiteratureSourceSpan } from "./literature-service.mjs";
 
 const stableHash = (value) => `sha256:${crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;
 const allowedFields = Object.freeze({
@@ -86,6 +91,23 @@ async function requireCandidateGeneratorRoute({ action, candidate, requiredInput
 
 export async function getCandidateGeneratorStatus() {
   return getCandidateGeneratorRegistryStatus();
+}
+
+async function loadVerifiedEvidenceSourceRecords(projectId, candidate, dependencies = {}) {
+  const readSourceSpan = dependencies.readSourceSpan || readLiteratureSourceSpan;
+  const records = [];
+  for (const sourceSpanId of candidate.currentVersion?.sourceSpanIds || []) {
+    const match = String(sourceSpanId).match(/^(.*):p(\d+)$/);
+    if (!match) throw new Error("Evidence Draft Candidate Source Span ID is invalid");
+    const result = await readSourceSpan(projectId, match[1], Number(match[2]));
+    const span = result.sourceSpan;
+    const citation = (candidate.currentVersion.content.sourceCitations || []).find((item) => item.sourceSpanId === sourceSpanId || (item.documentId === match[1] && Number(item.pageNumber) === Number(match[2])));
+    const quote = String(citation?.quote || "").trim();
+    if (!quote || !String(span.textContent || "").includes(quote)) throw new Error("Evidence Draft Candidate citation is not an exact Source quote");
+    records.push({ sourceSpanId, documentId: span.documentId, documentTitle: span.documentTitle, pageNumber: span.pageNumber, quote, textContent: span.textContent });
+  }
+  if (!records.length) throw new Error("Evidence Draft Candidate requires at least one exact Source Span");
+  return records;
 }
 
 export async function createRunCandidate(payload, dependencies = {}) {
@@ -451,11 +473,30 @@ export async function executeRunCandidateCriticalGeneration(actionId, payload, d
   const brief = briefState.versions.find((item) => item.id === detail.run.researchBriefId && item.version === detail.run.researchBriefVersion);
   if (!candidate || !parentVersion || !finding || !brief) throw new Error("Critical Candidate replacement frozen input is unavailable");
   const parentCandidate = { ...candidate, currentVersion: parentVersion };
-  const generatorRouting = await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: ["approved-research-brief", "candidate-version", "finding", "workflow-snapshot"], expectedProfileId: "critical-task-plan-generator", expectedGeneratorVersion: CANDIDATE_CRITICAL_GENERATOR_VERSION, expectedVerifierVersion: CANDIDATE_CRITICAL_VERIFIER_VERSION, idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
-  const buildGeneration = dependencies.buildGeneration || buildCriticalTaskPlanReplacement;
-  const generation = buildGeneration({ action, candidate: parentCandidate, finding, run: detail.run, brief, workflowStages: detail.workflowStages });
-  const verifyGeneration = dependencies.verifyGeneration || verifyCriticalTaskPlanReplacement;
-  const verification = verifyGeneration({ action, candidate: parentCandidate, finding, run: detail.run, brief, workflowStages: detail.workflowStages, generation });
+  const adapter = candidate.artifactType === "task-plan" ? {
+    profileId: "critical-task-plan-generator",
+    requiredInputTypes: ["approved-research-brief", "candidate-version", "finding", "workflow-snapshot"],
+    generatorVersion: CANDIDATE_CRITICAL_GENERATOR_VERSION,
+    verifierVersion: CANDIDATE_CRITICAL_VERIFIER_VERSION,
+    build: buildCriticalTaskPlanReplacement,
+    verify: verifyCriticalTaskPlanReplacement
+  } : candidate.artifactType === "evidence-draft" ? {
+    profileId: "critical-evidence-draft-generator",
+    requiredInputTypes: ["approved-research-brief", "candidate-version", "finding", "verified-source-spans"],
+    generatorVersion: CANDIDATE_EVIDENCE_CRITICAL_GENERATOR_VERSION,
+    verifierVersion: CANDIDATE_EVIDENCE_CRITICAL_VERIFIER_VERSION,
+    build: buildCriticalEvidenceDraftReplacement,
+    verify: verifyCriticalEvidenceDraftReplacement
+  } : null;
+  if (!adapter) {
+    await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: [], expectedProfileId: "unsupported", expectedGeneratorVersion: "unsupported", expectedVerifierVersion: "unsupported", idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
+  }
+  const sourceRecords = candidate.artifactType === "evidence-draft" ? await loadVerifiedEvidenceSourceRecords(detail.run.projectId, parentCandidate, dependencies) : [];
+  const generatorRouting = await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: adapter.requiredInputTypes, expectedProfileId: adapter.profileId, expectedGeneratorVersion: adapter.generatorVersion, expectedVerifierVersion: adapter.verifierVersion, idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
+  const buildGeneration = dependencies.buildGeneration || adapter.build;
+  const generation = buildGeneration({ action, candidate: parentCandidate, finding, run: detail.run, brief, workflowStages: detail.workflowStages, sourceRecords });
+  const verifyGeneration = dependencies.verifyGeneration || adapter.verify;
+  const verification = verifyGeneration({ action, candidate: parentCandidate, finding, run: detail.run, brief, workflowStages: detail.workflowStages, sourceRecords, generation });
   if (verification.status !== "passed" || verification.classification !== "correct") {
     const error = new Error("Critical Candidate replacement failed fresh Verification");
     error.code = "CANDIDATE_CRITICAL_GENERATION_VERIFICATION_FAILED";
@@ -471,8 +512,10 @@ export async function executeRunCandidateCriticalGeneration(actionId, payload, d
     researchBriefVersion: brief.version,
     workflowProtocolId: detail.run.workflowProtocolId,
     workflowProtocolVersion: detail.run.workflowProtocolVersion,
+    expectedArtifactType: candidate.artifactType,
+    sourceSpanIds: generation.sourceSpanIds || [],
     content: generation.content,
-    generatorVersion: CANDIDATE_CRITICAL_GENERATOR_VERSION,
+    generatorVersion: adapter.generatorVersion,
     generationHash: generation.generationHash,
     reason: input.reason,
     idempotencyKey: input.idempotencyKey,
@@ -482,8 +525,8 @@ export async function executeRunCandidateCriticalGeneration(actionId, payload, d
   const fresh = await verifyCandidate(action.candidateId, {
     candidateVersionId: generated.version.id,
     classification: "correct",
-    findings: [{ code: "CRITICAL_REPLACEMENT_VERIFIED", generatorVersion: CANDIDATE_CRITICAL_GENERATOR_VERSION, generationHash: generation.generationHash, verifierVersion: CANDIDATE_CRITICAL_VERIFIER_VERSION, verificationHash: verification.verificationHash }],
-    reason: `Fresh ${CANDIDATE_CRITICAL_VERIFIER_VERSION} passed for the full replacement Candidate Version.`,
+    findings: [{ code: "CRITICAL_REPLACEMENT_VERIFIED", artifactType: candidate.artifactType, generatorVersion: adapter.generatorVersion, generationHash: generation.generationHash, verifierVersion: adapter.verifierVersion, verificationHash: verification.verificationHash }],
+    reason: `Fresh ${adapter.verifierVersion} passed for the full replacement Candidate Version.`,
     idempotencyKey: `${input.idempotencyKey}:fresh-verification`
   });
   const completeGeneration = dependencies.completeGeneration || completeCandidateCriticalGenerationActionRecord;
@@ -497,9 +540,11 @@ export async function executeRunCandidateCriticalGeneration(actionId, payload, d
     researchBriefVersion: brief.version,
     workflowProtocolId: detail.run.workflowProtocolId,
     workflowProtocolVersion: detail.run.workflowProtocolVersion,
-    generatorVersion: CANDIDATE_CRITICAL_GENERATOR_VERSION,
+    artifactType: candidate.artifactType,
+    sourceSpanIds: generation.sourceSpanIds || [],
+    generatorVersion: adapter.generatorVersion,
     generationHash: generation.generationHash,
-    verifierVersion: CANDIDATE_CRITICAL_VERIFIER_VERSION,
+    verifierVersion: adapter.verifierVersion,
     verificationHash: verification.verificationHash,
     generatorRoutingDecisionId: generatorRouting.id,
     generatorProfileHash: generatorRouting.selectedProfileHash,

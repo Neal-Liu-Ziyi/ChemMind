@@ -2235,6 +2235,8 @@ export interface AgentCandidateCriticalGenerationReturn {
   verificationFindingId: string;
   verificationActionId: string;
   runId: string;
+  artifactType: string;
+  sourceSpanIds: string[];
   researchBriefId: string;
   researchBriefVersion: number;
   workflowProtocolId: string;

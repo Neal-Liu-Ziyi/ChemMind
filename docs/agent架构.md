@@ -2741,6 +2741,8 @@ Migration 081 连接 `critically-flawed -> regenerate` 的 `task-plan` 全量 re
 
 Migration 082 新增 versioned Candidate Generator Registry 和 append-only Routing Decision。Profile 固定 artifact type、route、exact required input types、allowed output fields、Generator/Verifier versions、priority、Model/Tool execution flags、trust/evaluation/status 和 content hash。当前启动时只登记三个代码定义且测试通过的 deterministic Profile：source-grounded `finding+retrieve`、approved-Replan `task-plan+replan`、Brief/Workflow-bound `task-plan+regenerate`。`candidate-generator-router-v1` 对每个 Profile记录 hard-filter reason，只允许 artifact/route/input exact match、`evaluated+passed+active`、Model/Tool flags 都为 false 的唯一最高优先级 Profile；歧义或无匹配即 blocked，fallback 永远 false。三个真实 Generator 服务必须在生成前持久化 selected Decision，并把 Decision ID 写入 Return。Return 完成事务再次校验 Action、Profile hash、Generator/Verifier versions、trust/evaluation/status 和 fallback。Registry/Profile/Decision 都 append-only，Run Detail 与 React 显示选择或阻断原因。
 
+Migration 083 增加第一个非 `finding/task-plan` 的 evaluated Adapter：`critical-evidence-draft-generator` 仅处理 exact `evidence-draft + regenerate + approved-research-brief/candidate-version/finding/verified-source-spans` 输入。`candidate-critical-evidence-draft-generator-v1` 不读取 flawed Candidate narrative 作为生成材料，而是按 Source Span ID 排序并从本地 Program PDF 重新读取页面，只保留页面中逐字存在的 quote；输出只包含 source-grounded title、reported Citation、limitations 和 `sourceCandidateContentUsed=false`。`candidate-critical-evidence-draft-verifier-v1` 独立重算 Action/Candidate/Finding/Run/Brief、Source ID set、Source-record hash、canonical content、generation hash、full-replacement marker、zero Model/Tool 和 DLP；Source 漂移、额外/缺失 Citation、inferred-as-reported、旧内容复用或任何 hash drift 都失败关闭。Critical Return 新增 artifact type 和排序 Source IDs，并绑定第 4 个 Routing Decision；旧 critical Finding 仅在 fresh correct Finding/Action 和 Return 同一事务验证成功后关闭，新 Version 仍须研究人员接受，Formal Evidence 与 Workflow Stage 都不改变。
+
 ## 16. Entropy 和 Human Intervention Audit
 
 ### 16.1 Entropy 定义
@@ -3218,7 +3220,7 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 - Planner/Generator replan/regenerate routes。
 - revision/verifier/retrieval budgets 和 no-progress detection。
 - researcher approval gate and workflow event trace。
-- 当前已交付：immutable Graph、severity policy、Migration 076 Action ledger、researcher-guided minor Reviser、Migration 077-081 initial finding/task-plan routes、Migration 082 exact evaluated Generator Registry/Router/Return lineage、no-progress/Completion/Research State gate/React controls。Registry 中尚无 remaining Candidate schema Adapter，自动 Reviser和通用 Workflow transition 仍待完成，V2.15 保持 In Progress。
+- 当前已交付：immutable Graph、severity policy、Migration 076 Action ledger、researcher-guided minor Reviser、Migration 077-081 initial finding/task-plan routes、Migration 082 exact evaluated Generator Registry/Router/Return lineage、Migration 083 source-grounded critical Evidence replacement、no-progress/Completion/Research State gate/React controls。`evidence-draft` 的 major-revision route 与其余 Candidate schema Adapter、自动 Reviser和通用 Workflow transition 仍待完成，V2.15 保持 In Progress。
 
 ### V2.16：Entropy 和 Intervention Audit
 

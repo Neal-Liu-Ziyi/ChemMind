@@ -160,7 +160,7 @@ test("approved Replan generates a replacement Candidate and fresh review Action"
 
 test("critically flawed Candidate is fully replaced and freshly verified", async () => {
   const action = { id: "CANA-CRITICAL", candidateId: "CAND-1", candidateVersionId: "CAND-1-V1", findingId: "CANF-CRITICAL", runId: "RUN-1", route: "regenerate", status: "waiting-for-adapter", criticalGenerationReturn: null };
-  const current = candidate({ findings: [{ id: "CANF-CRITICAL", classification: "critically-flawed" }] });
+  const current = candidate({ artifactType: "task-plan", findings: [{ id: "CANF-CRITICAL", classification: "critically-flawed" }] });
   let completion;
   const result = await executeRunCandidateCriticalGeneration(action.id, { candidateVersionId: action.candidateVersionId, expectedRunStateVersion: 7, reason: "Discard and replace.", idempotencyKey: "critical-generation-1", researcherConfirmed: true }, {
     getAction: async () => action,
@@ -177,4 +177,24 @@ test("critically flawed Candidate is fully replaced and freshly verified", async
   assert.equal(result.freshVerificationAction.status, "awaiting-researcher");
   assert.equal(completion.discardedCandidateVersionId, "CAND-1-V1");
   assert.equal(completion.candidateVersionId, "CAND-1-V2");
+});
+
+test("critically flawed Evidence Draft is rebuilt from verified exact Source quotes", async () => {
+  const action = { id: "CANA-EVIDENCE", candidateId: "CAND-E", candidateVersionId: "CAND-E-V1", findingId: "CANF-E", runId: "RUN-1", route: "regenerate", status: "waiting-for-adapter", criticalGenerationReturn: null };
+  const version = { id: "CAND-E-V1", candidateVersionId: "CAND-E-V1", candidateId: "CAND-E", version: 1, contentHash: "sha256:flawed", sourceSpanIds: ["LIT-1:p2"], content: { summary: "Unsupported", sourceCitations: [{ sourceSpanId: "LIT-1:p2", quote: "Exact reported statement." }] } };
+  const current = { id: "CAND-E", runId: "RUN-1", projectId: "PRJ-1", artifactType: "evidence-draft", currentVersion: version, versions: [version], findings: [{ id: "CANF-E", classification: "critically-flawed", findingHash: "sha256:finding" }] };
+  let completion;
+  const result = await executeRunCandidateCriticalGeneration(action.id, { candidateVersionId: version.id, expectedRunStateVersion: 7, reason: "Rebuild evidence.", idempotencyKey: "evidence-critical-1", researcherConfirmed: true }, {
+    getAction: async () => action,
+    getRun: async () => ({ run: { id: "RUN-1", stateVersion: 7, status: "planned", projectId: "PRJ-1", researchBriefId: "BRF-1", researchBriefVersion: 1, workflowProtocolId: "reaction-optimization-v1", workflowProtocolVersion: 2 }, candidates: [current], workflowStages: [] }),
+    getBrief: async () => ({ versions: [{ id: "BRF-1", version: 1, title: "Evidence brief" }] }),
+    readSourceSpan: async () => ({ sourceSpan: { documentId: "LIT-1", documentTitle: "Paper", pageNumber: 2, textContent: "Page text. Exact reported statement." } }),
+    routeGenerator: generatorRoute("critical-evidence-draft-generator", "candidate-critical-evidence-draft-generator-v1", "candidate-critical-evidence-draft-verifier-v1"),
+    createVersion: async (_actionId, input) => ({ version: { id: "CAND-E-V2" }, created: true, input }),
+    verifyCandidate: async () => ({ finding: { id: "CANF-FRESH" }, action: { id: "CANA-FRESH", status: "awaiting-researcher" } }),
+    completeGeneration: async (_actionId, input) => { completion = input; return { action: { ...action, status: "completed" }, criticalGenerationReturn: { id: "CAGC-E", ...input }, created: true }; }
+  });
+  assert.equal(result.candidateAction.status, "completed");
+  assert.equal(completion.artifactType, "evidence-draft");
+  assert.deepEqual(completion.sourceSpanIds, ["LIT-1:p2"]);
 });
