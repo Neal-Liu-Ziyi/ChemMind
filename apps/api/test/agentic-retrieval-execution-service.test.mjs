@@ -35,6 +35,7 @@ test("Agentic execution runs bounded branches and writes typed handoffs/outcome"
       return { observations: [{ sourceRefs: [`${branch.channel}:source-1`], coverage: 0.4, safetyPassed: true, permissionPassed: true, toolCalls: 1, tokens: 100, returnArtifact: { type: "retrieval-findings-v1" } }], candidates: [{ id: "SHARED-1", rank: 1, sourceRefs: [`${branch.channel}:source-1`], authorized: true, lifecycleEligible: true, cutoffEligible: true }], toolCalls: 1, tokens: 100, returnArtifact: { type: "retrieval-findings-v1" } };
     },
     persistFusion: async (input) => { fusionAuditInput = input; return { audit: { id: "RFA-EXEC-001", fusionHash: input.fusionHash }, created: true }; },
+    persistFusionVerification: async (input) => ({ verification: { id: "RFV-EXEC-001", ...input }, created: true }),
     createOutcome: async (input) => { Object.assign(outcomeInput, input); return { outcome: { id: "ARO-001", ...input }, created: true }; }
   });
   assert.equal(result.outcome.status, "completed");
@@ -46,6 +47,7 @@ test("Agentic execution runs bounded branches and writes typed handoffs/outcome"
   assert.equal(outcomeInput.observations[0].returnArtifactType, "retrieval-findings-v1");
   assert.equal(result.fusion.candidates[0].channels.length, 3);
   assert.equal(fusionAuditInput.candidateIds[0], "SHARED-1");
+  assert.equal(result.fusionVerification.status, "passed");
 });
 
 test("Agentic execution fails closed when the Run plan is stale or adapters are missing", async () => {

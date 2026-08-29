@@ -987,6 +987,7 @@ export interface AgentRunDetail {
   graphEvaluationCases: AgentGraphEvaluationCase[];
   graphEvaluationRuns: AgentGraphEvaluationRun[];
   retrievalFusionAudits: AgentRetrievalFusionAudit[];
+  fusionVerifications: AgentRetrievalFusionVerification[];
   candidates: AgentCandidate[];
   entropyAudits: AgentEntropyAudit[];
   humanInterventions: AgentHumanIntervention[];
@@ -1344,6 +1345,26 @@ export interface AgentRetrievalFusionAudit {
   fusionHash: string;
   reason: string;
   researcherConfirmed: true;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentRetrievalFusionVerification {
+  id: string;
+  sequence: number;
+  runId: string;
+  fusionAuditId: string;
+  verifierVersion: string;
+  classification: string;
+  status: "passed" | "failed";
+  findings: Array<Record<string, unknown>>;
+  sourceCoverage: number;
+  expectedChannels: string[];
+  observedChannels: string[];
+  missingChannels: string[];
+  recommendedRoute: string;
+  verificationHash: string;
   createdBy: string;
   idempotencyKey: string;
   createdAt: string;

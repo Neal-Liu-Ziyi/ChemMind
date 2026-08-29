@@ -3,6 +3,7 @@ import {
   assessAgenticRetrievalProgress,
   buildAgenticHandoff,
   fuseRetrievalCandidates,
+  verifyFusedRetrieval,
   scanForSensitiveData
 } from "@auto-r/agent";
 import { getAgentRun } from "../repositories/agent-runtime-repository.mjs";
@@ -13,6 +14,7 @@ import {
   getAgenticRetrievalOutcomeByIdempotencyKey
 } from "../repositories/agentic-retrieval-repository.mjs";
 import { createRetrievalFusionAudit } from "../repositories/retrieval-fusion-repository.mjs";
+import { createRetrievalFusionVerification } from "../repositories/retrieval-fusion-verification-repository.mjs";
 
 const hash = (value) => `sha256:${crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;
 
@@ -108,10 +110,8 @@ export async function executeAgenticRetrievalPlan(planId, payload = {}, dependen
   const observations = results.flatMap((result) => result.observations);
   const byChannel = Object.fromEntries(["lexical", "dense", "graph", "structure"].map((channel) => [channel, results.filter((result) => result.channel === channel).flatMap((result) => result.candidates)]));
   const fusion = fuseRetrievalCandidates({ ...byChannel, weights: payload.weights || { lexical: 1, dense: 1, graph: 1, structure: 1 }, rankConstant: Number(payload.rankConstant || 60), maxResults: Number(payload.maxResults || 20) });
-  let fusionAudit = null;
-  if (fusion.candidates.length) {
-    const persistFusion = dependencies.persistFusion || createRetrievalFusionAudit;
-    const persisted = await persistFusion({
+  const persistFusion = dependencies.persistFusion || createRetrievalFusionAudit;
+  const persisted = await persistFusion({
       runId: plan.runId,
       projectId: plan.projectId,
       programId: plan.programId,
@@ -131,9 +131,27 @@ export async function executeAgenticRetrievalPlan(planId, payload = {}, dependen
       reason: "Agentic multi-channel retrieval fusion.",
       createdBy: plan.agentId,
       idempotencyKey: `${idempotencyKey}:fusion`
-    });
-    fusionAudit = persisted.audit || persisted;
-  }
+  });
+  const fusionAudit = persisted.audit || persisted;
+  const fusionVerification = verifyFusedRetrieval({ fusion, expectedChannels: plan.plan.channels, minSourceCoverage: 1 });
+  const persistFusionVerification = dependencies.persistFusionVerification || createRetrievalFusionVerification;
+  const verificationPersisted = await persistFusionVerification({
+    runId: plan.runId,
+    fusionAuditId: fusionAudit.id,
+    verifierVersion: fusionVerification.verifierVersion,
+    classification: fusionVerification.classification,
+    status: fusionVerification.status,
+    findings: fusionVerification.findings,
+    sourceCoverage: fusionVerification.sourceCoverage,
+    expectedChannels: fusionVerification.expectedChannels,
+    observedChannels: fusionVerification.observedChannels,
+    missingChannels: fusionVerification.missingChannels,
+    recommendedRoute: fusionVerification.recommendedRoute,
+    verificationHash: fusionVerification.verificationHash,
+    createdBy: "verifier-auditor",
+    idempotencyKey: `${idempotencyKey}:fusion-verification`
+  });
+  const fusionVerificationRecord = verificationPersisted.verification || verificationPersisted;
   const progress = assessAgenticRetrievalProgress({
     plan: plan.plan,
     observations,
@@ -141,9 +159,10 @@ export async function executeAgenticRetrievalPlan(planId, payload = {}, dependen
     toolCalls: results.reduce((sum, result) => sum + result.toolCalls, 0),
     tokens: results.reduce((sum, result) => sum + result.tokens, 0)
   });
-  const outcomeStatus = progress.stopReason && progress.stopReason !== "evidence-coverage-reached" ? "stopped" : "completed";
-  await (dependencies.appendEvent || appendAgenticRetrievalEvent)({ planId: plan.id, runId: plan.runId, eventType: progress.shouldStop ? "stopped" : "completed", payload: { stopReason: progress.stopReason, evidenceCoverage: progress.evidenceCoverage, sourceRefs: progress.sourceRefs }, payloadHash: hash(progress), createdBy: plan.agentId, idempotencyKey: `${idempotencyKey}:terminal` });
+  const finalStopReason = fusionVerification.status === "passed" ? progress.stopReason : "fusion-verification-failed";
+  const outcomeStatus = fusionVerification.status !== "passed" || (progress.stopReason && progress.stopReason !== "evidence-coverage-reached") ? "stopped" : "completed";
+  await (dependencies.appendEvent || appendAgenticRetrievalEvent)({ planId: plan.id, runId: plan.runId, eventType: outcomeStatus === "stopped" ? "stopped" : "completed", payload: { stopReason: finalStopReason, evidenceCoverage: progress.evidenceCoverage, sourceRefs: progress.sourceRefs, fusionVerificationHash: fusionVerification.verificationHash }, payloadHash: hash({ progress, fusionVerificationHash: fusionVerification.verificationHash }), createdBy: plan.agentId, idempotencyKey: `${idempotencyKey}:terminal` });
   const createOutcome = dependencies.createOutcome || createAgenticRetrievalOutcome;
-  const outcome = await createOutcome({ planId: plan.id, runId: plan.runId, status: outcomeStatus, stopReason: progress.stopReason, observations, sourceRefs: progress.sourceRefs, toolCalls: progress.toolCalls, tokens: progress.tokens, elapsedSeconds: progress.elapsedSeconds, evidenceCoverage: progress.evidenceCoverage, outcomeHash: hash({ planHash: plan.planHash, progress, results: results.map((result) => ({ branchId: result.branchId, handoffHash: result.handoff.handoffHash })) }), createdBy: plan.agentId, idempotencyKey });
-  return { ...outcome, fusion, fusionAudit, branches: results.map((result) => ({ branchId: result.branchId, handoff: result.handoff })) };
+  const outcome = await createOutcome({ planId: plan.id, runId: plan.runId, status: outcomeStatus, stopReason: finalStopReason, observations, sourceRefs: progress.sourceRefs, toolCalls: progress.toolCalls, tokens: progress.tokens, elapsedSeconds: progress.elapsedSeconds, evidenceCoverage: progress.evidenceCoverage, outcomeHash: hash({ planHash: plan.planHash, progress, fusionVerificationHash: fusionVerification.verificationHash, results: results.map((result) => ({ branchId: result.branchId, handoffHash: result.handoff.handoffHash })) }), createdBy: plan.agentId, idempotencyKey });
+  return { ...outcome, fusion, fusionAudit, fusionVerification: fusionVerificationRecord, branches: results.map((result) => ({ branchId: result.branchId, handoff: result.handoff })) };
 }

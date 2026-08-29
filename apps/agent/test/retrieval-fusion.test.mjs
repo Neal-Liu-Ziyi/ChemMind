@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { evaluateGraphRetrieval, fuseRetrievalCandidates } from "../src/index.mjs";
+import { evaluateGraphRetrieval, fuseRetrievalCandidates, verifyFusedRetrieval } from "../src/index.mjs";
 
 test("rank fusion preserves channel provenance and deterministic ties", () => {
   const fused = fuseRetrievalCandidates({
@@ -37,4 +37,12 @@ test("rank fusion includes structure provenance without exposing fingerprints", 
   assert.deepEqual(fused.candidates[0].channels, ["lexical", "structure"]);
   assert.deepEqual(fused.candidates[0].sourceRefs, ["EVD-1", "RXN-1"]);
   assert.equal(JSON.stringify(fused).includes("1010"), false);
+});
+
+test("Fusion Verifier requires source and expected channel coverage", () => {
+  const fusion = fuseRetrievalCandidates({ lexical: [{ id: "A", sourceRefs: ["SRC-1"] }], graph: [{ id: "A", sourceRefs: ["SRC-1"] }] });
+  assert.equal(verifyFusedRetrieval({ fusion, expectedChannels: ["lexical", "graph"] }).classification, "correct");
+  assert.equal(verifyFusedRetrieval({ fusion, expectedChannels: ["lexical", "dense", "graph"] }).classification, "insufficient-evidence");
+  const unsafe = verifyFusedRetrieval({ fusion: { ...fusion, candidates: [{ ...fusion.candidates[0], sourceRefs: [] }] }, expectedChannels: ["lexical"] });
+  assert.equal(unsafe.classification, "unsafe-invalid");
 });

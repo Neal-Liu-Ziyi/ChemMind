@@ -30,7 +30,9 @@ export {
 export {
   evaluateGraphRetrieval,
   fuseRetrievalCandidates,
+  verifyFusedRetrieval,
   GRAPH_EVALUATOR_VERSION,
+  RETRIEVAL_FUSION_VERIFIER_VERSION,
   RETRIEVAL_FUSION_VERSION
 } from "./retrieval-fusion.mjs";
 export {

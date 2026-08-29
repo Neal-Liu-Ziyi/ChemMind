@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 
 export const RETRIEVAL_FUSION_VERSION = "rank-fusion-v1";
 export const GRAPH_EVALUATOR_VERSION = "graph-retrieval-evaluator-v1";
+export const RETRIEVAL_FUSION_VERIFIER_VERSION = "retrieval-fusion-verifier-v1";
 
 function stableValue(value) {
   if (Array.isArray(value)) return value.map(stableValue);
@@ -89,4 +90,32 @@ export function evaluateGraphRetrieval({ cases }) {
   const status = Object.values(gates).every(Boolean) ? "passed" : gates.noUnauthorizedLeaks ? "limited" : "failed";
   const result = { evaluatorVersion: GRAPH_EVALUATOR_VERSION, status, metrics, gates, cases: results };
   return { ...result, evaluationHash: hash(result) };
+}
+
+export function verifyFusedRetrieval({ fusion, expectedChannels = [], minSourceCoverage = 1 }) {
+  if (!fusion?.fusionHash || !Array.isArray(fusion.candidates) || !Array.isArray(expectedChannels) || !Number.isFinite(Number(minSourceCoverage)) || Number(minSourceCoverage) < 0 || Number(minSourceCoverage) > 1) throw new Error("Fusion Verification input is invalid");
+  const findings = [];
+  const observedChannels = [...new Set(fusion.candidates.flatMap((candidate) => candidate.channels || []))].sort();
+  const missingChannels = [...new Set(expectedChannels)].filter((channel) => !observedChannels.includes(channel));
+  const sourcedCount = fusion.candidates.filter((candidate) => Array.isArray(candidate.sourceRefs) && candidate.sourceRefs.length > 0).length;
+  const sourceCoverage = fusion.candidates.length ? sourcedCount / fusion.candidates.length : 0;
+  if (!fusion.candidates.length) findings.push({ code: "FUSION_NO_CANDIDATES", severity: "medium" });
+  if (sourceCoverage < Number(minSourceCoverage)) findings.push({ code: "FUSION_SOURCE_COVERAGE_INSUFFICIENT", severity: "high", sourceCoverage });
+  if (missingChannels.length) findings.push({ code: "FUSION_CHANNEL_COVERAGE_INCOMPLETE", severity: "medium", missingChannels });
+  if (fusion.candidates.some((candidate) => !candidate.memoryId || !Number.isInteger(candidate.rank) || candidate.rank < 1)) findings.push({ code: "FUSION_CANDIDATE_SCHEMA_INVALID", severity: "high" });
+  const unsafe = findings.some((finding) => finding.severity === "high");
+  const classification = unsafe ? "unsafe-invalid" : findings.length ? "insufficient-evidence" : "correct";
+  const result = {
+    verifierVersion: RETRIEVAL_FUSION_VERIFIER_VERSION,
+    fusionHash: fusion.fusionHash,
+    classification,
+    status: classification === "correct" ? "passed" : "failed",
+    findings,
+    sourceCoverage,
+    expectedChannels: [...new Set(expectedChannels)].sort(),
+    observedChannels,
+    missingChannels,
+    recommendedRoute: classification === "correct" ? "continue" : classification === "insufficient-evidence" ? "revise-query" : "block"
+  };
+  return { ...result, verificationHash: hash(result) };
 }
