@@ -283,7 +283,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     mutationFn: () => api.createAgentRun(project.id, {
       researchBriefId: brief!.id,
       researchBriefVersion: brief!.version,
-      workflowProtocolId: "reaction-optimization-v1",
+      workflowProtocolId: workflow!.protocolId,
       runInstruction,
       idempotencyKey: crypto.randomUUID(),
       budget
@@ -696,11 +696,12 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     onError: (error) => setNotice(error instanceof ApiError ? error.message : "Kill Switch could not be activated.")
   });
 
-  const workflow = registryQuery.data?.workflows.find((item) => item.protocolId === "reaction-optimization-v1");
+  const workflow = registryQuery.data?.workflows
+    .filter((item) => item.status === "active" && item.researchMode === brief?.researchMode)
+    .sort((left, right) => right.version - left.version)[0];
   const canCreate = project.status === "active"
     && brief?.status === "approved"
     && brief.researcherConfirmed
-    && brief.researchMode === "reaction-optimization"
     && Boolean(workflow);
   const terminal = detail ? ["completed", "failed", "cancelled", "unsafe-invalid"].includes(detail.run.status) : true;
   const pendingApprovals = detail?.approvals.filter((approval) => approval.status === "pending") || [];
@@ -796,7 +797,8 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
             <section className="workspace-section create-run-section">
               <div className="section-heading compact-heading"><div><div className="section-kicker"><Plus size={15} /> New governed session</div><h2>Create Run</h2></div></div>
               <form className="create-run-form" onSubmit={(event: FormEvent) => { event.preventDefault(); createRun.mutate(); }}>
-                {!canCreate && <div className="form-boundary"><TriangleAlert size={17} /> An approved Reaction Optimization Brief is required.</div>}
+                {!canCreate && <div className="form-boundary"><TriangleAlert size={17} /> An approved Brief with a matching active Workflow Protocol is required.</div>}
+                {canCreate && workflow && <div className="form-boundary"><ShieldCheck size={17} /> {workflow.name} · {workflow.workflowStages.length} governed stages · protocol v{workflow.version}</div>}
                 <fieldset className="form-fieldset" disabled={!canCreate || createRun.isPending}>
                   <label className="field-group"><span>Run instruction</span><textarea rows={3} value={runInstruction} onChange={(event) => setRunInstruction(event.target.value)} required /></label>
                   <div className="run-budget-grid">

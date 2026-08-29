@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   assertWorkflowTransition,
+  getWorkflowProtocolForResearchMode,
   listAgentDefinitions,
   listWorkflowProtocols
 } from "../src/index.mjs";
@@ -16,13 +17,21 @@ test("initial Agent definitions are short, complete, and permission-bounded", ()
   }
 });
 
-test("reaction optimization Workflow permits governed transitions and rejects bypass", () => {
-  const protocol = listWorkflowProtocols()[0];
-  assert.equal(protocol.researchMode, "reaction-optimization");
-  assert.doesNotThrow(() => assertWorkflowTransition(protocol, "created", "planned"));
-  assert.doesNotThrow(() => assertWorkflowTransition(protocol, "planned", "waiting-for-researcher"));
-  assert.throws(
-    () => assertWorkflowTransition(protocol, "created", "completed"),
-    (error) => error.code === "ILLEGAL_WORKFLOW_TRANSITION"
-  );
+test("research-mode Workflows define governed stages and reject transition bypass", () => {
+  for (const mode of ["reaction-optimization", "reaction-discovery", "mechanism"]) {
+    const protocol = getWorkflowProtocolForResearchMode(mode);
+    assert.equal(protocol.researchMode, mode);
+    assert.ok(protocol.workflowStages.length >= 6);
+    assert.equal(new Set(protocol.workflowStages.map((item) => item.stageId)).size, protocol.workflowStages.length);
+    assert.ok(protocol.requiredArtifactTypes.includes("experiment-proposal"));
+    assert.ok(protocol.requiredArtifactTypes.includes("result-analysis"));
+    assert.ok(protocol.completionCriteria.length >= 4);
+    assert.doesNotThrow(() => assertWorkflowTransition(protocol, "created", "planned"));
+    assert.doesNotThrow(() => assertWorkflowTransition(protocol, "planned", "waiting-for-researcher"));
+    assert.throws(
+      () => assertWorkflowTransition(protocol, "created", "completed"),
+      (error) => error.code === "ILLEGAL_WORKFLOW_TRANSITION"
+    );
+  }
+  assert.equal(listWorkflowProtocols().filter((item) => item.researchMode === "reaction-optimization").length, 2);
 });

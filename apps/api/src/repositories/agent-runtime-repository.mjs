@@ -671,11 +671,12 @@ export async function initializeAgentRuntimeRepository() {
         protocol_id, version, name, research_mode, status, initial_state,
         terminal_states, transitions, role_bindings, required_tools_skills,
         context_contracts, verification_requirements, approval_points,
-        retry_revision_budget, timeout_policy, evaluation_version
+        retry_revision_budget, timeout_policy, evaluation_version,
+        workflow_stages, required_artifact_types, completion_criteria
       ) VALUES (
         $1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb,
         $10::jsonb, $11::jsonb, $12::jsonb, $13::jsonb, $14::jsonb,
-        $15::jsonb, $16
+        $15::jsonb, $16, $17::jsonb, $18::jsonb, $19::jsonb
       ) ON CONFLICT (protocol_id, version) DO NOTHING`,
       [
         protocol.protocolId,
@@ -693,7 +694,10 @@ export async function initializeAgentRuntimeRepository() {
         JSON.stringify(protocol.approvalPoints),
         JSON.stringify(protocol.retryRevisionBudget),
         JSON.stringify(protocol.timeoutPolicy),
-        protocol.evaluationVersion
+        protocol.evaluationVersion,
+        JSON.stringify(protocol.workflowStages),
+        JSON.stringify(protocol.requiredArtifactTypes),
+        JSON.stringify(protocol.completionCriteria)
       ]
     );
   }
@@ -731,6 +735,9 @@ export async function getAgentRegistry() {
       terminalStates: row.terminal_states,
       transitions: row.transitions,
       roleBindings: row.role_bindings,
+      workflowStages: row.workflow_stages,
+      requiredArtifactTypes: row.required_artifact_types,
+      completionCriteria: row.completion_criteria,
       verificationRequirements: row.verification_requirements,
       approvalPoints: row.approval_points,
       retryRevisionBudget: row.retry_revision_budget,
@@ -863,6 +870,12 @@ export async function createAgentRun(projectId, input, providerStatus) {
         statement,
         verificationMethod: "workflow-policy-check",
         expected: "Workflow verification requirement passes"
+      })),
+      ...protocol.completion_criteria.map((statement) => ({
+        requirementType: "workflow",
+        statement,
+        verificationMethod: "completion-protocol-check",
+        expected: "Mode-specific completion criterion passes"
       }))
     ];
     for (const requirement of requirements) {

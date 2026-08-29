@@ -1126,7 +1126,16 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   );
   assert.equal(agentRegistryRoute.statusCode, 200);
   assert.equal(agentRegistryRoute.body.roles.length, 4);
-  assert.equal(agentRegistryRoute.body.workflows[0].protocolId, "reaction-optimization-v1");
+  assert.equal(agentRegistryRoute.body.workflows.length, 4);
+  const activeModeProtocols = Object.fromEntries(
+    agentRegistryRoute.body.workflows
+      .filter((item) => item.workflowStages.length > 0)
+      .map((item) => [item.researchMode, item])
+  );
+  assert.deepEqual(Object.keys(activeModeProtocols).sort(), ["mechanism", "reaction-discovery", "reaction-optimization"]);
+  assert.equal(activeModeProtocols["reaction-optimization"].version, 2);
+  assert.equal(activeModeProtocols["reaction-discovery"].workflowStages[3].stageId, "novelty-hypothesis");
+  assert.equal(activeModeProtocols.mechanism.workflowStages[3].stageId, "competing-hypotheses");
   const agentSecurityRoute = await callApiRoute(
     handleApiRequest,
     "GET",
@@ -1161,6 +1170,20 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     }
   );
   assert.equal(unapprovedRunRoute.statusCode, 400);
+  const mismatchedModeRunRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/projects/${created.project.id}/agent-runs`,
+    {
+      researchBriefId: researchBriefApprovedRoute.body.brief.id,
+      researchBriefVersion: 2,
+      workflowProtocolId: "reaction-discovery-v1",
+      runInstruction: "This request must be rejected because the Workflow mode does not match the Brief.",
+      idempotencyKey: "agent-run-mismatched-workflow-mode",
+      budget: { maxTokens: 12000, maxToolCalls: 20, maxDurationSeconds: 900, maxSteps: 20 }
+    }
+  );
+  assert.equal(mismatchedModeRunRoute.statusCode, 400);
   const agentRunInput = {
     researchBriefId: researchBriefApprovedRoute.body.brief.id,
     researchBriefVersion: 2,
@@ -1177,6 +1200,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   );
   assert.equal(agentRunCreatedRoute.statusCode, 201, JSON.stringify(agentRunCreatedRoute.body));
   assert.equal(agentRunCreatedRoute.body.run.status, "created");
+  assert.equal(agentRunCreatedRoute.body.run.workflowProtocolVersion, 2);
   assert.equal(agentRunCreatedRoute.body.run.verifiedState.executionStarted, false);
   assert.ok(agentRunCreatedRoute.body.requirements.length > 0);
   const agentRunId = agentRunCreatedRoute.body.run.id;

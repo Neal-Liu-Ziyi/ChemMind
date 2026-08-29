@@ -136,7 +136,7 @@ export function validateAgentRunInput(input = {}) {
       max: 1_000_000
     }),
     workflowProtocolId: text(
-      input.workflowProtocolId ?? "reaction-optimization-v1",
+      input.workflowProtocolId,
       "workflowProtocolId",
       { max: 200 }
     ),

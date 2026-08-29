@@ -232,6 +232,15 @@ export interface WorkflowProtocol {
   terminalStates: string[];
   transitions: Record<string, string[]>;
   roleBindings: Record<string, string>;
+  workflowStages: Array<{
+    stageId: string;
+    primaryRole: string;
+    outputArtifactType: string;
+    verificationGate: string;
+    researcherApproval: boolean;
+  }>;
+  requiredArtifactTypes: string[];
+  completionCriteria: string[];
   verificationRequirements: string[];
   approvalPoints: string[];
   retryRevisionBudget: Record<string, number>;

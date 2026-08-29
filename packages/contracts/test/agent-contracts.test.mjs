@@ -48,11 +48,16 @@ test("agent run contract pins a Brief version, instruction, idempotency, and bou
   const run = validateAgentRunInput({
     researchBriefId: "BRF-001",
     researchBriefVersion: 2,
+    workflowProtocolId: "reaction-optimization-v1",
     runInstruction: "Prepare a bounded reaction optimization plan.",
     idempotencyKey: "run-request-001",
     budget: { maxTokens: 12000, maxToolCalls: 20, maxDurationSeconds: 900, maxSteps: 20 }
   });
   assert.equal(run.workflowProtocolId, "reaction-optimization-v1");
+  assert.throws(
+    () => validateAgentRunInput({ ...run, workflowProtocolId: undefined }),
+    AgentContractValidationError
+  );
   assert.equal(run.researchBriefVersion, 2);
   assert.throws(
     () => validateAgentRunInput({ ...run, budget: { ...run.budget, maxSteps: 0 } }),

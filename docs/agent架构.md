@@ -2411,7 +2411,9 @@ workflow_protocols
   initial_state, terminal_states, state_schema,
   transition_schema, role_bindings,
   required_tools_skills, context_contracts,
+  workflow_stages, required_artifact_types,
   verification_requirements, approval_points,
+  completion_criteria,
   retry_revision_budget, timeout_policy,
   evaluation_version, created_at
 ```
@@ -2457,6 +2459,8 @@ Workflow Engine 根据验证事件和 policy 转移状态。Agent 只能提出 `
 ```
 
 所有 Workflow transition 写入 append-only event，并进入 Episode Package。
+
+**当前研究模式协议切片：** Migration 059 将 `workflow_stages`、`required_artifact_types` 和 `completion_criteria` 加入 immutable Registry。`reaction-optimization-v1@2`、`reaction-discovery-v1@1` 和 `mechanism-study-v1@1` 都固定六个阶段，但分别约束条件优化、先验技术/候选反应新颖性边界、以及 reported/inferred 分离与竞争机理保留。每个阶段固定 primary Role、输出 Artifact、Verifier gate 和 researcher approval。Run 创建必须按已批准 Brief 的 `researchMode` 选择 Registry 中的最新 active 协议；Repository 再次校验模式，调用方不能覆盖。历史优化 Run 继续绑定 `reaction-optimization-v1@1`，不会被新协议静默改写。当前仍缺少 Harness 自动逐阶段实例化、按 stage gate 推进以及 Completion Protocol 自动触发 terminal transition。
 
 ### 14.13 Side-effect Levels
 
@@ -3177,6 +3181,8 @@ H4: + Multi-Agent + Adaptive Context + Playbook + Folding
 - SMARTS 和 reaction pattern。
 - MolTransformer 等可选模型。
 - Optimization → Discovery → Mechanism。
+
+**当前实现切片：** 三种研究方向已经从 Project/Brief 标签提升为版本化 Workflow Protocol。三者共享“计划、检索、结构化、假设、实验建议、结果分析”的治理骨架，但 discovery 必须保留 prior-art 与 novelty claim 边界，mechanism 必须保留 competing hypotheses 并区分 reported 与 inferred，optimization 必须保持单变量优化和明确测量目标。每条新 Run 都把模式专属阶段、Artifact、verification 和 completion requirements 写入 PostgreSQL Requirement Ledger；模式不匹配会在 Run 创建前失败。多模型 Provider Registry/Router、Claude/其他通用 Provider、Chemistry Model Provider、MolTransformer Adapter 和跨模式评估仍未实现，不能宣称可用。
 
 ## 20. 参考资料
 
