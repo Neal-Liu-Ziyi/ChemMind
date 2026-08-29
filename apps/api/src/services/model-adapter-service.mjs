@@ -13,11 +13,12 @@ import {
   getProviderCircuitStatus
 } from "../repositories/provider-circuit-repository.mjs";
 import crypto from "node:crypto";
+import { getModelProviderRegistryStatus, routeAgentModelProvider } from "./model-provider-registry-service.mjs";
 
-function providerBinding({ runId = null, stepId = null, contextManifestId = null } = {}) {
+function providerBinding({ runId = null, stepId = null, contextManifestId = null, profile = null } = {}) {
   const baseUrl = String(process.env.MODELING_AI_BASE_URL || "");
   const model = String(process.env.MODELING_AI_MODEL || "unknown");
-  const providerKey = `sha256:${crypto.createHash("sha256").update(`${baseUrl}|${model}`).digest("hex")}`;
+  const providerKey = profile?.profileHash || `sha256:${crypto.createHash("sha256").update(`${baseUrl}|${model}`).digest("hex")}`;
   let providerLabel = model;
   try {
     providerLabel = `${new URL(baseUrl).host} · ${model}`;
@@ -83,16 +84,40 @@ export async function getAgentModelAdapterStatus() {
 }
 
 export async function getAgentProviderHealthStatus() {
-  const binding = providerBinding();
+  const registry = await getModelProviderRegistryStatus();
+  const profile = registry.profiles.find((item) => item.currentDeployment && item.providerKind === "general-llm") || null;
+  const binding = providerBinding({ profile });
   const circuit = await getProviderCircuitStatus(binding.providerKey);
   return { providerKey: binding.providerKey, providerLabel: binding.providerLabel, ...circuit };
 }
 
-export async function generateWithAgentModel({ runId, stepId, contextManifestId, context, outputSchema, tools = [], maxOutputTokens = 2000, maxTotalTokens = null, reasoningEffort = "low", metadata = {}, signal = null }) {
+export async function generateWithAgentModel({ runId, stepId, contextManifestId, researchMode, operation, requiredCapabilities, context, outputSchema, tools = [], maxOutputTokens = 2000, maxTotalTokens = null, reasoningEffort = "low", metadata = {}, signal = null }) {
+  const routing = await routeAgentModelProvider({
+    runId,
+    stepId,
+    contextManifestId,
+    operation,
+    researchMode,
+    requiredCapabilities,
+    dataClasses: ["model-context"],
+    sideEffectLevel: "draft-only",
+    allowedProviderKinds: ["general-llm"],
+    allowedEvaluationStatuses: ["passed", "limited"],
+    allowRemoteProvider: true,
+    allowFallback: false,
+    executionEnabled: modelAdapterFeatureEnabled()
+  });
+  if (routing.status !== "selected") {
+    throw new ModelAdapterError(
+      modelAdapterFeatureEnabled() ? "No evaluated Model Provider satisfies the routing policy" : "ModelAdapter is disabled by feature flag",
+      modelAdapterFeatureEnabled() ? "MODEL_PROVIDER_ROUTE_UNAVAILABLE" : "MODEL_ADAPTER_DISABLED",
+      { routingDecisionId: routing.id, requestHash: routing.requestHash, modelExecutionStarted: false }
+    );
+  }
   const adapter = modelAdapterFeatureEnabled()
     ? configuredAdapter()
     : new DisabledModelAdapter();
-  const binding = providerBinding({ runId, stepId, contextManifestId });
+  const binding = providerBinding({ runId, stepId, contextManifestId, profile: routing.selectedProfile });
   let permit;
   let permitCompleted = false;
   try {
@@ -127,8 +152,8 @@ export async function generateWithAgentModel({ runId, stepId, contextManifestId,
       });
       permitCompleted = true;
     }
-    const ledger = await recordModelCall({ runId, stepId, contextManifestId, result });
-    return { ...result, ledger };
+    const ledger = await recordModelCall({ runId, stepId, contextManifestId, routingDecisionId: routing.id, result });
+    return { ...result, routingDecisionId: routing.id, providerProfileId: routing.selectedProfileId, ledger };
   } catch (error) {
     if (permit?.allowed && !permitCompleted) {
       const transient = transientProviderFailure(error);
@@ -146,6 +171,7 @@ export async function generateWithAgentModel({ runId, stepId, contextManifestId,
       runId,
       stepId,
       contextManifestId,
+      routingDecisionId: routing.id,
       result: failureResult,
       status: ["MODEL_CONTEXT_BUDGET_EXCEEDED", "MODEL_PROVIDER_CIRCUIT_OPEN"].includes(error.code) ? "blocked" : "failed",
       errorCode: error.code || "MODEL_ADAPTER_FAILED"

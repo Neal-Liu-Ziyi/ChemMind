@@ -103,6 +103,7 @@ import {
   getAgentSecurityBoundary
 } from "../services/agent-security-service.mjs";
 import { getAgentModelAdapterStatus, getAgentProviderHealthStatus } from "../services/model-adapter-service.mjs";
+import { getModelProviderRegistryStatus } from "../services/model-provider-registry-service.mjs";
 import { getPythonWorkerStatus } from "../services/python-worker-service.mjs";
 import {
   createProjectRetrievalEvaluation,
@@ -221,6 +222,9 @@ export async function handleApiRequest(req, res, url) {
 
     if (req.method === "GET" && pathname === "/api/agent/model-adapter") {
       return json(res, 200, await getAgentModelAdapterStatus());
+    }
+    if (req.method === "GET" && pathname === "/api/agent/model-providers") {
+      return json(res, 200, await getModelProviderRegistryStatus());
     }
     if (req.method === "GET" && pathname === "/api/agent/embedding-runtime") {
       return json(res, 200, await getAgentEmbeddingRuntime());

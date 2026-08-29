@@ -29,6 +29,7 @@ import type {
   AgentMemoryManifest,
   AgentMemoryRelation,
   AgentModelAdapterStatus,
+  ModelProviderRegistryStatus,
   AgentPythonWorkerStatus,
   AgentReactionInputAuditPayload,
   AgentRecoveryPayload,
@@ -134,6 +135,7 @@ export const api = {
   agentRegistry: () => request<AgentRegistry>("/api/agent/registry"),
   agentSecurity: () => request<AgentSecurityStatus>("/api/agent/security"),
   agentModelAdapter: () => request<AgentModelAdapterStatus>("/api/agent/model-adapter"),
+  modelProviderRegistry: () => request<ModelProviderRegistryStatus>("/api/agent/model-providers"),
   agentEmbeddingRuntime: () => request<AgentEmbeddingRuntimeStatus>("/api/agent/embedding-runtime"),
   registerEmbeddingProfile: (payload: { profileId: string; expectedModel: string; expectedDimensions: number; maxInputCharacters: number; reason: string; idempotencyKey: string }) => request<EmbeddingProfileRegistrationResponse>(
     "/api/agent/embedding-profiles/register",

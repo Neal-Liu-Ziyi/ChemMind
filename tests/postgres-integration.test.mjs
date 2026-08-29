@@ -93,6 +93,10 @@ const providerCircuitRepositoryUrl = new URL(
   "../apps/api/src/repositories/provider-circuit-repository.mjs",
   import.meta.url
 ).href;
+const modelProviderRegistryServiceUrl = new URL(
+  "../apps/api/src/services/model-provider-registry-service.mjs",
+  import.meta.url
+).href;
 const recoveryJobRepositoryUrl = new URL(
   "../apps/api/src/repositories/recovery-job-repository.mjs",
   import.meta.url
@@ -200,6 +204,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const agentWorkerRepository = await import(agentWorkerRepositoryUrl);
   const retrievalEvaluationRepository = await import(retrievalEvaluationRepositoryUrl);
   const providerCircuitRepository = await import(providerCircuitRepositoryUrl);
+  const modelProviderRegistryService = await import(modelProviderRegistryServiceUrl);
   const recoveryJobRepository = await import(recoveryJobRepositoryUrl);
   const recoverySchedulerService = await import(recoverySchedulerServiceUrl);
   const pythonWorkerExecutionService = await import(pythonWorkerExecutionServiceUrl);
@@ -1151,6 +1156,15 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const providerHealthRoute = await callApiRoute(handleApiRequest, "GET", "/api/agent/provider-health");
   assert.equal(providerHealthRoute.statusCode, 200);
   assert.equal(providerHealthRoute.body.policy.policyId, "model-provider-circuit-v1");
+  const modelProviderRegistryRoute = await callApiRoute(handleApiRequest, "GET", "/api/agent/model-providers");
+  assert.equal(modelProviderRegistryRoute.statusCode, 200);
+  assert.equal(modelProviderRegistryRoute.body.routerVersion, "model-provider-router-v1");
+  assert.equal(modelProviderRegistryRoute.body.fallbackDefault, "deny");
+  assert.ok(modelProviderRegistryRoute.body.profiles.some((profile) =>
+    profile.providerKind === "deterministic-chemistry"
+      && profile.capabilities.includes("morgan-similarity")
+      && profile.dataBoundary === "local-process"
+  ));
   const pythonWorkerStatusRoute = await callApiRoute(handleApiRequest, "GET", "/api/agent/python-worker");
   assert.equal(pythonWorkerStatusRoute.statusCode, 200);
   assert.equal(pythonWorkerStatusRoute.body.transportConnected, true);
@@ -1204,6 +1218,34 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentRunCreatedRoute.body.run.verifiedState.executionStarted, false);
   assert.ok(agentRunCreatedRoute.body.requirements.length > 0);
   const agentRunId = agentRunCreatedRoute.body.run.id;
+  const deterministicProviderRoute = await modelProviderRegistryService.routeAgentModelProvider({
+    runId: agentRunId,
+    operation: "structure-similarity",
+    researchMode: "reaction-optimization",
+    requiredCapabilities: ["morgan-similarity"],
+    dataClasses: ["validated-structure"],
+    sideEffectLevel: "read-only",
+    allowedProviderKinds: ["deterministic-chemistry", "chemistry-model"],
+    allowedEvaluationStatuses: ["passed"],
+    allowRemoteProvider: false,
+    allowFallback: false,
+    executionEnabled: true
+  });
+  assert.equal(deterministicProviderRoute.status, "selected");
+  assert.match(deterministicProviderRoute.selectedProfileId, /^deterministic-rdkit-/);
+  assert.deepEqual(deterministicProviderRoute.fallbackProfileIds, []);
+  const agentRunAfterProviderRoute = await callApiRoute(handleApiRequest, "GET", `/api/agent-runs/${agentRunId}`);
+  assert.equal(agentRunAfterProviderRoute.statusCode, 200);
+  assert.equal(agentRunAfterProviderRoute.body.providerRoutingDecisions.length, 1);
+  assert.equal(agentRunAfterProviderRoute.body.providerRoutingDecisions[0].decisionHash, deterministicProviderRoute.decisionHash);
+  await assert.rejects(
+    database.query("UPDATE agent_model_provider_profiles SET priority = 1 WHERE profile_id = $1", [deterministicProviderRoute.selectedProfileId]),
+    /append-only/
+  );
+  await assert.rejects(
+    database.query("UPDATE agent_model_provider_routing_decisions SET status = 'blocked' WHERE id = $1", [deterministicProviderRoute.id]),
+    /append-only/
+  );
   const programExperienceCandidateRoute = await callApiRoute(handleApiRequest, "POST", `/api/programs/${created.project.programId}/experience/candidates`, {
     category: "retrieval-strategy",
     statement: "Preserve exact Source Span page identity before normalizing extracted fields.",
@@ -4365,6 +4407,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       retrievalFusionAuditChannelSets: agentRunAfterFusionAudit.retrievalFusionAudits.map((audit) => audit.channels),
       fusionVerificationCount: agentRunAfterFusionAudit.fusionVerifications.length,
       fusionVerificationStatuses: agentRunAfterFusionAudit.fusionVerifications.map((verification) => verification.status),
+      providerRoutingDecisionCount: agentRunAfterFusionAudit.providerRoutingDecisions.length,
+      providerRoutingDecisionStatuses: agentRunAfterFusionAudit.providerRoutingDecisions.map((decision) => decision.status),
       programExperienceCount: programExperienceItems.length,
       programExperienceStatuses: programExperienceItems.map((item) => item.status),
       programExperienceHelpfulCount: programExperienceItems[0]?.helpfulCount || 0,
@@ -4472,6 +4516,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.ok(persisted.retrievalFusionAuditChannelSets.some((channels) => channels.includes("structure")));
   assert.equal(persisted.fusionVerificationCount, 3);
   assert.deepEqual(persisted.fusionVerificationStatuses, ["passed", "passed", "passed"]);
+  assert.equal(persisted.providerRoutingDecisionCount, 1);
+  assert.deepEqual(persisted.providerRoutingDecisionStatuses, ["selected"]);
   assert.equal(persisted.programExperienceCount, 1);
   assert.deepEqual(persisted.programExperienceStatuses, ["active"]);
   assert.equal(persisted.programExperienceHelpfulCount, 1);

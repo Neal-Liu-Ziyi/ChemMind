@@ -2134,7 +2134,22 @@ HarnessRuntime.resume(runId, checkpointId)
 
 Model、Harness、Session、Sandbox 和 Environment 可以独立失败、升级和替换。所有实现通过版本化 Adapter Contract 连接，避免把供应商 API、容器路径或 Tool 凭证写死在 Agent Prompt 中。
 
-### 14.2.1 Node Control Plane 与 Python Worker Plane
+### 14.2.1 Model Provider Registry 和 Router
+
+ModelAdapter 之前必须经过 Harness-owned Provider Router。Registry 中每个 immutable Provider Profile 固定：
+
+- Provider kind：`general-llm`、`chemistry-model` 或 `deterministic-chemistry`。
+- protocol、model ref、deployment/evaluation status 和 profile hash。
+- capabilities、适用 research modes、允许 data classes 和 side-effect levels。
+- local/remote data boundary、opaque credential reference type、endpoint hash、priority 和 fallback group。
+
+Routing Request 固定 operation、research mode、required capabilities、data classes、side-effect、允许的 Provider kind/evaluation status、remote policy 和 fallback policy。Router 在 credential resolution、Circuit permit 和 network access 之前对所有 Profile 做 hard filter；每个候选的 eligible/reason codes、选中 Profile、request/decision hash 和 fallback 列表写入 append-only Routing Decision。Model Call 反向引用 Routing Decision。
+
+`allowFallback=false` 是默认值。只有 Request 明确允许，且备用 Profile 同时通过 capability、mode、data、evaluation、remote、side-effect 和同一 fallback group 检查时，才可列入允许的 fallback；当前执行器不自动执行 fallback。模型不可用时也不能把 Chemistry 任务静默交给另一个远端 Provider。
+
+**当前实现切片：** Migration 060 已加入 immutable Provider Profile、append-only Routing Decision 和 Model Call lineage。当前配置的 OpenAI-compatible Responses Provider 只声明 `structured-generation`/`literature-synthesis`，只接收 `model-context`，且必须在相同 endpoint/model 上存在通过的受控 Retrieval Evaluation 才标记为 `limited`；否则为 `unverified` 并被现有生成路径阻止。RDKit 登记为 `deterministic-chemistry`，只允许本地 `validated-structure`/`chemistry-record` 的 canonicalization、reaction encoding、Morgan similarity 和 SMARTS matching；它不是 LLM 或 Chemistry AI Model。Agent Team 显示当前 Profile 数量和每个 Run 的 Routing/Model lineage。Claude、MolTransformer 和其他未配置 Provider 不登记为 current deployment，也不能被选择。
+
+### 14.2.2 Node Control Plane 与 Python Worker Plane
 
 Auto R 采用混合后端，而不是把 Agent 逻辑放在浏览器，也不是把整个 Harness 重写成 Python：
 
@@ -2156,7 +2171,7 @@ React UI
 
 **当前实现切片：** `worker-protocol-v1` 已定义 Run state version、Step/Project/Agent/Role、operation、input refs、allowed capabilities、information cutoff、payload、time/output budget、output schema 和 side-effect binding。Node `PythonWorkerAdapter` 在进程前后执行 Contract 与 secret scan，并记录 request/response hash。共享 `ProcessSandboxProvider` 已增加显式 Python Runtime Profile、`.py` 入口约束、bounded stdin/output、timeout/cancel 和 deny-network policy；Harness 只把批准的 Worker 入口复制到 `/tmp` 下的 per-Run Sandbox。Step 使用独立 `allowedWorkerCapabilities`，默认空。每次结果写 append-only Worker Invocation（版本、operation、hash、status、isolation、duration 和计数），Sandbox 在成功/失败后销毁。`services/chemistry-worker` 当前只支持 `health` 与 `reaction-input-audit`；后者检查 reactant/product 和缺失 SMILES，明确返回 `chemistryEncodingPerformed=false`、`formalRecordReady=false`。`./verify-python-worker-sandbox.sh` 会在普通 Terminal 验证 repository/Home/secret/socket/network/subprocess denial、scratch write、environment、timeout、cancel 和 output quota，成功后生成绑定当前 host、Node/Python runtime、ProcessSandbox/Worker source hash 和 30-day lifetime 的本机 attestation；任何绑定变化都会使 Ready 自动失效。目标 Mac 已使用最终 Python.app 解释器完成所有检查，attestation 有效至 2026-09-27。首个 `waiting-for-worker` Reaction Input Audit 已接入：API preflight 后创建独立 Worker Step，ProcessSandbox 结果进入 Context Manifest 和 append-only Invocation ledger，Node `worker-audit-verifier-v1` 检查输入保持、缺失结构、权限和 no-encoding/no-formal-record 不变量，通过后只生成 `review` Artifact 与 `worker-audit` 研究人员审批；批准返回 `planned`，拒绝进入 `blocked`。`AUTO_R_ENABLE_PYTHON_WORKERS` 仍默认 false，当前没有声称 Python RDKit 或 Chemistry Model 已投入运行。
 
-### 14.2.2 LangGraph / LangChain 的适配边界
+### 14.2.3 LangGraph / LangChain 的适配边界
 
 当前 Auto R **没有直接依赖 LangChain 或 LangGraph**。确定性 Run、Workflow State、权限、Sandbox、Capability Token、Tool Proxy、Context Manifest、Verifier、Researcher Approval 和正式科研记录仍由 Auto R 自己控制。框架的 checkpoint、conversation state 或 memory 不能替代 PostgreSQL SessionStore、Research State、Memory 或审计账本。
 
@@ -2759,7 +2774,7 @@ Intervention 触发 Failure/Playbook/Harness improvement Candidate，不能从�
 - Run/Agent/Tool/Project kill switch。
 - crash-safe checkpoint 和 deterministic resume。
 
-**当前 Provider Runtime 切片：** ModelAdapter 请求必须先通过 Harness-owned Circuit permit，permit 在 credential resolution 和 network 之前取得。Circuit Policy 是 immutable/versioned；Operational State 使用 PostgreSQL transaction lock 更新；每次 allow/block/success/transient failure/neutral release/open/half-open/close 都写 append-only Health Event。只有 network failure、429 和指定 5xx 累计 failure；Context budget、Schema、Verifier、DLP 等 Harness/Model 问题只释放并保持 Provider health。当前策略为三次窗口内失败后打开、10–300 秒指数 cooldown、Retry-After 作为下限、最多两个并发请求和一个 half-open probe。Circuit `retryAt` 进入 Failure strategy，Recovery backoff 不能早于该权威时间，客户端更短的值会被数据库状态机拒绝。fake-provider harness 以真实 ModelAdapter 依次返回 429、503 和成功响应，验证 open/block/probe/close；生产 Provider 没有故障注入入口。
+**当前 Provider Runtime 切片：** ModelAdapter 请求先写 Harness-owned Routing Decision，再由选中 Profile 取得 Circuit permit；两者都发生在 credential resolution 和 network 之前。Circuit Policy 是 immutable/versioned；Operational State 使用 PostgreSQL transaction lock 更新；每次 allow/block/success/transient failure/neutral release/open/half-open/close 都写 append-only Health Event。只有 network failure、429 和指定 5xx 累计 failure；Context budget、Schema、Verifier、DLP 等 Harness/Model 问题只释放并保持 Provider health。当前策略为三次窗口内失败后打开、10–300 秒指数 cooldown、Retry-After 作为下限、最多两个并发请求和一个 half-open probe。Circuit `retryAt` 进入 Failure strategy，Recovery backoff 不能早于该权威时间，客户端更短的值会被数据库状态机拒绝。fake-provider harness 以真实 ModelAdapter 依次返回 429、503 和成功响应，验证 open/block/probe/close；生产 Provider 没有故障注入入口。
 
 **当前 Durable Recovery Scheduler 切片：** `retry-provider` 不是 Agent 自己决定何时再次调用模型。研究人员接受最新 Failure Attribution 后，Harness 在同一事务内创建带唯一 idempotency key、due time、priority 和 bounded attempt budget 的 Recovery Job；数据库 Worker 通过 `FOR UPDATE SKIP LOCKED` 取得短期 lease，定期 heartbeat，并在执行前重新读取 Circuit。Circuit 尚未到 probe 时间时只延后 due time，不消耗执行 attempt。Worker 崩溃或 heartbeat 中断后，过期 lease 可由其他 Worker 接管；达到上限进入 `dead-letter`，不会无限循环。每次 scheduled/leased/heartbeat/started/deferred/completed/expired/cancelled/dead-letter 都进入 append-only Job Event ledger。
 
@@ -3182,7 +3197,7 @@ H4: + Multi-Agent + Adaptive Context + Playbook + Folding
 - MolTransformer 等可选模型。
 - Optimization → Discovery → Mechanism。
 
-**当前实现切片：** 三种研究方向已经从 Project/Brief 标签提升为版本化 Workflow Protocol。三者共享“计划、检索、结构化、假设、实验建议、结果分析”的治理骨架，但 discovery 必须保留 prior-art 与 novelty claim 边界，mechanism 必须保留 competing hypotheses 并区分 reported 与 inferred，optimization 必须保持单变量优化和明确测量目标。每条新 Run 都把模式专属阶段、Artifact、verification 和 completion requirements 写入 PostgreSQL Requirement Ledger；模式不匹配会在 Run 创建前失败。多模型 Provider Registry/Router、Claude/其他通用 Provider、Chemistry Model Provider、MolTransformer Adapter 和跨模式评估仍未实现，不能宣称可用。
+**当前实现切片：** 三种研究方向已经从 Project/Brief 标签提升为版本化 Workflow Protocol。三者共享“计划、检索、结构化、假设、实验建议、结果分析”的治理骨架，但 discovery 必须保留 prior-art 与 novelty claim 边界，mechanism 必须保留 competing hypotheses 并区分 reported 与 inferred，optimization 必须保持单变量优化和明确测量目标。每条新 Run 都把模式专属阶段、Artifact、verification 和 completion requirements 写入 PostgreSQL Requirement Ledger；模式不匹配会在 Run 创建前失败。`model-provider-router-v1` 和 Migration 060 进一步提供 Provider-neutral capability routing、evaluation/data/mode hard filters、default-deny fallback 与 append-only lineage。Claude/其他通用 Provider、真正的 Chemistry Model Provider、MolTransformer Adapter、自动 Workflow stage 执行和跨模式评估仍未实现，不能宣称可用。
 
 ## 20. 参考资料
 

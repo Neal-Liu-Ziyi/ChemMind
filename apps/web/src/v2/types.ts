@@ -492,6 +492,7 @@ export interface AgentModelCall {
   outputTokens: number | null;
   toolCallCount: number;
   errorCode: string | null;
+  routingDecisionId: string | null;
   createdAt: string;
 }
 
@@ -970,6 +971,7 @@ export interface AgentRunDetail {
   contextManagementEvents: AgentContextManagementEvent[];
   verificationReports: AgentVerificationReport[];
   modelCalls: AgentModelCall[];
+  providerRoutingDecisions: ModelProviderRoutingDecision[];
   failureAttributions: AgentFailureAttribution[];
   recoveryAttempts: AgentRecoveryAttempt[];
   capabilityRequests: AgentCapabilityRequest[];
@@ -1128,6 +1130,62 @@ export interface AgentModelAdapterStatus {
     keySource: string | null;
     reachable: boolean | null;
   };
+}
+
+export interface ModelProviderProfile {
+  profileId: string;
+  version: number;
+  status: string;
+  providerKind: "general-llm" | "chemistry-model" | "deterministic-chemistry";
+  protocol: string;
+  modelRef: string;
+  deploymentStatus: "available" | "unavailable" | "disabled";
+  evaluationStatus: "passed" | "limited" | "unverified" | "failed";
+  capabilities: string[];
+  researchModes: ResearchMode[];
+  dataClasses: string[];
+  sideEffectLevels: string[];
+  dataBoundary: string;
+  credentialRefType: string | null;
+  endpointHash: string | null;
+  fallbackGroup: string | null;
+  priority: number;
+  profileHash: string;
+  currentDeployment: boolean;
+  createdAt: string;
+}
+
+export interface ModelProviderRoutingDecision {
+  id: string;
+  sequence: number;
+  runId: string | null;
+  stepId: string | null;
+  contextManifestId: string | null;
+  routerVersion: string;
+  operation: string;
+  researchMode: ResearchMode;
+  sideEffectLevel: string;
+  requiredCapabilities: string[];
+  dataClasses: string[];
+  allowedProviderKinds: string[];
+  allowedEvaluationStatuses: string[];
+  remoteProviderAllowed: boolean;
+  fallbackAllowed: boolean;
+  status: "selected" | "blocked";
+  selectedProfileId: string | null;
+  selectedProfileVersion: number | null;
+  fallbackProfileIds: string[];
+  candidateEvaluations: Array<{ profileId: string; profileVersion: number; eligible: boolean; reasonCodes: string[] }>;
+  reasonCodes: string[];
+  requestHash: string;
+  decisionHash: string;
+  createdAt: string;
+}
+
+export interface ModelProviderRegistryStatus {
+  routerVersion: string;
+  fallbackDefault: "deny";
+  profiles: ModelProviderProfile[];
 }
 
 export interface AgentEmbeddingRuntimeStatus {
