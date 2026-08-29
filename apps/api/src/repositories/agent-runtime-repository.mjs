@@ -41,6 +41,11 @@ import { listContextDeltas } from "./context-delta-repository.mjs";
 import { listRunAgentTeamPlans } from "./agent-team-repository.mjs";
 import { listRunRetrievalFusionVerifications } from "./retrieval-fusion-verification-repository.mjs";
 import { listRunModelProviderRoutingDecisions } from "./model-provider-registry-repository.mjs";
+import {
+  initializeRunWorkflowStagesWithClient,
+  listRunWorkflowStages,
+  transitionRunWorkflowStageWithClient
+} from "./workflow-stage-repository.mjs";
 
 const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
@@ -848,6 +853,12 @@ export async function createAgentRun(projectId, input, providerStatus) {
         input.idempotencyKey
       ]
     );
+    await initializeRunWorkflowStagesWithClient(client, {
+      runId,
+      protocolId: protocol.protocol_id,
+      protocolVersion: Number(protocol.version),
+      workflowStages: protocol.workflow_stages
+    });
     const requirements = [
       ...context.success_criteria.map((statement) => ({
         requirementType: "success-criterion",
@@ -940,7 +951,7 @@ export async function listAgentRuns(projectId) {
 }
 
 export async function getAgentRun(runId) {
-  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents, graphEvaluationCases, graphEvaluationRuns, retrievalFusionAudits, fusionVerifications, candidates, entropyAudits, humanInterventions, completions, episodePackages, contextDeltas, teamPlans, providerRoutingDecisions] = await Promise.all([
+  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents, graphEvaluationCases, graphEvaluationRuns, retrievalFusionAudits, fusionVerifications, candidates, entropyAudits, humanInterventions, completions, episodePackages, contextDeltas, teamPlans, providerRoutingDecisions, workflowStageRuntime] = await Promise.all([
     query(
       `SELECT run.*, project.name AS project_name, program.name AS program_name,
         version.title AS research_brief_title, version.research_mode,
@@ -1037,7 +1048,8 @@ export async function getAgentRun(runId) {
     listRunEpisodePackages(runId),
     listContextDeltas({ targetScopeType: "run", targetScopeId: runId }),
     listRunAgentTeamPlans(runId),
-    listRunModelProviderRoutingDecisions(runId)
+    listRunModelProviderRoutingDecisions(runId),
+    listRunWorkflowStages(runId)
   ]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   return {
@@ -1110,6 +1122,8 @@ export async function getAgentRun(runId) {
     contextDeltas,
     teamPlans,
     providerRoutingDecisions,
+    workflowStages: workflowStageRuntime.stages,
+    workflowStageEvents: workflowStageRuntime.events,
     workerInvocations: workerInvocationResult.rows.map(mapWorkerInvocation)
   };
 }
@@ -1298,6 +1312,15 @@ export class PostgresAgentSessionStore {
           })
         ]
       );
+      await transitionRunWorkflowStageWithClient(client, {
+        runId,
+        stageIndex: 0,
+        toStatus: "waiting-approval",
+        reason: "run-plan-awaiting-researcher-approval",
+        artifactIds: [proposal.artifactId],
+        approvalIds: [proposal.approvalRequestId],
+        allowMissing: true
+      });
       await insertSessionEvent(client, {
         runId,
         stepId: proposal.stepId,
@@ -1459,6 +1482,28 @@ export class PostgresAgentSessionStore {
           }
         });
         return;
+      }
+      if (approval.approval_type === "run-plan") {
+        await transitionRunWorkflowStageWithClient(client, {
+          runId,
+          stageIndex: 0,
+          toStatus: approved ? "completed" : "blocked",
+          reason: approved ? "researcher-approved-run-plan-stage" : "researcher-rejected-run-plan-stage",
+          actorType: "researcher",
+          artifactIds: [approval.artifact_id],
+          approvalIds: [approvalRequestId],
+          allowMissing: true
+        });
+        if (approved) {
+          await transitionRunWorkflowStageWithClient(client, {
+            runId,
+            stageIndex: 1,
+            toStatus: "ready",
+            reason: "prior-workflow-stage-completed",
+            actorType: "harness",
+            allowMissing: true
+          });
+        }
       }
       await client.query(
         `UPDATE agent_runs

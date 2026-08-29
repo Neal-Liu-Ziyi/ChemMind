@@ -1215,6 +1215,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentRunCreatedRoute.statusCode, 201, JSON.stringify(agentRunCreatedRoute.body));
   assert.equal(agentRunCreatedRoute.body.run.status, "created");
   assert.equal(agentRunCreatedRoute.body.run.workflowProtocolVersion, 2);
+  assert.equal(agentRunCreatedRoute.body.workflowStages.length, 6);
+  assert.deepEqual(agentRunCreatedRoute.body.workflowStages.map((stage) => stage.status), ["ready", "pending", "pending", "pending", "pending", "pending"]);
+  assert.equal(agentRunCreatedRoute.body.workflowStageEvents.length, 6);
   assert.equal(agentRunCreatedRoute.body.run.verifiedState.executionStarted, false);
   assert.ok(agentRunCreatedRoute.body.requirements.length > 0);
   const agentRunId = agentRunCreatedRoute.body.run.id;
@@ -1324,6 +1327,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentRunPlannedRoute.body.artifacts[0].artifactType, "task-plan");
   assert.equal(agentRunPlannedRoute.body.artifacts[0].status, "awaiting-review");
   assert.equal(agentRunPlannedRoute.body.approvals[0].status, "pending");
+  assert.equal(agentRunPlannedRoute.body.workflowStages[0].status, "waiting-approval");
+  assert.deepEqual(agentRunPlannedRoute.body.workflowStages[0].artifactIds, [agentRunPlannedRoute.body.artifacts[0].id]);
   assert.equal(agentRunPlannedRoute.body.run.verifiedState.modelExecutionStarted, false);
   const agentArtifactId = agentRunPlannedRoute.body.artifacts[0].id;
   const agentApprovalId = agentRunPlannedRoute.body.approvals[0].id;
@@ -1355,6 +1360,12 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentApprovalRoute.body.artifacts[0].status, "approved");
   assert.equal(agentApprovalRoute.body.run.verifiedState.planApproved, true);
   assert.equal(agentApprovalRoute.body.run.verifiedState.executionStarted, false);
+  assert.deepEqual(agentApprovalRoute.body.workflowStages.slice(0, 2).map((stage) => stage.status), ["completed", "ready"]);
+  assert.equal(agentApprovalRoute.body.workflowStages[0].approvalIds[0], agentApprovalId);
+  await assert.rejects(
+    database.query("UPDATE agent_workflow_stage_events SET reason = 'changed' WHERE run_id = $1", [agentRunId]),
+    /append-only/
+  );
   const teamPlanRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/team-plans`, {
     supervisorAgentId: "research-supervisor-integration",
     objective: "Split source retrieval and chemistry extraction into bounded Worker tasks.",
@@ -4409,6 +4420,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       fusionVerificationStatuses: agentRunAfterFusionAudit.fusionVerifications.map((verification) => verification.status),
       providerRoutingDecisionCount: agentRunAfterFusionAudit.providerRoutingDecisions.length,
       providerRoutingDecisionStatuses: agentRunAfterFusionAudit.providerRoutingDecisions.map((decision) => decision.status),
+      workflowStageCount: agentRunAfterFusionAudit.workflowStages.length,
+      workflowStageStatuses: agentRunAfterFusionAudit.workflowStages.map((stage) => stage.status),
+      workflowStageEventCount: agentRunAfterFusionAudit.workflowStageEvents.length,
       programExperienceCount: programExperienceItems.length,
       programExperienceStatuses: programExperienceItems.map((item) => item.status),
       programExperienceHelpfulCount: programExperienceItems[0]?.helpfulCount || 0,
@@ -4518,6 +4532,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.deepEqual(persisted.fusionVerificationStatuses, ["passed", "passed", "passed"]);
   assert.equal(persisted.providerRoutingDecisionCount, 1);
   assert.deepEqual(persisted.providerRoutingDecisionStatuses, ["selected"]);
+  assert.equal(persisted.workflowStageCount, 6);
+  assert.deepEqual(persisted.workflowStageStatuses.slice(0, 2), ["completed", "ready"]);
+  assert.ok(persisted.workflowStageEventCount >= 8);
   assert.equal(persisted.programExperienceCount, 1);
   assert.deepEqual(persisted.programExperienceStatuses, ["active"]);
   assert.equal(persisted.programExperienceHelpfulCount, 1);

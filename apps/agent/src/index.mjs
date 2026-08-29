@@ -8,6 +8,7 @@ export {
   getWorkflowProtocolForResearchMode,
   listWorkflowProtocols
 } from "./workflow-protocols.mjs";
+export { assertWorkflowStageTransition, WORKFLOW_STAGE_STATUSES } from "./workflow-stage-runtime.mjs";
 export { HarnessRuntime } from "./harness-runtime.mjs";
 export { compileContextManifest, compilePlaybookContext } from "./context-compiler.mjs";
 export { verifyApprovedBriefFinding, verifyLiteratureRetrieval, verifyModelLiteratureFinding, verifyReactionInputAudit } from "./verifier.mjs";

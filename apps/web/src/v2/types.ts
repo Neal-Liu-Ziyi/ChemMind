@@ -249,6 +249,42 @@ export interface WorkflowProtocol {
   createdAt: string;
 }
 
+export interface WorkflowStageInstance {
+  id: string;
+  runId: string;
+  protocolId: string;
+  protocolVersion: number;
+  stageIndex: number;
+  stageId: string;
+  primaryRole: string;
+  outputArtifactType: string;
+  verificationGate: string;
+  researcherApprovalRequired: boolean;
+  status: "pending" | "ready" | "in-progress" | "waiting-verification" | "waiting-approval" | "completed" | "blocked" | "cancelled";
+  artifactIds: string[];
+  verificationIds: string[];
+  approvalIds: string[];
+  stateVersion: number;
+  startedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkflowStageEvent {
+  id: string;
+  sequence: number;
+  runId: string;
+  stageInstanceId: string;
+  stageIndex: number;
+  fromStatus: string | null;
+  toStatus: string;
+  reason: string;
+  actorType: "harness" | "researcher";
+  payload: Record<string, unknown>;
+  createdAt: string;
+}
+
 export interface AgentRegistry {
   roles: AgentRoleDefinition[];
   workflows: WorkflowProtocol[];
@@ -972,6 +1008,8 @@ export interface AgentRunDetail {
   verificationReports: AgentVerificationReport[];
   modelCalls: AgentModelCall[];
   providerRoutingDecisions: ModelProviderRoutingDecision[];
+  workflowStages: WorkflowStageInstance[];
+  workflowStageEvents: WorkflowStageEvent[];
   failureAttributions: AgentFailureAttribution[];
   recoveryAttempts: AgentRecoveryAttempt[];
   capabilityRequests: AgentCapabilityRequest[];

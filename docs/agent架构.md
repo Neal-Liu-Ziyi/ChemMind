@@ -2475,7 +2475,9 @@ Workflow Engine 根据验证事件和 policy 转移状态。Agent 只能提出 `
 
 所有 Workflow transition 写入 append-only event，并进入 Episode Package。
 
-**当前研究模式协议切片：** Migration 059 将 `workflow_stages`、`required_artifact_types` 和 `completion_criteria` 加入 immutable Registry。`reaction-optimization-v1@2`、`reaction-discovery-v1@1` 和 `mechanism-study-v1@1` 都固定六个阶段，但分别约束条件优化、先验技术/候选反应新颖性边界、以及 reported/inferred 分离与竞争机理保留。每个阶段固定 primary Role、输出 Artifact、Verifier gate 和 researcher approval。Run 创建必须按已批准 Brief 的 `researchMode` 选择 Registry 中的最新 active 协议；Repository 再次校验模式，调用方不能覆盖。历史优化 Run 继续绑定 `reaction-optimization-v1@1`，不会被新协议静默改写。当前仍缺少 Harness 自动逐阶段实例化、按 stage gate 推进以及 Completion Protocol 自动触发 terminal transition。
+**当前研究模式协议切片：** Migration 059 将 `workflow_stages`、`required_artifact_types` 和 `completion_criteria` 加入 immutable Registry。`reaction-optimization-v1@2`、`reaction-discovery-v1@1` 和 `mechanism-study-v1@1` 都固定六个阶段，但分别约束条件优化、先验技术/候选反应新颖性边界、以及 reported/inferred 分离与竞争机理保留。每个阶段固定 primary Role、输出 Artifact、Verifier gate 和 researcher approval。Run 创建必须按已批准 Brief 的 `researchMode` 选择 Registry 中的最新 active 协议；Repository 再次校验模式，调用方不能覆盖。历史优化 Run 继续绑定 `reaction-optimization-v1@1`，不会被新协议静默改写。
+
+Migration 061 已加入 per-Run Workflow Stage Instance 和 append-only Stage Event。新 Run 从 pinned Protocol 实例化六个阶段，只有 Stage 1 `scope-and-plan` 为 `ready`；其余为 `pending`。计划 Artifact 和 Approval 创建后，Stage 1 在同一事务变为 `waiting-approval` 并绑定 exact Artifact/Approval ID；研究人员批准后 Stage 1 变为 `completed`、Stage 2 变为 `ready`，拒绝则 Stage 1 `blocked`。非法跳跃和 completed 后重开由 Workflow Stage runtime 拒绝。React 显示当前 Stage、Role、输出类型和 gate。历史无 Stage 的 v1 Run 采用 `allowMissing` 兼容路径，不会被强制伪造状态。Stage 2 检索及后续提取、假设、Proposal、Analysis 的自动 gate 同步，以及 Completion Protocol terminal transition 仍待连接。
 
 ### 14.13 Side-effect Levels
 
@@ -3045,6 +3047,7 @@ H4: + Multi-Agent + Adaptive Context + Playbook + Folding
 - retry/revision/regeneration/token/time/cost budgets。
 - Workflow Instance、append-only transition events、resume 和 migration。
 - Harness-only state transitions 和 illegal-transition security checks。
+- 当前已交付：三个模式的 pinned 六阶段协议、per-Run Stage Instance/Event ledger，以及 `scope-and-plan` 的 ready → waiting-approval → completed/blocked 与下一 Stage activation；Stage 2-6 的 Artifact/Verifier/Approval gate 仍待逐个连接。
 
 ### V2.4：Active Tool 和 Skill Discovery
 
