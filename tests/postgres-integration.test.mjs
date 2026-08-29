@@ -1714,6 +1714,73 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(candidateFreshReviewRoute.body.action.status, "completed");
   assert.equal(candidateFreshReviewRoute.body.candidate.openFindings.length, 0);
   assert.deepEqual(candidateRegenerationRoute.body.workflowStages.slice(0, 2).map((stage) => stage.status), ["completed", "ready"]);
+  const candidateReplanRunCreated = await callApiRoute(handleApiRequest, "POST", `/api/projects/${created.project.id}/agent-runs`, {
+    ...agentRunInput,
+    runInstruction: "Create a bounded replacement Candidate plan without modifying Workflow state.",
+    idempotencyKey: "integration-candidate-replan-run"
+  });
+  assert.equal(candidateReplanRunCreated.statusCode, 201, JSON.stringify(candidateReplanRunCreated.body));
+  const candidateReplanRunId = candidateReplanRunCreated.body.run.id;
+  const candidateReplanRunPlanned = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${candidateReplanRunId}/plan`);
+  const candidateReplanPlanApproval = candidateReplanRunPlanned.body.approvals.find((approval) => approval.approvalType === "run-plan");
+  const candidateReplanPlanApproved = await callApiRoute(handleApiRequest, "POST", `/api/approval-requests/${candidateReplanPlanApproval.id}/decision`, {
+    decision: "approved",
+    reason: "Approve the bounded Candidate Replan integration Run.",
+    researcherConfirmed: true
+  });
+  assert.equal(candidateReplanPlanApproved.body.run.status, "planned");
+  const candidateReplanCandidateRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${candidateReplanRunId}/candidates`, {
+    projectId: created.project.id,
+    stepId: candidateReplanPlanApproved.body.steps[0].id,
+    artifactType: "task-plan",
+    content: { stages: [{ id: "old-stage" }], dependencies: [], stopConditions: [] },
+    sourceSpanIds: [],
+    createdByAgentId: "planner-integration",
+    idempotencyKey: "integration-candidate-replan-candidate"
+  });
+  assert.equal(candidateReplanCandidateRoute.statusCode, 201, JSON.stringify(candidateReplanCandidateRoute.body));
+  const candidateReplanCandidate = candidateReplanCandidateRoute.body.candidate;
+  const candidateReplanVerifyRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidates/${candidateReplanCandidate.id}/verify`, {
+    candidateVersionId: candidateReplanCandidate.currentVersion.id,
+    classification: "major-revision",
+    findings: [{ code: "SCOPE_INVALID", message: "Replace the Candidate plan without changing the approved Brief." }],
+    reason: "The Candidate scope requires a complete replacement plan.",
+    idempotencyKey: "integration-candidate-replan-verify"
+  });
+  assert.equal(candidateReplanVerifyRoute.statusCode, 200, JSON.stringify(candidateReplanVerifyRoute.body));
+  assert.equal(candidateReplanVerifyRoute.body.action.route, "replan");
+  assert.equal(candidateReplanVerifyRoute.body.action.status, "waiting-for-adapter");
+  const candidateReplanActionId = candidateReplanVerifyRoute.body.action.id;
+  const candidateReplanExecuteRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidate-actions/${candidateReplanActionId}/replan`, {
+    candidateVersionId: candidateReplanCandidate.currentVersion.id,
+    expectedRunStateVersion: candidateReplanPlanApproved.body.run.stateVersion,
+    reason: "Create an immutable exact-state Replan Return for researcher review.",
+    idempotencyKey: "integration-candidate-replan-execute",
+    researcherConfirmed: true
+  });
+  assert.equal(candidateReplanExecuteRoute.statusCode, 201, JSON.stringify(candidateReplanExecuteRoute.body));
+  assert.equal(candidateReplanExecuteRoute.body.candidateAction.status, "awaiting-researcher");
+  assert.equal(candidateReplanExecuteRoute.body.candidateReplanReturn.status, "draft-awaiting-review");
+  assert.equal(candidateReplanExecuteRoute.body.candidateReplanReturn.plan.stages.length, 4);
+  assert.equal(candidateReplanExecuteRoute.body.run.status, "planned");
+  assert.equal(candidateReplanExecuteRoute.body.candidates[0].currentVersion.id, candidateReplanCandidate.currentVersion.id);
+  assert.deepEqual(candidateReplanExecuteRoute.body.workflowStages.slice(0, 2).map((stage) => stage.status), ["completed", "ready"]);
+  const candidateReplanReturnId = candidateReplanExecuteRoute.body.candidateReplanReturn.id;
+  const candidateReplanDecisionRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidate-actions/${candidateReplanActionId}/replan-decision`, {
+    replanReturnId: candidateReplanReturnId,
+    decision: "approved",
+    expectedPlanHash: candidateReplanExecuteRoute.body.candidateReplanReturn.planHash,
+    expectedVerificationHash: candidateReplanExecuteRoute.body.candidateReplanReturn.verificationHash,
+    reason: "Approve the exact Replan Return for a future bounded Generator Adapter.",
+    idempotencyKey: "integration-candidate-replan-decision",
+    researcherConfirmed: true
+  });
+  assert.equal(candidateReplanDecisionRoute.statusCode, 200, JSON.stringify(candidateReplanDecisionRoute.body));
+  assert.equal(candidateReplanDecisionRoute.body.candidateAction.status, "waiting-for-adapter");
+  assert.equal(candidateReplanDecisionRoute.body.candidateReplanDecision.decision, "approved");
+  assert.equal(candidateReplanDecisionRoute.body.run.status, "planned");
+  assert.equal(candidateReplanDecisionRoute.body.candidates[0].versions.length, 1);
+  const candidateReplanDecisionId = candidateReplanDecisionRoute.body.candidateReplanDecision.id;
   const entropyAuditRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/entropy-audits`, {
     resources: [
       { id: "BR-ABANDONED-001", category: "abandoned-branch", severity: 1, evidenceEventIds: ["EV-1"] },
@@ -5277,6 +5344,14 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     /append-only/
   );
   await assert.rejects(
+    verifier.query("UPDATE agent_candidate_replan_returns SET reason = 'changed' WHERE id = $1", [candidateReplanReturnId]),
+    /append-only/
+  );
+  await assert.rejects(
+    verifier.query("DELETE FROM agent_candidate_replan_decisions WHERE id = $1", [candidateReplanDecisionId]),
+    /append-only/
+  );
+  await assert.rejects(
     verifier.query(
       "UPDATE hypothesis_versions SET change_reason = 'changed' WHERE hypothesis_id = $1",
       [firstHypothesisId]
@@ -5441,6 +5516,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const literatureStageRun = await agentRepository.getAgentRun(process.env.TEST_LITERATURE_STAGE_RUN_ID);
     const nextScientificRun = await agentRepository.getAgentRun(process.env.TEST_NEXT_SCIENTIFIC_RUN_ID);
     const candidateRetrievalRun = await agentRepository.getAgentRun(process.env.TEST_CANDIDATE_RETRIEVAL_RUN_ID);
+    const candidateReplanRun = await agentRepository.getAgentRun(process.env.TEST_CANDIDATE_REPLAN_RUN_ID);
     const graphAuditForFusion = agentRun.graphQueryAudits[0];
     const fusionAudit = await retrievalFusionRepository.createRetrievalFusionAudit({
       runId: process.env.TEST_AGENT_RUN_ID,
@@ -5558,6 +5634,14 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       candidateRegenerationVersionCount: candidateRetrievalRun.candidates[0]?.versions.length || 0,
       candidateRegenerationOpenFindingCount: candidateRetrievalRun.candidates[0]?.openFindings.length || 0,
       candidateRegenerationVerificationHashes: candidateRetrievalRun.candidateActions.map((action) => action.regenerationReturn?.verificationHash).filter(Boolean),
+      candidateReplanActionCount: candidateReplanRun.candidateActions.length,
+      candidateReplanActionStatuses: candidateReplanRun.candidateActions.map((action) => action.status),
+      candidateReplanReturnCount: candidateReplanRun.candidateActions.filter((action) => action.replanReturn).length,
+      candidateReplanDecisionStatuses: candidateReplanRun.candidateActions.map((action) => action.replanReturn?.decision?.decision).filter(Boolean),
+      candidateReplanVersionCount: candidateReplanRun.candidates[0]?.versions.length || 0,
+      candidateReplanRunStatus: candidateReplanRun.run.status,
+      candidateReplanWorkflowStatuses: candidateReplanRun.workflowStages.slice(0, 2).map((stage) => stage.status),
+      candidateReplanPermissionExpansionFlags: candidateReplanRun.candidateActions.map((action) => action.replanReturn?.plan?.invariants?.permissionExpansionAllowed).filter((value) => value != null),
       teamPlanCount: agentRun.teamPlans.length,
       teamTaskCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.tasks.length, 0),
       teamHandoffCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.handoffs.length, 0),
@@ -5749,6 +5833,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       TEST_LITERATURE_STAGE_RUN_ID: literatureStageRunId,
       TEST_NEXT_SCIENTIFIC_RUN_ID: nextScientificRunId,
       TEST_CANDIDATE_RETRIEVAL_RUN_ID: candidateRetrievalRunId,
+      TEST_CANDIDATE_REPLAN_RUN_ID: candidateReplanRunId,
       TEST_SANDBOX_ID: "SBX-INTEGRATION-001",
       TEST_CAPABILITY_MANIFEST_ID: capabilityContextManifest.id,
       TEST_MEMORY_CONTEXT_ID: replayableMemoryContext.id,
@@ -5966,6 +6051,14 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.candidateRegenerationVersionCount, 2);
   assert.equal(persisted.candidateRegenerationOpenFindingCount, 0);
   assert.equal(persisted.candidateRegenerationVerificationHashes.length, 1);
+  assert.equal(persisted.candidateReplanActionCount, 1);
+  assert.deepEqual(persisted.candidateReplanActionStatuses, ["waiting-for-adapter"]);
+  assert.equal(persisted.candidateReplanReturnCount, 1);
+  assert.deepEqual(persisted.candidateReplanDecisionStatuses, ["approved"]);
+  assert.equal(persisted.candidateReplanVersionCount, 1);
+  assert.equal(persisted.candidateReplanRunStatus, "planned");
+  assert.deepEqual(persisted.candidateReplanWorkflowStatuses, ["completed", "ready"]);
+  assert.deepEqual(persisted.candidateReplanPermissionExpansionFlags, [false]);
   assert.equal(persisted.teamPlanCount, 2);
   assert.equal(persisted.teamTaskCount, 4);
   assert.equal(persisted.teamHandoffCount, 3);

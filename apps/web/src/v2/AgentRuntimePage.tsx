@@ -363,6 +363,13 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const [candidateReviewActionId, setCandidateReviewActionId] = useState("");
   const [candidateReviewReason, setCandidateReviewReason] = useState("");
   const [candidateReviewConfirmed, setCandidateReviewConfirmed] = useState(false);
+  const [candidateReplanActionId, setCandidateReplanActionId] = useState("");
+  const [candidateReplanReason, setCandidateReplanReason] = useState("");
+  const [candidateReplanConfirmed, setCandidateReplanConfirmed] = useState(false);
+  const [candidateReplanDecisionActionId, setCandidateReplanDecisionActionId] = useState("");
+  const [candidateReplanDecision, setCandidateReplanDecision] = useState<"approved" | "rejected">("approved");
+  const [candidateReplanDecisionReason, setCandidateReplanDecisionReason] = useState("");
+  const [candidateReplanDecisionConfirmed, setCandidateReplanDecisionConfirmed] = useState(false);
 
   const runs = runsQuery.data?.runs || [];
   useEffect(() => {
@@ -398,6 +405,8 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const candidateRetrievalAction = detail?.candidateActions.find((action) => action.id === candidateRetrievalActionId) || null;
   const candidateRegenerationAction = detail?.candidateActions.find((action) => action.id === candidateRegenerationActionId) || null;
   const candidateReviewAction = detail?.candidateActions.find((action) => action.id === candidateReviewActionId) || null;
+  const candidateReplanAction = detail?.candidateActions.find((action) => action.id === candidateReplanActionId) || null;
+  const candidateReplanDecisionAction = detail?.candidateActions.find((action) => action.id === candidateReplanDecisionActionId) || null;
   const latestFailure = detail?.failureAttributions.at(-1);
   const capabilityStep = detail?.steps.at(-1);
   useEffect(() => {
@@ -532,6 +541,46 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
       setNotice("Fresh Candidate verification was accepted and its review Action completed.");
     },
     onError: (error) => setNotice(error instanceof ApiError || error instanceof Error ? error.message : "Candidate review could not be completed.")
+  });
+
+  const executeCandidateReplan = useMutation({
+    mutationFn: () => {
+      if (!candidateReplanAction || !detail) throw new Error("Candidate Replan Action is unavailable.");
+      return api.replanCandidateAction(candidateReplanAction.id, {
+        candidateVersionId: candidateReplanAction.candidateVersionId,
+        expectedRunStateVersion: detail.run.stateVersion,
+        reason: candidateReplanReason.trim(),
+        idempotencyKey: crypto.randomUUID()
+      });
+    },
+    onSuccess: async (next) => {
+      await refreshRun(next);
+      setCandidateReplanActionId("");
+      setCandidateReplanConfirmed(false);
+      setNotice("Candidate Replan Return is awaiting researcher review; Candidate and Workflow state remain unchanged.");
+    },
+    onError: (error) => setNotice(error instanceof ApiError || error instanceof Error ? error.message : "Candidate Replan could not be created.")
+  });
+
+  const decideCandidateReplan = useMutation({
+    mutationFn: () => {
+      if (!candidateReplanDecisionAction?.replanReturn) throw new Error("Candidate Replan Return is unavailable.");
+      return api.decideCandidateReplan(candidateReplanDecisionAction.id, {
+        replanReturnId: candidateReplanDecisionAction.replanReturn.id,
+        decision: candidateReplanDecision,
+        expectedPlanHash: candidateReplanDecisionAction.replanReturn.planHash,
+        expectedVerificationHash: candidateReplanDecisionAction.replanReturn.verificationHash,
+        reason: candidateReplanDecisionReason.trim(),
+        idempotencyKey: crypto.randomUUID()
+      });
+    },
+    onSuccess: async (next) => {
+      await refreshRun(next);
+      setCandidateReplanDecisionActionId("");
+      setCandidateReplanDecisionConfirmed(false);
+      setNotice(next.candidateReplanDecision.decision === "approved" ? "Replan approved. The Action is waiting for a bounded Generator Adapter." : "Replan rejected and the Candidate Action was blocked.");
+    },
+    onError: (error) => setNotice(error instanceof ApiError || error instanceof Error ? error.message : "Candidate Replan decision could not be recorded.")
   });
 
   const createRun = useMutation({
@@ -1462,7 +1511,26 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                     const retrievalApproval = action.retrievalReturn ? detail.approvals.find((approval) => approval.id === action.retrievalReturn?.approvalId) : null;
                     const regenerationReady = action.route === "retrieve" && action.status === "awaiting-researcher" && Boolean(action.retrievalReturn) && retrievalApproval?.status === "approved" && detail.run.status === "waiting-for-researcher" && !stale;
                     const reviewReady = action.route === "awaiting-researcher" && action.status === "awaiting-researcher" && !stale;
-                    return <div key={action.id}><span>{statusLabel(action.route)} · {statusLabel(action.status)}</span><strong>{candidate?.artifactType || "Candidate"} · {action.candidateVersionId}</strong><small>{action.reasonCode} · attempt {action.attemptNumber}/{action.budget.limit ?? "--"} · {latestEvent?.resultHash.slice(0, 18) || action.requestHash.slice(0, 18)}…</small>{action.route === "revise" && action.status === "queued" && <button className="button button-secondary" type="button" onClick={() => openCandidateRevision(action.id)} disabled={stale}><GitBranch size={14} /> Review Revision</button>}{action.route === "retrieve" && action.status === "waiting-for-adapter" && <button className="button button-secondary" type="button" onClick={() => { setCandidateRetrievalActionId(action.id); setCandidateRetrievalQuery(brief?.objective?.slice(0, 200) || "reaction conditions evidence"); setCandidateRetrievalMaxResults(5); setCandidateRetrievalModelAssist(false); setCandidateRetrievalReason("Acquire bounded Source Spans for the exact insufficient-evidence Candidate Finding."); setCandidateRetrievalConfirmed(false); }} disabled={!retrievalReady || executeCandidateRetrieval.isPending}><Search size={14} /> Run Retrieval</button>}{action.route === "retrieve" && action.status === "awaiting-researcher" && <button className="button button-secondary" type="button" onClick={() => { setCandidateRegenerationActionId(action.id); setCandidateRegenerationReason("Regenerate the Candidate only from the approved Source Span Return and run fresh verification."); setCandidateRegenerationConfirmed(false); }} disabled={!regenerationReady || executeCandidateRegeneration.isPending}><GitBranch size={14} /> Regenerate Candidate</button>}{reviewReady && <button className="button button-primary" type="button" onClick={() => { setCandidateReviewActionId(action.id); setCandidateReviewReason("Accept the freshly verified Candidate Version for the next researcher-gated workflow decision."); setCandidateReviewConfirmed(false); }} disabled={completeCandidateReview.isPending}><CheckCircle2 size={14} /> Accept Verified Candidate</button>}{action.status === "waiting-for-adapter" && action.route !== "retrieve" && <small>{statusLabel(action.route)} Adapter is not connected; no Candidate or Workflow state was changed.</small>}{action.route === "retrieve" && action.status === "waiting-for-adapter" && !retrievalReady && <small>The exact Candidate Version and an approved planned Run are required.</small>}{action.retrievalReturn && <small>{action.retrievalReturn.sourceSpanIds.length} Source Spans · {action.retrievalReturn.returnHash.slice(0, 18)}… · {retrievalApproval?.status === "approved" ? "approved for regeneration" : "awaiting Retrieval Finding review"}</small>}{action.regenerationReturn && <small>Regenerated v{candidate?.currentVersion?.version || "--"} · fresh verification {action.regenerationReturn.verificationHash.slice(0, 18)}…</small>}{stale && ["queued", "waiting-for-adapter"].includes(action.status) && <small>Current Candidate Version changed; this Action cannot execute.</small>}</div>;
+                    const replanReady = action.route === "replan" && action.status === "waiting-for-adapter" && !action.replanReturn && !stale && !terminal;
+                    const replanReviewReady = action.route === "replan" && action.status === "awaiting-researcher" && Boolean(action.replanReturn) && !action.replanReturn?.decision && !stale;
+                    return <div key={action.id}>
+                      <span>{statusLabel(action.route)} · {statusLabel(action.status)}</span>
+                      <strong>{candidate?.artifactType || "Candidate"} · {action.candidateVersionId}</strong>
+                      <small>{action.reasonCode} · attempt {action.attemptNumber}/{action.budget.limit ?? "--"} · {latestEvent?.resultHash.slice(0, 18) || action.requestHash.slice(0, 18)}…</small>
+                      {action.route === "revise" && action.status === "queued" && <button className="button button-secondary" type="button" onClick={() => openCandidateRevision(action.id)} disabled={stale}><GitBranch size={14} /> Review Revision</button>}
+                      {action.route === "retrieve" && action.status === "waiting-for-adapter" && <button className="button button-secondary" type="button" onClick={() => { setCandidateRetrievalActionId(action.id); setCandidateRetrievalQuery(brief?.objective?.slice(0, 200) || "reaction conditions evidence"); setCandidateRetrievalMaxResults(5); setCandidateRetrievalModelAssist(false); setCandidateRetrievalReason("Acquire bounded Source Spans for the exact insufficient-evidence Candidate Finding."); setCandidateRetrievalConfirmed(false); }} disabled={!retrievalReady || executeCandidateRetrieval.isPending}><Search size={14} /> Run Retrieval</button>}
+                      {action.route === "retrieve" && action.status === "awaiting-researcher" && <button className="button button-secondary" type="button" onClick={() => { setCandidateRegenerationActionId(action.id); setCandidateRegenerationReason("Regenerate the Candidate only from the approved Source Span Return and run fresh verification."); setCandidateRegenerationConfirmed(false); }} disabled={!regenerationReady || executeCandidateRegeneration.isPending}><GitBranch size={14} /> Regenerate Candidate</button>}
+                      {replanReady && <button className="button button-secondary" type="button" onClick={() => { setCandidateReplanActionId(action.id); setCandidateReplanReason("Create an immutable replacement Candidate plan without modifying current Candidate or Workflow state."); setCandidateReplanConfirmed(false); }} disabled={executeCandidateReplan.isPending}><ListChecks size={14} /> Create Replan</button>}
+                      {replanReviewReady && <div className="record-actions"><button className="button button-primary" type="button" onClick={() => { setCandidateReplanDecisionActionId(action.id); setCandidateReplanDecision("approved"); setCandidateReplanDecisionReason("Approve this exact Replan Return for the future bounded Generator Adapter."); setCandidateReplanDecisionConfirmed(false); }}><CheckCircle2 size={14} /> Approve Replan</button><button className="button button-secondary" type="button" onClick={() => { setCandidateReplanDecisionActionId(action.id); setCandidateReplanDecision("rejected"); setCandidateReplanDecisionReason("Reject this Replan Return and block the Candidate Action."); setCandidateReplanDecisionConfirmed(false); }}><Ban size={14} /> Reject</button></div>}
+                      {reviewReady && <button className="button button-primary" type="button" onClick={() => { setCandidateReviewActionId(action.id); setCandidateReviewReason("Accept the freshly verified Candidate Version for the next researcher-gated workflow decision."); setCandidateReviewConfirmed(false); }} disabled={completeCandidateReview.isPending}><CheckCircle2 size={14} /> Accept Verified Candidate</button>}
+                      {action.status === "waiting-for-adapter" && !["retrieve", "replan"].includes(action.route) && <small>{statusLabel(action.route)} Adapter is not connected; no Candidate or Workflow state was changed.</small>}
+                      {action.route === "replan" && action.status === "waiting-for-adapter" && action.replanReturn?.decision?.decision === "approved" && <small>Approved Replan · Generator Adapter is not connected; Candidate and Workflow remain unchanged.</small>}
+                      {action.route === "retrieve" && action.status === "waiting-for-adapter" && !retrievalReady && <small>The exact Candidate Version and an approved planned Run are required.</small>}
+                      {action.retrievalReturn && <small>{action.retrievalReturn.sourceSpanIds.length} Source Spans · {action.retrievalReturn.returnHash.slice(0, 18)}… · {retrievalApproval?.status === "approved" ? "approved for regeneration" : "awaiting Retrieval Finding review"}</small>}
+                      {action.regenerationReturn && <small>Regenerated v{candidate?.currentVersion?.version || "--"} · fresh verification {action.regenerationReturn.verificationHash.slice(0, 18)}…</small>}
+                      {action.replanReturn && <small>{action.replanReturn.plan.stages?.length || 0} Replan stages · {action.replanReturn.planHash.slice(0, 18)}… · {action.replanReturn.decision?.decision || "awaiting decision"}</small>}
+                      {stale && ["queued", "waiting-for-adapter"].includes(action.status) && <small>Current Candidate Version changed; this Action cannot execute.</small>}
+                    </div>;
                   })}</div>
                 </section>
               )}
@@ -1609,6 +1677,26 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
             <div className="dialog-heading"><div><span className="section-kicker">Researcher verification gate</span><h2 id="candidate-review-title">Accept Verified Candidate</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setCandidateReviewActionId("")} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
             <div className="dialog-content"><div className="form-boundary"><CheckCircle2 size={16} /><span><strong>{candidateReviewAction.candidateVersionId}</strong><small>{candidateReviewAction.findingId} · fresh Verifier Action</small></span></div><label className="field-group"><span>Decision reason</span><textarea rows={3} value={candidateReviewReason} onChange={(event) => setCandidateReviewReason(event.target.value)} required /></label><label className="researcher-confirmation"><input type="checkbox" checked={candidateReviewConfirmed} onChange={(event) => setCandidateReviewConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{candidateReviewConfirmed && <Check size={14} />}</span><span>I confirm acceptance of this exact freshly verified Candidate Version.</span></label></div>
             <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setCandidateReviewActionId("")}>Cancel</button><button className="button button-primary" type="button" onClick={() => completeCandidateReview.mutate()} disabled={!candidateReviewReason.trim() || !candidateReviewConfirmed || completeCandidateReview.isPending}><CheckCircle2 size={16} /> Accept Candidate</button></div>
+          </section>
+        </div>
+      )}
+
+      {candidateReplanAction && detail && (
+        <div className="dialog-overlay">
+          <section className="confirmation-dialog" role="dialog" aria-modal="true" aria-labelledby="candidate-replan-title">
+            <div className="dialog-heading"><div><span className="section-kicker">Bounded Candidate Planner</span><h2 id="candidate-replan-title">Create Replan Return</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setCandidateReplanActionId("")} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
+            <div className="dialog-content"><div className="form-boundary"><ListChecks size={16} /><span><strong>{candidateReplanAction.candidateVersionId}</strong><small>{candidateReplanAction.findingId} · Run state v{detail.run.stateVersion} · {detail.run.workflowProtocolId}@{detail.run.workflowProtocolVersion}</small></span></div><p>The Replan Return cannot modify the Candidate, approved Brief, Workflow stages, permissions or verification criteria.</p><label className="field-group"><span>Replan reason</span><textarea rows={3} value={candidateReplanReason} onChange={(event) => setCandidateReplanReason(event.target.value)} required /></label><label className="researcher-confirmation"><input type="checkbox" checked={candidateReplanConfirmed} onChange={(event) => setCandidateReplanConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{candidateReplanConfirmed && <Check size={14} />}</span><span>I confirm creation of this exact state-bound Replan Return.</span></label></div>
+            <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setCandidateReplanActionId("")}>Cancel</button><button className="button button-primary" type="button" onClick={() => executeCandidateReplan.mutate()} disabled={!candidateReplanReason.trim() || !candidateReplanConfirmed || executeCandidateReplan.isPending}><ListChecks size={16} /> Create Replan</button></div>
+          </section>
+        </div>
+      )}
+
+      {candidateReplanDecisionAction?.replanReturn && (
+        <div className="dialog-overlay">
+          <section className="confirmation-dialog" role="dialog" aria-modal="true" aria-labelledby="candidate-replan-decision-title">
+            <div className="dialog-heading"><div><span className="section-kicker">Researcher plan gate</span><h2 id="candidate-replan-decision-title">{candidateReplanDecision === "approved" ? "Approve Replan" : "Reject Replan"}</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setCandidateReplanDecisionActionId("")} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
+            <div className="dialog-content"><div className="form-boundary"><GitBranch size={16} /><span><strong>{candidateReplanDecisionAction.replanReturn.planHash.slice(0, 22)}…</strong><small>{candidateReplanDecisionAction.replanReturn.verifierVersion} · {candidateReplanDecisionAction.replanReturn.verificationHash.slice(0, 18)}…</small></span></div><div className="compact-ledger">{(candidateReplanDecisionAction.replanReturn.plan.stages || []).map((stage, index) => <div key={stage.stageId}><span>{String(index + 1).padStart(2, "0")} · {stage.roleId}</span><strong>{statusLabel(stage.stageId)}</strong><small>{stage.objective}</small></div>)}</div><label className="field-group"><span>Decision reason</span><textarea rows={3} value={candidateReplanDecisionReason} onChange={(event) => setCandidateReplanDecisionReason(event.target.value)} required /></label><label className="researcher-confirmation"><input type="checkbox" checked={candidateReplanDecisionConfirmed} onChange={(event) => setCandidateReplanDecisionConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{candidateReplanDecisionConfirmed && <Check size={14} />}</span><span>I confirm this exact-hash Replan decision as the researcher.</span></label></div>
+            <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setCandidateReplanDecisionActionId("")}>Cancel</button><button className={candidateReplanDecision === "approved" ? "button button-primary" : "button button-secondary"} type="button" onClick={() => decideCandidateReplan.mutate()} disabled={!candidateReplanDecisionReason.trim() || !candidateReplanDecisionConfirmed || decideCandidateReplan.isPending}>{candidateReplanDecision === "approved" ? <CheckCircle2 size={16} /> : <Ban size={16} />} {candidateReplanDecision === "approved" ? "Approve Replan" : "Reject Replan"}</button></div>
           </section>
         </div>
       )}

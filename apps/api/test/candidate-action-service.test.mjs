@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import test from "node:test";
-import { closeRunCandidateFinding, executeRunCandidateRegenerationAction, executeRunCandidateRetrievalAction, reviseRunCandidate, verifyRunCandidate } from "../src/services/candidate-service.mjs";
+import { closeRunCandidateFinding, decideRunCandidateReplanAction, executeRunCandidateRegenerationAction, executeRunCandidateReplanAction, executeRunCandidateRetrievalAction, reviseRunCandidate, verifyRunCandidate } from "../src/services/candidate-service.mjs";
 
 const findingHash = (value) => `sha256:${crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;
 
@@ -106,4 +106,32 @@ test("Finding closure completes only its awaiting-researcher Action", async () =
   });
   assert.equal(result.action.status, "completed");
   assert.equal(completed.researcherConfirmed, true);
+});
+
+test("major revision creates an immutable Replan Return without changing Candidate state", async () => {
+  const action = { id: "CANA-REPLAN", candidateId: "CAND-1", candidateVersionId: "CAND-1-V1", findingId: "CANF-REPLAN", runId: "RUN-1", projectId: "PRJ-1", route: "replan", status: "waiting-for-adapter", replanReturn: null };
+  const current = candidate({ findings: [{ id: "CANF-REPLAN", candidateVersionId: "CAND-1-V1" }] });
+  let createInput;
+  const result = await executeRunCandidateReplanAction(action.id, { candidateVersionId: action.candidateVersionId, expectedRunStateVersion: 6, reason: "Replace the Candidate plan.", idempotencyKey: "replan-1", researcherConfirmed: true }, {
+    getAction: async () => action,
+    getRun: async () => ({ run: { id: "RUN-1", stateVersion: 6, status: "planned", projectId: "PRJ-1", researchBriefId: "BRF-1", researchBriefVersion: 1 }, candidates: [current], workflowStages: [] }),
+    getBrief: async () => ({ versions: [{ id: "BRF-1", version: 1 }] }),
+    buildPlan: () => ({ planHash: "sha256:plan", stages: [] }),
+    verifyPlan: () => ({ status: "passed", classification: "correct", verificationHash: "sha256:verification" }),
+    createReplan: async (_actionId, input) => { createInput = input; return { action: { ...action, status: "awaiting-researcher" }, replanReturn: { id: "CARP-1", planHash: input.plan.planHash }, created: true }; }
+  });
+  assert.equal(result.candidateAction.status, "awaiting-researcher");
+  assert.equal(createInput.researcherConfirmed, true);
+});
+
+test("approved Replan decision returns Action to waiting-for-adapter", async () => {
+  const replanReturn = { id: "CARP-1", planHash: `sha256:${"a".repeat(64)}`, verificationHash: `sha256:${"b".repeat(64)}` };
+  const action = { id: "CANA-REPLAN", runId: "RUN-1", route: "replan", status: "awaiting-researcher", replanReturn };
+  const result = await decideRunCandidateReplanAction(action.id, { replanReturnId: replanReturn.id, decision: "approved", expectedPlanHash: replanReturn.planHash, expectedVerificationHash: replanReturn.verificationHash, reason: "Approve replacement plan.", idempotencyKey: "replan-decision-1", researcherConfirmed: true }, {
+    getAction: async () => action,
+    decideReplan: async () => ({ action: { ...action, status: "waiting-for-adapter" }, replanReturn: { ...replanReturn, decision: { decision: "approved" } }, decision: { decision: "approved" }, created: true }),
+    getRun: async () => ({ run: { id: "RUN-1" } })
+  });
+  assert.equal(result.candidateAction.status, "waiting-for-adapter");
+  assert.equal(result.candidateReplanDecision.decision, "approved");
 });

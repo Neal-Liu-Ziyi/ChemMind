@@ -2147,6 +2147,52 @@ export interface AgentCandidateRegenerationReturn {
   createdAt: string;
 }
 
+export interface AgentCandidateReplanDecision {
+  id: string;
+  sequence: number;
+  replanReturnId: string;
+  actionId: string;
+  decision: "approved" | "rejected";
+  expectedPlanHash: string;
+  expectedVerificationHash: string;
+  reason: string;
+  decisionHash: string;
+  researcherConfirmed: boolean;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentCandidateReplanReturn {
+  id: string;
+  sequence: number;
+  actionId: string;
+  candidateId: string;
+  candidateVersionId: string;
+  findingId: string;
+  runId: string;
+  projectId: string;
+  researchBriefId: string;
+  researchBriefVersion: number;
+  workflowProtocolId: string;
+  workflowProtocolVersion: number;
+  runStateVersion: number;
+  plannerVersion: string;
+  plan: Record<string, unknown> & { stages?: Array<{ stageId: string; objective: string; roleId: string }> };
+  planHash: string;
+  verifierVersion: string;
+  verificationHash: string;
+  returnVersion: string;
+  status: "draft-awaiting-review";
+  returnHash: string;
+  reason: string;
+  researcherConfirmed: boolean;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+  decision: AgentCandidateReplanDecision | null;
+}
+
 export interface AgentCandidateAction {
   id: string;
   sequence: number;
@@ -2167,6 +2213,7 @@ export interface AgentCandidateAction {
   events: AgentCandidateActionEvent[];
   retrievalReturn: AgentCandidateRetrievalReturn | null;
   regenerationReturn: AgentCandidateRegenerationReturn | null;
+  replanReturn: AgentCandidateReplanReturn | null;
   createdBy: string;
   idempotencyKey: string;
   createdAt: string;

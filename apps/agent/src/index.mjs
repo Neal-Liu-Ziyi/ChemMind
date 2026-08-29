@@ -67,6 +67,7 @@ export { buildCompressionProfileRollback, classifyCompressionDivergence, evaluat
 export { buildConversationCompactionReceipt, buildResearchStateSnapshot, CONVERSATION_COMPACTION_RECEIPT_VERSION, RESEARCH_STATE_SNAPSHOT_VERSION } from "./research-state-snapshot.mjs";
 export { evaluateHarnessEpisodeCase, evaluateHarnessEpisodeSet, getHarnessProfile, EPISODE_EVALUATOR_VERSION, EPISODE_SET_EVALUATOR_VERSION, HARNESS_LEVELS, HARNESS_PROFILE_VERSION } from "./episode-evaluator.mjs";
 export { buildSourceGroundedCandidateRegeneration, verifySourceGroundedCandidateRegeneration, CANDIDATE_REGENERATOR_VERSION, CANDIDATE_REGENERATION_VERIFIER_VERSION } from "./candidate-regeneration.mjs";
+export { buildCandidateReplan, verifyCandidateReplan, CANDIDATE_REPLAN_VERSION, CANDIDATE_REPLAN_VERIFIER_VERSION } from "./candidate-replan.mjs";
 export { FAILURE_ATTRIBUTION_VERSION, FAILURE_EVIDENCE_VERSION, FAILURE_TYPES, RECOVERY_ROUTES, routeFailure } from "./failure-router.mjs";
 export {
   authorizeCapabilitySelection,

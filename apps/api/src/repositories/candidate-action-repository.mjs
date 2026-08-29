@@ -97,7 +97,59 @@ function mapRegenerationReturn(row) {
   };
 }
 
-function mapAction(row, events = [], retrievalReturn = null, regenerationReturn = null) {
+function mapReplanDecision(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    replanReturnId: row.replan_return_id,
+    actionId: row.action_id,
+    decision: row.decision,
+    expectedPlanHash: row.expected_plan_hash,
+    expectedVerificationHash: row.expected_verification_hash,
+    reason: row.reason,
+    decisionHash: row.decision_hash,
+    researcherConfirmed: row.researcher_confirmed,
+    createdBy: row.created_by,
+    idempotencyKey: row.idempotency_key,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapReplanReturn(row, decision = null) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    actionId: row.action_id,
+    candidateId: row.candidate_id,
+    candidateVersionId: row.candidate_version_id,
+    findingId: row.finding_id,
+    runId: row.run_id,
+    projectId: row.project_id,
+    researchBriefId: row.research_brief_id,
+    researchBriefVersion: Number(row.research_brief_version),
+    workflowProtocolId: row.workflow_protocol_id,
+    workflowProtocolVersion: Number(row.workflow_protocol_version),
+    runStateVersion: Number(row.run_state_version),
+    plannerVersion: row.planner_version,
+    plan: row.plan,
+    planHash: row.plan_hash,
+    verifierVersion: row.verifier_version,
+    verificationHash: row.verification_hash,
+    returnVersion: row.return_version,
+    status: row.status,
+    returnHash: row.return_hash,
+    reason: row.reason,
+    researcherConfirmed: row.researcher_confirmed,
+    createdBy: row.created_by,
+    idempotencyKey: row.idempotency_key,
+    createdAt: iso(row.created_at),
+    decision
+  };
+}
+
+function mapAction(row, events = [], retrievalReturn = null, regenerationReturn = null, replanReturn = null) {
   const latest = events.at(-1) || null;
   return {
     id: row.id,
@@ -119,6 +171,7 @@ function mapAction(row, events = [], retrievalReturn = null, regenerationReturn 
     events,
     retrievalReturn,
     regenerationReturn,
+    replanReturn,
     createdBy: row.created_by,
     idempotencyKey: row.idempotency_key,
     createdAt: iso(row.created_at)
@@ -131,7 +184,9 @@ async function getActionWithClient(client, actionId, lock = false) {
   const events = await client.query("SELECT * FROM agent_candidate_action_events WHERE action_id = $1 ORDER BY sequence", [actionId]);
   const retrievalReturn = await client.query("SELECT * FROM agent_candidate_retrieval_returns WHERE action_id = $1", [actionId]);
   const regenerationReturn = await client.query("SELECT * FROM agent_candidate_regeneration_returns WHERE action_id = $1", [actionId]);
-  return mapAction(action.rows[0], events.rows.map(mapEvent), retrievalReturn.rowCount ? mapRetrievalReturn(retrievalReturn.rows[0]) : null, regenerationReturn.rowCount ? mapRegenerationReturn(regenerationReturn.rows[0]) : null);
+  const replanReturn = await client.query("SELECT * FROM agent_candidate_replan_returns WHERE action_id = $1", [actionId]);
+  const replanDecision = replanReturn.rowCount ? await client.query("SELECT * FROM agent_candidate_replan_decisions WHERE replan_return_id = $1", [replanReturn.rows[0].id]) : { rowCount: 0 };
+  return mapAction(action.rows[0], events.rows.map(mapEvent), retrievalReturn.rowCount ? mapRetrievalReturn(retrievalReturn.rows[0]) : null, regenerationReturn.rowCount ? mapRegenerationReturn(regenerationReturn.rows[0]) : null, replanReturn.rowCount ? mapReplanReturn(replanReturn.rows[0], replanDecision.rowCount ? mapReplanDecision(replanDecision.rows[0]) : null) : null);
 }
 
 export async function getCandidateAction(actionId) {
@@ -543,6 +598,171 @@ export async function completeCandidateResearcherReviewActionRecord(actionId, in
     );
   });
   return { action: await getCandidateAction(actionId) };
+}
+
+export async function createCandidateReplanReturnRecord(actionId, input) {
+  if (input.researcherConfirmed !== true) throw new Error("Researcher confirmation is required to create a Candidate Replan Return");
+  const { planHash, ...planBody } = input.plan || {};
+  const { verificationHash, ...verificationBody } = input.verification || {};
+  if (!planHash || hash(planBody) !== planHash || input.verification?.status !== "passed" || input.verification?.classification !== "correct" || hash(verificationBody) !== verificationHash || input.verification?.planHash !== planHash) throw new Error("Candidate Replan or Verifier hash is invalid");
+  const descriptor = {
+    returnVersion: "candidate-replan-return-v1",
+    actionId,
+    candidateVersionId: input.plan.candidateVersionId,
+    findingId: input.plan.findingId,
+    runId: input.plan.runId,
+    runStateVersion: Number(input.plan.runStateVersion),
+    researchBriefId: input.plan.researchBriefId,
+    researchBriefVersion: Number(input.plan.researchBriefVersion),
+    workflowProtocolId: input.plan.workflowProtocolId,
+    workflowProtocolVersion: Number(input.plan.workflowProtocolVersion),
+    plannerVersion: input.plan.planVersion,
+    planHash,
+    verifierVersion: input.verification.verifierVersion,
+    verificationHash,
+    generatorRequired: true,
+    currentCandidateChanged: false,
+    workflowStateChanged: false
+  };
+  const returnHash = hash(descriptor);
+  let returnId;
+  let created = false;
+  await withTransaction(async (client) => {
+    const existing = await client.query("SELECT * FROM agent_candidate_replan_returns WHERE idempotency_key = $1 OR action_id = $2 ORDER BY sequence LIMIT 1", [input.idempotencyKey, actionId]);
+    if (existing.rowCount) {
+      if (existing.rows[0].return_hash !== returnHash || existing.rows[0].action_id !== actionId) throw new Error("Candidate Replan Return idempotency conflict");
+      returnId = existing.rows[0].id;
+      return;
+    }
+    const action = await getActionWithClient(client, actionId, true);
+    if (action.route !== "replan" || action.status !== "waiting-for-adapter" || action.candidateVersionId !== input.plan.candidateVersionId || action.findingId !== input.plan.findingId || action.runId !== input.plan.runId) throw new Error("Candidate Replan Action binding is invalid");
+    const binding = await client.query(
+      `SELECT run.status AS run_status, run.state_version, run.research_brief_id,
+        run.research_brief_version, run.workflow_protocol_id,
+        run.workflow_protocol_version, version.id AS current_version_id,
+        finding.finding_hash, finding.route AS finding_route,
+        brief_version.status AS brief_status, brief_version.researcher_confirmed
+       FROM agent_candidate_records candidate
+       JOIN agent_runs run ON run.id = candidate.run_id
+       JOIN LATERAL (
+         SELECT id FROM agent_candidate_versions WHERE candidate_id = candidate.id
+         ORDER BY version DESC LIMIT 1
+       ) version ON TRUE
+       JOIN agent_candidate_findings finding ON finding.id = $4
+       JOIN research_brief_versions brief_version ON brief_version.brief_id = run.research_brief_id AND brief_version.version = run.research_brief_version
+       WHERE candidate.id = $1 AND candidate.run_id = $2 AND candidate.project_id = $3`,
+      [action.candidateId, action.runId, action.projectId, action.findingId]
+    );
+    const findingClosed = await client.query("SELECT 1 FROM agent_candidate_events WHERE finding_id = $1 AND event_type = 'finding-closed' LIMIT 1", [action.findingId]);
+    const row = binding.rows[0];
+    if (!row || ["completed", "failed", "cancelled", "unsafe-invalid"].includes(row.run_status) || Number(row.state_version) !== Number(input.plan.runStateVersion) || row.current_version_id !== action.candidateVersionId || row.finding_hash !== input.plan.findingHash || row.finding_route !== "replan" || row.research_brief_id !== input.plan.researchBriefId || Number(row.research_brief_version) !== Number(input.plan.researchBriefVersion) || row.workflow_protocol_id !== input.plan.workflowProtocolId || Number(row.workflow_protocol_version) !== Number(input.plan.workflowProtocolVersion) || row.brief_status !== "approved" || row.researcher_confirmed !== true || findingClosed.rowCount) throw new Error("Candidate Replan frozen state binding is invalid");
+    const started = { planHash, verificationHash, runStateVersion: Number(input.plan.runStateVersion) };
+    await client.query(
+      `INSERT INTO agent_candidate_action_events (
+        id, action_id, candidate_id, candidate_version_id, finding_id,
+        event_type, from_status, to_status, result, result_hash, reason,
+        actor_type, researcher_confirmed, idempotency_key
+      ) VALUES ($1, $2, $3, $4, $5, 'started', 'waiting-for-adapter',
+        'running', $6::jsonb, $7, $8, 'researcher', TRUE, $9)`,
+      [makeId("CAAE"), action.id, action.candidateId, action.candidateVersionId,
+        action.findingId, JSON.stringify(started), hash(started), input.reason,
+        `${input.idempotencyKey}:started`]
+    );
+    returnId = makeId("CARP");
+    await client.query(
+      `INSERT INTO agent_candidate_replan_returns (
+        id, action_id, candidate_id, candidate_version_id, finding_id,
+        run_id, project_id, research_brief_id, research_brief_version,
+        workflow_protocol_id, workflow_protocol_version, run_state_version,
+        planner_version, plan, plan_hash, verifier_version, verification_hash,
+        return_version, status, return_hash, reason, researcher_confirmed,
+        created_by, idempotency_key
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+        $13, $14::jsonb, $15, $16, $17, 'candidate-replan-return-v1',
+        'draft-awaiting-review', $18, $19, TRUE, 'candidate-planner-v1', $20)`,
+      [returnId, action.id, action.candidateId, action.candidateVersionId,
+        action.findingId, action.runId, action.projectId,
+        input.plan.researchBriefId, input.plan.researchBriefVersion,
+        input.plan.workflowProtocolId, input.plan.workflowProtocolVersion,
+        input.plan.runStateVersion, input.plan.planVersion, JSON.stringify(input.plan),
+        planHash, input.verification.verifierVersion, verificationHash,
+        returnHash, input.reason, input.idempotencyKey]
+    );
+    const result = { replanReturnId: returnId, returnHash, ...descriptor };
+    await client.query(
+      `INSERT INTO agent_candidate_action_events (
+        id, action_id, candidate_id, candidate_version_id, finding_id,
+        event_type, from_status, to_status, result, result_hash, reason,
+        actor_type, researcher_confirmed, idempotency_key
+      ) VALUES ($1, $2, $3, $4, $5, 'awaiting-researcher', 'running',
+        'awaiting-researcher', $6::jsonb, $7, $8, 'planner', TRUE, $9)`,
+      [makeId("CAAE"), action.id, action.candidateId, action.candidateVersionId,
+        action.findingId, JSON.stringify(result), hash(result), input.reason,
+        `${input.idempotencyKey}:awaiting-review`]
+    );
+    created = true;
+  });
+  const action = await getCandidateAction(actionId);
+  return { action, replanReturn: action.replanReturn, created };
+}
+
+export async function decideCandidateReplanReturnRecord(actionId, input) {
+  if (input.researcherConfirmed !== true) throw new Error("Researcher confirmation is required for Candidate Replan decisions");
+  let decisionId;
+  let created = false;
+  await withTransaction(async (client) => {
+    const existing = await client.query("SELECT * FROM agent_candidate_replan_decisions WHERE idempotency_key = $1 OR action_id = $2 ORDER BY sequence LIMIT 1", [input.idempotencyKey, actionId]);
+    if (existing.rowCount) {
+      if (existing.rows[0].decision !== input.decision || existing.rows[0].expected_plan_hash !== input.expectedPlanHash || existing.rows[0].expected_verification_hash !== input.expectedVerificationHash) throw new Error("Candidate Replan decision idempotency conflict");
+      decisionId = existing.rows[0].id;
+      return;
+    }
+    const action = await getActionWithClient(client, actionId, true);
+    if (action.route !== "replan" || action.status !== "awaiting-researcher" || !action.replanReturn || action.replanReturn.decision || action.replanReturn.id !== input.replanReturnId || action.replanReturn.planHash !== input.expectedPlanHash || action.replanReturn.verificationHash !== input.expectedVerificationHash) throw new Error("Candidate Replan decision binding is invalid");
+    const binding = await client.query(
+      `SELECT run.status AS run_status, version.id AS current_version_id
+       FROM agent_candidate_records candidate
+       JOIN agent_runs run ON run.id = candidate.run_id
+       JOIN LATERAL (
+         SELECT id FROM agent_candidate_versions WHERE candidate_id = candidate.id
+         ORDER BY version DESC LIMIT 1
+       ) version ON TRUE
+       WHERE candidate.id = $1 AND candidate.run_id = $2 AND candidate.project_id = $3`,
+      [action.candidateId, action.runId, action.projectId]
+    );
+    const findingClosed = await client.query("SELECT 1 FROM agent_candidate_events WHERE finding_id = $1 AND event_type = 'finding-closed' LIMIT 1", [action.findingId]);
+    if (!binding.rowCount || ["completed", "failed", "cancelled", "unsafe-invalid"].includes(binding.rows[0].run_status) || binding.rows[0].current_version_id !== action.candidateVersionId || findingClosed.rowCount) throw new Error("Candidate Replan decision current state is invalid");
+    const decision = { actionId, replanReturnId: input.replanReturnId, decision: input.decision, expectedPlanHash: input.expectedPlanHash, expectedVerificationHash: input.expectedVerificationHash, reasonHash: hash(input.reason) };
+    const decisionHash = hash(decision);
+    decisionId = makeId("CARD");
+    await client.query(
+      `INSERT INTO agent_candidate_replan_decisions (
+        id, replan_return_id, action_id, decision, expected_plan_hash,
+        expected_verification_hash, reason, decision_hash,
+        researcher_confirmed, created_by, idempotency_key
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, 'researcher', $9)`,
+      [decisionId, input.replanReturnId, actionId, input.decision,
+        input.expectedPlanHash, input.expectedVerificationHash, input.reason,
+        decisionHash, input.idempotencyKey]
+    );
+    const approved = input.decision === "approved";
+    const result = { replanDecisionId: decisionId, decisionHash, decision: input.decision, generatorRequired: approved };
+    await client.query(
+      `INSERT INTO agent_candidate_action_events (
+        id, action_id, candidate_id, candidate_version_id, finding_id,
+        event_type, from_status, to_status, result, result_hash, reason,
+        actor_type, researcher_confirmed, idempotency_key
+      ) VALUES ($1, $2, $3, $4, $5, $6, 'awaiting-researcher', $7,
+        $8::jsonb, $9, $10, 'researcher', TRUE, $11)`,
+      [makeId("CAAE"), action.id, action.candidateId, action.candidateVersionId,
+        action.findingId, approved ? "waiting-for-adapter" : "blocked",
+        approved ? "waiting-for-adapter" : "blocked", JSON.stringify(result),
+        hash(result), input.reason, `${input.idempotencyKey}:event`]
+    );
+    created = true;
+  });
+  const action = await getCandidateAction(actionId);
+  return { action, replanReturn: action.replanReturn, decision: action.replanReturn?.decision, created };
 }
 
 export async function executeCandidateRevisionActionRecord(actionId, input) {

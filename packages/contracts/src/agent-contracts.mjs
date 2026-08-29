@@ -1314,6 +1314,33 @@ export function validateCandidateRegenerationActionInput(input = {}) {
   };
 }
 
+export function validateCandidateReplanActionInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Candidate Replan Actions", "researcherConfirmed");
+  return {
+    candidateVersionId: text(input.candidateVersionId, "candidateVersionId", { max: 240 }),
+    expectedRunStateVersion: integer(input.expectedRunStateVersion, "expectedRunStateVersion", { min: 1, max: 1_000_000_000 }),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateCandidateReplanDecisionInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Candidate Replan decisions", "researcherConfirmed");
+  const expectedPlanHash = text(input.expectedPlanHash, "expectedPlanHash", { max: 120 });
+  const expectedVerificationHash = text(input.expectedVerificationHash, "expectedVerificationHash", { max: 120 });
+  if (![expectedPlanHash, expectedVerificationHash].every((value) => /^sha256:[a-f0-9]{64}$/.test(value))) throw new AgentContractValidationError("Candidate Replan decision hashes must be SHA-256", "expectedPlanHash");
+  return {
+    replanReturnId: text(input.replanReturnId, "replanReturnId", { max: 240 }),
+    decision: choice(input.decision, "decision", ["approved", "rejected"]),
+    expectedPlanHash,
+    expectedVerificationHash,
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateCandidateFindingCloseInput(input = {}) {
   return {
     candidateVersionId: text(input.candidateVersionId, "candidateVersionId", { max: 240 }),

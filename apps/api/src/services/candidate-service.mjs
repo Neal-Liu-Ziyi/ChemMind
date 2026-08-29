@@ -1,17 +1,21 @@
 import crypto from "node:crypto";
 import {
   buildSourceGroundedCandidateRegeneration,
+  buildCandidateReplan,
   CANDIDATE_REGENERATION_VERIFIER_VERSION,
   CANDIDATE_REGENERATOR_VERSION,
   detectCandidateNoProgress,
   routeCandidateVerification,
   scanForSensitiveData,
+  verifyCandidateReplan,
   verifySourceGroundedCandidateRegeneration
 } from "@auto-r/agent";
 import {
   validateCandidateCreateInput,
   validateCandidateFindingCloseInput,
   validateCandidateRegenerationActionInput,
+  validateCandidateReplanActionInput,
+  validateCandidateReplanDecisionInput,
   validateCandidateRetrievalActionInput,
   validateCandidateRevisionInput,
   validateCandidateVerificationInput
@@ -30,6 +34,8 @@ import {
   completeCandidateResearcherReviewActionRecord,
   completeCandidateRetrievalActionRecord,
   createCandidateRegenerationVersionRecord,
+  createCandidateReplanReturnRecord,
+  decideCandidateReplanReturnRecord,
   executeCandidateRevisionActionRecord,
   failCandidateRetrievalActionRecord,
   getCandidateAction,
@@ -37,6 +43,7 @@ import {
   startCandidateRetrievalActionRecord
 } from "../repositories/candidate-action-repository.mjs";
 import { retrieveLiteratureForAgentRun } from "./agent-execution-service.mjs";
+import { getResearchBrief } from "../repositories/research-brief-repository.mjs";
 
 const stableHash = (value) => `sha256:${crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;
 const allowedFields = Object.freeze({
@@ -286,6 +293,43 @@ export async function executeRunCandidateRegenerationAction(actionId, payload, d
     researcherConfirmed: true
   });
   return { ...await (dependencies.getRun || getAgentRun)(action.runId), candidateAction: completed.action, candidateRegenerationReturn: completed.regenerationReturn, freshVerificationAction: fresh.action, replayed: false };
+}
+
+export async function executeRunCandidateReplanAction(actionId, payload, dependencies = {}) {
+  const input = (dependencies.validateReplan || validateCandidateReplanActionInput)(payload);
+  const getAction = dependencies.getAction || getCandidateAction;
+  const action = await getAction(actionId);
+  if (action.replanReturn) return { ...await (dependencies.getRun || getAgentRun)(action.runId), candidateAction: action, candidateReplanReturn: action.replanReturn, replayed: true };
+  if (action.route !== "replan" || action.status !== "waiting-for-adapter" || action.candidateVersionId !== input.candidateVersionId) throw new Error("Candidate Replan Action binding is invalid");
+  const detail = await (dependencies.getRun || getAgentRun)(action.runId);
+  if (detail.run.stateVersion !== input.expectedRunStateVersion || ["completed", "failed", "cancelled", "unsafe-invalid"].includes(detail.run.status)) throw new Error("Candidate Replan Run state is stale or terminal");
+  const candidate = detail.candidates.find((item) => item.id === action.candidateId);
+  const finding = candidate?.findings.find((item) => item.id === action.findingId);
+  const briefState = await (dependencies.getBrief || getResearchBrief)(detail.run.projectId);
+  const brief = briefState.versions.find((item) => item.id === detail.run.researchBriefId && item.version === detail.run.researchBriefVersion);
+  if (!candidate || candidate.currentVersion?.id !== action.candidateVersionId || !finding || !brief) throw new Error("Candidate Replan frozen input is unavailable");
+  const buildPlan = dependencies.buildPlan || buildCandidateReplan;
+  const plan = buildPlan({ action, candidate, finding, run: detail.run, brief, workflowStages: detail.workflowStages });
+  const verifyPlan = dependencies.verifyPlan || verifyCandidateReplan;
+  const verification = verifyPlan({ action, candidate, finding, run: detail.run, brief, plan });
+  if (verification.status !== "passed" || verification.classification !== "correct") {
+    const error = new Error("Candidate Replan failed independent Verification");
+    error.code = "CANDIDATE_REPLAN_VERIFICATION_FAILED";
+    error.details = { findings: verification.findings, verificationHash: verification.verificationHash };
+    throw error;
+  }
+  const createReplan = dependencies.createReplan || createCandidateReplanReturnRecord;
+  const created = await createReplan(actionId, { plan, verification, reason: input.reason, idempotencyKey: input.idempotencyKey, researcherConfirmed: true });
+  return { ...detail, candidateAction: created.action, candidateReplanReturn: created.replanReturn, replayed: false };
+}
+
+export async function decideRunCandidateReplanAction(actionId, payload, dependencies = {}) {
+  const input = (dependencies.validateDecision || validateCandidateReplanDecisionInput)(payload);
+  const action = await (dependencies.getAction || getCandidateAction)(actionId);
+  if (action.route !== "replan" || !action.replanReturn || action.replanReturn.id !== input.replanReturnId) throw new Error("Candidate Replan decision Action binding is invalid");
+  const decideReplan = dependencies.decideReplan || decideCandidateReplanReturnRecord;
+  const decided = await decideReplan(actionId, input);
+  return { ...await (dependencies.getRun || getAgentRun)(action.runId), candidateAction: decided.action, candidateReplanReturn: decided.replanReturn, candidateReplanDecision: decided.decision };
 }
 
 export async function closeRunCandidateFinding(findingId, payload, dependencies = {}) {
