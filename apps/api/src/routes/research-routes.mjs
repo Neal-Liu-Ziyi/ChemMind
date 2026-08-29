@@ -134,7 +134,7 @@ import { recordRunEntropyAudit, recordRunHumanIntervention } from "../services/o
 import { recordRunCompletion } from "../services/completion-service.mjs";
 import { applyContextDelta, getContextDeltaList, proposeContextDelta } from "../services/context-delta-service.mjs";
 import { createRunTeamPlan, createTeamHandoff, createTeamReturn } from "../services/agent-team-service.mjs";
-import { createRunExperimentProposal, createRunResultAnalysis, decideRunScientificCandidateApproval, getRunScientificLoopInputs, submitRunProposalExperimentResult } from "../services/scientific-loop-service.mjs";
+import { createNextRunFromAnalysis, createRunExperimentProposal, createRunResultAnalysis, decideRunScientificCandidateApproval, getRunScientificLoopInputs, submitRunProposalExperimentResult } from "../services/scientific-loop-service.mjs";
 import { executeAgentTeamPlan } from "../services/agent-team-execution-service.mjs";
 import {
   MAX_PDF_SIZE,
@@ -377,6 +377,14 @@ export async function handleApiRequest(req, res, url) {
       return json(res, 200, await submitRunProposalExperimentResult(
         decodeURIComponent(proposalExperimentResultMatch[1]),
         decodeURIComponent(proposalExperimentResultMatch[2]),
+        await readBody(req)
+      ));
+    }
+    const analysisNextRunMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/analyses\/([^/]+)\/next-run$/);
+    if (req.method === "POST" && analysisNextRunMatch) {
+      return json(res, 201, await createNextRunFromAnalysis(
+        decodeURIComponent(analysisNextRunMatch[1]),
+        decodeURIComponent(analysisNextRunMatch[2]),
         await readBody(req)
       ));
     }

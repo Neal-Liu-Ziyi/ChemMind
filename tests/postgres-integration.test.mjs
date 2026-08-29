@@ -3582,6 +3582,35 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const completedStageRun = await callApiRoute(handleApiRequest, "GET", `/api/agent-runs/${literatureStageRunId}`);
   assert.equal(completedStageRun.body.run.status, "completed");
   assert.equal(completedStageRun.body.run.outcome, "autonomous_verified_success");
+  const completedScientificInputs = await callApiRoute(handleApiRequest, "GET", `/api/agent-runs/${literatureStageRunId}/scientific-loop-inputs`);
+  assert.equal(completedScientificInputs.statusCode, 200);
+  assert.equal(completedScientificInputs.body.currentStage, null);
+  assert.equal(completedScientificInputs.body.approvedAnalyses.length, 1);
+  const approvedAnalysisInput = completedScientificInputs.body.approvedAnalyses[0];
+  const nextScientificRunRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${literatureStageRunId}/analyses/${approvedAnalysisInput.candidateId}/next-run`, {
+    researcherInstruction: `${approvedAnalysisInput.nextAction} Use the approved Analysis and formal Result as predecessor context.`,
+    reason: "Researcher confirms a separate follow-up Run without reopening the completed source Run.",
+    idempotencyKey: "integration-scientific-next-run-001",
+    researcherConfirmed: true
+  });
+  assert.equal(nextScientificRunRoute.statusCode, 201, JSON.stringify(nextScientificRunRoute.body));
+  assert.equal(nextScientificRunRoute.body.created, true);
+  const nextScientificRunId = nextScientificRunRoute.body.targetRun.run.id;
+  assert.equal(nextScientificRunRoute.body.targetRun.run.status, "created");
+  assert.equal(nextScientificRunRoute.body.targetRun.workflowStages[0].status, "ready");
+  assert.equal(nextScientificRunRoute.body.targetRun.run.proposedState.predecessorRunId, literatureStageRunId);
+  const sourceAfterHandoff = await callApiRoute(handleApiRequest, "GET", `/api/agent-runs/${literatureStageRunId}`);
+  assert.equal(sourceAfterHandoff.body.run.status, "completed");
+  assert.equal(sourceAfterHandoff.body.scientificRunHandoffs[0].targetRunId, nextScientificRunId);
+  const replayedNextScientificRun = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${literatureStageRunId}/analyses/${approvedAnalysisInput.candidateId}/next-run`, {
+    researcherInstruction: `${approvedAnalysisInput.nextAction} Use the approved Analysis and formal Result as predecessor context.`,
+    reason: "Researcher confirms a separate follow-up Run without reopening the completed source Run.",
+    idempotencyKey: "integration-scientific-next-run-replay",
+    researcherConfirmed: true
+  });
+  assert.equal(replayedNextScientificRun.statusCode, 201);
+  assert.equal(replayedNextScientificRun.body.created, false);
+  assert.equal(replayedNextScientificRun.body.targetRun.run.id, nextScientificRunId);
   await assert.rejects(
     database.query("UPDATE agent_requirement_review_events SET reason = 'changed' WHERE run_id = $1", [literatureStageRunId]),
     /append-only/
@@ -4511,6 +4540,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     );
     const agentRun = await agentRepository.getAgentRun(process.env.TEST_AGENT_RUN_ID);
     const literatureStageRun = await agentRepository.getAgentRun(process.env.TEST_LITERATURE_STAGE_RUN_ID);
+    const nextScientificRun = await agentRepository.getAgentRun(process.env.TEST_NEXT_SCIENTIFIC_RUN_ID);
     const graphAuditForFusion = agentRun.graphQueryAudits[0];
     const fusionAudit = await retrievalFusionRepository.createRetrievalFusionAudit({
       runId: process.env.TEST_AGENT_RUN_ID,
@@ -4696,6 +4726,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       literatureStageCandidateOpenFindingCount: literatureStageRun.candidates.reduce((sum, candidate) => sum + candidate.openFindings.length, 0),
       literatureStageCompletionReasons: literatureStageRun.completions.at(-1)?.reasons || [],
       literatureStageCompletionEligible: literatureStageRun.completions.at(-1)?.eligible || false,
+      scientificHandoffCount: literatureStageRun.scientificRunHandoffs.length,
+      nextScientificRunStatus: nextScientificRun.run.status,
+      nextScientificRunPredecessorId: nextScientificRun.run.proposedState.predecessorRunId,
+      nextScientificRunIncomingHandoffCount: nextScientificRun.scientificRunHandoffs.length,
       programExperienceCount: programExperienceItems.length,
       programExperienceStatuses: programExperienceItems.map((item) => item.status),
       programExperienceHelpfulCount: programExperienceItems[0]?.helpfulCount || 0,
@@ -4747,6 +4781,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       TEST_FEEDBACK_PROJECT_ID: feedbackProject.project.id,
       TEST_AGENT_RUN_ID: agentRunId,
       TEST_LITERATURE_STAGE_RUN_ID: literatureStageRunId,
+      TEST_NEXT_SCIENTIFIC_RUN_ID: nextScientificRunId,
       TEST_SANDBOX_ID: "SBX-INTEGRATION-001",
       TEST_CAPABILITY_MANIFEST_ID: capabilityContextManifest.id,
       TEST_MEMORY_CONTEXT_ID: replayableMemoryContext.id,
@@ -4819,6 +4854,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.literatureStageCandidateOpenFindingCount, 0);
   assert.equal(persisted.literatureStageCompletionReasons.includes("WORKFLOW_STAGES_INCOMPLETE"), false);
   assert.equal(persisted.literatureStageCompletionEligible, true);
+  assert.equal(persisted.scientificHandoffCount, 1);
+  assert.equal(persisted.nextScientificRunStatus, "created");
+  assert.equal(persisted.nextScientificRunPredecessorId, literatureStageRunId);
+  assert.equal(persisted.nextScientificRunIncomingHandoffCount, 1);
   assert.equal(persisted.programExperienceCount, 1);
   assert.deepEqual(persisted.programExperienceStatuses, ["active"]);
   assert.equal(persisted.programExperienceHelpfulCount, 1);

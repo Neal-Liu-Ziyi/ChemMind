@@ -44,6 +44,7 @@ import { listRunModelProviderRoutingDecisions } from "./model-provider-registry-
 import { listRunScientificCandidateApprovals } from "./scientific-candidate-approval-repository.mjs";
 import { listRunRequirementReviewEvents } from "./requirement-review-repository.mjs";
 import { listRunAgentProposalExperimentLinks } from "./research-state-repository.mjs";
+import { listRunScientificHandoffs } from "./scientific-run-handoff-repository.mjs";
 import {
   appendRunWorkflowStageEvidenceWithClient,
   assertRunWorkflowStageStatusWithClient,
@@ -802,8 +803,9 @@ export async function createAgentRun(projectId, input, providerStatus) {
     const protocolResult = await client.query(
       `SELECT * FROM workflow_protocols
        WHERE protocol_id = $1 AND status = 'active'
+         AND ($2::integer IS NULL OR version = $2)
        ORDER BY version DESC LIMIT 1`,
-      [input.workflowProtocolId]
+      [input.workflowProtocolId, input.workflowProtocolVersion || null]
     );
     if (!protocolResult.rowCount) throw new Error("Workflow Protocol not found");
     const protocol = protocolResult.rows[0];
@@ -959,7 +961,7 @@ export async function listAgentRuns(projectId) {
 }
 
 export async function getAgentRun(runId) {
-  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents, graphEvaluationCases, graphEvaluationRuns, retrievalFusionAudits, fusionVerifications, candidates, entropyAudits, humanInterventions, completions, episodePackages, contextDeltas, teamPlans, providerRoutingDecisions, workflowStageRuntime, scientificCandidateApprovalRuntime, requirementReviewEvents, proposalExperimentLinks] = await Promise.all([
+  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents, graphEvaluationCases, graphEvaluationRuns, retrievalFusionAudits, fusionVerifications, candidates, entropyAudits, humanInterventions, completions, episodePackages, contextDeltas, teamPlans, providerRoutingDecisions, workflowStageRuntime, scientificCandidateApprovalRuntime, requirementReviewEvents, proposalExperimentLinks, scientificRunHandoffs] = await Promise.all([
     query(
       `SELECT run.*, project.name AS project_name, program.name AS program_name,
         version.title AS research_brief_title, version.research_mode,
@@ -1060,7 +1062,8 @@ export async function getAgentRun(runId) {
     listRunWorkflowStages(runId),
     listRunScientificCandidateApprovals(runId),
     listRunRequirementReviewEvents(runId),
-    listRunAgentProposalExperimentLinks(runId)
+    listRunAgentProposalExperimentLinks(runId),
+    listRunScientificHandoffs(runId)
   ]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   return {
@@ -1139,6 +1142,7 @@ export async function getAgentRun(runId) {
     scientificCandidateApprovalEvents: scientificCandidateApprovalRuntime.events,
     requirementReviewEvents,
     proposalExperimentLinks,
+    scientificRunHandoffs,
     workerInvocations: workerInvocationResult.rows.map(mapWorkerInvocation)
   };
 }

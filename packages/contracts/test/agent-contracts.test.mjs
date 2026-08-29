@@ -5,6 +5,7 @@ import {
   validateAgentRunInput,
   validateApprovalDecisionInput,
   validateRequirementDecisionInput,
+  validateScientificRunHandoffInput,
   validateArtifactInput,
   validateKillSwitchInput,
   validateLiteratureRetrievalInput,
@@ -439,4 +440,9 @@ test("approval and cancellation decisions require explicit researcher confirmati
 test("Requirement decisions are concurrency-bound and researcher-confirmed", () => {
   assert.equal(validateRequirementDecisionInput({ expectedCurrentStatus: "pending", status: "verified", reason: "Evidence reviewed.", evidenceArtifactIds: ["ART-1"], evidenceCandidateVersionIds: ["CVER-1"], researcherConfirmed: true }).status, "verified");
   assert.throws(() => validateRequirementDecisionInput({ expectedCurrentStatus: "pending", status: "verified", reason: "Missing confirmation." }), AgentContractValidationError);
+});
+
+test("scientific Run handoff requires an edited instruction and researcher confirmation", () => {
+  assert.equal(validateScientificRunHandoffInput({ researcherInstruction: "Replicate at the nearest boundary.", reason: "Approved Analysis recommends replication.", idempotencyKey: "handoff-1", researcherConfirmed: true }).researcherConfirmed, true);
+  assert.throws(() => validateScientificRunHandoffInput({ researcherInstruction: "continue", reason: "missing confirmation", idempotencyKey: "handoff-2" }), AgentContractValidationError);
 });

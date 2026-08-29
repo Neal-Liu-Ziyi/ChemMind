@@ -245,6 +245,18 @@ export function validateRequirementDecisionInput(input = {}) {
   };
 }
 
+export function validateScientificRunHandoffInput(input = {}) {
+  if (input.researcherConfirmed !== true) {
+    throw new AgentContractValidationError("researcherConfirmed is required for a scientific Run handoff", "researcherConfirmed");
+  }
+  return {
+    researcherInstruction: text(input.researcherInstruction, "researcherInstruction", { max: 8000 }),
+    reason: text(input.reason, "reason", { max: 4000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateRunCancellationInput(input = {}) {
   return {
     reason: text(input.reason, "reason", { max: 4000 }),

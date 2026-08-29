@@ -1044,6 +1044,7 @@ export interface AgentRunDetail {
   scientificCandidateApprovals: ScientificCandidateApproval[];
   scientificCandidateApprovalEvents: ScientificCandidateApprovalEvent[];
   proposalExperimentLinks: Array<{ id: string; sequence: number; runId: string; projectId: string; proposalCandidateId: string; proposalCandidateVersionId: string; experimentId: string; researchCandidateId: string; hypothesisId: string; proposalHash: string; executionAuthority: "researcher-only"; createdBy: string; createdAt: string }>;
+  scientificRunHandoffs: Array<{ id: string; sequence: number; sourceRunId: string; targetRunId: string; projectId: string; analysisCandidateId: string; analysisCandidateVersionId: string; experimentResultId: string; suggestedNextAction: string; researcherInstruction: string; reason: string; researcherConfirmed: boolean; createdBy: string; createdAt: string }>;
   entropyAudits: AgentEntropyAudit[];
   humanInterventions: AgentHumanIntervention[];
   completions: AgentCompletionRecord[];
@@ -1577,6 +1578,7 @@ export interface ScientificLoopInputs {
   currentStage: WorkflowStageInstance | null;
   hypotheses: Array<{ id: string; title: string; statement: string; status: string; confidence: number }>;
   approvedProposals: Array<{ candidateId: string; candidateVersionId: string; objective: string; variable: string; proposalHash: string; experimentId: string | null; experimentStatus: string | null }>;
+  approvedAnalyses: Array<{ candidateId: string; candidateVersionId: string; experimentResultId: string; classification: string; hypothesisImpact: string; nextAction: string; targetRunId: string | null }>;
   experimentResults: Array<{ id: string; experimentId: string; summary: string; hypothesisOutcome: string; reactionOutcome: string; evidenceId: string; reactionId: string; observedAt: string }>;
 }
 

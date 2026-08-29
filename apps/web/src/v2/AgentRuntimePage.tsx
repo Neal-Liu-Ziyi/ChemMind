@@ -305,6 +305,11 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const [completionReason, setCompletionReason] = useState("");
   const [completionAcceptLimited, setCompletionAcceptLimited] = useState(false);
   const [completionConfirmed, setCompletionConfirmed] = useState(false);
+  const [nextRunOpen, setNextRunOpen] = useState(false);
+  const [nextRunAnalysisId, setNextRunAnalysisId] = useState("");
+  const [nextRunInstruction, setNextRunInstruction] = useState("");
+  const [nextRunReason, setNextRunReason] = useState("");
+  const [nextRunConfirmed, setNextRunConfirmed] = useState(false);
 
   const runs = runsQuery.data?.runs || [];
   useEffect(() => {
@@ -915,6 +920,21 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     onError: (error) => setNotice(error instanceof ApiError || error instanceof Error ? error.message : "Completion could not be finalized.")
   });
 
+  const createNextRun = useMutation({
+    mutationFn: () => api.createNextRunFromAnalysis(selectedRunId, nextRunAnalysisId, {
+      researcherInstruction: nextRunInstruction,
+      reason: nextRunReason,
+      idempotencyKey: crypto.randomUUID()
+    }),
+    onSuccess: async (result) => {
+      await refreshRun(result.targetRun);
+      await queryClient.invalidateQueries({ queryKey: ["scientific-loop-inputs"] });
+      setNextRunOpen(false);
+      setNotice("Next Run created from the approved Analysis with immutable predecessor and Result lineage.");
+    },
+    onError: (error) => setNotice(error instanceof ApiError || error instanceof Error ? error.message : "Next Run could not be created.")
+  });
+
   const cancelRun = useMutation({
     mutationFn: () => api.cancelAgentRun(selectedRunId, cancelReason),
     onSuccess: async (next) => {
@@ -1086,6 +1106,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                     {detail.workflowStages[5]?.status === "ready" && <button className="button button-secondary" type="button" onClick={() => { const now = new Date().toISOString().slice(0, 16); const inputs = scientificInputsQuery.data; setResultProposalId(inputs?.approvedProposals.find((proposal) => proposal.experimentStatus !== "completed")?.candidateId || inputs?.approvedProposals[0]?.candidateId || ""); setResultObservedAt(now); setResultAvailableAt(now); setResultConfirmed(false); setResultEntryOpen(true); }} disabled={!scientificInputsQuery.data?.approvedProposals.length}><FileCheck2 size={16} /> Record Experiment Result</button>}
                     {detail.workflowStages[5]?.status === "ready" && <button className="button button-primary" type="button" onClick={() => { const inputs = scientificInputsQuery.data; setAnalysisProposalId(inputs?.approvedProposals[0]?.candidateId || ""); setAnalysisResultId(inputs?.experimentResults[0]?.id || ""); setAnalysisOpen(true); }} disabled={!scientificInputsQuery.data?.approvedProposals.length || !scientificInputsQuery.data?.experimentResults.length}><ListChecks size={16} /> Analyze Experiment Result</button>}
                     {allWorkflowStagesCompleted && !terminal && <button className="button button-primary" type="button" onClick={() => { setCompletionReason("Finalize this verified scientific Run and persist its Episode Package."); setCompletionAcceptLimited(false); setCompletionConfirmed(false); setCompletionOpen(true); }} disabled={unresolvedRequirements.some((requirement) => !["verified", "limited"].includes(requirement.status))}><CheckCircle2 size={16} /> Finalize Run</button>}
+                    {detail.run.status === "completed" && scientificInputsQuery.data?.approvedAnalyses.some((analysis) => !analysis.targetRunId) && <button className="button button-primary" type="button" onClick={() => { const analysis = scientificInputsQuery.data!.approvedAnalyses.find((item) => !item.targetRunId)!; setNextRunAnalysisId(analysis.candidateId); setNextRunInstruction(analysis.nextAction); setNextRunReason("Continue from the approved Result Analysis without reopening the completed Run."); setNextRunConfirmed(false); setNextRunOpen(true); }}><Plus size={16} /> Start Next Run</button>}
                     {!terminal && <><button className="button button-secondary" type="button" onClick={() => { setCancelReason(""); setCancelConfirmed(false); setCancelOpen(true); }}><Ban size={16} /> Cancel Run</button><button className="button button-danger" type="button" onClick={() => { setKillReason(""); setKillConfirmed(false); setKillOpen(true); }}><ShieldCheck size={16} /> Kill Switch</button></>}
                   </div>
                 </div>
@@ -1283,6 +1304,16 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
             <div className="dialog-heading"><div><span className="section-kicker">Verified Completion</span><h2 id="completion-title">Finalize Run</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setCompletionOpen(false)} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
             <div className="dialog-content"><div className="form-boundary"><ShieldCheck size={16} /><span><strong>{detail.workflowStages.filter((stage) => stage.status === "completed").length}/{detail.workflowStages.length} Stages completed</strong><small>{detail.requirements.filter((requirement) => requirement.status === "verified").length} verified · {detail.requirements.filter((requirement) => requirement.status === "limited").length} limited Requirements</small></span></div>{detail.requirements.some((requirement) => requirement.status === "limited") && <label className="researcher-confirmation"><input type="checkbox" checked={completionAcceptLimited} onChange={(event) => setCompletionAcceptLimited(event.target.checked)} /><span className="check-box" aria-hidden="true">{completionAcceptLimited && <Check size={14} />}</span><span>I accept the explicitly recorded limited Requirements for this Run.</span></label>}<label className="field-group"><span>Completion reason</span><textarea rows={3} value={completionReason} onChange={(event) => setCompletionReason(event.target.value)} required /></label><label className="researcher-confirmation"><input type="checkbox" checked={completionConfirmed} onChange={(event) => setCompletionConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{completionConfirmed && <Check size={14} />}</span><span>I confirm terminal Completion and immutable Episode packaging.</span></label></div>
             <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setCompletionOpen(false)}>Keep Run Open</button><button className="button button-primary" type="button" onClick={() => finalizeCompletion.mutate()} disabled={finalizeCompletion.isPending || !completionConfirmed || !completionReason.trim() || (detail.requirements.some((requirement) => requirement.status === "limited") && !completionAcceptLimited)}><CheckCircle2 size={16} /> Complete Run</button></div>
+          </section>
+        </div>
+      )}
+
+      {nextRunOpen && detail && scientificInputsQuery.data && (
+        <div className="dialog-backdrop" role="presentation">
+          <section className="confirmation-dialog" role="dialog" aria-modal="true" aria-labelledby="next-run-title">
+            <div className="dialog-heading"><div><span className="section-kicker">Scientific Handoff</span><h2 id="next-run-title">Start Next Run</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setNextRunOpen(false)} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
+            <div className="dialog-content"><div className="form-boundary"><GitBranch size={16} /><span><strong>Completed source Run remains immutable</strong><small>The new Run keeps exact Analysis, Result, Brief and Workflow lineage. No experiment is executed.</small></span></div><label className="field-group"><span>Approved Result Analysis</span><select value={nextRunAnalysisId} onChange={(event) => { const id = event.target.value; setNextRunAnalysisId(id); setNextRunInstruction(scientificInputsQuery.data?.approvedAnalyses.find((analysis) => analysis.candidateId === id)?.nextAction || ""); }}>{scientificInputsQuery.data.approvedAnalyses.filter((analysis) => !analysis.targetRunId).map((analysis) => <option key={analysis.candidateId} value={analysis.candidateId}>{statusLabel(analysis.classification)} · {statusLabel(analysis.hypothesisImpact)}</option>)}</select></label><label className="field-group"><span>Next Run instruction</span><textarea rows={4} value={nextRunInstruction} onChange={(event) => setNextRunInstruction(event.target.value)} required /></label><label className="field-group"><span>Handoff reason</span><textarea rows={3} value={nextRunReason} onChange={(event) => setNextRunReason(event.target.value)} required /></label><label className="researcher-confirmation"><input type="checkbox" checked={nextRunConfirmed} onChange={(event) => setNextRunConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{nextRunConfirmed && <Check size={14} />}</span><span>I confirm this new Run and its predecessor lineage as the researcher.</span></label></div>
+            <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setNextRunOpen(false)}>Keep Completed Run</button><button className="button button-primary" type="button" onClick={() => createNextRun.mutate()} disabled={createNextRun.isPending || !nextRunConfirmed || !nextRunAnalysisId || !nextRunInstruction.trim() || !nextRunReason.trim()}><Plus size={16} /> Create Next Run</button></div>
           </section>
         </div>
       )}

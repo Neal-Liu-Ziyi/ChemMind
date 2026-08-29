@@ -1,8 +1,8 @@
 import crypto from "node:crypto";
 import { analyzeExperimentResult, buildExperimentProposal, verifyExperimentProposal, verifyResultAnalysis } from "@auto-r/agent";
 import { registerApprovedProposalExperiment } from "@auto-r/research-core";
-import { validateApprovalDecisionInput, validateExperimentProposalInput, validateResultAnalysisInput } from "@auto-r/contracts/agent";
-import { getAgentRun } from "../repositories/agent-runtime-repository.mjs";
+import { validateApprovalDecisionInput, validateExperimentProposalInput, validateResultAnalysisInput, validateScientificRunHandoffInput } from "@auto-r/contracts/agent";
+import { createAgentRun, getAgentRun } from "../repositories/agent-runtime-repository.mjs";
 import { getAgentCandidate } from "../repositories/agent-candidate-repository.mjs";
 import {
   createVerifiedScientificCandidate,
@@ -15,6 +15,11 @@ import {
   loadState
 } from "../repositories/research-state-repository.mjs";
 import { submitExperimentResult } from "./research-service.mjs";
+import { getModelProviderStatus } from "./model-provider-config.mjs";
+import {
+  getScientificRunHandoffByAnalysisVersion,
+  recordScientificRunHandoff
+} from "../repositories/scientific-run-handoff-repository.mjs";
 
 export async function decideRunScientificCandidateApproval(approvalId, payload) {
   const decision = await decideScientificCandidateApproval(approvalId, validateApprovalDecisionInput(payload));
@@ -44,6 +49,23 @@ export async function getRunScientificLoopInputs(runId) {
         experimentStatus: experiment?.status || null
       };
     }));
+  const approvedAnalyses = await Promise.all(detail.candidates
+    .filter((candidate) => candidate.artifactType === "result-analysis" && candidate.currentVersion
+      && detail.scientificCandidateApprovals.some((approval) => approval.candidateId === candidate.id
+        && approval.candidateVersionId === candidate.currentVersion.id
+        && approval.approvalType === "result-analysis" && approval.status === "approved"))
+    .map(async (candidate) => {
+      const handoff = await getScientificRunHandoffByAnalysisVersion(candidate.currentVersion.id);
+      return {
+        candidateId: candidate.id,
+        candidateVersionId: candidate.currentVersion.id,
+        experimentResultId: candidate.currentVersion.content.experimentResultId,
+        classification: candidate.currentVersion.content.classification,
+        hypothesisImpact: candidate.currentVersion.content.hypothesisImpact,
+        nextAction: candidate.currentVersion.content.nextAction,
+        targetRunId: handoff?.targetRunId || null
+      };
+    }));
   return {
     runId,
     projectId: detail.run.projectId,
@@ -53,6 +75,7 @@ export async function getRunScientificLoopInputs(runId) {
       .filter((hypothesis) => hypothesis.status !== "retired")
       .map((hypothesis) => ({ id: hypothesis.id, title: hypothesis.title, statement: hypothesis.statement, status: hypothesis.status, confidence: hypothesis.confidence })),
     approvedProposals,
+    approvedAnalyses,
     experimentResults: (state.experimentResults || [])
       .filter((result) => result.researcherConfirmed === true)
       .map((result) => ({
@@ -192,4 +215,40 @@ export async function submitRunProposalExperimentResult(runId, proposalCandidate
     experimentResult: state.experimentResults.find((result) => result.experimentId === link.experimentId),
     metrics: state.metrics
   };
+}
+
+export async function createNextRunFromAnalysis(sourceRunId, analysisCandidateId, payload) {
+  const input = validateScientificRunHandoffInput(payload);
+  const source = await getAgentRun(sourceRunId);
+  if (source.run.status !== "completed") throw new Error("Scientific handoff requires a completed source Run");
+  const candidate = await getAgentCandidate(analysisCandidateId);
+  if (candidate.runId !== sourceRunId || candidate.artifactType !== "result-analysis" || !candidate.currentVersion) throw new Error("Scientific handoff Analysis binding is invalid");
+  const approval = await getApprovedScientificCandidateApproval(analysisCandidateId, "result-analysis");
+  if (!approval || approval.candidateVersionId !== candidate.currentVersion.id) throw new Error("Scientific handoff requires the exact approved Result Analysis Version");
+  const existing = await getScientificRunHandoffByAnalysisVersion(candidate.currentVersion.id);
+  if (existing) return { handoff: existing, targetRun: await getAgentRun(existing.targetRunId), created: false };
+  const analysis = candidate.currentVersion.content;
+  const provider = await getModelProviderStatus();
+  const targetRun = await createAgentRun(source.run.projectId, {
+    researchBriefId: source.run.researchBriefId,
+    researchBriefVersion: source.run.researchBriefVersion,
+    workflowProtocolId: source.run.workflowProtocolId,
+    workflowProtocolVersion: source.run.workflowProtocolVersion,
+    runInstruction: input.researcherInstruction,
+    idempotencyKey: `scientific-next-run:${candidate.currentVersion.id}`,
+    budget: source.run.budget
+  }, provider);
+  const handoff = await recordScientificRunHandoff({
+    sourceRunId,
+    targetRunId: targetRun.run.id,
+    projectId: source.run.projectId,
+    analysisCandidateId,
+    analysisCandidateVersionId: candidate.currentVersion.id,
+    experimentResultId: analysis.experimentResultId,
+    suggestedNextAction: analysis.nextAction,
+    researcherInstruction: input.researcherInstruction,
+    reason: input.reason,
+    researcherConfirmed: input.researcherConfirmed
+  });
+  return { handoff, targetRun: await getAgentRun(targetRun.run.id), created: true };
 }
