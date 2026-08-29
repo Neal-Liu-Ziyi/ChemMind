@@ -88,6 +88,18 @@ function mapEvaluation(row) {
     evaluationHash: row.evaluation_hash,
     createdBy: row.created_by,
     idempotencyKey: row.idempotency_key,
+    runId: row.run_id,
+    projectId: row.project_id,
+    programId: row.program_id,
+    agentId: row.agent_id,
+    roleId: row.role_id,
+    informationCutoff: iso(row.information_cutoff),
+    evaluationKind: row.evaluation_kind,
+    queryHash: row.query_hash,
+    candidateIds: row.candidate_ids,
+    expectedMemoryIds: row.expected_memory_ids,
+    inputHashes: row.input_hashes,
+    modelDigest: row.model_digest,
     createdAt: iso(row.created_at)
   };
 }
@@ -257,7 +269,26 @@ export async function getAgentMemoryEmbedding(embeddingId) {
   return mapEmbedding(result.rows[0]);
 }
 
-export async function recordAgentEmbeddingProfileEvaluation({ profileId, profileVersion, cases, createdBy = "harness-evaluator", idempotencyKey }) {
+export async function recordAgentEmbeddingProfileEvaluation({
+  profileId,
+  profileVersion,
+  cases,
+  caseDefinitions = cases,
+  runId = null,
+  projectId = null,
+  programId = null,
+  agentId = null,
+  roleId = null,
+  informationCutoff = null,
+  evaluationKind = "profile-fixture",
+  queryHash = null,
+  candidateIds = [],
+  expectedMemoryIds = [],
+  inputHashes = {},
+  modelDigest = null,
+  createdBy = "harness-evaluator",
+  idempotencyKey
+}) {
   const profile = await getAgentEmbeddingProfile(profileId, profileVersion);
   const evaluation = evaluateDenseRetrievalProfile({ profile, cases });
   const existing = await query("SELECT * FROM agent_embedding_profile_evaluations WHERE idempotency_key = $1", [idempotencyKey]);
@@ -269,14 +300,31 @@ export async function recordAgentEmbeddingProfileEvaluation({ profileId, profile
     `INSERT INTO agent_embedding_profile_evaluations (
       id, profile_id, profile_version, evaluator_version, status,
       case_definitions, metrics, gates, case_results, evaluation_hash,
-      created_by, idempotency_key
-    ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10, $11, $12)
+      created_by, idempotency_key, run_id, project_id, program_id, agent_id,
+      role_id, information_cutoff, evaluation_kind, query_hash, candidate_ids,
+      expected_memory_ids, input_hashes, model_digest
+    ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10, $11, $12,
+      $13, $14, $15, $16, $17, $18, $19, $20, $21::jsonb, $22::jsonb, $23::jsonb, $24)
     RETURNING *`,
     [makeId("EMEV"), profileId, profileVersion, evaluation.evaluatorVersion, evaluation.status,
-      JSON.stringify(cases), JSON.stringify(evaluation.metrics), JSON.stringify(evaluation.gates),
-      JSON.stringify(evaluation.cases), evaluation.evaluationHash, createdBy, idempotencyKey]
+      JSON.stringify(caseDefinitions), JSON.stringify(evaluation.metrics), JSON.stringify(evaluation.gates),
+      JSON.stringify(evaluation.cases), evaluation.evaluationHash, createdBy, idempotencyKey,
+      runId, projectId, programId, agentId, roleId, informationCutoff, evaluationKind,
+      queryHash, JSON.stringify(candidateIds), JSON.stringify(expectedMemoryIds),
+      JSON.stringify(inputHashes), modelDigest]
   );
   return mapEvaluation(result.rows[0]);
+}
+
+export async function getAgentEmbeddingProfileEvaluationByIdempotencyKey(idempotencyKey) {
+  if (!idempotencyKey) return null;
+  const result = await query("SELECT * FROM agent_embedding_profile_evaluations WHERE idempotency_key = $1", [idempotencyKey]);
+  return result.rowCount ? mapEvaluation(result.rows[0]) : null;
+}
+
+export async function listRunAgentEmbeddingEvaluations(runId) {
+  const result = await query("SELECT * FROM agent_embedding_profile_evaluations WHERE run_id = $1 ORDER BY sequence", [runId]);
+  return result.rows.map(mapEvaluation);
 }
 
 export async function recordAgentEmbeddingProfileApproval({

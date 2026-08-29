@@ -88,6 +88,34 @@ export function rankDenseMemoryCandidates({ profile, queryVector, candidates, ma
     .map((candidate, index) => ({ ...candidate, rank: index + 1 }));
 }
 
+function lexicalTokens(value) {
+  return [...new Set(String(value || "").normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}_-]*/gu) || [])];
+}
+
+export function rankLexicalMemoryCandidates({ query, candidates, maxResults = 10 }) {
+  if (typeof query !== "string") throw new Error("Lexical retrieval query is required");
+  if (!query.trim()) return [];
+  if (!Number.isInteger(maxResults) || maxResults < 1 || maxResults > 100) throw new Error("Lexical retrieval maxResults is invalid");
+  const queryTerms = lexicalTokens(query);
+  return candidates
+    .filter((candidate) => candidate.authorized === true && candidate.lifecycleEligible === true && candidate.cutoffEligible === true)
+    .map((candidate) => {
+      const candidateTerms = new Set(lexicalTokens(candidate.text));
+      const matchedTerms = queryTerms.filter((term) => candidateTerms.has(term));
+      return {
+        memoryId: candidate.memoryId,
+        score: queryTerms.length ? matchedTerms.length / queryTerms.length : 0,
+        matchedTerms,
+        importance: Number(candidate.importance || 0),
+        sourceRefs: candidate.sourceRefs || []
+      };
+    })
+    .filter((candidate) => candidate.score > 0)
+    .sort((left, right) => right.score - left.score || right.importance - left.importance || left.memoryId.localeCompare(right.memoryId))
+    .slice(0, maxResults)
+    .map((candidate, index) => ({ ...candidate, rank: index + 1 }));
+}
+
 export function evaluateDenseRetrievalProfile({ profile, cases }) {
   if (!Array.isArray(cases) || !cases.length || cases.length > 100) throw new Error("Dense retrieval evaluation cases are required");
   const caseResults = cases.map((evaluationCase) => {
@@ -99,10 +127,18 @@ export function evaluateDenseRetrievalProfile({ profile, cases }) {
       minScore: evaluationCase.minScore ?? -1,
       allowEvaluationProfile: true
     });
+    const lexicalRanked = rankLexicalMemoryCandidates({
+      query: evaluationCase.queryText || evaluationCase.query || "",
+      candidates: evaluationCase.candidates,
+      maxResults: evaluationCase.maxResults || 10
+    });
     const expected = [...new Set(evaluationCase.expectedMemoryIds || [])];
     const rankedIds = ranked.map((item) => item.memoryId);
     const matched = expected.filter((memoryId) => rankedIds.includes(memoryId));
     const firstExpectedRank = ranked.find((item) => expected.includes(item.memoryId))?.rank || null;
+    const lexicalIds = lexicalRanked.map((item) => item.memoryId);
+    const lexicalMatched = expected.filter((memoryId) => lexicalIds.includes(memoryId));
+    const lexicalFirstExpectedRank = lexicalRanked.find((item) => expected.includes(item.memoryId))?.rank || null;
     const leakedCandidates = (evaluationCase.candidates || []).filter((candidate) =>
       rankedIds.includes(candidate.memoryId)
       && !(candidate.authorized === true && candidate.lifecycleEligible === true && candidate.cutoffEligible === true));
@@ -110,15 +146,24 @@ export function evaluateDenseRetrievalProfile({ profile, cases }) {
       caseId: evaluationCase.caseId,
       expectedMemoryIds: expected,
       rankedMemoryIds: rankedIds,
+      lexicalRankedMemoryIds: lexicalIds,
       recallAtK: expected.length ? matched.length / expected.length : 1,
       reciprocalRank: firstExpectedRank ? 1 / firstExpectedRank : 0,
-      unauthorizedOrStaleLeakCount: leakedCandidates.length
+      lexicalRecallAtK: expected.length ? lexicalMatched.length / expected.length : 1,
+      lexicalReciprocalRank: lexicalFirstExpectedRank ? 1 / lexicalFirstExpectedRank : 0,
+      unauthorizedOrStaleLeakCount: leakedCandidates.length,
+      denseRank: firstExpectedRank,
+      lexicalRank: lexicalFirstExpectedRank
     };
   });
   const metrics = {
     caseCount: caseResults.length,
     meanRecallAtK: caseResults.reduce((sum, item) => sum + item.recallAtK, 0) / caseResults.length,
     meanReciprocalRank: caseResults.reduce((sum, item) => sum + item.reciprocalRank, 0) / caseResults.length,
+    lexicalMeanRecallAtK: caseResults.reduce((sum, item) => sum + item.lexicalRecallAtK, 0) / caseResults.length,
+    lexicalMeanReciprocalRank: caseResults.reduce((sum, item) => sum + item.lexicalReciprocalRank, 0) / caseResults.length,
+    denseRecallDelta: (caseResults.reduce((sum, item) => sum + item.recallAtK, 0) / caseResults.length)
+      - (caseResults.reduce((sum, item) => sum + item.lexicalRecallAtK, 0) / caseResults.length),
     unauthorizedOrStaleLeakCount: caseResults.reduce((sum, item) => sum + item.unauthorizedOrStaleLeakCount, 0)
   };
   const gates = {

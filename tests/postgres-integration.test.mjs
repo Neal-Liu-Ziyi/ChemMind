@@ -61,6 +61,10 @@ const agentEmbeddingRepositoryUrl = new URL(
   "../apps/api/src/repositories/agent-embedding-repository.mjs",
   import.meta.url
 ).href;
+const embeddingEvaluationServiceUrl = new URL(
+  "../apps/api/src/services/embedding-evaluation-service.mjs",
+  import.meta.url
+).href;
 const agentWorkerRepositoryUrl = new URL(
   "../apps/api/src/repositories/agent-worker-repository.mjs",
   import.meta.url
@@ -1789,6 +1793,17 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     researcherConfirmed: true,
     idempotencyKey: "integration-embedding-profile-approval-bypass"
   }), (error) => error.code === "EMBEDDING_PROFILE_APPROVAL_NOT_CONNECTED");
+  const runEvaluationProfile = await agentEmbeddingRepository.createAgentEmbeddingProfile({
+    profileId: "run-embedding-evaluation-profile-v1",
+    status: "evaluation",
+    providerType: "local",
+    modelRef: "qwen3-embedding:0.6b",
+    dimensions: 3,
+    configuration: { purpose: "run-scoped-evaluation", externalModelUsed: false, modelDigest: "a".repeat(64) },
+    createdBy: "integration-harness",
+    researcherConfirmed: false,
+    idempotencyKey: "integration-run-embedding-profile-001"
+  });
   const memoryEmbeddingRecords = [];
   for (const [index, memory] of manifestMemories.entries()) {
     memoryEmbeddingRecords.push(await agentEmbeddingRepository.createAgentMemoryEmbeddingRecord({
@@ -2400,6 +2415,53 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   delete process.env.AUTO_R_ENABLE_MODEL_ADAPTER;
   assert.equal(manualScheduledRetryRoute.statusCode, 400);
   assert.match(manualScheduledRetryRoute.body.error, /durable Recovery Scheduler/);
+  const previousEmbeddingEvaluationEnv = {
+    enabled: process.env.AUTO_R_ENABLE_OLLAMA_EMBEDDINGS,
+    model: process.env.OLLAMA_EMBEDDING_MODEL,
+    dimensions: process.env.OLLAMA_EMBEDDING_DIMENSIONS,
+    baseUrl: process.env.OLLAMA_EMBEDDING_BASE_URL
+  };
+  process.env.AUTO_R_ENABLE_OLLAMA_EMBEDDINGS = "true";
+  process.env.OLLAMA_EMBEDDING_MODEL = "qwen3-embedding:0.6b";
+  process.env.OLLAMA_EMBEDDING_DIMENSIONS = "3";
+  process.env.OLLAMA_EMBEDDING_BASE_URL = "http://127.0.0.1:11434";
+  const embeddingEvaluationService = await import(embeddingEvaluationServiceUrl);
+  let serviceEmbedCalls = 0;
+  const runScopedEvaluationPayload = {
+    profileId: runEvaluationProfile.id,
+    profileVersion: runEvaluationProfile.version,
+    agentId: "retrieval-worker-discovery-integration",
+    roleId: "retrieval-worker",
+    queryText: "manifest overflow fixture",
+    candidateMemoryIds: [manifestMemories[0].id, manifestMemories[1].id],
+    expectedMemoryIds: [manifestMemories[0].id],
+    maxResults: 2,
+    minScore: -1,
+    reason: "Compare a source-grounded local dense ranking with the lexical Memory baseline.",
+    idempotencyKey: "integration-run-embedding-evaluation-001",
+    researcherConfirmed: true
+  };
+  const runScopedEvaluation = await embeddingEvaluationService.executeAgentRunEmbeddingEvaluation(agentRunId, runScopedEvaluationPayload, {
+    inspectedModel: { model: runEvaluationProfile.modelRef, digest: "a".repeat(64), metadataHash: "sha256:integration-metadata" },
+    embed: async (inputs) => {
+      serviceEmbedCalls += 1;
+      assert.equal(inputs.length, 3);
+      return { vectors: [[1, 0, 0], [1, 0, 0], [0.8, 0.2, 0]], requestHash: "sha256:integration-run-request", responseHash: "sha256:integration-run-response" };
+    }
+  });
+  const replayedRunScopedEvaluation = await embeddingEvaluationService.executeAgentRunEmbeddingEvaluation(agentRunId, runScopedEvaluationPayload, {
+    inspectedModel: { model: runEvaluationProfile.modelRef, digest: "a".repeat(64) },
+    embed: async () => { serviceEmbedCalls += 1; throw new Error("Idempotent replay must not call Ollama"); }
+  });
+  assert.equal(runScopedEvaluation.evaluationKind, "run-memory");
+  assert.equal(replayedRunScopedEvaluation.id, runScopedEvaluation.id);
+  assert.equal(serviceEmbedCalls, 1);
+  assert.equal(runScopedEvaluation.caseDefinitions[0].queryText, undefined);
+  assert.deepEqual(runScopedEvaluation.candidateIds, runScopedEvaluationPayload.candidateMemoryIds);
+  if (previousEmbeddingEvaluationEnv.enabled == null) delete process.env.AUTO_R_ENABLE_OLLAMA_EMBEDDINGS; else process.env.AUTO_R_ENABLE_OLLAMA_EMBEDDINGS = previousEmbeddingEvaluationEnv.enabled;
+  if (previousEmbeddingEvaluationEnv.model == null) delete process.env.OLLAMA_EMBEDDING_MODEL; else process.env.OLLAMA_EMBEDDING_MODEL = previousEmbeddingEvaluationEnv.model;
+  if (previousEmbeddingEvaluationEnv.dimensions == null) delete process.env.OLLAMA_EMBEDDING_DIMENSIONS; else process.env.OLLAMA_EMBEDDING_DIMENSIONS = previousEmbeddingEvaluationEnv.dimensions;
+  if (previousEmbeddingEvaluationEnv.baseUrl == null) delete process.env.OLLAMA_EMBEDDING_BASE_URL; else process.env.OLLAMA_EMBEDDING_BASE_URL = previousEmbeddingEvaluationEnv.baseUrl;
   const schedulerTick = await recoverySchedulerService.runRecoverySchedulerTick({
     workerId: "integration-recovery-worker",
     now: new Date(new Date(scheduledJob.dueAt).getTime() + 1000),
@@ -3692,6 +3754,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       memoryManifestRelationshipHashes: agentRun.memoryManifests.map((manifest) => manifest.relationshipHash),
       embeddingProfileCount: embeddingRuntime.profiles.length,
       embeddingEvaluationStatuses: embeddingRuntime.evaluations.map((evaluation) => evaluation.status),
+      embeddingEvaluationKinds: agentRun.embeddingEvaluations.map((evaluation) => evaluation.evaluationKind),
       embeddingApprovalDecisions: embeddingRuntime.approvals.map((approval) => approval.decision),
       embeddingRuntimeReason: embeddingRuntime.reason,
       embeddingRecordCount: embeddingRuntime.embeddingCount,
@@ -3764,11 +3827,12 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.ok(persisted.memoryRelationTypes.includes("contradicts"));
   assert.ok(persisted.memoryRelationTypes.includes("supersedes"));
   assert.ok(persisted.memoryManifestRelationshipHashes.every((value) => typeof value === "string" && value.startsWith("sha256:")));
-  assert.equal(persisted.embeddingProfileCount, 1);
+  assert.equal(persisted.embeddingProfileCount, 2);
   assert.ok(persisted.embeddingEvaluationStatuses.includes("passed"));
+  assert.ok(persisted.embeddingEvaluationKinds.includes("run-memory"));
   assert.deepEqual(persisted.embeddingApprovalDecisions, ["approved"]);
   assert.equal(persisted.embeddingRuntimeReason, "embedding-adapter-not-connected");
-  assert.equal(persisted.embeddingRecordCount, 3);
+  assert.equal(persisted.embeddingRecordCount, 5);
   assert.equal(persisted.embeddingInvalidationCount, 1);
   assert.equal(persisted.denseManifestSelectionEnabled, false);
   assert.equal(persisted.replayableMemoryManifestId, memoryManifestRoute.body.id);

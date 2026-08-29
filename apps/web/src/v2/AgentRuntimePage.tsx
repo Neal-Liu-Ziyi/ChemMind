@@ -177,6 +177,12 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const [embeddingRegistrationOpen, setEmbeddingRegistrationOpen] = useState(false);
   const [embeddingRegistrationReason, setEmbeddingRegistrationReason] = useState("Register this exact local Ollama model for evaluation-only chemistry retrieval testing.");
   const [embeddingRegistrationConfirmed, setEmbeddingRegistrationConfirmed] = useState(false);
+  const [embeddingEvaluationOpen, setEmbeddingEvaluationOpen] = useState(false);
+  const [embeddingEvaluationQuery, setEmbeddingEvaluationQuery] = useState("palladium ligand yield");
+  const [embeddingEvaluationCandidateIds, setEmbeddingEvaluationCandidateIds] = useState<string[]>([]);
+  const [embeddingEvaluationExpectedIds, setEmbeddingEvaluationExpectedIds] = useState<string[]>([]);
+  const [embeddingEvaluationReason, setEmbeddingEvaluationReason] = useState("Compare local dense Memory ranking with the deterministic lexical baseline.");
+  const [embeddingEvaluationConfirmed, setEmbeddingEvaluationConfirmed] = useState(false);
   const [recoverySummary, setRecoverySummary] = useState("");
   const [recoveryQuery, setRecoveryQuery] = useState("");
   const [recoverySourceCharacters, setRecoverySourceCharacters] = useState(250);
@@ -431,6 +437,35 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     onError: (error) => setNotice(error instanceof ApiError ? error.message : error instanceof Error ? error.message : "Embedding Profile registration failed.")
   });
 
+  const executeEmbeddingEvaluation = useMutation({
+    mutationFn: () => {
+      const profile = embeddingRuntimeQuery.data?.profiles.find((item) => item.status === "evaluation");
+      if (!profile) throw new Error("An evaluation Embedding Profile is required.");
+      if (!embeddingEvaluationCandidateIds.length || !embeddingEvaluationExpectedIds.length) throw new Error("Select candidate and expected Memory IDs.");
+      return api.executeEmbeddingEvaluation(selectedRunId, {
+        profileId: profile.id,
+        profileVersion: profile.version,
+        agentId: `retrieval-worker-eval-${selectedRunId.slice(-12)}`,
+        roleId: "retrieval-worker",
+        queryText: embeddingEvaluationQuery.trim(),
+        candidateMemoryIds: embeddingEvaluationCandidateIds,
+        expectedMemoryIds: embeddingEvaluationExpectedIds,
+        maxResults: Math.min(10, Math.max(1, embeddingEvaluationCandidateIds.length)),
+        minScore: -1,
+        reason: embeddingEvaluationReason.trim(),
+        idempotencyKey: crypto.randomUUID()
+      });
+    },
+    onSuccess: async (evaluation) => {
+      setEmbeddingEvaluationOpen(false);
+      setEmbeddingEvaluationConfirmed(false);
+      await queryClient.invalidateQueries({ queryKey: ["agent-run", selectedRunId] });
+      await queryClient.invalidateQueries({ queryKey: ["agent-embedding-runtime"] });
+      setNotice(`Dense Evaluation ${evaluation.id} completed with status ${evaluation.status}. Profile Approval remains a separate researcher decision.`);
+    },
+    onError: (error) => setNotice(error instanceof ApiError ? error.message : error instanceof Error ? error.message : "Dense Evaluation could not be completed.")
+  });
+
   const recoverRun = useMutation({
     mutationFn: () => {
       if (!detail || !latestFailure || !["reduce-context", "revise-query", "retry-provider"].includes(latestFailure.recommendedRoute)) {
@@ -595,6 +630,11 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     && detail?.artifacts.some((artifact) => artifact.artifactType === "structured-extraction" && artifact.status === "approved");
   const formalRecordsWritten = detail?.run.verifiedState.formalRecordWritten === true;
   const providerCircuit = providerHealthQuery.data?.states[0];
+  const embeddingEvaluationProfile = embeddingRuntimeQuery.data?.profiles.find((profile) => profile.status === "evaluation");
+  const canRunEmbeddingEvaluation = detail?.run.status === "planned"
+    && detail.run.verifiedState.planApproved === true
+    && embeddingRuntimeQuery.data?.adapter.enabled === true
+    && Boolean(embeddingEvaluationProfile);
   const recoveryJobs = (recoverySchedulerQuery.data?.jobs || []).filter((job) => job.runId === detail?.run.id);
   const recoveryCheckpoints = (recoverySchedulerQuery.data?.checkpoints || []).filter((checkpoint) => checkpoint.runId === detail?.run.id);
   const requeueCheckpoint = recoveryCheckpoints.find((checkpoint) => checkpoint.id === recoveryJobRequeueCheckpointId);
@@ -702,6 +742,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                     {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <button className="button button-primary" type="button" onClick={() => executeRun.mutate()} disabled={executeRun.isPending}><Play size={16} /> Run Safe Step</button>}
                     {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <button className="button button-secondary" type="button" onClick={() => retrieveLiterature.mutate()} disabled={schedulerOwnsRetry || retrieveLiterature.isPending || providerBackoffRemaining > 0 || retrievalQuery.trim().length < 2 || (modelAssist && !modelAdapterQuery.data?.enabled)}><Search size={16} /> {schedulerOwnsRetry ? "Scheduled Provider Retry" : modelAssist ? "Run Model-Assisted Retrieval" : "Search Literature"}</button>}
                     {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <button className="button button-secondary" type="button" onClick={() => auditReactionInput.mutate()} disabled={!pythonWorkerQuery.data?.ready || auditReactionInput.isPending || !auditReason.trim()}><Bot size={16} /> Run Input Audit</button>}
+                    {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && embeddingEvaluationProfile && <button className="button button-secondary" type="button" onClick={() => { const activeMemoryIds = detail.memoryItems.filter((memory) => ["active", "verified"].includes(memory.effectiveStatus)).map((memory) => memory.id); setEmbeddingEvaluationCandidateIds(activeMemoryIds); setEmbeddingEvaluationExpectedIds(activeMemoryIds.slice(0, 1)); setEmbeddingEvaluationConfirmed(false); setEmbeddingEvaluationOpen(true); }} disabled={!canRunEmbeddingEvaluation || executeEmbeddingEvaluation.isPending}><Search size={16} /> Run Dense Evaluation</button>}
                     {detail.run.status === "waiting-for-researcher" && approvedFinding && !evidenceDraftExists && <button className="button button-secondary" type="button" onClick={() => createEvidenceDraft.mutate()} disabled={createEvidenceDraft.isPending}><FileCheck2 size={16} /> Create Evidence Draft</button>}
                     {detail.run.status === "waiting-for-researcher" && approvedEvidenceDraft && !researchDraftsExist && <button className="button button-secondary" type="button" onClick={() => createResearchDrafts.mutate()} disabled={createResearchDrafts.isPending}><ListChecks size={16} /> Create Research Drafts</button>}
                     {detail.run.status === "waiting-for-researcher" && allResearchDraftsApproved && !formalRecordsWritten && <button className="button button-primary" type="button" onClick={openPromotionDialog}><FileCheck2 size={16} /> Promote Formal Records</button>}
@@ -734,6 +775,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                   <div className="section-heading compact-heading"><div><div className="section-kicker"><Clock3 size={15} /> Scoped state</div><h2>Memory Ledger</h2></div><div className="record-actions"><span className="count-label">{detail.memoryItems.length}</span>{detail.memoryItems.length > 1 && <button className="button button-secondary" type="button" onClick={() => { setMemoryRelationSourceId(detail.memoryItems[0].id); setMemoryRelationTargetId(detail.memoryItems[1].id); setMemoryRelationType("supports"); setMemoryRelationRationale(""); setMemoryRelationSourceRefs(""); setMemoryRelationConfirmed(false); setMemoryRelationOpen(true); }}><Plus size={15} /> Link Memory</button>}</div></div>
                   <div className="compact-ledger">{detail.memoryItems.slice().reverse().map((memory) => <div key={memory.id}><span>{memory.scopeType}</span><strong>{memory.memoryType} · {statusLabel(memory.effectiveStatus)}</strong><small>{memory.lifecycleReason || `${memory.trustLevel} · ${memory.sourceRefs.length} source refs · ${memory.expiresAt ? `expires ${formatTime(memory.expiresAt)}` : "lifecycle-bound"}`}</small>{!["expired", "archived", "revoked", "rejected", "superseded"].includes(memory.effectiveStatus) && <span className="record-actions"><button className="record-action" type="button" title="Archive Memory" aria-label={`Archive Memory ${memory.id}`} onClick={() => { setMemoryLifecycleId(memory.id); setMemoryLifecycleAction("archive"); setMemoryLifecycleReason(""); setMemoryLifecycleConfirmed(false); }}><Archive size={14} /></button><button className="record-action" type="button" title="Expire Memory" aria-label={`Expire Memory ${memory.id}`} onClick={() => { setMemoryLifecycleId(memory.id); setMemoryLifecycleAction("expire"); setMemoryLifecycleReason(""); setMemoryLifecycleConfirmed(false); }}><Clock3 size={14} /></button><button className="record-action danger-action" type="button" title="Revoke Memory" aria-label={`Revoke Memory ${memory.id}`} onClick={() => { setMemoryLifecycleId(memory.id); setMemoryLifecycleAction("revoke"); setMemoryLifecycleReason(""); setMemoryLifecycleConfirmed(false); }}><Ban size={14} /></button></span>}</div>)}{detail.memoryEvents.slice().reverse().slice(0, 8).map((event) => <div key={event.id}><span>{event.eventType}</span><strong>{event.memoryId}</strong><small>{event.roleId || event.agentId || "harness"} · {formatTime(event.createdAt)}</small></div>)}</div>
                   {!!detail.memoryRelations.length && <div className="compact-ledger">{detail.memoryRelations.slice().reverse().map((relation) => <div key={relation.id}><span>{statusLabel(relation.relationshipType)} · researcher confirmed</span><strong>{relation.sourceMemoryId} → {relation.targetMemoryId}</strong><small>{relation.rationale} · {relation.sourceRefs.length} provenance ref{relation.sourceRefs.length === 1 ? "" : "s"}</small></div>)}</div>}
+                  {!!detail.embeddingEvaluations.length && <div className="compact-ledger">{detail.embeddingEvaluations.slice().reverse().map((evaluation) => <div key={evaluation.id}><span>Dense Evaluation · {statusLabel(evaluation.status)}</span><strong>{evaluation.profileId} v{evaluation.profileVersion} · {evaluation.candidateIds.length} candidates · {evaluation.expectedMemoryIds.length} expected</strong><small>Dense Recall@K {Number(evaluation.metrics.meanRecallAtK ?? 0).toFixed(2)} · Lexical Recall@K {Number(evaluation.metrics.lexicalMeanRecallAtK ?? 0).toFixed(2)} · delta {Number(evaluation.metrics.denseRecallDelta ?? 0).toFixed(2)}</small><small>{evaluation.evaluationKind} · {evaluation.modelDigest ? `digest ${evaluation.modelDigest.slice(0, 12)}…` : "no model digest"} · {formatTime(evaluation.createdAt)}</small></div>)}</div>}
                   {!!detail.memoryManifests.length && <div className="compact-ledger">{detail.memoryManifests.slice().reverse().map((manifest) => <div key={manifest.id}><span>Context selection · {statusLabel(manifest.effectiveStatus)}</span><strong>{manifest.decision?.finalSelectedTokens ?? manifest.selectedTokens}/{manifest.decision?.finalSoftTokenBudget ?? manifest.softTokenBudget} estimated model input tokens</strong><small>{manifest.selectedIds.length} selected · {manifest.requiredRelatedIds.length} required by relationship · {manifest.overflowIds.length} optional overflow · hard limit {manifest.hardTokenLimit}</small>{manifest.relationshipEdges.length > 0 && <small>{manifest.relationshipEdges.length} relationship edge{manifest.relationshipEdges.length === 1 ? "" : "s"} pinned · {manifest.relationshipExpansionTokens}/{manifest.relationshipTokenBudget} relationship tokens{manifest.relationshipBlocked ? " · hard-limit blocked" : ""}</small>}{manifest.effectiveStatus === "awaiting-researcher" && <button className="button button-secondary" type="button" onClick={() => { setMemoryManifestDecisionId(manifest.id); setMemoryManifestAction(manifest.relationshipBlocked ? "cancel" : "use-bounded"); setMemoryManifestBudget(Math.min(manifest.hardTokenLimit, Math.max(manifest.softTokenBudget + 128, manifest.selectedTokens + manifest.overflowIds.reduce((sum, id) => sum + Number(manifest.tokenEstimates[id] || 0), 0)))); setMemoryManifestSelectedIds([]); setMemoryManifestReason(""); setMemoryManifestConfirmed(false); }}>Review Context</button>}</div>)}</div>}
                 </section>
               )}
@@ -769,6 +811,16 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
           )}
         </div>
       </div>
+
+      {embeddingEvaluationOpen && detail && embeddingEvaluationProfile && (
+        <div className="dialog-backdrop" role="presentation">
+          <section className="confirmation-dialog" role="dialog" aria-modal="true" aria-labelledby="embedding-evaluation-title">
+            <div className="dialog-heading"><div><span className="section-kicker">Run-scoped dense evaluation</span><h2 id="embedding-evaluation-title">Compare Dense And Lexical Retrieval</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setEmbeddingEvaluationOpen(false)} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
+            <div className="dialog-content"><p>This sends the selected Memory inputs and query to the configured local Ollama model for evaluation only. It stores hashes, rankings and metrics; it does not publish Memory, approve the Profile or enable Dense Manifest selection.</p><div className="form-boundary"><Search size={16} /><span><strong>{embeddingEvaluationProfile.id} v{embeddingEvaluationProfile.version}</strong><small>{embeddingEvaluationProfile.dimensions} dimensions · local Ollama · feature flag enabled</small></span></div><label className="field-group"><span>Evaluation query</span><input value={embeddingEvaluationQuery} onChange={(event) => setEmbeddingEvaluationQuery(event.target.value)} required maxLength={2000} /></label><label className="field-group"><span>Candidate Memory records</span><div className="compact-ledger">{detail.memoryItems.filter((memory) => ["active", "verified"].includes(memory.effectiveStatus)).map((memory) => <label key={memory.id} className="researcher-confirmation"><input type="checkbox" checked={embeddingEvaluationCandidateIds.includes(memory.id)} onChange={(event) => setEmbeddingEvaluationCandidateIds(event.target.checked ? [...embeddingEvaluationCandidateIds, memory.id] : embeddingEvaluationCandidateIds.filter((id) => id !== memory.id))} /><span className="check-box" aria-hidden="true">{embeddingEvaluationCandidateIds.includes(memory.id) && <Check size={14} />}</span><span><strong>{memory.id} · {memory.memoryType}</strong><small>{JSON.stringify(memory.content).slice(0, 160)}</small></span></label>)}</div></label><label className="field-group"><span>Expected relevant Memory records</span><div className="compact-ledger">{detail.memoryItems.filter((memory) => embeddingEvaluationCandidateIds.includes(memory.id)).map((memory) => <label key={`expected-${memory.id}`} className="researcher-confirmation"><input type="checkbox" checked={embeddingEvaluationExpectedIds.includes(memory.id)} onChange={(event) => setEmbeddingEvaluationExpectedIds(event.target.checked ? [...embeddingEvaluationExpectedIds, memory.id] : embeddingEvaluationExpectedIds.filter((id) => id !== memory.id))} /><span className="check-box" aria-hidden="true">{embeddingEvaluationExpectedIds.includes(memory.id) && <Check size={14} />}</span><span><strong>{memory.id}</strong><small>Expected hit for this query</small></span></label>)}</div></label><label className="field-group"><span>Evaluation reason</span><textarea rows={3} value={embeddingEvaluationReason} onChange={(event) => setEmbeddingEvaluationReason(event.target.value)} required /></label><label className="researcher-confirmation"><input type="checkbox" checked={embeddingEvaluationConfirmed} onChange={(event) => setEmbeddingEvaluationConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{embeddingEvaluationConfirmed && <Check size={14} />}</span><span>I confirm this Run-scoped local evaluation as the researcher.</span></label></div>
+            <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setEmbeddingEvaluationOpen(false)}>Cancel</button><button className="button button-primary" type="button" disabled={!embeddingEvaluationConfirmed || embeddingEvaluationCandidateIds.length === 0 || embeddingEvaluationExpectedIds.length === 0 || !embeddingEvaluationQuery.trim() || !embeddingEvaluationReason.trim() || executeEmbeddingEvaluation.isPending} onClick={() => executeEmbeddingEvaluation.mutate()}><CheckCircle2 size={16} /> Run Evaluation</button></div>
+          </section>
+        </div>
+      )}
 
       {embeddingRegistrationOpen && embeddingRuntimeQuery.data && (
         <div className="dialog-backdrop" role="presentation">

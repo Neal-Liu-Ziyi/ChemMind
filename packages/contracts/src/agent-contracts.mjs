@@ -575,6 +575,35 @@ export function validateEmbeddingProfileRegistrationInput(input = {}) {
   };
 }
 
+export function validateEmbeddingEvaluationInput(input = {}) {
+  if (input.researcherConfirmed !== true) {
+    throw new AgentContractValidationError("researcherConfirmed is required for Embedding Evaluation", "researcherConfirmed");
+  }
+  const candidateMemoryIds = stringList(input.candidateMemoryIds ?? [], "candidateMemoryIds", { maxItems: 100 });
+  const expectedMemoryIds = stringList(input.expectedMemoryIds ?? [], "expectedMemoryIds", { maxItems: 100 });
+  if (!candidateMemoryIds.length) throw new AgentContractValidationError("candidateMemoryIds must contain at least one authorized Memory", "candidateMemoryIds");
+  if (!expectedMemoryIds.length) throw new AgentContractValidationError("expectedMemoryIds must contain at least one expected Memory", "expectedMemoryIds");
+  if (expectedMemoryIds.some((memoryId) => !candidateMemoryIds.includes(memoryId))) {
+    throw new AgentContractValidationError("expectedMemoryIds must be a subset of candidateMemoryIds", "expectedMemoryIds");
+  }
+  const minScore = Number(input.minScore ?? -1);
+  if (!Number.isFinite(minScore) || minScore < -1 || minScore > 1) throw new AgentContractValidationError("minScore must be between -1 and 1", "minScore");
+  return {
+    profileId: text(input.profileId, "profileId", { max: 120 }),
+    profileVersion: integer(input.profileVersion, "profileVersion", { min: 1, max: 1000000 }),
+    agentId: text(input.agentId, "agentId", { max: 240 }),
+    roleId: choice(input.roleId, "roleId", AGENT_ROLE_IDS),
+    queryText: text(input.queryText, "queryText", { max: 2000 }),
+    candidateMemoryIds,
+    expectedMemoryIds,
+    maxResults: integer(input.maxResults ?? 10, "maxResults", { min: 1, max: 100 }),
+    minScore,
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateResearchDraftPromotionInput(input = {}) {
   if (input.researcherConfirmed !== true) {
     throw new AgentContractValidationError(

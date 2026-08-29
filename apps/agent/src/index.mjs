@@ -19,6 +19,7 @@ export {
   evaluateDenseRetrievalProfile,
   memoryEmbeddingInputHash,
   normalizeEmbeddingVector,
+  rankLexicalMemoryCandidates,
   rankDenseMemoryCandidates
 } from "./embedding-runtime.mjs";
 export {

@@ -23,7 +23,8 @@ import {
   validateMemoryManifestInput,
   validateMemoryManifestDecisionInput,
   validateEmbeddingProfileDecisionInput,
-  validateEmbeddingProfileRegistrationInput
+  validateEmbeddingProfileRegistrationInput,
+  validateEmbeddingEvaluationInput
 } from "../src/agent-contracts.mjs";
 
 test("agent run contract pins a Brief version, instruction, idempotency, and bounded budget", () => {
@@ -185,6 +186,19 @@ test("scoped Memory contracts keep candidates bounded and promotions explicit", 
     researcherConfirmed: true
   }).expectedDimensions, 1024);
   assert.throws(() => validateEmbeddingProfileRegistrationInput({ profileId: "x", expectedModel: "m", expectedDimensions: 0, reason: "invalid", idempotencyKey: "x", researcherConfirmed: true }), AgentContractValidationError);
+  assert.equal(validateEmbeddingEvaluationInput({
+    profileId: "profile-001",
+    profileVersion: 1,
+    agentId: "retrieval-worker-001",
+    roleId: "retrieval-worker",
+    queryText: "palladium ligand yield",
+    candidateMemoryIds: ["MEM-001", "MEM-002"],
+    expectedMemoryIds: ["MEM-001"],
+    reason: "Compare local dense ranking with the lexical baseline.",
+    idempotencyKey: "embedding-eval-001",
+    researcherConfirmed: true
+  }).maxResults, 10);
+  assert.throws(() => validateEmbeddingEvaluationInput({ profileId: "p", profileVersion: 1, agentId: "a", roleId: "retrieval-worker", queryText: "q", candidateMemoryIds: ["a"], expectedMemoryIds: ["b"], reason: "x", idempotencyKey: "x", researcherConfirmed: true }), AgentContractValidationError);
 });
 
 test("artifact contract permits structured drafts but no scalar content", () => {

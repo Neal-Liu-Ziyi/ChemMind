@@ -72,6 +72,7 @@ import {
   getAgentEmbeddingRuntime,
   decideAgentEmbeddingProfile,
   registerAgentEmbeddingProfile,
+  executeAgentEmbeddingEvaluation,
   getAgentRuntimeRegistry,
   getProjectAgentRuns,
   createAgentRunMemoryCandidate,
@@ -195,6 +196,17 @@ export async function handleApiRequest(req, res, url) {
     }
     if (req.method === "POST" && pathname === "/api/agent/embedding-profiles/register") {
       return json(res, 201, await registerAgentEmbeddingProfile(await readBody(req)));
+    }
+    const agentRunEmbeddingEvaluationMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/embedding-evaluations$/);
+    if (req.method === "POST" && agentRunEmbeddingEvaluationMatch) {
+      return json(
+        res,
+        201,
+        await executeAgentEmbeddingEvaluation(
+          decodeURIComponent(agentRunEmbeddingEvaluationMatch[1]),
+          await readBody(req)
+        )
+      );
     }
     const embeddingProfileDecisionMatch = pathname.match(/^\/api\/embedding-profiles\/([^/]+)\/versions\/(\d+)\/decision$/);
     if (req.method === "POST" && embeddingProfileDecisionMatch) {
@@ -1278,7 +1290,12 @@ export async function handleApiRequest(req, res, url) {
           "EMBEDDING_PROFILE_IDEMPOTENCY_CONFLICT",
           "EMBEDDING_PROFILE_STALE",
           "EMBEDDING_PROFILE_EVALUATION_REQUIRED",
-          "EMBEDDING_PROFILE_NOT_APPROVED"
+          "EMBEDDING_PROFILE_NOT_APPROVED",
+          "EMBEDDING_EVALUATION_DISABLED",
+          "EMBEDDING_EVALUATION_RUN_NOT_READY",
+          "EMBEDDING_EVALUATION_PROFILE_INVALID",
+          "EMBEDDING_EVALUATION_PROVIDER_INVALID",
+          "EMBEDDING_EVALUATION_IDEMPOTENCY_CONFLICT"
         ].includes(error.code)
         ? 409
       : error.code === "LITERATURE_SOURCE_MISSING"
@@ -1302,7 +1319,9 @@ export async function handleApiRequest(req, res, url) {
           "Approved Research Brief version not found",
           "Retrieval Evaluation Case not found",
           "Failure Attribution not found",
-          "Memory item not found"
+          "Memory item not found",
+          "Embedding Profile not found",
+          "Embedding Profile Evaluation not found"
         ].includes(error.message)
         ? 404
         : error.message === "Request body is too large"

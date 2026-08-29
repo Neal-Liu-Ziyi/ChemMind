@@ -7,6 +7,7 @@ import type {
   AgentDraftPromotionPayload,
   AgentDraftPromotionResponse,
   AgentEmbeddingRuntimeStatus,
+  AgentEmbeddingEvaluation,
   EmbeddingProfileRegistrationResponse,
   AgentLiteratureRetrievalPayload,
   AgentMemoryItem,
@@ -121,6 +122,10 @@ export const api = {
   agentEmbeddingRuntime: () => request<AgentEmbeddingRuntimeStatus>("/api/agent/embedding-runtime"),
   registerEmbeddingProfile: (payload: { profileId: string; expectedModel: string; expectedDimensions: number; maxInputCharacters: number; reason: string; idempotencyKey: string }) => request<EmbeddingProfileRegistrationResponse>(
     "/api/agent/embedding-profiles/register",
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  executeEmbeddingEvaluation: (runId: string, payload: { profileId: string; profileVersion: number; agentId: string; roleId: string; queryText: string; candidateMemoryIds: string[]; expectedMemoryIds: string[]; maxResults: number; minScore: number; reason: string; idempotencyKey: string }) => request<AgentEmbeddingEvaluation>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/embedding-evaluations`,
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
   ),
   decideEmbeddingProfile: (profileId: string, profileVersion: number, payload: { evaluationId: string; decision: "approved" | "rejected"; expectedProfileContentHash: string; expectedEvaluationHash: string; modelDigest: string; reason: string; idempotencyKey: string }) => request<AgentEmbeddingRuntimeStatus["approvals"][number]>(

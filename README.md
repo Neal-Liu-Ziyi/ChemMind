@@ -105,6 +105,13 @@ evaluation-only Profile. Registration pins the installed manifest digest and
 verifies one fixed non-research probe; it cannot accept an external host, embed
 Project content, approve the Profile, or enable dense retrieval. Evaluation is
 a separate next action.
+
+For a real comparison, a researcher can later run a bounded Evaluation from an
+approved Run. The Harness rechecks Memory authorization and cutoff, batches the
+query with canonical Memory inputs through the pinned local Ollama Profile, and
+records only vector/input hashes, IDs, rankings and metrics. It compares the
+lexical baseline with dense cosine retrieval, but never approves the Profile or
+enables Dense Manifest selection automatically.
 See `docs/worker-protocol.md`.
 
 ## Appearance And Local Data

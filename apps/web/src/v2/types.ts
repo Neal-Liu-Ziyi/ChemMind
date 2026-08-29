@@ -956,6 +956,7 @@ export interface AgentRunDetail {
   memoryEvents: AgentMemoryEvent[];
   memoryManifests: AgentMemoryManifest[];
   memoryRelations: AgentMemoryRelation[];
+  embeddingEvaluations: AgentEmbeddingEvaluation[];
   workerInvocations: AgentWorkerInvocation[];
 }
 
@@ -1142,6 +1143,35 @@ export interface AgentEmbeddingRuntimeStatus {
   }>;
   embeddingCount: number;
   invalidationCount: number;
+}
+
+export interface AgentEmbeddingEvaluation {
+  id: string;
+  sequence: number;
+  profileId: string;
+  profileVersion: number;
+  evaluatorVersion: string;
+  status: "passed" | "limited" | "failed";
+  caseDefinitions: Array<Record<string, unknown>>;
+  metrics: Record<string, number>;
+  gates: Record<string, boolean>;
+  caseResults: Array<Record<string, unknown>>;
+  evaluationHash: string;
+  createdBy: string;
+  idempotencyKey: string;
+  runId: string | null;
+  projectId: string | null;
+  programId: string | null;
+  agentId: string | null;
+  roleId: string | null;
+  informationCutoff: string | null;
+  evaluationKind: "profile-fixture" | "run-memory";
+  queryHash: string | null;
+  candidateIds: string[];
+  expectedMemoryIds: string[];
+  inputHashes: Record<string, string>;
+  modelDigest: string | null;
+  createdAt: string;
 }
 
 export interface EmbeddingProfileRegistrationResponse {

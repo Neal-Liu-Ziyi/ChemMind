@@ -40,15 +40,18 @@ test("Dense retrieval evaluation measures recall and privacy gates before approv
     profile,
     cases: [{
       caseId: "CASE-001",
+      queryText: "palladium catalyst",
       queryVector: [1, 0, 0],
       expectedMemoryIds: ["MEM-A"],
       candidates: [
-        { memoryId: "MEM-A", vector: [1, 0, 0], authorized: true, lifecycleEligible: true, cutoffEligible: true },
+        { memoryId: "MEM-A", vector: [1, 0, 0], text: "palladium catalyst", authorized: true, lifecycleEligible: true, cutoffEligible: true },
         { memoryId: "MEM-B", vector: [0, 1, 0], authorized: true, lifecycleEligible: true, cutoffEligible: true }
       ]
     }]
   });
   assert.equal(evaluation.status, "passed");
   assert.equal(evaluation.metrics.meanRecallAtK, 1);
+  assert.equal(evaluation.metrics.lexicalMeanRecallAtK, 1);
+  assert.equal(evaluation.metrics.denseRecallDelta, 0);
   assert.match(evaluation.evaluationHash, /^sha256:/);
 });
