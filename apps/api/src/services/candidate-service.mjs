@@ -6,6 +6,7 @@ import {
   buildSourceGroundedEvidenceRegeneration,
   buildCriticalStructuredExtractionReplacement,
   buildStructuredExtractionReplanReplacement,
+  buildSourceGroundedStructuredRegeneration,
   buildSourceGroundedCandidateRegeneration,
   buildCandidateReplan,
   buildTaskPlanCandidateReplacement,
@@ -25,6 +26,8 @@ import {
   CANDIDATE_STRUCTURED_CRITICAL_VERIFIER_VERSION,
   CANDIDATE_STRUCTURED_REPLAN_GENERATOR_VERSION,
   CANDIDATE_STRUCTURED_REPLAN_VERIFIER_VERSION,
+  CANDIDATE_STRUCTURED_REGENERATOR_VERSION,
+  CANDIDATE_STRUCTURED_REGENERATION_VERIFIER_VERSION,
   detectCandidateNoProgress,
   routeCandidateVerification,
   scanForSensitiveData,
@@ -35,6 +38,7 @@ import {
   verifySourceGroundedEvidenceRegeneration,
   verifyCriticalStructuredExtractionReplacement,
   verifyStructuredExtractionReplanReplacement,
+  verifySourceGroundedStructuredRegeneration,
   verifyTaskPlanCandidateReplacement,
   verifySourceGroundedCandidateRegeneration
 } from "@auto-r/agent";
@@ -323,6 +327,12 @@ export async function executeRunCandidateRegenerationAction(actionId, payload, d
     verifierVersion: CANDIDATE_EVIDENCE_REGENERATION_VERIFIER_VERSION,
     build: buildSourceGroundedEvidenceRegeneration,
     verify: verifySourceGroundedEvidenceRegeneration
+  } : candidate.artifactType === "structured-extraction" ? {
+    profileId: "source-grounded-structured-extraction-regenerator",
+    generatorVersion: CANDIDATE_STRUCTURED_REGENERATOR_VERSION,
+    verifierVersion: CANDIDATE_STRUCTURED_REGENERATION_VERIFIER_VERSION,
+    build: buildSourceGroundedStructuredRegeneration,
+    verify: verifySourceGroundedStructuredRegeneration
   } : null;
   if (!adapter) {
     await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: [], expectedProfileId: "unsupported", expectedGeneratorVersion: "unsupported", expectedVerifierVersion: "unsupported", idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
@@ -330,9 +340,9 @@ export async function executeRunCandidateRegenerationAction(actionId, payload, d
   }
   const generatorRouting = await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: ["approved-retrieval-return", "candidate-version", "finding"], expectedProfileId: adapter.profileId, expectedGeneratorVersion: adapter.generatorVersion, expectedVerifierVersion: adapter.verifierVersion, idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
   const buildGeneration = dependencies.buildGeneration || adapter.build;
-  const generation = buildGeneration({ action, candidate: parentCandidate, retrievalReturn: action.retrievalReturn, retrievalArtifact });
+  const generation = await buildGeneration({ action, candidate: parentCandidate, retrievalReturn: action.retrievalReturn, retrievalArtifact });
   const verifyGeneration = dependencies.verifyGeneration || adapter.verify;
-  const verification = verifyGeneration({ action, candidate: parentCandidate, retrievalReturn: action.retrievalReturn, retrievalArtifact, generation });
+  const verification = await verifyGeneration({ action, candidate: parentCandidate, retrievalReturn: action.retrievalReturn, retrievalArtifact, generation });
   if (verification.status !== "passed" || verification.classification !== "correct") {
     const error = new Error("Source-grounded Candidate regeneration failed fresh Verification");
     error.code = "CANDIDATE_REGENERATION_VERIFICATION_FAILED";

@@ -21,7 +21,8 @@ const REPLAN_GENERATION_ALLOWED_FIELDS = Object.freeze({
 });
 const REGENERATION_ALLOWED_FIELDS = Object.freeze({
   finding: ["summary", "claims", "unknowns"],
-  "evidence-draft": ["title", "summary", "limitations", "sourceCitations"]
+  "evidence-draft": ["title", "summary", "limitations", "sourceCitations"],
+  "structured-extraction": ["components", "conditions", "unknowns", "sourceCitations", "citationReports", "extractionVersions", "sourceCandidateContentUsed"]
 });
 
 async function assertGeneratorRoutingWithClient(client, { decisionId, actionId, profileHash, generatorVersion, verifierVersion }) {

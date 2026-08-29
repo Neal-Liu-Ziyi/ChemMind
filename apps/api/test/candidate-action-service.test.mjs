@@ -120,6 +120,29 @@ test("approved Retrieval Return regenerates an exact-source Evidence Draft", asy
   assert.equal(completion.artifactType, "evidence-draft");
 });
 
+test("approved Retrieval Return reruns deterministic Structured Extraction", async () => {
+  const returnHash = `sha256:${"a".repeat(64)}`;
+  const action = { id: "CANA-S", candidateId: "CAND-S", candidateVersionId: "CAND-S-V1", findingId: "CANF-S", runId: "RUN-1", projectId: "PRJ-1", route: "retrieve", status: "awaiting-researcher", retrievalReturn: { id: "CARR-S", actionId: "CANA-S", artifactId: "ART-S", returnHash, sourceSpanIds: ["LIT-1:p3"] }, regenerationReturn: null };
+  const version = { id: "CAND-S-V1", candidateVersionId: "CAND-S-V1", candidateId: "CAND-S", version: 1, contentHash: "sha256:old", content: { components: [], conditions: [], unknowns: ["source-required"] } };
+  const current = { id: "CAND-S", artifactType: "structured-extraction", currentVersion: version, versions: [version] };
+  const artifact = { id: "ART-S", content: { candidateAction: { actionId: action.id }, results: [{ documentId: "LIT-1", pageNumber: 3, quote: "palladium catalyst was used" }], sourceSpans: [{ documentId: "LIT-1", documentTitle: "Paper", pageNumber: 3, textContent: "The palladium catalyst was used in THF with K2CO3 at 80 C for 2 h." }] } };
+  let createdInput;
+  let completion;
+  const result = await executeRunCandidateRegenerationAction(action.id, { candidateVersionId: version.id, expectedRunStateVersion: 8, expectedRetrievalReturnHash: returnHash, reason: "Regenerate structured extraction.", idempotencyKey: "structured-regenerate-1", researcherConfirmed: true }, {
+    getAction: async () => action,
+    getRun: async () => ({ run: { id: "RUN-1", stateVersion: 8 }, candidates: [current], artifacts: [artifact] }),
+    routeGenerator: generatorRoute("source-grounded-structured-extraction-regenerator", "source-grounded-structured-extraction-generator-v1", "source-grounded-structured-extraction-verifier-v1"),
+    createVersion: async (_actionId, input) => { createdInput = input; return { version: { id: "CAND-S-V2" }, created: true }; },
+    verifyCandidate: async () => ({ finding: { id: "CANF-FRESH" }, action: { id: "CANA-FRESH", route: "awaiting-researcher", status: "awaiting-researcher" } }),
+    completeRegeneration: async (_actionId, input) => { completion = input; return { action: { ...action, status: "completed" }, regenerationReturn: { id: "CAGR-S", ...input }, created: true }; }
+  });
+  assert.equal(result.candidateAction.status, "completed");
+  assert.equal(createdInput.expectedArtifactType, "structured-extraction");
+  assert.deepEqual(createdInput.content.components, []);
+  assert.ok(createdInput.content.unknowns.includes("substrate-smiles"));
+  assert.equal(completion.artifactType, "structured-extraction");
+});
+
 test("Finding closure completes only its awaiting-researcher Action", async () => {
   let completed;
   const action = { id: "CANA-CORRECT", route: "awaiting-researcher", status: "awaiting-researcher", findingId: "CANF-CORRECT" };
