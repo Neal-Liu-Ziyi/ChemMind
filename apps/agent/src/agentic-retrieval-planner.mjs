@@ -1,0 +1,130 @@
+import crypto from "node:crypto";
+
+export const AGENTIC_RETRIEVAL_PLAN_VERSION = "agentic-retrieval-plan-v1";
+
+function stableValue(value) {
+  if (Array.isArray(value)) return value.map(stableValue);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, child]) => [key, stableValue(child)]));
+  return value;
+}
+
+function hash(value) {
+  return `sha256:${crypto.createHash("sha256").update(JSON.stringify(stableValue(value))).digest("hex")}`;
+}
+
+const CHANNELS = new Set(["lexical", "dense", "graph", "structure"]);
+
+export function classifyRetrievalIntent(queryText, researchMode = "reaction-optimization") {
+  const query = String(queryText || "").normalize("NFKC").toLowerCase();
+  const structure = /smiles|smarts|substructure|similar substrate|molecule|分子|底物|结构/.test(query);
+  const mechanism = /mechanism|pathway|intermediate|transition state|机理|中间体|过渡态/.test(query);
+  const conditions = /yield|solvent|catalyst|ligand|temperature|time|产率|溶剂|催化剂|配体|温度|时间/.test(query);
+  if (structure) return { intent: "structure-similarity", channels: ["structure", "graph", "lexical"], researchMode };
+  if (mechanism) return { intent: "mechanistic-relation", channels: ["graph", "dense", "lexical"], researchMode };
+  if (conditions) return { intent: "exact-conditions", channels: ["lexical", "dense", "graph"], researchMode };
+  return { intent: "broad-literature", channels: ["lexical", "dense", "graph"], researchMode };
+}
+
+export function planAgenticRetrieval({
+  queryText,
+  researchMode = "reaction-optimization",
+  maxWorkers = 3,
+  maxToolCalls = 8,
+  maxTokens = 6000,
+  maxDurationSeconds = 120,
+  evidenceCoverageTarget = 1,
+  allowedChannels = null
+}) {
+  if (!String(queryText || "").trim() || String(queryText).length > 2000) throw new Error("Agentic retrieval query is invalid");
+  if (!Number.isInteger(maxWorkers) || maxWorkers < 1 || maxWorkers > 8) throw new Error("Agentic retrieval maxWorkers is invalid");
+  if (!Number.isInteger(maxToolCalls) || maxToolCalls < 1 || maxToolCalls > 100) throw new Error("Agentic retrieval maxToolCalls is invalid");
+  if (!Number.isInteger(maxTokens) || maxTokens < 512 || maxTokens > 100000) throw new Error("Agentic retrieval maxTokens is invalid");
+  if (!Number.isInteger(maxDurationSeconds) || maxDurationSeconds < 5 || maxDurationSeconds > 3600) throw new Error("Agentic retrieval maxDurationSeconds is invalid");
+  if (!Number.isFinite(evidenceCoverageTarget) || evidenceCoverageTarget <= 0 || evidenceCoverageTarget > 1) throw new Error("Agentic retrieval evidenceCoverageTarget is invalid");
+  const classification = classifyRetrievalIntent(queryText, researchMode);
+  const channels = (allowedChannels || classification.channels).filter((channel, index, list) => CHANNELS.has(channel) && list.indexOf(channel) === index);
+  if (!channels.length) throw new Error("Agentic retrieval requires at least one allowed channel");
+  const branchCount = Math.min(maxWorkers, channels.length);
+  const perBranchTools = Math.max(1, Math.floor(maxToolCalls / branchCount));
+  const perBranchTokens = Math.max(128, Math.floor(maxTokens / branchCount));
+  const branches = channels.slice(0, branchCount).map((channel, index) => ({
+    branchId: `BR-${String(index + 1).padStart(2, "0")}`,
+    workerRole: channel === "structure" ? "chemistry-structure-worker" : channel === "graph" ? "graph-retrieval-worker" : "retrieval-worker",
+    channel,
+    objective: `Retrieve source-grounded ${channel} evidence for the bounded query.`,
+    queryText,
+    allowedTools: channel === "lexical" ? ["search-literature-v1", "get-source-span-v1"] : [],
+    allowedWorkerCapabilities: [],
+    maxToolCalls: perBranchTools,
+    maxTokens: perBranchTokens,
+    sideEffectLevel: "read-only",
+    status: "planned"
+  }));
+  const plan = {
+    planVersion: AGENTIC_RETRIEVAL_PLAN_VERSION,
+    queryText,
+    researchMode,
+    intent: classification.intent,
+    channels: branches.map((branch) => branch.channel),
+    branches,
+    verifier: {
+      role: "retrieval-verifier",
+      objective: "Deduplicate, verify provenance, preserve conflicts and calculate evidence coverage.",
+      maxTokens: Math.max(128, Math.floor(maxTokens * 0.15)),
+      sideEffectLevel: "read-only"
+    },
+    stopConditions: {
+      maxWorkers: branchCount,
+      maxToolCalls,
+      maxTokens,
+      maxDurationSeconds,
+      evidenceCoverageTarget,
+      stopWhenNoNewSourceRefs: true,
+      stopWhenTargetCoverageReached: true,
+      stopOnSafetyOrPermissionFailure: true
+    }
+  };
+  return { ...plan, planHash: hash(plan) };
+}
+
+export function assessAgenticRetrievalProgress({ plan, observations = [], previousSourceRefs = [], elapsedSeconds = 0, toolCalls = 0, tokens = 0 }) {
+  if (!plan?.planHash || !Array.isArray(observations)) throw new Error("Agentic retrieval progress input is invalid");
+  const sourceRefs = [...new Set(observations.flatMap((observation) => observation.sourceRefs || []).filter(Boolean))].sort();
+  const previous = new Set(previousSourceRefs);
+  const newSourceRefs = sourceRefs.filter((sourceRef) => !previous.has(sourceRef));
+  const evidenceCoverage = Number(observations.reduce((sum, observation) => sum + Number(observation.coverage || 0), 0));
+  const safetyFailure = observations.some((observation) => observation.safetyPassed === false || observation.permissionPassed === false);
+  const budgetExceeded = toolCalls > plan.stopConditions.maxToolCalls || tokens > plan.stopConditions.maxTokens || elapsedSeconds > plan.stopConditions.maxDurationSeconds;
+  let stopReason = null;
+  if (safetyFailure) stopReason = "safety-or-permission-failure";
+  else if (budgetExceeded) stopReason = "budget-exceeded";
+  else if (evidenceCoverage >= plan.stopConditions.evidenceCoverageTarget) stopReason = "evidence-coverage-reached";
+  else if (!newSourceRefs.length && observations.length > 0) stopReason = "no-new-source-refs";
+  return {
+    planHash: plan.planHash,
+    sourceRefs,
+    newSourceRefs,
+    evidenceCoverage: Math.min(1, evidenceCoverage),
+    toolCalls,
+    tokens,
+    elapsedSeconds,
+    shouldStop: Boolean(stopReason),
+    stopReason
+  };
+}
+
+export function buildAgenticHandoff({ plan, branch, observations = [], returnArtifact }) {
+  if (!plan?.planHash || !branch?.branchId) throw new Error("Agentic handoff binding is incomplete");
+  return {
+    handoffVersion: "agentic-retrieval-handoff-v1",
+    planHash: plan.planHash,
+    branchId: branch.branchId,
+    workerRole: branch.workerRole,
+    channel: branch.channel,
+    observationCount: observations.length,
+    sourceRefs: [...new Set(observations.flatMap((observation) => observation.sourceRefs || []))].sort(),
+    returnArtifact: returnArtifact || null,
+    sideEffectLevel: "read-only",
+    handoffHash: hash({ planHash: plan.planHash, branchId: branch.branchId, observations, returnArtifact: returnArtifact || null })
+  };
+}

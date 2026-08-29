@@ -2484,6 +2484,42 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(replayedGraphProjectionRoute.statusCode, 200);
   assert.equal(replayedGraphProjectionRoute.body.createdNodeCount, 0);
   assert.equal(replayedGraphProjectionRoute.body.createdEdgeCount, 0);
+  const agenticPlanRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/agentic-retrieval/plans`, {
+    agentId: "research-supervisor-integration",
+    roleId: "research-supervisor",
+    queryText: "Which palladium ligand and solvent improve yield?",
+    researchMode: "reaction-optimization",
+    maxWorkers: 3,
+    maxToolCalls: 8,
+    maxTokens: 6000,
+    maxDurationSeconds: 120,
+    evidenceCoverageTarget: 1,
+    allowedChannels: [],
+    reason: "Plan bounded multi-channel retrieval for the approved Run.",
+    idempotencyKey: "integration-agentic-plan-001",
+    researcherConfirmed: true
+  });
+  assert.equal(agenticPlanRoute.statusCode, 201);
+  assert.equal(agenticPlanRoute.body.plan.status, "planned");
+  assert.equal(agenticPlanRoute.body.plan.plan.intent, "exact-conditions");
+  assert.equal(agenticPlanRoute.body.plan.plan.branches.length, 3);
+  const agenticPlanReplayRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/agentic-retrieval/plans`, {
+    agentId: "research-supervisor-integration",
+    roleId: "research-supervisor",
+    queryText: "Which palladium ligand and solvent improve yield?",
+    researchMode: "reaction-optimization",
+    maxWorkers: 3,
+    maxToolCalls: 8,
+    maxTokens: 6000,
+    maxDurationSeconds: 120,
+    evidenceCoverageTarget: 1,
+    allowedChannels: [],
+    reason: "Plan bounded multi-channel retrieval for the approved Run.",
+    idempotencyKey: "integration-agentic-plan-001",
+    researcherConfirmed: true
+  });
+  assert.equal(agenticPlanReplayRoute.statusCode, 201);
+  assert.equal(agenticPlanReplayRoute.body.created, false);
   const previousEmbeddingEvaluationEnv = {
     enabled: process.env.AUTO_R_ENABLE_OLLAMA_EMBEDDINGS,
     model: process.env.OLLAMA_EMBEDDING_MODEL,
@@ -3912,6 +3948,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       graphQueryEdgeCount: agentRun.graphQueryAudits[0]?.returnedEdgeIds.length || 0,
       graphNodeCount: agentRun.graphNodes.length,
       graphEdgeCount: agentRun.graphEdges.length,
+      agenticPlanCount: agentRun.agenticRetrieval.plans.length,
+      agenticPlanIntents: agentRun.agenticRetrieval.plans.map((plan) => plan.intent),
+      agenticPlanEventCount: agentRun.agenticRetrieval.events.length,
       embeddingApprovalDecisions: embeddingRuntime.approvals.map((approval) => approval.decision),
       embeddingRuntimeReason: embeddingRuntime.reason,
       embeddingRecordCount: embeddingRuntime.embeddingCount,
@@ -3996,6 +4035,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.graphQueryEdgeCount, 2);
   assert.ok(persisted.graphNodeCount >= 3);
   assert.ok(persisted.graphEdgeCount >= 2);
+  assert.equal(persisted.agenticPlanCount, 1);
+  assert.deepEqual(persisted.agenticPlanIntents, ["exact-conditions"]);
+  assert.ok(persisted.agenticPlanEventCount >= 1);
   assert.deepEqual(persisted.embeddingApprovalDecisions, ["approved"]);
   assert.equal(persisted.embeddingRuntimeReason, "embedding-adapter-not-connected");
   assert.equal(persisted.embeddingRecordCount, 5);

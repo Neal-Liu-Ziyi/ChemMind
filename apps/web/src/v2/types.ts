@@ -962,6 +962,7 @@ export interface AgentRunDetail {
   graphQueryAudits: AgentGraphQueryAudit[];
   graphNodes: AgentGraphNode[];
   graphEdges: AgentGraphEdge[];
+  agenticRetrieval: { plans: AgenticRetrievalPlan[]; events: AgenticRetrievalEvent[] };
   workerInvocations: AgentWorkerInvocation[];
 }
 
@@ -1281,6 +1282,39 @@ export interface AgentGraphEdge {
   contentHash: string;
   createdBy: string;
   researcherConfirmed: true;
+  createdAt: string;
+}
+
+export interface AgenticRetrievalPlan {
+  id: string;
+  sequence: number;
+  runId: string;
+  runStateVersion: number;
+  projectId: string;
+  programId: string;
+  agentId: string;
+  roleId: string;
+  queryHash: string;
+  researchMode: string;
+  intent: string;
+  plan: Record<string, unknown>;
+  planHash: string;
+  status: "planned" | "running" | "stopped" | "completed" | "failed";
+  researcherConfirmed: true;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface AgenticRetrievalEvent {
+  id: string;
+  sequence: number;
+  planId: string;
+  runId: string;
+  branchId: string | null;
+  eventType: string;
+  payload: Record<string, unknown>;
+  payloadHash: string;
+  createdBy: string;
   createdAt: string;
 }
 

@@ -527,6 +527,28 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     onError: (error) => setNotice(error instanceof ApiError ? error.message : error instanceof Error ? error.message : "Graph Projection could not be completed.")
   });
 
+  const planAgenticRetrieval = useMutation({
+    mutationFn: () => api.planAgenticRetrieval(selectedRunId, {
+      agentId: `research-supervisor-${selectedRunId.slice(-12)}`,
+      roleId: "research-supervisor",
+      queryText: retrievalQuery.trim(),
+      researchMode: brief?.researchMode || "reaction-optimization",
+      maxWorkers: 3,
+      maxToolCalls: 8,
+      maxTokens: 6000,
+      maxDurationSeconds: 120,
+      evidenceCoverageTarget: 1,
+      allowedChannels: [],
+      reason: "Plan bounded multi-channel retrieval under the approved Research Brief.",
+      idempotencyKey: crypto.randomUUID()
+    }),
+    onSuccess: async (result) => {
+      await queryClient.invalidateQueries({ queryKey: ["agent-run", selectedRunId] });
+      setNotice(`Agentic Retrieval Plan ${result.plan.id} created for ${result.plan.plan.intent}. No Worker or model was started.`);
+    },
+    onError: (error) => setNotice(error instanceof ApiError ? error.message : error instanceof Error ? error.message : "Agentic Retrieval Plan could not be created.")
+  });
+
   const recoverRun = useMutation({
     mutationFn: () => {
       if (!detail || !latestFailure || !["reduce-context", "revise-query", "retry-provider"].includes(latestFailure.recommendedRoute)) {
@@ -809,6 +831,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                     {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && embeddingEvaluationProfile && <button className="button button-secondary" type="button" onClick={() => { const activeMemoryIds = detail.memoryItems.filter((memory) => ["active", "verified"].includes(memory.effectiveStatus)).map((memory) => memory.id); setEmbeddingEvaluationCandidateIds(activeMemoryIds); setEmbeddingEvaluationExpectedIds(activeMemoryIds.slice(0, 1)); setEmbeddingEvaluationConfirmed(false); setEmbeddingEvaluationOpen(true); }} disabled={!canRunEmbeddingEvaluation || executeEmbeddingEvaluation.isPending}><Search size={16} /> Run Dense Evaluation</button>}
                     {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && embeddingEvaluationProfile && <button className="button button-secondary" type="button" onClick={() => { const activeMemoryIds = detail.memoryItems.filter((memory) => ["active", "verified"].includes(memory.effectiveStatus)).map((memory) => memory.id); setEmbeddingCaseCandidateIds(activeMemoryIds); setEmbeddingCaseExpectedIds(activeMemoryIds.slice(0, 1)); setEmbeddingCaseConfirmed(false); setEmbeddingCaseOpen(true); }} disabled={!canCreateEmbeddingCase || createEmbeddingCase.isPending}><Plus size={16} /> Create Evaluation Case</button>}
                     {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <button className="button button-secondary" type="button" onClick={() => projectGraph.mutate()} disabled={projectGraph.isPending}><Search size={16} /> Project Graph</button>}
+                    {detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && <button className="button button-secondary" type="button" onClick={() => planAgenticRetrieval.mutate()} disabled={planAgenticRetrieval.isPending || retrievalQuery.trim().length < 2}><Bot size={16} /> Plan Agentic Retrieval</button>}
                     {detail.run.status === "waiting-for-researcher" && approvedFinding && !evidenceDraftExists && <button className="button button-secondary" type="button" onClick={() => createEvidenceDraft.mutate()} disabled={createEvidenceDraft.isPending}><FileCheck2 size={16} /> Create Evidence Draft</button>}
                     {detail.run.status === "waiting-for-researcher" && approvedEvidenceDraft && !researchDraftsExist && <button className="button button-secondary" type="button" onClick={() => createResearchDrafts.mutate()} disabled={createResearchDrafts.isPending}><ListChecks size={16} /> Create Research Drafts</button>}
                     {detail.run.status === "waiting-for-researcher" && allResearchDraftsApproved && !formalRecordsWritten && <button className="button button-primary" type="button" onClick={openPromotionDialog}><FileCheck2 size={16} /> Promote Formal Records</button>}
@@ -845,6 +868,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                   {!!detail.embeddingEvaluationCases.length && <div className="compact-ledger">{detail.embeddingEvaluationCases.slice().reverse().map((evaluationCase) => <div key={evaluationCase.id}><span>Evaluation Case · {evaluationCase.split} · {statusLabel(evaluationCase.status)}</span><strong>{evaluationCase.name}</strong><small>{evaluationCase.candidateIds.length} candidates · {evaluationCase.expectedMemoryIds.length} expected · {evaluationCase.sourceRefs.length} source refs · query hash {evaluationCase.queryHash.slice(0, 18)}…</small>{evaluationCase.status === "active" && <button className="button button-secondary" type="button" onClick={() => executeEmbeddingCase.mutate({ caseId: evaluationCase.id })} disabled={!embeddingRuntimeQuery.data?.adapter.enabled || executeEmbeddingCase.isPending}><Play size={14} /> Run Case</button>}</div>)}</div>}
                   {!!detail.graphQueryAudits.length && <div className="compact-ledger">{detail.graphQueryAudits.slice().reverse().map((audit) => <div key={audit.id}><span>Graph Query · {audit.maxHops} hops · researcher confirmed</span><strong>{audit.returnedNodeIds.length} nodes · {audit.returnedEdgeIds.length} edges</strong><small>{audit.agentId} · {audit.roleId} · query hash {audit.queryHash.slice(0, 18)}… · snapshot {audit.snapshotHash.slice(0, 18)}…</small></div>)}</div>}
                   {!!detail.graphNodes.length && <div className="compact-ledger"><div><span>Graph Projection</span><strong>{detail.graphNodes.length} source-grounded nodes · {detail.graphEdges.length} edges</strong><small>Records are immutable, provenance-bound and replayable; Graph never grants permissions.</small></div></div>}
+                  {!!detail.agenticRetrieval.plans.length && <div className="compact-ledger">{detail.agenticRetrieval.plans.slice().reverse().map((plan) => <div key={plan.id}><span>Agentic Retrieval · {statusLabel(plan.status)} · {plan.intent}</span><strong>{String((plan.plan as { channels?: string[] }).channels?.join(" + ") || "bounded channels")}</strong><small>{plan.planHash.slice(0, 18)}… · Run state v{plan.runStateVersion} · no Worker/model started</small></div>)}</div>}
                   {!!detail.memoryManifests.length && <div className="compact-ledger">{detail.memoryManifests.slice().reverse().map((manifest) => <div key={manifest.id}><span>Context selection · {statusLabel(manifest.effectiveStatus)}</span><strong>{manifest.decision?.finalSelectedTokens ?? manifest.selectedTokens}/{manifest.decision?.finalSoftTokenBudget ?? manifest.softTokenBudget} estimated model input tokens</strong><small>{manifest.selectedIds.length} selected · {manifest.requiredRelatedIds.length} required by relationship · {manifest.overflowIds.length} optional overflow · hard limit {manifest.hardTokenLimit}</small>{manifest.relationshipEdges.length > 0 && <small>{manifest.relationshipEdges.length} relationship edge{manifest.relationshipEdges.length === 1 ? "" : "s"} pinned · {manifest.relationshipExpansionTokens}/{manifest.relationshipTokenBudget} relationship tokens{manifest.relationshipBlocked ? " · hard-limit blocked" : ""}</small>}{manifest.effectiveStatus === "awaiting-researcher" && <button className="button button-secondary" type="button" onClick={() => { setMemoryManifestDecisionId(manifest.id); setMemoryManifestAction(manifest.relationshipBlocked ? "cancel" : "use-bounded"); setMemoryManifestBudget(Math.min(manifest.hardTokenLimit, Math.max(manifest.softTokenBudget + 128, manifest.selectedTokens + manifest.overflowIds.reduce((sum, id) => sum + Number(manifest.tokenEstimates[id] || 0), 0)))); setMemoryManifestSelectedIds([]); setMemoryManifestReason(""); setMemoryManifestConfirmed(false); }}>Review Context</button>}</div>)}</div>}
                 </section>
               )}

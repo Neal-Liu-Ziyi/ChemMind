@@ -719,6 +719,29 @@ export function validateGraphQueryInput(input = {}) {
   };
 }
 
+export function validateAgenticRetrievalPlanInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Agentic Retrieval Plans", "researcherConfirmed");
+  const allowedChannels = stringList(input.allowedChannels ?? [], "allowedChannels", { maxItems: 4 });
+  if (allowedChannels.some((channel) => !["lexical", "dense", "graph", "structure"].includes(channel))) throw new AgentContractValidationError("allowedChannels contains an unsupported channel", "allowedChannels");
+  const evidenceCoverageTarget = Number(input.evidenceCoverageTarget ?? 1);
+  if (!Number.isFinite(evidenceCoverageTarget) || evidenceCoverageTarget <= 0 || evidenceCoverageTarget > 1) throw new AgentContractValidationError("evidenceCoverageTarget must be between 0 and 1", "evidenceCoverageTarget");
+  return {
+    agentId: text(input.agentId, "agentId", { max: 240 }),
+    roleId: choice(input.roleId, "roleId", AGENT_ROLE_IDS),
+    queryText: text(input.queryText, "queryText", { max: 2000 }),
+    researchMode: text(input.researchMode ?? "reaction-optimization", "researchMode", { max: 120 }),
+    maxWorkers: integer(input.maxWorkers ?? 3, "maxWorkers", { min: 1, max: 8 }),
+    maxToolCalls: integer(input.maxToolCalls ?? 8, "maxToolCalls", { min: 1, max: 100 }),
+    maxTokens: integer(input.maxTokens ?? 6000, "maxTokens", { min: 512, max: 100000 }),
+    maxDurationSeconds: integer(input.maxDurationSeconds ?? 120, "maxDurationSeconds", { min: 5, max: 3600 }),
+    evidenceCoverageTarget,
+    allowedChannels: allowedChannels.length ? allowedChannels : null,
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateResearchDraftPromotionInput(input = {}) {
   if (input.researcherConfirmed !== true) {
     throw new AgentContractValidationError(

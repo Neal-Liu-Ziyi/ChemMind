@@ -11,6 +11,7 @@ import type {
   AgentEmbeddingEvaluationCase,
   AgentEmbeddingEvaluationSet,
   AgentGraphQueryAudit,
+  AgenticRetrievalPlan,
   EmbeddingProfileRegistrationResponse,
   AgentLiteratureRetrievalPayload,
   AgentMemoryItem,
@@ -158,6 +159,10 @@ export const api = {
   projectGraph: (runId: string) => request<{ runId: string; projectId: string; programId: string; nodeCount: number; edgeCount: number; createdNodeCount: number; createdEdgeCount: number; projectionHash: string }>(
     `/api/agent-runs/${encodeURIComponent(runId)}/graph-projection`,
     { method: "POST" }
+  ),
+  planAgenticRetrieval: (runId: string, payload: { agentId: string; roleId: string; queryText: string; researchMode: string; maxWorkers: number; maxToolCalls: number; maxTokens: number; maxDurationSeconds: number; evidenceCoverageTarget: number; allowedChannels: string[]; reason: string; idempotencyKey: string }) => request<{ plan: AgenticRetrievalPlan; created: boolean }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/agentic-retrieval/plans`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
   ),
   decideEmbeddingProfile: (profileId: string, profileVersion: number, payload: { evaluationId: string; decision: "approved" | "rejected"; expectedProfileContentHash: string; expectedEvaluationHash: string; modelDigest: string; reason: string; idempotencyKey: string }) => request<AgentEmbeddingRuntimeStatus["approvals"][number]>(
     `/api/embedding-profiles/${encodeURIComponent(profileId)}/versions/${profileVersion}/decision`,

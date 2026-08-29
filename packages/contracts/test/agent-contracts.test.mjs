@@ -26,10 +26,11 @@ import {
   validateEmbeddingProfileRegistrationInput,
   validateEmbeddingEvaluationInput,
   validateEmbeddingEvaluationCaseInput,
-  validateEmbeddingEvaluationSetInput
-  ,validateGraphNodeInput
-  ,validateGraphEdgeInput
-  ,validateGraphQueryInput
+  validateEmbeddingEvaluationSetInput,
+  validateGraphNodeInput,
+  validateGraphEdgeInput,
+  validateGraphQueryInput,
+  validateAgenticRetrievalPlanInput
 } from "../src/agent-contracts.mjs";
 
 test("agent run contract pins a Brief version, instruction, idempotency, and bounded budget", () => {
@@ -262,6 +263,16 @@ test("scoped Memory contracts keep candidates bounded and promotions explicit", 
     idempotencyKey: "graph-query-001",
     researcherConfirmed: true
   }).maxHops, 2);
+  assert.equal(validateAgenticRetrievalPlanInput({
+    agentId: "supervisor-001",
+    roleId: "research-supervisor",
+    queryText: "palladium ligand yield",
+    maxWorkers: 3,
+    evidenceCoverageTarget: 0.8,
+    reason: "Plan bounded multi-channel retrieval.",
+    idempotencyKey: "agentic-plan-001",
+    researcherConfirmed: true
+  }).maxWorkers, 3);
 });
 
 test("artifact contract permits structured drafts but no scalar content", () => {

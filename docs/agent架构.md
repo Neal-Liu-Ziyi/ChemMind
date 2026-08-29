@@ -892,6 +892,8 @@ Agentic RAG 是检索编排层：
 - 没有新增信息时停止。
 - 关键结论达到最低来源覆盖率后停止。
 
+**当前 Agentic Planner foundation：** `agentic-retrieval-plan-v1` 由 Harness 根据查询意图确定性选择 `lexical`、`dense`、`graph` 和 `structure` 通道，并为每个分支固定 Worker role、allowed Tools/capabilities、read-only side effect、token/tool/time budget。Migration 047 持久化 Run state/Project/Program/Agent/Role、query hash、Plan hash、branches 和 append-only Plan Event；Progress Controller 在 safety/permission failure、预算耗尽、evidence coverage 达标或无新增 Source Ref 时停止；typed Handoff 绑定 Plan/Branch hash 和 source refs。当前只有 Plan 创建和审计，未自动并行启动 Worker；后续执行必须通过现有 Tool Proxy、Sandbox、Memory Manifest、Graph Query、Dense approval gate 和独立 Verifier，不能由 Agent 自行扩大通道或预算。
+
 ### 8.3 Graph RAG
 
 Graph RAG 用实体和关系回答不能只靠相似文本解决的问题：

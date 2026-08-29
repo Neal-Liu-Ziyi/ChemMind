@@ -80,6 +80,7 @@ import {
   createAgentGraphEdge,
   queryAgentGraph,
   projectAgentGraph,
+  planAgenticRetrieval,
   getAgentRuntimeRegistry,
   getProjectAgentRuns,
   createAgentRunMemoryCandidate,
@@ -249,6 +250,10 @@ export async function handleApiRequest(req, res, url) {
     const agentRunGraphProjectionMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/graph-projection$/);
     if (req.method === "POST" && agentRunGraphProjectionMatch) {
       return json(res, 200, await projectAgentGraph(decodeURIComponent(agentRunGraphProjectionMatch[1])));
+    }
+    const agentRunAgenticRetrievalPlanMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/agentic-retrieval\/plans$/);
+    if (req.method === "POST" && agentRunAgenticRetrievalPlanMatch) {
+      return json(res, 201, await planAgenticRetrieval(decodeURIComponent(agentRunAgenticRetrievalPlanMatch[1]), await readBody(req)));
     }
     const embeddingProfileDecisionMatch = pathname.match(/^\/api\/embedding-profiles\/([^/]+)\/versions\/(\d+)\/decision$/);
     if (req.method === "POST" && embeddingProfileDecisionMatch) {
@@ -1342,7 +1347,8 @@ export async function handleApiRequest(req, res, url) {
           "EMBEDDING_EVALUATION_CASE_RETIRED",
           "GRAPH_RUN_NOT_READY",
           "Graph node provenance confirmation is incomplete",
-          "Graph edge provenance confirmation is incomplete"
+          "Graph edge provenance confirmation is incomplete",
+          "AGENTIC_RETRIEVAL_RUN_NOT_READY"
         ].includes(error.code)
         ? 409
       : error.code === "LITERATURE_SOURCE_MISSING"

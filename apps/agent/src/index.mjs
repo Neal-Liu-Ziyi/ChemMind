@@ -33,6 +33,13 @@ export {
   GRAPH_EVALUATOR_VERSION,
   RETRIEVAL_FUSION_VERSION
 } from "./retrieval-fusion.mjs";
+export {
+  AGENTIC_RETRIEVAL_PLAN_VERSION,
+  assessAgenticRetrievalProgress,
+  buildAgenticHandoff,
+  classifyRetrievalIntent,
+  planAgenticRetrieval
+} from "./agentic-retrieval-planner.mjs";
 export { FAILURE_TYPES, RECOVERY_ROUTES, routeFailure } from "./failure-router.mjs";
 export {
   authorizeCapabilitySelection,
