@@ -1,4 +1,6 @@
+import crypto from "node:crypto";
 import { analyzeExperimentResult, buildExperimentProposal, verifyExperimentProposal, verifyResultAnalysis } from "@auto-r/agent";
+import { registerApprovedProposalExperiment } from "@auto-r/research-core";
 import { validateApprovalDecisionInput, validateExperimentProposalInput, validateResultAnalysisInput } from "@auto-r/contracts/agent";
 import { getAgentRun } from "../repositories/agent-runtime-repository.mjs";
 import { getAgentCandidate } from "../repositories/agent-candidate-repository.mjs";
@@ -7,6 +9,12 @@ import {
   decideScientificCandidateApproval,
   getApprovedScientificCandidateApproval
 } from "../repositories/scientific-candidate-approval-repository.mjs";
+import {
+  commitAgentProposalExperiment,
+  getAgentProposalExperimentLink,
+  loadState
+} from "../repositories/research-state-repository.mjs";
+import { submitExperimentResult } from "./research-service.mjs";
 
 export async function decideRunScientificCandidateApproval(approvalId, payload) {
   const decision = await decideScientificCandidateApproval(approvalId, validateApprovalDecisionInput(payload));
@@ -21,6 +29,21 @@ export async function getRunScientificLoopInputs(runId) {
       .filter((approval) => approval.approvalType === "experiment-proposal" && approval.status === "approved")
       .map((approval) => [approval.candidateId, approval])
   );
+  const approvedProposals = await Promise.all(detail.candidates
+    .filter((candidate) => candidate.artifactType === "experiment-proposal" && candidate.currentVersion && approvedByCandidate.get(candidate.id)?.candidateVersionId === candidate.currentVersion.id)
+    .map(async (candidate) => {
+      const link = await getAgentProposalExperimentLink(candidate.id);
+      const experiment = link ? (state.experiments || []).find((item) => item.id === link.experimentId) : null;
+      return {
+        candidateId: candidate.id,
+        candidateVersionId: candidate.currentVersion.id,
+        objective: candidate.currentVersion.content.objective,
+        variable: candidate.currentVersion.content.experiment?.change?.variable,
+        proposalHash: candidate.currentVersion.content.proposalHash,
+        experimentId: link?.experimentId || null,
+        experimentStatus: experiment?.status || null
+      };
+    }));
   return {
     runId,
     projectId: detail.run.projectId,
@@ -29,15 +52,7 @@ export async function getRunScientificLoopInputs(runId) {
     hypotheses: (state.hypotheses || [])
       .filter((hypothesis) => hypothesis.status !== "retired")
       .map((hypothesis) => ({ id: hypothesis.id, title: hypothesis.title, statement: hypothesis.statement, status: hypothesis.status, confidence: hypothesis.confidence })),
-    approvedProposals: detail.candidates
-      .filter((candidate) => candidate.artifactType === "experiment-proposal" && candidate.currentVersion && approvedByCandidate.get(candidate.id)?.candidateVersionId === candidate.currentVersion.id)
-      .map((candidate) => ({
-        candidateId: candidate.id,
-        candidateVersionId: candidate.currentVersion.id,
-        objective: candidate.currentVersion.content.objective,
-        variable: candidate.currentVersion.content.experiment?.change?.variable,
-        proposalHash: candidate.currentVersion.content.proposalHash
-      })),
+    approvedProposals,
     experimentResults: (state.experimentResults || [])
       .filter((result) => result.researcherConfirmed === true)
       .map((result) => ({
@@ -52,8 +67,6 @@ export async function getRunScientificLoopInputs(runId) {
       }))
   };
 }
-import { loadState } from "../repositories/research-state-repository.mjs";
-
 export async function createRunExperimentProposal(runId, payload, dependencies = {}) {
   const input = (dependencies.validateProposal || validateExperimentProposalInput)(payload);
   const detail = await (dependencies.getRun || getAgentRun)(runId);
@@ -138,4 +151,45 @@ export async function createRunResultAnalysis(runId, payload, dependencies = {})
     rationale: "Confirm whether the observed formal result supports the expectation and the bounded next action.",
     riskLevel: "scientific-interpretation"
   });
+}
+
+export async function submitRunProposalExperimentResult(runId, proposalCandidateId, payload) {
+  const detail = await getAgentRun(runId);
+  if (!detail.workflowStages?.[5] || detail.workflowStages[5].status !== "ready") throw new Error("Experiment Result entry requires Workflow Stage 6 to be ready");
+  const candidate = await getAgentCandidate(proposalCandidateId);
+  if (candidate.runId !== runId || candidate.artifactType !== "experiment-proposal" || !candidate.currentVersion) throw new Error("Experiment Result Proposal binding is invalid");
+  const approval = await getApprovedScientificCandidateApproval(proposalCandidateId, "experiment-proposal");
+  if (!approval || approval.candidateVersionId !== candidate.currentVersion.id) throw new Error("Experiment Result requires the exact approved Proposal Candidate Version");
+  let link = await getAgentProposalExperimentLink(proposalCandidateId);
+  if (!link) {
+    const state = await loadState(detail.run.projectId);
+    const proposal = candidate.currentVersion.content;
+    const researchCandidateId = `CAN-${crypto.randomUUID()}`;
+    const experimentId = `EXP-${crypto.randomUUID()}`;
+    const next = registerApprovedProposalExperiment(state, {
+      candidateId: researchCandidateId,
+      experimentId,
+      hypothesisId: proposal.hypothesisArtifactId,
+      proposalCandidateId,
+      proposalCandidateVersionId: candidate.currentVersion.id,
+      proposal
+    });
+    const committed = await commitAgentProposalExperiment(next, {
+      id: `APE-${crypto.randomUUID()}`,
+      runId,
+      proposalCandidateId,
+      proposalCandidateVersionId: candidate.currentVersion.id,
+      experimentId,
+      researchCandidateId,
+      hypothesisId: proposal.hypothesisArtifactId,
+      proposalHash: proposal.proposalHash
+    });
+    link = committed.link;
+  }
+  const state = await submitExperimentResult(detail.run.projectId, link.experimentId, payload);
+  return {
+    link,
+    experimentResult: state.experimentResults.find((result) => result.experimentId === link.experimentId),
+    metrics: state.metrics
+  };
 }

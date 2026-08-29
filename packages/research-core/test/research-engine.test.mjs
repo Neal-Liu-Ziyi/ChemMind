@@ -5,6 +5,7 @@ import {
   approveCandidate,
   computeCandidateScore,
   generateCandidates,
+  registerApprovedProposalExperiment,
   recordExperimentResult,
   stateMetrics
 } from "../src/research-engine.mjs";
@@ -59,6 +60,33 @@ test("approving a candidate creates a human-gated experiment", async () => {
   assert.equal(approved.experiments[0].hypothesisId, candidate.hypothesisId);
   assert.equal(approved.experiments[0].informationCutoff, candidate.informationCutoff);
   assert.ok(approved.events.some((item) => item.type === "human-approval"));
+});
+
+test("approved V2 Proposal creates only a researcher-executed Experiment plan", async () => {
+  const initial = await seed();
+  const hypothesis = initial.hypotheses.find((item) => item.status !== "retired");
+  const next = registerApprovedProposalExperiment(initial, {
+    candidateId: "CAN-V2-1",
+    experimentId: "EXP-V2-1",
+    hypothesisId: hypothesis.id,
+    proposalCandidateId: "CAND-V2-1",
+    proposalCandidateVersionId: "CVER-V2-1",
+    proposal: {
+      objective: "Compare one ligand",
+      rationale: "Discriminate the active Hypothesis.",
+      proposalHash: "sha256:proposal",
+      executionAuthority: "researcher-only",
+      formalRecordWritten: false,
+      sourceSpanIds: ["LIT:p1"],
+      safetyBoundaries: ["researcher-only"],
+      stopConditions: ["one comparison"],
+      experiment: { change: { variable: "ligand", baselineValue: "L0", testValue: "L1" }, fixedVariables: { temperature: 80 }, controls: ["no-ligand"], measurement: "yield", expectedOutcome: "increase", falsifyingOutcome: "no increase" }
+    }
+  });
+  assert.equal(next.experiments.at(-1).status, "awaiting-result");
+  assert.equal(next.experiments.at(-1).protocol.executionAuthority, "researcher-only");
+  assert.equal(next.experiments.at(-1).protocol.proposalCandidateVersionId, "CVER-V2-1");
+  assert.equal(initial.experiments.length, 0);
 });
 
 test("confirmed feedback creates traceable Evidence and Reaction identities", async () => {

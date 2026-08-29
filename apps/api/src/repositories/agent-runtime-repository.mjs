@@ -43,6 +43,7 @@ import { listRunRetrievalFusionVerifications } from "./retrieval-fusion-verifica
 import { listRunModelProviderRoutingDecisions } from "./model-provider-registry-repository.mjs";
 import { listRunScientificCandidateApprovals } from "./scientific-candidate-approval-repository.mjs";
 import { listRunRequirementReviewEvents } from "./requirement-review-repository.mjs";
+import { listRunAgentProposalExperimentLinks } from "./research-state-repository.mjs";
 import {
   appendRunWorkflowStageEvidenceWithClient,
   assertRunWorkflowStageStatusWithClient,
@@ -958,7 +959,7 @@ export async function listAgentRuns(projectId) {
 }
 
 export async function getAgentRun(runId) {
-  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents, graphEvaluationCases, graphEvaluationRuns, retrievalFusionAudits, fusionVerifications, candidates, entropyAudits, humanInterventions, completions, episodePackages, contextDeltas, teamPlans, providerRoutingDecisions, workflowStageRuntime, scientificCandidateApprovalRuntime, requirementReviewEvents] = await Promise.all([
+  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents, graphEvaluationCases, graphEvaluationRuns, retrievalFusionAudits, fusionVerifications, candidates, entropyAudits, humanInterventions, completions, episodePackages, contextDeltas, teamPlans, providerRoutingDecisions, workflowStageRuntime, scientificCandidateApprovalRuntime, requirementReviewEvents, proposalExperimentLinks] = await Promise.all([
     query(
       `SELECT run.*, project.name AS project_name, program.name AS program_name,
         version.title AS research_brief_title, version.research_mode,
@@ -1058,7 +1059,8 @@ export async function getAgentRun(runId) {
     listRunModelProviderRoutingDecisions(runId),
     listRunWorkflowStages(runId),
     listRunScientificCandidateApprovals(runId),
-    listRunRequirementReviewEvents(runId)
+    listRunRequirementReviewEvents(runId),
+    listRunAgentProposalExperimentLinks(runId)
   ]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   return {
@@ -1136,6 +1138,7 @@ export async function getAgentRun(runId) {
     scientificCandidateApprovals: scientificCandidateApprovalRuntime.approvals,
     scientificCandidateApprovalEvents: scientificCandidateApprovalRuntime.events,
     requirementReviewEvents,
+    proposalExperimentLinks,
     workerInvocations: workerInvocationResult.rows.map(mapWorkerInvocation)
   };
 }

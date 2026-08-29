@@ -51,7 +51,8 @@ import type {
   ScientificLoopInputs,
   RetrievalEvaluationPayload,
   RetrievalEvaluationsResponse,
-  SystemStatus
+  SystemStatus,
+  V2ExperimentResultPayload
 } from "./types";
 
 export class ApiError extends Error {
@@ -238,6 +239,10 @@ export const api = {
   ),
   scientificLoopInputs: (runId: string) => request<ScientificLoopInputs>(
     `/api/agent-runs/${encodeURIComponent(runId)}/scientific-loop-inputs`
+  ),
+  submitProposalExperimentResult: (runId: string, proposalCandidateId: string, payload: V2ExperimentResultPayload) => request<{ link: Record<string, unknown>; experimentResult: Record<string, unknown>; metrics: Record<string, number> }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/proposals/${encodeURIComponent(proposalCandidateId)}/result`,
+    { method: "POST", body: JSON.stringify(payload) }
   ),
   createResultAnalysis: (runId: string, payload: { proposalCandidateId: string; experimentResultId: string; observedValue?: number | null; expectedValue?: number | null; tolerance?: number | null; limitations: string[]; stepId: string; idempotencyKey: string }) => request<{ candidate: AgentCandidate; approval: ScientificCandidateApproval; created: boolean }>(
     `/api/agent-runs/${encodeURIComponent(runId)}/result-analyses`,

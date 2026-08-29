@@ -3492,22 +3492,31 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   });
   assert.equal(stageProposalApproved.statusCode, 200);
   assert.deepEqual(stageProposalApproved.body.workflowStages.slice(4, 6).map((stage) => stage.status), ["completed", "ready"]);
-  const stageExperimentResultId = "EXR-WORKFLOW-STAGE-INTEGRATION";
-  await database.query(
-    `INSERT INTO experiment_result_records (
-      id, project_id, experiment_id, candidate_id, hypothesis_id, evidence_id,
-      reaction_id, hypothesis_outcome, reaction_outcome, information_cutoff,
-      observed_at, available_to_system_at, submission_key, summary,
-      evidence_confidence, researcher_confirmed, provenance
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'supported', 'success', $8,
-      $9, $10, $11, $12, 0.9, TRUE, $13::jsonb)`,
-    [stageExperimentResultId, created.project.id, "EXP-WORKFLOW-STAGE-INTEGRATION",
-      stageExperimentProposal.body.candidate.id, firstHypothesisId, evidenceId,
-      reactionId, researchBriefApprovedRoute.body.brief.informationCutoff,
-      "2026-08-29T01:00:00.000Z", "2026-08-29T02:00:00.000Z",
-      "workflow-stage-result-integration", "The matched comparison improved yield as expected.",
-      JSON.stringify({ source: "researcher-confirmed-stage-integration" })]
-  );
+  const stageExperimentResultRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${literatureStageRunId}/proposals/${stageExperimentProposal.body.candidate.id}/result`, {
+    submissionKey: "workflow-stage-result-integration",
+    hypothesisOutcome: "supported",
+    summary: "The matched comparison improved yield as expected.",
+    evidenceConfidence: 0.9,
+    researcherConfirmed: true,
+    reaction: {
+      title: "Stage-integrated ligand comparison",
+      outcome: "success",
+      yieldPercent: 82,
+      selectivityPercent: 91,
+      temperatureC: 80,
+      durationHours: 4,
+      observedAt: "2026-08-29T01:00:00.000Z",
+      availableToSystemAt: "2026-08-29T02:00:00.000Z",
+      components: [
+        { role: "reactant", name: "Bromobenzene", smiles: "Brc1ccccc1", equivalents: 1 },
+        { role: "product", name: "Biphenyl", smiles: "c1ccc(-c2ccccc2)cc1" },
+        { role: "catalyst", name: "Palladium catalyst", equivalents: 0.02 }
+      ]
+    }
+  });
+  assert.equal(stageExperimentResultRoute.statusCode, 200, JSON.stringify(stageExperimentResultRoute.body));
+  assert.equal(stageExperimentResultRoute.body.link.executionAuthority, "researcher-only");
+  const stageExperimentResultId = stageExperimentResultRoute.body.experimentResult.id;
   const analysisInputsRoute = await callApiRoute(handleApiRequest, "GET", `/api/agent-runs/${literatureStageRunId}/scientific-loop-inputs`);
   assert.equal(analysisInputsRoute.statusCode, 200);
   assert.equal(analysisInputsRoute.body.currentStage.stageIndex, 5);
@@ -4084,7 +4093,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       availableToSystemAt: "2026-08-20T00:03:00.000Z"
     }
   );
-  assert.equal(withLiteratureEvidence.evidence.length, 2);
+  assert.equal(withLiteratureEvidence.evidence.length, 3);
+  assert.ok(withLiteratureEvidence.evidence.some((item) => item.id === stageExperimentResultRoute.body.experimentResult.evidenceId));
   const disposableLiteratureEvidenceState = await literatureService.createProjectLiteratureEvidence(
     created.project.id,
     literatureDocument.id,
@@ -4305,8 +4315,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const compatibilityHypothesis = compatibilityWorkspace.rows[0].hypotheses.find(
     (hypothesis) => hypothesis.id === firstHypothesisId
   );
-  assert.equal(compatibilityHypothesis.currentVersion, 2);
-  assert.deepEqual(compatibilityHypothesis.supportingEvidence, [evidenceId]);
+  assert.equal(compatibilityHypothesis.currentVersion, 3);
+  assert.deepEqual(new Set(compatibilityHypothesis.supportingEvidence), new Set([evidenceId, stageExperimentResultRoute.body.experimentResult.evidenceId]));
   await assert.rejects(
     verifier.query("UPDATE evidence_records SET title = 'changed' WHERE id = $1", [evidenceId]),
     /append-only/
@@ -4863,8 +4873,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     "Electronic activation controls conversion",
     "Steric accessibility controls conversion"
   ]));
-  assert.equal(persisted.historyVersionCount, 2);
-  assert.equal(persisted.evidenceLinkCount, 1);
+  assert.equal(persisted.historyVersionCount, 3);
+  assert.equal(persisted.evidenceLinkCount, 2);
   assert.equal(persisted.inheritedRecordCount, 3);
   assert.equal(persisted.knowledgeReturnCount, 1);
   assert.equal(persisted.endedRelationCount, 1);

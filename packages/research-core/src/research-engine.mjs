@@ -196,6 +196,86 @@ export function approveCandidate(state, candidateId) {
   return next;
 }
 
+export function registerApprovedProposalExperiment(state, {
+  candidateId,
+  experimentId,
+  hypothesisId,
+  proposalCandidateId,
+  proposalCandidateVersionId,
+  proposal
+}) {
+  const next = structuredClone(state);
+  if (next.candidates.some((candidate) => candidate.id === candidateId)
+      || next.experiments.some((experiment) => experiment.id === experimentId)) {
+    throw new Error("Proposal Experiment identity already exists");
+  }
+  const hypothesis = next.hypotheses.find((item) => item.id === hypothesisId && item.status !== "retired");
+  if (!hypothesis) throw new Error("Approved Proposal requires an active formal Hypothesis");
+  if (next.experiments.some((experiment) => experiment.status === "awaiting-result")) {
+    throw new Error("This Project already has an Experiment awaiting a result");
+  }
+  if (proposal?.executionAuthority !== "researcher-only" || proposal?.formalRecordWritten !== false) {
+    throw new Error("Proposal cannot create an Experiment plan with autonomous execution authority");
+  }
+  const createdAt = nextTimestamp(next);
+  const candidate = {
+    id: candidateId,
+    cycle: next.project.cycle,
+    status: "approved",
+    createdAt,
+    reviewedAt: createdAt,
+    informationCutoff: createdAt,
+    modelingDatasetSnapshotId: null,
+    modelRunId: null,
+    sources: [...new Set([...(hypothesis.supportingEvidence || []), ...(hypothesis.opposingEvidence || [])])],
+    name: proposal.objective,
+    category: "v2-agent-proposal",
+    hypothesisId,
+    rationale: proposal.rationale,
+    expectedOutcome: proposal.experiment.expectedOutcome,
+    differentiates: [hypothesisId],
+    factors: { informationGain: 0, feasibility: 0, novelty: 0, evidenceStrength: 0, safety: 0, costEfficiency: 0 },
+    score: 0,
+    provenance: { proposalCandidateId, proposalCandidateVersionId, proposalHash: proposal.proposalHash }
+  };
+  const experiment = {
+    id: experimentId,
+    candidateId,
+    hypothesisId,
+    cycle: next.project.cycle,
+    status: "awaiting-result",
+    approvedAt: createdAt,
+    informationCutoff: createdAt,
+    modelingDatasetSnapshotId: null,
+    modelRunId: null,
+    protocol: {
+      confidentiality: "private-project",
+      changedVariable: proposal.experiment.change.variable,
+      baselineValue: proposal.experiment.change.baselineValue,
+      testValue: proposal.experiment.change.testValue,
+      fixedVariables: proposal.experiment.fixedVariables,
+      controls: proposal.experiment.controls,
+      measurement: proposal.experiment.measurement,
+      expectedOutcome: proposal.experiment.expectedOutcome,
+      falsifyingOutcome: proposal.experiment.falsifyingOutcome,
+      safetyBoundaries: proposal.safetyBoundaries,
+      stopConditions: proposal.stopConditions,
+      executionAuthority: "researcher-only",
+      proposalCandidateId,
+      proposalCandidateVersionId,
+      proposalHash: proposal.proposalHash
+    }
+  };
+  next.candidates.push(candidate);
+  next.experiments.push(experiment);
+  appendEvent(next, {
+    type: "human-approval",
+    title: "Approved V2 Proposal entered the result queue",
+    detail: `${proposal.objective} is awaiting a researcher-recorded result. Auto R execution authority remains disabled.`
+  });
+  return next;
+}
+
 export function rejectCandidate(state, candidateId, reason = "Deferred by the researcher") {
   const next = structuredClone(state);
   const candidate = next.candidates.find((item) => item.id === candidateId);

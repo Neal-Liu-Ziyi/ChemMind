@@ -53,6 +53,15 @@ function keyValueLines(value: string) {
   }));
 }
 
+function reactionComponentLines(value: string) {
+  const roles = new Set(["reactant", "reagent", "catalyst", "ligand", "solvent", "base", "additive", "product"]);
+  return textLines(value).map((line) => {
+    const [role, name, smiles = "", equivalents = ""] = line.split("|").map((item) => item.trim());
+    if (!roles.has(role) || !name) throw new Error("Each component must include a supported role and name.");
+    return { role: role as "reactant" | "reagent" | "catalyst" | "ligand" | "solvent" | "base" | "additive" | "product", name, smiles: smiles || undefined, equivalents: equivalents ? Number(equivalents) : null };
+  });
+}
+
 function runFailureMessage(detail: AgentRunDetail, fallback: string) {
   const failedStep = [...detail.steps].reverse().find((step) => step.status === "failed");
   const message = failedStep?.error?.message;
@@ -271,6 +280,21 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const [analysisExpectedValue, setAnalysisExpectedValue] = useState("");
   const [analysisTolerance, setAnalysisTolerance] = useState("");
   const [analysisLimitations, setAnalysisLimitations] = useState("");
+  const [resultEntryOpen, setResultEntryOpen] = useState(false);
+  const [resultProposalId, setResultProposalId] = useState("");
+  const [resultHypothesisOutcome, setResultHypothesisOutcome] = useState<"supported" | "contradicted" | "inconclusive">("inconclusive");
+  const [resultSummary, setResultSummary] = useState("");
+  const [resultConfidence, setResultConfidence] = useState(0.8);
+  const [resultReactionTitle, setResultReactionTitle] = useState("");
+  const [resultReactionOutcome, setResultReactionOutcome] = useState<"success" | "failure" | "inconclusive" | "unknown">("unknown");
+  const [resultYield, setResultYield] = useState("");
+  const [resultSelectivity, setResultSelectivity] = useState("");
+  const [resultTemperature, setResultTemperature] = useState("");
+  const [resultDuration, setResultDuration] = useState("");
+  const [resultObservedAt, setResultObservedAt] = useState("");
+  const [resultAvailableAt, setResultAvailableAt] = useState("");
+  const [resultComponents, setResultComponents] = useState("");
+  const [resultConfirmed, setResultConfirmed] = useState(false);
   const [requirementReviewId, setRequirementReviewId] = useState("");
   const [requirementReviewStatus, setRequirementReviewStatus] = useState<"verified" | "limited" | "failed">("verified");
   const [requirementReviewReason, setRequirementReviewReason] = useState("");
@@ -781,6 +805,37 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     onError: (error) => setNotice(error instanceof ApiError || error instanceof Error ? error.message : "Experiment Proposal could not be created.")
   });
 
+  const submitExperimentResult = useMutation({
+    mutationFn: () => {
+      if (!resultProposalId) throw new Error("Select an approved Experiment Proposal.");
+      const optionalNumber = (value: string) => value.trim() ? Number(value) : null;
+      return api.submitProposalExperimentResult(selectedRunId, resultProposalId, {
+        submissionKey: crypto.randomUUID(),
+        hypothesisOutcome: resultHypothesisOutcome,
+        summary: resultSummary,
+        evidenceConfidence: resultConfidence,
+        researcherConfirmed: true,
+        reaction: {
+          title: resultReactionTitle,
+          outcome: resultReactionOutcome,
+          yieldPercent: optionalNumber(resultYield),
+          selectivityPercent: optionalNumber(resultSelectivity),
+          temperatureC: optionalNumber(resultTemperature),
+          durationHours: optionalNumber(resultDuration),
+          observedAt: new Date(resultObservedAt).toISOString(),
+          availableToSystemAt: new Date(resultAvailableAt).toISOString(),
+          components: reactionComponentLines(resultComponents)
+        }
+      });
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["scientific-loop-inputs", selectedRunId] });
+      setResultEntryOpen(false);
+      setNotice("Researcher-confirmed Result recorded atomically as Evidence, Reaction and immutable Experiment Result receipt.");
+    },
+    onError: (error) => setNotice(error instanceof ApiError || error instanceof Error ? error.message : "Experiment Result could not be recorded.")
+  });
+
   const createResultAnalysis = useMutation({
     mutationFn: () => {
       const stepId = detail?.steps[0]?.id;
@@ -1028,6 +1083,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                     {detail.run.status === "waiting-for-researcher" && approvedEvidenceDraft && !researchDraftsExist && <button className="button button-secondary" type="button" onClick={() => createResearchDrafts.mutate()} disabled={createResearchDrafts.isPending}><ListChecks size={16} /> Create Research Drafts</button>}
                     {detail.run.status === "waiting-for-researcher" && allResearchDraftsApproved && !formalRecordsWritten && <button className="button button-primary" type="button" onClick={openPromotionDialog}><FileCheck2 size={16} /> Promote Formal Records</button>}
                     {detail.workflowStages[4]?.status === "ready" && <button className="button button-primary" type="button" onClick={() => { const inputs = scientificInputsQuery.data; setProposalHypothesisId(inputs?.hypotheses[0]?.id || ""); setProposalObjective("Test one variable against the active Hypothesis."); setProposalSourceRefs(detail.artifacts.flatMap((artifact) => artifact.sourceSpanIds || []).filter(Boolean).join("\n")); setProposalOpen(true); }} disabled={!scientificInputsQuery.data?.hypotheses.length}><Plus size={16} /> Draft Experiment Proposal</button>}
+                    {detail.workflowStages[5]?.status === "ready" && <button className="button button-secondary" type="button" onClick={() => { const now = new Date().toISOString().slice(0, 16); const inputs = scientificInputsQuery.data; setResultProposalId(inputs?.approvedProposals.find((proposal) => proposal.experimentStatus !== "completed")?.candidateId || inputs?.approvedProposals[0]?.candidateId || ""); setResultObservedAt(now); setResultAvailableAt(now); setResultConfirmed(false); setResultEntryOpen(true); }} disabled={!scientificInputsQuery.data?.approvedProposals.length}><FileCheck2 size={16} /> Record Experiment Result</button>}
                     {detail.workflowStages[5]?.status === "ready" && <button className="button button-primary" type="button" onClick={() => { const inputs = scientificInputsQuery.data; setAnalysisProposalId(inputs?.approvedProposals[0]?.candidateId || ""); setAnalysisResultId(inputs?.experimentResults[0]?.id || ""); setAnalysisOpen(true); }} disabled={!scientificInputsQuery.data?.approvedProposals.length || !scientificInputsQuery.data?.experimentResults.length}><ListChecks size={16} /> Analyze Experiment Result</button>}
                     {allWorkflowStagesCompleted && !terminal && <button className="button button-primary" type="button" onClick={() => { setCompletionReason("Finalize this verified scientific Run and persist its Episode Package."); setCompletionAcceptLimited(false); setCompletionConfirmed(false); setCompletionOpen(true); }} disabled={unresolvedRequirements.some((requirement) => !["verified", "limited"].includes(requirement.status))}><CheckCircle2 size={16} /> Finalize Run</button>}
                     {!terminal && <><button className="button button-secondary" type="button" onClick={() => { setCancelReason(""); setCancelConfirmed(false); setCancelOpen(true); }}><Ban size={16} /> Cancel Run</button><button className="button button-danger" type="button" onClick={() => { setKillReason(""); setKillConfirmed(false); setKillOpen(true); }}><ShieldCheck size={16} /> Kill Switch</button></>}
@@ -1237,6 +1293,16 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
             <div className="dialog-heading"><div><span className="section-kicker">Workflow Stage 5</span><h2 id="proposal-title">Experiment Proposal</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setProposalOpen(false)} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
             <div className="dialog-content"><div className="form-boundary"><ShieldCheck size={16} /><span><strong>Researcher-only execution</strong><small>This creates a verified Candidate for review. It cannot operate laboratory equipment or record an experimental result.</small></span></div><label className="field-group"><span>Formal Hypothesis</span><select value={proposalHypothesisId} onChange={(event) => setProposalHypothesisId(event.target.value)}>{scientificInputsQuery.data.hypotheses.map((hypothesis) => <option key={hypothesis.id} value={hypothesis.id}>{hypothesis.title} · {Math.round(Number(hypothesis.confidence || 0) * 100)}%</option>)}</select></label><label className="field-group"><span>Objective</span><textarea rows={2} value={proposalObjective} onChange={(event) => setProposalObjective(event.target.value)} required /></label><div className="run-budget-grid"><label className="field-group"><span>Changed variable</span><input value={proposalVariable} onChange={(event) => setProposalVariable(event.target.value)} required /></label><label className="field-group"><span>Baseline value</span><input value={proposalBaselineValue} onChange={(event) => setProposalBaselineValue(event.target.value)} required /></label><label className="field-group"><span>Test value</span><input value={proposalTestValue} onChange={(event) => setProposalTestValue(event.target.value)} required /></label></div><label className="field-group"><span>Fixed variables</span><textarea rows={3} value={proposalFixedVariables} onChange={(event) => setProposalFixedVariables(event.target.value)} placeholder={"substrate=...\ntemperature=..."} required /></label><label className="field-group"><span>Controls</span><textarea rows={2} value={proposalControls} onChange={(event) => setProposalControls(event.target.value)} /></label><label className="field-group"><span>Measurement</span><input value={proposalMeasurement} onChange={(event) => setProposalMeasurement(event.target.value)} required /></label><label className="field-group"><span>Expected outcome</span><textarea rows={2} value={proposalExpectedOutcome} onChange={(event) => setProposalExpectedOutcome(event.target.value)} required /></label><label className="field-group"><span>Falsifying outcome</span><textarea rows={2} value={proposalFalsifyingOutcome} onChange={(event) => setProposalFalsifyingOutcome(event.target.value)} required /></label><label className="field-group"><span>Why this experiment</span><textarea rows={3} value={proposalRationale} onChange={(event) => setProposalRationale(event.target.value)} required /></label><label className="field-group"><span>Source references</span><textarea rows={2} value={proposalSourceRefs} onChange={(event) => setProposalSourceRefs(event.target.value)} required /></label><label className="field-group"><span>Safety boundaries</span><textarea rows={2} value={proposalSafety} onChange={(event) => setProposalSafety(event.target.value)} required /></label><label className="field-group"><span>Stop conditions</span><textarea rows={2} value={proposalStops} onChange={(event) => setProposalStops(event.target.value)} required /></label></div>
             <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setProposalOpen(false)}>Cancel</button><button className="button button-primary" type="button" onClick={() => createExperimentProposal.mutate()} disabled={createExperimentProposal.isPending || !proposalHypothesisId || !proposalObjective.trim() || !proposalVariable.trim() || !proposalBaselineValue.trim() || !proposalTestValue.trim() || !proposalFixedVariables.trim() || !proposalMeasurement.trim() || !proposalExpectedOutcome.trim() || !proposalFalsifyingOutcome.trim() || !proposalRationale.trim() || !proposalSourceRefs.trim() || !proposalSafety.trim() || !proposalStops.trim()}><FileCheck2 size={16} /> Create Proposal Candidate</button></div>
+          </section>
+        </div>
+      )}
+
+      {resultEntryOpen && detail && scientificInputsQuery.data && (
+        <div className="dialog-backdrop" role="presentation">
+          <section className="confirmation-dialog" role="dialog" aria-modal="true" aria-labelledby="result-entry-title">
+            <div className="dialog-heading"><div><span className="section-kicker">Observed Experiment</span><h2 id="result-entry-title">Record Experiment Result</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setResultEntryOpen(false)} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
+            <div className="dialog-content"><div className="form-boundary"><ShieldCheck size={16} /><span><strong>Researcher observation only</strong><small>This action creates one atomic Evidence, Reaction and Experiment Result receipt. It does not infer or execute an experiment.</small></span></div><label className="field-group"><span>Approved Proposal</span><select value={resultProposalId} onChange={(event) => setResultProposalId(event.target.value)}>{scientificInputsQuery.data.approvedProposals.map((proposal) => <option key={proposal.candidateId} value={proposal.candidateId}>{String(proposal.objective)} · {proposal.experimentStatus ? statusLabel(proposal.experimentStatus) : "Not yet recorded"}</option>)}</select></label><label className="field-group"><span>Hypothesis outcome</span><select value={resultHypothesisOutcome} onChange={(event) => setResultHypothesisOutcome(event.target.value as typeof resultHypothesisOutcome)}><option value="supported">Supported</option><option value="contradicted">Contradicted</option><option value="inconclusive">Inconclusive</option></select></label><label className="field-group"><span>Observed result summary</span><textarea rows={3} value={resultSummary} onChange={(event) => setResultSummary(event.target.value)} required /></label><label className="field-group"><span>Evidence confidence</span><input type="number" min="0" max="1" step="0.01" value={resultConfidence} onChange={(event) => setResultConfidence(Number(event.target.value))} /></label><div className="run-budget-grid"><label className="field-group"><span>Reaction title</span><input value={resultReactionTitle} onChange={(event) => setResultReactionTitle(event.target.value)} required /></label><label className="field-group"><span>Reaction outcome</span><select value={resultReactionOutcome} onChange={(event) => setResultReactionOutcome(event.target.value as typeof resultReactionOutcome)}><option value="success">Success</option><option value="failure">Failure</option><option value="inconclusive">Inconclusive</option><option value="unknown">Unknown</option></select></label></div><div className="run-budget-grid"><label className="field-group"><span>Yield %</span><input type="number" min="0" max="100" value={resultYield} onChange={(event) => setResultYield(event.target.value)} /></label><label className="field-group"><span>Selectivity %</span><input type="number" min="0" max="100" value={resultSelectivity} onChange={(event) => setResultSelectivity(event.target.value)} /></label><label className="field-group"><span>Temperature C</span><input type="number" value={resultTemperature} onChange={(event) => setResultTemperature(event.target.value)} /></label><label className="field-group"><span>Duration hours</span><input type="number" min="0" value={resultDuration} onChange={(event) => setResultDuration(event.target.value)} /></label></div><label className="field-group"><span>Reaction components</span><textarea rows={4} value={resultComponents} onChange={(event) => setResultComponents(event.target.value)} placeholder={"reactant|Bromobenzene|Brc1ccccc1|1\nproduct|Biphenyl|c1ccc(-c2ccccc2)cc1|"} required /></label><div className="run-budget-grid"><label className="field-group"><span>Observed at</span><input type="datetime-local" value={resultObservedAt} onChange={(event) => setResultObservedAt(event.target.value)} required /></label><label className="field-group"><span>Available to system</span><input type="datetime-local" value={resultAvailableAt} onChange={(event) => setResultAvailableAt(event.target.value)} required /></label></div><label className="researcher-confirmation"><input type="checkbox" checked={resultConfirmed} onChange={(event) => setResultConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{resultConfirmed && <Check size={14} />}</span><span>I confirm this observed result and structured reaction as the researcher.</span></label></div>
+            <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setResultEntryOpen(false)}>Cancel</button><button className="button button-primary" type="button" onClick={() => submitExperimentResult.mutate()} disabled={submitExperimentResult.isPending || !resultConfirmed || !resultProposalId || !resultSummary.trim() || !resultReactionTitle.trim() || !resultComponents.trim() || !resultObservedAt || !resultAvailableAt}><FileCheck2 size={16} /> Record Atomic Result</button></div>
           </section>
         </div>
       )}

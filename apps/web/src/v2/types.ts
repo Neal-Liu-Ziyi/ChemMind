@@ -1043,6 +1043,7 @@ export interface AgentRunDetail {
   candidates: AgentCandidate[];
   scientificCandidateApprovals: ScientificCandidateApproval[];
   scientificCandidateApprovalEvents: ScientificCandidateApprovalEvent[];
+  proposalExperimentLinks: Array<{ id: string; sequence: number; runId: string; projectId: string; proposalCandidateId: string; proposalCandidateVersionId: string; experimentId: string; researchCandidateId: string; hypothesisId: string; proposalHash: string; executionAuthority: "researcher-only"; createdBy: string; createdAt: string }>;
   entropyAudits: AgentEntropyAudit[];
   humanInterventions: AgentHumanIntervention[];
   completions: AgentCompletionRecord[];
@@ -1575,8 +1576,27 @@ export interface ScientificLoopInputs {
   researchMode: ResearchMode;
   currentStage: WorkflowStageInstance | null;
   hypotheses: Array<{ id: string; title: string; statement: string; status: string; confidence: number }>;
-  approvedProposals: Array<{ candidateId: string; candidateVersionId: string; objective: string; variable: string; proposalHash: string }>;
+  approvedProposals: Array<{ candidateId: string; candidateVersionId: string; objective: string; variable: string; proposalHash: string; experimentId: string | null; experimentStatus: string | null }>;
   experimentResults: Array<{ id: string; experimentId: string; summary: string; hypothesisOutcome: string; reactionOutcome: string; evidenceId: string; reactionId: string; observedAt: string }>;
+}
+
+export interface V2ExperimentResultPayload {
+  submissionKey: string;
+  hypothesisOutcome: "supported" | "contradicted" | "inconclusive";
+  summary: string;
+  evidenceConfidence: number;
+  researcherConfirmed: true;
+  reaction: {
+    title: string;
+    outcome: "success" | "failure" | "inconclusive" | "unknown";
+    yieldPercent?: number | null;
+    selectivityPercent?: number | null;
+    temperatureC?: number | null;
+    durationHours?: number | null;
+    observedAt: string;
+    availableToSystemAt: string;
+    components: Array<{ role: "reactant" | "reagent" | "catalyst" | "ligand" | "solvent" | "base" | "additive" | "product"; name: string; smiles?: string; equivalents?: number | null }>;
+  };
 }
 
 export interface AgentEntropyAudit {

@@ -2555,6 +2555,73 @@ export async function saveState(state) {
   return loadState(state.project.id);
 }
 
+function mapProposalExperimentLink(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    runId: row.run_id,
+    projectId: row.project_id,
+    proposalCandidateId: row.proposal_candidate_id,
+    proposalCandidateVersionId: row.proposal_candidate_version_id,
+    experimentId: row.experiment_id,
+    researchCandidateId: row.research_candidate_id,
+    hypothesisId: row.hypothesis_id,
+    proposalHash: row.proposal_hash,
+    executionAuthority: row.execution_authority,
+    createdBy: row.created_by,
+    createdAt: iso(row.created_at)
+  };
+}
+
+export async function getAgentProposalExperimentLink(proposalCandidateId) {
+  const result = await query(
+    "SELECT * FROM agent_proposal_experiment_links WHERE proposal_candidate_id = $1 ORDER BY sequence DESC LIMIT 1",
+    [proposalCandidateId]
+  );
+  return result.rowCount ? mapProposalExperimentLink(result.rows[0]) : null;
+}
+
+export async function listRunAgentProposalExperimentLinks(runId) {
+  const result = await query(
+    "SELECT * FROM agent_proposal_experiment_links WHERE run_id = $1 ORDER BY sequence",
+    [runId]
+  );
+  return result.rows.map(mapProposalExperimentLink);
+}
+
+export async function commitAgentProposalExperiment(state, link) {
+  let stored;
+  await withTransaction(async (client) => {
+    const project = await client.query("SELECT status FROM projects WHERE id = $1 FOR UPDATE", [state.project.id]);
+    if (!project.rowCount || project.rows[0].status !== "active") throw new Error("Active Project is required to create an Experiment plan");
+    const existing = await client.query(
+      "SELECT * FROM agent_proposal_experiment_links WHERE proposal_candidate_version_id = $1",
+      [link.proposalCandidateVersionId]
+    );
+    if (existing.rowCount) {
+      if (existing.rows[0].experiment_id !== link.experimentId || existing.rows[0].proposal_hash !== link.proposalHash) {
+        throw new Error("Proposal Experiment link conflicts with its immutable Candidate Version");
+      }
+      stored = mapProposalExperimentLink(existing.rows[0]);
+      return;
+    }
+    await persistResearchState(client, state);
+    const result = await client.query(
+      `INSERT INTO agent_proposal_experiment_links (
+        id, run_id, project_id, proposal_candidate_id, proposal_candidate_version_id,
+        experiment_id, research_candidate_id, hypothesis_id, proposal_hash,
+        execution_authority
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'researcher-only')
+      RETURNING *`,
+      [link.id, link.runId, state.project.id, link.proposalCandidateId,
+        link.proposalCandidateVersionId, link.experimentId, link.researchCandidateId,
+        link.hypothesisId, link.proposalHash]
+    );
+    stored = mapProposalExperimentLink(result.rows[0]);
+  });
+  return { state: await loadState(state.project.id), link: stored };
+}
+
 function experimentResultConflict() {
   const error = new Error("This experiment already has a different confirmed result");
   error.code = "EXPERIMENT_RESULT_CONFLICT";
