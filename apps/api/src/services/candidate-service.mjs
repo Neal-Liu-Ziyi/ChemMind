@@ -7,6 +7,7 @@ import {
 import {
   validateCandidateCreateInput,
   validateCandidateFindingCloseInput,
+  validateCandidateRetrievalActionInput,
   validateCandidateRevisionInput,
   validateCandidateVerificationInput
 } from "@auto-r/contracts/agent";
@@ -20,10 +21,14 @@ import {
 } from "../repositories/agent-candidate-repository.mjs";
 import {
   createCandidateActionRecord,
+  completeCandidateRetrievalActionRecord,
   executeCandidateRevisionActionRecord,
+  failCandidateRetrievalActionRecord,
   getCandidateAction,
-  getCandidateActionByFindingId
+  getCandidateActionByFindingId,
+  startCandidateRetrievalActionRecord
 } from "../repositories/candidate-action-repository.mjs";
+import { retrieveLiteratureForAgentRun } from "./agent-execution-service.mjs";
 
 const stableHash = (value) => `sha256:${crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;
 const allowedFields = Object.freeze({
@@ -122,6 +127,90 @@ export async function reviseRunCandidate(candidateId, payload, dependencies = {}
 export async function executeRunCandidateRevisionAction(actionId, payload, dependencies = {}) {
   const action = await (dependencies.getAction || getCandidateAction)(actionId);
   return reviseRunCandidate(action.candidateId, { ...payload, candidateActionId: actionId }, { ...dependencies, getAction: async () => action });
+}
+
+export async function executeRunCandidateRetrievalAction(actionId, payload, dependencies = {}) {
+  const input = (dependencies.validateRetrieval || validateCandidateRetrievalActionInput)(payload);
+  const dlp = scanForSensitiveData({ query: input.query, reason: input.reason });
+  if (!dlp.safe) throw new Error("Candidate retrieval Action contains secret-like data");
+  const getAction = dependencies.getAction || getCandidateAction;
+  const action = await getAction(actionId);
+  if (action.route !== "retrieve" || action.candidateVersionId !== input.candidateVersionId) throw new Error("Candidate retrieval Action binding is invalid");
+  const queryHash = stableHash(input.query);
+  const executionRequest = {
+    actionId,
+    candidateVersionId: input.candidateVersionId,
+    expectedRunStateVersion: input.expectedRunStateVersion,
+    queryHash,
+    maxResults: input.maxResults,
+    modelAssist: input.modelAssist
+  };
+  const executionRequestHash = stableHash(executionRequest);
+  const startAction = dependencies.startAction || startCandidateRetrievalActionRecord;
+  const started = await startAction(actionId, {
+    expectedCandidateVersionId: input.candidateVersionId,
+    expectedRunStateVersion: input.expectedRunStateVersion,
+    queryHash,
+    executionRequestHash,
+    reason: input.reason,
+    idempotencyKey: input.idempotencyKey,
+    researcherConfirmed: true
+  });
+  if (!started.created) {
+    if (started.action.retrievalReturn) return { ...await (dependencies.getRun || getAgentRun)(action.runId), candidateAction: started.action, candidateRetrievalReturn: started.action.retrievalReturn, replayed: true };
+    throw new Error("Candidate retrieval Action is already running");
+  }
+  const executeRetrieval = dependencies.executeRetrieval || retrieveLiteratureForAgentRun;
+  const failAction = dependencies.failAction || failCandidateRetrievalActionRecord;
+  try {
+    const detail = await executeRetrieval(action.runId, { query: input.query, maxResults: input.maxResults, modelAssist: input.modelAssist }, {
+      candidateAction: { ...action, queryHash, executionRequestHash }
+    });
+    const step = [...(detail.steps || [])].reverse().find((item) => item.inputRefs?.includes(action.id));
+    const artifact = step ? [...(detail.artifacts || [])].reverse().find((item) => item.stepId === step.id && item.content?.candidateAction?.actionId === action.id) : null;
+    const approval = artifact ? (detail.approvals || []).find((item) => item.artifactId === artifact.id) : null;
+    const contextManifest = step ? [...(detail.contextManifests || [])].reverse().find((item) => item.stepId === step.id && item.context?.candidateAction?.actionId === action.id) : null;
+    const verificationReport = artifact ? (detail.verificationReports || []).find((item) => item.artifactId === artifact.id && item.stepId === step?.id) : null;
+    if (detail.run.status !== "waiting-for-researcher" || !step || step.status !== "completed" || !artifact || !approval || !contextManifest || !verificationReport) {
+      const latestFailure = detail.failureAttributions?.at(-1);
+      const failed = await failAction(actionId, {
+        executionRequestHash,
+        errorCode: latestFailure?.reasonCodes?.[0] || `RUN_${String(detail.run.status).toUpperCase().replaceAll("-", "_")}`,
+        errorHash: stableHash({ runStatus: detail.run.status, stepId: step?.id || null, failureId: latestFailure?.id || null }),
+        reason: "Candidate retrieval Action did not produce a reviewable draft Return.",
+        idempotencyKey: `${input.idempotencyKey}:failed`
+      });
+      return { ...detail, candidateAction: failed.action, candidateRetrievalReturn: null, replayed: false };
+    }
+    const toolInvocationIds = (detail.toolInvocations || []).filter((item) => item.stepId === step.id && item.status === "completed").map((item) => item.id);
+    const sourceSpanIds = [...new Set((artifact.content.sourceSpans || []).map((span) => `${span.documentId}:p${span.pageNumber}`))].sort();
+    const completeAction = dependencies.completeAction || completeCandidateRetrievalActionRecord;
+    const completed = await completeAction(actionId, {
+      executionRequestHash,
+      stepId: step.id,
+      artifactId: artifact.id,
+      approvalId: approval.id,
+      contextManifestId: contextManifest.id,
+      verificationReportId: verificationReport.id,
+      toolInvocationIds,
+      sourceSpanIds,
+      queryHash,
+      modelAssisted: input.modelAssist,
+      reason: input.reason,
+      idempotencyKey: `${input.idempotencyKey}:return`,
+      researcherConfirmed: true
+    });
+    return { ...detail, candidateAction: completed.action, candidateRetrievalReturn: completed.retrievalReturn, replayed: false };
+  } catch (error) {
+    await failAction(actionId, {
+      executionRequestHash,
+      errorCode: error.code || "CANDIDATE_RETRIEVAL_FAILED",
+      errorHash: stableHash({ name: error.name, code: error.code || null, message: error.message }),
+      reason: "Candidate retrieval Action failed safely.",
+      idempotencyKey: `${input.idempotencyKey}:failed`
+    }).catch(() => {});
+    throw error;
+  }
 }
 
 export async function closeRunCandidateFinding(findingId, payload, dependencies = {}) {

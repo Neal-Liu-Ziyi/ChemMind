@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import test from "node:test";
-import { reviseRunCandidate, verifyRunCandidate } from "../src/services/candidate-service.mjs";
+import { executeRunCandidateRetrievalAction, reviseRunCandidate, verifyRunCandidate } from "../src/services/candidate-service.mjs";
 
 const findingHash = (value) => `sha256:${crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;
 
@@ -50,4 +50,29 @@ test("Candidate revision can execute only through its exact queued Action", asyn
   assert.equal(result.action.status, "completed");
   assert.equal(execution.expectedCandidateVersionId, "CAND-1-V1");
   assert.equal(execution.researcherConfirmed, true);
+});
+
+test("Candidate retrieve Action preserves Step, Context, Tool, Verifier and Source lineage", async () => {
+  const action = { id: "CANA-R", candidateId: "CAND-1", candidateVersionId: "CAND-1-V1", findingId: "CANF-R", runId: "RUN-1", projectId: "PRJ-1", route: "retrieve", status: "waiting-for-adapter", requestHash: "sha256:action" };
+  let completedInput;
+  const result = await executeRunCandidateRetrievalAction(action.id, { candidateVersionId: action.candidateVersionId, expectedRunStateVersion: 4, query: "palladium ligand control", maxResults: 4, modelAssist: false, reason: "Acquire missing evidence.", idempotencyKey: "retrieve-1", researcherConfirmed: true }, {
+    getAction: async () => action,
+    startAction: async () => ({ action: { ...action, status: "running" }, created: true }),
+    executeRetrieval: async (_runId, _payload, context) => ({
+      run: { id: "RUN-1", status: "waiting-for-researcher" },
+      steps: [{ id: "STEP-R", status: "completed", inputRefs: [action.id] }],
+      artifacts: [{ id: "ART-R", stepId: "STEP-R", content: { candidateAction: { actionId: action.id }, sourceSpans: [{ documentId: "LIT-1", pageNumber: 3 }] } }],
+      approvals: [{ id: "APR-R", artifactId: "ART-R" }],
+      contextManifests: [{ id: "CTX-R", stepId: "STEP-R", context: { candidateAction: { actionId: action.id } } }],
+      verificationReports: [{ id: "VRF-R", artifactId: "ART-R", stepId: "STEP-R" }],
+      toolInvocations: [{ id: "TOOL-R", stepId: "STEP-R", status: "completed" }],
+      failureAttributions: [],
+      context
+    }),
+    completeAction: async (_actionId, input) => { completedInput = input; return { action: { ...action, status: "awaiting-researcher" }, retrievalReturn: { id: "CARR-1", ...input }, created: true }; }
+  });
+  assert.equal(result.candidateAction.status, "awaiting-researcher");
+  assert.deepEqual(completedInput.toolInvocationIds, ["TOOL-R"]);
+  assert.deepEqual(completedInput.sourceSpanIds, ["LIT-1:p3"]);
+  assert.equal(completedInput.researcherConfirmed, true);
 });

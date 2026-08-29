@@ -1622,6 +1622,60 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(repeatedFindingCloseRoute.statusCode, 200);
   assert.equal(repeatedFindingCloseRoute.body.candidate.openFindings.length, 0);
   assert.equal(candidateCloseRoute.body.candidate.currentVersion.id, candidateV2Id);
+  const candidateRetrievalRunCreated = await callApiRoute(handleApiRequest, "POST", `/api/projects/${created.project.id}/agent-runs`, {
+    ...agentRunInput,
+    runInstruction: "Acquire missing literature evidence for one Candidate without regressing Workflow Stages.",
+    idempotencyKey: "integration-candidate-retrieval-run"
+  });
+  assert.equal(candidateRetrievalRunCreated.statusCode, 201, JSON.stringify(candidateRetrievalRunCreated.body));
+  const candidateRetrievalRunId = candidateRetrievalRunCreated.body.run.id;
+  const candidateRetrievalRunPlanned = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${candidateRetrievalRunId}/plan`);
+  const candidateRetrievalPlanApproval = candidateRetrievalRunPlanned.body.approvals.find((approval) => approval.approvalType === "run-plan");
+  const candidateRetrievalPlanApproved = await callApiRoute(handleApiRequest, "POST", `/api/approval-requests/${candidateRetrievalPlanApproval.id}/decision`, {
+    decision: "approved",
+    reason: "Approve the bounded Candidate retrieval integration Run.",
+    researcherConfirmed: true
+  });
+  assert.equal(candidateRetrievalPlanApproved.body.run.status, "planned");
+  const candidateRetrievalCandidateRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${candidateRetrievalRunId}/candidates`, {
+    projectId: created.project.id,
+    stepId: candidateRetrievalPlanApproved.body.steps[0].id,
+    artifactType: "finding",
+    content: { summary: "The current Candidate lacks direct source evidence.", claims: [], unknowns: ["Exact catalyst evidence is missing."] },
+    sourceSpanIds: [],
+    createdByAgentId: "generator-integration",
+    idempotencyKey: "integration-candidate-retrieval-candidate"
+  });
+  assert.equal(candidateRetrievalCandidateRoute.statusCode, 201, JSON.stringify(candidateRetrievalCandidateRoute.body));
+  const candidateRetrievalCandidate = candidateRetrievalCandidateRoute.body.candidate;
+  const candidateRetrievalVerifyRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidates/${candidateRetrievalCandidate.id}/verify`, {
+    candidateVersionId: candidateRetrievalCandidate.currentVersion.id,
+    classification: "insufficient-evidence",
+    findings: [{ code: "SOURCE_EVIDENCE_REQUIRED", message: "Acquire an exact Source Span before regeneration." }],
+    reason: "The Candidate requires source-grounded catalyst evidence.",
+    idempotencyKey: "integration-candidate-retrieval-verify"
+  });
+  assert.equal(candidateRetrievalVerifyRoute.statusCode, 200, JSON.stringify(candidateRetrievalVerifyRoute.body));
+  assert.equal(candidateRetrievalVerifyRoute.body.action.route, "retrieve");
+  assert.equal(candidateRetrievalVerifyRoute.body.action.status, "waiting-for-adapter");
+  const candidateRetrievalActionId = candidateRetrievalVerifyRoute.body.action.id;
+  const candidateRetrievalExecuteRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidate-actions/${candidateRetrievalActionId}/retrieve`, {
+    candidateVersionId: candidateRetrievalCandidate.currentVersion.id,
+    expectedRunStateVersion: candidateRetrievalPlanApproved.body.run.stateVersion,
+    query: "oxidative addition catalyst",
+    maxResults: 2,
+    modelAssist: false,
+    reason: "Acquire the exact missing source evidence through the governed Retrieval Worker.",
+    idempotencyKey: "integration-candidate-retrieval-execute",
+    researcherConfirmed: true
+  });
+  assert.equal(candidateRetrievalExecuteRoute.statusCode, 200, JSON.stringify(candidateRetrievalExecuteRoute.body));
+  assert.equal(candidateRetrievalExecuteRoute.body.candidateAction.status, "awaiting-researcher");
+  assert.equal(candidateRetrievalExecuteRoute.body.candidateRetrievalReturn.status, "draft-awaiting-review");
+  assert.ok(candidateRetrievalExecuteRoute.body.candidateRetrievalReturn.sourceSpanIds.length > 0);
+  assert.ok(candidateRetrievalExecuteRoute.body.candidateRetrievalReturn.toolInvocationIds.length > 0);
+  assert.deepEqual(candidateRetrievalExecuteRoute.body.workflowStages.slice(0, 2).map((stage) => stage.status), ["completed", "ready"]);
+  const candidateRetrievalReturnId = candidateRetrievalExecuteRoute.body.candidateRetrievalReturn.id;
   const entropyAuditRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/entropy-audits`, {
     resources: [
       { id: "BR-ABANDONED-001", category: "abandoned-branch", severity: 1, evidenceEventIds: ["EV-1"] },
@@ -4019,7 +4073,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     `/api/projects/${created.project.id}/agent-runs`
   );
   assert.equal(agentRunsRoute.statusCode, 200);
-  assert.equal(agentRunsRoute.body.runs[0].id, agentRunId);
+  assert.ok(agentRunsRoute.body.runs.some((run) => run.id === agentRunId));
+  assert.ok(agentRunsRoute.body.runs.some((run) => run.id === candidateRetrievalRunId));
   const harnessEpisodeGroups = [];
   for (let groupIndex = 0; groupIndex < 2; groupIndex += 1) {
     const episodePackageIds = [];
@@ -5176,6 +5231,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     /append-only/
   );
   await assert.rejects(
+    verifier.query("UPDATE agent_candidate_retrieval_returns SET reason = 'changed' WHERE id = $1", [candidateRetrievalReturnId]),
+    /append-only/
+  );
+  await assert.rejects(
     verifier.query(
       "UPDATE hypothesis_versions SET change_reason = 'changed' WHERE hypothesis_id = $1",
       [firstHypothesisId]
@@ -5339,6 +5398,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const agentRun = await agentRepository.getAgentRun(process.env.TEST_AGENT_RUN_ID);
     const literatureStageRun = await agentRepository.getAgentRun(process.env.TEST_LITERATURE_STAGE_RUN_ID);
     const nextScientificRun = await agentRepository.getAgentRun(process.env.TEST_NEXT_SCIENTIFIC_RUN_ID);
+    const candidateRetrievalRun = await agentRepository.getAgentRun(process.env.TEST_CANDIDATE_RETRIEVAL_RUN_ID);
     const graphAuditForFusion = agentRun.graphQueryAudits[0];
     const fusionAudit = await retrievalFusionRepository.createRetrievalFusionAudit({
       runId: process.env.TEST_AGENT_RUN_ID,
@@ -5445,6 +5505,13 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       candidateActionStatuses: agentRun.candidateActions.map((action) => action.status),
       candidateActionRoutes: agentRun.candidateActions.map((action) => action.route),
       candidateActionEventTypes: agentRun.candidateActions.flatMap((action) => action.events.map((event) => event.eventType)),
+      candidateRetrievalActionCount: candidateRetrievalRun.candidateActions.length,
+      candidateRetrievalActionStatuses: candidateRetrievalRun.candidateActions.map((action) => action.status),
+      candidateRetrievalReturnCount: candidateRetrievalRun.candidateActions.filter((action) => action.retrievalReturn).length,
+      candidateRetrievalSourceSpanCounts: candidateRetrievalRun.candidateActions.map((action) => action.retrievalReturn?.sourceSpanIds.length || 0),
+      candidateRetrievalToolInvocationCounts: candidateRetrievalRun.candidateActions.map((action) => action.retrievalReturn?.toolInvocationIds.length || 0),
+      candidateRetrievalWorkflowStatuses: candidateRetrievalRun.workflowStages.slice(0, 2).map((stage) => stage.status),
+      candidateRetrievalContextBound: candidateRetrievalRun.contextManifests.some((manifest) => manifest.context?.candidateAction?.actionId === candidateRetrievalRun.candidateActions[0]?.id),
       teamPlanCount: agentRun.teamPlans.length,
       teamTaskCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.tasks.length, 0),
       teamHandoffCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.handoffs.length, 0),
@@ -5635,6 +5702,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       TEST_AGENT_RUN_ID: agentRunId,
       TEST_LITERATURE_STAGE_RUN_ID: literatureStageRunId,
       TEST_NEXT_SCIENTIFIC_RUN_ID: nextScientificRunId,
+      TEST_CANDIDATE_RETRIEVAL_RUN_ID: candidateRetrievalRunId,
       TEST_SANDBOX_ID: "SBX-INTEGRATION-001",
       TEST_CAPABILITY_MANIFEST_ID: capabilityContextManifest.id,
       TEST_MEMORY_CONTEXT_ID: replayableMemoryContext.id,
@@ -5841,6 +5909,13 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.deepEqual(persisted.candidateActionRoutes, ["revise", "block"]);
   assert.ok(persisted.candidateActionEventTypes.includes("started"));
   assert.ok(persisted.candidateActionEventTypes.includes("completed"));
+  assert.equal(persisted.candidateRetrievalActionCount, 1);
+  assert.deepEqual(persisted.candidateRetrievalActionStatuses, ["awaiting-researcher"]);
+  assert.equal(persisted.candidateRetrievalReturnCount, 1);
+  assert.ok(persisted.candidateRetrievalSourceSpanCounts[0] > 0);
+  assert.ok(persisted.candidateRetrievalToolInvocationCounts[0] > 0);
+  assert.deepEqual(persisted.candidateRetrievalWorkflowStatuses, ["completed", "ready"]);
+  assert.equal(persisted.candidateRetrievalContextBound, true);
   assert.equal(persisted.teamPlanCount, 2);
   assert.equal(persisted.teamTaskCount, 4);
   assert.equal(persisted.teamHandoffCount, 3);

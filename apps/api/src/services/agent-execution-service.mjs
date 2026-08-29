@@ -448,6 +448,8 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
     throw new ResourceSecurityError(reason?.message || "Recovery execution was cancelled", reason?.code || "RECOVERY_JOB_CANCELLED");
   };
   assertExecutionActive();
+  const candidateAction = executionContext.candidateAction || null;
+  if (candidateAction && (candidateAction.runId !== runId || candidateAction.route !== "retrieve" || !candidateAction.id || !candidateAction.candidateId || !candidateAction.candidateVersionId || !candidateAction.findingId || !candidateAction.requestHash)) throw new Error("Candidate retrieval Action execution binding is invalid");
   const modelAssist = payload.modelAssist === true;
   if (modelAssist) {
     const modelAdapter = await getAgentModelAdapterStatus();
@@ -465,7 +467,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
     throw new Error("Agent Run must be planned and researcher-approved before literature retrieval");
   }
   const literatureStage = current.workflowStages?.[1] || null;
-  if (literatureStage && !["ready", "in-progress"].includes(literatureStage.status)) {
+  if (!candidateAction && literatureStage && !["ready", "in-progress"].includes(literatureStage.status)) {
     const error = new Error(`Literature Workflow Stage is ${literatureStage.status}; complete the prior gate before retrieval`);
     error.code = "WORKFLOW_STAGE_NOT_READY";
     throw error;
@@ -503,6 +505,16 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
     }
   }
   const requestedTask = createLiteratureRetrievalTask({ runId, ...payload });
+  const candidateActionContext = candidateAction ? {
+    actionId: candidateAction.id,
+    candidateId: candidateAction.candidateId,
+    candidateVersionId: candidateAction.candidateVersionId,
+    findingId: candidateAction.findingId,
+    route: candidateAction.route,
+    actionRequestHash: candidateAction.requestHash,
+    queryHash: candidateAction.queryHash,
+    executionRequestHash: candidateAction.executionRequestHash
+  } : null;
   const effectiveMaxToolCalls = Math.min(current.run.budget.maxToolCalls, requestedTask.budget.maxToolCalls);
   const sourceSpanBudget = Math.max(0, effectiveMaxToolCalls - 1);
   const searchMaxResults = sourceSpanBudget > 0
@@ -512,8 +524,8 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
     runId,
     parentStepId: null,
     workerRole: requestedTask.workerRole,
-    objective: requestedTask.objective,
-    inputRefs: [`${brief.briefId}:v${brief.briefVersion}`],
+    objective: candidateAction ? "Acquire bounded source evidence for the exact insufficient-evidence Candidate Finding." : requestedTask.objective,
+    inputRefs: [`${brief.briefId}:v${brief.briefVersion}`, ...(candidateAction ? [candidateAction.id, candidateAction.candidateVersionId, candidateAction.findingId] : [])],
     allowedTools: requestedTask.allowedTools,
     allowedSkills: requestedTask.allowedSkills,
     allowedSources: requestedTask.allowedSources,
@@ -526,8 +538,8 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
     outputSchema: requestedTask.outputSchema,
     sideEffectLevel: requestedTask.sideEffectLevel
   });
-  const agentId = `retrieval-worker-${String(current.recoveryAttempts.length + 1).padStart(3, "0")}`;
-  const memoryPurpose = "literature-retrieval-context";
+  const agentId = candidateAction ? `retrieval-worker-${candidateAction.id.slice(-12)}` : `retrieval-worker-${String(current.recoveryAttempts.length + 1).padStart(3, "0")}`;
+  const memoryPurpose = candidateAction ? `candidate-retrieval:${candidateAction.id}` : "literature-retrieval-context";
   const existingMemoryManifests = await listRunMemoryManifests(runId);
   let memoryManifest = [...existingMemoryManifests].reverse().find((manifest) =>
     manifest.runStateVersion === current.run.stateVersion
@@ -572,12 +584,12 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
   const approvalRequestId = makeId("APR");
   const searchToolId = "search-literature-v1";
   const sourceToolId = "get-source-span-v1";
-  const idempotencyKey = `literature-${crypto.createHash("sha256").update(`${brief.briefId}:${brief.briefVersion}:${requestedTask.query}`).digest("hex").slice(0, 32)}`;
+  const idempotencyKey = `literature-${crypto.createHash("sha256").update(`${brief.briefId}:${brief.briefVersion}:${requestedTask.query}:${candidateAction?.id || "workflow"}`).digest("hex").slice(0, 32)}`;
   const started = await sessionStore.startDeterministicExecution(runId, current.run.stateVersion, {
     ...task,
     stepId,
     toolId: searchToolId,
-    workflowStageIndex: 1,
+    ...(candidateAction ? {} : { workflowStageIndex: 1 }),
     idempotencyKey
   });
   let sandbox;
@@ -708,7 +720,8 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       capabilityAuthorizationIds: authorization.authorizations.filter((entry) => entry.status === "authorized").map((entry) => entry.id),
       capabilityLoadIds,
       skillAuthorizationIds: skillAuthorization.authorizations.filter((entry) => entry.status === "authorized").map((entry) => entry.id),
-      skillLoadIds
+      skillLoadIds,
+      ...(candidateActionContext ? { additionalContext: { candidateAction: candidateActionContext } } : {})
     }));
     sandbox = await localSandboxProvider.provision({
       runId,
@@ -872,12 +885,15 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       const sourceTextCharacters = recoveryStrategy?.contextProfile?.sourceTextCharacters
         ? Math.min(900, Number(recoveryStrategy.contextProfile.sourceTextCharacters))
         : 900;
-      const additionalContext = buildModelLiteratureContext({
-        query: requestedTask.query,
-        results: searchInvocation.output.results,
-        sourceSpans,
-        sourceTextCharacters
-      });
+      const additionalContext = {
+        ...buildModelLiteratureContext({
+          query: requestedTask.query,
+          results: searchInvocation.output.results,
+          sourceSpans,
+          sourceTextCharacters
+        }),
+        ...(candidateActionContext ? { candidateAction: candidateActionContext } : {})
+      };
       const contextPreservationContract = buildPreservationContract({
         requiredIds: sourceSpanIds,
         requiredSourceRefs: sourceSpanIds,
@@ -1024,10 +1040,10 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       contextManifestId: (modelContextManifest || contextManifest).id,
       verificationReport: combinedVerificationReport,
       modelExecutionStarted: modelAssist,
-      workflowStageIndex: 1,
+      ...(candidateAction ? {} : { workflowStageIndex: 1 }),
       approvalRationale: modelAssist
-        ? "Review the Tool-retrieved Source Spans and model-assisted Finding Draft before they can inform structured chemistry records or experiment proposals."
-        : "Review the retrieved literature Source Spans before they can inform structured chemistry records or experiment proposals.",
+        ? candidateAction ? "Review the Candidate-bound Source Spans and model-assisted draft before Candidate regeneration and fresh verification." : "Review the Tool-retrieved Source Spans and model-assisted Finding Draft before they can inform structured chemistry records or experiment proposals."
+        : candidateAction ? "Review the Candidate-bound Source Spans before Candidate regeneration and fresh verification." : "Review the retrieved literature Source Spans before they can inform structured chemistry records or experiment proposals.",
       artifactContent: {
         findingType: "literature-retrieval",
         query: requestedTask.query,
@@ -1037,6 +1053,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
         citationReports,
         modelFinding: modelResult?.output || null,
         modelVerification: modelVerificationReport || null,
+        candidateAction: candidateActionContext,
         retrieval: {
           tools: [searchToolId, sourceToolId],
           externalNetworkUsed: false,

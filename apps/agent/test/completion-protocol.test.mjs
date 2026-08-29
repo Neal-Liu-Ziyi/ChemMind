@@ -43,6 +43,8 @@ test("Completion Protocol blocks unresolved Candidate Actions", () => {
   assert.equal(pending.eligible, false);
   assert.ok(pending.reasons.includes("CANDIDATE_ACTIONS_UNRESOLVED"));
   assert.deepEqual(pending.unresolvedCandidateActionIds, ["CANA-1"]);
+  const retrieved = assessRunCompletion({ detail: { ...detail, candidateActions: [{ id: "CANA-2", route: "retrieve", status: "awaiting-researcher" }] }, outcomeRecordPresent: true });
+  assert.ok(retrieved.reasons.includes("CANDIDATE_ACTIONS_UNRESOLVED"));
 });
 
 test("Episode Package Manifest is bound to the Completion hash", () => {

@@ -19,7 +19,8 @@ function countOpenFindings(detail) {
 }
 
 function unresolvedCandidateActions(detail) {
-  return (detail.candidateActions || []).filter((action) => ["queued", "waiting-for-adapter", "running", "failed"].includes(action.status));
+  return (detail.candidateActions || []).filter((action) => ["queued", "waiting-for-adapter", "running", "failed"].includes(action.status)
+    || (action.status === "awaiting-researcher" && action.route !== "awaiting-researcher"));
 }
 
 export function assessRunCompletion({ detail, resourceState = {}, researcherAcceptedLimited = false, outcomeRecordPresent = false }) {

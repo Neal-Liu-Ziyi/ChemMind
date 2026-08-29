@@ -1284,6 +1284,22 @@ export function validateCandidateRevisionInput(input = {}) {
   };
 }
 
+export function validateCandidateRetrievalActionInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Candidate retrieval Actions", "researcherConfirmed");
+  const query = text(input.query, "query", { max: 200 });
+  if (query.length < 2) throw new AgentContractValidationError("query must contain at least two characters", "query");
+  return {
+    candidateVersionId: text(input.candidateVersionId, "candidateVersionId", { max: 240 }),
+    expectedRunStateVersion: integer(input.expectedRunStateVersion, "expectedRunStateVersion", { min: 1, max: 1_000_000_000 }),
+    query,
+    maxResults: integer(input.maxResults ?? 5, "maxResults", { min: 1, max: 8 }),
+    modelAssist: input.modelAssist === true,
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateCandidateFindingCloseInput(input = {}) {
   return {
     candidateVersionId: text(input.candidateVersionId, "candidateVersionId", { max: 240 }),

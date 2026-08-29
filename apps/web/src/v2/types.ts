@@ -2092,6 +2092,33 @@ export interface AgentCandidateActionEvent {
   createdAt: string;
 }
 
+export interface AgentCandidateRetrievalReturn {
+  id: string;
+  sequence: number;
+  actionId: string;
+  candidateId: string;
+  candidateVersionId: string;
+  findingId: string;
+  runId: string;
+  stepId: string;
+  artifactId: string;
+  approvalId: string;
+  contextManifestId: string;
+  verificationReportId: string;
+  toolInvocationIds: string[];
+  sourceSpanIds: string[];
+  queryHash: string;
+  modelAssisted: boolean;
+  returnVersion: string;
+  status: "draft-awaiting-review";
+  returnHash: string;
+  reason: string;
+  researcherConfirmed: boolean;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
 export interface AgentCandidateAction {
   id: string;
   sequence: number;
@@ -2110,6 +2137,7 @@ export interface AgentCandidateAction {
   reason: string;
   status: "queued" | "waiting-for-adapter" | "awaiting-researcher" | "blocked" | "running" | "completed" | "failed" | "cancelled";
   events: AgentCandidateActionEvent[];
+  retrievalReturn: AgentCandidateRetrievalReturn | null;
   createdBy: string;
   idempotencyKey: string;
   createdAt: string;
