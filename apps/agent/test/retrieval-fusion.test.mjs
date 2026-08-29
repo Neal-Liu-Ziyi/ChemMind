@@ -1,0 +1,30 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { evaluateGraphRetrieval, fuseRetrievalCandidates } from "../src/index.mjs";
+
+test("rank fusion preserves channel provenance and deterministic ties", () => {
+  const fused = fuseRetrievalCandidates({
+    lexical: [{ memoryId: "MEM-A", rank: 1, score: 1, sourceRefs: ["EVD-A"], authorized: true, lifecycleEligible: true, cutoffEligible: true }],
+    dense: [{ memoryId: "MEM-B", rank: 1, score: 0.9, sourceRefs: ["EVD-B"], authorized: true, lifecycleEligible: true, cutoffEligible: true }],
+    graph: [{ nodeId: "MEM-A", rank: 1, score: 1, sourceRefs: ["EVD-A", "REL-A"], authorized: true, lifecycleEligible: true, cutoffEligible: true }]
+  });
+  assert.equal(fused.candidates[0].memoryId, "MEM-A");
+  assert.deepEqual(fused.candidates[0].channels, ["graph", "lexical"]);
+  assert.deepEqual(fused.candidates[0].sourceRefs, ["EVD-A", "REL-A"]);
+  assert.match(fused.fusionHash, /^sha256:/);
+});
+
+test("rank fusion excludes unauthorized or stale channel candidates", () => {
+  const fused = fuseRetrievalCandidates({
+    dense: [{ memoryId: "MEM-SECRET", rank: 1, authorized: false }, { memoryId: "MEM-STALE", rank: 2, lifecycleEligible: false }],
+    lexical: [{ memoryId: "MEM-OK", rank: 1, authorized: true, lifecycleEligible: true, cutoffEligible: true }]
+  });
+  assert.deepEqual(fused.candidates.map((candidate) => candidate.memoryId), ["MEM-OK"]);
+});
+
+test("Graph evaluator requires node recall, source coverage and zero leakage", () => {
+  const evaluation = evaluateGraphRetrieval({ cases: [{ caseId: "GRAPH-001", expectedNodeIds: ["GN-R", "GN-C"], returnedNodeIds: ["GN-R", "GN-C"], expectedSourceRefs: ["LIT:p1"], returnedSourceRefs: ["LIT:p1"], returnedEdgeCount: 1 }] });
+  assert.equal(evaluation.status, "passed");
+  assert.equal(evaluation.metrics.meanRecall, 1);
+  assert.match(evaluation.evaluationHash, /^sha256:/);
+});

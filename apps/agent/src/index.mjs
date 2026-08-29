@@ -27,6 +27,12 @@ export {
   EmbeddingAdapterError,
   OllamaEmbeddingAdapter
 } from "./embedding-adapter.mjs";
+export {
+  evaluateGraphRetrieval,
+  fuseRetrievalCandidates,
+  GRAPH_EVALUATOR_VERSION,
+  RETRIEVAL_FUSION_VERSION
+} from "./retrieval-fusion.mjs";
 export { FAILURE_TYPES, RECOVERY_ROUTES, routeFailure } from "./failure-router.mjs";
 export {
   authorizeCapabilitySelection,
