@@ -81,6 +81,7 @@ import {
   queryAgentGraph,
   projectAgentGraph,
   planAgenticRetrieval,
+  executeAgenticRetrieval,
   getAgentRuntimeRegistry,
   getProjectAgentRuns,
   createAgentRunMemoryCandidate,
@@ -254,6 +255,10 @@ export async function handleApiRequest(req, res, url) {
     const agentRunAgenticRetrievalPlanMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/agentic-retrieval\/plans$/);
     if (req.method === "POST" && agentRunAgenticRetrievalPlanMatch) {
       return json(res, 201, await planAgenticRetrieval(decodeURIComponent(agentRunAgenticRetrievalPlanMatch[1]), await readBody(req)));
+    }
+    const agenticRetrievalPlanExecutionMatch = pathname.match(/^\/api\/agentic-retrieval-plans\/([^/]+)\/execute$/);
+    if (req.method === "POST" && agenticRetrievalPlanExecutionMatch) {
+      return json(res, 200, await executeAgenticRetrieval(decodeURIComponent(agenticRetrievalPlanExecutionMatch[1]), await readBody(req)));
     }
     const embeddingProfileDecisionMatch = pathname.match(/^\/api\/embedding-profiles\/([^/]+)\/versions\/(\d+)\/decision$/);
     if (req.method === "POST" && embeddingProfileDecisionMatch) {
@@ -1348,7 +1353,11 @@ export async function handleApiRequest(req, res, url) {
           "GRAPH_RUN_NOT_READY",
           "Graph node provenance confirmation is incomplete",
           "Graph edge provenance confirmation is incomplete",
-          "AGENTIC_RETRIEVAL_RUN_NOT_READY"
+          "AGENTIC_RETRIEVAL_RUN_NOT_READY",
+          "AGENTIC_RETRIEVAL_PLAN_STALE",
+          "AGENTIC_RETRIEVAL_IDEMPOTENCY_CONFLICT",
+          "AGENTIC_RETRIEVAL_EXECUTION_ADAPTER_NOT_CONNECTED",
+          "AGENTIC_RETRIEVAL_SECRET_BLOCKED"
         ].includes(error.code)
         ? 409
       : error.code === "LITERATURE_SOURCE_MISSING"
@@ -1376,6 +1385,7 @@ export async function handleApiRequest(req, res, url) {
           "Embedding Profile not found",
           "Embedding Profile Evaluation not found",
           "Embedding Evaluation Case not found",
+          "Agentic Retrieval Plan not found",
           "Graph start Node is not visible in the current scope",
           "Graph edge endpoint not found"
         ].includes(error.message)

@@ -2520,6 +2520,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   });
   assert.equal(agenticPlanReplayRoute.statusCode, 201);
   assert.equal(agenticPlanReplayRoute.body.created, false);
+  const disabledAgenticExecutionRoute = await callApiRoute(handleApiRequest, "POST", `/api/agentic-retrieval-plans/${agenticPlanRoute.body.plan.id}/execute`, {});
+  assert.equal(disabledAgenticExecutionRoute.statusCode, 409);
+  assert.match(disabledAgenticExecutionRoute.body.error, /adapters are not connected/);
   const previousEmbeddingEvaluationEnv = {
     enabled: process.env.AUTO_R_ENABLE_OLLAMA_EMBEDDINGS,
     model: process.env.OLLAMA_EMBEDDING_MODEL,

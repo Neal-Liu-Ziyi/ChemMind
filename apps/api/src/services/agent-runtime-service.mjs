@@ -53,6 +53,7 @@ import {
 import { createRunGraphEdge, createRunGraphNode, queryRunGraph } from "./agent-graph-service.mjs";
 import { projectAgentRunKnowledgeGraph } from "./agent-graph-projection-service.mjs";
 import { createRunAgenticRetrievalPlan } from "./agentic-retrieval-service.mjs";
+import { executeAgenticRetrievalPlan } from "./agentic-retrieval-execution-service.mjs";
 
 const harness = new HarnessRuntime({ sessionStore: new PostgresAgentSessionStore() });
 
@@ -126,6 +127,10 @@ export async function projectAgentGraph(runId) {
 
 export async function planAgenticRetrieval(runId, payload) {
   return createRunAgenticRetrievalPlan(runId, payload);
+}
+
+export async function executeAgenticRetrieval(planId, payload) {
+  return executeAgenticRetrievalPlan(planId, payload);
 }
 
 export async function getProjectAgentRuns(projectId) {

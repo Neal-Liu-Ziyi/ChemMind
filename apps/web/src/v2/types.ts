@@ -962,7 +962,7 @@ export interface AgentRunDetail {
   graphQueryAudits: AgentGraphQueryAudit[];
   graphNodes: AgentGraphNode[];
   graphEdges: AgentGraphEdge[];
-  agenticRetrieval: { plans: AgenticRetrievalPlan[]; events: AgenticRetrievalEvent[] };
+  agenticRetrieval: { plans: AgenticRetrievalPlan[]; events: AgenticRetrievalEvent[]; outcomes: AgenticRetrievalOutcome[] };
   workerInvocations: AgentWorkerInvocation[];
 }
 
@@ -1314,6 +1314,24 @@ export interface AgenticRetrievalEvent {
   eventType: string;
   payload: Record<string, unknown>;
   payloadHash: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface AgenticRetrievalOutcome {
+  id: string;
+  sequence: number;
+  planId: string;
+  runId: string;
+  status: "running" | "stopped" | "completed" | "failed";
+  stopReason: string | null;
+  observations: Array<Record<string, unknown>>;
+  sourceRefs: string[];
+  toolCalls: number;
+  tokens: number;
+  elapsedSeconds: number;
+  evidenceCoverage: number;
+  outcomeHash: string;
   createdBy: string;
   createdAt: string;
 }

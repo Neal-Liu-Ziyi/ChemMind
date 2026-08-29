@@ -892,7 +892,7 @@ Agentic RAG 是检索编排层：
 - 没有新增信息时停止。
 - 关键结论达到最低来源覆盖率后停止。
 
-**当前 Agentic Planner foundation：** `agentic-retrieval-plan-v1` 由 Harness 根据查询意图确定性选择 `lexical`、`dense`、`graph` 和 `structure` 通道，并为每个分支固定 Worker role、allowed Tools/capabilities、read-only side effect、token/tool/time budget。Migration 047 持久化 Run state/Project/Program/Agent/Role、query hash、Plan hash、branches 和 append-only Plan Event；Progress Controller 在 safety/permission failure、预算耗尽、evidence coverage 达标或无新增 Source Ref 时停止；typed Handoff 绑定 Plan/Branch hash 和 source refs。当前只有 Plan 创建和审计，未自动并行启动 Worker；后续执行必须通过现有 Tool Proxy、Sandbox、Memory Manifest、Graph Query、Dense approval gate 和独立 Verifier，不能由 Agent 自行扩大通道或预算。
+**当前 Agentic Planner/Executor foundation：** `agentic-retrieval-plan-v1` 由 Harness 根据查询意图确定性选择 `lexical`、`dense`、`graph` 和 `structure` 通道，并为每个分支固定 Worker role、allowed Tools/capabilities、read-only side effect、token/tool/time budget。Migration 047 持久化 Run state/Project/Program/Agent/Role、query hash、Plan hash、branches 和 append-only Plan Event；Migration 048 持久化 compact Observations、source refs、tool/token/time counters、coverage、stop reason 和 Outcome hash。Executor 只接受 Harness 注入的 channel adapter，按 maxWorkers 并发运行，记录 Branch start/failed、Observation、typed Handoff 和 terminal stop/completion Event；敏感或非法 Observation fail closed。Progress Controller 在 safety/permission failure、预算耗尽、evidence coverage 达标或无新增 Source Ref 时停止。后续真实 channel adapter 必须通过现有 Tool Proxy、Sandbox、Memory Manifest、Graph Query、Dense Approval gate 和独立 Verifier，不能由 Agent 自行扩大通道或预算。
 
 ### 8.3 Graph RAG
 

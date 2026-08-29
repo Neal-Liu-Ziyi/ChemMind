@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { planAgenticRetrieval } from "@auto-r/agent";
+import { executeAgenticRetrievalPlan } from "../src/services/agentic-retrieval-execution-service.mjs";
+
+const plan = planAgenticRetrieval({ queryText: "Which palladium ligand and solvent improve yield?", evidenceCoverageTarget: 0.8 });
+const storedPlan = {
+  id: "ARP-EXEC-001",
+  runId: "RUN-EXEC-001",
+  runStateVersion: 3,
+  agentId: "research-supervisor-001",
+  plan
+};
+
+test("Agentic execution runs bounded branches and writes typed handoffs/outcome", async () => {
+  const events = [];
+  const outcomeInput = {};
+  let active = 0;
+  let peak = 0;
+  const result = await executeAgenticRetrievalPlan(storedPlan.id, { idempotencyKey: "agentic-exec-test-001" }, {
+    getPlan: async () => storedPlan,
+    getRun: async () => ({ run: { id: storedPlan.runId, status: "planned", stateVersion: storedPlan.runStateVersion } }),
+    getOutcome: async () => null,
+    appendEvent: async (event) => { events.push(event); return event; },
+    branchExecutor: async ({ branch }) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      active -= 1;
+      return { observations: [{ sourceRefs: [`${branch.channel}:source-1`], coverage: 0.4, safetyPassed: true, permissionPassed: true, toolCalls: 1, tokens: 100, returnArtifact: { type: "retrieval-findings-v1" } }], toolCalls: 1, tokens: 100, returnArtifact: { type: "retrieval-findings-v1" } };
+    },
+    createOutcome: async (input) => { Object.assign(outcomeInput, input); return { outcome: { id: "ARO-001", ...input }, created: true }; }
+  });
+  assert.equal(result.outcome.status, "completed");
+  assert.equal(result.outcome.stopReason, "evidence-coverage-reached");
+  assert.equal(result.branches.length, 3);
+  assert.ok(peak <= plan.stopConditions.maxWorkers);
+  assert.ok(events.some((event) => event.eventType === "handoff"));
+  assert.equal(outcomeInput.sourceRefs.length, 3);
+  assert.equal(outcomeInput.observations[0].returnArtifactType, "retrieval-findings-v1");
+});
+
+test("Agentic execution fails closed when the Run plan is stale or adapters are missing", async () => {
+  await assert.rejects(executeAgenticRetrievalPlan(storedPlan.id, {}, {
+    getPlan: async () => storedPlan,
+    getRun: async () => ({ run: { id: storedPlan.runId, status: "planned", stateVersion: 4 } })
+  }), (error) => error.code === "AGENTIC_RETRIEVAL_PLAN_STALE");
+  await assert.rejects(executeAgenticRetrievalPlan(storedPlan.id, {}, {
+    getPlan: async () => storedPlan,
+    getRun: async () => ({ run: { id: storedPlan.runId, status: "planned", stateVersion: storedPlan.runStateVersion } }),
+    getOutcome: async () => null
+  }), (error) => error.code === "AGENTIC_RETRIEVAL_EXECUTION_ADAPTER_NOT_CONNECTED");
+});
