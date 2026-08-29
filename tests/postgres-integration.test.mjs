@@ -2475,6 +2475,15 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   });
   assert.equal(replayedGraphQueryRoute.statusCode, 200);
   assert.equal(replayedGraphQueryRoute.body.replayed, true);
+  const graphProjectionRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/graph-projection`);
+  assert.equal(graphProjectionRoute.statusCode, 200);
+  assert.ok(graphProjectionRoute.body.createdNodeCount >= 3);
+  assert.ok(graphProjectionRoute.body.createdEdgeCount >= 2);
+  assert.match(graphProjectionRoute.body.projectionHash, /^sha256:/);
+  const replayedGraphProjectionRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/graph-projection`);
+  assert.equal(replayedGraphProjectionRoute.statusCode, 200);
+  assert.equal(replayedGraphProjectionRoute.body.createdNodeCount, 0);
+  assert.equal(replayedGraphProjectionRoute.body.createdEdgeCount, 0);
   const previousEmbeddingEvaluationEnv = {
     enabled: process.env.AUTO_R_ENABLE_OLLAMA_EMBEDDINGS,
     model: process.env.OLLAMA_EMBEDDING_MODEL,
@@ -3901,6 +3910,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       graphQueryAuditCount: agentRun.graphQueryAudits.length,
       graphQueryNodeCount: agentRun.graphQueryAudits[0]?.returnedNodeIds.length || 0,
       graphQueryEdgeCount: agentRun.graphQueryAudits[0]?.returnedEdgeIds.length || 0,
+      graphNodeCount: agentRun.graphNodes.length,
+      graphEdgeCount: agentRun.graphEdges.length,
       embeddingApprovalDecisions: embeddingRuntime.approvals.map((approval) => approval.decision),
       embeddingRuntimeReason: embeddingRuntime.reason,
       embeddingRecordCount: embeddingRuntime.embeddingCount,
@@ -3983,6 +3994,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.graphQueryAuditCount, 1);
   assert.equal(persisted.graphQueryNodeCount, 3);
   assert.equal(persisted.graphQueryEdgeCount, 2);
+  assert.ok(persisted.graphNodeCount >= 3);
+  assert.ok(persisted.graphEdgeCount >= 2);
   assert.deepEqual(persisted.embeddingApprovalDecisions, ["approved"]);
   assert.equal(persisted.embeddingRuntimeReason, "embedding-adapter-not-connected");
   assert.equal(persisted.embeddingRecordCount, 5);

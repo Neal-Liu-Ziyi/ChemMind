@@ -122,9 +122,11 @@ The V2 Graph foundation stores source-grounded chemistry nodes and relations in
 PostgreSQL and exposes bounded Run-scoped neighborhood queries. Graph records
 are immutable, researcher-confirmed and tied to Program/Project/cutoff and
 provenance references. Query audits retain returned node/edge IDs and a snapshot
-hash. Automatic projection from Evidence/Reaction/Hypothesis records and
-Graph+Vector fusion are later gates; Graph data never grants permissions or
-overrides scientific verification.
+hash. Deterministic Projection now maps provenance-bearing Evidence, Reaction,
+Hypothesis, Experiment Result, molecule and Memory records; records without
+source refs are skipped and replay is idempotent. Graph+Vector fusion remains a
+later gate; Graph data never grants permissions or overrides scientific
+verification.
 See `docs/worker-protocol.md`.
 
 ## Appearance And Local Data

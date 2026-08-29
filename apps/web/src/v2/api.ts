@@ -155,6 +155,10 @@ export const api = {
     `/api/agent-runs/${encodeURIComponent(runId)}/graph-query`,
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
   ),
+  projectGraph: (runId: string) => request<{ runId: string; projectId: string; programId: string; nodeCount: number; edgeCount: number; createdNodeCount: number; createdEdgeCount: number; projectionHash: string }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/graph-projection`,
+    { method: "POST" }
+  ),
   decideEmbeddingProfile: (profileId: string, profileVersion: number, payload: { evaluationId: string; decision: "approved" | "rejected"; expectedProfileContentHash: string; expectedEvaluationHash: string; modelDigest: string; reason: string; idempotencyKey: string }) => request<AgentEmbeddingRuntimeStatus["approvals"][number]>(
     `/api/embedding-profiles/${encodeURIComponent(profileId)}/versions/${profileVersion}/decision`,
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }

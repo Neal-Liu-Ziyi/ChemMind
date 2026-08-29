@@ -85,6 +85,7 @@ function mapQueryAudit(row) {
 }
 
 export async function createAgentGraphNode({ runId, projectId, programId, input }) {
+  if (input.researcherConfirmed !== true || !Array.isArray(input.sourceRefs) || !input.sourceRefs.length) throw new Error("Graph node provenance confirmation is incomplete");
   const contentHash = hash({ entityType: input.entityType, entityKey: input.entityKey, label: input.label, properties: input.properties, sourceRefs: input.sourceRefs, trustLevel: input.trustLevel });
   const existing = await query("SELECT * FROM agent_graph_nodes WHERE idempotency_key = $1", [input.idempotencyKey]);
   if (existing.rowCount) {
@@ -105,6 +106,7 @@ export async function createAgentGraphNode({ runId, projectId, programId, input 
 
 export async function createAgentGraphEdge({ runId, projectId, programId, input }) {
   if (input.sourceNodeId === input.targetNodeId) throw new Error("Graph edge endpoints must be different");
+  if (input.researcherConfirmed !== true || !Array.isArray(input.sourceRefs) || !input.sourceRefs.length) throw new Error("Graph edge provenance confirmation is incomplete");
   const nodes = await query("SELECT * FROM agent_graph_nodes WHERE id = ANY($1::text[])", [[input.sourceNodeId, input.targetNodeId]]);
   if (nodes.rowCount !== 2) throw new Error("Graph edge endpoint not found");
   const crossScope = nodes.rows.some((node) => node.program_id !== programId || (node.project_id && node.project_id !== projectId));
@@ -211,4 +213,14 @@ export async function queryAgentKnowledgeGraph({ runId, projectId, programId, ag
 export async function listRunAgentGraphQueryAudits(runId) {
   const result = await query("SELECT * FROM agent_graph_query_audits WHERE run_id = $1 ORDER BY sequence", [runId]);
   return result.rows.map(mapQueryAudit);
+}
+
+export async function listRunAgentGraphNodes(runId) {
+  const result = await query("SELECT * FROM agent_graph_nodes WHERE source_run_id = $1 ORDER BY sequence", [runId]);
+  return result.rows.map(mapNode);
+}
+
+export async function listRunAgentGraphEdges(runId) {
+  const result = await query("SELECT * FROM agent_graph_edges WHERE source_run_id = $1 ORDER BY sequence", [runId]);
+  return result.rows.map(mapEdge);
 }

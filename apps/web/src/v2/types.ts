@@ -960,6 +960,8 @@ export interface AgentRunDetail {
   embeddingEvaluationCases: AgentEmbeddingEvaluationCase[];
   embeddingEvaluationSets: AgentEmbeddingEvaluationSet[];
   graphQueryAudits: AgentGraphQueryAudit[];
+  graphNodes: AgentGraphNode[];
+  graphEdges: AgentGraphEdge[];
   workerInvocations: AgentWorkerInvocation[];
 }
 
@@ -1238,6 +1240,45 @@ export interface AgentGraphQueryAudit {
   returnedNodeIds: string[];
   returnedEdgeIds: string[];
   snapshotHash: string;
+  createdBy: string;
+  researcherConfirmed: true;
+  createdAt: string;
+}
+
+export interface AgentGraphNode {
+  id: string;
+  sequence: number;
+  entityType: string;
+  entityKey: string;
+  label: string;
+  properties: Record<string, unknown>;
+  projectId: string | null;
+  programId: string;
+  sourceRunId: string | null;
+  sourceRefs: string[];
+  informationCutoff: string | null;
+  trustLevel: string;
+  status: string;
+  contentHash: string;
+  createdBy: string;
+  researcherConfirmed: true;
+  createdAt: string;
+}
+
+export interface AgentGraphEdge {
+  id: string;
+  sequence: number;
+  sourceNodeId: string;
+  targetNodeId: string;
+  relationshipType: string;
+  properties: Record<string, unknown>;
+  projectId: string | null;
+  programId: string;
+  sourceRunId: string | null;
+  sourceRefs: string[];
+  informationCutoff: string | null;
+  status: string;
+  contentHash: string;
   createdBy: string;
   researcherConfirmed: true;
   createdAt: string;
