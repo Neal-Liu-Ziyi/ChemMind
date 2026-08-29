@@ -37,6 +37,7 @@ export function buildContextCheckpoint({ run, manifest, folds = [], preservation
     sourceSpanIds: unique(manifest.sourceSpanIds),
     capabilityLoadIds: unique(manifest.capabilityLoadIds),
     skillLoadIds: unique(manifest.skillLoadIds),
+    compressionProfileVersions: unique(manifest.compressionProfileVersions),
     informationCutoff: manifest.informationCutoff,
     preservationContractHash,
     nextGoal: String(nextGoal).trim(),

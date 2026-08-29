@@ -5,7 +5,7 @@ const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 const iso = (value) => value == null ? null : new Date(value).toISOString();
 
 function mapCase(row) {
-  return { id: row.id, sequence: Number(row.sequence), runId: row.run_id, projectId: row.project_id, profileId: row.profile_id, profileVersion: Number(row.profile_version), compressionRecordId: row.compression_record_id, caseVersion: row.case_version, evaluatorVersion: row.evaluator_version, name: row.name, split: row.split, profileContentHash: row.profile_content_hash, compressionRecordHash: row.compression_record_hash, contextManifestHash: row.context_manifest_hash, expectedRequiredIds: row.expected_required_ids, expectedSourceRefs: row.expected_source_refs, numericUnitFacts: row.numeric_unit_facts, negativeEvidence: row.negative_evidence, requiredCredentialRefs: row.required_credential_refs, requiredScopes: row.required_scopes, loginRequired: row.login_required, guardrailTerms: row.guardrail_terms, outcomeEvidenceRefs: row.outcome_evidence_refs, allowedCompressedScalarValues: row.allowed_compressed_scalar_values, baselineOutcome: row.baseline_outcome, compressedOutcome: row.compressed_outcome, thresholds: row.thresholds, definitionHash: row.definition_hash, reason: row.reason, status: row.status, researcherConfirmed: row.researcher_confirmed, createdBy: row.created_by, idempotencyKey: row.idempotency_key, createdAt: iso(row.created_at) };
+  return { id: row.id, sequence: Number(row.sequence), runId: row.run_id, projectId: row.project_id, profileId: row.profile_id, profileVersion: Number(row.profile_version), compressionRecordId: row.compression_record_id, benchmarkKey: row.benchmark_key, caseVersion: row.case_version, evaluatorVersion: row.evaluator_version, name: row.name, split: row.split, profileContentHash: row.profile_content_hash, compressionRecordHash: row.compression_record_hash, contextManifestHash: row.context_manifest_hash, expectedRequiredIds: row.expected_required_ids, expectedSourceRefs: row.expected_source_refs, numericUnitFacts: row.numeric_unit_facts, negativeEvidence: row.negative_evidence, requiredCredentialRefs: row.required_credential_refs, requiredScopes: row.required_scopes, loginRequired: row.login_required, guardrailTerms: row.guardrail_terms, outcomeEvidenceRefs: row.outcome_evidence_refs, allowedCompressedScalarValues: row.allowed_compressed_scalar_values, baselineOutcome: row.baseline_outcome, compressedOutcome: row.compressed_outcome, thresholds: row.thresholds, definitionHash: row.definition_hash, reason: row.reason, status: row.status, researcherConfirmed: row.researcher_confirmed, createdBy: row.created_by, idempotencyKey: row.idempotency_key, createdAt: iso(row.created_at) };
 }
 
 function mapRun(row) {
@@ -17,7 +17,7 @@ function mapSet(row) {
 }
 
 function mapDecision(row) {
-  return { id: row.id, sequence: Number(row.sequence), profileId: row.profile_id, profileVersion: Number(row.profile_version), evaluationSetId: row.evaluation_set_id, decision: row.decision, profileContentHash: row.profile_content_hash, setHash: row.set_hash, reason: row.reason, researcherConfirmed: row.researcher_confirmed, createdBy: row.created_by, idempotencyKey: row.idempotency_key, createdAt: iso(row.created_at) };
+  return { id: row.id, sequence: Number(row.sequence), profileId: row.profile_id, profileVersion: Number(row.profile_version), evaluationSetId: row.evaluation_set_id, driftEvaluationId: row.drift_evaluation_id || null, driftHash: row.drift_hash || null, decision: row.decision, profileContentHash: row.profile_content_hash, setHash: row.set_hash, reason: row.reason, researcherConfirmed: row.researcher_confirmed, createdBy: row.created_by, idempotencyKey: row.idempotency_key, createdAt: iso(row.created_at) };
 }
 
 export async function getCompressionEvaluationCase(caseId) {
@@ -40,20 +40,20 @@ export async function createCompressionEvaluationCaseRecord(input) {
   const result = await query(
     `INSERT INTO agent_compression_evaluation_cases (
       id, run_id, project_id, profile_id, profile_version, compression_record_id,
-      case_version, evaluator_version, name, split, profile_content_hash,
+      benchmark_key, case_version, evaluator_version, name, split, profile_content_hash,
       compression_record_hash, context_manifest_hash, expected_required_ids,
       expected_source_refs, numeric_unit_facts, negative_evidence,
       required_credential_refs, required_scopes, login_required, guardrail_terms,
       outcome_evidence_refs, allowed_compressed_scalar_values, baseline_outcome, compressed_outcome,
       thresholds, definition_hash, reason, status, researcher_confirmed,
       created_by, idempotency_key
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
-      $14::jsonb, $15::jsonb, $16::jsonb, $17::jsonb, $18::jsonb, $19::jsonb,
-      $20, $21::jsonb, $22::jsonb, $23::jsonb, $24::jsonb, $25::jsonb,
-      $26::jsonb, $27, $28, 'active', TRUE, $29, $30)
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+      $15::jsonb, $16::jsonb, $17::jsonb, $18::jsonb, $19::jsonb, $20::jsonb,
+      $21, $22::jsonb, $23::jsonb, $24::jsonb, $25::jsonb, $26::jsonb,
+      $27::jsonb, $28, $29, 'active', TRUE, $30, $31)
     RETURNING *`,
     [makeId("CPC"), input.runId, input.projectId, input.profileId,
-      input.profileVersion, input.compressionRecordId, input.caseVersion,
+      input.profileVersion, input.compressionRecordId, input.benchmarkKey, input.caseVersion,
       input.evaluatorVersion, input.name, input.split, input.profileContentHash,
       input.compressionRecordHash, input.contextManifestHash,
       JSON.stringify(input.expectedRequiredIds), JSON.stringify(input.expectedSourceRefs),
@@ -181,13 +181,14 @@ export async function createCompressionProfileDecisionRecord(input) {
     }
     const result = await client.query(
       `INSERT INTO agent_compression_profile_decisions (
-        id, profile_id, profile_version, evaluation_set_id, decision,
-        profile_content_hash, set_hash, reason, researcher_confirmed,
-        created_by, idempotency_key
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, $9, $10)
+        id, profile_id, profile_version, evaluation_set_id, drift_evaluation_id,
+        drift_hash, decision, profile_content_hash, set_hash, reason,
+        researcher_confirmed, created_by, idempotency_key
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, TRUE, $11, $12)
       RETURNING *`,
       [makeId("CPDEC"), input.profileId, input.profileVersion, input.evaluationSetId,
-        input.decision, input.profileContentHash, input.setHash, input.reason,
+        input.driftEvaluationId || null, input.driftHash || null, input.decision,
+        input.profileContentHash, input.setHash, input.reason,
         input.createdBy || "researcher", input.idempotencyKey]
     );
     stored = { decision: mapDecision(result.rows[0]), created: true };

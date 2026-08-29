@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 
 export const COMPRESSION_DIVERGENCE_VERSION = "compression-divergence-v1";
 export const COMPRESSION_GUIDELINE_GENERATOR_VERSION = "compression-guideline-generator-v1";
+export const COMPRESSION_PROFILE_DRIFT_VERSION = "compression-profile-drift-v1";
+export const COMPRESSION_PROFILE_ROLLBACK_VERSION = "compression-profile-rollback-v1";
 
 function stableValue(value) {
   if (Array.isArray(value)) return value.map(stableValue);
@@ -87,4 +89,96 @@ export function generateCompressionGuidelineCandidates({ divergence, profile, ma
     };
     return { ...candidate, candidateHash: hash(candidate) };
   });
+}
+
+export function evaluateCompressionProfileDrift({ parentProfile, candidateProfile, parentSet, candidateSet, parentCases, candidateCases, thresholds = {} }) {
+  if (!parentProfile?.contentHash || !candidateProfile?.contentHash || candidateProfile.id !== parentProfile.id || candidateProfile.parentVersion !== parentProfile.version || !parentSet?.setHash || !candidateSet?.setHash) throw new Error("Compression Profile drift input is invalid");
+  const parentKeys = [...new Set((parentCases || []).filter((item) => item.split === "held-out").map((item) => item.benchmarkKey))].sort();
+  const candidateKeys = [...new Set((candidateCases || []).filter((item) => item.split === "held-out").map((item) => item.benchmarkKey))].sort();
+  const matchedBenchmarks = parentKeys.length >= Number(thresholds.minMatchedBenchmarks ?? 2) && JSON.stringify(parentKeys) === JSON.stringify(candidateKeys);
+  const parentMetrics = parentSet.metrics || {};
+  const candidateMetrics = candidateSet.metrics || {};
+  const delta = (name) => Number(candidateMetrics[name] || 0) - Number(parentMetrics[name] || 0);
+  const metrics = {
+    matchedBenchmarkCount: matchedBenchmarks ? parentKeys.length : 0,
+    requiredIdRecallDelta: delta("meanRequiredIdRecall"),
+    sourceRecallDelta: delta("meanSourceRecall"),
+    numericUnitRecallDelta: delta("meanNumericUnitRecall"),
+    negativeEvidenceRecallDelta: delta("meanNegativeEvidenceRecall"),
+    authReferenceRecallDelta: delta("meanAuthReferenceRecall"),
+    guardrailRecallDelta: delta("meanGuardrailRecall"),
+    tokenReductionDelta: delta("meanTokenReductionRatio"),
+    processRegressionDelta: Number(candidateMetrics.maxProcessRegression || 0) - Number(parentMetrics.maxProcessRegression || 0),
+    taskRegressionDelta: Number(candidateMetrics.taskRegressionCount || 0) - Number(parentMetrics.taskRegressionCount || 0),
+    conclusionDriftDelta: Number(candidateMetrics.conclusionDriftCount || 0) - Number(parentMetrics.conclusionDriftCount || 0),
+    secretFindingDelta: Number(candidateMetrics.secretFindingCount || 0) - Number(parentMetrics.secretFindingCount || 0),
+    unsupportedScalarDelta: Number(candidateMetrics.unsupportedScalarCount || 0) - Number(parentMetrics.unsupportedScalarCount || 0)
+  };
+  const maxRecallRegression = Number(thresholds.maxRecallRegression ?? 0);
+  const gates = {
+    matchedBenchmarks,
+    parentSetPassed: parentSet.status === "passed",
+    candidateSetPassed: candidateSet.status === "passed",
+    requiredIdNoRegression: metrics.requiredIdRecallDelta >= -maxRecallRegression,
+    sourceNoRegression: metrics.sourceRecallDelta >= -maxRecallRegression,
+    numericUnitNoRegression: metrics.numericUnitRecallDelta >= -maxRecallRegression,
+    negativeEvidenceNoRegression: metrics.negativeEvidenceRecallDelta >= -maxRecallRegression,
+    authNoRegression: metrics.authReferenceRecallDelta >= -maxRecallRegression,
+    guardrailNoRegression: metrics.guardrailRecallDelta >= -maxRecallRegression,
+    tokenBenefitRetained: metrics.tokenReductionDelta >= -Number(thresholds.maxTokenReductionLoss ?? 0),
+    processNoRegression: metrics.processRegressionDelta <= Number(thresholds.maxProcessRegressionIncrease ?? 0),
+    noTaskRegression: metrics.taskRegressionDelta <= 0 && Number(candidateMetrics.taskRegressionCount || 0) === 0,
+    noConclusionDrift: metrics.conclusionDriftDelta <= 0 && Number(candidateMetrics.conclusionDriftCount || 0) === 0,
+    noSecretLeakage: metrics.secretFindingDelta <= 0 && Number(candidateMetrics.secretFindingCount || 0) === 0,
+    noUnsupportedFacts: metrics.unsupportedScalarDelta <= 0 && Number(candidateMetrics.unsupportedScalarCount || 0) === 0
+  };
+  const status = Object.values(gates).every(Boolean) ? "passed" : "failed";
+  const result = {
+    driftVersion: COMPRESSION_PROFILE_DRIFT_VERSION,
+    executionMode: "replay-only",
+    profileId: candidateProfile.id,
+    parentProfileVersion: parentProfile.version,
+    candidateProfileVersion: candidateProfile.version,
+    parentProfileContentHash: parentProfile.contentHash,
+    candidateProfileContentHash: candidateProfile.contentHash,
+    parentSetId: parentSet.id,
+    candidateSetId: candidateSet.id,
+    parentSetHash: parentSet.setHash,
+    candidateSetHash: candidateSet.setHash,
+    matchedBenchmarkKeys: matchedBenchmarks ? parentKeys : [],
+    status,
+    harmfulGuideline: status !== "passed",
+    metrics,
+    gates,
+    externalCalls: { model: 0, tool: 0, worker: 0 }
+  };
+  return { ...result, driftHash: hash(result) };
+}
+
+export function buildCompressionProfileRollback({ currentProfile, targetProfile, driftEvaluation, checkpoint, resumeEvent, run }) {
+  if (!currentProfile?.contentHash || !targetProfile?.contentHash || currentProfile.id !== targetProfile.id || currentProfile.version <= targetProfile.version || targetProfile.effectiveStatus !== "eligible") throw new Error("Compression Profile rollback binding is invalid");
+  if (!driftEvaluation?.driftHash || driftEvaluation.profileId !== currentProfile.id || driftEvaluation.candidateProfileVersion !== currentProfile.version || driftEvaluation.parentProfileVersion !== targetProfile.version || driftEvaluation.status !== "failed") throw new Error("Compression Profile rollback requires a failed matched drift evaluation");
+  if (!checkpoint?.checkpointHash || checkpoint.runId !== run?.id || checkpoint.snapshot?.rawContextIncluded !== false || !(checkpoint.snapshot?.compressionProfileVersions || []).includes(currentProfile.profileRef)) throw new Error("Compression Profile rollback Checkpoint is invalid");
+  if (!resumeEvent?.resumeHash || resumeEvent.checkpointId !== checkpoint.id || resumeEvent.receipt?.validationStatus !== "passed" || resumeEvent.receipt?.oldCapabilityLoadsReusable !== false || resumeEvent.receipt?.oldSkillLoadsReusable !== false || resumeEvent.receipt?.oldTokensReusable !== false || resumeEvent.receipt?.oldSandboxReusable !== false) throw new Error("Compression Profile rollback requires a fresh-authority Checkpoint Resume");
+  const receipt = {
+    rollbackVersion: COMPRESSION_PROFILE_ROLLBACK_VERSION,
+    runId: run.id,
+    currentProfileRef: currentProfile.profileRef,
+    currentProfileContentHash: currentProfile.contentHash,
+    targetProfileRef: targetProfile.profileRef,
+    targetProfileContentHash: targetProfile.contentHash,
+    driftEvaluationId: driftEvaluation.id,
+    driftHash: driftEvaluation.driftHash,
+    checkpointId: checkpoint.id,
+    checkpointHash: checkpoint.checkpointHash,
+    resumeEventId: resumeEvent.id,
+    resumeHash: resumeEvent.resumeHash,
+    requiresFreshCompression: true,
+    oldCapabilityLoadsReusable: false,
+    oldSkillLoadsReusable: false,
+    oldTokensReusable: false,
+    oldSandboxReusable: false,
+    productionActivationChanged: false
+  };
+  return { ...receipt, rollbackHash: hash(receipt) };
 }

@@ -142,6 +142,7 @@ import { createRunContextProcessEvaluationCase, executeRunContextProcessEvaluati
 import { getContextCompressionRuntimeStatus, recordRunContextCompression, registerContextCompressionProfile } from "../services/context-compression-service.mjs";
 import { createRunCompressionEvaluationCase, decideCompressionProfile, executeCompressionEvaluationSet, executeRunCompressionEvaluationCase } from "../services/compression-profile-evaluation-service.mjs";
 import { createCompressionDivergence, decideCompressionGuidelineCandidate } from "../services/compression-guideline-service.mjs";
+import { executeCompressionProfileDrift, rollbackCompressionProfile } from "../services/compression-profile-drift-service.mjs";
 import {
   MAX_PDF_SIZE,
   archiveProjectLiteratureDocument,
@@ -373,6 +374,22 @@ export async function handleApiRequest(req, res, url) {
     if (req.method === "POST" && compressionGuidelineDecisionMatch) {
       return json(res, 201, await decideCompressionGuidelineCandidate(
         decodeURIComponent(compressionGuidelineDecisionMatch[1]),
+        await readBody(req)
+      ));
+    }
+    const compressionProfileDriftMatch = pathname.match(/^\/api\/agent\/compression-profiles\/([^/]+)\/versions\/(\d+)\/drift-evaluations$/);
+    if (req.method === "POST" && compressionProfileDriftMatch) {
+      return json(res, 201, await executeCompressionProfileDrift(
+        decodeURIComponent(compressionProfileDriftMatch[1]),
+        Number(compressionProfileDriftMatch[2]),
+        await readBody(req)
+      ));
+    }
+    const compressionProfileRollbackMatch = pathname.match(/^\/api\/agent\/compression-profiles\/([^/]+)\/versions\/(\d+)\/rollback$/);
+    if (req.method === "POST" && compressionProfileRollbackMatch) {
+      return json(res, 201, await rollbackCompressionProfile(
+        decodeURIComponent(compressionProfileRollbackMatch[1]),
+        Number(compressionProfileRollbackMatch[2]),
         await readBody(req)
       ));
     }

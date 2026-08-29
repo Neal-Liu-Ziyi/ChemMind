@@ -63,7 +63,7 @@ export { buildContextBranchTask, buildContextBranchReturn, foldContextBranchRetu
 export { buildContextCheckpoint, validateContextCheckpointResume, CONTEXT_CHECKPOINT_VERSION, CONTEXT_RESUME_VERSION } from "./context-checkpoint.mjs";
 export { evaluateContextProcess, CONTEXT_PROCESS_EVALUATOR_VERSION } from "./context-process-evaluator.mjs";
 export { evaluateCompressionProfileCase, evaluateCompressionProfileSet, COMPRESSION_PROFILE_EVALUATOR_VERSION, COMPRESSION_PROFILE_SET_EVALUATOR_VERSION } from "./compression-profile-evaluator.mjs";
-export { classifyCompressionDivergence, generateCompressionGuidelineCandidates, COMPRESSION_DIVERGENCE_VERSION, COMPRESSION_GUIDELINE_GENERATOR_VERSION } from "./compression-profile-optimizer.mjs";
+export { buildCompressionProfileRollback, classifyCompressionDivergence, evaluateCompressionProfileDrift, generateCompressionGuidelineCandidates, COMPRESSION_DIVERGENCE_VERSION, COMPRESSION_GUIDELINE_GENERATOR_VERSION, COMPRESSION_PROFILE_DRIFT_VERSION, COMPRESSION_PROFILE_ROLLBACK_VERSION } from "./compression-profile-optimizer.mjs";
 export { FAILURE_TYPES, RECOVERY_ROUTES, routeFailure } from "./failure-router.mjs";
 export {
   authorizeCapabilitySelection,

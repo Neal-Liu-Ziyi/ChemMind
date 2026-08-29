@@ -19,6 +19,7 @@ import {
   getCompressionEvaluationSetByIdempotencyKey,
   getCompressionProfileDecision
 } from "../repositories/compression-profile-evaluation-repository.mjs";
+import { getCompressionProfileDriftEvaluation } from "../repositories/compression-profile-drift-repository.mjs";
 
 export const COMPRESSION_EVALUATION_CASE_VERSION = "compression-evaluation-case-v1";
 
@@ -82,6 +83,7 @@ export async function createRunCompressionEvaluationCase(runId, payload, depende
     profileId: profile.id,
     profileVersion: profile.version,
     compressionRecordId: record.id,
+    benchmarkKey: input.benchmarkKey,
     name: input.name,
     split: input.split,
     profileContentHash: profile.contentHash,
@@ -161,6 +163,7 @@ export async function executeCompressionEvaluationSet(payload, dependencies = {}
     cases.push(evaluationCase);
   }
   if (new Set(cases.map((item) => item.compressionRecordId)).size !== cases.length) throw new Error("Compression Evaluation Set requires distinct Compression Records");
+  if (new Set(cases.map((item) => item.benchmarkKey)).size !== cases.length) throw new Error("Compression Evaluation Set requires distinct benchmark keys");
   const evaluations = [];
   const runCase = dependencies.runCase || executeRunCompressionEvaluationCase;
   for (const evaluationCase of cases) {
@@ -194,5 +197,11 @@ export async function decideCompressionProfile(profileId, profileVersion, payloa
   if (evaluationSet.profileId !== profile.id || evaluationSet.profileVersion !== profile.version) throw new Error("Compression Profile decision Set binding mismatch");
   if (profile.contentHash !== input.expectedProfileContentHash || evaluationSet.setHash !== input.expectedSetHash) throw new Error("Compression Profile decision hash mismatch");
   if (input.decision === "eligible" && evaluationSet.status !== "passed") throw new Error("Only a passing held-out Compression Evaluation Set can make a Profile eligible");
-  return (dependencies.createDecision || createCompressionProfileDecisionRecord)({ profileId: profile.id, profileVersion: profile.version, evaluationSetId: evaluationSet.id, decision: input.decision, profileContentHash: profile.contentHash, setHash: evaluationSet.setHash, reason: input.reason, createdBy: "researcher", idempotencyKey: input.idempotencyKey });
+  let driftEvaluation = null;
+  if (profile.parentVersion != null) {
+    if (!input.driftEvaluationId || !input.expectedDriftHash) throw new Error("Child Compression Profile eligibility requires a passing matched Drift Evaluation");
+    driftEvaluation = await (dependencies.getDrift || getCompressionProfileDriftEvaluation)(input.driftEvaluationId);
+    if (driftEvaluation.profileId !== profile.id || driftEvaluation.candidateProfileVersion !== profile.version || driftEvaluation.candidateSetId !== evaluationSet.id || driftEvaluation.status !== "passed" || driftEvaluation.driftHash !== input.expectedDriftHash) throw new Error("Compression Profile eligibility Drift binding mismatch");
+  }
+  return (dependencies.createDecision || createCompressionProfileDecisionRecord)({ profileId: profile.id, profileVersion: profile.version, evaluationSetId: evaluationSet.id, driftEvaluationId: driftEvaluation?.id || null, driftHash: driftEvaluation?.driftHash || null, decision: input.decision, profileContentHash: profile.contentHash, setHash: evaluationSet.setHash, reason: input.reason, createdBy: "researcher", idempotencyKey: input.idempotencyKey });
 }

@@ -17,6 +17,7 @@ const casePayload = {
   profileId: profile.id,
   profileVersion: 1,
   compressionRecordId: record.id,
+  benchmarkKey: "literature-condition-a",
   name: "Held-out compression",
   split: "held-out",
   expectedRequiredIds: ["ART-1"],
@@ -61,7 +62,7 @@ test("Compression Evaluation Run is replay-only and rejects drift", async () => 
 test("Compression Evaluation Set requires distinct held-out records and decision hashes", async () => {
   const secondRecord = { ...record, id: "CMPR-2", recordHash: "sha256:record-2" };
   const caseOne = { id: "CPC-1", runId: "RUN-1", profileId: profile.id, profileVersion: 1, compressionRecordId: record.id, split: "held-out", status: "active" };
-  const caseTwo = { ...caseOne, id: "CPC-2", compressionRecordId: secondRecord.id };
+  const caseTwo = { ...caseOne, id: "CPC-2", compressionRecordId: secondRecord.id, benchmarkKey: "literature-condition-b" };
   const evaluationFor = (evaluationCase, compressionRecord) => ({ id: `CPRUN-${evaluationCase.id}`, ...evaluateCompressionProfileCase({ caseId: evaluationCase.id, profileId: profile.id, profileVersion: 1, compressionRecord, compressedSnapshot: snapshot, ...casePayload }) });
   const cases = new Map([[caseOne.id, caseOne], [caseTwo.id, caseTwo]]);
   const evaluations = new Map([[caseOne.id, evaluationFor(caseOne, record)], [caseTwo.id, evaluationFor(caseTwo, secondRecord)]]);
@@ -81,4 +82,16 @@ test("Compression Evaluation Set requires distinct held-out records and decision
   assert.equal(decision.created, true);
   assert.equal(storedDecision.decision, "eligible");
   await assert.rejects(decideCompressionProfile(profile.id, 1, { evaluationSetId: storedSet.id, decision: "eligible", expectedProfileContentHash: profile.contentHash, expectedSetHash: `sha256:${"f".repeat(64)}`, reason: "Wrong hash.", idempotencyKey: "decision-2", researcherConfirmed: true }, { getProfile: async () => profile, getSet: async () => storedSet }), /hash mismatch/);
+});
+
+test("Child Compression Profile eligibility requires the exact passing Drift", async () => {
+  const childProfile = { ...profile, version: 2, parentVersion: 1, contentHash: `sha256:${"2".repeat(64)}` };
+  const childSet = { id: "CPSET-CHILD", profileId: profile.id, profileVersion: 2, status: "passed", setHash: `sha256:${"3".repeat(64)}` };
+  const drift = { id: "CPDR-1", profileId: profile.id, candidateProfileVersion: 2, candidateSetId: childSet.id, status: "passed", driftHash: `sha256:${"4".repeat(64)}` };
+  let stored;
+  const result = await decideCompressionProfile(profile.id, 2, { evaluationSetId: childSet.id, driftEvaluationId: drift.id, decision: "eligible", expectedProfileContentHash: childProfile.contentHash, expectedSetHash: childSet.setHash, expectedDriftHash: drift.driftHash, reason: "Approve the exact passing matched Drift.", idempotencyKey: "decision-child-1", researcherConfirmed: true }, { getProfile: async () => childProfile, getSet: async () => childSet, getDrift: async () => drift, createDecision: async (input) => { stored = input; return { decision: input, created: true }; } });
+  assert.equal(result.created, true);
+  assert.equal(stored.driftEvaluationId, drift.id);
+  assert.equal(stored.driftHash, drift.driftHash);
+  await assert.rejects(decideCompressionProfile(profile.id, 2, { evaluationSetId: childSet.id, decision: "eligible", expectedProfileContentHash: childProfile.contentHash, expectedSetHash: childSet.setHash, reason: "Missing drift.", idempotencyKey: "decision-child-2", researcherConfirmed: true }, { getProfile: async () => childProfile, getSet: async () => childSet }), /requires a passing matched Drift/);
 });

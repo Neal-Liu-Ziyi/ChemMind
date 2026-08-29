@@ -917,6 +917,7 @@ export function validateCompressionEvaluationCaseInput(input = {}) {
     profileId: text(input.profileId, "profileId", { max: 120 }),
     profileVersion: integer(input.profileVersion, "profileVersion", { min: 1, max: 1_000_000 }),
     compressionRecordId: text(input.compressionRecordId, "compressionRecordId", { max: 240 }),
+    benchmarkKey: text(input.benchmarkKey, "benchmarkKey", { max: 240 }),
     name: text(input.name, "name", { max: 240 }),
     split: choice(input.split ?? "held-out", "split", ["calibration", "held-out"]),
     expectedRequiredIds,
@@ -982,11 +983,53 @@ export function validateCompressionProfileDecisionInput(input = {}) {
   const expectedProfileContentHash = text(input.expectedProfileContentHash, "expectedProfileContentHash", { max: 120 });
   const expectedSetHash = text(input.expectedSetHash, "expectedSetHash", { max: 120 });
   if (!/^sha256:[a-f0-9]{64}$/.test(expectedProfileContentHash) || !/^sha256:[a-f0-9]{64}$/.test(expectedSetHash)) throw new AgentContractValidationError("Compression Profile decision hashes must be SHA-256", "expectedProfileContentHash");
+  const driftEvaluationId = text(input.driftEvaluationId, "driftEvaluationId", { required: false, max: 240 }) || null;
+  const expectedDriftHash = text(input.expectedDriftHash, "expectedDriftHash", { required: false, max: 120 }) || null;
+  if (Boolean(driftEvaluationId) !== Boolean(expectedDriftHash) || (expectedDriftHash && !/^sha256:[a-f0-9]{64}$/.test(expectedDriftHash))) throw new AgentContractValidationError("driftEvaluationId and expectedDriftHash must be supplied together", "driftEvaluationId");
   return {
     evaluationSetId: text(input.evaluationSetId, "evaluationSetId", { max: 240 }),
+    driftEvaluationId,
+    expectedDriftHash,
     decision: choice(input.decision, "decision", ["eligible", "rejected"]),
     expectedProfileContentHash,
     expectedSetHash,
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateCompressionProfileDriftInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Compression Profile drift evaluation", "researcherConfirmed");
+  return {
+    parentSetId: text(input.parentSetId, "parentSetId", { max: 240 }),
+    candidateSetId: text(input.candidateSetId, "candidateSetId", { max: 240 }),
+    thresholds: {
+      minMatchedBenchmarks: integer(input.thresholds?.minMatchedBenchmarks ?? 2, "thresholds.minMatchedBenchmarks", { min: 2, max: 100 }),
+      maxRecallRegression: ratio(input.thresholds?.maxRecallRegression, "thresholds.maxRecallRegression", 0),
+      maxTokenReductionLoss: ratio(input.thresholds?.maxTokenReductionLoss, "thresholds.maxTokenReductionLoss", 0),
+      maxProcessRegressionIncrease: ratio(input.thresholds?.maxProcessRegressionIncrease, "thresholds.maxProcessRegressionIncrease", 0)
+    },
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateCompressionProfileRollbackInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Compression Profile rollback", "researcherConfirmed");
+  const hashes = ["expectedCurrentProfileHash", "expectedTargetProfileHash", "expectedDriftHash", "expectedCheckpointHash"].map((field) => [field, text(input[field], field, { max: 120 })]);
+  const invalid = hashes.find(([, value]) => !/^sha256:[a-f0-9]{64}$/.test(value));
+  if (invalid) throw new AgentContractValidationError(`${invalid[0]} must be a SHA-256 hash`, invalid[0]);
+  return {
+    targetProfileVersion: integer(input.targetProfileVersion, "targetProfileVersion", { min: 1, max: 1_000_000 }),
+    driftEvaluationId: text(input.driftEvaluationId, "driftEvaluationId", { max: 240 }),
+    runId: text(input.runId, "runId", { max: 240 }),
+    checkpointId: text(input.checkpointId, "checkpointId", { max: 240 }),
+    expectedCurrentProfileHash: hashes[0][1],
+    expectedTargetProfileHash: hashes[1][1],
+    expectedDriftHash: hashes[2][1],
+    expectedCheckpointHash: hashes[3][1],
     reason: text(input.reason, "reason", { max: 2000 }),
     idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
     researcherConfirmed: true

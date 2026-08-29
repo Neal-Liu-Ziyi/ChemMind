@@ -44,6 +44,8 @@ import {
   validateCompressionProfileDecisionInput,
   validateCompressionDivergenceInput,
   validateCompressionGuidelineDecisionInput,
+  validateCompressionProfileDriftInput,
+  validateCompressionProfileRollbackInput,
   validatePlaybookCandidateInput,
   validatePlaybookFeedbackInput,
   validateProgramExperienceCandidateInput,
@@ -109,6 +111,7 @@ test("Compression held-out evaluation requires complete frozen invariants and se
     profileId: "literature-observation",
     profileVersion: 1,
     compressionRecordId: "CMPR-1",
+    benchmarkKey: "suzuki-condition-a",
     name: "Held-out literature compression",
     split: "held-out",
     expectedRequiredIds: ["ART-1"],
@@ -141,6 +144,13 @@ test("Compression failure learning is bounded and requires exact-hash researcher
   assert.equal(validateCompressionGuidelineDecisionInput({ decision: "selected", expectedCandidateHash: `sha256:${"c".repeat(64)}`, expectedParentProfileHash: `sha256:${"d".repeat(64)}`, reason: "Select one bounded guideline candidate.", idempotencyKey: "guideline-decision-1", researcherConfirmed: true }).decision, "selected");
   assert.throws(() => validateCompressionDivergenceInput({ maxCandidates: 4, reason: "Too many.", idempotencyKey: "divergence-2", researcherConfirmed: true }), AgentContractValidationError);
   assert.throws(() => validateCompressionGuidelineDecisionInput({ decision: "selected", expectedCandidateHash: "bad", expectedParentProfileHash: "bad", reason: "Bad hashes.", idempotencyKey: "guideline-decision-2", researcherConfirmed: true }), AgentContractValidationError);
+});
+
+test("Compression drift and rollback require matched Sets, Checkpoint and exact hashes", () => {
+  assert.equal(validateCompressionProfileDriftInput({ parentSetId: "CPSET-1", candidateSetId: "CPSET-2", thresholds: { minMatchedBenchmarks: 2 }, reason: "Compare matched held-out benchmarks.", idempotencyKey: "drift-1", researcherConfirmed: true }).thresholds.minMatchedBenchmarks, 2);
+  const rollback = validateCompressionProfileRollbackInput({ targetProfileVersion: 1, driftEvaluationId: "CPDR-1", runId: "RUN-1", checkpointId: "CCP-1", expectedCurrentProfileHash: `sha256:${"1".repeat(64)}`, expectedTargetProfileHash: `sha256:${"2".repeat(64)}`, expectedDriftHash: `sha256:${"3".repeat(64)}`, expectedCheckpointHash: `sha256:${"4".repeat(64)}`, reason: "Rollback to the last eligible Profile under a raw-free Checkpoint.", idempotencyKey: "rollback-1", researcherConfirmed: true });
+  assert.equal(rollback.targetProfileVersion, 1);
+  assert.throws(() => validateCompressionProfileDriftInput({ parentSetId: "CPSET-1", candidateSetId: "CPSET-2", thresholds: { minMatchedBenchmarks: 1 }, reason: "Too few.", idempotencyKey: "drift-2", researcherConfirmed: true }), AgentContractValidationError);
 });
 
 test("agent run contract pins a Brief version, instruction, idempotency, and bounded budget", () => {

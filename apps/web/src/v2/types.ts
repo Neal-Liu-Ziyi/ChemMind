@@ -685,6 +685,8 @@ export interface AgentContextCompressionRuntimeStatus {
   divergences: AgentCompressionDivergence[];
   guidelineCandidates: AgentCompressionGuidelineCandidate[];
   guidelineDecisions: AgentCompressionGuidelineDecision[];
+  driftEvaluations: AgentCompressionProfileDriftEvaluation[];
+  rollbacks: AgentCompressionProfileRollback[];
   profileCount: number;
   recordCount: number;
   eligibleProfileCount: number;
@@ -693,6 +695,8 @@ export interface AgentContextCompressionRuntimeStatus {
   divergenceCount: number;
   guidelineCandidateCount: number;
   guidelineDecisionCount: number;
+  driftEvaluationCount: number;
+  rollbackCount: number;
 }
 
 export interface AgentCompressionEvaluationCase {
@@ -703,6 +707,7 @@ export interface AgentCompressionEvaluationCase {
   profileId: string;
   profileVersion: number;
   compressionRecordId: string;
+  benchmarkKey: string;
   caseVersion: string;
   evaluatorVersion: string;
   name: string;
@@ -786,6 +791,8 @@ export interface AgentCompressionProfileDecision {
   profileId: string;
   profileVersion: number;
   evaluationSetId: string;
+  driftEvaluationId: string | null;
+  driftHash: string | null;
   decision: "eligible" | "rejected";
   profileContentHash: string;
   setHash: string;
@@ -857,6 +864,62 @@ export interface AgentCompressionGuidelineDecision {
   parentProfileContentHash: string;
   createdProfileVersion: number | null;
   createdProfileContentHash: string | null;
+  reason: string;
+  researcherConfirmed: boolean;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentCompressionProfileDriftEvaluation {
+  id: string;
+  sequence: number;
+  profileId: string;
+  parentProfileVersion: number;
+  candidateProfileVersion: number;
+  driftVersion: string;
+  executionMode: "replay-only";
+  parentProfileContentHash: string;
+  candidateProfileContentHash: string;
+  parentSetId: string;
+  candidateSetId: string;
+  parentSetHash: string;
+  candidateSetHash: string;
+  matchedBenchmarkKeys: string[];
+  thresholdPolicy: Record<string, number>;
+  metrics: Record<string, number>;
+  gates: Record<string, boolean>;
+  externalCalls: { model: number; tool: number; worker: number };
+  status: "passed" | "failed";
+  harmfulGuideline: boolean;
+  driftHash: string;
+  reason: string;
+  researcherConfirmed: boolean;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentCompressionProfileRollback {
+  id: string;
+  sequence: number;
+  runId: string;
+  projectId: string;
+  profileId: string;
+  currentProfileVersion: number;
+  targetProfileVersion: number;
+  currentProfileContentHash: string;
+  targetProfileContentHash: string;
+  targetProfileDecisionId: string;
+  driftEvaluationId: string;
+  driftHash: string;
+  checkpointId: string;
+  checkpointHash: string;
+  resumeEventId: string;
+  resumeHash: string;
+  rollbackVersion: string;
+  receipt: Record<string, unknown>;
+  rollbackHash: string;
   reason: string;
   researcherConfirmed: boolean;
   createdBy: string;
@@ -1389,6 +1452,8 @@ export interface AgentRunDetail {
   compressionDivergences: AgentCompressionDivergence[];
   compressionGuidelineCandidates: AgentCompressionGuidelineCandidate[];
   compressionGuidelineDecisions: AgentCompressionGuidelineDecision[];
+  compressionProfileDriftEvaluations: AgentCompressionProfileDriftEvaluation[];
+  compressionProfileRollbacks: AgentCompressionProfileRollback[];
   verificationReports: AgentVerificationReport[];
   modelCalls: AgentModelCall[];
   providerRoutingDecisions: ModelProviderRoutingDecision[];
