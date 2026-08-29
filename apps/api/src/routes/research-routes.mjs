@@ -144,6 +144,7 @@ import { createRunCompressionEvaluationCase, decideCompressionProfile, executeCo
 import { createCompressionDivergence, decideCompressionGuidelineCandidate } from "../services/compression-guideline-service.mjs";
 import { executeCompressionProfileDrift, rollbackCompressionProfile } from "../services/compression-profile-drift-service.mjs";
 import { createRunConversationCompactionReceipt, createRunResearchStateSnapshot } from "../services/research-state-snapshot-service.mjs";
+import { recordObservedRunFailure } from "../services/observed-failure-service.mjs";
 import {
   MAX_PDF_SIZE,
   archiveProjectLiteratureDocument,
@@ -405,6 +406,13 @@ export async function handleApiRequest(req, res, url) {
     if (req.method === "POST" && conversationCompactionMatch) {
       return json(res, 201, await createRunConversationCompactionReceipt(
         decodeURIComponent(conversationCompactionMatch[1]),
+        await readBody(req)
+      ));
+    }
+    const observedFailureMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/failure-attributions$/);
+    if (req.method === "POST" && observedFailureMatch) {
+      return json(res, 201, await recordObservedRunFailure(
+        decodeURIComponent(observedFailureMatch[1]),
         await readBody(req)
       ));
     }

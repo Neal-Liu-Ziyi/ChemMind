@@ -1036,7 +1036,11 @@ export interface AgentFailureAttribution {
   observed: string;
   expected: string;
   failureType: string;
+  attributionVersion: string;
   evidenceEventIds: string[];
+  evidenceContractVersion: string;
+  evidence: Record<string, unknown>;
+  evidenceHash: string;
   alternativeExplanations: string[];
   confidence: number;
   nextDiagnosticAction: string;
@@ -1047,6 +1051,9 @@ export interface AgentFailureAttribution {
   noProgress: boolean;
   recoveryAttemptCount: number;
   maxRecoveryAttempts: number;
+  diagnosticSideEffectLevel: "read-only";
+  recoveryPreconditions: string[];
+  environmentAdequacy: Record<string, boolean>;
   createdAt: string;
 }
 

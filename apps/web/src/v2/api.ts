@@ -323,6 +323,10 @@ export const api = {
     `/api/agent-runs/${encodeURIComponent(runId)}/conversation-compactions`,
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
   ),
+  recordObservedFailure: (runId: string, payload: { expectedRunStateVersion: number; stepId: string; executionSource: "tool" | "worker"; errorCode: string; observed: string; expected: string; errorDetails: Record<string, unknown>; evidence: Record<string, string[]>; strategy: Record<string, unknown>; maxRecoveryAttempts: number }) => request<AgentRunDetail>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/failure-attributions`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
   registerEmbeddingProfile: (payload: { profileId: string; expectedModel: string; expectedDimensions: number; maxInputCharacters: number; reason: string; idempotencyKey: string }) => request<EmbeddingProfileRegistrationResponse>(
     "/api/agent/embedding-profiles/register",
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }

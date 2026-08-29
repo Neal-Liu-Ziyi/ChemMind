@@ -48,6 +48,7 @@ import {
   validateCompressionProfileRollbackInput,
   validateResearchStateSnapshotInput,
   validateConversationCompactionInput,
+  validateObservedFailureInput,
   validatePlaybookCandidateInput,
   validatePlaybookFeedbackInput,
   validateProgramExperienceCandidateInput,
@@ -160,6 +161,13 @@ test("Research State and Conversation Compaction inputs contain only bindings an
   const compaction = validateConversationCompactionInput({ researchStateSnapshotId: "RSS-1", checkpointId: "CCP-1", contextManifestId: "CTX-1", providerProfileId: "configured-general-llm", providerSessionRef: "session-reference-1", providerCompactionRef: "compaction-reference-1", summaryHash: `sha256:${"5".repeat(64)}`, tokensBefore: 10000, tokensAfter: 2000, reason: "Record a continuation-only provider compaction receipt.", idempotencyKey: "compaction-1", researcherConfirmed: true });
   assert.equal(compaction.tokensAfter, 2000);
   assert.throws(() => validateConversationCompactionInput({ ...compaction, summaryHash: "raw summary" }), AgentContractValidationError);
+});
+
+test("Observed Failure input is state-bound and evidence-only", () => {
+  const failure = validateObservedFailureInput({ expectedRunStateVersion: 4, stepId: "STEP-1", executionSource: "worker", errorCode: "WORKER_RESULT_SCHEMA_INVALID", observed: "Worker returned the wrong schema.", expected: "A schema-valid Worker result.", errorDetails: { harnessAdequate: false, alternativeExplanations: ["Worker version drift"] }, evidence: { workerInvocationIds: ["WINV-1"], contextManifestIds: ["CTX-1"] }, strategy: { operation: "reaction-input-audit" }, maxRecoveryAttempts: 1, researcherConfirmed: true });
+  assert.deepEqual(failure.evidence.workerInvocationIds, ["WINV-1"]);
+  assert.equal(failure.executionSource, "worker");
+  assert.throws(() => validateObservedFailureInput({ ...failure, researcherConfirmed: false }), AgentContractValidationError);
 });
 
 test("agent run contract pins a Brief version, instruction, idempotency, and bounded budget", () => {

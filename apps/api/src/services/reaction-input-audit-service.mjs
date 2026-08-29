@@ -1,7 +1,9 @@
 import crypto from "node:crypto";
 import {
   compileContextManifest,
+  getWorkflowProtocol,
   ResourceSecurityError,
+  routeFailure,
   verifyReactionInputAudit
 } from "@auto-r/agent";
 import { validateTaskEnvelope } from "@auto-r/contracts/agent";
@@ -72,6 +74,7 @@ export async function auditAgentRunReactionInput(runId, payload, {
     idempotencyKey: input.idempotencyKey
   });
   let contextManifest = null;
+  let workerInvocationId = null;
   try {
     const workerTask = {
       protocolVersion: "worker-protocol-v1",
@@ -93,6 +96,7 @@ export async function auditAgentRunReactionInput(runId, payload, {
       sideEffectLevel: "read-only"
     };
     const workerExecution = await workerExecutor(workerTask, { idempotencyKey: input.idempotencyKey });
+    workerInvocationId = workerExecution.invocation.id;
     contextManifest = await contextPersister(compileContextManifest({
       run: { ...current.run, status: started.status, stateVersion: started.stateVersion },
       brief: {
@@ -176,10 +180,26 @@ export async function auditAgentRunReactionInput(runId, payload, {
     });
   } catch (error) {
     try {
+      const workflow = getWorkflowProtocol(current.run.workflowProtocolId, current.run.workflowProtocolVersion);
+      const failureRouting = routeFailure({
+        error,
+        expected: "The isolated Chemistry Worker returns a schema-valid, independently verified Reaction Input Audit Draft",
+        strategy: { operation: "reaction-input-audit", componentCount: input.components.length },
+        evidence: {
+          contextManifestIds: contextManifest?.id ? [contextManifest.id] : [],
+          workerInvocationIds: workerInvocationId ? [workerInvocationId] : [],
+          checkpointIds: current.contextCheckpoints?.at(-1)?.id ? [current.contextCheckpoints.at(-1).id] : []
+        },
+        previousAttributions: current.failureAttributions,
+        recoveryAttemptCount: current.recoveryAttempts.length,
+        maxRecoveryAttempts: workflow?.retryRevisionBudget?.maxRetriesPerStep ?? 0
+      });
       return await sessionStore.failDeterministicExecution(runId, started.stateVersion, stepId, error, {
         executionSource: "worker",
         modelExecutionStarted: false,
-        contextManifestId: contextManifest?.id || null
+        contextManifestId: contextManifest?.id || null,
+        workerInvocationId,
+        failureRouting
       });
     } catch {
       throw error;

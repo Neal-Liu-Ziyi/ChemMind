@@ -65,7 +65,7 @@ export { evaluateContextProcess, CONTEXT_PROCESS_EVALUATOR_VERSION } from "./con
 export { evaluateCompressionProfileCase, evaluateCompressionProfileSet, COMPRESSION_PROFILE_EVALUATOR_VERSION, COMPRESSION_PROFILE_SET_EVALUATOR_VERSION } from "./compression-profile-evaluator.mjs";
 export { buildCompressionProfileRollback, classifyCompressionDivergence, evaluateCompressionProfileDrift, generateCompressionGuidelineCandidates, COMPRESSION_DIVERGENCE_VERSION, COMPRESSION_GUIDELINE_GENERATOR_VERSION, COMPRESSION_PROFILE_DRIFT_VERSION, COMPRESSION_PROFILE_ROLLBACK_VERSION } from "./compression-profile-optimizer.mjs";
 export { buildConversationCompactionReceipt, buildResearchStateSnapshot, CONVERSATION_COMPACTION_RECEIPT_VERSION, RESEARCH_STATE_SNAPSHOT_VERSION } from "./research-state-snapshot.mjs";
-export { FAILURE_TYPES, RECOVERY_ROUTES, routeFailure } from "./failure-router.mjs";
+export { FAILURE_ATTRIBUTION_VERSION, FAILURE_EVIDENCE_VERSION, FAILURE_TYPES, RECOVERY_ROUTES, routeFailure } from "./failure-router.mjs";
 export {
   authorizeCapabilitySelection,
   authorizeSkillSelection,

@@ -3219,10 +3219,24 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     error: recoveryError,
     expected: "Model request stays within the Run token budget",
     strategy: { query: "palladium ligand yield", sourceTextCharacters: 900, maxOutputTokens: 800 },
+    evidence: { contextManifestIds: [replayableMemoryContext.id], memoryIds: [manifestMemories[0].id], checkpointIds: [contextCheckpointRoute.body.checkpoint.id] },
     previousAttributions: [],
     recoveryAttemptCount: 0,
     maxRecoveryAttempts: 2
   });
+  const foreignFailureRouting = routeFailure({
+    error: recoveryError,
+    expected: "Model request stays within the Run token budget",
+    strategy: { query: "palladium ligand yield", sourceTextCharacters: 900, maxOutputTokens: 800 },
+    evidence: { contextManifestIds: ["CTX-OUTSIDE-RUN"] },
+    previousAttributions: [],
+    recoveryAttemptCount: 0,
+    maxRecoveryAttempts: 2
+  });
+  await assert.rejects(
+    recoveryStore.failDeterministicExecution(agentRunId, recoveryStarted.stateVersion, recoveryStepId, recoveryError, { modelExecutionStarted: false, failureRouting: foreignFailureRouting }),
+    (error) => error.code === "FAILURE_EVIDENCE_SCOPE_MISMATCH"
+  );
   const blockedRecoveryRun = await recoveryStore.failDeterministicExecution(
     agentRunId,
     recoveryStarted.stateVersion,
@@ -3234,6 +3248,12 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(blockedRecoveryRun.failureAttributions.length, 1);
   assert.equal(blockedRecoveryRun.failureAttributions[0].failureType, "F_CONTEXT");
   assert.equal(blockedRecoveryRun.failureAttributions[0].recommendedRoute, "reduce-context");
+  assert.equal(blockedRecoveryRun.failureAttributions[0].attributionVersion, "failure-attribution-v2");
+  assert.equal(blockedRecoveryRun.failureAttributions[0].evidenceContractVersion, "failure-evidence-v1");
+  assert.deepEqual(blockedRecoveryRun.failureAttributions[0].evidence.contextManifestIds, [replayableMemoryContext.id]);
+  assert.deepEqual(blockedRecoveryRun.failureAttributions[0].evidence.memoryIds, [manifestMemories[0].id]);
+  assert.equal(blockedRecoveryRun.failureAttributions[0].diagnosticSideEffectLevel, "read-only");
+  assert.ok(blockedRecoveryRun.failureAttributions[0].recoveryPreconditions.includes("fresh-authority"));
   const wrongRecoveryRoute = await callApiRoute(
     handleApiRequest,
     "POST",
@@ -5327,6 +5347,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       episodePackageCount: agentRun.episodePackages.length,
       agentRunTransitionStates: agentRun.transitions.map((transition) => transition.toState),
       agentFailureAttributionCount: agentRun.failureAttributions.length,
+      agentFailureAttributionVersions: agentRun.failureAttributions.map((failure) => failure.attributionVersion),
+      agentFailureEvidenceVersions: agentRun.failureAttributions.map((failure) => failure.evidenceContractVersion),
+      agentFailureEvidenceHashes: agentRun.failureAttributions.map((failure) => failure.evidenceHash),
+      agentFailureDiagnosticLevels: agentRun.failureAttributions.map((failure) => failure.diagnosticSideEffectLevel),
       agentRecoveryAttemptCount: agentRun.recoveryAttempts.length,
       agentRecoveryAction: agentRun.recoveryAttempts[0]?.action,
       agentLatestRecoveryAction: agentRun.recoveryAttempts.at(-1)?.action,
@@ -5623,6 +5647,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.denseManifestSelectionEnabled, false);
   assert.equal(persisted.replayableMemoryManifestId, memoryManifestRoute.body.id);
   assert.ok(persisted.agentSecurityEventCount >= 3);
+  assert.ok(persisted.agentFailureAttributionVersions.every((version) => version === "failure-attribution-v2"));
+  assert.ok(persisted.agentFailureEvidenceVersions.every((version) => version === "failure-evidence-v1"));
+  assert.ok(persisted.agentFailureEvidenceHashes.every((value) => typeof value === "string" && value.startsWith("sha256:")));
+  assert.ok(persisted.agentFailureDiagnosticLevels.every((level) => level === "read-only"));
   assert.equal(persisted.retrievalEvaluationCaseCount, 1);
   assert.equal(persisted.retrievalEvaluationRunCount, 1);
   assert.equal(persisted.retrievalEvaluationStatus, "passed");

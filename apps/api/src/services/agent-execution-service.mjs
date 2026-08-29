@@ -1088,6 +1088,13 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
           recoveryAction: recoveryStrategy?.action || null,
           providerRetryAt: error.details?.retryAt || null
         },
+        evidence: {
+          contextManifestIds: [modelContextManifest?.id, contextManifest?.id].filter(Boolean),
+          sourceSpanIds: modelContextManifest?.sourceSpanIds || contextManifest?.sourceSpanIds || [],
+          modelCallIds: [modelResult?.ledger?.id || error.details?.modelCallId].filter(Boolean),
+          memoryIds: scopedMemory.map((memory) => memory.id),
+          checkpointIds: current.contextCheckpoints?.at(-1)?.id ? [current.contextCheckpoints.at(-1).id] : []
+        },
         previousAttributions: current.failureAttributions,
         recoveryAttemptCount: current.recoveryAttempts.length,
         maxRecoveryAttempts: workflow?.retryRevisionBudget?.maxRetriesPerStep ?? 0

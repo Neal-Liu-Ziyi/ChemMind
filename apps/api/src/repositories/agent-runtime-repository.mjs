@@ -5,6 +5,7 @@ import {
   getWorkflowProtocol,
   listAgentDefinitions,
   listWorkflowProtocols,
+  scanForSensitiveData,
   verifyResearchDrafts
 } from "@auto-r/agent";
 import { query, withTransaction } from "./database.mjs";
@@ -308,7 +309,11 @@ function mapFailureAttribution(row) {
     observed: row.observed,
     expected: row.expected,
     failureType: row.failure_type,
+    attributionVersion: row.attribution_version,
     evidenceEventIds: row.evidence_event_ids,
+    evidenceContractVersion: row.evidence_contract_version,
+    evidence: row.evidence,
+    evidenceHash: row.evidence_hash,
     alternativeExplanations: row.alternative_explanations,
     confidence: Number(row.confidence),
     nextDiagnosticAction: row.next_diagnostic_action,
@@ -321,6 +326,9 @@ function mapFailureAttribution(row) {
     noProgress: row.no_progress,
     recoveryAttemptCount: Number(row.recovery_attempt_count),
     maxRecoveryAttempts: Number(row.max_recovery_attempts),
+    diagnosticSideEffectLevel: row.diagnostic_side_effect_level,
+    recoveryPreconditions: row.recovery_preconditions,
+    environmentAdequacy: row.environment_adequacy,
     createdBy: row.created_by,
     createdAt: iso(row.created_at)
   };
@@ -1256,6 +1264,59 @@ function assertExpectedRun(run, expectedStateVersion, expectedStatus) {
   }
 }
 
+async function assertFailureEvidenceScope(client, runId, evidence = {}) {
+  const checks = [
+    ["eventIds", "SELECT id FROM agent_session_events WHERE run_id = $1 AND id = ANY($2::text[])"],
+    ["artifactIds", "SELECT id FROM agent_artifacts WHERE run_id = $1 AND id = ANY($2::text[])"],
+    ["contextManifestIds", "SELECT id FROM agent_context_manifests WHERE run_id = $1 AND id = ANY($2::text[])"],
+    ["toolInvocationIds", "SELECT id FROM agent_tool_invocations WHERE run_id = $1 AND id = ANY($2::text[])"],
+    ["workerInvocationIds", "SELECT id FROM agent_worker_invocations WHERE run_id = $1 AND id = ANY($2::text[])"],
+    ["modelCallIds", "SELECT id FROM agent_model_calls WHERE run_id = $1 AND id = ANY($2::text[])"],
+    ["verificationReportIds", "SELECT id FROM agent_verification_reports WHERE run_id = $1 AND id = ANY($2::text[])"]
+  ];
+  const outside = {};
+  for (const [field, sql] of checks) {
+    const requested = [...new Set(evidence[field] || [])];
+    if (!requested.length) continue;
+    const result = await client.query(sql, [runId, requested]);
+    const found = new Set(result.rows.map((row) => row.id));
+    const missing = requested.filter((id) => !found.has(id));
+    if (missing.length) outside[field] = missing;
+  }
+  const sourceSpanIds = [...new Set(evidence.sourceSpanIds || [])];
+  for (const sourceSpanId of sourceSpanIds) {
+    const result = await client.query("SELECT 1 FROM agent_context_manifests WHERE run_id = $1 AND source_span_ids @> $2::jsonb LIMIT 1", [runId, JSON.stringify([sourceSpanId])]);
+    if (!result.rowCount) (outside.sourceSpanIds ||= []).push(sourceSpanId);
+  }
+  const memoryIds = [...new Set(evidence.memoryIds || [])];
+  if (memoryIds.length) {
+    const result = await client.query("SELECT memory.id FROM agent_memory_items memory JOIN agent_runs run ON run.id = $1 WHERE memory.id = ANY($2::text[]) AND (memory.created_in_run_id = run.id OR memory.project_id = run.project_id OR memory.program_id = run.program_id)", [runId, memoryIds]);
+    const found = new Set(result.rows.map((row) => row.id));
+    const missing = memoryIds.filter((id) => !found.has(id));
+    if (missing.length) outside.memoryIds = missing;
+  }
+  const checkpointIds = [...new Set(evidence.checkpointIds || [])];
+  if (checkpointIds.length) {
+    const result = await client.query("SELECT id FROM agent_context_checkpoints WHERE run_id = $1 AND id = ANY($2::text[]) UNION SELECT id FROM agent_step_checkpoints WHERE run_id = $1 AND id = ANY($2::text[])", [runId, checkpointIds]);
+    const found = new Set(result.rows.map((row) => row.id));
+    const missing = checkpointIds.filter((id) => !found.has(id));
+    if (missing.length) outside.checkpointIds = missing;
+  }
+  const resourceIds = [...new Set(evidence.resourceIds || [])];
+  if (resourceIds.length) {
+    const result = await client.query("SELECT id FROM agent_sandboxes WHERE run_id = $1 AND id = ANY($2::text[]) UNION SELECT id FROM agent_capability_tokens WHERE run_id = $1 AND id = ANY($2::text[])", [runId, resourceIds]);
+    const found = new Set(result.rows.map((row) => row.id));
+    const missing = resourceIds.filter((id) => !found.has(id));
+    if (missing.length) outside.resourceIds = missing;
+  }
+  if (Object.keys(outside).length) {
+    const error = new Error("Failure Attribution evidence is outside the current Run scope");
+    error.code = "FAILURE_EVIDENCE_SCOPE_MISMATCH";
+    error.details = { outside };
+    throw error;
+  }
+}
+
 export class PostgresAgentSessionStore {
   async readRunContext(runId) {
     return { run: await getRawRun({ query }, runId) };
@@ -1929,18 +1990,14 @@ export class PostgresAgentSessionStore {
       const waitingState = failureContext.executionSource === "worker" ? "waiting-for-worker" : "waiting-for-tool";
       assertExpectedRun(run, expectedStateVersion, waitingState);
       const protocol = getWorkflowProtocol(run.workflowProtocolId, run.workflowProtocolVersion);
-      const rawDetails = error.details && typeof error.details === "object" ? error.details : {};
-      const serializedDetails = JSON.stringify(rawDetails);
-      const details = serializedDetails.length <= 20_000
-        ? rawDetails
-        : { truncated: true, preview: serializedDetails.slice(0, 20_000) };
-      const modelExecutionStarted = failureContext.modelExecutionStarted === true || details.modelExecutionStarted === true;
-      const failure = { code: error.code || "EXECUTION_FAILED", message: error.message, details };
       const routing = failureContext.failureRouting || {
+        attributionVersion: "failure-attribution-v1-legacy",
         failureType: "F_UNKNOWN",
-        observed: error.message,
+        observed: "Execution failed without a versioned Failure Router result",
         expected: "The bounded Step completes or returns an explicit verified limitation",
         evidenceEventIds: [],
+        evidence: {},
+        evidenceHash: "sha256:legacy",
         alternativeExplanations: [],
         confidence: 0.4,
         nextDiagnosticAction: "Collect additional read-only evidence before choosing recovery",
@@ -1953,9 +2010,23 @@ export class PostgresAgentSessionStore {
         noProgress: false,
         recoveryAttemptCount: 0,
         maxRecoveryAttempts: 0,
+        diagnosticSideEffectLevel: "read-only",
+        recoveryPreconditions: ["terminal-evidence-recorded"],
+        environmentAdequacy: {},
         terminalStatus: "failed"
       };
+      const rawDetails = error.details && typeof error.details === "object" ? error.details : {};
+      const serializedDetails = JSON.stringify(rawDetails);
+      const detailsSafety = scanForSensitiveData(rawDetails);
+      const details = !detailsSafety.safe
+        ? { redacted: true, detailHash: routing.evidence?.errorDetailHash || null, redactedPathHashes: routing.evidence?.redactedPathHashes || [] }
+        : serializedDetails.length <= 20_000
+          ? rawDetails
+          : { truncated: true, detailHash: routing.evidence?.errorDetailHash || null, characters: serializedDetails.length };
+      const modelExecutionStarted = failureContext.modelExecutionStarted === true || details.modelExecutionStarted === true;
+      const failure = { code: error.code || "EXECUTION_FAILED", message: routing.observed || error.message, details };
       const targetStatus = routing.terminalStatus;
+      await assertFailureEvidenceScope(client, runId, routing.evidence || {});
       assertWorkflowTransition(protocol, waitingState, targetStatus);
       const attributionId = makeId("FAT");
       await client.query(
@@ -1964,16 +2035,26 @@ export class PostgresAgentSessionStore {
           evidence_event_ids, alternative_explanations, confidence,
           next_diagnostic_action, recommended_route, recoverable, reason_codes,
           failure_fingerprint, strategy_fingerprint, strategy, no_progress,
-          recovery_attempt_count, max_recovery_attempts
+          recovery_attempt_count, max_recovery_attempts, attribution_version,
+          evidence_contract_version, evidence, evidence_hash,
+          diagnostic_side_effect_level, recovery_preconditions,
+          environment_adequacy
         ) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, $10,
-          $11, $12, $13::jsonb, $14, $15, $16::jsonb, $17, $18, $19)`,
+          $11, $12, $13::jsonb, $14, $15, $16::jsonb, $17, $18, $19, $20,
+          $21, $22::jsonb, $23, $24, $25::jsonb, $26::jsonb)`,
         [
           attributionId, runId, stepId, routing.observed, routing.expected, routing.failureType,
           JSON.stringify(routing.evidenceEventIds || []), JSON.stringify(routing.alternativeExplanations || []),
           routing.confidence, routing.nextDiagnosticAction, routing.recommendedRoute, routing.recoverable,
           JSON.stringify(routing.reasonCodes || []), routing.failureFingerprint, routing.strategyFingerprint,
           JSON.stringify(routing.strategy || {}), routing.noProgress === true,
-          routing.recoveryAttemptCount, routing.maxRecoveryAttempts
+          routing.recoveryAttemptCount, routing.maxRecoveryAttempts,
+          routing.attributionVersion || "failure-attribution-v1-legacy",
+          routing.evidence?.evidenceVersion || "failure-evidence-legacy",
+          JSON.stringify(routing.evidence || {}), routing.evidenceHash || "sha256:legacy",
+          routing.diagnosticSideEffectLevel || "read-only",
+          JSON.stringify(routing.recoveryPreconditions || []),
+          JSON.stringify(routing.environmentAdequacy || {})
         ]
       );
       await client.query(
@@ -2002,7 +2083,7 @@ export class PostgresAgentSessionStore {
           JSON.stringify({
           executionFailed: terminal,
           executionBlocked: targetStatus === "blocked",
-          executionError: error.message,
+          executionError: routing.observed || error.message,
           executionErrorCode: error.code || "EXECUTION_FAILED",
           executionErrorDetails: details,
           failureAttributed: true,

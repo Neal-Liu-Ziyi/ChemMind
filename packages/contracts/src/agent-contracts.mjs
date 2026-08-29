@@ -1069,6 +1069,48 @@ export function validateConversationCompactionInput(input = {}) {
   };
 }
 
+export function validateObservedFailureInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required to record an observed Failure", "researcherConfirmed");
+  if (!input.errorDetails || typeof input.errorDetails !== "object" || Array.isArray(input.errorDetails)) throw new AgentContractValidationError("errorDetails must be an object", "errorDetails");
+  if (!input.strategy || typeof input.strategy !== "object" || Array.isArray(input.strategy) || JSON.stringify(input.strategy).length > 12000) throw new AgentContractValidationError("strategy must be a bounded object", "strategy");
+  const evidenceInput = input.evidence && typeof input.evidence === "object" && !Array.isArray(input.evidence) ? input.evidence : {};
+  return {
+    expectedRunStateVersion: integer(input.expectedRunStateVersion, "expectedRunStateVersion", { min: 1, max: 1_000_000 }),
+    stepId: text(input.stepId, "stepId", { max: 240 }),
+    executionSource: choice(input.executionSource, "executionSource", ["tool", "worker"]),
+    errorCode: text(input.errorCode, "errorCode", { max: 240 }),
+    observed: text(input.observed, "observed", { max: 2000 }),
+    expected: text(input.expected, "expected", { max: 2000 }),
+    errorDetails: {
+      classification: text(input.errorDetails.classification, "errorDetails.classification", { required: false, max: 120 }) || null,
+      status: input.errorDetails.status == null ? null : integer(input.errorDetails.status, "errorDetails.status", { min: 100, max: 599 }),
+      harnessAdequate: input.errorDetails.harnessAdequate === true,
+      contextAvailable: input.errorDetails.contextAvailable === true,
+      toolsAvailable: input.errorDetails.toolsAvailable === true,
+      permissionsValid: input.errorDetails.permissionsValid === true,
+      sandboxReady: input.errorDetails.sandboxReady === true,
+      providerReady: input.errorDetails.providerReady === true,
+      alternativeExplanations: stringList(input.errorDetails.alternativeExplanations ?? [], "errorDetails.alternativeExplanations", { maxItems: 20 })
+    },
+    evidence: {
+      eventIds: stringList(evidenceInput.eventIds ?? [], "evidence.eventIds", { maxItems: 200 }),
+      artifactIds: stringList(evidenceInput.artifactIds ?? [], "evidence.artifactIds", { maxItems: 200 }),
+      sourceSpanIds: stringList(evidenceInput.sourceSpanIds ?? [], "evidence.sourceSpanIds", { maxItems: 200 }),
+      contextManifestIds: stringList(evidenceInput.contextManifestIds ?? [], "evidence.contextManifestIds", { maxItems: 100 }),
+      toolInvocationIds: stringList(evidenceInput.toolInvocationIds ?? [], "evidence.toolInvocationIds", { maxItems: 200 }),
+      workerInvocationIds: stringList(evidenceInput.workerInvocationIds ?? [], "evidence.workerInvocationIds", { maxItems: 200 }),
+      modelCallIds: stringList(evidenceInput.modelCallIds ?? [], "evidence.modelCallIds", { maxItems: 200 }),
+      verificationReportIds: stringList(evidenceInput.verificationReportIds ?? [], "evidence.verificationReportIds", { maxItems: 200 }),
+      memoryIds: stringList(evidenceInput.memoryIds ?? [], "evidence.memoryIds", { maxItems: 200 }),
+      checkpointIds: stringList(evidenceInput.checkpointIds ?? [], "evidence.checkpointIds", { maxItems: 50 }),
+      resourceIds: stringList(evidenceInput.resourceIds ?? [], "evidence.resourceIds", { maxItems: 200 })
+    },
+    strategy: input.strategy,
+    maxRecoveryAttempts: integer(input.maxRecoveryAttempts ?? 0, "maxRecoveryAttempts", { min: 0, max: 10 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateCompressionDivergenceInput(input = {}) {
   if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Compression Divergence analysis", "researcherConfirmed");
   return {
