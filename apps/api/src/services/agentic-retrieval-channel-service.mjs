@@ -6,7 +6,8 @@ import {
   LocalSandboxProvider,
   ProcessSandboxProvider,
   ResourceSecurityError,
-  ToolProxy
+  ToolProxy,
+  OllamaEmbeddingAdapter
 } from "@auto-r/agent";
 import { validateCapabilityRequestInput } from "@auto-r/contracts/agent";
 import { queryAgentKnowledgeGraph } from "../repositories/agent-graph-repository.mjs";
@@ -25,6 +26,10 @@ import {
 } from "../repositories/agent-tool-repository.mjs";
 import { createAgenticBranchStep, completeAgenticBranchStep } from "../repositories/agent-runtime-repository.mjs";
 import { readLiteratureSourceSpan, searchProgramLiterature } from "./literature-service.mjs";
+import {
+  getApprovedAgentEmbeddingProfile,
+  rankAuthorizedAgentMemoryEmbeddings
+} from "../repositories/agent-embedding-repository.mjs";
 
 function estimateTokens(value) {
   return Math.max(1, Math.ceil(JSON.stringify(value).length / 4));
@@ -87,6 +92,36 @@ export async function executeAgenticGraphBranch({ plan, planRecord, branch, run,
 
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 const stableHash = (value) => `sha256:${crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;
+
+function localEmbeddingSettings() {
+  const baseUrl = String(process.env.OLLAMA_EMBEDDING_BASE_URL || "http://127.0.0.1:11434").replace(/\/+$/, "");
+  const parsed = new URL(baseUrl);
+  if (parsed.protocol !== "http:" || parsed.hostname !== "127.0.0.1" || parsed.username || parsed.password || !["", "/"].includes(parsed.pathname)) {
+    const error = new Error("Dense Agentic retrieval permits only a credential-free literal 127.0.0.1 Ollama origin");
+    error.code = "DENSE_AGENTIC_LOCAL_ORIGIN_REQUIRED";
+    throw error;
+  }
+  return { baseUrl, origin: parsed.origin, model: String(process.env.OLLAMA_EMBEDDING_MODEL || "").trim(), dimensions: Number(process.env.OLLAMA_EMBEDDING_DIMENSIONS || 0) };
+}
+
+export async function assertAgenticChannelAvailability(channels, dependencies = {}) {
+  const unsupported = channels.filter((channel) => !["graph", "lexical", "dense"].includes(channel));
+  if (unsupported.length) {
+    const error = new Error("Agentic channel adapters are not connected");
+    error.code = "AGENTIC_RETRIEVAL_EXECUTION_ADAPTER_NOT_CONNECTED";
+    error.details = { channels: unsupported };
+    throw error;
+  }
+  if (channels.includes("dense")) {
+    if (String(process.env.AUTO_R_ENABLE_OLLAMA_EMBEDDINGS || "").toLowerCase() !== "true") {
+      const error = new Error("Dense Agentic retrieval is disabled by feature flag");
+      error.code = "EMBEDDING_EVALUATION_DISABLED";
+      throw error;
+    }
+    await (dependencies.getApprovedProfile || getApprovedAgentEmbeddingProfile)();
+  }
+  return true;
+}
 
 export async function executeAgenticLexicalBranch({ plan, planRecord, branch, run, signal = null, dependencies = {} }) {
   if (branch.channel !== "lexical") {
@@ -206,8 +241,54 @@ export async function executeAgenticLexicalBranch({ plan, planRecord, branch, ru
   }
 }
 
+export async function executeAgenticDenseBranch({ plan, planRecord, branch, run, signal = null, dependencies = {} }) {
+  if (branch.channel !== "dense") {
+    const error = new Error(`Agentic channel ${branch.channel} adapter is not connected`);
+    error.code = "AGENTIC_CHANNEL_ADAPTER_NOT_CONNECTED";
+    throw error;
+  }
+  const approved = await (dependencies.getApprovedProfile || getApprovedAgentEmbeddingProfile)();
+  const profile = approved.profile;
+  const settings = dependencies.settings || localEmbeddingSettings();
+  if (settings.model !== profile.modelRef || settings.dimensions !== profile.dimensions) {
+    const error = new Error("Dense Agentic configuration does not match the approved Embedding Profile");
+    error.code = "EMBEDDING_PROFILE_STALE";
+    throw error;
+  }
+  const adapter = dependencies.adapter || new OllamaEmbeddingAdapter({
+    baseUrl: settings.baseUrl,
+    model: settings.model,
+    dimensions: settings.dimensions,
+    enabled: true,
+    egressAuthorizer: async ({ url, method }) => {
+      const allowed = (method === "POST" && url === `${settings.origin}/api/embed`) || (method === "GET" && url === `${settings.origin}/api/tags`);
+      if (!allowed) throw new Error("Dense Agentic egress is outside the approved loopback endpoints");
+    }
+  });
+  const inspected = dependencies.inspectedModel || await adapter.inspectModel({ signal });
+  if (inspected.digest !== approved.approval.modelDigest || inspected.digest !== String(profile.configuration?.modelDigest || "")) {
+    const error = new Error("Installed Ollama digest does not match the approved Embedding Profile");
+    error.code = "EMBEDDING_PROFILE_STALE";
+    throw error;
+  }
+  const embedded = await adapter.embed({ inputs: [branch.queryText], signal });
+  const rank = dependencies.rank || rankAuthorizedAgentMemoryEmbeddings;
+  const ranked = await rank({
+    profileId: profile.id,
+    profileVersion: profile.version,
+    queryVector: embedded.vectors[0],
+    context: { runId: run.id, projectId: run.projectId, programId: run.programId, agentId: planRecord.agentId, roleId: branch.workerRole, informationCutoff: run.informationCutoff },
+    maxResults: Math.min(20, Math.max(1, Number(branch.maxToolCalls || 10))),
+    minScore: -1
+  });
+  const sourceRefs = [...new Set(ranked.flatMap((candidate) => candidate.sourceRefs || []))].sort();
+  const observation = { sourceRefs, coverage: ranked.length ? 1 : 0, safetyPassed: true, permissionPassed: true, toolCalls: 1, tokens: Number(embedded.promptEvalCount || estimateTokens(branch.queryText)), returnArtifact: { type: "dense-retrieval-return-v1" } };
+  return { observations: [observation], toolCalls: 1, tokens: observation.tokens, returnArtifact: { type: "dense-retrieval-return-v1" }, candidates: ranked.map(({ vector, ...candidate }) => candidate) };
+}
+
 export async function executeAgenticRetrievalBranch(args) {
   if (args.branch.channel === "lexical") return executeAgenticLexicalBranch(args);
+  if (args.branch.channel === "dense") return executeAgenticDenseBranch(args);
   if (args.branch.channel === "graph") return executeAgenticGraphBranch(args);
   return executeAgenticGraphBranch(args);
 }

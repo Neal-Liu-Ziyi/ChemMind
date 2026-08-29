@@ -572,6 +572,41 @@ export async function getAgentEmbeddingProfileApproval(approvalId) {
   return mapApproval(result.rows[0]);
 }
 
+export async function getApprovedAgentEmbeddingProfile(profileId = null, profileVersion = null) {
+  const values = [];
+  const clauses = ["approval.decision = 'approved'", "evaluation.status = 'passed'", "approval.profile_content_hash = profile.content_hash"];
+  if (profileId) { values.push(profileId); clauses.push(`profile.id = $${values.length}`); }
+  if (profileVersion != null) { values.push(Number(profileVersion)); clauses.push(`profile.version = $${values.length}`); }
+  const result = await query(
+    `SELECT profile.*, approval.id AS approval_id, approval.model_digest AS approval_model_digest,
+      approval.evaluation_id AS approval_evaluation_id, approval.evaluation_hash AS approval_evaluation_hash
+     FROM agent_embedding_profile_approvals approval
+     JOIN agent_embedding_profiles profile
+       ON profile.id = approval.profile_id AND profile.version = approval.profile_version
+     JOIN agent_embedding_profile_evaluations evaluation
+       ON evaluation.id = approval.evaluation_id
+      AND evaluation.profile_id = approval.profile_id
+      AND evaluation.profile_version = approval.profile_version
+     WHERE ${clauses.join(" AND ")}
+     ORDER BY approval.sequence DESC LIMIT 1`,
+    values
+  );
+  if (!result.rowCount) {
+    const error = new Error("Dense retrieval requires an approved passing Embedding Profile");
+    error.code = "EMBEDDING_PROFILE_NOT_APPROVED";
+    throw error;
+  }
+  return {
+    profile: mapProfile(result.rows[0]),
+    approval: {
+      id: result.rows[0].approval_id,
+      modelDigest: result.rows[0].approval_model_digest,
+      evaluationId: result.rows[0].approval_evaluation_id,
+      evaluationHash: result.rows[0].approval_evaluation_hash
+    }
+  };
+}
+
 export async function rankAuthorizedAgentMemoryEmbeddings({ profileId, profileVersion, queryVector, context, maxResults = 10, minScore = -1 }) {
   const profile = await getAgentEmbeddingProfile(profileId, profileVersion);
   const approval = await query(

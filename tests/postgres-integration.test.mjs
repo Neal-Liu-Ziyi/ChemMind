@@ -2092,6 +2092,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   );
   assert.equal(embeddingProfileApprovalRoute.statusCode, 200);
   assert.equal(embeddingProfileApprovalRoute.body.decision, "approved");
+  const approvedEmbeddingProfile = await agentEmbeddingRepository.getApprovedAgentEmbeddingProfile(evaluationEmbeddingProfile.id, evaluationEmbeddingProfile.version);
+  assert.equal(approvedEmbeddingProfile.profile.contentHash, evaluationEmbeddingProfile.contentHash);
+  assert.equal(approvedEmbeddingProfile.approval.modelDigest, "a".repeat(64));
   const replayedEmbeddingProfileApprovalRoute = await callApiRoute(
     handleApiRequest,
     "POST",
@@ -2775,7 +2778,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agenticPlanReplayRoute.body.created, false);
   const disabledAgenticExecutionRoute = await callApiRoute(handleApiRequest, "POST", `/api/agentic-retrieval-plans/${agenticPlanRoute.body.plan.id}/execute`, {});
   assert.equal(disabledAgenticExecutionRoute.statusCode, 409);
-  assert.match(disabledAgenticExecutionRoute.body.error, /adapters are not connected/);
+  assert.match(disabledAgenticExecutionRoute.body.error, /Dense Agentic retrieval is disabled/);
   const graphOnlyAgenticPlanRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/agentic-retrieval/plans`, {
     agentId: "research-supervisor-integration",
     roleId: "research-supervisor",
