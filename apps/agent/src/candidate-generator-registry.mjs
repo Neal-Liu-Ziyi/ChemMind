@@ -3,6 +3,7 @@ import { CANDIDATE_REGENERATOR_VERSION, CANDIDATE_REGENERATION_VERIFIER_VERSION 
 import { CANDIDATE_REPLAN_GENERATOR_VERSION, CANDIDATE_REPLAN_GENERATION_VERIFIER_VERSION } from "./candidate-replan-generation.mjs";
 import { CANDIDATE_CRITICAL_GENERATOR_VERSION, CANDIDATE_CRITICAL_VERIFIER_VERSION } from "./candidate-critical-generation.mjs";
 import { CANDIDATE_EVIDENCE_CRITICAL_GENERATOR_VERSION, CANDIDATE_EVIDENCE_CRITICAL_VERIFIER_VERSION } from "./candidate-evidence-generation.mjs";
+import { CANDIDATE_EVIDENCE_REPLAN_GENERATOR_VERSION, CANDIDATE_EVIDENCE_REPLAN_VERIFIER_VERSION } from "./candidate-evidence-replan-generation.mjs";
 
 export const CANDIDATE_GENERATOR_PROFILE_VERSION = "candidate-generator-profile-v1";
 export const CANDIDATE_GENERATOR_ROUTER_VERSION = "candidate-generator-router-v1";
@@ -78,6 +79,23 @@ const BASE_PROFILES = Object.freeze([
     allowedOutputFields: ["__fullReplacement__"],
     generatorVersion: CANDIDATE_EVIDENCE_CRITICAL_GENERATOR_VERSION,
     verifierVersion: CANDIDATE_EVIDENCE_CRITICAL_VERIFIER_VERSION,
+    trustLevel: "evaluated",
+    evaluationStatus: "passed",
+    status: "active",
+    priority: 100,
+    modelExecution: false,
+    toolExecution: false
+  },
+  {
+    profileId: "approved-replan-evidence-draft-generator",
+    version: 1,
+    adapterType: "deterministic",
+    artifactType: "evidence-draft",
+    routes: ["replan"],
+    requiredInputTypes: ["approved-replan-decision", "approved-research-brief", "candidate-version", "finding", "replan-return", "verified-source-spans"],
+    allowedOutputFields: ["title", "summary", "limitations", "sourceCitations"],
+    generatorVersion: CANDIDATE_EVIDENCE_REPLAN_GENERATOR_VERSION,
+    verifierVersion: CANDIDATE_EVIDENCE_REPLAN_VERIFIER_VERSION,
     trustLevel: "evaluated",
     evaluationStatus: "passed",
     status: "active",

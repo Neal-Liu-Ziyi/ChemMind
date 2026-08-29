@@ -141,7 +141,7 @@ test("approved Replan decision returns Action to waiting-for-adapter", async () 
 test("approved Replan generates a replacement Candidate and fresh review Action", async () => {
   const replanReturn = { id: "CARP-1", actionId: "CANA-REPLAN", returnHash: `sha256:${"a".repeat(64)}`, decision: { id: "CARD-1", decision: "approved", decisionHash: `sha256:${"b".repeat(64)}` } };
   const action = { id: "CANA-REPLAN", candidateId: "CAND-1", candidateVersionId: "CAND-1-V1", findingId: "CANF-1", runId: "RUN-1", route: "replan", status: "waiting-for-adapter", replanReturn, replanGenerationReturn: null };
-  const current = candidate();
+  const current = candidate({ artifactType: "task-plan" });
   let completion;
   const result = await executeRunCandidateReplanGeneration(action.id, { candidateVersionId: action.candidateVersionId, expectedRunStateVersion: 6, replanReturnId: replanReturn.id, replanDecisionId: replanReturn.decision.id, expectedReplanReturnHash: replanReturn.returnHash, expectedReplanDecisionHash: replanReturn.decision.decisionHash, reason: "Generate replacement.", idempotencyKey: "replan-generation-1", researcherConfirmed: true }, {
     getAction: async () => action,
@@ -156,6 +156,32 @@ test("approved Replan generates a replacement Candidate and fresh review Action"
   assert.equal(result.candidateAction.status, "completed");
   assert.equal(result.freshVerificationAction.status, "awaiting-researcher");
   assert.equal(completion.candidateVersionId, "CAND-1-V2");
+});
+
+test("approved Evidence Replan regenerates from the exact local Source set", async () => {
+  const returnHash = `sha256:${"a".repeat(64)}`;
+  const decisionHash = `sha256:${"b".repeat(64)}`;
+  const version = { id: "CAND-E-V1", candidateVersionId: "CAND-E-V1", candidateId: "CAND-E", version: 1, contentHash: "sha256:parent", sourceSpanIds: ["LIT-1:p2"], content: { title: "Old", summary: "Overstated", limitations: [], sourceCitations: [{ sourceSpanId: "LIT-1:p2", quote: "Exact reported statement." }] } };
+  const replanReturn = { id: "CARP-E", actionId: "CANA-E", findingId: "CANF-E", researchBriefId: "BRF-1", researchBriefVersion: 1, returnHash, planHash: "sha256:plan", decision: { id: "CARD-E", decision: "approved", decisionHash }, plan: { artifactType: "evidence-draft" } };
+  const action = { id: "CANA-E", candidateId: "CAND-E", candidateVersionId: version.id, findingId: "CANF-E", runId: "RUN-1", route: "replan", status: "waiting-for-adapter", replanReturn, replanGenerationReturn: null };
+  const current = { id: "CAND-E", runId: "RUN-1", projectId: "PRJ-1", artifactType: "evidence-draft", currentVersion: version, versions: [version], findings: [] };
+  let createdInput;
+  let completion;
+  const result = await executeRunCandidateReplanGeneration(action.id, { candidateVersionId: version.id, expectedRunStateVersion: 6, replanReturnId: replanReturn.id, replanDecisionId: replanReturn.decision.id, expectedReplanReturnHash: returnHash, expectedReplanDecisionHash: decisionHash, reason: "Generate source-grounded replacement.", idempotencyKey: "evidence-replan-generation-1", researcherConfirmed: true }, {
+    getAction: async () => action,
+    getRun: async () => ({ run: { id: "RUN-1", stateVersion: 6, status: "planned", projectId: "PRJ-1", researchBriefId: "BRF-1", researchBriefVersion: 1 }, candidates: [current] }),
+    getBrief: async () => ({ versions: [{ id: "BRF-1", version: 1, title: "Evidence brief" }] }),
+    readSourceSpan: async () => ({ sourceSpan: { documentId: "LIT-1", documentTitle: "Paper", pageNumber: 2, textContent: "Page text. Exact reported statement." } }),
+    routeGenerator: generatorRoute("approved-replan-evidence-draft-generator", "candidate-replan-evidence-draft-generator-v1", "candidate-replan-evidence-draft-verifier-v1"),
+    createVersion: async (_actionId, input) => { createdInput = input; return { version: { id: "CAND-E-V2" }, created: true }; },
+    verifyCandidate: async () => ({ finding: { id: "CANF-FRESH" }, action: { id: "CANA-FRESH", status: "awaiting-researcher" } }),
+    completeGeneration: async (_actionId, input) => { completion = input; return { action: { ...action, status: "completed" }, replanGenerationReturn: { id: "CAGP-E", ...input }, created: true }; }
+  });
+  assert.equal(result.candidateAction.status, "completed");
+  assert.equal(createdInput.expectedArtifactType, "evidence-draft");
+  assert.deepEqual(createdInput.sourceSpanIds, ["LIT-1:p2"]);
+  assert.equal(completion.artifactType, "evidence-draft");
+  assert.deepEqual(completion.sourceSpanIds, ["LIT-1:p2"]);
 });
 
 test("critically flawed Candidate is fully replaced and freshly verified", async () => {

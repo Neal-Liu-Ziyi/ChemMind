@@ -14,6 +14,10 @@ function stableValue(value) {
 }
 
 const hash = (value) => `sha256:${crypto.createHash("sha256").update(JSON.stringify(stableValue(value))).digest("hex")}`;
+const REPLAN_GENERATION_ALLOWED_FIELDS = Object.freeze({
+  "task-plan": ["stages", "dependencies", "stopConditions"],
+  "evidence-draft": ["title", "summary", "limitations", "sourceCitations"]
+});
 
 async function assertGeneratorRoutingWithClient(client, { decisionId, actionId, profileHash, generatorVersion, verifierVersion }) {
   const result = await client.query(
@@ -181,6 +185,8 @@ function mapReplanGenerationReturn(row) {
     verificationFindingId: row.verification_finding_id,
     verificationActionId: row.verification_action_id,
     runId: row.run_id,
+    artifactType: row.artifact_type,
+    sourceSpanIds: row.source_span_ids,
     generatorVersion: row.generator_version,
     generationHash: row.generation_hash,
     verifierVersion: row.verifier_version,
@@ -860,6 +866,8 @@ export async function decideCandidateReplanReturnRecord(actionId, input) {
 
 export async function createCandidateReplanGenerationVersionRecord(actionId, input) {
   if (input.researcherConfirmed !== true) throw new Error("Researcher confirmation is required for Candidate Replan generation");
+  const allowedFields = REPLAN_GENERATION_ALLOWED_FIELDS[input.expectedArtifactType];
+  if (!allowedFields) throw new Error("Candidate Replan generation artifact type is unsupported");
   let version;
   let created = false;
   await withTransaction(async (client) => {
@@ -883,16 +891,16 @@ export async function createCandidateReplanGenerationVersionRecord(actionId, inp
     const row = binding.rows[0];
     const currentIsParent = row?.current_version_id === action.candidateVersionId;
     const currentIsReplay = row?.current_parent_version_id === action.candidateVersionId && row?.current_version_idempotency_key === `${input.idempotencyKey}:version`;
-    if (!row || ["completed", "failed", "cancelled", "unsafe-invalid"].includes(row.run_status) || Number(row.state_version) !== Number(input.expectedRunStateVersion) || row.artifact_type !== "task-plan" || (!currentIsParent && !currentIsReplay) || findingClosed.rowCount) throw new Error("Candidate Replan generation current state is invalid");
+    if (!row || ["completed", "failed", "cancelled", "unsafe-invalid"].includes(row.run_status) || Number(row.state_version) !== Number(input.expectedRunStateVersion) || row.artifact_type !== input.expectedArtifactType || (!currentIsParent && !currentIsReplay) || findingClosed.rowCount) throw new Error("Candidate Replan generation current state is invalid");
     const parentVersion = await client.query("SELECT step_id FROM agent_candidate_versions WHERE id = $1", [action.candidateVersionId]);
     if (!parentVersion.rowCount) throw new Error("Candidate Replan parent Version is unavailable");
     const generated = await createAgentCandidateRevisionWithClient(client, {
       candidateId: action.candidateId,
       stepId: parentVersion.rows[0].step_id,
       content: input.content,
-      sourceSpanIds: [],
+      sourceSpanIds: input.sourceSpanIds || [],
       changedFields: input.changedFields,
-      allowedFields: ["stages", "dependencies", "stopConditions"],
+      allowedFields,
       verifierFindingIds: [action.findingId],
       revisionType: "major-revision",
       changeReason: input.reason,
@@ -917,6 +925,8 @@ export async function completeCandidateReplanGenerationActionRecord(actionId, in
     originalFindingId: input.originalFindingId,
     verificationFindingId: input.verificationFindingId,
     verificationActionId: input.verificationActionId,
+    artifactType: input.artifactType,
+    sourceSpanIds: [...new Set(input.sourceSpanIds || [])].sort(),
     generatorVersion: input.generatorVersion,
     generationHash: input.generationHash,
     verifierVersion: input.verifierVersion,
@@ -942,7 +952,9 @@ export async function completeCandidateReplanGenerationActionRecord(actionId, in
     const binding = await client.query(
       `SELECT run.status AS run_status, version.id AS current_version_id,
         version.changed_fields AS current_changed_fields,
+        version.source_span_ids AS current_source_span_ids,
         version.created_by_agent_id AS current_created_by_agent_id,
+        candidate.artifact_type,
         finding.candidate_id AS verification_candidate_id,
         finding.candidate_version_id AS verification_candidate_version_id,
         finding.classification, finding.route AS verification_route,
@@ -952,7 +964,7 @@ export async function completeCandidateReplanGenerationActionRecord(actionId, in
        FROM agent_candidate_records candidate
        JOIN agent_runs run ON run.id = candidate.run_id
        JOIN LATERAL (
-         SELECT id, changed_fields, created_by_agent_id FROM agent_candidate_versions WHERE candidate_id = candidate.id
+         SELECT id, changed_fields, source_span_ids, created_by_agent_id FROM agent_candidate_versions WHERE candidate_id = candidate.id
          ORDER BY version DESC LIMIT 1
        ) version ON TRUE
        JOIN agent_candidate_findings finding ON finding.id = $4
@@ -964,16 +976,17 @@ export async function completeCandidateReplanGenerationActionRecord(actionId, in
     const verificationEvidence = (binding.rows[0]?.verification_findings || []).find((finding) => finding.code === "REPLAN_REPLACEMENT_VERIFIED");
     const diffMatches = hash([...(binding.rows[0]?.current_changed_fields || [])].sort()) === hash(descriptor.changedFields);
     const row = binding.rows[0];
-    if (!row || ["completed", "failed", "cancelled", "unsafe-invalid"].includes(row.run_status) || row.current_version_id !== input.candidateVersionId || row.current_created_by_agent_id !== input.generatorVersion || !diffMatches || row.verification_candidate_id !== action.candidateId || row.verification_candidate_version_id !== input.candidateVersionId || row.classification !== "correct" || row.verification_route !== "awaiting-researcher" || row.verification_action_finding_id !== input.verificationFindingId || row.verification_action_route !== "awaiting-researcher" || verificationEvidence?.generatorVersion !== input.generatorVersion || verificationEvidence?.generationHash !== input.generationHash || verificationEvidence?.verifierVersion !== input.verifierVersion || verificationEvidence?.verificationHash !== input.verificationHash || alreadyClosed.rowCount) throw new Error("Candidate Replan replacement fresh Verification binding is invalid");
+    if (!row || ["completed", "failed", "cancelled", "unsafe-invalid"].includes(row.run_status) || row.artifact_type !== input.artifactType || row.current_version_id !== input.candidateVersionId || row.current_created_by_agent_id !== input.generatorVersion || !diffMatches || hash([...(row.current_source_span_ids || [])].sort()) !== hash(descriptor.sourceSpanIds) || row.verification_candidate_id !== action.candidateId || row.verification_candidate_version_id !== input.candidateVersionId || row.classification !== "correct" || row.verification_route !== "awaiting-researcher" || row.verification_action_finding_id !== input.verificationFindingId || row.verification_action_route !== "awaiting-researcher" || verificationEvidence?.artifactType !== input.artifactType || verificationEvidence?.generatorVersion !== input.generatorVersion || verificationEvidence?.generationHash !== input.generationHash || verificationEvidence?.verifierVersion !== input.verifierVersion || verificationEvidence?.verificationHash !== input.verificationHash || alreadyClosed.rowCount) throw new Error("Candidate Replan replacement fresh Verification binding is invalid");
     const closeEventId = makeId("CANE");
     await client.query(
       `INSERT INTO agent_candidate_events (
         id, candidate_id, candidate_version_id, finding_id, event_type,
         payload, created_by, idempotency_key
       ) VALUES ($1, $2, $3, $4, 'finding-closed', $5::jsonb,
-        'candidate-replan-task-plan-verifier-v1', $6)`,
+        $6, $7)`,
       [closeEventId, action.candidateId, action.candidateVersionId, action.findingId,
         JSON.stringify({ reason: "Superseded by approved Replan replacement and fresh Verification.", replacementCandidateVersionId: input.candidateVersionId, verificationFindingId: input.verificationFindingId, verificationHash: input.verificationHash }),
+        input.verifierVersion,
         `${input.idempotencyKey}:original-finding-closed`]
     );
     returnId = makeId("CAGP");
@@ -982,21 +995,23 @@ export async function completeCandidateReplanGenerationActionRecord(actionId, in
         id, action_id, replan_return_id, replan_decision_id, candidate_id,
         parent_candidate_version_id, candidate_version_id, original_finding_id,
         verification_finding_id, verification_action_id, run_id,
+        artifact_type, source_span_ids,
         generator_version, generation_hash, verifier_version, verification_hash,
         generator_routing_decision_id, changed_fields, return_version, status, return_hash, reason,
         researcher_confirmed, created_by, idempotency_key
       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-        $13, $14, $15, $16, $17::jsonb, 'candidate-replan-generation-return-v1',
-        'awaiting-researcher', $18, $19, TRUE,
-        'candidate-replan-task-plan-generator-v1', $20)`,
+        $13::jsonb, $14, $15, $16, $17, $18, $19::jsonb,
+        'candidate-replan-generation-return-v1', 'awaiting-researcher', $20,
+        $21, TRUE, $22, $23)`,
       [returnId, action.id, input.replanReturnId, input.replanDecisionId,
         action.candidateId, input.parentCandidateVersionId,
         input.candidateVersionId, input.originalFindingId,
         input.verificationFindingId, input.verificationActionId, action.runId,
+        input.artifactType, JSON.stringify(descriptor.sourceSpanIds),
         input.generatorVersion, input.generationHash, input.verifierVersion,
         input.verificationHash, input.generatorRoutingDecisionId,
         JSON.stringify(descriptor.changedFields), returnHash, input.reason,
-        input.idempotencyKey]
+        input.generatorVersion, input.idempotencyKey]
     );
     const result = { replanGenerationReturnId: returnId, returnHash, originalFindingClosedEventId: closeEventId, ...descriptor };
     await client.query(

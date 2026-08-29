@@ -2743,6 +2743,8 @@ Migration 082 新增 versioned Candidate Generator Registry 和 append-only Rout
 
 Migration 083 增加第一个非 `finding/task-plan` 的 evaluated Adapter：`critical-evidence-draft-generator` 仅处理 exact `evidence-draft + regenerate + approved-research-brief/candidate-version/finding/verified-source-spans` 输入。`candidate-critical-evidence-draft-generator-v1` 不读取 flawed Candidate narrative 作为生成材料，而是按 Source Span ID 排序并从本地 Program PDF 重新读取页面，只保留页面中逐字存在的 quote；输出只包含 source-grounded title、reported Citation、limitations 和 `sourceCandidateContentUsed=false`。`candidate-critical-evidence-draft-verifier-v1` 独立重算 Action/Candidate/Finding/Run/Brief、Source ID set、Source-record hash、canonical content、generation hash、full-replacement marker、zero Model/Tool 和 DLP；Source 漂移、额外/缺失 Citation、inferred-as-reported、旧内容复用或任何 hash drift 都失败关闭。Critical Return 新增 artifact type 和排序 Source IDs，并绑定第 4 个 Routing Decision；旧 critical Finding 仅在 fresh correct Finding/Action 和 Return 同一事务验证成功后关闭，新 Version 仍须研究人员接受，Formal Evidence 与 Workflow Stage 都不改变。
 
+Migration 084 连接 `evidence-draft + major-revision` 的 approved Replan replacement。通用 `candidate-replan-v1` 已冻结 artifact type、Candidate/Finding/Run/Brief/Workflow/Stage/budget 和 permission invariants；研究人员批准 exact plan/verifier hash 后，`approved-replan-evidence-draft-generator` 才能匹配 `evidence-draft + replan + approved-decision/approved-brief/candidate/finding/replan-return/verified-source-spans`。`candidate-replan-evidence-draft-generator-v1` 按 Source ID 排序并重新读取本地页面，只生成 canonical reported Citations、两条明确 limitations 和无 unsupported/inferred 结论的 summary，`sourceCandidateNarrativeUsed=false`，Model/Tool 均为零。`candidate-replan-evidence-draft-verifier-v1` 独立重算 parent/Replan/Decision/Brief/Source-set/Source-record/content/diff/generation hashes、quote equality、Source coverage、limitations、DLP 和执行计数。Replan Generation Return 新增 artifact type 与 Source IDs并绑定第 5 个 Routing Decision；旧 major Finding 仅在 vNext fresh correct Finding/Action 同时有效后关闭。Formal Evidence、Run Plan 与 Workflow Stage 不改变，vNext 仍须研究人员接受。
+
 ## 16. Entropy 和 Human Intervention Audit
 
 ### 16.1 Entropy 定义
@@ -3220,7 +3222,7 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 - Planner/Generator replan/regenerate routes。
 - revision/verifier/retrieval budgets 和 no-progress detection。
 - researcher approval gate and workflow event trace。
-- 当前已交付：immutable Graph、severity policy、Migration 076 Action ledger、researcher-guided minor Reviser、Migration 077-081 initial finding/task-plan routes、Migration 082 exact evaluated Generator Registry/Router/Return lineage、Migration 083 source-grounded critical Evidence replacement、no-progress/Completion/Research State gate/React controls。`evidence-draft` 的 major-revision route 与其余 Candidate schema Adapter、自动 Reviser和通用 Workflow transition 仍待完成，V2.15 保持 In Progress。
+- 当前已交付：immutable Graph、severity policy、Migration 076 Action ledger、researcher-guided minor Reviser、Migration 077-081 initial finding/task-plan routes、Migration 082 exact evaluated Generator Registry/Router/Return lineage、Migration 083/084 source-grounded critical/major Evidence replacement、no-progress/Completion/Research State gate/React controls。`evidence-draft` 的 insufficient-evidence regeneration 与其余 Candidate schema Adapter、自动 Reviser和通用 Workflow transition 仍待完成，V2.15 保持 In Progress。
 
 ### V2.16：Entropy 和 Intervention Audit
 

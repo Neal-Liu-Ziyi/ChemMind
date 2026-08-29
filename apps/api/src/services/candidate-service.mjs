@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import {
   buildCriticalTaskPlanReplacement,
   buildCriticalEvidenceDraftReplacement,
+  buildEvidenceDraftReplanReplacement,
   buildSourceGroundedCandidateRegeneration,
   buildCandidateReplan,
   buildTaskPlanCandidateReplacement,
@@ -13,12 +14,15 @@ import {
   CANDIDATE_CRITICAL_VERIFIER_VERSION,
   CANDIDATE_EVIDENCE_CRITICAL_GENERATOR_VERSION,
   CANDIDATE_EVIDENCE_CRITICAL_VERIFIER_VERSION,
+  CANDIDATE_EVIDENCE_REPLAN_GENERATOR_VERSION,
+  CANDIDATE_EVIDENCE_REPLAN_VERIFIER_VERSION,
   detectCandidateNoProgress,
   routeCandidateVerification,
   scanForSensitiveData,
   verifyCandidateReplan,
   verifyCriticalTaskPlanReplacement,
   verifyCriticalEvidenceDraftReplacement,
+  verifyEvidenceDraftReplanReplacement,
   verifyTaskPlanCandidateReplacement,
   verifySourceGroundedCandidateRegeneration
 } from "@auto-r/agent";
@@ -101,7 +105,7 @@ async function loadVerifiedEvidenceSourceRecords(projectId, candidate, dependenc
     if (!match) throw new Error("Evidence Draft Candidate Source Span ID is invalid");
     const result = await readSourceSpan(projectId, match[1], Number(match[2]));
     const span = result.sourceSpan;
-    const citation = (candidate.currentVersion.content.sourceCitations || []).find((item) => item.sourceSpanId === sourceSpanId || (item.documentId === match[1] && Number(item.pageNumber) === Number(match[2])));
+    const citation = (candidate.currentVersion.content.sourceCitations || []).find((item) => item.sourceSpanId === sourceSpanId);
     const quote = String(citation?.quote || "").trim();
     if (!quote || !String(span.textContent || "").includes(quote)) throw new Error("Evidence Draft Candidate citation is not an exact Source quote");
     records.push({ sourceSpanId, documentId: span.documentId, documentTitle: span.documentTitle, pageNumber: span.pageNumber, quote, textContent: span.textContent });
@@ -400,11 +404,38 @@ export async function executeRunCandidateReplanGeneration(actionId, payload, dep
   const parentVersion = candidate?.versions.find((version) => version.id === action.candidateVersionId);
   if (!candidate || !parentVersion) throw new Error("Candidate Replan replacement parent is unavailable");
   const parentCandidate = { ...candidate, currentVersion: parentVersion };
-  const generatorRouting = await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: ["approved-replan-decision", "candidate-version", "finding", "replan-return"], expectedProfileId: "approved-replan-task-plan-generator", expectedGeneratorVersion: CANDIDATE_REPLAN_GENERATOR_VERSION, expectedVerifierVersion: CANDIDATE_REPLAN_GENERATION_VERIFIER_VERSION, idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
-  const buildGeneration = dependencies.buildGeneration || buildTaskPlanCandidateReplacement;
-  const generation = buildGeneration({ action, candidate: parentCandidate, replanReturn: action.replanReturn });
-  const verifyGeneration = dependencies.verifyGeneration || verifyTaskPlanCandidateReplacement;
-  const verification = verifyGeneration({ action, candidate: parentCandidate, replanReturn: action.replanReturn, generation });
+  const adapter = candidate.artifactType === "task-plan" ? {
+    profileId: "approved-replan-task-plan-generator",
+    requiredInputTypes: ["approved-replan-decision", "candidate-version", "finding", "replan-return"],
+    generatorVersion: CANDIDATE_REPLAN_GENERATOR_VERSION,
+    verifierVersion: CANDIDATE_REPLAN_GENERATION_VERIFIER_VERSION,
+    build: buildTaskPlanCandidateReplacement,
+    verify: verifyTaskPlanCandidateReplacement
+  } : candidate.artifactType === "evidence-draft" ? {
+    profileId: "approved-replan-evidence-draft-generator",
+    requiredInputTypes: ["approved-replan-decision", "approved-research-brief", "candidate-version", "finding", "replan-return", "verified-source-spans"],
+    generatorVersion: CANDIDATE_EVIDENCE_REPLAN_GENERATOR_VERSION,
+    verifierVersion: CANDIDATE_EVIDENCE_REPLAN_VERIFIER_VERSION,
+    build: buildEvidenceDraftReplanReplacement,
+    verify: verifyEvidenceDraftReplanReplacement
+  } : null;
+  if (!adapter) {
+    await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: [], expectedProfileId: "unsupported", expectedGeneratorVersion: "unsupported", expectedVerifierVersion: "unsupported", idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
+    throw new Error("Candidate Replan replacement artifact type is unsupported");
+  }
+  let brief = null;
+  let sourceRecords = [];
+  if (candidate.artifactType === "evidence-draft") {
+    const briefState = await (dependencies.getBrief || getResearchBrief)(detail.run.projectId);
+    brief = briefState.versions.find((item) => item.id === detail.run.researchBriefId && item.version === detail.run.researchBriefVersion);
+    if (!brief) throw new Error("Evidence Replan approved Brief is unavailable");
+    sourceRecords = await loadVerifiedEvidenceSourceRecords(detail.run.projectId, parentCandidate, dependencies);
+  }
+  const generatorRouting = await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: adapter.requiredInputTypes, expectedProfileId: adapter.profileId, expectedGeneratorVersion: adapter.generatorVersion, expectedVerifierVersion: adapter.verifierVersion, idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
+  const buildGeneration = dependencies.buildGeneration || adapter.build;
+  const generation = buildGeneration({ action, candidate: parentCandidate, replanReturn: action.replanReturn, brief, sourceRecords });
+  const verifyGeneration = dependencies.verifyGeneration || adapter.verify;
+  const verification = verifyGeneration({ action, candidate: parentCandidate, replanReturn: action.replanReturn, brief, sourceRecords, generation });
   if (verification.status !== "passed" || verification.classification !== "correct") {
     const error = new Error("Candidate Replan replacement failed fresh Verification");
     error.code = "CANDIDATE_REPLAN_GENERATION_VERIFICATION_FAILED";
@@ -419,9 +450,11 @@ export async function executeRunCandidateReplanGeneration(actionId, payload, dep
     expectedReplanReturnHash: input.expectedReplanReturnHash,
     replanDecisionId: input.replanDecisionId,
     expectedReplanDecisionHash: input.expectedReplanDecisionHash,
+    expectedArtifactType: candidate.artifactType,
     content: generation.content,
+    sourceSpanIds: generation.sourceSpanIds || [],
     changedFields: generation.changedFields,
-    generatorVersion: CANDIDATE_REPLAN_GENERATOR_VERSION,
+    generatorVersion: adapter.generatorVersion,
     generationHash: generation.generationHash,
     reason: input.reason,
     idempotencyKey: input.idempotencyKey,
@@ -431,8 +464,8 @@ export async function executeRunCandidateReplanGeneration(actionId, payload, dep
   const fresh = await verifyCandidate(action.candidateId, {
     candidateVersionId: generated.version.id,
     classification: "correct",
-    findings: [{ code: "REPLAN_REPLACEMENT_VERIFIED", generatorVersion: CANDIDATE_REPLAN_GENERATOR_VERSION, generationHash: generation.generationHash, verifierVersion: CANDIDATE_REPLAN_GENERATION_VERIFIER_VERSION, verificationHash: verification.verificationHash }],
-    reason: `Fresh ${CANDIDATE_REPLAN_GENERATION_VERIFIER_VERSION} passed for the replacement Candidate Version.`,
+    findings: [{ code: "REPLAN_REPLACEMENT_VERIFIED", artifactType: candidate.artifactType, sourceSpanIds: generation.sourceSpanIds || [], generatorVersion: adapter.generatorVersion, generationHash: generation.generationHash, verifierVersion: adapter.verifierVersion, verificationHash: verification.verificationHash }],
+    reason: `Fresh ${adapter.verifierVersion} passed for the replacement Candidate Version.`,
     idempotencyKey: `${input.idempotencyKey}:fresh-verification`
   });
   const completeGeneration = dependencies.completeGeneration || completeCandidateReplanGenerationActionRecord;
@@ -444,9 +477,11 @@ export async function executeRunCandidateReplanGeneration(actionId, payload, dep
     originalFindingId: action.findingId,
     verificationFindingId: fresh.finding.id,
     verificationActionId: fresh.action.id,
-    generatorVersion: CANDIDATE_REPLAN_GENERATOR_VERSION,
+    artifactType: candidate.artifactType,
+    sourceSpanIds: generation.sourceSpanIds || [],
+    generatorVersion: adapter.generatorVersion,
     generationHash: generation.generationHash,
-    verifierVersion: CANDIDATE_REPLAN_GENERATION_VERIFIER_VERSION,
+    verifierVersion: adapter.verifierVersion,
     verificationHash: verification.verificationHash,
     generatorRoutingDecisionId: generatorRouting.id,
     generatorProfileHash: generatorRouting.selectedProfileHash,

@@ -10,6 +10,8 @@ test("Candidate Generator Router selects only an exact evaluated Adapter", () =>
   assert.equal(routed.fallbackAllowed, false);
   const evidence = routeCandidateGenerator({ profiles, action: { id: "CANA-E", route: "regenerate" }, artifactType: "evidence-draft", requiredInputTypes: ["verified-source-spans", "finding", "candidate-version", "approved-research-brief"] });
   assert.equal(evidence.selectedProfileId, "critical-evidence-draft-generator");
+  const evidenceReplan = routeCandidateGenerator({ profiles, action: { id: "CANA-ER", route: "replan" }, artifactType: "evidence-draft", requiredInputTypes: ["verified-source-spans", "replan-return", "finding", "candidate-version", "approved-research-brief", "approved-replan-decision"] });
+  assert.equal(evidenceReplan.selectedProfileId, "approved-replan-evidence-draft-generator");
 });
 
 test("Candidate Generator Router fails closed across schema and input boundaries", () => {

@@ -2208,6 +2208,8 @@ export interface AgentCandidateReplanGenerationReturn {
   verificationFindingId: string;
   verificationActionId: string;
   runId: string;
+  artifactType: string;
+  sourceSpanIds: string[];
   generatorVersion: string;
   generationHash: string;
   verifierVersion: string;
