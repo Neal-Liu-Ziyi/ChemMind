@@ -920,7 +920,7 @@ Graph Relation
 
 **Graph 融合核心：** `rank-fusion-v1` 使用 weighted Reciprocal Rank Fusion 合并 lexical、dense 和 graph 候选，保留每个通道的 rank/score、Graph node 或 embedding ID、合并 source refs 和稳定 fusion hash；任何 `authorized=false`、生命周期无效或 cutoff 不满足的候选都会在合并前丢弃。`graph-retrieval-evaluator-v1` 检查节点 Recall、Source Ref coverage 和 zero-leak，结果可作为后续 Run-scoped Graph+Vector query 的 evaluation 输入。Migration 050 已将 researcher-confirmed Graph Evaluation Case 与 immutable Evaluation Run 绑定到 Graph Query Audit，并在集成测试中覆盖完整节点召回、Source Ref coverage 和 zero-leak。当前融合尚未接入 Dense Manifest 或自动 Agentic RAG。
 
-**当前 Fusion Service 边界：** `apps/api/src/services/retrieval-fusion-service.mjs` 提供 Run-scoped 的适配器接口。它只接受显式 `scopeVerified=true` 且最多 200 条候选的 lexical/dense/graph 结果，绑定 researcher-approved planned Run、Project/Program 和 information cutoff，再调用 `rank-fusion-v1`。未完成适用域过滤的适配器、缺失的 dense adapter 或越界 channel 会 fail closed；成功融合会通过 Migration 051 写入 `agent_retrieval_fusion_audits`，只保存 query/fusion hash、候选 ID、通道、分数、Source Ref 和绑定信息，不保存原始查询正文。当前尚未接生产 Tool Proxy-bound lexical/Graph reader、Dense Manifest 或 Agentic Executor 自动调用。
+**当前 Fusion Service 边界：** `rank-fusion-v1` 已支持 lexical/dense/graph/structure。独立 Run-scoped Fusion Service 只接受显式 `scopeVerified=true` 且每通道最多 200 条候选；Agentic Executor 只从 governed channel adapter 接收经过压缩的 candidate ID/rank/score/Source/eligibility 摘要。两条路径都调用 weighted RRF 并通过 Migration 051 写 `agent_retrieval_fusion_audits`，只保存 query/fusion hash、候选 ID、通道、分数、Source Ref 和绑定信息，不保存原始 query、向量、fingerprint、节点属性或文献正文。当前仍需独立 fused-result Verifier 和根据质量/coverage 的自动继续或改写查询。
 
 ### 8.4 化学结构检索
 

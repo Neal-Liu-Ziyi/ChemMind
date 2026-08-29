@@ -88,7 +88,8 @@ export async function executeAgenticGraphBranch({ plan, planRecord, branch, run,
     }],
     toolCalls: 1,
     tokens: estimateTokens({ nodeCount: nodes.length, edgeCount: edges.length, sourceRefs: refs }),
-    returnArtifact: { type: "graph-retrieval-return-v1" }
+    returnArtifact: { type: "graph-retrieval-return-v1" },
+    candidates: nodes.map((node, index) => ({ id: node.id, nodeId: node.id, rank: index + 1, score: 1, sourceRefs: node.sourceRefs || [], authorized: true, lifecycleEligible: node.status === "active", cutoffEligible: !node.informationCutoff || node.informationCutoff <= run.informationCutoff }))
   };
 }
 
@@ -246,7 +247,7 @@ export async function executeAgenticLexicalBranch({ plan, planRecord, branch, ru
       sourceRefs.push(sourceRef);
       sourceSpans.push(source.output);
     }
-    return { observations: [{ sourceRefs: [...new Set(sourceRefs)].sort(), coverage: sourceRefs.length ? 1 : 0, safetyPassed: true, permissionPassed: true, toolCalls: 1 + sourceSpans.length, tokens: estimateTokens({ sourceRefs, sourceSpans: sourceSpans.map((span) => `${span.documentId}:p${span.pageNumber}`) }), returnArtifact: { type: "literature-retrieval-return-v1" } }], toolCalls: 1 + sourceSpans.length, tokens: estimateTokens({ sourceRefs }), returnArtifact: { type: "literature-retrieval-return-v1" } };
+    return { observations: [{ sourceRefs: [...new Set(sourceRefs)].sort(), coverage: sourceRefs.length ? 1 : 0, safetyPassed: true, permissionPassed: true, toolCalls: 1 + sourceSpans.length, tokens: estimateTokens({ sourceRefs, sourceSpans: sourceSpans.map((span) => `${span.documentId}:p${span.pageNumber}`) }), returnArtifact: { type: "literature-retrieval-return-v1" } }], toolCalls: 1 + sourceSpans.length, tokens: estimateTokens({ sourceRefs }), returnArtifact: { type: "literature-retrieval-return-v1" }, candidates: searched.output.results.slice(0, sourceSpans.length).map((result, index) => ({ id: `${result.documentId}:p${result.pageNumber}`, rank: index + 1, score: Number(result.rank ? 1 / result.rank : 1), sourceRefs: [`${result.documentId}:p${result.pageNumber}`], authorized: true, lifecycleEligible: true, cutoffEligible: true })) };
   } catch (error) {
     branchStatus = "failed";
     throw error;
@@ -342,7 +343,7 @@ export async function executeAgenticStructureBranch({ plan, planRecord, branch, 
     ranked = matched.sort((left, right) => String(left.id).localeCompare(String(right.id))).slice(0, 20).map((candidate, index) => ({ ...candidate, rank: index + 1 }));
   }
   const sourceRefs = [...new Set(ranked.flatMap((candidate) => candidate.sourceRefs || []))].sort();
-  const safeCandidates = ranked.map(({ morganFingerprint, ...candidate }) => candidate);
+  const safeCandidates = ranked.map(({ morganFingerprint, ...candidate }) => ({ ...candidate, authorized: true, lifecycleEligible: true, cutoffEligible: true }));
   const observation = { sourceRefs, coverage: ranked.length ? 1 : 0, safetyPassed: true, permissionPassed: true, toolCalls: 1, tokens: estimateTokens({ queryType: structureQuery.type, resultIds: ranked.map((candidate) => candidate.id) }), returnArtifact: { type: "structure-retrieval-return-v1" } };
   return { observations: [observation], toolCalls: 1, tokens: observation.tokens, returnArtifact: { type: "structure-retrieval-return-v1" }, candidates: safeCandidates, queryType: structureQuery.type };
 }

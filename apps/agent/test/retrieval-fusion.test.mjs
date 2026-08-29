@@ -28,3 +28,13 @@ test("Graph evaluator requires node recall, source coverage and zero leakage", (
   assert.equal(evaluation.metrics.meanRecall, 1);
   assert.match(evaluation.evaluationHash, /^sha256:/);
 });
+
+test("rank fusion includes structure provenance without exposing fingerprints", () => {
+  const fused = fuseRetrievalCandidates({
+    lexical: [{ id: "CMP-1", rank: 2, sourceRefs: ["EVD-1"] }],
+    structure: [{ id: "CMP-1", rank: 1, score: 1, sourceRefs: ["EVD-1", "RXN-1"], morganFingerprint: "1010" }]
+  });
+  assert.deepEqual(fused.candidates[0].channels, ["lexical", "structure"]);
+  assert.deepEqual(fused.candidates[0].sourceRefs, ["EVD-1", "RXN-1"]);
+  assert.equal(JSON.stringify(fused).includes("1010"), false);
+});

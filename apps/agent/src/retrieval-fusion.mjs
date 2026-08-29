@@ -21,10 +21,10 @@ function isEligible(candidate) {
   return candidate?.authorized !== false && candidate?.lifecycleEligible !== false && candidate?.cutoffEligible !== false;
 }
 
-export function fuseRetrievalCandidates({ lexical = [], dense = [], graph = [], weights = { lexical: 1, dense: 1, graph: 1 }, rankConstant = 60, maxResults = 20 }) {
+export function fuseRetrievalCandidates({ lexical = [], dense = [], graph = [], structure = [], weights = { lexical: 1, dense: 1, graph: 1, structure: 1 }, rankConstant = 60, maxResults = 20 }) {
   if (!Number.isInteger(rankConstant) || rankConstant < 1 || rankConstant > 1000) throw new Error("Rank fusion constant is invalid");
   if (!Number.isInteger(maxResults) || maxResults < 1 || maxResults > 200) throw new Error("Rank fusion maxResults is invalid");
-  const channels = { lexical, dense, graph };
+  const channels = { lexical, dense, graph, structure };
   const aggregate = new Map();
   for (const [channel, candidates] of Object.entries(channels)) {
     if (!Array.isArray(candidates) || candidates.length > 200) throw new Error(`Rank fusion ${channel} candidates are invalid`);

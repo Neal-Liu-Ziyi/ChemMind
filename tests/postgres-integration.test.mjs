@@ -4318,6 +4318,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       retrievalFusionAuditCreated: fusionAudit.created,
       retrievalFusionAuditCount: agentRunAfterFusionAudit.retrievalFusionAudits.length,
       retrievalFusionAuditChannels: agentRunAfterFusionAudit.retrievalFusionAudits[0]?.channels,
+      retrievalFusionAuditChannelSets: agentRunAfterFusionAudit.retrievalFusionAudits.map((audit) => audit.channels),
       programExperienceCount: programExperienceItems.length,
       programExperienceStatuses: programExperienceItems.map((item) => item.status),
       programExperienceHelpfulCount: programExperienceItems[0]?.helpfulCount || 0,
@@ -4419,8 +4420,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.graphEvaluationRunCount, 1);
   assert.deepEqual(persisted.graphEvaluationStatuses, ["passed"]);
   assert.equal(persisted.retrievalFusionAuditCreated, true);
-  assert.equal(persisted.retrievalFusionAuditCount, 1);
-  assert.deepEqual(persisted.retrievalFusionAuditChannels, ["lexical", "graph"]);
+  assert.equal(persisted.retrievalFusionAuditCount, 4);
+  assert.deepEqual(persisted.retrievalFusionAuditChannels, ["graph"]);
+  assert.ok(persisted.retrievalFusionAuditChannelSets.some((channels) => channels.includes("lexical")));
+  assert.ok(persisted.retrievalFusionAuditChannelSets.some((channels) => channels.includes("structure")));
   assert.equal(persisted.programExperienceCount, 1);
   assert.deepEqual(persisted.programExperienceStatuses, ["active"]);
   assert.equal(persisted.programExperienceHelpfulCount, 1);
