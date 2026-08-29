@@ -2819,6 +2819,26 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(lexicalOnlyAgenticExecutionRoute.statusCode, 200, JSON.stringify(lexicalOnlyAgenticExecutionRoute.body));
   assert.equal(lexicalOnlyAgenticExecutionRoute.body.outcome.status, "completed");
   assert.equal(lexicalOnlyAgenticExecutionRoute.body.outcome.toolCalls, 2);
+  const structureOnlyAgenticPlanRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/agentic-retrieval/plans`, {
+    agentId: "research-supervisor-integration",
+    roleId: "research-supervisor",
+    queryText: "Find a similar substrate SMILES: CCO",
+    researchMode: "reaction-optimization",
+    maxWorkers: 1,
+    maxToolCalls: 5,
+    maxTokens: 1200,
+    maxDurationSeconds: 30,
+    evidenceCoverageTarget: 1,
+    allowedChannels: ["structure"],
+    reason: "Run deterministic Morgan structure retrieval over validated Project components.",
+    idempotencyKey: "integration-agentic-structure-plan-001",
+    researcherConfirmed: true
+  });
+  assert.equal(structureOnlyAgenticPlanRoute.statusCode, 201);
+  const structureOnlyAgenticExecutionRoute = await callApiRoute(handleApiRequest, "POST", `/api/agentic-retrieval-plans/${structureOnlyAgenticPlanRoute.body.plan.id}/execute`, {});
+  assert.equal(structureOnlyAgenticExecutionRoute.statusCode, 200, JSON.stringify(structureOnlyAgenticExecutionRoute.body));
+  assert.equal(structureOnlyAgenticExecutionRoute.body.outcome.status, "completed");
+  assert.equal(structureOnlyAgenticExecutionRoute.body.outcome.toolCalls, 1);
   const previousEmbeddingEvaluationEnv = {
     enabled: process.env.AUTO_R_ENABLE_OLLAMA_EMBEDDINGS,
     model: process.env.OLLAMA_EMBEDDING_MODEL,
@@ -4406,10 +4426,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.programExperienceHelpfulCount, 1);
   assert.equal(persisted.contextDeltaCount, 1);
   assert.deepEqual(persisted.contextDeltaStatuses, ["applied"]);
-  assert.equal(persisted.agenticPlanCount, 3);
-  assert.deepEqual(persisted.agenticPlanIntents, ["exact-conditions", "broad-literature", "broad-literature"]);
+  assert.equal(persisted.agenticPlanCount, 4);
+  assert.deepEqual(persisted.agenticPlanIntents, ["exact-conditions", "broad-literature", "broad-literature", "structure-similarity"]);
   assert.ok(persisted.agenticPlanEventCount >= 1);
-  assert.deepEqual(persisted.agenticOutcomeStatuses, ["completed", "completed"]);
+  assert.deepEqual(persisted.agenticOutcomeStatuses, ["completed", "completed", "completed"]);
   assert.deepEqual(persisted.embeddingApprovalDecisions, ["approved"]);
   assert.equal(persisted.embeddingRuntimeReason, "embedding-adapter-not-connected");
   assert.equal(persisted.embeddingRecordCount, 5);

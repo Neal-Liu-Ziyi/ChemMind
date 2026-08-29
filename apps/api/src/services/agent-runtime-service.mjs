@@ -134,7 +134,7 @@ export async function planAgenticRetrieval(runId, payload) {
 
 export async function executeAgenticRetrieval(planId, payload) {
   const planRecord = await getAgenticRetrievalPlan(planId);
-  await assertAgenticChannelAvailability(planRecord.plan.channels);
+  await assertAgenticChannelAvailability(planRecord.plan);
   try {
     return await executeAgenticRetrievalPlan(planId, payload, { branchExecutor: executeAgenticRetrievalBranch });
   } catch (error) {

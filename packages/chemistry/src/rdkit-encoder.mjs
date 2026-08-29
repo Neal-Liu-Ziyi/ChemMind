@@ -166,3 +166,54 @@ export async function encodeReaction(components) {
     components: encodedComponents,
   };
 }
+
+export function tanimotoSimilarity(leftFingerprint, rightFingerprint) {
+  const left = String(leftFingerprint || "");
+  const right = String(rightFingerprint || "");
+  if (!left || left.length !== right.length || !/^[01]+$/.test(left) || !/^[01]+$/.test(right)) throw new Error("Tanimoto fingerprints must be equal-length bit strings");
+  let intersection = 0;
+  let union = 0;
+  for (let index = 0; index < left.length; index += 1) {
+    if (left[index] === "1" && right[index] === "1") intersection += 1;
+    if (left[index] === "1" || right[index] === "1") union += 1;
+  }
+  return union ? intersection / union : 1;
+}
+
+export function rankMorganFingerprints({ queryFingerprint, candidates = [], maxResults = 20, minScore = 0 }) {
+  if (!Array.isArray(candidates) || candidates.length > 10000 || !Number.isInteger(maxResults) || maxResults < 1 || maxResults > 200 || !Number.isFinite(Number(minScore)) || Number(minScore) < 0 || Number(minScore) > 1) throw new Error("Morgan ranking input is invalid");
+  return candidates
+    .flatMap((candidate) => {
+      try {
+        const score = tanimotoSimilarity(queryFingerprint, candidate.morganFingerprint);
+        return score >= Number(minScore) ? [{ ...candidate, score }] : [];
+      } catch {
+        return [];
+      }
+    })
+    .sort((left, right) => right.score - left.score || String(left.id).localeCompare(String(right.id)))
+    .slice(0, maxResults)
+    .map((candidate, index) => ({ ...candidate, rank: index + 1 }));
+}
+
+export async function matchSmarts(rawSmiles, rawSmarts) {
+  const smiles = String(rawSmiles || "").trim();
+  const smarts = String(rawSmarts || "").trim();
+  if (!smiles || !smarts) return { status: "invalid", matched: false, atomIndices: [], bondIndices: [], errorCode: "STRUCTURE_QUERY_REQUIRED" };
+  const rdkit = await loadRDKit();
+  let molecule;
+  let query;
+  try {
+    molecule = rdkit.get_mol(smiles);
+    query = rdkit.get_qmol(smarts);
+    if (!molecule?.is_valid() || !query?.is_valid()) return { status: "invalid", matched: false, atomIndices: [], bondIndices: [], errorCode: "SMARTS_PARSE_FAILED" };
+    const raw = molecule.get_substruct_match(query);
+    const match = raw ? JSON.parse(raw) : null;
+    return { status: "validated", matched: Boolean(match?.atoms?.length), atomIndices: match?.atoms || [], bondIndices: match?.bonds || [], errorCode: "" };
+  } catch (error) {
+    return { status: "invalid", matched: false, atomIndices: [], bondIndices: [], errorCode: "SMARTS_MATCH_FAILED", errorMessage: error instanceof Error ? error.message : "SMARTS matching failed" };
+  } finally {
+    molecule?.delete();
+    query?.delete();
+  }
+}

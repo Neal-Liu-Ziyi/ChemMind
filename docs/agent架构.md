@@ -933,6 +933,8 @@ Graph Relation
 - Canonical Reaction SMILES。
 - InChIKey 和结构实体去重。
 
+**当前实现切片：** `packages/chemistry` 已增加 deterministic Morgan bit-string Tanimoto ranking 和 RDKit SMARTS substructure match。Agentic structure branch 只接受显式 `SMILES:` 或 `SMARTS:`，Role 固定为 `chemistry-extractor`；候选来自当前 Project、information cutoff 内、未被 supersede、`validated` 的 component encodings。返回 component/reaction/Evidence provenance、score/rank 和 canonical SMILES，但移除 Morgan fingerprint；无效查询明确失败，不猜测结构。PostgreSQL 集成已用已编码 Reaction 验证 SMILES 相似检索，SMARTS 匹配由 RDKit 单元测试覆盖。
+
 ### 8.5 统一检索路由
 
 | 问题类型 | 主要检索 | 辅助检索 |

@@ -30,6 +30,8 @@ import {
   getApprovedAgentEmbeddingProfile,
   rankAuthorizedAgentMemoryEmbeddings
 } from "../repositories/agent-embedding-repository.mjs";
+import { listProjectStructureCandidates } from "../repositories/structure-retrieval-repository.mjs";
+import { encodeMolecule, matchSmarts, rankMorganFingerprints } from "@auto-r/chemistry";
 
 function estimateTokens(value) {
   return Math.max(1, Math.ceil(JSON.stringify(value).length / 4));
@@ -105,14 +107,15 @@ function localEmbeddingSettings() {
 }
 
 export async function assertAgenticChannelAvailability(channels, dependencies = {}) {
-  const unsupported = channels.filter((channel) => !["graph", "lexical", "dense"].includes(channel));
+  const channelList = Array.isArray(channels) ? channels : channels.channels || [];
+  const unsupported = channelList.filter((channel) => !["graph", "lexical", "dense", "structure"].includes(channel));
   if (unsupported.length) {
     const error = new Error("Agentic channel adapters are not connected");
     error.code = "AGENTIC_RETRIEVAL_EXECUTION_ADAPTER_NOT_CONNECTED";
     error.details = { channels: unsupported };
     throw error;
   }
-  if (channels.includes("dense")) {
+  if (channelList.includes("dense")) {
     if (String(process.env.AUTO_R_ENABLE_OLLAMA_EMBEDDINGS || "").toLowerCase() !== "true") {
       const error = new Error("Dense Agentic retrieval is disabled by feature flag");
       error.code = "EMBEDDING_EVALUATION_DISABLED";
@@ -120,7 +123,24 @@ export async function assertAgenticChannelAvailability(channels, dependencies = 
     }
     await (dependencies.getApprovedProfile || getApprovedAgentEmbeddingProfile)();
   }
+  if (channelList.includes("structure") && !Array.isArray(channels)) {
+    const structureBranches = (channels.branches || []).filter((branch) => branch.channel === "structure");
+    if (structureBranches.some((branch) => !parseStructureQuery(branch.queryText))) {
+      const error = new Error("Structure Agentic retrieval requires an explicit SMILES: or SMARTS: query");
+      error.code = "STRUCTURE_QUERY_REQUIRED";
+      throw error;
+    }
+  }
   return true;
+}
+
+export function parseStructureQuery(queryText) {
+  const text = String(queryText || "").trim();
+  const smiles = text.match(/(?:^|\s)SMILES\s*[:=]\s*([^\s,;]+)/i);
+  if (smiles) return { type: "smiles", value: smiles[1] };
+  const smarts = text.match(/(?:^|\s)SMARTS\s*[:=]\s*([^\s,;]+)/i);
+  if (smarts) return { type: "smarts", value: smarts[1] };
+  return null;
 }
 
 export async function executeAgenticLexicalBranch({ plan, planRecord, branch, run, signal = null, dependencies = {} }) {
@@ -286,9 +306,51 @@ export async function executeAgenticDenseBranch({ plan, planRecord, branch, run,
   return { observations: [observation], toolCalls: 1, tokens: observation.tokens, returnArtifact: { type: "dense-retrieval-return-v1" }, candidates: ranked.map(({ vector, ...candidate }) => candidate) };
 }
 
+export async function executeAgenticStructureBranch({ plan, planRecord, branch, run, signal = null, dependencies = {} }) {
+  if (branch.channel !== "structure" || branch.workerRole !== "chemistry-extractor") {
+    const error = new Error("Structure Agentic branch Role or channel is invalid");
+    error.code = "STRUCTURE_BRANCH_BINDING_INVALID";
+    throw error;
+  }
+  const structureQuery = parseStructureQuery(branch.queryText);
+  if (!structureQuery) {
+    const error = new Error("Structure Agentic retrieval requires an explicit SMILES: or SMARTS: query");
+    error.code = "STRUCTURE_QUERY_REQUIRED";
+    throw error;
+  }
+  if (signal?.aborted) {
+    const error = new Error("Structure Agentic branch was cancelled");
+    error.code = "STRUCTURE_BRANCH_ABORTED";
+    throw error;
+  }
+  const candidates = await (dependencies.listCandidates || listProjectStructureCandidates)({ projectId: run.projectId, informationCutoff: run.informationCutoff, limit: 1000 });
+  let ranked;
+  if (structureQuery.type === "smiles") {
+    const encoded = await (dependencies.encodeMolecule || encodeMolecule)(structureQuery.value);
+    if (encoded.status !== "validated") {
+      const error = new Error("Structure query SMILES is invalid");
+      error.code = encoded.errorCode || "STRUCTURE_QUERY_INVALID";
+      throw error;
+    }
+    ranked = rankMorganFingerprints({ queryFingerprint: encoded.morganFingerprint, candidates, maxResults: Math.min(20, Math.max(1, Number(branch.maxToolCalls || 10))), minScore: 0 });
+  } else {
+    const matched = [];
+    for (const candidate of candidates) {
+      const match = await (dependencies.matchSmarts || matchSmarts)(candidate.canonicalSmiles, structureQuery.value);
+      if (match.status === "validated" && match.matched) matched.push({ ...candidate, score: 1, atomIndices: match.atomIndices, bondIndices: match.bondIndices });
+    }
+    ranked = matched.sort((left, right) => String(left.id).localeCompare(String(right.id))).slice(0, 20).map((candidate, index) => ({ ...candidate, rank: index + 1 }));
+  }
+  const sourceRefs = [...new Set(ranked.flatMap((candidate) => candidate.sourceRefs || []))].sort();
+  const safeCandidates = ranked.map(({ morganFingerprint, ...candidate }) => candidate);
+  const observation = { sourceRefs, coverage: ranked.length ? 1 : 0, safetyPassed: true, permissionPassed: true, toolCalls: 1, tokens: estimateTokens({ queryType: structureQuery.type, resultIds: ranked.map((candidate) => candidate.id) }), returnArtifact: { type: "structure-retrieval-return-v1" } };
+  return { observations: [observation], toolCalls: 1, tokens: observation.tokens, returnArtifact: { type: "structure-retrieval-return-v1" }, candidates: safeCandidates, queryType: structureQuery.type };
+}
+
 export async function executeAgenticRetrievalBranch(args) {
   if (args.branch.channel === "lexical") return executeAgenticLexicalBranch(args);
   if (args.branch.channel === "dense") return executeAgenticDenseBranch(args);
   if (args.branch.channel === "graph") return executeAgenticGraphBranch(args);
+  if (args.branch.channel === "structure") return executeAgenticStructureBranch(args);
   return executeAgenticGraphBranch(args);
 }

@@ -7,6 +7,9 @@ import {
   encodeMolecule,
   encodeReaction,
   getChemistryToolkitInfo,
+  matchSmarts,
+  rankMorganFingerprints,
+  tanimotoSimilarity,
 } from "../src/rdkit-encoder.mjs";
 
 test("reports the deterministic RDKit encoding profile", async () => {
@@ -54,4 +57,23 @@ test("encodes the complete reaction and keeps invalid structures out of canonica
   assert.equal(invalid.status, "invalid");
   assert.equal(invalid.canonicalReactionSmiles, "");
   assert.equal(invalid.invalidComponentCount, 1);
+});
+
+test("computes deterministic Morgan Tanimoto ranking", async () => {
+  const query = await encodeMolecule("c1ccccc1Br");
+  const same = await encodeMolecule("Brc1ccccc1");
+  const other = await encodeMolecule("CCO");
+  assert.equal(tanimotoSimilarity(query.morganFingerprint, same.morganFingerprint), 1);
+  const ranked = rankMorganFingerprints({ queryFingerprint: query.morganFingerprint, candidates: [{ id: "same", morganFingerprint: same.morganFingerprint }, { id: "other", morganFingerprint: other.morganFingerprint }] });
+  assert.equal(ranked[0].id, "same");
+  assert.equal(ranked[0].rank, 1);
+});
+
+test("matches explicit SMARTS without guessing structures", async () => {
+  const matched = await matchSmarts("Brc1ccccc1", "c1ccccc1");
+  assert.equal(matched.status, "validated");
+  assert.equal(matched.matched, true);
+  const invalid = await matchSmarts("Brc1ccccc1", "[");
+  assert.equal(invalid.matched, false);
+  assert.equal(invalid.status, "invalid");
 });
