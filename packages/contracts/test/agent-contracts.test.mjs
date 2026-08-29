@@ -27,6 +27,9 @@ import {
   validateEmbeddingEvaluationInput,
   validateEmbeddingEvaluationCaseInput,
   validateEmbeddingEvaluationSetInput
+  ,validateGraphNodeInput
+  ,validateGraphEdgeInput
+  ,validateGraphQueryInput
 } from "../src/agent-contracts.mjs";
 
 test("agent run contract pins a Brief version, instruction, idempotency, and bounded budget", () => {
@@ -230,6 +233,35 @@ test("scoped Memory contracts keep candidates bounded and promotions explicit", 
     idempotencyKey: "embedding-set-001",
     researcherConfirmed: true
   }).minHeldOutCases, 1);
+  assert.equal(validateGraphNodeInput({
+    entityType: "molecule",
+    entityKey: "inchi-key-001",
+    label: "Bromobenzene",
+    properties: { smiles: "Brc1ccccc1" },
+    sourceRefs: ["LIT-001:p1"],
+    reason: "Source-grounded molecule entity.",
+    idempotencyKey: "graph-node-001",
+    researcherConfirmed: true
+  }).entityType, "molecule");
+  assert.equal(validateGraphEdgeInput({
+    sourceNodeId: "GN-001",
+    targetNodeId: "GN-002",
+    relationshipType: "uses",
+    sourceRefs: ["LIT-001:p1"],
+    reason: "The reaction uses the catalyst.",
+    idempotencyKey: "graph-edge-001",
+    researcherConfirmed: true
+  }).relationshipType, "uses");
+  assert.equal(validateGraphQueryInput({
+    agentId: "retrieval-worker-001",
+    roleId: "retrieval-worker",
+    queryText: "palladium catalyst",
+    maxHops: 2,
+    maxNodes: 50,
+    reason: "Inspect local chemistry graph.",
+    idempotencyKey: "graph-query-001",
+    researcherConfirmed: true
+  }).maxHops, 2);
 });
 
 test("artifact contract permits structured drafts but no scalar content", () => {

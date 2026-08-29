@@ -2415,6 +2415,66 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   delete process.env.AUTO_R_ENABLE_MODEL_ADAPTER;
   assert.equal(manualScheduledRetryRoute.statusCode, 400);
   assert.match(manualScheduledRetryRoute.body.error, /durable Recovery Scheduler/);
+  const graphNodeRoutes = [];
+  for (const node of [
+    { entityType: "reaction", entityKey: "reaction:suzuki-integration", label: "Suzuki coupling", properties: { canonicalReactionSmiles: "Brc1ccccc1>>CC1=CC=CC=C1" }, idempotencyKey: "integration-graph-reaction" },
+    { entityType: "molecule", entityKey: "molecule:bromobenzene", label: "Bromobenzene", properties: { smiles: "Brc1ccccc1" }, idempotencyKey: "integration-graph-molecule" },
+    { entityType: "condition", entityKey: "condition:pd-base-solvent", label: "Palladium base solvent", properties: { catalyst: "Pd", base: "K2CO3", solvent: "water" }, idempotencyKey: "integration-graph-condition" }
+  ]) {
+    graphNodeRoutes.push(await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/graph-nodes`, {
+      ...node,
+      sourceRefs: ["LIT-INTEGRATION:p1"],
+      trustLevel: "researcher-confirmed",
+      reason: "Source-grounded integration graph entity.",
+      researcherConfirmed: true
+    }));
+  }
+  assert.ok(graphNodeRoutes.every((route) => route.statusCode === 201));
+  const graphReactionNodeId = graphNodeRoutes[0].body.node.id;
+  const graphMoleculeNodeId = graphNodeRoutes[1].body.node.id;
+  const graphConditionNodeId = graphNodeRoutes[2].body.node.id;
+  const graphEdgeRoutes = [];
+  for (const edge of [
+    { sourceNodeId: graphReactionNodeId, targetNodeId: graphMoleculeNodeId, relationshipType: "uses", idempotencyKey: "integration-graph-edge-uses" },
+    { sourceNodeId: graphReactionNodeId, targetNodeId: graphConditionNodeId, relationshipType: "has-condition", idempotencyKey: "integration-graph-edge-condition" }
+  ]) {
+    graphEdgeRoutes.push(await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/graph-edges`, {
+      ...edge,
+      properties: { sourceGrounded: true },
+      sourceRefs: ["LIT-INTEGRATION:p1"],
+      reason: "The source links the reaction to this chemistry entity.",
+      researcherConfirmed: true
+    }));
+  }
+  assert.ok(graphEdgeRoutes.every((route) => route.statusCode === 201));
+  const graphQueryRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/graph-query`, {
+    agentId: "retrieval-worker-discovery-integration",
+    roleId: "retrieval-worker",
+    startNodeIds: [graphReactionNodeId],
+    relationshipTypes: ["uses", "has-condition"],
+    maxHops: 1,
+    maxNodes: 10,
+    reason: "Inspect source-grounded reaction condition neighborhood.",
+    idempotencyKey: "integration-graph-query-001",
+    researcherConfirmed: true
+  });
+  assert.equal(graphQueryRoute.statusCode, 200);
+  assert.equal(graphQueryRoute.body.nodes.length, 3);
+  assert.equal(graphQueryRoute.body.edges.length, 2);
+  assert.equal(graphQueryRoute.body.audit.returnedNodeIds.includes(graphConditionNodeId), true);
+  const replayedGraphQueryRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/graph-query`, {
+    agentId: "retrieval-worker-discovery-integration",
+    roleId: "retrieval-worker",
+    startNodeIds: [graphReactionNodeId],
+    relationshipTypes: ["uses", "has-condition"],
+    maxHops: 1,
+    maxNodes: 10,
+    reason: "Inspect source-grounded reaction condition neighborhood.",
+    idempotencyKey: "integration-graph-query-001",
+    researcherConfirmed: true
+  });
+  assert.equal(replayedGraphQueryRoute.statusCode, 200);
+  assert.equal(replayedGraphQueryRoute.body.replayed, true);
   const previousEmbeddingEvaluationEnv = {
     enabled: process.env.AUTO_R_ENABLE_OLLAMA_EMBEDDINGS,
     model: process.env.OLLAMA_EMBEDDING_MODEL,
@@ -3838,6 +3898,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       embeddingEvaluationCaseSplits: agentRun.embeddingEvaluationCases.map((evaluationCase) => evaluationCase.split),
       embeddingEvaluationSetCount: agentRun.embeddingEvaluationSets.length,
       embeddingEvaluationSetStatuses: agentRun.embeddingEvaluationSets.map((set) => set.status),
+      graphQueryAuditCount: agentRun.graphQueryAudits.length,
+      graphQueryNodeCount: agentRun.graphQueryAudits[0]?.returnedNodeIds.length || 0,
+      graphQueryEdgeCount: agentRun.graphQueryAudits[0]?.returnedEdgeIds.length || 0,
       embeddingApprovalDecisions: embeddingRuntime.approvals.map((approval) => approval.decision),
       embeddingRuntimeReason: embeddingRuntime.reason,
       embeddingRecordCount: embeddingRuntime.embeddingCount,
@@ -3917,6 +3980,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.deepEqual(persisted.embeddingEvaluationCaseSplits, ["held-out"]);
   assert.equal(persisted.embeddingEvaluationSetCount, 1);
   assert.deepEqual(persisted.embeddingEvaluationSetStatuses, ["passed"]);
+  assert.equal(persisted.graphQueryAuditCount, 1);
+  assert.equal(persisted.graphQueryNodeCount, 3);
+  assert.equal(persisted.graphQueryEdgeCount, 2);
   assert.deepEqual(persisted.embeddingApprovalDecisions, ["approved"]);
   assert.equal(persisted.embeddingRuntimeReason, "embedding-adapter-not-connected");
   assert.equal(persisted.embeddingRecordCount, 5);

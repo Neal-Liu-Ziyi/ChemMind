@@ -76,6 +76,9 @@ import {
   createAgentEmbeddingEvaluationCase,
   executeAgentEmbeddingEvaluationCase,
   executeAgentEmbeddingEvaluationSet,
+  createAgentGraphNode,
+  createAgentGraphEdge,
+  queryAgentGraph,
   getAgentRuntimeRegistry,
   getProjectAgentRuns,
   createAgentRunMemoryCandidate,
@@ -229,6 +232,18 @@ export async function handleApiRequest(req, res, url) {
         decodeURIComponent(agentRunEmbeddingEvaluationSetMatch[1]),
         await readBody(req)
       ));
+    }
+    const agentRunGraphNodesMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/graph-nodes$/);
+    if (req.method === "POST" && agentRunGraphNodesMatch) {
+      return json(res, 201, await createAgentGraphNode(decodeURIComponent(agentRunGraphNodesMatch[1]), await readBody(req)));
+    }
+    const agentRunGraphEdgesMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/graph-edges$/);
+    if (req.method === "POST" && agentRunGraphEdgesMatch) {
+      return json(res, 201, await createAgentGraphEdge(decodeURIComponent(agentRunGraphEdgesMatch[1]), await readBody(req)));
+    }
+    const agentRunGraphQueryMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/graph-query$/);
+    if (req.method === "POST" && agentRunGraphQueryMatch) {
+      return json(res, 200, await queryAgentGraph(decodeURIComponent(agentRunGraphQueryMatch[1]), await readBody(req)));
     }
     const embeddingProfileDecisionMatch = pathname.match(/^\/api\/embedding-profiles\/([^/]+)\/versions\/(\d+)\/decision$/);
     if (req.method === "POST" && embeddingProfileDecisionMatch) {
@@ -1319,7 +1334,8 @@ export async function handleApiRequest(req, res, url) {
           "EMBEDDING_EVALUATION_PROVIDER_INVALID",
           "EMBEDDING_EVALUATION_IDEMPOTENCY_CONFLICT",
           "EMBEDDING_EVALUATION_CASE_SCOPE_MISMATCH",
-          "EMBEDDING_EVALUATION_CASE_RETIRED"
+          "EMBEDDING_EVALUATION_CASE_RETIRED",
+          "GRAPH_RUN_NOT_READY"
         ].includes(error.code)
         ? 409
       : error.code === "LITERATURE_SOURCE_MISSING"
@@ -1346,7 +1362,9 @@ export async function handleApiRequest(req, res, url) {
           "Memory item not found",
           "Embedding Profile not found",
           "Embedding Profile Evaluation not found",
-          "Embedding Evaluation Case not found"
+          "Embedding Evaluation Case not found",
+          "Graph start Node is not visible in the current scope",
+          "Graph edge endpoint not found"
         ].includes(error.message)
         ? 404
         : error.message === "Request body is too large"

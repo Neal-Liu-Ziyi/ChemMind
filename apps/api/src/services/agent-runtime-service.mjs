@@ -50,6 +50,7 @@ import {
   executeAgentRunEmbeddingEvaluationCase,
   executeAgentRunEmbeddingEvaluationSet
 } from "./embedding-evaluation-service.mjs";
+import { createRunGraphEdge, createRunGraphNode, queryRunGraph } from "./agent-graph-service.mjs";
 
 const harness = new HarnessRuntime({ sessionStore: new PostgresAgentSessionStore() });
 
@@ -103,6 +104,18 @@ export async function executeAgentEmbeddingEvaluationCase(runId, caseId, payload
 
 export async function executeAgentEmbeddingEvaluationSet(runId, payload) {
   return executeAgentRunEmbeddingEvaluationSet(runId, payload);
+}
+
+export async function createAgentGraphNode(runId, payload) {
+  return createRunGraphNode(runId, payload);
+}
+
+export async function createAgentGraphEdge(runId, payload) {
+  return createRunGraphEdge(runId, payload);
+}
+
+export async function queryAgentGraph(runId, payload) {
+  return queryRunGraph(runId, payload);
 }
 
 export async function getProjectAgentRuns(projectId) {

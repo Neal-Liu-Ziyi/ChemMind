@@ -10,6 +10,7 @@ import type {
   AgentEmbeddingEvaluation,
   AgentEmbeddingEvaluationCase,
   AgentEmbeddingEvaluationSet,
+  AgentGraphQueryAudit,
   EmbeddingProfileRegistrationResponse,
   AgentLiteratureRetrievalPayload,
   AgentMemoryItem,
@@ -140,6 +141,18 @@ export const api = {
   ),
   executeEmbeddingEvaluationSet: (runId: string, payload: { profileId: string; profileVersion: number; agentId: string; roleId: string; caseIds: string[]; minHeldOutCases: number; minDenseRecallAtK: number; minDenseMeanReciprocalRank: number; minDenseRecallDelta: number; reason: string; idempotencyKey: string }) => request<{ set: AgentEmbeddingEvaluationSet; created: boolean }>(
     `/api/agent-runs/${encodeURIComponent(runId)}/embedding-evaluation-sets`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  createGraphNode: (runId: string, payload: { entityType: string; entityKey: string; label: string; properties: Record<string, unknown>; sourceRefs: string[]; trustLevel: string; reason: string; idempotencyKey: string }) => request<{ node: Record<string, unknown>; created: boolean }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/graph-nodes`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  createGraphEdge: (runId: string, payload: { sourceNodeId: string; targetNodeId: string; relationshipType: string; properties: Record<string, unknown>; sourceRefs: string[]; reason: string; idempotencyKey: string }) => request<{ edge: Record<string, unknown>; created: boolean }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/graph-edges`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  queryGraph: (runId: string, payload: { agentId: string; roleId: string; queryText: string; startNodeIds: string[]; relationshipTypes: string[]; maxHops: number; maxNodes: number; reason: string; idempotencyKey: string }) => request<{ nodes: Array<Record<string, unknown>>; edges: Array<Record<string, unknown>>; audit: AgentGraphQueryAudit; replayed: boolean }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/graph-query`,
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
   ),
   decideEmbeddingProfile: (profileId: string, profileVersion: number, payload: { evaluationId: string; decision: "approved" | "rejected"; expectedProfileContentHash: string; expectedEvaluationHash: string; modelDigest: string; reason: string; idempotencyKey: string }) => request<AgentEmbeddingRuntimeStatus["approvals"][number]>(

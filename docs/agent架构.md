@@ -912,6 +912,8 @@ Graph Relation
   -> Document / Page / Table / Figure
 ```
 
+**当前 Graph foundation：** PostgreSQL 已建立 append-only `agent_graph_nodes`、`agent_graph_edges` 和 `agent_graph_query_audits`。节点支持 Document、Source Span、Molecule、Reaction、Condition、Hypothesis、Evidence、Experiment、Mechanism 和 Memory；节点/边都要求 researcher confirmation、非空 provenance refs、Program/Project/Run/cutoff、content hash 和 idempotency。Run-scoped Graph API 只允许 approved planned Run，查询使用确定性双向 BFS，最多 3 hops/200 nodes，可按起始节点、label/property query 和 relationship type 过滤；返回节点/边 ID、query hash 和 snapshot hash，重放不重新计算或扩大范围。当前尚未自动把已有 Scientific Records 投影进图谱，尚未做 Graph+Vector rank fusion、Graph-specific evaluation 或 Agentic Graph planning；Graph 不是权限、科学真值或 Workflow 状态的 authority。
+
 ### 8.4 化学结构检索
 
 文本 embedding 不能替代化学结构检索。需要独立支持：

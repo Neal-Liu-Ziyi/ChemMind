@@ -1,0 +1,214 @@
+import crypto from "node:crypto";
+import { query } from "./database.mjs";
+
+const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
+const iso = (value) => value == null ? null : new Date(value).toISOString();
+
+function stableValue(value) {
+  if (Array.isArray(value)) return value.map(stableValue);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, child]) => [key, stableValue(child)]));
+  return value;
+}
+
+function hash(value) {
+  return `sha256:${crypto.createHash("sha256").update(JSON.stringify(stableValue(value))).digest("hex")}`;
+}
+
+function mapNode(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    entityType: row.entity_type,
+    entityKey: row.entity_key,
+    label: row.label,
+    properties: row.properties,
+    projectId: row.project_id,
+    programId: row.program_id,
+    sourceRunId: row.source_run_id,
+    sourceRefs: row.source_refs,
+    informationCutoff: iso(row.information_cutoff),
+    trustLevel: row.trust_level,
+    status: row.status,
+    contentHash: row.content_hash,
+    createdBy: row.created_by,
+    researcherConfirmed: row.researcher_confirmed,
+    idempotencyKey: row.idempotency_key,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapEdge(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    sourceNodeId: row.source_node_id,
+    targetNodeId: row.target_node_id,
+    relationshipType: row.relationship_type,
+    properties: row.properties,
+    projectId: row.project_id,
+    programId: row.program_id,
+    sourceRunId: row.source_run_id,
+    sourceRefs: row.source_refs,
+    informationCutoff: iso(row.information_cutoff),
+    status: row.status,
+    contentHash: row.content_hash,
+    createdBy: row.created_by,
+    researcherConfirmed: row.researcher_confirmed,
+    idempotencyKey: row.idempotency_key,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapQueryAudit(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    runId: row.run_id,
+    projectId: row.project_id,
+    programId: row.program_id,
+    agentId: row.agent_id,
+    roleId: row.role_id,
+    informationCutoff: iso(row.information_cutoff),
+    queryHash: row.query_hash,
+    startNodeIds: row.start_node_ids,
+    relationshipTypes: row.relationship_types,
+    maxHops: Number(row.max_hops),
+    maxNodes: Number(row.max_nodes),
+    returnedNodeIds: row.returned_node_ids,
+    returnedEdgeIds: row.returned_edge_ids,
+    snapshotHash: row.snapshot_hash,
+    createdBy: row.created_by,
+    researcherConfirmed: row.researcher_confirmed,
+    idempotencyKey: row.idempotency_key,
+    createdAt: iso(row.created_at)
+  };
+}
+
+export async function createAgentGraphNode({ runId, projectId, programId, input }) {
+  const contentHash = hash({ entityType: input.entityType, entityKey: input.entityKey, label: input.label, properties: input.properties, sourceRefs: input.sourceRefs, trustLevel: input.trustLevel });
+  const existing = await query("SELECT * FROM agent_graph_nodes WHERE idempotency_key = $1", [input.idempotencyKey]);
+  if (existing.rowCount) {
+    if (existing.rows[0].content_hash !== contentHash || existing.rows[0].program_id !== programId) throw new Error("Graph node idempotency key was used with different input");
+    return { node: mapNode(existing.rows[0]), created: false };
+  }
+  const result = await query(
+    `INSERT INTO agent_graph_nodes (
+      id, entity_type, entity_key, label, properties, project_id, program_id,
+      source_run_id, source_refs, information_cutoff, trust_level, status,
+      content_hash, created_by, researcher_confirmed, idempotency_key
+    ) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9::jsonb, $10, $11, 'active', $12, $13, TRUE, $14)
+    RETURNING *`,
+    [makeId("GN"), input.entityType, input.entityKey, input.label, JSON.stringify(input.properties), projectId, programId, runId, JSON.stringify(input.sourceRefs), null, input.trustLevel, contentHash, input.createdBy || "researcher", input.idempotencyKey]
+  );
+  return { node: mapNode(result.rows[0]), created: true };
+}
+
+export async function createAgentGraphEdge({ runId, projectId, programId, input }) {
+  if (input.sourceNodeId === input.targetNodeId) throw new Error("Graph edge endpoints must be different");
+  const nodes = await query("SELECT * FROM agent_graph_nodes WHERE id = ANY($1::text[])", [[input.sourceNodeId, input.targetNodeId]]);
+  if (nodes.rowCount !== 2) throw new Error("Graph edge endpoint not found");
+  const crossScope = nodes.rows.some((node) => node.program_id !== programId || (node.project_id && node.project_id !== projectId));
+  if (crossScope) throw new Error("Graph edge crosses the current Program/Project scope");
+  const contentHash = hash({ sourceNodeId: input.sourceNodeId, targetNodeId: input.targetNodeId, relationshipType: input.relationshipType, properties: input.properties, sourceRefs: input.sourceRefs });
+  const existing = await query("SELECT * FROM agent_graph_edges WHERE idempotency_key = $1", [input.idempotencyKey]);
+  if (existing.rowCount) {
+    if (existing.rows[0].content_hash !== contentHash || existing.rows[0].program_id !== programId) throw new Error("Graph edge idempotency key was used with different input");
+    return { edge: mapEdge(existing.rows[0]), created: false };
+  }
+  const result = await query(
+    `INSERT INTO agent_graph_edges (
+      id, source_node_id, target_node_id, relationship_type, properties,
+      project_id, program_id, source_run_id, source_refs, information_cutoff,
+      status, content_hash, created_by, researcher_confirmed, idempotency_key
+    ) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9::jsonb, $10, 'active', $11, $12, TRUE, $13)
+    RETURNING *`,
+    [makeId("GE"), input.sourceNodeId, input.targetNodeId, input.relationshipType, JSON.stringify(input.properties), projectId, programId, runId, JSON.stringify(input.sourceRefs), null, contentHash, input.createdBy || "researcher", input.idempotencyKey]
+  );
+  return { edge: mapEdge(result.rows[0]), created: true };
+}
+
+export async function getAgentGraphQueryAuditByIdempotencyKey(idempotencyKey) {
+  const result = await query("SELECT * FROM agent_graph_query_audits WHERE idempotency_key = $1", [idempotencyKey]);
+  return result.rowCount ? mapQueryAudit(result.rows[0]) : null;
+}
+
+export async function queryAgentKnowledgeGraph({ runId, projectId, programId, agentId, roleId, informationCutoff, queryText, startNodeIds = [], relationshipTypes = [], maxHops = 2, maxNodes = 100, createdBy = "researcher", idempotencyKey }) {
+  const existing = await getAgentGraphQueryAuditByIdempotencyKey(idempotencyKey);
+  if (existing) {
+    if (existing.runId !== runId || existing.projectId !== projectId || existing.agentId !== agentId || existing.roleId !== roleId) throw new Error("Graph query idempotency key is bound to another Run/Project/Agent/Role");
+    const nodes = await query("SELECT * FROM agent_graph_nodes WHERE id = ANY($1::text[]) ORDER BY sequence", [existing.returnedNodeIds]);
+    const edges = await query("SELECT * FROM agent_graph_edges WHERE id = ANY($1::text[]) ORDER BY sequence", [existing.returnedEdgeIds]);
+    return { nodes: nodes.rows.map(mapNode), edges: edges.rows.map(mapEdge), audit: existing, replayed: true };
+  }
+  const nodeResult = await query(
+    `SELECT * FROM agent_graph_nodes
+     WHERE program_id = $1 AND status = 'active'
+       AND (project_id IS NULL OR project_id = $2)
+       AND (information_cutoff IS NULL OR information_cutoff <= $3)
+       AND (
+         cardinality($4::text[]) > 0
+         OR label ILIKE '%' || $5 || '%'
+         OR properties::text ILIKE '%' || $5 || '%'
+       )
+     ORDER BY sequence`,
+    [programId, projectId, informationCutoff, startNodeIds, queryText || ""]
+  );
+  const visibleNodes = nodeResult.rows;
+  const visibleNodeIds = new Set(visibleNodes.map((node) => node.id));
+  if (startNodeIds.length) {
+    const missing = startNodeIds.filter((nodeId) => !visibleNodeIds.has(nodeId));
+    if (missing.length) throw new Error(`Graph start Node is not visible in the current scope: ${missing[0]}`);
+  }
+  const edgeResult = await query(
+    `SELECT * FROM agent_graph_edges
+     WHERE program_id = $1 AND status = 'active'
+       AND (project_id IS NULL OR project_id = $2)
+       AND (information_cutoff IS NULL OR information_cutoff <= $3)
+       AND (cardinality($4::text[]) = 0 OR relationship_type = ANY($4::text[]))
+       AND (source_node_id = ANY($5::text[]) OR target_node_id = ANY($5::text[]))
+     ORDER BY sequence`,
+    [programId, projectId, informationCutoff, relationshipTypes, [...visibleNodeIds]]
+  );
+  const edges = edgeResult.rows;
+  const adjacency = new Map();
+  for (const edge of edges) {
+    if (!visibleNodeIds.has(edge.source_node_id) || !visibleNodeIds.has(edge.target_node_id)) continue;
+    for (const [from, to] of [[edge.source_node_id, edge.target_node_id], [edge.target_node_id, edge.source_node_id]]) {
+      if (!adjacency.has(from)) adjacency.set(from, []);
+      adjacency.get(from).push(to);
+    }
+  }
+  const roots = startNodeIds.length ? [...startNodeIds] : visibleNodes.slice(0, Math.min(maxNodes, visibleNodes.length)).map((node) => node.id);
+  const selectedIds = new Set();
+  const queue = roots.map((id) => ({ id, depth: 0 }));
+  while (queue.length && selectedIds.size < maxNodes) {
+    const current = queue.shift();
+    if (selectedIds.has(current.id) || current.depth > maxHops || !visibleNodeIds.has(current.id)) continue;
+    selectedIds.add(current.id);
+    for (const next of adjacency.get(current.id) || []) {
+      if (!selectedIds.has(next)) queue.push({ id: next, depth: current.depth + 1 });
+    }
+  }
+  const selectedNodes = visibleNodes.filter((node) => selectedIds.has(node.id));
+  const selectedEdges = edges.filter((edge) => selectedIds.has(edge.source_node_id) && selectedIds.has(edge.target_node_id));
+  const snapshot = { nodeIds: selectedNodes.map((node) => node.id), edgeIds: selectedEdges.map((edge) => edge.id), maxHops, maxNodes };
+  const auditResult = await query(
+    `INSERT INTO agent_graph_query_audits (
+      id, run_id, project_id, program_id, agent_id, role_id, information_cutoff,
+      query_text, query_hash, start_node_ids, relationship_types, max_hops,
+      max_nodes, returned_node_ids, returned_edge_ids, snapshot_hash,
+      created_by, researcher_confirmed, idempotency_key
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11::jsonb,
+      $12, $13, $14::jsonb, $15::jsonb, $16, $17, TRUE, $18)
+    RETURNING *`,
+    [makeId("GQA"), runId, projectId, programId, agentId, roleId, informationCutoff,
+      queryText || "", hash(queryText || ""), JSON.stringify(startNodeIds), JSON.stringify(relationshipTypes), maxHops, maxNodes,
+      JSON.stringify(snapshot.nodeIds), JSON.stringify(snapshot.edgeIds), hash(snapshot), createdBy, idempotencyKey]
+  );
+  return { nodes: selectedNodes.map(mapNode), edges: selectedEdges.map(mapEdge), audit: mapQueryAudit(auditResult.rows[0]), replayed: false };
+}
+
+export async function listRunAgentGraphQueryAudits(runId) {
+  const result = await query("SELECT * FROM agent_graph_query_audits WHERE run_id = $1 ORDER BY sequence", [runId]);
+  return result.rows.map(mapQueryAudit);
+}

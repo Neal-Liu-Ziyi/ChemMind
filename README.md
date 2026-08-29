@@ -117,6 +117,14 @@ Researchers can define reusable calibration or held-out embedding cases and
 run an immutable Evaluation Set. The Set records quality thresholds and
 dense-versus-lexical metrics, but Profile Approval remains a separate explicit
 decision and no dense result enters Memory Manifest automatically.
+
+The V2 Graph foundation stores source-grounded chemistry nodes and relations in
+PostgreSQL and exposes bounded Run-scoped neighborhood queries. Graph records
+are immutable, researcher-confirmed and tied to Program/Project/cutoff and
+provenance references. Query audits retain returned node/edge IDs and a snapshot
+hash. Automatic projection from Evidence/Reaction/Hypothesis records and
+Graph+Vector fusion are later gates; Graph data never grants permissions or
+overrides scientific verification.
 See `docs/worker-protocol.md`.
 
 ## Appearance And Local Data

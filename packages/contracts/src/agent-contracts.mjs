@@ -663,6 +663,62 @@ export function validateEmbeddingEvaluationSetInput(input = {}) {
   };
 }
 
+export function validateGraphNodeInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Graph nodes", "researcherConfirmed");
+  const sourceRefs = stringList(input.sourceRefs ?? [], "sourceRefs", { maxItems: 50 });
+  if (!sourceRefs.length) throw new AgentContractValidationError("sourceRefs must contain at least one provenance reference", "sourceRefs");
+  if (!input.properties || typeof input.properties !== "object" || Array.isArray(input.properties)) throw new AgentContractValidationError("properties must be an object", "properties");
+  if (JSON.stringify(input.properties).length > 16000) throw new AgentContractValidationError("properties must be 16000 characters or fewer", "properties");
+  return {
+    entityType: choice(input.entityType, "entityType", ["document", "source-span", "molecule", "reaction", "condition", "hypothesis", "evidence", "experiment", "mechanism", "memory"]),
+    entityKey: text(input.entityKey, "entityKey", { max: 500 }),
+    label: text(input.label, "label", { max: 1000 }),
+    properties: input.properties,
+    sourceRefs,
+    trustLevel: choice(input.trustLevel ?? "researcher-confirmed", "trustLevel", ["untrusted", "agent-derived", "verified", "researcher-confirmed", "system"]),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateGraphEdgeInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Graph edges", "researcherConfirmed");
+  const sourceRefs = stringList(input.sourceRefs ?? [], "sourceRefs", { maxItems: 50 });
+  if (!sourceRefs.length) throw new AgentContractValidationError("sourceRefs must contain at least one provenance reference", "sourceRefs");
+  return {
+    sourceNodeId: text(input.sourceNodeId, "sourceNodeId", { max: 240 }),
+    targetNodeId: text(input.targetNodeId, "targetNodeId", { max: 240 }),
+    relationshipType: choice(input.relationshipType, "relationshipType", ["mentions", "contains", "similar-to", "uses", "produces", "has-condition", "supports", "contradicts", "derived-from", "tested-by", "inhibits", "competes-with", "follows", "supersedes"]),
+    properties: input.properties && typeof input.properties === "object" && !Array.isArray(input.properties) ? input.properties : {},
+    sourceRefs,
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateGraphQueryInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Graph queries", "researcherConfirmed");
+  const startNodeIds = stringList(input.startNodeIds ?? [], "startNodeIds", { maxItems: 50 });
+  const relationshipTypes = stringList(input.relationshipTypes ?? [], "relationshipTypes", { maxItems: 20 });
+  const allowedRelationships = ["mentions", "contains", "similar-to", "uses", "produces", "has-condition", "supports", "contradicts", "derived-from", "tested-by", "inhibits", "competes-with", "follows", "supersedes"];
+  if (relationshipTypes.some((type) => !allowedRelationships.includes(type))) throw new AgentContractValidationError("relationshipTypes contains an unsupported relationship", "relationshipTypes");
+  if (!startNodeIds.length && !String(input.queryText || "").trim()) throw new AgentContractValidationError("Graph query requires startNodeIds or queryText", "queryText");
+  return {
+    agentId: text(input.agentId, "agentId", { max: 240 }),
+    roleId: choice(input.roleId, "roleId", AGENT_ROLE_IDS),
+    queryText: text(input.queryText ?? "", "queryText", { required: false, max: 1000 }),
+    startNodeIds,
+    relationshipTypes,
+    maxHops: integer(input.maxHops ?? 2, "maxHops", { min: 0, max: 3 }),
+    maxNodes: integer(input.maxNodes ?? 100, "maxNodes", { min: 1, max: 200 }),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateResearchDraftPromotionInput(input = {}) {
   if (input.researcherConfirmed !== true) {
     throw new AgentContractValidationError(
