@@ -2573,6 +2573,26 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const disabledAgenticExecutionRoute = await callApiRoute(handleApiRequest, "POST", `/api/agentic-retrieval-plans/${agenticPlanRoute.body.plan.id}/execute`, {});
   assert.equal(disabledAgenticExecutionRoute.statusCode, 409);
   assert.match(disabledAgenticExecutionRoute.body.error, /adapters are not connected/);
+  const graphOnlyAgenticPlanRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/agentic-retrieval/plans`, {
+    agentId: "research-supervisor-integration",
+    roleId: "research-supervisor",
+    queryText: "Suzuki coupling",
+    researchMode: "reaction-optimization",
+    maxWorkers: 1,
+    maxToolCalls: 2,
+    maxTokens: 1200,
+    maxDurationSeconds: 30,
+    evidenceCoverageTarget: 1,
+    allowedChannels: ["graph"],
+    reason: "Run the approved Graph-only Agentic channel adapter.",
+    idempotencyKey: "integration-agentic-graph-plan-001",
+    researcherConfirmed: true
+  });
+  assert.equal(graphOnlyAgenticPlanRoute.statusCode, 201);
+  const graphOnlyAgenticExecutionRoute = await callApiRoute(handleApiRequest, "POST", `/api/agentic-retrieval-plans/${graphOnlyAgenticPlanRoute.body.plan.id}/execute`, {});
+  assert.equal(graphOnlyAgenticExecutionRoute.statusCode, 200);
+  assert.equal(graphOnlyAgenticExecutionRoute.body.outcome.status, "completed");
+  assert.equal(graphOnlyAgenticExecutionRoute.body.outcome.evidenceCoverage, 1);
   const previousEmbeddingEvaluationEnv = {
     enabled: process.env.AUTO_R_ENABLE_OLLAMA_EMBEDDINGS,
     model: process.env.OLLAMA_EMBEDDING_MODEL,
@@ -4020,9 +4040,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       embeddingEvaluationCaseSplits: agentRun.embeddingEvaluationCases.map((evaluationCase) => evaluationCase.split),
       embeddingEvaluationSetCount: agentRun.embeddingEvaluationSets.length,
       embeddingEvaluationSetStatuses: agentRun.embeddingEvaluationSets.map((set) => set.status),
-      graphQueryAuditCount: agentRun.graphQueryAudits.length,
-      graphQueryNodeCount: agentRun.graphQueryAudits[0]?.returnedNodeIds.length || 0,
-      graphQueryEdgeCount: agentRun.graphQueryAudits[0]?.returnedEdgeIds.length || 0,
+      graphQueryAuditCount: agentRunAfterFusionAudit.graphQueryAudits.length,
+      graphQueryNodeCount: agentRunAfterFusionAudit.graphQueryAudits[0]?.returnedNodeIds.length || 0,
+      graphQueryEdgeCount: agentRunAfterFusionAudit.graphQueryAudits[0]?.returnedEdgeIds.length || 0,
       graphNodeCount: agentRun.graphNodes.length,
       graphEdgeCount: agentRun.graphEdges.length,
       graphEvaluationCaseCount: agentRun.graphEvaluationCases.length,
@@ -4031,9 +4051,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       retrievalFusionAuditCreated: fusionAudit.created,
       retrievalFusionAuditCount: agentRunAfterFusionAudit.retrievalFusionAudits.length,
       retrievalFusionAuditChannels: agentRunAfterFusionAudit.retrievalFusionAudits[0]?.channels,
-      agenticPlanCount: agentRun.agenticRetrieval.plans.length,
-      agenticPlanIntents: agentRun.agenticRetrieval.plans.map((plan) => plan.intent),
-      agenticPlanEventCount: agentRun.agenticRetrieval.events.length,
+      agenticPlanCount: agentRunAfterFusionAudit.agenticRetrieval.plans.length,
+      agenticPlanIntents: agentRunAfterFusionAudit.agenticRetrieval.plans.map((plan) => plan.intent),
+      agenticPlanEventCount: agentRunAfterFusionAudit.agenticRetrieval.events.length,
+      agenticOutcomeStatuses: agentRunAfterFusionAudit.agenticRetrieval.outcomes.map((outcome) => outcome.status),
       embeddingApprovalDecisions: embeddingRuntime.approvals.map((approval) => approval.decision),
       embeddingRuntimeReason: embeddingRuntime.reason,
       embeddingRecordCount: embeddingRuntime.embeddingCount,
@@ -4114,7 +4135,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.deepEqual(persisted.embeddingEvaluationCaseSplits, ["held-out"]);
   assert.equal(persisted.embeddingEvaluationSetCount, 1);
   assert.deepEqual(persisted.embeddingEvaluationSetStatuses, ["passed"]);
-  assert.equal(persisted.graphQueryAuditCount, 1);
+  assert.equal(persisted.graphQueryAuditCount, 2);
   assert.equal(persisted.graphQueryNodeCount, 3);
   assert.equal(persisted.graphQueryEdgeCount, 2);
   assert.ok(persisted.graphNodeCount >= 3);
@@ -4125,8 +4146,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.retrievalFusionAuditCreated, true);
   assert.equal(persisted.retrievalFusionAuditCount, 1);
   assert.deepEqual(persisted.retrievalFusionAuditChannels, ["lexical", "graph"]);
-  assert.equal(persisted.agenticPlanCount, 1);
-  assert.deepEqual(persisted.agenticPlanIntents, ["exact-conditions"]);
+  assert.equal(persisted.agenticPlanCount, 2);
+  assert.deepEqual(persisted.agenticPlanIntents, ["exact-conditions", "broad-literature"]);
   assert.ok(persisted.agenticPlanEventCount >= 1);
   assert.deepEqual(persisted.embeddingApprovalDecisions, ["approved"]);
   assert.equal(persisted.embeddingRuntimeReason, "embedding-adapter-not-connected");

@@ -1371,6 +1371,7 @@ export async function handleApiRequest(req, res, url) {
           "AGENTIC_RETRIEVAL_PLAN_STALE",
           "AGENTIC_RETRIEVAL_IDEMPOTENCY_CONFLICT",
           "AGENTIC_RETRIEVAL_EXECUTION_ADAPTER_NOT_CONNECTED",
+          "AGENTIC_CHANNEL_ADAPTER_NOT_CONNECTED",
           "AGENTIC_RETRIEVAL_SECRET_BLOCKED"
         ].includes(error.code)
         ? 409

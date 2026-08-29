@@ -73,7 +73,7 @@ export async function executeAgenticRetrievalPlan(planId, payload = {}, dependen
       await (dependencies.appendEvent || appendAgenticRetrievalEvent)({ planId: plan.id, runId: plan.runId, branchId: branch.branchId, eventType: "started", payload: { channel: branch.channel, workerRole: branch.workerRole }, payloadHash: hash({ branchId: branch.branchId, channel: branch.channel }), createdBy: plan.agentId, idempotencyKey: `${idempotencyKey}:branch:${branch.branchId}:started` });
       let result;
       try {
-        result = await branchExecutor({ plan: plan.plan, branch, run: detail.run, signal: dependencies.signal || null });
+        result = await branchExecutor({ plan: plan.plan, planRecord: plan, branch, run: detail.run, signal: dependencies.signal || null });
       } catch (error) {
         await (dependencies.appendEvent || appendAgenticRetrievalEvent)({ planId: plan.id, runId: plan.runId, branchId: branch.branchId, eventType: "failed", payload: { code: error.code || "AGENTIC_BRANCH_FAILED", message: String(error.message || "Branch failed").slice(0, 500) }, payloadHash: hash({ branchId: branch.branchId, code: error.code || "AGENTIC_BRANCH_FAILED" }), createdBy: plan.agentId, idempotencyKey: `${idempotencyKey}:branch:${branch.branchId}:failed` });
         throw error;

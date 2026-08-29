@@ -55,6 +55,8 @@ import { projectAgentRunKnowledgeGraph } from "./agent-graph-projection-service.
 import { createRunAgenticRetrievalPlan } from "./agentic-retrieval-service.mjs";
 import { executeAgenticRetrievalPlan } from "./agentic-retrieval-execution-service.mjs";
 import { createRunGraphEvaluationCase, executeRunGraphEvaluationCase } from "./graph-evaluation-service.mjs";
+import { executeAgenticRetrievalBranch } from "./agentic-retrieval-channel-service.mjs";
+import { getAgenticRetrievalPlan } from "../repositories/agentic-retrieval-repository.mjs";
 
 const harness = new HarnessRuntime({ sessionStore: new PostgresAgentSessionStore() });
 
@@ -131,7 +133,23 @@ export async function planAgenticRetrieval(runId, payload) {
 }
 
 export async function executeAgenticRetrieval(planId, payload) {
-  return executeAgenticRetrievalPlan(planId, payload);
+  const planRecord = await getAgenticRetrievalPlan(planId);
+  const unsupportedChannels = planRecord.plan.channels.filter((channel) => channel !== "graph");
+  if (unsupportedChannels.length) {
+    const error = new Error("Agentic channel adapters are not connected");
+    error.code = "AGENTIC_RETRIEVAL_EXECUTION_ADAPTER_NOT_CONNECTED";
+    error.details = { channels: unsupportedChannels };
+    throw error;
+  }
+  try {
+    return await executeAgenticRetrievalPlan(planId, payload, { branchExecutor: executeAgenticRetrievalBranch });
+  } catch (error) {
+    if (error?.code === "AGENTIC_CHANNEL_ADAPTER_NOT_CONNECTED") {
+      error.code = "AGENTIC_RETRIEVAL_EXECUTION_ADAPTER_NOT_CONNECTED";
+      error.message = "Agentic channel adapters are not connected";
+    }
+    throw error;
+  }
 }
 
 export async function createAgentGraphEvaluationCase(runId, payload) {

@@ -49,7 +49,7 @@ export function planAgenticRetrieval({
   const perBranchTokens = Math.max(128, Math.floor(maxTokens / branchCount));
   const branches = channels.slice(0, branchCount).map((channel, index) => ({
     branchId: `BR-${String(index + 1).padStart(2, "0")}`,
-    workerRole: channel === "structure" ? "chemistry-structure-worker" : channel === "graph" ? "graph-retrieval-worker" : "retrieval-worker",
+    workerRole: channel === "structure" ? "chemistry-extractor" : "retrieval-worker",
     channel,
     objective: `Retrieve source-grounded ${channel} evidence for the bounded query.`,
     queryText,
