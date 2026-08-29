@@ -988,6 +988,8 @@ export interface AgentRunDetail {
   graphEvaluationRuns: AgentGraphEvaluationRun[];
   retrievalFusionAudits: AgentRetrievalFusionAudit[];
   candidates: AgentCandidate[];
+  entropyAudits: AgentEntropyAudit[];
+  humanInterventions: AgentHumanIntervention[];
   agenticRetrieval: { plans: AgenticRetrievalPlan[]; events: AgenticRetrievalEvent[]; outcomes: AgenticRetrievalOutcome[] };
   workerInvocations: AgentWorkerInvocation[];
 }
@@ -1394,6 +1396,46 @@ export interface AgentCandidate {
   findings: AgentCandidateFinding[];
   openFindings: AgentCandidateFinding[];
   events: Array<Record<string, unknown>>;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentEntropyAudit {
+  id: string;
+  sequence: number;
+  runId: string;
+  projectId: string;
+  auditVersion: string;
+  findings: Array<Record<string, unknown>>;
+  findingCount: number;
+  entropyDelta: number;
+  status: "clean" | "review-required";
+  highRisk: boolean;
+  auditHash: string;
+  reason: string;
+  researcherConfirmed: true;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentHumanIntervention {
+  id: string;
+  sequence: number;
+  runId: string;
+  projectId: string;
+  stepId: string | null;
+  interventionVersion: string;
+  interventionType: string;
+  reason: string;
+  avoidable: boolean;
+  burdenLevel: number;
+  burdenMinutes: number;
+  harnessGap: string | null;
+  changedResourceIds: string[];
+  interventionHash: string;
+  researcherConfirmed: true;
   createdBy: string;
   idempotencyKey: string;
   createdAt: string;

@@ -16,6 +16,8 @@ import type {
   AgentCandidate,
   AgentCandidateFinding,
   AgentCandidateVersion,
+  AgentEntropyAudit,
+  AgentHumanIntervention,
   AgenticRetrievalPlan,
   EmbeddingProfileRegistrationResponse,
   AgentLiteratureRetrievalPayload,
@@ -189,6 +191,14 @@ export const api = {
   closeCandidateFinding: (findingId: string, payload: { candidateVersionId: string; reason: string; idempotencyKey: string }) => request<{ candidate: AgentCandidate; created: boolean }>(
     `/api/candidate-findings/${encodeURIComponent(findingId)}/close`,
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  createEntropyAudit: (runId: string, payload: { resources: Array<Record<string, unknown>>; baseline?: Record<string, number>; reason?: string; idempotencyKey: string }) => request<{ audit: AgentEntropyAudit; created: boolean }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/entropy-audits`,
+    { method: "POST", body: JSON.stringify(payload) }
+  ),
+  recordHumanIntervention: (runId: string, payload: { stepId?: string; interventionType: string; reason: string; avoidable: boolean; burdenLevel: number; burdenMinutes: number; harnessGap?: string; changedResourceIds?: string[]; idempotencyKey: string }) => request<{ intervention: AgentHumanIntervention; created: boolean }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/interventions`,
+    { method: "POST", body: JSON.stringify(payload) }
   ),
   planAgenticRetrieval: (runId: string, payload: { agentId: string; roleId: string; queryText: string; researchMode: string; maxWorkers: number; maxToolCalls: number; maxTokens: number; maxDurationSeconds: number; evidenceCoverageTarget: number; allowedChannels: string[]; reason: string; idempotencyKey: string }) => request<{ plan: AgenticRetrievalPlan; created: boolean }>(
     `/api/agent-runs/${encodeURIComponent(runId)}/agentic-retrieval/plans`,

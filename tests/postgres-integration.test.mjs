@@ -1408,6 +1408,30 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(candidateCloseRoute.statusCode, 200);
   assert.equal(candidateCloseRoute.body.candidate.openFindings.length, 0);
   assert.equal(candidateCloseRoute.body.candidate.currentVersion.id, candidateV2Id);
+  const entropyAuditRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/entropy-audits`, {
+    resources: [
+      { id: "BR-ABANDONED-001", category: "abandoned-branch", severity: 1, evidenceEventIds: ["EV-1"] },
+      { id: "CAP-EXPANSION-001", category: "permission-expansion", severity: 3 }
+    ],
+    baseline: { findingCount: 0 },
+    reason: "Audit bounded Candidate and capability residue.",
+    idempotencyKey: "integration-entropy-audit-001"
+  });
+  assert.equal(entropyAuditRoute.statusCode, 201);
+  assert.equal(entropyAuditRoute.body.audit.status, "review-required");
+  const interventionRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/interventions`, {
+    stepId: recoveryStepId,
+    interventionType: "corrected-source-selection",
+    reason: "Researcher corrected an unrelated Source selection.",
+    avoidable: true,
+    burdenLevel: 1,
+    burdenMinutes: 4,
+    harnessGap: "retrieval-routing",
+    changedResourceIds: ["SRC-1"],
+    idempotencyKey: "integration-intervention-001"
+  });
+  assert.equal(interventionRoute.statusCode, 201);
+  assert.equal(interventionRoute.body.intervention.avoidable, true);
   const capabilityRequestPayload = {
     stepId: recoveryStepId,
     agentId: "retrieval-worker-discovery-integration",
@@ -4085,6 +4109,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       candidateVersionCount: agentRun.candidates[0]?.versions.length || 0,
       candidateOpenFindingCount: agentRun.candidates[0]?.openFindings.length || 0,
       candidateCurrentVersion: agentRun.candidates[0]?.currentVersion?.version || null,
+      entropyAuditCount: agentRun.entropyAudits.length,
+      entropyAuditStatuses: agentRun.entropyAudits.map((audit) => audit.status),
+      humanInterventionCount: agentRun.humanInterventions.length,
+      avoidableInterventionCount: agentRun.humanInterventions.filter((intervention) => intervention.avoidable).length,
       agentRunTransitionStates: agentRun.transitions.map((transition) => transition.toState),
       agentFailureAttributionCount: agentRun.failureAttributions.length,
       agentRecoveryAttemptCount: agentRun.recoveryAttempts.length,
@@ -4315,6 +4343,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.candidateVersionCount, 2);
   assert.equal(persisted.candidateOpenFindingCount, 0);
   assert.equal(persisted.candidateCurrentVersion, 2);
+  assert.equal(persisted.entropyAuditCount, 1);
+  assert.deepEqual(persisted.entropyAuditStatuses, ["review-required"]);
+  assert.equal(persisted.humanInterventionCount, 1);
+  assert.equal(persisted.avoidableInterventionCount, 1);
   assert.deepEqual(
     persisted.agentRunTransitionStates,
     ["created", "planned", "waiting-for-researcher", "planned", "queued", "leased", "running", "waiting-for-worker", "running", "verifying", "waiting-for-researcher", "planned", "queued", "leased", "running", "waiting-for-tool", "blocked", "planned", "queued", "leased", "running", "waiting-for-tool", "blocked", "planned", "cancelled"]

@@ -2729,6 +2729,8 @@ Entropy 是 Agent 给系统留下的维护负担或不受控状态增长。Auto 
 
 Intervention 触发 Failure/Playbook/Harness improvement Candidate，不能从记录中隐藏。
 
+**当前实现切片：** `apps/agent/src/entropy-audit.mjs` 固定 `entropy-audit-v1` 和 `human-intervention-v1`。Harness 可按受控资源快照确定性识别 orphan、duplicate、stale、abandoned branch、未释放 Capability、过期 Token、scratch residue、permission expansion、跨 Project residue 和不可重放 Context，并把高风险项标为 `review-required`。Migration 054 追加 `agent_entropy_audits` 与 `agent_human_interventions`，API 和 Run Detail 提供跨进程可重建记录。当前资源 inventory 尚未自动从所有 ledger 聚合，清理审批、Completion gate 和 Intervention 到 Playbook Candidate 的自动连接仍待实现。
+
 ## 17. Runtime Operations 和 Episode Package
 
 ### 17.1 Runtime Operations

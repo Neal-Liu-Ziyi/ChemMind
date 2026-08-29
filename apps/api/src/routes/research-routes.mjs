@@ -128,6 +128,7 @@ import {
   reviseRunCandidate,
   verifyRunCandidate
 } from "../services/candidate-service.mjs";
+import { recordRunEntropyAudit, recordRunHumanIntervention } from "../services/operations-audit-service.mjs";
 import {
   MAX_PDF_SIZE,
   archiveProjectLiteratureDocument,
@@ -299,6 +300,16 @@ export async function handleApiRequest(req, res, url) {
     const candidateFindingCloseMatch = pathname.match(/^\/api\/candidate-findings\/([^/]+)\/close$/);
     if (req.method === "POST" && candidateFindingCloseMatch) {
       return json(res, 200, await closeRunCandidateFinding(decodeURIComponent(candidateFindingCloseMatch[1]), await readBody(req)));
+    }
+    const agentRunEntropyAuditMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/entropy-audits$/);
+    if (req.method === "POST" && agentRunEntropyAuditMatch) {
+      const body = await readBody(req);
+      return json(res, 201, await recordRunEntropyAudit(decodeURIComponent(agentRunEntropyAuditMatch[1]), body));
+    }
+    const agentRunInterventionMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/interventions$/);
+    if (req.method === "POST" && agentRunInterventionMatch) {
+      const body = await readBody(req);
+      return json(res, 201, await recordRunHumanIntervention(decodeURIComponent(agentRunInterventionMatch[1]), body));
     }
     const agentRunAgenticRetrievalPlanMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/agentic-retrieval\/plans$/);
     if (req.method === "POST" && agentRunAgenticRetrievalPlanMatch) {
@@ -1434,7 +1445,9 @@ export async function handleApiRequest(req, res, url) {
           "PROGRAM_EXPERIENCE_RESEARCHER_CONFIRMATION_REQUIRED",
           "CANDIDATE_SECRET_LIKE_CONTENT",
           "CANDIDATE_REVISION_FIELD_FORBIDDEN",
-          "CANDIDATE_FINDING_CONFIRMATION_REQUIRED"
+          "CANDIDATE_FINDING_CONFIRMATION_REQUIRED",
+          "ENTROPY_AUDIT_IDEMPOTENCY_CONFLICT",
+          "HUMAN_INTERVENTION_IDEMPOTENCY_CONFLICT"
         ].includes(error.code)
         ? 409
       : error.code === "LITERATURE_SOURCE_MISSING"
