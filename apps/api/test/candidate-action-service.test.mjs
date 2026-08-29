@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import test from "node:test";
-import { executeRunCandidateRetrievalAction, reviseRunCandidate, verifyRunCandidate } from "../src/services/candidate-service.mjs";
+import { closeRunCandidateFinding, executeRunCandidateRegenerationAction, executeRunCandidateRetrievalAction, reviseRunCandidate, verifyRunCandidate } from "../src/services/candidate-service.mjs";
 
 const findingHash = (value) => `sha256:${crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;
 
@@ -75,4 +75,35 @@ test("Candidate retrieve Action preserves Step, Context, Tool, Verifier and Sour
   assert.deepEqual(completedInput.toolInvocationIds, ["TOOL-R"]);
   assert.deepEqual(completedInput.sourceSpanIds, ["LIT-1:p3"]);
   assert.equal(completedInput.researcherConfirmed, true);
+});
+
+test("approved Retrieval Return regenerates a Version and requires fresh Candidate review", async () => {
+  const action = { id: "CANA-R", candidateId: "CAND-1", candidateVersionId: "CAND-1-V1", findingId: "CANF-R", runId: "RUN-1", projectId: "PRJ-1", route: "retrieve", status: "awaiting-researcher", retrievalReturn: { id: "CARR-1", artifactId: "ART-R", returnHash: `sha256:${"a".repeat(64)}`, sourceSpanIds: ["LIT-1:p3"] }, regenerationReturn: null };
+  const current = candidate();
+  let completion;
+  const result = await executeRunCandidateRegenerationAction(action.id, { candidateVersionId: action.candidateVersionId, expectedRunStateVersion: 8, expectedRetrievalReturnHash: action.retrievalReturn.returnHash, reason: "Regenerate from approved evidence.", idempotencyKey: "regenerate-1", researcherConfirmed: true }, {
+    getAction: async () => action,
+    getRun: async () => ({ run: { id: "RUN-1", stateVersion: 8 }, candidates: [current], artifacts: [{ id: "ART-R" }] }),
+    buildGeneration: () => ({ content: { summary: "Grounded", claims: [{ quote: "reported" }], unknowns: [] }, sourceSpanIds: ["LIT-1:p3"], changedFields: ["summary", "claims"], generationHash: "sha256:generation" }),
+    verifyGeneration: () => ({ status: "passed", classification: "correct", findings: [], verificationHash: "sha256:verification", sourceCoverage: 1 }),
+    createVersion: async () => ({ version: { id: "CAND-1-V2" }, created: true }),
+    verifyCandidate: async () => ({ finding: { id: "CANF-FRESH" }, action: { id: "CANA-FRESH", route: "awaiting-researcher", status: "awaiting-researcher" } }),
+    completeRegeneration: async (_actionId, input) => { completion = input; return { action: { ...action, status: "completed" }, regenerationReturn: { id: "CAGR-1", ...input }, created: true }; }
+  });
+  assert.equal(result.candidateAction.status, "completed");
+  assert.equal(result.freshVerificationAction.status, "awaiting-researcher");
+  assert.equal(completion.candidateVersionId, "CAND-1-V2");
+  assert.equal(completion.verificationFindingId, "CANF-FRESH");
+});
+
+test("Finding closure completes only its awaiting-researcher Action", async () => {
+  let completed;
+  const action = { id: "CANA-CORRECT", route: "awaiting-researcher", status: "awaiting-researcher", findingId: "CANF-CORRECT" };
+  const result = await closeRunCandidateFinding(action.findingId, { candidateVersionId: "CAND-1-V2", reason: "Accept fresh verification.", idempotencyKey: "close-fresh", researcherConfirmed: true }, {
+    getActionByFinding: async () => action,
+    closeFinding: async () => ({ candidate: candidate(), created: true }),
+    completeReview: async (_actionId, input) => { completed = input; return { action: { ...action, status: "completed" } }; }
+  });
+  assert.equal(result.action.status, "completed");
+  assert.equal(completed.researcherConfirmed, true);
 });

@@ -126,6 +126,7 @@ import {
 import {
   closeRunCandidateFinding,
   createRunCandidate,
+  executeRunCandidateRegenerationAction,
   executeRunCandidateRetrievalAction,
   executeRunCandidateRevisionAction,
   listRunCandidates,
@@ -335,6 +336,13 @@ export async function handleApiRequest(req, res, url) {
     if (req.method === "POST" && candidateActionRetrievalMatch) {
       return json(res, 200, await executeRunCandidateRetrievalAction(
         decodeURIComponent(candidateActionRetrievalMatch[1]),
+        await readBody(req)
+      ));
+    }
+    const candidateActionRegenerationMatch = pathname.match(/^\/api\/candidate-actions\/([^/]+)\/regenerate$/);
+    if (req.method === "POST" && candidateActionRegenerationMatch) {
+      return json(res, 201, await executeRunCandidateRegenerationAction(
+        decodeURIComponent(candidateActionRegenerationMatch[1]),
         await readBody(req)
       ));
     }

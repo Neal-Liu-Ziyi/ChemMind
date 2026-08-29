@@ -1676,6 +1676,44 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.ok(candidateRetrievalExecuteRoute.body.candidateRetrievalReturn.toolInvocationIds.length > 0);
   assert.deepEqual(candidateRetrievalExecuteRoute.body.workflowStages.slice(0, 2).map((stage) => stage.status), ["completed", "ready"]);
   const candidateRetrievalReturnId = candidateRetrievalExecuteRoute.body.candidateRetrievalReturn.id;
+  const candidateRetrievalApprovalRoute = await callApiRoute(handleApiRequest, "POST", `/api/approval-requests/${candidateRetrievalExecuteRoute.body.candidateRetrievalReturn.approvalId}/decision`, {
+    decision: "approved",
+    reason: "Approve the exact Candidate-bound Source Span Return for deterministic regeneration.",
+    researcherConfirmed: true
+  });
+  assert.equal(candidateRetrievalApprovalRoute.statusCode, 200, JSON.stringify(candidateRetrievalApprovalRoute.body));
+  assert.equal(candidateRetrievalApprovalRoute.body.run.status, "waiting-for-researcher");
+  const candidateRegenerationRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidate-actions/${candidateRetrievalActionId}/regenerate`, {
+    candidateVersionId: candidateRetrievalCandidate.currentVersion.id,
+    expectedRunStateVersion: candidateRetrievalApprovalRoute.body.run.stateVersion,
+    expectedRetrievalReturnHash: candidateRetrievalExecuteRoute.body.candidateRetrievalReturn.returnHash,
+    reason: "Regenerate only from the approved exact Source Spans and run fresh verification.",
+    idempotencyKey: "integration-candidate-regeneration-execute",
+    researcherConfirmed: true
+  });
+  assert.equal(candidateRegenerationRoute.statusCode, 201, JSON.stringify(candidateRegenerationRoute.body));
+  assert.equal(candidateRegenerationRoute.body.candidateAction.status, "completed");
+  assert.equal(candidateRegenerationRoute.body.candidateRegenerationReturn.status, "awaiting-researcher");
+  assert.equal(candidateRegenerationRoute.body.freshVerificationAction.status, "awaiting-researcher");
+  const regeneratedCandidate = candidateRegenerationRoute.body.candidates.find((item) => item.id === candidateRetrievalCandidate.id);
+  assert.equal(regeneratedCandidate.currentVersion.version, 2);
+  assert.equal(regeneratedCandidate.openFindings.length, 1);
+  assert.deepEqual(regeneratedCandidate.currentVersion.sourceSpanIds, candidateRetrievalExecuteRoute.body.candidateRetrievalReturn.sourceSpanIds);
+  assert.ok(regeneratedCandidate.currentVersion.content.claims.every((claim) => claim.assertionStatus === "reported" && claim.sourceSpanIds.length === 1));
+  const freshCandidateActionId = candidateRegenerationRoute.body.freshVerificationAction.id;
+  const freshCandidateFindingId = candidateRegenerationRoute.body.freshVerificationAction.findingId;
+  const candidateRegenerationReturnId = candidateRegenerationRoute.body.candidateRegenerationReturn.id;
+  const candidateFreshReviewRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidate-findings/${freshCandidateFindingId}/close`, {
+    candidateVersionId: regeneratedCandidate.currentVersion.id,
+    reason: "Accept the exact source-grounded regenerated Candidate after fresh Verification.",
+    idempotencyKey: "integration-candidate-regeneration-review",
+    researcherConfirmed: true
+  });
+  assert.equal(candidateFreshReviewRoute.statusCode, 200, JSON.stringify(candidateFreshReviewRoute.body));
+  assert.equal(candidateFreshReviewRoute.body.action.id, freshCandidateActionId);
+  assert.equal(candidateFreshReviewRoute.body.action.status, "completed");
+  assert.equal(candidateFreshReviewRoute.body.candidate.openFindings.length, 0);
+  assert.deepEqual(candidateRegenerationRoute.body.workflowStages.slice(0, 2).map((stage) => stage.status), ["completed", "ready"]);
   const entropyAuditRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/entropy-audits`, {
     resources: [
       { id: "BR-ABANDONED-001", category: "abandoned-branch", severity: 1, evidenceEventIds: ["EV-1"] },
@@ -5235,6 +5273,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     /append-only/
   );
   await assert.rejects(
+    verifier.query("DELETE FROM agent_candidate_regeneration_returns WHERE id = $1", [candidateRegenerationReturnId]),
+    /append-only/
+  );
+  await assert.rejects(
     verifier.query(
       "UPDATE hypothesis_versions SET change_reason = 'changed' WHERE hypothesis_id = $1",
       [firstHypothesisId]
@@ -5508,10 +5550,14 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       candidateRetrievalActionCount: candidateRetrievalRun.candidateActions.length,
       candidateRetrievalActionStatuses: candidateRetrievalRun.candidateActions.map((action) => action.status),
       candidateRetrievalReturnCount: candidateRetrievalRun.candidateActions.filter((action) => action.retrievalReturn).length,
+      candidateRegenerationReturnCount: candidateRetrievalRun.candidateActions.filter((action) => action.regenerationReturn).length,
       candidateRetrievalSourceSpanCounts: candidateRetrievalRun.candidateActions.map((action) => action.retrievalReturn?.sourceSpanIds.length || 0),
       candidateRetrievalToolInvocationCounts: candidateRetrievalRun.candidateActions.map((action) => action.retrievalReturn?.toolInvocationIds.length || 0),
       candidateRetrievalWorkflowStatuses: candidateRetrievalRun.workflowStages.slice(0, 2).map((stage) => stage.status),
       candidateRetrievalContextBound: candidateRetrievalRun.contextManifests.some((manifest) => manifest.context?.candidateAction?.actionId === candidateRetrievalRun.candidateActions[0]?.id),
+      candidateRegenerationVersionCount: candidateRetrievalRun.candidates[0]?.versions.length || 0,
+      candidateRegenerationOpenFindingCount: candidateRetrievalRun.candidates[0]?.openFindings.length || 0,
+      candidateRegenerationVerificationHashes: candidateRetrievalRun.candidateActions.map((action) => action.regenerationReturn?.verificationHash).filter(Boolean),
       teamPlanCount: agentRun.teamPlans.length,
       teamTaskCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.tasks.length, 0),
       teamHandoffCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.handoffs.length, 0),
@@ -5909,13 +5955,17 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.deepEqual(persisted.candidateActionRoutes, ["revise", "block"]);
   assert.ok(persisted.candidateActionEventTypes.includes("started"));
   assert.ok(persisted.candidateActionEventTypes.includes("completed"));
-  assert.equal(persisted.candidateRetrievalActionCount, 1);
-  assert.deepEqual(persisted.candidateRetrievalActionStatuses, ["awaiting-researcher"]);
+  assert.equal(persisted.candidateRetrievalActionCount, 2);
+  assert.deepEqual(persisted.candidateRetrievalActionStatuses, ["completed", "completed"]);
   assert.equal(persisted.candidateRetrievalReturnCount, 1);
+  assert.equal(persisted.candidateRegenerationReturnCount, 1);
   assert.ok(persisted.candidateRetrievalSourceSpanCounts[0] > 0);
   assert.ok(persisted.candidateRetrievalToolInvocationCounts[0] > 0);
   assert.deepEqual(persisted.candidateRetrievalWorkflowStatuses, ["completed", "ready"]);
   assert.equal(persisted.candidateRetrievalContextBound, true);
+  assert.equal(persisted.candidateRegenerationVersionCount, 2);
+  assert.equal(persisted.candidateRegenerationOpenFindingCount, 0);
+  assert.equal(persisted.candidateRegenerationVerificationHashes.length, 1);
   assert.equal(persisted.teamPlanCount, 2);
   assert.equal(persisted.teamTaskCount, 4);
   assert.equal(persisted.teamHandoffCount, 3);

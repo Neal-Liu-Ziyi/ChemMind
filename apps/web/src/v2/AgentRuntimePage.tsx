@@ -357,6 +357,12 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const [candidateRetrievalModelAssist, setCandidateRetrievalModelAssist] = useState(false);
   const [candidateRetrievalReason, setCandidateRetrievalReason] = useState("");
   const [candidateRetrievalConfirmed, setCandidateRetrievalConfirmed] = useState(false);
+  const [candidateRegenerationActionId, setCandidateRegenerationActionId] = useState("");
+  const [candidateRegenerationReason, setCandidateRegenerationReason] = useState("");
+  const [candidateRegenerationConfirmed, setCandidateRegenerationConfirmed] = useState(false);
+  const [candidateReviewActionId, setCandidateReviewActionId] = useState("");
+  const [candidateReviewReason, setCandidateReviewReason] = useState("");
+  const [candidateReviewConfirmed, setCandidateReviewConfirmed] = useState(false);
 
   const runs = runsQuery.data?.runs || [];
   useEffect(() => {
@@ -390,6 +396,8 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const candidateRevisionCandidate = candidateRevisionAction ? detail?.candidates.find((candidate) => candidate.id === candidateRevisionAction.candidateId) || null : null;
   const candidateRevisionVersion = candidateRevisionCandidate?.versions.find((version) => version.id === candidateRevisionAction?.candidateVersionId) || null;
   const candidateRetrievalAction = detail?.candidateActions.find((action) => action.id === candidateRetrievalActionId) || null;
+  const candidateRegenerationAction = detail?.candidateActions.find((action) => action.id === candidateRegenerationActionId) || null;
+  const candidateReviewAction = detail?.candidateActions.find((action) => action.id === candidateReviewActionId) || null;
   const latestFailure = detail?.failureAttributions.at(-1);
   const capabilityStep = detail?.steps.at(-1);
   useEffect(() => {
@@ -486,6 +494,44 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
       setNotice(next.candidateRetrievalReturn ? "Candidate-bound Retrieval Return is awaiting researcher review; regeneration and fresh verification are still required." : "Candidate Retrieval Action ended without a reviewable Return.");
     },
     onError: (error) => setNotice(error instanceof ApiError || error instanceof Error ? error.message : "Candidate retrieval could not be completed.")
+  });
+
+  const executeCandidateRegeneration = useMutation({
+    mutationFn: () => {
+      if (!candidateRegenerationAction?.retrievalReturn || !detail) throw new Error("Candidate Regeneration Action is unavailable.");
+      return api.regenerateCandidateAction(candidateRegenerationAction.id, {
+        candidateVersionId: candidateRegenerationAction.candidateVersionId,
+        expectedRunStateVersion: detail.run.stateVersion,
+        expectedRetrievalReturnHash: candidateRegenerationAction.retrievalReturn.returnHash,
+        reason: candidateRegenerationReason.trim(),
+        idempotencyKey: crypto.randomUUID()
+      });
+    },
+    onSuccess: async (next) => {
+      await refreshRun(next);
+      setCandidateRegenerationActionId("");
+      setCandidateRegenerationConfirmed(false);
+      setNotice("A source-grounded Candidate Version passed fresh deterministic verification and is awaiting researcher acceptance.");
+    },
+    onError: (error) => setNotice(error instanceof ApiError || error instanceof Error ? error.message : "Candidate regeneration could not be completed.")
+  });
+
+  const completeCandidateReview = useMutation({
+    mutationFn: () => {
+      if (!candidateReviewAction) throw new Error("Candidate review Action is unavailable.");
+      return api.closeCandidateFinding(candidateReviewAction.findingId, {
+        candidateVersionId: candidateReviewAction.candidateVersionId,
+        reason: candidateReviewReason.trim(),
+        idempotencyKey: crypto.randomUUID()
+      });
+    },
+    onSuccess: async () => {
+      setCandidateReviewActionId("");
+      setCandidateReviewConfirmed(false);
+      await queryClient.invalidateQueries({ queryKey: ["agent-run", selectedRunId] });
+      setNotice("Fresh Candidate verification was accepted and its review Action completed.");
+    },
+    onError: (error) => setNotice(error instanceof ApiError || error instanceof Error ? error.message : "Candidate review could not be completed.")
   });
 
   const createRun = useMutation({
@@ -1413,7 +1459,10 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                     const stale = candidate?.currentVersion?.id !== action.candidateVersionId;
                     const latestEvent = action.events.at(-1);
                     const retrievalReady = action.route === "retrieve" && action.status === "waiting-for-adapter" && detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && !stale;
-                    return <div key={action.id}><span>{statusLabel(action.route)} · {statusLabel(action.status)}</span><strong>{candidate?.artifactType || "Candidate"} · {action.candidateVersionId}</strong><small>{action.reasonCode} · attempt {action.attemptNumber}/{action.budget.limit ?? "--"} · {latestEvent?.resultHash.slice(0, 18) || action.requestHash.slice(0, 18)}…</small>{action.route === "revise" && action.status === "queued" && <button className="button button-secondary" type="button" onClick={() => openCandidateRevision(action.id)} disabled={stale}><GitBranch size={14} /> Review Revision</button>}{action.route === "retrieve" && action.status === "waiting-for-adapter" && <button className="button button-secondary" type="button" onClick={() => { setCandidateRetrievalActionId(action.id); setCandidateRetrievalQuery(brief?.objective?.slice(0, 200) || "reaction conditions evidence"); setCandidateRetrievalMaxResults(5); setCandidateRetrievalModelAssist(false); setCandidateRetrievalReason("Acquire bounded Source Spans for the exact insufficient-evidence Candidate Finding."); setCandidateRetrievalConfirmed(false); }} disabled={!retrievalReady || executeCandidateRetrieval.isPending}><Search size={14} /> Run Retrieval</button>}{action.status === "waiting-for-adapter" && action.route !== "retrieve" && <small>{statusLabel(action.route)} Adapter is not connected; no Candidate or Workflow state was changed.</small>}{action.route === "retrieve" && action.status === "waiting-for-adapter" && !retrievalReady && <small>The exact Candidate Version and an approved planned Run are required.</small>}{action.retrievalReturn && <small>{action.retrievalReturn.sourceSpanIds.length} Source Spans · {action.retrievalReturn.returnHash.slice(0, 18)}… · Candidate regeneration and fresh verification required</small>}{stale && ["queued", "waiting-for-adapter"].includes(action.status) && <small>Current Candidate Version changed; this Action cannot execute.</small>}</div>;
+                    const retrievalApproval = action.retrievalReturn ? detail.approvals.find((approval) => approval.id === action.retrievalReturn?.approvalId) : null;
+                    const regenerationReady = action.route === "retrieve" && action.status === "awaiting-researcher" && Boolean(action.retrievalReturn) && retrievalApproval?.status === "approved" && detail.run.status === "waiting-for-researcher" && !stale;
+                    const reviewReady = action.route === "awaiting-researcher" && action.status === "awaiting-researcher" && !stale;
+                    return <div key={action.id}><span>{statusLabel(action.route)} · {statusLabel(action.status)}</span><strong>{candidate?.artifactType || "Candidate"} · {action.candidateVersionId}</strong><small>{action.reasonCode} · attempt {action.attemptNumber}/{action.budget.limit ?? "--"} · {latestEvent?.resultHash.slice(0, 18) || action.requestHash.slice(0, 18)}…</small>{action.route === "revise" && action.status === "queued" && <button className="button button-secondary" type="button" onClick={() => openCandidateRevision(action.id)} disabled={stale}><GitBranch size={14} /> Review Revision</button>}{action.route === "retrieve" && action.status === "waiting-for-adapter" && <button className="button button-secondary" type="button" onClick={() => { setCandidateRetrievalActionId(action.id); setCandidateRetrievalQuery(brief?.objective?.slice(0, 200) || "reaction conditions evidence"); setCandidateRetrievalMaxResults(5); setCandidateRetrievalModelAssist(false); setCandidateRetrievalReason("Acquire bounded Source Spans for the exact insufficient-evidence Candidate Finding."); setCandidateRetrievalConfirmed(false); }} disabled={!retrievalReady || executeCandidateRetrieval.isPending}><Search size={14} /> Run Retrieval</button>}{action.route === "retrieve" && action.status === "awaiting-researcher" && <button className="button button-secondary" type="button" onClick={() => { setCandidateRegenerationActionId(action.id); setCandidateRegenerationReason("Regenerate the Candidate only from the approved Source Span Return and run fresh verification."); setCandidateRegenerationConfirmed(false); }} disabled={!regenerationReady || executeCandidateRegeneration.isPending}><GitBranch size={14} /> Regenerate Candidate</button>}{reviewReady && <button className="button button-primary" type="button" onClick={() => { setCandidateReviewActionId(action.id); setCandidateReviewReason("Accept the freshly verified Candidate Version for the next researcher-gated workflow decision."); setCandidateReviewConfirmed(false); }} disabled={completeCandidateReview.isPending}><CheckCircle2 size={14} /> Accept Verified Candidate</button>}{action.status === "waiting-for-adapter" && action.route !== "retrieve" && <small>{statusLabel(action.route)} Adapter is not connected; no Candidate or Workflow state was changed.</small>}{action.route === "retrieve" && action.status === "waiting-for-adapter" && !retrievalReady && <small>The exact Candidate Version and an approved planned Run are required.</small>}{action.retrievalReturn && <small>{action.retrievalReturn.sourceSpanIds.length} Source Spans · {action.retrievalReturn.returnHash.slice(0, 18)}… · {retrievalApproval?.status === "approved" ? "approved for regeneration" : "awaiting Retrieval Finding review"}</small>}{action.regenerationReturn && <small>Regenerated v{candidate?.currentVersion?.version || "--"} · fresh verification {action.regenerationReturn.verificationHash.slice(0, 18)}…</small>}{stale && ["queued", "waiting-for-adapter"].includes(action.status) && <small>Current Candidate Version changed; this Action cannot execute.</small>}</div>;
                   })}</div>
                 </section>
               )}
@@ -1540,6 +1589,26 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
             <div className="dialog-heading"><div><span className="section-kicker">Candidate evidence acquisition</span><h2 id="candidate-retrieval-title">Run Bounded Retrieval</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setCandidateRetrievalActionId("")} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
             <div className="dialog-content"><div className="form-boundary"><Search size={16} /><span><strong>{candidateRetrievalAction.candidateVersionId}</strong><small>{candidateRetrievalAction.findingId} · Run state v{detail.run.stateVersion}</small></span></div><label className="field-group"><span>Literature query</span><input type="search" minLength={2} maxLength={200} value={candidateRetrievalQuery} onChange={(event) => setCandidateRetrievalQuery(event.target.value)} required /></label><label className="field-group"><span>Maximum results</span><input type="number" min="1" max="8" value={candidateRetrievalMaxResults} onChange={(event) => setCandidateRetrievalMaxResults(Number(event.target.value))} /></label><label className="researcher-confirmation"><input type="checkbox" checked={candidateRetrievalModelAssist} onChange={(event) => setCandidateRetrievalModelAssist(event.target.checked)} disabled={!modelAdapterQuery.data?.enabled} /><span className="check-box" aria-hidden="true">{candidateRetrievalModelAssist && <Check size={14} />}</span><span>Use controlled ModelAdapter synthesis {modelAdapterQuery.data?.enabled ? "" : "(disabled)"}</span></label><label className="field-group"><span>Retrieval reason</span><textarea rows={3} value={candidateRetrievalReason} onChange={(event) => setCandidateRetrievalReason(event.target.value)} required /></label><label className="researcher-confirmation"><input type="checkbox" checked={candidateRetrievalConfirmed} onChange={(event) => setCandidateRetrievalConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{candidateRetrievalConfirmed && <Check size={14} />}</span><span>I confirm this Candidate-bound Retrieval Action as the researcher.</span></label></div>
             <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setCandidateRetrievalActionId("")}>Cancel</button><button className="button button-primary" type="button" onClick={() => executeCandidateRetrieval.mutate()} disabled={candidateRetrievalQuery.trim().length < 2 || !candidateRetrievalReason.trim() || !candidateRetrievalConfirmed || executeCandidateRetrieval.isPending}><Search size={16} /> Run Retrieval</button></div>
+          </section>
+        </div>
+      )}
+
+      {candidateRegenerationAction?.retrievalReturn && detail && (
+        <div className="dialog-overlay">
+          <section className="confirmation-dialog" role="dialog" aria-modal="true" aria-labelledby="candidate-regeneration-title">
+            <div className="dialog-heading"><div><span className="section-kicker">Source-grounded Generator</span><h2 id="candidate-regeneration-title">Regenerate Candidate</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setCandidateRegenerationActionId("")} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
+            <div className="dialog-content"><div className="form-boundary"><GitBranch size={16} /><span><strong>{candidateRegenerationAction.candidateVersionId}</strong><small>{candidateRegenerationAction.retrievalReturn.sourceSpanIds.length} frozen Source Spans · {candidateRegenerationAction.retrievalReturn.returnHash.slice(0, 18)}…</small></span></div><p>The deterministic Generator preserves exact reported quotes and unknowns. It does not infer a chemical conclusion or call a model.</p><label className="field-group"><span>Regeneration reason</span><textarea rows={3} value={candidateRegenerationReason} onChange={(event) => setCandidateRegenerationReason(event.target.value)} required /></label><label className="researcher-confirmation"><input type="checkbox" checked={candidateRegenerationConfirmed} onChange={(event) => setCandidateRegenerationConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{candidateRegenerationConfirmed && <Check size={14} />}</span><span>I confirm regeneration from this exact approved Retrieval Return.</span></label></div>
+            <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setCandidateRegenerationActionId("")}>Cancel</button><button className="button button-primary" type="button" onClick={() => executeCandidateRegeneration.mutate()} disabled={!candidateRegenerationReason.trim() || !candidateRegenerationConfirmed || executeCandidateRegeneration.isPending}><GitBranch size={16} /> Regenerate + Verify</button></div>
+          </section>
+        </div>
+      )}
+
+      {candidateReviewAction && (
+        <div className="dialog-overlay">
+          <section className="confirmation-dialog" role="dialog" aria-modal="true" aria-labelledby="candidate-review-title">
+            <div className="dialog-heading"><div><span className="section-kicker">Researcher verification gate</span><h2 id="candidate-review-title">Accept Verified Candidate</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setCandidateReviewActionId("")} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
+            <div className="dialog-content"><div className="form-boundary"><CheckCircle2 size={16} /><span><strong>{candidateReviewAction.candidateVersionId}</strong><small>{candidateReviewAction.findingId} · fresh Verifier Action</small></span></div><label className="field-group"><span>Decision reason</span><textarea rows={3} value={candidateReviewReason} onChange={(event) => setCandidateReviewReason(event.target.value)} required /></label><label className="researcher-confirmation"><input type="checkbox" checked={candidateReviewConfirmed} onChange={(event) => setCandidateReviewConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{candidateReviewConfirmed && <Check size={14} />}</span><span>I confirm acceptance of this exact freshly verified Candidate Version.</span></label></div>
+            <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setCandidateReviewActionId("")}>Cancel</button><button className="button button-primary" type="button" onClick={() => completeCandidateReview.mutate()} disabled={!candidateReviewReason.trim() || !candidateReviewConfirmed || completeCandidateReview.isPending}><CheckCircle2 size={16} /> Accept Candidate</button></div>
           </section>
         </div>
       )}

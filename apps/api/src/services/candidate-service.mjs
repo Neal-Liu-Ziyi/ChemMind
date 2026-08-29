@@ -1,12 +1,17 @@
 import crypto from "node:crypto";
 import {
+  buildSourceGroundedCandidateRegeneration,
+  CANDIDATE_REGENERATION_VERIFIER_VERSION,
+  CANDIDATE_REGENERATOR_VERSION,
   detectCandidateNoProgress,
   routeCandidateVerification,
-  scanForSensitiveData
+  scanForSensitiveData,
+  verifySourceGroundedCandidateRegeneration
 } from "@auto-r/agent";
 import {
   validateCandidateCreateInput,
   validateCandidateFindingCloseInput,
+  validateCandidateRegenerationActionInput,
   validateCandidateRetrievalActionInput,
   validateCandidateRevisionInput,
   validateCandidateVerificationInput
@@ -21,7 +26,10 @@ import {
 } from "../repositories/agent-candidate-repository.mjs";
 import {
   createCandidateActionRecord,
+  completeCandidateRegenerationActionRecord,
+  completeCandidateResearcherReviewActionRecord,
   completeCandidateRetrievalActionRecord,
+  createCandidateRegenerationVersionRecord,
   executeCandidateRevisionActionRecord,
   failCandidateRetrievalActionRecord,
   getCandidateAction,
@@ -213,6 +221,73 @@ export async function executeRunCandidateRetrievalAction(actionId, payload, depe
   }
 }
 
+export async function executeRunCandidateRegenerationAction(actionId, payload, dependencies = {}) {
+  const input = (dependencies.validateRegeneration || validateCandidateRegenerationActionInput)(payload);
+  const getAction = dependencies.getAction || getCandidateAction;
+  const action = await getAction(actionId);
+  if (action.regenerationReturn) return { ...await (dependencies.getRun || getAgentRun)(action.runId), candidateAction: action, candidateRegenerationReturn: action.regenerationReturn, replayed: true };
+  if (action.route !== "retrieve" || action.status !== "awaiting-researcher" || !action.retrievalReturn || action.candidateVersionId !== input.candidateVersionId || action.retrievalReturn.returnHash !== input.expectedRetrievalReturnHash) throw new Error("Candidate regeneration Action binding is invalid");
+  const detail = await (dependencies.getRun || getAgentRun)(action.runId);
+  if (detail.run.stateVersion !== input.expectedRunStateVersion) throw new Error("Candidate regeneration Run state is stale");
+  const candidate = detail.candidates.find((item) => item.id === action.candidateId);
+  const retrievalArtifact = detail.artifacts.find((item) => item.id === action.retrievalReturn.artifactId);
+  if (!candidate || !retrievalArtifact) throw new Error("Candidate regeneration source records are unavailable");
+  const parentVersion = candidate.versions.find((version) => version.id === action.candidateVersionId);
+  if (!parentVersion) throw new Error("Candidate regeneration parent Version is unavailable");
+  const parentCandidate = { ...candidate, currentVersion: parentVersion };
+  const buildGeneration = dependencies.buildGeneration || buildSourceGroundedCandidateRegeneration;
+  const generation = buildGeneration({ action, candidate: parentCandidate, retrievalReturn: action.retrievalReturn, retrievalArtifact });
+  const verifyGeneration = dependencies.verifyGeneration || verifySourceGroundedCandidateRegeneration;
+  const verification = verifyGeneration({ action, candidate: parentCandidate, retrievalReturn: action.retrievalReturn, retrievalArtifact, generation });
+  if (verification.status !== "passed" || verification.classification !== "correct") {
+    const error = new Error("Source-grounded Candidate regeneration failed fresh Verification");
+    error.code = "CANDIDATE_REGENERATION_VERIFICATION_FAILED";
+    error.details = { findings: verification.findings, verificationHash: verification.verificationHash };
+    throw error;
+  }
+  const createVersion = dependencies.createVersion || createCandidateRegenerationVersionRecord;
+  const regenerated = await createVersion(actionId, {
+    expectedCandidateVersionId: input.candidateVersionId,
+    expectedRunStateVersion: input.expectedRunStateVersion,
+    expectedRetrievalReturnHash: input.expectedRetrievalReturnHash,
+    content: generation.content,
+    sourceSpanIds: generation.sourceSpanIds,
+    changedFields: generation.changedFields,
+    generatorVersion: CANDIDATE_REGENERATOR_VERSION,
+    generationHash: generation.generationHash,
+    reason: input.reason,
+    idempotencyKey: input.idempotencyKey,
+    researcherConfirmed: true
+  });
+  const verifyCandidate = dependencies.verifyCandidate || verifyRunCandidate;
+  const fresh = await verifyCandidate(action.candidateId, {
+    candidateVersionId: regenerated.version.id,
+    classification: "correct",
+    findings: [{ code: "SOURCE_GROUNDED_REGENERATION_VERIFIED", generatorVersion: CANDIDATE_REGENERATOR_VERSION, generationHash: generation.generationHash, verifierVersion: CANDIDATE_REGENERATION_VERIFIER_VERSION, verificationHash: verification.verificationHash, sourceCoverage: verification.sourceCoverage }],
+    reason: `Fresh ${CANDIDATE_REGENERATION_VERIFIER_VERSION} passed for the regenerated Candidate Version.`,
+    idempotencyKey: `${input.idempotencyKey}:fresh-verification`
+  });
+  const completeRegeneration = dependencies.completeRegeneration || completeCandidateRegenerationActionRecord;
+  const completed = await completeRegeneration(actionId, {
+    retrievalReturnId: action.retrievalReturn.id,
+    parentCandidateVersionId: action.candidateVersionId,
+    candidateVersionId: regenerated.version.id,
+    originalFindingId: action.findingId,
+    verificationFindingId: fresh.finding.id,
+    verificationActionId: fresh.action.id,
+    generatorVersion: CANDIDATE_REGENERATOR_VERSION,
+    generationHash: generation.generationHash,
+    verifierVersion: CANDIDATE_REGENERATION_VERIFIER_VERSION,
+    verificationHash: verification.verificationHash,
+    changedFields: generation.changedFields,
+    sourceSpanIds: generation.sourceSpanIds,
+    reason: input.reason,
+    idempotencyKey: `${input.idempotencyKey}:return`,
+    researcherConfirmed: true
+  });
+  return { ...await (dependencies.getRun || getAgentRun)(action.runId), candidateAction: completed.action, candidateRegenerationReturn: completed.regenerationReturn, freshVerificationAction: fresh.action, replayed: false };
+}
+
 export async function closeRunCandidateFinding(findingId, payload, dependencies = {}) {
   const input = (dependencies.validateClose || validateCandidateFindingCloseInput)(payload);
   if (input.researcherConfirmed !== true) {
@@ -221,6 +296,12 @@ export async function closeRunCandidateFinding(findingId, payload, dependencies 
     throw error;
   }
   const action = await (dependencies.getActionByFinding || getCandidateActionByFindingId)(findingId);
-  if (action && !["completed", "blocked", "awaiting-researcher", "cancelled"].includes(action.status)) throw new Error("Candidate Finding cannot close while its Harness Action is unresolved");
-  return (dependencies.closeFinding || closeAgentCandidateFinding)({ findingId, ...input, createdBy: "researcher" });
+  if (action && (! ["completed", "blocked", "awaiting-researcher", "cancelled"].includes(action.status) || (action.status === "awaiting-researcher" && action.route !== "awaiting-researcher"))) throw new Error("Candidate Finding cannot close while its Harness Action is unresolved");
+  const closed = await (dependencies.closeFinding || closeAgentCandidateFinding)({ findingId, ...input, createdBy: "researcher" });
+  if (action?.route === "awaiting-researcher" && action.status === "awaiting-researcher") {
+    const completeReview = dependencies.completeReview || completeCandidateResearcherReviewActionRecord;
+    const completed = await completeReview(action.id, { findingId, reason: input.reason, idempotencyKey: `${input.idempotencyKey}:action-completed`, researcherConfirmed: true });
+    return { ...closed, action: completed.action };
+  }
+  return closed;
 }

@@ -1300,6 +1300,20 @@ export function validateCandidateRetrievalActionInput(input = {}) {
   };
 }
 
+export function validateCandidateRegenerationActionInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Candidate regeneration Actions", "researcherConfirmed");
+  const expectedRetrievalReturnHash = text(input.expectedRetrievalReturnHash, "expectedRetrievalReturnHash", { max: 120 });
+  if (!/^sha256:[a-f0-9]{64}$/.test(expectedRetrievalReturnHash)) throw new AgentContractValidationError("expectedRetrievalReturnHash must be SHA-256", "expectedRetrievalReturnHash");
+  return {
+    candidateVersionId: text(input.candidateVersionId, "candidateVersionId", { max: 240 }),
+    expectedRunStateVersion: integer(input.expectedRunStateVersion, "expectedRunStateVersion", { min: 1, max: 1_000_000_000 }),
+    expectedRetrievalReturnHash,
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateCandidateFindingCloseInput(input = {}) {
   return {
     candidateVersionId: text(input.candidateVersionId, "candidateVersionId", { max: 240 }),

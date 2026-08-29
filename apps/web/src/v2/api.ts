@@ -398,7 +398,14 @@ export const api = {
     );
     return { ...normalizeAgentRunDetail(response), candidateAction: response.candidateAction, candidateRetrievalReturn: response.candidateRetrievalReturn, replayed: response.replayed };
   },
-  closeCandidateFinding: (findingId: string, payload: { candidateVersionId: string; reason: string; idempotencyKey: string }) => request<{ candidate: AgentCandidate; created: boolean }>(
+  regenerateCandidateAction: async (actionId: string, payload: { candidateVersionId: string; expectedRunStateVersion: number; expectedRetrievalReturnHash: string; reason: string; idempotencyKey: string }) => {
+    const response = await request<AgentRunDetail & { candidateAction: import("./types").AgentCandidateAction; candidateRegenerationReturn: import("./types").AgentCandidateRegenerationReturn; freshVerificationAction: import("./types").AgentCandidateAction; replayed: boolean }>(
+      `/api/candidate-actions/${encodeURIComponent(actionId)}/regenerate`,
+      { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+    );
+    return { ...normalizeAgentRunDetail(response), candidateAction: response.candidateAction, candidateRegenerationReturn: response.candidateRegenerationReturn, freshVerificationAction: response.freshVerificationAction, replayed: response.replayed };
+  },
+  closeCandidateFinding: (findingId: string, payload: { candidateVersionId: string; reason: string; idempotencyKey: string }) => request<{ candidate: AgentCandidate; action?: import("./types").AgentCandidateAction; created: boolean }>(
     `/api/candidate-findings/${encodeURIComponent(findingId)}/close`,
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
   ),

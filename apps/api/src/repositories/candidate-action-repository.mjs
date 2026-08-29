@@ -66,7 +66,38 @@ function mapRetrievalReturn(row) {
   };
 }
 
-function mapAction(row, events = [], retrievalReturn = null) {
+function mapRegenerationReturn(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    actionId: row.action_id,
+    retrievalReturnId: row.retrieval_return_id,
+    candidateId: row.candidate_id,
+    parentCandidateVersionId: row.parent_candidate_version_id,
+    candidateVersionId: row.candidate_version_id,
+    originalFindingId: row.original_finding_id,
+    verificationFindingId: row.verification_finding_id,
+    verificationActionId: row.verification_action_id,
+    runId: row.run_id,
+    generatorVersion: row.generator_version,
+    generationHash: row.generation_hash,
+    verifierVersion: row.verifier_version,
+    verificationHash: row.verification_hash,
+    changedFields: row.changed_fields,
+    sourceSpanIds: row.source_span_ids,
+    returnVersion: row.return_version,
+    status: row.status,
+    returnHash: row.return_hash,
+    reason: row.reason,
+    researcherConfirmed: row.researcher_confirmed,
+    createdBy: row.created_by,
+    idempotencyKey: row.idempotency_key,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapAction(row, events = [], retrievalReturn = null, regenerationReturn = null) {
   const latest = events.at(-1) || null;
   return {
     id: row.id,
@@ -87,6 +118,7 @@ function mapAction(row, events = [], retrievalReturn = null) {
     status: latest?.toStatus || "unknown",
     events,
     retrievalReturn,
+    regenerationReturn,
     createdBy: row.created_by,
     idempotencyKey: row.idempotency_key,
     createdAt: iso(row.created_at)
@@ -98,7 +130,8 @@ async function getActionWithClient(client, actionId, lock = false) {
   if (!action.rowCount) throw new Error("Candidate Action not found");
   const events = await client.query("SELECT * FROM agent_candidate_action_events WHERE action_id = $1 ORDER BY sequence", [actionId]);
   const retrievalReturn = await client.query("SELECT * FROM agent_candidate_retrieval_returns WHERE action_id = $1", [actionId]);
-  return mapAction(action.rows[0], events.rows.map(mapEvent), retrievalReturn.rowCount ? mapRetrievalReturn(retrievalReturn.rows[0]) : null);
+  const regenerationReturn = await client.query("SELECT * FROM agent_candidate_regeneration_returns WHERE action_id = $1", [actionId]);
+  return mapAction(action.rows[0], events.rows.map(mapEvent), retrievalReturn.rowCount ? mapRetrievalReturn(retrievalReturn.rows[0]) : null, regenerationReturn.rowCount ? mapRegenerationReturn(regenerationReturn.rows[0]) : null);
 }
 
 export async function getCandidateAction(actionId) {
@@ -244,7 +277,7 @@ export async function completeCandidateRetrievalActionRecord(actionId, input) {
     const action = await getActionWithClient(client, actionId, true);
     if (action.route !== "retrieve" || action.status !== "running") throw new Error("Candidate retrieval Action is not running");
     const binding = await client.query(
-      `SELECT run.status AS run_status, version.id AS current_version_id,
+      `SELECT run.status AS run_status, run.state_version, version.id AS current_version_id,
         step.run_id AS step_run_id, artifact.run_id AS artifact_run_id,
         artifact.step_id AS artifact_step_id, approval.run_id AS approval_run_id,
         approval.artifact_id AS approval_artifact_id,
@@ -325,6 +358,185 @@ export async function failCandidateRetrievalActionRecord(actionId, input) {
         actor_type, researcher_confirmed, idempotency_key
       ) VALUES ($1, $2, $3, $4, $5, 'failed', 'running', 'failed',
         $6::jsonb, $7, $8, 'harness', FALSE, $9)`,
+      [makeId("CAAE"), action.id, action.candidateId, action.candidateVersionId,
+        action.findingId, JSON.stringify(result), hash(result), input.reason,
+        input.idempotencyKey]
+    );
+  });
+  return { action: await getCandidateAction(actionId) };
+}
+
+export async function createCandidateRegenerationVersionRecord(actionId, input) {
+  if (input.researcherConfirmed !== true) throw new Error("Researcher confirmation is required for Candidate regeneration");
+  let version;
+  let created = false;
+  await withTransaction(async (client) => {
+    const action = await getActionWithClient(client, actionId, true);
+    if (action.route !== "retrieve" || action.status !== "awaiting-researcher" || !action.retrievalReturn || action.retrievalReturn.returnHash !== input.expectedRetrievalReturnHash || action.candidateVersionId !== input.expectedCandidateVersionId) throw new Error("Candidate regeneration Action or Retrieval Return binding is invalid");
+    const binding = await client.query(
+      `SELECT run.status AS run_status, run.state_version, version.id AS current_version_id,
+        version.parent_version_id AS current_parent_version_id,
+        version.idempotency_key AS current_version_idempotency_key,
+        artifact.status AS artifact_status, approval.status AS approval_status
+       FROM agent_candidate_records candidate
+       JOIN agent_runs run ON run.id = candidate.run_id
+       JOIN LATERAL (
+         SELECT id, parent_version_id, idempotency_key FROM agent_candidate_versions WHERE candidate_id = candidate.id
+         ORDER BY version DESC LIMIT 1
+       ) version ON TRUE
+       JOIN agent_artifacts artifact ON artifact.id = $4
+       JOIN agent_approval_requests approval ON approval.id = $5
+       WHERE candidate.id = $1 AND candidate.run_id = $2 AND candidate.project_id = $3`,
+      [action.candidateId, action.runId, action.projectId, action.retrievalReturn.artifactId, action.retrievalReturn.approvalId]
+    );
+    const originalClosed = await client.query("SELECT 1 FROM agent_candidate_events WHERE finding_id = $1 AND event_type = 'finding-closed' LIMIT 1", [action.findingId]);
+    const currentIsParent = binding.rows[0]?.current_version_id === action.candidateVersionId;
+    const currentIsIdempotentRegeneration = binding.rows[0]?.current_parent_version_id === action.candidateVersionId && binding.rows[0]?.current_version_idempotency_key === `${input.idempotencyKey}:version`;
+    if (!binding.rowCount || binding.rows[0].run_status !== "waiting-for-researcher" || Number(binding.rows[0].state_version) !== Number(input.expectedRunStateVersion) || (!currentIsParent && !currentIsIdempotentRegeneration) || binding.rows[0].artifact_status !== "approved" || binding.rows[0].approval_status !== "approved" || originalClosed.rowCount) throw new Error("Candidate regeneration requires the approved Retrieval Return and open original Finding");
+    const regenerated = await createAgentCandidateRevisionWithClient(client, {
+      candidateId: action.candidateId,
+      stepId: action.retrievalReturn.stepId,
+      content: input.content,
+      sourceSpanIds: input.sourceSpanIds,
+      changedFields: input.changedFields,
+      allowedFields: ["summary", "claims", "unknowns"],
+      verifierFindingIds: [action.findingId],
+      revisionType: "regeneration",
+      changeReason: input.reason,
+      createdByAgentId: input.generatorVersion,
+      idempotencyKey: `${input.idempotencyKey}:version`
+    });
+    version = regenerated.version;
+    created = regenerated.created;
+  });
+  return { candidate: await getAgentCandidate((await getCandidateAction(actionId)).candidateId), version, created };
+}
+
+export async function completeCandidateRegenerationActionRecord(actionId, input) {
+  if (input.researcherConfirmed !== true) throw new Error("Researcher confirmation is required for a Candidate Regeneration Return");
+  const descriptor = {
+    returnVersion: "candidate-regeneration-return-v1",
+    actionId,
+    retrievalReturnId: input.retrievalReturnId,
+    parentCandidateVersionId: input.parentCandidateVersionId,
+    candidateVersionId: input.candidateVersionId,
+    originalFindingId: input.originalFindingId,
+    verificationFindingId: input.verificationFindingId,
+    verificationActionId: input.verificationActionId,
+    generatorVersion: input.generatorVersion,
+    generationHash: input.generationHash,
+    verifierVersion: input.verifierVersion,
+    verificationHash: input.verificationHash,
+    changedFields: [...new Set(input.changedFields || [])].sort(),
+    sourceSpanIds: [...new Set(input.sourceSpanIds || [])].sort(),
+    requiresResearcherReview: true
+  };
+  const returnHash = hash(descriptor);
+  let returnId;
+  let created = false;
+  await withTransaction(async (client) => {
+    const existing = await client.query("SELECT * FROM agent_candidate_regeneration_returns WHERE idempotency_key = $1 OR action_id = $2 ORDER BY sequence LIMIT 1", [input.idempotencyKey, actionId]);
+    if (existing.rowCount) {
+      if (existing.rows[0].return_hash !== returnHash || existing.rows[0].action_id !== actionId) throw new Error("Candidate Regeneration Return idempotency conflict");
+      returnId = existing.rows[0].id;
+      return;
+    }
+    const action = await getActionWithClient(client, actionId, true);
+    if (action.route !== "retrieve" || action.status !== "awaiting-researcher" || action.findingId !== input.originalFindingId || action.candidateVersionId !== input.parentCandidateVersionId || action.retrievalReturn?.id !== input.retrievalReturnId) throw new Error("Candidate Regeneration Return Action binding is invalid");
+    const binding = await client.query(
+      `SELECT run.status AS run_status, version.id AS current_version_id,
+        version.changed_fields AS current_changed_fields,
+        version.source_span_ids AS current_source_span_ids,
+        version.created_by_agent_id AS current_created_by_agent_id,
+        finding.candidate_id AS verification_candidate_id,
+        finding.candidate_version_id AS verification_candidate_version_id,
+        finding.classification, finding.route AS verification_route,
+        finding.findings AS verification_findings,
+        verification_action.finding_id AS verification_action_finding_id,
+        verification_action.route AS verification_action_route
+       FROM agent_candidate_records candidate
+       JOIN agent_runs run ON run.id = candidate.run_id
+       JOIN LATERAL (
+         SELECT id, changed_fields, source_span_ids, created_by_agent_id FROM agent_candidate_versions WHERE candidate_id = candidate.id
+         ORDER BY version DESC LIMIT 1
+       ) version ON TRUE
+       JOIN agent_candidate_findings finding ON finding.id = $4
+       JOIN agent_candidate_actions verification_action ON verification_action.id = $5
+       WHERE candidate.id = $1 AND candidate.run_id = $2 AND candidate.project_id = $3`,
+      [action.candidateId, action.runId, action.projectId, input.verificationFindingId, input.verificationActionId]
+    );
+    const alreadyClosed = await client.query("SELECT 1 FROM agent_candidate_events WHERE finding_id = $1 AND event_type = 'finding-closed' LIMIT 1", [action.findingId]);
+    const verificationEvidence = (binding.rows[0]?.verification_findings || []).find((finding) => finding.code === "SOURCE_GROUNDED_REGENERATION_VERIFIED");
+    const versionDiffMatches = hash([...(binding.rows[0]?.current_changed_fields || [])].sort()) === hash(descriptor.changedFields);
+    const versionSourcesMatch = hash([...(binding.rows[0]?.current_source_span_ids || [])].sort()) === hash(descriptor.sourceSpanIds);
+    if (!binding.rowCount || binding.rows[0].run_status !== "waiting-for-researcher" || binding.rows[0].current_version_id !== input.candidateVersionId || binding.rows[0].current_created_by_agent_id !== input.generatorVersion || !versionDiffMatches || !versionSourcesMatch || binding.rows[0].verification_candidate_id !== action.candidateId || binding.rows[0].verification_candidate_version_id !== input.candidateVersionId || binding.rows[0].classification !== "correct" || binding.rows[0].verification_route !== "awaiting-researcher" || binding.rows[0].verification_action_finding_id !== input.verificationFindingId || binding.rows[0].verification_action_route !== "awaiting-researcher" || verificationEvidence?.generatorVersion !== input.generatorVersion || verificationEvidence?.generationHash !== input.generationHash || verificationEvidence?.verifierVersion !== input.verifierVersion || verificationEvidence?.verificationHash !== input.verificationHash || alreadyClosed.rowCount) throw new Error("Candidate fresh Verification or Finding closure binding is invalid");
+    const closeEventId = makeId("CANE");
+    await client.query(
+      `INSERT INTO agent_candidate_events (
+        id, candidate_id, candidate_version_id, finding_id, event_type,
+        payload, created_by, idempotency_key
+      ) VALUES ($1, $2, $3, $4, 'finding-closed', $5::jsonb,
+        'source-grounded-candidate-verifier-v1', $6)`,
+      [closeEventId, action.candidateId, action.candidateVersionId, action.findingId,
+        JSON.stringify({ reason: "Superseded by source-grounded regeneration and fresh Verification.", regenerationCandidateVersionId: input.candidateVersionId, verificationFindingId: input.verificationFindingId, verificationHash: input.verificationHash }),
+        `${input.idempotencyKey}:original-finding-closed`]
+    );
+    returnId = makeId("CAGR");
+    await client.query(
+      `INSERT INTO agent_candidate_regeneration_returns (
+        id, action_id, retrieval_return_id, candidate_id,
+        parent_candidate_version_id, candidate_version_id, original_finding_id,
+        verification_finding_id, verification_action_id, run_id,
+        generator_version, generation_hash, verifier_version, verification_hash,
+        changed_fields, source_span_ids, return_version, status, return_hash,
+        reason, researcher_confirmed, created_by, idempotency_key
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+        $12, $13, $14, $15::jsonb, $16::jsonb,
+        'candidate-regeneration-return-v1', 'awaiting-researcher', $17,
+        $18, TRUE, 'source-grounded-candidate-generator-v1', $19)`,
+      [returnId, action.id, input.retrievalReturnId, action.candidateId,
+        input.parentCandidateVersionId, input.candidateVersionId,
+        input.originalFindingId, input.verificationFindingId,
+        input.verificationActionId, action.runId, input.generatorVersion,
+        input.generationHash, input.verifierVersion, input.verificationHash,
+        JSON.stringify(descriptor.changedFields), JSON.stringify(descriptor.sourceSpanIds),
+        returnHash, input.reason, input.idempotencyKey]
+    );
+    const result = { regenerationReturnId: returnId, returnHash, originalFindingClosedEventId: closeEventId, ...descriptor };
+    await client.query(
+      `INSERT INTO agent_candidate_action_events (
+        id, action_id, candidate_id, candidate_version_id, finding_id,
+        event_type, from_status, to_status, result, result_hash, reason,
+        actor_type, researcher_confirmed, idempotency_key
+      ) VALUES ($1, $2, $3, $4, $5, 'completed', 'awaiting-researcher',
+        'completed', $6::jsonb, $7, $8, 'generator', TRUE, $9)`,
+      [makeId("CAAE"), action.id, action.candidateId, action.candidateVersionId,
+        action.findingId, JSON.stringify(result), hash(result), input.reason,
+        `${input.idempotencyKey}:action-completed`]
+    );
+    created = true;
+  });
+  const action = await getCandidateAction(actionId);
+  return { action, regenerationReturn: action.regenerationReturn, created };
+}
+
+export async function completeCandidateResearcherReviewActionRecord(actionId, input) {
+  if (input.researcherConfirmed !== true) throw new Error("Researcher confirmation is required to complete Candidate review");
+  await withTransaction(async (client) => {
+    const existing = await client.query("SELECT id FROM agent_candidate_action_events WHERE idempotency_key = $1", [input.idempotencyKey]);
+    if (existing.rowCount) return;
+    const action = await getActionWithClient(client, actionId, true);
+    if (action.route !== "awaiting-researcher" || action.status !== "awaiting-researcher" || action.findingId !== input.findingId) throw new Error("Candidate researcher-review Action is not awaiting decision");
+    const findingClosed = await client.query("SELECT 1 FROM agent_candidate_events WHERE finding_id = $1 AND event_type = 'finding-closed' LIMIT 1", [input.findingId]);
+    if (!findingClosed.rowCount) throw new Error("Candidate Finding must be closed before its review Action completes");
+    const result = { findingId: input.findingId, decision: "accepted", reasonHash: hash(input.reason) };
+    await client.query(
+      `INSERT INTO agent_candidate_action_events (
+        id, action_id, candidate_id, candidate_version_id, finding_id,
+        event_type, from_status, to_status, result, result_hash, reason,
+        actor_type, researcher_confirmed, idempotency_key
+      ) VALUES ($1, $2, $3, $4, $5, 'completed', 'awaiting-researcher',
+        'completed', $6::jsonb, $7, $8, 'researcher', TRUE, $9)`,
       [makeId("CAAE"), action.id, action.candidateId, action.candidateVersionId,
         action.findingId, JSON.stringify(result), hash(result), input.reason,
         input.idempotencyKey]
