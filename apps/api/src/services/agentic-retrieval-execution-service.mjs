@@ -15,6 +15,7 @@ import {
 } from "../repositories/agentic-retrieval-repository.mjs";
 import { createRetrievalFusionAudit } from "../repositories/retrieval-fusion-repository.mjs";
 import { createRetrievalFusionVerification } from "../repositories/retrieval-fusion-verification-repository.mjs";
+import { appendRunWorkflowStageEvidence, beginRunWorkflowStage } from "../repositories/workflow-stage-repository.mjs";
 
 const hash = (value) => `sha256:${crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;
 
@@ -65,6 +66,12 @@ export async function executeAgenticRetrievalPlan(planId, payload = {}, dependen
     error.code = "AGENTIC_RETRIEVAL_PLAN_STALE";
     throw error;
   }
+  const literatureStage = detail.workflowStages?.[1] || null;
+  if (literatureStage && !["ready", "in-progress"].includes(literatureStage.status)) {
+    const error = new Error(`Literature Workflow Stage is ${literatureStage.status}; Agentic Retrieval cannot bypass the prior gate`);
+    error.code = "WORKFLOW_STAGE_NOT_READY";
+    throw error;
+  }
   const idempotencyKey = payload.idempotencyKey || `agentic-execution:${plan.id}`;
   const existing = await (dependencies.getOutcome || getAgenticRetrievalOutcomeByIdempotencyKey)(idempotencyKey);
   if (existing) {
@@ -81,6 +88,12 @@ export async function executeAgenticRetrievalPlan(planId, payload = {}, dependen
     error.code = "AGENTIC_RETRIEVAL_EXECUTION_ADAPTER_NOT_CONNECTED";
     throw error;
   }
+  await (dependencies.beginWorkflowStage || beginRunWorkflowStage)({
+    runId: plan.runId,
+    stageIndex: 1,
+    reason: "agentic-literature-retrieval-started",
+    allowMissing: true
+  });
   const maxWorkers = plan.plan.stopConditions.maxWorkers;
   const branches = plan.plan.branches.slice(0, maxWorkers);
   const startedAt = Date.now();
@@ -152,6 +165,13 @@ export async function executeAgenticRetrievalPlan(planId, payload = {}, dependen
     idempotencyKey: `${idempotencyKey}:fusion-verification`
   });
   const fusionVerificationRecord = verificationPersisted.verification || verificationPersisted;
+  await (dependencies.appendWorkflowStageEvidence || appendRunWorkflowStageEvidence)({
+    runId: plan.runId,
+    stageIndex: 1,
+    reason: fusionVerification.status === "passed" ? "fusion-verification-passed" : "fusion-verification-failed",
+    verificationIds: [fusionVerificationRecord.id],
+    allowMissing: true
+  });
   const progress = assessAgenticRetrievalProgress({
     plan: plan.plan,
     observations,

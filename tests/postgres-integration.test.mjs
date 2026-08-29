@@ -3325,6 +3325,85 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   );
   assert.equal(agentRunsRoute.statusCode, 200);
   assert.equal(agentRunsRoute.body.runs[0].id, agentRunId);
+  const literatureStageRunCreated = await callApiRoute(handleApiRequest, "POST", `/api/projects/${created.project.id}/agent-runs`, {
+    ...agentRunInput,
+    runInstruction: "Verify the governed Literature Workflow Stage without external execution.",
+    idempotencyKey: "agent-run-literature-stage-integration"
+  });
+  const literatureStageRunId = literatureStageRunCreated.body.run.id;
+  const literatureStageRunPlanned = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${literatureStageRunId}/plan`);
+  const literaturePlanApproval = literatureStageRunPlanned.body.approvals.find((approval) => approval.approvalType === "run-plan");
+  const literatureStagePlanApproved = await callApiRoute(handleApiRequest, "POST", `/api/approval-requests/${literaturePlanApproval.id}/decision`, {
+    decision: "approved",
+    reason: "Approve the isolated Stage 2 integration plan.",
+    researcherConfirmed: true
+  });
+  assert.deepEqual(literatureStagePlanApproved.body.workflowStages.slice(0, 3).map((stage) => stage.status), ["completed", "ready", "pending"]);
+  const literatureStageStore = new agentRepository.PostgresAgentSessionStore();
+  const literatureStageStepId = "STEP-LITERATURE-STAGE-INTEGRATION";
+  const literatureStageStarted = await literatureStageStore.startDeterministicExecution(
+    literatureStageRunId,
+    literatureStagePlanApproved.body.run.stateVersion,
+    {
+      stepId: literatureStageStepId,
+      workflowStageIndex: 1,
+      workerRole: "retrieval-worker",
+      objective: "Return one exact bounded Source Span for the Stage gate.",
+      inputRefs: [`${researchBriefApprovedRoute.body.brief.id}:v2`],
+      allowedTools: ["search-literature-v1", "get-source-span-v1"],
+      allowedSkills: ["literature-retrieval-skill-v1"],
+      allowedWorkerCapabilities: [],
+      allowedSources: ["program-library"],
+      informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff,
+      budget: { maxToolCalls: 2, maxTokens: 1000, maxDurationSeconds: 60 },
+      outputSchema: "retrieval-return-v1",
+      sideEffectLevel: "draft-only",
+      toolId: "search-literature-v1",
+      idempotencyKey: "literature-stage-start-integration"
+    }
+  );
+  const literatureStageArtifactId = "ART-LITERATURE-STAGE-INTEGRATION";
+  const literatureStageApprovalId = "APR-LITERATURE-STAGE-INTEGRATION";
+  const literatureStageCompleted = await literatureStageStore.completeDeterministicExecution(
+    literatureStageRunId,
+    literatureStageStarted.stateVersion,
+    {
+      stepId: literatureStageStepId,
+      workflowStageIndex: 1,
+      artifactId: literatureStageArtifactId,
+      approvalRequestId: literatureStageApprovalId,
+      workerRole: "retrieval-worker",
+      artifactType: "finding",
+      toolId: "search-literature-v1",
+      contextManifestId: null,
+      verificationReport: {
+        verifierRole: "verifier-auditor",
+        reportVersion: "literature-stage-integration-v1",
+        classification: "correct",
+        status: "passed",
+        findings: [],
+        requirementCoverage: [],
+        sourceCoverage: [{ sourceSpanId: "LIT-INTEGRATION:p1", status: "covered" }],
+        safetyFindings: [],
+        recommendedRoute: "researcher-review",
+        confidence: 1
+      },
+      artifactContent: {
+        findingType: "literature-retrieval",
+        query: "integration source",
+        sourceSpans: [{ sourceSpanId: "LIT-INTEGRATION:p1" }],
+        retrieval: { externalNetworkUsed: false, modelExecutionStarted: false }
+      }
+    }
+  );
+  assert.equal(literatureStageCompleted.workflowStages[1].status, "waiting-approval");
+  assert.equal(literatureStageCompleted.workflowStages[1].verificationIds.length, 1);
+  const literatureStageApproved = await callApiRoute(handleApiRequest, "POST", `/api/approval-requests/${literatureStageApprovalId}/decision`, {
+    decision: "approved",
+    reason: "The exact Source Span and independent Verifier gate are sufficient for Stage 2.",
+    researcherConfirmed: true
+  });
+  assert.deepEqual(literatureStageApproved.body.workflowStages.slice(0, 3).map((stage) => stage.status), ["completed", "completed", "ready"]);
   const connectionRouteProject = await repository.createProject({
     programId: created.project.programId,
     name: "Connections route verification",
@@ -4248,6 +4327,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       process.env.TEST_PROJECT_ID
     );
     const agentRun = await agentRepository.getAgentRun(process.env.TEST_AGENT_RUN_ID);
+    const literatureStageRun = await agentRepository.getAgentRun(process.env.TEST_LITERATURE_STAGE_RUN_ID);
     const graphAuditForFusion = agentRun.graphQueryAudits[0];
     const fusionAudit = await retrievalFusionRepository.createRetrievalFusionAudit({
       runId: process.env.TEST_AGENT_RUN_ID,
@@ -4422,7 +4502,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       providerRoutingDecisionStatuses: agentRunAfterFusionAudit.providerRoutingDecisions.map((decision) => decision.status),
       workflowStageCount: agentRunAfterFusionAudit.workflowStages.length,
       workflowStageStatuses: agentRunAfterFusionAudit.workflowStages.map((stage) => stage.status),
+      workflowStageVerificationCounts: agentRunAfterFusionAudit.workflowStages.map((stage) => stage.verificationIds.length),
       workflowStageEventCount: agentRunAfterFusionAudit.workflowStageEvents.length,
+      literatureStageRunStatuses: literatureStageRun.workflowStages.map((stage) => stage.status),
       programExperienceCount: programExperienceItems.length,
       programExperienceStatuses: programExperienceItems.map((item) => item.status),
       programExperienceHelpfulCount: programExperienceItems[0]?.helpfulCount || 0,
@@ -4473,6 +4555,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       TEST_BASELINE_RUN_ID: baselineRun.id,
       TEST_FEEDBACK_PROJECT_ID: feedbackProject.project.id,
       TEST_AGENT_RUN_ID: agentRunId,
+      TEST_LITERATURE_STAGE_RUN_ID: literatureStageRunId,
       TEST_SANDBOX_ID: "SBX-INTEGRATION-001",
       TEST_CAPABILITY_MANIFEST_ID: capabilityContextManifest.id,
       TEST_MEMORY_CONTEXT_ID: replayableMemoryContext.id,
@@ -4533,8 +4616,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.providerRoutingDecisionCount, 1);
   assert.deepEqual(persisted.providerRoutingDecisionStatuses, ["selected"]);
   assert.equal(persisted.workflowStageCount, 6);
-  assert.deepEqual(persisted.workflowStageStatuses.slice(0, 2), ["completed", "ready"]);
+  assert.deepEqual(persisted.workflowStageStatuses.slice(0, 2), ["completed", "in-progress"]);
+  assert.ok(persisted.workflowStageVerificationCounts[1] >= 1);
   assert.ok(persisted.workflowStageEventCount >= 8);
+  assert.deepEqual(persisted.literatureStageRunStatuses.slice(0, 3), ["completed", "completed", "ready"]);
   assert.equal(persisted.programExperienceCount, 1);
   assert.deepEqual(persisted.programExperienceStatuses, ["active"]);
   assert.equal(persisted.programExperienceHelpfulCount, 1);

@@ -461,6 +461,12 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
   if (current.run.status !== "planned") {
     throw new Error("Agent Run must be planned and researcher-approved before literature retrieval");
   }
+  const literatureStage = current.workflowStages?.[1] || null;
+  if (literatureStage && !["ready", "in-progress"].includes(literatureStage.status)) {
+    const error = new Error(`Literature Workflow Stage is ${literatureStage.status}; complete the prior gate before retrieval`);
+    error.code = "WORKFLOW_STAGE_NOT_READY";
+    throw error;
+  }
   if (current.run.budget.maxToolCalls < 1) {
     throw new ResourceSecurityError("Run Tool budget does not allow literature retrieval", "TOOL_BUDGET_EXHAUSTED");
   }
@@ -568,6 +574,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
     ...task,
     stepId,
     toolId: searchToolId,
+    workflowStageIndex: 1,
     idempotencyKey
   });
   let sandbox;
@@ -1008,6 +1015,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       contextManifestId: (modelContextManifest || contextManifest).id,
       verificationReport: combinedVerificationReport,
       modelExecutionStarted: modelAssist,
+      workflowStageIndex: 1,
       approvalRationale: modelAssist
         ? "Review the Tool-retrieved Source Spans and model-assisted Finding Draft before they can inform structured chemistry records or experiment proposals."
         : "Review the retrieved literature Source Spans before they can inform structured chemistry records or experiment proposals.",

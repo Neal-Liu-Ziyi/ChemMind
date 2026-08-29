@@ -42,6 +42,8 @@ import { listRunAgentTeamPlans } from "./agent-team-repository.mjs";
 import { listRunRetrievalFusionVerifications } from "./retrieval-fusion-verification-repository.mjs";
 import { listRunModelProviderRoutingDecisions } from "./model-provider-registry-repository.mjs";
 import {
+  assertRunWorkflowStageStatusWithClient,
+  findRunWorkflowStageByArtifactWithClient,
   initializeRunWorkflowStagesWithClient,
   listRunWorkflowStages,
   transitionRunWorkflowStageWithClient
@@ -1404,6 +1406,31 @@ export class PostgresAgentSessionStore {
       );
       if (approval.approval_type === "scientific-record") {
         const nextState = approved ? "waiting-for-researcher" : "blocked";
+        const workflowStage = await findRunWorkflowStageByArtifactWithClient(client, {
+          runId,
+          artifactId: approval.artifact_id
+        });
+        if (workflowStage?.stageIndex === 1) {
+          await transitionRunWorkflowStageWithClient(client, {
+            runId,
+            stageIndex: workflowStage.stageIndex,
+            toStatus: approved ? "completed" : "blocked",
+            reason: approved ? "researcher-approved-literature-stage" : "researcher-rejected-literature-stage",
+            actorType: "researcher",
+            artifactIds: [approval.artifact_id],
+            approvalIds: [approvalRequestId],
+            expectedOutputArtifactType: "finding"
+          });
+          if (approved) {
+            await transitionRunWorkflowStageWithClient(client, {
+              runId,
+              stageIndex: 2,
+              toStatus: "ready",
+              reason: "literature-grounding-stage-completed",
+              actorType: "harness"
+            });
+          }
+        }
         if (!approved) {
           await client.query(
             `UPDATE agent_runs
@@ -1554,6 +1581,24 @@ export class PostgresAgentSessionStore {
         throw new Error("Researcher approval is required before execution");
       }
       const protocol = getWorkflowProtocol(run.workflowProtocolId, run.workflowProtocolVersion);
+      const workflowStageIndex = Number.isInteger(task.workflowStageIndex) ? task.workflowStageIndex : null;
+      if (workflowStageIndex != null) {
+        const stage = await assertRunWorkflowStageStatusWithClient(client, {
+          runId,
+          stageIndex: workflowStageIndex,
+          allowedStatuses: ["ready", "in-progress"],
+          allowMissing: true
+        });
+        if (stage?.status === "ready") {
+          await transitionRunWorkflowStageWithClient(client, {
+            runId,
+            stageIndex: workflowStageIndex,
+            toStatus: "in-progress",
+            reason: "workflow-stage-execution-started",
+            allowMissing: true
+          });
+        }
+      }
       const waitingState = task.executionTarget === "worker" ? "waiting-for-worker" : "waiting-for-tool";
       const transitions = [
         { fromState: "planned", toState: "queued", reason: "harness-queued-approved-plan" },
@@ -1715,6 +1760,19 @@ export class PostgresAgentSessionStore {
           result.riskLevel || "scientific-record",
           createdByRole]
       );
+      if (Number.isInteger(result.workflowStageIndex)) {
+        await transitionRunWorkflowStageWithClient(client, {
+          runId,
+          stageIndex: result.workflowStageIndex,
+          toStatus: "waiting-approval",
+          reason: "workflow-stage-output-verified-awaiting-researcher",
+          artifactIds: [result.artifactId],
+          verificationIds: [verificationReportId],
+          approvalIds: [result.approvalRequestId],
+          expectedOutputArtifactType: artifactType,
+          allowMissing: true
+        });
+      }
       const policyVersion = `${run.workflowProtocolId}@${run.workflowProtocolVersion}`;
       for (const transition of transitions) await insertTransition(client, runId, transition, policyVersion);
       await client.query(

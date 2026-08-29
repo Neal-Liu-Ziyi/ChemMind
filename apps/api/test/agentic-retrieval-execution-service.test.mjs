@@ -27,6 +27,8 @@ test("Agentic execution runs bounded branches and writes typed handoffs/outcome"
     getRun: async () => ({ run: { id: storedPlan.runId, status: "planned", stateVersion: storedPlan.runStateVersion, informationCutoff: "2026-08-29T00:00:00Z" } }),
     getOutcome: async () => null,
     appendEvent: async (event) => { events.push(event); return event; },
+    beginWorkflowStage: async () => ({ status: "in-progress" }),
+    appendWorkflowStageEvidence: async () => ({ status: "in-progress" }),
     branchExecutor: async ({ branch }) => {
       active += 1;
       peak = Math.max(peak, active);
