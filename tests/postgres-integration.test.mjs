@@ -1380,6 +1380,26 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     database.query("UPDATE retrieval_evaluation_runs SET status = 'failed' WHERE id = $1", [evaluationRun.id]),
     /append-only/
   );
+  const experimentProposalRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/experiment-proposals`, {
+    hypothesisId: firstHypothesisId,
+    stepId: agentRunPlannedRoute.body.steps[0].id,
+    objective: "Test whether one ligand change improves yield.",
+    variable: "ligand",
+    baselineValue: "L0",
+    testValue: "L1",
+    fixedVariables: { substrate: "integration substrate", temperatureC: 80 },
+    controls: ["no-ligand control"],
+    measurement: "isolated yield",
+    expectedOutcome: "Yield increases by at least 10 percentage points.",
+    falsifyingOutcome: "Yield is unchanged or lower.",
+    rationale: "A single-variable matched comparison directly tests the active Hypothesis.",
+    sourceSpanIds: ["LIT-INTEGRATION:p1"],
+    safetyBoundaries: ["Researcher performs the experiment outside Auto R."],
+    stopConditions: ["Stop after the matched comparison."],
+    idempotencyKey: "integration-experiment-proposal-001"
+  });
+  assert.equal(experimentProposalRoute.statusCode, 201, JSON.stringify(experimentProposalRoute.body));
+  assert.equal(experimentProposalRoute.body.candidate.currentVersion.content.executionAuthority, "researcher-only");
   const previousPythonWorkerFlag = process.env.AUTO_R_ENABLE_PYTHON_WORKERS;
   process.env.AUTO_R_ENABLE_PYTHON_WORKERS = "true";
   let reactionAuditRoute;
@@ -4249,9 +4269,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       agentRunStepCount: agentRun.steps.length,
       agentRunArtifactStatus: agentRun.artifacts[0]?.status,
       candidateCount: agentRun.candidates.length,
-      candidateVersionCount: agentRun.candidates[0]?.versions.length || 0,
-      candidateOpenFindingCount: agentRun.candidates[0]?.openFindings.length || 0,
-      candidateCurrentVersion: agentRun.candidates[0]?.currentVersion?.version || null,
+      candidateVersionCount: agentRun.candidates.reduce((sum, candidate) => sum + candidate.versions.length, 0),
+      candidateOpenFindingCount: agentRun.candidates.reduce((sum, candidate) => sum + candidate.openFindings.length, 0),
+      candidateCurrentVersion: Math.max(...agentRun.candidates.map((candidate) => candidate.currentVersion?.version || 0)),
       teamPlanCount: agentRun.teamPlans.length,
       teamTaskCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.tasks.length, 0),
       teamHandoffCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.handoffs.length, 0),
@@ -4505,8 +4525,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.agentRunStatus, "cancelled");
   assert.equal(persisted.agentRunStepCount, 5);
   assert.equal(persisted.agentRunArtifactStatus, "approved");
-  assert.equal(persisted.candidateCount, 1);
-  assert.equal(persisted.candidateVersionCount, 2);
+  assert.equal(persisted.candidateCount, 2);
+  assert.equal(persisted.candidateVersionCount, 3);
   assert.equal(persisted.candidateOpenFindingCount, 0);
   assert.equal(persisted.candidateCurrentVersion, 2);
   assert.equal(persisted.teamPlanCount, 2);

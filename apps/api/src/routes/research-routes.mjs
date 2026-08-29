@@ -132,6 +132,7 @@ import { recordRunEntropyAudit, recordRunHumanIntervention } from "../services/o
 import { recordRunCompletion } from "../services/completion-service.mjs";
 import { applyContextDelta, getContextDeltaList, proposeContextDelta } from "../services/context-delta-service.mjs";
 import { createRunTeamPlan, createTeamHandoff, createTeamReturn } from "../services/agent-team-service.mjs";
+import { createRunExperimentProposal, createRunResultAnalysis } from "../services/scientific-loop-service.mjs";
 import { executeAgentTeamPlan } from "../services/agent-team-execution-service.mjs";
 import {
   MAX_PDF_SIZE,
@@ -346,6 +347,14 @@ export async function handleApiRequest(req, res, url) {
     const teamPlanExecutionMatch = pathname.match(/^\/api\/team-plans\/([^/]+)\/execute$/);
     if (req.method === "POST" && teamPlanExecutionMatch) {
       return json(res, 200, await executeAgentTeamPlan(decodeURIComponent(teamPlanExecutionMatch[1]), await readBody(req)));
+    }
+    const agentRunExperimentProposalMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/experiment-proposals$/);
+    if (req.method === "POST" && agentRunExperimentProposalMatch) {
+      return json(res, 201, await createRunExperimentProposal(decodeURIComponent(agentRunExperimentProposalMatch[1]), await readBody(req)));
+    }
+    const agentRunResultAnalysisMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/result-analyses$/);
+    if (req.method === "POST" && agentRunResultAnalysisMatch) {
+      return json(res, 201, await createRunResultAnalysis(decodeURIComponent(agentRunResultAnalysisMatch[1]), await readBody(req)));
     }
     const agentRunAgenticRetrievalPlanMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/agentic-retrieval\/plans$/);
     if (req.method === "POST" && agentRunAgenticRetrievalPlanMatch) {

@@ -872,6 +872,47 @@ export function validateCandidateFindingCloseInput(input = {}) {
   };
 }
 
+export function validateExperimentProposalInput(input = {}) {
+  return {
+    hypothesisId: text(input.hypothesisId, "hypothesisId", { max: 240 }),
+    stepId: text(input.stepId, "stepId", { max: 240 }),
+    objective: text(input.objective, "objective", { max: 2000 }),
+    variable: text(input.variable, "variable", { max: 240 }),
+    baselineValue: text(input.baselineValue, "baselineValue", { max: 500 }),
+    testValue: text(input.testValue, "testValue", { max: 500 }),
+    fixedVariables: objectInput(input.fixedVariables ?? {}, "fixedVariables"),
+    controls: stringListOrEmpty(input.controls, "controls", 50),
+    measurement: text(input.measurement, "measurement", { max: 1000 }),
+    expectedOutcome: text(input.expectedOutcome, "expectedOutcome", { max: 2000 }),
+    falsifyingOutcome: text(input.falsifyingOutcome, "falsifyingOutcome", { max: 2000 }),
+    rationale: text(input.rationale, "rationale", { max: 4000 }),
+    sourceSpanIds: stringList(input.sourceSpanIds ?? [], "sourceSpanIds", { maxItems: 100 }),
+    safetyBoundaries: stringListOrEmpty(input.safetyBoundaries, "safetyBoundaries", 50),
+    stopConditions: stringListOrEmpty(input.stopConditions, "stopConditions", 50),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 })
+  };
+}
+
+export function validateResultAnalysisInput(input = {}) {
+  const numeric = (value, field) => {
+    if (value == null || value === "") return null;
+    const number = Number(value);
+    if (!Number.isFinite(number)) throw new AgentContractValidationError(`${field} must be numeric`, field);
+    return number;
+  };
+  return {
+    proposalCandidateId: text(input.proposalCandidateId, "proposalCandidateId", { max: 240 }),
+    experimentResultId: text(input.experimentResultId, "experimentResultId", { max: 240 }),
+    observedValue: numeric(input.observedValue, "observedValue"),
+    expectedValue: numeric(input.expectedValue, "expectedValue"),
+    tolerance: numeric(input.tolerance, "tolerance"),
+    limitations: stringListOrEmpty(input.limitations, "limitations", 50),
+    stepId: text(input.stepId, "stepId", { max: 240 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: input.researcherConfirmed === true
+  };
+}
+
 export function validateAgenticRetrievalPlanInput(input = {}) {
   if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Agentic Retrieval Plans", "researcherConfirmed");
   const allowedChannels = stringList(input.allowedChannels ?? [], "allowedChannels", { maxItems: 4 });

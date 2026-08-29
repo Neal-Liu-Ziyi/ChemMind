@@ -39,6 +39,8 @@ import {
   validateCandidateVerificationInput,
   validateCandidateRevisionInput,
   validateCandidateFindingCloseInput,
+  validateExperimentProposalInput,
+  validateResultAnalysisInput,
   validateAgenticRetrievalPlanInput
 } from "../src/agent-contracts.mjs";
 
@@ -318,6 +320,8 @@ test("scoped Memory contracts keep candidates bounded and promotions explicit", 
   assert.equal(validateCandidateVerificationInput({ candidateVersionId: "CAND-001-V1", classification: "minor-fix", findings: [{ code: "MISSING_CONTROL" }], reason: "Add the missing control.", idempotencyKey: "candidate-verify-001" }).classification, "minor-fix");
   assert.equal(validateCandidateRevisionInput({ candidateVersionId: "CAND-001-V1", content: { variable: "base" }, changedFields: ["variable"], verifierFindingIds: ["F-1"], changeReason: "Added the required control.", createdByAgentId: "reviser-001", idempotencyKey: "candidate-revise-001" }).revisionType, "minor-fix");
   assert.equal(validateCandidateFindingCloseInput({ candidateVersionId: "CAND-001-V2", reason: "Resolved.", idempotencyKey: "candidate-close-001", researcherConfirmed: true }).researcherConfirmed, true);
+  assert.equal(validateExperimentProposalInput({ hypothesisId: "HYP-1", stepId: "STEP-1", objective: "Test ligand effect", variable: "ligand", baselineValue: "L0", testValue: "L1", measurement: "yield", expectedOutcome: "increase", falsifyingOutcome: "no increase", rationale: "single-variable test", sourceSpanIds: ["LIT:p1"], idempotencyKey: "proposal-001" }).variable, "ligand");
+  assert.equal(validateResultAnalysisInput({ proposalCandidateId: "CAND-1", experimentResultId: "EXR-1", observedValue: 80, expectedValue: 75, tolerance: 5, stepId: "STEP-1", idempotencyKey: "analysis-001", researcherConfirmed: true }).observedValue, 80);
   assert.equal(validateAgenticRetrievalPlanInput({
     agentId: "supervisor-001",
     roleId: "research-supervisor",

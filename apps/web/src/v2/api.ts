@@ -228,6 +228,14 @@ export const api = {
     `/api/team-plans/${encodeURIComponent(planId)}/returns`,
     { method: "POST", body: JSON.stringify(payload) }
   ),
+  createExperimentProposal: (runId: string, payload: { hypothesisId: string; stepId: string; objective: string; variable: string; baselineValue: string; testValue: string; fixedVariables: Record<string, unknown>; controls: string[]; measurement: string; expectedOutcome: string; falsifyingOutcome: string; rationale: string; sourceSpanIds: string[]; safetyBoundaries: string[]; stopConditions: string[]; idempotencyKey: string }) => request<{ candidate: AgentCandidate; created: boolean }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/experiment-proposals`,
+    { method: "POST", body: JSON.stringify(payload) }
+  ),
+  createResultAnalysis: (runId: string, payload: { proposalCandidateId: string; experimentResultId: string; observedValue?: number | null; expectedValue?: number | null; tolerance?: number | null; limitations: string[]; stepId: string; idempotencyKey: string }) => request<{ candidate: AgentCandidate; created: boolean }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/result-analyses`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
   planAgenticRetrieval: (runId: string, payload: { agentId: string; roleId: string; queryText: string; researchMode: string; maxWorkers: number; maxToolCalls: number; maxTokens: number; maxDurationSeconds: number; evidenceCoverageTarget: number; allowedChannels: string[]; reason: string; idempotencyKey: string }) => request<{ plan: AgenticRetrievalPlan; created: boolean }>(
     `/api/agent-runs/${encodeURIComponent(runId)}/agentic-retrieval/plans`,
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }

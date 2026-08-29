@@ -3168,6 +3168,8 @@ H4: + Multi-Agent + Adaptive Context + Playbook + Folding
 - Result Analysis。
 - Next-step Proposal。
 
+**当前实现切片：** `experiment-proposal-v1` 已要求 active formal Hypothesis、明确单一变量的 baseline/test value、固定变量、controls、measurement、expected/falsifying outcome、why/rationale、Source Span、安全边界和 stop conditions，并固定 `executionAuthority=researcher-only`。Proposal 作为 immutable Candidate Version 进入 Verification Loop，不启动实验。`result-analysis-v1` 只接受当前 Project 的 researcher-confirmed formal Experiment Result，比较 observed/expected/tolerance，分类 matches/exceeds/partial/contradicts/inconclusive，给出 Hypothesis impact 和下一信息增益动作，仍为 draft Candidate、不自动写 Evidence。Proposal API 和 PostgreSQL 重启测试、Result Analysis 服务测试已通过；自动审批/触发/下一 Proposal 和 Chemistry Model 仍待实现。
+
 ### V2.19：多模型和研究方向扩展
 
 - OpenAI/Claude Model Provider。
