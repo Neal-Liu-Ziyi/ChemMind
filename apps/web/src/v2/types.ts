@@ -957,6 +957,8 @@ export interface AgentRunDetail {
   memoryManifests: AgentMemoryManifest[];
   memoryRelations: AgentMemoryRelation[];
   embeddingEvaluations: AgentEmbeddingEvaluation[];
+  embeddingEvaluationCases: AgentEmbeddingEvaluationCase[];
+  embeddingEvaluationSets: AgentEmbeddingEvaluationSet[];
   workerInvocations: AgentWorkerInvocation[];
 }
 
@@ -1171,6 +1173,50 @@ export interface AgentEmbeddingEvaluation {
   expectedMemoryIds: string[];
   inputHashes: Record<string, string>;
   modelDigest: string | null;
+  createdAt: string;
+}
+
+export interface AgentEmbeddingEvaluationCase {
+  id: string;
+  sequence: number;
+  projectId: string;
+  sourceRunId: string;
+  profileId: string;
+  profileVersion: number;
+  agentId: string;
+  roleId: string;
+  informationCutoff: string;
+  name: string;
+  split: "calibration" | "held-out";
+  queryText: string;
+  queryHash: string;
+  candidateIds: string[];
+  expectedMemoryIds: string[];
+  inputHashes: Record<string, string>;
+  sourceRefs: string[];
+  reason: string;
+  status: "active" | "retired";
+  researcherConfirmed: true;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface AgentEmbeddingEvaluationSet {
+  id: string;
+  sequence: number;
+  projectId: string;
+  sourceRunId: string;
+  profileId: string;
+  profileVersion: number;
+  caseIds: string[];
+  evaluationIds: string[];
+  thresholdPolicy: Record<string, number | string>;
+  metrics: Record<string, number>;
+  gates: Record<string, boolean>;
+  status: "passed" | "limited" | "failed";
+  reason: string;
+  researcherConfirmed: true;
+  createdBy: string;
   createdAt: string;
 }
 

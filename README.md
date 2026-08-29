@@ -112,6 +112,11 @@ query with canonical Memory inputs through the pinned local Ollama Profile, and
 records only vector/input hashes, IDs, rankings and metrics. It compares the
 lexical baseline with dense cosine retrieval, but never approves the Profile or
 enables Dense Manifest selection automatically.
+
+Researchers can define reusable calibration or held-out embedding cases and
+run an immutable Evaluation Set. The Set records quality thresholds and
+dense-versus-lexical metrics, but Profile Approval remains a separate explicit
+decision and no dense result enters Memory Manifest automatically.
 See `docs/worker-protocol.md`.
 
 ## Appearance And Local Data

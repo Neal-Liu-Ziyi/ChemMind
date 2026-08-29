@@ -2426,6 +2426,51 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   process.env.OLLAMA_EMBEDDING_DIMENSIONS = "3";
   process.env.OLLAMA_EMBEDDING_BASE_URL = "http://127.0.0.1:11434";
   const embeddingEvaluationService = await import(embeddingEvaluationServiceUrl);
+  const embeddingCaseRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/agent-runs/${agentRunId}/embedding-evaluation-cases`,
+    {
+      profileId: runEvaluationProfile.id,
+      profileVersion: runEvaluationProfile.version,
+      agentId: "retrieval-worker-discovery-integration",
+      roleId: "retrieval-worker",
+      name: "Manifest overflow held-out dense case",
+      split: "held-out",
+      queryText: "manifest overflow fixture",
+      candidateMemoryIds: [manifestMemories[0].id, manifestMemories[1].id],
+      expectedMemoryIds: [manifestMemories[0].id],
+      sourceRefs: ["LIT-INTEGRATION:p1", "MEMORY-MANIFEST-INTEGRATION"],
+      reason: "Source-grounded held-out case for comparing dense and lexical Memory retrieval.",
+      idempotencyKey: "integration-embedding-evaluation-case-001",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(embeddingCaseRoute.statusCode, 201);
+  assert.equal(embeddingCaseRoute.body.case.split, "held-out");
+  assert.equal(embeddingCaseRoute.body.case.inputHashes[manifestMemories[0].id].startsWith("sha256:"), true);
+  const embeddingCaseReplayRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/agent-runs/${agentRunId}/embedding-evaluation-cases`,
+    {
+      profileId: runEvaluationProfile.id,
+      profileVersion: runEvaluationProfile.version,
+      agentId: "retrieval-worker-discovery-integration",
+      roleId: "retrieval-worker",
+      name: "Manifest overflow held-out dense case",
+      split: "held-out",
+      queryText: "manifest overflow fixture",
+      candidateMemoryIds: [manifestMemories[0].id, manifestMemories[1].id],
+      expectedMemoryIds: [manifestMemories[0].id],
+      sourceRefs: ["LIT-INTEGRATION:p1", "MEMORY-MANIFEST-INTEGRATION"],
+      reason: "Source-grounded held-out case for comparing dense and lexical Memory retrieval.",
+      idempotencyKey: "integration-embedding-evaluation-case-001",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(embeddingCaseReplayRoute.statusCode, 201);
+  assert.equal(embeddingCaseReplayRoute.body.created, false);
   let serviceEmbedCalls = 0;
   const runScopedEvaluationPayload = {
     profileId: runEvaluationProfile.id,
@@ -2458,6 +2503,40 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(serviceEmbedCalls, 1);
   assert.equal(runScopedEvaluation.caseDefinitions[0].queryText, undefined);
   assert.deepEqual(runScopedEvaluation.candidateIds, runScopedEvaluationPayload.candidateMemoryIds);
+  const caseScopedEvaluation = await embeddingEvaluationService.executeAgentRunEmbeddingEvaluationCase(agentRunId, embeddingCaseRoute.body.case.id, {
+    maxResults: 2,
+    minScore: -1,
+    reason: "Execute the researcher-authored held-out case.",
+    idempotencyKey: "integration-case-execution-001"
+  }, {
+    inspectedModel: { model: runEvaluationProfile.modelRef, digest: "a".repeat(64) },
+    embed: async (inputs) => {
+      assert.equal(inputs.length, 3);
+      return { vectors: [[1, 0, 0], [1, 0, 0], [0.8, 0.2, 0]], requestHash: "sha256:integration-case-request", responseHash: "sha256:integration-case-response" };
+    }
+  });
+  assert.equal(caseScopedEvaluation.evaluationKind, "run-memory");
+  assert.equal(caseScopedEvaluation.candidateIds.length, 2);
+  const embeddingEvaluationSet = await embeddingEvaluationService.executeAgentRunEmbeddingEvaluationSet(agentRunId, {
+    profileId: runEvaluationProfile.id,
+    profileVersion: runEvaluationProfile.version,
+    agentId: "retrieval-worker-discovery-integration",
+    roleId: "retrieval-worker",
+    caseIds: [embeddingCaseRoute.body.case.id],
+    minHeldOutCases: 1,
+    minDenseRecallAtK: 0.8,
+    minDenseMeanReciprocalRank: 0.5,
+    minDenseRecallDelta: 0,
+    reason: "Require the held-out chemistry case to pass the dense quality gate.",
+    idempotencyKey: "integration-embedding-evaluation-set-001",
+    researcherConfirmed: true
+  }, {
+    getSet: async () => null,
+    runCase: async () => caseScopedEvaluation
+  });
+  assert.equal(embeddingEvaluationSet.set.status, "passed");
+  assert.equal(embeddingEvaluationSet.set.metrics.heldOutCaseCount, 1);
+  assert.equal(embeddingEvaluationSet.set.gates.noUnauthorizedOrStaleLeaks, true);
   if (previousEmbeddingEvaluationEnv.enabled == null) delete process.env.AUTO_R_ENABLE_OLLAMA_EMBEDDINGS; else process.env.AUTO_R_ENABLE_OLLAMA_EMBEDDINGS = previousEmbeddingEvaluationEnv.enabled;
   if (previousEmbeddingEvaluationEnv.model == null) delete process.env.OLLAMA_EMBEDDING_MODEL; else process.env.OLLAMA_EMBEDDING_MODEL = previousEmbeddingEvaluationEnv.model;
   if (previousEmbeddingEvaluationEnv.dimensions == null) delete process.env.OLLAMA_EMBEDDING_DIMENSIONS; else process.env.OLLAMA_EMBEDDING_DIMENSIONS = previousEmbeddingEvaluationEnv.dimensions;
@@ -3755,6 +3834,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       embeddingProfileCount: embeddingRuntime.profiles.length,
       embeddingEvaluationStatuses: embeddingRuntime.evaluations.map((evaluation) => evaluation.status),
       embeddingEvaluationKinds: agentRun.embeddingEvaluations.map((evaluation) => evaluation.evaluationKind),
+      embeddingEvaluationCaseCount: agentRun.embeddingEvaluationCases.length,
+      embeddingEvaluationCaseSplits: agentRun.embeddingEvaluationCases.map((evaluationCase) => evaluationCase.split),
+      embeddingEvaluationSetCount: agentRun.embeddingEvaluationSets.length,
+      embeddingEvaluationSetStatuses: agentRun.embeddingEvaluationSets.map((set) => set.status),
       embeddingApprovalDecisions: embeddingRuntime.approvals.map((approval) => approval.decision),
       embeddingRuntimeReason: embeddingRuntime.reason,
       embeddingRecordCount: embeddingRuntime.embeddingCount,
@@ -3830,6 +3913,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.embeddingProfileCount, 2);
   assert.ok(persisted.embeddingEvaluationStatuses.includes("passed"));
   assert.ok(persisted.embeddingEvaluationKinds.includes("run-memory"));
+  assert.equal(persisted.embeddingEvaluationCaseCount, 1);
+  assert.deepEqual(persisted.embeddingEvaluationCaseSplits, ["held-out"]);
+  assert.equal(persisted.embeddingEvaluationSetCount, 1);
+  assert.deepEqual(persisted.embeddingEvaluationSetStatuses, ["passed"]);
   assert.deepEqual(persisted.embeddingApprovalDecisions, ["approved"]);
   assert.equal(persisted.embeddingRuntimeReason, "embedding-adapter-not-connected");
   assert.equal(persisted.embeddingRecordCount, 5);

@@ -73,6 +73,9 @@ import {
   decideAgentEmbeddingProfile,
   registerAgentEmbeddingProfile,
   executeAgentEmbeddingEvaluation,
+  createAgentEmbeddingEvaluationCase,
+  executeAgentEmbeddingEvaluationCase,
+  executeAgentEmbeddingEvaluationSet,
   getAgentRuntimeRegistry,
   getProjectAgentRuns,
   createAgentRunMemoryCandidate,
@@ -207,6 +210,25 @@ export async function handleApiRequest(req, res, url) {
           await readBody(req)
         )
       );
+    }
+    const agentRunEmbeddingEvaluationCaseMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/embedding-evaluation-cases$/);
+    if (req.method === "POST" && agentRunEmbeddingEvaluationCaseMatch) {
+      return json(res, 201, await createAgentEmbeddingEvaluationCase(decodeURIComponent(agentRunEmbeddingEvaluationCaseMatch[1]), await readBody(req)));
+    }
+    const agentRunEmbeddingEvaluationCaseRunMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/embedding-evaluation-cases\/([^/]+)\/run$/);
+    if (req.method === "POST" && agentRunEmbeddingEvaluationCaseRunMatch) {
+      return json(res, 201, await executeAgentEmbeddingEvaluationCase(
+        decodeURIComponent(agentRunEmbeddingEvaluationCaseRunMatch[1]),
+        decodeURIComponent(agentRunEmbeddingEvaluationCaseRunMatch[2]),
+        await readBody(req)
+      ));
+    }
+    const agentRunEmbeddingEvaluationSetMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/embedding-evaluation-sets$/);
+    if (req.method === "POST" && agentRunEmbeddingEvaluationSetMatch) {
+      return json(res, 201, await executeAgentEmbeddingEvaluationSet(
+        decodeURIComponent(agentRunEmbeddingEvaluationSetMatch[1]),
+        await readBody(req)
+      ));
     }
     const embeddingProfileDecisionMatch = pathname.match(/^\/api\/embedding-profiles\/([^/]+)\/versions\/(\d+)\/decision$/);
     if (req.method === "POST" && embeddingProfileDecisionMatch) {
@@ -1295,7 +1317,9 @@ export async function handleApiRequest(req, res, url) {
           "EMBEDDING_EVALUATION_RUN_NOT_READY",
           "EMBEDDING_EVALUATION_PROFILE_INVALID",
           "EMBEDDING_EVALUATION_PROVIDER_INVALID",
-          "EMBEDDING_EVALUATION_IDEMPOTENCY_CONFLICT"
+          "EMBEDDING_EVALUATION_IDEMPOTENCY_CONFLICT",
+          "EMBEDDING_EVALUATION_CASE_SCOPE_MISMATCH",
+          "EMBEDDING_EVALUATION_CASE_RETIRED"
         ].includes(error.code)
         ? 409
       : error.code === "LITERATURE_SOURCE_MISSING"
@@ -1321,7 +1345,8 @@ export async function handleApiRequest(req, res, url) {
           "Failure Attribution not found",
           "Memory item not found",
           "Embedding Profile not found",
-          "Embedding Profile Evaluation not found"
+          "Embedding Profile Evaluation not found",
+          "Embedding Evaluation Case not found"
         ].includes(error.message)
         ? 404
         : error.message === "Request body is too large"

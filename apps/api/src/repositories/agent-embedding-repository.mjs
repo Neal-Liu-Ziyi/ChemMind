@@ -123,6 +123,56 @@ function mapApproval(row) {
   };
 }
 
+function mapEvaluationCase(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    projectId: row.project_id,
+    sourceRunId: row.source_run_id,
+    profileId: row.profile_id,
+    profileVersion: Number(row.profile_version),
+    agentId: row.agent_id,
+    roleId: row.role_id,
+    informationCutoff: iso(row.information_cutoff),
+    name: row.name,
+    split: row.split,
+    queryText: row.query_text,
+    queryHash: row.query_hash,
+    candidateIds: row.candidate_ids,
+    expectedMemoryIds: row.expected_memory_ids,
+    inputHashes: row.input_hashes,
+    sourceRefs: row.source_refs,
+    reason: row.reason,
+    status: row.status,
+    researcherConfirmed: row.researcher_confirmed,
+    createdBy: row.created_by,
+    idempotencyKey: row.idempotency_key,
+    createdAt: iso(row.created_at)
+  };
+}
+
+function mapEvaluationSet(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    projectId: row.project_id,
+    sourceRunId: row.source_run_id,
+    profileId: row.profile_id,
+    profileVersion: Number(row.profile_version),
+    caseIds: row.case_ids,
+    evaluationIds: row.evaluation_ids,
+    thresholdPolicy: row.threshold_policy,
+    metrics: row.metrics,
+    gates: row.gates,
+    status: row.status,
+    reason: row.reason,
+    researcherConfirmed: row.researcher_confirmed,
+    createdBy: row.created_by,
+    idempotencyKey: row.idempotency_key,
+    createdAt: iso(row.created_at)
+  };
+}
+
 export async function createAgentEmbeddingProfile({
   profileId,
   status = "evaluation",
@@ -184,6 +234,111 @@ export async function getAgentEmbeddingProfile(profileId, version = null) {
     : await query("SELECT * FROM agent_embedding_profiles WHERE id = $1 AND version = $2", [profileId, version]);
   if (!result.rowCount) throw new Error("Embedding Profile not found");
   return mapProfile(result.rows[0]);
+}
+
+export async function getAgentEmbeddingEvaluationCase(caseId) {
+  const result = await query("SELECT * FROM agent_embedding_evaluation_cases WHERE id = $1", [caseId]);
+  if (!result.rowCount) throw new Error("Embedding Evaluation Case not found");
+  return mapEvaluationCase(result.rows[0]);
+}
+
+export async function listRunAgentEmbeddingEvaluationCases(runId) {
+  const result = await query("SELECT * FROM agent_embedding_evaluation_cases WHERE source_run_id = $1 ORDER BY sequence", [runId]);
+  return result.rows.map(mapEvaluationCase);
+}
+
+export async function createAgentEmbeddingEvaluationCase({
+  projectId,
+  sourceRunId,
+  profileId,
+  profileVersion,
+  agentId,
+  roleId,
+  informationCutoff,
+  name,
+  split,
+  queryText,
+  queryHash,
+  candidateIds,
+  expectedMemoryIds,
+  inputHashes,
+  sourceRefs,
+  reason,
+  createdBy = "researcher",
+  idempotencyKey
+}) {
+  const existing = await query("SELECT * FROM agent_embedding_evaluation_cases WHERE idempotency_key = $1", [idempotencyKey]);
+  if (existing.rowCount) {
+    if (existing.rows[0].query_hash !== queryHash || existing.rows[0].source_run_id !== sourceRunId) throw new Error("Embedding Evaluation Case idempotency key was used with different input");
+    return { case: mapEvaluationCase(existing.rows[0]), created: false };
+  }
+  const result = await query(
+    `INSERT INTO agent_embedding_evaluation_cases (
+      id, project_id, source_run_id, profile_id, profile_version, agent_id,
+      role_id, information_cutoff, name, split, query_text, query_hash,
+      candidate_ids, expected_memory_ids, input_hashes, source_refs, reason,
+      status, researcher_confirmed, created_by, idempotency_key
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+      $13::jsonb, $14::jsonb, $15::jsonb, $16::jsonb, $17, 'active', TRUE, $18, $19)
+    RETURNING *`,
+    [makeId("EMC"), projectId, sourceRunId, profileId, profileVersion, agentId,
+      roleId, informationCutoff, name, split, queryText, queryHash,
+      JSON.stringify(candidateIds), JSON.stringify(expectedMemoryIds), JSON.stringify(inputHashes), JSON.stringify(sourceRefs), reason, createdBy, idempotencyKey]
+  );
+  return { case: mapEvaluationCase(result.rows[0]), created: true };
+}
+
+export async function listEmbeddingEvaluationSets(profileId = null) {
+  const result = profileId
+    ? await query("SELECT * FROM agent_embedding_evaluation_sets WHERE profile_id = $1 ORDER BY sequence DESC", [profileId])
+    : await query("SELECT * FROM agent_embedding_evaluation_sets ORDER BY sequence DESC");
+  return result.rows.map(mapEvaluationSet);
+}
+
+export async function listRunAgentEmbeddingEvaluationSets(runId) {
+  const result = await query("SELECT * FROM agent_embedding_evaluation_sets WHERE source_run_id = $1 ORDER BY sequence", [runId]);
+  return result.rows.map(mapEvaluationSet);
+}
+
+export async function getAgentEmbeddingEvaluationSetByIdempotencyKey(idempotencyKey) {
+  if (!idempotencyKey) return null;
+  const result = await query("SELECT * FROM agent_embedding_evaluation_sets WHERE idempotency_key = $1", [idempotencyKey]);
+  return result.rowCount ? mapEvaluationSet(result.rows[0]) : null;
+}
+
+export async function createAgentEmbeddingEvaluationSet({
+  projectId,
+  sourceRunId,
+  profileId,
+  profileVersion,
+  caseIds,
+  evaluationIds,
+  thresholdPolicy,
+  metrics,
+  gates,
+  status,
+  reason,
+  createdBy = "researcher",
+  idempotencyKey
+}) {
+  const existing = await query("SELECT * FROM agent_embedding_evaluation_sets WHERE idempotency_key = $1", [idempotencyKey]);
+  if (existing.rowCount) {
+    if (existing.rows[0].source_run_id !== sourceRunId || existing.rows[0].profile_id !== profileId || existing.rows[0].status !== status) throw new Error("Embedding Evaluation Set idempotency key was used with different input");
+    return { set: mapEvaluationSet(existing.rows[0]), created: false };
+  }
+  const result = await query(
+    `INSERT INTO agent_embedding_evaluation_sets (
+      id, project_id, source_run_id, profile_id, profile_version,
+      case_ids, evaluation_ids, threshold_policy, metrics, gates, status,
+      reason, researcher_confirmed, created_by, idempotency_key
+    ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb,
+      $9::jsonb, $10::jsonb, $11, $12, TRUE, $13, $14)
+    RETURNING *`,
+    [makeId("EMSET"), projectId, sourceRunId, profileId, profileVersion,
+      JSON.stringify(caseIds), JSON.stringify(evaluationIds), JSON.stringify(thresholdPolicy),
+      JSON.stringify(metrics), JSON.stringify(gates), status, reason, createdBy, idempotencyKey]
+  );
+  return { set: mapEvaluationSet(result.rows[0]), created: true };
 }
 
 export async function createAgentMemoryEmbeddingRecord({ memoryId, profileId, profileVersion, vector, createdInRunId = null, createdBy = "embedding-adapter", idempotencyKey }) {

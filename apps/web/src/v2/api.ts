@@ -8,6 +8,8 @@ import type {
   AgentDraftPromotionResponse,
   AgentEmbeddingRuntimeStatus,
   AgentEmbeddingEvaluation,
+  AgentEmbeddingEvaluationCase,
+  AgentEmbeddingEvaluationSet,
   EmbeddingProfileRegistrationResponse,
   AgentLiteratureRetrievalPayload,
   AgentMemoryItem,
@@ -126,6 +128,18 @@ export const api = {
   ),
   executeEmbeddingEvaluation: (runId: string, payload: { profileId: string; profileVersion: number; agentId: string; roleId: string; queryText: string; candidateMemoryIds: string[]; expectedMemoryIds: string[]; maxResults: number; minScore: number; reason: string; idempotencyKey: string }) => request<AgentEmbeddingEvaluation>(
     `/api/agent-runs/${encodeURIComponent(runId)}/embedding-evaluations`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  createEmbeddingEvaluationCase: (runId: string, payload: { profileId: string; profileVersion: number; agentId: string; roleId: string; name: string; split: "calibration" | "held-out"; queryText: string; candidateMemoryIds: string[]; expectedMemoryIds: string[]; sourceRefs: string[]; reason: string; idempotencyKey: string }) => request<{ case: AgentEmbeddingEvaluationCase; created: boolean }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/embedding-evaluation-cases`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  executeEmbeddingEvaluationCase: (runId: string, caseId: string, payload: { maxResults: number; minScore: number; reason: string; idempotencyKey: string }) => request<AgentEmbeddingEvaluation>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/embedding-evaluation-cases/${encodeURIComponent(caseId)}/run`,
+    { method: "POST", body: JSON.stringify(payload) }
+  ),
+  executeEmbeddingEvaluationSet: (runId: string, payload: { profileId: string; profileVersion: number; agentId: string; roleId: string; caseIds: string[]; minHeldOutCases: number; minDenseRecallAtK: number; minDenseMeanReciprocalRank: number; minDenseRecallDelta: number; reason: string; idempotencyKey: string }) => request<{ set: AgentEmbeddingEvaluationSet; created: boolean }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/embedding-evaluation-sets`,
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
   ),
   decideEmbeddingProfile: (profileId: string, profileVersion: number, payload: { evaluationId: string; decision: "approved" | "rejected"; expectedProfileContentHash: string; expectedEvaluationHash: string; modelDigest: string; reason: string; idempotencyKey: string }) => request<AgentEmbeddingRuntimeStatus["approvals"][number]>(

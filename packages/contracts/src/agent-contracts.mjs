@@ -604,6 +604,65 @@ export function validateEmbeddingEvaluationInput(input = {}) {
   };
 }
 
+export function validateEmbeddingEvaluationCaseInput(input = {}) {
+  if (input.researcherConfirmed !== true) {
+    throw new AgentContractValidationError("researcherConfirmed is required for Embedding Evaluation Cases", "researcherConfirmed");
+  }
+  const candidateMemoryIds = stringList(input.candidateMemoryIds ?? [], "candidateMemoryIds", { maxItems: 100 });
+  const expectedMemoryIds = stringList(input.expectedMemoryIds ?? [], "expectedMemoryIds", { maxItems: 100 });
+  const sourceRefs = stringList(input.sourceRefs ?? [], "sourceRefs", { maxItems: 50 });
+  if (!candidateMemoryIds.length) throw new AgentContractValidationError("candidateMemoryIds must contain at least one Memory", "candidateMemoryIds");
+  if (!expectedMemoryIds.length) throw new AgentContractValidationError("expectedMemoryIds must contain at least one expected Memory", "expectedMemoryIds");
+  if (expectedMemoryIds.some((memoryId) => !candidateMemoryIds.includes(memoryId))) throw new AgentContractValidationError("expectedMemoryIds must be a subset of candidateMemoryIds", "expectedMemoryIds");
+  if (!sourceRefs.length) throw new AgentContractValidationError("sourceRefs must contain at least one source-grounding reference", "sourceRefs");
+  return {
+    profileId: text(input.profileId, "profileId", { max: 120 }),
+    profileVersion: integer(input.profileVersion, "profileVersion", { min: 1, max: 1000000 }),
+    agentId: text(input.agentId, "agentId", { max: 240 }),
+    roleId: choice(input.roleId, "roleId", AGENT_ROLE_IDS),
+    name: text(input.name, "name", { max: 240 }),
+    split: choice(input.split ?? "calibration", "split", ["calibration", "held-out"]),
+    queryText: text(input.queryText, "queryText", { max: 2000 }),
+    candidateMemoryIds,
+    expectedMemoryIds,
+    sourceRefs,
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateEmbeddingEvaluationSetInput(input = {}) {
+  if (input.researcherConfirmed !== true) {
+    throw new AgentContractValidationError("researcherConfirmed is required for Embedding Evaluation Sets", "researcherConfirmed");
+  }
+  const caseIds = stringList(input.caseIds ?? [], "caseIds", { maxItems: 100 });
+  if (caseIds.length < 1) throw new AgentContractValidationError("caseIds must contain at least one Evaluation Case", "caseIds");
+  const threshold = (value, field, defaultValue) => {
+    const number = Number(value ?? defaultValue);
+    if (!Number.isFinite(number) || number < 0 || number > 1) throw new AgentContractValidationError(`${field} must be between 0 and 1`, field);
+    return number;
+  };
+  const minDenseRecallDelta = Number(input.minDenseRecallDelta ?? 0);
+  if (!Number.isFinite(minDenseRecallDelta) || minDenseRecallDelta < -1 || minDenseRecallDelta > 1) {
+    throw new AgentContractValidationError("minDenseRecallDelta must be between -1 and 1", "minDenseRecallDelta");
+  }
+  return {
+    profileId: text(input.profileId, "profileId", { max: 120 }),
+    profileVersion: integer(input.profileVersion, "profileVersion", { min: 1, max: 1000000 }),
+    agentId: text(input.agentId, "agentId", { max: 240 }),
+    roleId: choice(input.roleId, "roleId", AGENT_ROLE_IDS),
+    caseIds,
+    minHeldOutCases: integer(input.minHeldOutCases ?? 1, "minHeldOutCases", { min: 1, max: 100 }),
+    minDenseRecallAtK: threshold(input.minDenseRecallAtK, "minDenseRecallAtK", 0.8),
+    minDenseMeanReciprocalRank: threshold(input.minDenseMeanReciprocalRank, "minDenseMeanReciprocalRank", 0.5),
+    minDenseRecallDelta,
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateResearchDraftPromotionInput(input = {}) {
   if (input.researcherConfirmed !== true) {
     throw new AgentContractValidationError(

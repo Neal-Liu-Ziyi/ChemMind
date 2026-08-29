@@ -24,7 +24,9 @@ import {
   validateMemoryManifestDecisionInput,
   validateEmbeddingProfileDecisionInput,
   validateEmbeddingProfileRegistrationInput,
-  validateEmbeddingEvaluationInput
+  validateEmbeddingEvaluationInput,
+  validateEmbeddingEvaluationCaseInput,
+  validateEmbeddingEvaluationSetInput
 } from "../src/agent-contracts.mjs";
 
 test("agent run contract pins a Brief version, instruction, idempotency, and bounded budget", () => {
@@ -199,6 +201,35 @@ test("scoped Memory contracts keep candidates bounded and promotions explicit", 
     researcherConfirmed: true
   }).maxResults, 10);
   assert.throws(() => validateEmbeddingEvaluationInput({ profileId: "p", profileVersion: 1, agentId: "a", roleId: "retrieval-worker", queryText: "q", candidateMemoryIds: ["a"], expectedMemoryIds: ["b"], reason: "x", idempotencyKey: "x", researcherConfirmed: true }), AgentContractValidationError);
+  assert.equal(validateEmbeddingEvaluationCaseInput({
+    profileId: "profile-001",
+    profileVersion: 1,
+    agentId: "retrieval-worker-001",
+    roleId: "retrieval-worker",
+    name: "Palladium ligand held-out case",
+    split: "held-out",
+    queryText: "palladium ligand yield",
+    candidateMemoryIds: ["MEM-001", "MEM-002"],
+    expectedMemoryIds: ["MEM-001"],
+    sourceRefs: ["EVD-001"],
+    reason: "Source-grounded case for the chemistry retrieval baseline.",
+    idempotencyKey: "embedding-case-001",
+    researcherConfirmed: true
+  }).split, "held-out");
+  assert.equal(validateEmbeddingEvaluationSetInput({
+    profileId: "profile-001",
+    profileVersion: 1,
+    agentId: "retrieval-worker-001",
+    roleId: "retrieval-worker",
+    caseIds: ["EMC-001", "EMC-002"],
+    minHeldOutCases: 1,
+    minDenseRecallAtK: 0.8,
+    minDenseMeanReciprocalRank: 0.5,
+    minDenseRecallDelta: 0,
+    reason: "Require held-out source-grounded retrieval quality.",
+    idempotencyKey: "embedding-set-001",
+    researcherConfirmed: true
+  }).minHeldOutCases, 1);
 });
 
 test("artifact contract permits structured drafts but no scalar content", () => {

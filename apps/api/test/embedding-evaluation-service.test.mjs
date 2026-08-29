@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { executeAgentRunEmbeddingEvaluation } from "../src/services/embedding-evaluation-service.mjs";
+import {
+  executeAgentRunEmbeddingEvaluation,
+  executeAgentRunEmbeddingEvaluationSet
+} from "../src/services/embedding-evaluation-service.mjs";
 
 const profile = {
   id: "ollama-qwen3-embedding-0.6b",
@@ -143,4 +146,55 @@ test("Run-scoped Evaluation never replays an idempotency key from another Run", 
     if (previous.model == null) delete process.env.OLLAMA_EMBEDDING_MODEL; else process.env.OLLAMA_EMBEDDING_MODEL = previous.model;
     if (previous.dimensions == null) delete process.env.OLLAMA_EMBEDDING_DIMENSIONS; else process.env.OLLAMA_EMBEDDING_DIMENSIONS = previous.dimensions;
   }
+});
+
+test("Evaluation Set applies held-out and dense quality thresholds without approving a Profile", async () => {
+  let createdSet;
+  const result = await executeAgentRunEmbeddingEvaluationSet("RUN-EVAL-001", {
+    profileId: profile.id,
+    profileVersion: 1,
+    agentId: "retrieval-worker-eval-001",
+    roleId: "retrieval-worker",
+    caseIds: ["CASE-CAL", "CASE-HOLD"],
+    minHeldOutCases: 1,
+    minDenseRecallAtK: 0.8,
+    minDenseMeanReciprocalRank: 0.5,
+    minDenseRecallDelta: 0,
+    reason: "Require a held-out dense retrieval quality gate.",
+    idempotencyKey: "embedding-set-run-001",
+    researcherConfirmed: true
+  }, {
+    getRun: async () => detail,
+    getSet: async () => null,
+    getCase: async (caseId) => ({
+      id: caseId,
+      sourceRunId: detail.run.id,
+      profileId: profile.id,
+      profileVersion: 1,
+      agentId: "retrieval-worker-eval-001",
+      roleId: "retrieval-worker",
+      status: "active",
+      split: caseId === "CASE-HOLD" ? "held-out" : "calibration",
+      candidateIds: ["MEM-A"],
+      expectedMemoryIds: ["MEM-A"]
+    }),
+    runCase: async (runId, caseId) => ({
+      id: `EMEV-${caseId}`,
+      metrics: {
+        meanRecallAtK: 1,
+        meanReciprocalRank: 1,
+        lexicalMeanRecallAtK: 1,
+        denseRecallDelta: 0,
+        unauthorizedOrStaleLeakCount: 0
+      }
+    }),
+    createSet: async (input) => {
+      createdSet = input;
+      return { set: { id: "EMSET-001", ...input }, created: true };
+    }
+  });
+  assert.equal(result.set.status, "passed");
+  assert.equal(createdSet.metrics.heldOutCaseCount, 1);
+  assert.equal(createdSet.gates.noUnauthorizedOrStaleLeaks, true);
+  assert.equal(createdSet.thresholdPolicy.policyVersion, "embedding-quality-gates-v1");
 });

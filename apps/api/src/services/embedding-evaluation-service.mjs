@@ -6,11 +6,17 @@ import {
 } from "@auto-r/agent";
 import {
   AgentContractValidationError,
-  validateEmbeddingEvaluationInput
+  validateEmbeddingEvaluationInput,
+  validateEmbeddingEvaluationCaseInput,
+  validateEmbeddingEvaluationSetInput
 } from "@auto-r/contracts/agent";
 import { getAgentRun } from "../repositories/agent-runtime-repository.mjs";
 import {
   createAgentMemoryEmbeddingRecord,
+  createAgentEmbeddingEvaluationCase,
+  createAgentEmbeddingEvaluationSet,
+  getAgentEmbeddingEvaluationCase,
+  getAgentEmbeddingEvaluationSetByIdempotencyKey,
   getAgentEmbeddingProfile,
   getAgentEmbeddingProfileEvaluationByIdempotencyKey,
   recordAgentEmbeddingProfileEvaluation
@@ -210,6 +216,190 @@ export async function executeAgentRunEmbeddingEvaluation(runId, payload, depende
     expectedMemoryIds: input.expectedMemoryIds,
     inputHashes,
     modelDigest: inspected.digest,
+    createdBy: input.agentId,
+    idempotencyKey: input.idempotencyKey
+  });
+}
+
+export async function createAgentRunEmbeddingEvaluationCase(runId, payload, dependencies = {}) {
+  const input = (dependencies.validateCase || validateEmbeddingEvaluationCaseInput)(payload);
+  const getRun = dependencies.getRun || getAgentRun;
+  const detail = await getRun(runId);
+  if (detail.run.status !== "planned" || detail.run.verifiedState.planApproved !== true) {
+    const error = new Error("Embedding Evaluation Case requires a researcher-approved planned Run");
+    error.code = "EMBEDDING_EVALUATION_RUN_NOT_READY";
+    throw error;
+  }
+  const getProfile = dependencies.getProfile || getAgentEmbeddingProfile;
+  const profile = await getProfile(input.profileId, input.profileVersion);
+  if (profile.status !== "evaluation") {
+    const error = new Error("Embedding Evaluation Case requires an evaluation Embedding Profile");
+    error.code = "EMBEDDING_EVALUATION_PROFILE_INVALID";
+    throw error;
+  }
+  const listCandidates = dependencies.listCandidates || listAuthorizedAgentMemoryCandidates;
+  const authorized = await listCandidates({
+    runId,
+    projectId: detail.run.projectId,
+    programId: detail.run.programId,
+    agentId: input.agentId,
+    roleId: input.roleId,
+    informationCutoff: detail.run.informationCutoff,
+    limit: 100
+  });
+  const byId = new Map(authorized.map((memory) => [memory.id, memory]));
+  const unauthorizedIds = input.candidateMemoryIds.filter((memoryId) => !byId.has(memoryId));
+  if (unauthorizedIds.length) {
+    const error = new AgentContractValidationError("Evaluation Case candidates must all be authorized for this Run/Agent/Role/cutoff", "candidateMemoryIds");
+    error.details = { unauthorizedIds };
+    throw error;
+  }
+  const inputHashes = Object.fromEntries(input.candidateMemoryIds.map((memoryId) => [memoryId, memoryEmbeddingInputHash(byId.get(memoryId))]));
+  const queryHash = stableHash(input.queryText.trim());
+  const createCase = dependencies.createCase || createAgentEmbeddingEvaluationCase;
+  return createCase({
+    projectId: detail.run.projectId,
+    sourceRunId: runId,
+    profileId: input.profileId,
+    profileVersion: input.profileVersion,
+    agentId: input.agentId,
+    roleId: input.roleId,
+    informationCutoff: detail.run.informationCutoff,
+    name: input.name,
+    split: input.split,
+    queryText: input.queryText.trim(),
+    queryHash,
+    candidateIds: input.candidateMemoryIds,
+    expectedMemoryIds: input.expectedMemoryIds,
+    inputHashes,
+    sourceRefs: input.sourceRefs,
+    reason: input.reason,
+    createdBy: input.agentId,
+    idempotencyKey: input.idempotencyKey
+  });
+}
+
+export async function executeAgentRunEmbeddingEvaluationCase(runId, caseId, payload = {}, dependencies = {}) {
+  const getCase = dependencies.getCase || getAgentEmbeddingEvaluationCase;
+  const evaluationCase = await getCase(caseId);
+  if (evaluationCase.sourceRunId !== runId) {
+    const error = new Error("Embedding Evaluation Case belongs to another Run");
+    error.code = "EMBEDDING_EVALUATION_CASE_SCOPE_MISMATCH";
+    throw error;
+  }
+  if (evaluationCase.status !== "active") {
+    const error = new Error("Retired Embedding Evaluation Case cannot run");
+    error.code = "EMBEDDING_EVALUATION_CASE_RETIRED";
+    throw error;
+  }
+  const result = await executeAgentRunEmbeddingEvaluation(runId, {
+    profileId: evaluationCase.profileId,
+    profileVersion: evaluationCase.profileVersion,
+    agentId: evaluationCase.agentId,
+    roleId: evaluationCase.roleId,
+    queryText: evaluationCase.queryText,
+    candidateMemoryIds: evaluationCase.candidateIds,
+    expectedMemoryIds: evaluationCase.expectedMemoryIds,
+    maxResults: payload.maxResults ?? Math.min(10, evaluationCase.candidateIds.length),
+    minScore: payload.minScore ?? -1,
+    reason: payload.reason || evaluationCase.reason,
+    idempotencyKey: payload.idempotencyKey || `case-evaluation:${evaluationCase.id}`,
+    researcherConfirmed: true
+  }, dependencies);
+  return result;
+}
+
+export async function executeAgentRunEmbeddingEvaluationSet(runId, payload, dependencies = {}) {
+  const input = (dependencies.validateSet || validateEmbeddingEvaluationSetInput)(payload);
+  const getRun = dependencies.getRun || getAgentRun;
+  const detail = await getRun(runId);
+  if (detail.run.status !== "planned" || detail.run.verifiedState.planApproved !== true) {
+    const error = new Error("Embedding Evaluation Set requires a researcher-approved planned Run");
+    error.code = "EMBEDDING_EVALUATION_RUN_NOT_READY";
+    throw error;
+  }
+  const getExisting = dependencies.getSet || getAgentEmbeddingEvaluationSetByIdempotencyKey;
+  const existing = await getExisting(input.idempotencyKey);
+  if (existing) {
+    if (existing.sourceRunId !== runId || existing.profileId !== input.profileId || Number(existing.profileVersion) !== input.profileVersion) {
+      const error = new Error("Embedding Evaluation Set idempotency key is bound to another Run/Profile");
+      error.code = "EMBEDDING_EVALUATION_IDEMPOTENCY_CONFLICT";
+      throw error;
+    }
+    return existing;
+  }
+  const getCase = dependencies.getCase || getAgentEmbeddingEvaluationCase;
+  const cases = [];
+  for (const caseId of input.caseIds) {
+    const evaluationCase = await getCase(caseId);
+    if (evaluationCase.sourceRunId !== runId || evaluationCase.profileId !== input.profileId || Number(evaluationCase.profileVersion) !== input.profileVersion) {
+      const error = new Error("Embedding Evaluation Case does not match the Run/Profile Evaluation Set");
+      error.code = "EMBEDDING_EVALUATION_CASE_SCOPE_MISMATCH";
+      throw error;
+    }
+    if (evaluationCase.status !== "active") {
+      const error = new Error("Retired Embedding Evaluation Case cannot enter an Evaluation Set");
+      error.code = "EMBEDDING_EVALUATION_CASE_RETIRED";
+      throw error;
+    }
+    if (evaluationCase.agentId !== input.agentId || evaluationCase.roleId !== input.roleId) {
+      const error = new Error("Embedding Evaluation Cases must share the Set Agent/Role binding");
+      error.code = "EMBEDDING_EVALUATION_CASE_SCOPE_MISMATCH";
+      throw error;
+    }
+    cases.push(evaluationCase);
+  }
+  const heldOutCount = cases.filter((evaluationCase) => evaluationCase.split === "held-out").length;
+  const calibrationCount = cases.length - heldOutCount;
+  const runCase = dependencies.runCase || executeAgentRunEmbeddingEvaluationCase;
+  const evaluations = [];
+  for (const evaluationCase of cases) {
+    evaluations.push(await runCase(runId, evaluationCase.id, {
+      maxResults: Math.min(10, evaluationCase.candidateIds.length),
+      minScore: -1,
+      reason: input.reason,
+      idempotencyKey: `${input.idempotencyKey}:case:${evaluationCase.id}`
+    }, dependencies));
+  }
+  const average = (key) => evaluations.reduce((sum, evaluation) => sum + Number(evaluation.metrics?.[key] || 0), 0) / evaluations.length;
+  const metrics = {
+    caseCount: cases.length,
+    heldOutCaseCount: heldOutCount,
+    calibrationCaseCount: calibrationCount,
+    meanDenseRecallAtK: average("meanRecallAtK"),
+    meanDenseMeanReciprocalRank: average("meanReciprocalRank"),
+    meanLexicalRecallAtK: average("lexicalMeanRecallAtK"),
+    meanDenseRecallDelta: average("denseRecallDelta"),
+    unauthorizedOrStaleLeakCount: evaluations.reduce((sum, evaluation) => sum + Number(evaluation.metrics?.unauthorizedOrStaleLeakCount || 0), 0)
+  };
+  const thresholdPolicy = {
+    policyVersion: "embedding-quality-gates-v1",
+    minHeldOutCases: input.minHeldOutCases,
+    minDenseRecallAtK: input.minDenseRecallAtK,
+    minDenseMeanReciprocalRank: input.minDenseMeanReciprocalRank,
+    minDenseRecallDelta: input.minDenseRecallDelta
+  };
+  const gates = {
+    heldOutCases: heldOutCount >= input.minHeldOutCases,
+    noUnauthorizedOrStaleLeaks: metrics.unauthorizedOrStaleLeakCount === 0,
+    denseRecallAtK: metrics.meanDenseRecallAtK >= input.minDenseRecallAtK,
+    denseMeanReciprocalRank: metrics.meanDenseMeanReciprocalRank >= input.minDenseMeanReciprocalRank,
+    denseRecallDelta: metrics.meanDenseRecallDelta >= input.minDenseRecallDelta
+  };
+  const status = Object.values(gates).every(Boolean) ? "passed" : gates.noUnauthorizedOrStaleLeaks ? "limited" : "failed";
+  const createSet = dependencies.createSet || createAgentEmbeddingEvaluationSet;
+  return createSet({
+    projectId: detail.run.projectId,
+    sourceRunId: runId,
+    profileId: input.profileId,
+    profileVersion: input.profileVersion,
+    caseIds: cases.map((evaluationCase) => evaluationCase.id),
+    evaluationIds: evaluations.map((evaluation) => evaluation.id),
+    thresholdPolicy,
+    metrics,
+    gates,
+    status,
+    reason: input.reason,
     createdBy: input.agentId,
     idempotencyKey: input.idempotencyKey
   });
