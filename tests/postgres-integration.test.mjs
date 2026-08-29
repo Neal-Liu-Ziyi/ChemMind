@@ -1432,6 +1432,17 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   });
   assert.equal(interventionRoute.statusCode, 201);
   assert.equal(interventionRoute.body.intervention.avoidable, true);
+  const completionRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/completion`, {
+    resourceState: { activeCapabilities: 0, activeSkills: 0, activeSandboxes: 0, activeTokens: 0, activeBranches: 0, avoidableInterventionCount: 1 },
+    outcomeRecordHash: "sha256:integration-outcome-record",
+    environment: { harnessVersion: "integration-harness-v1", migrations: ["053", "054"] },
+    reason: "Record the current completion gate assessment and Episode Package.",
+    idempotencyKey: "integration-completion-001"
+  });
+  assert.equal(completionRoute.statusCode, 200);
+  assert.equal(completionRoute.body.completion.eligible, false);
+  assert.ok(completionRoute.body.completion.reasons.includes("APPROVALS_PENDING") || completionRoute.body.completion.reasons.includes("OUTCOME_RECORD_MISSING") || completionRoute.body.completion.reasons.includes("REQUIREMENTS_UNRESOLVED"));
+  assert.equal(completionRoute.body.episode.packageVersion, "episode-package-v1");
   const capabilityRequestPayload = {
     stepId: recoveryStepId,
     agentId: "retrieval-worker-discovery-integration",
@@ -4113,6 +4124,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       entropyAuditStatuses: agentRun.entropyAudits.map((audit) => audit.status),
       humanInterventionCount: agentRun.humanInterventions.length,
       avoidableInterventionCount: agentRun.humanInterventions.filter((intervention) => intervention.avoidable).length,
+      completionCount: agentRun.completions.length,
+      completionEligible: agentRun.completions.at(-1)?.eligible || false,
+      completionOutcome: agentRun.completions.at(-1)?.outcome || null,
+      episodePackageCount: agentRun.episodePackages.length,
       agentRunTransitionStates: agentRun.transitions.map((transition) => transition.toState),
       agentFailureAttributionCount: agentRun.failureAttributions.length,
       agentRecoveryAttemptCount: agentRun.recoveryAttempts.length,
@@ -4347,6 +4362,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.deepEqual(persisted.entropyAuditStatuses, ["review-required"]);
   assert.equal(persisted.humanInterventionCount, 1);
   assert.equal(persisted.avoidableInterventionCount, 1);
+  assert.equal(persisted.completionCount, 1);
+  assert.equal(persisted.completionEligible, false);
+  assert.equal(persisted.completionOutcome, "review_required");
+  assert.equal(persisted.episodePackageCount, 1);
   assert.deepEqual(
     persisted.agentRunTransitionStates,
     ["created", "planned", "waiting-for-researcher", "planned", "queued", "leased", "running", "waiting-for-worker", "running", "verifying", "waiting-for-researcher", "planned", "queued", "leased", "running", "waiting-for-tool", "blocked", "planned", "queued", "leased", "running", "waiting-for-tool", "blocked", "planned", "cancelled"]

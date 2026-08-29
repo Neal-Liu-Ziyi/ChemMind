@@ -75,6 +75,7 @@ export {
   validateCandidateRevision
 } from "./candidate-lifecycle.mjs";
 export { auditEntropy, buildHumanIntervention } from "./entropy-audit.mjs";
+export { assessRunCompletion, buildEpisodePackageManifest } from "./completion-protocol.mjs";
 export {
   DisabledModelAdapter,
   estimateModelInputTokens,

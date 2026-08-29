@@ -129,6 +129,7 @@ import {
   verifyRunCandidate
 } from "../services/candidate-service.mjs";
 import { recordRunEntropyAudit, recordRunHumanIntervention } from "../services/operations-audit-service.mjs";
+import { recordRunCompletion } from "../services/completion-service.mjs";
 import {
   MAX_PDF_SIZE,
   archiveProjectLiteratureDocument,
@@ -310,6 +311,11 @@ export async function handleApiRequest(req, res, url) {
     if (req.method === "POST" && agentRunInterventionMatch) {
       const body = await readBody(req);
       return json(res, 201, await recordRunHumanIntervention(decodeURIComponent(agentRunInterventionMatch[1]), body));
+    }
+    const agentRunCompletionMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/completion$/);
+    if (req.method === "POST" && agentRunCompletionMatch) {
+      const body = await readBody(req);
+      return json(res, 200, await recordRunCompletion(decodeURIComponent(agentRunCompletionMatch[1]), body));
     }
     const agentRunAgenticRetrievalPlanMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/agentic-retrieval\/plans$/);
     if (req.method === "POST" && agentRunAgenticRetrievalPlanMatch) {

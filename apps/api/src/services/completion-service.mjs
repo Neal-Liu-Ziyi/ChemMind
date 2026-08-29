@@ -1,0 +1,66 @@
+import { assessRunCompletion, buildEpisodePackageManifest } from "@auto-r/agent";
+import { getAgentRun } from "../repositories/agent-runtime-repository.mjs";
+import {
+  createCompletionRecord,
+  createEpisodePackage
+} from "../repositories/completion-repository.mjs";
+
+function boundedResourceState(input = {}) {
+  const fields = ["activeCapabilities", "activeSkills", "activeSandboxes", "activeTokens", "activeBranches", "avoidableInterventionCount"];
+  const result = {};
+  for (const field of fields) {
+    const value = Number(input[field] || 0);
+    if (!Number.isInteger(value) || value < 0 || value > 10000) throw new Error(`Completion ${field} is invalid`);
+    result[field] = value;
+  }
+  return result;
+}
+
+export async function recordRunCompletion(runId, payload = {}, dependencies = {}) {
+  const detail = await (dependencies.getRun || getAgentRun)(runId);
+  const resourceState = boundedResourceState(payload.resourceState || {});
+  const outcomeRecordPresent = Boolean(detail.run.outcome || String(payload.outcomeRecordHash || "").match(/^sha256:[a-f0-9]{64}$/));
+  const assessment = assessRunCompletion({
+    detail,
+    resourceState,
+    researcherAcceptedLimited: payload.researcherAcceptedLimited === true,
+    outcomeRecordPresent
+  });
+  const baseKey = String(payload.idempotencyKey || `completion:${runId}:${assessment.completionHash}`).trim();
+  const createCompletion = dependencies.createCompletion || createCompletionRecord;
+  const completion = await createCompletion({
+    runId,
+    projectId: detail.run.projectId,
+    completionVersion: assessment.completionVersion,
+    eligible: assessment.eligible,
+    outcome: assessment.outcome,
+    reasons: assessment.reasons,
+    unresolvedRequirementIds: assessment.unresolvedRequirementIds,
+    pendingApprovalIds: assessment.pendingApprovalIds,
+    unresolvedFindingCount: assessment.unresolvedFindingCount,
+    activeResources: assessment.activeResources,
+    outcomeRecordPresent: assessment.outcomeRecordPresent,
+    completionHash: assessment.completionHash,
+    reason: String(payload.reason || "Harness completion assessment.").trim(),
+    createdBy: "harness",
+    idempotencyKey: `${baseKey}:completion`
+  });
+  const episodeManifest = buildEpisodePackageManifest({
+    detail,
+    completion: assessment,
+    environment: payload.environment || {},
+    traceCounts: payload.traceCounts || {}
+  });
+  const createEpisode = dependencies.createEpisode || createEpisodePackage;
+  const episode = await createEpisode({
+    runId,
+    projectId: detail.run.projectId,
+    packageVersion: episodeManifest.packageVersion,
+    manifest: episodeManifest,
+    manifestHash: episodeManifest.manifestHash,
+    completionHash: assessment.completionHash,
+    createdBy: "harness",
+    idempotencyKey: `${baseKey}:episode`
+  });
+  return { completion: completion.completion || completion, episode: episode.episode || episode, created: Boolean(completion.created && episode.created) };
+}

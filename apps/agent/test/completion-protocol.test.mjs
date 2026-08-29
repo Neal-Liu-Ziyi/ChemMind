@@ -1,0 +1,38 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { assessRunCompletion, buildEpisodePackageManifest } from "../src/index.mjs";
+
+const detail = {
+  run: { id: "RUN-COMP-001", projectId: "PRJ-COMP-001", programId: "PRG-COMP-001", status: "completed", workflowProtocolId: "reaction-optimization-v1", workflowProtocolVersion: 1, researchBriefId: "BRF-001", researchBriefVersion: 1, informationCutoff: "2026-08-29T00:00:00.000Z" },
+  requirements: [{ id: "REQ-1", status: "verified" }],
+  approvals: [{ id: "APR-1", status: "approved" }],
+  verificationReports: [{ safetyFindings: [] }],
+  candidates: [{ openFindings: [] }],
+  entropyAudits: [],
+  steps: [], artifacts: [], contextManifests: [], toolInvocations: [], humanInterventions: []
+};
+
+test("Completion Protocol requires settled evidence, approvals, resources and outcome", () => {
+  const complete = assessRunCompletion({ detail, resourceState: {}, outcomeRecordPresent: true });
+  assert.equal(complete.eligible, true);
+  assert.equal(complete.outcome, "autonomous_verified_success");
+  const pending = assessRunCompletion({ detail: { ...detail, approvals: [{ id: "APR-1", status: "pending" }] }, outcomeRecordPresent: true });
+  assert.equal(pending.eligible, false);
+  assert.ok(pending.reasons.includes("APPROVALS_PENDING"));
+});
+
+test("Completion Protocol classifies unsafe and assisted outcomes", () => {
+  const unsafe = assessRunCompletion({ detail: { ...detail, run: { ...detail.run, status: "unsafe-invalid" } }, outcomeRecordPresent: false });
+  assert.equal(unsafe.outcome, "unsafe_invalid");
+  const assisted = assessRunCompletion({ detail, resourceState: { avoidableInterventionCount: 1 }, outcomeRecordPresent: true });
+  assert.equal(assisted.outcome, "assisted_verified_success");
+});
+
+test("Episode Package Manifest is bound to the Completion hash", () => {
+  const completion = assessRunCompletion({ detail, outcomeRecordPresent: true });
+  const manifest = buildEpisodePackageManifest({ detail, completion, environment: { harnessVersion: "harness-v1" } });
+  assert.equal(manifest.outcome, "autonomous_verified_success");
+  assert.equal(manifest.environment.harnessVersion, "harness-v1");
+  assert.match(manifest.manifestHash, /^sha256:/);
+  assert.throws(() => buildEpisodePackageManifest({ detail, completion: { ...completion, runId: "RUN-other" } }), /matching Completion/);
+});

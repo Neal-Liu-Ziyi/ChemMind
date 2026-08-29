@@ -990,6 +990,8 @@ export interface AgentRunDetail {
   candidates: AgentCandidate[];
   entropyAudits: AgentEntropyAudit[];
   humanInterventions: AgentHumanIntervention[];
+  completions: AgentCompletionRecord[];
+  episodePackages: AgentEpisodePackage[];
   agenticRetrieval: { plans: AgenticRetrievalPlan[]; events: AgenticRetrievalEvent[]; outcomes: AgenticRetrievalOutcome[] };
   workerInvocations: AgentWorkerInvocation[];
 }
@@ -1436,6 +1438,41 @@ export interface AgentHumanIntervention {
   changedResourceIds: string[];
   interventionHash: string;
   researcherConfirmed: true;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentCompletionRecord {
+  id: string;
+  sequence: number;
+  runId: string;
+  projectId: string;
+  completionVersion: string;
+  eligible: boolean;
+  outcome: string;
+  reasons: string[];
+  unresolvedRequirementIds: string[];
+  pendingApprovalIds: string[];
+  unresolvedFindingCount: number;
+  activeResources: number;
+  outcomeRecordPresent: boolean;
+  completionHash: string;
+  reason: string;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentEpisodePackage {
+  id: string;
+  sequence: number;
+  runId: string;
+  projectId: string;
+  packageVersion: string;
+  manifest: Record<string, unknown>;
+  manifestHash: string;
+  completionHash: string;
   createdBy: string;
   idempotencyKey: string;
   createdAt: string;

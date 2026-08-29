@@ -18,6 +18,8 @@ import type {
   AgentCandidateVersion,
   AgentEntropyAudit,
   AgentHumanIntervention,
+  AgentCompletionRecord,
+  AgentEpisodePackage,
   AgenticRetrievalPlan,
   EmbeddingProfileRegistrationResponse,
   AgentLiteratureRetrievalPayload,
@@ -198,6 +200,10 @@ export const api = {
   ),
   recordHumanIntervention: (runId: string, payload: { stepId?: string; interventionType: string; reason: string; avoidable: boolean; burdenLevel: number; burdenMinutes: number; harnessGap?: string; changedResourceIds?: string[]; idempotencyKey: string }) => request<{ intervention: AgentHumanIntervention; created: boolean }>(
     `/api/agent-runs/${encodeURIComponent(runId)}/interventions`,
+    { method: "POST", body: JSON.stringify(payload) }
+  ),
+  recordCompletion: (runId: string, payload: { resourceState?: Record<string, number>; researcherAcceptedLimited?: boolean; outcomeRecordHash?: string; environment?: Record<string, unknown>; traceCounts?: Record<string, number>; reason?: string; idempotencyKey: string }) => request<{ completion: AgentCompletionRecord; episode: AgentEpisodePackage; created: boolean }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/completion`,
     { method: "POST", body: JSON.stringify(payload) }
   ),
   planAgenticRetrieval: (runId: string, payload: { agentId: string; roleId: string; queryText: string; researchMode: string; maxWorkers: number; maxToolCalls: number; maxTokens: number; maxDurationSeconds: number; evidenceCoverageTarget: number; allowedChannels: string[]; reason: string; idempotencyKey: string }) => request<{ plan: AgenticRetrievalPlan; created: boolean }>(

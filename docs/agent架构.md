@@ -2592,6 +2592,8 @@ Harness 只能在以下条件满足时宣告完成：
 
 模型自然语言中的“完成了”不改变 Run 状态。
 
+**当前实现切片：** `apps/agent/src/completion-protocol.mjs` 提供确定性的 `completion-protocol-v1`。它同时检查 Requirement 状态、pending Approval、Verifier safety findings、Candidate open Findings、Entropy 高风险项、Capability/Skill/Sandbox/Token/Branch 是否结算以及 Outcome 是否存在；不满足任一条件时返回原因列表和 `review_required`，不会把 Run 标成成功。满足条件时按是否存在可避免人工介入区分 `autonomous_verified_success` 与 `assisted_verified_success`，终态失败分别归类为 `failed`、`unsafe_invalid` 或 `cancelled`。Migration 055 将 Completion Record 持久化并生成绑定 hash 的 `episode-package-v1` Manifest；完整 Workflow 自动门控、Outcome Record 生成和导出仍待接入。
+
 ### 15.6 Candidate Lifecycle
 
 ```text
@@ -2790,6 +2792,8 @@ outcome-record.json
 ```
 
 Environment Manifest 至少固定：model/provider、Harness/Prompt/Tool/Skill/Schema versions、information cutoff、Project revision、database migration、embedding/graph/chemistry profile、Sandbox image、resource policy 和外部 provider snapshot/reference。
+
+**当前实现切片：** Migration 055 已持久化 `agent_episode_packages`，Manifest 绑定 Run/Project/Program、Research Brief/Workflow、information cutoff、Completion hash、Outcome taxonomy、环境 profile 和各类 trace count。它是可重放索引，不复制 Prompt、Credential、原始 Tool payload 或完整日志；完整文件化 Episode Package、Environment Adapter snapshot 和 H0-H4 ablation 仍待实现。
 
 ### 17.4 Outcome Taxonomy
 
