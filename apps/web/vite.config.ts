@@ -6,7 +6,9 @@ export default defineConfig({
   plugins: [react()],
   build: {
     outDir: "dist",
-    emptyOutDir: true,
+    // Keep the currently served hashed assets available during live verification
+    // builds. Full application startup uses the explicit clean build command.
+    emptyOutDir: false,
     sourcemap: true
   },
   server: {

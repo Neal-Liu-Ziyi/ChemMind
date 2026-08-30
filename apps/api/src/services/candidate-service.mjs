@@ -10,6 +10,7 @@ import {
   buildSourceSupportedHypothesisRegeneration,
   buildCriticalExperimentProposalReplacement,
   buildExperimentProposalReplanReplacement,
+  buildSourceSupportedExperimentProposalRegeneration,
   buildCriticalHypothesisDraftReplacement,
   buildHypothesisDraftReplanReplacement,
   buildSourceGroundedCandidateRegeneration,
@@ -43,6 +44,8 @@ import {
   CANDIDATE_PROPOSAL_CRITICAL_VERIFIER_VERSION,
   CANDIDATE_PROPOSAL_REPLAN_GENERATOR_VERSION,
   CANDIDATE_PROPOSAL_REPLAN_VERIFIER_VERSION,
+  CANDIDATE_PROPOSAL_REGENERATOR_VERSION,
+  CANDIDATE_PROPOSAL_REGENERATION_VERIFIER_VERSION,
   detectCandidateNoProgress,
   routeCandidateVerification,
   scanForSensitiveData,
@@ -59,6 +62,7 @@ import {
   verifySourceSupportedHypothesisRegeneration,
   verifyCriticalExperimentProposalReplacement,
   verifyExperimentProposalReplanReplacement,
+  verifySourceSupportedExperimentProposalRegeneration,
   verifyTaskPlanCandidateReplacement,
   verifySourceGroundedCandidateRegeneration
 } from "@auto-r/agent";
@@ -340,6 +344,14 @@ export async function executeRunCandidateRegenerationAction(actionId, payload, d
   const evidenceArtifact = candidate.artifactType === "hypothesis-draft"
     ? detail.artifacts.find((artifact) => artifact.id === parentVersion.content?.evidenceDraftArtifactId && artifact.artifactType === "evidence-draft" && artifact.status === "approved")
     : null;
+  let proposalDesign = null;
+  let formalHypothesis = null;
+  if (candidate.artifactType === "experiment-proposal") {
+    proposalDesign = (dependencies.validateProposalDesign || validateExperimentProposalDesignInput)({ ...(payload.proposalDesign || {}), researcherConfirmed: true });
+    if (!scanForSensitiveData(proposalDesign).safe) throw new Error("Experiment Proposal regeneration design contains secret-like data");
+    const researchState = await (dependencies.loadState || loadState)(detail.run.projectId);
+    formalHypothesis = (researchState.hypotheses || []).find((hypothesis) => hypothesis.id === proposalDesign.hypothesisId && hypothesis.status !== "retired") || null;
+  }
   const adapter = candidate.artifactType === "finding" ? {
     profileId: "source-grounded-finding-regenerator",
     requiredInputTypes: ["approved-retrieval-return", "candidate-version", "finding"],
@@ -368,17 +380,25 @@ export async function executeRunCandidateRegenerationAction(actionId, payload, d
     verifierVersion: CANDIDATE_HYPOTHESIS_REGENERATION_VERIFIER_VERSION,
     build: buildSourceSupportedHypothesisRegeneration,
     verify: verifySourceSupportedHypothesisRegeneration
+  } : candidate.artifactType === "experiment-proposal" ? {
+    profileId: "source-supported-experiment-proposal-regenerator",
+    requiredInputTypes: ["active-formal-hypothesis", "approved-retrieval-return", "candidate-version", "finding", "researcher-confirmed-experiment-design"],
+    generatorVersion: CANDIDATE_PROPOSAL_REGENERATOR_VERSION,
+    verifierVersion: CANDIDATE_PROPOSAL_REGENERATION_VERIFIER_VERSION,
+    build: buildSourceSupportedExperimentProposalRegeneration,
+    verify: verifySourceSupportedExperimentProposalRegeneration
   } : null;
   if (!adapter) {
     await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: [], expectedProfileId: "unsupported", expectedGeneratorVersion: "unsupported", expectedVerifierVersion: "unsupported", idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
     throw new Error("Candidate regeneration artifact type is unsupported");
   }
   if (candidate.artifactType === "hypothesis-draft" && !evidenceArtifact) throw new Error("Hypothesis regeneration approved Evidence Draft is unavailable");
+  if (candidate.artifactType === "experiment-proposal" && !formalHypothesis) throw new Error("Experiment Proposal regeneration active formal Hypothesis is unavailable");
   const generatorRouting = await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: adapter.requiredInputTypes, expectedProfileId: adapter.profileId, expectedGeneratorVersion: adapter.generatorVersion, expectedVerifierVersion: adapter.verifierVersion, idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
   const buildGeneration = dependencies.buildGeneration || adapter.build;
-  const generation = await buildGeneration({ action, candidate: parentCandidate, retrievalReturn: action.retrievalReturn, retrievalArtifact, run: detail.run, evidenceArtifact });
+  const generation = await buildGeneration({ action, candidate: parentCandidate, retrievalReturn: action.retrievalReturn, retrievalArtifact, run: detail.run, evidenceArtifact, formalHypothesis, design: proposalDesign });
   const verifyGeneration = dependencies.verifyGeneration || adapter.verify;
-  const verification = await verifyGeneration({ action, candidate: parentCandidate, retrievalReturn: action.retrievalReturn, retrievalArtifact, run: detail.run, evidenceArtifact, generation });
+  const verification = await verifyGeneration({ action, candidate: parentCandidate, retrievalReturn: action.retrievalReturn, retrievalArtifact, run: detail.run, evidenceArtifact, formalHypothesis, design: proposalDesign, generation });
   if (verification.status !== "passed" || verification.classification !== "correct") {
     const error = new Error("Source-grounded Candidate regeneration failed fresh Verification");
     error.code = "CANDIDATE_REGENERATION_VERIFICATION_FAILED";

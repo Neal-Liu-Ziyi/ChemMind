@@ -167,6 +167,31 @@ test("approved Retrieval Return adds Hypothesis support without new causal varia
   assert.equal(completion.artifactType, "hypothesis-draft");
 });
 
+test("approved Retrieval Return expands Proposal Sources only through a confirmed design", async () => {
+  const returnHash = `sha256:${"a".repeat(64)}`;
+  const action = { id: "CANA-P", candidateId: "CAND-P", candidateVersionId: "CAND-P-V1", findingId: "CANF-P", runId: "RUN-1", projectId: "PRJ-1", route: "retrieve", status: "awaiting-researcher", retrievalReturn: { id: "CARR-P", actionId: "CANA-P", artifactId: "ART-R", returnHash, sourceSpanIds: ["LIT-2:p3"] }, regenerationReturn: null };
+  const version = { id: "CAND-P-V1", candidateVersionId: "CAND-P-V1", candidateId: "CAND-P", version: 1, contentHash: "sha256:old", sourceSpanIds: ["LIT-1:p2"], content: { hypothesisArtifactId: "HYP-1" } };
+  const current = { id: "CAND-P", artifactType: "experiment-proposal", currentVersion: version, versions: [version] };
+  const retrievalArtifact = { id: "ART-R", content: { candidateAction: { actionId: action.id }, sourceSpans: [{ documentId: "LIT-2", pageNumber: 3 }] } };
+  const proposalDesign = { hypothesisId: "HYP-1", objective: "Test ligand effect.", variable: "ligand", baselineValue: "L0", testValue: "L1", fixedVariables: { temperatureC: 80 }, controls: ["matched baseline"], measurement: "yield", expectedOutcome: "increase", falsifyingOutcome: "no increase", rationale: "single-variable test", sourceSpanIds: ["LIT-1:p2", "LIT-2:p3"], safetyBoundaries: ["researcher-only"], stopConditions: ["stop"] };
+  let createdInput;
+  let completion;
+  const result = await executeRunCandidateRegenerationAction(action.id, { candidateVersionId: version.id, expectedRunStateVersion: 8, expectedRetrievalReturnHash: returnHash, reason: "Regenerate proposal with approved support.", idempotencyKey: "proposal-regenerate-1", researcherConfirmed: true, proposalDesign }, {
+    getAction: async () => action,
+    getRun: async () => ({ run: { id: "RUN-1", stateVersion: 8, projectId: "PRJ-1" }, candidates: [current], artifacts: [retrievalArtifact] }),
+    loadState: async () => ({ hypotheses: [{ id: "HYP-1", title: "Ligand effect", statement: "Ligand may improve yield.", status: "active", confidence: 0.5 }] }),
+    routeGenerator: generatorRoute("source-supported-experiment-proposal-regenerator", "source-supported-experiment-proposal-generator-v1", "source-supported-experiment-proposal-verifier-v1"),
+    createVersion: async (_actionId, input) => { createdInput = input; return { version: { id: "CAND-P-V2" }, created: true }; },
+    verifyCandidate: async () => ({ finding: { id: "CANF-FRESH" }, action: { id: "CANA-FRESH", route: "awaiting-researcher", status: "awaiting-researcher" } }),
+    completeRegeneration: async (_actionId, input) => { completion = input; return { action: { ...action, status: "completed" }, regenerationReturn: { id: "CAGR-P", ...input }, created: true }; }
+  });
+  assert.equal(result.candidateAction.status, "completed");
+  assert.equal(createdInput.expectedArtifactType, "experiment-proposal");
+  assert.deepEqual(createdInput.sourceSpanIds, ["LIT-1:p2", "LIT-2:p3"]);
+  assert.equal(createdInput.content.retrievalSupport.automaticDesignChange, false);
+  assert.equal(completion.artifactType, "experiment-proposal");
+});
+
 test("Finding closure completes only its awaiting-researcher Action", async () => {
   let completed;
   const action = { id: "CANA-CORRECT", route: "awaiting-researcher", status: "awaiting-researcher", findingId: "CANF-CORRECT" };

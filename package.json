@@ -10,6 +10,7 @@
   ],
   "scripts": {
     "build:web": "npm run build --workspace @auto-r/web",
+    "build:web:clean": "npm run build:clean --workspace @auto-r/web",
     "start": "npm run build:web && node --env-file-if-exists=.env apps/api/src/server.mjs",
     "start:api": "node apps/api/src/server.mjs",
     "db:start": "docker compose up -d postgres",

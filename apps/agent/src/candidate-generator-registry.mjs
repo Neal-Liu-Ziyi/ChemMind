@@ -13,6 +13,7 @@ import { CANDIDATE_HYPOTHESIS_REPLAN_GENERATOR_VERSION, CANDIDATE_HYPOTHESIS_REP
 import { CANDIDATE_HYPOTHESIS_REGENERATOR_VERSION, CANDIDATE_HYPOTHESIS_REGENERATION_VERIFIER_VERSION } from "./candidate-hypothesis-retrieval-regeneration.mjs";
 import { CANDIDATE_PROPOSAL_CRITICAL_GENERATOR_VERSION, CANDIDATE_PROPOSAL_CRITICAL_VERIFIER_VERSION } from "./candidate-proposal-critical-generation.mjs";
 import { CANDIDATE_PROPOSAL_REPLAN_GENERATOR_VERSION, CANDIDATE_PROPOSAL_REPLAN_VERIFIER_VERSION } from "./candidate-proposal-replan-generation.mjs";
+import { CANDIDATE_PROPOSAL_REGENERATOR_VERSION, CANDIDATE_PROPOSAL_REGENERATION_VERIFIER_VERSION } from "./candidate-proposal-retrieval-regeneration.mjs";
 
 export const CANDIDATE_GENERATOR_PROFILE_VERSION = "candidate-generator-profile-v1";
 export const CANDIDATE_GENERATOR_ROUTER_VERSION = "candidate-generator-router-v1";
@@ -258,6 +259,23 @@ const BASE_PROFILES = Object.freeze([
     allowedOutputFields: ["proposalVersion", "runId", "hypothesisArtifactId", "hypothesisStatement", "objective", "experiment", "rationale", "sourceSpanIds", "safetyBoundaries", "stopConditions", "executionAuthority", "status", "formalRecordWritten", "proposalHash", "researcherDesignConfirmed", "sourceCandidateContentUsed"],
     generatorVersion: CANDIDATE_PROPOSAL_REPLAN_GENERATOR_VERSION,
     verifierVersion: CANDIDATE_PROPOSAL_REPLAN_VERIFIER_VERSION,
+    trustLevel: "evaluated",
+    evaluationStatus: "passed",
+    status: "active",
+    priority: 100,
+    modelExecution: false,
+    toolExecution: false
+  },
+  {
+    profileId: "source-supported-experiment-proposal-regenerator",
+    version: 1,
+    adapterType: "deterministic",
+    artifactType: "experiment-proposal",
+    routes: ["retrieve"],
+    requiredInputTypes: ["active-formal-hypothesis", "approved-retrieval-return", "candidate-version", "finding", "researcher-confirmed-experiment-design"],
+    allowedOutputFields: ["proposalVersion", "runId", "hypothesisArtifactId", "hypothesisStatement", "objective", "experiment", "rationale", "sourceSpanIds", "safetyBoundaries", "stopConditions", "executionAuthority", "status", "formalRecordWritten", "proposalHash", "researcherDesignConfirmed", "sourceCandidateContentUsed", "retrievalSupport"],
+    generatorVersion: CANDIDATE_PROPOSAL_REGENERATOR_VERSION,
+    verifierVersion: CANDIDATE_PROPOSAL_REGENERATION_VERIFIER_VERSION,
     trustLevel: "evaluated",
     evaluationStatus: "passed",
     status: "active",

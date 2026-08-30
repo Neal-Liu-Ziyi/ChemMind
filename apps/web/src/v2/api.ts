@@ -400,10 +400,10 @@ export const api = {
     );
     return { ...normalizeAgentRunDetail(response), candidateAction: response.candidateAction, candidateRetrievalReturn: response.candidateRetrievalReturn, replayed: response.replayed };
   },
-  regenerateCandidateAction: async (actionId: string, payload: { candidateVersionId: string; expectedRunStateVersion: number; expectedRetrievalReturnHash: string; reason: string; idempotencyKey: string }) => {
+  regenerateCandidateAction: async (actionId: string, payload: { candidateVersionId: string; expectedRunStateVersion: number; expectedRetrievalReturnHash: string; reason: string; idempotencyKey: string; proposalDesign?: { hypothesisId: string; objective: string; variable: string; baselineValue: string; testValue: string; fixedVariables: Record<string, string>; controls: string[]; measurement: string; expectedOutcome: string; falsifyingOutcome: string; rationale: string; sourceSpanIds: string[]; safetyBoundaries: string[]; stopConditions: string[] } }) => {
     const response = await request<AgentRunDetail & { candidateAction: import("./types").AgentCandidateAction; candidateRegenerationReturn: import("./types").AgentCandidateRegenerationReturn; freshVerificationAction: import("./types").AgentCandidateAction; replayed: boolean }>(
       `/api/candidate-actions/${encodeURIComponent(actionId)}/regenerate`,
-      { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+      { method: "POST", body: JSON.stringify({ ...payload, ...(payload.proposalDesign ? { proposalDesign: { ...payload.proposalDesign, researcherConfirmed: true } } : {}), researcherConfirmed: true }) }
     );
     return { ...normalizeAgentRunDetail(response), candidateAction: response.candidateAction, candidateRegenerationReturn: response.candidateRegenerationReturn, freshVerificationAction: response.freshVerificationAction, replayed: response.replayed };
   },

@@ -117,7 +117,7 @@ fi
 
 export DATABASE_URL PORT
 echo "Building the V2 React workspace..."
-npm run build:web >/dev/null
+npm run build:web:clean >/dev/null
 nohup "$NODE_BIN" --env-file-if-exists="$PROJECT_ROOT/.env" "$SERVER_FILE" >> "$LOG_FILE" 2>&1 &
 new_pid="$!"
 echo "$new_pid" > "$PID_FILE"
