@@ -48,6 +48,7 @@ export function validateWorkerTaskEnvelope(input = {}) {
     runId: text(input.runId, "runId", { max: 240 }),
     runStateVersion: integer(input.runStateVersion, "runStateVersion", 1, 1_000_000),
     stepId: text(input.stepId, "stepId", { max: 240 }),
+    contextManifestId: text(input.contextManifestId, "contextManifestId", { required: false, max: 240 }) || null,
     projectId: text(input.projectId, "projectId", { max: 240 }),
     agentId: text(input.agentId, "agentId", { max: 240 }),
     roleId: text(input.roleId, "roleId", { max: 120 }),

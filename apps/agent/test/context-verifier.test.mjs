@@ -73,7 +73,7 @@ test("Context Compiler emits a replayable, scoped manifest without secrets", () 
     foldedContextItems: [{ id: "CFD-001", foldHash: "sha256:fold", snapshot: { rawObservationIncluded: false, summary: "Folded branch summary", sourceSpanIds: ["LIT-001:p3"], artifactIds: [], memoryIds: [] } }],
     additionalContext: { retrieval: { query: "palladium ligand", sourceSpanIds: ["LIT-001:p3"] } }
   });
-  assert.equal(manifest.manifestVersion, "context-manifest-v1");
+  assert.equal(manifest.manifestVersion, "context-manifest-v2");
   assert.deepEqual(manifest.loadedCapabilityIds, [tool.toolId]);
   assert.deepEqual(manifest.capabilityRequestIds, ["CPR-001"]);
   assert.deepEqual(manifest.capabilityAuthorizationIds, ["CPA-001"]);

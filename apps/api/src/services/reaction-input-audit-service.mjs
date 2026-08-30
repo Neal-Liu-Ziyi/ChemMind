@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import {
   compileContextManifest,
+  buildTypedHandoffContext,
   getWorkflowProtocol,
   ResourceSecurityError,
   routeFailure,
@@ -76,12 +77,27 @@ export async function auditAgentRunReactionInput(runId, payload, {
   let contextManifest = null;
   let workerInvocationId = null;
   try {
+    const handoffContext = buildTypedHandoffContext({ fromAgentId: "research-supervisor-001", toRole: "chemistry-extractor", objective: task.objective, constraints: ["Do not infer missing chemistry", "No database, network or formal-record authority"], knownUnknowns: input.components.filter((component) => !component.smiles).map((component) => `${component.role}:${component.name || "unnamed"}:smiles-missing`), requiredOutputSchema: task.outputSchema });
+    contextManifest = await contextPersister(compileContextManifest({
+      run: { ...current.run, status: started.status, stateVersion: started.stateVersion },
+      brief: { id: brief.briefId, version: brief.briefVersion, researchMode: brief.researchMode, objective: brief.objective, scope: brief.scope, successCriteria: brief.successCriteria, safetyBoundaries: brief.safetyBoundaries, informationCutoff: brief.informationCutoff },
+      step: { ...task, id: stepId },
+      roleId: "chemistry-extractor",
+      agentId,
+      foldedContextItems: current.contextFolds || [],
+      contextCheckpointId: current.contextResumeEvents?.at(-1)?.checkpointId || null,
+      contextResume: current.contextResumeEvents?.at(-1) || null,
+      handoffContext,
+      executionKind: "worker",
+      additionalContext: { workerInput: { operation: "reaction-input-audit", components: input.components, reason: input.reason } }
+    }));
     const workerTask = {
       protocolVersion: "worker-protocol-v1",
       requestId,
       runId,
       runStateVersion: started.stateVersion,
       stepId,
+      contextManifestId: contextManifest.id,
       projectId: brief.projectId,
       agentId,
       roleId: "chemistry-extractor",
@@ -97,37 +113,6 @@ export async function auditAgentRunReactionInput(runId, payload, {
     };
     const workerExecution = await workerExecutor(workerTask, { idempotencyKey: input.idempotencyKey });
     workerInvocationId = workerExecution.invocation.id;
-    contextManifest = await contextPersister(compileContextManifest({
-      run: { ...current.run, status: started.status, stateVersion: started.stateVersion },
-      brief: {
-        id: brief.briefId,
-        version: brief.briefVersion,
-        researchMode: brief.researchMode,
-        objective: brief.objective,
-        scope: brief.scope,
-        successCriteria: brief.successCriteria,
-        safetyBoundaries: brief.safetyBoundaries,
-        informationCutoff: brief.informationCutoff
-      },
-      step: { ...task, id: stepId },
-      roleId: "chemistry-extractor",
-      agentId,
-      foldedContextItems: current.contextFolds || [],
-      contextCheckpointId: current.contextResumeEvents?.at(-1)?.checkpointId || null,
-      contextResume: current.contextResumeEvents?.at(-1) || null,
-      additionalContext: {
-        workerInput: { operation: workerTask.operation, components: input.components, reason: input.reason },
-        workerResult: {
-          requestId,
-          invocationId: workerExecution.invocation.id,
-          workerType: workerExecution.result.workerType,
-          workerVersion: workerExecution.result.workerVersion,
-          status: workerExecution.result.status,
-          requestHash: workerExecution.result.requestHash,
-          responseHash: workerExecution.result.responseHash
-        }
-      }
-    }));
     const verificationReport = verifyReactionInputAudit({
       runId,
       projectId: brief.projectId,

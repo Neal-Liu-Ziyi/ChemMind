@@ -7,6 +7,7 @@ export async function recordModelCall({
   runId = null,
   stepId = null,
   contextManifestId = null,
+  contextEvaluationId = null,
   routingDecisionId = null,
   result,
   status = result ? "completed" : "failed",
@@ -17,8 +18,8 @@ export async function recordModelCall({
     `INSERT INTO agent_model_calls (
       id, run_id, step_id, context_manifest_id, provider, protocol, model,
       request_hash, response_hash, status, input_tokens, output_tokens,
-      tool_call_count, error_code, routing_decision_id
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+      tool_call_count, error_code, routing_decision_id, context_evaluation_id
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
     RETURNING *`,
     [
       makeId("MOD"), runId, stepId, contextManifestId,
@@ -29,7 +30,8 @@ export async function recordModelCall({
       Number.isInteger(usage.output_tokens) ? usage.output_tokens : null,
       Array.isArray(result?.toolCalls) ? result.toolCalls.length : 0,
       errorCode,
-      routingDecisionId
+      routingDecisionId,
+      contextEvaluationId
     ]
   );
   return {
@@ -45,7 +47,7 @@ export async function listRunModelCalls(runId) {
   const result = await query(
     `SELECT id, sequence, step_id, context_manifest_id, provider, protocol,
       model, request_hash, response_hash, status, input_tokens, output_tokens,
-      tool_call_count, error_code, routing_decision_id, created_at
+      tool_call_count, error_code, routing_decision_id, context_evaluation_id, created_at
      FROM agent_model_calls WHERE run_id = $1 ORDER BY sequence`,
     [runId]
   );
@@ -65,6 +67,7 @@ export async function listRunModelCalls(runId) {
     toolCallCount: Number(row.tool_call_count),
     errorCode: row.error_code,
     routingDecisionId: row.routing_decision_id,
+    contextEvaluationId: row.context_evaluation_id,
     createdAt: new Date(row.created_at).toISOString()
   }));
 }

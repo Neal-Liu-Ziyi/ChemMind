@@ -112,6 +112,7 @@ import { getPythonWorkerStatus } from "../services/python-worker-service.mjs";
 import { getAgentRunEnvironmentObservations, observeAgentRunEnvironment } from "../services/environment-adapter-service.mjs";
 import { buildAgentVectorIndex, decideAgentVectorIndexProfile, evaluateAgentVectorIndexBuildParity, getAgentVectorIndexRuntime, prepareAgentVectorIndexProfile } from "../services/vector-index-service.mjs";
 import { createProgramGraphLandscape, decideProgramGraphLandscape, getProgramGraphLandscape } from "../services/program-graph-landscape-service.mjs";
+import { getAgentContextContractRuntime } from "../services/context-contract-service.mjs";
 import {
   createProjectRetrievalEvaluation,
   getProjectRetrievalEvaluations,
@@ -282,6 +283,9 @@ export async function handleApiRequest(req, res, url) {
     }
     if (req.method === "GET" && pathname === "/api/agent/vector-index") {
       return json(res, 200, await getAgentVectorIndexRuntime());
+    }
+    if (req.method === "GET" && pathname === "/api/agent/context-contracts") {
+      return json(res, 200, await getAgentContextContractRuntime());
     }
     if (req.method === "POST" && pathname === "/api/agent/vector-index/profiles") {
       return json(res, 201, await prepareAgentVectorIndexProfile(await readBody(req)));

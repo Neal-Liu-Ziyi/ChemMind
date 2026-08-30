@@ -944,6 +944,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
           compressionProfileVersions: ["literature-observation-v1"]
         },
         playbookItems,
+        executionKind: "model",
         additionalContext
       }));
       modelResult = await generateWithAgentModel({

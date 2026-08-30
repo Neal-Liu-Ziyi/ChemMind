@@ -7,7 +7,9 @@ import {
   ProcessSandboxProvider,
   ResourceSecurityError,
   ToolProxy,
-  OllamaEmbeddingAdapter
+  OllamaEmbeddingAdapter,
+  buildTypedHandoffContext,
+  compileContextManifest
 } from "@auto-r/agent";
 import { validateCapabilityRequestInput } from "@auto-r/contracts/agent";
 import { queryAgentKnowledgeGraph } from "../repositories/agent-graph-repository.mjs";
@@ -25,6 +27,8 @@ import {
   verifyCapabilityBindingForInvocation
 } from "../repositories/agent-tool-repository.mjs";
 import { createAgenticBranchStep, completeAgenticBranchStep } from "../repositories/agent-runtime-repository.mjs";
+import { persistContextManifest } from "../repositories/agent-context-repository.mjs";
+import { getApprovedBriefForRun } from "../repositories/agent-tool-repository.mjs";
 import { readLiteratureSourceSpan, searchProgramLiterature } from "./literature-service.mjs";
 import {
   getApprovedAgentEmbeddingProfile,
@@ -42,6 +46,25 @@ function sourceRefs(result) {
     ...(result.nodes || []).flatMap((node) => node.sourceRefs || []),
     ...(result.edges || []).flatMap((edge) => edge.sourceRefs || [])
   ])].filter(Boolean).sort();
+}
+
+async function persistAgenticBranchContext({ plan, planRecord, branch, run, stepId, agentId, outputSchema, allowedTools = [], allowedSources = [], toolDefinitions = [], capabilityRequestIds = [], capabilityAuthorizationIds = [], capabilityLoadIds = [], dependencies = {} }) {
+  const brief = await (dependencies.briefReader || getApprovedBriefForRun)(run.id);
+  const handoffContext = buildTypedHandoffContext({ fromAgentId: planRecord.agentId, toRole: branch.workerRole, objective: branch.objective, constraints: ["Read-only retrieval", "Preserve exact Source refs", "Do not change Verification criteria"], requiredOutputSchema: outputSchema });
+  return (dependencies.contextPersister || persistContextManifest)(compileContextManifest({
+    run,
+    brief: { id: brief.briefId, version: brief.briefVersion, researchMode: brief.researchMode, objective: brief.objective, scope: brief.scope, successCriteria: brief.successCriteria, safetyBoundaries: brief.safetyBoundaries, informationCutoff: brief.informationCutoff },
+    step: { id: stepId, objective: branch.objective, allowedTools, allowedSkills: [], allowedWorkerCapabilities: [], allowedSources, outputSchema, sideEffectLevel: "draft-only" },
+    roleId: branch.workerRole,
+    agentId,
+    toolDefinitions,
+    capabilityRequestIds,
+    capabilityAuthorizationIds,
+    capabilityLoadIds,
+    handoffContext,
+    executionKind: "worker",
+    additionalContext: { agenticRetrieval: { planId: planRecord.id, planHash: plan.planHash, roundNumber: Number(branch.roundNumber || 1), branchId: branch.branchId, channel: branch.channel, queryHash: `sha256:${crypto.createHash("sha256").update(String(branch.queryText)).digest("hex")}` } }
+  }));
 }
 
 export async function executeAgenticGraphBranch({ plan, planRecord, branch, run, signal = null, queryGraph = queryAgentKnowledgeGraph }) {
@@ -177,6 +200,7 @@ export async function executeAgenticLexicalBranch({ plan, planRecord, branch, ru
   let processProvider;
   let capabilityRequestId = null;
   let capabilityLoadIds = [];
+  let contextManifest = null;
   const issuedTokens = [];
   let branchStatus = "completed";
   try {
@@ -209,6 +233,7 @@ export async function executeAgenticLexicalBranch({ plan, planRecord, branch, ru
     const loadedToolIds = new Set(authorization.loadedDefinitions.map((definition) => definition.toolId));
     if (!toolIds.every((toolId) => loadedToolIds.has(toolId))) throw new ResourceSecurityError("Agentic lexical Tool Schema loading was incomplete", "CAPABILITY_SCHEMA_LOAD_INSUFFICIENT");
     capabilityLoadIds = authorization.loads.filter((load) => load.status === "loaded").map((load) => load.id);
+    contextManifest = await persistAgenticBranchContext({ plan, planRecord, branch, run, stepId, agentId, outputSchema: "retrieval-return-v1", allowedTools: toolIds, allowedSources: ["program-library"], toolDefinitions: authorization.loadedDefinitions, capabilityRequestIds: [capabilityRequestId], capabilityAuthorizationIds: authorization.authorizations.filter((item) => item.status === "authorized").map((item) => item.id), capabilityLoadIds, dependencies });
     sandboxProvider = dependencies.sandboxProvider || new LocalSandboxProvider({ rootDir: process.env.AUTO_R_SANDBOX_ROOT || path.join(os.tmpdir(), "auto-r-sandboxes"), defaultQuota: { maxFileBytes: 200_000, maxTotalBytes: 1_000_000, maxFiles: 20 } });
     processProvider = dependencies.processSandboxProvider || new ProcessSandboxProvider({ sandboxProvider });
     sandbox = await sandboxProvider.provision({ runId: run.id, agentId, projectId: run.projectId, roleId: branch.workerRole, inputRefs: [], quota: { maxFileBytes: 200_000, maxTotalBytes: 1_000_000, maxFiles: 20 } });
@@ -247,7 +272,7 @@ export async function executeAgenticLexicalBranch({ plan, planRecord, branch, ru
       sourceRefs.push(sourceRef);
       sourceSpans.push(source.output);
     }
-    return { observations: [{ sourceRefs: [...new Set(sourceRefs)].sort(), coverage: sourceRefs.length ? 1 : 0, safetyPassed: true, permissionPassed: true, toolCalls: 1 + sourceSpans.length, tokens: estimateTokens({ sourceRefs, sourceSpans: sourceSpans.map((span) => `${span.documentId}:p${span.pageNumber}`) }), returnArtifact: { type: "literature-retrieval-return-v1" } }], toolCalls: 1 + sourceSpans.length, tokens: estimateTokens({ sourceRefs }), returnArtifact: { type: "literature-retrieval-return-v1" }, candidates: searched.output.results.slice(0, sourceSpans.length).map((result, index) => ({ id: `${result.documentId}:p${result.pageNumber}`, rank: index + 1, score: Number(result.rank ? 1 / result.rank : 1), sourceRefs: [`${result.documentId}:p${result.pageNumber}`], authorized: true, lifecycleEligible: true, cutoffEligible: true })) };
+    return { contextManifestId: contextManifest.id, observations: [{ sourceRefs: [...new Set(sourceRefs)].sort(), coverage: sourceRefs.length ? 1 : 0, safetyPassed: true, permissionPassed: true, toolCalls: 1 + sourceSpans.length, tokens: estimateTokens({ sourceRefs, sourceSpans: sourceSpans.map((span) => `${span.documentId}:p${span.pageNumber}`) }), returnArtifact: { type: "literature-retrieval-return-v1" } }], toolCalls: 1 + sourceSpans.length, tokens: estimateTokens({ sourceRefs }), returnArtifact: { type: "literature-retrieval-return-v1" }, candidates: searched.output.results.slice(0, sourceSpans.length).map((result, index) => ({ id: `${result.documentId}:p${result.pageNumber}`, rank: index + 1, score: Number(result.rank ? 1 / result.rank : 1), sourceRefs: [`${result.documentId}:p${result.pageNumber}`], authorized: true, lifecycleEligible: true, cutoffEligible: true })) };
   } catch (error) {
     branchStatus = "failed";
     throw error;
@@ -350,8 +375,25 @@ export async function executeAgenticStructureBranch({ plan, planRecord, branch, 
 
 export async function executeAgenticRetrievalBranch(args) {
   if (args.branch.channel === "lexical") return executeAgenticLexicalBranch(args);
-  if (args.branch.channel === "dense") return executeAgenticDenseBranch(args);
-  if (args.branch.channel === "graph") return executeAgenticGraphBranch(args);
-  if (args.branch.channel === "structure") return executeAgenticStructureBranch(args);
-  return executeAgenticGraphBranch(args);
+  const executors = { dense: executeAgenticDenseBranch, graph: executeAgenticGraphBranch, structure: executeAgenticStructureBranch };
+  const executor = executors[args.branch.channel];
+  if (!executor) return executeAgenticGraphBranch(args);
+  const { plan, planRecord, branch, run } = args;
+  const dependencies = args.dependencies || {};
+  const stepId = `STEP-${planRecord.id}-${branch.branchId}`;
+  const agentId = `${planRecord.agentId}-${branch.branchId}`;
+  const outputSchema = `${branch.channel}-retrieval-return-v1`;
+  const allowedSources = branch.channel === "dense" ? ["scoped-memory"] : branch.channel === "graph" ? ["project-graph"] : ["validated-reaction"];
+  await (dependencies.createBranchStep || createAgenticBranchStep)({ runId: run.id, stepId, workerRole: branch.workerRole, objective: branch.objective, inputRefs: [], allowedTools: [], allowedSkills: [], allowedWorkerCapabilities: [], allowedSources, informationCutoff: run.informationCutoff, budget: { maxToolCalls: Number(branch.maxToolCalls || 1), maxTokens: Number(branch.maxTokens || 512), maxDurationSeconds: Number(branch.maxDurationSeconds || 30) }, outputSchema, sideEffectLevel: "draft-only", agenticPlanId: planRecord.id, agenticBranchId: branch.branchId });
+  let status = "completed";
+  try {
+    const contextManifest = await persistAgenticBranchContext({ plan, planRecord, branch, run, stepId, agentId, outputSchema, allowedSources, dependencies });
+    const result = await executor(args);
+    return { ...result, contextManifestId: contextManifest.id };
+  } catch (error) {
+    status = "failed";
+    throw error;
+  } finally {
+    await (dependencies.completeBranchStep || completeAgenticBranchStep)({ runId: run.id, stepId, status, verifiedState: { agenticChannel: branch.channel } }).catch(() => {});
+  }
 }

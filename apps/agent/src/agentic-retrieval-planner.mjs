@@ -159,7 +159,7 @@ export function assessAgenticRetrievalProgress({ plan, observations = [], previo
   };
 }
 
-export function buildAgenticHandoff({ plan, branch, observations = [], returnArtifact }) {
+export function buildAgenticHandoff({ plan, branch, observations = [], returnArtifact, contextManifestId = null }) {
   if (!plan?.planHash || !branch?.branchId) throw new Error("Agentic handoff binding is incomplete");
   return {
     handoffVersion: "agentic-retrieval-handoff-v1",
@@ -170,7 +170,8 @@ export function buildAgenticHandoff({ plan, branch, observations = [], returnArt
     observationCount: observations.length,
     sourceRefs: [...new Set(observations.flatMap((observation) => observation.sourceRefs || []))].sort(),
     returnArtifact: returnArtifact || null,
+    contextManifestId,
     sideEffectLevel: "read-only",
-    handoffHash: hash({ planHash: plan.planHash, branchId: branch.branchId, observations, returnArtifact: returnArtifact || null })
+    handoffHash: hash({ planHash: plan.planHash, branchId: branch.branchId, observations, returnArtifact: returnArtifact || null, contextManifestId })
   };
 }

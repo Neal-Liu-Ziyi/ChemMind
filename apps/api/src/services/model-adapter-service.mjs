@@ -5,6 +5,7 @@ import {
   modelAdapterFeatureEnabled,
   resolveAndAuthorizeNetworkEgress
 } from "@auto-r/agent";
+import { evaluateContextManifestContract } from "@auto-r/agent";
 import { loadModelProviderCredential, getModelProviderStatus } from "./model-provider-config.mjs";
 import { recordModelCall } from "../repositories/model-call-repository.mjs";
 import {
@@ -14,6 +15,7 @@ import {
 } from "../repositories/provider-circuit-repository.mjs";
 import crypto from "node:crypto";
 import { getModelProviderRegistryStatus, routeAgentModelProvider } from "./model-provider-registry-service.mjs";
+import { getContextContractEvaluation, getContextManifest } from "../repositories/agent-context-repository.mjs";
 
 function providerBinding({ runId = null, stepId = null, contextManifestId = null, profile = null } = {}) {
   const baseUrl = String(process.env.MODELING_AI_BASE_URL || "");
@@ -91,8 +93,16 @@ export async function getAgentProviderHealthStatus() {
   return { providerKey: binding.providerKey, providerLabel: binding.providerLabel, ...circuit };
 }
 
-export async function generateWithAgentModel({ runId, stepId, contextManifestId, researchMode, operation, requiredCapabilities, context, outputSchema, tools = [], maxOutputTokens = 2000, maxTotalTokens = null, reasoningEffort = "low", metadata = {}, signal = null }) {
-  const routing = await routeAgentModelProvider({
+export async function generateWithAgentModel({ runId, stepId, contextManifestId, researchMode, operation, requiredCapabilities, context, outputSchema, tools = [], maxOutputTokens = 2000, maxTotalTokens = null, reasoningEffort = "low", metadata = {}, signal = null }, dependencies = {}) {
+  const recordCall = dependencies.recordModelCall || recordModelCall;
+  const [contextManifest, contextEvaluation] = await Promise.all([(dependencies.getContextManifest || getContextManifest)(contextManifestId), (dependencies.getContextEvaluation || getContextContractEvaluation)(contextManifestId)]);
+  const contextPreflight = (dependencies.evaluateContext || evaluateContextManifestContract)({ manifest: { ...contextManifest, context }, expected: { runId, stepId, agentId: contextManifest.agentId, agentRole: contextManifest.agentRole, executionKind: "model" } });
+  if (contextEvaluation.status !== "passed" || contextEvaluation.contextHash !== contextManifest.contextHash || contextEvaluation.contextContractHash !== contextManifest.contextContractHash || contextPreflight.status !== "passed" || contextManifest.executionKind !== "model") {
+    const error = new ModelAdapterError("Model Context failed the persisted Context Contract", "MODEL_CONTEXT_CONTRACT_INVALID", { contextManifestId, contextEvaluationId: contextEvaluation.id, findings: contextPreflight.findings, modelExecutionStarted: false });
+    await recordCall({ runId, stepId, contextManifestId, contextEvaluationId: contextEvaluation.id, result: null, status: "blocked", errorCode: error.code }).catch(() => {});
+    throw error;
+  }
+  const routing = await (dependencies.routeProvider || routeAgentModelProvider)({
     runId,
     stepId,
     contextManifestId,
@@ -114,15 +124,15 @@ export async function generateWithAgentModel({ runId, stepId, contextManifestId,
       { routingDecisionId: routing.id, requestHash: routing.requestHash, modelExecutionStarted: false }
     );
   }
-  const adapter = modelAdapterFeatureEnabled()
+  const adapter = dependencies.adapter || (modelAdapterFeatureEnabled()
     ? configuredAdapter()
-    : new DisabledModelAdapter();
+    : new DisabledModelAdapter());
   const binding = providerBinding({ runId, stepId, contextManifestId, profile: routing.selectedProfile });
   let permit;
   let permitCompleted = false;
   try {
     if (modelAdapterFeatureEnabled()) {
-      permit = await acquireProviderRequest(binding);
+      permit = await (dependencies.acquireProviderRequest || acquireProviderRequest)(binding);
       if (!permit.allowed) {
         const requestHash = `sha256:${crypto.createHash("sha256").update(JSON.stringify({ context, outputSchema, tools, maxOutputTokens, maxTotalTokens })).digest("hex")}`;
         throw new ModelAdapterError("Model Provider Circuit blocked the request", "MODEL_PROVIDER_CIRCUIT_OPEN", {
@@ -144,7 +154,7 @@ export async function generateWithAgentModel({ runId, stepId, contextManifestId,
     }
     const result = await adapter.generate({ context, outputSchema, tools, maxOutputTokens, maxTotalTokens, reasoningEffort, metadata, signal });
     if (permit?.allowed) {
-      await completeProviderRequest(binding, permit, {
+      await (dependencies.completeProviderRequest || completeProviderRequest)(binding, permit, {
         outcome: "success",
         reasonCode: "MODEL_PROVIDER_REQUEST_SUCCEEDED",
         statusCode: 200,
@@ -152,12 +162,12 @@ export async function generateWithAgentModel({ runId, stepId, contextManifestId,
       });
       permitCompleted = true;
     }
-    const ledger = await recordModelCall({ runId, stepId, contextManifestId, routingDecisionId: routing.id, result });
+    const ledger = await recordCall({ runId, stepId, contextManifestId, contextEvaluationId: contextEvaluation.id, routingDecisionId: routing.id, result });
     return { ...result, routingDecisionId: routing.id, providerProfileId: routing.selectedProfileId, ledger };
   } catch (error) {
     if (permit?.allowed && !permitCompleted) {
       const transient = transientProviderFailure(error);
-      await completeProviderRequest(binding, permit, {
+      await (dependencies.completeProviderRequest || completeProviderRequest)(binding, permit, {
         outcome: transient ? "transient-failure" : "neutral",
         reasonCode: transient ? "MODEL_PROVIDER_TRANSIENT_FAILURE" : "MODEL_REQUEST_RELEASED_WITHOUT_PROVIDER_FAILURE",
         statusCode: error.details?.status || null,
@@ -167,10 +177,11 @@ export async function generateWithAgentModel({ runId, stepId, contextManifestId,
       permitCompleted = true;
     }
     const failureResult = error.details?.modelCallMetadata || null;
-    await recordModelCall({
+    await recordCall({
       runId,
       stepId,
       contextManifestId,
+      contextEvaluationId: contextEvaluation.id,
       routingDecisionId: routing.id,
       result: failureResult,
       status: ["MODEL_CONTEXT_BUDGET_EXCEEDED", "MODEL_PROVIDER_CIRCUIT_OPEN"].includes(error.code) ? "blocked" : "failed",

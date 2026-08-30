@@ -238,7 +238,12 @@ function mapContextManifest(row) {
     agentId: row.agent_id,
     agentRole: row.agent_role,
     manifestVersion: row.manifest_version,
+    promptVersion: row.context?.agentRole?.promptVersion || null,
     contextContractVersion: row.context_contract_version,
+    contextContractHash: row.context_contract_hash,
+    contextCacheIdentityVersion: row.context_cache_identity_version,
+    layerOrder: row.layer_order || [],
+    executionKind: row.execution_kind || "legacy",
     briefVersion: Number(row.brief_version),
     informationCutoff: iso(row.information_cutoff),
     memoryIds: row.memory_ids,
@@ -270,6 +275,10 @@ function mapContextManifest(row) {
     contextHash: row.context_hash,
     createdAt: iso(row.created_at)
   };
+}
+
+function mapContextContractEvaluation(row) {
+  return { id: row.id, sequence: Number(row.sequence), contextManifestId: row.context_manifest_id, runId: row.run_id, stepId: row.step_id, agentId: row.agent_id, agentRole: row.agent_role, executionKind: row.execution_kind, evaluatorVersion: row.evaluator_version, contextContractVersion: row.context_contract_version, contextContractHash: row.context_contract_hash, contextHash: row.context_hash, promptCacheKey: row.prompt_cache_key, status: row.status, classification: row.classification, findings: row.findings, evaluationHash: row.evaluation_hash, createdBy: row.created_by, createdAt: iso(row.created_at) };
 }
 
 function mapVerificationReport(row) {
@@ -310,6 +319,7 @@ function mapModelCall(row) {
     toolCallCount: Number(row.tool_call_count),
     errorCode: row.error_code,
     routingDecisionId: row.routing_decision_id,
+    contextEvaluationId: row.context_evaluation_id,
     createdAt: iso(row.created_at)
   };
 }
@@ -641,6 +651,8 @@ function mapWorkerInvocation(row) {
     requestId: row.request_id,
     runId: row.run_id,
     stepId: row.step_id,
+    contextManifestId: row.context_manifest_id,
+    contextEvaluationId: row.context_evaluation_id,
     projectId: row.project_id,
     agentId: row.agent_id,
     roleId: row.role_id,
@@ -1185,6 +1197,7 @@ export async function getAgentRun(runId) {
     listRunCandidateGeneratorRoutingDecisions(runId)
   ]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
+  const contextContractEvaluationResult = await query("SELECT * FROM agent_context_contract_evaluations WHERE run_id = $1 ORDER BY sequence", [runId]);
   return {
     run: mapRun(runResult.rows[0]),
     steps: stepResult.rows.map(mapStep),
@@ -1216,6 +1229,7 @@ export async function getAgentRun(runId) {
       createdAt: iso(row.created_at)
     })),
     contextManifests: manifestResult.rows.map(mapContextManifest),
+    contextContractEvaluations: contextContractEvaluationResult.rows.map(mapContextContractEvaluation),
     verificationReports: verificationResult.rows.map(mapVerificationReport),
     modelCalls: modelCallResult.rows.map(mapModelCall),
     failureAttributions: failureResult.rows.map(mapFailureAttribution),

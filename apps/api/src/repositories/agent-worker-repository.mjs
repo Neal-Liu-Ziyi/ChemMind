@@ -12,6 +12,8 @@ function mapInvocation(row) {
     requestId: row.request_id,
     runId: row.run_id,
     stepId: row.step_id,
+    contextManifestId: row.context_manifest_id || null,
+    contextEvaluationId: row.context_evaluation_id || null,
     projectId: row.project_id,
     agentId: row.agent_id,
     roleId: row.role_id,
@@ -91,9 +93,9 @@ export async function recordWorkerInvocation(record) {
       worker_type, worker_version, protocol_version, operation, output_schema,
       side_effect_level, idempotency_key, status, request_hash, response_hash,
       isolation_type, duration_ms, artifact_count, observation_count,
-      uncertainty_count, error_code
+      uncertainty_count, error_code, context_manifest_id, context_evaluation_id
     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13,
-      $14, $15, $16, $17, $18, $19, $20, $21, $22, $23)
+      $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25)
     RETURNING *`,
     [
       makeId("WIN"), record.requestId, record.runId, record.stepId, record.projectId,
@@ -101,7 +103,8 @@ export async function recordWorkerInvocation(record) {
       record.protocolVersion, record.operation, record.outputSchema, record.sideEffectLevel,
       record.idempotencyKey, record.status, record.requestHash, record.responseHash || null,
       record.isolationType, record.durationMs ?? null, record.artifactCount || 0,
-      record.observationCount || 0, record.uncertaintyCount || 0, record.errorCode || null
+      record.observationCount || 0, record.uncertaintyCount || 0, record.errorCode || null,
+      record.contextManifestId || null, record.contextEvaluationId || null
     ]
   );
   return mapInvocation(result.rows[0]);

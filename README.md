@@ -90,6 +90,8 @@ authority.
 
 Agentic RAG can run up to three bounded retrieval rounds. After every round, the Harness records Fusion and independent Verification, evaluates evidence/source/channel coverage and cumulative budgets, and either completes, stops, or applies a deterministic query revision under the same Plan and verification criteria. No-progress, unsafe, repeated-query, budget and maximum-round conditions stop automatically; each Round remains visible in Agent Team.
 
+Every new Model or Worker execution uses `context-manifest-v2`. Four Role Context Contracts fix layer order, Memory/source scope, cutoff, trust/taint, token limits, output binding and cache identity. Model Context is rechecked before Provider routing or credentials; Python and Agentic Workers receive typed Handoffs and passing Context Evaluations before execution. Agent Team reports Contract/Evaluation counts and per-Run hashes without exposing credentials or hidden reasoning.
+
 Before authorized Memory enters model Context, Auto R now creates a replayable
 Memory Manifest. A soft Memory budget estimates additional model API input
 tokens. Overflow is not silently truncated: the researcher can accept the

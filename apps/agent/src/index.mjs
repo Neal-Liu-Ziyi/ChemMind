@@ -12,6 +12,7 @@ export {
 export { assertWorkflowStageTransition, WORKFLOW_STAGE_STATUSES } from "./workflow-stage-runtime.mjs";
 export { HarnessRuntime } from "./harness-runtime.mjs";
 export { compileContextManifest, compilePlaybookContext } from "./context-compiler.mjs";
+export { buildTypedHandoffContext, contextCacheIdentity, evaluateContextManifestContract, getContextContract, listContextContracts, CONTEXT_CONTRACT_EVALUATOR_VERSION, CONTEXT_CONTRACT_REGISTRY_VERSION, CONTEXT_LAYER_ORDER } from "./context-contract-registry.mjs";
 export { verifyApprovedBriefFinding, verifyLiteratureRetrieval, verifyModelLiteratureFinding, verifyReactionInputAudit } from "./verifier.mjs";
 export { createLiteratureRetrievalTask } from "./retrieval-worker.mjs";
 export { evaluateRetrievalComparison, RETRIEVAL_EVALUATOR_VERSION } from "./retrieval-evaluator.mjs";

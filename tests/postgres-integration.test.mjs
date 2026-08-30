@@ -6,7 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
 import pg from "pg";
-import { aggregateVectorIndexParity, buildMemoryRetrievalSelection, buildPreservationContract, buildVectorIndexSourceSnapshot, compileContextManifest, decideVectorIndexDeployment, defineVectorIndexProfile, evaluateVectorIndexParity, routeFailure, ToolProxy, verifyVectorIndexBuild } from "../apps/agent/src/index.mjs";
+import { aggregateVectorIndexParity, buildMemoryRetrievalSelection, buildPreservationContract, buildTypedHandoffContext, buildVectorIndexSourceSnapshot, compileContextManifest, decideVectorIndexDeployment, defineVectorIndexProfile, evaluateVectorIndexParity, routeFailure, ToolProxy, verifyVectorIndexBuild } from "../apps/agent/src/index.mjs";
 
 const { Pool } = pg;
 const run = promisify(execFile);
@@ -80,6 +80,10 @@ const embeddingEvaluationServiceUrl = new URL(
 ).href;
 const agenticRetrievalExecutionServiceUrl = new URL(
   "../apps/api/src/services/agentic-retrieval-execution-service.mjs",
+  import.meta.url
+).href;
+const modelAdapterServiceUrl = new URL(
+  "../apps/api/src/services/model-adapter-service.mjs",
   import.meta.url
 ).href;
 const agentWorkerRepositoryUrl = new URL(
@@ -234,6 +238,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const agentVectorIndexRepository = await import(agentVectorIndexRepositoryUrl);
   const programGraphLandscapeRepository = await import(programGraphLandscapeRepositoryUrl);
   const agenticRetrievalExecutionService = await import(agenticRetrievalExecutionServiceUrl);
+  const modelAdapterService = await import(modelAdapterServiceUrl);
   const agentWorkerRepository = await import(agentWorkerRepositoryUrl);
   const retrievalEvaluationRepository = await import(retrievalEvaluationRepositoryUrl);
   const providerCircuitRepository = await import(providerCircuitRepositoryUrl);
@@ -3934,12 +3939,36 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     database.query("UPDATE agent_memory_items SET status = 'expired' WHERE id = $1", [privateMemory.id]),
     /append-only/
   );
+  const integrationModelContext = await agentContextRepository.persistContextManifest(compileContextManifest({
+    run: { ...agentApprovalRoute.body.run, status: "running", stateVersion: recoveryStarted.stateVersion },
+    brief: { id: researchBriefApprovedRoute.body.brief.id, version: researchBriefApprovedRoute.body.brief.version, researchMode: researchBriefApprovedRoute.body.brief.researchMode, objective: researchBriefApprovedRoute.body.brief.objective, scope: researchBriefApprovedRoute.body.brief.scope, successCriteria: researchBriefApprovedRoute.body.brief.successCriteria, safetyBoundaries: researchBriefApprovedRoute.body.brief.safetyBoundaries, informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff },
+    step: { id: recoveryStepId, objective: "Verify Model Context Contract binding.", allowedTools: [], allowedSkills: [], allowedWorkerCapabilities: [], allowedSources: ["program-library"], outputSchema: "model-context-test-v1", sideEffectLevel: "draft-only" },
+    roleId: "retrieval-worker",
+    agentId: "retrieval-worker-model-context-integration",
+    executionKind: "model"
+  }));
+  const integrationModelResult = await modelAdapterService.generateWithAgentModel({ runId: agentRunId, stepId: recoveryStepId, contextManifestId: integrationModelContext.id, researchMode: "reaction-optimization", operation: "literature-synthesis", requiredCapabilities: ["structured-generation"], context: integrationModelContext.context, outputSchema: { type: "object" }, maxOutputTokens: 64 }, {
+    routeProvider: async () => ({ id: null, status: "selected", requestHash: "sha256:integration-context-route", selectedProfile: { profileHash: "sha256:integration-context-profile" }, selectedProfileId: "PROVIDER-CONTEXT-INTEGRATION" }),
+    adapter: { generate: async () => ({ provider: "integration", protocol: "responses", model: "integration-context-model", requestHash: "sha256:integration-context-request", responseHash: "sha256:integration-context-response", usage: { input_tokens: 10, output_tokens: 2 }, toolCalls: [], output: { status: "ok" } }) }
+  });
+  assert.equal(integrationModelResult.output.status, "ok");
+  assert.ok(integrationModelResult.ledger.id);
+  const workerContext = await agentContextRepository.persistContextManifest(compileContextManifest({
+    run: { ...agentApprovalRoute.body.run, status: "waiting-for-worker", stateVersion: recoveryStarted.stateVersion },
+    brief: { id: researchBriefApprovedRoute.body.brief.id, version: researchBriefApprovedRoute.body.brief.version, researchMode: researchBriefApprovedRoute.body.brief.researchMode, objective: researchBriefApprovedRoute.body.brief.objective, scope: researchBriefApprovedRoute.body.brief.scope, successCriteria: researchBriefApprovedRoute.body.brief.successCriteria, safetyBoundaries: researchBriefApprovedRoute.body.brief.safetyBoundaries, informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff },
+    step: { id: recoveryStepId, objective: "Verify low-level Worker Context binding.", allowedTools: [], allowedSkills: [], allowedWorkerCapabilities: ["reaction-input-audit"], allowedSources: ["researcher-input"], outputSchema: "reaction-input-audit-v1", sideEffectLevel: "read-only" },
+    roleId: "retrieval-worker",
+    agentId: "chemistry-extractor-integration",
+    handoffContext: buildTypedHandoffContext({ fromAgentId: "research-supervisor-integration", toRole: "retrieval-worker", objective: "Verify low-level Worker Context binding.", requiredOutputSchema: "reaction-input-audit-v1" }),
+    executionKind: "worker"
+  }));
   const workerTask = {
     protocolVersion: "worker-protocol-v1",
     requestId: "WRK-REQ-INTEGRATION-001",
     runId: agentRunId,
     runStateVersion: recoveryStarted.stateVersion,
     stepId: recoveryStepId,
+    contextManifestId: workerContext.id,
     projectId: created.project.id,
     agentId: "chemistry-extractor-integration",
     roleId: "retrieval-worker",
@@ -4591,6 +4620,13 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(continuationExecution.rounds[0].planHash, continuationExecution.rounds[1].planHash);
   assert.deepEqual(continuationExecution.rounds[0].quality.expectedChannels, continuationExecution.rounds[1].quality.expectedChannels);
   await assert.rejects(database.query("UPDATE agent_agentic_retrieval_rounds SET action = 'stop' WHERE id = $1", [continuationExecution.rounds[0].id]), /append-only/);
+  const contextContractRuntimeRoute = await callApiRoute(handleApiRequest, "GET", "/api/agent/context-contracts");
+  assert.equal(contextContractRuntimeRoute.statusCode, 200);
+  assert.equal(contextContractRuntimeRoute.body.contracts.length, 4);
+  assert.equal(contextContractRuntimeRoute.body.failedCount, 0);
+  assert.equal(contextContractRuntimeRoute.body.ready, true);
+  assert.ok(contextContractRuntimeRoute.body.executionCounts.model >= 1);
+  assert.ok(contextContractRuntimeRoute.body.executionCounts.worker >= 1);
   const previousEmbeddingEvaluationEnv = {
     enabled: process.env.AUTO_R_ENABLE_OLLAMA_EMBEDDINGS,
     model: process.env.OLLAMA_EMBEDDING_MODEL,
@@ -7026,6 +7062,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       idempotencyKey: "integration-retrieval-fusion-001"
     });
     const agentRunAfterFusionAudit = await agentRepository.getAgentRun(process.env.TEST_AGENT_RUN_ID);
+    const globalContextEvaluations = await database.query("SELECT execution_kind, status FROM agent_context_contract_evaluations ORDER BY sequence");
+    const globalModelContextBindings = await database.query("SELECT context_manifest_id, context_evaluation_id FROM agent_model_calls WHERE context_manifest_id IS NOT NULL ORDER BY sequence");
+    const globalWorkerContextBindings = await database.query("SELECT context_manifest_id, context_evaluation_id FROM agent_worker_invocations ORDER BY sequence");
     const programExperienceItems = await agentPlaybookRepository.listAgentPlaybookItems({ scopeType: "program", scopeId: process.env.TEST_PROGRAM_ID });
     const runContextDeltas = await contextDeltaRepository.listContextDeltas({ targetScopeType: "run", targetScopeId: process.env.TEST_AGENT_RUN_ID });
     const agentSecurity = await agentSecurityRepository.getRunSecurityStatus(
@@ -7105,6 +7144,17 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       promptDeploymentDecisionActions: agentRegistry.promptGovernance.decisions.map((decision) => decision.action),
       promptEffectiveVersions: agentRegistry.promptGovernance.effectiveVersions,
       pinnedSupervisorRoleVersion: agentRun.run.componentVersions.roleDefinitions["research-supervisor"],
+      contextManifestCount: agentRun.contextManifests.length,
+      contextManifestVersions: agentRun.contextManifests.map((manifest) => manifest.manifestVersion),
+      contextManifestCacheKeys: agentRun.contextManifests.map((manifest) => manifest.promptCacheKey),
+      contextContractEvaluationCount: agentRun.contextContractEvaluations.length,
+      contextContractEvaluationStatuses: agentRun.contextContractEvaluations.map((evaluation) => evaluation.status),
+      contextContractExecutionKinds: agentRun.contextContractEvaluations.map((evaluation) => evaluation.executionKind),
+      globalContextContractExecutionKinds: globalContextEvaluations.rows.map((evaluation) => evaluation.execution_kind),
+      globalContextContractEvaluationStatuses: globalContextEvaluations.rows.map((evaluation) => evaluation.status),
+      modelContextEvaluationBindings: globalModelContextBindings.rows.map((call) => ({ manifestId: call.context_manifest_id, evaluationId: call.context_evaluation_id })),
+      workerContextEvaluationBindings: globalWorkerContextBindings.rows.map((invocation) => ({ manifestId: invocation.context_manifest_id, evaluationId: invocation.context_evaluation_id })),
+      agenticHandoffContextManifestIds: agentRun.agenticRetrieval.events.filter((event) => event.eventType === "handoff").map((event) => event.payload.contextManifestId).filter(Boolean),
       environmentObservationCount: environmentObservations.length,
       environmentObservationStatuses: environmentObservations.map((observation) => observation.verification.status),
       environmentObservationDiagnosticLevels: environmentObservations.map((observation) => observation.diagnosticLevel),
@@ -7743,7 +7793,19 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.programGraphLandscapeCount, 1);
   assert.deepEqual(persisted.programGraphLandscapeStatuses, ["approved"]);
   assert.ok(persisted.programGraphLandscapeConflictCounts[0] >= 1);
-  assert.equal(persisted.agentRunStepCount, 5);
+  assert.equal(persisted.contextManifestCount, persisted.contextContractEvaluationCount);
+  assert.ok(persisted.contextManifestVersions.every((version) => version === "context-manifest-v2"));
+  assert.ok(persisted.contextManifestCacheKeys.every((value) => typeof value === "string" && /^sha256:/.test(value)));
+  assert.ok(persisted.contextContractEvaluationStatuses.every((status) => status === "passed"));
+  assert.ok(persisted.globalContextContractExecutionKinds.includes("model"));
+  assert.ok(persisted.globalContextContractExecutionKinds.includes("worker"));
+  assert.ok(persisted.globalContextContractEvaluationStatuses.every((status) => status === "passed"));
+  assert.ok(persisted.modelContextEvaluationBindings.length > 0);
+  assert.ok(persisted.modelContextEvaluationBindings.every((binding) => binding.manifestId && binding.evaluationId));
+  assert.ok(persisted.workerContextEvaluationBindings.length > 0);
+  assert.ok(persisted.workerContextEvaluationBindings.every((binding) => binding.manifestId && binding.evaluationId));
+  assert.ok(persisted.agenticHandoffContextManifestIds.length >= 3);
+  assert.equal(persisted.agentRunStepCount, 7);
   assert.equal(persisted.agentRunArtifactStatus, "approved");
   assert.equal(persisted.candidateCount, 1);
   assert.equal(persisted.candidateVersionCount, 2);

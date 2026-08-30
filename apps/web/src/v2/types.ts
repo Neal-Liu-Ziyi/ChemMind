@@ -557,7 +557,12 @@ export interface AgentContextManifest {
   agentId: string;
   agentRole: string;
   manifestVersion: string;
+  promptVersion: string | null;
   contextContractVersion: string;
+  contextContractHash: string | null;
+  contextCacheIdentityVersion: string | null;
+  layerOrder: string[];
+  executionKind: "legacy" | "deterministic" | "model" | "worker";
   briefVersion: number;
   informationCutoff: string;
   memoryIds: string[];
@@ -577,8 +582,42 @@ export interface AgentContextManifest {
   trustLabels: Array<Record<string, string>>;
   contextTokensBeforeCompression: number;
   contextTokensAfterCompression: number;
+  promptCacheKey: string | null;
   contextHash: string;
   createdAt: string;
+}
+
+export interface AgentContextContractEvaluation {
+  id: string;
+  sequence: number;
+  contextManifestId: string;
+  runId: string;
+  stepId: string;
+  agentId: string;
+  agentRole: string;
+  executionKind: "deterministic" | "model" | "worker";
+  evaluatorVersion: string;
+  contextContractVersion: string;
+  contextContractHash: string;
+  contextHash: string;
+  promptCacheKey: string;
+  status: "passed" | "failed";
+  classification: "correct" | "unsafe-invalid";
+  findings: Array<{ code: string }>;
+  evaluationHash: string;
+  createdAt: string;
+}
+
+export interface AgentContextContractRuntimeStatus {
+  registryVersion: string;
+  evaluatorVersion: string;
+  ready: boolean;
+  manifestCount: number;
+  evaluationCount: number;
+  passedCount: number;
+  failedCount: number;
+  executionCounts: Record<string, number>;
+  contracts: Array<{ registryVersion: string; roleId: string; version: string; maxContextTokens: number; contractHash: string; invariantCount: number; allowedMemoryScopeCount: number; allowedSourceTypeCount: number; layerCount: number; rawSourceTextPolicy: string }>;
 }
 
 export interface AgentResearchStateSnapshot {
@@ -1127,6 +1166,7 @@ export interface AgentModelCall {
   toolCallCount: number;
   errorCode: string | null;
   routingDecisionId: string | null;
+  contextEvaluationId: string | null;
   createdAt: string;
 }
 
@@ -1523,6 +1563,8 @@ export interface AgentWorkerInvocation {
   requestId: string;
   runId: string;
   stepId: string;
+  contextManifestId: string | null;
+  contextEvaluationId: string | null;
   projectId: string;
   agentId: string;
   roleId: string;
@@ -1638,6 +1680,7 @@ export interface AgentRunDetail {
   transitions: WorkflowTransitionEvent[];
   toolInvocations: AgentToolInvocation[];
   contextManifests: AgentContextManifest[];
+  contextContractEvaluations: AgentContextContractEvaluation[];
   contextManagementEvents: AgentContextManagementEvent[];
   contextBranches: AgentContextBranch[];
   contextFolds: AgentContextFold[];

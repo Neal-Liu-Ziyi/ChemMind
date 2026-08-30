@@ -9,6 +9,7 @@ import {
   ProcessSandboxPythonWorkerTransport,
   PythonWorkerAdapter
 } from "@auto-r/agent";
+import { evaluateContextManifestContract } from "@auto-r/agent";
 import { validateWorkerTaskEnvelope } from "@auto-r/contracts/worker";
 import {
   assertWorkerInvocationAvailable,
@@ -20,6 +21,7 @@ import {
   registerSandbox
 } from "../repositories/agent-security-repository.mjs";
 import { getPythonWorkerStatus } from "./python-worker-service.mjs";
+import { getContextContractEvaluation, getContextManifest } from "../repositories/agent-context-repository.mjs";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 const workerSourcePath = path.join(projectRoot, "services", "chemistry-worker", "worker.py");
@@ -41,7 +43,10 @@ export async function executeIsolatedPythonWorkerTask(input, {
   pythonExecutable = process.env.AUTO_R_PYTHON_EXECUTABLE || "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python",
   localSandboxProvider = new LocalSandboxProvider({ rootDir: sandboxRoot }),
   processSandboxProvider = null,
-  attestationVerifier = getPythonWorkerStatus
+  attestationVerifier = getPythonWorkerStatus,
+  contextLoader = getContextManifest,
+  contextEvaluationLoader = getContextContractEvaluation,
+  contextEvaluator = evaluateContextManifestContract
 } = {}) {
   if (process.env.AUTO_R_ENABLE_PYTHON_WORKERS !== "true") {
     const error = new Error("Python Worker execution is disabled");
@@ -61,6 +66,18 @@ export async function executeIsolatedPythonWorkerTask(input, {
     const error = new Error("Worker type or operation is not enabled");
     error.code = "PYTHON_WORKER_OPERATION_DISABLED";
     throw error;
+  }
+  let contextEvaluation = null;
+  if (task.operation !== "health") {
+    if (!task.contextManifestId) {
+      const error = new Error("Worker Task requires a verified Context Manifest"); error.code = "WORKER_CONTEXT_REQUIRED"; throw error;
+    }
+    const manifest = await contextLoader(task.contextManifestId);
+    contextEvaluation = await contextEvaluationLoader(task.contextManifestId);
+    const preflight = contextEvaluator({ manifest, expected: { runId: task.runId, stepId: task.stepId, agentId: task.agentId, agentRole: task.roleId, executionKind: "worker", requireHandoff: true } });
+    if (contextEvaluation.status !== "passed" || contextEvaluation.contextHash !== manifest.contextHash || preflight.status !== "passed" || manifest.executionKind !== "worker") {
+      const error = new Error("Worker Context failed the persisted Context Contract"); error.code = "WORKER_CONTEXT_CONTRACT_INVALID"; error.details = { findings: preflight.findings }; throw error;
+    }
   }
   await verifyWorkerTaskBinding(task);
   await assertWorkerInvocationAvailable({ runId: task.runId, workerType: task.workerType, operation: task.operation, idempotencyKey });
@@ -132,7 +149,9 @@ export async function executeIsolatedPythonWorkerTask(input, {
       durationMs: Date.now() - startedAt,
       artifactCount: result.artifacts.length,
       observationCount: result.observations.length,
-      uncertaintyCount: result.uncertainties.length
+      uncertaintyCount: result.uncertainties.length,
+      contextManifestId: task.contextManifestId,
+      contextEvaluationId: contextEvaluation?.id || null
     });
     return { result, invocation };
   } catch (error) {
@@ -144,7 +163,9 @@ export async function executeIsolatedPythonWorkerTask(input, {
       responseHash: null,
       isolationType: isolation.type,
       durationMs: Date.now() - startedAt,
-      errorCode: error.code || "PYTHON_WORKER_FAILED"
+      errorCode: error.code || "PYTHON_WORKER_FAILED",
+      contextManifestId: task.contextManifestId,
+      contextEvaluationId: contextEvaluation?.id || null
     }).catch(() => {});
     throw error;
   } finally {

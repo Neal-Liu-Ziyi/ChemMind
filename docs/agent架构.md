@@ -3193,6 +3193,7 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 - token budget、prompt ordering 和 cache policy。
 - typed Handoff Context。
 - Context replay 和 ablation evaluation。
+- 当前已交付：四个 short/versioned Role Context Contracts、`context-manifest-v2`、显式九层 `layerOrder`、Prompt/Contract/content hashes、完整 cache identity、scope/lifecycle/cutoff/trust/taint/token 检查和 typed Handoff。Migration 092 在同一事务中保存 Manifest 与 independent Contract Evaluation；失败 Manifest 不提交。ModelAdapter 在 Provider routing、credential、Circuit 和 network 前重载 Manifest/Evaluation，并用实际传入 Context 重新评估。Reaction Python Worker 和 production Agentic branches 在 Sandbox/Adapter 前生成 worker Context/Handoff；Worker Invocation 与 Model Call 保存 Evaluation ID。Context Controller/Compression、Checkpoint/Resume、held-out process replay 和 H0-H4 ablation 保持接通，legacy v1 Manifest 可读。V2.9 完成。
 
 ### V2.10：Agentic Context Playbook 和 Adaptation
 

@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { compressHistory, compressObservation, manageContext, maskContextObservation, validateCompressedContext } from "./context-management.mjs";
 import { scanForSensitiveData } from "./tool-proxy.mjs";
+import { CONTEXT_LAYER_ORDER, contextCacheIdentity, getContextContract } from "./context-contract-registry.mjs";
 
 const stableValue = (value) => {
   if (Array.isArray(value)) return value.map(stableValue);
@@ -117,12 +118,18 @@ export function compileContextManifest({
   contextManagement = null,
   playbookItems = [],
   playbookContextBudget = 1200,
-  foldedContextItems = []
+  foldedContextItems = [],
+  handoffContext = null,
+  executionKind = "deterministic"
 }) {
   if (!run?.id || !brief || !step?.id || !roleId || !agentId) {
     throw new Error("Context Manifest requires Run, Brief, Step, Role and Agent bindings");
   }
   const memoryIds = memoryItems.map((item) => item.id).filter(Boolean);
+  const contextContract = getContextContract(roleId);
+  const promptVersion = `${roleId}-v${Number(run.componentVersions?.roleDefinitions?.[roleId] || 1)}`;
+  if (memoryItems.some((item) => item.effectiveStatus && !["active", "verified"].includes(item.effectiveStatus)) || memoryItems.some((item) => item.informationCutoff && new Date(item.informationCutoff) > new Date(brief.informationCutoff || brief.information_cutoff)) || memoryItems.some((item) => (item.scopeType || item.scope) && !contextContract.allowedMemoryScopes.includes(item.scopeType || item.scope))) throw new Error("Memory item is outside the Context Contract scope, lifecycle or cutoff");
+  if (handoffContext && (handoffContext.toRole !== roleId || handoffContext.contextContractVersion !== contextContract.version || handoffContext.requiredOutputSchema !== step.outputSchema)) throw new Error("Typed Context Handoff does not match the receiving Context Contract");
   if (!Array.isArray(foldedContextItems) || foldedContextItems.length > 8) throw new Error("Folded Context input is invalid");
   for (const item of foldedContextItems) {
     if (!item?.id || !item?.foldHash || item.snapshot?.rawObservationIncluded !== false) throw new Error("Folded Context item is not a verified compact snapshot");
@@ -132,7 +139,7 @@ export function compileContextManifest({
   if (contextResume && (contextResume.receipt?.runId !== run.id || contextResume.receipt?.oldTokensReusable !== false || contextResume.receipt?.oldSandboxReusable !== false)) throw new Error("Context Resume receipt is invalid for this Run");
   if (researchStateSnapshot && (researchStateSnapshot.runId !== run.id || researchStateSnapshot.snapshot?.run?.id !== run.id || researchStateSnapshot.rawPayloadIncluded !== false || !researchStateSnapshot.snapshotHash)) throw new Error("Research State Snapshot is invalid for this Run");
   if (conversationCompaction && (conversationCompaction.runId !== run.id || conversationCompaction.researchStateSnapshotId !== researchStateSnapshot?.id || conversationCompaction.researchStateSnapshotHash !== researchStateSnapshot?.snapshotHash || conversationCompaction.platformSummaryAuthoritative !== false || conversationCompaction.oldAuthorityReusable !== false || !conversationCompaction.compactionHash)) throw new Error("Conversation Compaction receipt is invalid for this Run");
-  const protectedContextKeys = new Set(["stablePolicy", "agentRole", "capabilities", "skills", "mission", "runState", "memory", "evidence", "artifacts", "recentInteractions", "output", "playbook", "foldedContext", "observationMasking", "contextResume", "compression", "researchState", "conversationCompaction"]);
+  const protectedContextKeys = new Set(["stablePolicy", "agentRole", "capabilities", "skills", "mission", "runState", "memory", "evidence", "artifacts", "recentInteractions", "output", "handoff", "playbook", "foldedContext", "observationMasking", "contextResume", "compression", "researchState", "conversationCompaction"]);
   const conflictingKey = Object.keys(additionalContext).find((key) => protectedContextKeys.has(key));
   if (conflictingKey) throw new Error(`Additional Context cannot replace protected layer: ${conflictingKey}`);
   const context = {
@@ -140,9 +147,10 @@ export function compileContextManifest({
       filesystem: "deny-by-default",
       networkEgress: "deny-by-default",
       hostAccess: false,
-      approvalPolicy: "researcher-gated"
+      approvalPolicy: "researcher-gated",
+      contextContract: { version: contextContract.version, contractHash: contextContract.contractHash, executionKind }
     },
-    agentRole: { roleId, agentId, contextContractVersion: `${roleId}-context-v1` },
+    agentRole: { roleId, agentId, promptVersion, contextContractVersion: contextContract.version },
     capabilities: toolDefinitions.map(toolManifest),
     skills: skillDefinitions.map(skillManifest),
     mission: {
@@ -182,6 +190,7 @@ export function compileContextManifest({
       allowedWorkerCapabilities: step.allowedWorkerCapabilities || [],
       allowedSources: step.allowedSources || []
     },
+    handoff: handoffContext,
     ...additionalContext
   };
   const stateSafety = scanForSensitiveData({ researchState: context.researchState, conversationCompaction: context.conversationCompaction });
@@ -237,15 +246,19 @@ export function compileContextManifest({
   const contextTokensBeforeCompression = contextTokensAfterCompression + compressionSavings;
   const generatedProfileVersions = Object.values(compression).map((result) => result.profileVersion);
   const manifest = {
-    manifestVersion: "context-manifest-v1",
+    manifestVersion: "context-manifest-v2",
+    executionKind,
     runId: run.id,
     stepId: step.id,
     agentId,
     agentRole: roleId,
     modelProvider: run.modelProviderRef || null,
     modelVersion: run.modelRef || null,
-    promptVersion: `${roleId}-v1`,
-    contextContractVersion: `${roleId}-context-v1`,
+    promptVersion,
+    contextContractVersion: contextContract.version,
+    contextContractHash: contextContract.contractHash,
+    contextCacheIdentityVersion: "context-cache-identity-v1",
+    layerOrder: [...CONTEXT_LAYER_ORDER],
     briefVersion: Number(brief.version || brief.briefVersion),
     informationCutoff: brief.informationCutoff || brief.information_cutoff,
     memoryIds,
@@ -267,9 +280,14 @@ export function compileContextManifest({
     compressionProfileVersions: [...new Set([...(contextManagement?.compressionProfileVersions || []), ...generatedProfileVersions])],
     trustLabels: [
       { layer: "stable-policy", trust: "system", taint: "none" },
+      { layer: "tool-skill-contract", trust: "authorized-registry", taint: "schema-and-instructions-only" },
       { layer: "mission", trust: "researcher-confirmed", taint: "none" },
-      { layer: "capability-registry", trust: "internal-registry", taint: "none" },
+      { layer: "run-state", trust: "authoritative-ledger", taint: "proposed-state-separated" },
       { layer: "memory", trust: memoryItems.length ? "scoped-filtered" : "none", taint: "untrusted-content-isolated" },
+      { layer: "evidence", trust: sourceSpanIds.length ? "source-grounded" : "none", taint: "external-content-data-only" },
+      { layer: "artifact", trust: artifactIds.length ? "version-bound" : "none", taint: "draft-status-preserved" },
+      { layer: "recent-interaction", trust: recentInteractionIds.length || sessionEventIds.length ? "bounded-ledger-reference" : "none", taint: "raw-history-excluded" },
+      { layer: "output", trust: "task-contract", taint: "structured-schema" },
       { layer: "folded-context", trust: foldedContextItems.length ? "verified-branch-return" : "none", taint: "raw-observation-excluded" },
       { layer: "compression", trust: Object.keys(compression).length ? "harness-deterministic" : "none", taint: "raw-payload-externalized" },
       { layer: "research-state", trust: researchStateSnapshot ? "authoritative-ledger-derived" : "none", taint: "raw-payload-excluded" },
@@ -277,7 +295,7 @@ export function compileContextManifest({
     ],
     contextTokensBeforeCompression,
     contextTokensAfterCompression,
-    promptCacheKey: `${roleId}-context-v1`,
+    promptCacheKey: null,
     checkpointId,
     contextCheckpointId,
     researchStateSnapshotId: researchStateSnapshot?.id || null,
@@ -285,5 +303,7 @@ export function compileContextManifest({
     context,
     contextHash: hash(context)
   };
+  manifest.promptCacheKey = contextCacheIdentity(manifest).cacheKey;
+  if (manifest.contextTokensAfterCompression > contextContract.maxContextTokens) throw new Error("Compiled Context exceeds the Role Context Contract token limit");
   return manifest;
 }
