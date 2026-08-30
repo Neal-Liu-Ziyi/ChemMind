@@ -6,7 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
 import pg from "pg";
-import { aggregateVectorIndexParity, buildMemoryRetrievalSelection, buildPreservationContract, buildTypedHandoffContext, buildVectorIndexSourceSnapshot, compileContextManifest, decideVectorIndexDeployment, defineVectorIndexProfile, evaluateVectorIndexParity, routeFailure, ToolProxy, verifyVectorIndexBuild } from "../apps/agent/src/index.mjs";
+import { aggregateVectorIndexParity, buildMemoryRetrievalSelection, buildPreservationContract, buildTypedHandoffContext, buildVectorIndexSourceSnapshot, compileContextManifest, decideVectorIndexDeployment, defineModelProviderProfile, defineVectorIndexProfile, evaluateVectorIndexParity, ModelAdapterError, routeFailure, routeModelProvider, ToolProxy, verifyVectorIndexBuild } from "../apps/agent/src/index.mjs";
 
 const { Pool } = pg;
 const run = promisify(execFile);
@@ -122,6 +122,10 @@ const modelProviderRegistryRepositoryUrl = new URL(
   "../apps/api/src/repositories/model-provider-registry-repository.mjs",
   import.meta.url
 ).href;
+const modelProviderAttemptRepositoryUrl = new URL(
+  "../apps/api/src/repositories/model-provider-attempt-repository.mjs",
+  import.meta.url
+).href;
 const recoveryJobRepositoryUrl = new URL(
   "../apps/api/src/repositories/recovery-job-repository.mjs",
   import.meta.url
@@ -167,6 +171,27 @@ async function callApiRoute(handleApiRequest, method, pathname, payload) {
     new URL(pathname, "http://localhost")
   );
   return { statusCode, body: body ? JSON.parse(body) : null };
+}
+
+async function callRawApiRoute(handleApiRequest, method, pathname) {
+  let statusCode = null;
+  let headers = {};
+  let body = Buffer.alloc(0);
+  const response = {
+    writeHead(status, responseHeaders = {}) {
+      statusCode = status;
+      headers = responseHeaders;
+    },
+    end(value = "") {
+      body = Buffer.isBuffer(value) ? value : Buffer.from(String(value));
+    }
+  };
+  await handleApiRequest(
+    { method, headers: {}, async *[Symbol.asyncIterator]() {} },
+    response,
+    new URL(pathname, "http://localhost")
+  );
+  return { statusCode, headers, body };
 }
 
 function createTextPdf(text) {
@@ -221,9 +246,13 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   process.env.DATABASE_URL = testDatabaseUrl;
   const testUploadsRoot = await mkdtemp("/tmp/auto-r-literature-");
   process.env.AUTO_R_UPLOADS_ROOT = testUploadsRoot;
+  const testEpisodeExportRoot = await mkdtemp("/tmp/auto-r-episode-exports-");
+  process.env.AUTO_R_EPISODE_EXPORT_DIR = testEpisodeExportRoot;
   t.after(async () => {
     delete process.env.AUTO_R_UPLOADS_ROOT;
+    delete process.env.AUTO_R_EPISODE_EXPORT_DIR;
     await rm(testUploadsRoot, { recursive: true, force: true });
+    await rm(testEpisodeExportRoot, { recursive: true, force: true });
   });
   const repository = await import(repositoryUrl);
   const agentRepository = await import(agentRepositoryUrl);
@@ -244,6 +273,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const providerCircuitRepository = await import(providerCircuitRepositoryUrl);
   const modelProviderRegistryService = await import(modelProviderRegistryServiceUrl);
   const modelProviderRegistryRepository = await import(modelProviderRegistryRepositoryUrl);
+  const modelProviderAttemptRepository = await import(modelProviderAttemptRepositoryUrl);
   const recoveryJobRepository = await import(recoveryJobRepositoryUrl);
   const recoverySchedulerService = await import(recoverySchedulerServiceUrl);
   const pythonWorkerExecutionService = await import(pythonWorkerExecutionServiceUrl);
@@ -1286,6 +1316,23 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentRunCreatedRoute.body.workflowStageEvents.length, 6);
   assert.equal(agentRunCreatedRoute.body.run.verifiedState.executionStarted, false);
   assert.equal(agentRunCreatedRoute.body.run.componentVersions.roleDefinitions["research-supervisor"], 2);
+  assert.equal(
+    agentRunCreatedRoute.body.run.componentVersions.databaseMigration,
+    "097_provider_fallback_attempts.sql"
+  );
+  assert.equal(
+    agentRunCreatedRoute.body.run.componentVersions.chemistryEncodingProfile,
+    "auto-r-rdkit-v1"
+  );
+  assert.match(agentRunCreatedRoute.body.run.componentVersions.chemistryToolkitVersion, /^\d{4}\.\d{2}\.\d+$/);
+  assert.equal(
+    agentRunCreatedRoute.body.run.componentVersions.embeddingProfile,
+    "memory-embedding-input-v1"
+  );
+  assert.equal(
+    agentRunCreatedRoute.body.run.componentVersions.graphProfile,
+    "graph-retrieval-evaluator-v1"
+  );
   assert.ok(agentRunCreatedRoute.body.requirements.length > 0);
   const agentRunId = agentRunCreatedRoute.body.run.id;
   const supervisorV1Evaluation = promptGovernanceInitialRoute.body.evaluations.find((evaluation) => evaluation.roleId === "research-supervisor" && evaluation.roleVersion === 1);
@@ -4442,6 +4489,58 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.match(recoveryCheckpoint.checkpointHash, /^sha256:/);
   assert.ok(recoveryCheckpoint.completedActions.length > 0);
   assert.match(recoveryCheckpoint.nextGoal, /fresh Worker lease/);
+  const fallbackPrimaryProfile = defineModelProviderProfile({
+    profileId: "integration-provider-primary",
+    version: 1,
+    providerKind: "general-llm",
+    protocol: "openai-compatible-responses",
+    modelRef: "integration-primary-model",
+    deploymentStatus: "available",
+    evaluationStatus: "passed",
+    capabilities: ["literature-synthesis", "structured-generation"],
+    researchModes: ["reaction-optimization"],
+    dataClasses: ["model-context"],
+    sideEffectLevels: ["draft-only"],
+    dataBoundary: "remote-approved-context",
+    credentialRefType: "test-reference",
+    endpointHash: `sha256:${"1".repeat(64)}`,
+    fallbackGroup: "integration-general-generation",
+    priority: 100
+  });
+  const fallbackSecondaryProfile = defineModelProviderProfile({
+    ...fallbackPrimaryProfile,
+    profileId: "integration-provider-fallback",
+    modelRef: "integration-fallback-model",
+    endpointHash: `sha256:${"2".repeat(64)}`,
+    priority: 90,
+    profileHash: undefined
+  });
+  await modelProviderRegistryRepository.registerModelProviderProfile(fallbackPrimaryProfile);
+  await modelProviderRegistryRepository.registerModelProviderProfile(fallbackSecondaryProfile);
+  const fallbackRoutingRequest = {
+    operation: "literature-synthesis",
+    researchMode: "reaction-optimization",
+    requiredCapabilities: ["structured-generation"],
+    dataClasses: ["model-context"],
+    sideEffectLevel: "draft-only",
+    allowedProviderKinds: ["general-llm"],
+    allowedEvaluationStatuses: ["passed"],
+    allowRemoteProvider: true,
+    allowFallback: true,
+    executionEnabled: true
+  };
+  const fallbackRoutingDecision = routeModelProvider(
+    fallbackRoutingRequest,
+    [fallbackPrimaryProfile, fallbackSecondaryProfile]
+  );
+  const storedFallbackRoute = await modelProviderRegistryRepository.recordModelProviderRoutingDecision({
+    request: fallbackRoutingRequest,
+    decision: fallbackRoutingDecision,
+    runId: agentRunId,
+    stepId: recoveryStepId,
+    contextManifestId: integrationModelContext.id
+  });
+  let fallbackModelResult;
   const isolatedSchedulerRoute = await callApiRoute(
     handleApiRequest,
     "GET",
@@ -4882,9 +4981,86 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     leaseSeconds: 30,
     timeoutMs: 1000,
     circuitStatusLoader: async () => ({ states: [{ state: "closed", nextProbeAt: null }] }),
-    executor: async () => ({ run: { status: "waiting-for-researcher", stateVersion: 99 } })
+    executor: async (job, { signal }) => {
+      fallbackModelResult = await modelAdapterService.generateWithAgentModel({
+        runId: agentRunId,
+        stepId: recoveryStepId,
+        contextManifestId: integrationModelContext.id,
+        researchMode: "reaction-optimization",
+        operation: "literature-synthesis",
+        requiredCapabilities: ["structured-generation"],
+        context: integrationModelContext.context,
+        outputSchema: { type: "object" },
+        maxOutputTokens: 64,
+        signal,
+        fallbackRecovery: {
+          recoveryAttemptId: job.recoveryAttemptId,
+          jobId: job.id,
+          workerId: job.leaseOwner,
+          leaseToken: job.leaseToken
+        }
+      }, {
+        executionEnabled: false,
+        routeProvider: async () => ({ ...fallbackRoutingDecision, id: storedFallbackRoute.id }),
+        adapterForProfile: async (profile) => ({
+          generate: async () => {
+            if (profile.profileId === fallbackPrimaryProfile.profileId) {
+              throw new ModelAdapterError("Integration primary returned 503", "MODEL_PROVIDER_REJECTED", {
+                status: 503,
+                requestHash: "sha256:integration-primary-request",
+                modelExecutionStarted: true,
+                modelCallMetadata: {
+                  provider: "integration",
+                  protocol: "responses",
+                  model: fallbackPrimaryProfile.modelRef,
+                  requestHash: "sha256:integration-primary-request",
+                  responseHash: null,
+                  usage: null,
+                  toolCalls: []
+                }
+              });
+            }
+            return {
+              provider: "integration",
+              protocol: "responses",
+              model: fallbackSecondaryProfile.modelRef,
+              requestHash: "sha256:integration-fallback-request",
+              responseHash: "sha256:integration-fallback-response",
+              usage: { input_tokens: 9, output_tokens: 2 },
+              toolCalls: [],
+              output: { status: "fallback-ok" }
+            };
+          }
+        }),
+        recordProviderAttempt: modelProviderAttemptRepository.appendModelProviderAttemptEvent
+      });
+      return { run: { status: "waiting-for-researcher", stateVersion: 99 } };
+    }
   });
   assert.equal(schedulerTick.status, "completed");
+  assert.equal(fallbackModelResult.output.status, "fallback-ok");
+  assert.equal(fallbackModelResult.fallbackUsed, true);
+  assert.equal(fallbackModelResult.providerProfileId, fallbackSecondaryProfile.profileId);
+  assert.equal(fallbackModelResult.providerAttemptNumber, 2);
+  const fallbackAttemptEvents = await modelProviderAttemptRepository.listRunModelProviderAttemptEvents(agentRunId);
+  assert.deepEqual(
+    fallbackAttemptEvents.map((event) => event.eventType),
+    ["started", "failed", "started", "succeeded"]
+  );
+  await assert.rejects(
+    database.query(
+      "UPDATE agent_model_provider_attempt_events SET event_type = 'blocked' WHERE id = $1",
+      [fallbackAttemptEvents[0].id]
+    ),
+    /append-only/
+  );
+  await assert.rejects(
+    database.query(
+      "DELETE FROM agent_model_provider_attempt_events WHERE id = $1",
+      [fallbackAttemptEvents[0].id]
+    ),
+    /append-only/
+  );
   const completedScheduler = await recoveryJobRepository.listRecoveryJobs({ runId: agentRunId });
   assert.equal(completedScheduler.jobs[0].status, "completed");
   assert.deepEqual(
@@ -6151,6 +6327,75 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(
     replayedStageFinalCompletion.body.episode.id,
     stageFinalCompletion.body.episode.id
+  );
+  const episodeExportRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/episode-packages/${stageFinalCompletion.body.episode.id}/exports`,
+    {
+      reason: "Materialize the exact completed Scientific Loop Episode for offline replay.",
+      idempotencyKey: "integration-stage-episode-export-001",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(episodeExportRoute.statusCode, 201, JSON.stringify(episodeExportRoute.body));
+  assert.equal(episodeExportRoute.body.created, true);
+  assert.equal(episodeExportRoute.body.exportRecord.fileCount, 13);
+  assert.equal(Object.hasOwn(episodeExportRoute.body.exportRecord, "storageRef"), false);
+  assert.equal(Object.hasOwn(episodeExportRoute.body.exportRecord, "idempotencyKey"), false);
+  const episodeExportReplayRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/episode-packages/${stageFinalCompletion.body.episode.id}/exports`,
+    {
+      reason: "Materialize the exact completed Scientific Loop Episode for offline replay.",
+      idempotencyKey: "integration-stage-episode-export-001",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(episodeExportReplayRoute.statusCode, 201);
+  assert.equal(episodeExportReplayRoute.body.created, false);
+  assert.equal(
+    episodeExportReplayRoute.body.exportRecord.id,
+    episodeExportRoute.body.exportRecord.id
+  );
+  const episodeExportListRoute = await callApiRoute(
+    handleApiRequest,
+    "GET",
+    `/api/episode-packages/${stageFinalCompletion.body.episode.id}/exports`
+  );
+  assert.equal(episodeExportListRoute.statusCode, 200);
+  assert.equal(episodeExportListRoute.body.exports.length, 1);
+  const episodeManifestDownload = await callRawApiRoute(
+    handleApiRequest,
+    "GET",
+    `/api/episode-exports/${episodeExportRoute.body.exportRecord.id}/files/episode-export-manifest.json`
+  );
+  assert.equal(episodeManifestDownload.statusCode, 200);
+  assert.match(episodeManifestDownload.headers["Content-Disposition"], /attachment/);
+  const downloadedEpisodeManifest = JSON.parse(episodeManifestDownload.body.toString("utf8"));
+  assert.equal(downloadedEpisodeManifest.files.length, 13);
+  assert.equal(downloadedEpisodeManifest.bundleHash, episodeExportRoute.body.exportRecord.bundleHash);
+  const taskBriefDownload = await callRawApiRoute(
+    handleApiRequest,
+    "GET",
+    `/api/episode-exports/${episodeExportRoute.body.exportRecord.id}/files/task-and-brief.json`
+  );
+  assert.equal(taskBriefDownload.statusCode, 200);
+  assert.equal(JSON.parse(taskBriefDownload.body.toString("utf8")).runId, literatureStageRunId);
+  await assert.rejects(
+    database.query(
+      "UPDATE agent_episode_file_exports SET reason = 'changed' WHERE id = $1",
+      [episodeExportRoute.body.exportRecord.id]
+    ),
+    /append-only/
+  );
+  await assert.rejects(
+    database.query(
+      "DELETE FROM agent_episode_file_exports WHERE id = $1",
+      [episodeExportRoute.body.exportRecord.id]
+    ),
+    /append-only/
   );
   const completedStageRun = await callApiRoute(handleApiRequest, "GET", `/api/agent-runs/${literatureStageRunId}`);
   assert.equal(completedStageRun.body.run.status, "completed");
@@ -7588,6 +7833,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       fusionVerificationStatuses: agentRunAfterFusionAudit.fusionVerifications.map((verification) => verification.status),
       providerRoutingDecisionCount: agentRunAfterFusionAudit.providerRoutingDecisions.length,
       providerRoutingDecisionStatuses: agentRunAfterFusionAudit.providerRoutingDecisions.map((decision) => decision.status),
+      providerAttemptEventCount: agentRunAfterFusionAudit.providerAttemptEvents.length,
+      providerAttemptEventTypes: agentRunAfterFusionAudit.providerAttemptEvents.map((event) => event.eventType),
+      providerAttemptProfileIds: agentRunAfterFusionAudit.providerAttemptEvents.map((event) => event.profileId),
+      providerAttemptFallbackFlags: agentRunAfterFusionAudit.providerAttemptEvents.map((event) => event.fallback),
       workflowStageCount: agentRunAfterFusionAudit.workflowStages.length,
       workflowStageStatuses: agentRunAfterFusionAudit.workflowStages.map((stage) => stage.status),
       workflowStageVerificationCounts: agentRunAfterFusionAudit.workflowStages.map((stage) => stage.verificationIds.length),
@@ -7602,6 +7851,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       literatureStageCompletionReasons: literatureStageRun.completions.at(-1)?.reasons || [],
       literatureStageCompletionEligible: literatureStageRun.completions.at(-1)?.eligible || false,
       literatureStageResourceInventoryHash: literatureStageRun.episodePackages.at(-1)?.manifest.resourceInventory?.hash || null,
+      literatureStageEpisodeExportCount: literatureStageRun.episodeExports.length,
+      literatureStageEpisodeExportFileCount: literatureStageRun.episodeExports[0]?.fileCount || 0,
+      literatureStageEpisodeExportBundleHash: literatureStageRun.episodeExports[0]?.bundleHash || null,
       scientificHandoffCount: literatureStageRun.scientificRunHandoffs.length,
       nextScientificRunStatus: nextScientificRun.run.status,
       nextScientificRunPredecessorId: nextScientificRun.run.proposedState.predecessorRunId,
@@ -7802,8 +8054,17 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.ok(persisted.retrievalFusionAuditChannelSets.some((channels) => channels.includes("structure")));
   assert.equal(persisted.fusionVerificationCount, 5);
   assert.deepEqual(persisted.fusionVerificationStatuses, ["passed", "passed", "passed", "failed", "passed"]);
-  assert.equal(persisted.providerRoutingDecisionCount, 1);
-  assert.deepEqual(persisted.providerRoutingDecisionStatuses, ["selected"]);
+  assert.equal(persisted.providerRoutingDecisionCount, 2);
+  assert.deepEqual(persisted.providerRoutingDecisionStatuses, ["selected", "selected"]);
+  assert.equal(persisted.providerAttemptEventCount, 4);
+  assert.deepEqual(persisted.providerAttemptEventTypes, ["started", "failed", "started", "succeeded"]);
+  assert.deepEqual(persisted.providerAttemptProfileIds, [
+    fallbackPrimaryProfile.profileId,
+    fallbackPrimaryProfile.profileId,
+    fallbackSecondaryProfile.profileId,
+    fallbackSecondaryProfile.profileId
+  ]);
+  assert.deepEqual(persisted.providerAttemptFallbackFlags, [false, false, true, true]);
   assert.equal(persisted.workflowStageCount, 6);
   assert.deepEqual(persisted.workflowStageStatuses, ["completed", "cancelled", "cancelled", "cancelled", "cancelled", "cancelled"]);
   assert.ok(persisted.workflowStageVerificationCounts[1] >= 1);
@@ -7818,6 +8079,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.literatureStageCompletionReasons.includes("WORKFLOW_STAGES_INCOMPLETE"), false);
   assert.equal(persisted.literatureStageCompletionEligible, true);
   assert.match(persisted.literatureStageResourceInventoryHash, /^sha256:/);
+  assert.equal(persisted.literatureStageEpisodeExportCount, 1);
+  assert.equal(persisted.literatureStageEpisodeExportFileCount, 13);
+  assert.match(persisted.literatureStageEpisodeExportBundleHash, /^sha256:/);
   assert.equal(persisted.scientificHandoffCount, 1);
   assert.equal(persisted.nextScientificRunStatus, "created");
   assert.equal(persisted.nextScientificRunPredecessorId, literatureStageRunId);

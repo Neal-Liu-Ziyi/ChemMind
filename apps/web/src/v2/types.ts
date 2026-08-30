@@ -1705,6 +1705,7 @@ export interface AgentRunDetail {
   verificationReports: AgentVerificationReport[];
   modelCalls: AgentModelCall[];
   providerRoutingDecisions: ModelProviderRoutingDecision[];
+  providerAttemptEvents: ModelProviderAttemptEvent[];
   workflowStages: WorkflowStageInstance[];
   workflowStageEvents: WorkflowStageEvent[];
   failureAttributions: AgentFailureAttribution[];
@@ -1746,6 +1747,7 @@ export interface AgentRunDetail {
   humanInterventions: AgentHumanIntervention[];
   completions: AgentCompletionRecord[];
   episodePackages: AgentEpisodePackage[];
+  episodeExports: AgentEpisodeFileExport[];
   contextDeltas: AgentContextDelta[];
   contextDeltaEvaluations: AgentContextDeltaEvaluationAudit;
   teamPlans: AgentTeamPlan[];
@@ -1923,6 +1925,31 @@ export interface ModelProviderRoutingDecision {
   reasonCodes: string[];
   requestHash: string;
   decisionHash: string;
+  createdAt: string;
+}
+
+export interface ModelProviderAttemptEvent {
+  id: string;
+  sequence: number;
+  routingDecisionId: string;
+  runId: string;
+  stepId: string | null;
+  contextManifestId: string | null;
+  attemptNumber: number;
+  profileId: string;
+  profileVersion: number;
+  profileHash: string;
+  fallback: boolean;
+  previousProfileId: string | null;
+  triggerErrorCode: string | null;
+  eventType: "started" | "succeeded" | "failed" | "blocked";
+  errorCode: string | null;
+  requestHash: string | null;
+  responseHash: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  eventHash: string;
+  createdBy: string;
   createdAt: string;
 }
 
@@ -2718,6 +2745,30 @@ export interface AgentEpisodePackage {
   completionHash: string;
   createdBy: string;
   idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentEpisodeFileExport {
+  id: string;
+  sequence: number;
+  episodeId: string;
+  runId: string;
+  projectId: string;
+  exportVersion: string;
+  episodeManifestHash: string;
+  fileManifest: Array<{
+    filename: string;
+    mediaType: "application/json" | "application/x-ndjson";
+    bytes: number;
+    sha256: string;
+    recordCount: number;
+  }>;
+  fileCount: number;
+  totalBytes: number;
+  bundleHash: string;
+  reason: string;
+  researcherConfirmed: true;
+  createdBy: string;
   createdAt: string;
 }
 

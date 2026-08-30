@@ -2873,7 +2873,9 @@ Intervention 触发 Failure/Playbook/Harness improvement Candidate，不能从�
 
 Scheduler 独占已接受 Provider Recovery 的调度权：普通 HTTP Retrieval 不能绕过 Job，执行必须携带 Job/Run/Worker/lease token，并在生成 Finding 前再次校验 lease。超时、人工取消或租约丢失会向 Sandbox 子进程和 ModelAdapter 请求传播 abort；被撤销的执行即使晚到也不能提交 Finding。Job API 按 Project 隔离，lease token 不返回前端，人工取消要求显式 researcher confirmation。后台 Scheduler 默认关闭，只能通过 `AUTO_R_ENABLE_RECOVERY_SCHEDULER=true` 明确开启。
 
-Dead-letter resolution 现在要求 exact Checkpoint ID、当前 `planned` Run 与 Checkpoint state version 一致、Workflow version 未变、Job 仍属于最新 Recovery Attempt，并由研究人员填写原因和确认。成功后旧 dead-letter Job 保持原状态，Resolution ledger 和 `checkpoint-resumed` Session event 追加记录，替代 Job 使用新 ID/idempotency key/lease、`parentJobId` lineage 和单次 delivery budget。replacement Job 的 `resumptionNumber=1`，再次进入 DLQ 后不得继续 requeue；Run 已因新执行失败进入 `blocked` 时也不能用旧 Checkpoint 覆盖新的 Failure Attribution。provider fallback 与完整 Episode Package 仍未实现。
+Dead-letter resolution 现在要求 exact Checkpoint ID、当前 `planned` Run 与 Checkpoint state version 一致、Workflow version 未变、Job 仍属于最新 Recovery Attempt，并由研究人员填写原因和确认。成功后旧 dead-letter Job 保持原状态，Resolution ledger 和 `checkpoint-resumed` Session event 追加记录，替代 Job 使用新 ID/idempotency key/lease、`parentJobId` lineage 和单次 delivery budget。replacement Job 的 `resumptionNumber=1`，再次进入 DLQ 后不得继续 requeue；Run 已因新执行失败进入 `blocked` 时也不能用旧 Checkpoint 覆盖新的 Failure Attribution。
+
+**Provider fallback 完成边界：** fallback 默认关闭，普通 Model 调用和 Agent 自己都不能打开。只有 Scheduler 正在执行且持有有效 lease 的 Job 携带最新、researcher-created、`accepted`、`retry-provider` Recovery Attempt ID 时，Model service 才让 Router 评估 fallback。Primary 和 fallback 必须是 active/available/evaluated、相同 operation/research mode/capability/data class/side effect/data boundary、相同 non-empty fallback group，且每个 Profile 有显式 Adapter；最多 primary + 2 fallback。每次尝试重新取得该 Profile 的独立 Circuit permit，Context Manifest/Evaluation、Context body、output Schema、Tool set 和 token budget 不变。只有 Circuit open、network failure、408/409/425/429/500/502/503/504 等可重试 Provider failure 能进入下一 Profile；Context/Schema/DLP/budget/credential/Verifier/output failure 不切换。Migration 097 在 Provider/Credential/Network 前追加 `started`，随后追加 `succeeded/failed/blocked` Attempt Event，并为每次真实尝试写独立 Model Call。当前生产 Registry 只有一个 general Profile，因此机制已实现但没有可用 fallback target；V2.19 添加第二 Provider 前不会发生真实切换。
 
 ### 17.2 Verified State Transition
 
@@ -2911,7 +2913,9 @@ outcome-record.json
 
 Environment Manifest 至少固定：model/provider、Harness/Prompt/Tool/Skill/Schema versions、information cutoff、Project revision、database migration、embedding/graph/chemistry profile、Sandbox image、resource policy 和外部 provider snapshot/reference。
 
-**当前实现切片：** Migration 055 持久化 `agent_episode_packages`；Migration 075 新增独立 append-only `agent_run_episode_factors`，在 Run 创建事务中冻结 Harness Profile、Task Manifest、Initial Data Manifest 及各自 hash，而 Run `verifiedState` 只保存 hash 引用，完整 Manifest 不进入模型 Context。Episode Manifest 由 Harness 从 Completion、Run ledgers、Model/Context/Tool/Worker/Verifier/Recovery/Entropy/Intervention records 和 component versions 重建，绑定 Completion hash、Outcome、实际 Harness layer 使用和固定因子。它不接受客户端伪造 Environment、trace count、success 或 cost；无法从 Provider ledger 确认的成本保留为 `unknown/null`，不按零处理。当前 Package 是可重放索引，不复制 Prompt、Credential、原始 Tool payload、隐藏推理或完整日志；文件化导出仍待 V2.17 后续实现。
+**当前实现：** Migration 055 持久化 `agent_episode_packages`；Migration 075 新增独立 append-only `agent_run_episode_factors`，在 Run 创建事务中冻结 Harness Profile、Task Manifest、Initial Data Manifest 及各自 hash，而 Run `verifiedState` 只保存 hash 引用，完整 Manifest 不进入模型 Context。Episode Manifest 由 Harness 从 Completion、Run ledgers、Model/Context/Tool/Worker/Verifier/Recovery/Entropy/Intervention records 和 component versions 重建，绑定 Completion hash、Outcome、实际 Harness layer 使用和固定因子。它不接受客户端伪造 Environment、trace count、success 或 cost；无法从 Provider ledger 确认的成本保留为 `unknown/null`，不按零处理。
+
+Migration 096 和 `episode-file-export-v1` 完成文件化导出。研究人员确认后，Harness 从 exact Episode/Run/Security/Environment ledgers 重建上述十三个 JSON/JSONL 文件，再增加 `episode-export-manifest.json`。构建器只 allowlist ID、状态、hash、版本、Source refs、时间、计数、预算和必须的 Task/Outcome 字段，明确排除 Prompt、Credential、原始 Tool/Model/Worker payload、Memory/Context body、隐藏推理；全包执行 DLP/forbidden-key scan 和 50 MB hard limit。文件先写 0700 临时目录、以 0600 mode 原子 rename 到 ignored runtime storage，随后逐文件重读验证 bytes/hash。append-only Export Receipt 固定 Episode/Manifest/File/Bundle hashes；API/Run Detail 不返回 storage path 或 idempotency key，下载时再次验证完整性，漂移文件拒绝返回。新 Run 不再硬编码旧 Migration，而冻结实际最新 `schema_migrations` 与 Embedding、Graph、RDKit profile/toolkit 版本。V2.17 Episode Package 完成。
 
 ### 17.4 Outcome Taxonomy
 
@@ -3289,6 +3293,8 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 - Model–Harness–Environment Manifest 和 complete Episode Package。
 - action/tool/context/memory/failure/verification/intervention/entropy/outcome traces。
 - H0-H4 fixed-model/task/environment Harness ablations。
+
+- 当前已交付：Provider Circuit、durable Scheduler、lease/heartbeat/timeout/cancel/backpressure、DLQ、one-time Checkpoint requeue、Kill Switch、deterministic Resume、Migration 075 H0-H4 replay evaluation、Migration 096 complete file Episode export 和 Migration 097 Recovery-gated Provider fallback/Attempt Event ledger 全部接通。Episode 文件覆盖架构要求的 action/tool/model/provider/context/memory/artifact/source/failure/verification/approval/intervention/entropy/outcome traces，禁止 raw/secret/hidden content。Fallback default deny、最多三 Profile、same-group/evaluation/Adapter/transient-only gates 均已测试；当前单 Provider 部署不会切换。单元、PostgreSQL、restart、append-only、HTTP download/hash integrity、production React build 和 responsive Agent Team 边界检查通过。V2.17 完成。
 
 ### V2.18：科研闭环
 

@@ -174,6 +174,11 @@ import {
   getProjectEpisodeEvaluations
 } from "../services/episode-evaluation-service.mjs";
 import {
+  createEpisodeFileExport,
+  getEpisodeFileExportList,
+  readEpisodeExportFile
+} from "../services/episode-export-service.mjs";
+import {
   MAX_PDF_SIZE,
   archiveProjectLiteratureDocument,
   createProjectLiteratureEvidence,
@@ -205,6 +210,17 @@ function csv(res, filename, value) {
     "Cache-Control": "no-store"
   });
   res.end(value);
+}
+
+function attachment(res, filename, mediaType, contents) {
+  const safeFilename = String(filename).replace(/[^a-zA-Z0-9._-]/g, "_");
+  res.writeHead(200, {
+    "Content-Type": mediaType,
+    "Content-Length": contents.length,
+    "Content-Disposition": `attachment; filename="${safeFilename}"`,
+    "Cache-Control": "private, no-store"
+  });
+  res.end(contents);
 }
 
 function pdf(res, document, contents) {
@@ -440,6 +456,28 @@ export async function handleApiRequest(req, res, url) {
       return json(res, 200, await closeRunCandidateFinding(decodeURIComponent(candidateFindingCloseMatch[1]), await readBody(req)));
     }
     const agentRunEntropyAuditMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/entropy-audits$/);
+    const episodeExportsMatch = pathname.match(/^\/api\/episode-packages\/([^/]+)\/exports$/);
+    if (episodeExportsMatch && req.method === "GET") {
+      return json(res, 200, await getEpisodeFileExportList(
+        decodeURIComponent(episodeExportsMatch[1])
+      ));
+    }
+    if (episodeExportsMatch && req.method === "POST") {
+      return json(res, 201, await createEpisodeFileExport(
+        decodeURIComponent(episodeExportsMatch[1]),
+        await readBody(req)
+      ));
+    }
+    const episodeExportFileMatch = pathname.match(
+      /^\/api\/episode-exports\/([^/]+)\/files\/([^/]+)$/
+    );
+    if (episodeExportFileMatch && req.method === "GET") {
+      const file = await readEpisodeExportFile(
+        decodeURIComponent(episodeExportFileMatch[1]),
+        decodeURIComponent(episodeExportFileMatch[2])
+      );
+      return attachment(res, file.filename, file.mediaType, file.contents);
+    }
     if (req.method === "GET" && pathname === "/api/agent/compression-runtime") {
       return json(res, 200, await getContextCompressionRuntimeStatus());
     }

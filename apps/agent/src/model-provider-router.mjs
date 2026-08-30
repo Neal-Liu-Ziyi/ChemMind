@@ -118,7 +118,12 @@ export function routeModelProvider(input = {}, profiles = []) {
     });
   const selected = eligible[0]?.profile || null;
   const fallbackProfiles = selected && request.allowFallback
-    ? eligible.slice(1).map((item) => item.profile).filter((profile) => profile.fallbackGroup && profile.fallbackGroup === selected.fallbackGroup)
+    ? eligible.slice(1)
+      .map((item) => item.profile)
+      .filter((profile) => profile.fallbackGroup
+        && profile.fallbackGroup === selected.fallbackGroup
+        && profile.dataBoundary === selected.dataBoundary)
+      .slice(0, 2)
     : [];
   const publicEvaluations = candidateEvaluations.map(({ profile, evaluation }) => ({
     ...evaluation,
@@ -140,5 +145,10 @@ export function routeModelProvider(input = {}, profiles = []) {
     candidateEvaluations: publicEvaluations,
     requestHash: hash(request)
   };
-  return Object.freeze({ ...decision, decisionHash: hash(decision), selectedProfile: selected });
+  return Object.freeze({
+    ...decision,
+    decisionHash: hash(decision),
+    selectedProfile: selected,
+    fallbackProfiles
+  });
 }

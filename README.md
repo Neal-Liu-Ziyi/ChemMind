@@ -106,6 +106,22 @@ follow-up Audit; Completion cannot pass while the latest Audit still requires
 review. Avoidable Human Intervention gaps create evaluated candidate Context
 Deltas only and never change the Playbook or scientific records automatically.
 
+Completed Runs can be exported from Agent Team as thirteen deterministic
+Episode JSON/JSONL files. Auto R rebuilds them from immutable ledgers, excludes
+Prompt, credentials, raw Tool/Model/Worker payloads, Memory/Context bodies and
+hidden reasoning, enforces a 50 MB limit, and verifies every file hash again on
+download. Export receipts are append-only; browser responses never expose the
+local storage path or idempotency key.
+
+Model Provider fallback remains deny-by-default. It is available only inside a
+durable Recovery Scheduler execution for the latest researcher-accepted
+`retry-provider` Attempt, and only between evaluated compatible Profiles in the
+same fallback group. Every Profile gets an independent Circuit permit and
+append-only started/terminal Attempt Events. Context, Schema, Tools and token
+budget cannot change between attempts, and non-transient Model/Harness failures
+never switch Provider. The current local configuration has one general Model
+Profile, so no real fallback occurs until another evaluated adapter is added.
+
 Before authorized Memory enters model Context, Auto R now creates a replayable
 Memory Manifest. A soft Memory budget estimates additional model API input
 tokens. Overflow is not silently truncated: the researcher can accept the
@@ -340,7 +356,7 @@ Baseline ML is a transparent local evaluation tool. It does not rank candidate e
 - `packages/modeling`: deterministic, leakage-aware feature/target snapshots plus transparent ridge-regression and multinomial-logistic baselines.
 - `packages/contracts`: shared project, evidence, hypothesis, reaction, literature, modeling-snapshot, and baseline-run validation contracts.
 - `data/fixtures`: version-controlled simulated public seed data.
-- `runtime`: ignored uploads, logs, and generated outputs. Database data lives in a local Docker volume.
+- `runtime`: ignored uploads, logs, generated outputs, and hash-verified Episode exports. Database data lives in a local Docker volume.
 - `docs`: architecture, API, and research-method documentation.
 - `scripts`: local development and migration utilities.
 - `tests`: cross-application integration and end-to-end tests.
@@ -377,7 +393,7 @@ packages/
   modeling/             Immutable dataset snapshots and transparent baseline ML
   contracts/            Shared input contracts and validation
 data/fixtures/          Public simulated seed data
-runtime/                Ignored uploads, logs, and outputs
+runtime/                Ignored uploads, logs, outputs, and Episode exports
 docs/                   Architecture and research documentation
 scripts/                Local operational scripts
 tests/                  Cross-module tests

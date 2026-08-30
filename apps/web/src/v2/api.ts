@@ -134,6 +134,7 @@ const agentRunDetailArrayFields = [
   "verificationReports",
   "modelCalls",
   "providerRoutingDecisions",
+  "providerAttemptEvents",
   "workflowStages",
   "workflowStageEvents",
   "failureAttributions",
@@ -175,6 +176,7 @@ const agentRunDetailArrayFields = [
   "humanInterventions",
   "completions",
   "episodePackages",
+  "episodeExports",
   "contextDeltas",
   "teamPlans",
   "workerInvocations"
@@ -533,6 +535,16 @@ export const api = {
     `/api/agent-runs/${encodeURIComponent(runId)}/entropy-cleanup`,
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
   ),
+  createEpisodeExport: (
+    episodeId: string,
+    payload: { reason: string; idempotencyKey: string }
+  ) => request<{ exportRecord: import("./types").AgentEpisodeFileExport; created: boolean }>(
+    `/api/episode-packages/${encodeURIComponent(episodeId)}/exports`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  getEpisodeExports: (episodeId: string) => request<{
+    exports: import("./types").AgentEpisodeFileExport[];
+  }>(`/api/episode-packages/${encodeURIComponent(episodeId)}/exports`),
   createTeamPlan: (runId: string, payload: { supervisorAgentId: string; objective: string; workers: Array<Record<string, unknown>>; maxWorkers: number; sharedMemoryIds: string[]; idempotencyKey: string }) => request<{ plan: AgentTeamPlan; created: boolean }>(
     `/api/agent-runs/${encodeURIComponent(runId)}/team-plans`,
     { method: "POST", body: JSON.stringify(payload) }

@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import {
   assertWorkflowTransition,
   buildResearchDrafts,
+  EMBEDDING_INPUT_SCHEMA_VERSION,
+  GRAPH_EVALUATOR_VERSION,
   getWorkflowProtocol,
   getHarnessProfile,
   listAgentDefinitions,
@@ -44,10 +46,15 @@ import {
   listRunHumanInterventions
 } from "./agent-operations-audit-repository.mjs";
 import { listRunCompletions, listRunEpisodePackages } from "./completion-repository.mjs";
+import {
+  listRunEpisodeFileExports,
+  toPublicEpisodeFileExport
+} from "./episode-export-repository.mjs";
 import { listContextDeltas } from "./context-delta-repository.mjs";
 import { listRunAgentTeamPlans } from "./agent-team-repository.mjs";
 import { listRunRetrievalFusionVerifications } from "./retrieval-fusion-verification-repository.mjs";
 import { listRunModelProviderRoutingDecisions } from "./model-provider-registry-repository.mjs";
+import { listRunModelProviderAttemptEvents } from "./model-provider-attempt-repository.mjs";
 import { listRunScientificCandidateApprovals } from "./scientific-candidate-approval-repository.mjs";
 import { listRunRequirementReviewEvents } from "./requirement-review-repository.mjs";
 import { listRunAgentProposalExperimentLinks } from "./research-state-repository.mjs";
@@ -865,6 +872,10 @@ export async function createAgentRun(projectId, input, providerStatus) {
       throw new Error("Workflow Protocol research mode does not match the Research Brief");
     }
     const roleVersions = await getEffectiveAgentRoleVersions(client);
+    const migrationResult = await client.query(
+      "SELECT name FROM schema_migrations ORDER BY name DESC LIMIT 1"
+    );
+    const databaseMigration = migrationResult.rows[0]?.name || "unknown";
     const evidenceResult = await client.query("SELECT id, type, evidence_basis, observed_at, available_to_system_at FROM evidence_records WHERE project_id = $1 AND available_to_system_at <= $2 ORDER BY id", [projectId, context.information_cutoff]);
     const hypothesisResult = await client.query(`SELECT hypothesis.id, version.status, version.version AS current_version
         FROM hypotheses hypothesis
@@ -952,9 +963,14 @@ export async function createAgentRun(projectId, input, providerStatus) {
         JSON.stringify({
           roleDefinitions: roleVersions,
           workflowEvaluation: protocol.evaluation_version,
-          databaseMigration: "075_episode_harness_evaluations.sql",
+          databaseMigration,
           resourceSecurityMigration: "021_agent_resource_security.sql",
           toolRegistryMigration: "022_agent_tool_registry.sql",
+          embeddingProfile: EMBEDDING_INPUT_SCHEMA_VERSION,
+          graphProfile: GRAPH_EVALUATOR_VERSION,
+          chemistryEncodingProfile: providerStatus.chemistryToolkit?.encodingProfile || "unknown",
+          chemistryToolkit: providerStatus.chemistryToolkit?.toolkit || "unknown",
+          chemistryToolkitVersion: providerStatus.chemistryToolkit?.toolkitVersion || "unknown",
           harness: "deterministic-foundation-v1",
           episodeEvaluation: "episode-harness-evaluator-v1",
           harnessProfile: "harness-ladder-profile-v1"
@@ -1202,6 +1218,8 @@ export async function getAgentRun(runId) {
   const contextContractEvaluationResult = await query("SELECT * FROM agent_context_contract_evaluations WHERE run_id = $1 ORDER BY sequence", [runId]);
   const contextDeltaEvaluations = await listRunContextDeltaEvaluations(runId);
   const entropyCleanupActions = await listRunEntropyCleanupActions(runId);
+  const episodeExports = (await listRunEpisodeFileExports(runId)).map(toPublicEpisodeFileExport);
+  const providerAttemptEvents = await listRunModelProviderAttemptEvents(runId);
   return {
     run: mapRun(runResult.rows[0]),
     steps: stepResult.rows.map(mapStep),
@@ -1290,8 +1308,10 @@ export async function getAgentRun(runId) {
     contextDeltas,
     contextDeltaEvaluations,
     entropyCleanupActions,
+    episodeExports,
     teamPlans,
     providerRoutingDecisions,
+    providerAttemptEvents,
     workflowStages: workflowStageRuntime.stages,
     workflowStageEvents: workflowStageRuntime.events,
     scientificCandidateApprovals: scientificCandidateApprovalRuntime.approvals,

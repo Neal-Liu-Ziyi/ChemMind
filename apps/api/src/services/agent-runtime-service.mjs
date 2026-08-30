@@ -63,6 +63,7 @@ import { assertAgenticChannelAvailability, executeAgenticRetrievalBranch } from 
 import { getAgenticRetrievalPlan } from "../repositories/agentic-retrieval-repository.mjs";
 import { decideRunRequirement } from "../repositories/requirement-review-repository.mjs";
 import { runAutomaticEntropyAudit } from "./operations-audit-service.mjs";
+import { getChemistryToolkitInfo } from "@auto-r/chemistry";
 
 const harness = new HarnessRuntime({ sessionStore: new PostgresAgentSessionStore() });
 
@@ -266,8 +267,11 @@ export async function decideAgentRunMemoryManifest(manifestId, payload) {
 
 export async function createProjectAgentRun(projectId, payload) {
   const input = validateAgentRunInput(payload);
-  const provider = await getModelProviderStatus();
-  return createAgentRun(projectId, input, provider);
+  const [provider, chemistryToolkit] = await Promise.all([
+    getModelProviderStatus(),
+    getChemistryToolkitInfo()
+  ]);
+  return createAgentRun(projectId, input, { ...provider, chemistryToolkit });
 }
 
 export async function planProjectAgentRun(runId) {

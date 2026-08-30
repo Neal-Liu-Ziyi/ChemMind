@@ -960,7 +960,14 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
         maxTotalTokens,
         reasoningEffort: "low",
         metadata: { experiment: "retrieval-worker-model-assist-v1", runId },
-        signal: executionContext.signal
+        signal: executionContext.signal,
+        fallbackRecovery: recoveryStrategy?.action === "retry-provider"
+          && executionContext.recoveryJob
+          ? {
+              ...executionContext.recoveryJob,
+              recoveryAttemptId: payload.recoveryAttemptId || null
+            }
+          : null
       });
       modelVerificationReport = verifyModelLiteratureFinding({
         runId,

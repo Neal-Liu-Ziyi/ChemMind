@@ -37,6 +37,23 @@ const chemistry = defineModelProviderProfile({
   priority: 200
 });
 
+const fallbackGeneral = defineModelProviderProfile({
+  ...general,
+  profileId: "configured-general-llm-fallback",
+  modelRef: "gpt-test-fallback",
+  priority: 90,
+  profileHash: undefined
+});
+
+const crossBoundaryGeneral = defineModelProviderProfile({
+  ...general,
+  profileId: "configured-general-llm-cross-boundary",
+  modelRef: "gpt-test-cross-boundary",
+  dataBoundary: "remote-other-boundary",
+  priority: 95,
+  profileHash: undefined
+});
+
 test("Provider Router selects only a capability-, mode-, data- and evaluation-compatible Provider", () => {
   const decision = routeModelProvider({
     operation: "literature-synthesis",
@@ -103,4 +120,22 @@ test("Provider Router blocks all execution before Provider access when the Harne
   }, [general]);
   assert.equal(decision.status, "blocked");
   assert.ok(decision.candidateEvaluations[0].reasonCodes.includes("HARNESS_EXECUTION_DISABLED"));
+});
+
+test("Provider Router exposes only explicitly allowed same-group compatible fallbacks", () => {
+  const decision = routeModelProvider({
+    operation: "literature-synthesis",
+    researchMode: "reaction-optimization",
+    requiredCapabilities: ["structured-generation"],
+    dataClasses: ["model-context"],
+    sideEffectLevel: "draft-only",
+    allowedProviderKinds: ["general-llm"],
+    allowedEvaluationStatuses: ["limited"],
+    allowRemoteProvider: true,
+    allowFallback: true,
+    executionEnabled: true
+  }, [crossBoundaryGeneral, fallbackGeneral, general]);
+  assert.equal(decision.selectedProfileId, general.profileId);
+  assert.deepEqual(decision.fallbackProfileIds, [fallbackGeneral.profileId]);
+  assert.deepEqual(decision.fallbackProfiles.map((profile) => profile.profileId), [fallbackGeneral.profileId]);
 });
