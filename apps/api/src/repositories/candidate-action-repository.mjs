@@ -19,7 +19,8 @@ const REPLAN_GENERATION_ALLOWED_FIELDS = Object.freeze({
   "evidence-draft": ["title", "summary", "limitations", "sourceCitations"],
   "structured-extraction": ["components", "conditions", "unknowns", "sourceCitations", "citationReports", "extractionVersions", "sourceCandidateContentUsed"],
   "hypothesis-draft": ["draftVersion", "runId", "title", "statement", "status", "confidence", "evidenceDraftArtifactId", "evidenceLinks", "opposingEvidenceLinks", "sourceSpanIds", "variables", "limitations", "formalRecordWritten", "assertionStatus", "causalStatus", "falsifiers", "sourceCitations", "sourceCandidateContentUsed"],
-  "experiment-proposal": ["proposalVersion", "runId", "hypothesisArtifactId", "hypothesisStatement", "objective", "experiment", "rationale", "sourceSpanIds", "safetyBoundaries", "stopConditions", "executionAuthority", "status", "formalRecordWritten", "proposalHash", "researcherDesignConfirmed", "sourceCandidateContentUsed"]
+  "experiment-proposal": ["proposalVersion", "runId", "hypothesisArtifactId", "hypothesisStatement", "objective", "experiment", "rationale", "sourceSpanIds", "safetyBoundaries", "stopConditions", "executionAuthority", "status", "formalRecordWritten", "proposalHash", "researcherDesignConfirmed", "sourceCandidateContentUsed"],
+  "result-analysis": ["analysisVersion", "runId", "proposalCandidateId", "proposalHash", "experimentResultId", "observedOutcome", "observedValue", "expectedValue", "tolerance", "deviation", "classification", "hypothesisImpact", "nextAction", "sourceRecordIds", "limitations", "status", "formalRecordWritten", "analysisHash", "authoritativeInputBinding", "sourceCandidateContentUsed"]
 });
 const REGENERATION_ALLOWED_FIELDS = Object.freeze({
   finding: ["summary", "claims", "unknowns"],

@@ -12,6 +12,7 @@ import {
   buildExperimentProposalReplanReplacement,
   buildSourceSupportedExperimentProposalRegeneration,
   buildCriticalResultAnalysisReplacement,
+  buildResultAnalysisReplanReplacement,
   buildCriticalHypothesisDraftReplacement,
   buildHypothesisDraftReplanReplacement,
   buildSourceGroundedCandidateRegeneration,
@@ -49,6 +50,8 @@ import {
   CANDIDATE_PROPOSAL_REGENERATION_VERIFIER_VERSION,
   CANDIDATE_RESULT_ANALYSIS_CRITICAL_GENERATOR_VERSION,
   CANDIDATE_RESULT_ANALYSIS_CRITICAL_VERIFIER_VERSION,
+  CANDIDATE_RESULT_ANALYSIS_REPLAN_GENERATOR_VERSION,
+  CANDIDATE_RESULT_ANALYSIS_REPLAN_VERIFIER_VERSION,
   detectCandidateNoProgress,
   routeCandidateVerification,
   scanForSensitiveData,
@@ -67,6 +70,7 @@ import {
   verifyExperimentProposalReplanReplacement,
   verifySourceSupportedExperimentProposalRegeneration,
   verifyCriticalResultAnalysisReplacement,
+  verifyResultAnalysisReplanReplacement,
   verifyTaskPlanCandidateReplacement,
   verifySourceGroundedCandidateRegeneration
 } from "@auto-r/agent";
@@ -525,11 +529,16 @@ export async function executeRunCandidateReplanGeneration(actionId, payload, dep
     : null;
   let proposalDesign = null;
   let formalHypothesis = null;
+  let analysisInputs = null;
   if (candidate.artifactType === "experiment-proposal") {
     proposalDesign = (dependencies.validateProposalDesign || validateExperimentProposalDesignInput)({ ...(payload.proposalDesign || {}), researcherConfirmed: true });
     if (!scanForSensitiveData(proposalDesign).safe) throw new Error("Experiment Proposal Replan design contains secret-like data");
     const researchState = await (dependencies.loadState || loadState)(detail.run.projectId);
     formalHypothesis = (researchState.hypotheses || []).find((hypothesis) => hypothesis.id === proposalDesign.hypothesisId && hypothesis.status !== "retired") || null;
+  }
+  if (candidate.artifactType === "result-analysis") {
+    const researchState = await (dependencies.loadState || loadState)(detail.run.projectId);
+    analysisInputs = (dependencies.resolveAnalysisInputs || resolveCriticalResultAnalysisInputs)(detail, researchState);
   }
   const adapter = candidate.artifactType === "task-plan" ? {
     profileId: "approved-replan-task-plan-generator",
@@ -566,6 +575,13 @@ export async function executeRunCandidateReplanGeneration(actionId, payload, dep
     verifierVersion: CANDIDATE_PROPOSAL_REPLAN_VERIFIER_VERSION,
     build: buildExperimentProposalReplanReplacement,
     verify: verifyExperimentProposalReplanReplacement
+  } : candidate.artifactType === "result-analysis" ? {
+    profileId: "approved-replan-result-analysis-generator",
+    requiredInputTypes: ["approved-experiment-proposal", "approved-replan-decision", "approved-research-brief", "candidate-version", "finding", "proposal-experiment-link", "replan-return", "researcher-confirmed-formal-result"],
+    generatorVersion: CANDIDATE_RESULT_ANALYSIS_REPLAN_GENERATOR_VERSION,
+    verifierVersion: CANDIDATE_RESULT_ANALYSIS_REPLAN_VERIFIER_VERSION,
+    build: buildResultAnalysisReplanReplacement,
+    verify: verifyResultAnalysisReplanReplacement
   } : null;
   if (!adapter) {
     await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: [], expectedProfileId: "unsupported", expectedGeneratorVersion: "unsupported", expectedVerifierVersion: "unsupported", idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
@@ -573,7 +589,7 @@ export async function executeRunCandidateReplanGeneration(actionId, payload, dep
   }
   let brief = null;
   let sourceRecords = [];
-  if (["evidence-draft", "structured-extraction", "hypothesis-draft", "experiment-proposal"].includes(candidate.artifactType)) {
+  if (["evidence-draft", "structured-extraction", "hypothesis-draft", "experiment-proposal", "result-analysis"].includes(candidate.artifactType)) {
     const briefState = await (dependencies.getBrief || getResearchBrief)(detail.run.projectId);
     brief = briefState.versions.find((item) => item.id === detail.run.researchBriefId && item.version === detail.run.researchBriefVersion);
     if (!brief) throw new Error("Candidate Replan approved Brief is unavailable");
@@ -581,11 +597,12 @@ export async function executeRunCandidateReplanGeneration(actionId, payload, dep
   }
   if (candidate.artifactType === "hypothesis-draft" && !evidenceArtifact) throw new Error("Hypothesis Replan approved Evidence Draft is unavailable");
   if (candidate.artifactType === "experiment-proposal" && !formalHypothesis) throw new Error("Experiment Proposal Replan active formal Hypothesis is unavailable");
+  if (candidate.artifactType === "result-analysis" && !analysisInputs) throw new Error("Result Analysis Replan authoritative inputs are unavailable");
   const generatorRouting = await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: adapter.requiredInputTypes, expectedProfileId: adapter.profileId, expectedGeneratorVersion: adapter.generatorVersion, expectedVerifierVersion: adapter.verifierVersion, idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
   const buildGeneration = dependencies.buildGeneration || adapter.build;
-  const generation = await buildGeneration({ action, candidate: parentCandidate, replanReturn: action.replanReturn, run: detail.run, brief, sourceRecords, evidenceArtifact, formalHypothesis, design: proposalDesign });
+  const generation = await buildGeneration({ action, candidate: parentCandidate, replanReturn: action.replanReturn, run: detail.run, brief, sourceRecords, evidenceArtifact, formalHypothesis, design: proposalDesign, analysisInputs });
   const verifyGeneration = dependencies.verifyGeneration || adapter.verify;
-  const verification = await verifyGeneration({ action, candidate: parentCandidate, replanReturn: action.replanReturn, run: detail.run, brief, sourceRecords, evidenceArtifact, formalHypothesis, design: proposalDesign, generation });
+  const verification = await verifyGeneration({ action, candidate: parentCandidate, replanReturn: action.replanReturn, run: detail.run, brief, sourceRecords, evidenceArtifact, formalHypothesis, design: proposalDesign, analysisInputs, generation });
   if (verification.status !== "passed" || verification.classification !== "correct") {
     const error = new Error("Candidate Replan replacement failed fresh Verification");
     error.code = "CANDIDATE_REPLAN_GENERATION_VERIFICATION_FAILED";

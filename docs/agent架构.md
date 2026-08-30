@@ -2767,6 +2767,8 @@ Migration 085 完成 `evidence-draft + insufficient-evidence -> retrieve -> rege
 
 第 16 个 Profile 连接 `result-analysis + critically-flawed -> regenerate`。Critical replacement 不读取 flawed Analysis 的 Proposal ID、Result ID、结论、数值或 formal-write 声明作为生成输入。Harness 从同一 Run 找到唯一 exact current Proposal Version 及其 researcher-approved Scientific Candidate Approval，再绑定 append-only Proposal/Experiment Link、current Project 的 `researcherConfirmed=true` / immutable Experiment Result 和该 Result 引用的 immutable Reaction；链缺失、漂移或不唯一都失败关闭。`candidate-critical-result-analysis-generator-v1` 调用 deterministic `analyzeExperimentResult`：observed outcome 只来自正式 Result，数值仅在 Proposal measurement 明确对应 yield/selectivity 时从正式 Reaction 读取，无法形成合法数值比较时保留 limitation而不猜 expected value。输出固定 draft/no formal write、`sourceCandidateContentUsed=false`、`formalResultModified=false`。独立 Verifier 重算 Action/parent/Finding/Run/Brief/Proposal/Approval/Link/Result/Reaction/source-record/content/diff/generation hashes，并检查 authority、DLP 和 zero Model/Tool；fresh correct Finding/Action 仍需研究人员接受。
 
+第 17 个 Profile 连接 `result-analysis + major-revision -> replan`。通用 Replan 只冻结 scope、Brief、Workflow、Stage、budget 和替换步骤；研究人员批准 exact Plan/Verifier hashes 只授权重新生成，不批准旧结论、classification、Hypothesis impact 或 next action。`candidate-replan-result-analysis-generator-v1` 不读取 Replan narrative 或旧 Analysis 作为科学输入，而是重新执行第 16 个 Profile 的唯一 approved Proposal/append-only Link/researcher-confirmed immutable Result/Reaction 解析和 canonical Analysis 构建。Generation 固定 Replan Return/Decision/Plan hashes以及所有正式记录 hashes，并声明 `replanScientificContentUsed=false`、`sourceCandidateContentUsed=false`、`formalResultModified=false`。独立 Verifier 重算 Replan/Decision/authoritative chain/content/diff/generation/DLP 和 zero Model/Tool；Replan 专用完整字段 allowlist不扩大 minor Reviser 权限，fresh correct Finding/Action 仍需研究人员接受。
+
 ## 16. Entropy 和 Human Intervention Audit
 
 ### 16.1 Entropy 定义
@@ -3244,7 +3246,7 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 - Planner/Generator replan/regenerate routes。
 - revision/verifier/retrieval budgets 和 no-progress detection。
 - researcher approval gate and workflow event trace。
-- 当前已交付：immutable Graph、severity policy、Migration 076 Action ledger、researcher-guided minor Reviser、Migration 077-081 initial finding/task-plan routes、Migration 082 exact evaluated Generator Registry/Router/Return lineage、Migration 083-085 source-grounded Evidence routes、Structured/Hypothesis/Proposal complete severity routes、critical Result Analysis replacement、settled Candidate Retrieval resume、no-progress/Completion/Research State gate/React controls。Evidence、Structured、Hypothesis 和 Proposal 的六类 severity 均已有 governed path；Analysis major/insufficient、Review schema Adapter、自动 Reviser和通用 Workflow transition 仍待完成，V2.15 保持 In Progress。
+- 当前已交付：immutable Graph、severity policy、Migration 076 Action ledger、researcher-guided minor Reviser、Migration 077-081 initial finding/task-plan routes、Migration 082 exact evaluated Generator Registry/Router/Return lineage、Migration 083-085 source-grounded Evidence routes、Structured/Hypothesis/Proposal complete severity routes、Result Analysis critical/major replacement、settled Candidate Retrieval resume、no-progress/Completion/Research State gate/React controls。Evidence、Structured、Hypothesis 和 Proposal 的六类 severity 均已有 governed path；Analysis insufficient、Review schema Adapter、自动 Reviser和通用 Workflow transition 仍待完成，V2.15 保持 In Progress。
 
 ### V2.16：Entropy 和 Intervention Audit
 

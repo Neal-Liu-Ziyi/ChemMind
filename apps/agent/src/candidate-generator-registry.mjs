@@ -15,6 +15,7 @@ import { CANDIDATE_PROPOSAL_CRITICAL_GENERATOR_VERSION, CANDIDATE_PROPOSAL_CRITI
 import { CANDIDATE_PROPOSAL_REPLAN_GENERATOR_VERSION, CANDIDATE_PROPOSAL_REPLAN_VERIFIER_VERSION } from "./candidate-proposal-replan-generation.mjs";
 import { CANDIDATE_PROPOSAL_REGENERATOR_VERSION, CANDIDATE_PROPOSAL_REGENERATION_VERIFIER_VERSION } from "./candidate-proposal-retrieval-regeneration.mjs";
 import { CANDIDATE_RESULT_ANALYSIS_CRITICAL_GENERATOR_VERSION, CANDIDATE_RESULT_ANALYSIS_CRITICAL_VERIFIER_VERSION } from "./candidate-result-analysis-critical-generation.mjs";
+import { CANDIDATE_RESULT_ANALYSIS_REPLAN_GENERATOR_VERSION, CANDIDATE_RESULT_ANALYSIS_REPLAN_VERIFIER_VERSION } from "./candidate-result-analysis-replan-generation.mjs";
 
 export const CANDIDATE_GENERATOR_PROFILE_VERSION = "candidate-generator-profile-v1";
 export const CANDIDATE_GENERATOR_ROUTER_VERSION = "candidate-generator-router-v1";
@@ -294,6 +295,23 @@ const BASE_PROFILES = Object.freeze([
     allowedOutputFields: ["__fullReplacement__"],
     generatorVersion: CANDIDATE_RESULT_ANALYSIS_CRITICAL_GENERATOR_VERSION,
     verifierVersion: CANDIDATE_RESULT_ANALYSIS_CRITICAL_VERIFIER_VERSION,
+    trustLevel: "evaluated",
+    evaluationStatus: "passed",
+    status: "active",
+    priority: 100,
+    modelExecution: false,
+    toolExecution: false
+  },
+  {
+    profileId: "approved-replan-result-analysis-generator",
+    version: 1,
+    adapterType: "deterministic",
+    artifactType: "result-analysis",
+    routes: ["replan"],
+    requiredInputTypes: ["approved-experiment-proposal", "approved-replan-decision", "approved-research-brief", "candidate-version", "finding", "proposal-experiment-link", "replan-return", "researcher-confirmed-formal-result"],
+    allowedOutputFields: ["analysisVersion", "runId", "proposalCandidateId", "proposalHash", "experimentResultId", "observedOutcome", "observedValue", "expectedValue", "tolerance", "deviation", "classification", "hypothesisImpact", "nextAction", "sourceRecordIds", "limitations", "status", "formalRecordWritten", "analysisHash", "authoritativeInputBinding", "sourceCandidateContentUsed"],
+    generatorVersion: CANDIDATE_RESULT_ANALYSIS_REPLAN_GENERATOR_VERSION,
+    verifierVersion: CANDIDATE_RESULT_ANALYSIS_REPLAN_VERIFIER_VERSION,
     trustLevel: "evaluated",
     evaluationStatus: "passed",
     status: "active",

@@ -357,6 +357,38 @@ test("approved Experiment Proposal Replan requires a new researcher design", asy
   assert.equal(completion.artifactType, "experiment-proposal");
 });
 
+test("approved Result Analysis Replan reloads the authoritative Proposal and Result chain", async () => {
+  const returnHash = `sha256:${"a".repeat(64)}`;
+  const decisionHash = `sha256:${"b".repeat(64)}`;
+  const version = { id: "CAND-A-V1", candidateVersionId: "CAND-A-V1", candidateId: "CAND-A", version: 1, contentHash: "sha256:parent", sourceSpanIds: [], content: { classification: "overbroad" } };
+  const replanReturn = { id: "CARP-A", actionId: "CANA-A", findingId: "CANF-A", runId: "RUN-1", researchBriefId: "BRF-1", researchBriefVersion: 1, returnHash, planHash: "sha256:plan", decision: { id: "CARD-A", decision: "approved", decisionHash }, plan: { artifactType: "result-analysis" } };
+  const action = { id: "CANA-A", candidateId: "CAND-A", candidateVersionId: version.id, findingId: "CANF-A", runId: "RUN-1", route: "replan", status: "waiting-for-adapter", replanReturn, replanGenerationReturn: null };
+  const current = { id: "CAND-A", runId: "RUN-1", projectId: "PRJ-1", artifactType: "result-analysis", currentVersion: version, versions: [version], findings: [] };
+  const proposalVersion = { id: "CAND-P-V1", contentHash: "sha256:proposal-content", content: { proposalHash: "sha256:proposal", experiment: { measurement: "isolated yield" } } };
+  const proposalCandidate = { id: "CAND-P", runId: "RUN-1", projectId: "PRJ-1", artifactType: "experiment-proposal", currentVersion: proposalVersion, versions: [proposalVersion], findings: [] };
+  const proposalApproval = { id: "SCA-P", runId: "RUN-1", candidateId: "CAND-P", candidateVersionId: "CAND-P-V1", approvalType: "experiment-proposal", status: "approved", researcherConfirmed: true };
+  const proposalExperimentLink = { id: "APE-1", runId: "RUN-1", proposalCandidateId: "CAND-P", proposalCandidateVersionId: "CAND-P-V1", experimentId: "EXP-1", proposalHash: "sha256:proposal", executionAuthority: "researcher-only" };
+  let createdInput;
+  let completion;
+  const result = await executeRunCandidateReplanGeneration(action.id, { candidateVersionId: version.id, expectedRunStateVersion: 8, replanReturnId: replanReturn.id, replanDecisionId: replanReturn.decision.id, expectedReplanReturnHash: returnHash, expectedReplanDecisionHash: decisionHash, reason: "Generate authoritative Analysis replacement.", idempotencyKey: "analysis-replan-generation-1", researcherConfirmed: true }, {
+    getAction: async () => action,
+    getRun: async () => ({ run: { id: "RUN-1", stateVersion: 8, status: "planned", projectId: "PRJ-1", researchBriefId: "BRF-1", researchBriefVersion: 1 }, candidates: [current, proposalCandidate], artifacts: [], scientificCandidateApprovals: [proposalApproval], proposalExperimentLinks: [proposalExperimentLink] }),
+    getBrief: async () => ({ versions: [{ id: "BRF-1", version: 1, title: "Analysis brief" }] }),
+    loadState: async () => ({ experimentResults: [{ id: "EXR-1", projectId: "PRJ-1", experimentId: "EXP-1", evidenceId: "EVD-1", reactionId: "RXN-1", summary: "The isolated yield improved as expected.", researcherConfirmed: true, immutable: true }], reactions: [{ id: "RXN-1", projectId: "PRJ-1", yieldPercent: 82, immutable: true }] }),
+    routeGenerator: generatorRoute("approved-replan-result-analysis-generator", "candidate-replan-result-analysis-generator-v1", "candidate-replan-result-analysis-verifier-v1"),
+    createVersion: async (_actionId, input) => { createdInput = input; return { version: { id: "CAND-A-V2" }, created: true }; },
+    verifyCandidate: async () => ({ finding: { id: "CANF-FRESH" }, action: { id: "CANA-FRESH", status: "awaiting-researcher" } }),
+    completeGeneration: async (_actionId, input) => { completion = input; return { action: { ...action, status: "completed" }, replanGenerationReturn: { id: "CAGP-A", ...input }, created: true }; }
+  });
+  assert.equal(result.candidateAction.status, "completed");
+  assert.equal(createdInput.expectedArtifactType, "result-analysis");
+  assert.equal(createdInput.content.proposalCandidateId, "CAND-P");
+  assert.equal(createdInput.content.experimentResultId, "EXR-1");
+  assert.equal(createdInput.content.observedValue, 82);
+  assert.equal(createdInput.content.sourceCandidateContentUsed, false);
+  assert.equal(completion.artifactType, "result-analysis");
+});
+
 test("critically flawed Candidate is fully replaced and freshly verified", async () => {
   const action = { id: "CANA-CRITICAL", candidateId: "CAND-1", candidateVersionId: "CAND-1-V1", findingId: "CANF-CRITICAL", runId: "RUN-1", route: "regenerate", status: "waiting-for-adapter", criticalGenerationReturn: null };
   const current = candidate({ artifactType: "task-plan", findings: [{ id: "CANF-CRITICAL", classification: "critically-flawed" }] });
