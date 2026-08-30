@@ -16,6 +16,7 @@ import {
   FolderKanban,
   Layers3,
   LockKeyhole,
+  Lightbulb,
   MapPinned,
   MessageSquareText,
   Network,
@@ -43,6 +44,7 @@ import { ConversationPage } from "./ConversationPage";
 import { SourcesPage } from "./SourcesPage";
 import { LandscapePage } from "./LandscapePage";
 import { EvidencePage } from "./EvidencePage";
+import { HypothesesPage } from "./HypothesesPage";
 
 const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
 
@@ -580,7 +582,8 @@ export function App() {
     { path: "/reviews", label: "Review Queue", icon: ShieldCheck },
     { path: "/evaluations", label: "Evaluations", icon: BarChart3 },
     { path: "/sources", label: "Sources", icon: Search },
-    { path: "/evidence", label: "Evidence Ledger", icon: Files }
+    { path: "/evidence", label: "Evidence Ledger", icon: Files },
+    { path: "/hypotheses", label: "Hypotheses", icon: Lightbulb }
   ];
 
   if (programsQuery.isLoading || projectsQuery.isLoading) return <main className="initial-loading"><span className="spinner" /> Loading Auto R</main>;
@@ -615,6 +618,7 @@ export function App() {
           <Route path="evaluations" element={<ProjectRequired project={project}>{project ? <RetrievalEvaluationsPage project={project} /> : null}</ProjectRequired>} />
           <Route path="sources" element={<ProjectRequired project={project}>{project ? <SourcesPage project={project} brief={brief} /> : null}</ProjectRequired>} />
           <Route path="evidence" element={<ProjectRequired project={project}>{project ? <EvidencePage project={project} /> : null}</ProjectRequired>} />
+          <Route path="hypotheses" element={<ProjectRequired project={project}>{project ? <HypothesesPage project={project} /> : null}</ProjectRequired>} />
           <Route path="connections" element={<ProjectRequired project={project}>{project ? <ConnectionsPage project={project} /> : null}</ProjectRequired>} />
           <Route path="*" element={<Navigate to={routeTo("/")} replace />} />
         </Routes>

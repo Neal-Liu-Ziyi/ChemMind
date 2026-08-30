@@ -235,12 +235,45 @@ export interface EvidencePayload {
 export interface ProjectResearchState {
   project: Project & { mode: "private-research" | "public-sandbox"; cycle: number; subtitle?: string };
   evidence: EvidenceRecord[];
-  hypotheses: unknown[];
+  hypotheses: HypothesisRecord[];
   reactions: unknown[];
   candidates: unknown[];
   experiments: unknown[];
   auditLog: unknown[];
   metrics: Record<string, number>;
+}
+
+export type HypothesisStatus = "active" | "leading" | "weakened" | "retired";
+export type HypothesisEvidenceRelationship = "supporting" | "opposing";
+
+export interface HypothesisRecord {
+  id: string;
+  projectId: string;
+  title: string;
+  statement: string;
+  status: HypothesisStatus;
+  confidence: number;
+  currentVersion: number;
+  versionCount: number;
+  supportingEvidence: string[];
+  opposingEvidence: string[];
+  createdBy: string;
+  createdAt: string;
+  lastUpdated: string;
+}
+
+export interface HypothesisPayload {
+  title: string;
+  statement: string;
+  status: HypothesisStatus;
+  confidence: number;
+  changeReason: string;
+}
+
+export interface HypothesisHistory {
+  hypothesis: HypothesisRecord;
+  versions: Array<{ id: string; version: number; title: string; statement: string; status: HypothesisStatus; confidence: number; changeReason: string; changeSource: string; createdBy: string; createdAt: string }>;
+  evidenceLinks: Array<{ id: string; evidenceId: string; evidenceTitle: string; relationship: HypothesisEvidenceRelationship; rationale: string; createdBy: string; createdAt: string }>;
 }
 
 export interface DeletionResult {

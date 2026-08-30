@@ -45,6 +45,8 @@ import type {
   AgenticRetrievalPlan,
   EmbeddingProfileRegistrationResponse,
   EvidencePayload,
+  HypothesisHistory,
+  HypothesisPayload,
   AgentLiteratureRetrievalPayload,
   AgentMemoryItem,
   AgentMemoryManifest,
@@ -279,6 +281,10 @@ export const api = {
   projectState: (projectId: string) => request<ProjectResearchState>(`/api/state?projectId=${encodeURIComponent(projectId)}`),
   createEvidence: (projectId: string, payload: EvidencePayload) => request<ProjectResearchState>(`/api/projects/${encodeURIComponent(projectId)}/evidence`, { method: "POST", body: JSON.stringify(payload) }),
   deleteEvidence: (projectId: string, evidenceId: string) => request<ProjectResearchState>(`/api/projects/${encodeURIComponent(projectId)}/evidence/${encodeURIComponent(evidenceId)}`, { method: "DELETE", body: JSON.stringify({ confirmed: true }) }),
+  createHypothesis: (projectId: string, payload: HypothesisPayload) => request<ProjectResearchState>(`/api/projects/${encodeURIComponent(projectId)}/hypotheses`, { method: "POST", body: JSON.stringify(payload) }),
+  reviseHypothesis: (projectId: string, hypothesisId: string, payload: HypothesisPayload) => request<ProjectResearchState>(`/api/projects/${encodeURIComponent(projectId)}/hypotheses/${encodeURIComponent(hypothesisId)}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  linkHypothesisEvidence: (projectId: string, hypothesisId: string, payload: { evidenceId: string; relationship: string; rationale: string }) => request<ProjectResearchState>(`/api/projects/${encodeURIComponent(projectId)}/hypotheses/${encodeURIComponent(hypothesisId)}/evidence`, { method: "POST", body: JSON.stringify(payload) }),
+  hypothesisHistory: (projectId: string, hypothesisId: string) => request<HypothesisHistory>(`/api/projects/${encodeURIComponent(projectId)}/hypotheses/${encodeURIComponent(hypothesisId)}/history`),
   createProject: (payload: ProjectPayload) => request<{ project: Project }>("/api/projects", {
     method: "POST",
     body: JSON.stringify(payload)
