@@ -296,6 +296,32 @@ export function validateKillSwitchInput(input = {}) {
   }
   return {
     reason: text(input.reason, "reason", { max: 4000 }),
+    idempotencyKey: input.idempotencyKey == null
+      ? null
+      : text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateSecurityScopeRevocationInput(input = {}) {
+  if (input.researcherConfirmed !== true) {
+    throw new AgentContractValidationError(
+      "researcherConfirmed is required to revoke a security scope",
+      "researcherConfirmed"
+    );
+  }
+  const scopeType = choice(input.scopeType, "scopeType", [
+      "agent", "run", "project", "tool", "server", "credential", "provider"
+    ]);
+  const scopeId = text(input.scopeId, "scopeId", { max: 240 });
+  if (scopeType === "credential" && !/^vault:\/\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,80}\/[a-zA-Z0-9][a-zA-Z0-9._-]{0,120}$/.test(scopeId)) {
+    throw new AgentContractValidationError("credential scopeId must be an opaque vault:// reference", "scopeId");
+  }
+  return {
+    scopeType,
+    scopeId,
+    reason: text(input.reason, "reason", { max: 4000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
     researcherConfirmed: true
   };
 }

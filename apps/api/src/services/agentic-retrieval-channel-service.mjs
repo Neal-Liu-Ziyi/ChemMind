@@ -30,6 +30,7 @@ import { createAgenticBranchStep, completeAgenticBranchStep } from "../repositor
 import { persistContextManifest } from "../repositories/agent-context-repository.mjs";
 import { getApprovedBriefForRun } from "../repositories/agent-tool-repository.mjs";
 import { readLiteratureSourceSpan, searchProgramLiterature } from "./literature-service.mjs";
+import { createToolCredentialResolver } from "./tool-credential-vault-service.mjs";
 import {
   getApprovedAgentEmbeddingProfile,
   rankAuthorizedAgentMemoryEmbeddings
@@ -245,7 +246,7 @@ export async function executeAgenticLexicalBranch({ plan, planRecord, branch, ru
     if (request.runId !== run.id || request.branchId !== branch.branchId || request.query !== branch.queryText) throw new ResourceSecurityError("Agentic lexical Worker request binding mismatch", "AGENTIC_LEXICAL_REQUEST_BINDING_MISMATCH");
     const tokenService = new CapabilityTokenService({ tokenStore: new PostgresCapabilityTokenStore() });
     const invocationStore = new PostgresToolInvocationStore();
-    const proxy = new ToolProxy({ registry, tokenService, idempotencyStore: invocationStore, invocationRecorder: invocationStore, requireCapabilityBinding: true, capabilityBindingVerifier: verifyCapabilityBindingForInvocation, invoke: async (definition, input, binding) => {
+    const proxy = new ToolProxy({ registry, tokenService, idempotencyStore: invocationStore, invocationRecorder: invocationStore, credentialResolver: createToolCredentialResolver(), requireCapabilityBinding: true, capabilityBindingVerifier: verifyCapabilityBindingForInvocation, invoke: async (definition, input, binding) => {
       if (definition.toolId === "search-literature-v1") {
         const searched = await searchProgramLiterature(binding.projectId, input.query, input.maxResults);
         return { runId: binding.runId, projectId: binding.projectId, query: input.query, results: searched.results.map(({ documentId, documentTitle, pageNumber, quote, context, rank }) => ({ documentId, documentTitle, pageNumber, quote, context, rank })) };

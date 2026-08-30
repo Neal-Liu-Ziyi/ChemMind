@@ -12,6 +12,7 @@ import {
   ToolProxy,
   assertCapabilityRequest,
   authorizeNetworkEgress,
+  buildLinuxBubblewrapArgs,
   detectOsSandbox,
   resolveAndAuthorizeNetworkEgress,
   scanForSensitiveData,
@@ -270,6 +271,35 @@ test("Process Sandbox fails closed when OS isolation is unavailable", async () =
   }), (error) => error.code === "OS_ISOLATION_UNAVAILABLE");
   const isolation = await detectOsSandbox();
   assert.equal(typeof isolation.available, "boolean");
+});
+
+test("Linux bubblewrap plan mounts only system runtimes and the current Sandbox", () => {
+  const commandArgs = buildLinuxBubblewrapArgs({
+    sandboxRoot: "/tmp/auto-r/RUN-001/worker-001",
+    scratch: "/tmp/auto-r/RUN-001/worker-001/scratch",
+    outputs: "/tmp/auto-r/RUN-001/worker-001/outputs",
+    runtimePath: "/usr/bin/python3",
+    runtimeType: "python",
+    modulePath: "/tmp/auto-r/RUN-001/worker-001/scratch/task.py",
+    args: ["--mode", "audit"],
+    env: { AUTO_R_RUN_ID: "RUN-001", AUTO_R_SANDBOX_ID: "SBX-001" }
+  });
+  assert.ok(commandArgs.includes("--unshare-all"));
+  assert.ok(commandArgs.includes("--unshare-net"));
+  assert.ok(commandArgs.includes("--clearenv"));
+  assert.ok(commandArgs.includes("/sandbox/scratch/task.py"));
+  assert.ok(!commandArgs.some((value, index) => value === "/" && commandArgs[index - 1] === "--ro-bind"));
+  assert.ok(!commandArgs.some((value) => value.includes("/Users/")));
+  assert.throws(() => buildLinuxBubblewrapArgs({
+    sandboxRoot: "/tmp/auto-r/RUN-001/worker-001",
+    scratch: "/tmp/auto-r/RUN-001/worker-001/scratch",
+    outputs: "/tmp/auto-r/RUN-001/worker-001/outputs",
+    runtimePath: "/opt/custom/python",
+    runtimeType: "python",
+    modulePath: "/tmp/auto-r/RUN-001/worker-001/scratch/task.py",
+    args: [],
+    env: {}
+  }), (error) => error.code === "LINUX_RUNTIME_OUTSIDE_ISOLATED_ROOT");
 });
 
 test("Process Sandbox enforces runtime-specific task module types", async (t) => {

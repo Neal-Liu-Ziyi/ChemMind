@@ -103,6 +103,7 @@ import {
 } from "../services/agent-runtime-service.mjs";
 import {
   activateAgentRunKillSwitch,
+  activateSecurityScopeRevocation,
   getAgentRunSecurityBoundary,
   getAgentSecurityBoundary
 } from "../services/agent-security-service.mjs";
@@ -311,6 +312,9 @@ export async function handleApiRequest(req, res, url) {
 
     if (req.method === "GET" && pathname === "/api/agent/security") {
       return json(res, 200, await getAgentSecurityBoundary());
+    }
+    if (req.method === "POST" && pathname === "/api/agent/security/revocations") {
+      return json(res, 201, await activateSecurityScopeRevocation(await readBody(req)));
     }
 
     if (req.method === "GET" && pathname === "/api/agent/model-adapter") {

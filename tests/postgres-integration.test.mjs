@@ -1413,7 +1413,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentRunCreatedRoute.body.run.componentVersions.roleDefinitions["research-supervisor"], 2);
   assert.equal(
     agentRunCreatedRoute.body.run.componentVersions.databaseMigration,
-    "100_model_provider_adapter_evaluation.sql"
+    "101_security_scope_revocation.sql"
   );
   assert.equal(
     agentRunCreatedRoute.body.run.componentVersions.chemistryEncodingProfile,
@@ -1984,7 +1984,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     if (previousPythonWorkerFlag == null) delete process.env.AUTO_R_ENABLE_PYTHON_WORKERS;
     else process.env.AUTO_R_ENABLE_PYTHON_WORKERS = previousPythonWorkerFlag;
   }
-  assert.equal(reactionAuditRoute.statusCode, 200);
+  assert.equal(reactionAuditRoute.statusCode, 200, JSON.stringify(reactionAuditRoute.body));
   assert.equal(reactionAuditRoute.body.run.status, "waiting-for-researcher");
   assert.ok(reactionAuditRoute.body.transitions.some((transition) => transition.toState === "waiting-for-worker"));
   const reactionAuditArtifact = reactionAuditRoute.body.artifacts.find((artifact) => artifact.content.reviewType === "reaction-input-audit");
@@ -5554,6 +5554,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(revokedSecurity.sandboxes.find((sandbox) => sandbox.id === "SBX-INTEGRATION-001").status, "frozen");
   assert.equal(revokedSecurity.tokens[0].status, "revoked");
   assert.ok(revokedSecurity.events.some((event) => event.reasonCode === "RUN_KILL_SWITCH"));
+  assert.equal(revokedSecurity.revocations.at(-1).scopeType, "run");
+  assert.equal(revokedSecurity.revocations.at(-1).scopeKey, agentRunId);
+  assert.ok(revokedSecurity.revocations.at(-1).checkpointRefs.some((item) => item.runId === agentRunId));
   const agentSecurityEventId = revokedSecurity.events[0].id;
   await assert.rejects(
     capabilityService.verify(issuedCapability.token, {
@@ -5573,6 +5576,59 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     `/api/agent-runs/${agentRunId}/security`
   );
   assert.equal(agentRunSecurityRoute.statusCode, 200);
+  assert.ok(agentRunSecurityRoute.body.revocations.some((item) => item.scopeType === "run" && item.scopeKey === agentRunId));
+  await assert.rejects(
+    capabilityService.issue({
+      roleId: "research-supervisor",
+      agentId: "research-supervisor-001",
+      runId: agentRunId,
+      projectId: created.project.id,
+      toolId: "create-task",
+      scopes: ["task:propose"],
+      sideEffectLevel: "draft-only",
+      resourceIds: [researchBriefApprovedRoute.body.brief.id],
+      expiresInSeconds: 60
+    }),
+    (error) => error.code === "SECURITY_SCOPE_REVOKED"
+  );
+  const providerScopeRevocationRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    "/api/agent/security/revocations",
+    {
+      scopeType: "provider",
+      scopeId: "general-openai-compatible",
+      reason: "Integration-test Provider authority revocation.",
+      idempotencyKey: "integration-provider-security-revocation",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(providerScopeRevocationRoute.statusCode, 201, JSON.stringify(providerScopeRevocationRoute.body));
+  assert.equal(providerScopeRevocationRoute.body.scopeType, "provider");
+  assert.equal(providerScopeRevocationRoute.body.displayRef, "general-openai-compatible");
+  const credentialScopeRevocationRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    "/api/agent/security/revocations",
+    {
+      scopeType: "credential",
+      scopeId: "vault://integration/provider",
+      reason: "Integration-test credential authority revocation.",
+      idempotencyKey: "integration-credential-security-revocation",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(credentialScopeRevocationRoute.statusCode, 201, JSON.stringify(credentialScopeRevocationRoute.body));
+  assert.match(credentialScopeRevocationRoute.body.displayRef, /^sha256:/);
+  assert.equal(JSON.stringify(credentialScopeRevocationRoute.body).includes("vault://integration/provider"), false);
+  const securityRevocationAuditRoute = await callApiRoute(handleApiRequest, "GET", "/api/agent/security");
+  assert.equal(securityRevocationAuditRoute.body.boundary.credentialVault.referenceScheme, "vault://");
+  assert.equal(securityRevocationAuditRoute.body.boundary.credentialVault.secretReturnedToAgent, false);
+  assert.ok(securityRevocationAuditRoute.body.revocations.length >= 3);
+  await assert.rejects(
+    database.query("UPDATE agent_security_scope_revocations SET reason = 'changed' WHERE id = $1", [providerScopeRevocationRoute.body.id]),
+    /append-only/
+  );
   assert.equal(agentRunSecurityRoute.body.tokens[0].status, "revoked");
   assert.equal("tokenHash" in agentRunSecurityRoute.body.tokens[0], false);
   const agentCancelRoute = await callApiRoute(
@@ -8410,7 +8466,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.contextFoldHashes.length, 1);
   assert.match(persisted.contextFoldHashes[0], /^sha256:/);
   assert.equal(persisted.foldedManifestCount, 2);
-  assert.equal(persisted.contextCheckpointCount, 2);
+  assert.equal(persisted.contextCheckpointCount, 3);
   assert.equal(persisted.contextResumeCount, 2);
   assert.equal(persisted.resumedManifestCount, 1);
   assert.equal(persisted.contextProcessEvaluationCaseCount, 1);

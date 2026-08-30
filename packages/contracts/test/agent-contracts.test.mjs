@@ -8,6 +8,7 @@ import {
   validateScientificRunHandoffInput,
   validateArtifactInput,
   validateKillSwitchInput,
+  validateSecurityScopeRevocationInput,
   validateLiteratureRetrievalInput,
   validateRetrievalEvaluationCaseInput,
   validateResearchDraftPromotionInput,
@@ -549,6 +550,23 @@ test("approval and cancellation decisions require explicit researcher confirmati
   }).researcherConfirmed, true);
   assert.throws(
     () => validateKillSwitchInput({ reason: "No confirmation" }),
+    AgentContractValidationError
+  );
+  assert.deepEqual(validateSecurityScopeRevocationInput({
+    scopeType: "provider",
+    scopeId: "general-openai-compatible",
+    reason: "Revoke the Provider after a security incident.",
+    idempotencyKey: "security-provider-001",
+    researcherConfirmed: true
+  }), {
+    scopeType: "provider",
+    scopeId: "general-openai-compatible",
+    reason: "Revoke the Provider after a security incident.",
+    idempotencyKey: "security-provider-001",
+    researcherConfirmed: true
+  });
+  assert.throws(
+    () => validateSecurityScopeRevocationInput({ scopeType: "host", scopeId: "all", reason: "invalid", idempotencyKey: "invalid", researcherConfirmed: true }),
     AgentContractValidationError
   );
   assert.deepEqual(validateLiteratureRetrievalInput({ query: "palladium ligand" }), {

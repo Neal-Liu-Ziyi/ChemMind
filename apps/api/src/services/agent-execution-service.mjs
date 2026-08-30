@@ -44,6 +44,7 @@ import {
 import { persistContextManifest } from "../repositories/agent-context-repository.mjs";
 import { readLiteratureSourceSpan, searchProgramLiterature } from "./literature-service.mjs";
 import { generateWithAgentModel, getAgentModelAdapterStatus } from "./model-adapter-service.mjs";
+import { createToolCredentialResolver } from "./tool-credential-vault-service.mjs";
 import { verifyRecoveryJobDispatch } from "../repositories/recovery-job-repository.mjs";
 import {
   listRunMemoryManifests,
@@ -346,6 +347,7 @@ export async function executeProjectAgentRun(runId) {
       tokenService,
       idempotencyStore: invocationStore,
       invocationRecorder: invocationStore,
+      credentialResolver: createToolCredentialResolver(),
       requireCapabilityBinding: true,
       capabilityBindingVerifier: verifyCapabilityBindingForInvocation,
       invoke: async (definition, input) => {
@@ -770,6 +772,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       tokenService,
       idempotencyStore: invocationStore,
       invocationRecorder: invocationStore,
+      credentialResolver: createToolCredentialResolver(),
       requireCapabilityBinding: true,
       capabilityBindingVerifier: verifyCapabilityBindingForInvocation,
       invoke: async (definition, input, binding) => {

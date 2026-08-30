@@ -296,6 +296,7 @@ export const api = {
   agentEnvironmentObservations: (runId: string) => request<{ observations: import("./types").AgentEnvironmentObservation[] }>(`/api/agent-runs/${encodeURIComponent(runId)}/environment-observations`),
   observeAgentEnvironment: (runId: string, payload: { reason: string; idempotencyKey: string }) => request<import("./types").AgentEnvironmentObservation>(`/api/agent-runs/${encodeURIComponent(runId)}/environment-observations`, { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
   agentSecurity: () => request<AgentSecurityStatus>("/api/agent/security"),
+  revokeAgentSecurityScope: (payload: { scopeType: "agent" | "run" | "project" | "tool" | "server" | "credential" | "provider"; scopeId: string; reason: string; idempotencyKey: string }) => request<import("./types").AgentSecurityScopeRevocation>("/api/agent/security/revocations", { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
   agentModelAdapter: () => request<AgentModelAdapterStatus>("/api/agent/model-adapter"),
   modelProviderRegistry: () => request<ModelProviderRegistryStatus>("/api/agent/model-providers"),
   candidateGeneratorRegistry: () => request<import("./types").AgentCandidateGeneratorRegistryStatus>("/api/agent/candidate-generators"),

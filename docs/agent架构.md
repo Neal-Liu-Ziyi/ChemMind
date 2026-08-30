@@ -1,16 +1,16 @@
 # Auto R V2 Agent 架构
 
-**文档状态：** V2 架构设计；V2.0–V2.5 foundation 已开始实现，V2.2 安全执行、检索、Citation/Evidence Draft、受控 Tool/Skill lifecycle 和 scoped Memory foundation 已接通
+**文档状态：** V2 架构与当前实现权威；V2.0–V2.3、V2.6–V2.19 已完成，V2.2 已通过最终安全审计，V2.4、V2.5 与剩余产品/多 Agent/化学提取模块正在最终收口
 
-**最后更新：** 2026-08-29
+**最后更新：** 2026-08-30
 
 **适用范围：** Agent Definition/Prompt Governance、Harness Runtime、Workflow Protocol、Session、Sandbox、Resource Security、Agent 角色和协作、Active Tool/Skill Discovery、Memory、Program Experience、RAG/Graph RAG/Agentic RAG、Context Engineering/Playbook/Management/Folding/Compression、Candidate Verification/Revision/Regeneration、Failure Attribution、Verified Completion、Entropy、Human Intervention、Runtime Operations、Episode Evaluation、权限、安全和恢复。
 
-**当前实现边界：** 已实现四个短版 Role Contract、Prompt 基础 lint/hash、`reaction-optimization-v1` Workflow Registry、精确 approved Brief 绑定，以及 PostgreSQL Run/Step/Requirement/Artifact Version/Approval/Session/Transition。V2.2 安全层已包含 Role Permission Matrix、应用层 Sandbox path/quota、macOS `sandbox-exec`、default-deny egress 和 resolved address 校验、hash-only short-lived Capability Token、Credential Reference、资源 freeze/revocation、Tool Proxy checks、Security Event 和 Kill Switch。
+**当前实现边界：** 已实现四个短版且可评估/回滚的 Role Contract、三研究模式版本化 Workflow、精确 Brief/Context/Memory/Source/Artifact/Approval 绑定，以及 PostgreSQL append-only Run/Step/Requirement/Candidate/Verification/Recovery/Completion/Episode ledger。V2.2 安全层已完成 Role Permission Matrix、应用层 Sandbox path/quota、macOS `sandbox-exec`、Linux `bubblewrap` namespace、default-deny egress 与 resolved-address 检查、hash-only short-lived Capability Token、Keychain Vault Credential Reference、七范围 revocation/checkpoint/resource cleanup、Tool Proxy checks、Security Event 和 React researcher control。
 
 这些边界已经接入两条真实 Run 执行切片：研究人员批准计划后，Harness 创建受限 Step，通过持久化 Capability Token 和 Tool Proxy 调用内部只读 `get-approved-brief-v1`，或让 Retrieval Worker 调用 `search-literature-v1`/`get-source-span-v1` 读取当前 Project 可见的 ready Program PDF。两条路径都写 Tool Invocation ledger、持久化 Context Manifest、通过独立 Verifier/Auditor，并只生成等待研究人员审核的 Draft。Citation Verifier、Evidence/Hypothesis/Reaction Draft、Formal Record Promotion Contract 和单事务 Promotion ledger 已连接；任何缺少批准版本、Project Source Span、字段 Citation、时间戳或 validated reactant/product SMILES 的 Promotion 都整体拒绝。
 
-Provider-neutral ModelAdapter、feature-flagged OpenAI-compatible Responses Adapter、model-call ledger、Provider Circuit、Failure Attribution/Recovery ledger 和 Durable Recovery Scheduler 已连接到受控 Retrieval Worker。Scheduler 独占已接受 `retry-provider` 的执行权，并以 Job、lease、heartbeat、Circuit recheck、abort、immutable Step Checkpoint 和 dead-letter 控制恢复。V2.4 的 typed Tool/Skill Discovery、separate Authorization、Level 2 Schema/Instruction Load/Release 和 Authorization/Load-bound Tool Invocation 已接入 Retrieval Worker：deterministic Router 只产生 Level 1 candidate；Authorization 重新校验 Request/Decision/Run/Step/Task Envelope/Role/Registry；只有 authorized internal Tool Schema 和 trusted Skill instruction 可在各自 token budget 内进入 Context。Context Manifest 固定 Tool/Skill Request/Authorization/Load ID、版本/hash、Skill evaluation version 和 scoped Memory 引用，success/failure 都追加 Release；实际 Tool Invocation 还必须在 active unreleased Load、当前 waiting-for-tool Run/Step、Task Envelope、Role Policy 和 fresh post-load Capability Token 下执行，并把三条 Tool binding ID 写入 Invocation ledger。Skill 本身是 Context-only procedural memory，不能调用 Tool 或扩大权限。V2.5 已加入 append-only agent-private/run-shared/project/program Memory 账本、显式访问 Grant、敏感信息拒绝、截止时间/生命周期过滤和 researcher-gated Candidate promotion 基础；Memory 只能作为 Context 输入。公开状态不含 Schema body、credential 或 Token，Load 也不等于 invocation authority；Release 后的迟到调用和幂等重放都会被拒绝。Discovery fingerprint 最多允许三轮，fallback 只记录 bounded eligibility，不隐式替换能力。模型执行与 Scheduler 后台循环均默认关闭。尚未连接通用 Run 生成循环、LangGraph 编排、LangChain Retriever Adapter、credential Vault resolution、完整 Memory 管理 API、dense/Graph/Agentic RAG、通用 Verifier severity loop、provider fallback、完整 Episode Package 或外部 Tool。该切片不控制实验设备；Linux bwrap 执行保持禁用。
+Provider-neutral OpenAI/Anthropic ModelAdapter、local Molecular Transformer、model-call ledger、Provider Circuit/fallback、Failure Attribution/Recovery、Durable Scheduler、complete Episode、Hybrid/Graph/Agentic RAG、Context engineering/compression/recovery、Candidate severity loop 和 researcher-operated scientific loop 均已连接并默认按各自 feature/evaluation gate fail closed。V2.4 的 typed Tool/Skill Discovery、separate Authorization、Level 2 Schema/Instruction Load/Release 与 Invocation binding，以及 V2.5 的四 scope Memory/Grant/lifecycle/relationship/retrieval Manifest 已存在；最终审计仍需关闭其 Roadmap 中的 broader Skill evaluation/fallback 与 broader Worker Memory adoption。通用多 Agent production Worker、Conversation/Replay 产品整合和更广机制/figure/table extraction 仍是明确未完成模块，不能描述为可用。该系统不控制实验设备，也不会自动把模型或 Agent 输出写为正式科研记录。
 
 ## 1. 架构目标
 
@@ -2384,6 +2384,8 @@ Token 必须短期、最小 scope、绑定 Agent/Run/Project/Tool/Resource、不
 - Agent 无法导出、列举、转交或扩大凭证。
 - Credential rotation/revocation 使相关 Capability Token 和 Context cache 立即失效。
 
+**当前实现：** `vault://namespace/account` 是唯一 Tool credential reference 形式。API 侧 `CredentialReferenceResolver` 在 Sandbox 外把它映射到不可枚举的 macOS Keychain account；Agent、Tool input/output、Context、Session 和公开 API 都拿不到 credential value。Migration 101 的 Credential revocation 只持久化 reference SHA-256，解析前先检查 active revocation；被撤销 reference 甚至不会触碰 Keychain。非 macOS 或未配置 Vault 时严格返回 unavailable，不回退到 Prompt、文件或明文环境记录。
+
 ### 14.11 当前已连接的安全执行切片
 
 V2.2 的第一条实际执行路径只验证 Harness、安全边界和可审计 Tool 调用，不代表模型或实验自动化已经开放：
@@ -2391,7 +2393,7 @@ V2.2 的第一条实际执行路径只验证 Harness、安全边界和可审计 
 ```text
 Researcher-approved Plan
   -> planned -> queued -> leased -> running -> waiting-for-tool
-  -> per-Run Process Sandbox (macOS sandbox-exec)
+  -> per-Run Process Sandbox (macOS sandbox-exec / Linux bubblewrap when available)
   -> typed Tool request from the isolated process
   -> ≤15-minute Capability Token (role/agent/run/project/tool/scope/resource bound)
   -> Tool Proxy schema + DLP + idempotency + egress checks
@@ -2402,7 +2404,7 @@ Researcher-approved Plan
   -> verifying -> Finding Draft -> researcher review
 ```
 
-Tool Registry 同时保存 Server/Tool 的版本、Schema、副作用、scope、privacy、trust、重试、成本/延迟和健康元数据；Invocation ledger 只保存非秘密的输入/输出 hash、结果和策略决定。真实凭证若在未来出现，只能由 Tool Proxy 在 Sandbox 外通过 opaque Credential Reference 解析，绝不能进入 Agent context、Session、Artifact 或日志。
+Tool Registry 同时保存 Server/Tool 的版本、Schema、副作用、scope、privacy、trust、重试、成本/延迟和健康元数据；Invocation ledger 只保存非秘密的输入/输出 hash、结果和策略决定。Tool Proxy 已连接 macOS Keychain Vault resolver；只有 Registry 中的 opaque Credential Reference 可在 Sandbox 外解析，credential value 绝不能进入 Agent context、Session、Artifact、公开 API 或日志。
 
 Context Compiler 当前装配 Stable Policy、Role、Tool/Skill Contract、Mission、Run State、Scoped Memory、Evidence/Source Span 和 Output Contract，并记录 token 前后计数、Tool/Skill 版本/hash、Memory 引用、trust label、cutoff 和 Context hash；Memory 内容必须先通过 scope、ACL、状态、敏感信息和 information cutoff 过滤，且不会改变 Policy 或 Workflow。Verifier/Auditor 当前先执行 binding、Tool 状态、Finding Schema、安全边界和 approved Brief 版本校验，输出 `correct`/`insufficient-evidence`/`unsafe-invalid` 以及 Requirement/Source/Safety coverage；通用 Candidate severity loop 仍未开放。
 
@@ -2437,6 +2439,8 @@ Harness 必须支持：
 - 检测越权、secret-like output、path escape、异常 egress、循环调用和预算超限。
 - 保留安全事件、输入 hash、决定、阻断原因和人工处置。
 - 恢复前要求重新授权和安全 Review，不能从旧 Capability Token 继续。
+
+**当前实现：** Migration 101 提供 Agent、Run、Project、Tool、Server、Credential 和 Provider 七种 active revocation。每个动作要求研究人员明确确认、reason 和幂等键；受影响 Run 会保留已有 Context Checkpoint，或在有 Context 时先创建新的 raw-free Checkpoint。事务随后撤销匹配 Token、冻结 Sandbox、释放 active Tool Schema/Skill Instruction Load，并写 critical Security Event。新 Token 签发/验证、Credential Vault 解析和每个 Model Provider attempt 都重新检查 revocation，旧 Token/Load/Sandbox 不可恢复。React Agent Team 提供独立 Scope 控制并显示只读审计。当前 Tool 调用是短事务；未来长连接 external Tool adapter 必须把同一 revocation signal 传播到请求 abort，未实现该传播的 Server 不得注册为 active。
 
 ### 14.12 Workflow Protocol Registry 和 State Machine
 
@@ -3139,7 +3143,7 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 - Agent Role Permission Matrix 和 side-effect gates。
 - Vault credentials、kill switch、revocation 和 security events。
 - Prompt/Permission/Sandbox security evals。
-- 当前切片：macOS ProcessSandboxProvider + per-Run Capability Token + Tool Proxy + `get-approved-brief-v1` + append-only Invocation ledger；外部 Tool、Linux bwrap、真实 Vault 和模型执行继续 fail closed。
+- 当前已交付：macOS `sandbox-exec` ProcessSandboxProvider、Linux `bubblewrap` namespace implementation、per-Run Capability Token、Tool Proxy、Keychain Vault resolver、`get-approved-brief-v1`、append-only Invocation/Security ledger，以及 Migration 101 的七范围 revocation/checkpoint/resource cleanup/execution recheck 和 React 控制。Linux 不允许 `--ro-bind / /`，只挂载系统 runtime 与当前 Sandbox；无 `bwrap` 时 fail closed。外部 Tool/Provider 未配置时继续 default deny，不作为绕过安全边界的 fallback。macOS host、Linux 参数、unit、PostgreSQL/restart/append-only 和 React build 已通过；V2.2 完成。
 
 ### V2.3：Workflow Protocol Registry 和 State Machine
 

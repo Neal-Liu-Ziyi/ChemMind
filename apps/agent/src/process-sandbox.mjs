@@ -42,16 +42,71 @@ async function commandExists(command) {
   }
 }
 
+async function firstAvailableCommand(candidates) {
+  for (const candidate of candidates) {
+    if (await commandExists(candidate)) return candidate;
+  }
+  return null;
+}
+
 export async function detectOsSandbox() {
   if (process.platform === "darwin" && await commandExists("/usr/bin/sandbox-exec")) {
     return { available: true, type: "macos-sandbox-exec", command: "/usr/bin/sandbox-exec" };
   }
-  // Do not enable bwrap until Auto R supplies a minimal root filesystem. A
-  // simple `--ro-bind / /` would still expose the host filesystem to an Agent.
   if (process.platform === "linux") {
-    return { available: false, type: "linux-bwrap-not-enabled", command: null };
+    const command = await firstAvailableCommand(["/usr/bin/bwrap", "/usr/bin/bubblewrap"]);
+    return command
+      ? { available: true, type: "linux-bubblewrap", command }
+      : { available: false, type: "linux-bubblewrap-unavailable", command: null };
   }
   return { available: false, type: "unavailable", command: null };
+}
+
+export function buildLinuxBubblewrapArgs({ sandboxRoot, scratch, outputs, runtimePath, runtimeType, modulePath, args, env }) {
+  const allowedRuntimeRoot = ["/usr/bin", "/bin"].find((root) => (
+    runtimePath === root || runtimePath.startsWith(`${root}/`)
+  ));
+  if (!allowedRuntimeRoot) {
+    throw new ResourceSecurityError(
+      "Linux Sandbox runtime must be supplied by the isolated system runtime",
+      "LINUX_RUNTIME_OUTSIDE_ISOLATED_ROOT"
+    );
+  }
+  const relativeModule = path.relative(sandboxRoot, modulePath);
+  if (!relativeModule || relativeModule.startsWith("..") || path.isAbsolute(relativeModule)) {
+    throw new ResourceSecurityError("Linux Sandbox task module mapping is invalid", "PROCESS_MODULE_ESCAPE");
+  }
+  const isolatedModule = `/sandbox/${relativeModule.split(path.sep).join("/")}`;
+  const isolatedRuntime = runtimePath;
+  const environmentArgs = Object.entries(env)
+    .sort(([left], [right]) => left.localeCompare(right))
+    .flatMap(([key, value]) => ["--setenv", key, String(value)]);
+  return [
+    "--die-with-parent",
+    "--new-session",
+    "--unshare-all",
+    "--unshare-net",
+    "--clearenv",
+    "--tmpfs", "/",
+    "--proc", "/proc",
+    "--dev", "/dev",
+    "--dir", "/etc",
+    "--dir", "/sandbox",
+    "--ro-bind", "/usr", "/usr",
+    "--ro-bind-try", "/bin", "/bin",
+    "--ro-bind-try", "/lib", "/lib",
+    "--ro-bind-try", "/lib64", "/lib64",
+    "--ro-bind-try", "/etc/ld.so.cache", "/etc/ld.so.cache",
+    "--ro-bind", path.join(sandboxRoot, "inputs"), "/sandbox/inputs",
+    "--bind", scratch, "/sandbox/scratch",
+    "--bind", outputs, "/sandbox/outputs",
+    "--chdir", "/sandbox/scratch",
+    ...environmentArgs,
+    isolatedRuntime,
+    ...(runtimeType === "python" ? ["-I", "-B"] : []),
+    isolatedModule,
+    ...args
+  ];
 }
 
 function validateTaskModule(sandbox, taskModule, runtimeType) {
@@ -151,24 +206,15 @@ export class ProcessSandboxProvider {
       AUTO_R_PROJECT_ID: sandbox.projectId,
       ...env
     };
-    const command = isolation.type === "macos-sandbox-exec"
-      ? isolation.command
-      : isolation.command;
+    const command = isolation.command;
     const commandArgs = isolation.type === "macos-sandbox-exec"
       ? ["-p", sandboxProfile(sandboxRoot, scratch, outputs, runtimePath, runtimeType), runtimePath,
           ...(runtimeType === "python" ? ["-I", "-B"] : []), modulePath, ...args]
-      : [
-          "--die-with-parent",
-          "--unshare-net",
-          "--ro-bind", "/", "/",
-          "--bind", scratch, scratch,
-          "--bind", outputs, outputs,
-          "--chdir", scratch,
-          runtimePath,
-          ...(runtimeType === "python" ? ["-I", "-B"] : []),
-          modulePath,
-          ...args
-        ];
+      : isolation.type === "linux-bubblewrap"
+        ? buildLinuxBubblewrapArgs({ sandboxRoot, scratch, outputs, runtimePath, runtimeType, modulePath, args, env: baseEnv })
+        : (() => {
+            throw new ResourceSecurityError("OS process isolation type is unsupported", "OS_ISOLATION_UNAVAILABLE");
+          })();
     const startedAt = this.clock();
     return new Promise((resolve, reject) => {
       if (signal?.aborted) {

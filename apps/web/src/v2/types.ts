@@ -1832,6 +1832,13 @@ export interface AgentSecurityStatus {
     processIsolationType: string;
     processIsolationConnected: boolean;
     toolExecutionConnected: boolean;
+    credentialVault: {
+      provider: string;
+      available: boolean;
+      referenceScheme: string;
+      enumerable: false;
+      secretReturnedToAgent: false;
+    };
   };
   rolePolicies: Array<{
     roleId: string;
@@ -1859,6 +1866,27 @@ export interface AgentSecurityStatus {
   sandboxCounts: Record<string, number>;
   tokenCounts: Record<string, number>;
   securityEventCount: number;
+  revocations: AgentSecurityScopeRevocation[];
+}
+
+export interface AgentSecurityScopeRevocation {
+  id: string;
+  sequence: number;
+  scopeType: "agent" | "run" | "project" | "tool" | "server" | "credential" | "provider";
+  scopeKey: string;
+  displayRef: string;
+  projectId: string | null;
+  runId: string | null;
+  reason: string;
+  status: "active";
+  affectedRunIds: string[];
+  revokedTokenIds: string[];
+  frozenSandboxIds: string[];
+  releasedToolLoadIds: string[];
+  releasedSkillLoadIds: string[];
+  checkpointRefs: Array<{ runId: string; checkpointId: string | null; status: string; reasonCode: string | null }>;
+  researcherConfirmed: true;
+  createdAt: string;
 }
 
 export interface AgentModelAdapterStatus {
@@ -3427,6 +3455,7 @@ export interface AgentRunSecurityStatus {
   sandboxes: Array<Record<string, unknown>>;
   tokens: Array<Record<string, unknown>>;
   events: Array<Record<string, unknown>>;
+  revocations: AgentSecurityScopeRevocation[];
 }
 
 export interface ResourceLimits {

@@ -26,6 +26,7 @@ import { getContextContractEvaluation, getContextManifest } from "../repositorie
 import { appendModelProviderAttemptEvent } from "../repositories/model-provider-attempt-repository.mjs";
 import { getAgentRun } from "../repositories/agent-runtime-repository.mjs";
 import { verifyRecoveryJobDispatch } from "../repositories/recovery-job-repository.mjs";
+import { assertSecurityScopeActive } from "../repositories/agent-security-repository.mjs";
 import {
   createModelProviderAdapterEvaluation,
   getModelProviderAdapterEvaluationByIdempotencyKey,
@@ -462,6 +463,13 @@ export async function generateWithAgentModel({
   let previousError = null;
   for (const [index, profile] of attemptProfiles.entries()) {
     if (index > 0 && !fallbackEligibleFailure(previousError)) break;
+    const assertProviderActive = dependencies.assertProviderScopeActive
+      || (!dependencies.routeProvider ? assertSecurityScopeActive : async () => ({ active: true }));
+    await assertProviderActive({
+      scopeType: "provider",
+      scopeId: profile.profileId,
+      binding: { runId, stepId, contextManifestId }
+    });
     const attemptNumber = index + 1;
     const attemptBase = {
       routingDecisionId: routing.id,
