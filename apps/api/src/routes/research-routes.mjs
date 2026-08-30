@@ -85,6 +85,9 @@ import {
   executeAgentGraphEvaluationCase,
   planAgenticRetrieval,
   executeAgenticRetrieval,
+  evaluateAgentPrompt,
+  decideAgentPromptDeployment,
+  getAgentPromptGovernance,
   getAgentRuntimeRegistry,
   getProjectAgentRuns,
   createAgentRunMemoryCandidate,
@@ -238,6 +241,17 @@ export async function handleApiRequest(req, res, url) {
 
     if (req.method === "GET" && pathname === "/api/agent/registry") {
       return json(res, 200, await getAgentRuntimeRegistry());
+    }
+    if (req.method === "GET" && pathname === "/api/agent/prompt-governance") {
+      return json(res, 200, await getAgentPromptGovernance());
+    }
+    const promptEvaluationMatch = pathname.match(/^\/api\/agent\/roles\/([^/]+)\/versions\/(\d+)\/evaluate$/);
+    if (req.method === "POST" && promptEvaluationMatch) {
+      return json(res, 201, await evaluateAgentPrompt(decodeURIComponent(promptEvaluationMatch[1]), Number(promptEvaluationMatch[2]), await readBody(req)));
+    }
+    const promptDeploymentMatch = pathname.match(/^\/api\/agent\/roles\/([^/]+)\/versions\/(\d+)\/deployment$/);
+    if (req.method === "POST" && promptDeploymentMatch) {
+      return json(res, 201, await decideAgentPromptDeployment(decodeURIComponent(promptDeploymentMatch[1]), Number(promptDeploymentMatch[2]), await readBody(req)));
     }
 
     if (req.method === "GET" && pathname === "/api/agent/security") {

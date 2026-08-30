@@ -1,4 +1,4 @@
-export { listAgentDefinitions, lintAgentDefinition } from "./agent-definitions.mjs";
+export { agentDefinitionContractHash, estimatePromptTokens, evaluateAgentDefinition, lintAgentDefinition, listAgentDefinitions, PROMPT_GOVERNANCE_EVALUATOR_VERSION } from "./agent-definitions.mjs";
 export {
   MECHANISM_STUDY_PROTOCOL,
   REACTION_DISCOVERY_PROTOCOL,

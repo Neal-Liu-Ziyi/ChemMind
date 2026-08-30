@@ -2286,6 +2286,8 @@ warning: >2,000 tokens
 
 不要因单次失败直接追加 Prompt 规则。失败先进入 Attribution/Reflector；确认应由 Role 定义解决时，才产生版本化 Prompt Change Candidate。
 
+**当前实现切片：** `prompt-governance-evaluator-v1` 对完整 Role Contract执行required heading、重复指令、allowed/forbidden冲突、Action格式、Tool Schema/credential-like复制、token budget和固定角色权限测试。`contractHash`覆盖Prompt、Role/version/display name及排序后的allowed/forbidden actions；旧prompt-only hash继续兼容。Migration 087保存append-only Evaluation与researcher-confirmed rollout/rollback Decision。新版本新增allowed action或删除forbidden action会失败，不能deployment。没有Decision时只用最早active baseline；rollout后新Run固定effective version，rollback不改变旧Run。Agent Team只显示effective Role和4/4 Evaluation状态，不暴露Prompt正文。V2.0完成。
+
 ### 14.5 Per-Agent Sandbox
 
 ```text
@@ -3100,6 +3102,7 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 - 800–1,500-token target、2,000-token warning 和 Prompt Linter。
 - duplicate/conflict/stale/permission drift checks。
 - fixed role eval、version rollout 和 rollback。
+- 当前已交付：四个short Role Contracts、完整contract hash、duplicate/conflict/stale/permission drift Linter、固定Role Evaluation、append-only exact-hash rollout/rollback、effective-version Run pin和React audit。V2.0完成。
 
 ### V2.1：Harness Runtime、Session 和 Adapters
 

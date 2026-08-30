@@ -25,6 +25,8 @@ import {
   validateMemoryManifestInput,
   validateMemoryManifestDecisionInput,
   validateEmbeddingProfileDecisionInput,
+  validatePromptDeploymentDecisionInput,
+  validatePromptEvaluationInput,
   validateEmbeddingProfileRegistrationInput,
   validateEmbeddingEvaluationInput,
   validateEmbeddingEvaluationCaseInput,
@@ -478,6 +480,9 @@ test("scoped Memory contracts keep candidates bounded and promotions explicit", 
   assert.equal(validateCandidateReplanGenerationInput({ candidateVersionId: "CAND-001-V1", expectedRunStateVersion: 9, replanReturnId: "CARP-1", replanDecisionId: "CARD-1", expectedReplanReturnHash: `sha256:${"d".repeat(64)}`, expectedReplanDecisionHash: `sha256:${"e".repeat(64)}`, reason: "Generate replacement Candidate.", idempotencyKey: "candidate-replan-generation-001", researcherConfirmed: true }).replanDecisionId, "CARD-1");
   assert.equal(validateCandidateCriticalGenerationInput({ candidateVersionId: "CAND-001-V1", expectedRunStateVersion: 10, reason: "Discard and replace the critically flawed Candidate.", idempotencyKey: "candidate-critical-generation-001", researcherConfirmed: true }).expectedRunStateVersion, 10);
   assert.equal(validateCandidateFindingCloseInput({ candidateVersionId: "CAND-001-V2", reason: "Resolved.", idempotencyKey: "candidate-close-001", researcherConfirmed: true }).researcherConfirmed, true);
+  assert.equal(validatePromptEvaluationInput({ reason: "Run fixed Role evaluation.", idempotencyKey: "prompt-eval-001" }).idempotencyKey, "prompt-eval-001");
+  assert.equal(validatePromptDeploymentDecisionInput({ evaluationId: "PGE-1", action: "rollout", expectedDefinitionContentHash: "a".repeat(64), expectedEvaluationHash: "b".repeat(64), reason: "Roll out passing Role version.", idempotencyKey: "prompt-rollout-001", researcherConfirmed: true }).action, "rollout");
+  assert.throws(() => validatePromptDeploymentDecisionInput({ evaluationId: "PGE-1", action: "rollout", expectedDefinitionContentHash: "a".repeat(64), expectedEvaluationHash: "b".repeat(64), reason: "Missing confirmation.", idempotencyKey: "prompt-rollout-invalid" }), /researcherConfirmed/);
   assert.equal(validateExperimentProposalInput({ hypothesisId: "HYP-1", stepId: "STEP-1", objective: "Test ligand effect", variable: "ligand", baselineValue: "L0", testValue: "L1", measurement: "yield", expectedOutcome: "increase", falsifyingOutcome: "no increase", rationale: "single-variable test", sourceSpanIds: ["LIT:p1"], idempotencyKey: "proposal-001" }).variable, "ligand");
   assert.equal(validateExperimentProposalDesignInput({ hypothesisId: "HYP-1", objective: "Test ligand effect", variable: "ligand", baselineValue: "L0", testValue: "L1", fixedVariables: { temperatureC: 80 }, controls: ["matched baseline"], measurement: "yield", expectedOutcome: "increase", falsifyingOutcome: "no increase", rationale: "single-variable test", sourceSpanIds: ["LIT:p1"], safetyBoundaries: ["researcher-only execution"], stopConditions: ["stop after matched comparison"], researcherConfirmed: true }).researcherConfirmed, true);
   assert.throws(() => validateExperimentProposalDesignInput({ hypothesisId: "HYP-1", objective: "Test ligand effect", variable: "ligand", baselineValue: "L0", testValue: "L1", measurement: "yield", expectedOutcome: "increase", falsifyingOutcome: "no increase", rationale: "single-variable test", sourceSpanIds: ["LIT:p1"], safetyBoundaries: ["researcher-only"], stopConditions: ["stop"], researcherConfirmed: true }), /control/);

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   assertWorkflowTransition,
+  evaluateAgentDefinition,
   getWorkflowProtocolForResearchMode,
   listAgentDefinitions,
   listWorkflowProtocols
@@ -14,7 +15,22 @@ test("initial Agent definitions are short, complete, and permission-bounded", ()
     assert.equal(definition.lint.valid, true, `${definition.roleId}: ${definition.lint.errors}`);
     assert.ok(definition.tokenEstimate < 1500, `${definition.roleId} prompt is too long`);
     assert.match(definition.contentHash, /^[a-f0-9]{64}$/);
+    assert.match(definition.contractHash, /^[a-f0-9]{64}$/);
+    assert.notEqual(definition.contractHash, definition.contentHash);
+    assert.equal(evaluateAgentDefinition(definition).status, "passed");
   }
+});
+
+test("Prompt governance rejects duplicate, conflicting and permission-expanding definitions", () => {
+  const current = listAgentDefinitions()[0];
+  const duplicate = { ...current, version: 2, prompt: `${current.prompt}\n${current.prompt.split("\n").find((line) => line.startsWith("You are"))}` };
+  assert.equal(evaluateAgentDefinition(duplicate, current).status, "failed");
+  const conflict = { ...current, version: 2, forbiddenActions: [...current.forbiddenActions, current.allowedActions[0]] };
+  assert.equal(evaluateAgentDefinition(conflict, current).gates.lintPassed, false);
+  const expanded = { ...current, version: 2, allowedActions: [...current.allowedActions, "equipment:control"] };
+  const evaluation = evaluateAgentDefinition(expanded, current);
+  assert.equal(evaluation.status, "failed");
+  assert.ok(evaluation.findings.some((item) => item.code === "ROLE_PERMISSION_EXPANSION"));
 });
 
 test("research-mode Workflows define governed stages and reject transition bypass", () => {

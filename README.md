@@ -60,6 +60,13 @@ required structural fields, then returns a Review Draft. It does not run Python
 RDKit, validate chemical meaning, or write a Reaction record. The Python Worker
 feature flag remains off by default.
 
+Agent Role Prompts are short versioned contracts rather than application state.
+The Prompt Linter checks required sections, duplicate instructions, copied Tool
+Schema or credential-like content, Action syntax and allowed/forbidden conflicts.
+Fixed Role Evaluations bind the complete Prompt plus permission contract hash.
+Rollout and rollback are append-only researcher decisions; new Runs pin the
+effective Role versions while existing Runs never drift.
+
 Scoped Memory uses immutable items plus append-only lifecycle Events. Researcher
 actions can expire, archive or revoke a Memory without deleting its history.
 Configured expiration is recorded automatically, and terminal Memory is removed

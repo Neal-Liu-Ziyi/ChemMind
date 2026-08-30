@@ -603,6 +603,29 @@ export function validateEmbeddingProfileDecisionInput(input = {}) {
   };
 }
 
+export function validatePromptEvaluationInput(input = {}) {
+  return {
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 })
+  };
+}
+
+export function validatePromptDeploymentDecisionInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Prompt deployment", "researcherConfirmed");
+  const expectedDefinitionContentHash = text(input.expectedDefinitionContentHash, "expectedDefinitionContentHash", { max: 80 });
+  const expectedEvaluationHash = text(input.expectedEvaluationHash, "expectedEvaluationHash", { max: 80 });
+  if (!/^[a-f0-9]{64}$/i.test(expectedDefinitionContentHash) || !/^[a-f0-9]{64}$/i.test(expectedEvaluationHash)) throw new AgentContractValidationError("Prompt deployment hashes must be 64-character SHA-256 hex values", "expectedDefinitionContentHash");
+  return {
+    evaluationId: text(input.evaluationId, "evaluationId", { max: 240 }),
+    action: choice(input.action, "action", ["rollout", "rollback"]),
+    expectedDefinitionContentHash,
+    expectedEvaluationHash,
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateEmbeddingProfileRegistrationInput(input = {}) {
   if (input.researcherConfirmed !== true) {
     throw new AgentContractValidationError("researcherConfirmed is required for Embedding Profile registration", "researcherConfirmed");

@@ -12,6 +12,8 @@ import {
   validateMemoryRelationInput,
   validateMemoryManifestInput,
   validateMemoryManifestDecisionInput,
+  validatePromptDeploymentDecisionInput,
+  validatePromptEvaluationInput,
   validateEmbeddingProfileDecisionInput,
   validateResearchDraftPromotionInput,
   validateRunCancellationInput
@@ -38,6 +40,7 @@ import {
   decideAgentMemoryManifest
 } from "../repositories/agent-memory-manifest-repository.mjs";
 import { createRetrievedAgentMemoryManifest } from "./memory-manifest-retrieval-service.mjs";
+import { evaluateAgentPromptVersion, getAgentPromptGovernanceStatus, recordAgentPromptDeploymentDecision } from "../repositories/agent-prompt-governance-repository.mjs";
 import { executeProjectAgentRun, retrieveLiteratureForAgentRun } from "./agent-execution-service.mjs";
 import { auditAgentRunReactionInput } from "./reaction-input-audit-service.mjs";
 import {
@@ -64,6 +67,18 @@ const harness = new HarnessRuntime({ sessionStore: new PostgresAgentSessionStore
 
 export async function getAgentRuntimeRegistry() {
   return getAgentRegistry();
+}
+
+export async function getAgentPromptGovernance() {
+  return getAgentPromptGovernanceStatus();
+}
+
+export async function evaluateAgentPrompt(roleId, roleVersion, payload) {
+  return evaluateAgentPromptVersion(roleId, roleVersion, validatePromptEvaluationInput(payload));
+}
+
+export async function decideAgentPromptDeployment(roleId, roleVersion, payload) {
+  return recordAgentPromptDeploymentDecision({ roleId, roleVersion, ...validatePromptDeploymentDecisionInput(payload) });
 }
 
 export async function getAgentEmbeddingRuntime() {

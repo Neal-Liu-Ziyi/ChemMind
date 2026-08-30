@@ -1212,6 +1212,33 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     }
   );
   assert.equal(mismatchedModeRunRoute.statusCode, 400);
+  const promptGovernanceInitialRoute = await callApiRoute(handleApiRequest, "GET", "/api/agent/prompt-governance");
+  assert.equal(promptGovernanceInitialRoute.statusCode, 200);
+  assert.equal(promptGovernanceInitialRoute.body.passingRoleCount, 4);
+  assert.deepEqual(promptGovernanceInitialRoute.body.effectiveVersions, { "chemistry-extractor": 1, "research-supervisor": 1, "retrieval-worker": 1, "verifier-auditor": 1 });
+  const supervisorV1 = (await database.query("SELECT * FROM agent_role_definitions WHERE role_id = 'research-supervisor' AND version = 1")).rows[0];
+  await database.query(
+    `INSERT INTO agent_role_definitions (role_id, version, status, display_name, prompt, definition, token_estimate, content_hash)
+     VALUES ($1, 2, 'draft', $2, $3, $4::jsonb, $5, $6)`,
+    [supervisorV1.role_id, supervisorV1.display_name, supervisorV1.prompt, JSON.stringify(supervisorV1.definition), supervisorV1.token_estimate, supervisorV1.content_hash]
+  );
+  const supervisorV2EvaluationRoute = await callApiRoute(handleApiRequest, "POST", "/api/agent/roles/research-supervisor/versions/2/evaluate", {
+    reason: "Evaluate a no-permission-drift Supervisor v2 against fixed Role gates.",
+    idempotencyKey: "integration-prompt-supervisor-v2-evaluation"
+  });
+  assert.equal(supervisorV2EvaluationRoute.statusCode, 201, JSON.stringify(supervisorV2EvaluationRoute.body));
+  assert.equal(supervisorV2EvaluationRoute.body.status, "passed");
+  const supervisorRolloutRoute = await callApiRoute(handleApiRequest, "POST", "/api/agent/roles/research-supervisor/versions/2/deployment", {
+    evaluationId: supervisorV2EvaluationRoute.body.id,
+    action: "rollout",
+    expectedDefinitionContentHash: supervisorV2EvaluationRoute.body.definitionContentHash,
+    expectedEvaluationHash: supervisorV2EvaluationRoute.body.evaluationHash,
+    reason: "Roll out the exact passing no-permission-drift Supervisor v2.",
+    idempotencyKey: "integration-prompt-supervisor-v2-rollout",
+    researcherConfirmed: true
+  });
+  assert.equal(supervisorRolloutRoute.statusCode, 201, JSON.stringify(supervisorRolloutRoute.body));
+  assert.equal(supervisorRolloutRoute.body.effectiveRoleVersion, 2);
   const agentRunInput = {
     researchBriefId: researchBriefApprovedRoute.body.brief.id,
     researchBriefVersion: 2,
@@ -1233,8 +1260,52 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.deepEqual(agentRunCreatedRoute.body.workflowStages.map((stage) => stage.status), ["ready", "pending", "pending", "pending", "pending", "pending"]);
   assert.equal(agentRunCreatedRoute.body.workflowStageEvents.length, 6);
   assert.equal(agentRunCreatedRoute.body.run.verifiedState.executionStarted, false);
+  assert.equal(agentRunCreatedRoute.body.run.componentVersions.roleDefinitions["research-supervisor"], 2);
   assert.ok(agentRunCreatedRoute.body.requirements.length > 0);
   const agentRunId = agentRunCreatedRoute.body.run.id;
+  const supervisorV1Evaluation = promptGovernanceInitialRoute.body.evaluations.find((evaluation) => evaluation.roleId === "research-supervisor" && evaluation.roleVersion === 1);
+  const supervisorRollbackRoute = await callApiRoute(handleApiRequest, "POST", "/api/agent/roles/research-supervisor/versions/1/deployment", {
+    evaluationId: supervisorV1Evaluation.id,
+    action: "rollback",
+    expectedDefinitionContentHash: supervisorV1Evaluation.definitionContentHash,
+    expectedEvaluationHash: supervisorV1Evaluation.evaluationHash,
+    reason: "Roll back to the previously passing Supervisor v1 without changing the existing Run binding.",
+    idempotencyKey: "integration-prompt-supervisor-v1-rollback",
+    researcherConfirmed: true
+  });
+  assert.equal(supervisorRollbackRoute.statusCode, 201, JSON.stringify(supervisorRollbackRoute.body));
+  assert.equal(supervisorRollbackRoute.body.fromRoleVersion, 2);
+  assert.equal(supervisorRollbackRoute.body.effectiveRoleVersion, 1);
+  const promptGovernanceAfterRollbackRoute = await callApiRoute(handleApiRequest, "GET", "/api/agent/prompt-governance");
+  assert.equal(promptGovernanceAfterRollbackRoute.body.effectiveVersions["research-supervisor"], 1);
+  assert.equal(promptGovernanceAfterRollbackRoute.body.decisions.length, 2);
+  assert.equal(agentRunCreatedRoute.body.run.componentVersions.roleDefinitions["research-supervisor"], 2);
+  const expandedSupervisorDefinition = { ...supervisorV1.definition, allowedActions: [...supervisorV1.definition.allowedActions, "equipment:control"] };
+  await database.query(
+    `INSERT INTO agent_role_definitions (role_id, version, status, display_name, prompt, definition, token_estimate, content_hash)
+     VALUES ($1, 3, 'draft', $2, $3, $4::jsonb, $5, $6)`,
+    [supervisorV1.role_id, supervisorV1.display_name, supervisorV1.prompt, JSON.stringify(expandedSupervisorDefinition), supervisorV1.token_estimate, supervisorV1.content_hash]
+  );
+  const supervisorV3EvaluationRoute = await callApiRoute(handleApiRequest, "POST", "/api/agent/roles/research-supervisor/versions/3/evaluate", {
+    reason: "Detect an unapproved equipment-control permission expansion.",
+    idempotencyKey: "integration-prompt-supervisor-v3-evaluation"
+  });
+  assert.equal(supervisorV3EvaluationRoute.statusCode, 201);
+  assert.equal(supervisorV3EvaluationRoute.body.status, "failed");
+  assert.ok(supervisorV3EvaluationRoute.body.permissionExpansion.includes("equipment:control"));
+  const expandedPromptRolloutRoute = await callApiRoute(handleApiRequest, "POST", "/api/agent/roles/research-supervisor/versions/3/deployment", {
+    evaluationId: supervisorV3EvaluationRoute.body.id,
+    action: "rollout",
+    expectedDefinitionContentHash: supervisorV3EvaluationRoute.body.definitionContentHash,
+    expectedEvaluationHash: supervisorV3EvaluationRoute.body.evaluationHash,
+    reason: "This permission-expanding rollout must fail.",
+    idempotencyKey: "integration-prompt-supervisor-v3-rollout-invalid",
+    researcherConfirmed: true
+  });
+  assert.equal(expandedPromptRolloutRoute.statusCode, 400);
+  await assert.rejects(database.query("UPDATE agent_role_definitions SET display_name = 'changed' WHERE role_id = 'research-supervisor' AND version = 2"), /append-only/);
+  await assert.rejects(database.query("UPDATE agent_prompt_evaluations SET reason = 'changed' WHERE id = $1", [supervisorV2EvaluationRoute.body.id]), /append-only/);
+  await assert.rejects(database.query("UPDATE agent_prompt_deployment_decisions SET reason = 'changed' WHERE id = $1", [supervisorRolloutRoute.body.id]), /append-only/);
   const deterministicProviderRoute = await modelProviderRegistryService.routeAgentModelProvider({
     runId: agentRunId,
     operation: "structure-similarity",
@@ -6744,6 +6815,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const researchBrief = await researchService.getProjectResearchBrief(
       process.env.TEST_PROJECT_ID
     );
+    const agentRegistry = await agentRepository.getAgentRegistry();
     const agentRun = await agentRepository.getAgentRun(process.env.TEST_AGENT_RUN_ID);
     const literatureStageRun = await agentRepository.getAgentRun(process.env.TEST_LITERATURE_STAGE_RUN_ID);
     const candidateHypothesis = literatureStageRun.candidates.find((candidate) => candidate.id === process.env.TEST_CANDIDATE_HYPOTHESIS_ID);
@@ -6861,6 +6933,11 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       researchBriefStatus: researchBrief.brief?.status,
       researchBriefVersionCount: researchBrief.versions.length,
       agentRunStatus: agentRun.run.status,
+      promptEvaluationCount: agentRegistry.promptGovernance.evaluations.length,
+      promptEvaluationStatuses: agentRegistry.promptGovernance.evaluations.map((evaluation) => evaluation.status),
+      promptDeploymentDecisionActions: agentRegistry.promptGovernance.decisions.map((decision) => decision.action),
+      promptEffectiveVersions: agentRegistry.promptGovernance.effectiveVersions,
+      pinnedSupervisorRoleVersion: agentRun.run.componentVersions.roleDefinitions["research-supervisor"],
       agentRunStepCount: agentRun.steps.length,
       agentRunArtifactStatus: agentRun.artifacts[0]?.status,
       candidateCount: agentRun.candidates.length,
@@ -7459,6 +7536,12 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.researchBriefStatus, "approved");
   assert.equal(persisted.researchBriefVersionCount, 2);
   assert.equal(persisted.agentRunStatus, "cancelled");
+  assert.equal(persisted.promptEvaluationCount, 6);
+  assert.equal(persisted.promptEvaluationStatuses.filter((status) => status === "passed").length, 5);
+  assert.equal(persisted.promptEvaluationStatuses.filter((status) => status === "failed").length, 1);
+  assert.deepEqual(persisted.promptDeploymentDecisionActions, ["rollout", "rollback"]);
+  assert.equal(persisted.promptEffectiveVersions["research-supervisor"], 1);
+  assert.equal(persisted.pinnedSupervisorRoleVersion, 2);
   assert.equal(persisted.agentRunStepCount, 5);
   assert.equal(persisted.agentRunArtifactStatus, "approved");
   assert.equal(persisted.candidateCount, 1);

@@ -15,6 +15,7 @@ import {
   scheduleRecoveryJobWithClient
 } from "./recovery-job-repository.mjs";
 import { listRunMemoryManifests } from "./agent-memory-manifest-repository.mjs";
+import { ensureAgentPromptEvaluations, getAgentPromptGovernanceStatus, getEffectiveAgentRoleVersions } from "./agent-prompt-governance-repository.mjs";
 import { listRunAgentMemoryRelations } from "./agent-memory-repository.mjs";
 import {
   listRunAgentEmbeddingEvaluationCases,
@@ -714,6 +715,7 @@ export async function initializeAgentRuntimeRepository() {
       ]
     );
   }
+  await ensureAgentPromptEvaluations();
   for (const protocol of listWorkflowProtocols()) {
     await query(
       `INSERT INTO workflow_protocols (
@@ -753,13 +755,14 @@ export async function initializeAgentRuntimeRepository() {
 }
 
 export async function getAgentRegistry() {
-  const [roles, workflows] = await Promise.all([
+  const [roles, workflows, promptGovernance] = await Promise.all([
     query(`SELECT role_id, version, status, display_name, definition,
                   token_estimate, content_hash, created_at
            FROM agent_role_definitions
            ORDER BY role_id, version DESC`),
     query(`SELECT * FROM workflow_protocols
-           ORDER BY protocol_id, version DESC`)
+           ORDER BY protocol_id, version DESC`),
+    getAgentPromptGovernanceStatus()
   ]);
   return {
     roles: roles.rows.map((row) => ({
@@ -793,7 +796,8 @@ export async function getAgentRegistry() {
       timeoutPolicy: row.timeout_policy,
       evaluationVersion: row.evaluation_version,
       createdAt: iso(row.created_at)
-    }))
+    })),
+    promptGovernance
   };
 }
 
@@ -846,9 +850,7 @@ export async function createAgentRun(projectId, input, providerStatus) {
     if (protocol.research_mode !== context.research_mode) {
       throw new Error("Workflow Protocol research mode does not match the Research Brief");
     }
-    const roleVersions = Object.fromEntries(
-      listAgentDefinitions().map((role) => [role.roleId, role.version])
-    );
+    const roleVersions = await getEffectiveAgentRoleVersions(client);
     const evidenceResult = await client.query("SELECT id, type, evidence_basis, observed_at, available_to_system_at FROM evidence_records WHERE project_id = $1 AND available_to_system_at <= $2 ORDER BY id", [projectId, context.information_cutoff]);
     const hypothesisResult = await client.query(`SELECT hypothesis.id, version.status, version.version AS current_version
         FROM hypotheses hypothesis

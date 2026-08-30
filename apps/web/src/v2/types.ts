@@ -289,6 +289,54 @@ export interface WorkflowStageEvent {
 export interface AgentRegistry {
   roles: AgentRoleDefinition[];
   workflows: WorkflowProtocol[];
+  promptGovernance: AgentPromptGovernanceStatus;
+}
+
+export interface AgentPromptEvaluation {
+  id: string;
+  sequence: number;
+  roleId: string;
+  roleVersion: number;
+  evaluatorVersion: string;
+  definitionContentHash: string;
+  previousRoleVersion: number | null;
+  previousContentHash: string | null;
+  status: "passed" | "failed";
+  metrics: Record<string, number>;
+  gates: Record<string, boolean>;
+  findings: Array<Record<string, unknown>>;
+  permissionExpansion: string[];
+  removedForbiddenActions: string[];
+  evaluationHash: string;
+  reason: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface AgentPromptDeploymentDecision {
+  id: string;
+  sequence: number;
+  roleId: string;
+  roleVersion: number;
+  evaluationId: string;
+  action: "rollout" | "rollback";
+  fromRoleVersion: number;
+  effectiveRoleVersion: number;
+  expectedDefinitionContentHash: string;
+  expectedEvaluationHash: string;
+  reason: string;
+  researcherConfirmed: true;
+  decisionHash: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface AgentPromptGovernanceStatus {
+  evaluatorVersion: string;
+  effectiveVersions: Record<string, number>;
+  evaluations: AgentPromptEvaluation[];
+  decisions: AgentPromptDeploymentDecision[];
+  passingRoleCount: number;
 }
 
 export interface AgentRun {

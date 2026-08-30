@@ -274,6 +274,7 @@ export const api = {
     ),
   systemStatus: () => request<SystemStatus>("/api/system/status"),
   agentRegistry: () => request<AgentRegistry>("/api/agent/registry"),
+  agentPromptGovernance: () => request<import("./types").AgentPromptGovernanceStatus>("/api/agent/prompt-governance"),
   agentSecurity: () => request<AgentSecurityStatus>("/api/agent/security"),
   agentModelAdapter: () => request<AgentModelAdapterStatus>("/api/agent/model-adapter"),
   modelProviderRegistry: () => request<ModelProviderRegistryStatus>("/api/agent/model-providers"),
