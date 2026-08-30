@@ -34,6 +34,87 @@ export interface ProgramPayload {
   description: string;
 }
 
+export type LandscapeClaimType = "theme" | "known-result" | "competing-approach" | "conflict" | "gap" | "constraint";
+export type LandscapeEvidenceRelationship = "supports" | "opposes";
+export type OpportunityStatus = "draft" | "under-review" | "prioritized" | "promoted-to-project" | "closed";
+
+export interface LandscapeEvidenceLink {
+  id: string;
+  evidenceId: string;
+  evidenceTitle: string;
+  evidenceType: string;
+  evidenceSummary: string;
+  evidenceSourceLocator: string;
+  evidenceProjectId: string;
+  evidenceProjectName: string;
+  relationship: LandscapeEvidenceRelationship;
+  rationale: string;
+  createdAt: string;
+}
+
+export interface LandscapeClaim {
+  id: string;
+  programId: string;
+  claimType: LandscapeClaimType;
+  title: string;
+  statement: string;
+  status: "active" | "retired";
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  currentVersion: number;
+  retiredAt: string | null;
+  evidenceLinks: LandscapeEvidenceLink[];
+  opportunityCount: number;
+  knowledgeReturnCount: number;
+  dependencyCount: number;
+  canDelete: boolean;
+}
+
+export interface ResearchOpportunity {
+  id: string;
+  programId: string;
+  sourceClaimId: string;
+  sourceClaimTitle: string;
+  sourceClaimStatement: string;
+  title: string;
+  researchQuestion: string;
+  rationale: string;
+  status: OpportunityStatus;
+  promotedProjectId: string | null;
+  promotedProjectName: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  currentVersion: number;
+  knowledgeReturnCount: number;
+  canDelete: boolean;
+  evidenceLinks: LandscapeEvidenceLink[];
+  statusHistory: Array<{ id: string; previousStatus: OpportunityStatus | null; status: OpportunityStatus; note: string; createdBy: string; createdAt: string }>;
+}
+
+export interface LandscapeAvailableEvidence {
+  id: string;
+  title: string;
+  summary: string;
+  type: string;
+  confidence: number;
+  evidenceBasis: string;
+  sourceTitle: string;
+  sourceLocator: string;
+  availableToSystemAt: string;
+  projectId: string;
+  projectName: string;
+}
+
+export interface ProgramLandscape {
+  program: Program;
+  claims: LandscapeClaim[];
+  opportunities: ResearchOpportunity[];
+  availableEvidence: LandscapeAvailableEvidence[];
+  metrics: { claimCount: number; gapCount: number; opportunityCount: number; prioritizedCount: number };
+}
+
 export interface ProgramGraphLandscapeSummary {
   id: string;
   sequence: number;

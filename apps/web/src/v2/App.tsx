@@ -15,6 +15,7 @@ import {
   FolderKanban,
   Layers3,
   LockKeyhole,
+  MapPinned,
   MessageSquareText,
   Network,
   Save,
@@ -39,6 +40,7 @@ import { AgentRuntimePage } from "./AgentRuntimePage";
 import { RetrievalEvaluationsPage } from "./RetrievalEvaluationsPage";
 import { ConversationPage } from "./ConversationPage";
 import { SourcesPage } from "./SourcesPage";
+import { LandscapePage } from "./LandscapePage";
 
 const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
 
@@ -547,6 +549,7 @@ export function App() {
   }, [projects, programs, requestedProjectId, requestedProgramId, setSearchParams]);
 
   const availableProjects = useMemo(() => projects.filter((project) => project.programId === requestedProgramId), [projects, requestedProgramId]);
+  const program = programs.find((item) => item.id === requestedProgramId);
   const project = projects.find((item) => item.id === requestedProjectId);
   const overviewBriefQuery = useQuery({ queryKey: ["research-brief", project?.id], queryFn: () => api.researchBrief(project!.id), enabled: Boolean(project) });
   const brief = overviewBriefQuery.data?.brief;
@@ -567,6 +570,7 @@ export function App() {
     { path: "/", label: "Command Center", icon: Database, end: true },
     { path: "/programs", label: "Programs", icon: Layers3 },
     { path: "/projects", label: "Projects", icon: FolderKanban },
+    { path: "/landscape", label: "Landscape", icon: MapPinned },
     { path: "/connections", label: "Connections", icon: Network, nested: true },
     { path: "/conversation", label: "Conversation", icon: MessageSquareText },
     { path: "/brief", label: "Research Brief", icon: FileCheck2 },
@@ -600,6 +604,7 @@ export function App() {
           <Route index element={<CommandCenterPage project={project} brief={brief} providerModel={statusQuery.data?.modelProvider.model} providerConfigured={statusQuery.data?.modelProvider.status === "configured"} storageLabel={statusQuery.data?.storage.label} agentLabel={statusQuery.data?.agent.label || "Harness foundation ready"} runCount={commandRuns.length} pendingApprovalCount={pendingApprovalCount} latestRunStatus={commandRuns[0]?.status} />} />
           <Route path="programs" element={<ManagementPage mode="programs" programs={programs} projects={projects} activeProgramId={requestedProgramId} activeProjectId={requestedProjectId} onSelect={selectContext} />} />
           <Route path="projects" element={<ManagementPage mode="projects" programs={programs} projects={projects} activeProgramId={requestedProgramId} activeProjectId={requestedProjectId} onSelect={selectContext} />} />
+          <Route path="landscape" element={program ? <LandscapePage program={program} /> : <Navigate to={routeTo("/programs")} replace />} />
           <Route path="conversation" element={<ProjectRequired project={project}>{project ? <ConversationPage project={project} /> : null}</ProjectRequired>} />
           <Route path="brief" element={<ProjectRequired project={project}><div className="route-page"><RouteHeading kicker="Research contract" title="Research Brief" subtitle={project?.name || ""} /><ResearchBriefEditor project={project!} /></div></ProjectRequired>} />
           <Route path="team" element={<ProjectRequired project={project}>{project ? <AgentRuntimePage project={project} brief={brief} view="team" /> : null}</ProjectRequired>} />
