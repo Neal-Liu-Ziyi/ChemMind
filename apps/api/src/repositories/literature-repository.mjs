@@ -22,6 +22,10 @@ function mapDocument(row) {
     extractedPageCount: Number(row.extracted_page_count),
     errorMessage: row.error_message,
     parserVersion: row.parser_version,
+    ocrSearchable: Boolean(row.ocr_searchable),
+    activeOcrRunId: row.active_ocr_run_id || null,
+    activeOcrVerificationId: row.active_ocr_verification_id || null,
+    activeOcrDecisionId: row.active_ocr_decision_id || null,
     lifecycleStatus: row.lifecycle_status,
     archivedAt: iso(row.archived_at),
     archivedBy: row.archived_by,
@@ -46,6 +50,10 @@ function mapPage(row) {
     textContent: row.text_content,
     textItems: row.text_items,
     characterCount: Number(row.character_count),
+    extractionSource: row.extraction_source || "pdfjs-text-layer",
+    ocrRunId: row.ocr_run_id || null,
+    ocrVerificationId: row.verification_id || null,
+    ocrDecisionId: row.source_decision_id || null,
     createdAt: iso(row.created_at)
   };
 }
@@ -93,7 +101,11 @@ const documentSelect = `
      WHERE span.document_id = d.id) AS evidence_reference_count,
     (SELECT COUNT(*)::integer
      FROM literature_evidence_spans span
-     WHERE span.project_id = $1 AND span.document_id = d.id) AS project_evidence_reference_count
+     WHERE span.project_id = $1 AND span.document_id = d.id) AS project_evidence_reference_count,
+    EXISTS (SELECT 1 FROM active_literature_ocr_pages ocr WHERE ocr.document_id = d.id) AS ocr_searchable,
+    (SELECT ocr.ocr_run_id FROM active_literature_ocr_pages ocr WHERE ocr.document_id = d.id ORDER BY ocr.page_number LIMIT 1) AS active_ocr_run_id,
+    (SELECT ocr.verification_id FROM active_literature_ocr_pages ocr WHERE ocr.document_id = d.id ORDER BY ocr.page_number LIMIT 1) AS active_ocr_verification_id,
+    (SELECT ocr.source_decision_id FROM active_literature_ocr_pages ocr WHERE ocr.document_id = d.id ORDER BY ocr.page_number LIMIT 1) AS active_ocr_decision_id
   FROM literature_documents d
   JOIN projects current_project ON current_project.id = $1
   WHERE d.program_id = current_project.program_id`;
@@ -144,10 +156,18 @@ export async function getLiteratureDocument(projectId, documentId) {
 
 export async function getLiteraturePage(projectId, documentId, pageNumber) {
   const result = await query(
-    `SELECT page.*
+    `SELECT page.id, page.program_id, page.uploaded_by_project_id,
+       page.document_id, page.page_number, page.printed_page_label,
+       COALESCE(NULLIF(page.text_content, ''), ocr.text_content, '') AS text_content,
+       CASE WHEN NULLIF(page.text_content, '') IS NOT NULL THEN page.text_items ELSE COALESCE(ocr.text_items, '[]'::jsonb) END AS text_items,
+       length(COALESCE(NULLIF(page.text_content, ''), ocr.text_content, '')) AS character_count,
+       page.created_at,
+       CASE WHEN NULLIF(page.text_content, '') IS NOT NULL THEN 'pdfjs-text-layer' ELSE 'paddleocr-approved' END AS extraction_source,
+       ocr.ocr_run_id, ocr.verification_id, ocr.source_decision_id
      FROM literature_pages page
      JOIN literature_documents document ON document.id = page.document_id
      JOIN projects project ON project.id = $1 AND project.program_id = document.program_id
+     LEFT JOIN active_literature_ocr_pages ocr ON ocr.document_id = page.document_id AND ocr.page_number = page.page_number
      WHERE page.document_id = $2 AND page.page_number = $3`,
     [projectId, documentId, pageNumber]
   );
@@ -387,19 +407,25 @@ export async function searchLiteraturePages(projectId, documentId, search) {
   const result = await query(
     `WITH requested_query AS (
       SELECT websearch_to_tsquery('english', $3) AS query
+    ), effective_pages AS (
+      SELECT p.document_id, p.page_number, p.printed_page_label,
+        COALESCE(NULLIF(p.text_content, ''), ocr.text_content, '') AS text_content
+      FROM literature_pages p
+      JOIN literature_documents d ON d.id = p.document_id
+      LEFT JOIN active_literature_ocr_pages ocr ON ocr.document_id = p.document_id AND ocr.page_number = p.page_number
+      WHERE p.document_id = $2
+        AND ((d.status = 'ready' AND NULLIF(p.text_content, '') IS NOT NULL)
+          OR (d.status = 'ocr-required' AND ocr.id IS NOT NULL))
     )
     SELECT p.*,
-      ts_rank_cd(p.search_vector, requested_query.query) AS rank
-    FROM literature_pages p
-    JOIN literature_documents d
-      ON d.id = p.document_id
+      ts_rank_cd(to_tsvector('english', p.text_content), requested_query.query) AS rank
+    FROM effective_pages p
+    JOIN literature_documents d ON d.id = p.document_id
     JOIN projects project
       ON project.id = $1 AND project.program_id = d.program_id
     CROSS JOIN requested_query
-    WHERE p.document_id = $2
-      AND d.status = 'ready'
-      AND (
-        p.search_vector @@ requested_query.query
+    WHERE (
+        to_tsvector('english', p.text_content) @@ requested_query.query
         OR p.text_content ILIKE '%' || $3 || '%'
       )
     ORDER BY rank DESC, p.page_number
@@ -427,16 +453,23 @@ export async function searchProjectLiteraturePages(projectId, search, limit = 20
   const result = await query(
     `WITH requested_query AS (
       SELECT websearch_to_tsquery('english', $2) AS query
+    ), effective_pages AS (
+      SELECT p.document_id, p.page_number, p.printed_page_label,
+        COALESCE(NULLIF(p.text_content, ''), ocr.text_content, '') AS text_content
+      FROM literature_pages p
+      JOIN literature_documents d ON d.id = p.document_id
+      LEFT JOIN active_literature_ocr_pages ocr ON ocr.document_id = p.document_id AND ocr.page_number = p.page_number
+      WHERE (d.status = 'ready' AND NULLIF(p.text_content, '') IS NOT NULL)
+        OR (d.status = 'ocr-required' AND ocr.id IS NOT NULL)
     )
     SELECT p.*, d.title AS document_title,
-      ts_rank_cd(p.search_vector, requested_query.query) AS rank
-    FROM literature_pages p
+      ts_rank_cd(to_tsvector('english', p.text_content), requested_query.query) AS rank
+    FROM effective_pages p
     JOIN literature_documents d ON d.id = p.document_id
     JOIN projects project ON project.id = $1 AND project.program_id = d.program_id
     CROSS JOIN requested_query
-    WHERE d.status = 'ready'
-      AND (
-        p.search_vector @@ requested_query.query
+    WHERE (
+        to_tsvector('english', p.text_content) @@ requested_query.query
         OR p.text_content ILIKE '%' || $2 || '%'
       )
     ORDER BY rank DESC, d.title, p.page_number
@@ -459,11 +492,23 @@ export async function searchProjectLiteraturePages(projectId, search, limit = 20
 
 export async function getLiteratureSourceSpan(projectId, documentId, pageNumber) {
   const result = await query(
-    `SELECT p.*, d.title AS document_title, d.status AS document_status
+    `SELECT p.id, p.program_id, p.uploaded_by_project_id, p.document_id,
+       p.page_number, p.printed_page_label,
+       COALESCE(NULLIF(p.text_content, ''), ocr.text_content, '') AS text_content,
+       CASE WHEN NULLIF(p.text_content, '') IS NOT NULL THEN p.text_items ELSE COALESCE(ocr.text_items, '[]'::jsonb) END AS text_items,
+       length(COALESCE(NULLIF(p.text_content, ''), ocr.text_content, '')) AS character_count,
+       d.title AS document_title, d.status AS document_status,
+       CASE WHEN NULLIF(p.text_content, '') IS NOT NULL THEN 'pdfjs-text-layer' ELSE 'paddleocr-approved' END AS extraction_source,
+       ocr.ocr_run_id, ocr.verification_id, ocr.source_decision_id,
+       ocr.profile_hash AS ocr_profile_hash, ocr.model_digest AS ocr_model_digest,
+       ocr.runtime_hash AS ocr_runtime_hash, ocr.result_hash AS ocr_result_hash
      FROM literature_pages p
      JOIN literature_documents d ON d.id = p.document_id
      JOIN projects project ON project.id = $1 AND project.program_id = d.program_id
-     WHERE p.document_id = $2 AND p.page_number = $3 AND d.status = 'ready'`,
+     LEFT JOIN active_literature_ocr_pages ocr ON ocr.document_id = p.document_id AND ocr.page_number = p.page_number
+     WHERE p.document_id = $2 AND p.page_number = $3
+       AND ((d.status = 'ready' AND NULLIF(p.text_content, '') IS NOT NULL)
+         OR (d.status = 'ocr-required' AND ocr.id IS NOT NULL))`,
     [projectId, documentId, pageNumber]
   );
   if (!result.rowCount) throw new Error("Literature source span not found");
@@ -475,7 +520,15 @@ export async function getLiteratureSourceSpan(projectId, documentId, pageNumber)
     printedPageLabel: row.printed_page_label,
     textContent: row.text_content,
     textItems: row.text_items,
-    characterCount: Number(row.character_count)
+    characterCount: Number(row.character_count),
+    extractionSource: row.extraction_source,
+    ocrRunId: row.ocr_run_id || null,
+    ocrVerificationId: row.verification_id || null,
+    ocrDecisionId: row.source_decision_id || null,
+    ocrProfileHash: row.ocr_profile_hash || null,
+    ocrModelDigest: row.ocr_model_digest || null,
+    ocrRuntimeHash: row.ocr_runtime_hash || null,
+    ocrResultHash: row.ocr_result_hash || null
   };
 }
 
@@ -486,10 +539,19 @@ export async function appendLiteratureEvidence(projectId, documentId, input) {
   await withTransaction(async (client) => {
     const project = await lockWritableProject(client, projectId);
     const result = await client.query(
-      `SELECT d.*, p.text_content, p.text_items
+      `SELECT d.*,
+         COALESCE(NULLIF(p.text_content, ''), ocr.text_content, '') AS text_content,
+         CASE WHEN NULLIF(p.text_content, '') IS NOT NULL THEN p.text_items ELSE COALESCE(ocr.text_items, '[]'::jsonb) END AS text_items,
+         CASE WHEN NULLIF(p.text_content, '') IS NOT NULL THEN 'pdfjs-text-layer' ELSE 'paddleocr-approved' END AS extraction_source,
+         ocr.ocr_run_id, ocr.verification_id AS ocr_verification_id,
+         ocr.source_decision_id AS ocr_decision_id, ocr.profile_hash AS ocr_profile_hash,
+         ocr.model_digest AS ocr_model_digest, ocr.runtime_hash AS ocr_runtime_hash,
+         ocr.result_hash AS ocr_result_hash
        FROM literature_documents d
        JOIN literature_pages p
          ON p.document_id = d.id
+       LEFT JOIN active_literature_ocr_pages ocr
+         ON ocr.document_id = p.document_id AND ocr.page_number = p.page_number
        JOIN project_literature_links link
          ON link.program_id = d.program_id
         AND link.project_id = $1
@@ -511,7 +573,8 @@ export async function appendLiteratureEvidence(projectId, documentId, input) {
     if (source.lifecycle_status !== "active") {
       throw new Error("Archived literature documents are read-only. Restore the document before creating Evidence.");
     }
-    if (source.status !== "ready") throw new Error("Literature document is not ready for evidence creation");
+    if (!(source.status === "ready" && source.extraction_source === "pdfjs-text-layer")
+        && !(source.status === "ocr-required" && source.extraction_source === "paddleocr-approved" && source.ocr_decision_id)) throw new Error("Literature document is not ready for evidence creation");
     if (!normalizeWhitespace(source.text_content).includes(normalizeWhitespace(input.quote))) {
       throw new Error("The quoted text must come from the selected PDF page");
     }
@@ -542,7 +605,15 @@ export async function appendLiteratureEvidence(projectId, documentId, input) {
           documentSha256: source.sha256,
           pageNumber: input.pageNumber,
           quote: input.quote,
-          parserVersion: source.parser_version
+          parserVersion: source.extraction_source === "paddleocr-approved" ? "paddle-ocr-document-worker-v1" : source.parser_version,
+          extractionSource: source.extraction_source,
+          ocrRunId: source.ocr_run_id || null,
+          ocrVerificationId: source.ocr_verification_id || null,
+          ocrDecisionId: source.ocr_decision_id || null,
+          ocrProfileHash: source.ocr_profile_hash || null,
+          ocrModelDigest: source.ocr_model_digest || null,
+          ocrRuntimeHash: source.ocr_runtime_hash || null,
+          ocrResultHash: source.ocr_result_hash || null
         }),
         input.confidence,
         input.observedAt,
@@ -554,7 +625,7 @@ export async function appendLiteratureEvidence(projectId, documentId, input) {
       `INSERT INTO literature_evidence_spans (
         id, program_id, project_id, document_id, page_number, evidence_id, quoted_text,
         context_text, locator_label, bounding_boxes, created_by
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, '[]'::jsonb, 'researcher')`,
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, 'researcher')`,
       [
         makeId("LSP"),
         project.program_id,
@@ -564,7 +635,10 @@ export async function appendLiteratureEvidence(projectId, documentId, input) {
         evidenceId,
         input.quote,
         input.contextText,
-        locatorLabel
+        locatorLabel,
+        JSON.stringify(source.extraction_source === "paddleocr-approved"
+          ? (source.text_items || []).filter((item) => normalizeWhitespace(input.quote).includes(normalizeWhitespace(item.text))).map((item) => ({ text: item.text, confidence: item.confidence, boundingBox: item.boundingBox, coordinateSpace: "paddle-input-pixels", ocrRunId: source.ocr_run_id }))
+          : [])
       ]
     );
     await insertAuditEvent(client, projectId, {
@@ -581,6 +655,8 @@ export async function appendLiteratureEvidence(projectId, documentId, input) {
         documentId,
         pageNumber: input.pageNumber,
         evidenceBasis: input.evidenceBasis,
+        extractionSource: source.extraction_source,
+        ocrRunId: source.ocr_run_id || null,
         immutable: true
       }
     });

@@ -331,6 +331,18 @@ test("Chemistry Extractor produces an explicit structured draft with unknowns", 
   assert.ok(citations.fields.some((field) => field.fieldPath === "conditions.temperatureC" && field.status === "reported"));
 });
 
+test("Chemistry Extractor separates reported mechanistic observations from source-author inference", async () => {
+  const sourceSpan = { documentId: "LIT-MECH", documentTitle: "Mechanism source", pageNumber: 4, textContent: "A kinetic isotope effect of 2.4 was measured (Table 2). This observation suggests that oxidative addition may be rate-determining, as proposed in Scheme 3." };
+  const extraction = await extractStructuredChemistry({ sourceSpan });
+  assert.ok(extraction.mechanisticEvidence.some((item) => item.kinds.includes("kinetic-isotope-effect") && item.evidenceBasis === "reported"));
+  assert.ok(extraction.mechanisticEvidence.some((item) => item.kinds.includes("oxidative-addition") && item.evidenceBasis === "inferred"));
+  assert.deepEqual(extraction.sourceVisualLocators.map((item) => item.type), ["table", "scheme"]);
+  assert.equal(extraction.imageContentInterpreted, false);
+  const citations = verifyStructuredExtractionCitations({ extraction, sourceSpan });
+  assert.equal(citations.status, "passed");
+  assert.ok(citations.fields.some((field) => field.fieldPath.startsWith("mechanisticEvidence") && field.verification === "exact"));
+});
+
 test("approved Evidence Draft builds citation-preserving Hypothesis and Reaction drafts", () => {
   const evidenceDraft = {
     title: "Evidence Draft: palladium ligand",

@@ -14,6 +14,7 @@ export { HarnessRuntime } from "./harness-runtime.mjs";
 export { compileContextManifest, compilePlaybookContext } from "./context-compiler.mjs";
 export { buildTypedHandoffContext, contextCacheIdentity, evaluateContextManifestContract, getContextContract, listContextContracts, CONTEXT_CONTRACT_EVALUATOR_VERSION, CONTEXT_CONTRACT_REGISTRY_VERSION, CONTEXT_LAYER_ORDER } from "./context-contract-registry.mjs";
 export { verifyMultiAgentMerge, MULTI_AGENT_MERGE_VERIFIER_VERSION } from "./multi-agent-merge-verifier.mjs";
+export { ocrResultHash, verifyOcrDocumentResult, OCR_VERIFIER_VERSION } from "./ocr-verifier.mjs";
 export { buildConversationResearchBriefDraft, classifyResearchRequest, CONVERSATION_INTAKE_VERSION } from "./conversation-intake.mjs";
 export { verifyApprovedBriefFinding, verifyLiteratureRetrieval, verifyModelLiteratureFinding, verifyReactionInputAudit } from "./verifier.mjs";
 export { createLiteratureRetrievalTask } from "./retrieval-worker.mjs";

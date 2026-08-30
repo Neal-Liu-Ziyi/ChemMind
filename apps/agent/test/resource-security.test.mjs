@@ -46,7 +46,7 @@ test("Local Sandbox rejects traversal, absolute paths, symlinks, file types, and
   const rootDir = await mkdtemp(path.join(os.tmpdir(), "auto-r-sandbox-test-"));
   const provider = new LocalSandboxProvider({ rootDir, defaultQuota: {
     maxFileBytes: 30,
-    maxTotalBytes: 50,
+    maxTotalBytes: 500,
     maxFiles: 3
   } });
   const sandbox = await provider.provision({
@@ -58,6 +58,9 @@ test("Local Sandbox rejects traversal, absolute paths, symlinks, file types, and
   });
   t.after(() => provider.destroy(sandbox));
   assert.equal((await provider.readInputManifest(sandbox)).hostAccess, false);
+  const input = await provider.writeInputFile(sandbox, "source.pdf", Buffer.from("%PDF-1.4\n"));
+  assert.match(input.contentHash, /^sha256:/);
+  await assert.rejects(provider.writeInputFile(sandbox, "secret.txt", Buffer.from("blocked")), (error) => error.code === "FILE_TYPE_NOT_ALLOWED");
   await assert.rejects(provider.resolvePath(sandbox, "scratch", "../secret.txt"),
     (error) => error.code === "UNSAFE_PATH");
   await assert.rejects(provider.resolvePath(sandbox, "scratch", "/tmp/secret.txt"),
@@ -282,7 +285,8 @@ test("Linux bubblewrap plan mounts only system runtimes and the current Sandbox"
     runtimeType: "python",
     modulePath: "/tmp/auto-r/RUN-001/worker-001/scratch/task.py",
     args: ["--mode", "audit"],
-    env: { AUTO_R_RUN_ID: "RUN-001", AUTO_R_SANDBOX_ID: "SBX-001" }
+    env: { AUTO_R_RUN_ID: "RUN-001", AUTO_R_SANDBOX_ID: "SBX-001" },
+    runtimeReadOnlyPaths: ["/opt/auto-r/paddleocr"]
   });
   assert.ok(commandArgs.includes("--unshare-all"));
   assert.ok(commandArgs.includes("--unshare-net"));
@@ -290,6 +294,7 @@ test("Linux bubblewrap plan mounts only system runtimes and the current Sandbox"
   assert.ok(commandArgs.includes("/sandbox/scratch/task.py"));
   assert.ok(!commandArgs.some((value, index) => value === "/" && commandArgs[index - 1] === "--ro-bind"));
   assert.ok(!commandArgs.some((value) => value.includes("/Users/")));
+  assert.ok(commandArgs.some((value, index) => value === "/opt" && commandArgs[index - 1] === "--ro-bind-try"));
   assert.throws(() => buildLinuxBubblewrapArgs({
     sandboxRoot: "/tmp/auto-r/RUN-001/worker-001",
     scratch: "/tmp/auto-r/RUN-001/worker-001/scratch",
@@ -326,6 +331,11 @@ test("Process Sandbox enforces runtime-specific task module types", async (t) =>
     taskModule,
     runtime: { type: "python", executable: "/usr/bin/python3" }
   }), (error) => error.code === "PROCESS_MODULE_TYPE_FORBIDDEN");
+  await assert.rejects(provider.execute({
+    sandbox,
+    taskModule,
+    runtime: { type: "node", readOnlyPaths: [rootDir] }
+  }), (error) => error.code === "PROCESS_RUNTIME_READ_PATH_FORBIDDEN");
 });
 
 test("Process Sandbox runs only inside the OS boundary when available", { skip: process.platform !== "darwin", concurrency: false }, async (t) => {

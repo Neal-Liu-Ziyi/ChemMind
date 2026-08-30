@@ -3038,6 +3038,78 @@ a {
   font-size: 10px;
 }
 
+.sources-page {
+  max-width: 1240px;
+}
+
+.ocr-runtime-panel,
+.ocr-controls {
+  display: grid;
+  gap: 14px;
+}
+
+.ocr-runtime-panel {
+  padding-bottom: 16px;
+}
+
+.ocr-runtime-panel > :not(.section-heading) {
+  margin-right: 16px;
+  margin-left: 16px;
+}
+
+.ocr-document-list {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--line);
+}
+
+.ocr-document-list > button {
+  min-width: 0;
+  min-height: 88px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 4px;
+  padding: 12px;
+  color: var(--ink);
+  text-align: left;
+  background: #ffffff;
+  border: 0;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.ocr-document-list > button:nth-child(3n) {
+  border-right: 0;
+}
+
+.ocr-document-list > button.active {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.ocr-document-list span,
+.ocr-document-list small {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.ocr-document-list strong {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ocr-deployment-actions {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
 .online-literature-grid {
   display: grid;
   grid-template-columns: minmax(260px, 0.8fr) minmax(0, 1.2fr);
@@ -3280,6 +3352,15 @@ a {
   .conversation-choice-grid,
   .conversation-source-row {
     grid-template-columns: 1fr;
+  }
+
+  .ocr-document-list {
+    grid-template-columns: 1fr;
+  }
+
+  .ocr-document-list > button,
+  .ocr-document-list > button:nth-child(3n) {
+    border-right: 0;
   }
 
   .conversation-message {

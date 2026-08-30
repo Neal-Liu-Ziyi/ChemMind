@@ -143,6 +143,7 @@ import {
   submitProjectConversationRequest
 } from "../services/conversation-orchestration-service.mjs";
 import { getPythonWorkerStatus } from "../services/python-worker-service.mjs";
+import { createPaddleOcrEvaluationCase, createPaddleOcrEvaluationSet, decidePaddleOcrDeployment, decidePaddleOcrSource, executePaddleOcr, executePaddleOcrEvaluationCase, getPaddleOcrRuntime } from "../services/paddle-ocr-service.mjs";
 import { getAgentRunEnvironmentObservations, observeAgentRunEnvironment } from "../services/environment-adapter-service.mjs";
 import { buildAgentVectorIndex, decideAgentVectorIndexProfile, evaluateAgentVectorIndexBuildParity, getAgentVectorIndexRuntime, prepareAgentVectorIndexProfile } from "../services/vector-index-service.mjs";
 import { createProgramGraphLandscape, decideProgramGraphLandscape, getProgramGraphLandscape } from "../services/program-graph-landscape-service.mjs";
@@ -940,6 +941,30 @@ export async function handleApiRequest(req, res, url) {
     }
     if (req.method === "GET" && pathname === "/api/agent/python-worker") {
       return json(res, 200, await getPythonWorkerStatus());
+    }
+    if (req.method === "GET" && pathname === "/api/agent/paddle-ocr") {
+      return json(res, 200, await getPaddleOcrRuntime());
+    }
+    if (req.method === "POST" && pathname === "/api/agent/paddle-ocr/evaluation-cases") {
+      return json(res, 201, await createPaddleOcrEvaluationCase(await readBody(req)));
+    }
+    const paddleOcrEvaluationRunMatch = pathname.match(/^\/api\/agent\/paddle-ocr\/evaluation-cases\/([^/]+)\/run$/);
+    if (req.method === "POST" && paddleOcrEvaluationRunMatch) {
+      return json(res, 201, await executePaddleOcrEvaluationCase(decodeURIComponent(paddleOcrEvaluationRunMatch[1]), await readBody(req)));
+    }
+    if (req.method === "POST" && pathname === "/api/agent/paddle-ocr/evaluation-sets") {
+      return json(res, 201, await createPaddleOcrEvaluationSet(await readBody(req)));
+    }
+    if (req.method === "POST" && pathname === "/api/agent/paddle-ocr/deployment-decisions") {
+      return json(res, 201, await decidePaddleOcrDeployment(await readBody(req)));
+    }
+    const paddleOcrDocumentMatch = pathname.match(/^\/api\/projects\/([^/]+)\/literature\/([^/]+)\/ocr$/);
+    if (req.method === "POST" && paddleOcrDocumentMatch) {
+      return json(res, 201, await executePaddleOcr(decodeURIComponent(paddleOcrDocumentMatch[1]), decodeURIComponent(paddleOcrDocumentMatch[2]), await readBody(req)));
+    }
+    const paddleOcrDecisionMatch = pathname.match(/^\/api\/agent\/paddle-ocr\/runs\/([^/]+)\/source-decision$/);
+    if (req.method === "POST" && paddleOcrDecisionMatch) {
+      return json(res, 201, await decidePaddleOcrSource(decodeURIComponent(paddleOcrDecisionMatch[1]), await readBody(req)));
     }
 
     const projectRecoverySchedulerMatch = pathname.match(/^\/api\/projects\/([^/]+)\/recovery-scheduler$/);

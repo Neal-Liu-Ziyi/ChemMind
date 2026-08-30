@@ -262,6 +262,28 @@ export class LocalSandboxProvider {
     return { relativePath, bytes: buffer.length, area: "scratch", taskModule: true };
   }
 
+  async writeInputFile(sandbox, relativePath, contents) {
+    const buffer = Buffer.isBuffer(contents) ? contents : Buffer.from(contents);
+    if (buffer.length > sandbox.quota.maxFileBytes) throw new ResourceSecurityError("Sandbox input exceeds size limit", "FILE_QUOTA_EXCEEDED");
+    const target = await this.resolvePath(sandbox, "inputs", relativePath);
+    const extension = path.extname(target).toLowerCase();
+    if (![".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff"].includes(extension)) throw new ResourceSecurityError("Sandbox input file type is not allowed", "FILE_TYPE_NOT_ALLOWED", { extension });
+    const inputsRoot = path.join(sandbox.root, "inputs");
+    const entries = await readdir(inputsRoot, { recursive: true });
+    if (entries.length >= sandbox.quota.maxFiles) throw new ResourceSecurityError("Sandbox input file count exceeds quota", "FILE_COUNT_QUOTA_EXCEEDED");
+    const usedBytes = await directoryBytes(inputsRoot);
+    if (usedBytes + buffer.length > sandbox.quota.maxTotalBytes) throw new ResourceSecurityError("Sandbox total size exceeds quota", "TOTAL_QUOTA_EXCEEDED");
+    await chmod(inputsRoot, 0o700);
+    try {
+      await mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
+      await assertNoSymlink(inputsRoot, target);
+      await writeFile(target, buffer, { mode: 0o400, flag: "wx" });
+    } finally {
+      await chmod(inputsRoot, 0o500);
+    }
+    return { relativePath, bytes: buffer.length, area: "inputs", contentHash: `sha256:${crypto.createHash("sha256").update(buffer).digest("hex")}` };
+  }
+
   async readInputManifest(sandbox) {
     return JSON.parse(await readFile(path.join(sandbox.root, "inputs", "manifest.json"), "utf8"));
   }

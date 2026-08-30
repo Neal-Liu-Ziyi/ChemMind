@@ -66,6 +66,14 @@ const conversationRepositoryUrl = new URL(
   "../apps/api/src/repositories/conversation-repository.mjs",
   import.meta.url
 ).href;
+const ocrRepositoryUrl = new URL(
+  "../apps/api/src/repositories/ocr-repository.mjs",
+  import.meta.url
+).href;
+const paddleOcrServiceUrl = new URL(
+  "../apps/api/src/services/paddle-ocr-service.mjs",
+  import.meta.url
+).href;
 const agentEmbeddingRepositoryUrl = new URL(
   "../apps/api/src/repositories/agent-embedding-repository.mjs",
   import.meta.url
@@ -291,6 +299,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const agentMemoryManifestRepository = await import(agentMemoryManifestRepositoryUrl);
   const memoryManifestRetrievalService = await import(memoryManifestRetrievalServiceUrl);
   const conversationRepository = await import(conversationRepositoryUrl);
+  const ocrRepository = await import(ocrRepositoryUrl);
+  const paddleOcrService = await import(paddleOcrServiceUrl);
   const agentPlaybookRepository = await import(agentPlaybookRepositoryUrl);
   const agentEmbeddingRepository = await import(agentEmbeddingRepositoryUrl);
   const agentEnvironmentRepository = await import(agentEnvironmentRepositoryUrl);
@@ -1341,6 +1351,50 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal((await conversationRepository.getProjectConversation(sharingProject.project.id)).intakes[0].latestEvent.status, "scientific-review");
   await assert.rejects(database.query("UPDATE agent_conversation_messages SET content = 'changed' WHERE thread_id = $1", [conversationReadRoute.body.conversation.thread.id]), /append-only/);
   await assert.rejects(database.query("DELETE FROM agent_research_intake_events WHERE intake_id = $1", [conversationIntakeId]), /append-only/);
+  const ocrProgram = await repository.createProgram({ name: "OCR Integration Program", description: "Isolated scanned chemistry source evaluation." });
+  const ocrProject = await repository.createProject({ programId: ocrProgram.id, name: "PaddleOCR integration", objective: "Verify scanned chemistry PDFs remain source-grounded.", constraints: ["Local OCR only"], successCriteria: ["OCR source is searchable after approval"], budgetNotes: "Test database only", safetyConstraints: ["No inferred molecular structures"], stopConditions: ["Two held-out cases and one source decision pass"] });
+  const ocrDocumentA = await literatureService.ingestLiteratureDocument(ocrProject.project.id, { title: "Scanned Suzuki source A", doi: "", originalFilename: "scanned-a.pdf" }, Buffer.concat([createTextPdf(""), Buffer.from("\n% scanned-variant-a\n")]));
+  const ocrDocumentB = await literatureService.ingestLiteratureDocument(ocrProject.project.id, { title: "Scanned Suzuki source B", doi: "", originalFilename: "scanned-b.pdf" }, Buffer.concat([createTextPdf(""), Buffer.from("\n% scanned-variant-b\n")]));
+  assert.equal(ocrDocumentA.status, "ocr-required");
+  assert.equal(ocrDocumentB.status, "ocr-required");
+  const ocrProfile = { profileVersion: "paddle-ocr-profile-v1", workerVersion: "paddle-ocr-document-worker-v1", provider: "paddleocr", engine: "paddle_static", ocrVersion: "PP-OCRv5", language: "en", detectionModel: "PP-OCRv5_mobile_det", recognitionModel: "en_PP-OCRv5_mobile_rec", scoreThreshold: 0.5, minimumMeanConfidence: 0.75, minimumItemConfidence: 0.5, minimumTotalCharacters: 20, maxPages: 10, maxCharactersPerPage: 10000, maxTotalCharacters: 50000, maxPdfBytes: 25 * 1024 * 1024, timeoutMs: 10000, modelDigest: `sha256:${"c".repeat(64)}`, runtimeHash: `sha256:${"d".repeat(64)}`, networkAuthority: false, databaseAuthority: false, formalRecordAuthority: false, moleculeStructureInference: false, profileHash: `sha256:${"b".repeat(64)}` };
+  const ocrInternal = { pythonExecutable: "/usr/bin/python3", sitePackages: "/Users/Shared/AutoR/site-packages", modelRoot: "/Users/Shared/AutoR/models", detectionModelDir: "/Users/Shared/AutoR/models/PP-OCRv5_mobile_det", recognitionModelDir: "/Users/Shared/AutoR/models/en_PP-OCRv5_mobile_rec" };
+  const ocrTexts = new Map([[ocrDocumentA.id, "Palladium catalyst\nSuzuki coupling yield was 82 percent"], [ocrDocumentB.id, "Boronic acid substrate\nPotassium carbonate base improved yield"]]);
+  const ocrExecutionDependencies = (ready) => ({
+    getStatus: async () => ({ enabled: ready, installed: true, deployed: ready, ready, evaluationReady: true, profile: ocrProfile, internal: ocrInternal }),
+    sandboxProvider: { provision: async ({ runId, agentId }) => ({ sandboxId: `SBX-${runId}-${agentId}`, root: "/tmp/ocr-integration", quota: { maxFileBytes: 30 * 1024 * 1024, maxTotalBytes: 64 * 1024 * 1024, maxFiles: 20 } }), writeInputFile: async (_sandbox, _name, contents) => ({ contentHash: `sha256:${crypto.createHash("sha256").update(contents).digest("hex")}` }), writeTaskModule: async () => {}, destroy: async () => {} },
+    processSandboxProvider: { execute: async ({ stdin }) => { const task = JSON.parse(stdin.trim()); const text = ocrTexts.get(task.documentId); const page = { pageNumber: 1, pageImageHash: `sha256:${crypto.createHash("sha256").update(`${task.documentId}:page:1`).digest("hex")}`, textContent: text, textItems: [{ text, confidence: 0.95, boundingBox: [10, 10, 500, 60] }], meanConfidence: 0.95, minimumConfidence: 0.95 }; return { stdout: JSON.stringify({ documentId: task.documentId, documentSha256: task.documentSha256, pageCount: 1, totalCharacters: text.length, pages: [page], networkAuthority: false, databaseAuthority: false, formalRecordAuthority: false }), durationMs: 25, isolation: "macos-sandbox-exec" }; } }
+  });
+  const ocrCaseARoute = await callApiRoute(handleApiRequest, "POST", "/api/agent/paddle-ocr/evaluation-cases", { name: "Held-out scanned Suzuki A", projectId: ocrProject.project.id, documentId: ocrDocumentA.id, expectedPageCount: 1, expectedTerms: ["palladium", "82 percent"], idempotencyKey: "integration-ocr-case-a", researcherConfirmed: true });
+  const ocrCaseBRoute = await callApiRoute(handleApiRequest, "POST", "/api/agent/paddle-ocr/evaluation-cases", { name: "Held-out scanned Suzuki B", projectId: ocrProject.project.id, documentId: ocrDocumentB.id, expectedPageCount: 1, expectedTerms: ["boronic acid", "potassium carbonate"], idempotencyKey: "integration-ocr-case-b", researcherConfirmed: true });
+  assert.equal(ocrCaseARoute.statusCode, 201);
+  assert.equal(ocrCaseBRoute.statusCode, 201);
+  const ocrEvaluationA = await paddleOcrService.executePaddleOcrEvaluationCase(ocrCaseARoute.body.case.id, { reason: "Evaluate held-out scanned source A.", idempotencyKey: "integration-ocr-eval-a", researcherConfirmed: true }, ocrExecutionDependencies(false));
+  const ocrEvaluationB = await paddleOcrService.executePaddleOcrEvaluationCase(ocrCaseBRoute.body.case.id, { reason: "Evaluate held-out scanned source B.", idempotencyKey: "integration-ocr-eval-b", researcherConfirmed: true }, ocrExecutionDependencies(false));
+  assert.equal(ocrEvaluationA.evaluation.status, "passed", JSON.stringify(ocrEvaluationA));
+  assert.equal(ocrEvaluationB.evaluation.status, "passed", JSON.stringify(ocrEvaluationB));
+  const ocrSetRoute = await callApiRoute(handleApiRequest, "POST", "/api/agent/paddle-ocr/evaluation-sets", { evaluationRunIds: [ocrEvaluationA.evaluation.id, ocrEvaluationB.evaluation.id], idempotencyKey: "integration-ocr-set", researcherConfirmed: true });
+  assert.equal(ocrSetRoute.statusCode, 201, JSON.stringify(ocrSetRoute.body));
+  assert.equal(ocrSetRoute.body.set.status, "passed");
+  const ocrDeploymentRoute = await callApiRoute(handleApiRequest, "POST", "/api/agent/paddle-ocr/deployment-decisions", { evaluationSetId: ocrSetRoute.body.set.id, action: "activate", expectedSetHash: ocrSetRoute.body.set.setHash, expectedProfileHash: ocrProfile.profileHash, expectedModelDigest: ocrProfile.modelDigest, expectedRuntimeHash: ocrProfile.runtimeHash, reason: "Activate the exact locally evaluated OCR Profile.", idempotencyKey: "integration-ocr-deploy", researcherConfirmed: true });
+  assert.equal(ocrDeploymentRoute.statusCode, 201);
+  const ordinaryOcr = await paddleOcrService.executePaddleOcr(ocrProject.project.id, ocrDocumentA.id, { reason: "Run the deployed OCR Profile on source A.", idempotencyKey: "integration-ocr-source-run", researcherConfirmed: true }, ocrExecutionDependencies(true));
+  assert.equal(ordinaryOcr.verification.status, "passed");
+  const ocrSourceDecisionRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent/paddle-ocr/runs/${ordinaryOcr.run.id}/source-decision`, { decision: "approved", expectedResultHash: ordinaryOcr.run.resultHash, expectedVerificationHash: ordinaryOcr.verification.verificationHash, reason: "Approve exact verified OCR text as a searchable derived source.", idempotencyKey: "integration-ocr-source-decision", researcherConfirmed: true });
+  assert.equal(ocrSourceDecisionRoute.statusCode, 201, JSON.stringify(ocrSourceDecisionRoute.body));
+  const ocrSearch = await literatureService.searchProjectLiterature(ocrProject.project.id, ocrDocumentA.id, "palladium catalyst");
+  assert.deepEqual(ocrSearch.results.map((result) => result.pageNumber), [1]);
+  const ocrSourceSpan = await literatureService.readLiteratureSourceSpan(ocrProject.project.id, ocrDocumentA.id, 1);
+  assert.equal(ocrSourceSpan.sourceSpan.extractionSource, "paddleocr-approved");
+  assert.equal(ocrSourceSpan.sourceSpan.ocrRunId, ordinaryOcr.run.id);
+  await literatureService.createProjectLiteratureEvidence(ocrProject.project.id, ocrDocumentA.id, { pageNumber: 1, quote: ocrSearch.results[0].quote, contextText: ocrSearch.results[0].context, locatorLabel: "Scanned PDF p.1 · approved PaddleOCR", title: "OCR-grounded palladium source", summary: "The approved OCR source contains the palladium catalyst text.", evidenceBasis: "reported", confidence: 0.8, observedAt: "2026-08-30T00:00:00.000Z", availableToSystemAt: "2026-08-30T00:01:00.000Z" });
+  const ocrState = await repository.loadState(ocrProject.project.id);
+  const ocrEvidence = ocrState.evidence.find((item) => item.title === "OCR-grounded palladium source");
+  assert.equal(ocrEvidence.provenance.ocrRunId, ordinaryOcr.run.id);
+  const ocrSpanRow = await database.query("SELECT bounding_boxes FROM literature_evidence_spans WHERE evidence_id = $1", [ocrEvidence.id]);
+  assert.equal(ocrSpanRow.rows[0].bounding_boxes[0].confidence, 0.95);
+  await assert.rejects(database.query("UPDATE literature_ocr_pages SET text_content = 'changed' WHERE ocr_run_id = $1", [ordinaryOcr.run.id]), /append-only/);
+  await assert.rejects(database.query("DELETE FROM literature_ocr_source_decisions WHERE ocr_run_id = $1", [ordinaryOcr.run.id]), /append-only/);
   const agentRegistryRoute = await callApiRoute(
     handleApiRequest,
     "GET",
@@ -1544,7 +1598,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentRunCreatedRoute.body.run.componentVersions.roleDefinitions["research-supervisor"], 2);
   assert.equal(
     agentRunCreatedRoute.body.run.componentVersions.databaseMigration,
-    "106_multi_agent_production.sql"
+    "107_paddle_ocr_document_worker.sql"
   );
   assert.equal(
     agentRunCreatedRoute.body.run.componentVersions.chemistryEncodingProfile,
@@ -8148,6 +8202,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       const candidateGeneratorRepository = await import(process.env.CANDIDATE_GENERATOR_REPOSITORY_MODULE_URL);
       const agentMemoryRepository = await import(process.env.AGENT_MEMORY_REPOSITORY_MODULE_URL);
       const conversationRepository = await import(process.env.CONVERSATION_REPOSITORY_MODULE_URL);
+      const ocrRepository = await import(process.env.OCR_REPOSITORY_MODULE_URL);
       const chemistryModelRepository = await import(process.env.CHEMISTRY_MODEL_REPOSITORY_MODULE_URL);
       const researchModeEvaluationRepository = await import(process.env.RESEARCH_MODE_EVALUATION_REPOSITORY_MODULE_URL);
       const modelProviderRegistryRepository = await import(process.env.MODEL_PROVIDER_REGISTRY_REPOSITORY_MODULE_URL);
@@ -8209,6 +8264,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const agentRun = await agentRepository.getAgentRun(process.env.TEST_AGENT_RUN_ID);
     const userPreferenceLedger = await agentMemoryRepository.listUserPreferences("local-researcher");
     const conversationLedger = await conversationRepository.getProjectConversation(process.env.TEST_SHARED_PROJECT_ID);
+    const ocrLedger = await ocrRepository.listOcrRuntime();
+    const ocrRestartSearch = await literatureService.searchProjectLiterature(process.env.TEST_OCR_PROJECT_ID, process.env.TEST_OCR_DOCUMENT_ID, "palladium catalyst");
+    const ocrRestartSpan = await literatureService.readLiteratureSourceSpan(process.env.TEST_OCR_PROJECT_ID, process.env.TEST_OCR_DOCUMENT_ID, 1);
     const chemistryModelAudit = await chemistryModelRepository.listChemistryModelEvaluationAudit();
     const chemistryModelPredictions = await chemistryModelRepository.listRunChemistryModelPredictions(process.env.TEST_AGENT_RUN_ID);
     const researchModeEvaluationAudit = await researchModeEvaluationRepository.listResearchModeEvaluationAudit();
@@ -8637,6 +8695,15 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       conversationIntakeCount: conversationLedger.intakes.length,
       conversationLatestStatus: conversationLedger.intakes.at(-1)?.latestEvent?.status,
       conversationEventTypes: conversationLedger.intakes.at(-1)?.events.map((event) => event.eventType) || [],
+      ocrRunCount: ocrLedger.runs.length,
+      ocrVerificationStatuses: ocrLedger.verifications.map((verification) => verification.status),
+      ocrEvaluationRunStatuses: ocrLedger.evaluationRuns.map((evaluation) => evaluation.status),
+      ocrEvaluationSetStatuses: ocrLedger.evaluationSets.map((set) => set.status),
+      ocrDeploymentActions: ocrLedger.deployments.map((deployment) => deployment.action),
+      ocrSourceDecisionActions: ocrLedger.decisions.map((decision) => decision.decision),
+      ocrRestartSearchPages: ocrRestartSearch.results.map((result) => result.pageNumber),
+      ocrRestartExtractionSource: ocrRestartSpan.sourceSpan.extractionSource,
+      ocrRestartRunId: ocrRestartSpan.sourceSpan.ocrRunId,
       memoryRelationCount: agentRun.memoryRelations.length,
       memoryRelationTypes: agentRun.memoryRelations.map((relation) => relation.relationshipType),
       memoryManifestRelationshipHashes: agentRun.memoryManifests.map((manifest) => manifest.relationshipHash),
@@ -8778,6 +8845,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       AGENT_TOOL_REPOSITORY_MODULE_URL: agentToolRepositoryUrl,
       AGENT_MEMORY_REPOSITORY_MODULE_URL: agentMemoryRepositoryUrl,
       CONVERSATION_REPOSITORY_MODULE_URL: conversationRepositoryUrl,
+      OCR_REPOSITORY_MODULE_URL: ocrRepositoryUrl,
       AGENT_WORKER_REPOSITORY_MODULE_URL: agentWorkerRepositoryUrl,
       AGENT_EMBEDDING_REPOSITORY_MODULE_URL: agentEmbeddingRepositoryUrl,
       AGENT_ENVIRONMENT_REPOSITORY_MODULE_URL: agentEnvironmentRepositoryUrl,
@@ -8831,7 +8899,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       TEST_SANDBOX_ID: "SBX-INTEGRATION-001",
       TEST_CAPABILITY_MANIFEST_ID: capabilityContextManifest.id,
       TEST_MEMORY_CONTEXT_ID: replayableMemoryContext.id,
-      TEST_PROGRAM_EXPERIENCE_ID: programExperienceId
+      TEST_PROGRAM_EXPERIENCE_ID: programExperienceId,
+      TEST_OCR_PROJECT_ID: ocrProject.project.id,
+      TEST_OCR_DOCUMENT_ID: ocrDocumentA.id
     }
   });
   const persisted = JSON.parse(stdout.trim());
@@ -8878,6 +8948,15 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.conversationLatestStatus, "scientific-review");
   assert.ok(persisted.conversationEventTypes.includes("discovery-blocked"));
   assert.ok(persisted.conversationEventTypes.includes("local-retrieval-completed"));
+  assert.equal(persisted.ocrRunCount, 3);
+  assert.deepEqual(persisted.ocrVerificationStatuses, ["passed", "passed", "passed"]);
+  assert.deepEqual(persisted.ocrEvaluationRunStatuses, ["passed", "passed"]);
+  assert.deepEqual(persisted.ocrEvaluationSetStatuses, ["passed"]);
+  assert.deepEqual(persisted.ocrDeploymentActions, ["activate"]);
+  assert.deepEqual(persisted.ocrSourceDecisionActions, ["approved"]);
+  assert.deepEqual(persisted.ocrRestartSearchPages, [1]);
+  assert.equal(persisted.ocrRestartExtractionSource, "paddleocr-approved");
+  assert.equal(persisted.ocrRestartRunId, ordinaryOcr.run.id);
   assert.ok(persisted.memoryRelationCount >= 2);
   assert.ok(persisted.memoryRelationTypes.includes("contradicts"));
   assert.ok(persisted.memoryRelationTypes.includes("supersedes"));

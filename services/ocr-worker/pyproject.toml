@@ -1,0 +1,14 @@
+[project]
+name = "auto-r-paddle-ocr-worker"
+version = "0.1.0"
+requires-python = ">=3.9"
+dependencies = [
+  "paddlepaddle==3.2.1",
+  "paddleocr[doc-parser]==3.6.0"
+]
+
+[tool.auto-r]
+worker_version = "paddle-ocr-document-worker-v1"
+network_authority = false
+database_authority = false
+formal_record_authority = false

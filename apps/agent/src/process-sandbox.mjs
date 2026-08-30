@@ -10,18 +10,19 @@ function quoteSandboxPath(value) {
   return String(value).replaceAll("\\", "\\\\").replaceAll('"', '\\"');
 }
 
-function sandboxProfile(root, scratch, outputs, runtimePath, runtimeType) {
+function sandboxProfile(root, scratch, outputs, runtimePath, runtimeType, runtimeReadOnlyPaths = []) {
   const runtimeDirectory = path.dirname(runtimePath);
   const runtimeLibraryDirectory = path.resolve(runtimeDirectory, "../lib");
   const pythonRuntimeReads = runtimeType === "python"
     ? '(subpath "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework") (subpath "/Library/Python")'
     : "";
+  const runtimeAssets = runtimeReadOnlyPaths.map((item) => `(subpath "${quoteSandboxPath(item)}")`).join(" ");
   return [
     "(version 1)",
     "(import \"system.sb\")",
     "(allow process-info*)",
     `(allow process-exec (literal \"${quoteSandboxPath(runtimePath)}\"))`,
-    `(allow file-read* (literal \"${quoteSandboxPath(runtimePath)}\") (subpath \"${quoteSandboxPath(runtimeDirectory)}\") (subpath \"${quoteSandboxPath(runtimeLibraryDirectory)}\") ${pythonRuntimeReads} (subpath \"/opt/homebrew\") (subpath \"/usr/lib\") (subpath \"/System/Library\") (literal \"/dev/null\"))`,
+    `(allow file-read* (literal \"${quoteSandboxPath(runtimePath)}\") (subpath \"${quoteSandboxPath(runtimeDirectory)}\") (subpath \"${quoteSandboxPath(runtimeLibraryDirectory)}\") ${pythonRuntimeReads} ${runtimeAssets} (subpath \"/opt/homebrew\") (subpath \"/usr/lib\") (subpath \"/System/Library\") (literal \"/dev/null\"))`,
     "(allow file-read* (literal \"/Library\") (literal \"/Library/Developer\") (literal \"/Library/Developer/CommandLineTools\") (literal \"/Library/Developer/CommandLineTools/Library\") (literal \"/Library/Developer/CommandLineTools/Library/Frameworks\") (literal \"/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework\") (literal \"/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions\") (literal \"/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9\") (literal \"/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/bin\"))",
     "(allow file-read-metadata (literal \"/\") (literal \"/Library\") (literal \"/Library/Developer\") (literal \"/Library/Developer/CommandLineTools\") (subpath \"/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework\"))",
     "(allow file-read* (literal \"/var\") (literal \"/private\") (literal \"/opt\") (literal \"/Users\"))",
@@ -62,7 +63,7 @@ export async function detectOsSandbox() {
   return { available: false, type: "unavailable", command: null };
 }
 
-export function buildLinuxBubblewrapArgs({ sandboxRoot, scratch, outputs, runtimePath, runtimeType, modulePath, args, env }) {
+export function buildLinuxBubblewrapArgs({ sandboxRoot, scratch, outputs, runtimePath, runtimeType, modulePath, args, env, runtimeReadOnlyPaths = [] }) {
   const allowedRuntimeRoot = ["/usr/bin", "/bin"].find((root) => (
     runtimePath === root || runtimePath.startsWith(`${root}/`)
   ));
@@ -97,6 +98,7 @@ export function buildLinuxBubblewrapArgs({ sandboxRoot, scratch, outputs, runtim
     "--ro-bind-try", "/lib", "/lib",
     "--ro-bind-try", "/lib64", "/lib64",
     "--ro-bind-try", "/etc/ld.so.cache", "/etc/ld.so.cache",
+    ...(runtimeReadOnlyPaths.length ? ["--ro-bind-try", "/opt", "/opt"] : []),
     "--ro-bind", path.join(sandboxRoot, "inputs"), "/sandbox/inputs",
     "--bind", scratch, "/sandbox/scratch",
     "--bind", outputs, "/sandbox/outputs",
@@ -171,6 +173,18 @@ export class ProcessSandboxProvider {
     } catch {
       throw new ResourceSecurityError("Process runtime executable is unavailable", "PROCESS_RUNTIME_UNAVAILABLE");
     }
+    const configuredReadPaths = Array.isArray(runtime?.readOnlyPaths) ? runtime.readOnlyPaths : [];
+    if (configuredReadPaths.length > 8) throw new ResourceSecurityError("Process runtime has too many read-only asset paths", "PROCESS_RUNTIME_READ_PATH_INVALID");
+    const runtimeReadOnlyPaths = [];
+    for (const configuredPath of configuredReadPaths) {
+      if (!path.isAbsolute(configuredPath) || configuredPath.includes("\0")) throw new ResourceSecurityError("Process runtime read-only asset path is invalid", "PROCESS_RUNTIME_READ_PATH_INVALID");
+      const resolved = await realpath(configuredPath).catch(() => null);
+      const allowed = resolved && (process.platform === "darwin"
+        ? (resolved === "/Users/Shared/AutoR" || resolved.startsWith("/Users/Shared/AutoR/") || resolved === "/opt/homebrew" || resolved.startsWith("/opt/homebrew/"))
+        : (resolved === "/opt/auto-r" || resolved.startsWith("/opt/auto-r/")));
+      if (!allowed || resolved === projectRoot || resolved.startsWith(`${projectRoot}${path.sep}`) || resolved === homeRoot || resolved.startsWith(`${homeRoot}${path.sep}`)) throw new ResourceSecurityError("Process runtime read-only asset path is outside approved roots", "PROCESS_RUNTIME_READ_PATH_FORBIDDEN");
+      runtimeReadOnlyPaths.push(resolved);
+    }
     const moduleCandidate = validateTaskModule(sandbox, taskModule, runtimeType);
     const modulePath = await realpath(moduleCandidate);
     if (modulePath !== sandboxRoot && !modulePath.startsWith(`${sandboxRoot}${path.sep}`)) {
@@ -208,10 +222,10 @@ export class ProcessSandboxProvider {
     };
     const command = isolation.command;
     const commandArgs = isolation.type === "macos-sandbox-exec"
-      ? ["-p", sandboxProfile(sandboxRoot, scratch, outputs, runtimePath, runtimeType), runtimePath,
+      ? ["-p", sandboxProfile(sandboxRoot, scratch, outputs, runtimePath, runtimeType, runtimeReadOnlyPaths), runtimePath,
           ...(runtimeType === "python" ? ["-I", "-B"] : []), modulePath, ...args]
       : isolation.type === "linux-bubblewrap"
-        ? buildLinuxBubblewrapArgs({ sandboxRoot, scratch, outputs, runtimePath, runtimeType, modulePath, args, env: baseEnv })
+        ? buildLinuxBubblewrapArgs({ sandboxRoot, scratch, outputs, runtimePath, runtimeType, modulePath, args, env: baseEnv, runtimeReadOnlyPaths })
         : (() => {
             throw new ResourceSecurityError("OS process isolation type is unsupported", "OS_ISOLATION_UNAVAILABLE");
           })();

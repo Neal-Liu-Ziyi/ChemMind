@@ -44,6 +44,14 @@ export function verifyStructuredExtractionCitations({ extraction, sourceSpan }) 
   add("conditions.ligands", extraction.conditions?.ligands);
   for (const substrate of extraction.substrates || []) add("substrates[].rawSmiles", substrate.rawSmiles);
   for (const product of extraction.products || []) add("products[].rawSmiles", product.rawSmiles);
+  for (const [index, evidence] of (extraction.mechanisticEvidence || []).entries()) {
+    const quote = citationQuote(sourceSpan.textContent, evidence.exactQuote);
+    fields.push({ fieldPath: `mechanisticEvidence[${index}].statement`, value: evidence.statement, sourceSpanId, pageNumber: sourceSpan.pageNumber, quote, status: quote ? evidence.evidenceBasis : "unknown", verification: quote ? "exact" : "not-found" });
+  }
+  for (const [index, locator] of (extraction.sourceVisualLocators || []).entries()) {
+    const quote = citationQuote(sourceSpan.textContent, locator.exactQuote);
+    fields.push({ fieldPath: `sourceVisualLocators[${index}].label`, value: locator.label, sourceSpanId, pageNumber: sourceSpan.pageNumber, quote, status: quote ? "reported" : "unknown", verification: quote ? "exact" : "not-found", contentInterpreted: false });
+  }
 
   const unverified = fields.filter((field) => field.verification === "not-found");
   return {
@@ -62,4 +70,3 @@ export function verifyStructuredExtractionCitations({ extraction, sourceSpan }) 
       : "Every non-unknown extracted value has an exact Source Span quote."
   };
 }
-

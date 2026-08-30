@@ -13,7 +13,6 @@ import {
   FileClock,
   FlaskConical,
   FolderKanban,
-  Library,
   Layers3,
   LockKeyhole,
   MessageSquareText,
@@ -39,6 +38,7 @@ import { ConnectionsPage } from "./ConnectionsPage";
 import { AgentRuntimePage } from "./AgentRuntimePage";
 import { RetrievalEvaluationsPage } from "./RetrievalEvaluationsPage";
 import { ConversationPage } from "./ConversationPage";
+import { SourcesPage } from "./SourcesPage";
 
 const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
 
@@ -517,21 +517,6 @@ function CommandCenterPage({
   );
 }
 
-function SourcesPage({ project, brief }: { project?: Project; brief?: ResearchBrief | null }) {
-  return (
-    <ProjectRequired project={project}>
-      <div className="route-page">
-        <RouteHeading kicker="Retrieval boundary" title="Sources" subtitle={project?.name || ""} />
-        <section className="workspace-section route-content-panel">
-          <div className="section-heading compact-heading"><div><div className="section-kicker"><Library size={15} /> Research Brief scope</div><h2>Approved sources</h2></div></div>
-          <div className="source-list large-source-list">{brief?.approvedSources?.length ? brief.approvedSources.map((source) => <span key={source}>{sourceOptions.find((item) => item.value === source)?.label}</span>) : <small>No source scope approved.</small>}</div>
-          <a className="inline-command panel-command" href="/#literature">Open V1 Literature <ExternalLink size={15} /></a>
-        </section>
-      </div>
-    </ProjectRequired>
-  );
-}
-
 export function App() {
   const [searchParams, setSearchParams] = useSearchParams();
   const programsQuery = useQuery({ queryKey: ["programs"], queryFn: api.programs });
@@ -620,7 +605,7 @@ export function App() {
           <Route path="team" element={<ProjectRequired project={project}>{project ? <AgentRuntimePage project={project} brief={brief} view="team" /> : null}</ProjectRequired>} />
           <Route path="reviews" element={<ProjectRequired project={project}>{project ? <AgentRuntimePage project={project} brief={brief} view="reviews" /> : null}</ProjectRequired>} />
           <Route path="evaluations" element={<ProjectRequired project={project}>{project ? <RetrievalEvaluationsPage project={project} /> : null}</ProjectRequired>} />
-          <Route path="sources" element={<SourcesPage project={project} brief={brief} />} />
+          <Route path="sources" element={<ProjectRequired project={project}>{project ? <SourcesPage project={project} brief={brief} /> : null}</ProjectRequired>} />
           <Route path="connections" element={<ProjectRequired project={project}>{project ? <ConnectionsPage project={project} /> : null}</ProjectRequired>} />
           <Route path="*" element={<Navigate to={routeTo("/")} replace />} />
         </Routes>

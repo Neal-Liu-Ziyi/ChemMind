@@ -2081,6 +2081,47 @@ export interface OnlineLiteratureSearchDetail {
   }>;
 }
 
+export interface LiteratureDocument {
+  id: string;
+  programId: string;
+  title: string;
+  doi: string;
+  originalFilename: string;
+  sha256: string;
+  fileSize: number;
+  status: "processing" | "ready" | "ocr-required" | "failed";
+  pageCount: number | null;
+  extractedPageCount: number;
+  lifecycleStatus: "active" | "archived";
+  linkedToProject: boolean;
+  fileAvailable: boolean;
+  ocrSearchable: boolean;
+  activeOcrRunId: string | null;
+  activeOcrVerificationId: string | null;
+  activeOcrDecisionId: string | null;
+}
+
+export interface PaddleOcrRuntime {
+  enabled: boolean;
+  installed: boolean;
+  deployed: boolean;
+  ready: boolean;
+  evaluationReady: boolean;
+  profile: null | { profileVersion: string; workerVersion: string; provider: string; engine: string; ocrVersion: string; language: string; detectionModel: string; recognitionModel: string; scoreThreshold: number; minimumMeanConfidence: number; minimumItemConfidence: number; minimumTotalCharacters: number; maxPages: number; maxPdfBytes: number; modelDigest: string; runtimeHash: string; profileHash: string; networkAuthority: false; databaseAuthority: false; formalRecordAuthority: false; moleculeStructureInference: false };
+  deployment: null | { id: string; evaluationSetId: string; profileHash: string; modelDigest: string; runtimeHash: string; action: "activate" | "deactivate"; decisionHash: string };
+  versions: null | Record<string, string>;
+  reason: string;
+  authority: { network: false; database: false; formalRecord: false; moleculeStructureInference: false };
+  runs: Array<{ id: string; documentId: string; profileHash: string; modelDigest: string; runtimeHash: string; status: "passed" | "limited" | "failed"; pageCount: number; totalCharacters: number; resultHash: string; evaluationOnly: boolean; errorCode: string | null; sandboxId: string | null; isolationType: string | null; createdAt: string }>;
+  pages: Array<{ id: string; ocrRunId: string; documentId: string; pageNumber: number; textContent: string; textItems: Array<{ text: string; confidence: number; boundingBox: number[] }>; meanConfidence: number; minimumConfidence: number; pageImageHash: string }>;
+  verifications: Array<{ id: string; ocrRunId: string; status: "passed" | "limited" | "failed"; classification: string; findings: string[]; gates: Record<string, boolean>; verificationHash: string }>;
+  decisions: Array<{ id: string; ocrRunId: string; documentId: string; decision: "approved" | "rejected"; decisionHash: string }>;
+  cases: Array<{ id: string; name: string; projectId: string; documentId: string; expectedPageCount: number; expectedTerms: string[]; caseHash: string }>;
+  evaluationRuns: Array<{ id: string; caseId: string; ocrRunId: string; profileHash: string; status: "passed" | "limited" | "failed"; metrics: Record<string, number>; gates: Record<string, boolean>; evaluationHash: string }>;
+  evaluationSets: Array<{ id: string; evaluationRunIds: string[]; profileHash: string; modelDigest: string; runtimeHash: string; status: "passed" | "limited" | "failed"; setHash: string }>;
+  deployments: Array<{ id: string; evaluationSetId: string; profileHash: string; modelDigest: string; runtimeHash: string; action: "activate" | "deactivate"; decisionHash: string }>;
+}
+
 export interface AgentModelAdapterStatus {
   enabled: boolean;
   featureFlag: boolean;
