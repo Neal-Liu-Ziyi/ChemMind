@@ -27,6 +27,7 @@ import {
   validateEmbeddingProfileDecisionInput,
   validatePromptDeploymentDecisionInput,
   validatePromptEvaluationInput,
+  validateEnvironmentObservationRequestInput,
   validateEmbeddingProfileRegistrationInput,
   validateEmbeddingEvaluationInput,
   validateEmbeddingEvaluationCaseInput,
@@ -483,6 +484,7 @@ test("scoped Memory contracts keep candidates bounded and promotions explicit", 
   assert.equal(validatePromptEvaluationInput({ reason: "Run fixed Role evaluation.", idempotencyKey: "prompt-eval-001" }).idempotencyKey, "prompt-eval-001");
   assert.equal(validatePromptDeploymentDecisionInput({ evaluationId: "PGE-1", action: "rollout", expectedDefinitionContentHash: "a".repeat(64), expectedEvaluationHash: "b".repeat(64), reason: "Roll out passing Role version.", idempotencyKey: "prompt-rollout-001", researcherConfirmed: true }).action, "rollout");
   assert.throws(() => validatePromptDeploymentDecisionInput({ evaluationId: "PGE-1", action: "rollout", expectedDefinitionContentHash: "a".repeat(64), expectedEvaluationHash: "b".repeat(64), reason: "Missing confirmation.", idempotencyKey: "prompt-rollout-invalid" }), /researcherConfirmed/);
+  assert.equal(validateEnvironmentObservationRequestInput({ reason: "Capture bounded environment evidence.", idempotencyKey: "environment-observation-001", researcherConfirmed: true }).researcherConfirmed, true);
   assert.equal(validateExperimentProposalInput({ hypothesisId: "HYP-1", stepId: "STEP-1", objective: "Test ligand effect", variable: "ligand", baselineValue: "L0", testValue: "L1", measurement: "yield", expectedOutcome: "increase", falsifyingOutcome: "no increase", rationale: "single-variable test", sourceSpanIds: ["LIT:p1"], idempotencyKey: "proposal-001" }).variable, "ligand");
   assert.equal(validateExperimentProposalDesignInput({ hypothesisId: "HYP-1", objective: "Test ligand effect", variable: "ligand", baselineValue: "L0", testValue: "L1", fixedVariables: { temperatureC: 80 }, controls: ["matched baseline"], measurement: "yield", expectedOutcome: "increase", falsifyingOutcome: "no increase", rationale: "single-variable test", sourceSpanIds: ["LIT:p1"], safetyBoundaries: ["researcher-only execution"], stopConditions: ["stop after matched comparison"], researcherConfirmed: true }).researcherConfirmed, true);
   assert.throws(() => validateExperimentProposalDesignInput({ hypothesisId: "HYP-1", objective: "Test ligand effect", variable: "ligand", baselineValue: "L0", testValue: "L1", measurement: "yield", expectedOutcome: "increase", falsifyingOutcome: "no increase", rationale: "single-variable test", sourceSpanIds: ["LIT:p1"], safetyBoundaries: ["researcher-only"], stopConditions: ["stop"], researcherConfirmed: true }), /control/);

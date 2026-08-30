@@ -202,6 +202,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const recoverySchedulerQuery = useQuery({ queryKey: ["recovery-scheduler", project.id], queryFn: () => api.recoveryScheduler(project.id), refetchInterval: 5000 });
   const runsQuery = useQuery({ queryKey: ["agent-runs", project.id], queryFn: () => api.agentRuns(project.id) });
   const [selectedRunId, setSelectedRunId] = useState("");
+  const environmentObservationsQuery = useQuery({ queryKey: ["agent-environment-observations", selectedRunId], queryFn: () => api.agentEnvironmentObservations(selectedRunId), enabled: Boolean(selectedRunId) });
   const [notice, setNotice] = useState("");
   const [runInstruction, setRunInstruction] = useState("Prepare a bounded reaction optimization research plan from the approved Brief.");
   const [harnessLevel, setHarnessLevel] = useState<"H0" | "H1" | "H2" | "H3" | "H4">("H4");
@@ -644,6 +645,18 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
       setNotice("The critically flawed Candidate was fully replaced, freshly verified and is awaiting researcher acceptance.");
     },
     onError: (error) => setNotice(error instanceof ApiError || error instanceof Error ? error.message : "Critical Candidate replacement could not be generated.")
+  });
+
+  const observeEnvironment = useMutation({
+    mutationFn: () => {
+      if (!selectedRunId) throw new Error("Select a Run before observing its Environment.");
+      return api.observeAgentEnvironment(selectedRunId, { reason: "Capture bounded read-only runtime evidence for independent verification.", idempotencyKey: crypto.randomUUID() });
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["agent-environment-observations", selectedRunId] });
+      setNotice("Read-only Environment evidence passed independent verification and was recorded.");
+    },
+    onError: (error) => setNotice(error instanceof ApiError || error instanceof Error ? error.message : "Environment evidence could not be recorded.")
   });
 
   const createRun = useMutation({
@@ -1440,6 +1453,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
       <div className="runtime-boundary"><GitBranch size={18} /><div><strong>{candidateGeneratorRegistryQuery.data ? `${candidateGeneratorRegistryQuery.data.profiles.filter((profile) => profile.status === "active" && profile.evaluationStatus === "passed").length} evaluated Candidate Generator Profile(s)` : "Loading Candidate Generator Registry"}</strong><span>{candidateGeneratorRegistryQuery.data ? `${candidateGeneratorRegistryQuery.data.routerVersion} · fallback ${candidateGeneratorRegistryQuery.data.fallbackDefault}` : "Exact artifact/route/input matching is required before generation."}</span></div></div>
       <div className="runtime-boundary"><Search size={18} /><div><strong>{embeddingRuntimeQuery.data?.ready ? "Dense Memory retrieval ready" : "Dense Memory retrieval not enabled"}</strong><span>{embeddingRuntimeQuery.data ? `${embeddingRuntimeQuery.data.adapter.model || "No Ollama embedding model configured"} · ${embeddingRuntimeQuery.data.profiles.length} Profile · ${embeddingRuntimeQuery.data.evaluations.length} evaluation · ${embeddingRuntimeQuery.data.evaluationSets.length} Set · ${embeddingRuntimeQuery.data.approvals.length} decision · ${embeddingRuntimeQuery.data.embeddingCount} vector · ${embeddingRuntimeQuery.data.invalidationCount} invalidated · ${statusLabel(embeddingRuntimeQuery.data.reason)}${embeddingRuntimeQuery.data.manifestReadiness.missingPrerequisites.length ? ` · missing ${embeddingRuntimeQuery.data.manifestReadiness.missingPrerequisites.map(statusLabel).join(", ")}` : ""} · Array Exact · ${statusLabel(embeddingRuntimeQuery.data.vectorIndexCapability.reason)}` : "Loading immutable Embedding Profile and evaluation status."}</span></div>{embeddingRuntimeQuery.data?.adapter.configured && embeddingRuntimeQuery.data.profiles.length === 0 && <button className="button button-secondary" type="button" onClick={() => { setEmbeddingRegistrationConfirmed(false); setEmbeddingRegistrationOpen(true); }}><Plus size={15} /> Register Evaluation Profile</button>}</div>
       <div className="runtime-boundary"><ListChecks size={18} /><div><strong>{compressionRuntimeQuery.data?.productionProfileEnabled ? "Compression Profile production gate passed" : "Compression Profiles are not active in production"}</strong><span>{compressionRuntimeQuery.data ? `${compressionRuntimeQuery.data.profileCount} Profile version(s) · ${compressionRuntimeQuery.data.recordCount} record(s) · ${compressionRuntimeQuery.data.eligibleProfileCount} eligible · ${compressionRuntimeQuery.data.divergenceCount} divergence(s) · ${compressionRuntimeQuery.data.guidelineDecisionCount}/${compressionRuntimeQuery.data.guidelineCandidateCount} guideline decision(s) · ${compressionRuntimeQuery.data.driftEvaluationCount} drift · ${compressionRuntimeQuery.data.rollbackCount} rollback · ${statusLabel(compressionRuntimeQuery.data.reason)}` : "Loading immutable Compression Profile, evaluation and decision status."}</span></div></div>
+      <div className="runtime-boundary"><ShieldCheck size={18} /><div><strong>{environmentObservationsQuery.data?.observations.length || 0} verified Environment Observation(s)</strong><span>Bounded runtime, isolation, Worker, Circuit and resource evidence · read-only · zero authority</span></div><button className="button button-secondary" type="button" disabled={!selectedRunId || observeEnvironment.isPending || terminal} onClick={() => observeEnvironment.mutate()}><ShieldCheck size={15} /> Observe Environment</button></div>
       {notice && <div className="connection-notice" role="status"><CheckCircle2 size={16} />{notice}</div>}
 
       {view === "team" && (

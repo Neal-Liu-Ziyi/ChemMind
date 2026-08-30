@@ -339,6 +339,27 @@ export interface AgentPromptGovernanceStatus {
   passingRoleCount: number;
 }
 
+export interface AgentEnvironmentObservation {
+  id: string;
+  sequence: number;
+  runId: string;
+  projectId: string;
+  programId: string;
+  runStateVersion: number;
+  adapterVersion: string;
+  verifierVersion: string;
+  diagnosticLevel: "read-only";
+  kinds: string[];
+  observation: Record<string, unknown>;
+  observationHash: string;
+  verification: { status: "passed" | "failed"; classification: string; findings: Array<Record<string, unknown>> };
+  verificationHash: string;
+  reason: string;
+  createdBy: string;
+  researcherConfirmed: true;
+  createdAt: string;
+}
+
 export interface AgentRun {
   id: string;
   projectId: string;

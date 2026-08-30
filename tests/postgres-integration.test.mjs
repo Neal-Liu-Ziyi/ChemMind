@@ -62,6 +62,10 @@ const agentEmbeddingRepositoryUrl = new URL(
   "../apps/api/src/repositories/agent-embedding-repository.mjs",
   import.meta.url
 ).href;
+const agentEnvironmentRepositoryUrl = new URL(
+  "../apps/api/src/repositories/agent-environment-repository.mjs",
+  import.meta.url
+).href;
 const embeddingEvaluationServiceUrl = new URL(
   "../apps/api/src/services/embedding-evaluation-service.mjs",
   import.meta.url
@@ -214,6 +218,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const agentMemoryManifestRepository = await import(agentMemoryManifestRepositoryUrl);
   const agentPlaybookRepository = await import(agentPlaybookRepositoryUrl);
   const agentEmbeddingRepository = await import(agentEmbeddingRepositoryUrl);
+  const agentEnvironmentRepository = await import(agentEnvironmentRepositoryUrl);
   const agentWorkerRepository = await import(agentWorkerRepositoryUrl);
   const retrievalEvaluationRepository = await import(retrievalEvaluationRepositoryUrl);
   const providerCircuitRepository = await import(providerCircuitRepositoryUrl);
@@ -1306,6 +1311,23 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   await assert.rejects(database.query("UPDATE agent_role_definitions SET display_name = 'changed' WHERE role_id = 'research-supervisor' AND version = 2"), /append-only/);
   await assert.rejects(database.query("UPDATE agent_prompt_evaluations SET reason = 'changed' WHERE id = $1", [supervisorV2EvaluationRoute.body.id]), /append-only/);
   await assert.rejects(database.query("UPDATE agent_prompt_deployment_decisions SET reason = 'changed' WHERE id = $1", [supervisorRolloutRoute.body.id]), /append-only/);
+  const environmentObservationRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/environment-observations`, {
+    reason: "Record bounded read-only Environment evidence for integration verification.",
+    idempotencyKey: "integration-environment-observation-001",
+    researcherConfirmed: true
+  });
+  assert.equal(environmentObservationRoute.statusCode, 201, JSON.stringify(environmentObservationRoute.body));
+  assert.equal(environmentObservationRoute.body.diagnosticLevel, "read-only");
+  assert.equal(environmentObservationRoute.body.verification.status, "passed");
+  assert.deepEqual(new Set(environmentObservationRoute.body.kinds), new Set(["runtime", "process-isolation", "python-worker", "provider-circuit", "active-resources"]));
+  const serializedEnvironmentObservation = JSON.stringify(environmentObservationRoute.body.observation);
+  assert.equal(serializedEnvironmentObservation.includes("/Users/"), false);
+  assert.equal(serializedEnvironmentObservation.includes("tokenId"), false);
+  assert.equal(serializedEnvironmentObservation.includes("providerKey"), false);
+  const environmentObservationListRoute = await callApiRoute(handleApiRequest, "GET", `/api/agent-runs/${agentRunId}/environment-observations`);
+  assert.equal(environmentObservationListRoute.statusCode, 200);
+  assert.equal(environmentObservationListRoute.body.observations.length, 1);
+  await assert.rejects(database.query("UPDATE agent_environment_observations SET reason = 'changed' WHERE id = $1", [environmentObservationRoute.body.id]), /append-only/);
   const deterministicProviderRoute = await modelProviderRegistryService.routeAgentModelProvider({
     runId: agentRunId,
     operation: "structure-similarity",
@@ -6761,6 +6783,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       const agentToolRepository = await import(process.env.AGENT_TOOL_REPOSITORY_MODULE_URL);
       const agentWorkerRepository = await import(process.env.AGENT_WORKER_REPOSITORY_MODULE_URL);
       const agentEmbeddingRepository = await import(process.env.AGENT_EMBEDDING_REPOSITORY_MODULE_URL);
+      const agentEnvironmentRepository = await import(process.env.AGENT_ENVIRONMENT_REPOSITORY_MODULE_URL);
     const retrievalEvaluationRepository = await import(process.env.RETRIEVAL_EVALUATION_REPOSITORY_MODULE_URL);
     const retrievalFusionRepository = await import(process.env.RETRIEVAL_FUSION_REPOSITORY_MODULE_URL);
     const agentPlaybookRepository = await import(process.env.AGENT_PLAYBOOK_REPOSITORY_MODULE_URL);
@@ -6817,6 +6840,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     );
     const agentRegistry = await agentRepository.getAgentRegistry();
     const agentRun = await agentRepository.getAgentRun(process.env.TEST_AGENT_RUN_ID);
+    const environmentObservations = await agentEnvironmentRepository.listRunAgentEnvironmentObservations(process.env.TEST_AGENT_RUN_ID);
     const literatureStageRun = await agentRepository.getAgentRun(process.env.TEST_LITERATURE_STAGE_RUN_ID);
     const candidateHypothesis = literatureStageRun.candidates.find((candidate) => candidate.id === process.env.TEST_CANDIDATE_HYPOTHESIS_ID);
     const candidateHypothesisReplan = literatureStageRun.candidates.find((candidate) => candidate.id === process.env.TEST_CANDIDATE_HYPOTHESIS_REPLAN_ID);
@@ -6938,6 +6962,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       promptDeploymentDecisionActions: agentRegistry.promptGovernance.decisions.map((decision) => decision.action),
       promptEffectiveVersions: agentRegistry.promptGovernance.effectiveVersions,
       pinnedSupervisorRoleVersion: agentRun.run.componentVersions.roleDefinitions["research-supervisor"],
+      environmentObservationCount: environmentObservations.length,
+      environmentObservationStatuses: environmentObservations.map((observation) => observation.verification.status),
+      environmentObservationDiagnosticLevels: environmentObservations.map((observation) => observation.diagnosticLevel),
+      environmentObservationHashes: environmentObservations.map((observation) => observation.observationHash),
       agentRunStepCount: agentRun.steps.length,
       agentRunArtifactStatus: agentRun.artifacts[0]?.status,
       candidateCount: agentRun.candidates.length,
@@ -7290,6 +7318,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       AGENT_TOOL_REPOSITORY_MODULE_URL: agentToolRepositoryUrl,
       AGENT_WORKER_REPOSITORY_MODULE_URL: agentWorkerRepositoryUrl,
       AGENT_EMBEDDING_REPOSITORY_MODULE_URL: agentEmbeddingRepositoryUrl,
+      AGENT_ENVIRONMENT_REPOSITORY_MODULE_URL: agentEnvironmentRepositoryUrl,
       RETRIEVAL_EVALUATION_REPOSITORY_MODULE_URL: retrievalEvaluationRepositoryUrl,
       RETRIEVAL_FUSION_REPOSITORY_MODULE_URL: retrievalFusionRepositoryUrl,
       AGENT_PLAYBOOK_REPOSITORY_MODULE_URL: agentPlaybookRepositoryUrl,
@@ -7542,6 +7571,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.deepEqual(persisted.promptDeploymentDecisionActions, ["rollout", "rollback"]);
   assert.equal(persisted.promptEffectiveVersions["research-supervisor"], 1);
   assert.equal(persisted.pinnedSupervisorRoleVersion, 2);
+  assert.equal(persisted.environmentObservationCount, 1);
+  assert.deepEqual(persisted.environmentObservationStatuses, ["passed"]);
+  assert.deepEqual(persisted.environmentObservationDiagnosticLevels, ["read-only"]);
+  assert.ok(persisted.environmentObservationHashes.every((value) => typeof value === "string" && value.startsWith("sha256:")));
   assert.equal(persisted.agentRunStepCount, 5);
   assert.equal(persisted.agentRunArtifactStatus, "approved");
   assert.equal(persisted.candidateCount, 1);

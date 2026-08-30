@@ -2152,6 +2152,8 @@ HarnessRuntime.resume(runId, checkpointId)
 
 Model、Harness、Session、Sandbox 和 Environment 可以独立失败、升级和替换。所有实现通过版本化 Adapter Contract 连接，避免把供应商 API、容器路径或 Tool 凭证写死在 Agent Prompt 中。
 
+当前 `bounded-environment-adapter-v1` 只对一个非终态 Run 生成只读 Environment Observation。输入严格限定为 runtime、process isolation、Python Worker、Provider Circuit 和 active resource 的非敏感摘要；环境变量、命令/输出、路径、credential、Token、secret 和 raw payload 在写入前全部拒绝。`environment-observation-verifier-v1` 独立重算内容 hash，绑定 exact Run/Project/Program/state version，并确认 filesystem、network、database write、process control 和 scientific-record authority 全为 `false`。Migration 088 只追加保存通过验证且由研究人员触发的 Observation；Observation 不能改变 Run 状态、授权 Tool、控制进程或写科研记录。
+
 ### 14.2.1 Model Provider Registry 和 Router
 
 ModelAdapter 之前必须经过 Harness-owned Provider Router。Registry 中每个 immutable Provider Profile 固定：
@@ -3106,11 +3108,12 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 
 ### V2.1：Harness Runtime、Session 和 Adapters
 
-- ModelAdapter、HarnessRuntime、SessionStore、SandboxProvider、ToolProxy、EnvironmentAdapter、Auditor；当前已接通 deterministic Sandbox/Tool slice，ModelAdapter、EnvironmentAdapter 和 Auditor 仍未接入。未来 ModelAdapter 可通过 LangGraph Adapter 编排，LangChain 仅作为受控 Retriever/Loader/Reranker/Structured Output 组件。
+- ModelAdapter、HarnessRuntime、SessionStore、SandboxProvider、ToolProxy、EnvironmentAdapter、Auditor。当前已接通 provider-neutral ModelAdapter、deterministic Harness、PostgreSQL Session、Sandbox/Tool、受控 Python Worker、Verifier/Auditor 和 bounded read-only EnvironmentAdapter。未来 ModelAdapter 可通过 LangGraph Adapter 编排，LangChain 仅作为受控 Retriever/Loader/Reranker/Structured Output 组件。
 - append-only Session events 和 proposed/verified Task State。
 - provider-neutral Brain/Hands interfaces。
 - fresh-context Executor 和 crash-safe resume。
 - Run、Step、Worker 生命周期和基础 Verifier。
+- 当前已交付：上述核心 Adapter Contract、Run/Step/Worker 生命周期、崩溃恢复、Provider routing lineage、独立验证和 Migration 088 Environment Observation ledger。外部 Provider/Environment 实现和可选 LangGraph 编排属于后续可替换扩展，不作为 V2.1 完成前提。V2.1 完成。
 
 ### V2.2：Agent Sandbox 和 Resource Security
 

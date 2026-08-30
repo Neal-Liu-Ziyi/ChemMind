@@ -109,6 +109,7 @@ import {
 import { getAgentModelAdapterStatus, getAgentProviderHealthStatus } from "../services/model-adapter-service.mjs";
 import { getModelProviderRegistryStatus } from "../services/model-provider-registry-service.mjs";
 import { getPythonWorkerStatus } from "../services/python-worker-service.mjs";
+import { getAgentRunEnvironmentObservations, observeAgentRunEnvironment } from "../services/environment-adapter-service.mjs";
 import {
   createProjectRetrievalEvaluation,
   getProjectRetrievalEvaluations,
@@ -252,6 +253,13 @@ export async function handleApiRequest(req, res, url) {
     const promptDeploymentMatch = pathname.match(/^\/api\/agent\/roles\/([^/]+)\/versions\/(\d+)\/deployment$/);
     if (req.method === "POST" && promptDeploymentMatch) {
       return json(res, 201, await decideAgentPromptDeployment(decodeURIComponent(promptDeploymentMatch[1]), Number(promptDeploymentMatch[2]), await readBody(req)));
+    }
+    const environmentObservationMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/environment-observations$/);
+    if (req.method === "GET" && environmentObservationMatch) {
+      return json(res, 200, await getAgentRunEnvironmentObservations(decodeURIComponent(environmentObservationMatch[1])));
+    }
+    if (req.method === "POST" && environmentObservationMatch) {
+      return json(res, 201, await observeAgentRunEnvironment(decodeURIComponent(environmentObservationMatch[1]), await readBody(req)));
     }
 
     if (req.method === "GET" && pathname === "/api/agent/security") {

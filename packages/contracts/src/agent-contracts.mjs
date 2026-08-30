@@ -626,6 +626,15 @@ export function validatePromptDeploymentDecisionInput(input = {}) {
   };
 }
 
+export function validateEnvironmentObservationRequestInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Environment Observation", "researcherConfirmed");
+  return {
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateEmbeddingProfileRegistrationInput(input = {}) {
   if (input.researcherConfirmed !== true) {
     throw new AgentContractValidationError("researcherConfirmed is required for Embedding Profile registration", "researcherConfirmed");

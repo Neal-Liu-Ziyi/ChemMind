@@ -1,4 +1,5 @@
 export { agentDefinitionContractHash, estimatePromptTokens, evaluateAgentDefinition, lintAgentDefinition, listAgentDefinitions, PROMPT_GOVERNANCE_EVALUATOR_VERSION } from "./agent-definitions.mjs";
+export { buildEnvironmentObservation, ENVIRONMENT_ADAPTER_VERSION, ENVIRONMENT_VERIFIER_VERSION, verifyEnvironmentObservation } from "./environment-adapter.mjs";
 export {
   MECHANISM_STUDY_PROTOCOL,
   REACTION_DISCOVERY_PROTOCOL,
