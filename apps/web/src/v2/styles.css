@@ -102,6 +102,33 @@
 .literature-pdf-frame .button { justify-self: end; }
 .literature-evidence-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 
+.evidence-filter { flex-wrap: wrap; }
+.evidence-list { display: grid; }
+.evidence-record { display: grid; grid-template-columns: 82px minmax(0, 1fr) 76px; gap: 16px; padding: 17px; border-top: 1px solid var(--line); }
+.evidence-record:first-child { border-top: 0; }
+.evidence-type { align-self: start; padding: 5px 7px; color: #28574a; background: #e4f0eb; border-radius: 3px; font-size: 9px; font-weight: 800; text-align: center; text-transform: uppercase; }
+.evidence-type.type-failure { color: #8c362e; background: #f8e5e2; }
+.evidence-type.type-unknown { color: #725517; background: #f9eed5; }
+.evidence-record-body { min-width: 0; }
+.evidence-record-body > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.evidence-record-body h3 { margin: 0 0 4px; font-size: 14px; }
+.evidence-record-body header span { color: var(--muted); font-size: 10px; }
+.evidence-record-body code { color: #67746d; font-size: 8px; overflow-wrap: anywhere; }
+.evidence-record-body > p { margin: 10px 0; font-size: 11px; line-height: 1.55; }
+.evidence-provenance { display: flex; flex-wrap: wrap; gap: 6px; }
+.evidence-provenance span { padding: 3px 6px; color: #52635b; background: #f1f4f2; border: 1px solid #e0e6e2; font-size: 8px; }
+.evidence-reference-state { display: flex; align-items: center; gap: 8px; margin-top: 11px; padding: 8px 9px; color: #28584b; background: #f1f7f4; border-left: 2px solid #79a999; }
+.evidence-reference-state.is-unused { color: #6d5b2a; background: #fcf7e9; border-left-color: #d3b55b; }
+.evidence-reference-state span { display: grid; gap: 2px; }
+.evidence-reference-state strong { font-size: 9px; }
+.evidence-reference-state small { color: var(--muted); font-size: 8px; }
+.evidence-record > aside { display: flex; align-items: center; flex-direction: column; gap: 3px; }
+.evidence-record > aside > strong { font-size: 20px; }
+.evidence-record > aside > small { color: var(--muted); font-size: 8px; text-transform: uppercase; }
+.evidence-record > aside .icon-button { margin-top: auto; }
+.evidence-dialog { width: min(680px, 100%); }
+.evidence-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
 @media (max-width: 900px) {
   .literature-layout { grid-template-columns: 1fr; }
   .literature-list-panel { border-right: 0; border-bottom: 1px solid var(--line); }
@@ -121,6 +148,11 @@
   .literature-search-results article .record-actions { grid-column: 1 / -1; }
   .literature-evidence-grid { grid-template-columns: 1fr; }
   .literature-pdf-frame iframe { min-height: 480px; }
+  .evidence-record { grid-template-columns: 1fr; }
+  .evidence-type { justify-self: start; }
+  .evidence-record > aside { align-items: flex-start; flex-direction: row; }
+  .evidence-record > aside .icon-button { margin: 0 0 0 auto; }
+  .evidence-form-grid { grid-template-columns: 1fr; }
 }
 
 * {

@@ -11,6 +11,7 @@ import {
   ExternalLink,
   FileCheck2,
   FileClock,
+  Files,
   FlaskConical,
   FolderKanban,
   Layers3,
@@ -41,6 +42,7 @@ import { RetrievalEvaluationsPage } from "./RetrievalEvaluationsPage";
 import { ConversationPage } from "./ConversationPage";
 import { SourcesPage } from "./SourcesPage";
 import { LandscapePage } from "./LandscapePage";
+import { EvidencePage } from "./EvidencePage";
 
 const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
 
@@ -577,7 +579,8 @@ export function App() {
     { path: "/team", label: "Agent Team", icon: UsersRound },
     { path: "/reviews", label: "Review Queue", icon: ShieldCheck },
     { path: "/evaluations", label: "Evaluations", icon: BarChart3 },
-    { path: "/sources", label: "Sources", icon: Search }
+    { path: "/sources", label: "Sources", icon: Search },
+    { path: "/evidence", label: "Evidence Ledger", icon: Files }
   ];
 
   if (programsQuery.isLoading || projectsQuery.isLoading) return <main className="initial-loading"><span className="spinner" /> Loading Auto R</main>;
@@ -611,6 +614,7 @@ export function App() {
           <Route path="reviews" element={<ProjectRequired project={project}>{project ? <AgentRuntimePage project={project} brief={brief} view="reviews" /> : null}</ProjectRequired>} />
           <Route path="evaluations" element={<ProjectRequired project={project}>{project ? <RetrievalEvaluationsPage project={project} /> : null}</ProjectRequired>} />
           <Route path="sources" element={<ProjectRequired project={project}>{project ? <SourcesPage project={project} brief={brief} /> : null}</ProjectRequired>} />
+          <Route path="evidence" element={<ProjectRequired project={project}>{project ? <EvidencePage project={project} /> : null}</ProjectRequired>} />
           <Route path="connections" element={<ProjectRequired project={project}>{project ? <ConnectionsPage project={project} /> : null}</ProjectRequired>} />
           <Route path="*" element={<Navigate to={routeTo("/")} replace />} />
         </Routes>

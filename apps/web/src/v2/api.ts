@@ -44,6 +44,7 @@ import type {
   AgentTeamPlan,
   AgenticRetrievalPlan,
   EmbeddingProfileRegistrationResponse,
+  EvidencePayload,
   AgentLiteratureRetrievalPayload,
   AgentMemoryItem,
   AgentMemoryManifest,
@@ -69,6 +70,7 @@ import type {
   ProgramGraphLandscapeSummary,
   ProgramPayload,
   Project,
+  ProjectResearchState,
   ProjectConversationState,
   ProjectPayload,
   ProjectRelationPayload,
@@ -274,6 +276,9 @@ export const api = {
     { method: "DELETE", body: JSON.stringify({ confirmationName }) }
   ),
   projects: () => request<{ projects: Project[] }>("/api/projects"),
+  projectState: (projectId: string) => request<ProjectResearchState>(`/api/state?projectId=${encodeURIComponent(projectId)}`),
+  createEvidence: (projectId: string, payload: EvidencePayload) => request<ProjectResearchState>(`/api/projects/${encodeURIComponent(projectId)}/evidence`, { method: "POST", body: JSON.stringify(payload) }),
+  deleteEvidence: (projectId: string, evidenceId: string) => request<ProjectResearchState>(`/api/projects/${encodeURIComponent(projectId)}/evidence/${encodeURIComponent(evidenceId)}`, { method: "DELETE", body: JSON.stringify({ confirmed: true }) }),
   createProject: (payload: ProjectPayload) => request<{ project: Project }>("/api/projects", {
     method: "POST",
     body: JSON.stringify(payload)

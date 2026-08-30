@@ -179,6 +179,70 @@ export interface ProjectPayload {
   stopConditions: string[];
 }
 
+export type EvidenceType = "literature" | "success" | "failure" | "unknown" | "observation";
+export type EvidenceBasis = "reported" | "observed" | "inferred";
+export type EvidenceSourceType = "literature" | "experiment" | "dataset" | "researcher-note" | "instrument" | "system";
+
+export interface EvidenceReferenceUsage {
+  hypotheses: number;
+  reactions: number;
+  landscapeClaims: number;
+  opportunities: number;
+  inheritedProjects: number;
+  knowledgeReturns: number;
+  candidates: number;
+  modelingDatasets: number;
+  total: number;
+}
+
+export interface EvidenceRecord {
+  id: string;
+  projectId: string;
+  cycle: number;
+  type: EvidenceType;
+  title: string;
+  summary: string;
+  source: string;
+  sourceType: EvidenceSourceType;
+  sourceTitle: string;
+  sourceLocator: string;
+  evidenceBasis: EvidenceBasis;
+  provenance: Record<string, unknown>;
+  confidence: number;
+  immutable: boolean;
+  observedAt: string;
+  recordedAt: string;
+  availableToSystemAt: string;
+  linkedHypotheses: string[];
+  createdBy: string;
+  referenceUsage: EvidenceReferenceUsage;
+}
+
+export interface EvidencePayload {
+  type: EvidenceType;
+  title: string;
+  summary: string;
+  sourceType: EvidenceSourceType;
+  sourceTitle: string;
+  sourceLocator: string;
+  evidenceBasis: EvidenceBasis;
+  confidence: number;
+  observedAt: string;
+  availableToSystemAt: string;
+  provenance?: Record<string, unknown>;
+}
+
+export interface ProjectResearchState {
+  project: Project & { mode: "private-research" | "public-sandbox"; cycle: number; subtitle?: string };
+  evidence: EvidenceRecord[];
+  hypotheses: unknown[];
+  reactions: unknown[];
+  candidates: unknown[];
+  experiments: unknown[];
+  auditLog: unknown[];
+  metrics: Record<string, number>;
+}
+
 export interface DeletionResult {
   deleted: boolean;
   programId?: string;
