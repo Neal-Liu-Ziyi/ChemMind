@@ -21,6 +21,7 @@ import {
   MessageSquareText,
   ChartNoAxesCombined,
   ListChecks,
+  History,
   Network,
   Save,
   TableProperties,
@@ -51,6 +52,7 @@ import { HypothesesPage } from "./HypothesesPage";
 import { ReactionsPage } from "./ReactionsPage";
 import { ModelingPage } from "./ModelingPage";
 import { ExperimentsPage } from "./ExperimentsPage";
+import { ReplayPage } from "./ReplayPage";
 
 const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
 
@@ -592,7 +594,8 @@ export function App() {
     { path: "/hypotheses", label: "Hypotheses", icon: Lightbulb },
     { path: "/reactions", label: "Reaction Dataset", icon: TableProperties },
     { path: "/modeling", label: "Modeling", icon: ChartNoAxesCombined },
-    { path: "/experiments", label: "Experiment Decisions", icon: ListChecks }
+    { path: "/experiments", label: "Experiment Decisions", icon: ListChecks },
+    { path: "/replay", label: "Research Replay", icon: History }
   ];
 
   if (programsQuery.isLoading || projectsQuery.isLoading) return <main className="initial-loading"><span className="spinner" /> Loading Auto R</main>;
@@ -631,6 +634,7 @@ export function App() {
           <Route path="reactions" element={<ProjectRequired project={project}>{project ? <ReactionsPage project={project} /> : null}</ProjectRequired>} />
           <Route path="modeling" element={<ProjectRequired project={project}>{project ? <ModelingPage project={project} /> : null}</ProjectRequired>} />
           <Route path="experiments" element={<ProjectRequired project={project}>{project ? <ExperimentsPage project={project} /> : null}</ProjectRequired>} />
+          <Route path="replay" element={<ProjectRequired project={project}>{project ? <ReplayPage project={project} /> : null}</ProjectRequired>} />
           <Route path="connections" element={<ProjectRequired project={project}>{project ? <ConnectionsPage project={project} /> : null}</ProjectRequired>} />
           <Route path="*" element={<Navigate to={routeTo("/")} replace />} />
         </Routes>

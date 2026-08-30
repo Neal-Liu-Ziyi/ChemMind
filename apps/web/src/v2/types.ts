@@ -239,8 +239,28 @@ export interface ProjectResearchState {
   reactions: ReactionRecord[];
   candidates: ExperimentCandidate[];
   experiments: ExperimentRecord[];
-  auditLog: unknown[];
+  auditLog: AuditEvent[];
+  events: AuditEvent[];
+  programEvents: AuditEvent[];
   metrics: Record<string, number>;
+}
+
+export interface AuditEvent {
+  id: string;
+  projectId?: string;
+  programId?: string;
+  cycle: number | null;
+  scope?: "program";
+  timestamp: string;
+  occurredAt: string;
+  type: string;
+  title: string;
+  detail: string;
+  entityType: string | null;
+  entityId: string | null;
+  actorType: string;
+  payload: Record<string, unknown>;
+  modelVersion: string | null;
 }
 
 export interface ExperimentCandidate {
