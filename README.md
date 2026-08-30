@@ -122,6 +122,27 @@ budget cannot change between attempts, and non-transient Model/Harness failures
 never switch Provider. The current local configuration has one general Model
 Profile, so no real fallback occurs until another evaluated adapter is added.
 
+OpenAI-compatible Responses and Anthropic Messages use independent default-off
+Adapters and credential sources. A fixed non-research structured-output Probe
+stores only hashes and usage, promoting an enabled unverified Profile only to
+`limited`; it does not establish scientific quality. Profile state changes are
+immutable versions: v1 disabled, v2 enabled/unverified, v3 evaluated.
+
+An optional local Molecular Transformer Adapter supports forward product
+prediction only. It accepts canonical reactants/reagents at a credential-free
+literal `127.0.0.1` endpoint, revalidates every predicted product with RDKit,
+and remains draft-only. Two distinct held-out Cases with zero invalid products
+must pass before ordinary predictions are available. Explicit reaction SMARTS
+can match both reaction sides, but Auto R performs no atom mapping or inferred
+reaction-center/causal claim.
+
+The mode-aware Workflow controller advances at most one safe step per confirmed
+request: plan, local literature retrieval, Evidence Draft, or Research Draft.
+It stops at every approval, experiment-design, experiment-execution and formal
+result boundary. Replay-only held-out process evaluation requires two passing
+zero-call Cases for each of reaction optimization, reaction discovery and
+mechanism before the three-mode Set passes.
+
 Before authorized Memory enters model Context, Auto R now creates a replayable
 Memory Manifest. A soft Memory budget estimates additional model API input
 tokens. Overflow is not silently truncated: the researcher can accept the
@@ -206,7 +227,7 @@ Programs also exposes governed Graph RAG landscape summaries. The researcher sel
 
 Research Brief versions record scope, exclusions, success criteria, resource limits, safety boundaries, approved sources, requested outputs, an information cutoff, status, and change reason. Approval requires explicit researcher confirmation. The configured Model Provider is reported separately from the Agent Harness: a provider may be ready while Agent execution remains unavailable.
 
-Local provider settings belong in the ignored `.env` file. On macOS, the key is stored in the login Keychain under the configured service and account; the ignored `.env` contains only those identifiers. `MODELING_AI_API_KEY` remains an optional process-environment fallback for non-macOS deployments. Neither the API status response nor the React frontend receives the credential value or Keychain identifiers.
+Local provider settings belong in the ignored `.env` file. On macOS, OpenAI-compatible and Anthropic keys use separate login Keychain service/account identifiers; `MODELING_AI_API_KEY` and `ANTHROPIC_AI_API_KEY` remain optional process-environment fallbacks for non-macOS deployments. Neither API status nor React receives credential values or Keychain identifiers. The optional Chemistry Model endpoint is credential-free, literal `127.0.0.1`, separately feature-gated and held-out evaluated.
 
 ## Agent Runtime Foundation V2
 

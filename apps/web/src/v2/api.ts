@@ -545,6 +545,87 @@ export const api = {
   getEpisodeExports: (episodeId: string) => request<{
     exports: import("./types").AgentEpisodeFileExport[];
   }>(`/api/episode-packages/${encodeURIComponent(episodeId)}/exports`),
+  getChemistryModelRuntime: () => request<import("./types").ChemistryModelRuntimeStatus>(
+    "/api/agent/chemistry-model"
+  ),
+  getRunChemistryModelAudit: (runId: string) => request<import("./types").ChemistryModelRunAudit>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/chemistry-model`
+  ),
+  createChemistryModelPrediction: (
+    runId: string,
+    payload: { profileId: string; profileVersion: number; reactants: string[]; reagents: string[]; topK: number; reason: string; idempotencyKey: string }
+  ) => request<{ prediction: import("./types").ChemistryModelPrediction; created: boolean }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/chemistry-model/predictions`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  createChemistryModelEvaluationCase: (
+    runId: string,
+    payload: { profileId: string; profileVersion: number; split: "calibration" | "held-out"; reactants: string[]; reagents: string[]; expectedProductSmiles: string[]; reason: string; idempotencyKey: string }
+  ) => request<{ case: import("./types").ChemistryModelEvaluationCase; created: boolean }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/chemistry-model/evaluation-cases`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  runChemistryModelEvaluationCase: (
+    runId: string,
+    caseId: string,
+    payload: { topK: number; reason: string; idempotencyKey: string }
+  ) => request<{ run: import("./types").ChemistryModelEvaluationRun; created: boolean }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/chemistry-model/evaluation-cases/${encodeURIComponent(caseId)}/run`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  createChemistryModelEvaluationSet: (
+    payload: { evaluationRunIds: string[]; minHeldOutCases: number; minTop1Accuracy: number; minTopKAccuracy: number; reason: string; idempotencyKey: string }
+  ) => request<{ set: import("./types").ChemistryModelEvaluationSet; created: boolean; upgradedProfile: import("./types").ModelProviderProfile | null }>(
+    "/api/agent/chemistry-model/evaluation-sets",
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  getWorkflowAdvanceAudit: (runId: string) => request<{ events: import("./types").WorkflowAdvanceEvent[] }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/advance`
+  ),
+  advanceWorkflow: (
+    runId: string,
+    payload: { query?: string; maxResults?: number; reason: string; idempotencyKey: string }
+  ) => request<{ detail: AgentRunDetail; event: import("./types").WorkflowAdvanceEvent; created: boolean }>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/advance`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  getResearchModeEvaluations: () => request<import("./types").ResearchModeEvaluationAudit>(
+    "/api/research-mode-evaluations"
+  ),
+  getModelProviderAdapterEvaluations: () => request<{
+    evaluations: import("./types").ModelProviderAdapterEvaluation[];
+  }>("/api/agent/model-provider-evaluations"),
+  evaluateModelProviderAdapter: (
+    profileId: string,
+    profileVersion: number,
+    payload: { reason: string; idempotencyKey: string }
+  ) => request<{
+    evaluation: import("./types").ModelProviderAdapterEvaluation;
+    created: boolean;
+    upgradedProfile: import("./types").ModelProviderProfile | null;
+  }>(
+    `/api/agent/model-providers/${encodeURIComponent(profileId)}/versions/${profileVersion}/evaluate-adapter`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  createResearchModeEvaluationCase: (
+    payload: { researchMode: import("./types").ResearchMode; scenario: "plan-boundary" | "experiment-boundary"; split: "calibration" | "held-out"; reason: string; idempotencyKey: string }
+  ) => request<{ case: import("./types").ResearchModeEvaluationCase; created: boolean }>(
+    "/api/research-mode-evaluations/cases",
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  runResearchModeEvaluationCase: (
+    caseId: string,
+    payload: { idempotencyKey: string }
+  ) => request<{ run: import("./types").ResearchModeEvaluationRun; created: boolean }>(
+    `/api/research-mode-evaluations/cases/${encodeURIComponent(caseId)}/run`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
+  createResearchModeEvaluationSet: (
+    payload: { evaluationRunIds: string[]; minCasesPerMode: number; reason: string; idempotencyKey: string }
+  ) => request<{ set: import("./types").ResearchModeEvaluationSet; created: boolean }>(
+    "/api/research-mode-evaluations/sets",
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
   createTeamPlan: (runId: string, payload: { supervisorAgentId: string; objective: string; workers: Array<Record<string, unknown>>; maxWorkers: number; sharedMemoryIds: string[]; idempotencyKey: string }) => request<{ plan: AgentTeamPlan; created: boolean }>(
     `/api/agent-runs/${encodeURIComponent(runId)}/team-plans`,
     { method: "POST", body: JSON.stringify(payload) }

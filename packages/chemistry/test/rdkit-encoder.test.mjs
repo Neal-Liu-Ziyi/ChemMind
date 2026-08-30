@@ -8,6 +8,7 @@ import {
   encodeReaction,
   getChemistryToolkitInfo,
   matchSmarts,
+  matchReactionPattern,
   rankMorganFingerprints,
   tanimotoSimilarity,
 } from "../src/rdkit-encoder.mjs";
@@ -76,4 +77,28 @@ test("matches explicit SMARTS without guessing structures", async () => {
   const invalid = await matchSmarts("Brc1ccccc1", "[");
   assert.equal(invalid.matched, false);
   assert.equal(invalid.status, "invalid");
+});
+
+test("matches explicit two-sided reaction SMARTS without inferring a reaction center", async () => {
+  const matched = await matchReactionPattern({
+    reactionSmiles: "CCO>[Pd]>CC=O",
+    reactionSmarts: "[C][C][O]>>[C][C]=[O]"
+  });
+  assert.equal(matched.status, "validated");
+  assert.equal(matched.matched, true);
+  assert.equal(matched.reagentCount, 1);
+  assert.equal(matched.atomMappingPerformed, false);
+  assert.equal(matched.transformationCenterInferred, false);
+  assert.equal(matched.reactantMatches[0].moleculeMatches[0].moleculeIndex, 0);
+
+  const absent = await matchReactionPattern({
+    reactionSmiles: "CCO>>CC=O",
+    reactionSmarts: "[N]>>[N]"
+  });
+  assert.equal(absent.status, "validated");
+  assert.equal(absent.matched, false);
+
+  const invalid = await matchReactionPattern({ reactionSmiles: "CCO", reactionSmarts: "[C]>>[C]" });
+  assert.equal(invalid.status, "invalid");
+  assert.equal(invalid.inferenceUsed, false);
 });

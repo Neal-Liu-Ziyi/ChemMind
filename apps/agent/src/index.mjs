@@ -136,12 +136,32 @@ export { planMultiAgentTasks, buildMultiAgentHandoff, mergeMultiAgentFindings } 
 export { buildExperimentProposal, analyzeExperimentResult, verifyExperimentProposal, verifyResultAnalysis } from "./scientific-loop.mjs";
 export { defineModelProviderProfile, routeModelProvider } from "./model-provider-router.mjs";
 export {
+  AnthropicMessagesAdapter,
   DisabledModelAdapter,
   estimateModelInputTokens,
   ModelAdapterError,
   OpenAICompatibleResponsesAdapter,
   modelAdapterFeatureEnabled
 } from "./model-adapter.mjs";
+export {
+  chemistryModelAdapterFeatureEnabled,
+  CHEMISTRY_MODEL_ADAPTER_VERSION,
+  LocalMolecularTransformerAdapter
+} from "./chemistry-model-adapter.mjs";
+export {
+  CHEMISTRY_MODEL_EVALUATOR_VERSION,
+  defineChemistryModelEvaluationCase,
+  evaluateChemistryModelPrediction,
+  evaluateChemistryModelSet
+} from "./chemistry-model-evaluator.mjs";
+export {
+  decideWorkflowAdvance,
+  defineResearchModeEvaluationCase,
+  evaluateResearchModeCase,
+  evaluateResearchModeSet,
+  RESEARCH_MODE_EVALUATOR_VERSION,
+  WORKFLOW_ADVANCE_VERSION
+} from "./workflow-advance.mjs";
 export { ProcessSandboxProvider, detectOsSandbox } from "./process-sandbox.mjs";
 export {
   DisabledPythonWorkerAdapter,

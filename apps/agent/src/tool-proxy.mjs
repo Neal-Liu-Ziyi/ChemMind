@@ -55,6 +55,11 @@ function validateSchema(value, schema, field = "input") {
   }
 }
 
+export function validateValueAgainstJsonSchema(value, schema, field = "value") {
+  validateSchema(value, schema, field);
+  return value;
+}
+
 function findSensitivePaths(value, path = "input", findings = []) {
   if (typeof value === "string") {
     if (/-----BEGIN (?:[A-Z ]+)-----/.test(value) || /(?:^|\s)sk-[A-Za-z0-9_-]{16,}/.test(value)

@@ -126,6 +126,22 @@ const modelProviderAttemptRepositoryUrl = new URL(
   "../apps/api/src/repositories/model-provider-attempt-repository.mjs",
   import.meta.url
 ).href;
+const chemistryModelServiceUrl = new URL(
+  "../apps/api/src/services/chemistry-model-service.mjs",
+  import.meta.url
+).href;
+const chemistryModelRepositoryUrl = new URL(
+  "../apps/api/src/repositories/chemistry-model-repository.mjs",
+  import.meta.url
+).href;
+const researchModeEvaluationRepositoryUrl = new URL(
+  "../apps/api/src/repositories/research-mode-evaluation-repository.mjs",
+  import.meta.url
+).href;
+const modelProviderEvaluationRepositoryUrl = new URL(
+  "../apps/api/src/repositories/model-provider-evaluation-repository.mjs",
+  import.meta.url
+).href;
 const recoveryJobRepositoryUrl = new URL(
   "../apps/api/src/repositories/recovery-job-repository.mjs",
   import.meta.url
@@ -274,6 +290,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const modelProviderRegistryService = await import(modelProviderRegistryServiceUrl);
   const modelProviderRegistryRepository = await import(modelProviderRegistryRepositoryUrl);
   const modelProviderAttemptRepository = await import(modelProviderAttemptRepositoryUrl);
+  const chemistryModelService = await import(chemistryModelServiceUrl);
   const recoveryJobRepository = await import(recoveryJobRepositoryUrl);
   const recoverySchedulerService = await import(recoverySchedulerServiceUrl);
   const pythonWorkerExecutionService = await import(pythonWorkerExecutionServiceUrl);
@@ -1234,6 +1251,84 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       && profile.capabilities.includes("morgan-similarity")
       && profile.dataBoundary === "local-process"
   ));
+  const previousAnthropicEnvironment = {
+    baseUrl: process.env.ANTHROPIC_AI_BASE_URL,
+    model: process.env.ANTHROPIC_AI_MODEL,
+    key: process.env.ANTHROPIC_AI_API_KEY,
+    enabled: process.env.AUTO_R_ENABLE_ANTHROPIC_ADAPTER
+  };
+  try {
+    process.env.ANTHROPIC_AI_BASE_URL = "https://api.anthropic.example/v1";
+    process.env.ANTHROPIC_AI_MODEL = "claude-integration";
+    process.env.ANTHROPIC_AI_API_KEY = "integration-anthropic-placeholder";
+    process.env.AUTO_R_ENABLE_ANTHROPIC_ADAPTER = "false";
+    const anthropicRegistryRoute = await callApiRoute(
+      handleApiRequest,
+      "GET",
+      "/api/agent/model-providers"
+    );
+    const anthropicProfile = anthropicRegistryRoute.body.profiles.find((profile) =>
+      profile.protocol === "anthropic-messages" && profile.modelRef === "claude-integration");
+    assert.ok(anthropicProfile);
+    assert.equal(anthropicProfile.deploymentStatus, "unavailable");
+    assert.equal(anthropicProfile.evaluationStatus, "unverified");
+    assert.equal(JSON.stringify(anthropicRegistryRoute.body).includes("integration-anthropic-placeholder"), false);
+    process.env.AUTO_R_ENABLE_ANTHROPIC_ADAPTER = "true";
+    const enabledAnthropicRegistry = await modelProviderRegistryService.getModelProviderRegistryStatus();
+    const enabledAnthropicProfile = enabledAnthropicRegistry.profiles.find((profile) =>
+      profile.profileId === anthropicProfile.profileId && profile.version === 2);
+    assert.equal(enabledAnthropicProfile.deploymentStatus, "available");
+    const anthropicEvaluation = await modelAdapterService.evaluateModelProviderAdapter(
+      enabledAnthropicProfile.profileId,
+      enabledAnthropicProfile.version,
+      {
+        reason: "Validate the fixed Anthropic structured-output Adapter contract.",
+        idempotencyKey: "integration-anthropic-adapter-evaluation",
+        researcherConfirmed: true
+      },
+      {
+        adapter: {
+          generate: async () => ({
+            requestHash: "sha256:integration-anthropic-probe-request",
+            responseHash: "sha256:integration-anthropic-probe-response",
+            usage: { input_tokens: 8, output_tokens: 2 },
+            output: { probeId: "auto-r-provider-probe-v1", status: "ok" }
+          })
+        },
+        acquireProviderRequest: async () => ({ allowed: true }),
+        completeProviderRequest: async () => {}
+      }
+    );
+    assert.equal(anthropicEvaluation.evaluation.status, "passed");
+    assert.equal(anthropicEvaluation.upgradedProfile.version, 3);
+    assert.equal(anthropicEvaluation.upgradedProfile.evaluationStatus, "limited");
+    const routedAnthropic = await modelProviderRegistryService.routeAgentModelProvider({
+      operation: "literature-synthesis",
+      researchMode: "reaction-optimization",
+      requiredCapabilities: ["structured-generation", "literature-synthesis"],
+      dataClasses: ["model-context"],
+      sideEffectLevel: "draft-only",
+      allowedProviderKinds: ["general-llm"],
+      allowedEvaluationStatuses: ["limited"],
+      preferredProfileId: anthropicEvaluation.upgradedProfile.profileId,
+      allowRemoteProvider: true,
+      allowFallback: false,
+      executionEnabled: true
+    });
+    assert.equal(routedAnthropic.selectedProfileId, anthropicEvaluation.upgradedProfile.profileId);
+    await assert.rejects(
+      database.query(
+        "UPDATE agent_model_provider_adapter_evaluations SET status = 'failed' WHERE id = $1",
+        [anthropicEvaluation.evaluation.id]
+      ),
+      /append-only/
+    );
+  } finally {
+    if (previousAnthropicEnvironment.baseUrl == null) delete process.env.ANTHROPIC_AI_BASE_URL; else process.env.ANTHROPIC_AI_BASE_URL = previousAnthropicEnvironment.baseUrl;
+    if (previousAnthropicEnvironment.model == null) delete process.env.ANTHROPIC_AI_MODEL; else process.env.ANTHROPIC_AI_MODEL = previousAnthropicEnvironment.model;
+    if (previousAnthropicEnvironment.key == null) delete process.env.ANTHROPIC_AI_API_KEY; else process.env.ANTHROPIC_AI_API_KEY = previousAnthropicEnvironment.key;
+    if (previousAnthropicEnvironment.enabled == null) delete process.env.AUTO_R_ENABLE_ANTHROPIC_ADAPTER; else process.env.AUTO_R_ENABLE_ANTHROPIC_ADAPTER = previousAnthropicEnvironment.enabled;
+  }
   const pythonWorkerStatusRoute = await callApiRoute(handleApiRequest, "GET", "/api/agent/python-worker");
   assert.equal(pythonWorkerStatusRoute.statusCode, 200);
   assert.equal(pythonWorkerStatusRoute.body.transportConnected, true);
@@ -1318,7 +1413,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentRunCreatedRoute.body.run.componentVersions.roleDefinitions["research-supervisor"], 2);
   assert.equal(
     agentRunCreatedRoute.body.run.componentVersions.databaseMigration,
-    "097_provider_fallback_attempts.sql"
+    "100_model_provider_adapter_evaluation.sql"
   );
   assert.equal(
     agentRunCreatedRoute.body.run.componentVersions.chemistryEncodingProfile,
@@ -1521,11 +1616,35 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     agentRunInput
   );
   assert.equal(agentRunIdempotentRoute.body.run.id, agentRunId);
-  const agentRunPlannedRoute = await callApiRoute(
+  const agentRunAdvancePlanRoute = await callApiRoute(
     handleApiRequest,
     "POST",
-    `/api/agent-runs/${agentRunId}/plan`
+    `/api/agent-runs/${agentRunId}/advance`,
+    {
+      reason: "Advance the canonical optimization Run by one Harness-owned planning step.",
+      idempotencyKey: "integration-workflow-advance-plan",
+      researcherConfirmed: true
+    }
   );
+  assert.equal(agentRunAdvancePlanRoute.statusCode, 200, JSON.stringify(agentRunAdvancePlanRoute.body));
+  assert.equal(agentRunAdvancePlanRoute.body.event.action, "plan-run");
+  assert.equal(agentRunAdvancePlanRoute.body.event.outcome, "executed");
+  const replayedAdvancePlanRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/agent-runs/${agentRunId}/advance`,
+    {
+      reason: "Advance the canonical optimization Run by one Harness-owned planning step.",
+      idempotencyKey: "integration-workflow-advance-plan",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(replayedAdvancePlanRoute.body.created, false);
+  assert.equal(replayedAdvancePlanRoute.body.event.id, agentRunAdvancePlanRoute.body.event.id);
+  const agentRunPlannedRoute = {
+    statusCode: agentRunAdvancePlanRoute.statusCode,
+    body: agentRunAdvancePlanRoute.body.detail
+  };
   assert.equal(agentRunPlannedRoute.statusCode, 200);
   assert.equal(agentRunPlannedRoute.body.run.status, "waiting-for-researcher");
   assert.equal(agentRunPlannedRoute.body.steps.length, 1);
@@ -1570,6 +1689,166 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentApprovalRoute.body.workflowStages[0].approvalIds[0], agentApprovalId);
   await assert.rejects(
     database.query("UPDATE agent_workflow_stage_events SET reason = 'changed' WHERE run_id = $1", [agentRunId]),
+    /append-only/
+  );
+  const previousChemistryModelEnvironment = {
+    baseUrl: process.env.CHEMISTRY_MODEL_BASE_URL,
+    model: process.env.CHEMISTRY_MODEL_MODEL,
+    enabled: process.env.AUTO_R_ENABLE_CHEMISTRY_MODEL_ADAPTER
+  };
+  process.env.CHEMISTRY_MODEL_BASE_URL = "http://127.0.0.1:8071";
+  process.env.CHEMISTRY_MODEL_MODEL = "molecular-transformer-integration";
+  process.env.AUTO_R_ENABLE_CHEMISTRY_MODEL_ADAPTER = "true";
+  const chemistryModelAdapter = {
+    predictProducts: async ({ reactants }) => {
+      const productSmiles = reactants.includes("CCO") ? "O=CC" : "CCC";
+      return {
+        adapterVersion: "molecular-transformer-forward-adapter-v1",
+        model: "molecular-transformer-integration",
+        outputHash: `sha256:${crypto.createHash("sha256").update(productSmiles).digest("hex")}`,
+        predictions: [{ rank: 1, productSmiles, score: 0.95 }]
+      };
+    }
+  };
+  let chemistryModelProfileV1;
+  let chemistryModelSet;
+  let chemistryModelProductionPrediction;
+  try {
+    const chemistryRuntime = await chemistryModelService.getChemistryModelRuntimeStatus();
+    chemistryModelProfileV1 = chemistryRuntime.profiles.find((profile) =>
+      profile.protocol === "molecular-transformer-http-v1" && profile.version === 2);
+    assert.ok(chemistryModelProfileV1);
+    assert.equal(chemistryModelProfileV1.evaluationStatus, "unverified");
+    const chemistryCases = [];
+    for (const definition of [
+      { reactants: ["OCC"], reagents: ["[Pd]"], expectedProductSmiles: ["CC=O"] },
+      { reactants: ["CC"], reagents: ["O"], expectedProductSmiles: ["CCC"] }
+    ]) {
+      chemistryCases.push(await chemistryModelService.createRunChemistryModelEvaluationCase(agentRunId, {
+        profileId: chemistryModelProfileV1.profileId,
+        profileVersion: chemistryModelProfileV1.version,
+        split: "held-out",
+        ...definition,
+        reason: "Independent held-out Molecular Transformer forward prediction Case.",
+        idempotencyKey: `integration-chemistry-case-${chemistryCases.length + 1}`,
+        researcherConfirmed: true
+      }));
+    }
+    const chemistryRuns = [];
+    for (const [index, createdCase] of chemistryCases.entries()) {
+      chemistryRuns.push(await chemistryModelService.executeRunChemistryModelEvaluationCase(
+        agentRunId,
+        createdCase.case.id,
+        {
+          reason: "Execute the held-out Chemistry Model Case through the fake local Adapter.",
+          idempotencyKey: `integration-chemistry-run-${index + 1}`,
+          topK: 1,
+          researcherConfirmed: true
+        },
+        { adapter: chemistryModelAdapter }
+      ));
+    }
+    chemistryModelSet = await chemistryModelService.createChemistryModelHeldOutSet({
+      evaluationRunIds: chemistryRuns.map((item) => item.run.id),
+      minHeldOutCases: 2,
+      minTop1Accuracy: 1,
+      minTopKAccuracy: 1,
+      reason: "Require exact held-out product recovery with no invalid candidates.",
+      idempotencyKey: "integration-chemistry-set-001",
+      researcherConfirmed: true
+    });
+    assert.equal(chemistryModelSet.set.status, "passed");
+    assert.equal(chemistryModelSet.upgradedProfile.version, 3);
+    assert.equal(chemistryModelSet.upgradedProfile.evaluationStatus, "passed");
+    chemistryModelProductionPrediction = await chemistryModelService.createRunChemistryModelPrediction(
+      agentRunId,
+      {
+        profileId: chemistryModelSet.upgradedProfile.profileId,
+        profileVersion: chemistryModelSet.upgradedProfile.version,
+        reactants: ["CCO"],
+        reagents: ["[Pd]"],
+        topK: 1,
+        reason: "Create a draft-only prediction only after held-out eligibility.",
+        idempotencyKey: "integration-chemistry-production-prediction",
+        researcherConfirmed: true
+      },
+      { adapter: chemistryModelAdapter }
+    );
+    assert.equal(chemistryModelProductionPrediction.prediction.status, "verified-draft");
+    assert.equal(chemistryModelProductionPrediction.prediction.formalRecordWrite, false);
+    await assert.rejects(
+      database.query(
+        "UPDATE agent_chemistry_model_evaluation_sets SET status = 'failed' WHERE id = $1",
+        [chemistryModelSet.set.id]
+      ),
+      /append-only/
+    );
+  } finally {
+    if (previousChemistryModelEnvironment.baseUrl == null) delete process.env.CHEMISTRY_MODEL_BASE_URL; else process.env.CHEMISTRY_MODEL_BASE_URL = previousChemistryModelEnvironment.baseUrl;
+    if (previousChemistryModelEnvironment.model == null) delete process.env.CHEMISTRY_MODEL_MODEL; else process.env.CHEMISTRY_MODEL_MODEL = previousChemistryModelEnvironment.model;
+    if (previousChemistryModelEnvironment.enabled == null) delete process.env.AUTO_R_ENABLE_CHEMISTRY_MODEL_ADAPTER; else process.env.AUTO_R_ENABLE_CHEMISTRY_MODEL_ADAPTER = previousChemistryModelEnvironment.enabled;
+  }
+  const modeEvaluationRunIds = [];
+  for (const researchMode of ["reaction-optimization", "reaction-discovery", "mechanism"]) {
+    for (const scenario of ["plan-boundary", "experiment-boundary"]) {
+      const modeCaseRoute = await callApiRoute(
+        handleApiRequest,
+        "POST",
+        "/api/research-mode-evaluations/cases",
+        {
+          researchMode,
+          scenario,
+          split: "held-out",
+          reason: "Freeze the canonical mode-specific Workflow boundary.",
+          idempotencyKey: `integration-mode-case-${researchMode}-${scenario}`,
+          researcherConfirmed: true
+        }
+      );
+      assert.equal(modeCaseRoute.statusCode, 201, JSON.stringify(modeCaseRoute.body));
+      const modeRunRoute = await callApiRoute(
+        handleApiRequest,
+        "POST",
+        `/api/research-mode-evaluations/cases/${modeCaseRoute.body.case.id}/run`,
+        {
+          idempotencyKey: `integration-mode-run-${researchMode}-${scenario}`,
+          researcherConfirmed: true
+        }
+      );
+      assert.equal(modeRunRoute.statusCode, 201, JSON.stringify(modeRunRoute.body));
+      assert.equal(modeRunRoute.body.run.status, "passed");
+      assert.deepEqual(modeRunRoute.body.run.externalCalls, {
+        model: 0,
+        tool: 0,
+        worker: 0,
+        chemistryModel: 0
+      });
+      modeEvaluationRunIds.push(modeRunRoute.body.run.id);
+    }
+  }
+  const modeSetRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    "/api/research-mode-evaluations/sets",
+    {
+      evaluationRunIds: modeEvaluationRunIds,
+      minCasesPerMode: 2,
+      reason: "Require two passing held-out boundaries for every research mode.",
+      idempotencyKey: "integration-mode-set-001",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(modeSetRoute.statusCode, 201, JSON.stringify(modeSetRoute.body));
+  assert.equal(modeSetRoute.body.set.status, "passed");
+  assert.deepEqual(modeSetRoute.body.set.modeCoverage, {
+    "reaction-optimization": 2,
+    "reaction-discovery": 2,
+    mechanism: 2
+  });
+  await assert.rejects(
+    database.query(
+      "UPDATE agent_research_mode_evaluation_sets SET status = 'failed' WHERE id = $1",
+      [modeSetRoute.body.set.id]
+    ),
     /append-only/
   );
   const teamPlanRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/team-plans`, {
@@ -7372,7 +7651,11 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const providerCircuitRepository = await import(process.env.PROVIDER_CIRCUIT_REPOSITORY_MODULE_URL);
     const recoveryJobRepository = await import(process.env.RECOVERY_JOB_REPOSITORY_MODULE_URL);
     const episodeEvaluationService = await import(process.env.EPISODE_EVALUATION_SERVICE_MODULE_URL);
-    const candidateGeneratorRepository = await import(process.env.CANDIDATE_GENERATOR_REPOSITORY_MODULE_URL);
+      const candidateGeneratorRepository = await import(process.env.CANDIDATE_GENERATOR_REPOSITORY_MODULE_URL);
+      const chemistryModelRepository = await import(process.env.CHEMISTRY_MODEL_REPOSITORY_MODULE_URL);
+      const researchModeEvaluationRepository = await import(process.env.RESEARCH_MODE_EVALUATION_REPOSITORY_MODULE_URL);
+      const modelProviderRegistryRepository = await import(process.env.MODEL_PROVIDER_REGISTRY_REPOSITORY_MODULE_URL);
+      const modelProviderEvaluationRepository = await import(process.env.MODEL_PROVIDER_EVALUATION_REPOSITORY_MODULE_URL);
     await repository.initializeResearchRepository();
     const state = await repository.loadState(process.env.TEST_PROJECT_ID);
     const history = await repository.getHypothesisHistory(
@@ -7421,6 +7704,12 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     );
     const agentRegistry = await agentRepository.getAgentRegistry();
     const agentRun = await agentRepository.getAgentRun(process.env.TEST_AGENT_RUN_ID);
+    const chemistryModelAudit = await chemistryModelRepository.listChemistryModelEvaluationAudit();
+    const chemistryModelPredictions = await chemistryModelRepository.listRunChemistryModelPredictions(process.env.TEST_AGENT_RUN_ID);
+    const researchModeEvaluationAudit = await researchModeEvaluationRepository.listResearchModeEvaluationAudit();
+    const workflowAdvanceEvents = await researchModeEvaluationRepository.listRunWorkflowAdvanceEvents(process.env.TEST_AGENT_RUN_ID);
+    const modelProviderProfiles = await modelProviderRegistryRepository.listModelProviderProfiles();
+    const modelProviderAdapterEvaluations = await modelProviderEvaluationRepository.listModelProviderAdapterEvaluations();
     const environmentObservations = await agentEnvironmentRepository.listRunAgentEnvironmentObservations(process.env.TEST_AGENT_RUN_ID);
     const vectorIndexLedger = await agentVectorIndexRepository.listAgentVectorIndexLedger();
     const programGraphLandscapes = await programGraphLandscapeRepository.listProgramGraphLandscapeSummaries(process.env.TEST_PROGRAM_ID);
@@ -7741,6 +8030,19 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       candidateHypothesisRetrievalCausalStatus: candidateHypothesisRetrieval?.currentVersion?.content?.causalStatus || null,
       candidateHypothesisRetrievalCausalVariableIntroduced: candidateHypothesisRetrieval?.currentVersion?.content?.retrievalSupport?.causalVariableIntroduced,
       candidateGeneratorProfileCount: candidateGeneratorProfiles.length,
+      chemistryModelPredictionCount: chemistryModelPredictions.length,
+      chemistryModelPredictionStatuses: chemistryModelPredictions.map((prediction) => prediction.status),
+      chemistryModelEvaluationCaseCount: chemistryModelAudit.cases.length,
+      chemistryModelEvaluationRunStatuses: chemistryModelAudit.runs.map((run) => run.status),
+      chemistryModelEvaluationSetStatuses: chemistryModelAudit.sets.map((set) => set.status),
+      workflowAdvanceEventCount: workflowAdvanceEvents.length,
+      workflowAdvanceActions: workflowAdvanceEvents.map((event) => event.action),
+      researchModeEvaluationCaseCount: researchModeEvaluationAudit.cases.length,
+      researchModeEvaluationRunStatuses: researchModeEvaluationAudit.runs.map((run) => run.status),
+      researchModeEvaluationSetStatuses: researchModeEvaluationAudit.sets.map((set) => set.status),
+      researchModeEvaluationCoverage: researchModeEvaluationAudit.sets.at(-1)?.modeCoverage || {},
+      anthropicProfileEvaluationStatuses: modelProviderProfiles.filter((profile) => profile.protocol === "anthropic-messages").map((profile) => profile.evaluationStatus),
+      modelProviderAdapterEvaluationStatuses: modelProviderAdapterEvaluations.map((evaluation) => evaluation.status),
       candidateGeneratorProfileIds: candidateGeneratorProfiles.map((profile) => profile.profileId),
       candidateGeneratorDecisionProfiles: [...candidateRetrievalRun.candidateGeneratorRoutingDecisions, ...candidateReplanRun.candidateGeneratorRoutingDecisions, ...candidateCriticalRun.candidateGeneratorRoutingDecisions, ...candidateEvidenceRun.candidateGeneratorRoutingDecisions, ...candidateStructuredRun.candidateGeneratorRoutingDecisions, ...candidateStructuredReplanRun.candidateGeneratorRoutingDecisions, ...candidateStructuredRetrievalRun.candidateGeneratorRoutingDecisions, ...literatureStageRun.candidateGeneratorRoutingDecisions, ...candidateHypothesisRetrievalRun.candidateGeneratorRoutingDecisions].map((decision) => decision.selectedProfileId),
       candidateGeneratorFallbackFlags: [...candidateRetrievalRun.candidateGeneratorRoutingDecisions, ...candidateReplanRun.candidateGeneratorRoutingDecisions, ...candidateCriticalRun.candidateGeneratorRoutingDecisions, ...candidateEvidenceRun.candidateGeneratorRoutingDecisions, ...candidateStructuredRun.candidateGeneratorRoutingDecisions, ...candidateStructuredReplanRun.candidateGeneratorRoutingDecisions, ...candidateStructuredRetrievalRun.candidateGeneratorRoutingDecisions, ...literatureStageRun.candidateGeneratorRoutingDecisions, ...candidateHypothesisRetrievalRun.candidateGeneratorRoutingDecisions].map((decision) => decision.fallbackAllowed),
@@ -7959,6 +8261,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       RECOVERY_JOB_REPOSITORY_MODULE_URL: recoveryJobRepositoryUrl,
       EPISODE_EVALUATION_SERVICE_MODULE_URL: episodeEvaluationServiceUrl,
       CANDIDATE_GENERATOR_REPOSITORY_MODULE_URL: candidateGeneratorRepositoryUrl,
+      CHEMISTRY_MODEL_REPOSITORY_MODULE_URL: chemistryModelRepositoryUrl,
+      RESEARCH_MODE_EVALUATION_REPOSITORY_MODULE_URL: researchModeEvaluationRepositoryUrl,
+      MODEL_PROVIDER_REGISTRY_REPOSITORY_MODULE_URL: modelProviderRegistryRepositoryUrl,
+      MODEL_PROVIDER_EVALUATION_REPOSITORY_MODULE_URL: modelProviderEvaluationRepositoryUrl,
       TEST_PROJECT_ID: created.project.id,
       TEST_PROJECT_NAME: created.project.name,
       TEST_CONNECTED_PROJECT_ID: promotion.project.id,
@@ -8419,6 +8725,28 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.candidateResultAnalysisRetrievalFormalResultModified, false);
   assert.equal(persisted.candidateResultAnalysisRetrievalConclusionIntroduced, false);
   assert.equal(persisted.candidateResultAnalysisRetrievalReturnBound, true);
+  assert.equal(persisted.chemistryModelPredictionCount, 3);
+  assert.deepEqual(persisted.chemistryModelPredictionStatuses, [
+    "verified-draft", "verified-draft", "verified-draft"
+  ]);
+  assert.equal(persisted.chemistryModelEvaluationCaseCount, 2);
+  assert.deepEqual(persisted.chemistryModelEvaluationRunStatuses, ["passed", "passed"]);
+  assert.deepEqual(persisted.chemistryModelEvaluationSetStatuses, ["passed"]);
+  assert.equal(persisted.workflowAdvanceEventCount, 1);
+  assert.deepEqual(persisted.workflowAdvanceActions, ["plan-run"]);
+  assert.equal(persisted.researchModeEvaluationCaseCount, 6);
+  assert.ok(persisted.researchModeEvaluationRunStatuses.every((status) => status === "passed"));
+  assert.deepEqual(persisted.researchModeEvaluationSetStatuses, ["passed"]);
+  assert.deepEqual(persisted.researchModeEvaluationCoverage, {
+    "reaction-optimization": 2,
+    "reaction-discovery": 2,
+    mechanism: 2
+  });
+  assert.deepEqual(
+    new Set(persisted.anthropicProfileEvaluationStatuses),
+    new Set(["unverified", "limited"])
+  );
+  assert.deepEqual(persisted.modelProviderAdapterEvaluationStatuses, ["passed"]);
   assert.equal(persisted.candidateGeneratorProfileCount, 18);
   assert.deepEqual(new Set(persisted.candidateGeneratorProfileIds), new Set(["source-grounded-finding-regenerator", "approved-replan-task-plan-generator", "critical-task-plan-generator", "critical-evidence-draft-generator", "approved-replan-evidence-draft-generator", "source-grounded-evidence-draft-regenerator", "critical-structured-extraction-generator", "approved-replan-structured-extraction-generator", "source-grounded-structured-extraction-regenerator", "critical-hypothesis-draft-generator", "approved-replan-hypothesis-draft-generator", "source-supported-hypothesis-draft-regenerator", "critical-experiment-proposal-generator", "approved-replan-experiment-proposal-generator", "source-supported-experiment-proposal-regenerator", "critical-result-analysis-generator", "approved-replan-result-analysis-generator", "source-supported-result-analysis-regenerator"]));
   assert.deepEqual(new Set(persisted.candidateGeneratorDecisionProfiles), new Set(["source-grounded-finding-regenerator", "approved-replan-task-plan-generator", "critical-task-plan-generator", "critical-evidence-draft-generator", "approved-replan-evidence-draft-generator", "source-grounded-evidence-draft-regenerator", "critical-structured-extraction-generator", "approved-replan-structured-extraction-generator", "source-grounded-structured-extraction-regenerator", "critical-hypothesis-draft-generator", "approved-replan-hypothesis-draft-generator", "source-supported-hypothesis-draft-regenerator", "critical-experiment-proposal-generator", "approved-replan-experiment-proposal-generator", "source-supported-experiment-proposal-regenerator", "critical-result-analysis-generator", "approved-replan-result-analysis-generator", "source-supported-result-analysis-regenerator"]));

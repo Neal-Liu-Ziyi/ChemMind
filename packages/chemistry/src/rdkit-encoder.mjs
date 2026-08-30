@@ -217,3 +217,87 @@ export async function matchSmarts(rawSmiles, rawSmarts) {
     query?.delete();
   }
 }
+
+function splitReactionSmiles(value) {
+  const parts = String(value || "").trim().split(">");
+  if (parts.length !== 3 || !parts[0] || !parts[2]) return null;
+  return {
+    reactants: parts[0].split(".").map((item) => item.trim()).filter(Boolean),
+    reagents: parts[1].split(".").map((item) => item.trim()).filter(Boolean),
+    products: parts[2].split(".").map((item) => item.trim()).filter(Boolean)
+  };
+}
+
+function splitReactionSmarts(value) {
+  const parts = String(value || "").trim().split(">>");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+  return {
+    reactantPatterns: parts[0].split(".").map((item) => item.trim()).filter(Boolean),
+    productPatterns: parts[1].split(".").map((item) => item.trim()).filter(Boolean)
+  };
+}
+
+async function matchPatternSide(smilesValues, patterns) {
+  const matches = [];
+  for (const [patternIndex, smarts] of patterns.entries()) {
+    const moleculeMatches = [];
+    for (const [moleculeIndex, smiles] of smilesValues.entries()) {
+      const result = await matchSmarts(smiles, smarts);
+      if (result.status === "invalid") {
+        return { status: "invalid", errorCode: result.errorCode, matches: [] };
+      }
+      if (result.matched) {
+        moleculeMatches.push({
+          moleculeIndex,
+          smiles,
+          atomIndices: result.atomIndices,
+          bondIndices: result.bondIndices
+        });
+      }
+    }
+    matches.push({ patternIndex, smarts, matched: moleculeMatches.length > 0, moleculeMatches });
+  }
+  return { status: "validated", matches };
+}
+
+export async function matchReactionPattern({ reactionSmiles, reactionSmarts } = {}) {
+  const reaction = splitReactionSmiles(reactionSmiles);
+  const pattern = splitReactionSmarts(reactionSmarts);
+  if (!reaction || !pattern || pattern.reactantPatterns.length > 50 || pattern.productPatterns.length > 50
+    || reaction.reactants.length > 100 || reaction.products.length > 100) {
+    return {
+      status: "invalid",
+      matched: false,
+      reactantMatches: [],
+      productMatches: [],
+      errorCode: "REACTION_PATTERN_REQUIRED",
+      inferenceUsed: false
+    };
+  }
+  const [reactantSide, productSide] = await Promise.all([
+    matchPatternSide(reaction.reactants, pattern.reactantPatterns),
+    matchPatternSide(reaction.products, pattern.productPatterns)
+  ]);
+  if (reactantSide.status === "invalid" || productSide.status === "invalid") {
+    return {
+      status: "invalid",
+      matched: false,
+      reactantMatches: [],
+      productMatches: [],
+      errorCode: reactantSide.errorCode || productSide.errorCode || "REACTION_PATTERN_MATCH_FAILED",
+      inferenceUsed: false
+    };
+  }
+  return {
+    status: "validated",
+    matched: reactantSide.matches.every((item) => item.matched)
+      && productSide.matches.every((item) => item.matched),
+    reactantMatches: reactantSide.matches,
+    productMatches: productSide.matches,
+    reagentCount: reaction.reagents.length,
+    errorCode: "",
+    inferenceUsed: false,
+    atomMappingPerformed: false,
+    transformationCenterInferred: false
+  };
+}

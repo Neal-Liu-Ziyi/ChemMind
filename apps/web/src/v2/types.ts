@@ -1953,10 +1953,188 @@ export interface ModelProviderAttemptEvent {
   createdAt: string;
 }
 
+export interface ModelProviderAdapterEvaluation {
+  id: string;
+  sequence: number;
+  profileId: string;
+  profileVersion: number;
+  profileHash: string;
+  protocol: string;
+  modelRef: string;
+  endpointHash: string;
+  evaluatorVersion: string;
+  requestHash: string;
+  responseHash: string;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  status: "passed" | "failed";
+  evaluationHash: string;
+  reason: string;
+  createdAt: string;
+}
+
 export interface ModelProviderRegistryStatus {
   routerVersion: string;
   fallbackDefault: "deny";
   profiles: ModelProviderProfile[];
+}
+
+export interface ChemistryModelPrediction {
+  id: string;
+  runId: string;
+  projectId: string;
+  profileId: string;
+  profileVersion: number;
+  profileHash: string;
+  adapterVersion: string;
+  modelRef: string;
+  reactants: string[];
+  reagents: string[];
+  inputHash: string;
+  predictions: Array<{
+    rank: number;
+    productSmiles: string;
+    score: number;
+    structureStatus: "validated" | "invalid";
+    canonicalProductSmiles: string | null;
+    errorCode: string | null;
+  }>;
+  outputHash: string;
+  status: "verified-draft" | "invalid-draft";
+  authority: "draft-only";
+  formalRecordWrite: false;
+  createdAt: string;
+}
+
+export interface ChemistryModelEvaluationCase {
+  id: string;
+  runId: string;
+  projectId: string;
+  profileId: string;
+  profileVersion: number;
+  profileHash: string;
+  split: "calibration" | "held-out";
+  reactants: string[];
+  reagents: string[];
+  expectedProductSmiles: string[];
+  inputHash: string;
+  caseHash: string;
+  createdAt: string;
+}
+
+export interface ChemistryModelEvaluationRun {
+  id: string;
+  caseId: string;
+  predictionId: string;
+  profileId: string;
+  profileVersion: number;
+  split: "calibration" | "held-out";
+  top1Correct: boolean;
+  topKCorrect: boolean;
+  invalidPredictionCount: number;
+  status: "passed" | "failed";
+  runHash: string;
+  createdAt: string;
+}
+
+export interface ChemistryModelEvaluationSet {
+  id: string;
+  profileId: string;
+  profileVersion: number;
+  evaluationRunIds: string[];
+  heldOutCaseCount: number;
+  top1Accuracy: number;
+  topKAccuracy: number;
+  invalidPredictionCount: number;
+  status: "passed" | "failed";
+  setHash: string;
+  createdAt: string;
+}
+
+export interface ChemistryModelRuntimeStatus {
+  adapterVersion: string;
+  configuration: {
+    status: "configured" | "not-configured";
+    model: string | null;
+    baseUrl: string | null;
+    executionEnabled: boolean;
+    localOnly: true;
+  };
+  profiles: ModelProviderProfile[];
+  predictionsEnabled: boolean;
+  evaluation: { caseCount: number; runCount: number; setCount: number; passingSetCount: number };
+  authority: "draft-only";
+  formalRecordWrite: false;
+}
+
+export interface ChemistryModelRunAudit {
+  predictions: ChemistryModelPrediction[];
+  cases: ChemistryModelEvaluationCase[];
+  runs: ChemistryModelEvaluationRun[];
+  sets: ChemistryModelEvaluationSet[];
+}
+
+export interface WorkflowAdvanceEvent {
+  id: string;
+  sequence: number;
+  runId: string;
+  projectId: string;
+  researchMode: ResearchMode;
+  protocolId: string;
+  protocolVersion: number;
+  runStateVersionBefore: number;
+  runStateVersionAfter: number;
+  stageId: string | null;
+  stageIndex: number | null;
+  action: string;
+  reasonCode: string;
+  reason: string;
+  decisionHash: string;
+  outcome: string;
+  resultHash: string;
+  errorCode: string | null;
+  createdAt: string;
+}
+
+export interface ResearchModeEvaluationCase {
+  id: string;
+  researchMode: ResearchMode;
+  protocolId: string;
+  protocolVersion: number;
+  scenario: "plan-boundary" | "experiment-boundary";
+  split: "calibration" | "held-out";
+  expectedAction: string;
+  caseHash: string;
+  createdAt: string;
+}
+
+export interface ResearchModeEvaluationRun {
+  id: string;
+  caseId: string;
+  researchMode: ResearchMode;
+  action: string;
+  gates: Record<string, boolean>;
+  status: "passed" | "failed";
+  externalCalls: { model: number; tool: number; worker: number; chemistryModel: number };
+  evaluationHash: string;
+  createdAt: string;
+}
+
+export interface ResearchModeEvaluationSet {
+  id: string;
+  evaluationRunIds: string[];
+  modeCoverage: Record<ResearchMode, number>;
+  minCasesPerMode: number;
+  gates: Record<string, boolean>;
+  status: "passed" | "failed";
+  setHash: string;
+  createdAt: string;
+}
+
+export interface ResearchModeEvaluationAudit {
+  cases: ResearchModeEvaluationCase[];
+  runs: ResearchModeEvaluationRun[];
+  sets: ResearchModeEvaluationSet[];
 }
 
 export interface AgentEmbeddingRuntimeStatus {

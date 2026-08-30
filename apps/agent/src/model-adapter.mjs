@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { scanForSensitiveData } from "./tool-proxy.mjs";
+import { scanForSensitiveData, validateValueAgainstJsonSchema } from "./tool-proxy.mjs";
 
 function stableValue(value) {
   if (Array.isArray(value)) return value.map(stableValue);
@@ -187,6 +187,16 @@ export class OpenAICompatibleResponsesAdapter {
     } catch {
       throw new ModelAdapterError("Model structured output is not valid JSON", "MODEL_OUTPUT_INVALID_JSON", { requestHash, responseId: body.id || null, modelExecutionStarted: true });
     }
+    try {
+      validateValueAgainstJsonSchema(output, outputSchema.schema, "model-output");
+    } catch (error) {
+      throw new ModelAdapterError("Model structured output failed local Schema validation", "MODEL_OUTPUT_SCHEMA_INVALID", {
+        requestHash,
+        responseId: body.id || null,
+        modelExecutionStarted: true,
+        causeCode: error.code || null
+      });
+    }
     const outputDlp = scanForSensitiveData(output);
     if (!outputDlp.safe) throw new ModelAdapterError("Model output contains sensitive data", "MODEL_OUTPUT_SECRET_BLOCKED", { findings: outputDlp.findings, requestHash, responseId: body.id || null, modelExecutionStarted: true });
     const result = {
@@ -204,6 +214,192 @@ export class OpenAICompatibleResponsesAdapter {
     const actualOutputTokens = Number(result.usage?.output_tokens || 0);
     if (boundedTotalTokens != null && actualInputTokens + actualOutputTokens > boundedTotalTokens) {
       throw new ModelAdapterError("Model Provider usage exceeded the Run token budget", "MODEL_TOKEN_BUDGET_EXCEEDED", {
+        usage: result.usage,
+        maxTotalTokens: boundedTotalTokens,
+        requestHash: result.requestHash,
+        responseHash: result.responseHash,
+        responseId: result.responseId,
+        modelExecutionStarted: true,
+        modelCallMetadata: { ...result, output: undefined }
+      });
+    }
+    return result;
+  }
+}
+
+export class AnthropicMessagesAdapter {
+  constructor({
+    baseUrl = "https://api.anthropic.com/v1",
+    model,
+    credentialLoader,
+    fetchImplementation = fetch,
+    egressAuthorizer = null,
+    inputTokenOverhead = 0,
+    enabled = false,
+    timeoutMs = 120_000,
+    apiVersion = "2023-06-01"
+  }) {
+    this.baseUrl = String(baseUrl || "").replace(/\/+$/, "");
+    this.model = String(model || "").trim();
+    this.credentialLoader = credentialLoader;
+    this.fetchImplementation = fetchImplementation;
+    this.egressAuthorizer = egressAuthorizer;
+    this.inputTokenOverhead = Number(inputTokenOverhead || 0);
+    this.enabled = enabled === true;
+    this.timeoutMs = timeoutMs;
+    this.apiVersion = String(apiVersion || "2023-06-01");
+  }
+
+  status() {
+    return {
+      enabled: this.enabled,
+      protocol: "anthropic-messages",
+      model: this.model || null,
+      baseUrl: this.baseUrl || null,
+      reason: this.enabled ? null : "feature-flag-disabled"
+    };
+  }
+
+  async generate({
+    context,
+    outputSchema,
+    tools = [],
+    maxOutputTokens = 2000,
+    maxTotalTokens = null,
+    metadata = {},
+    signal = null
+  }) {
+    if (!this.enabled) throw new ModelAdapterError("Anthropic Adapter is disabled by feature flag", "MODEL_ADAPTER_DISABLED");
+    if (signal?.aborted) {
+      const reason = signal.reason;
+      throw new ModelAdapterError(reason?.message || "Model request was cancelled", reason?.code || "MODEL_REQUEST_ABORTED", { modelExecutionStarted: false });
+    }
+    if (!this.baseUrl || !this.model) throw new ModelAdapterError("Anthropic Provider configuration is incomplete", "MODEL_PROVIDER_INCOMPLETE");
+    if (!outputSchema?.name || !outputSchema?.schema || typeof outputSchema.schema !== "object") {
+      throw new ModelAdapterError("Model output Schema is required", "MODEL_OUTPUT_SCHEMA_REQUIRED");
+    }
+    if (tools.length) {
+      throw new ModelAdapterError("Anthropic Adapter Tool execution is not evaluated for this boundary", "MODEL_TOOLS_NOT_SUPPORTED");
+    }
+    const contextDlp = scanForSensitiveData(context);
+    if (!contextDlp.safe) throw new ModelAdapterError("Model context contains sensitive data", "MODEL_CONTEXT_SECRET_BLOCKED", { findings: contextDlp.findings });
+    const boundedOutputTokens = Number(maxOutputTokens);
+    if (!Number.isInteger(boundedOutputTokens) || boundedOutputTokens < 1 || boundedOutputTokens > 2_000_000) {
+      throw new ModelAdapterError("Model output token budget is invalid", "MODEL_OUTPUT_BUDGET_INVALID");
+    }
+    const boundedTotalTokens = maxTotalTokens == null ? null : Number(maxTotalTokens);
+    const estimatedInputTokens = estimateModelInputTokens({
+      context,
+      outputSchema,
+      tools: [],
+      providerInputOverheadTokens: this.inputTokenOverhead
+    });
+    if (boundedTotalTokens != null && estimatedInputTokens + boundedOutputTokens > boundedTotalTokens) {
+      throw new ModelAdapterError("Compiled model context exceeds the Run token budget", "MODEL_CONTEXT_BUDGET_EXCEEDED", {
+        estimatedInputTokens,
+        maxOutputTokens: boundedOutputTokens,
+        maxTotalTokens: boundedTotalTokens,
+        modelExecutionStarted: false
+      });
+    }
+    const outputToolName = `emit_${String(outputSchema.name).replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 48)}`;
+    const requestBody = {
+      model: this.model,
+      max_tokens: boundedOutputTokens,
+      messages: [{
+        role: "user",
+        content: [{ type: "text", text: JSON.stringify(context) }]
+      }],
+      tools: [{
+        name: outputToolName,
+        description: "Return the exact structured result for local verification.",
+        input_schema: outputSchema.schema
+      }],
+      tool_choice: { type: "tool", name: outputToolName },
+      metadata: {
+        user_id: `auto-r-${sha256(Object.fromEntries(Object.entries(metadata).slice(0, 16)))}`.slice(0, 128)
+      }
+    };
+    const requestHash = `sha256:${sha256(requestBody)}`;
+    if (typeof this.egressAuthorizer === "function") {
+      try {
+        await this.egressAuthorizer({ url: `${this.baseUrl}/messages`, method: "POST", dataClass: "model-context" });
+      } catch (error) {
+        throw new ModelAdapterError(`Anthropic Provider egress was blocked: ${error.message}`, "MODEL_EGRESS_BLOCKED", { requestHash, causeCode: error.code || null });
+      }
+    }
+    let credential;
+    try {
+      credential = await this.credentialLoader();
+    } catch (error) {
+      throw new ModelAdapterError(error.message, "MODEL_CREDENTIAL_UNAVAILABLE");
+    }
+    let response;
+    try {
+      const requestSignal = signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(this.timeoutMs)])
+        : AbortSignal.timeout(this.timeoutMs);
+      response = await this.fetchImplementation(`${this.baseUrl}/messages`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-api-key": credential,
+          "anthropic-version": this.apiVersion
+        },
+        body: JSON.stringify(requestBody),
+        signal: requestSignal
+      });
+    } catch (error) {
+      if (signal?.aborted) {
+        const reason = signal.reason;
+        throw new ModelAdapterError(reason?.message || "Anthropic Provider request was cancelled", reason?.code || "MODEL_REQUEST_ABORTED", { requestHash, modelExecutionStarted: true });
+      }
+      throw new ModelAdapterError(`Anthropic Provider request failed: ${error.message}`, "MODEL_PROVIDER_REQUEST_FAILED", { requestHash, modelExecutionStarted: true });
+    }
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const providerMessage = String(body?.error?.message || body?.error || `HTTP ${response.status}`).slice(0, 500);
+      throw new ModelAdapterError(`Anthropic Provider rejected the request: ${providerMessage}`, "MODEL_PROVIDER_REJECTED", {
+        requestHash,
+        status: response.status,
+        modelExecutionStarted: true
+      });
+    }
+    const toolUse = (body.content || []).find((item) => item.type === "tool_use" && item.name === outputToolName);
+    if (!toolUse || !toolUse.input || typeof toolUse.input !== "object") {
+      throw new ModelAdapterError("Anthropic response did not contain the required structured tool output", "MODEL_OUTPUT_EMPTY", {
+        requestHash,
+        responseId: body.id || null,
+        modelExecutionStarted: true
+      });
+    }
+    try {
+      validateValueAgainstJsonSchema(toolUse.input, outputSchema.schema, "model-output");
+    } catch (error) {
+      throw new ModelAdapterError("Anthropic structured output failed local Schema validation", "MODEL_OUTPUT_SCHEMA_INVALID", {
+        requestHash,
+        responseId: body.id || null,
+        modelExecutionStarted: true,
+        causeCode: error.code || null
+      });
+    }
+    const outputDlp = scanForSensitiveData(toolUse.input);
+    if (!outputDlp.safe) throw new ModelAdapterError("Model output contains sensitive data", "MODEL_OUTPUT_SECRET_BLOCKED", { findings: outputDlp.findings, requestHash, responseId: body.id || null, modelExecutionStarted: true });
+    const result = {
+      provider: "anthropic",
+      protocol: "messages",
+      model: body.model || this.model,
+      responseId: body.id || null,
+      requestHash,
+      responseHash: `sha256:${sha256({ output: toolUse.input, usage: body.usage || null, responseId: body.id || null })}`,
+      output: toolUse.input,
+      usage: body.usage || null,
+      toolCalls: []
+    };
+    const actualInputTokens = Number(result.usage?.input_tokens || 0);
+    const actualOutputTokens = Number(result.usage?.output_tokens || 0);
+    if (boundedTotalTokens != null && actualInputTokens + actualOutputTokens > boundedTotalTokens) {
+      throw new ModelAdapterError("Anthropic Provider usage exceeded the Run token budget", "MODEL_TOKEN_BUDGET_EXCEEDED", {
         usage: result.usage,
         maxTotalTokens: boundedTotalTokens,
         requestHash: result.requestHash,

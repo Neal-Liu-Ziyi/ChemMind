@@ -1,4 +1,5 @@
 import {
+  AnthropicMessagesAdapter,
   DisabledModelAdapter,
   ModelAdapterError,
   OpenAICompatibleResponsesAdapter,
@@ -6,7 +7,13 @@ import {
   resolveAndAuthorizeNetworkEgress
 } from "@auto-r/agent";
 import { evaluateContextManifestContract } from "@auto-r/agent";
-import { loadModelProviderCredential, getModelProviderStatus } from "./model-provider-config.mjs";
+import {
+  anthropicAdapterFeatureEnabled,
+  getAnthropicProviderStatus,
+  getModelProviderStatus,
+  loadAnthropicProviderCredential,
+  loadModelProviderCredential
+} from "./model-provider-config.mjs";
 import { recordModelCall } from "../repositories/model-call-repository.mjs";
 import {
   acquireProviderRequest,
@@ -19,6 +26,11 @@ import { getContextContractEvaluation, getContextManifest } from "../repositorie
 import { appendModelProviderAttemptEvent } from "../repositories/model-provider-attempt-repository.mjs";
 import { getAgentRun } from "../repositories/agent-runtime-repository.mjs";
 import { verifyRecoveryJobDispatch } from "../repositories/recovery-job-repository.mjs";
+import {
+  createModelProviderAdapterEvaluation,
+  getModelProviderAdapterEvaluationByIdempotencyKey,
+  listModelProviderAdapterEvaluations
+} from "../repositories/model-provider-evaluation-repository.mjs";
 
 function stableValue(value) {
   if (Array.isArray(value)) return value.map(stableValue);
@@ -37,7 +49,9 @@ function eventHash(value) {
 }
 
 function providerBinding({ runId = null, stepId = null, contextManifestId = null, profile = null } = {}) {
-  const baseUrl = String(process.env.MODELING_AI_BASE_URL || "");
+  const baseUrl = String(profile?.protocol === "anthropic-messages"
+    ? process.env.ANTHROPIC_AI_BASE_URL || ""
+    : process.env.MODELING_AI_BASE_URL || "");
   const model = String(profile?.modelRef || process.env.MODELING_AI_MODEL || "unknown");
   const providerKey = profile?.profileHash || `sha256:${crypto.createHash("sha256").update(`${baseUrl}|${model}`).digest("hex")}`;
   let providerLabel = model;
@@ -85,7 +99,7 @@ async function recordAttemptEvent(recorder, input) {
   return result.event || result;
 }
 
-function configuredAdapter() {
+function configuredOpenAIAdapter() {
   const baseUrl = process.env.MODELING_AI_BASE_URL;
   let providerOrigin = baseUrl;
   let providerPath = "/responses";
@@ -115,14 +129,57 @@ function configuredAdapter() {
   });
 }
 
+function configuredAnthropicAdapter() {
+  const baseUrl = process.env.ANTHROPIC_AI_BASE_URL;
+  let providerOrigin = baseUrl;
+  let providerPath = "/messages";
+  try {
+    const parsed = new URL(baseUrl);
+    providerOrigin = parsed.origin;
+    providerPath = `${parsed.pathname.replace(/\/+$/, "") || ""}/messages`;
+  } catch {
+    // The adapter returns a typed configuration/egress error at call time.
+  }
+  return new AnthropicMessagesAdapter({
+    baseUrl,
+    model: process.env.ANTHROPIC_AI_MODEL,
+    credentialLoader: loadAnthropicProviderCredential,
+    inputTokenOverhead: Number(process.env.ANTHROPIC_AI_INPUT_TOKEN_OVERHEAD || 4000),
+    egressAuthorizer: (request) => resolveAndAuthorizeNetworkEgress(
+      request,
+      [{
+        policyId: "anthropic-model-provider",
+        baseUrl: providerOrigin,
+        pathPrefix: providerPath,
+        methods: ["POST"],
+        dataClasses: ["model-context"]
+      }]
+    ),
+    enabled: anthropicAdapterFeatureEnabled()
+  });
+}
+
+function configuredAdapterForProfile(profile) {
+  if (profile.protocol === "anthropic-messages") return configuredAnthropicAdapter();
+  if (profile.protocol === "openai-compatible-responses") return configuredOpenAIAdapter();
+  return null;
+}
+
+function anyModelAdapterFeatureEnabled() {
+  return modelAdapterFeatureEnabled() || anthropicAdapterFeatureEnabled();
+}
+
 export async function getAgentModelAdapterStatus() {
-  const provider = await getModelProviderStatus();
-  const adapter = modelAdapterFeatureEnabled()
-    ? configuredAdapter()
-    : new DisabledModelAdapter();
+  const [provider, anthropic] = await Promise.all([
+    getModelProviderStatus(),
+    getAnthropicProviderStatus()
+  ]);
+  const enabled = anyModelAdapterFeatureEnabled();
   return {
-    ...adapter.status(),
-    featureFlag: modelAdapterFeatureEnabled(),
+    enabled,
+    protocol: "model-provider-router-v1",
+    reason: enabled ? null : "feature-flag-disabled",
+    featureFlag: enabled,
     provider: {
       status: provider.status,
       protocol: provider.protocol,
@@ -130,7 +187,18 @@ export async function getAgentModelAdapterStatus() {
       baseUrl: provider.baseUrl,
       keySource: provider.keySource,
       reachable: provider.reachable
-    }
+    },
+    providers: [provider, anthropic].map((item) => ({
+      status: item.status,
+      protocol: item.protocol,
+      model: item.model,
+      baseUrl: item.baseUrl,
+      keySource: item.keySource,
+      reachable: item.reachable,
+      executionEnabled: item.protocol === "anthropic-messages"
+        ? anthropicAdapterFeatureEnabled()
+        : modelAdapterFeatureEnabled()
+    }))
   };
 }
 
@@ -140,6 +208,131 @@ export async function getAgentProviderHealthStatus() {
   const binding = providerBinding({ profile });
   const circuit = await getProviderCircuitStatus(binding.providerKey);
   return { providerKey: binding.providerKey, providerLabel: binding.providerLabel, ...circuit };
+}
+
+export async function getModelProviderAdapterEvaluationAudit(dependencies = {}) {
+  return {
+    evaluations: await (
+      dependencies.listEvaluations || listModelProviderAdapterEvaluations
+    )()
+  };
+}
+
+export async function evaluateModelProviderAdapter(profileId, profileVersion, payload = {}, dependencies = {}) {
+  if (payload.researcherConfirmed !== true) {
+    throw new Error("Researcher confirmation is required for Model Provider Adapter Evaluation");
+  }
+  const reason = String(payload.reason || "").trim();
+  const idempotencyKey = String(payload.idempotencyKey || "").trim();
+  if (!reason || reason.length > 1000 || !idempotencyKey || idempotencyKey.length > 240) {
+    throw new Error("Model Provider Adapter Evaluation input is invalid");
+  }
+  const existing = await (
+    dependencies.getExisting || getModelProviderAdapterEvaluationByIdempotencyKey
+  )(idempotencyKey);
+  if (existing) return { evaluation: existing, created: false, upgradedProfile: null };
+  const registry = await (dependencies.getRegistry || getModelProviderRegistryStatus)();
+  const profile = registry.profiles.find((item) => item.profileId === profileId
+    && item.version === Number(profileVersion));
+  if (!profile || profile.providerKind !== "general-llm" || profile.evaluationStatus !== "unverified"
+    || !profile.currentDeployment || profile.deploymentStatus !== "available"
+    || !["openai-compatible-responses", "anthropic-messages"].includes(profile.protocol)) {
+    throw new Error("Model Provider Profile is not eligible for Adapter Evaluation");
+  }
+  const context = {
+    probeVersion: "model-provider-adapter-probe-v1",
+    probeId: "auto-r-provider-probe-v1",
+    instruction: "Return the fixed probe ID and ok status through the required structured output."
+  };
+  const outputSchema = {
+    name: "provider_adapter_probe_v1",
+    schema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["probeId", "status"],
+      properties: {
+        probeId: { type: "string", enum: ["auto-r-provider-probe-v1"] },
+        status: { type: "string", enum: ["ok"] }
+      }
+    }
+  };
+  const adapter = dependencies.adapter || configuredAdapterForProfile(profile);
+  if (!adapter || typeof adapter.generate !== "function") {
+    throw new Error("Model Provider Profile has no configured Adapter");
+  }
+  const binding = providerBinding({ profile });
+  let permit;
+  let result;
+  let caught;
+  try {
+    permit = await (dependencies.acquireProviderRequest || acquireProviderRequest)(binding);
+    if (!permit.allowed) throw new ModelAdapterError("Model Provider Circuit blocked the Adapter probe", "MODEL_PROVIDER_CIRCUIT_OPEN", { retryAt: permit.retryAt, modelExecutionStarted: false });
+    result = await adapter.generate({
+      context,
+      outputSchema,
+      tools: [],
+      maxOutputTokens: 64,
+      maxTotalTokens: 10_000,
+      reasoningEffort: "low",
+      metadata: { probe: "model-provider-adapter-v1" }
+    });
+    if (result.output?.probeId !== "auto-r-provider-probe-v1" || result.output?.status !== "ok") {
+      throw new ModelAdapterError("Model Provider Adapter probe output is incorrect", "MODEL_PROVIDER_PROBE_FAILED", { requestHash: result.requestHash, responseHash: result.responseHash, modelExecutionStarted: true });
+    }
+    await (dependencies.completeProviderRequest || completeProviderRequest)(binding, permit, {
+      outcome: "success",
+      reasonCode: "MODEL_PROVIDER_ADAPTER_PROBE_PASSED",
+      statusCode: 200,
+      details: { requestHash: result.requestHash, responseHash: result.responseHash }
+    });
+  } catch (error) {
+    caught = error;
+    if (permit?.allowed) {
+      await (dependencies.completeProviderRequest || completeProviderRequest)(binding, permit, {
+        outcome: transientProviderFailure(error) ? "transient-failure" : "neutral",
+        reasonCode: "MODEL_PROVIDER_ADAPTER_PROBE_FAILED",
+        statusCode: error.details?.status || null,
+        errorCode: error.code || "MODEL_PROVIDER_PROBE_FAILED",
+        details: { requestHash: error.details?.requestHash || null }
+      }).catch(() => {});
+    }
+  }
+  const requestHash = result?.requestHash
+    || caught?.details?.requestHash
+    || eventHash({ profileHash: profile.profileHash, context, outputSchema });
+  const responseHash = result?.responseHash
+    || caught?.details?.responseHash
+    || eventHash({ errorCode: caught?.code || "MODEL_PROVIDER_PROBE_FAILED" });
+  const evaluationBody = {
+    evaluatorVersion: "model-provider-adapter-evaluator-v1",
+    profileId: profile.profileId,
+    profileVersion: profile.version,
+    profileHash: profile.profileHash,
+    protocol: profile.protocol,
+    modelRef: profile.modelRef,
+    endpointHash: profile.endpointHash,
+    requestHash,
+    responseHash,
+    inputTokens: result?.usage?.input_tokens ?? null,
+    outputTokens: result?.usage?.output_tokens ?? null,
+    status: caught ? "failed" : "passed"
+  };
+  const stored = await (
+    dependencies.createEvaluation || createModelProviderAdapterEvaluation
+  )({
+    ...evaluationBody,
+    evaluationHash: eventHash(evaluationBody),
+    reason,
+    idempotencyKey
+  });
+  if (caught) {
+    caught.evaluationId = stored.evaluation.id;
+    throw caught;
+  }
+  const upgradedRegistry = await (dependencies.getRegistry || getModelProviderRegistryStatus)();
+  const upgradedProfile = upgradedRegistry.profiles.find((item) => item.profileId === profile.profileId
+    && item.version > profile.version && item.evaluationStatus === "limited") || null;
+  return { ...stored, upgradedProfile };
 }
 
 export async function generateWithAgentModel({
@@ -190,7 +383,7 @@ export async function generateWithAgentModel({
     fallbackAuthorized = true;
   }
   const executionEnabled = dependencies.executionEnabled == null
-    ? modelAdapterFeatureEnabled()
+    ? anyModelAdapterFeatureEnabled()
     : dependencies.executionEnabled === true;
   const routeProvider = dependencies.routeProvider || routeAgentModelProvider;
   const routing = await routeProvider({
@@ -248,8 +441,10 @@ export async function generateWithAgentModel({
   }
   const adapterForProfile = dependencies.adapterForProfile
     || ((profile, index) => index === 0
-      ? dependencies.adapter || (executionEnabled ? configuredAdapter(profile) : new DisabledModelAdapter())
-      : null);
+      ? dependencies.adapter || (executionEnabled
+        ? configuredAdapterForProfile(profile)
+        : new DisabledModelAdapter())
+      : configuredAdapterForProfile(profile));
   const adapters = [];
   for (const [index, profile] of attemptProfiles.entries()) {
     const adapter = await adapterForProfile(profile, index);

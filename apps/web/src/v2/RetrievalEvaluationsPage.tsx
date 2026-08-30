@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BarChart3, Check, CheckCircle2, FlaskConical, Play, RefreshCw, ShieldCheck, TriangleAlert } from "lucide-react";
 import { api, ApiError } from "./api";
 import type { EligibleRetrievalEvaluationRun, EpisodeEvaluationCase, EpisodeEvaluationRun, HarnessLevel, Project, RetrievalEvaluationPayload, RetrievalEvaluationRun } from "./types";
+import { ResearchModeEvaluationPanel } from "./ResearchModeEvaluationPanel";
 
 const lines = (value: string) => value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
 const percent = (value: unknown) => `${Math.round(Number(value || 0) * 100)}%`;
@@ -204,6 +205,7 @@ export function RetrievalEvaluationsPage({ project }: { project: Project }) {
       <div className="runtime-boundary"><FlaskConical size={18} /><div><strong>No new model call</strong><span>Cases score immutable Finding, Source Span, Verifier and usage records. They do not approve or publish scientific results.</span></div></div>
       {notice && <div className="connection-notice" role="status"><CheckCircle2 size={16} />{notice}</div>}
       <HarnessEvaluationPanel project={project} />
+      <ResearchModeEvaluationPanel />
       <div className="evaluation-layout">
         <section className="workspace-section evaluation-form-section">
           <div className="section-heading compact-heading"><div><div className="section-kicker"><BarChart3 size={15} /> Versioned benchmark</div><h2>Create Evaluation Case</h2></div></div>

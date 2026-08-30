@@ -106,7 +106,12 @@ import {
   getAgentRunSecurityBoundary,
   getAgentSecurityBoundary
 } from "../services/agent-security-service.mjs";
-import { getAgentModelAdapterStatus, getAgentProviderHealthStatus } from "../services/model-adapter-service.mjs";
+import {
+  evaluateModelProviderAdapter,
+  getAgentModelAdapterStatus,
+  getAgentProviderHealthStatus,
+  getModelProviderAdapterEvaluationAudit
+} from "../services/model-adapter-service.mjs";
 import { getModelProviderRegistryStatus } from "../services/model-provider-registry-service.mjs";
 import { getPythonWorkerStatus } from "../services/python-worker-service.mjs";
 import { getAgentRunEnvironmentObservations, observeAgentRunEnvironment } from "../services/environment-adapter-service.mjs";
@@ -178,6 +183,22 @@ import {
   getEpisodeFileExportList,
   readEpisodeExportFile
 } from "../services/episode-export-service.mjs";
+import {
+  createChemistryModelHeldOutSet,
+  createRunChemistryModelEvaluationCase,
+  createRunChemistryModelPrediction,
+  executeRunChemistryModelEvaluationCase,
+  getChemistryModelRuntimeStatus,
+  getRunChemistryModelAudit
+} from "../services/chemistry-model-service.mjs";
+import {
+  advanceAgentWorkflow,
+  createModeEvaluationCase,
+  createModeEvaluationSet,
+  executeModeEvaluationCase,
+  getModeEvaluationAudit,
+  getRunWorkflowAdvanceAudit
+} from "../services/workflow-advance-service.mjs";
 import {
   MAX_PDF_SIZE,
   archiveProjectLiteratureDocument,
@@ -297,6 +318,19 @@ export async function handleApiRequest(req, res, url) {
     }
     if (req.method === "GET" && pathname === "/api/agent/model-providers") {
       return json(res, 200, await getModelProviderRegistryStatus());
+    }
+    if (req.method === "GET" && pathname === "/api/agent/model-provider-evaluations") {
+      return json(res, 200, await getModelProviderAdapterEvaluationAudit());
+    }
+    const modelProviderAdapterEvaluationMatch = pathname.match(
+      /^\/api\/agent\/model-providers\/([^/]+)\/versions\/(\d+)\/evaluate-adapter$/
+    );
+    if (req.method === "POST" && modelProviderAdapterEvaluationMatch) {
+      return json(res, 201, await evaluateModelProviderAdapter(
+        decodeURIComponent(modelProviderAdapterEvaluationMatch[1]),
+        Number(modelProviderAdapterEvaluationMatch[2]),
+        await readBody(req)
+      ));
     }
     if (req.method === "GET" && pathname === "/api/agent/candidate-generators") {
       return json(res, 200, await getCandidateGeneratorStatus());
@@ -456,6 +490,76 @@ export async function handleApiRequest(req, res, url) {
       return json(res, 200, await closeRunCandidateFinding(decodeURIComponent(candidateFindingCloseMatch[1]), await readBody(req)));
     }
     const agentRunEntropyAuditMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/entropy-audits$/);
+    const runWorkflowAdvanceMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/advance$/);
+    if (req.method === "GET" && runWorkflowAdvanceMatch) {
+      return json(res, 200, await getRunWorkflowAdvanceAudit(
+        decodeURIComponent(runWorkflowAdvanceMatch[1])
+      ));
+    }
+    if (req.method === "POST" && runWorkflowAdvanceMatch) {
+      return json(res, 200, await advanceAgentWorkflow(
+        decodeURIComponent(runWorkflowAdvanceMatch[1]),
+        await readBody(req)
+      ));
+    }
+    if (req.method === "GET" && pathname === "/api/research-mode-evaluations") {
+      return json(res, 200, await getModeEvaluationAudit());
+    }
+    if (req.method === "POST" && pathname === "/api/research-mode-evaluations/cases") {
+      return json(res, 201, await createModeEvaluationCase(await readBody(req)));
+    }
+    const modeEvaluationCaseRunMatch = pathname.match(
+      /^\/api\/research-mode-evaluations\/cases\/([^/]+)\/run$/
+    );
+    if (req.method === "POST" && modeEvaluationCaseRunMatch) {
+      return json(res, 201, await executeModeEvaluationCase(
+        decodeURIComponent(modeEvaluationCaseRunMatch[1]),
+        await readBody(req)
+      ));
+    }
+    if (req.method === "POST" && pathname === "/api/research-mode-evaluations/sets") {
+      return json(res, 201, await createModeEvaluationSet(await readBody(req)));
+    }
+    if (req.method === "GET" && pathname === "/api/agent/chemistry-model") {
+      return json(res, 200, await getChemistryModelRuntimeStatus());
+    }
+    const runChemistryModelMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/chemistry-model$/);
+    if (req.method === "GET" && runChemistryModelMatch) {
+      return json(res, 200, await getRunChemistryModelAudit(
+        decodeURIComponent(runChemistryModelMatch[1])
+      ));
+    }
+    const runChemistryPredictionMatch = pathname.match(
+      /^\/api\/agent-runs\/([^/]+)\/chemistry-model\/predictions$/
+    );
+    if (req.method === "POST" && runChemistryPredictionMatch) {
+      return json(res, 201, await createRunChemistryModelPrediction(
+        decodeURIComponent(runChemistryPredictionMatch[1]),
+        await readBody(req)
+      ));
+    }
+    const runChemistryCaseMatch = pathname.match(
+      /^\/api\/agent-runs\/([^/]+)\/chemistry-model\/evaluation-cases$/
+    );
+    if (req.method === "POST" && runChemistryCaseMatch) {
+      return json(res, 201, await createRunChemistryModelEvaluationCase(
+        decodeURIComponent(runChemistryCaseMatch[1]),
+        await readBody(req)
+      ));
+    }
+    const runChemistryCaseExecutionMatch = pathname.match(
+      /^\/api\/agent-runs\/([^/]+)\/chemistry-model\/evaluation-cases\/([^/]+)\/run$/
+    );
+    if (req.method === "POST" && runChemistryCaseExecutionMatch) {
+      return json(res, 201, await executeRunChemistryModelEvaluationCase(
+        decodeURIComponent(runChemistryCaseExecutionMatch[1]),
+        decodeURIComponent(runChemistryCaseExecutionMatch[2]),
+        await readBody(req)
+      ));
+    }
+    if (req.method === "POST" && pathname === "/api/agent/chemistry-model/evaluation-sets") {
+      return json(res, 201, await createChemistryModelHeldOutSet(await readBody(req)));
+    }
     const episodeExportsMatch = pathname.match(/^\/api\/episode-packages\/([^/]+)\/exports$/);
     if (episodeExportsMatch && req.method === "GET") {
       return json(res, 200, await getEpisodeFileExportList(

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  AnthropicMessagesAdapter,
   DisabledModelAdapter,
   ModelAdapterError,
   OpenAICompatibleResponsesAdapter
@@ -174,4 +175,65 @@ test("Responses Adapter enforces total token budgets before and after the provid
     maxOutputTokens: 300,
     maxTotalTokens: 1100
   }), (error) => error.code === "MODEL_TOKEN_BUDGET_EXCEEDED" && error.details.modelExecutionStarted === true);
+});
+
+test("Anthropic Messages Adapter forces Schema-bound tool output without exposing its key", async () => {
+  let captured;
+  const adapter = new AnthropicMessagesAdapter({
+    baseUrl: "https://api.anthropic.example/v1",
+    model: "claude-test",
+    enabled: true,
+    credentialLoader: async () => "anthropic-secret-not-returned",
+    fetchImplementation: async (url, options) => {
+      captured = { url, options, body: JSON.parse(options.body) };
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          id: "msg-1",
+          model: "claude-test",
+          content: [{
+            type: "tool_use",
+            name: "emit_retrieval-draft-v1",
+            input: { answer: "structured draft" }
+          }],
+          usage: { input_tokens: 12, output_tokens: 4 }
+        })
+      };
+    }
+  });
+  const result = await adapter.generate({
+    context: { runId: "RUN-001", sourceSpanIds: ["LIT-001:p1"] },
+    outputSchema,
+    maxOutputTokens: 500,
+    metadata: { runId: "RUN-001" }
+  });
+  assert.equal(captured.url, "https://api.anthropic.example/v1/messages");
+  assert.equal(captured.options.headers["anthropic-version"], "2023-06-01");
+  assert.equal(captured.body.tool_choice.name, "emit_retrieval-draft-v1");
+  assert.deepEqual(captured.body.tools[0].input_schema, outputSchema.schema);
+  assert.equal(result.output.answer, "structured draft");
+  assert.equal(JSON.stringify(result).includes("anthropic-secret-not-returned"), false);
+});
+
+test("Anthropic Messages Adapter rejects non-tool and locally invalid structured output", async () => {
+  const responses = [
+    { id: "msg-empty", content: [{ type: "text", text: "free text" }], usage: {} },
+    { id: "msg-invalid", content: [{ type: "tool_use", name: "emit_retrieval-draft-v1", input: {} }], usage: {} }
+  ];
+  const adapter = new AnthropicMessagesAdapter({
+    baseUrl: "https://api.anthropic.example/v1",
+    model: "claude-test",
+    enabled: true,
+    credentialLoader: async () => "secret",
+    fetchImplementation: async () => ({ ok: true, status: 200, json: async () => responses.shift() })
+  });
+  await assert.rejects(
+    adapter.generate({ context: { runId: "RUN-1" }, outputSchema }),
+    (error) => error.code === "MODEL_OUTPUT_EMPTY"
+  );
+  await assert.rejects(
+    adapter.generate({ context: { runId: "RUN-1" }, outputSchema }),
+    (error) => error.code === "MODEL_OUTPUT_SCHEMA_INVALID"
+  );
 });
