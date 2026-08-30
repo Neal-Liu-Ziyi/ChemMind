@@ -2761,6 +2761,8 @@ Migration 085 完成 `evidence-draft + insufficient-evidence -> retrieve -> rege
 
 第 13 个 Profile 连接 `experiment-proposal + critically-flawed -> regenerate`。由于 approved Brief/Hypothesis 不能确定 baseline、test value、control 和 measurement，Harness 禁止从 flawed Candidate 或模型猜设计；`validateExperimentProposalDesignInput` 要求研究人员重新确认 active formal Hypothesis、objective、单一差异变量、fixed variables、matched controls、measurement、expected/falsifying outcomes、rationale、frozen Sources、safety 和 stop conditions。服务从 formal research ledger 重新读取 Hypothesis并执行 DLP，不接受完整 Candidate body。`candidate-critical-experiment-proposal-generator-v1` 调用现有 `buildExperimentProposal`，输出明确 what/why、`executionAuthority=researcher-only`、draft/no formal write；独立 Verifier 重算 Action/Candidate/Finding/Run/Brief/Hypothesis/design/content/generation hashes和 completeness/authority/DLP/zero Model/Tool。React Critical dialog提供完整新设计表单且不预填 flawed fields。
 
+第 14 个 Profile 连接 `experiment-proposal + major-revision -> replan`。Critical/Replan 共用 formal Hypothesis + researcher-confirmed Experiment Design 到 canonical Proposal 的内容契约，但 Replan Verifier额外固定 Replan Return/Decision/Plan hashes。研究人员批准 Replan 只授权 replacement planning，不携带 baseline/test/control 等实验参数；`generate-replacement` 必须再次提交完整 `proposalDesign` 并确认。`candidate-replan-experiment-proposal-generator-v1` 生成 researcher-only、单一变量、controls/measurement/expected/falsifying/rationale/safety/stops 完整的 vNext；Verifier重算 parent/Replan/Decision/Brief/Hypothesis/design/content/diff/generation hashes以及 authority/completeness/DLP/zero Model/Tool。Replan 专用完整 allowlist不扩大普通 minor Reviser。
+
 ## 16. Entropy 和 Human Intervention Audit
 
 ### 16.1 Entropy 定义
@@ -3238,7 +3240,7 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 - Planner/Generator replan/regenerate routes。
 - revision/verifier/retrieval budgets 和 no-progress detection。
 - researcher approval gate and workflow event trace。
-- 当前已交付：immutable Graph、severity policy、Migration 076 Action ledger、researcher-guided minor Reviser、Migration 077-081 initial finding/task-plan routes、Migration 082 exact evaluated Generator Registry/Router/Return lineage、Migration 083-085 source-grounded Evidence routes、Structured/Hypothesis complete routes、critical Proposal replacement、settled Candidate Retrieval resume、no-progress/Completion/Research State gate/React controls。Evidence、Structured 和 Hypothesis 的六类 severity 已有 governed path；Proposal major/insufficient、Analysis/Review schema Adapter、自动 Reviser和通用 Workflow transition 仍待完成，V2.15 保持 In Progress。
+- 当前已交付：immutable Graph、severity policy、Migration 076 Action ledger、researcher-guided minor Reviser、Migration 077-081 initial finding/task-plan routes、Migration 082 exact evaluated Generator Registry/Router/Return lineage、Migration 083-085 source-grounded Evidence routes、Structured/Hypothesis complete routes、Proposal critical/major replacement、settled Candidate Retrieval resume、no-progress/Completion/Research State gate/React controls。Evidence、Structured 和 Hypothesis 的六类 severity 已有 governed path；Proposal insufficient、Analysis/Review schema Adapter、自动 Reviser和通用 Workflow transition 仍待完成，V2.15 保持 In Progress。
 
 ### V2.16：Entropy 和 Intervention Audit
 

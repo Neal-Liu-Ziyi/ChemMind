@@ -18,7 +18,8 @@ const REPLAN_GENERATION_ALLOWED_FIELDS = Object.freeze({
   "task-plan": ["stages", "dependencies", "stopConditions"],
   "evidence-draft": ["title", "summary", "limitations", "sourceCitations"],
   "structured-extraction": ["components", "conditions", "unknowns", "sourceCitations", "citationReports", "extractionVersions", "sourceCandidateContentUsed"],
-  "hypothesis-draft": ["draftVersion", "runId", "title", "statement", "status", "confidence", "evidenceDraftArtifactId", "evidenceLinks", "opposingEvidenceLinks", "sourceSpanIds", "variables", "limitations", "formalRecordWritten", "assertionStatus", "causalStatus", "falsifiers", "sourceCitations", "sourceCandidateContentUsed"]
+  "hypothesis-draft": ["draftVersion", "runId", "title", "statement", "status", "confidence", "evidenceDraftArtifactId", "evidenceLinks", "opposingEvidenceLinks", "sourceSpanIds", "variables", "limitations", "formalRecordWritten", "assertionStatus", "causalStatus", "falsifiers", "sourceCitations", "sourceCandidateContentUsed"],
+  "experiment-proposal": ["proposalVersion", "runId", "hypothesisArtifactId", "hypothesisStatement", "objective", "experiment", "rationale", "sourceSpanIds", "safetyBoundaries", "stopConditions", "executionAuthority", "status", "formalRecordWritten", "proposalHash", "researcherDesignConfirmed", "sourceCandidateContentUsed"]
 });
 const REGENERATION_ALLOWED_FIELDS = Object.freeze({
   finding: ["summary", "claims", "unknowns"],

@@ -305,6 +305,33 @@ test("approved Hypothesis Replan restores Evidence-bound causal uncertainty", as
   assert.equal(completion.artifactType, "hypothesis-draft");
 });
 
+test("approved Experiment Proposal Replan requires a new researcher design", async () => {
+  const returnHash = `sha256:${"a".repeat(64)}`;
+  const decisionHash = `sha256:${"b".repeat(64)}`;
+  const version = { id: "CAND-P-V1", candidateVersionId: "CAND-P-V1", candidateId: "CAND-P", version: 1, contentHash: "sha256:parent", sourceSpanIds: ["LIT-1:p2"], content: { hypothesisArtifactId: "HYP-1", objective: "Overbroad design" } };
+  const replanReturn = { id: "CARP-P", actionId: "CANA-P", findingId: "CANF-P", runId: "RUN-1", researchBriefId: "BRF-1", researchBriefVersion: 1, returnHash, planHash: "sha256:plan", decision: { id: "CARD-P", decision: "approved", decisionHash }, plan: { artifactType: "experiment-proposal" } };
+  const action = { id: "CANA-P", candidateId: "CAND-P", candidateVersionId: version.id, findingId: "CANF-P", runId: "RUN-1", route: "replan", status: "waiting-for-adapter", replanReturn, replanGenerationReturn: null };
+  const current = { id: "CAND-P", runId: "RUN-1", projectId: "PRJ-1", artifactType: "experiment-proposal", currentVersion: version, versions: [version], findings: [] };
+  const proposalDesign = { hypothesisId: "HYP-1", objective: "Test ligand effect.", variable: "ligand", baselineValue: "L0", testValue: "L1", fixedVariables: { temperatureC: 80 }, controls: ["matched baseline"], measurement: "yield", expectedOutcome: "increase", falsifyingOutcome: "no increase", rationale: "single-variable test", sourceSpanIds: ["LIT-1:p2"], safetyBoundaries: ["researcher-only"], stopConditions: ["stop after comparison"] };
+  let createdInput;
+  let completion;
+  const result = await executeRunCandidateReplanGeneration(action.id, { candidateVersionId: version.id, expectedRunStateVersion: 6, replanReturnId: replanReturn.id, replanDecisionId: replanReturn.decision.id, expectedReplanReturnHash: returnHash, expectedReplanDecisionHash: decisionHash, reason: "Generate proposal replacement.", idempotencyKey: "proposal-replan-generation-1", researcherConfirmed: true, proposalDesign }, {
+    getAction: async () => action,
+    getRun: async () => ({ run: { id: "RUN-1", stateVersion: 6, status: "planned", projectId: "PRJ-1", researchBriefId: "BRF-1", researchBriefVersion: 1 }, candidates: [current], artifacts: [] }),
+    getBrief: async () => ({ versions: [{ id: "BRF-1", version: 1, title: "Proposal brief" }] }),
+    loadState: async () => ({ hypotheses: [{ id: "HYP-1", title: "Ligand effect", statement: "Ligand L1 may improve yield.", status: "active", confidence: 0.5 }] }),
+    routeGenerator: generatorRoute("approved-replan-experiment-proposal-generator", "candidate-replan-experiment-proposal-generator-v1", "candidate-replan-experiment-proposal-verifier-v1"),
+    createVersion: async (_actionId, input) => { createdInput = input; return { version: { id: "CAND-P-V2" }, created: true }; },
+    verifyCandidate: async () => ({ finding: { id: "CANF-FRESH" }, action: { id: "CANA-FRESH", status: "awaiting-researcher" } }),
+    completeGeneration: async (_actionId, input) => { completion = input; return { action: { ...action, status: "completed" }, replanGenerationReturn: { id: "CAGP-P", ...input }, created: true }; }
+  });
+  assert.equal(result.candidateAction.status, "completed");
+  assert.equal(createdInput.expectedArtifactType, "experiment-proposal");
+  assert.equal(createdInput.content.executionAuthority, "researcher-only");
+  assert.equal(createdInput.content.experiment.change.testValue, "L1");
+  assert.equal(completion.artifactType, "experiment-proposal");
+});
+
 test("critically flawed Candidate is fully replaced and freshly verified", async () => {
   const action = { id: "CANA-CRITICAL", candidateId: "CAND-1", candidateVersionId: "CAND-1-V1", findingId: "CANF-CRITICAL", runId: "RUN-1", route: "regenerate", status: "waiting-for-adapter", criticalGenerationReturn: null };
   const current = candidate({ artifactType: "task-plan", findings: [{ id: "CANF-CRITICAL", classification: "critically-flawed" }] });

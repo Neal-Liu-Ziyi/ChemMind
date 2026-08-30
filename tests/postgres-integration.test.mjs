@@ -5016,6 +5016,86 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   });
   assert.equal(candidateProposalRepairFreshReviewRoute.body.action.status, "completed");
   assert.equal(candidateProposalRepairFreshReviewRoute.body.candidate.openFindings.length, 0);
+  const candidateProposalReplanRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${literatureStageRunId}/candidates`, {
+    projectId: created.project.id,
+    stepId: literatureStageRunPlanned.body.steps[0].id,
+    artifactType: "experiment-proposal",
+    content: { hypothesisArtifactId: firstHypothesisId, objective: "Overbroad multi-variable proposal", executionAuthority: "researcher-only" },
+    sourceSpanIds: ["LIT-INTEGRATION:p1"],
+    createdByAgentId: "experiment-agent-integration",
+    idempotencyKey: "integration-candidate-proposal-replan-candidate"
+  });
+  const candidateProposalReplan = candidateProposalReplanRoute.body.candidate;
+  const candidateProposalMajorVerifyRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidates/${candidateProposalReplan.id}/verify`, {
+    candidateVersionId: candidateProposalReplan.currentVersion.id,
+    classification: "major-revision",
+    findings: [{ code: "PROPOSAL_SCOPE_REPLAN_REQUIRED", message: "Replace the multi-variable scope with one researcher-confirmed discriminating comparison." }],
+    reason: "The Experiment Proposal scope requires a complete replan.",
+    idempotencyKey: "integration-candidate-proposal-replan-verify"
+  });
+  const candidateProposalReplanActionId = candidateProposalMajorVerifyRoute.body.action.id;
+  const candidateProposalReplanPlanRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidate-actions/${candidateProposalReplanActionId}/replan`, {
+    candidateVersionId: candidateProposalReplan.currentVersion.id,
+    expectedRunStateVersion: hypothesisStageApproved.body.run.stateVersion,
+    reason: "Create the exact Proposal Replan without carrying forward flawed design fields.",
+    idempotencyKey: "integration-candidate-proposal-replan",
+    researcherConfirmed: true
+  });
+  const candidateProposalReplanDecisionRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidate-actions/${candidateProposalReplanActionId}/replan-decision`, {
+    replanReturnId: candidateProposalReplanPlanRoute.body.candidateReplanReturn.id,
+    decision: "approved",
+    expectedPlanHash: candidateProposalReplanPlanRoute.body.candidateReplanReturn.planHash,
+    expectedVerificationHash: candidateProposalReplanPlanRoute.body.candidateReplanReturn.verificationHash,
+    reason: "Approve the exact Proposal Replan; experiment parameters still require separate confirmation.",
+    idempotencyKey: "integration-candidate-proposal-replan-decision",
+    researcherConfirmed: true
+  });
+  const candidateProposalReplanGenerationRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidate-actions/${candidateProposalReplanActionId}/generate-replacement`, {
+    candidateVersionId: candidateProposalReplan.currentVersion.id,
+    expectedRunStateVersion: candidateProposalReplanDecisionRoute.body.run.stateVersion,
+    replanReturnId: candidateProposalReplanDecisionRoute.body.candidateReplanReturn.id,
+    replanDecisionId: candidateProposalReplanDecisionRoute.body.candidateReplanDecision.id,
+    expectedReplanReturnHash: candidateProposalReplanDecisionRoute.body.candidateReplanReturn.returnHash,
+    expectedReplanDecisionHash: candidateProposalReplanDecisionRoute.body.candidateReplanDecision.decisionHash,
+    reason: "Generate from the approved Replan and newly confirmed single-variable design.",
+    idempotencyKey: "integration-candidate-proposal-replan-generation",
+    researcherConfirmed: true,
+    proposalDesign: {
+      hypothesisId: firstHypothesisId,
+      objective: "Test whether a second ligand alternative improves yield.",
+      variable: "ligand",
+      baselineValue: "L0",
+      testValue: "L2",
+      fixedVariables: { substrate: "integration substrate", temperatureC: 80 },
+      controls: ["matched L0 baseline", "no-ligand control"],
+      measurement: "isolated yield",
+      expectedOutcome: "Yield increases by at least 8 percentage points.",
+      falsifyingOutcome: "Yield is unchanged or lower.",
+      rationale: "A second pre-registered single-variable comparison tests the active formal Hypothesis.",
+      sourceSpanIds: ["LIT-INTEGRATION:p1"],
+      safetyBoundaries: ["Researcher performs the experiment outside Auto R."],
+      stopConditions: ["Stop after the matched comparison."],
+      researcherConfirmed: true
+    }
+  });
+  assert.equal(candidateProposalReplanGenerationRoute.statusCode, 201, JSON.stringify(candidateProposalReplanGenerationRoute.body));
+  const proposalReplanReplacement = candidateProposalReplanGenerationRoute.body.candidates.find((item) => item.id === candidateProposalReplan.id);
+  assert.equal(proposalReplanReplacement.currentVersion.version, 2);
+  assert.equal(proposalReplanReplacement.currentVersion.content.executionAuthority, "researcher-only");
+  assert.equal(proposalReplanReplacement.currentVersion.content.experiment.change.testValue, "L2");
+  assert.equal(proposalReplanReplacement.currentVersion.content.researcherDesignConfirmed, true);
+  assert.equal(candidateProposalReplanGenerationRoute.body.candidateReplanGenerationReturn.artifactType, "experiment-proposal");
+  const candidateProposalReplanGeneratorDecision = candidateProposalReplanGenerationRoute.body.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === candidateProposalReplanActionId);
+  assert.equal(candidateProposalReplanGeneratorDecision.selectedProfileId, "approved-replan-experiment-proposal-generator");
+  assert.equal(candidateProposalReplanGenerationRoute.body.candidateReplanGenerationReturn.generatorRoutingDecisionId, candidateProposalReplanGeneratorDecision.id);
+  const candidateProposalReplanFreshReviewRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidate-findings/${candidateProposalReplanGenerationRoute.body.freshVerificationAction.findingId}/close`, {
+    candidateVersionId: proposalReplanReplacement.currentVersion.id,
+    reason: "Accept the replanned researcher-only Proposal after fresh Verification.",
+    idempotencyKey: "integration-candidate-proposal-replan-review",
+    researcherConfirmed: true
+  });
+  assert.equal(candidateProposalReplanFreshReviewRoute.body.action.status, "completed");
+  assert.equal(candidateProposalReplanFreshReviewRoute.body.candidate.openFindings.length, 0);
   const proposalInputsRoute = await callApiRoute(handleApiRequest, "GET", `/api/agent-runs/${literatureStageRunId}/scientific-loop-inputs`);
   assert.equal(proposalInputsRoute.statusCode, 200);
   assert.equal(proposalInputsRoute.body.currentStage.stageIndex, 4);
@@ -6303,6 +6383,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const candidateHypothesis = literatureStageRun.candidates.find((candidate) => candidate.id === process.env.TEST_CANDIDATE_HYPOTHESIS_ID);
     const candidateHypothesisReplan = literatureStageRun.candidates.find((candidate) => candidate.id === process.env.TEST_CANDIDATE_HYPOTHESIS_REPLAN_ID);
     const candidateProposalRepair = literatureStageRun.candidates.find((candidate) => candidate.id === process.env.TEST_CANDIDATE_PROPOSAL_REPAIR_ID);
+    const candidateProposalReplan = literatureStageRun.candidates.find((candidate) => candidate.id === process.env.TEST_CANDIDATE_PROPOSAL_REPLAN_ID);
     const candidateHypothesisRetrievalRun = await agentRepository.getAgentRun(process.env.TEST_CANDIDATE_HYPOTHESIS_RETRIEVAL_RUN_ID);
     const candidateHypothesisRetrieval = candidateHypothesisRetrievalRun.candidates.find((candidate) => candidate.id === process.env.TEST_CANDIDATE_HYPOTHESIS_RETRIEVAL_ID);
     const nextScientificRun = await agentRepository.getAgentRun(process.env.TEST_NEXT_SCIENTIFIC_RUN_ID);
@@ -6517,6 +6598,14 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       candidateProposalRepairOpenFindingCount: candidateProposalRepair?.openFindings.length || 0,
       candidateProposalRepairExecutionAuthority: candidateProposalRepair?.currentVersion?.content?.executionAuthority || null,
       candidateProposalRepairVariable: candidateProposalRepair?.currentVersion?.content?.experiment?.change?.variable || null,
+      candidateProposalReplanActionCount: literatureStageRun.candidateActions.filter((action) => action.candidateId === candidateProposalReplan?.id).length,
+      candidateProposalReplanActionStatuses: literatureStageRun.candidateActions.filter((action) => action.candidateId === candidateProposalReplan?.id).map((action) => action.status),
+      candidateProposalReplanReturnCount: literatureStageRun.candidateActions.filter((action) => action.candidateId === candidateProposalReplan?.id && action.replanReturn).length,
+      candidateProposalReplanGenerationReturnCount: literatureStageRun.candidateActions.filter((action) => action.candidateId === candidateProposalReplan?.id && action.replanGenerationReturn).length,
+      candidateProposalReplanVersionCount: candidateProposalReplan?.versions.length || 0,
+      candidateProposalReplanOpenFindingCount: candidateProposalReplan?.openFindings.length || 0,
+      candidateProposalReplanExecutionAuthority: candidateProposalReplan?.currentVersion?.content?.executionAuthority || null,
+      candidateProposalReplanTestValue: candidateProposalReplan?.currentVersion?.content?.experiment?.change?.testValue || null,
       candidateHypothesisRetrievalActionCount: candidateHypothesisRetrievalRun.candidateActions.filter((action) => action.candidateId === candidateHypothesisRetrieval?.id).length,
       candidateHypothesisRetrievalActionStatuses: candidateHypothesisRetrievalRun.candidateActions.filter((action) => action.candidateId === candidateHypothesisRetrieval?.id).map((action) => action.status),
       candidateHypothesisRetrievalReturnCount: candidateHypothesisRetrievalRun.candidateActions.filter((action) => action.candidateId === candidateHypothesisRetrieval?.id && action.retrievalReturn).length,
@@ -6529,7 +6618,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       candidateGeneratorProfileIds: candidateGeneratorProfiles.map((profile) => profile.profileId),
       candidateGeneratorDecisionProfiles: [...candidateRetrievalRun.candidateGeneratorRoutingDecisions, ...candidateReplanRun.candidateGeneratorRoutingDecisions, ...candidateCriticalRun.candidateGeneratorRoutingDecisions, ...candidateEvidenceRun.candidateGeneratorRoutingDecisions, ...candidateStructuredRun.candidateGeneratorRoutingDecisions, ...candidateStructuredReplanRun.candidateGeneratorRoutingDecisions, ...candidateStructuredRetrievalRun.candidateGeneratorRoutingDecisions, ...literatureStageRun.candidateGeneratorRoutingDecisions, ...candidateHypothesisRetrievalRun.candidateGeneratorRoutingDecisions].map((decision) => decision.selectedProfileId),
       candidateGeneratorFallbackFlags: [...candidateRetrievalRun.candidateGeneratorRoutingDecisions, ...candidateReplanRun.candidateGeneratorRoutingDecisions, ...candidateCriticalRun.candidateGeneratorRoutingDecisions, ...candidateEvidenceRun.candidateGeneratorRoutingDecisions, ...candidateStructuredRun.candidateGeneratorRoutingDecisions, ...candidateStructuredReplanRun.candidateGeneratorRoutingDecisions, ...candidateStructuredRetrievalRun.candidateGeneratorRoutingDecisions, ...literatureStageRun.candidateGeneratorRoutingDecisions, ...candidateHypothesisRetrievalRun.candidateGeneratorRoutingDecisions].map((decision) => decision.fallbackAllowed),
-      candidateGeneratorReturnBindings: [candidateRetrievalRun.candidateActions[0]?.regenerationReturn?.generatorRoutingDecisionId === candidateRetrievalRun.candidateGeneratorRoutingDecisions[0]?.id, candidateReplanRun.candidateActions[0]?.replanGenerationReturn?.generatorRoutingDecisionId === candidateReplanRun.candidateGeneratorRoutingDecisions[0]?.id, candidateCriticalRun.candidateActions[0]?.criticalGenerationReturn?.generatorRoutingDecisionId === candidateCriticalRun.candidateGeneratorRoutingDecisions[0]?.id, candidateEvidenceRun.candidateActions[0]?.criticalGenerationReturn?.generatorRoutingDecisionId === candidateEvidenceRun.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === candidateEvidenceRun.candidateActions[0]?.id)?.id, candidateEvidenceRun.candidateActions.find((action) => action.replanGenerationReturn)?.replanGenerationReturn?.generatorRoutingDecisionId === candidateEvidenceRun.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === candidateEvidenceRun.candidateActions.find((action) => action.replanGenerationReturn)?.id)?.id, candidateEvidenceRun.candidateActions.find((action) => action.regenerationReturn)?.regenerationReturn?.generatorRoutingDecisionId === candidateEvidenceRun.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === candidateEvidenceRun.candidateActions.find((action) => action.regenerationReturn)?.id)?.id, candidateStructuredRun.candidateActions[0]?.criticalGenerationReturn?.generatorRoutingDecisionId === candidateStructuredRun.candidateGeneratorRoutingDecisions[0]?.id, candidateStructuredReplanRun.candidateActions[0]?.replanGenerationReturn?.generatorRoutingDecisionId === candidateStructuredReplanRun.candidateGeneratorRoutingDecisions[0]?.id, candidateStructuredRetrievalRun.candidateActions[0]?.regenerationReturn?.generatorRoutingDecisionId === candidateStructuredRetrievalRun.candidateGeneratorRoutingDecisions[0]?.id, literatureStageRun.candidateActions.find((action) => action.candidateId === candidateHypothesis?.id && action.criticalGenerationReturn)?.criticalGenerationReturn?.generatorRoutingDecisionId === literatureStageRun.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === literatureStageRun.candidateActions.find((action) => action.candidateId === candidateHypothesis?.id && action.criticalGenerationReturn)?.id)?.id, literatureStageRun.candidateActions.find((action) => action.candidateId === candidateHypothesisReplan?.id && action.replanGenerationReturn)?.replanGenerationReturn?.generatorRoutingDecisionId === literatureStageRun.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === literatureStageRun.candidateActions.find((action) => action.candidateId === candidateHypothesisReplan?.id && action.replanGenerationReturn)?.id)?.id, candidateHypothesisRetrievalRun.candidateActions.find((action) => action.candidateId === candidateHypothesisRetrieval?.id && action.regenerationReturn)?.regenerationReturn?.generatorRoutingDecisionId === candidateHypothesisRetrievalRun.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === candidateHypothesisRetrievalRun.candidateActions.find((action) => action.candidateId === candidateHypothesisRetrieval?.id && action.regenerationReturn)?.id)?.id, literatureStageRun.candidateActions.find((action) => action.candidateId === candidateProposalRepair?.id && action.criticalGenerationReturn)?.criticalGenerationReturn?.generatorRoutingDecisionId === literatureStageRun.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === literatureStageRun.candidateActions.find((action) => action.candidateId === candidateProposalRepair?.id && action.criticalGenerationReturn)?.id)?.id],
+      candidateGeneratorReturnBindings: [candidateRetrievalRun.candidateActions[0]?.regenerationReturn?.generatorRoutingDecisionId === candidateRetrievalRun.candidateGeneratorRoutingDecisions[0]?.id, candidateReplanRun.candidateActions[0]?.replanGenerationReturn?.generatorRoutingDecisionId === candidateReplanRun.candidateGeneratorRoutingDecisions[0]?.id, candidateCriticalRun.candidateActions[0]?.criticalGenerationReturn?.generatorRoutingDecisionId === candidateCriticalRun.candidateGeneratorRoutingDecisions[0]?.id, candidateEvidenceRun.candidateActions[0]?.criticalGenerationReturn?.generatorRoutingDecisionId === candidateEvidenceRun.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === candidateEvidenceRun.candidateActions[0]?.id)?.id, candidateEvidenceRun.candidateActions.find((action) => action.replanGenerationReturn)?.replanGenerationReturn?.generatorRoutingDecisionId === candidateEvidenceRun.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === candidateEvidenceRun.candidateActions.find((action) => action.replanGenerationReturn)?.id)?.id, candidateEvidenceRun.candidateActions.find((action) => action.regenerationReturn)?.regenerationReturn?.generatorRoutingDecisionId === candidateEvidenceRun.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === candidateEvidenceRun.candidateActions.find((action) => action.regenerationReturn)?.id)?.id, candidateStructuredRun.candidateActions[0]?.criticalGenerationReturn?.generatorRoutingDecisionId === candidateStructuredRun.candidateGeneratorRoutingDecisions[0]?.id, candidateStructuredReplanRun.candidateActions[0]?.replanGenerationReturn?.generatorRoutingDecisionId === candidateStructuredReplanRun.candidateGeneratorRoutingDecisions[0]?.id, candidateStructuredRetrievalRun.candidateActions[0]?.regenerationReturn?.generatorRoutingDecisionId === candidateStructuredRetrievalRun.candidateGeneratorRoutingDecisions[0]?.id, literatureStageRun.candidateActions.find((action) => action.candidateId === candidateHypothesis?.id && action.criticalGenerationReturn)?.criticalGenerationReturn?.generatorRoutingDecisionId === literatureStageRun.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === literatureStageRun.candidateActions.find((action) => action.candidateId === candidateHypothesis?.id && action.criticalGenerationReturn)?.id)?.id, literatureStageRun.candidateActions.find((action) => action.candidateId === candidateHypothesisReplan?.id && action.replanGenerationReturn)?.replanGenerationReturn?.generatorRoutingDecisionId === literatureStageRun.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === literatureStageRun.candidateActions.find((action) => action.candidateId === candidateHypothesisReplan?.id && action.replanGenerationReturn)?.id)?.id, candidateHypothesisRetrievalRun.candidateActions.find((action) => action.candidateId === candidateHypothesisRetrieval?.id && action.regenerationReturn)?.regenerationReturn?.generatorRoutingDecisionId === candidateHypothesisRetrievalRun.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === candidateHypothesisRetrievalRun.candidateActions.find((action) => action.candidateId === candidateHypothesisRetrieval?.id && action.regenerationReturn)?.id)?.id, literatureStageRun.candidateActions.find((action) => action.candidateId === candidateProposalRepair?.id && action.criticalGenerationReturn)?.criticalGenerationReturn?.generatorRoutingDecisionId === literatureStageRun.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === literatureStageRun.candidateActions.find((action) => action.candidateId === candidateProposalRepair?.id && action.criticalGenerationReturn)?.id)?.id, literatureStageRun.candidateActions.find((action) => action.candidateId === candidateProposalReplan?.id && action.replanGenerationReturn)?.replanGenerationReturn?.generatorRoutingDecisionId === literatureStageRun.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === literatureStageRun.candidateActions.find((action) => action.candidateId === candidateProposalReplan?.id && action.replanGenerationReturn)?.id)?.id],
       teamPlanCount: agentRun.teamPlans.length,
       teamTaskCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.tasks.length, 0),
       teamHandoffCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.handoffs.length, 0),
@@ -6723,6 +6812,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       TEST_CANDIDATE_HYPOTHESIS_ID: candidateHypothesis.id,
       TEST_CANDIDATE_HYPOTHESIS_REPLAN_ID: candidateHypothesisReplan.id,
       TEST_CANDIDATE_PROPOSAL_REPAIR_ID: candidateProposalRepair.id,
+      TEST_CANDIDATE_PROPOSAL_REPLAN_ID: candidateProposalReplan.id,
       TEST_CANDIDATE_HYPOTHESIS_RETRIEVAL_RUN_ID: candidateHypothesisRetrievalRunId,
       TEST_CANDIDATE_HYPOTHESIS_RETRIEVAL_ID: candidateHypothesisRetrieval.id,
       TEST_NEXT_SCIENTIFIC_RUN_ID: nextScientificRunId,
@@ -6801,7 +6891,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.literatureStageRunOutcome, "autonomous_verified_success");
   assert.ok(persisted.literatureStageRequirementStatuses.every((status) => status === "verified"));
   assert.deepEqual(persisted.literatureStageCandidateApprovalStatuses, ["approved", "approved"]);
-  assert.equal(persisted.literatureStageCandidateCount, 5);
+  assert.equal(persisted.literatureStageCandidateCount, 6);
   assert.equal(persisted.literatureStageCandidateOpenFindingCount, 0);
   assert.equal(persisted.literatureStageCompletionReasons.includes("WORKFLOW_STAGES_INCOMPLETE"), false);
   assert.equal(persisted.literatureStageCompletionEligible, true);
@@ -7045,11 +7135,19 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.candidateProposalRepairOpenFindingCount, 0);
   assert.equal(persisted.candidateProposalRepairExecutionAuthority, "researcher-only");
   assert.equal(persisted.candidateProposalRepairVariable, "ligand");
-  assert.equal(persisted.candidateGeneratorProfileCount, 13);
-  assert.deepEqual(new Set(persisted.candidateGeneratorProfileIds), new Set(["source-grounded-finding-regenerator", "approved-replan-task-plan-generator", "critical-task-plan-generator", "critical-evidence-draft-generator", "approved-replan-evidence-draft-generator", "source-grounded-evidence-draft-regenerator", "critical-structured-extraction-generator", "approved-replan-structured-extraction-generator", "source-grounded-structured-extraction-regenerator", "critical-hypothesis-draft-generator", "approved-replan-hypothesis-draft-generator", "source-supported-hypothesis-draft-regenerator", "critical-experiment-proposal-generator"]));
-  assert.deepEqual(new Set(persisted.candidateGeneratorDecisionProfiles), new Set(["source-grounded-finding-regenerator", "approved-replan-task-plan-generator", "critical-task-plan-generator", "critical-evidence-draft-generator", "approved-replan-evidence-draft-generator", "source-grounded-evidence-draft-regenerator", "critical-structured-extraction-generator", "approved-replan-structured-extraction-generator", "source-grounded-structured-extraction-regenerator", "critical-hypothesis-draft-generator", "approved-replan-hypothesis-draft-generator", "source-supported-hypothesis-draft-regenerator", "critical-experiment-proposal-generator"]));
+  assert.equal(persisted.candidateProposalReplanActionCount, 2);
+  assert.deepEqual(persisted.candidateProposalReplanActionStatuses, ["completed", "completed"]);
+  assert.equal(persisted.candidateProposalReplanReturnCount, 1);
+  assert.equal(persisted.candidateProposalReplanGenerationReturnCount, 1);
+  assert.equal(persisted.candidateProposalReplanVersionCount, 2);
+  assert.equal(persisted.candidateProposalReplanOpenFindingCount, 0);
+  assert.equal(persisted.candidateProposalReplanExecutionAuthority, "researcher-only");
+  assert.equal(persisted.candidateProposalReplanTestValue, "L2");
+  assert.equal(persisted.candidateGeneratorProfileCount, 14);
+  assert.deepEqual(new Set(persisted.candidateGeneratorProfileIds), new Set(["source-grounded-finding-regenerator", "approved-replan-task-plan-generator", "critical-task-plan-generator", "critical-evidence-draft-generator", "approved-replan-evidence-draft-generator", "source-grounded-evidence-draft-regenerator", "critical-structured-extraction-generator", "approved-replan-structured-extraction-generator", "source-grounded-structured-extraction-regenerator", "critical-hypothesis-draft-generator", "approved-replan-hypothesis-draft-generator", "source-supported-hypothesis-draft-regenerator", "critical-experiment-proposal-generator", "approved-replan-experiment-proposal-generator"]));
+  assert.deepEqual(new Set(persisted.candidateGeneratorDecisionProfiles), new Set(["source-grounded-finding-regenerator", "approved-replan-task-plan-generator", "critical-task-plan-generator", "critical-evidence-draft-generator", "approved-replan-evidence-draft-generator", "source-grounded-evidence-draft-regenerator", "critical-structured-extraction-generator", "approved-replan-structured-extraction-generator", "source-grounded-structured-extraction-regenerator", "critical-hypothesis-draft-generator", "approved-replan-hypothesis-draft-generator", "source-supported-hypothesis-draft-regenerator", "critical-experiment-proposal-generator", "approved-replan-experiment-proposal-generator"]));
   assert.ok(persisted.candidateGeneratorFallbackFlags.every((flag) => flag === false));
-  assert.deepEqual(persisted.candidateGeneratorReturnBindings, [true, true, true, true, true, true, true, true, true, true, true, true, true]);
+  assert.deepEqual(persisted.candidateGeneratorReturnBindings, [true, true, true, true, true, true, true, true, true, true, true, true, true, true]);
   assert.equal(persisted.teamPlanCount, 2);
   assert.equal(persisted.teamTaskCount, 4);
   assert.equal(persisted.teamHandoffCount, 3);
