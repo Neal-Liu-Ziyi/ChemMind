@@ -94,6 +94,8 @@ Every new Model or Worker execution uses `context-manifest-v2`. Four Role Contex
 
 Context Playbook adaptation is held-out and reversible. Run-end Reflector lessons remain candidate Deltas; conflict/Context-Collapse checks and at least two held-out evaluations must pass before researcher-confirmed application. Harmful negative transfer can isolate and roll back an Item without deleting history, and new Context cache identities automatically exclude deprecated Items. Agent Team exposes the full Case, Set, Apply and Rollback audit.
 
+Program Experience applies the same standard across Projects. Programs requires a de-identification/generalization audit and passing evaluation on at least two non-source Projects before activation. Later negative transfer can deprecate and roll back the Item without rewriting past Context or scientific records. Program Experience stores reusable process guidance only; chemistry facts remain in Evidence, Reactions, Knowledge Returns and Landscape.
+
 Before authorized Memory enters model Context, Auto R now creates a replayable
 Memory Manifest. A soft Memory budget estimates additional model API input
 tokens. Overflow is not silently truncated: the researcher can accept the

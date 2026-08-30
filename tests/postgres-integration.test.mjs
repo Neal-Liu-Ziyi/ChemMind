@@ -1393,7 +1393,17 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   });
   assert.equal(programExperienceCandidateRoute.statusCode, 201);
   const programExperienceId = programExperienceCandidateRoute.body.item.id;
+  const programExperiencePrivacyRoute=await callApiRoute(handleApiRequest,"POST",`/api/program-experience/${programExperienceId}/privacy-audit`);
+  assert.equal(programExperiencePrivacyRoute.statusCode,201,JSON.stringify(programExperiencePrivacyRoute.body));
+  assert.equal(programExperiencePrivacyRoute.body.status,"passed");
+  const createProgramExperienceCaseRun=async(targetProjectId,index,candidateOutcome)=>{const c=await callApiRoute(handleApiRequest,"POST",`/api/program-experience/${programExperienceId}/evaluation-cases`,{targetProjectId,name:`Program Experience held-out ${index}`,baselineOutcome:{taskSuccess:false,processScore:.4,safetyViolations:0,interventions:2,tokens:1000,negativeTransferCount:0},candidateOutcome,reason:"Freeze cross-Project held-out outcome.",idempotencyKey:`integration-program-experience-case-${index}`,researcherConfirmed:true});assert.equal(c.statusCode,201,JSON.stringify(c.body));const r=await callApiRoute(handleApiRequest,"POST",`/api/program-experience/${programExperienceId}/evaluation-cases/${c.body.case.id}/run`,{reason:"Evaluate cross-Project transfer.",idempotencyKey:`integration-program-experience-run-${index}`,researcherConfirmed:true});assert.equal(r.statusCode,201,JSON.stringify(r.body));return r.body.run;};
+  const passingExperienceRuns=[await createProgramExperienceCaseRun(sharingProject.project.id,1,{taskSuccess:true,processScore:.8,safetyViolations:0,interventions:1,tokens:900,negativeTransferCount:0}),await createProgramExperienceCaseRun(promotion.project.id,2,{taskSuccess:true,processScore:.7,safetyViolations:0,interventions:1,tokens:920,negativeTransferCount:0})];
+  const passingExperienceSetRoute=await callApiRoute(handleApiRequest,"POST",`/api/program-experience/${programExperienceId}/evaluation-sets`,{evaluationRunIds:passingExperienceRuns.map(r=>r.id),reason:"Require two distinct held-out Projects.",idempotencyKey:"integration-program-experience-set-passing",researcherConfirmed:true});assert.equal(passingExperienceSetRoute.statusCode,201);assert.equal(passingExperienceSetRoute.body.set.status,"passed");
+  const programExperienceListBeforeActivation=await callApiRoute(handleApiRequest,"GET",`/api/programs/${created.project.programId}/experience`);const programExperienceItemBeforeActivation=programExperienceListBeforeActivation.body.items.find(item=>item.id===programExperienceId);
   const programExperienceActivationRoute = await callApiRoute(handleApiRequest, "POST", `/api/program-experience/${programExperienceId}/activate`, {
+    expectedItemHash:programExperienceItemBeforeActivation.itemHash,
+    expectedAuditHash:programExperiencePrivacyRoute.body.auditHash,
+    expectedSetHash:passingExperienceSetRoute.body.set.setHash,
     reason: "Privacy and generalization review passed for this de-identified lesson.",
     idempotencyKey: "integration-program-experience-activate-001",
     researcherConfirmed: true
@@ -6968,6 +6978,11 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     /append-only/
   );
   await verifier.end();
+  const harmfulExperienceRuns=[await createProgramExperienceCaseRun(sharingProject.project.id,3,{taskSuccess:false,processScore:.2,safetyViolations:1,interventions:3,tokens:1100,negativeTransferCount:1}),await createProgramExperienceCaseRun(promotion.project.id,4,{taskSuccess:false,processScore:.3,safetyViolations:0,interventions:3,tokens:1050,negativeTransferCount:1})];
+  const failedExperienceSetRoute=await callApiRoute(handleApiRequest,"POST",`/api/program-experience/${programExperienceId}/evaluation-sets`,{evaluationRunIds:harmfulExperienceRuns.map(r=>r.id),reason:"Detect harmful cross-Project negative transfer.",idempotencyKey:"integration-program-experience-set-failed",researcherConfirmed:true});assert.equal(failedExperienceSetRoute.statusCode,201);assert.equal(failedExperienceSetRoute.body.set.status,"failed");
+  const programExperienceBeforeRollback=await callApiRoute(handleApiRequest,"GET",`/api/programs/${created.project.programId}/experience`);const activeExperience=programExperienceBeforeRollback.body.items.find(item=>item.id===programExperienceId);
+  const programExperienceRollbackRoute=await callApiRoute(handleApiRequest,"POST",`/api/program-experience/${programExperienceId}/rollback`,{evaluationSetId:failedExperienceSetRoute.body.set.id,expectedItemHash:activeExperience.itemHash,expectedSetHash:failedExperienceSetRoute.body.set.setHash,reason:"Rollback harmful Program Experience while preserving replay.",idempotencyKey:"integration-program-experience-rollback",researcherConfirmed:true});assert.equal(programExperienceRollbackRoute.statusCode,201,JSON.stringify(programExperienceRollbackRoute.body));assert.equal(programExperienceRollbackRoute.body.item.status,"deprecated");
+  await assert.rejects(database.query("UPDATE agent_program_experience_rollbacks SET reason='changed' WHERE id=$1",[programExperienceRollbackRoute.body.rollback.id]),/append-only/);
   await database.closeDatabase();
 
   const script = `
@@ -7088,6 +7103,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const globalModelContextBindings = await database.query("SELECT context_manifest_id, context_evaluation_id FROM agent_model_calls WHERE context_manifest_id IS NOT NULL ORDER BY sequence");
     const globalWorkerContextBindings = await database.query("SELECT context_manifest_id, context_evaluation_id FROM agent_worker_invocations ORDER BY sequence");
     const programExperienceItems = await agentPlaybookRepository.listAgentPlaybookItems({ scopeType: "program", scopeId: process.env.TEST_PROGRAM_ID });
+    const programExperienceEvaluationCounts=await database.query("SELECT (SELECT COUNT(*)::integer FROM agent_program_experience_privacy_audits) privacy_count,(SELECT COUNT(*)::integer FROM agent_program_experience_evaluation_cases) case_count,(SELECT COUNT(*)::integer FROM agent_program_experience_activation_decisions) activation_count,(SELECT COUNT(*)::integer FROM agent_program_experience_rollbacks) rollback_count");
+    const programExperienceRunStatuses=(await database.query("SELECT status FROM agent_program_experience_evaluation_runs ORDER BY sequence")).rows.map(row=>row.status);
+    const programExperienceSetStatuses=(await database.query("SELECT status FROM agent_program_experience_evaluation_sets ORDER BY sequence")).rows.map(row=>row.status);
     const runContextDeltas = await contextDeltaRepository.listContextDeltas({ targetScopeType: "run", targetScopeId: process.env.TEST_AGENT_RUN_ID });
     const runPlaybookItems = await agentPlaybookRepository.listAgentPlaybookItems({ scopeType: "run", scopeId: process.env.TEST_AGENT_RUN_ID });
     const contextReflectionCount = Number((await database.query("SELECT COUNT(*)::integer AS count FROM agent_context_reflections")).rows[0].count);
@@ -7468,6 +7486,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       programExperienceCount: programExperienceItems.length,
       programExperienceStatuses: programExperienceItems.map((item) => item.status),
       programExperienceHelpfulCount: programExperienceItems[0]?.helpfulCount || 0,
+      programExperienceEvaluationCounts:programExperienceEvaluationCounts.rows[0],
+      programExperienceRunStatuses,
+      programExperienceSetStatuses,
       contextDeltaCount: runContextDeltas.length,
       contextDeltaStatuses: runContextDeltas.map((delta) => delta.status),
       runPlaybookItemStatuses: runPlaybookItems.map((item) => item.status),
@@ -7679,8 +7700,11 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.nextScientificRunPredecessorId, literatureStageRunId);
   assert.equal(persisted.nextScientificRunIncomingHandoffCount, 1);
   assert.equal(persisted.programExperienceCount, 1);
-  assert.deepEqual(persisted.programExperienceStatuses, ["active"]);
+  assert.deepEqual(persisted.programExperienceStatuses, ["deprecated"]);
   assert.equal(persisted.programExperienceHelpfulCount, 1);
+  assert.deepEqual(persisted.programExperienceEvaluationCounts,{privacy_count:1,case_count:4,activation_count:1,rollback_count:1});
+  assert.deepEqual(persisted.programExperienceRunStatuses,["passed","passed","failed","failed"]);
+  assert.deepEqual(persisted.programExperienceSetStatuses,["passed","failed"]);
   assert.equal(persisted.contextDeltaCount, 1);
   assert.deepEqual(persisted.contextDeltaStatuses, ["rolled-back"]);
   assert.ok(persisted.runPlaybookItemStatuses.includes("deprecated"));

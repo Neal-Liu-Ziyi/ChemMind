@@ -3214,6 +3214,7 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 - privacy、de-identification、generalization、evidence 和 researcher approval gates。
 - helpful/harmful/not-applicable feedback、negative transfer、conflict 和 supersession。
 - Program Lessons Candidates/Active/Conflicted/Deprecated product states。
+- 当前已交付：Program-scope immutable Playbook Candidate、applicability/non-applicability/counterexamples、Project/Run/record provenance、privacy/confidence、feedback 和 Context loading。Migration 094 新增 Privacy/Generalization Audit、multi-Project held-out Case/Run/Set、exact Activation Decision 与 harmful Rollback。Audit 要求 shareable/de-identified privacy、source Project name/ID 不泄漏且 generalization/provenance 完整；held-out targets 必须 same Program、非 public、不同于 source Projects，passing Set 至少两个 distinct targets 且 negative transfer=0。Activation 在同一事务绑定 exact Item/Audit/Set hashes；later harmful Set 只能 exact rollback/deprecate/cache invalidate，旧 Context 保留 replay。Programs 显示 Candidate/Active/Conflicted/Deprecated。Program Experience 不替代 Evidence、Reaction、Knowledge Return 或 Landscape。V2.11 完成。
 
 ### V2.12：Context Management Controller 和 Context Folding
 

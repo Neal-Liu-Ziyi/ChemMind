@@ -67,6 +67,9 @@ export interface ProgramGraphLandscapeSummary {
   decision: null | { id: string; decision: "approved" | "rejected"; reason: string; decisionHash: string; createdAt: string };
 }
 
+export interface ProgramExperienceItem {id:string;itemHash:string;scopeType:"program";scopeId:string;programId:string;category:string;content:string;applicability:Record<string,string[]>;nonApplicability:string[];counterexamples:string[];sourceProjectIds:string[];sourceRunIds:string[];supportingRecordIds:string[];privacyClass:string;confidence:number;status:"candidate"|"active"|"conflicted"|"deprecated"|"superseded";version:number;helpfulCount:number;harmfulCount:number;notApplicableCount:number;events:Array<{eventType:string;payload:Record<string,unknown>}>;createdAt:string;}
+export interface ProgramExperienceEvaluationAudit {itemIds:string[];audits:Array<{id:string;itemId:string;status:"passed"|"failed";auditHash:string;gates:Record<string,boolean>;leakedIdentifiers:string[]}>;cases:Array<{id:string;itemId:string;targetProjectId:string;name:string;split:"held-out";baselineOutcome:Record<string,number>;candidateOutcome:Record<string,number>}>;runs:Array<{id:string;itemId:string;caseId:string;targetProjectId:string;status:"passed"|"limited"|"failed";harmful:boolean;metrics:Record<string,number>;evaluationHash:string}>;sets:Array<{id:string;itemId:string;status:"passed"|"limited"|"failed";setHash:string;evaluationRunIds:string[]}>;decisions:Array<Record<string,unknown>>;rollbacks:Array<Record<string,unknown>>;}
+
 export interface Project {
   id: string;
   programId: string;

@@ -113,6 +113,7 @@ import { getAgentRunEnvironmentObservations, observeAgentRunEnvironment } from "
 import { buildAgentVectorIndex, decideAgentVectorIndexProfile, evaluateAgentVectorIndexBuildParity, getAgentVectorIndexRuntime, prepareAgentVectorIndexProfile } from "../services/vector-index-service.mjs";
 import { createProgramGraphLandscape, decideProgramGraphLandscape, getProgramGraphLandscape } from "../services/program-graph-landscape-service.mjs";
 import { getAgentContextContractRuntime } from "../services/context-contract-service.mjs";
+import { auditProgramExperiencePrivacy,createProgramExperienceEvaluationCase,createProgramExperienceEvaluationSet,rollbackProgramExperience,runProgramExperienceCase } from "../services/program-experience-evaluation-service.mjs";
 import {
   createProjectRetrievalEvaluation,
   getProjectRetrievalEvaluations,
@@ -1055,6 +1056,11 @@ export async function handleApiRequest(req, res, url) {
     if (req.method === "POST" && programExperienceActivationMatch) {
       return json(res, 200, await activateProgramExperience(decodeURIComponent(programExperienceActivationMatch[1]), await readBody(req)));
     }
+    const programExperiencePrivacyMatch=pathname.match(/^\/api\/program-experience\/([^/]+)\/privacy-audit$/);if(req.method==="POST"&&programExperiencePrivacyMatch)return json(res,201,await auditProgramExperiencePrivacy(decodeURIComponent(programExperiencePrivacyMatch[1])));
+    const programExperienceCasesMatch=pathname.match(/^\/api\/program-experience\/([^/]+)\/evaluation-cases$/);if(req.method==="POST"&&programExperienceCasesMatch)return json(res,201,await createProgramExperienceEvaluationCase(decodeURIComponent(programExperienceCasesMatch[1]),await readBody(req)));
+    const programExperienceCaseRunMatch=pathname.match(/^\/api\/program-experience\/([^/]+)\/evaluation-cases\/([^/]+)\/run$/);if(req.method==="POST"&&programExperienceCaseRunMatch)return json(res,201,await runProgramExperienceCase(decodeURIComponent(programExperienceCaseRunMatch[1]),decodeURIComponent(programExperienceCaseRunMatch[2]),await readBody(req)));
+    const programExperienceSetMatch=pathname.match(/^\/api\/program-experience\/([^/]+)\/evaluation-sets$/);if(req.method==="POST"&&programExperienceSetMatch)return json(res,201,await createProgramExperienceEvaluationSet(decodeURIComponent(programExperienceSetMatch[1]),await readBody(req)));
+    const programExperienceRollbackMatch=pathname.match(/^\/api\/program-experience\/([^/]+)\/rollback$/);if(req.method==="POST"&&programExperienceRollbackMatch)return json(res,201,await rollbackProgramExperience(decodeURIComponent(programExperienceRollbackMatch[1]),await readBody(req)));
     const playbookCandidateMatch = pathname.match(/^\/api\/playbook-items\/candidates$/);
     if (req.method === "POST" && playbookCandidateMatch) {
       return json(res, 201, await createPlaybookCandidate(await readBody(req)));

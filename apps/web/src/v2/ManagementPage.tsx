@@ -15,6 +15,7 @@ import {
 import { api, ApiError } from "./api";
 import type { Program, Project, ProjectPayload } from "./types";
 import { ProgramGraphLandscapePanel } from "./ProgramGraphLandscapePanel";
+import {ProgramExperiencePanel} from "./ProgramExperiencePanel";
 
 const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
 const lines = (value: string) => value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
@@ -336,6 +337,7 @@ export function ManagementPage({
           </section>
         </div>
         <ProgramGraphLandscapePanel program={program} projects={projects} />
+        <ProgramExperiencePanel program={program} projects={projects}/>
         <LifecycleDialog target={lifecycleTarget} busy={lifecycleMutation.isPending} error={lifecycleError} onClose={() => setLifecycleTarget(null)} onConfirm={(confirmationName) => lifecycleMutation.mutate({ target: lifecycleTarget!, confirmationName })} />
       </div>
     );

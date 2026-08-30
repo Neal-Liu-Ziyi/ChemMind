@@ -11,6 +11,7 @@ import {
   getAgentPlaybookItem,
   listAgentPlaybookItems
 } from "../repositories/agent-playbook-repository.mjs";
+import { activateEvaluatedProgramExperience, getProgramExperienceEvaluationAudit, programExperienceHash } from "./program-experience-evaluation-service.mjs";
 
 async function assertProgram(programId) {
   const result = await query("SELECT id FROM research_programs WHERE id = $1 AND status = 'active'", [programId]);
@@ -65,6 +66,7 @@ export async function createProgramExperienceCandidate(payload, dependencies = {
 }
 
 export async function activateProgramExperience(itemId, payload = {}, dependencies = {}) {
+  if (!Object.keys(dependencies).length) return activateEvaluatedProgramExperience(itemId, payload);
   const item = await (dependencies.getItem || getAgentPlaybookItem)(itemId);
   if (item.scopeType !== "program" || item.status !== "candidate") throw new Error("Only a Program-scope Candidate can be activated");
   if (item.privacyClass === "private" || item.privacyClass === "project") {
@@ -105,5 +107,6 @@ export async function recordPlaybookFeedback(itemId, payload, dependencies = {})
 
 export async function listProgramExperience(programId) {
   await assertProgram(programId);
-  return { items: await listAgentPlaybookItems({ scopeType: "program", scopeId: programId }) };
+  const [items,evaluation]=await Promise.all([listAgentPlaybookItems({ scopeType: "program", scopeId: programId }),getProgramExperienceEvaluationAudit(programId)]);
+  return { items:items.map(item=>({...item,itemHash:programExperienceHash(item)})),evaluation };
 }
