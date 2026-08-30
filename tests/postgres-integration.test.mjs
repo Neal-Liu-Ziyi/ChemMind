@@ -4721,6 +4721,17 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   });
   const literatureStageRunId = literatureStageRunCreated.body.run.id;
   const literatureStageRunPlanned = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${literatureStageRunId}/plan`);
+  const mutableReviewCandidateRejected = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${literatureStageRunId}/candidates`, {
+    projectId: created.project.id,
+    stepId: literatureStageRunPlanned.body.steps[0].id,
+    artifactType: "review",
+    content: { summary: "A Verifier Review must remain an immutable Artifact." },
+    sourceSpanIds: [],
+    createdByAgentId: "verifier-auditor",
+    idempotencyKey: "integration-review-candidate-must-fail"
+  });
+  assert.equal(mutableReviewCandidateRejected.statusCode, 422);
+  assert.match(mutableReviewCandidateRejected.body.error, /artifactType/);
   const literaturePlanApproval = literatureStageRunPlanned.body.approvals.find((approval) => approval.approvalType === "run-plan");
   const literatureStagePlanApproved = await callApiRoute(handleApiRequest, "POST", `/api/approval-requests/${literaturePlanApproval.id}/decision`, {
     decision: "approved",

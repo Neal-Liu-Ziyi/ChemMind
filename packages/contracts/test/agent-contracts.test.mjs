@@ -468,6 +468,7 @@ test("scoped Memory contracts keep candidates bounded and promotions explicit", 
     researcherConfirmed: true
   }).programId, "PRG-001");
   assert.equal(validateCandidateCreateInput({ runId: "RUN-001", projectId: "PRJ-001", stepId: "STEP-001", artifactType: "experiment-proposal", content: { variable: "solvent" }, createdByAgentId: "experiment-agent", idempotencyKey: "candidate-create-001" }).artifactType, "experiment-proposal");
+  assert.throws(() => validateCandidateCreateInput({ runId: "RUN-001", projectId: "PRJ-001", stepId: "STEP-001", artifactType: "review", content: { summary: "Review output" }, createdByAgentId: "verifier-auditor", idempotencyKey: "review-candidate-invalid" }), /artifactType/);
   assert.equal(validateCandidateVerificationInput({ candidateVersionId: "CAND-001-V1", classification: "minor-fix", findings: [{ code: "MISSING_CONTROL" }], reason: "Add the missing control.", idempotencyKey: "candidate-verify-001" }).classification, "minor-fix");
   assert.equal(validateCandidateRevisionInput({ candidateActionId: "CANA-001", candidateVersionId: "CAND-001-V1", content: { variable: "base" }, changedFields: ["variable"], verifierFindingIds: ["F-1"], changeReason: "Added the required control.", idempotencyKey: "candidate-revise-001", researcherConfirmed: true }).revisionType, "minor-fix");
   assert.equal(validateCandidateRetrievalActionInput({ candidateVersionId: "CAND-001-V1", expectedRunStateVersion: 4, query: "palladium ligand control", maxResults: 5, modelAssist: false, reason: "Acquire missing evidence.", idempotencyKey: "candidate-retrieve-001", researcherConfirmed: true }).maxResults, 5);
@@ -504,6 +505,7 @@ test("artifact contract permits structured drafts but no scalar content", () => 
     riskLevel: "workflow-plan",
     requiredReviewer: "researcher"
   }).artifactType, "task-plan");
+  assert.equal(validateArtifactInput({ runId: "RUN-001", stepId: "STEP-001", artifactType: "review", content: { reviewType: "reaction-input-audit" }, sourceSpanIds: [], proposedChanges: [], riskLevel: "draft-only", requiredReviewer: "researcher" }).artifactType, "review");
   assert.throws(
     () => validateArtifactInput({ content: "done" }),
     AgentContractValidationError

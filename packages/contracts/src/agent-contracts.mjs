@@ -1247,7 +1247,7 @@ export function validateCandidateCreateInput(input = {}) {
     runId: text(input.runId, "runId", { max: 240 }),
     projectId: text(input.projectId, "projectId", { max: 240 }),
     stepId: text(input.stepId, "stepId", { max: 240 }),
-    artifactType: choice(input.artifactType, "artifactType", ["task-plan", "finding", "structured-extraction", "evidence-draft", "hypothesis-draft", "experiment-proposal", "result-analysis", "review"]),
+    artifactType: choice(input.artifactType, "artifactType", ["task-plan", "finding", "structured-extraction", "evidence-draft", "hypothesis-draft", "experiment-proposal", "result-analysis"]),
     content,
     sourceSpanIds,
     createdByAgentId: text(input.createdByAgentId, "createdByAgentId", { max: 240 }),

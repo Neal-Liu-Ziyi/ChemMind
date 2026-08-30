@@ -48,3 +48,19 @@ test("Candidate Generator Router fails closed across schema and input boundaries
   const wrongInputs = routeCandidateGenerator({ profiles, action: { id: "CANA-3", route: "retrieve" }, artifactType: "finding", requiredInputTypes: ["candidate-version", "finding"] });
   assert.equal(wrongInputs.status, "blocked");
 });
+
+test("V2.15 Candidate Generator coverage matrix is complete and excludes Review Artifacts", () => {
+  const profiles = listCandidateGeneratorDefinitions();
+  assert.equal(profiles.length, 18);
+  const profileKeys = profiles.map((profile) => `${profile.artifactType}:${profile.routes.join(",")}`);
+  for (const artifactType of ["evidence-draft", "structured-extraction", "hypothesis-draft", "experiment-proposal", "result-analysis"]) {
+    assert.equal(profileKeys.filter((key) => key === `${artifactType}:regenerate`).length, 1);
+    assert.equal(profileKeys.filter((key) => key === `${artifactType}:replan`).length, 1);
+    assert.equal(profileKeys.filter((key) => key === `${artifactType}:retrieve`).length, 1);
+  }
+  assert.equal(profileKeys.filter((key) => key === "task-plan:regenerate").length, 1);
+  assert.equal(profileKeys.filter((key) => key === "task-plan:replan").length, 1);
+  assert.equal(profileKeys.filter((key) => key === "finding:retrieve").length, 1);
+  assert.equal(profiles.some((profile) => profile.artifactType === "review"), false);
+  assert.ok(profiles.every((profile) => profile.status === "active" && profile.trustLevel === "evaluated" && profile.evaluationStatus === "passed" && profile.modelExecution === false && profile.toolExecution === false));
+});

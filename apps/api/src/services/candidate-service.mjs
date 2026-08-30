@@ -131,8 +131,7 @@ const allowedFields = Object.freeze({
   "evidence-draft": ["title", "summary", "limitations", "sourceCitations"],
   "hypothesis-draft": ["statement", "confidence", "variables", "limitations"],
   "experiment-proposal": ["variables", "conditions", "controls", "expectedOutcome", "analysisMethod"],
-  "result-analysis": ["observedOutcome", "hypothesisImpact", "limitations"],
-  review: ["summary", "findings", "recommendedRoute"]
+  "result-analysis": ["observedOutcome", "hypothesisImpact", "limitations"]
 });
 
 async function requireCandidateGeneratorRoute({ action, candidate, requiredInputTypes, expectedProfileId, expectedGeneratorVersion, expectedVerifierVersion, idempotencyKey, dependencies }) {

@@ -3248,7 +3248,7 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 - Planner/Generator replan/regenerate routes。
 - revision/verifier/retrieval budgets 和 no-progress detection。
 - researcher approval gate and workflow event trace。
-- 当前已交付：immutable Graph、severity policy、Migration 076 Action ledger、researcher-guided minor Reviser、Migration 077-081 initial finding/task-plan routes、Migration 082 exact evaluated Generator Registry/Router/Return lineage、Migration 083-085 source-grounded Evidence routes、Structured/Hypothesis/Proposal/Result Analysis complete severity routes、settled Candidate Retrieval resume、no-progress/Completion/Research State gate/React controls。Evidence、Structured、Hypothesis、Proposal 和 Analysis 的六类 severity 均已有 governed path；Review schema Adapter 和通用 Workflow transition 仍待完成，V2.15 保持 In Progress。自动模型 Reviser是单独评估的可选 Adapter，不作为 V2.15 完成前提。
+- 当前已交付：immutable Graph、severity policy、Migration 076 Action ledger、researcher-guided minor Reviser、Migration 077-081 finding/task-plan routes、Migration 082 exact evaluated Generator Registry/Router/Return lineage、Migration 083-085 typed Returns、Evidence/Structured/Hypothesis/Proposal/Result Analysis complete severity routes、settled Candidate Retrieval resume、no-progress/Completion/Research State gate/React controls。Registry coverage matrix固定 18 个唯一 active/evaluated/passing、zero Model/Tool Profiles且 fallback deny。`review` 依据 3.7 和 15.1 保持 Verifier/Worker 生成的 immutable Artifact，不进入 mutable Candidate Graph；Contract 明确拒绝 Review Candidate，但 Reaction Input Audit Review Artifact/Approval 保持可用。通用 Workflow transition 已由 V2.3 State Machine治理；自动模型 Reviser是单独评估的可选 Adapter。V2.15 完成。
 
 ### V2.16：Entropy 和 Intervention Audit
 
