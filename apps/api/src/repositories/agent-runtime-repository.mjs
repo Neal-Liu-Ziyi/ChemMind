@@ -1374,6 +1374,30 @@ export async function completeAgenticBranchStep({ runId, stepId, status = "compl
   return stepId;
 }
 
+export async function createTeamWorkerStep({ runId, stepId, workerRole, objective, inputRefs = [], allowedTools = [], allowedSkills = [], allowedSources = [], informationCutoff, budget, outputSchema, sideEffectLevel = "draft-only", teamPlanId, teamTaskId, attemptNumber }) {
+  await query(
+    `INSERT INTO agent_steps (
+      id, run_id, parent_step_id, worker_role, objective, input_refs,
+      allowed_tools, allowed_skills, allowed_worker_capabilities, allowed_sources,
+      information_cutoff, budget, output_schema, side_effect_level, status,
+      proposed_state, verified_state, created_at, started_at
+    ) VALUES ($1,$2,NULL,$3,$4,$5::jsonb,$6::jsonb,$7::jsonb,'[]'::jsonb,$8::jsonb,
+      $9,$10::jsonb,$11,$12,'waiting-for-tool',$13::jsonb,$14::jsonb,NOW(),NOW())`,
+    [stepId, runId, workerRole, objective, JSON.stringify(inputRefs), JSON.stringify(allowedTools), JSON.stringify(allowedSkills), JSON.stringify(allowedSources), informationCutoff, JSON.stringify(budget), outputSchema, sideEffectLevel, JSON.stringify({ teamPlanId, teamTaskId, attemptNumber, executionTarget: "team-worker" }), JSON.stringify({ teamWorker: true, modelExecutionStarted: false, scientificRecordWritten: false })]
+  );
+  return stepId;
+}
+
+export async function completeTeamWorkerStep({ runId, stepId, status = "completed", verifiedState = {} }) {
+  if (!["completed", "failed", "blocked", "cancelled"].includes(status)) throw new Error("Team Worker Step terminal status is invalid");
+  await query(
+    `UPDATE agent_steps SET status = $3, verified_state = verified_state || $4::jsonb, completed_at = NOW()
+     WHERE id = $1 AND run_id = $2 AND status = 'waiting-for-tool'`,
+    [stepId, runId, status, JSON.stringify({ ...verifiedState, teamWorkerCompleted: true })]
+  );
+  return stepId;
+}
+
 async function getRawRun(client, runId, lock = false) {
   const result = await client.query(
     `SELECT * FROM agent_runs WHERE id = $1${lock ? " FOR UPDATE" : ""}`,

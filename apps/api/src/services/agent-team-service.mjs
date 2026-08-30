@@ -18,6 +18,17 @@ function assertRunReady(detail) {
   }
 }
 
+function assertProductionTeamTask(task) {
+  if (task.workerRole === "retrieval-worker" && task.outputSchema === "team-literature-retrieval-v1"
+    && ["search-literature-v1", "get-source-span-v1"].every((toolId) => task.allowedTools.includes(toolId)) && task.maxToolCalls >= 2) return;
+  if (task.workerRole === "chemistry-extractor" && task.outputSchema === "team-chemistry-extraction-v1"
+    && task.allowedTools.length === 0 && task.maxToolCalls === 0 && task.inputRefs.length > 0
+    && task.inputRefs.every((ref) => /^([^:]+):p([1-9]\d*)$/.test(ref))) return;
+  const error = new Error("Team Task has no registered production Role/Schema/Tool contract");
+  error.code = "TEAM_TASK_CONTRACT_NOT_REGISTERED";
+  throw error;
+}
+
 export async function createRunTeamPlan(runId, payload, dependencies = {}) {
   const detail = await (dependencies.getRun || getAgentRun)(runId);
   assertRunReady(detail);
@@ -26,6 +37,7 @@ export async function createRunTeamPlan(runId, payload, dependencies = {}) {
     runId,
     informationCutoff: detail.run.informationCutoff
   });
+  plan.tasks.forEach(assertProductionTeamTask);
   return (dependencies.createPlan || createAgentTeamPlan)({
     runId,
     projectId: detail.run.projectId,
@@ -53,6 +65,7 @@ export async function createTeamHandoff(planId, payload, dependencies = {}) {
     conflicts: payload.conflicts,
     returnArtifact: payload.returnArtifact
   });
+  if (payload.returnArtifact.type !== task.outputSchema || payload.returnArtifact.schemaVersion !== task.outputSchema) throw new Error("Team Handoff Return Artifact must match the exact Task Schema");
   return (dependencies.createHandoff || createAgentTeamHandoff)({
     planId,
     taskId: task.id,
@@ -70,7 +83,7 @@ export async function createTeamReturn(planId, payload, dependencies = {}) {
   if (!task) throw new Error("Team Task not found");
   const merged = mergeMultiAgentFindings({ plan: planRecord.plan, findings: [{ taskId: task.taskKey, sourceArtifactIds: payload.sourceArtifactIds, sourceSpanIds: payload.sourceSpanIds, claims: payload.claims, unknowns: payload.unknowns, conflicts: payload.conflicts, status: payload.status }] });
   const returnArtifact = payload.returnArtifact;
-  if (!returnArtifact?.type || !returnArtifact.schemaVersion) throw new Error("Typed Return Artifact is required");
+  if (!returnArtifact?.type || !returnArtifact.schemaVersion || returnArtifact.type !== task.outputSchema || returnArtifact.schemaVersion !== task.outputSchema) throw new Error("Typed Return Artifact must match the exact Task Schema");
   return (dependencies.createReturn || createAgentTeamReturn)({
     planId,
     taskId: task.id,

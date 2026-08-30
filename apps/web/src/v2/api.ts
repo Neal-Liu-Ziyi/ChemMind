@@ -650,6 +650,9 @@ export const api = {
     `/api/team-plans/${encodeURIComponent(planId)}/returns`,
     { method: "POST", body: JSON.stringify(payload) }
   ),
+  executeTeamPlan: (planId: string, payload: { idempotencyKey: string }) => request<{ plan: AgentTeamPlan; merge: Record<string, unknown>; verification: AgentTeamPlan["mergeVerifications"][number]; replayed: boolean }>(`/api/team-plans/${encodeURIComponent(planId)}/execute`, { method: "POST", body: JSON.stringify(payload) }),
+  cancelTeamPlan: (planId: string, payload: { reason: string; idempotencyKey: string }) => request<{ plan: AgentTeamPlan; replayed: boolean }>(`/api/team-plans/${encodeURIComponent(planId)}/cancel`, { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
+  retryTeamTask: (planId: string, taskKey: string, payload: { changedStrategy: string; revisedObjective: string | null; reason: string; idempotencyKey: string }) => request<{ plan: AgentTeamPlan; merge: Record<string, unknown>; verification: AgentTeamPlan["mergeVerifications"][number]; replayed: boolean }>(`/api/team-plans/${encodeURIComponent(planId)}/tasks/${encodeURIComponent(taskKey)}/retry`, { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
   createExperimentProposal: (runId: string, payload: { hypothesisId: string; stepId: string; objective: string; variable: string; baselineValue: string; testValue: string; fixedVariables: Record<string, unknown>; controls: string[]; measurement: string; expectedOutcome: string; falsifyingOutcome: string; rationale: string; sourceSpanIds: string[]; safetyBoundaries: string[]; stopConditions: string[]; idempotencyKey: string }) => request<{ candidate: AgentCandidate; approval: ScientificCandidateApproval; created: boolean }>(
     `/api/agent-runs/${encodeURIComponent(runId)}/experiment-proposals`,
     { method: "POST", body: JSON.stringify(payload) }

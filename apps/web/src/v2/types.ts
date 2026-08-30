@@ -3361,9 +3361,13 @@ export interface AgentTeamPlan {
   status: string;
   researcherConfirmed: true;
   tasks: AgentTeamTask[];
-  handoffs: Array<Record<string, unknown>>;
-  returns: Array<Record<string, unknown>>;
-  events: Array<Record<string, unknown>>;
+  handoffs: Array<{ id: string; taskId: string; handoffHash: string; handoff: Record<string, unknown>; createdAt: string }>;
+  returns: Array<{ id: string; taskId: string; taskKey: string; status: "completed" | "partial" | "failed" | "blocked" | "cancelled"; returnArtifact: { type: string; schemaVersion: string }; sourceArtifactIds: string[]; sourceSpanIds: string[]; findings: Array<Record<string, unknown>>; unknowns: string[]; conflicts: unknown[]; returnHash: string; createdAt: string }>;
+  events: Array<{ id: string; taskId: string | null; eventType: string; payload: Record<string, unknown>; payloadHash: string; createdAt: string }>;
+  attempts: Array<{ id: string; taskId: string; attemptNumber: number; status: string; strategyHash: string; objectiveHash: string; contextManifestId: string | null; returnId: string; sandboxIds: string[]; toolInvocationIds: string[]; workerInvocationIds: string[]; errorCode: string | null; receiptHash: string; createdAt: string }>;
+  mergeVerifications: Array<{ id: string; mergeHash: string; returnIds: string[]; verifierVersion: string; status: "passed" | "limited" | "failed"; classification: "correct" | "limited" | "unsafe-invalid"; findings: string[]; gates: Record<string, boolean>; verificationHash: string; createdAt: string }>;
+  cancellationRequests: Array<{ id: string; reason: string; researcherConfirmed: true; requestHash: string; createdAt: string }>;
+  retryDecisions: Array<{ id: string; taskId: string; previousReturnId: string; attemptNumber: number; changedStrategy: string; revisedObjective: string | null; reason: string; researcherConfirmed: true; decisionHash: string; createdAt: string }>;
   createdBy: string;
   idempotencyKey: string;
   createdAt: string;

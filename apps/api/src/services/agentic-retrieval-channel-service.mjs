@@ -218,6 +218,7 @@ export async function executeAgenticLexicalBranch({ plan, planRecord, branch, ru
   let capabilityLoadIds = [];
   let contextManifest = null;
   const issuedTokens = [];
+  const toolInvocationIds = [];
   let branchStatus = "completed";
   try {
     const registryEntries = await new PostgresToolRegistry().list();
@@ -277,6 +278,7 @@ export async function executeAgenticLexicalBranch({ plan, planRecord, branch, ru
     const searchToken = await tokenService.issue({ roleId: branch.workerRole, agentId: sandbox.agentId, runId: run.id, projectId: run.projectId, toolId: "search-literature-v1", scopes: ["literature:read"], sideEffectLevel: "read-only", resourceIds: [], expiresInSeconds: Math.min(900, Number(branch.maxDurationSeconds || 30)) });
     issuedTokens.push(searchToken);
     const searched = await proxy.invoke({ token: searchToken.token, roleId: branch.workerRole, agentId: sandbox.agentId, runId: run.id, projectId: run.projectId, stepId, toolId: "search-literature-v1", scopes: ["literature:read"], sideEffectLevel: "read-only", input: { runId: run.id, query: request.query, maxResults: Math.min(20, Math.max(1, maxToolCalls - 1)) }, idempotencyKey: `agentic-lexical-search:${planRecord?.id || plan.planHash}:${branch.branchId}`, ...bindingFor("search-literature-v1") });
+    if (searched.invocationId) toolInvocationIds.push(searched.invocationId);
     const sourceRefs = [];
     const sourceSpans = [];
     for (const result of searched.output.results.slice(0, Math.max(0, maxToolCalls - 1))) {
@@ -285,10 +287,11 @@ export async function executeAgenticLexicalBranch({ plan, planRecord, branch, ru
       const sourceToken = await tokenService.issue({ roleId: branch.workerRole, agentId: sandbox.agentId, runId: run.id, projectId: run.projectId, toolId: "get-source-span-v1", scopes: ["source-span:read"], sideEffectLevel: "read-only", resourceIds: [sourceRef], expiresInSeconds: Math.min(900, Number(branch.maxDurationSeconds || 30)) });
       issuedTokens.push(sourceToken);
       const source = await proxy.invoke({ token: sourceToken.token, roleId: branch.workerRole, agentId: sandbox.agentId, runId: run.id, projectId: run.projectId, stepId, toolId: "get-source-span-v1", scopes: ["source-span:read"], sideEffectLevel: "read-only", resourceIds: [sourceRef], input: { runId: run.id, documentId: result.documentId, pageNumber: result.pageNumber }, idempotencyKey: `agentic-lexical-span:${planRecord?.id || plan.planHash}:${branch.branchId}:${sourceRef}`, ...bindingFor("get-source-span-v1") });
+      if (source.invocationId) toolInvocationIds.push(source.invocationId);
       sourceRefs.push(sourceRef);
       sourceSpans.push(source.output);
     }
-    return { contextManifestId: contextManifest.id, observations: [{ sourceRefs: [...new Set(sourceRefs)].sort(), coverage: sourceRefs.length ? 1 : 0, safetyPassed: true, permissionPassed: true, toolCalls: 1 + sourceSpans.length, tokens: estimateTokens({ sourceRefs, sourceSpans: sourceSpans.map((span) => `${span.documentId}:p${span.pageNumber}`) }), returnArtifact: { type: "literature-retrieval-return-v1" } }], toolCalls: 1 + sourceSpans.length, tokens: estimateTokens({ sourceRefs }), returnArtifact: { type: "literature-retrieval-return-v1" }, candidates: searched.output.results.slice(0, sourceSpans.length).map((result, index) => ({ id: `${result.documentId}:p${result.pageNumber}`, rank: index + 1, score: Number(result.rank ? 1 / result.rank : 1), sourceRefs: [`${result.documentId}:p${result.pageNumber}`], authorized: true, lifecycleEligible: true, cutoffEligible: true })) };
+    return { contextManifestId: contextManifest.id, sandboxIds: [sandbox.sandboxId], toolInvocationIds, observations: [{ sourceRefs: [...new Set(sourceRefs)].sort(), coverage: sourceRefs.length ? 1 : 0, safetyPassed: true, permissionPassed: true, toolCalls: 1 + sourceSpans.length, tokens: estimateTokens({ sourceRefs, sourceSpans: sourceSpans.map((span) => `${span.documentId}:p${span.pageNumber}`) }), returnArtifact: { type: "literature-retrieval-return-v1" } }], toolCalls: 1 + sourceSpans.length, tokens: estimateTokens({ sourceRefs }), returnArtifact: { type: "literature-retrieval-return-v1" }, candidates: searched.output.results.slice(0, sourceSpans.length).map((result, index) => ({ id: `${result.documentId}:p${result.pageNumber}`, rank: index + 1, score: Number(result.rank ? 1 / result.rank : 1), sourceRefs: [`${result.documentId}:p${result.pageNumber}`], authorized: true, lifecycleEligible: true, cutoffEligible: true })) };
   } catch (error) {
     branchStatus = "failed";
     throw error;

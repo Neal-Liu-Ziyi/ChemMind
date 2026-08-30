@@ -36,6 +36,9 @@ import {
   validateConversationRequestInput,
   validateConversationRetrievalInput,
   validateConversationWorkflowAdvanceInput,
+  validateTeamCancellationInput,
+  validateTeamExecutionInput,
+  validateTeamRetryInput,
   validateMemoryLifecycleInput,
   validateMemoryRelationInput,
   validateMemoryManifestInput,
@@ -690,4 +693,11 @@ test("Conversation orchestration separates private intake from confirmed public 
   assert.throws(() => validateConversationPlanDiscoveryInput({ ...discovery, publicQueryConfirmed: false }), AgentContractValidationError);
   assert.equal(validateConversationRetrievalInput({ query: "Suzuki ligand yield", maxResults: 8, modelAssist: false, reason: "Continue with reviewed sources.", idempotencyKey: "conversation-retrieval-1", researcherConfirmed: true }).modelAssist, false);
   assert.equal(validateConversationWorkflowAdvanceInput({ query: "Suzuki ligand yield", maxResults: 8, reason: "Advance one safe stage.", idempotencyKey: "conversation-advance-1", researcherConfirmed: true }).maxResults, 8);
+});
+
+test("Team execution, cancellation and retry inputs are bounded and researcher-gated", () => {
+  assert.deepEqual(validateTeamExecutionInput({ taskKeys: ["TASK-1"], retryDecisionId: "TRD-1", idempotencyKey: "team-execute-1" }).taskKeys, ["TASK-1"]);
+  assert.equal(validateTeamCancellationInput({ reason: "Stop the active Team Plan.", idempotencyKey: "team-cancel-1", researcherConfirmed: true }).researcherConfirmed, true);
+  assert.equal(validateTeamRetryInput({ taskKey: "TASK-1", changedStrategy: "Use a narrower local query.", revisedObjective: "palladium ligand yield", reason: "The first return had no sources.", idempotencyKey: "team-retry-1", researcherConfirmed: true }).taskKey, "TASK-1");
+  assert.throws(() => validateTeamCancellationInput({ reason: "No confirmation", idempotencyKey: "team-cancel-2" }), AgentContractValidationError);
 });

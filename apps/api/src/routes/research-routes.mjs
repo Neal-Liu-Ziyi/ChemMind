@@ -191,7 +191,7 @@ import { applyContextDelta, getContextDeltaList, proposeContextDelta } from "../
 import { createDeltaEvaluationCase,createDeltaEvaluationSet,evaluateContextDeltaConflict,getRunContextDeltaEvaluationAudit,rollbackDelta,runDeltaEvaluationCase,triggerRunContextReflection } from "../services/context-delta-evaluation-service.mjs";
 import { createRunTeamPlan, createTeamHandoff, createTeamReturn } from "../services/agent-team-service.mjs";
 import { createNextRunFromAnalysis, createRunExperimentProposal, createRunResultAnalysis, decideRunScientificCandidateApproval, getRunScientificLoopInputs, submitRunProposalExperimentResult } from "../services/scientific-loop-service.mjs";
-import { executeAgentTeamPlan } from "../services/agent-team-execution-service.mjs";
+import { cancelAgentTeamPlan, executeAgentTeamPlan, retryAgentTeamTask } from "../services/agent-team-execution-service.mjs";
 import { createRunContextBranch, foldRunContextBranch, returnRunContextBranch } from "../services/context-branch-service.mjs";
 import { createRunContextCheckpoint, resumeRunContextCheckpoint } from "../services/context-checkpoint-service.mjs";
 import { createRunContextProcessEvaluationCase, executeRunContextProcessEvaluationCase } from "../services/context-process-evaluation-service.mjs";
@@ -870,6 +870,14 @@ export async function handleApiRequest(req, res, url) {
     const teamPlanExecutionMatch = pathname.match(/^\/api\/team-plans\/([^/]+)\/execute$/);
     if (req.method === "POST" && teamPlanExecutionMatch) {
       return json(res, 200, await executeAgentTeamPlan(decodeURIComponent(teamPlanExecutionMatch[1]), await readBody(req)));
+    }
+    const teamPlanCancellationMatch = pathname.match(/^\/api\/team-plans\/([^/]+)\/cancel$/);
+    if (req.method === "POST" && teamPlanCancellationMatch) {
+      return json(res, 200, await cancelAgentTeamPlan(decodeURIComponent(teamPlanCancellationMatch[1]), await readBody(req)));
+    }
+    const teamTaskRetryMatch = pathname.match(/^\/api\/team-plans\/([^/]+)\/tasks\/([^/]+)\/retry$/);
+    if (req.method === "POST" && teamTaskRetryMatch) {
+      return json(res, 200, await retryAgentTeamTask(decodeURIComponent(teamTaskRetryMatch[1]), { ...(await readBody(req)), taskKey: decodeURIComponent(teamTaskRetryMatch[2]) }));
     }
     const agentRunExperimentProposalMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/experiment-proposals$/);
     const agentRunScientificLoopInputsMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/scientific-loop-inputs$/);

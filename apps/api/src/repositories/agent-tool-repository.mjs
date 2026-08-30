@@ -930,8 +930,9 @@ export async function verifyCapabilityBindingForInvocation({
   if (row.authorization_status !== "authorized") fail("Capability Authorization is not active", "CAPABILITY_AUTHORIZATION_REJECTED");
   if (row.load_status !== "loaded" || row.load_released) fail("Capability Schema Load was released or is unavailable", "CAPABILITY_LOAD_RELEASED");
   if (Number(row.state_version) !== Number(row.request_run_state_version)) fail("Run state changed after Capability Authorization", "CAPABILITY_RUN_STATE_VERSION_MISMATCH");
-  const agenticBranchStep = row.step_proposed_state?.agenticPlanId && row.step_proposed_state?.agenticBranchId;
-  if ((!agenticBranchStep && row.run_status !== "waiting-for-tool") || row.step_status !== "waiting-for-tool") fail("Capability invocation requires the active Tool Step", "CAPABILITY_STEP_NOT_ACTIVE");
+  const parallelHarnessStep = (row.step_proposed_state?.agenticPlanId && row.step_proposed_state?.agenticBranchId)
+    || (row.step_proposed_state?.teamPlanId && row.step_proposed_state?.teamTaskId);
+  if ((!parallelHarnessStep && row.run_status !== "waiting-for-tool") || row.step_status !== "waiting-for-tool") fail("Capability invocation requires the active Tool Step", "CAPABILITY_STEP_NOT_ACTIVE");
   if (row.worker_role !== roleId || !(row.allowed_tools || []).includes(toolId) || row.step_side_effect_level !== "draft-only") {
     fail("Capability invocation does not match the Task Envelope", "CAPABILITY_TASK_BINDING_MISMATCH");
   }

@@ -2982,6 +2982,62 @@ a {
   overflow: auto;
 }
 
+.agent-team-panel {
+  display: grid;
+  gap: 14px;
+  padding-bottom: 16px;
+}
+
+.agent-team-panel > :not(.section-heading) {
+  margin-right: 16px;
+  margin-left: 16px;
+}
+
+.agent-team-controls,
+.agent-team-retry-controls {
+  display: grid;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.agent-team-plan-list {
+  display: grid;
+}
+
+.agent-team-plan {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+
+.agent-team-plan:first-child {
+  border-top: 0;
+}
+
+.agent-team-plan .evaluation-record-heading {
+  min-width: 0;
+}
+
+.agent-team-plan .evaluation-record-heading span,
+.agent-team-plan .evaluation-record-heading strong,
+.agent-team-plan .evaluation-record-heading small {
+  display: block;
+}
+
+.agent-team-plan .evaluation-record-heading strong {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}
+
+.agent-team-plan .evaluation-record-heading small,
+.agent-team-plan .evaluation-record-heading > div > span {
+  color: var(--muted);
+  font-size: 10px;
+}
+
 .online-literature-grid {
   display: grid;
   grid-template-columns: minmax(260px, 0.8fr) minmax(0, 1.2fr);

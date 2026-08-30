@@ -44,16 +44,28 @@ function mapEvent(row) {
   return { id: row.id, sequence: Number(row.sequence), planId: row.plan_id, taskId: row.task_id, runId: row.run_id, eventType: row.event_type, payload: row.payload, payloadHash: row.payload_hash, createdBy: row.created_by, idempotencyKey: row.idempotency_key, createdAt: iso(row.created_at) };
 }
 
+function mapAttempt(row) { return { id: row.id, sequence: Number(row.sequence), planId: row.plan_id, taskId: row.task_id, runId: row.run_id, attemptNumber: Number(row.attempt_number), status: row.status, strategyHash: row.strategy_hash, objectiveHash: row.objective_hash, contextManifestId: row.context_manifest_id, returnId: row.return_id, sandboxIds: row.sandbox_ids || [], toolInvocationIds: row.tool_invocation_ids || [], workerInvocationIds: row.worker_invocation_ids || [], errorCode: row.error_code, receiptHash: row.receipt_hash, createdBy: row.created_by, createdAt: iso(row.created_at) }; }
+function mapMergeVerification(row) { return { id: row.id, sequence: Number(row.sequence), planId: row.plan_id, runId: row.run_id, mergeHash: row.merge_hash, returnIds: row.return_ids || [], verifierVersion: row.verifier_version, status: row.status, classification: row.classification, findings: row.findings || [], gates: row.gates || {}, verificationHash: row.verification_hash, createdBy: row.created_by, createdAt: iso(row.created_at) }; }
+function mapCancellation(row) { return { id: row.id, sequence: Number(row.sequence), planId: row.plan_id, runId: row.run_id, reason: row.reason, researcherConfirmed: row.researcher_confirmed, requestHash: row.request_hash, createdBy: row.created_by, createdAt: iso(row.created_at) }; }
+function mapRetry(row) { return { id: row.id, sequence: Number(row.sequence), planId: row.plan_id, taskId: row.task_id, runId: row.run_id, previousReturnId: row.previous_return_id, attemptNumber: Number(row.attempt_number), changedStrategy: row.changed_strategy, revisedObjective: row.revised_objective, reason: row.reason, researcherConfirmed: row.researcher_confirmed, decisionHash: row.decision_hash, createdBy: row.created_by, createdAt: iso(row.created_at) }; }
+
 async function loadPlan(planId) {
-  const [plan, tasks, handoffs, returns, events] = await Promise.all([
+  const [plan, tasks, handoffs, returns, events, attempts, mergeVerifications, cancellations, retries] = await Promise.all([
     query("SELECT * FROM agent_team_plans WHERE id = $1", [planId]),
     query("SELECT * FROM agent_team_tasks WHERE plan_id = $1 ORDER BY sequence", [planId]),
     query("SELECT * FROM agent_team_handoffs WHERE plan_id = $1 ORDER BY sequence", [planId]),
     query("SELECT * FROM agent_team_returns WHERE plan_id = $1 ORDER BY sequence", [planId]),
-    query("SELECT * FROM agent_team_events WHERE plan_id = $1 ORDER BY sequence", [planId])
+    query("SELECT * FROM agent_team_events WHERE plan_id = $1 ORDER BY sequence", [planId]),
+    query("SELECT * FROM agent_team_task_attempts WHERE plan_id = $1 ORDER BY sequence", [planId]),
+    query("SELECT * FROM agent_team_merge_verifications WHERE plan_id = $1 ORDER BY sequence", [planId]),
+    query("SELECT * FROM agent_team_cancellation_requests WHERE plan_id = $1 ORDER BY sequence", [planId]),
+    query("SELECT * FROM agent_team_retry_decisions WHERE plan_id = $1 ORDER BY sequence", [planId])
   ]);
   if (!plan.rowCount) throw new Error("Team Plan not found");
-  const terminalEvent = [...events.rows].reverse().find((event) => ["completed", "partial", "failed", "blocked"].includes(event.event_type));
+  const terminalEvent = [...events.rows].reverse().find((event) => ["completed", "partial", "failed", "blocked", "cancelled", "unsafe-invalid"].includes(event.event_type));
+  const mappedTasks = tasks.rows.map((row) => mapTask(row, returns.rows));
+  const taskKeyById = new Map(mappedTasks.map((task) => [task.id, task.taskKey]));
+  const mappedReturns = returns.rows.map((row) => ({ ...mapReturn(row), taskKey: taskKeyById.get(row.task_id) || null }));
   return {
     id: plan.rows[0].id,
     sequence: Number(plan.rows[0].sequence),
@@ -69,10 +81,14 @@ async function loadPlan(planId) {
     createdBy: plan.rows[0].created_by,
     idempotencyKey: plan.rows[0].idempotency_key,
     createdAt: iso(plan.rows[0].created_at),
-    tasks: tasks.rows.map((row) => mapTask(row, returns.rows)),
+    tasks: mappedTasks,
     handoffs: handoffs.rows.map(mapHandoff),
-    returns: returns.rows.map(mapReturn),
-    events: events.rows.map(mapEvent)
+    returns: mappedReturns,
+    events: events.rows.map(mapEvent),
+    attempts: attempts.rows.map(mapAttempt),
+    mergeVerifications: mergeVerifications.rows.map(mapMergeVerification),
+    cancellationRequests: cancellations.rows.map(mapCancellation),
+    retryDecisions: retries.rows.map(mapRetry)
   };
 }
 
@@ -114,7 +130,10 @@ export async function createAgentTeamPlan({ runId, projectId, programId, supervi
 
 export async function createAgentTeamHandoff({ planId, taskId, runId, handoff, handoffHash, createdBy, idempotencyKey }) {
   const existing = await query("SELECT * FROM agent_team_handoffs WHERE idempotency_key = $1", [idempotencyKey]);
-  if (existing.rowCount) return { handoff: mapHandoff(existing.rows[0]), created: false };
+  if (existing.rowCount) {
+    if (existing.rows[0].plan_id !== planId || existing.rows[0].task_id !== taskId || existing.rows[0].handoff_hash !== handoffHash) throw new Error("Team Handoff idempotency conflict");
+    return { handoff: mapHandoff(existing.rows[0]), created: false };
+  }
   const result = await query(
     `INSERT INTO agent_team_handoffs (id, plan_id, task_id, run_id, handoff, handoff_hash, created_by, idempotency_key)
      VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8) RETURNING *`,
@@ -130,7 +149,10 @@ export async function createAgentTeamHandoff({ planId, taskId, runId, handoff, h
 
 export async function createAgentTeamReturn({ planId, taskId, runId, status, returnArtifact, sourceArtifactIds = [], sourceSpanIds = [], findings = [], unknowns = [], conflicts = [], returnHash, createdBy, idempotencyKey }) {
   const existing = await query("SELECT * FROM agent_team_returns WHERE idempotency_key = $1", [idempotencyKey]);
-  if (existing.rowCount) return { returnRecord: mapReturn(existing.rows[0]), created: false };
+  if (existing.rowCount) {
+    if (existing.rows[0].plan_id !== planId || existing.rows[0].task_id !== taskId || existing.rows[0].return_hash !== returnHash || existing.rows[0].status !== status) throw new Error("Team Return idempotency conflict");
+    return { returnRecord: mapReturn(existing.rows[0]), created: false };
+  }
   const result = await query(
     `INSERT INTO agent_team_returns (id, plan_id, task_id, run_id, status, return_artifact, source_artifact_ids, source_span_ids, findings, unknowns, conflicts, return_hash, created_by, idempotency_key)
      VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb, $10::jsonb, $11::jsonb, $12, $13, $14) RETURNING *`,
@@ -146,11 +168,60 @@ export async function createAgentTeamReturn({ planId, taskId, runId, status, ret
 
 export async function appendAgentTeamEvent({ planId, taskId = null, runId, eventType, payload = {}, payloadHash = hash(payload), createdBy, idempotencyKey }) {
   const existing = await query("SELECT * FROM agent_team_events WHERE idempotency_key = $1", [idempotencyKey]);
-  if (existing.rowCount) return mapEvent(existing.rows[0]);
+  if (existing.rowCount) {
+    if (existing.rows[0].plan_id !== planId || existing.rows[0].event_type !== eventType || existing.rows[0].payload_hash !== payloadHash) throw new Error("Team Event idempotency conflict");
+    return mapEvent(existing.rows[0]);
+  }
   const result = await query(
     `INSERT INTO agent_team_events (id, plan_id, task_id, run_id, event_type, payload, payload_hash, created_by, idempotency_key)
      VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9) RETURNING *`,
     [makeId("TSE"), planId, taskId, runId, eventType, JSON.stringify(payload), payloadHash, createdBy, idempotencyKey]
   );
   return mapEvent(result.rows[0]);
+}
+
+export async function createAgentTeamAttemptReceipt(input) {
+  const existing = await query("SELECT * FROM agent_team_task_attempts WHERE idempotency_key = $1", [input.idempotencyKey]);
+  if (existing.rowCount) {
+    if (existing.rows[0].task_id !== input.taskId || Number(existing.rows[0].attempt_number) !== Number(input.attemptNumber) || existing.rows[0].receipt_hash !== input.receiptHash) throw new Error("Team Attempt idempotency conflict");
+    return { attempt: mapAttempt(existing.rows[0]), created: false };
+  }
+  const result = await query(`INSERT INTO agent_team_task_attempts (id, plan_id, task_id, run_id, attempt_number, status, strategy_hash, objective_hash, context_manifest_id, return_id, sandbox_ids, tool_invocation_ids, worker_invocation_ids, error_code, receipt_hash, idempotency_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12::jsonb,$13::jsonb,$14,$15,$16) RETURNING *`, [makeId("TSA"), input.planId, input.taskId, input.runId, input.attemptNumber, input.status, input.strategyHash, input.objectiveHash, input.contextManifestId || null, input.returnId, JSON.stringify(input.sandboxIds || []), JSON.stringify(input.toolInvocationIds || []), JSON.stringify(input.workerInvocationIds || []), input.errorCode || null, input.receiptHash, input.idempotencyKey]);
+  return { attempt: mapAttempt(result.rows[0]), created: true };
+}
+
+export async function createAgentTeamMergeVerification(input) {
+  const existing = await query("SELECT * FROM agent_team_merge_verifications WHERE idempotency_key = $1", [input.idempotencyKey]);
+  if (existing.rowCount) {
+    if (existing.rows[0].plan_id !== input.planId || existing.rows[0].verification_hash !== input.verificationHash) throw new Error("Team Merge Verification idempotency conflict");
+    return { verification: mapMergeVerification(existing.rows[0]), created: false };
+  }
+  const sameMerge = await query("SELECT * FROM agent_team_merge_verifications WHERE plan_id = $1 AND merge_hash = $2 AND verification_hash = $3", [input.planId, input.mergeHash, input.verificationHash]);
+  if (sameMerge.rowCount) {
+    return { verification: mapMergeVerification(sameMerge.rows[0]), created: false };
+  }
+  const result = await query(`INSERT INTO agent_team_merge_verifications (id, plan_id, run_id, merge_hash, return_ids, verifier_version, status, classification, findings, gates, verification_hash, idempotency_key) VALUES ($1,$2,$3,$4,$5::jsonb,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12) RETURNING *`, [makeId("TMV"), input.planId, input.runId, input.mergeHash, JSON.stringify(input.returnIds), input.verifierVersion, input.status, input.classification, JSON.stringify(input.findings), JSON.stringify(input.gates), input.verificationHash, input.idempotencyKey]);
+  return { verification: mapMergeVerification(result.rows[0]), created: true };
+}
+
+export async function createAgentTeamCancellationRequest(input) {
+  const requestHash = hash({ planId: input.planId, runId: input.runId, reason: input.reason, researcherConfirmed: true });
+  const existing = await query("SELECT * FROM agent_team_cancellation_requests WHERE idempotency_key = $1", [input.idempotencyKey]);
+  if (existing.rowCount) {
+    if (existing.rows[0].plan_id !== input.planId || existing.rows[0].request_hash !== requestHash) throw new Error("Team Cancellation idempotency conflict");
+    return { cancellation: mapCancellation(existing.rows[0]), created: false };
+  }
+  const result = await query("INSERT INTO agent_team_cancellation_requests (id, plan_id, run_id, reason, researcher_confirmed, request_hash, idempotency_key) VALUES ($1,$2,$3,$4,TRUE,$5,$6) RETURNING *", [makeId("TCR"), input.planId, input.runId, input.reason, requestHash, input.idempotencyKey]);
+  return { cancellation: mapCancellation(result.rows[0]), created: true };
+}
+
+export async function createAgentTeamRetryDecision(input) {
+  const decisionHash = hash({ planId: input.planId, taskId: input.taskId, runId: input.runId, previousReturnId: input.previousReturnId, attemptNumber: input.attemptNumber, changedStrategy: input.changedStrategy, revisedObjective: input.revisedObjective || null, reason: input.reason, researcherConfirmed: true });
+  const existing = await query("SELECT * FROM agent_team_retry_decisions WHERE idempotency_key = $1", [input.idempotencyKey]);
+  if (existing.rowCount) {
+    if (existing.rows[0].task_id !== input.taskId || existing.rows[0].decision_hash !== decisionHash) throw new Error("Team Retry idempotency conflict");
+    return { decision: mapRetry(existing.rows[0]), created: false };
+  }
+  const result = await query("INSERT INTO agent_team_retry_decisions (id, plan_id, task_id, run_id, previous_return_id, attempt_number, changed_strategy, revised_objective, reason, researcher_confirmed, decision_hash, idempotency_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,TRUE,$10,$11) RETURNING *", [makeId("TRD"), input.planId, input.taskId, input.runId, input.previousReturnId, input.attemptNumber, input.changedStrategy, input.revisedObjective || null, input.reason, decisionHash, input.idempotencyKey]);
+  return { decision: mapRetry(result.rows[0]), created: true };
 }

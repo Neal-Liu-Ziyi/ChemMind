@@ -114,10 +114,6 @@ const contextDeltaRepositoryUrl = new URL(
   "../apps/api/src/repositories/context-delta-repository.mjs",
   import.meta.url
 ).href;
-const agentTeamExecutionServiceUrl = new URL(
-  "../apps/api/src/services/agent-team-execution-service.mjs",
-  import.meta.url
-).href;
 const providerCircuitRepositoryUrl = new URL(
   "../apps/api/src/repositories/provider-circuit-repository.mjs",
   import.meta.url
@@ -1548,7 +1544,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentRunCreatedRoute.body.run.componentVersions.roleDefinitions["research-supervisor"], 2);
   assert.equal(
     agentRunCreatedRoute.body.run.componentVersions.databaseMigration,
-    "105_conversation_orchestration.sql"
+    "106_multi_agent_production.sql"
   );
   assert.equal(
     agentRunCreatedRoute.body.run.componentVersions.chemistryEncodingProfile,
@@ -2177,8 +2173,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     maxWorkers: 2,
     sharedMemoryIds: [],
     workers: [
-      { taskId: "TASK-RETRIEVAL", workerRole: "retrieval-worker", objective: "Find exact Source Spans.", inputRefs: [`${researchBriefApprovedRoute.body.brief.id}:v2`], allowedTools: ["search-literature-v1"], outputSchema: "retrieval-return-v1", maxTokens: 600, maxToolCalls: 2, maxDurationSeconds: 30 },
-      { taskId: "TASK-EXTRACT", workerRole: "chemistry-extractor", objective: "Extract documented conditions.", inputRefs: ["TASK-RETRIEVAL"], outputSchema: "reaction-extraction-v1", maxTokens: 600, maxToolCalls: 1, maxDurationSeconds: 30 }
+      { taskId: "TASK-RETRIEVAL", workerRole: "retrieval-worker", objective: "Find exact Source Spans.", inputRefs: [], allowedTools: ["search-literature-v1", "get-source-span-v1"], outputSchema: "team-literature-retrieval-v1", maxTokens: 600, maxToolCalls: 2, maxDurationSeconds: 30 },
+      { taskId: "TASK-EXTRACT", workerRole: "chemistry-extractor", objective: "Extract documented conditions.", inputRefs: [`${literatureDocument.id}:p1`], allowedTools: [], outputSchema: "team-chemistry-extraction-v1", maxTokens: 600, maxToolCalls: 0, maxDurationSeconds: 30 }
     ],
     idempotencyKey: "integration-team-plan-001"
   });
@@ -2188,7 +2184,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     taskKey: "TASK-RETRIEVAL",
     sourceSpanIds: ["LIT-INTEGRATION:p1"],
     memoryIds: [],
-    returnArtifact: { type: "retrieval-return", schemaVersion: "retrieval-return-v1" },
+    returnArtifact: { type: "team-literature-retrieval-v1", schemaVersion: "team-literature-retrieval-v1" },
     idempotencyKey: "integration-team-handoff-001"
   });
   assert.equal(teamHandoffRoute.statusCode, 201, JSON.stringify(teamHandoffRoute.body));
@@ -2196,10 +2192,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     taskKey: "TASK-RETRIEVAL",
     status: "completed",
     sourceSpanIds: ["LIT-INTEGRATION:p1"],
-    claims: [{ claim: "Source Span retrieved", sourceSpanId: "LIT-INTEGRATION:p1" }],
+    claims: [{ claim: "Source Span retrieved", sourceRefs: ["LIT-INTEGRATION:p1"] }],
     unknowns: [],
     conflicts: ["No concentration reported"],
-    returnArtifact: { type: "retrieval-return", schemaVersion: "retrieval-return-v1" },
+    returnArtifact: { type: "team-literature-retrieval-v1", schemaVersion: "team-literature-retrieval-v1" },
     idempotencyKey: "integration-team-return-001"
   });
   assert.equal(teamReturnRoute.statusCode, 201);
@@ -2210,18 +2206,49 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     maxWorkers: 2,
     sharedMemoryIds: [],
     workers: [
-      { taskId: "TASK-EXEC-RETRIEVAL", workerRole: "retrieval-worker", objective: "Return a source reference.", inputRefs: ["LIT-INTEGRATION:p1"], outputSchema: "retrieval-return-v1", maxTokens: 600, maxToolCalls: 1, maxDurationSeconds: 30 },
-      { taskId: "TASK-EXEC-EXTRACT", workerRole: "chemistry-extractor", objective: "Return an extraction unknown.", inputRefs: ["LIT-INTEGRATION:p1"], outputSchema: "reaction-extraction-v1", maxTokens: 600, maxToolCalls: 1, maxDurationSeconds: 30 }
+      { taskId: "TASK-EXEC-RETRIEVAL", workerRole: "retrieval-worker", objective: "palladium catalyst", inputRefs: [], allowedTools: ["search-literature-v1", "get-source-span-v1"], outputSchema: "team-literature-retrieval-v1", maxTokens: 1200, maxToolCalls: 3, maxDurationSeconds: 60 },
+      { taskId: "TASK-EXEC-EXTRACT", workerRole: "chemistry-extractor", objective: "Extract reported conditions from the exact page.", inputRefs: [`${literatureDocument.id}:p1`], allowedTools: [], outputSchema: "team-chemistry-extraction-v1", maxTokens: 1200, maxToolCalls: 0, maxDurationSeconds: 60 }
     ],
     idempotencyKey: "integration-team-execution-plan-001"
   });
   assert.equal(teamExecutionPlanRoute.statusCode, 201);
-  const teamExecutionService = await import(agentTeamExecutionServiceUrl);
-  const teamExecutionResult = await teamExecutionService.executeAgentTeamPlan(teamExecutionPlanRoute.body.plan.id, { idempotencyKey: "integration-team-execution-001" }, {
-    workerExecutor: async ({ task }) => ({ status: "completed", returnArtifact: { type: task.outputSchema, schemaVersion: task.outputSchema }, sourceSpanIds: ["LIT-INTEGRATION:p1"], claims: [{ claim: `Completed ${task.taskKey}` }], unknowns: [], conflicts: [] })
+  const teamExecutionRoute = await callApiRoute(handleApiRequest, "POST", `/api/team-plans/${teamExecutionPlanRoute.body.plan.id}/execute`, { idempotencyKey: "integration-team-execution-001" });
+  assert.equal(teamExecutionRoute.statusCode, 200, JSON.stringify(teamExecutionRoute.body));
+  assert.equal(teamExecutionRoute.body.merge.complete, true);
+  assert.equal(teamExecutionRoute.body.verification.status, "passed", JSON.stringify({ results: teamExecutionRoute.body.results, returns: teamExecutionRoute.body.plan.returns, attempts: teamExecutionRoute.body.plan.attempts, verification: teamExecutionRoute.body.verification }));
+  assert.equal(teamExecutionRoute.body.results.length, 2);
+  assert.equal(teamExecutionRoute.body.plan.attempts.length, 2);
+  assert.equal(teamExecutionRoute.body.plan.mergeVerifications.length, 1);
+  assert.ok(teamExecutionRoute.body.plan.attempts.every((attempt) => attempt.contextManifestId));
+
+  const teamCancelPlanRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/team-plans`, {
+    supervisorAgentId: "research-supervisor-integration",
+    objective: "Verify a planned Team can be cancelled without starting Workers.",
+    maxWorkers: 1,
+    sharedMemoryIds: [],
+    workers: [{ taskId: "TASK-CANCEL", workerRole: "retrieval-worker", objective: "palladium catalyst", inputRefs: [], allowedTools: ["search-literature-v1", "get-source-span-v1"], outputSchema: "team-literature-retrieval-v1", maxTokens: 600, maxToolCalls: 2, maxDurationSeconds: 30 }],
+    idempotencyKey: "integration-team-cancel-plan-001"
   });
-  assert.equal(teamExecutionResult.merge.complete, true);
-  assert.equal(teamExecutionResult.results.length, 2);
+  const teamCancelRoute = await callApiRoute(handleApiRequest, "POST", `/api/team-plans/${teamCancelPlanRoute.body.plan.id}/cancel`, { reason: "Cancel before any Team Worker starts.", idempotencyKey: "integration-team-cancel-001", researcherConfirmed: true });
+  assert.equal(teamCancelRoute.statusCode, 200);
+  assert.equal(teamCancelRoute.body.plan.status, "cancelled");
+  assert.equal(teamCancelRoute.body.plan.cancellationRequests.length, 1);
+
+  const teamRetryPlanRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/team-plans`, {
+    supervisorAgentId: "research-supervisor-integration",
+    objective: "Verify one failed Chemistry Task retries without rerunning another Task.",
+    maxWorkers: 1,
+    sharedMemoryIds: [],
+    workers: [{ taskId: "TASK-RETRY", workerRole: "chemistry-extractor", objective: "Extract from a missing reviewed source.", inputRefs: ["LIT-MISSING:p1"], allowedTools: [], outputSchema: "team-chemistry-extraction-v1", maxTokens: 600, maxToolCalls: 0, maxDurationSeconds: 30 }],
+    idempotencyKey: "integration-team-retry-plan-001"
+  });
+  const teamRetryInitialRoute = await callApiRoute(handleApiRequest, "POST", `/api/team-plans/${teamRetryPlanRoute.body.plan.id}/execute`, { idempotencyKey: "integration-team-retry-initial-001" });
+  assert.equal(teamRetryInitialRoute.statusCode, 200);
+  assert.equal(teamRetryInitialRoute.body.plan.status, "partial");
+  const teamRetryRoute = await callApiRoute(handleApiRequest, "POST", `/api/team-plans/${teamRetryPlanRoute.body.plan.id}/tasks/TASK-RETRY/retry`, { changedStrategy: "Use only a narrower exact Source Span after checking availability.", revisedObjective: "Extract from LIT-MISSING:p1 only", reason: "The first attempt could not load the source.", idempotencyKey: "integration-team-retry-001", researcherConfirmed: true });
+  assert.equal(teamRetryRoute.statusCode, 200, JSON.stringify(teamRetryRoute.body));
+  assert.equal(teamRetryRoute.body.plan.retryDecisions.length, 1);
+  assert.equal(teamRetryRoute.body.plan.attempts.length, 2);
   const evaluationCaseResult = await retrievalEvaluationRepository.createRetrievalEvaluationCase(created.project.id, {
     sourceRunId: agentRunId,
     name: "Integration retrieval evaluation",
@@ -3389,7 +3416,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     loadIds: loadedCapabilities.map((load) => load.id),
     reason: "Idempotent repeated release."
   });
-  assert.equal(releasedCapabilities.lifecycleEvents.filter((event) => event.eventType === "released").length, 2);
+  assert.equal(releasedCapabilities.lifecycleEvents.filter((event) => event.eventType === "released" && event.requestId === capabilityRequestResult.request.id).length, 2);
   const releasedSkills = await agentToolRepository.releaseLoadedSkillsForRun({
     runId: agentRunId,
     requestId: skillRequestResult.request.id,
@@ -5941,8 +5968,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     }
   });
   assert.equal(runSecurityWithToken.sandboxes.find((sandbox) => sandbox.id === "SBX-INTEGRATION-001").status, "provisioned");
-  assert.equal(runSecurityWithToken.tokens[0].status, "active");
-  assert.equal("tokenHash" in runSecurityWithToken.tokens[0], false);
+  const activeIssuedCapability = runSecurityWithToken.tokens.find((token) => token.tokenId === issuedCapability.tokenId);
+  assert.equal(activeIssuedCapability.status, "active");
+  assert.equal("tokenHash" in activeIssuedCapability, false);
   const invalidKillSwitchRoute = await callApiRoute(
     handleApiRequest,
     "POST",
@@ -8535,6 +8563,11 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       teamTaskCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.tasks.length, 0),
       teamHandoffCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.handoffs.length, 0),
       teamReturnCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.returns.length, 0),
+      teamAttemptCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.attempts.length, 0),
+      teamMergeVerificationCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.mergeVerifications.length, 0),
+      teamCancellationCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.cancellationRequests.length, 0),
+      teamRetryDecisionCount: agentRun.teamPlans.reduce((sum, plan) => sum + plan.retryDecisions.length, 0),
+      teamMergeVerificationStatuses: agentRun.teamPlans.flatMap((plan) => plan.mergeVerifications.map((verification) => verification.status)),
       playbookContextManifestIds: [...new Set(agentRun.contextManifests.flatMap((manifest) => manifest.playbookItemIds || []))],
       entropyAuditCount: agentRun.entropyAudits.length,
       entropyAuditStatuses: agentRun.entropyAudits.map((audit) => audit.status),
@@ -8995,7 +9028,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.ok(persisted.capabilityDiscoveryEventCount >= 10);
   assert.deepEqual(new Set(persisted.capabilityAuthorizationStatuses), new Set(["authorized", "rejected"]));
   assert.deepEqual(new Set(persisted.capabilityLoadStatuses), new Set(["loaded", "rejected"]));
-  assert.equal(persisted.capabilityLifecycleTypes.filter((eventType) => eventType === "released").length, 4);
+  assert.equal(persisted.capabilityLifecycleTypes.filter((eventType) => eventType === "released").length, 6);
   assert.equal(persisted.agentCapabilityManifestAuthorizationCount, 2);
   assert.equal(persisted.agentCapabilityManifestLoadCount, 2);
   assert.equal(persisted.literatureTitle, "Durable literature source");
@@ -9074,7 +9107,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.ok(persisted.workerContextEvaluationBindings.length > 0);
   assert.ok(persisted.workerContextEvaluationBindings.every((binding) => binding.manifestId && binding.evaluationId));
   assert.ok(persisted.agenticHandoffContextManifestIds.length >= 3);
-  assert.equal(persisted.agentRunStepCount, 7);
+  assert.equal(persisted.agentRunStepCount, 11);
   assert.equal(persisted.agentRunArtifactStatus, "approved");
   assert.equal(persisted.candidateCount, 1);
   assert.equal(persisted.candidateVersionCount, 2);
@@ -9268,10 +9301,15 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.deepEqual(new Set(persisted.candidateGeneratorDecisionProfiles), new Set(["source-grounded-finding-regenerator", "approved-replan-task-plan-generator", "critical-task-plan-generator", "critical-evidence-draft-generator", "approved-replan-evidence-draft-generator", "source-grounded-evidence-draft-regenerator", "critical-structured-extraction-generator", "approved-replan-structured-extraction-generator", "source-grounded-structured-extraction-regenerator", "critical-hypothesis-draft-generator", "approved-replan-hypothesis-draft-generator", "source-supported-hypothesis-draft-regenerator", "critical-experiment-proposal-generator", "approved-replan-experiment-proposal-generator", "source-supported-experiment-proposal-regenerator", "critical-result-analysis-generator", "approved-replan-result-analysis-generator", "source-supported-result-analysis-regenerator"]));
   assert.ok(persisted.candidateGeneratorFallbackFlags.every((flag) => flag === false));
   assert.deepEqual(persisted.candidateGeneratorReturnBindings, [true, true, true, true, true, true, true, true, true, true, true, true, true, true]);
-  assert.equal(persisted.teamPlanCount, 2);
-  assert.equal(persisted.teamTaskCount, 4);
-  assert.equal(persisted.teamHandoffCount, 3);
-  assert.equal(persisted.teamReturnCount, 3);
+  assert.equal(persisted.teamPlanCount, 4);
+  assert.equal(persisted.teamTaskCount, 6);
+  assert.equal(persisted.teamHandoffCount, 5);
+  assert.equal(persisted.teamReturnCount, 5);
+  assert.equal(persisted.teamAttemptCount, 4);
+  assert.equal(persisted.teamMergeVerificationCount, 3);
+  assert.equal(persisted.teamCancellationCount, 1);
+  assert.equal(persisted.teamRetryDecisionCount, 1);
+  assert.deepEqual(persisted.teamMergeVerificationStatuses, ["passed", "limited", "limited"]);
   assert.ok(persisted.playbookContextManifestIds.includes(programExperienceId), JSON.stringify(persisted.playbookContextManifestIds));
   assert.equal(persisted.entropyAuditCount, entropyBeforeRestart.entropyAudits.length);
   assert.deepEqual(

@@ -739,6 +739,31 @@ export function validateConversationWorkflowAdvanceInput(input = {}) {
   };
 }
 
+export function validateTeamExecutionInput(input = {}) {
+  return {
+    taskKeys: stringList(input.taskKeys ?? [], "taskKeys", { maxItems: 8 }),
+    retryDecisionId: input.retryDecisionId == null || input.retryDecisionId === "" ? null : text(input.retryDecisionId, "retryDecisionId", { max: 240 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 })
+  };
+}
+
+export function validateTeamCancellationInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required to cancel a Team Plan", "researcherConfirmed");
+  return { reason: text(input.reason, "reason", { max: 2000 }), idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }), researcherConfirmed: true };
+}
+
+export function validateTeamRetryInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required to retry a Team Task", "researcherConfirmed");
+  return {
+    taskKey: text(input.taskKey, "taskKey", { max: 240 }),
+    changedStrategy: text(input.changedStrategy, "changedStrategy", { max: 2000 }),
+    revisedObjective: input.revisedObjective == null || input.revisedObjective === "" ? null : text(input.revisedObjective, "revisedObjective", { max: 4000 }),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateMemoryLifecycleInput(input = {}) {
   if (input.researcherConfirmed !== true) {
     throw new AgentContractValidationError("researcherConfirmed is required for Memory lifecycle changes", "researcherConfirmed");
