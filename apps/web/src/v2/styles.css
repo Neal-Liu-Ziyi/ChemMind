@@ -21,6 +21,108 @@
   --danger-soft: #fde9e7;
 }
 
+.literature-workspace { min-width: 0; }
+.literature-metrics {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.literature-metrics > div {
+  min-height: 68px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 12px 16px;
+  border-right: 1px solid var(--line);
+}
+.literature-metrics > div:last-child { border-right: 0; }
+.literature-metrics span { color: var(--muted); font-size: 9px; text-transform: uppercase; }
+.literature-metrics strong { font-size: 21px; }
+.literature-layout { display: grid; grid-template-columns: minmax(250px, 32%) minmax(0, 1fr); min-height: 520px; }
+.literature-list-panel { min-width: 0; border-right: 1px solid var(--line); background: #f5f7f6; }
+.literature-filter { margin: 12px; }
+.literature-filter button { flex: 1; }
+.literature-document-list { border-top: 1px solid var(--line); }
+.literature-document-item {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 5px;
+  padding: 13px 14px;
+  color: var(--ink);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-left: 3px solid transparent;
+  border-radius: 0;
+}
+.literature-document-item:hover { background: #edf3f0; }
+.literature-document-item.is-selected { background: #fff; border-left-color: var(--accent); }
+.literature-document-item > span { display: flex; flex-wrap: wrap; gap: 5px; }
+.literature-document-item em {
+  padding: 2px 5px;
+  color: #3c5e53;
+  background: #e5eeea;
+  border-radius: 2px;
+  font-size: 8px;
+  font-style: normal;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+.literature-document-item strong { max-width: 100%; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; }
+.literature-document-item small { max-width: 100%; color: var(--muted); font-size: 9px; overflow-wrap: anywhere; }
+.source-status.status-failed { color: #94382e; background: #f8e6e2; }
+.source-status.status-ocr-required { color: #7c5918; background: #fbf0d5; }
+.literature-review-panel { min-width: 0; padding: 18px; }
+.literature-document-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.literature-document-heading h3 { margin: 7px 0 4px; font-size: 17px; line-height: 1.35; }
+.literature-document-heading p { margin: 0; color: var(--muted); font-size: 10px; }
+.literature-actions { justify-content: flex-end; }
+.literature-reference-notice { display: flex; align-items: center; gap: 9px; margin: 12px 0; padding: 9px 10px; color: #34584d; background: #f0f6f3; border-left: 2px solid #78a696; font-size: 10px; line-height: 1.45; }
+.literature-reference-notice.is-warning { color: #755315; background: #fff8e8; border-left-color: #d8ad48; }
+.literature-search-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; margin-top: 14px; }
+.literature-search-form label { min-width: 0; display: grid; gap: 5px; color: var(--muted); font-size: 9px; font-weight: 800; text-transform: uppercase; }
+.literature-search-form input { width: 100%; min-width: 0; }
+.literature-search-results { display: grid; gap: 0; margin-top: 14px; border-top: 1px solid var(--line); }
+.literature-search-results article { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 13px; padding: 13px 0; border-bottom: 1px solid var(--line); }
+.literature-search-results article > p { margin: 0; font-size: 10px; line-height: 1.55; }
+.literature-page-number { min-height: 54px; display: flex; align-items: center; justify-content: center; flex-direction: column; background: #eef3f0; border: 1px solid var(--line); }
+.literature-page-number span,
+.literature-page-number small { color: var(--muted); font-size: 8px; text-transform: uppercase; }
+.literature-page-number strong { font-size: 18px; }
+.literature-dialog { width: min(620px, 100%); }
+.literature-dialog.is-wide { width: min(1120px, 100%); height: min(850px, calc(100vh - 40px)); }
+.literature-pdf-frame { height: calc(100% - 71px); display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 10px; padding: 12px; }
+.literature-pdf-frame iframe { width: 100%; height: 100%; min-height: 590px; border: 1px solid var(--line); background: #eef1ef; }
+.literature-pdf-frame .button { justify-self: end; }
+.literature-evidence-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+@media (max-width: 900px) {
+  .literature-layout { grid-template-columns: 1fr; }
+  .literature-list-panel { border-right: 0; border-bottom: 1px solid var(--line); }
+  .literature-document-list { max-height: 320px; overflow-y: auto; }
+}
+
+@media (max-width: 600px) {
+  .literature-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .literature-metrics > div { border-bottom: 1px solid var(--line); }
+  .literature-metrics > div:nth-child(2n) { border-right: 0; }
+  .literature-metrics > div:last-child { grid-column: 1 / -1; border-bottom: 0; }
+  .literature-review-panel { padding: 13px; }
+  .literature-document-heading { flex-direction: column; }
+  .literature-actions { width: 100%; justify-content: flex-start; }
+  .literature-search-form { grid-template-columns: 1fr; }
+  .literature-search-results article { grid-template-columns: 52px minmax(0, 1fr); }
+  .literature-search-results article .record-actions { grid-column: 1 / -1; }
+  .literature-evidence-grid { grid-template-columns: 1fr; }
+  .literature-pdf-frame iframe { min-height: 480px; }
+}
+
 * {
   box-sizing: border-box;
 }
@@ -2552,7 +2654,7 @@ a {
   gap: 12px;
 }
 .landscape-record h3 { margin: 10px 0 6px; font-size: 15px; }
-.landscape-record > p { margin: 0; color: var(--text); font-size: 12px; line-height: 1.55; }
+.landscape-record > p { margin: 0; color: var(--ink); font-size: 12px; line-height: 1.55; }
 .landscape-record > small,
 .landscape-record footer > small { color: var(--muted); font-size: 10px; }
 .landscape-record footer { margin-top: 14px; }

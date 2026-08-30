@@ -61,6 +61,8 @@ import type {
   DeletionResult,
   KnowledgeReturnPayload,
   LiteratureDocument,
+  LiteratureEvidencePayload,
+  LiteratureSearchResult,
   PaddleOcrRuntime,
   Program,
   ProgramLandscape,
@@ -322,6 +324,22 @@ export const api = {
   decideOnlineLiteratureCandidate: (candidateId: string, payload: { decision: "selected-for-acquisition" | "rejected"; expectedCandidateHash: string; reason: string; idempotencyKey: string }) => request<import("./types").OnlineLiteratureSearchDetail>(`/api/online-literature-candidates/${encodeURIComponent(candidateId)}/decision`, { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
   acquireOnlineLiteratureCandidate: (candidateId: string, payload: { candidateDecisionId: string; expectedCandidateHash: string; reason: string; idempotencyKey: string }) => request<{ acquisition: import("./types").OnlineLiteratureSearchDetail["acquisitions"][number]; created: boolean; document: { id: string; title: string; status: string } | null; search: import("./types").OnlineLiteratureSearchDetail }>(`/api/online-literature-candidates/${encodeURIComponent(candidateId)}/acquire`, { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
   projectLiterature: (projectId: string) => request<{ documents: LiteratureDocument[] }>(`/api/projects/${encodeURIComponent(projectId)}/literature`),
+  uploadLiterature: async (projectId: string, file: File, title: string, doi: string) => {
+    const query = new URLSearchParams({ title, doi, filename: file.name });
+    const response = await fetch(`/api/projects/${encodeURIComponent(projectId)}/literature?${query}`, { method: "POST", headers: { "Content-Type": "application/pdf" }, body: file });
+    const body = await response.json().catch(() => ({})) as LiteratureDocument & ApiErrorBody & { reusedFromProgram?: boolean; newlyLinkedToProject?: boolean };
+    if (!response.ok) throw new ApiError(body.error || `Request failed with status ${response.status}`, body.field, body.details);
+    return body;
+  },
+  searchLiterature: (projectId: string, documentId: string, search: string) => request<{ results: LiteratureSearchResult[] }>(`/api/projects/${encodeURIComponent(projectId)}/literature/${encodeURIComponent(documentId)}/search?q=${encodeURIComponent(search)}`),
+  literatureFileUrl: (projectId: string, documentId: string, pageNumber = 1) => `/api/projects/${encodeURIComponent(projectId)}/literature/${encodeURIComponent(documentId)}/file#page=${Math.max(1, pageNumber)}`,
+  linkLiterature: (projectId: string, documentId: string) => request<{ document: LiteratureDocument }>(`/api/projects/${encodeURIComponent(projectId)}/literature/${encodeURIComponent(documentId)}/link`, { method: "POST" }),
+  unlinkLiterature: (projectId: string, documentId: string) => request<{ document: LiteratureDocument }>(`/api/projects/${encodeURIComponent(projectId)}/literature/${encodeURIComponent(documentId)}/link`, { method: "DELETE" }),
+  archiveLiterature: (projectId: string, documentId: string) => request<{ document: LiteratureDocument }>(`/api/projects/${encodeURIComponent(projectId)}/literature/${encodeURIComponent(documentId)}/archive`, { method: "POST" }),
+  restoreLiterature: (projectId: string, documentId: string) => request<{ document: LiteratureDocument }>(`/api/projects/${encodeURIComponent(projectId)}/literature/${encodeURIComponent(documentId)}/restore`, { method: "POST" }),
+  reprocessLiterature: (projectId: string, documentId: string) => request<LiteratureDocument>(`/api/projects/${encodeURIComponent(projectId)}/literature/${encodeURIComponent(documentId)}/reprocess`, { method: "POST" }),
+  deleteLiterature: (projectId: string, documentId: string, confirmationTitle: string) => request<{ deleted: boolean; documentId: string; title: string }>(`/api/projects/${encodeURIComponent(projectId)}/literature/${encodeURIComponent(documentId)}`, { method: "DELETE", body: JSON.stringify({ confirmationTitle }) }),
+  createLiteratureEvidence: (projectId: string, documentId: string, payload: LiteratureEvidencePayload) => request<Record<string, unknown>>(`/api/projects/${encodeURIComponent(projectId)}/literature/${encodeURIComponent(documentId)}/evidence`, { method: "POST", body: JSON.stringify(payload) }),
   paddleOcrRuntime: () => request<PaddleOcrRuntime>("/api/agent/paddle-ocr"),
   createPaddleOcrCase: (payload: { name: string; projectId: string; documentId: string; expectedPageCount: number; expectedTerms: string[]; idempotencyKey: string }) => request<{ case: PaddleOcrRuntime["cases"][number]; created: boolean }>("/api/agent/paddle-ocr/evaluation-cases", { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
   runPaddleOcrCase: (caseId: string, payload: { reason: string; idempotencyKey: string }) => request<Record<string, unknown>>(`/api/agent/paddle-ocr/evaluation-cases/${encodeURIComponent(caseId)}/run`, { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),

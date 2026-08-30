@@ -2165,21 +2165,55 @@ export interface OnlineLiteratureSearchDetail {
 export interface LiteratureDocument {
   id: string;
   programId: string;
+  uploadedByProjectId: string;
   title: string;
   doi: string;
   originalFilename: string;
   sha256: string;
   fileSize: number;
+  mimeType: string;
   status: "processing" | "ready" | "ocr-required" | "failed";
   pageCount: number | null;
   extractedPageCount: number;
+  errorMessage: string;
+  parserVersion: string;
   lifecycleStatus: "active" | "archived";
+  archivedAt: string | null;
+  archivedBy: string | null;
   linkedToProject: boolean;
+  linkedProjectCount: number;
+  evidenceReferenceCount: number;
+  projectEvidenceReferenceCount: number;
   fileAvailable: boolean;
+  fileAvailabilityMessage: string;
   ocrSearchable: boolean;
   activeOcrRunId: string | null;
   activeOcrVerificationId: string | null;
   activeOcrDecisionId: string | null;
+  uploadedAt: string;
+  parsedAt: string | null;
+  createdBy: string;
+}
+
+export interface LiteratureSearchResult {
+  pageNumber: number;
+  printedPageLabel: string;
+  quote: string;
+  context: string;
+  rank: number;
+}
+
+export interface LiteratureEvidencePayload {
+  pageNumber: number;
+  quote: string;
+  contextText: string;
+  locatorLabel: string;
+  title: string;
+  summary: string;
+  evidenceBasis: "reported" | "inferred";
+  confidence: number;
+  observedAt: string;
+  availableToSystemAt: string;
 }
 
 export interface PaddleOcrRuntime {
