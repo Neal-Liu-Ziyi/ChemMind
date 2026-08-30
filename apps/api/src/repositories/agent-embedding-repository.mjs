@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import {
   EMBEDDING_INPUT_SCHEMA_VERSION,
   canonicalMemoryEmbeddingInput,
+  defineVectorIndexProfile,
   evaluateDenseRetrievalProfile,
   memoryEmbeddingInputHash,
   normalizeEmbeddingVector,
@@ -627,6 +628,33 @@ export async function getDeploymentReadyAgentEmbeddingProfile(profileId = null, 
   throw error;
 }
 
+export async function getAgentVectorIndexCapability(dimensions = null) {
+  const result = await query(
+    `SELECT available.default_version, available.installed_version,
+      installed.extversion
+     FROM pg_available_extensions available
+     LEFT JOIN pg_extension installed ON installed.extname = available.name
+     WHERE available.name = 'vector'`
+  );
+  const row = result.rows[0] || null;
+  const targetDimensions = Number(dimensions);
+  const dimensionReady = Number.isInteger(targetDimensions) && targetDimensions >= 2 && targetDimensions <= 4096;
+  return {
+    currentBackend: "postgresql-array-exact",
+    arrayProfile: dimensionReady ? defineVectorIndexProfile({ backend: "postgresql-array", dimensions: targetDimensions }) : null,
+    pgvector: {
+      available: Boolean(row),
+      installed: Boolean(row?.extversion || row?.installed_version),
+      defaultVersion: row?.default_version || null,
+      installedVersion: row?.extversion || row?.installed_version || null,
+      profile: dimensionReady ? defineVectorIndexProfile({ backend: "pgvector", dimensions: targetDimensions, exact: true }) : null
+    },
+    targetDimensions: dimensionReady ? targetDimensions : null,
+    activationAllowed: false,
+    reason: !dimensionReady ? "approved-stable-dimension-required" : !row ? "pgvector-extension-unavailable" : !(row.extversion || row.installed_version) ? "pgvector-extension-not-installed" : "parity-evaluation-required"
+  };
+}
+
 export async function rankAuthorizedAgentMemoryEmbeddings({ profileId, profileVersion, queryVector, context, maxResults = 10, minScore = -1 }) {
   const profile = await getAgentEmbeddingProfile(profileId, profileVersion);
   const approval = await query(
@@ -705,11 +733,14 @@ export async function getAgentEmbeddingRuntimeStatus() {
     ...(!approved ? ["approved-profile-required"] : []),
     ...(!passingSet ? ["passing-held-out-evaluation-set-required"] : [])
   ];
+  const configuredDimensions = Number(process.env.OLLAMA_EMBEDDING_DIMENSIONS || 0);
+  const vectorIndexCapability = await getAgentVectorIndexCapability(approved ? mappedProfiles.find((profile) => profile.id === approved.profileId && profile.version === approved.profileVersion)?.dimensions : configuredDimensions);
   return {
     ready,
     reason: ready ? "ready" : missingPrerequisites[0] || (mappedProfiles.length ? "no-approved-evaluated-profile" : "no-embedding-profile"),
     storage: "postgresql-double-precision-array",
     vectorIndex: false,
+    vectorIndexCapability,
     adapterConnected,
     denseManifestSelectionEnabled,
     inputSchemaVersion: EMBEDDING_INPUT_SCHEMA_VERSION,

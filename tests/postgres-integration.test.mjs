@@ -7188,6 +7188,12 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       embeddingRecordCount: embeddingRuntime.embeddingCount,
       embeddingInvalidationCount: embeddingRuntime.invalidationCount,
       denseManifestSelectionEnabled: embeddingRuntime.denseManifestSelectionEnabled,
+      vectorIndexBackend: embeddingRuntime.vectorIndexCapability.currentBackend,
+      vectorIndexTargetDimensions: embeddingRuntime.vectorIndexCapability.targetDimensions,
+      pgvectorAvailable: embeddingRuntime.vectorIndexCapability.pgvector.available,
+      pgvectorInstalled: embeddingRuntime.vectorIndexCapability.pgvector.installed,
+      vectorIndexActivationAllowed: embeddingRuntime.vectorIndexCapability.activationAllowed,
+      vectorIndexReason: embeddingRuntime.vectorIndexCapability.reason,
       replayableMemoryManifestId: agentRun.contextManifests.find((manifest) => manifest.id === process.env.TEST_MEMORY_CONTEXT_ID)?.memoryManifestId,
       auditTypes: state.events.map((event) => event.type),
       deletionBlockedByInheritance
@@ -7382,6 +7388,12 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.embeddingRecordCount, 5);
   assert.equal(persisted.embeddingInvalidationCount, 1);
   assert.equal(persisted.denseManifestSelectionEnabled, false);
+  assert.equal(persisted.vectorIndexBackend, "postgresql-array-exact");
+  assert.equal(persisted.vectorIndexTargetDimensions, 3);
+  assert.equal(persisted.pgvectorAvailable, false);
+  assert.equal(persisted.pgvectorInstalled, false);
+  assert.equal(persisted.vectorIndexActivationAllowed, false);
+  assert.equal(persisted.vectorIndexReason, "pgvector-extension-unavailable");
   assert.equal(persisted.replayableMemoryManifestId, memoryManifestRoute.body.id);
   assert.ok(persisted.agentSecurityEventCount >= 3);
   assert.ok(persisted.agentFailureAttributionVersions.every((version) => version === "failure-attribution-v2"));

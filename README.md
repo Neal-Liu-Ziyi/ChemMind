@@ -93,7 +93,10 @@ can join RRF only when both local feature flags are enabled, one exact
 model/dimension Profile has researcher approval, and the same Profile has a
 passing Set built from at least two distinct held-out queries.
 The current PostgreSQL array storage is bounded; pgvector indexing is a later
-migration after the target Profile dimension is stable.
+migration after the target Profile dimension is stable. Runtime performs a
+read-only extension capability check and reports `postgresql-array-exact` until
+pgvector is available, installed and passes exact ranking/ACL/invalidation
+parity; it never installs the extension or changes the Docker image.
 
 Embedding Profile approval is a separate append-only researcher decision bound
 to the exact Profile version, passing Evaluation ID, Profile/Evaluation hashes

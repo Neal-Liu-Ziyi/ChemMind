@@ -1787,6 +1787,14 @@ export interface AgentEmbeddingRuntimeStatus {
   reason: string;
   storage: string;
   vectorIndex: boolean;
+  vectorIndexCapability: {
+    currentBackend: "postgresql-array-exact";
+    arrayProfile: { profileVersion: string; backend: string; dimensions: number; distanceMetric: string; normalization: string; exact: boolean; operatorClass: string | null; profileHash: string } | null;
+    pgvector: { available: boolean; installed: boolean; defaultVersion: string | null; installedVersion: string | null; profile: { profileVersion: string; backend: string; dimensions: number; distanceMetric: string; normalization: string; exact: boolean; operatorClass: string | null; profileHash: string } | null };
+    targetDimensions: number | null;
+    activationAllowed: false;
+    reason: string;
+  };
   adapterConnected: boolean;
   denseManifestSelectionEnabled: boolean;
   adapter: {

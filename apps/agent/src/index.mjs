@@ -15,6 +15,7 @@ export { verifyApprovedBriefFinding, verifyLiteratureRetrieval, verifyModelLiter
 export { createLiteratureRetrievalTask } from "./retrieval-worker.mjs";
 export { evaluateRetrievalComparison, RETRIEVAL_EVALUATOR_VERSION } from "./retrieval-evaluator.mjs";
 export { buildMemoryRetrievalSelection, decideMemorySelection, estimateMemoryTokens, MEMORY_RETRIEVAL_SELECTION_VERSION, planMemorySelection, verifyMemoryRetrievalSelection } from "./memory-selector.mjs";
+export { defineVectorIndexProfile, evaluateVectorIndexParity, VECTOR_INDEX_PARITY_EVALUATOR_VERSION, VECTOR_INDEX_PROFILE_VERSION } from "./vector-index-parity.mjs";
 export {
   canonicalMemoryEmbeddingInput,
   cosineSimilarity,
