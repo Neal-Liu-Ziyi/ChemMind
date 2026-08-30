@@ -88,6 +88,8 @@ from future grants, retrieval and Context assembly. Promotion creates one active
 successor and marks the Candidate superseded; scientific records remain the
 authority.
 
+Agentic RAG can run up to three bounded retrieval rounds. After every round, the Harness records Fusion and independent Verification, evaluates evidence/source/channel coverage and cumulative budgets, and either completes, stops, or applies a deterministic query revision under the same Plan and verification criteria. No-progress, unsafe, repeated-query, budget and maximum-round conditions stop automatically; each Round remains visible in Agent Team.
+
 Before authorized Memory enters model Context, Auto R now creates a replayable
 Memory Manifest. A soft Memory budget estimates additional model API input
 tokens. Overflow is not silently truncated: the researcher can accept the

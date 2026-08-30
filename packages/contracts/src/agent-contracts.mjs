@@ -1531,6 +1531,7 @@ export function validateAgenticRetrievalPlanInput(input = {}) {
     maxToolCalls: integer(input.maxToolCalls ?? 8, "maxToolCalls", { min: 1, max: 100 }),
     maxTokens: integer(input.maxTokens ?? 6000, "maxTokens", { min: 512, max: 100000 }),
     maxDurationSeconds: integer(input.maxDurationSeconds ?? 120, "maxDurationSeconds", { min: 5, max: 3600 }),
+    maxRounds: integer(input.maxRounds ?? 3, "maxRounds", { min: 1, max: 3 }),
     evidenceCoverageTarget,
     allowedChannels: allowedChannels.length ? allowedChannels : null,
     reason: text(input.reason, "reason", { max: 2000 }),

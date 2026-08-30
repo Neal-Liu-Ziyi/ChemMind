@@ -78,6 +78,10 @@ const embeddingEvaluationServiceUrl = new URL(
   "../apps/api/src/services/embedding-evaluation-service.mjs",
   import.meta.url
 ).href;
+const agenticRetrievalExecutionServiceUrl = new URL(
+  "../apps/api/src/services/agentic-retrieval-execution-service.mjs",
+  import.meta.url
+).href;
 const agentWorkerRepositoryUrl = new URL(
   "../apps/api/src/repositories/agent-worker-repository.mjs",
   import.meta.url
@@ -229,6 +233,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const agentEnvironmentRepository = await import(agentEnvironmentRepositoryUrl);
   const agentVectorIndexRepository = await import(agentVectorIndexRepositoryUrl);
   const programGraphLandscapeRepository = await import(programGraphLandscapeRepositoryUrl);
+  const agenticRetrievalExecutionService = await import(agenticRetrievalExecutionServiceUrl);
   const agentWorkerRepository = await import(agentWorkerRepositoryUrl);
   const retrievalEvaluationRepository = await import(retrievalEvaluationRepositoryUrl);
   const providerCircuitRepository = await import(providerCircuitRepositoryUrl);
@@ -4554,6 +4559,38 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(structureOnlyAgenticExecutionRoute.statusCode, 200, JSON.stringify(structureOnlyAgenticExecutionRoute.body));
   assert.equal(structureOnlyAgenticExecutionRoute.body.outcome.status, "completed");
   assert.equal(structureOnlyAgenticExecutionRoute.body.outcome.toolCalls, 1);
+  const continuationPlanRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/agentic-retrieval/plans`, {
+    agentId: "research-supervisor-continuation-integration",
+    roleId: "research-supervisor",
+    queryText: "Which palladium conditions have complete source coverage?",
+    researchMode: "reaction-optimization",
+    maxWorkers: 2,
+    maxToolCalls: 8,
+    maxTokens: 4000,
+    maxDurationSeconds: 60,
+    maxRounds: 3,
+    evidenceCoverageTarget: 1,
+    allowedChannels: ["lexical", "graph"],
+    reason: "Verify quality-driven multi-round Agentic Retrieval.",
+    idempotencyKey: "integration-agentic-continuation-plan",
+    researcherConfirmed: true
+  });
+  assert.equal(continuationPlanRoute.statusCode, 201);
+  const continuationExecution = await agenticRetrievalExecutionService.executeAgenticRetrievalPlan(continuationPlanRoute.body.plan.id, { idempotencyKey: "integration-agentic-continuation-execution" }, {
+    branchExecutor: async ({ branch, roundNumber }) => {
+      if (roundNumber === 1 && branch.channel === "graph") return { observations: [{ sourceRefs: [], coverage: 0, safetyPassed: true, permissionPassed: true }], candidates: [], toolCalls: 1, tokens: 100 };
+      const sourceRef = `${branch.channel}:continuation-round-${roundNumber}`;
+      return { observations: [{ sourceRefs: [sourceRef], coverage: roundNumber === 1 ? 0.4 : 0.5, safetyPassed: true, permissionPassed: true }], candidates: [{ id: "CONTINUATION-SHARED", rank: 1, sourceRefs: [sourceRef], authorized: true, lifecycleEligible: true, cutoffEligible: true }], toolCalls: 1, tokens: 100, returnArtifact: { type: "retrieval-findings-v1" } };
+    }
+  });
+  assert.equal(continuationExecution.outcome.status, "completed");
+  assert.equal(continuationExecution.outcome.roundCount, 2);
+  assert.equal(continuationExecution.rounds[0].action, "continue");
+  assert.equal(continuationExecution.rounds[1].action, "complete");
+  assert.notEqual(continuationExecution.rounds[0].queryHash, continuationExecution.rounds[1].queryHash);
+  assert.equal(continuationExecution.rounds[0].planHash, continuationExecution.rounds[1].planHash);
+  assert.deepEqual(continuationExecution.rounds[0].quality.expectedChannels, continuationExecution.rounds[1].quality.expectedChannels);
+  await assert.rejects(database.query("UPDATE agent_agentic_retrieval_rounds SET action = 'stop' WHERE id = $1", [continuationExecution.rounds[0].id]), /append-only/);
   const previousEmbeddingEvaluationEnv = {
     enabled: process.env.AUTO_R_ENABLE_OLLAMA_EMBEDDINGS,
     model: process.env.OLLAMA_EMBEDDING_MODEL,
@@ -7400,7 +7437,11 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       agenticPlanCount: agentRunAfterFusionAudit.agenticRetrieval.plans.length,
       agenticPlanIntents: agentRunAfterFusionAudit.agenticRetrieval.plans.map((plan) => plan.intent),
       agenticPlanEventCount: agentRunAfterFusionAudit.agenticRetrieval.events.length,
+      agenticRoundCount: agentRunAfterFusionAudit.agenticRetrieval.rounds.length,
+      agenticRoundActions: agentRunAfterFusionAudit.agenticRetrieval.rounds.map((round) => round.action),
+      agenticRoundQueryHashes: agentRunAfterFusionAudit.agenticRetrieval.rounds.filter((round) => round.planId === process.env.TEST_CONTINUATION_PLAN_ID).map((round) => round.queryHash),
       agenticOutcomeStatuses: agentRunAfterFusionAudit.agenticRetrieval.outcomes.map((outcome) => outcome.status),
+      agenticOutcomeRoundCounts: agentRunAfterFusionAudit.agenticRetrieval.outcomes.map((outcome) => outcome.roundCount),
       embeddingApprovalDecisions: embeddingRuntime.approvals.map((approval) => approval.decision),
       embeddingRuntimeReason: embeddingRuntime.reason,
       embeddingRecordCount: embeddingRuntime.embeddingCount,
@@ -7453,6 +7494,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       TEST_BASELINE_RUN_ID: baselineRun.id,
       TEST_FEEDBACK_PROJECT_ID: feedbackProject.project.id,
       TEST_AGENT_RUN_ID: agentRunId,
+      TEST_CONTINUATION_PLAN_ID: continuationPlanRoute.body.plan.id,
       TEST_LITERATURE_STAGE_RUN_ID: literatureStageRunId,
       TEST_CANDIDATE_HYPOTHESIS_ID: candidateHypothesis.id,
       TEST_CANDIDATE_HYPOTHESIS_REPLAN_ID: candidateHypothesisReplan.id,
@@ -7530,12 +7572,12 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.graphEvaluationRunCount, 1);
   assert.deepEqual(persisted.graphEvaluationStatuses, ["passed"]);
   assert.equal(persisted.retrievalFusionAuditCreated, true);
-  assert.equal(persisted.retrievalFusionAuditCount, 4);
+  assert.equal(persisted.retrievalFusionAuditCount, 6);
   assert.deepEqual(persisted.retrievalFusionAuditChannels, ["graph"]);
   assert.ok(persisted.retrievalFusionAuditChannelSets.some((channels) => channels.includes("lexical")));
   assert.ok(persisted.retrievalFusionAuditChannelSets.some((channels) => channels.includes("structure")));
-  assert.equal(persisted.fusionVerificationCount, 3);
-  assert.deepEqual(persisted.fusionVerificationStatuses, ["passed", "passed", "passed"]);
+  assert.equal(persisted.fusionVerificationCount, 5);
+  assert.deepEqual(persisted.fusionVerificationStatuses, ["passed", "passed", "passed", "failed", "passed"]);
   assert.equal(persisted.providerRoutingDecisionCount, 1);
   assert.deepEqual(persisted.providerRoutingDecisionStatuses, ["selected"]);
   assert.equal(persisted.workflowStageCount, 6);
@@ -7600,10 +7642,14 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.deepEqual(persisted.conversationCompactionAuthorityFlags, [false]);
   assert.deepEqual(persisted.conversationCompactionSummaryStoredFlags, [false]);
   assert.equal(persisted.stateContinuationManifestCount, 1);
-  assert.equal(persisted.agenticPlanCount, 4);
-  assert.deepEqual(persisted.agenticPlanIntents, ["exact-conditions", "broad-literature", "broad-literature", "structure-similarity"]);
+  assert.equal(persisted.agenticPlanCount, 5);
+  assert.deepEqual(persisted.agenticPlanIntents, ["exact-conditions", "broad-literature", "broad-literature", "structure-similarity", "broad-literature"]);
   assert.ok(persisted.agenticPlanEventCount >= 1);
-  assert.deepEqual(persisted.agenticOutcomeStatuses, ["completed", "completed", "completed"]);
+  assert.equal(persisted.agenticRoundCount, 5);
+  assert.deepEqual(persisted.agenticRoundActions, ["complete", "complete", "complete", "continue", "complete"]);
+  assert.equal(new Set(persisted.agenticRoundQueryHashes).size, 2);
+  assert.deepEqual(persisted.agenticOutcomeStatuses, ["completed", "completed", "completed", "completed"]);
+  assert.deepEqual(persisted.agenticOutcomeRoundCounts, [1, 1, 1, 2]);
   assert.deepEqual(persisted.embeddingApprovalDecisions, ["approved"]);
   assert.equal(persisted.embeddingRuntimeReason, "dense-manifest-selection-disabled");
   assert.equal(persisted.embeddingRecordCount, 5);

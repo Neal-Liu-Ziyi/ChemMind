@@ -1701,7 +1701,7 @@ export interface AgentRunDetail {
   episodePackages: AgentEpisodePackage[];
   contextDeltas: AgentContextDelta[];
   teamPlans: AgentTeamPlan[];
-  agenticRetrieval: { plans: AgenticRetrievalPlan[]; events: AgenticRetrievalEvent[]; outcomes: AgenticRetrievalOutcome[] };
+  agenticRetrieval: { plans: AgenticRetrievalPlan[]; events: AgenticRetrievalEvent[]; rounds: AgenticRetrievalRound[]; outcomes: AgenticRetrievalOutcome[] };
   workerInvocations: AgentWorkerInvocation[];
 }
 
@@ -2917,8 +2917,36 @@ export interface AgenticRetrievalOutcome {
   tokens: number;
   elapsedSeconds: number;
   evidenceCoverage: number;
+  roundCount: number;
+  finalRoundId: string | null;
   outcomeHash: string;
   createdBy: string;
+  createdAt: string;
+}
+
+export interface AgenticRetrievalRound {
+  id: string;
+  sequence: number;
+  planId: string;
+  runId: string;
+  roundNumber: number;
+  parentRoundId: string | null;
+  planHash: string;
+  queryHash: string;
+  revisionHash: string | null;
+  revisionStrategy: string;
+  preservedCriteriaHash: string;
+  fusionAuditId: string;
+  fusionVerificationId: string;
+  sourceRefs: string[];
+  newSourceRefs: string[];
+  cumulativeSourceRefs: string[];
+  quality: { evidenceCoverage: number; fusionStatus: string; fusionClassification: string; sourceCoverage: number; expectedChannels: string[]; observedChannels: string[]; missingChannels: string[]; findingCodes: string[] };
+  cumulativeBudget: { toolCalls: number; tokens: number; elapsedSeconds: number };
+  gates: Record<string, boolean>;
+  action: "continue" | "complete" | "stop";
+  stopReason: string | null;
+  assessmentHash: string;
   createdAt: string;
 }
 

@@ -45,8 +45,11 @@ export {
 export { buildProgramGraphLandscape, verifyProgramGraphLandscape, PROGRAM_GRAPH_LANDSCAPE_VERSION, PROGRAM_GRAPH_LANDSCAPE_VERIFIER_VERSION } from "./program-graph-landscape.mjs";
 export {
   AGENTIC_RETRIEVAL_PLAN_VERSION,
+  AGENTIC_RETRIEVAL_CONTINUATION_VERSION,
   assessAgenticRetrievalProgress,
+  assessAgenticRetrievalRound,
   buildAgenticHandoff,
+  buildAgenticQueryRevision,
   classifyRetrievalIntent,
   planAgenticRetrieval
 } from "./agentic-retrieval-planner.mjs";

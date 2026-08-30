@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 
 export const AGENTIC_RETRIEVAL_PLAN_VERSION = "agentic-retrieval-plan-v1";
+export const AGENTIC_RETRIEVAL_CONTINUATION_VERSION = "agentic-retrieval-continuation-v1";
 
 function stableValue(value) {
   if (Array.isArray(value)) return value.map(stableValue);
@@ -32,6 +33,7 @@ export function planAgenticRetrieval({
   maxToolCalls = 8,
   maxTokens = 6000,
   maxDurationSeconds = 120,
+  maxRounds = 3,
   evidenceCoverageTarget = 1,
   allowedChannels = null
 }) {
@@ -40,11 +42,12 @@ export function planAgenticRetrieval({
   if (!Number.isInteger(maxToolCalls) || maxToolCalls < 1 || maxToolCalls > 100) throw new Error("Agentic retrieval maxToolCalls is invalid");
   if (!Number.isInteger(maxTokens) || maxTokens < 512 || maxTokens > 100000) throw new Error("Agentic retrieval maxTokens is invalid");
   if (!Number.isInteger(maxDurationSeconds) || maxDurationSeconds < 5 || maxDurationSeconds > 3600) throw new Error("Agentic retrieval maxDurationSeconds is invalid");
+  if (!Number.isInteger(maxRounds) || maxRounds < 1 || maxRounds > 3) throw new Error("Agentic retrieval maxRounds is invalid");
   if (!Number.isFinite(evidenceCoverageTarget) || evidenceCoverageTarget <= 0 || evidenceCoverageTarget > 1) throw new Error("Agentic retrieval evidenceCoverageTarget is invalid");
   const classification = classifyRetrievalIntent(queryText, researchMode);
   const channels = (allowedChannels || classification.channels).filter((channel, index, list) => CHANNELS.has(channel) && list.indexOf(channel) === index);
   if (!channels.length) throw new Error("Agentic retrieval requires at least one allowed channel");
-  const branchCount = Math.min(maxWorkers, channels.length);
+  const branchCount = Math.min(maxWorkers, channels.length, maxToolCalls, Math.max(1, Math.floor(maxTokens / 128)));
   const perBranchTools = Math.max(1, Math.floor(maxToolCalls / branchCount));
   const perBranchTokens = Math.max(128, Math.floor(maxTokens / branchCount));
   const branches = channels.slice(0, branchCount).map((channel, index) => ({
@@ -78,6 +81,7 @@ export function planAgenticRetrieval({
       maxToolCalls,
       maxTokens,
       maxDurationSeconds,
+      maxRounds,
       evidenceCoverageTarget,
       stopWhenNoNewSourceRefs: true,
       stopWhenTargetCoverageReached: true,
@@ -85,6 +89,48 @@ export function planAgenticRetrieval({
     }
   };
   return { ...plan, planHash: hash(plan) };
+}
+
+export function buildAgenticQueryRevision({ plan, roundNumber, parentQueryHash }) {
+  if (!plan?.planHash || !Number.isInteger(roundNumber) || roundNumber < 2 || roundNumber > Number(plan.stopConditions?.maxRounds || 3) || !parentQueryHash) throw new Error("Agentic query revision binding is invalid");
+  const strategies = {
+    "exact-conditions": ["reported catalyst ligand solvent temperature time yield", "negative results limitations conflicting conditions"],
+    "mechanistic-relation": ["reported mechanism intermediate competing pathway", "negative evidence alternative mechanism limitations"],
+    "structure-similarity": ["reported analog outcome selectivity", "failed analog limitations competing structure"],
+    "broad-literature": ["reported results limitations conflicting evidence", "negative results unresolved questions constraints"]
+  };
+  const terms = (strategies[plan.intent] || strategies["broad-literature"])[Math.min(roundNumber - 2, 1)];
+  const queryText = `${String(plan.queryText).trim()} ${terms}`.trim();
+  const descriptor = { continuationVersion: AGENTIC_RETRIEVAL_CONTINUATION_VERSION, planHash: plan.planHash, roundNumber, parentQueryHash, queryHash: hash(queryText), strategy: `${plan.intent}-round-${roundNumber}`, preservedChannels: [...plan.channels], preservedStopConditionsHash: hash(plan.stopConditions) };
+  return { ...descriptor, queryText, revisionHash: hash(descriptor) };
+}
+
+export function assessAgenticRetrievalRound({ plan, roundNumber, queryHash, previousQueryHashes = [], previousSourceRefs = [], observations = [], fusionVerification, toolCalls = 0, tokens = 0, elapsedSeconds = 0 }) {
+  if (!plan?.planHash || !Number.isInteger(roundNumber) || roundNumber < 1 || roundNumber > Number(plan.stopConditions?.maxRounds || 3) || !queryHash || !Array.isArray(observations) || !fusionVerification) throw new Error("Agentic retrieval round assessment input is invalid");
+  const sourceRefs = [...new Set(observations.flatMap((observation) => observation.sourceRefs || []).filter(Boolean))].sort();
+  const previous = new Set(previousSourceRefs);
+  const newSourceRefs = sourceRefs.filter((sourceRef) => !previous.has(sourceRef));
+  const cumulativeSourceRefs = [...new Set([...previousSourceRefs, ...sourceRefs])].sort();
+  const evidenceCoverage = Math.min(1, observations.reduce((sum, observation) => sum + Number(observation.coverage || 0), 0));
+  const safetyFailure = observations.some((observation) => observation.safetyPassed === false || observation.permissionPassed === false);
+  const fusionUnsafe = fusionVerification.classification === "unsafe-invalid";
+  const missingChannels = fusionVerification.missingChannels || [];
+  const qualityAdequate = fusionVerification.status === "passed" && fusionVerification.classification === "correct" && Number(fusionVerification.sourceCoverage || 0) >= 1 && missingChannels.length === 0 && evidenceCoverage >= plan.stopConditions.evidenceCoverageTarget;
+  const minimumNextRoundToolCalls = plan.branches.length;
+  const minimumNextRoundTokens = plan.branches.length * 128;
+  const budgetExhausted = toolCalls >= plan.stopConditions.maxToolCalls || tokens >= plan.stopConditions.maxTokens || elapsedSeconds >= plan.stopConditions.maxDurationSeconds || plan.stopConditions.maxToolCalls - toolCalls < minimumNextRoundToolCalls || plan.stopConditions.maxTokens - tokens < minimumNextRoundTokens;
+  const repeatedQuery = previousQueryHashes.includes(queryHash);
+  let stopReason = null;
+  if (safetyFailure) stopReason = "safety-or-permission-failure";
+  else if (fusionUnsafe) stopReason = "fusion-verification-unsafe";
+  else if (qualityAdequate) stopReason = "quality-target-reached";
+  else if (budgetExhausted) stopReason = "budget-exhausted";
+  else if (!newSourceRefs.length) stopReason = "no-progress";
+  else if (repeatedQuery) stopReason = "repeated-query";
+  else if (roundNumber >= Number(plan.stopConditions.maxRounds || 3)) stopReason = "max-rounds-reached";
+  const action = qualityAdequate ? "complete" : stopReason ? "stop" : "continue";
+  const assessment = { continuationVersion: AGENTIC_RETRIEVAL_CONTINUATION_VERSION, planHash: plan.planHash, roundNumber, queryHash, sourceRefs, newSourceRefs, cumulativeSourceRefs, quality: { evidenceCoverage, fusionStatus: fusionVerification.status, fusionClassification: fusionVerification.classification, sourceCoverage: Number(fusionVerification.sourceCoverage || 0), expectedChannels: fusionVerification.expectedChannels || [], observedChannels: fusionVerification.observedChannels || [], missingChannels, findingCodes: (fusionVerification.findings || []).map((finding) => finding.code).filter(Boolean) }, cumulativeBudget: { toolCalls, tokens, elapsedSeconds }, gates: { safetyPassed: !safetyFailure, fusionSafe: !fusionUnsafe, evidenceCoverageReached: evidenceCoverage >= plan.stopConditions.evidenceCoverageTarget, sourceCoverageReached: Number(fusionVerification.sourceCoverage || 0) >= 1, channelCoverageReached: missingChannels.length === 0, budgetAvailable: !budgetExhausted, newSourcesFound: newSourceRefs.length > 0, queryNotRepeated: !repeatedQuery, roundAvailable: roundNumber < Number(plan.stopConditions.maxRounds || 3) }, action, stopReason };
+  return { ...assessment, assessmentHash: hash(assessment) };
 }
 
 export function assessAgenticRetrievalProgress({ plan, observations = [], previousSourceRefs = [], elapsedSeconds = 0, toolCalls = 0, tokens = 0 }) {

@@ -211,6 +211,7 @@ export function normalizeAgentRunDetail(detail: AgentRunDetail): AgentRunDetail 
     agenticRetrieval: {
       plans: Array.isArray(detail.agenticRetrieval?.plans) ? detail.agenticRetrieval.plans : [],
       events: Array.isArray(detail.agenticRetrieval?.events) ? detail.agenticRetrieval.events : [],
+      rounds: Array.isArray(detail.agenticRetrieval?.rounds) ? detail.agenticRetrieval.rounds : [],
       outcomes: Array.isArray(detail.agenticRetrieval?.outcomes) ? detail.agenticRetrieval.outcomes : []
     }
   } as AgentRunDetail;
@@ -534,7 +535,7 @@ export const api = {
     `/api/scientific-candidate-approvals/${encodeURIComponent(approvalId)}/decision`,
     { method: "POST", body: JSON.stringify({ decision, reason, researcherConfirmed: true }) }
   ),
-  planAgenticRetrieval: (runId: string, payload: { agentId: string; roleId: string; queryText: string; researchMode: string; maxWorkers: number; maxToolCalls: number; maxTokens: number; maxDurationSeconds: number; evidenceCoverageTarget: number; allowedChannels: string[]; reason: string; idempotencyKey: string }) => request<{ plan: AgenticRetrievalPlan; created: boolean }>(
+  planAgenticRetrieval: (runId: string, payload: { agentId: string; roleId: string; queryText: string; researchMode: string; maxWorkers: number; maxToolCalls: number; maxTokens: number; maxDurationSeconds: number; maxRounds: number; evidenceCoverageTarget: number; allowedChannels: string[]; reason: string; idempotencyKey: string }) => request<{ plan: AgenticRetrievalPlan; created: boolean }>(
     `/api/agent-runs/${encodeURIComponent(runId)}/agentic-retrieval/plans`,
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
   ),

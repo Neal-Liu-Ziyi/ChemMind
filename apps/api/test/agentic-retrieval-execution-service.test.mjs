@@ -38,10 +38,13 @@ test("Agentic execution runs bounded branches and writes typed handoffs/outcome"
     },
     persistFusion: async (input) => { fusionAuditInput = input; return { audit: { id: "RFA-EXEC-001", fusionHash: input.fusionHash }, created: true }; },
     persistFusionVerification: async (input) => ({ verification: { id: "RFV-EXEC-001", ...input }, created: true }),
+    recordRound: async (input) => ({ round: { id: "ARR-001", assessmentHash: input.assessment.assessmentHash, ...input.assessment }, created: true }),
     createOutcome: async (input) => { Object.assign(outcomeInput, input); return { outcome: { id: "ARO-001", ...input }, created: true }; }
   });
   assert.equal(result.outcome.status, "completed");
-  assert.equal(result.outcome.stopReason, "evidence-coverage-reached");
+  assert.equal(result.outcome.stopReason, "quality-target-reached");
+  assert.equal(result.outcome.roundCount, 1);
+  assert.equal(result.rounds.length, 1);
   assert.equal(result.branches.length, 3);
   assert.ok(peak <= plan.stopConditions.maxWorkers);
   assert.ok(events.some((event) => event.eventType === "handoff"));
@@ -50,6 +53,37 @@ test("Agentic execution runs bounded branches and writes typed handoffs/outcome"
   assert.equal(result.fusion.candidates[0].channels.length, 3);
   assert.equal(fusionAuditInput.candidateIds[0], "SHARED-1");
   assert.equal(result.fusionVerification.status, "passed");
+});
+
+test("Agentic execution revises an insufficient query and completes on a later verified round", async () => {
+  const multiPlan = planAgenticRetrieval({ queryText: "Which palladium ligand and solvent improve yield?", evidenceCoverageTarget: 1, maxToolCalls: 12, maxTokens: 6000, maxRounds: 3 });
+  const record = { ...storedPlan, id: "ARP-EXEC-MULTI", plan: multiPlan, planHash: multiPlan.planHash };
+  const observedQueries = [];
+  let roundId = 0;
+  const result = await executeAgenticRetrievalPlan(record.id, { idempotencyKey: "agentic-exec-multi" }, {
+    getPlan: async () => record,
+    getRun: async () => ({ run: { id: record.runId, status: "planned", stateVersion: record.runStateVersion, informationCutoff: "2026-08-29T00:00:00Z" } }),
+    getOutcome: async () => null,
+    appendEvent: async (event) => event,
+    beginWorkflowStage: async () => ({ status: "in-progress" }),
+    appendWorkflowStageEvidence: async () => ({ status: "in-progress" }),
+    branchExecutor: async ({ branch, roundNumber }) => {
+      observedQueries.push({ roundNumber, channel: branch.channel, queryText: branch.queryText });
+      if (roundNumber === 1 && branch.channel !== "lexical") return { observations: [{ sourceRefs: [], coverage: 0, safetyPassed: true, permissionPassed: true }], candidates: [], toolCalls: 1, tokens: 100 };
+      const sourceRef = `${branch.channel}:round-${roundNumber}`;
+      return { observations: [{ sourceRefs: [sourceRef], coverage: roundNumber === 1 ? 0.4 : 0.5, safetyPassed: true, permissionPassed: true }], candidates: [{ id: "SHARED-1", rank: 1, sourceRefs: [sourceRef], authorized: true, lifecycleEligible: true, cutoffEligible: true }], toolCalls: 1, tokens: 100, returnArtifact: { type: "retrieval-findings-v1" } };
+    },
+    persistFusion: async (input) => ({ audit: { id: `RFA-MULTI-${input.queryHash.slice(-4)}-${roundId}`, fusionHash: input.fusionHash }, created: true }),
+    persistFusionVerification: async (input) => ({ verification: { id: `RFV-MULTI-${roundId}`, ...input }, created: true }),
+    recordRound: async (input) => { roundId += 1; return { round: { id: `ARR-MULTI-${roundId}`, assessmentHash: input.assessment.assessmentHash, ...input.assessment }, created: true }; },
+    createOutcome: async (input) => ({ outcome: { id: "ARO-MULTI", ...input }, created: true })
+  });
+  assert.equal(result.outcome.status, "completed");
+  assert.equal(result.outcome.roundCount, 2);
+  assert.equal(result.rounds[0].action, "continue");
+  assert.equal(result.rounds[1].action, "complete");
+  assert.ok(observedQueries.filter((item) => item.roundNumber === 2).every((item) => item.queryText !== multiPlan.queryText));
+  assert.deepEqual(result.rounds[1].quality.missingChannels, []);
 });
 
 test("Agentic execution fails closed when the Run plan is stale or adapters are missing", async () => {
@@ -62,4 +96,15 @@ test("Agentic execution fails closed when the Run plan is stale or adapters are 
     getRun: async () => ({ run: { id: storedPlan.runId, status: "planned", stateVersion: storedPlan.runStateVersion } }),
     getOutcome: async () => null
   }), (error) => error.code === "AGENTIC_RETRIEVAL_EXECUTION_ADAPTER_NOT_CONNECTED");
+});
+
+test("Agentic execution rejects Adapter counters above the allocated branch budget", async () => {
+  await assert.rejects(executeAgenticRetrievalPlan(storedPlan.id, { idempotencyKey: "agentic-budget-overrun" }, {
+    getPlan: async () => storedPlan,
+    getRun: async () => ({ run: { id: storedPlan.runId, status: "planned", stateVersion: storedPlan.runStateVersion, informationCutoff: "2026-08-29T00:00:00Z" } }),
+    getOutcome: async () => null,
+    appendEvent: async (event) => event,
+    beginWorkflowStage: async () => ({ status: "in-progress" }),
+    branchExecutor: async ({ branch }) => ({ observations: [], candidates: [], toolCalls: branch.maxToolCalls + 1, tokens: 0 })
+  }), (error) => error.code === "AGENTIC_BRANCH_BUDGET_EXCEEDED");
 });

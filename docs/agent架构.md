@@ -3183,6 +3183,7 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 - 多 Worker 并行。
 - query reformulation。
 - evidence coverage stop condition。
+- 当前已交付：versioned dynamic Plan、lexical/dense/Graph/structure 四通道、bounded parallel Workers、typed Handoff、weighted RRF、Fusion Audit/Verification 和 Literature Stage evidence binding。Migration 091 与 `agentic-retrieval-continuation-v1` 新增最多三轮的 quality-driven continuation：每轮使用 fresh Branch/Step identity，按剩余总预算重新分配，持久化 query/revision/Plan/criteria hashes、Fusion/Verification IDs、new/cumulative Source refs、quality、budget、gates 和 action。`insufficient-evidence` 只有在找到新 Source 且完整下一轮预算可用时继续；query revision 是 deterministic、Plan/channel/Project/Role/Verification criteria 不变。correct coverage 完成；unsafe、permission、no-progress、repeated query、budget 或 max-round 立即停止。Round 不保存 raw revised query，Outcome 固定 final Round lineage。V2.8 完成。
 
 ### V2.9：Context Engineering 和 Prompt Assembly
 
