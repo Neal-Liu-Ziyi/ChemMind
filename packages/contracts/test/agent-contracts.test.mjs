@@ -31,6 +31,11 @@ import {
   validateMemoryPromotionInput,
   validateMemoryVerificationInput,
   validateUserPreferenceInput,
+  validateConversationBriefApprovalInput,
+  validateConversationPlanDiscoveryInput,
+  validateConversationRequestInput,
+  validateConversationRetrievalInput,
+  validateConversationWorkflowAdvanceInput,
   validateMemoryLifecycleInput,
   validateMemoryRelationInput,
   validateMemoryManifestInput,
@@ -674,4 +679,15 @@ test("Requirement decisions are concurrency-bound and researcher-confirmed", () 
 test("scientific Run handoff requires an edited instruction and researcher confirmation", () => {
   assert.equal(validateScientificRunHandoffInput({ researcherInstruction: "Replicate at the nearest boundary.", reason: "Approved Analysis recommends replication.", idempotencyKey: "handoff-1", researcherConfirmed: true }).researcherConfirmed, true);
   assert.throws(() => validateScientificRunHandoffInput({ researcherInstruction: "continue", reason: "missing confirmation", idempotencyKey: "handoff-2" }), AgentContractValidationError);
+});
+
+test("Conversation orchestration separates private intake from confirmed public discovery", () => {
+  assert.equal(validateConversationRequestInput({ message: "Optimize a private reaction", idempotencyKey: "conversation-request-1" }).privacy, "private-local");
+  const briefApproval = validateConversationBriefApprovalInput({ brief: { title: "Reviewed Brief" }, runInstruction: "Start the governed research workflow.", harnessLevel: "H4", budget: { maxTokens: 12000, maxToolCalls: 20, maxDurationSeconds: 900, maxSteps: 20 }, reason: "The researcher reviewed every Brief field.", idempotencyKey: "conversation-brief-1", researcherConfirmed: true });
+  assert.equal(briefApproval.harnessLevel, "H4");
+  const discovery = validateConversationPlanDiscoveryInput({ decision: "approved", startDiscovery: true, publicQuery: "Suzuki coupling palladium ligand optimization", publicQueryConfirmed: true, providers: ["crossref", "openalex"], maxResults: 8, reason: "The plan and public query are approved.", idempotencyKey: "conversation-plan-1", researcherConfirmed: true });
+  assert.equal(discovery.startDiscovery, true);
+  assert.throws(() => validateConversationPlanDiscoveryInput({ ...discovery, publicQueryConfirmed: false }), AgentContractValidationError);
+  assert.equal(validateConversationRetrievalInput({ query: "Suzuki ligand yield", maxResults: 8, modelAssist: false, reason: "Continue with reviewed sources.", idempotencyKey: "conversation-retrieval-1", researcherConfirmed: true }).modelAssist, false);
+  assert.equal(validateConversationWorkflowAdvanceInput({ query: "Suzuki ligand yield", maxResults: 8, reason: "Advance one safe stage.", idempotencyKey: "conversation-advance-1", researcherConfirmed: true }).maxResults, 8);
 });

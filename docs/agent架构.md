@@ -10,7 +10,7 @@
 
 这些边界已经接入两条真实 Run 执行切片：研究人员批准计划后，Harness 创建受限 Step，通过持久化 Capability Token 和 Tool Proxy 调用内部只读 `get-approved-brief-v1`，或让 Retrieval Worker 调用 `search-literature-v1`/`get-source-span-v1` 读取当前 Project 可见的 ready Program PDF。两条路径都写 Tool Invocation ledger、持久化 Context Manifest、通过独立 Verifier/Auditor，并只生成等待研究人员审核的 Draft。Citation Verifier、Evidence/Hypothesis/Reaction Draft、Formal Record Promotion Contract 和单事务 Promotion ledger 已连接；任何缺少批准版本、Project Source Span、字段 Citation、时间戳或 validated reactant/product SMILES 的 Promotion 都整体拒绝。
 
-Provider-neutral OpenAI/Anthropic ModelAdapter、local Molecular Transformer、model-call ledger、Provider Circuit/fallback、Failure Attribution/Recovery、Durable Scheduler、complete Episode、Hybrid/Graph/Agentic RAG、Context engineering/compression/recovery、Candidate severity loop 和 researcher-operated scientific loop 均已连接并默认按各自 feature/evaluation gate fail closed。V2.4 已完成 typed Tool/Skill Discovery、separate Authorization、Level 2 Load/Release、Invocation binding、held-out evaluation/deployment/fallback，以及真实 Crossref/OpenAlex/Unpaywall metadata Candidate 与 licensed open-PDF Program ingestion。V2.5 已完成四 scope Memory/Grant/lifecycle/relationship/retrieval Manifest、独立 Candidate Verification/Promotion、User Preference、System Procedural Registry reference 和所有现有 production Worker 的统一 Memory Context。通用多 Agent production Worker、Conversation/Replay 产品整合、更广机制/figure/table extraction 和 PaddleOCR `ocr-required` 路径仍是明确未完成模块，不能描述为可用。该系统不控制实验设备，也不会自动把模型或 Agent 输出写为正式科研记录。
+Provider-neutral OpenAI/Anthropic ModelAdapter、local Molecular Transformer、model-call ledger、Provider Circuit/fallback、Failure Attribution/Recovery、Durable Scheduler、complete Episode、Hybrid/Graph/Agentic RAG、Context engineering/compression/recovery、Candidate severity loop 和 researcher-operated scientific loop 均已连接并默认按各自 feature/evaluation gate fail closed。V2.4 已完成 typed Tool/Skill Discovery、separate Authorization、Level 2 Load/Release、Invocation binding、held-out evaluation/deployment/fallback，以及真实 Crossref/OpenAlex/Unpaywall metadata Candidate 与 licensed open-PDF Program ingestion。V2.5 已完成四 scope Memory/Grant/lifecycle/relationship/retrieval Manifest、独立 Candidate Verification/Promotion、User Preference、System Procedural Registry reference 和所有现有 production Worker 的统一 Memory Context。Migration 105 已连接一句话 Conversation Intake 到现有 Brief/Run/Plan、public-query online discovery、Source review/local retrieval 和 scientific Workflow gate。通用多 Agent production Worker、更广机制/figure/table extraction 和 PaddleOCR `ocr-required` 路径仍是明确未完成模块，不能描述为可用。该系统不控制实验设备，也不会自动把模型或 Agent 输出写为正式科研记录。
 
 ## 1. 架构目标
 
@@ -298,6 +298,26 @@ Agent 之间不传递长篇自由文本，而是传递结构化 Artifact。
 - Agent 之间不通过隐式共享记忆传递权限。
 
 **当前实现切片：** `apps/agent/src/multi-agent-coordinator.mjs` 固定 `multi-agent-protocol-v1`。Supervisor 只能把任务拆给已注册的 `retrieval-worker`、`chemistry-extractor` 或 `verifier-auditor`，并为每个 Worker 固定 input refs、Tool/Skill、shared Memory allowlist、output Schema、cutoff 和独立预算。`multi-agent-handoff-v1` 只传 Artifact/Source/授权 Memory ID 和 typed Return Schema；超出任务 allowlist 的 Memory 会被移除。`multi-agent-merge-v1` 保留每个 Worker 的 Finding、unknown 和 conflict，不把冲突压平。Migration 057 已持久化 Team Plan/Task/Handoff/Return/Event；Harness Dispatcher 在并发前检查 Run/Plan、限制 `maxWorkers`、调用注入 Worker、验证精确 Return Schema 并追加 terminal merge 事件，API/重启测试覆盖两个并行 Worker。当前仍需生产 Tool/Sandbox Worker 适配、独立 Verifier merge policy、取消/重试和完整 React Team 操作面。
+
+### 4.5 Conversation Intake 和研究编排
+
+Conversation 不是一个可绕过 Workflow 的通用聊天 Agent。它是 Harness-owned research entry point：
+
+```text
+private researcher request
+  -> deterministic review-only Brief draft
+  -> researcher edits and approves exact Brief
+  -> version-bound Run + deterministic Task Plan
+  -> researcher approves Plan and separate public-safe query
+  -> governed online metadata Candidates or explicit blocker
+  -> researcher source decision + licensed open-PDF ingestion
+  -> local Source Span retrieval + Draft review
+  -> one architecture-defined Workflow action at a time
+```
+
+Migration 105 持久化 Project Conversation Thread、researcher/Harness Message、immutable Research Intake 和 append-only Intake Event。Intake 只根据显式关键词确定 optimization/discovery/mechanism，保留原始目标并生成完整可编辑 Brief 草稿；它固定 `hiddenReasoningIncluded=false`、`modelExecutionUsed=false`、`externalNetworkUsed=false`、`scientificAuthority=false`。研究人员审批前不创建正式 Brief 或 Run。审批后继续复用 Research Brief、Workflow Registry、Run/Task Plan、Approval、Tool/Skill、Memory/Context、online source、local Source Span 和 scientific-loop ledger，不建立第二套事实或权限状态。
+
+外部查询与本地私有 request 分离。只有研究人员重新查看并确认的 `public-safe` query 可以进入已评估/部署的 scholarly Tool；disabled、undeployed、Run-state mismatch 或 Sandbox failure 都写为 bounded blocker，不可伪装为检索成功。Conversation Message 只保存研究人员原文或 Harness 状态摘要和引用，不保存 chain-of-thought、Credential、Tool raw payload 或 scientific authority。React 只是这些 API 的操作面，不能直接写 event/status。
 
 ## 5. Active Tool 和 Skill Discovery
 

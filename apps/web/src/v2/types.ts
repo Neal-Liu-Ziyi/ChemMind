@@ -3706,6 +3706,71 @@ export interface ResearchBriefResponse {
   versions: ResearchBrief[];
 }
 
+export interface ConversationMessage {
+  id: string;
+  sequence: number;
+  threadId: string;
+  projectId: string;
+  role: "researcher" | "harness";
+  messageType: "request" | "intake-summary" | "status" | "decision" | "blocker";
+  content: string;
+  sourceRefs: string[];
+  contentHash: string;
+  hiddenReasoningIncluded: false;
+  createdBy: "researcher" | "harness";
+  createdAt: string;
+}
+
+export interface ResearchIntakeEvent {
+  id: string;
+  sequence: number;
+  intakeId: string;
+  eventType: "request-created" | "brief-approved" | "run-created" | "plan-created" | "plan-approved" | "plan-rejected" | "discovery-started" | "discovery-completed" | "discovery-blocked" | "local-retrieval-started" | "local-retrieval-completed" | "local-retrieval-blocked" | "workflow-advanced";
+  status: "brief-review" | "plan-review" | "discovery-ready" | "source-review" | "local-retrieval-ready" | "scientific-review" | "blocked" | "completed";
+  researchBriefId: string | null;
+  researchBriefVersion: number | null;
+  runId: string | null;
+  onlineSearchId: string | null;
+  artifactIds: string[];
+  blockerCode: string | null;
+  summary: string;
+  details: Record<string, unknown>;
+  eventHash: string;
+  createdBy: "researcher" | "harness";
+  createdAt: string;
+}
+
+export interface ResearchIntake {
+  id: string;
+  sequence: number;
+  threadId: string;
+  requestMessageId: string;
+  projectId: string;
+  programId: string;
+  intakeVersion: "conversation-intake-v1";
+  requestPrivacy: "private-local" | "public-safe";
+  researchMode: ResearchMode;
+  draftBrief: ResearchBriefPayload;
+  draftHash: string;
+  modelExecutionUsed: false;
+  externalNetworkUsed: false;
+  scientificAuthority: false;
+  events: ResearchIntakeEvent[];
+  latestEvent: ResearchIntakeEvent | null;
+  createdAt: string;
+}
+
+export interface ProjectConversationState {
+  conversation: {
+    thread: null | { id: string; sequence: number; projectId: string; programId: string; title: string; createdAt: string };
+    messages: ConversationMessage[];
+    intakes: ResearchIntake[];
+  };
+  latestIntake: ResearchIntake | null;
+  runDetail: AgentRunDetail | null;
+  action?: { status: "blocked"; code: string; message: string };
+}
+
 export interface SystemStatus {
   api: { status: string; label: string };
   engine: { status: string; label: string; agentic: boolean };

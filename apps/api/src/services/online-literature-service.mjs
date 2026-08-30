@@ -84,14 +84,24 @@ export async function getOnlineLiteratureStatus(dependencies = {}) {
 
 export async function executeOnlineLiteratureSearch(runId, payload, dependencies = {}) {
   const input = (dependencies.validate || validateOnlineLiteratureSearchInput)(payload);
-  if (!(dependencies.featureEnabled ?? onlineLiteratureFeatureEnabled())) throw new Error("Online Literature discovery is disabled by feature flag");
+  if (!(dependencies.featureEnabled ?? onlineLiteratureFeatureEnabled())) {
+    const error = new Error("Online Literature discovery is disabled by feature flag");
+    error.code = "ONLINE_LITERATURE_DISABLED";
+    throw error;
+  }
   const current = await (dependencies.getRun || getAgentRun)(runId);
   if (current.run.status !== "planned" || current.run.stateVersion !== input.expectedRunStateVersion
-    || current.run.verifiedState.planApproved !== true) throw new Error("Online Literature Search requires the exact researcher-approved planned Run state");
+    || current.run.verifiedState.planApproved !== true) {
+    const error = new Error("Online Literature Search requires the exact researcher-approved planned Run state");
+    error.code = "ONLINE_LITERATURE_RUN_NOT_READY";
+    throw error;
+  }
   const capabilityStatus = await (dependencies.getCapabilityStatus || getCapabilityEvaluationStatus)();
   const requiredResourceIds = new Set([ONLINE_LITERATURE_TOOL_ID, "online-literature-discovery-skill-v1"]);
   if (capabilityStatus.resources.filter((resource) => requiredResourceIds.has(resource.resourceId) && resource.deployed).length !== 2) {
-    throw new Error("Online Literature Tool and Skill require passing held-out Sets and researcher deployment");
+    const error = new Error("Online Literature Tool and Skill require passing held-out Sets and researcher deployment");
+    error.code = "ONLINE_LITERATURE_CAPABILITY_NOT_DEPLOYED";
+    throw error;
   }
   const sessionStore = dependencies.sessionStore || new PostgresAgentSessionStore();
   const sandboxProvider = dependencies.sandboxProvider || new LocalSandboxProvider({ rootDir: path.join(os.tmpdir(), "auto-r-agent-sandboxes") });

@@ -64,13 +64,13 @@ test("Online Literature preflight blocks disabled or undeployed execution before
   await assert.rejects(executeOnlineLiteratureSearch("RUN-1", payload(), {
     featureEnabled: false,
     sessionStore: { startDeterministicExecution: async () => { starts += 1; } }
-  }), /disabled by feature flag/);
+  }), (error) => error.code === "ONLINE_LITERATURE_DISABLED");
   await assert.rejects(executeOnlineLiteratureSearch("RUN-1", payload(), {
     featureEnabled: true,
     getRun: async () => runDetail,
     getCapabilityStatus: async () => ({ resources: [{ resourceId: "discover-online-literature-v1", deployed: false }] }),
     sessionStore: { startDeterministicExecution: async () => { starts += 1; } }
-  }), /passing held-out Sets/);
+  }), (error) => error.code === "ONLINE_LITERATURE_CAPABILITY_NOT_DEPLOYED");
   assert.equal(starts, 0);
 });
 

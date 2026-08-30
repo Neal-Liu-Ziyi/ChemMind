@@ -62,6 +62,10 @@ const memoryManifestRetrievalServiceUrl = new URL(
   "../apps/api/src/services/memory-manifest-retrieval-service.mjs",
   import.meta.url
 ).href;
+const conversationRepositoryUrl = new URL(
+  "../apps/api/src/repositories/conversation-repository.mjs",
+  import.meta.url
+).href;
 const agentEmbeddingRepositoryUrl = new URL(
   "../apps/api/src/repositories/agent-embedding-repository.mjs",
   import.meta.url
@@ -290,6 +294,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const agentMemoryRepository = await import(agentMemoryRepositoryUrl);
   const agentMemoryManifestRepository = await import(agentMemoryManifestRepositoryUrl);
   const memoryManifestRetrievalService = await import(memoryManifestRetrievalServiceUrl);
+  const conversationRepository = await import(conversationRepositoryUrl);
   const agentPlaybookRepository = await import(agentPlaybookRepositoryUrl);
   const agentEmbeddingRepository = await import(agentEmbeddingRepositoryUrl);
   const agentEnvironmentRepository = await import(agentEnvironmentRepositoryUrl);
@@ -1230,6 +1235,116 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     researchBriefInput
   );
   assert.equal(publicBriefRoute.statusCode, 400);
+  const conversationRequestRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/projects/${sharingProject.project.id}/conversation/requests`,
+    {
+      message: "Optimize the shared Suzuki coupling for yield while comparing palladium ligand and base effects.",
+      privacy: "private-local",
+      idempotencyKey: "integration-conversation-request-001"
+    }
+  );
+  assert.equal(conversationRequestRoute.statusCode, 201, JSON.stringify(conversationRequestRoute.body));
+  assert.equal(conversationRequestRoute.body.latestIntake.researchMode, "reaction-optimization");
+  assert.equal(conversationRequestRoute.body.latestIntake.modelExecutionUsed, false);
+  assert.equal(conversationRequestRoute.body.latestIntake.externalNetworkUsed, false);
+  assert.equal(conversationRequestRoute.body.latestIntake.scientificAuthority, false);
+  assert.equal(conversationRequestRoute.body.latestIntake.latestEvent.status, "brief-review");
+  assert.equal(conversationRequestRoute.body.runDetail, null);
+  const conversationIntakeId = conversationRequestRoute.body.latestIntake.id;
+  const conversationDraft = conversationRequestRoute.body.latestIntake.draftBrief;
+  const conversationBriefRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/conversation-intakes/${conversationIntakeId}/approve-brief`,
+    {
+      brief: {
+        ...conversationDraft,
+        status: "approved",
+        researcherConfirmed: true,
+        changeReason: "Researcher reviewed every Conversation Brief field."
+      },
+      runInstruction: conversationDraft.objective,
+      harnessLevel: "H4",
+      budget: { maxTokens: 12000, maxToolCalls: 20, maxDurationSeconds: 900, maxSteps: 20 },
+      reason: "The Conversation Brief is approved for a governed Run.",
+      idempotencyKey: "integration-conversation-brief-001",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(conversationBriefRoute.statusCode, 201, JSON.stringify(conversationBriefRoute.body));
+  assert.equal(conversationBriefRoute.body.runDetail.run.status, "waiting-for-researcher");
+  assert.equal(conversationBriefRoute.body.runDetail.approvals.find((approval) => approval.approvalType === "run-plan").status, "pending");
+  assert.deepEqual(conversationBriefRoute.body.latestIntake.events.slice(-3).map((event) => event.eventType), ["brief-approved", "run-created", "plan-created"]);
+  const conversationPlanRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/conversation-intakes/${conversationIntakeId}/plan-discovery`,
+    {
+      decision: "approved",
+      startDiscovery: true,
+      publicQuery: "Suzuki coupling palladium ligand base yield",
+      publicQueryConfirmed: true,
+      providers: ["crossref", "openalex"],
+      maxResults: 8,
+      reason: "The deterministic Plan and this separate public-safe query are approved.",
+      idempotencyKey: "integration-conversation-plan-001",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(conversationPlanRoute.statusCode, 200, JSON.stringify(conversationPlanRoute.body));
+  assert.equal(conversationPlanRoute.body.runDetail.run.verifiedState.planApproved, true);
+  assert.equal(conversationPlanRoute.body.action.status, "blocked");
+  assert.equal(conversationPlanRoute.body.action.code, "ONLINE_LITERATURE_DISABLED");
+  assert.equal(conversationPlanRoute.body.latestIntake.latestEvent.eventType, "discovery-blocked");
+  const conversationPlanReplayRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/conversation-intakes/${conversationIntakeId}/plan-discovery`,
+    {
+      decision: "approved",
+      startDiscovery: true,
+      publicQuery: "Suzuki coupling palladium ligand base yield",
+      publicQueryConfirmed: true,
+      providers: ["crossref", "openalex"],
+      maxResults: 8,
+      reason: "The deterministic Plan and this separate public-safe query are approved.",
+      idempotencyKey: "integration-conversation-plan-001",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(conversationPlanReplayRoute.body.action.code, "ONLINE_LITERATURE_DISABLED");
+  const conversationLocalPayload = {
+    query: "palladium catalyst",
+    maxResults: 4,
+    modelAssist: false,
+    reason: "Continue with the researcher-reviewed linked Program PDF.",
+    idempotencyKey: "integration-conversation-local-001",
+    researcherConfirmed: true
+  };
+  const conversationLocalRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/conversation-intakes/${conversationIntakeId}/local-retrieval`,
+    conversationLocalPayload
+  );
+  assert.equal(conversationLocalRoute.statusCode, 200, JSON.stringify(conversationLocalRoute.body));
+  assert.equal(conversationLocalRoute.body.action, undefined);
+  assert.equal(conversationLocalRoute.body.latestIntake.latestEvent.eventType, "local-retrieval-completed");
+  assert.equal(conversationLocalRoute.body.latestIntake.latestEvent.status, "scientific-review");
+  assert.ok(conversationLocalRoute.body.runDetail.artifacts.some((artifact) => artifact.artifactType === "finding" && artifact.status === "awaiting-review"));
+  const conversationFindingCount = conversationLocalRoute.body.runDetail.artifacts.filter((artifact) => artifact.artifactType === "finding").length;
+  const conversationLocalReplayRoute = await callApiRoute(handleApiRequest, "POST", `/api/conversation-intakes/${conversationIntakeId}/local-retrieval`, conversationLocalPayload);
+  assert.equal(conversationLocalReplayRoute.statusCode, 200);
+  assert.equal(conversationLocalReplayRoute.body.runDetail.artifacts.filter((artifact) => artifact.artifactType === "finding").length, conversationFindingCount);
+  const conversationReadRoute = await callApiRoute(handleApiRequest, "GET", `/api/projects/${sharingProject.project.id}/conversation`);
+  assert.equal(conversationReadRoute.statusCode, 200);
+  assert.equal(conversationReadRoute.body.conversation.messages[0].role, "researcher");
+  assert.ok(conversationReadRoute.body.conversation.messages.every((message) => message.hiddenReasoningIncluded === false));
+  assert.equal((await conversationRepository.getProjectConversation(sharingProject.project.id)).intakes[0].latestEvent.status, "scientific-review");
+  await assert.rejects(database.query("UPDATE agent_conversation_messages SET content = 'changed' WHERE thread_id = $1", [conversationReadRoute.body.conversation.thread.id]), /append-only/);
+  await assert.rejects(database.query("DELETE FROM agent_research_intake_events WHERE intake_id = $1", [conversationIntakeId]), /append-only/);
   const agentRegistryRoute = await callApiRoute(
     handleApiRequest,
     "GET",
@@ -1433,7 +1548,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentRunCreatedRoute.body.run.componentVersions.roleDefinitions["research-supervisor"], 2);
   assert.equal(
     agentRunCreatedRoute.body.run.componentVersions.databaseMigration,
-    "104_memory_state_completion.sql"
+    "105_conversation_orchestration.sql"
   );
   assert.equal(
     agentRunCreatedRoute.body.run.componentVersions.chemistryEncodingProfile,
@@ -8004,6 +8119,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const episodeEvaluationService = await import(process.env.EPISODE_EVALUATION_SERVICE_MODULE_URL);
       const candidateGeneratorRepository = await import(process.env.CANDIDATE_GENERATOR_REPOSITORY_MODULE_URL);
       const agentMemoryRepository = await import(process.env.AGENT_MEMORY_REPOSITORY_MODULE_URL);
+      const conversationRepository = await import(process.env.CONVERSATION_REPOSITORY_MODULE_URL);
       const chemistryModelRepository = await import(process.env.CHEMISTRY_MODEL_REPOSITORY_MODULE_URL);
       const researchModeEvaluationRepository = await import(process.env.RESEARCH_MODE_EVALUATION_REPOSITORY_MODULE_URL);
       const modelProviderRegistryRepository = await import(process.env.MODEL_PROVIDER_REGISTRY_REPOSITORY_MODULE_URL);
@@ -8064,6 +8180,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const agentRegistry = await agentRepository.getAgentRegistry();
     const agentRun = await agentRepository.getAgentRun(process.env.TEST_AGENT_RUN_ID);
     const userPreferenceLedger = await agentMemoryRepository.listUserPreferences("local-researcher");
+    const conversationLedger = await conversationRepository.getProjectConversation(process.env.TEST_SHARED_PROJECT_ID);
     const chemistryModelAudit = await chemistryModelRepository.listChemistryModelEvaluationAudit();
     const chemistryModelPredictions = await chemistryModelRepository.listRunChemistryModelPredictions(process.env.TEST_AGENT_RUN_ID);
     const researchModeEvaluationAudit = await researchModeEvaluationRepository.listResearchModeEvaluationAudit();
@@ -8482,6 +8599,11 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       memoryPromotionDecisionCount: agentRun.memoryPromotionDecisions.length,
       userPreferenceCommandActions: userPreferenceLedger.commands.map((command) => command.action),
       userPreferenceStatuses: userPreferenceLedger.preferences.map((memory) => memory.effectiveStatus),
+      conversationMessageCount: conversationLedger.messages.length,
+      conversationMessageHiddenReasoningFlags: conversationLedger.messages.map((message) => message.hiddenReasoningIncluded),
+      conversationIntakeCount: conversationLedger.intakes.length,
+      conversationLatestStatus: conversationLedger.intakes.at(-1)?.latestEvent?.status,
+      conversationEventTypes: conversationLedger.intakes.at(-1)?.events.map((event) => event.eventType) || [],
       memoryRelationCount: agentRun.memoryRelations.length,
       memoryRelationTypes: agentRun.memoryRelations.map((relation) => relation.relationshipType),
       memoryManifestRelationshipHashes: agentRun.memoryManifests.map((manifest) => manifest.relationshipHash),
@@ -8622,6 +8744,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       AGENT_SECURITY_REPOSITORY_MODULE_URL: agentSecurityRepositoryUrl,
       AGENT_TOOL_REPOSITORY_MODULE_URL: agentToolRepositoryUrl,
       AGENT_MEMORY_REPOSITORY_MODULE_URL: agentMemoryRepositoryUrl,
+      CONVERSATION_REPOSITORY_MODULE_URL: conversationRepositoryUrl,
       AGENT_WORKER_REPOSITORY_MODULE_URL: agentWorkerRepositoryUrl,
       AGENT_EMBEDDING_REPOSITORY_MODULE_URL: agentEmbeddingRepositoryUrl,
       AGENT_ENVIRONMENT_REPOSITORY_MODULE_URL: agentEnvironmentRepositoryUrl,
@@ -8716,6 +8839,12 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.memoryPromotionDecisionCount, 1);
   assert.deepEqual(persisted.userPreferenceCommandActions, ["remember", "revise", "forget"]);
   assert.deepEqual(persisted.userPreferenceStatuses, ["superseded", "revoked"]);
+  assert.ok(persisted.conversationMessageCount >= 8);
+  assert.ok(persisted.conversationMessageHiddenReasoningFlags.every((value) => value === false));
+  assert.equal(persisted.conversationIntakeCount, 1);
+  assert.equal(persisted.conversationLatestStatus, "scientific-review");
+  assert.ok(persisted.conversationEventTypes.includes("discovery-blocked"));
+  assert.ok(persisted.conversationEventTypes.includes("local-retrieval-completed"));
   assert.ok(persisted.memoryRelationCount >= 2);
   assert.ok(persisted.memoryRelationTypes.includes("contradicts"));
   assert.ok(persisted.memoryRelationTypes.includes("supersedes"));

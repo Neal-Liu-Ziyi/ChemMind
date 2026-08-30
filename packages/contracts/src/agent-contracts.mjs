@@ -667,6 +667,78 @@ export function validateUserPreferenceRevisionInput(input = {}) {
   return validateUserPreferenceInput(input);
 }
 
+export function validateConversationRequestInput(input = {}) {
+  return {
+    message: text(input.message, "message", { max: 8000 }),
+    privacy: choice(input.privacy ?? "private-local", "privacy", ["private-local", "public-safe"]),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 })
+  };
+}
+
+export function validateConversationBriefApprovalInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required to approve a Conversation Brief", "researcherConfirmed");
+  if (!input.brief || typeof input.brief !== "object" || Array.isArray(input.brief)) throw new AgentContractValidationError("brief is required", "brief");
+  return {
+    brief: input.brief,
+    runInstruction: text(input.runInstruction, "runInstruction", { max: 8000 }),
+    harnessLevel: choice(input.harnessLevel ?? "H4", "harnessLevel", ["H0", "H1", "H2", "H3", "H4"]),
+    budget: {
+      maxTokens: integer(input.budget?.maxTokens ?? 12000, "budget.maxTokens", { min: 1000, max: 1000000 }),
+      maxToolCalls: integer(input.budget?.maxToolCalls ?? 20, "budget.maxToolCalls", { min: 1, max: 5000 }),
+      maxDurationSeconds: integer(input.budget?.maxDurationSeconds ?? 900, "budget.maxDurationSeconds", { min: 60, max: 604800 }),
+      maxSteps: integer(input.budget?.maxSteps ?? 20, "budget.maxSteps", { min: 1, max: 1000 })
+    },
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateConversationPlanDiscoveryInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for the Conversation plan decision", "researcherConfirmed");
+  const decision = choice(input.decision, "decision", ["approved", "rejected"]);
+  const startDiscovery = decision === "approved" && input.startDiscovery !== false;
+  const publicQuery = input.publicQuery == null || input.publicQuery === "" ? "" : text(input.publicQuery, "publicQuery", { max: 2000 });
+  const providers = stringList(input.providers ?? [], "providers", { maxItems: 3 });
+  if (startDiscovery && input.publicQueryConfirmed !== true) throw new AgentContractValidationError("publicQueryConfirmed is required before external discovery", "publicQueryConfirmed");
+  if (startDiscovery && (!publicQuery || !providers.length)) throw new AgentContractValidationError("A public-safe query and provider are required to start discovery", "publicQuery");
+  if (providers.some((provider) => !["crossref", "openalex", "unpaywall"].includes(provider))) throw new AgentContractValidationError("Unsupported scholarly provider", "providers");
+  return {
+    decision,
+    startDiscovery,
+    publicQuery,
+    publicQueryConfirmed: input.publicQueryConfirmed === true,
+    providers,
+    maxResults: integer(input.maxResults ?? 8, "maxResults", { min: 1, max: 20 }),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateConversationRetrievalInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required to continue Conversation retrieval", "researcherConfirmed");
+  return {
+    query: text(input.query, "query", { max: 2000 }),
+    maxResults: integer(input.maxResults ?? 8, "maxResults", { min: 1, max: 20 }),
+    modelAssist: input.modelAssist === true,
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateConversationWorkflowAdvanceInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required to advance the Conversation Workflow", "researcherConfirmed");
+  return {
+    query: input.query == null || input.query === "" ? "" : text(input.query, "query", { max: 2000 }),
+    maxResults: integer(input.maxResults ?? 8, "maxResults", { min: 1, max: 20 }),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateMemoryLifecycleInput(input = {}) {
   if (input.researcherConfirmed !== true) {
     throw new AgentContractValidationError("researcherConfirmed is required for Memory lifecycle changes", "researcherConfirmed");

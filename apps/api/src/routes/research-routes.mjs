@@ -134,6 +134,14 @@ import {
   getOnlineLiteratureSearchDetail,
   getOnlineLiteratureStatus
 } from "../services/online-literature-service.mjs";
+import {
+  approveConversationBrief,
+  advanceConversationWorkflow,
+  continueConversationLocalRetrieval,
+  decideConversationPlanAndDiscovery,
+  getProjectConversationState,
+  submitProjectConversationRequest
+} from "../services/conversation-orchestration-service.mjs";
 import { getPythonWorkerStatus } from "../services/python-worker-service.mjs";
 import { getAgentRunEnvironmentObservations, observeAgentRunEnvironment } from "../services/environment-adapter-service.mjs";
 import { buildAgentVectorIndex, decideAgentVectorIndexProfile, evaluateAgentVectorIndexBuildParity, getAgentVectorIndexRuntime, prepareAgentVectorIndexProfile } from "../services/vector-index-service.mjs";
@@ -1470,6 +1478,31 @@ export async function handleApiRequest(req, res, url) {
 
     if (req.method === "POST" && pathname === "/api/projects") {
       return json(res, 201, await createResearchProject(await readBody(req)));
+    }
+
+    const projectConversationMatch = pathname.match(/^\/api\/projects\/([^/]+)\/conversation$/);
+    if (req.method === "GET" && projectConversationMatch) {
+      return json(res, 200, await getProjectConversationState(decodeURIComponent(projectConversationMatch[1])));
+    }
+    const projectConversationRequestMatch = pathname.match(/^\/api\/projects\/([^/]+)\/conversation\/requests$/);
+    if (req.method === "POST" && projectConversationRequestMatch) {
+      return json(res, 201, await submitProjectConversationRequest(decodeURIComponent(projectConversationRequestMatch[1]), await readBody(req)));
+    }
+    const conversationBriefApprovalMatch = pathname.match(/^\/api\/conversation-intakes\/([^/]+)\/approve-brief$/);
+    if (req.method === "POST" && conversationBriefApprovalMatch) {
+      return json(res, 201, await approveConversationBrief(decodeURIComponent(conversationBriefApprovalMatch[1]), await readBody(req)));
+    }
+    const conversationPlanDiscoveryMatch = pathname.match(/^\/api\/conversation-intakes\/([^/]+)\/plan-discovery$/);
+    if (req.method === "POST" && conversationPlanDiscoveryMatch) {
+      return json(res, 200, await decideConversationPlanAndDiscovery(decodeURIComponent(conversationPlanDiscoveryMatch[1]), await readBody(req)));
+    }
+    const conversationLocalRetrievalMatch = pathname.match(/^\/api\/conversation-intakes\/([^/]+)\/local-retrieval$/);
+    if (req.method === "POST" && conversationLocalRetrievalMatch) {
+      return json(res, 200, await continueConversationLocalRetrieval(decodeURIComponent(conversationLocalRetrievalMatch[1]), await readBody(req)));
+    }
+    const conversationWorkflowAdvanceMatch = pathname.match(/^\/api\/conversation-intakes\/([^/]+)\/advance$/);
+    if (req.method === "POST" && conversationWorkflowAdvanceMatch) {
+      return json(res, 200, await advanceConversationWorkflow(decodeURIComponent(conversationWorkflowAdvanceMatch[1]), await readBody(req)));
     }
 
     const researchBriefMatch = pathname.match(/^\/api\/projects\/([^/]+)\/research-brief$/);

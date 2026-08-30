@@ -64,6 +64,7 @@ import type {
   ProgramGraphLandscapeSummary,
   ProgramPayload,
   Project,
+  ProjectConversationState,
   ProjectPayload,
   ProjectRelationPayload,
   ProviderHealthStatus,
@@ -817,5 +818,11 @@ export const api = {
     request<ResearchBriefResponse>(
       `/api/projects/${encodeURIComponent(projectId)}/research-brief`,
       { method: "POST", body: JSON.stringify(payload) }
-    )
+    ),
+  projectConversation: (projectId: string) => request<ProjectConversationState>(`/api/projects/${encodeURIComponent(projectId)}/conversation`),
+  submitConversationRequest: (projectId: string, payload: { message: string; privacy: "private-local" | "public-safe"; idempotencyKey: string }) => request<ProjectConversationState>(`/api/projects/${encodeURIComponent(projectId)}/conversation/requests`, { method: "POST", body: JSON.stringify(payload) }),
+  approveConversationBrief: (intakeId: string, payload: { brief: ResearchBriefPayload; runInstruction: string; harnessLevel: "H0" | "H1" | "H2" | "H3" | "H4"; budget: { maxTokens: number; maxToolCalls: number; maxDurationSeconds: number; maxSteps: number }; reason: string; idempotencyKey: string }) => request<ProjectConversationState>(`/api/conversation-intakes/${encodeURIComponent(intakeId)}/approve-brief`, { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
+  decideConversationPlanDiscovery: (intakeId: string, payload: { decision: "approved" | "rejected"; startDiscovery: boolean; publicQuery: string; publicQueryConfirmed: boolean; providers: string[]; maxResults: number; reason: string; idempotencyKey: string }) => request<ProjectConversationState>(`/api/conversation-intakes/${encodeURIComponent(intakeId)}/plan-discovery`, { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
+  continueConversationLocalRetrieval: (intakeId: string, payload: { query: string; maxResults: number; modelAssist: boolean; reason: string; idempotencyKey: string }) => request<ProjectConversationState>(`/api/conversation-intakes/${encodeURIComponent(intakeId)}/local-retrieval`, { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
+  advanceConversationWorkflow: (intakeId: string, payload: { query?: string; maxResults: number; reason: string; idempotencyKey: string }) => request<ProjectConversationState>(`/api/conversation-intakes/${encodeURIComponent(intakeId)}/advance`, { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) })
 };

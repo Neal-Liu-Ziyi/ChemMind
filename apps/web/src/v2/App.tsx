@@ -4,7 +4,6 @@ import { Link, Navigate, NavLink, Route, Routes, useLocation, useSearchParams } 
 import {
   Archive,
   BarChart3,
-  Bot,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -21,7 +20,6 @@ import {
   Network,
   Save,
   Search,
-  Send,
   ShieldCheck,
   TriangleAlert,
   UsersRound
@@ -40,6 +38,7 @@ import { ManagementPage } from "./ManagementPage";
 import { ConnectionsPage } from "./ConnectionsPage";
 import { AgentRuntimePage } from "./AgentRuntimePage";
 import { RetrievalEvaluationsPage } from "./RetrievalEvaluationsPage";
+import { ConversationPage } from "./ConversationPage";
 
 const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
 
@@ -440,35 +439,6 @@ function ResearchBriefEditor({ project }: { project: Project }) {
   );
 }
 
-function ConversationPanel({ agentLabel, agentMessage }: { agentLabel: string; agentMessage: string }) {
-  return (
-    <section className="workspace-section conversation-section" id="conversation" aria-labelledby="conversation-title">
-      <div className="section-heading compact-heading">
-        <div>
-          <div className="section-kicker"><MessageSquareText size={15} /> Research conversation</div>
-          <h2 id="conversation-title">Agent workspace</h2>
-        </div>
-        <div className="status-badge status-approved"><span className="status-dot online" />{agentLabel}</div>
-      </div>
-      <div className="conversation-body">
-        <div className="system-message">
-          <Bot size={19} />
-          <div>
-            <strong>Model execution is not connected</strong>
-            <p>{agentMessage}</p>
-          </div>
-        </div>
-      </div>
-      <div className="composer">
-        <textarea rows={3} disabled aria-label="Message Agent" placeholder="Agent runtime required" />
-        <button className="icon-button" type="button" disabled title="Send message">
-          <Send size={18} />
-        </button>
-      </div>
-    </section>
-  );
-}
-
 function RouteHeading({ kicker, title, subtitle }: { kicker: string; title: string; subtitle: string }) {
   return (
     <header className="route-heading">
@@ -645,7 +615,7 @@ export function App() {
           <Route index element={<CommandCenterPage project={project} brief={brief} providerModel={statusQuery.data?.modelProvider.model} providerConfigured={statusQuery.data?.modelProvider.status === "configured"} storageLabel={statusQuery.data?.storage.label} agentLabel={statusQuery.data?.agent.label || "Harness foundation ready"} runCount={commandRuns.length} pendingApprovalCount={pendingApprovalCount} latestRunStatus={commandRuns[0]?.status} />} />
           <Route path="programs" element={<ManagementPage mode="programs" programs={programs} projects={projects} activeProgramId={requestedProgramId} activeProjectId={requestedProjectId} onSelect={selectContext} />} />
           <Route path="projects" element={<ManagementPage mode="projects" programs={programs} projects={projects} activeProgramId={requestedProgramId} activeProjectId={requestedProjectId} onSelect={selectContext} />} />
-          <Route path="conversation" element={<ProjectRequired project={project}><div className="route-page"><RouteHeading kicker="Research conversation" title="Agent Workspace" subtitle={project?.name || ""} /><ConversationPanel agentLabel={statusQuery.data?.agent.label || "Harness foundation ready"} agentMessage={statusQuery.data?.agent.message || "The governed foundation is ready without model execution."} /></div></ProjectRequired>} />
+          <Route path="conversation" element={<ProjectRequired project={project}>{project ? <ConversationPage project={project} /> : null}</ProjectRequired>} />
           <Route path="brief" element={<ProjectRequired project={project}><div className="route-page"><RouteHeading kicker="Research contract" title="Research Brief" subtitle={project?.name || ""} /><ResearchBriefEditor project={project!} /></div></ProjectRequired>} />
           <Route path="team" element={<ProjectRequired project={project}>{project ? <AgentRuntimePage project={project} brief={brief} view="team" /> : null}</ProjectRequired>} />
           <Route path="reviews" element={<ProjectRequired project={project}>{project ? <AgentRuntimePage project={project} brief={brief} view="reviews" /> : null}</ProjectRequired>} />
