@@ -13,13 +13,13 @@ function assertRunReady(detail, action) {
 export async function createRunGraphNode(runId, payload) {
   const detail = await getAgentRun(runId);
   assertRunReady(detail, "node creation");
-  return createAgentGraphNode({ runId, projectId: detail.run.projectId, programId: detail.run.programId, input: validateGraphNodeInput(payload) });
+  return createAgentGraphNode({ runId, projectId: detail.run.projectId, programId: detail.run.programId, informationCutoff: detail.run.informationCutoff, input: validateGraphNodeInput(payload) });
 }
 
 export async function createRunGraphEdge(runId, payload) {
   const detail = await getAgentRun(runId);
   assertRunReady(detail, "edge creation");
-  return createAgentGraphEdge({ runId, projectId: detail.run.projectId, programId: detail.run.programId, input: validateGraphEdgeInput(payload) });
+  return createAgentGraphEdge({ runId, projectId: detail.run.projectId, programId: detail.run.programId, informationCutoff: detail.run.informationCutoff, input: validateGraphEdgeInput(payload) });
 }
 
 export async function queryRunGraph(runId, payload) {

@@ -104,7 +104,7 @@ export async function projectAgentRunKnowledgeGraph(runId) {
   let createdNodeCount = 0;
   for (const input of nodeInputs) {
     if (!input.sourceRefs.length) continue;
-    const result = await createAgentGraphNode({ runId, projectId: detail.run.projectId, programId: detail.run.programId, input });
+    const result = await createAgentGraphNode({ runId, projectId: detail.run.projectId, programId: detail.run.programId, informationCutoff: detail.run.informationCutoff, input });
     nodeByKey.set(input.entityKey, result.node);
     if (result.created) createdNodeCount += 1;
   }
@@ -119,6 +119,7 @@ export async function projectAgentRunKnowledgeGraph(runId) {
       runId,
       projectId: detail.run.projectId,
       programId: detail.run.programId,
+      informationCutoff: detail.run.informationCutoff,
       input: {
         sourceNodeId: nodeByKey.get(edge.source).id,
         targetNodeId: nodeByKey.get(edge.target).id,

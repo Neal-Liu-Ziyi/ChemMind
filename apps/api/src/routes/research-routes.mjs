@@ -111,6 +111,7 @@ import { getModelProviderRegistryStatus } from "../services/model-provider-regis
 import { getPythonWorkerStatus } from "../services/python-worker-service.mjs";
 import { getAgentRunEnvironmentObservations, observeAgentRunEnvironment } from "../services/environment-adapter-service.mjs";
 import { buildAgentVectorIndex, decideAgentVectorIndexProfile, evaluateAgentVectorIndexBuildParity, getAgentVectorIndexRuntime, prepareAgentVectorIndexProfile } from "../services/vector-index-service.mjs";
+import { createProgramGraphLandscape, decideProgramGraphLandscape, getProgramGraphLandscape } from "../services/program-graph-landscape-service.mjs";
 import {
   createProjectRetrievalEvaluation,
   getProjectRetrievalEvaluations,
@@ -1008,6 +1009,18 @@ export async function handleApiRequest(req, res, url) {
         200,
         await getResearchProgramLandscape(decodeURIComponent(programLandscapeMatch[1]))
       );
+    }
+
+    const programGraphLandscapeMatch = pathname.match(/^\/api\/programs\/([^/]+)\/graph-landscape-summaries$/);
+    if (req.method === "GET" && programGraphLandscapeMatch) {
+      return json(res, 200, await getProgramGraphLandscape(decodeURIComponent(programGraphLandscapeMatch[1])));
+    }
+    if (req.method === "POST" && programGraphLandscapeMatch) {
+      return json(res, 201, await createProgramGraphLandscape(decodeURIComponent(programGraphLandscapeMatch[1]), await readBody(req)));
+    }
+    const programGraphLandscapeDecisionMatch = pathname.match(/^\/api\/program-graph-landscape-summaries\/([^/]+)\/decision$/);
+    if (req.method === "POST" && programGraphLandscapeDecisionMatch) {
+      return json(res, 200, await decideProgramGraphLandscape(decodeURIComponent(programGraphLandscapeDecisionMatch[1]), await readBody(req)));
     }
 
     const programExperienceMatch = pathname.match(/^\/api\/programs\/([^/]+)\/experience$/);

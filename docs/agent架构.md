@@ -3175,6 +3175,7 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 - local graph search。
 - project-history graph。
 - global landscape summaries。
+- 当前已交付：source-grounded Chemistry Graph Node/Edge、deterministic Projection、Run-local BFS Query/Audit、held-out Case/Run、RRF Fusion Audit 和独立 Fusion Verification。Migration 090 新增 Program global landscape Summary：研究人员显式选择同 Program private Projects 与 cutoff；source loader 排除 public sandbox、Memory、inactive/future Node 和越界 Edge；Candidate 冻结 exact Node/Edge/content/source hashes，只生成 inventory、reported relationships、explicit conflicts 和 explicit unknowns，固定 `inferenceUsed=false`、Model calls=0、formal Claim writes=0。独立 Verifier 完整重建并检查 privacy/source/conflict/unknown/authority；exact-hash researcher Decision 只批准 Summary knowledge，不写 V1 Landscape Claim/Opportunity。V2.7 完成。
 
 ### V2.8：Agentic RAG
 

@@ -70,6 +70,10 @@ const agentVectorIndexRepositoryUrl = new URL(
   "../apps/api/src/repositories/agent-vector-index-repository.mjs",
   import.meta.url
 ).href;
+const programGraphLandscapeRepositoryUrl = new URL(
+  "../apps/api/src/repositories/program-graph-landscape-repository.mjs",
+  import.meta.url
+).href;
 const embeddingEvaluationServiceUrl = new URL(
   "../apps/api/src/services/embedding-evaluation-service.mjs",
   import.meta.url
@@ -224,6 +228,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const agentEmbeddingRepository = await import(agentEmbeddingRepositoryUrl);
   const agentEnvironmentRepository = await import(agentEnvironmentRepositoryUrl);
   const agentVectorIndexRepository = await import(agentVectorIndexRepositoryUrl);
+  const programGraphLandscapeRepository = await import(programGraphLandscapeRepositoryUrl);
   const agentWorkerRepository = await import(agentWorkerRepositoryUrl);
   const retrievalEvaluationRepository = await import(retrievalEvaluationRepositoryUrl);
   const providerCircuitRepository = await import(providerCircuitRepositoryUrl);
@@ -4318,13 +4323,15 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     }));
   }
   assert.ok(graphNodeRoutes.every((route) => route.statusCode === 201));
+  assert.ok(graphNodeRoutes.every((route) => route.body.node.informationCutoff === researchBriefApprovedRoute.body.brief.informationCutoff));
   const graphReactionNodeId = graphNodeRoutes[0].body.node.id;
   const graphMoleculeNodeId = graphNodeRoutes[1].body.node.id;
   const graphConditionNodeId = graphNodeRoutes[2].body.node.id;
   const graphEdgeRoutes = [];
   for (const edge of [
     { sourceNodeId: graphReactionNodeId, targetNodeId: graphMoleculeNodeId, relationshipType: "uses", idempotencyKey: "integration-graph-edge-uses" },
-    { sourceNodeId: graphReactionNodeId, targetNodeId: graphConditionNodeId, relationshipType: "has-condition", idempotencyKey: "integration-graph-edge-condition" }
+    { sourceNodeId: graphReactionNodeId, targetNodeId: graphConditionNodeId, relationshipType: "has-condition", idempotencyKey: "integration-graph-edge-condition" },
+    { sourceNodeId: graphConditionNodeId, targetNodeId: graphMoleculeNodeId, relationshipType: "contradicts", idempotencyKey: "integration-graph-edge-conflict" }
   ]) {
     graphEdgeRoutes.push(await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/graph-edges`, {
       ...edge,
@@ -4335,6 +4342,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     }));
   }
   assert.ok(graphEdgeRoutes.every((route) => route.statusCode === 201));
+  assert.ok(graphEdgeRoutes.every((route) => route.body.edge.informationCutoff === researchBriefApprovedRoute.body.brief.informationCutoff));
   const graphQueryRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/graph-query`, {
     agentId: "retrieval-worker-discovery-integration",
     roleId: "retrieval-worker",
@@ -4399,6 +4407,54 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(replayedGraphProjectionRoute.statusCode, 200);
   assert.equal(replayedGraphProjectionRoute.body.createdNodeCount, 0);
   assert.equal(replayedGraphProjectionRoute.body.createdEdgeCount, 0);
+  const landscapeClaimCountBeforeProgramGraph = Number((await database.query("SELECT COUNT(*)::integer AS count FROM landscape_claims WHERE program_id = $1", [created.project.programId])).rows[0].count);
+  const publicProgramGraphSummaryRoute = await callApiRoute(handleApiRequest, "POST", `/api/programs/${created.project.programId}/graph-landscape-summaries`, {
+    projectIds: [repository.PUBLIC_PROJECT_ID],
+    informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff,
+    reason: "Public sandbox Project must not enter a private Program Summary.",
+    idempotencyKey: "integration-program-graph-public-block",
+    researcherConfirmed: true
+  });
+  assert.equal(publicProgramGraphSummaryRoute.statusCode, 400);
+  const programGraphSummaryRoute = await callApiRoute(handleApiRequest, "POST", `/api/programs/${created.project.programId}/graph-landscape-summaries`, {
+    projectIds: [created.project.id],
+    informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff,
+    reason: "Create a verified Program Graph inventory from the selected private Project.",
+    idempotencyKey: "integration-program-graph-summary",
+    researcherConfirmed: true
+  });
+  assert.equal(programGraphSummaryRoute.statusCode, 201, JSON.stringify(programGraphSummaryRoute.body));
+  assert.equal(programGraphSummaryRoute.body.effectiveStatus, "awaiting-review");
+  assert.equal(programGraphSummaryRoute.body.verification.status, "passed");
+  assert.equal(programGraphSummaryRoute.body.summary.inferenceUsed, false);
+  assert.equal(programGraphSummaryRoute.body.summary.modelCalls, 0);
+  assert.equal(programGraphSummaryRoute.body.summary.formalLandscapeClaimsWritten, 0);
+  assert.ok(programGraphSummaryRoute.body.summary.conflicts.some((conflict) => conflict.relationshipType === "contradicts"));
+  assert.equal(programGraphSummaryRoute.body.snapshot.nodes.some((node) => node.entityType === "memory"), false);
+  const invalidProgramGraphDecisionRoute = await callApiRoute(handleApiRequest, "POST", `/api/program-graph-landscape-summaries/${programGraphSummaryRoute.body.id}/decision`, {
+    decision: "approved",
+    expectedSummaryHash: `sha256:${"0".repeat(64)}`,
+    expectedVerificationHash: programGraphSummaryRoute.body.verificationHash,
+    reason: "Stale hash must fail.",
+    idempotencyKey: "integration-program-graph-decision-invalid",
+    researcherConfirmed: true
+  });
+  assert.equal(invalidProgramGraphDecisionRoute.statusCode, 400);
+  const programGraphDecisionRoute = await callApiRoute(handleApiRequest, "POST", `/api/program-graph-landscape-summaries/${programGraphSummaryRoute.body.id}/decision`, {
+    decision: "approved",
+    expectedSummaryHash: programGraphSummaryRoute.body.summaryHash,
+    expectedVerificationHash: programGraphSummaryRoute.body.verificationHash,
+    reason: "Approve the exact verified inventory as Program Summary knowledge only.",
+    idempotencyKey: "integration-program-graph-decision",
+    researcherConfirmed: true
+  });
+  assert.equal(programGraphDecisionRoute.statusCode, 200, JSON.stringify(programGraphDecisionRoute.body));
+  assert.equal(programGraphDecisionRoute.body.effectiveStatus, "approved");
+  assert.equal(Number((await database.query("SELECT COUNT(*)::integer AS count FROM landscape_claims WHERE program_id = $1", [created.project.programId])).rows[0].count), landscapeClaimCountBeforeProgramGraph);
+  await assert.rejects(database.query("UPDATE agent_program_graph_landscape_summaries SET reason = 'changed' WHERE id = $1", [programGraphSummaryRoute.body.id]), /append-only/);
+  const programGraphListRoute = await callApiRoute(handleApiRequest, "GET", `/api/programs/${created.project.programId}/graph-landscape-summaries`);
+  assert.equal(programGraphListRoute.statusCode, 200);
+  assert.equal(programGraphListRoute.body.summaries.length, 1);
   const agenticPlanRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/agentic-retrieval/plans`, {
     agentId: "research-supervisor-integration",
     roleId: "research-supervisor",
@@ -6831,6 +6887,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       const agentEmbeddingRepository = await import(process.env.AGENT_EMBEDDING_REPOSITORY_MODULE_URL);
       const agentEnvironmentRepository = await import(process.env.AGENT_ENVIRONMENT_REPOSITORY_MODULE_URL);
       const agentVectorIndexRepository = await import(process.env.AGENT_VECTOR_INDEX_REPOSITORY_MODULE_URL);
+      const programGraphLandscapeRepository = await import(process.env.PROGRAM_GRAPH_LANDSCAPE_REPOSITORY_MODULE_URL);
     const retrievalEvaluationRepository = await import(process.env.RETRIEVAL_EVALUATION_REPOSITORY_MODULE_URL);
     const retrievalFusionRepository = await import(process.env.RETRIEVAL_FUSION_REPOSITORY_MODULE_URL);
     const agentPlaybookRepository = await import(process.env.AGENT_PLAYBOOK_REPOSITORY_MODULE_URL);
@@ -6889,6 +6946,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const agentRun = await agentRepository.getAgentRun(process.env.TEST_AGENT_RUN_ID);
     const environmentObservations = await agentEnvironmentRepository.listRunAgentEnvironmentObservations(process.env.TEST_AGENT_RUN_ID);
     const vectorIndexLedger = await agentVectorIndexRepository.listAgentVectorIndexLedger();
+    const programGraphLandscapes = await programGraphLandscapeRepository.listProgramGraphLandscapeSummaries(process.env.TEST_PROGRAM_ID);
     const literatureStageRun = await agentRepository.getAgentRun(process.env.TEST_LITERATURE_STAGE_RUN_ID);
     const candidateHypothesis = literatureStageRun.candidates.find((candidate) => candidate.id === process.env.TEST_CANDIDATE_HYPOTHESIS_ID);
     const candidateHypothesisReplan = literatureStageRun.candidates.find((candidate) => candidate.id === process.env.TEST_CANDIDATE_HYPOTHESIS_REPLAN_ID);
@@ -7018,6 +7076,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       vectorIndexBuildStatuses: vectorIndexLedger.builds.map((build) => build.status),
       vectorIndexParityStatuses: vectorIndexLedger.parities.map((parity) => parity.status),
       vectorIndexDecisionActions: vectorIndexLedger.decisions.map((decision) => decision.action),
+      programGraphLandscapeCount: programGraphLandscapes.length,
+      programGraphLandscapeStatuses: programGraphLandscapes.map((summary) => summary.effectiveStatus),
+      programGraphLandscapeConflictCounts: programGraphLandscapes.map((summary) => summary.summary.conflicts.length),
       agentRunStepCount: agentRun.steps.length,
       agentRunArtifactStatus: agentRun.artifacts[0]?.status,
       candidateCount: agentRun.candidates.length,
@@ -7372,6 +7433,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       AGENT_EMBEDDING_REPOSITORY_MODULE_URL: agentEmbeddingRepositoryUrl,
       AGENT_ENVIRONMENT_REPOSITORY_MODULE_URL: agentEnvironmentRepositoryUrl,
       AGENT_VECTOR_INDEX_REPOSITORY_MODULE_URL: agentVectorIndexRepositoryUrl,
+      PROGRAM_GRAPH_LANDSCAPE_REPOSITORY_MODULE_URL: programGraphLandscapeRepositoryUrl,
       RETRIEVAL_EVALUATION_REPOSITORY_MODULE_URL: retrievalEvaluationRepositoryUrl,
       RETRIEVAL_FUSION_REPOSITORY_MODULE_URL: retrievalFusionRepositoryUrl,
       AGENT_PLAYBOOK_REPOSITORY_MODULE_URL: agentPlaybookRepositoryUrl,
@@ -7632,6 +7694,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.deepEqual(persisted.vectorIndexBuildStatuses, ["passed"]);
   assert.deepEqual(persisted.vectorIndexParityStatuses, ["passed"]);
   assert.deepEqual(persisted.vectorIndexDecisionActions, ["activate"]);
+  assert.equal(persisted.programGraphLandscapeCount, 1);
+  assert.deepEqual(persisted.programGraphLandscapeStatuses, ["approved"]);
+  assert.ok(persisted.programGraphLandscapeConflictCounts[0] >= 1);
   assert.equal(persisted.agentRunStepCount, 5);
   assert.equal(persisted.agentRunArtifactStatus, "approved");
   assert.equal(persisted.candidateCount, 1);

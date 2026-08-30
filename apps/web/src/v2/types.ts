@@ -34,6 +34,39 @@ export interface ProgramPayload {
   description: string;
 }
 
+export interface ProgramGraphLandscapeSummary {
+  id: string;
+  sequence: number;
+  programId: string;
+  projectIds: string[];
+  informationCutoff: string;
+  nodeIds: string[];
+  edgeIds: string[];
+  sourceRefs: string[];
+  snapshotHash: string;
+  summaryHash: string;
+  verificationHash: string;
+  status: "awaiting-review";
+  effectiveStatus: "awaiting-review" | "approved" | "rejected";
+  summary: {
+    version: string;
+    title: string;
+    inventory: Array<{ entityType: string; count: number; nodeIds: string[]; labels: string[]; projectIds: string[]; sourceRefs: string[] }>;
+    relationships: Array<Record<string, unknown>>;
+    conflicts: Array<Record<string, unknown>>;
+    unknowns: string[];
+    sourceRefs: string[];
+    projectCoverage: Array<{ projectId: string; nodeCount: number; edgeCount: number }>;
+    inferenceUsed: false;
+    modelCalls: 0;
+    formalLandscapeClaimsWritten: 0;
+  };
+  verification: { status: "passed" | "failed"; classification: string; findings: Array<{ code: string }>; gates: Record<string, boolean> };
+  reason: string;
+  createdAt: string;
+  decision: null | { id: string; decision: "approved" | "rejected"; reason: string; decisionHash: string; createdAt: string };
+}
+
 export interface Project {
   id: string;
   programId: string;

@@ -85,7 +85,7 @@ function mapQueryAudit(row) {
   };
 }
 
-export async function createAgentGraphNode({ runId, projectId, programId, input }) {
+export async function createAgentGraphNode({ runId, projectId, programId, informationCutoff = null, input }) {
   if (input.researcherConfirmed !== true || !Array.isArray(input.sourceRefs) || !input.sourceRefs.length) throw new Error("Graph node provenance confirmation is incomplete");
   const contentHash = hash({ entityType: input.entityType, entityKey: input.entityKey, label: input.label, properties: input.properties, sourceRefs: input.sourceRefs, trustLevel: input.trustLevel });
   const existing = await query("SELECT * FROM agent_graph_nodes WHERE idempotency_key = $1", [input.idempotencyKey]);
@@ -100,12 +100,12 @@ export async function createAgentGraphNode({ runId, projectId, programId, input 
       content_hash, created_by, researcher_confirmed, idempotency_key
     ) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9::jsonb, $10, $11, 'active', $12, $13, TRUE, $14)
     RETURNING *`,
-    [makeId("GN"), input.entityType, input.entityKey, input.label, JSON.stringify(input.properties), projectId, programId, runId, JSON.stringify(input.sourceRefs), null, input.trustLevel, contentHash, input.createdBy || "researcher", input.idempotencyKey]
+    [makeId("GN"), input.entityType, input.entityKey, input.label, JSON.stringify(input.properties), projectId, programId, runId, JSON.stringify(input.sourceRefs), informationCutoff, input.trustLevel, contentHash, input.createdBy || "researcher", input.idempotencyKey]
   );
   return { node: mapNode(result.rows[0]), created: true };
 }
 
-export async function createAgentGraphEdge({ runId, projectId, programId, input }) {
+export async function createAgentGraphEdge({ runId, projectId, programId, informationCutoff = null, input }) {
   if (input.sourceNodeId === input.targetNodeId) throw new Error("Graph edge endpoints must be different");
   if (input.researcherConfirmed !== true || !Array.isArray(input.sourceRefs) || !input.sourceRefs.length) throw new Error("Graph edge provenance confirmation is incomplete");
   const nodes = await query("SELECT * FROM agent_graph_nodes WHERE id = ANY($1::text[])", [[input.sourceNodeId, input.targetNodeId]]);
@@ -125,7 +125,7 @@ export async function createAgentGraphEdge({ runId, projectId, programId, input 
       status, content_hash, created_by, researcher_confirmed, idempotency_key
     ) VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9::jsonb, $10, 'active', $11, $12, TRUE, $13)
     RETURNING *`,
-    [makeId("GE"), input.sourceNodeId, input.targetNodeId, input.relationshipType, JSON.stringify(input.properties), projectId, programId, runId, JSON.stringify(input.sourceRefs), null, contentHash, input.createdBy || "researcher", input.idempotencyKey]
+    [makeId("GE"), input.sourceNodeId, input.targetNodeId, input.relationshipType, JSON.stringify(input.properties), projectId, programId, runId, JSON.stringify(input.sourceRefs), informationCutoff, contentHash, input.createdBy || "researcher", input.idempotencyKey]
   );
   return { edge: mapEdge(result.rows[0]), created: true };
 }
@@ -239,4 +239,32 @@ export async function listRunAgentGraphNodes(runId) {
 export async function listRunAgentGraphEdges(runId) {
   const result = await query("SELECT * FROM agent_graph_edges WHERE source_run_id = $1 ORDER BY sequence", [runId]);
   return result.rows.map(mapEdge);
+}
+
+export async function listProgramGraphLandscapeSource({ programId, projectIds, informationCutoff }) {
+  const projects = await query(
+    `SELECT id, program_id, mode, status FROM projects
+     WHERE id = ANY($1::text[]) ORDER BY id`, [projectIds]
+  );
+  if (projects.rowCount !== projectIds.length || projects.rows.some((project) => project.program_id !== programId || project.mode === "public-sandbox")) throw new Error("Program Graph Landscape Projects must be private and belong to the same Program");
+  const nodes = await query(
+    `SELECT node.* FROM agent_graph_nodes node
+     JOIN projects project ON project.id = node.project_id
+     WHERE node.program_id = $1 AND node.project_id = ANY($2::text[])
+       AND project.mode <> 'public-sandbox' AND node.status = 'active'
+       AND node.entity_type <> 'memory'
+       AND COALESCE(node.information_cutoff, node.created_at) <= $3
+     ORDER BY node.id`, [programId, projectIds, informationCutoff]
+  );
+  const nodeIds = nodes.rows.map((node) => node.id);
+  const edges = nodeIds.length ? await query(
+    `SELECT edge.* FROM agent_graph_edges edge
+     WHERE edge.program_id = $1 AND edge.project_id = ANY($2::text[])
+       AND edge.status = 'active'
+       AND COALESCE(edge.information_cutoff, edge.created_at) <= $3
+       AND edge.source_node_id = ANY($4::text[])
+       AND edge.target_node_id = ANY($4::text[])
+     ORDER BY edge.id`, [programId, projectIds, informationCutoff, nodeIds]
+  ) : { rows: [] };
+  return { projects: projects.rows.map((project) => ({ id: project.id, status: project.status })), nodes: nodes.rows.map(mapNode), edges: edges.rows.map(mapEdge) };
 }

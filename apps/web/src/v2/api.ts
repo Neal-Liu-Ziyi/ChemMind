@@ -59,6 +59,7 @@ import type {
   DeletionResult,
   KnowledgeReturnPayload,
   Program,
+  ProgramGraphLandscapeSummary,
   ProgramPayload,
   Project,
   ProjectPayload,
@@ -221,6 +222,9 @@ async function requestAgentRunDetail(path: string, init?: RequestInit): Promise<
 
 export const api = {
   programs: () => request<{ programs: Program[] }>("/api/programs"),
+  programGraphLandscape: (programId: string) => request<{ summaries: ProgramGraphLandscapeSummary[] }>(`/api/programs/${encodeURIComponent(programId)}/graph-landscape-summaries`),
+  createProgramGraphLandscape: (programId: string, payload: { projectIds: string[]; informationCutoff: string; reason: string; idempotencyKey: string }) => request<ProgramGraphLandscapeSummary>(`/api/programs/${encodeURIComponent(programId)}/graph-landscape-summaries`, { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
+  decideProgramGraphLandscape: (summaryId: string, payload: { decision: "approved" | "rejected"; expectedSummaryHash: string; expectedVerificationHash: string; reason: string; idempotencyKey: string }) => request<ProgramGraphLandscapeSummary>(`/api/program-graph-landscape-summaries/${encodeURIComponent(summaryId)}/decision`, { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
   createProgram: (payload: ProgramPayload) => request<{ program: Program }>("/api/programs", {
     method: "POST",
     body: JSON.stringify(payload)

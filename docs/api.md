@@ -195,6 +195,12 @@ Evidence content cannot be edited. `GET /api/state` exposes `referenceUsage` for
 
 Landscape claim types are `theme`, `known-result`, `competing-approach`, `conflict`, `gap`, and `constraint`. A claim requires `title`, `statement`, and at least one `evidenceLinks` entry containing `evidenceId`, `relationship` (`supporting` or `opposing`), and `rationale`. Evidence must come from a private Project in the same Program; public simulation Evidence cannot ground a private Program Landscape.
 
+### Program Graph Landscape Summary
+
+- `GET /api/programs/:programId/graph-landscape-summaries`: list immutable Summary Candidates and terminal researcher Decisions for one Program.
+- `POST /api/programs/:programId/graph-landscape-summaries`: create one researcher-confirmed deterministic Candidate from 1-20 explicitly selected same-Program private Projects and an information cutoff. The server, not the client, loads eligible active non-Memory Graph Nodes/Edges and exact Source refs. Output contains inventory, reported relationships, explicit conflicts and explicit unknowns; it performs zero Model calls and writes no Landscape Claim.
+- `POST /api/program-graph-landscape-summaries/:summaryId/decision`: append one exact-summary-hash/exact-verification-hash `approved` or `rejected` decision. Approval makes only the immutable Summary effective as Program knowledge; V1 Landscape Claims and Opportunities remain separate researcher-authored records with their existing Evidence rules.
+
 Opportunity creation requires `sourceClaimId`, `title`, `researchQuestion`, and `rationale`. Permitted state transitions are `draft -> under-review|closed`, `under-review -> prioritized|closed`, and `prioritized -> closed`; promotion is a separate confirmed operation that moves `prioritized -> promoted-to-project`. Promotion requires the normal Project boundary fields plus `confirmationTitle` matching the exact Opportunity title. The created Project, Opportunity, source gap, Evidence references, and Project boundary are recorded atomically.
 
 Claim and Opportunity revision payloads require `changeReason`. Their current views expose only the latest version, while PostgreSQL retains append-only version rows and Research Replay includes field-level Program changes. An Opportunity stores the source Claim title and statement as a creation-time snapshot, so later Claim clarification cannot rewrite its historical origin.

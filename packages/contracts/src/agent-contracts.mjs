@@ -669,6 +669,24 @@ export function validateVectorIndexDeploymentDecisionInput(input = {}) {
   };
 }
 
+export function validateProgramGraphLandscapeCreateInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Program Graph Landscape creation", "researcherConfirmed");
+  const projectIds = stringList(input.projectIds ?? [], "projectIds", { maxItems: 20 });
+  if (!projectIds.length) throw new AgentContractValidationError("projectIds must contain at least one Project", "projectIds");
+  const informationCutoff = text(input.informationCutoff, "informationCutoff", { max: 80 });
+  if (Number.isNaN(Date.parse(informationCutoff))) throw new AgentContractValidationError("informationCutoff must be an ISO timestamp", "informationCutoff");
+  if (new Date(informationCutoff) > new Date()) throw new AgentContractValidationError("informationCutoff cannot be in the future", "informationCutoff");
+  return { projectIds, informationCutoff: new Date(informationCutoff).toISOString(), reason: text(input.reason, "reason", { max: 2000 }), idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }), researcherConfirmed: true };
+}
+
+export function validateProgramGraphLandscapeDecisionInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Program Graph Landscape decisions", "researcherConfirmed");
+  const expectedSummaryHash = text(input.expectedSummaryHash, "expectedSummaryHash", { max: 120 });
+  const expectedVerificationHash = text(input.expectedVerificationHash, "expectedVerificationHash", { max: 120 });
+  if (![expectedSummaryHash, expectedVerificationHash].every((value) => /^sha256:[a-f0-9]{64}$/.test(value))) throw new AgentContractValidationError("Program Graph Landscape decision hashes must be SHA-256", "expectedSummaryHash");
+  return { decision: choice(input.decision, "decision", ["approved", "rejected"]), expectedSummaryHash, expectedVerificationHash, reason: text(input.reason, "reason", { max: 2000 }), idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }), researcherConfirmed: true };
+}
+
 export function validateEmbeddingProfileRegistrationInput(input = {}) {
   if (input.researcherConfirmed !== true) {
     throw new AgentContractValidationError("researcherConfirmed is required for Embedding Profile registration", "researcherConfirmed");

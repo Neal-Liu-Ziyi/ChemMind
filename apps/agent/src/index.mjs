@@ -42,6 +42,7 @@ export {
   RETRIEVAL_FUSION_VERIFIER_VERSION,
   RETRIEVAL_FUSION_VERSION
 } from "./retrieval-fusion.mjs";
+export { buildProgramGraphLandscape, verifyProgramGraphLandscape, PROGRAM_GRAPH_LANDSCAPE_VERSION, PROGRAM_GRAPH_LANDSCAPE_VERIFIER_VERSION } from "./program-graph-landscape.mjs";
 export {
   AGENTIC_RETRIEVAL_PLAN_VERSION,
   assessAgenticRetrievalProgress,
