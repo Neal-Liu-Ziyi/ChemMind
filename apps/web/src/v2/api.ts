@@ -45,6 +45,7 @@ import type {
   AgenticRetrievalPlan,
   EmbeddingProfileRegistrationResponse,
   EvidencePayload,
+  ExperimentFeedbackPayload,
   HypothesisHistory,
   HypothesisPayload,
   AgentLiteratureRetrievalPayload,
@@ -303,6 +304,10 @@ export const api = {
   baselineRuns: (projectId: string) => request<{ runs: BaselineModelRun[] }>(`/api/projects/${encodeURIComponent(projectId)}/baseline-model-runs`),
   baselineRun: (projectId: string, runId: string) => request<{ run: BaselineModelRun }>(`/api/projects/${encodeURIComponent(projectId)}/baseline-model-runs/${encodeURIComponent(runId)}`),
   trainBaselineRun: (projectId: string, payload: { name: string; snapshotId: string; algorithm: string; regularization: number; randomSeed: number }) => request<{ run: BaselineModelRun }>(`/api/projects/${encodeURIComponent(projectId)}/baseline-model-runs`, { method: "POST", body: JSON.stringify({ ...payload, confirmed: true }) }),
+  generateExperimentCandidates: (projectId: string) => request<ProjectResearchState>(`/api/candidates/generate?projectId=${encodeURIComponent(projectId)}`, { method: "POST" }),
+  approveExperimentCandidate: (projectId: string, candidateId: string) => request<ProjectResearchState>(`/api/candidates/${encodeURIComponent(candidateId)}/approve?projectId=${encodeURIComponent(projectId)}`, { method: "POST" }),
+  deferExperimentCandidate: (projectId: string, candidateId: string, reason: string) => request<ProjectResearchState>(`/api/candidates/${encodeURIComponent(candidateId)}/reject?projectId=${encodeURIComponent(projectId)}`, { method: "POST", body: JSON.stringify({ reason }) }),
+  submitExperimentFeedback: (projectId: string, experimentId: string, payload: ExperimentFeedbackPayload) => request<ProjectResearchState>(`/api/experiments/${encodeURIComponent(experimentId)}/result?projectId=${encodeURIComponent(projectId)}`, { method: "POST", body: JSON.stringify(payload) }),
   createProject: (payload: ProjectPayload) => request<{ project: Project }>("/api/projects", {
     method: "POST",
     body: JSON.stringify(payload)

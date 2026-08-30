@@ -237,10 +237,74 @@ export interface ProjectResearchState {
   evidence: EvidenceRecord[];
   hypotheses: HypothesisRecord[];
   reactions: ReactionRecord[];
-  candidates: unknown[];
-  experiments: unknown[];
+  candidates: ExperimentCandidate[];
+  experiments: ExperimentRecord[];
   auditLog: unknown[];
   metrics: Record<string, number>;
+}
+
+export interface ExperimentCandidate {
+  id: string;
+  cycle: number;
+  status: "proposed" | "approved" | "rejected" | "deferred" | "completed";
+  createdAt: string;
+  reviewedAt?: string;
+  reviewReason?: string;
+  informationCutoff: string;
+  modelingDatasetSnapshotId: string | null;
+  modelRunId: string | null;
+  sources: string[];
+  name: string;
+  category: string;
+  hypothesisId: string;
+  rationale: string;
+  expectedOutcome: string;
+  differentiates: string[];
+  factors: Record<string, number>;
+  score: number;
+  provenance?: Record<string, unknown>;
+}
+
+export interface ExperimentResultReceipt {
+  id: string;
+  submissionKey: string;
+  hypothesisOutcome: "supported" | "contradicted" | "inconclusive";
+  reactionOutcome: ReactionOutcome;
+  evidenceId: string;
+  reactionId: string;
+  observedAt: string;
+  availableToSystemAt: string;
+  evidenceConfidence: number;
+  summary: string;
+  informationCutoff: string;
+  modelingDatasetSnapshotId: string | null;
+  modelRunId: string | null;
+  researcherConfirmed: true;
+}
+
+export interface ExperimentRecord {
+  id: string;
+  candidateId: string;
+  hypothesisId: string;
+  cycle: number;
+  status: "awaiting-result" | "completed";
+  approvedAt: string;
+  completedAt?: string;
+  informationCutoff: string;
+  modelingDatasetSnapshotId: string | null;
+  modelRunId: string | null;
+  protocol: Record<string, unknown>;
+  result?: ExperimentResultReceipt;
+  receipt?: ExperimentResultReceipt;
+}
+
+export interface ExperimentFeedbackPayload {
+  submissionKey: string;
+  hypothesisOutcome: "supported" | "contradicted" | "inconclusive";
+  summary: string;
+  evidenceConfidence: number;
+  researcherConfirmed: true;
+  reaction: Omit<ReactionPayload, "sourceEvidenceId" | "notes">;
 }
 
 export type ReactionOutcome = "success" | "failure" | "inconclusive" | "unknown";

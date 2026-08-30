@@ -20,6 +20,7 @@ import {
   MapPinned,
   MessageSquareText,
   ChartNoAxesCombined,
+  ListChecks,
   Network,
   Save,
   TableProperties,
@@ -49,6 +50,7 @@ import { EvidencePage } from "./EvidencePage";
 import { HypothesesPage } from "./HypothesesPage";
 import { ReactionsPage } from "./ReactionsPage";
 import { ModelingPage } from "./ModelingPage";
+import { ExperimentsPage } from "./ExperimentsPage";
 
 const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
 
@@ -589,7 +591,8 @@ export function App() {
     { path: "/evidence", label: "Evidence Ledger", icon: Files },
     { path: "/hypotheses", label: "Hypotheses", icon: Lightbulb },
     { path: "/reactions", label: "Reaction Dataset", icon: TableProperties },
-    { path: "/modeling", label: "Modeling", icon: ChartNoAxesCombined }
+    { path: "/modeling", label: "Modeling", icon: ChartNoAxesCombined },
+    { path: "/experiments", label: "Experiment Decisions", icon: ListChecks }
   ];
 
   if (programsQuery.isLoading || projectsQuery.isLoading) return <main className="initial-loading"><span className="spinner" /> Loading Auto R</main>;
@@ -627,6 +630,7 @@ export function App() {
           <Route path="hypotheses" element={<ProjectRequired project={project}>{project ? <HypothesesPage project={project} /> : null}</ProjectRequired>} />
           <Route path="reactions" element={<ProjectRequired project={project}>{project ? <ReactionsPage project={project} /> : null}</ProjectRequired>} />
           <Route path="modeling" element={<ProjectRequired project={project}>{project ? <ModelingPage project={project} /> : null}</ProjectRequired>} />
+          <Route path="experiments" element={<ProjectRequired project={project}>{project ? <ExperimentsPage project={project} /> : null}</ProjectRequired>} />
           <Route path="connections" element={<ProjectRequired project={project}>{project ? <ConnectionsPage project={project} /> : null}</ProjectRequired>} />
           <Route path="*" element={<Navigate to={routeTo("/")} replace />} />
         </Routes>

@@ -289,6 +289,48 @@
 .baseline-run-detail details span { padding: 3px 5px; background: #eef3f0; font-size: 7px; }
 .baseline-metrics { margin-top: 14px; }
 
+.candidate-decision-list { display: grid; }
+.candidate-decision { display: grid; grid-template-columns: 72px minmax(0, 1fr) 150px; gap: 14px; padding: 15px; border-top: 1px solid var(--line); }
+.candidate-decision:first-child { border-top: 0; }
+.candidate-decision.status-deferred,
+.candidate-decision.status-rejected { opacity: .72; }
+.candidate-score { width: 62px; height: 62px; display: flex; align-items: center; justify-content: center; flex-direction: column; color: #fff; background: #226b57; border-radius: 50%; }
+.candidate-score strong { font-size: 19px; }
+.candidate-score span { font-size: 7px; text-transform: uppercase; }
+.candidate-decision header { display: flex; justify-content: space-between; gap: 10px; }
+.candidate-decision h3 { margin: 0; font-size: 13px; }
+.candidate-decision header span { color: var(--muted); font-size: 8px; }
+.candidate-decision p { margin: 7px 0; font-size: 9px; line-height: 1.5; }
+.candidate-factors { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.candidate-factors > span { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 5px; }
+.candidate-factors em { color: var(--muted); font-size: 7px; font-style: normal; }
+.candidate-factors b { font-size: 8px; }
+.candidate-factors i { grid-column: 1 / -1; height: 3px; overflow: hidden; background: #dfe6e2; }
+.candidate-factors u { display: block; height: 100%; background: var(--accent); text-decoration: none; }
+.candidate-decision > aside { display: flex; align-items: stretch; flex-direction: column; gap: 6px; }
+.candidate-decision > aside small { color: var(--muted); font-size: 8px; line-height: 1.4; }
+.experiment-queue-v2 { display: grid; }
+.experiment-queue-v2 > article { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 13px 15px; border-top: 1px solid var(--line); }
+.experiment-queue-v2 > article:first-child { border-top: 0; }
+.experiment-queue-v2 article code { color: var(--muted); font-size: 8px; overflow-wrap: anywhere; }
+.experiment-queue-v2 article > div { display: grid; gap: 3px; }
+.experiment-queue-v2 article > div > strong { font-size: 10px; }
+.experiment-queue-v2 article > div > span,
+.experiment-queue-v2 article > div > small { color: var(--muted); font-size: 8px; }
+.experiment-result-summary { text-align: right; }
+.experiment-dialog { width: min(650px, 100%); }
+.experiment-dialog.is-wide { width: min(1100px, 100%); }
+.feedback-provenance-v2 { display: flex; flex-wrap: wrap; gap: 6px; }
+.feedback-provenance-v2 span { padding: 5px 7px; background: #eef4f1; font-size: 8px; }
+.hypothesis-outcome-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; padding: 0; border: 0; }
+.hypothesis-outcome-options legend { margin-bottom: 6px; color: var(--muted); font-size: 9px; font-weight: 800; text-transform: uppercase; }
+.hypothesis-outcome-options label { display: grid; grid-template-columns: 18px minmax(0,1fr); gap: 6px; padding: 8px; border: 1px solid var(--line); }
+.hypothesis-outcome-options label span { display: grid; gap: 3px; }
+.hypothesis-outcome-options strong { font-size: 9px; }
+.hypothesis-outcome-options small { color: var(--muted); font-size: 7px; }
+.feedback-form-grid { display: grid; grid-template-columns: 1.4fr .8fr .8fr; gap: 10px; }
+.feedback-condition-grid { grid-template-columns: repeat(3, 1fr); }
+
 @media (max-width: 900px) {
   .literature-layout { grid-template-columns: 1fr; }
   .literature-list-panel { border-right: 0; border-bottom: 1px solid var(--line); }
@@ -302,6 +344,9 @@
   .modeling-dataset-layout,
   .baseline-config-grid,
   .baseline-review-layout { grid-template-columns: 1fr; }
+  .candidate-decision { grid-template-columns: 62px minmax(0,1fr); }
+  .candidate-decision > aside { grid-column: 1 / -1; flex-direction: row; }
+  .experiment-queue-v2 > article { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 600px) {
@@ -346,6 +391,13 @@
   .baseline-readiness article { border-right: 0; }
   .baseline-predictions > header,
   .baseline-predictions > div { grid-template-columns: minmax(0, 1fr) 70px 70px; }
+  .candidate-decision { grid-template-columns: 1fr; }
+  .candidate-score { width: 54px; height: 54px; }
+  .candidate-decision header { flex-direction: column; }
+  .candidate-factors,
+  .hypothesis-outcome-options,
+  .feedback-form-grid,
+  .feedback-condition-grid { grid-template-columns: 1fr; }
 }
 
 * {
