@@ -310,6 +310,89 @@ export interface ReactionPayload {
   components: Array<{ role: ReactionComponentRole; name: string; smiles: string; amountValue: number | null; amountUnit: string; equivalents: number | null }>;
 }
 
+export type ModelingTarget = "yield-percent" | "outcome";
+
+export interface ModelingDatasetRow {
+  id?: string;
+  snapshotId?: string;
+  projectId: string;
+  sourceReactionId: string;
+  reactionRevisionNumber: number;
+  reactionTitle: string;
+  sourceEvidenceId: string;
+  sourceEvidenceTitle: string;
+  reactionObservedAt: string;
+  reactionAvailableAt: string;
+  reactionEncodingId: string | null;
+  encodingCreatedAt: string | null;
+  eligibilityStatus: "included" | "excluded";
+  exclusionReasons: Array<{ code: string; message: string }>;
+  partition: "train" | "test" | null;
+  groupKey: string;
+  targetValue: string | number | null;
+  features: Record<string, unknown>;
+  provenance: Record<string, unknown>;
+  createdAt?: string;
+}
+
+export interface ModelingDataset {
+  id?: string;
+  projectId?: string;
+  name?: string;
+  schemaVersion: string;
+  featureProfile: string;
+  target: ModelingTarget;
+  informationCutoff: string;
+  splitStrategy: "temporal-grouped";
+  testFraction: number;
+  status: "ready" | "insufficient-split";
+  metrics: { totalCount: number; includedCount: number; excludedCount: number; trainCount: number; testCount: number; groupCount: number; splitReady: boolean };
+  createdBy?: string;
+  createdAt?: string;
+  immutable?: boolean;
+  rows: ModelingDatasetRow[];
+}
+
+export interface BaselineReadiness {
+  ready: boolean;
+  snapshotId: string;
+  snapshotName: string;
+  target: ModelingTarget;
+  algorithm: "ridge-regression" | "multinomial-logistic-regression";
+  algorithmVersion: string;
+  featureProfile: string;
+  evaluationProtocol: string;
+  checks: Array<{ code: string; label: string; passed: boolean; detail: string }>;
+  blockers: Array<{ code: string; label: string; passed: false; detail: string }>;
+  warnings: Array<{ code: string; message: string }>;
+  counts: { train: number; test: number; features: number };
+}
+
+export interface BaselineModelRun {
+  id: string;
+  projectId: string;
+  snapshotId: string;
+  snapshotName: string;
+  name: string;
+  target: ModelingTarget;
+  status: "completed";
+  algorithm: "ridge-regression" | "multinomial-logistic-regression";
+  algorithmVersion: string;
+  featureProfile: string;
+  evaluationProtocol: string;
+  randomSeed: number;
+  parameters: Record<string, unknown>;
+  readiness: BaselineReadiness;
+  metrics: Record<string, unknown>;
+  uncertainty: Record<string, unknown>;
+  diagnostics: Record<string, unknown>;
+  artifact?: Record<string, unknown>;
+  predictions?: Array<Record<string, unknown>>;
+  createdBy: string;
+  createdAt: string;
+  immutable: boolean;
+}
+
 export type HypothesisStatus = "active" | "leading" | "weakened" | "retired";
 export type HypothesisEvidenceRelationship = "supporting" | "opposing";
 
