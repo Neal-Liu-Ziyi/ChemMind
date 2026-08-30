@@ -467,3 +467,34 @@ test("critically flawed Experiment Proposal requires a researcher-confirmed repl
   assert.equal(createdInput.content.experiment.change.variable, "ligand");
   assert.equal(completion.artifactType, "experiment-proposal");
 });
+
+test("critically flawed Result Analysis reloads the approved Proposal and formal Result", async () => {
+  const action = { id: "CANA-A", candidateId: "CAND-A", candidateVersionId: "CAND-A-V1", findingId: "CANF-A", runId: "RUN-1", route: "regenerate", status: "waiting-for-adapter", criticalGenerationReturn: null };
+  const version = { id: "CAND-A-V1", candidateVersionId: "CAND-A-V1", candidateId: "CAND-A", version: 1, contentHash: "sha256:flawed", sourceSpanIds: [], content: { proposalCandidateId: "FABRICATED", experimentResultId: "FABRICATED", observedOutcome: "Fabricated result", formalRecordWritten: true } };
+  const current = { id: "CAND-A", runId: "RUN-1", projectId: "PRJ-1", artifactType: "result-analysis", currentVersion: version, versions: [version], findings: [{ id: "CANF-A", classification: "critically-flawed", findingHash: "sha256:finding" }] };
+  const proposalVersion = { id: "CAND-P-V1", contentHash: "sha256:proposal-content", content: { proposalHash: "sha256:proposal", experiment: { measurement: "isolated yield" } } };
+  const proposalCandidate = { id: "CAND-P", runId: "RUN-1", projectId: "PRJ-1", artifactType: "experiment-proposal", currentVersion: proposalVersion, versions: [proposalVersion], findings: [] };
+  const proposalApproval = { id: "SCA-P", runId: "RUN-1", candidateId: "CAND-P", candidateVersionId: "CAND-P-V1", approvalType: "experiment-proposal", status: "approved", researcherConfirmed: true };
+  const proposalExperimentLink = { id: "APE-1", runId: "RUN-1", proposalCandidateId: "CAND-P", proposalCandidateVersionId: "CAND-P-V1", experimentId: "EXP-1", proposalHash: "sha256:proposal", executionAuthority: "researcher-only" };
+  let createdInput;
+  let completion;
+  const result = await executeRunCandidateCriticalGeneration(action.id, { candidateVersionId: version.id, expectedRunStateVersion: 8, reason: "Rebuild analysis from formal records.", idempotencyKey: "analysis-critical-1", researcherConfirmed: true }, {
+    getAction: async () => action,
+    getRun: async () => ({ run: { id: "RUN-1", stateVersion: 8, status: "planned", projectId: "PRJ-1", researchBriefId: "BRF-1", researchBriefVersion: 1, workflowProtocolId: "reaction-optimization-v1", workflowProtocolVersion: 2 }, candidates: [current, proposalCandidate], artifacts: [], workflowStages: [], scientificCandidateApprovals: [proposalApproval], proposalExperimentLinks: [proposalExperimentLink] }),
+    getBrief: async () => ({ versions: [{ id: "BRF-1", version: 1, title: "Analysis brief" }] }),
+    loadState: async () => ({ experimentResults: [{ id: "EXR-1", projectId: "PRJ-1", experimentId: "EXP-1", evidenceId: "EVD-1", reactionId: "RXN-1", summary: "The isolated yield improved as expected.", researcherConfirmed: true, immutable: true }], reactions: [{ id: "RXN-1", projectId: "PRJ-1", yieldPercent: 82, immutable: true }] }),
+    routeGenerator: generatorRoute("critical-result-analysis-generator", "candidate-critical-result-analysis-generator-v1", "candidate-critical-result-analysis-verifier-v1"),
+    createVersion: async (_actionId, input) => { createdInput = input; return { version: { id: "CAND-A-V2" }, created: true }; },
+    verifyCandidate: async () => ({ finding: { id: "CANF-FRESH" }, action: { id: "CANA-FRESH", status: "awaiting-researcher" } }),
+    completeGeneration: async (_actionId, input) => { completion = input; return { action: { ...action, status: "completed" }, criticalGenerationReturn: { id: "CAGC-A", ...input }, created: true }; }
+  });
+  assert.equal(result.candidateAction.status, "completed");
+  assert.equal(createdInput.expectedArtifactType, "result-analysis");
+  assert.equal(createdInput.content.proposalCandidateId, "CAND-P");
+  assert.equal(createdInput.content.experimentResultId, "EXR-1");
+  assert.equal(createdInput.content.observedValue, 82);
+  assert.equal(createdInput.content.observedOutcome.includes("Fabricated"), false);
+  assert.equal(createdInput.content.sourceCandidateContentUsed, false);
+  assert.equal(createdInput.content.authoritativeInputBinding.formalResultModified, false);
+  assert.equal(completion.artifactType, "result-analysis");
+});

@@ -1576,13 +1576,13 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                     const retrievalRunReady = detail.run.status === "planned" || (detail.run.status === "waiting-for-researcher" && approvalsSettled);
                     const retrievalReady = action.route === "retrieve" && action.status === "waiting-for-adapter" && retrievalRunReady && detail.run.verifiedState.planApproved === true && !stale;
                     const retrievalApproval = action.retrievalReturn ? detail.approvals.find((approval) => approval.id === action.retrievalReturn?.approvalId) : null;
-                    const regenerationSupported = ["finding", "evidence-draft", "structured-extraction", "hypothesis-draft"].includes(candidate?.artifactType || "");
+                    const regenerationSupported = ["finding", "evidence-draft", "structured-extraction", "hypothesis-draft", "experiment-proposal"].includes(candidate?.artifactType || "");
                     const regenerationReady = action.route === "retrieve" && action.status === "awaiting-researcher" && Boolean(action.retrievalReturn) && retrievalApproval?.status === "approved" && detail.run.status === "waiting-for-researcher" && regenerationSupported && !stale;
                     const reviewReady = action.route === "awaiting-researcher" && action.status === "awaiting-researcher" && !stale;
                     const replanReady = action.route === "replan" && action.status === "waiting-for-adapter" && !action.replanReturn && !stale && !terminal;
                     const replanReviewReady = action.route === "replan" && action.status === "awaiting-researcher" && Boolean(action.replanReturn) && !action.replanReturn?.decision && !stale;
-                    const replanGenerationReady = action.route === "replan" && action.status === "waiting-for-adapter" && action.replanReturn?.decision?.decision === "approved" && !action.replanGenerationReturn && ["task-plan", "evidence-draft", "structured-extraction", "hypothesis-draft"].includes(candidate?.artifactType || "") && !stale && !terminal;
-                    const criticalGenerationReady = action.route === "regenerate" && action.status === "waiting-for-adapter" && !action.criticalGenerationReturn && ["task-plan", "evidence-draft", "structured-extraction", "hypothesis-draft"].includes(candidate?.artifactType || "") && !stale && !terminal;
+                    const replanGenerationReady = action.route === "replan" && action.status === "waiting-for-adapter" && action.replanReturn?.decision?.decision === "approved" && !action.replanGenerationReturn && ["task-plan", "evidence-draft", "structured-extraction", "hypothesis-draft", "experiment-proposal"].includes(candidate?.artifactType || "") && !stale && !terminal;
+                    const criticalGenerationReady = action.route === "regenerate" && action.status === "waiting-for-adapter" && !action.criticalGenerationReturn && ["task-plan", "evidence-draft", "structured-extraction", "hypothesis-draft", "experiment-proposal", "result-analysis"].includes(candidate?.artifactType || "") && !stale && !terminal;
                     return <div key={action.id}>
                       <span>{statusLabel(action.route)} · {statusLabel(action.status)}</span>
                       <strong>{candidate?.artifactType || "Candidate"} · {action.candidateVersionId}</strong>

@@ -5240,6 +5240,51 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(stageExperimentResultRoute.statusCode, 200, JSON.stringify(stageExperimentResultRoute.body));
   assert.equal(stageExperimentResultRoute.body.link.executionAuthority, "researcher-only");
   const stageExperimentResultId = stageExperimentResultRoute.body.experimentResult.id;
+  const candidateResultAnalysisRepairRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${literatureStageRunId}/candidates`, {
+    projectId: created.project.id,
+    stepId: literatureStageRunPlanned.body.steps[0].id,
+    artifactType: "result-analysis",
+    content: { proposalCandidateId: "FABRICATED-PROPOSAL", experimentResultId: "FABRICATED-RESULT", observedOutcome: "Fabricated result", classification: "matches-expectation", formalRecordWritten: true },
+    sourceSpanIds: [],
+    createdByAgentId: "result-analysis-agent-integration",
+    idempotencyKey: "integration-candidate-result-analysis-repair-candidate"
+  });
+  const candidateResultAnalysisRepair = candidateResultAnalysisRepairRoute.body.candidate;
+  const candidateResultAnalysisRepairVerifyRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidates/${candidateResultAnalysisRepair.id}/verify`, {
+    candidateVersionId: candidateResultAnalysisRepair.currentVersion.id,
+    classification: "critically-flawed",
+    findings: [{ code: "ANALYSIS_FORMAL_BINDING_INVALID", message: "Discard the fabricated Analysis and rebuild from the approved Proposal and formal Result." }],
+    reason: "The Result Analysis contains invalid bindings and claims formal write authority.",
+    idempotencyKey: "integration-candidate-result-analysis-repair-verify"
+  });
+  const candidateResultAnalysisRepairActionId = candidateResultAnalysisRepairVerifyRoute.body.action.id;
+  const candidateResultAnalysisRepairGenerationRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidate-actions/${candidateResultAnalysisRepairActionId}/generate-critical-replacement`, {
+    candidateVersionId: candidateResultAnalysisRepair.currentVersion.id,
+    expectedRunStateVersion: stageProposalApproved.body.run.stateVersion,
+    reason: "Rebuild only from the unique approved Proposal, immutable link and researcher-confirmed formal Result.",
+    idempotencyKey: "integration-candidate-result-analysis-repair-generation",
+    researcherConfirmed: true
+  });
+  assert.equal(candidateResultAnalysisRepairGenerationRoute.statusCode, 201, JSON.stringify(candidateResultAnalysisRepairGenerationRoute.body));
+  const resultAnalysisRepairReplacement = candidateResultAnalysisRepairGenerationRoute.body.candidates.find((item) => item.id === candidateResultAnalysisRepair.id);
+  assert.equal(resultAnalysisRepairReplacement.currentVersion.version, 2);
+  assert.equal(resultAnalysisRepairReplacement.currentVersion.content.proposalCandidateId, stageExperimentProposal.body.candidate.id);
+  assert.equal(resultAnalysisRepairReplacement.currentVersion.content.experimentResultId, stageExperimentResultId);
+  assert.equal(resultAnalysisRepairReplacement.currentVersion.content.observedValue, 82);
+  assert.equal(resultAnalysisRepairReplacement.currentVersion.content.observedOutcome.includes("Fabricated"), false);
+  assert.equal(resultAnalysisRepairReplacement.currentVersion.content.sourceCandidateContentUsed, false);
+  assert.equal(resultAnalysisRepairReplacement.currentVersion.content.authoritativeInputBinding.formalResultModified, false);
+  const candidateResultAnalysisRepairGeneratorDecision = candidateResultAnalysisRepairGenerationRoute.body.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === candidateResultAnalysisRepairActionId);
+  assert.equal(candidateResultAnalysisRepairGeneratorDecision.selectedProfileId, "critical-result-analysis-generator");
+  assert.equal(candidateResultAnalysisRepairGenerationRoute.body.candidateCriticalGenerationReturn.generatorRoutingDecisionId, candidateResultAnalysisRepairGeneratorDecision.id);
+  const candidateResultAnalysisRepairFreshReviewRoute = await callApiRoute(handleApiRequest, "POST", `/api/candidate-findings/${candidateResultAnalysisRepairGenerationRoute.body.freshVerificationAction.findingId}/close`, {
+    candidateVersionId: resultAnalysisRepairReplacement.currentVersion.id,
+    reason: "Accept the formal-record-bound Result Analysis after fresh Verification.",
+    idempotencyKey: "integration-candidate-result-analysis-repair-review",
+    researcherConfirmed: true
+  });
+  assert.equal(candidateResultAnalysisRepairFreshReviewRoute.body.action.status, "completed");
+  assert.equal(candidateResultAnalysisRepairFreshReviewRoute.body.candidate.openFindings.length, 0);
   const analysisInputsRoute = await callApiRoute(handleApiRequest, "GET", `/api/agent-runs/${literatureStageRunId}/scientific-loop-inputs`);
   assert.equal(analysisInputsRoute.statusCode, 200);
   assert.equal(analysisInputsRoute.body.currentStage.stageIndex, 5);
@@ -6469,6 +6514,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const candidateProposalRepair = literatureStageRun.candidates.find((candidate) => candidate.id === process.env.TEST_CANDIDATE_PROPOSAL_REPAIR_ID);
     const candidateProposalReplan = literatureStageRun.candidates.find((candidate) => candidate.id === process.env.TEST_CANDIDATE_PROPOSAL_REPLAN_ID);
     const candidateProposalRetrieval = literatureStageRun.candidates.find((candidate) => candidate.id === process.env.TEST_CANDIDATE_PROPOSAL_RETRIEVAL_ID);
+    const candidateResultAnalysisRepair = literatureStageRun.candidates.find((candidate) => candidate.id === process.env.TEST_CANDIDATE_RESULT_ANALYSIS_REPAIR_ID);
     const candidateHypothesisRetrievalRun = await agentRepository.getAgentRun(process.env.TEST_CANDIDATE_HYPOTHESIS_RETRIEVAL_RUN_ID);
     const candidateHypothesisRetrieval = candidateHypothesisRetrievalRun.candidates.find((candidate) => candidate.id === process.env.TEST_CANDIDATE_HYPOTHESIS_RETRIEVAL_ID);
     const nextScientificRun = await agentRepository.getAgentRun(process.env.TEST_NEXT_SCIENTIFIC_RUN_ID);
@@ -6701,6 +6747,17 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       candidateProposalRetrievalAutomaticDesignChange: candidateProposalRetrieval?.currentVersion?.content?.retrievalSupport?.automaticDesignChange,
       candidateProposalRetrievalSourceSpanIds: candidateProposalRetrieval?.currentVersion?.sourceSpanIds || [],
       candidateProposalRetrievalReturnBound: literatureStageRun.candidateActions.find((action) => action.candidateId === candidateProposalRetrieval?.id && action.regenerationReturn)?.regenerationReturn?.generatorRoutingDecisionId === literatureStageRun.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === literatureStageRun.candidateActions.find((action) => action.candidateId === candidateProposalRetrieval?.id && action.regenerationReturn)?.id)?.id,
+      candidateResultAnalysisRepairActionCount: literatureStageRun.candidateActions.filter((action) => action.candidateId === candidateResultAnalysisRepair?.id).length,
+      candidateResultAnalysisRepairActionStatuses: literatureStageRun.candidateActions.filter((action) => action.candidateId === candidateResultAnalysisRepair?.id).map((action) => action.status),
+      candidateResultAnalysisRepairReturnCount: literatureStageRun.candidateActions.filter((action) => action.candidateId === candidateResultAnalysisRepair?.id && action.criticalGenerationReturn).length,
+      candidateResultAnalysisRepairVersionCount: candidateResultAnalysisRepair?.versions.length || 0,
+      candidateResultAnalysisRepairOpenFindingCount: candidateResultAnalysisRepair?.openFindings.length || 0,
+      candidateResultAnalysisRepairProposalCandidateId: candidateResultAnalysisRepair?.currentVersion?.content?.proposalCandidateId || null,
+      candidateResultAnalysisRepairExperimentResultId: candidateResultAnalysisRepair?.currentVersion?.content?.experimentResultId || null,
+      candidateResultAnalysisRepairObservedValue: candidateResultAnalysisRepair?.currentVersion?.content?.observedValue,
+      candidateResultAnalysisRepairSourceCandidateUsed: candidateResultAnalysisRepair?.currentVersion?.content?.sourceCandidateContentUsed,
+      candidateResultAnalysisRepairFormalResultModified: candidateResultAnalysisRepair?.currentVersion?.content?.authoritativeInputBinding?.formalResultModified,
+      candidateResultAnalysisRepairReturnBound: literatureStageRun.candidateActions.find((action) => action.candidateId === candidateResultAnalysisRepair?.id && action.criticalGenerationReturn)?.criticalGenerationReturn?.generatorRoutingDecisionId === literatureStageRun.candidateGeneratorRoutingDecisions.find((decision) => decision.actionId === literatureStageRun.candidateActions.find((action) => action.candidateId === candidateResultAnalysisRepair?.id && action.criticalGenerationReturn)?.id)?.id,
       candidateHypothesisRetrievalActionCount: candidateHypothesisRetrievalRun.candidateActions.filter((action) => action.candidateId === candidateHypothesisRetrieval?.id).length,
       candidateHypothesisRetrievalActionStatuses: candidateHypothesisRetrievalRun.candidateActions.filter((action) => action.candidateId === candidateHypothesisRetrieval?.id).map((action) => action.status),
       candidateHypothesisRetrievalReturnCount: candidateHypothesisRetrievalRun.candidateActions.filter((action) => action.candidateId === candidateHypothesisRetrieval?.id && action.retrievalReturn).length,
@@ -6909,6 +6966,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       TEST_CANDIDATE_PROPOSAL_REPAIR_ID: candidateProposalRepair.id,
       TEST_CANDIDATE_PROPOSAL_REPLAN_ID: candidateProposalReplan.id,
       TEST_CANDIDATE_PROPOSAL_RETRIEVAL_ID: candidateProposalRetrieval.id,
+      TEST_CANDIDATE_RESULT_ANALYSIS_REPAIR_ID: candidateResultAnalysisRepair.id,
       TEST_CANDIDATE_HYPOTHESIS_RETRIEVAL_RUN_ID: candidateHypothesisRetrievalRunId,
       TEST_CANDIDATE_HYPOTHESIS_RETRIEVAL_ID: candidateHypothesisRetrieval.id,
       TEST_NEXT_SCIENTIFIC_RUN_ID: nextScientificRunId,
@@ -6987,7 +7045,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.literatureStageRunOutcome, "autonomous_verified_success");
   assert.ok(persisted.literatureStageRequirementStatuses.every((status) => status === "verified"));
   assert.deepEqual(persisted.literatureStageCandidateApprovalStatuses, ["approved", "approved"]);
-  assert.equal(persisted.literatureStageCandidateCount, 7);
+  assert.equal(persisted.literatureStageCandidateCount, 8);
   assert.equal(persisted.literatureStageCandidateOpenFindingCount, 0);
   assert.equal(persisted.literatureStageCompletionReasons.includes("WORKFLOW_STAGES_INCOMPLETE"), false);
   assert.equal(persisted.literatureStageCompletionEligible, true);
@@ -7249,9 +7307,20 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.candidateProposalRetrievalAutomaticDesignChange, false);
   assert.deepEqual(persisted.candidateProposalRetrievalSourceSpanIds, proposalRetrievalSourceIds);
   assert.equal(persisted.candidateProposalRetrievalReturnBound, true);
-  assert.equal(persisted.candidateGeneratorProfileCount, 15);
-  assert.deepEqual(new Set(persisted.candidateGeneratorProfileIds), new Set(["source-grounded-finding-regenerator", "approved-replan-task-plan-generator", "critical-task-plan-generator", "critical-evidence-draft-generator", "approved-replan-evidence-draft-generator", "source-grounded-evidence-draft-regenerator", "critical-structured-extraction-generator", "approved-replan-structured-extraction-generator", "source-grounded-structured-extraction-regenerator", "critical-hypothesis-draft-generator", "approved-replan-hypothesis-draft-generator", "source-supported-hypothesis-draft-regenerator", "critical-experiment-proposal-generator", "approved-replan-experiment-proposal-generator", "source-supported-experiment-proposal-regenerator"]));
-  assert.deepEqual(new Set(persisted.candidateGeneratorDecisionProfiles), new Set(["source-grounded-finding-regenerator", "approved-replan-task-plan-generator", "critical-task-plan-generator", "critical-evidence-draft-generator", "approved-replan-evidence-draft-generator", "source-grounded-evidence-draft-regenerator", "critical-structured-extraction-generator", "approved-replan-structured-extraction-generator", "source-grounded-structured-extraction-regenerator", "critical-hypothesis-draft-generator", "approved-replan-hypothesis-draft-generator", "source-supported-hypothesis-draft-regenerator", "critical-experiment-proposal-generator", "approved-replan-experiment-proposal-generator", "source-supported-experiment-proposal-regenerator"]));
+  assert.equal(persisted.candidateResultAnalysisRepairActionCount, 2);
+  assert.deepEqual(persisted.candidateResultAnalysisRepairActionStatuses, ["completed", "completed"]);
+  assert.equal(persisted.candidateResultAnalysisRepairReturnCount, 1);
+  assert.equal(persisted.candidateResultAnalysisRepairVersionCount, 2);
+  assert.equal(persisted.candidateResultAnalysisRepairOpenFindingCount, 0);
+  assert.equal(persisted.candidateResultAnalysisRepairProposalCandidateId, stageExperimentProposal.body.candidate.id);
+  assert.equal(persisted.candidateResultAnalysisRepairExperimentResultId, stageExperimentResultId);
+  assert.equal(persisted.candidateResultAnalysisRepairObservedValue, 82);
+  assert.equal(persisted.candidateResultAnalysisRepairSourceCandidateUsed, false);
+  assert.equal(persisted.candidateResultAnalysisRepairFormalResultModified, false);
+  assert.equal(persisted.candidateResultAnalysisRepairReturnBound, true);
+  assert.equal(persisted.candidateGeneratorProfileCount, 16);
+  assert.deepEqual(new Set(persisted.candidateGeneratorProfileIds), new Set(["source-grounded-finding-regenerator", "approved-replan-task-plan-generator", "critical-task-plan-generator", "critical-evidence-draft-generator", "approved-replan-evidence-draft-generator", "source-grounded-evidence-draft-regenerator", "critical-structured-extraction-generator", "approved-replan-structured-extraction-generator", "source-grounded-structured-extraction-regenerator", "critical-hypothesis-draft-generator", "approved-replan-hypothesis-draft-generator", "source-supported-hypothesis-draft-regenerator", "critical-experiment-proposal-generator", "approved-replan-experiment-proposal-generator", "source-supported-experiment-proposal-regenerator", "critical-result-analysis-generator"]));
+  assert.deepEqual(new Set(persisted.candidateGeneratorDecisionProfiles), new Set(["source-grounded-finding-regenerator", "approved-replan-task-plan-generator", "critical-task-plan-generator", "critical-evidence-draft-generator", "approved-replan-evidence-draft-generator", "source-grounded-evidence-draft-regenerator", "critical-structured-extraction-generator", "approved-replan-structured-extraction-generator", "source-grounded-structured-extraction-regenerator", "critical-hypothesis-draft-generator", "approved-replan-hypothesis-draft-generator", "source-supported-hypothesis-draft-regenerator", "critical-experiment-proposal-generator", "approved-replan-experiment-proposal-generator", "source-supported-experiment-proposal-regenerator", "critical-result-analysis-generator"]));
   assert.ok(persisted.candidateGeneratorFallbackFlags.every((flag) => flag === false));
   assert.deepEqual(persisted.candidateGeneratorReturnBindings, [true, true, true, true, true, true, true, true, true, true, true, true, true, true]);
   assert.equal(persisted.teamPlanCount, 2);
