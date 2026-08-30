@@ -1,0 +1,20 @@
+services:
+  postgres-vector:
+    image: pgvector/pgvector:0.8.6-pg16
+    environment:
+      POSTGRES_DB: auto_r_vector
+      POSTGRES_USER: auto_r_vector
+      POSTGRES_PASSWORD: auto_r_vector_local
+    ports:
+      - "127.0.0.1:54330:5432"
+    volumes:
+      - pgvector-index-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U auto_r_vector -d auto_r_vector"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  pgvector-index-data:

@@ -6,7 +6,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
 import pg from "pg";
-import { buildMemoryRetrievalSelection, buildPreservationContract, compileContextManifest, routeFailure, ToolProxy } from "../apps/agent/src/index.mjs";
+import { aggregateVectorIndexParity, buildMemoryRetrievalSelection, buildPreservationContract, buildVectorIndexSourceSnapshot, compileContextManifest, decideVectorIndexDeployment, defineVectorIndexProfile, evaluateVectorIndexParity, routeFailure, ToolProxy, verifyVectorIndexBuild } from "../apps/agent/src/index.mjs";
 
 const { Pool } = pg;
 const run = promisify(execFile);
@@ -64,6 +64,10 @@ const agentEmbeddingRepositoryUrl = new URL(
 ).href;
 const agentEnvironmentRepositoryUrl = new URL(
   "../apps/api/src/repositories/agent-environment-repository.mjs",
+  import.meta.url
+).href;
+const agentVectorIndexRepositoryUrl = new URL(
+  "../apps/api/src/repositories/agent-vector-index-repository.mjs",
   import.meta.url
 ).href;
 const embeddingEvaluationServiceUrl = new URL(
@@ -219,6 +223,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const agentPlaybookRepository = await import(agentPlaybookRepositoryUrl);
   const agentEmbeddingRepository = await import(agentEmbeddingRepositoryUrl);
   const agentEnvironmentRepository = await import(agentEnvironmentRepositoryUrl);
+  const agentVectorIndexRepository = await import(agentVectorIndexRepositoryUrl);
   const agentWorkerRepository = await import(agentWorkerRepositoryUrl);
   const retrievalEvaluationRepository = await import(retrievalEvaluationRepositoryUrl);
   const providerCircuitRepository = await import(providerCircuitRepositoryUrl);
@@ -3057,6 +3062,47 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const denseEvaluationSet = denseEvaluationSetResult.set;
   const deploymentReadyEmbeddingProfile = await agentEmbeddingRepository.getDeploymentReadyAgentEmbeddingProfile(evaluationEmbeddingProfile.id, evaluationEmbeddingProfile.version);
   assert.equal(deploymentReadyEmbeddingProfile.evaluationSet.id, denseEvaluationSet.id);
+  const vectorIndexSourceRecords = await agentVectorIndexRepository.listAgentVectorIndexSourceRecords(evaluationEmbeddingProfile.id, evaluationEmbeddingProfile.version);
+  const vectorIndexSourceSnapshot = buildVectorIndexSourceSnapshot({ embeddingProfileId: evaluationEmbeddingProfile.id, embeddingProfileVersion: evaluationEmbeddingProfile.version, dimensions: evaluationEmbeddingProfile.dimensions, records: vectorIndexSourceRecords });
+  const pgvectorProfile = defineVectorIndexProfile({ backend: "pgvector", dimensions: evaluationEmbeddingProfile.dimensions, exact: true });
+  const vectorIndexProfile = await agentVectorIndexRepository.createAgentVectorIndexProfile({
+    embeddingProfileId: evaluationEmbeddingProfile.id,
+    embeddingProfileVersion: evaluationEmbeddingProfile.version,
+    adapterVersion: "pgvector-index-adapter-v1",
+    schemaVersion: "pgvector-derived-index-v1",
+    dimensions: evaluationEmbeddingProfile.dimensions,
+    endpointHash: `sha256:${"1".repeat(64)}`,
+    extensionVersion: "0.8.6",
+    profile: pgvectorProfile,
+    profileHash: `sha256:${crypto.createHash("sha256").update(JSON.stringify({ pgvectorProfile, embeddingProfileId: evaluationEmbeddingProfile.id })).digest("hex")}`,
+    reason: "Persist an exact derivative index Profile for governance integration.",
+    researcherConfirmed: true,
+    idempotencyKey: "integration-vector-index-profile"
+  });
+  const derivativeVectorSnapshot = {
+    snapshotHash: `sha256:${"2".repeat(64)}`,
+    sourceSnapshotHash: vectorIndexSourceSnapshot.sourceSnapshotHash,
+    records: vectorIndexSourceRecords.filter((record) => !record.invalidated).map(({ embeddingId, memoryId, memoryInputHash, sourceRefsHash, vectorHash }) => ({ embeddingId, memoryId, memoryInputHash, sourceRefsHash, vectorHash }))
+  };
+  const vectorIndexBuildVerification = verifyVectorIndexBuild({ sourceSnapshot: vectorIndexSourceSnapshot, derivativeSnapshot: derivativeVectorSnapshot });
+  const vectorIndexBuild = await agentVectorIndexRepository.recordAgentVectorIndexBuild({ profileId: vectorIndexProfile.id, sourceSnapshot: vectorIndexSourceSnapshot, derivativeSnapshot: derivativeVectorSnapshot, verification: vectorIndexBuildVerification, reason: "Record the verified derivative snapshot.", researcherConfirmed: true, idempotencyKey: "integration-vector-index-build" });
+  assert.equal(vectorIndexBuild.status, "passed");
+  const arrayIndexProfile = defineVectorIndexProfile({ backend: "postgresql-array", dimensions: evaluationEmbeddingProfile.dimensions });
+  const vectorIndexQueryParity = evaluateVectorIndexParity({ baselineProfile: arrayIndexProfile, indexedProfile: pgvectorProfile, baselineCandidates: rankedEmbeddingMemoriesAll, indexedCandidates: rankedEmbeddingMemoriesAll, scoreTolerance: 1e-6 });
+  const vectorIndexParityAggregate = aggregateVectorIndexParity({ profileHash: vectorIndexProfile.profileHash, buildHash: vectorIndexBuild.buildHash, queryResults: [vectorIndexQueryParity] });
+  const vectorIndexParityRun = await agentVectorIndexRepository.recordAgentVectorIndexParityRun({ profileId: vectorIndexProfile.id, buildId: vectorIndexBuild.id, queryEmbeddingIds: [vectorIndexSourceRecords[0].embeddingId], queryVectorHashes: [vectorIndexSourceRecords[0].vectorHash], results: [vectorIndexQueryParity], parity: vectorIndexParityAggregate, reason: "Persist exact baseline parity evidence.", researcherConfirmed: true, idempotencyKey: "integration-vector-index-parity" });
+  const vectorIndexDecisionDescriptor = decideVectorIndexDeployment({ action: "activate", profileHash: vectorIndexProfile.profileHash, buildHash: vectorIndexBuild.buildHash, parityHash: vectorIndexParityRun.parityHash, reason: "Approve the exact derivative index binding.", researcherConfirmed: true });
+  const vectorIndexDecision = await agentVectorIndexRepository.recordAgentVectorIndexDeploymentDecision({ profileId: vectorIndexProfile.id, buildId: vectorIndexBuild.id, parityRunId: vectorIndexParityRun.id, decision: vectorIndexDecisionDescriptor, researcherConfirmed: true, idempotencyKey: "integration-vector-index-decision" });
+  assert.equal(vectorIndexDecision.action, "activate");
+  await assert.rejects(database.query("UPDATE agent_vector_index_builds SET reason = 'changed' WHERE id = $1", [vectorIndexBuild.id]), /append-only/);
+  const vectorIndexRuntimeRoute = await callApiRoute(handleApiRequest, "GET", "/api/agent/vector-index");
+  assert.equal(vectorIndexRuntimeRoute.statusCode, 200);
+  assert.equal(vectorIndexRuntimeRoute.body.ready, false);
+  assert.equal(vectorIndexRuntimeRoute.body.reason, "pgvector-index-disabled");
+  assert.equal(vectorIndexRuntimeRoute.body.profiles.length, 1);
+  assert.equal(vectorIndexRuntimeRoute.body.builds.length, 1);
+  assert.equal(vectorIndexRuntimeRoute.body.parities.length, 1);
+  assert.equal(vectorIndexRuntimeRoute.body.decisions.length, 1);
   const denseManifestContext = await agentMemoryRepository.listAuthorizedAgentMemoryContextCandidates({ ...embeddingRetrievalContext, limit: 100 });
   const denseRetrievalSelection = buildMemoryRetrievalSelection({
     queryText: "Manifest overflow fixture 1",
@@ -6784,6 +6830,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       const agentWorkerRepository = await import(process.env.AGENT_WORKER_REPOSITORY_MODULE_URL);
       const agentEmbeddingRepository = await import(process.env.AGENT_EMBEDDING_REPOSITORY_MODULE_URL);
       const agentEnvironmentRepository = await import(process.env.AGENT_ENVIRONMENT_REPOSITORY_MODULE_URL);
+      const agentVectorIndexRepository = await import(process.env.AGENT_VECTOR_INDEX_REPOSITORY_MODULE_URL);
     const retrievalEvaluationRepository = await import(process.env.RETRIEVAL_EVALUATION_REPOSITORY_MODULE_URL);
     const retrievalFusionRepository = await import(process.env.RETRIEVAL_FUSION_REPOSITORY_MODULE_URL);
     const agentPlaybookRepository = await import(process.env.AGENT_PLAYBOOK_REPOSITORY_MODULE_URL);
@@ -6841,6 +6888,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const agentRegistry = await agentRepository.getAgentRegistry();
     const agentRun = await agentRepository.getAgentRun(process.env.TEST_AGENT_RUN_ID);
     const environmentObservations = await agentEnvironmentRepository.listRunAgentEnvironmentObservations(process.env.TEST_AGENT_RUN_ID);
+    const vectorIndexLedger = await agentVectorIndexRepository.listAgentVectorIndexLedger();
     const literatureStageRun = await agentRepository.getAgentRun(process.env.TEST_LITERATURE_STAGE_RUN_ID);
     const candidateHypothesis = literatureStageRun.candidates.find((candidate) => candidate.id === process.env.TEST_CANDIDATE_HYPOTHESIS_ID);
     const candidateHypothesisReplan = literatureStageRun.candidates.find((candidate) => candidate.id === process.env.TEST_CANDIDATE_HYPOTHESIS_REPLAN_ID);
@@ -6966,6 +7014,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       environmentObservationStatuses: environmentObservations.map((observation) => observation.verification.status),
       environmentObservationDiagnosticLevels: environmentObservations.map((observation) => observation.diagnosticLevel),
       environmentObservationHashes: environmentObservations.map((observation) => observation.observationHash),
+      vectorIndexProfileCount: vectorIndexLedger.profiles.length,
+      vectorIndexBuildStatuses: vectorIndexLedger.builds.map((build) => build.status),
+      vectorIndexParityStatuses: vectorIndexLedger.parities.map((parity) => parity.status),
+      vectorIndexDecisionActions: vectorIndexLedger.decisions.map((decision) => decision.action),
       agentRunStepCount: agentRun.steps.length,
       agentRunArtifactStatus: agentRun.artifacts[0]?.status,
       candidateCount: agentRun.candidates.length,
@@ -7319,6 +7371,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       AGENT_WORKER_REPOSITORY_MODULE_URL: agentWorkerRepositoryUrl,
       AGENT_EMBEDDING_REPOSITORY_MODULE_URL: agentEmbeddingRepositoryUrl,
       AGENT_ENVIRONMENT_REPOSITORY_MODULE_URL: agentEnvironmentRepositoryUrl,
+      AGENT_VECTOR_INDEX_REPOSITORY_MODULE_URL: agentVectorIndexRepositoryUrl,
       RETRIEVAL_EVALUATION_REPOSITORY_MODULE_URL: retrievalEvaluationRepositoryUrl,
       RETRIEVAL_FUSION_REPOSITORY_MODULE_URL: retrievalFusionRepositoryUrl,
       AGENT_PLAYBOOK_REPOSITORY_MODULE_URL: agentPlaybookRepositoryUrl,
@@ -7575,6 +7628,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.deepEqual(persisted.environmentObservationStatuses, ["passed"]);
   assert.deepEqual(persisted.environmentObservationDiagnosticLevels, ["read-only"]);
   assert.ok(persisted.environmentObservationHashes.every((value) => typeof value === "string" && value.startsWith("sha256:")));
+  assert.equal(persisted.vectorIndexProfileCount, 1);
+  assert.deepEqual(persisted.vectorIndexBuildStatuses, ["passed"]);
+  assert.deepEqual(persisted.vectorIndexParityStatuses, ["passed"]);
+  assert.deepEqual(persisted.vectorIndexDecisionActions, ["activate"]);
   assert.equal(persisted.agentRunStepCount, 5);
   assert.equal(persisted.agentRunArtifactStatus, "approved");
   assert.equal(persisted.candidateCount, 1);

@@ -196,6 +196,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const providerRegistryQuery = useQuery({ queryKey: ["model-provider-registry"], queryFn: api.modelProviderRegistry });
   const candidateGeneratorRegistryQuery = useQuery({ queryKey: ["candidate-generator-registry"], queryFn: api.candidateGeneratorRegistry });
   const embeddingRuntimeQuery = useQuery({ queryKey: ["agent-embedding-runtime"], queryFn: api.agentEmbeddingRuntime });
+  const vectorIndexRuntimeQuery = useQuery({ queryKey: ["agent-vector-index-runtime"], queryFn: api.agentVectorIndexRuntime });
   const compressionRuntimeQuery = useQuery({ queryKey: ["context-compression-runtime"], queryFn: api.contextCompressionRuntime });
   const pythonWorkerQuery = useQuery({ queryKey: ["agent-python-worker"], queryFn: api.agentPythonWorker });
   const providerHealthQuery = useQuery({ queryKey: ["provider-health"], queryFn: api.providerHealth });
@@ -247,6 +248,9 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const [embeddingCaseSourceRefs, setEmbeddingCaseSourceRefs] = useState("");
   const [embeddingCaseReason, setEmbeddingCaseReason] = useState("Create a source-grounded reusable case for lexical versus dense retrieval.");
   const [embeddingCaseConfirmed, setEmbeddingCaseConfirmed] = useState(false);
+  const [vectorIndexAction, setVectorIndexAction] = useState<"prepare" | "build" | "parity" | "activate" | "deactivate" | null>(null);
+  const [vectorIndexReason, setVectorIndexReason] = useState("");
+  const [vectorIndexConfirmed, setVectorIndexConfirmed] = useState(false);
   const [recoverySummary, setRecoverySummary] = useState("");
   const [recoveryQuery, setRecoveryQuery] = useState("");
   const [recoverySourceCharacters, setRecoverySourceCharacters] = useState(250);
@@ -657,6 +661,35 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
       setNotice("Read-only Environment evidence passed independent verification and was recorded.");
     },
     onError: (error) => setNotice(error instanceof ApiError || error instanceof Error ? error.message : "Environment evidence could not be recorded.")
+  });
+
+  const executeVectorIndexAction = useMutation({
+    mutationFn: async () => {
+      const embeddingProfile = embeddingRuntimeQuery.data?.profiles.find((profile) => profile.id === embeddingRuntimeQuery.data?.manifestReadiness.approvedProfileId);
+      const profile = vectorIndexRuntimeQuery.data?.profiles[0];
+      const build = profile ? vectorIndexRuntimeQuery.data?.builds.find((item) => item.profileId === profile.id && item.status === "passed") : undefined;
+      const parity = build ? vectorIndexRuntimeQuery.data?.parities.find((item) => item.buildId === build.id && item.status === "passed") : undefined;
+      if (vectorIndexAction === "prepare") {
+        if (!embeddingProfile) throw new Error("A deployment-ready approved Embedding Profile is required.");
+        return api.prepareVectorIndexProfile({ embeddingProfileId: embeddingProfile.id, embeddingProfileVersion: embeddingProfile.version, expectedDimensions: embeddingProfile.dimensions, reason: vectorIndexReason.trim(), idempotencyKey: crypto.randomUUID() });
+      }
+      if (!profile) throw new Error("Prepare a Vector Index Profile first.");
+      if (vectorIndexAction === "build") return api.buildVectorIndex(profile.id, { reason: vectorIndexReason.trim(), idempotencyKey: crypto.randomUUID() });
+      if (!build) throw new Error("A passing Vector Index Build is required.");
+      if (vectorIndexAction === "parity") return api.evaluateVectorIndexParity(build.id, { reason: vectorIndexReason.trim(), idempotencyKey: crypto.randomUUID() });
+      if (!parity || !vectorIndexAction || !["activate", "deactivate"].includes(vectorIndexAction)) throw new Error("A passing exact Parity Run is required.");
+      return api.decideVectorIndexDeployment(profile.id, { buildId: build.id, parityRunId: parity.id, action: vectorIndexAction, expectedProfileHash: profile.profileHash, expectedBuildHash: build.buildHash, expectedParityHash: parity.parityHash, reason: vectorIndexReason.trim(), idempotencyKey: crypto.randomUUID() });
+    },
+    onSuccess: async () => {
+      const action = vectorIndexAction;
+      setVectorIndexAction(null);
+      setVectorIndexConfirmed(false);
+      setVectorIndexReason("");
+      await queryClient.invalidateQueries({ queryKey: ["agent-vector-index-runtime"] });
+      await queryClient.invalidateQueries({ queryKey: ["agent-embedding-runtime"] });
+      setNotice(`Vector Index ${action || "action"} completed. Exact array fallback remains available.`);
+    },
+    onError: (error) => setNotice(error instanceof ApiError || error instanceof Error ? error.message : "Vector Index action failed.")
   });
 
   const createRun = useMutation({
@@ -1407,6 +1440,15 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const canCreateEmbeddingCase = detail?.run.status === "planned"
     && detail.run.verifiedState.planApproved === true
     && Boolean(embeddingEvaluationProfile);
+  const vectorIndexProfile = vectorIndexRuntimeQuery.data?.profiles[0];
+  const vectorIndexBuild = vectorIndexProfile ? vectorIndexRuntimeQuery.data?.builds.find((item) => item.profileId === vectorIndexProfile.id && item.status === "passed") : undefined;
+  const vectorIndexParity = vectorIndexBuild ? vectorIndexRuntimeQuery.data?.parities.find((item) => item.buildId === vectorIndexBuild.id && item.status === "passed") : undefined;
+  const openVectorIndexAction = (action: NonNullable<typeof vectorIndexAction>) => {
+    const reasons = { prepare: "Prepare the isolated exact pgvector derivative store for the approved Embedding Profile.", build: "Build a derivative snapshot from the current authoritative Embedding ledger.", parity: "Compare exact pgvector ranking with the PostgreSQL array baseline.", activate: "Activate the exact pgvector adapter only while live parity and bindings remain valid.", deactivate: "Deactivate pgvector and return all dense ranking to the exact array baseline." };
+    setVectorIndexAction(action);
+    setVectorIndexReason(reasons[action]);
+    setVectorIndexConfirmed(false);
+  };
   const recoveryJobs = (recoverySchedulerQuery.data?.jobs || []).filter((job) => job.runId === detail?.run.id);
   const recoveryCheckpoints = (recoverySchedulerQuery.data?.checkpoints || []).filter((checkpoint) => checkpoint.runId === detail?.run.id);
   const requeueCheckpoint = recoveryCheckpoints.find((checkpoint) => checkpoint.id === recoveryJobRequeueCheckpointId);
@@ -1451,7 +1493,8 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
       <div className="runtime-boundary"><FileCheck2 size={18} /><div><strong>{registryQuery.data ? `${registryQuery.data.promptGovernance.passingRoleCount}/${Object.keys(registryQuery.data.promptGovernance.effectiveVersions).length} effective Role Prompt evaluation(s) passed` : "Loading Prompt Governance"}</strong><span>{registryQuery.data ? `${registryQuery.data.promptGovernance.evaluatorVersion} · ${registryQuery.data.promptGovernance.decisions.length} rollout/rollback decision(s) · permission expansion denied` : "Fixed Role evaluation, drift lint and append-only deployment decisions."}</span></div></div>
       <div className="runtime-boundary"><Bot size={18} /><div><strong>{providerRegistryQuery.data ? `${providerRegistryQuery.data.profiles.filter((profile) => profile.currentDeployment).length} current Provider Profile(s)` : "Loading Provider Registry"}</strong><span>Router v1 matches capability, research mode, data boundary and evaluation before credentials or network. Automatic fallback is denied.</span></div></div>
       <div className="runtime-boundary"><GitBranch size={18} /><div><strong>{candidateGeneratorRegistryQuery.data ? `${candidateGeneratorRegistryQuery.data.profiles.filter((profile) => profile.status === "active" && profile.evaluationStatus === "passed").length} evaluated Candidate Generator Profile(s)` : "Loading Candidate Generator Registry"}</strong><span>{candidateGeneratorRegistryQuery.data ? `${candidateGeneratorRegistryQuery.data.routerVersion} · fallback ${candidateGeneratorRegistryQuery.data.fallbackDefault}` : "Exact artifact/route/input matching is required before generation."}</span></div></div>
-      <div className="runtime-boundary"><Search size={18} /><div><strong>{embeddingRuntimeQuery.data?.ready ? "Dense Memory retrieval ready" : "Dense Memory retrieval not enabled"}</strong><span>{embeddingRuntimeQuery.data ? `${embeddingRuntimeQuery.data.adapter.model || "No Ollama embedding model configured"} · ${embeddingRuntimeQuery.data.profiles.length} Profile · ${embeddingRuntimeQuery.data.evaluations.length} evaluation · ${embeddingRuntimeQuery.data.evaluationSets.length} Set · ${embeddingRuntimeQuery.data.approvals.length} decision · ${embeddingRuntimeQuery.data.embeddingCount} vector · ${embeddingRuntimeQuery.data.invalidationCount} invalidated · ${statusLabel(embeddingRuntimeQuery.data.reason)}${embeddingRuntimeQuery.data.manifestReadiness.missingPrerequisites.length ? ` · missing ${embeddingRuntimeQuery.data.manifestReadiness.missingPrerequisites.map(statusLabel).join(", ")}` : ""} · Array Exact · ${statusLabel(embeddingRuntimeQuery.data.vectorIndexCapability.reason)}` : "Loading immutable Embedding Profile and evaluation status."}</span></div>{embeddingRuntimeQuery.data?.adapter.configured && embeddingRuntimeQuery.data.profiles.length === 0 && <button className="button button-secondary" type="button" onClick={() => { setEmbeddingRegistrationConfirmed(false); setEmbeddingRegistrationOpen(true); }}><Plus size={15} /> Register Evaluation Profile</button>}</div>
+      <div className="runtime-boundary"><Search size={18} /><div><strong>{embeddingRuntimeQuery.data?.ready ? "Dense Memory retrieval ready" : "Dense Memory retrieval not enabled"}</strong><span>{embeddingRuntimeQuery.data ? `${embeddingRuntimeQuery.data.adapter.model || "No Ollama embedding model configured"} · ${embeddingRuntimeQuery.data.profiles.length} Profile · ${embeddingRuntimeQuery.data.evaluations.length} evaluation · ${embeddingRuntimeQuery.data.evaluationSets.length} Set · ${embeddingRuntimeQuery.data.approvals.length} decision · ${embeddingRuntimeQuery.data.embeddingCount} vector · ${embeddingRuntimeQuery.data.invalidationCount} invalidated · ${statusLabel(embeddingRuntimeQuery.data.reason)}${embeddingRuntimeQuery.data.manifestReadiness.missingPrerequisites.length ? ` · missing ${embeddingRuntimeQuery.data.manifestReadiness.missingPrerequisites.map(statusLabel).join(", ")}` : ""} · Authoritative Store: Array Exact` : "Loading immutable Embedding Profile and evaluation status."}</span></div>{embeddingRuntimeQuery.data?.adapter.configured && embeddingRuntimeQuery.data.profiles.length === 0 && <button className="button button-secondary" type="button" onClick={() => { setEmbeddingRegistrationConfirmed(false); setEmbeddingRegistrationOpen(true); }}><Plus size={15} /> Register Evaluation Profile</button>}</div>
+      <div className="runtime-boundary"><Search size={18} /><div><strong>{vectorIndexRuntimeQuery.data?.ready ? "Exact pgvector derivative active" : "Exact array index remains authoritative"}</strong><span>{vectorIndexRuntimeQuery.data ? `${statusLabel(vectorIndexRuntimeQuery.data.reason)} · ${vectorIndexRuntimeQuery.data.profiles.length} Profile · ${vectorIndexRuntimeQuery.data.builds.length} Build · ${vectorIndexRuntimeQuery.data.parities.length} Parity · ${vectorIndexRuntimeQuery.data.decisions.length} decision · separate derivative store` : "Loading optional Vector Index boundary."}</span></div>{vectorIndexRuntimeQuery.data?.adapter.enabled && vectorIndexRuntimeQuery.data.adapter.configured && !vectorIndexProfile && <button className="button button-secondary" type="button" disabled={!embeddingRuntimeQuery.data?.manifestReadiness.ready} onClick={() => openVectorIndexAction("prepare")}><Plus size={15} /> Prepare Index</button>}{vectorIndexProfile && !vectorIndexBuild && <button className="button button-secondary" type="button" onClick={() => openVectorIndexAction("build")}><Play size={15} /> Build Index</button>}{vectorIndexBuild && !vectorIndexParity && <button className="button button-secondary" type="button" onClick={() => openVectorIndexAction("parity")}><ShieldCheck size={15} /> Run Parity</button>}{vectorIndexParity && !vectorIndexRuntimeQuery.data?.ready && <button className="button button-secondary" type="button" onClick={() => openVectorIndexAction("activate")}><CheckCircle2 size={15} /> Activate</button>}{vectorIndexRuntimeQuery.data?.ready && <button className="button button-secondary" type="button" onClick={() => openVectorIndexAction("deactivate")}><Ban size={15} /> Deactivate</button>}</div>
       <div className="runtime-boundary"><ListChecks size={18} /><div><strong>{compressionRuntimeQuery.data?.productionProfileEnabled ? "Compression Profile production gate passed" : "Compression Profiles are not active in production"}</strong><span>{compressionRuntimeQuery.data ? `${compressionRuntimeQuery.data.profileCount} Profile version(s) · ${compressionRuntimeQuery.data.recordCount} record(s) · ${compressionRuntimeQuery.data.eligibleProfileCount} eligible · ${compressionRuntimeQuery.data.divergenceCount} divergence(s) · ${compressionRuntimeQuery.data.guidelineDecisionCount}/${compressionRuntimeQuery.data.guidelineCandidateCount} guideline decision(s) · ${compressionRuntimeQuery.data.driftEvaluationCount} drift · ${compressionRuntimeQuery.data.rollbackCount} rollback · ${statusLabel(compressionRuntimeQuery.data.reason)}` : "Loading immutable Compression Profile, evaluation and decision status."}</span></div></div>
       <div className="runtime-boundary"><ShieldCheck size={18} /><div><strong>{environmentObservationsQuery.data?.observations.length || 0} verified Environment Observation(s)</strong><span>Bounded runtime, isolation, Worker, Circuit and resource evidence · read-only · zero authority</span></div><button className="button button-secondary" type="button" disabled={!selectedRunId || observeEnvironment.isPending || terminal} onClick={() => observeEnvironment.mutate()}><ShieldCheck size={15} /> Observe Environment</button></div>
       {notice && <div className="connection-notice" role="status"><CheckCircle2 size={16} />{notice}</div>}
@@ -1672,6 +1715,16 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
           )}
         </div>
       </div>
+
+      {vectorIndexAction && (
+        <div className="dialog-backdrop" role="presentation">
+          <section className="confirmation-dialog" role="dialog" aria-modal="true" aria-labelledby="vector-index-action-title">
+            <div className="dialog-heading"><div><span className="section-kicker">Optional derivative retrieval index</span><h2 id="vector-index-action-title">{statusLabel(vectorIndexAction)} Vector Index</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setVectorIndexAction(null)} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
+            <div className="dialog-content"><p>The default PostgreSQL array ledger remains authoritative. This action affects only the isolated local derivative store and its append-only governance records. Any source, binding, rank, score, ACL or invalidation drift falls back to the exact array result.</p><label className="field-group"><span>Action reason</span><textarea rows={3} value={vectorIndexReason} onChange={(event) => setVectorIndexReason(event.target.value)} required /></label><label className="researcher-confirmation"><input type="checkbox" checked={vectorIndexConfirmed} onChange={(event) => setVectorIndexConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{vectorIndexConfirmed && <Check size={14} />}</span><span>I confirm this derivative-index action as the researcher.</span></label></div>
+            <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setVectorIndexAction(null)}>Cancel</button><button className="button button-primary" type="button" disabled={!vectorIndexConfirmed || !vectorIndexReason.trim() || executeVectorIndexAction.isPending} onClick={() => executeVectorIndexAction.mutate()}><ShieldCheck size={16} /> Confirm {statusLabel(vectorIndexAction)}</button></div>
+          </section>
+        </div>
+      )}
 
       {embeddingCaseOpen && detail && embeddingEvaluationProfile && (
         <div className="dialog-backdrop" role="presentation">

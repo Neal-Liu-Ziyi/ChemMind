@@ -110,6 +110,7 @@ import { getAgentModelAdapterStatus, getAgentProviderHealthStatus } from "../ser
 import { getModelProviderRegistryStatus } from "../services/model-provider-registry-service.mjs";
 import { getPythonWorkerStatus } from "../services/python-worker-service.mjs";
 import { getAgentRunEnvironmentObservations, observeAgentRunEnvironment } from "../services/environment-adapter-service.mjs";
+import { buildAgentVectorIndex, decideAgentVectorIndexProfile, evaluateAgentVectorIndexBuildParity, getAgentVectorIndexRuntime, prepareAgentVectorIndexProfile } from "../services/vector-index-service.mjs";
 import {
   createProjectRetrievalEvaluation,
   getProjectRetrievalEvaluations,
@@ -277,6 +278,24 @@ export async function handleApiRequest(req, res, url) {
     }
     if (req.method === "GET" && pathname === "/api/agent/embedding-runtime") {
       return json(res, 200, await getAgentEmbeddingRuntime());
+    }
+    if (req.method === "GET" && pathname === "/api/agent/vector-index") {
+      return json(res, 200, await getAgentVectorIndexRuntime());
+    }
+    if (req.method === "POST" && pathname === "/api/agent/vector-index/profiles") {
+      return json(res, 201, await prepareAgentVectorIndexProfile(await readBody(req)));
+    }
+    const vectorIndexBuildMatch = pathname.match(/^\/api\/agent\/vector-index\/profiles\/([^/]+)\/builds$/);
+    if (req.method === "POST" && vectorIndexBuildMatch) {
+      return json(res, 201, await buildAgentVectorIndex(decodeURIComponent(vectorIndexBuildMatch[1]), await readBody(req)));
+    }
+    const vectorIndexParityMatch = pathname.match(/^\/api\/agent\/vector-index\/builds\/([^/]+)\/parity-runs$/);
+    if (req.method === "POST" && vectorIndexParityMatch) {
+      return json(res, 201, await evaluateAgentVectorIndexBuildParity(decodeURIComponent(vectorIndexParityMatch[1]), await readBody(req)));
+    }
+    const vectorIndexDecisionMatch = pathname.match(/^\/api\/agent\/vector-index\/profiles\/([^/]+)\/decisions$/);
+    if (req.method === "POST" && vectorIndexDecisionMatch) {
+      return json(res, 201, await decideAgentVectorIndexProfile(decodeURIComponent(vectorIndexDecisionMatch[1]), await readBody(req)));
     }
     if (req.method === "POST" && pathname === "/api/agent/embedding-profiles/register") {
       return json(res, 201, await registerAgentEmbeddingProfile(await readBody(req)));

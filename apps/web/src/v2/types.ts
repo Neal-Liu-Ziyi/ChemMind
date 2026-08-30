@@ -1929,6 +1929,31 @@ export interface AgentEmbeddingRuntimeStatus {
   invalidationCount: number;
 }
 
+export interface AgentVectorIndexRuntimeStatus {
+  ready: boolean;
+  reason: string;
+  adapter: {
+    adapterVersion: string;
+    schemaVersion: string;
+    enabled: boolean;
+    configured: boolean;
+    reachable: boolean | null;
+    endpointHash: string | null;
+    extensionInstalled: boolean;
+    extensionVersion: string | null;
+    tableReady: boolean;
+    dimensions: number | null;
+    profileHash: string | null;
+    sourceSnapshotHash: string | null;
+  };
+  activeProfileId: string | null;
+  activeDecisionId: string | null;
+  profiles: Array<{ id: string; embeddingProfileId: string; embeddingProfileVersion: number; dimensions: number; backend: "pgvector"; indexMode: "exact"; profileHash: string; endpointHash: string; extensionVersion: string; createdAt: string }>;
+  builds: Array<{ id: string; profileId: string; status: "passed" | "failed"; buildHash: string; sourceSnapshotHash: string; derivativeSnapshotHash: string; sourceRecordCount: number; indexedRecordCount: number; invalidatedRecordCount: number; createdAt: string }>;
+  parities: Array<{ id: string; profileId: string; buildId: string; status: "passed" | "failed"; parityHash: string; metrics: Record<string, number>; gates: Record<string, boolean>; createdAt: string }>;
+  decisions: Array<{ id: string; profileId: string; buildId: string; parityRunId: string; action: "activate" | "deactivate" | "reject"; decisionHash: string; createdAt: string }>;
+}
+
 export interface AgentEmbeddingEvaluation {
   id: string;
   sequence: number;

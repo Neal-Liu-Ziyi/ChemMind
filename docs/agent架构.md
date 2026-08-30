@@ -3166,6 +3166,7 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 - reranking。
 - source-grounded answer。
 - 检索评估集。
+- 当前已交付：lexical baseline、approval-gated local dense Embedding、Run/Agent/Role/cutoff/lifecycle metadata filter、weighted RRF、Source Span/Verifier 下游约束、calibration/held-out Case/Set、`memory-manifest-v3` 的 exact lineage，以及 Migration 089 的可选 exact pgvector derivative index。默认 `DOUBLE PRECISION[]` 账本始终是 authority；独立 pgvector 数据库只保存可重建向量与 hash 绑定。Profile -> Build -> Parity -> researcher Deployment Decision 均 append-only；每次 indexed ranking 重查 authority ACL、Memory input/invalidation、endpoint、dimension、source/derivative snapshot 和 exact parity，任何漂移或服务故障回退数组精确结果。所有生产 flags 默认关闭。V2.6 完成。
 
 ### V2.7：Graph RAG
 

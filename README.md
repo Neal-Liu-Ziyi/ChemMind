@@ -38,7 +38,21 @@ You can run `npm start` only when PostgreSQL is already available. Run automated
 ```bash
 npm test
 npm run test:integration
+npm run test:pgvector
 ```
+
+## Optional Exact pgvector Index
+
+The normal `./start-auto-r.sh` path continues to use `postgres:16-alpine` on port 54329 and the immutable `DOUBLE PRECISION[]` Embedding ledger. pgvector is an optional local derivative store, not a database migration or replacement.
+
+Start and stop its separate container on `127.0.0.1:54330` with:
+
+```bash
+npm run vector-db:start
+npm run vector-db:stop
+```
+
+Copy the pgvector settings from `.env.example` into the ignored local `.env` only when evaluating the adapter. Agent Team then exposes separate researcher-confirmed Prepare, Build, Parity and Activate/Deactivate actions. The adapter stores no Memory content or credentials, accepts only a literal loopback PostgreSQL URL, and falls back to the authoritative array-exact ranking whenever Profile, Build, Parity, ACL, invalidation or snapshot bindings drift.
 
 ## Backend Worker Boundary
 

@@ -635,6 +635,40 @@ export function validateEnvironmentObservationRequestInput(input = {}) {
   };
 }
 
+export function validateVectorIndexProfileInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Vector Index Profile preparation", "researcherConfirmed");
+  return {
+    embeddingProfileId: text(input.embeddingProfileId, "embeddingProfileId", { max: 120 }),
+    embeddingProfileVersion: integer(input.embeddingProfileVersion, "embeddingProfileVersion", { min: 1, max: 1000000 }),
+    expectedDimensions: integer(input.expectedDimensions, "expectedDimensions", { min: 2, max: 4096 }),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateVectorIndexActionInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Vector Index actions", "researcherConfirmed");
+  return { reason: text(input.reason, "reason", { max: 2000 }), idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }), researcherConfirmed: true };
+}
+
+export function validateVectorIndexDeploymentDecisionInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for Vector Index deployment", "researcherConfirmed");
+  const hashes = ["expectedProfileHash", "expectedBuildHash", "expectedParityHash"].map((field) => [field, text(input[field], field, { max: 120 })]);
+  if (hashes.some(([, value]) => !/^sha256:[a-f0-9]{64}$/.test(value))) throw new AgentContractValidationError("Vector Index deployment hashes must be SHA-256", "expectedProfileHash");
+  return {
+    buildId: text(input.buildId, "buildId", { max: 240 }),
+    parityRunId: text(input.parityRunId, "parityRunId", { max: 240 }),
+    action: choice(input.action, "action", ["activate", "deactivate", "reject"]),
+    expectedProfileHash: hashes[0][1],
+    expectedBuildHash: hashes[1][1],
+    expectedParityHash: hashes[2][1],
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateEmbeddingProfileRegistrationInput(input = {}) {
   if (input.researcherConfirmed !== true) {
     throw new AgentContractValidationError("researcherConfirmed is required for Embedding Profile registration", "researcherConfirmed");
