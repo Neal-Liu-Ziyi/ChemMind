@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import crypto from "node:crypto";
 import { access, mkdtemp, mkdir, rm, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -2919,6 +2920,50 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     context: embeddingRetrievalContext,
     maxResults: 3
   });
+  const denseEvaluationInputHashes = Object.fromEntries(memoryEmbeddingRecords.map((embedding) => [embedding.memoryId, embedding.memoryInputHash]));
+  const denseHeldOutCases = [];
+  for (const [index, queryText] of ["palladium ligand yield", "catalyst condition outcome"].entries()) {
+    const queryHash = `sha256:${crypto.createHash("sha256").update(queryText).digest("hex")}`;
+    const createdCase = await agentEmbeddingRepository.createAgentEmbeddingEvaluationCase({
+      projectId: created.project.id,
+      sourceRunId: agentRunId,
+      profileId: evaluationEmbeddingProfile.id,
+      profileVersion: evaluationEmbeddingProfile.version,
+      agentId: "retrieval-worker-discovery-integration",
+      roleId: "retrieval-worker",
+      informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff,
+      name: `Dense Manifest held-out case ${index + 1}`,
+      split: "held-out",
+      queryText,
+      queryHash,
+      candidateIds: manifestMemories.map((memory) => memory.id),
+      expectedMemoryIds: [manifestMemories[index].id],
+      inputHashes: denseEvaluationInputHashes,
+      sourceRefs: ["LIT-INTEGRATION:p1"],
+      reason: "Freeze a distinct source-grounded held-out query for dense Manifest deployment readiness.",
+      createdBy: "integration-researcher",
+      idempotencyKey: `integration-dense-manifest-held-out-${index + 1}`
+    });
+    denseHeldOutCases.push(createdCase.case);
+  }
+  const denseEvaluationSetResult = await agentEmbeddingRepository.createAgentEmbeddingEvaluationSet({
+    projectId: created.project.id,
+    sourceRunId: agentRunId,
+    profileId: evaluationEmbeddingProfile.id,
+    profileVersion: evaluationEmbeddingProfile.version,
+    caseIds: denseHeldOutCases.map((item) => item.id),
+    evaluationIds: [embeddingEvaluation.id],
+    thresholdPolicy: { policyVersion: "embedding-quality-gates-v1", minHeldOutCases: 2 },
+    metrics: { heldOutCaseCount: 2, unauthorizedOrStaleLeakCount: 0 },
+    gates: { heldOutCases: true, noUnauthorizedOrStaleLeaks: true, denseRecallAtK: true, denseMeanReciprocalRank: true, denseRecallDelta: true },
+    status: "passed",
+    reason: "Verify deployment readiness requires two distinct passing held-out cases.",
+    createdBy: "integration-researcher",
+    idempotencyKey: "integration-dense-manifest-evaluation-set"
+  });
+  const denseEvaluationSet = denseEvaluationSetResult.set;
+  const deploymentReadyEmbeddingProfile = await agentEmbeddingRepository.getDeploymentReadyAgentEmbeddingProfile(evaluationEmbeddingProfile.id, evaluationEmbeddingProfile.version);
+  assert.equal(deploymentReadyEmbeddingProfile.evaluationSet.id, denseEvaluationSet.id);
   const denseManifestContext = await agentMemoryRepository.listAuthorizedAgentMemoryContextCandidates({ ...embeddingRetrievalContext, limit: 100 });
   const denseRetrievalSelection = buildMemoryRetrievalSelection({
     queryText: "Manifest overflow fixture 1",
@@ -2930,6 +2975,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       approvalId: approvedEmbeddingProfile.approval.id,
       evaluationId: approvedEmbeddingProfile.approval.evaluationId,
       evaluationHash: approvedEmbeddingProfile.approval.evaluationHash,
+      evaluationSetId: denseEvaluationSet.id,
       modelRef: approvedEmbeddingProfile.profile.modelRef,
       dimensions: approvedEmbeddingProfile.profile.dimensions,
       modelDigest: approvedEmbeddingProfile.approval.modelDigest
@@ -7244,10 +7290,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.embeddingProfileCount, 2);
   assert.ok(persisted.embeddingEvaluationStatuses.includes("passed"));
   assert.ok(persisted.embeddingEvaluationKinds.includes("run-memory"));
-  assert.equal(persisted.embeddingEvaluationCaseCount, 1);
-  assert.deepEqual(persisted.embeddingEvaluationCaseSplits, ["held-out"]);
-  assert.equal(persisted.embeddingEvaluationSetCount, 1);
-  assert.deepEqual(persisted.embeddingEvaluationSetStatuses, ["passed"]);
+  assert.equal(persisted.embeddingEvaluationCaseCount, 3);
+  assert.deepEqual(persisted.embeddingEvaluationCaseSplits, ["held-out", "held-out", "held-out"]);
+  assert.equal(persisted.embeddingEvaluationSetCount, 2);
+  assert.deepEqual(persisted.embeddingEvaluationSetStatuses, ["passed", "passed"]);
   assert.equal(persisted.graphQueryAuditCount, 2);
   assert.equal(persisted.graphQueryNodeCount, 3);
   assert.equal(persisted.graphQueryEdgeCount, 2);

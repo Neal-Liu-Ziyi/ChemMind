@@ -3,7 +3,7 @@ import { OllamaEmbeddingAdapter, buildMemoryRetrievalSelection, scanForSensitive
 import { getAgentRun } from "../repositories/agent-runtime-repository.mjs";
 import { listAuthorizedAgentMemoryContextCandidates } from "../repositories/agent-memory-repository.mjs";
 import { createAgentMemoryManifest } from "../repositories/agent-memory-manifest-repository.mjs";
-import { getApprovedAgentEmbeddingProfile, rankAuthorizedAgentMemoryEmbeddings } from "../repositories/agent-embedding-repository.mjs";
+import { getDeploymentReadyAgentEmbeddingProfile, rankAuthorizedAgentMemoryEmbeddings } from "../repositories/agent-embedding-repository.mjs";
 
 function enabled(value) {
   return String(value || "").toLowerCase() === "true";
@@ -52,10 +52,10 @@ export async function createRetrievedAgentMemoryManifest(input, dependencies = {
   if (queryText && flags.denseSelection && flags.embeddings) {
     let approved;
     try {
-      approved = await (dependencies.getApprovedProfile || getApprovedAgentEmbeddingProfile)();
+      approved = await (dependencies.getApprovedProfile || getDeploymentReadyAgentEmbeddingProfile)();
     } catch (error) {
-      if (error.code !== "EMBEDDING_PROFILE_NOT_APPROVED") throw error;
-      fallbackReason = "profile-not-approved";
+      if (!new Set(["EMBEDDING_PROFILE_NOT_APPROVED", "EMBEDDING_DEPLOYMENT_EVALUATION_SET_REQUIRED"]).has(error.code)) throw error;
+      fallbackReason = error.code === "EMBEDDING_DEPLOYMENT_EVALUATION_SET_REQUIRED" ? "held-out-set-not-passed" : "profile-not-approved";
     }
     if (approved) {
       const settings = dependencies.settings || localSettings();
@@ -75,7 +75,7 @@ export async function createRetrievedAgentMemoryManifest(input, dependencies = {
       const embedded = await (dependencies.embed || ((values) => adapter.embed({ inputs: values })))([queryText]);
       if (!embedded?.vectors?.[0]) throw new Error("Dense Manifest query embedding is unavailable");
       denseCandidates = await (dependencies.rank || rankAuthorizedAgentMemoryEmbeddings)({ profileId: profile.id, profileVersion: profile.version, queryVector: embedded.vectors[0], context, maxResults: Math.min(100, Math.max(1, contextCandidates.candidates.length)), minScore: -1 });
-      denseProfile = { profileId: profile.id, profileVersion: profile.version, approvalId: approved.approval.id, evaluationId: approved.approval.evaluationId, evaluationHash: approved.approval.evaluationHash, modelRef: profile.modelRef, dimensions: profile.dimensions, modelDigest: approved.approval.modelDigest };
+      denseProfile = { profileId: profile.id, profileVersion: profile.version, approvalId: approved.approval.id, evaluationId: approved.approval.evaluationId, evaluationHash: approved.approval.evaluationHash, evaluationSetId: approved.evaluationSet.id, modelRef: profile.modelRef, dimensions: profile.dimensions, modelDigest: approved.approval.modelDigest };
       fallbackReason = null;
     }
   }

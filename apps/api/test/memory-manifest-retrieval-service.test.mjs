@@ -27,7 +27,7 @@ test("approved local Profile enables dense-hybrid Manifest selection", async () 
     getRun: async () => run,
     listCandidates: async () => ({ candidates: [memory("MEM-1", "palladium ligand yield"), memory("MEM-2", "ligand screen")], relationships: [] }),
     flags: { denseSelection: true, embeddings: true },
-    getApprovedProfile: async () => ({ profile: { id: "EMBP-1", version: 1, modelRef: "qwen3-embedding:0.6b", dimensions: 3, configuration: { modelDigest: digest } }, approval: { id: "EMBA-1", modelDigest: digest, evaluationId: "EMBE-1", evaluationHash: "sha256:evaluation" } }),
+    getApprovedProfile: async () => ({ profile: { id: "EMBP-1", version: 1, modelRef: "qwen3-embedding:0.6b", dimensions: 3, configuration: { modelDigest: digest } }, approval: { id: "EMBA-1", modelDigest: digest, evaluationId: "EMBE-1", evaluationHash: "sha256:evaluation" }, evaluationSet: { id: "EMSET-1" } }),
     settings: { baseUrl: "http://127.0.0.1:11434", origin: "http://127.0.0.1:11434", model: "qwen3-embedding:0.6b", dimensions: 3 },
     inspectedModel: { digest },
     embed: async () => ({ vectors: [[1, 0, 0]] }),
@@ -36,6 +36,7 @@ test("approved local Profile enables dense-hybrid Manifest selection", async () 
   });
   assert.equal(persisted.retrievalSelection.mode, "dense-hybrid");
   assert.equal(persisted.retrievalSelection.profile.approvalId, "EMBA-1");
+  assert.equal(persisted.retrievalSelection.profile.evaluationSetId, "EMSET-1");
   assert.ok(persisted.retrievalSelection.ranking.some((item) => item.channels.includes("dense")));
 });
 
@@ -45,11 +46,24 @@ test("approved Profile digest drift blocks Manifest instead of falling back", as
     getRun: async () => run,
     listCandidates: async () => ({ candidates: [memory("MEM-1", "palladium")], relationships: [] }),
     flags: { denseSelection: true, embeddings: true },
-    getApprovedProfile: async () => ({ profile: { id: "EMBP-1", version: 1, modelRef: "qwen3-embedding:0.6b", dimensions: 3, configuration: { modelDigest: digest } }, approval: { id: "EMBA-1", modelDigest: digest } }),
+    getApprovedProfile: async () => ({ profile: { id: "EMBP-1", version: 1, modelRef: "qwen3-embedding:0.6b", dimensions: 3, configuration: { modelDigest: digest } }, approval: { id: "EMBA-1", modelDigest: digest }, evaluationSet: { id: "EMSET-1" } }),
     settings: { model: "qwen3-embedding:0.6b", dimensions: 3 },
     inspectedModel: { digest: `sha256:${"b".repeat(64)}` },
     createManifest: async () => { throw new Error("must not persist"); }
   }), (error) => error.code === "EMBEDDING_PROFILE_STALE");
+});
+
+test("approved Profile without a passing held-out Set remains lexical-only", async () => {
+  let persisted;
+  await createRetrievedAgentMemoryManifest(baseInput, {
+    getRun: async () => run,
+    listCandidates: async () => ({ candidates: [memory("MEM-1", "palladium ligand yield")], relationships: [] }),
+    flags: { denseSelection: true, embeddings: true },
+    getApprovedProfile: async () => { const error = new Error("held-out Set required"); error.code = "EMBEDDING_DEPLOYMENT_EVALUATION_SET_REQUIRED"; throw error; },
+    createManifest: async (input) => { persisted = input; return input; }
+  });
+  assert.equal(persisted.retrievalSelection.mode, "lexical");
+  assert.equal(persisted.retrievalSelection.denseFallbackReason, "held-out-set-not-passed");
 });
 
 test("Manifest replay requires the exact retrieval query hash", () => {

@@ -89,8 +89,9 @@ stored in PostgreSQL with exact content and vector hashes. A default-off Ollama
 Adapter follows `POST /api/embed`, sends `truncate: false`, and rejects
 secret-like or malformed input/output. Memory Manifest v3 always records a
 hash-only lexical ranking when a retrieval query is available. Dense candidates
-can join RRF only when both local feature flags are enabled and one exact
-model/dimension Profile has a passing Evaluation plus researcher approval.
+can join RRF only when both local feature flags are enabled, one exact
+model/dimension Profile has researcher approval, and the same Profile has a
+passing Set built from at least two distinct held-out queries.
 The current PostgreSQL array storage is bounded; pgvector indexing is a later
 migration after the target Profile dimension is stable.
 

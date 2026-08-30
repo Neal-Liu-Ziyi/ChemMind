@@ -110,7 +110,7 @@ test("lexical and approved dense rankings order candidates before relationship c
     queryText: "palladium ligand yield",
     candidates: retrievalCandidates,
     denseCandidates: [{ memoryId: "MEM-MEDIUM", embeddingId: "EMB-2", rank: 1, score: 0.95, sourceRefs: ["EVD-2"] }],
-    denseProfile: { profileId: "EMBP-1", profileVersion: 1, approvalId: "EMBA-1", modelDigest: `sha256:${"a".repeat(64)}` }
+    denseProfile: { profileId: "EMBP-1", profileVersion: 1, approvalId: "EMBA-1", evaluationSetId: "EMSET-1", modelDigest: `sha256:${"a".repeat(64)}` }
   });
   assert.equal(selection.mode, "dense-hybrid");
   assert.deepEqual(new Set(selection.ranking.flatMap((item) => item.channels)), new Set(["dense", "lexical"]));
@@ -124,5 +124,5 @@ test("dense selection rejects unauthorized candidates and lexical fallback is ex
   const fallback = buildMemoryRetrievalSelection({ queryText: "palladium", candidates: candidates.map((memory) => ({ ...memory, effectiveStatus: "active" })), denseFallbackReason: "profile-not-approved" });
   assert.equal(fallback.mode, "lexical");
   assert.equal(fallback.denseFallbackReason, "profile-not-approved");
-  assert.throws(() => buildMemoryRetrievalSelection({ queryText: "palladium", candidates, denseCandidates: [{ memoryId: "MEM-OTHER", rank: 1, score: 1 }], denseProfile: { profileId: "P", profileVersion: 1, approvalId: "A", modelDigest: "D" } }), /unauthorized/);
+  assert.throws(() => buildMemoryRetrievalSelection({ queryText: "palladium", candidates, denseCandidates: [{ memoryId: "MEM-OTHER", rank: 1, score: 1 }], denseProfile: { profileId: "P", profileVersion: 1, approvalId: "A", evaluationSetId: "S", modelDigest: "D" } }), /unauthorized/);
 });

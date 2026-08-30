@@ -5,7 +5,7 @@ import {
   listAuthorizedAgentMemoryContextCandidates,
   recordAgentMemoryAccess
 } from "./agent-memory-repository.mjs";
-import { getApprovedAgentEmbeddingProfile } from "./agent-embedding-repository.mjs";
+import { getDeploymentReadyAgentEmbeddingProfile } from "./agent-embedding-repository.mjs";
 
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 const iso = (value) => value == null ? null : new Date(value).toISOString();
@@ -114,11 +114,11 @@ async function assertDenseSelectionCurrent(retrievalSelection, memoryById, requi
   const profileBinding = retrievalSelection.profile;
   let approved;
   try {
-    approved = await getApprovedAgentEmbeddingProfile(profileBinding.profileId, profileBinding.profileVersion);
+    approved = await getDeploymentReadyAgentEmbeddingProfile(profileBinding.profileId, profileBinding.profileVersion);
   } catch {
     fail("Memory retrieval selection dense Profile is not approved");
   }
-  if (approved.approval.id !== profileBinding.approvalId || approved.approval.modelDigest !== profileBinding.modelDigest) fail("Memory retrieval selection dense Profile binding changed");
+  if (approved.approval.id !== profileBinding.approvalId || approved.approval.modelDigest !== profileBinding.modelDigest || approved.evaluationSet.id !== profileBinding.evaluationSetId) fail("Memory retrieval selection dense Profile binding changed");
   const required = requiredMemoryIds ? new Set(requiredMemoryIds) : null;
   const denseRankings = retrievalSelection.ranking.filter((item) => item.channels.includes("dense") && (!required || required.has(item.memoryId)));
   if (!denseRankings.length) return;

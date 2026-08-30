@@ -810,7 +810,7 @@ scope and ACL
 
 如果一条 Memory 有 `supersedes`、`contradicts` 或 `derived-from` 关系，检索器必须同时加载必要的关联记录，不能只返回最新的正面摘要。
 
-**当前 Memory Manifest 实现：** Migration 086 将新建记录升级为 append-only `memory-manifest-v3`；历史 v2 保持可回放。v3 先对已授权、active/verified、cutoff-eligible 的基础 Memory 做 lexical 排名；只有两个本地 feature flags 均开启且 exact Ollama Profile 具有 passing Evaluation、researcher Approval、匹配 model/dimensions/installed digest 时，才加入 dense ranking并使用现有 weighted RRF。query 经过 DLP，但 Manifest只保存 query/fusion/selection hash、mode/fallback reason、rank/score/channels/source refs、Embedding ID和Profile/Approval/Evaluation/digest引用，不保存 query、vector或复制正文。排序后再执行 `contradicts`/`supersedes` 双向、`derived-from` 向来源的强制关系闭包；Decision仍受soft/hard/item/relationship预算治理。Context load重新检查Run state、lifecycle、Grant、cutoff、relationship/selection hash，并对dense-hybrid复验Profile Approval、Memory input hash和Embedding invalidation。未明确eligible时写入lexical-only fallback provenance；已批准Profile的环境漂移直接阻断。
+**当前 Memory Manifest 实现：** Migration 086 将新建记录升级为 append-only `memory-manifest-v3`；历史 v2 保持可回放。v3 先对已授权、active/verified、cutoff-eligible 的基础 Memory 做 lexical 排名。Dense deployment resolver 还要求两个本地 flags、exact researcher-approved Profile、同 Profile/version 的 passing Evaluation Set、该 Set 至少两个真实 active held-out Cases且query hash不同、zero-leak gate、匹配model/dimensions/installed digest；缺任一资格只写 lexical fallback。Eligible dense ranking使用现有weighted RRF。Manifest只保存query/fusion/selection hash、mode/fallback reason、rank/score/channels/source refs、Embedding ID和Profile/Approval/Evaluation/Set/digest引用，不保存query、vector或复制正文。排序后再执行强制关系闭包和预算治理。Context load重新检查Run、ACL/lifecycle/cutoff、relationship/selection hash、Profile Approval/Set、Memory input hash和Embedding invalidation。已批准deployment的环境漂移直接阻断。
 
 ### 7.10 冲突、陈旧和遗忘管理
 

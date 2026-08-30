@@ -607,6 +607,26 @@ export async function getApprovedAgentEmbeddingProfile(profileId = null, profile
   };
 }
 
+export async function getDeploymentReadyAgentEmbeddingProfile(profileId = null, profileVersion = null) {
+  const approved = await getApprovedAgentEmbeddingProfile(profileId, profileVersion);
+  const sets = await query(
+    `SELECT * FROM agent_embedding_evaluation_sets
+     WHERE profile_id = $1 AND profile_version = $2 AND status = 'passed'
+     ORDER BY sequence DESC`,
+    [approved.profile.id, approved.profile.version]
+  );
+  for (const row of sets.rows) {
+    const caseIds = row.case_ids || [];
+    if (caseIds.length < 2 || Number(row.metrics?.heldOutCaseCount || 0) < 2 || row.gates?.heldOutCases !== true || row.gates?.noUnauthorizedOrStaleLeaks !== true) continue;
+    const cases = await query("SELECT * FROM agent_embedding_evaluation_cases WHERE id = ANY($1::text[]) AND status = 'active'", [caseIds]);
+    if (cases.rowCount !== caseIds.length || cases.rows.some((item) => item.profile_id !== approved.profile.id || Number(item.profile_version) !== Number(approved.profile.version) || item.split !== "held-out") || new Set(cases.rows.map((item) => item.query_hash)).size < 2) continue;
+    return { ...approved, evaluationSet: mapEvaluationSet(row) };
+  }
+  const error = new Error("Dense Manifest selection requires a passing diverse held-out Evaluation Set");
+  error.code = "EMBEDDING_DEPLOYMENT_EVALUATION_SET_REQUIRED";
+  throw error;
+}
+
 export async function rankAuthorizedAgentMemoryEmbeddings({ profileId, profileVersion, queryVector, context, maxResults = 10, minScore = -1 }) {
   const profile = await getAgentEmbeddingProfile(profileId, profileVersion);
   const approval = await query(
@@ -659,10 +679,11 @@ export async function rankAuthorizedAgentMemoryEmbeddings({ profileId, profileVe
 }
 
 export async function getAgentEmbeddingRuntimeStatus() {
-  const [profiles, evaluations, approvals, counts] = await Promise.all([
+  const [profiles, evaluations, approvals, evaluationSets, counts] = await Promise.all([
     query("SELECT * FROM agent_embedding_profiles ORDER BY id, version DESC"),
     query("SELECT * FROM agent_embedding_profile_evaluations ORDER BY sequence DESC"),
     query("SELECT * FROM agent_embedding_profile_approvals ORDER BY sequence DESC"),
+    query("SELECT * FROM agent_embedding_evaluation_sets ORDER BY sequence DESC"),
     query(`SELECT
       (SELECT COUNT(*)::integer FROM agent_memory_embeddings) AS embedding_count,
       (SELECT COUNT(*)::integer FROM agent_memory_embedding_events WHERE event_type = 'invalidated') AS invalidation_count`)
@@ -670,15 +691,23 @@ export async function getAgentEmbeddingRuntimeStatus() {
   const mappedProfiles = profiles.rows.map(mapProfile);
   const mappedEvaluations = evaluations.rows.map(mapEvaluation);
   const mappedApprovals = approvals.rows.map(mapApproval);
+  const mappedEvaluationSets = evaluationSets.rows.map(mapEvaluationSet);
   const approved = mappedApprovals.find((approval) => approval.decision === "approved"
     && mappedEvaluations.some((evaluation) => evaluation.id === approval.evaluationId && evaluation.status === "passed")
     && mappedProfiles.some((profile) => profile.id === approval.profileId && profile.version === approval.profileVersion && profile.contentHash === approval.profileContentHash));
   const adapterConnected = String(process.env.AUTO_R_ENABLE_OLLAMA_EMBEDDINGS || "").toLowerCase() === "true";
   const denseManifestSelectionEnabled = String(process.env.AUTO_R_ENABLE_DENSE_MANIFEST_SELECTION || "").toLowerCase() === "true";
-  const ready = Boolean(approved && adapterConnected && denseManifestSelectionEnabled);
+  const passingSet = approved ? mappedEvaluationSets.find((set) => set.profileId === approved.profileId && set.profileVersion === approved.profileVersion && set.status === "passed" && Number(set.metrics?.heldOutCaseCount || 0) >= 2 && set.gates?.heldOutCases === true && set.gates?.noUnauthorizedOrStaleLeaks === true) : null;
+  const ready = Boolean(approved && passingSet && adapterConnected && denseManifestSelectionEnabled);
+  const missingPrerequisites = [
+    ...(!denseManifestSelectionEnabled ? ["dense-manifest-selection-disabled"] : []),
+    ...(!adapterConnected ? ["embedding-adapter-disabled"] : []),
+    ...(!approved ? ["approved-profile-required"] : []),
+    ...(!passingSet ? ["passing-held-out-evaluation-set-required"] : [])
+  ];
   return {
     ready,
-    reason: ready ? "ready" : !denseManifestSelectionEnabled ? "dense-manifest-selection-disabled" : !adapterConnected ? "embedding-adapter-disabled" : mappedProfiles.length ? "no-approved-evaluated-profile" : "no-embedding-profile",
+    reason: ready ? "ready" : missingPrerequisites[0] || (mappedProfiles.length ? "no-approved-evaluated-profile" : "no-embedding-profile"),
     storage: "postgresql-double-precision-array",
     vectorIndex: false,
     adapterConnected,
@@ -687,6 +716,8 @@ export async function getAgentEmbeddingRuntimeStatus() {
     profiles: mappedProfiles.map(({ configuration, idempotencyKey, ...profile }) => profile),
     evaluations: mappedEvaluations.map(({ caseDefinitions, caseResults, idempotencyKey, ...evaluation }) => evaluation),
     approvals: mappedApprovals.map(({ idempotencyKey, ...approval }) => approval),
+    evaluationSets: mappedEvaluationSets.map(({ idempotencyKey, ...set }) => set),
+    manifestReadiness: { ready, approvedProfileId: approved?.profileId || null, passingEvaluationSetId: passingSet?.id || null, missingPrerequisites },
     embeddingCount: Number(counts.rows[0].embedding_count),
     invalidationCount: Number(counts.rows[0].invalidation_count)
   };

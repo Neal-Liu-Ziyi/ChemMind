@@ -61,7 +61,7 @@ export function verifyMemoryRetrievalSelection(selection, candidates) {
   if ((selection?.orderedCandidateIds || []).some((memoryId) => !candidateIds.has(memoryId)) || new Set(selection?.orderedCandidateIds || []).size !== (selection?.orderedCandidateIds || []).length) findings.push("MEMORY_RETRIEVAL_SELECTION_SCOPE_INVALID");
   if ((selection?.ranking || []).some((item, index) => !candidateIds.has(item.memoryId) || item.rank !== index + 1 || !Array.isArray(item.channels) || !item.channels.length)) findings.push("MEMORY_RETRIEVAL_SELECTION_RANKING_INVALID");
   if ((selection?.ranking || []).some((item) => item.channels.includes("dense") && !item.details?.dense?.embeddingId)) findings.push("MEMORY_RETRIEVAL_SELECTION_EMBEDDING_INVALID");
-  if (selection?.mode === "dense-hybrid" && (!selection.profile?.profileId || !selection.profile?.approvalId || !selection.profile?.modelDigest || selection.denseFallbackReason != null)) findings.push("MEMORY_RETRIEVAL_SELECTION_PROFILE_INVALID");
+  if (selection?.mode === "dense-hybrid" && (!selection.profile?.profileId || !selection.profile?.approvalId || !selection.profile?.evaluationSetId || !selection.profile?.modelDigest || selection.denseFallbackReason != null)) findings.push("MEMORY_RETRIEVAL_SELECTION_PROFILE_INVALID");
   if (selection?.mode !== "dense-hybrid" && selection?.profile != null) findings.push("MEMORY_RETRIEVAL_SELECTION_PROFILE_INVALID");
   return { status: findings.length ? "failed" : "passed", findings };
 }

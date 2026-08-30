@@ -1403,7 +1403,7 @@ export interface AgentMemoryManifest {
     mode: "deterministic" | "lexical" | "dense-hybrid";
     queryHash: string | null;
     denseFallbackReason: string | null;
-    profile: { profileId: string; profileVersion: number; approvalId: string; evaluationId?: string; evaluationHash?: string; modelRef?: string; dimensions?: number; modelDigest: string } | null;
+    profile: { profileId: string; profileVersion: number; approvalId: string; evaluationId?: string; evaluationHash?: string; evaluationSetId: string; modelRef?: string; dimensions?: number; modelDigest: string } | null;
     ranking: Array<{ memoryId: string; rank: number; score: number; channels: string[]; sourceRefs: string[]; details: Record<string, { rank: number; score: number; embeddingId?: string | null }> }>;
     orderedCandidateIds: string[];
     fusionHash: string | null;
@@ -1841,6 +1841,13 @@ export interface AgentEmbeddingRuntimeStatus {
     createdBy: string;
     createdAt: string;
   }>;
+  evaluationSets: AgentEmbeddingEvaluationSet[];
+  manifestReadiness: {
+    ready: boolean;
+    approvedProfileId: string | null;
+    passingEvaluationSetId: string | null;
+    missingPrerequisites: string[];
+  };
   embeddingCount: number;
   invalidationCount: number;
 }
