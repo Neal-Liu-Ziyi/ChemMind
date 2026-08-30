@@ -2811,6 +2811,15 @@ Entropy 是 Agent 给系统留下的维护负担或不受控状态增长。Auto 
 
 高风险 residue 阻止 Run 完成。清理操作仍遵守原始数据、科研记录和删除审批规则。
 
+当前实现把 Entropy inventory 绑定到两类真实边界：Workflow Approval 和 Completion Attempt。边界记录包含固定类型、审批/请求引用的 SHA-256、前一 Audit hash 和当前库存签名，不回显原始请求幂等键；因此同一边界重放不重复写入，而 `clean → review-required → clean` 的合法状态往返会留下三条不同记录。自动库存只能读取权威生命周期账本：未释放 Capability/Skill Load、未销毁 Sandbox、active Token、未终止 Team/Agentic branch、active Recovery Job 和 permission-expansion Security Event。Finding 使用 `inventorySource` 区分：
+
+- `authoritative-lifecycle`：下一次 Audit 必须从当前权威状态重算；资源正常释放、撤销、销毁或取消后自然消失。
+- `manual-or-legacy`：不能因下一次扫描未发现而丢失；必须由研究人员对 exact category/resource 执行受允许的清理或 ledger isolation。
+
+Migration 095 的 `agent_entropy_cleanup_actions` 是 append-only exact receipt。`release`、`revoke`、`destroy`、`cancel` 调用现有受限资源生命周期；`isolate` 只把该 Finding 排除出 active completion state，不删除或伪造底层记录。操作要求研究人员确认、reason、Audit ID、category、resource ID、action 和 idempotency key；同 Resource ID 跨 category 时必须显式消歧。回执成功前不宣称资源已处理，同一输入重放不得再次执行资源副作用。
+
+Completion 只看最新 Audit，而不是把历史高风险永远当作当前风险；最新 `review-required` 仍硬阻止 Completion。零 Finding 的强制安全 Audit 保留在 Episode trace/metric 中，但不被错误计为 H3/H4 实验层已使用，避免污染固定 H0-H4 消融。
+
 ### 16.3 Human Intervention Ledger
 
 ```json
@@ -2835,6 +2844,8 @@ Entropy 是 Agent 给系统留下的维护负担或不受控状态增长。Auto 
 - optional steering。
 - avoidable Harness substitution。
 - emergency security intervention。
+
+当前实现中，只有 `avoidable=true` 且存在 `harnessGap` 的 Intervention 才生成 Run-scope、candidate-only Context Delta。Delta 内容只描述 Tool/Harness 流程改进，Evidence 绑定原 Run，明确“不是科研结论”，随后自动执行 semantic conflict/Context-Collapse evaluation；它仍需 V2.10 held-out Set 和研究人员 Apply gate，绝不因一次 Intervention 自动进入 Playbook 或 Program Experience。Required governance、optional steering 和 emergency security intervention 只进入不可变 Intervention Ledger，不被错误学习为可自动消除的人工步骤。
 
 Intervention 触发 Failure/Playbook/Harness improvement Candidate，不能从记录中隐藏。
 
@@ -3268,6 +3279,8 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 - Entropy Audit、severity、cleanup recommendation 和 completion gate。
 - Human Intervention Ledger、avoidability、burden 和 harness-gap classification。
 - Reflector/Harness improvement Candidate integration。
+
+- 当前已交付：`entropy-audit-v1` 与 Migration 054/095 已覆盖 deterministic detector、boundary-bound automatic inventory、manual/lifecycle provenance、severity/recommendation、append-only exact cleanup receipt、researcher confirmation、resource action allowlist、ambiguous-ID fail-closed、idempotent replay 和最新 Audit Completion gate。Workflow Plan/Scientific Candidate approval 与 Completion Attempt 都触发自动 Audit；生命周期解析和 ledger-only isolation 均保留完整历史。`human-intervention-v1` 的 avoidable Harness gap 会创建并冲突评估 candidate-only Run Context Delta，不自动 Apply 或提升到 Program。强制 clean Audit 不污染 H0-H4 experimental-layer attribution。单元、PostgreSQL、restart、append-only、HTTP replay、production React build 和 desktop/mobile Agent Team 均通过。V2.16 完成。
 
 ### V2.17：Runtime Operations 和 Episode Evaluation
 

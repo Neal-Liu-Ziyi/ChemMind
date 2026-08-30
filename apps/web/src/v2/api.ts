@@ -171,6 +171,7 @@ const agentRunDetailArrayFields = [
   "proposalExperimentLinks",
   "scientificRunHandoffs",
   "entropyAudits",
+  "entropyCleanupActions",
   "humanInterventions",
   "completions",
   "episodePackages",
@@ -517,6 +518,21 @@ export const api = {
   createContextDeltaEvaluationSet:(deltaId:string,payload:{evaluationRunIds:string[];reason:string;idempotencyKey:string})=>request<{set:import("./types").AgentContextDeltaEvaluationAudit["sets"][number];created:boolean}>(`/api/context-deltas/${encodeURIComponent(deltaId)}/evaluation-sets`,{method:"POST",body:JSON.stringify({...payload,researcherConfirmed:true})}),
   rollbackContextDelta:(deltaId:string,payload:{playbookItemId:string;evaluationSetId:string;expectedDeltaHash:string;expectedSetHash:string;reason:string;idempotencyKey:string})=>request<{rollback:import("./types").AgentContextDeltaEvaluationAudit["rollbacks"][number];created:boolean}>(`/api/context-deltas/${encodeURIComponent(deltaId)}/rollback`,{method:"POST",body:JSON.stringify({...payload,researcherConfirmed:true})}),
   triggerContextReflection:(runId:string)=>request<Record<string,unknown>>(`/api/agent-runs/${encodeURIComponent(runId)}/context-reflection`,{method:"POST"}),
+  runAutomaticEntropyAudit:(runId:string)=>request<Record<string,unknown>>(`/api/agent-runs/${encodeURIComponent(runId)}/entropy-audits/automatic`,{method:"POST"}),
+  cleanupEntropy: (
+    runId: string,
+    payload: {
+      auditId: string;
+      resourceId: string;
+      category: string;
+      action: string;
+      reason: string;
+      idempotencyKey: string;
+    }
+  ) => request<Record<string, unknown>>(
+    `/api/agent-runs/${encodeURIComponent(runId)}/entropy-cleanup`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
   createTeamPlan: (runId: string, payload: { supervisorAgentId: string; objective: string; workers: Array<Record<string, unknown>>; maxWorkers: number; sharedMemoryIds: string[]; idempotencyKey: string }) => request<{ plan: AgentTeamPlan; created: boolean }>(
     `/api/agent-runs/${encodeURIComponent(runId)}/team-plans`,
     { method: "POST", body: JSON.stringify(payload) }

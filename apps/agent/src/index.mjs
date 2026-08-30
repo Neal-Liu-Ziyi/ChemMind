@@ -117,7 +117,13 @@ export {
   detectCandidateNoProgress,
   validateCandidateRevision
 } from "./candidate-lifecycle.mjs";
-export { auditEntropy, buildHumanIntervention } from "./entropy-audit.mjs";
+export {
+  auditEntropy,
+  buildHumanIntervention,
+  deriveEntropyResources,
+  ENTROPY_CLEANUP_VERSION,
+  planEntropyCleanup
+} from "./entropy-audit.mjs";
 export { assessRunCompletion, buildEpisodePackageManifest } from "./completion-protocol.mjs";
 export { COMPLETION_RESOURCE_INVENTORY_VERSION, inventoryCompletionResources } from "./completion-resource-inventory.mjs";
 export { buildContextDeltaRollback, evaluateContextDeltaCase, evaluateContextDeltaConflicts, evaluateContextDeltaSet, evaluateProgramExperienceCase, evaluateProgramExperiencePrivacy, evaluateProgramExperienceSet, reflectRunTrajectory, curateContextDelta, mergeContextDelta, CONTEXT_DELTA_CONFLICT_EVALUATOR_VERSION, CONTEXT_DELTA_EVALUATOR_VERSION, CONTEXT_DELTA_SET_EVALUATOR_VERSION, PROGRAM_EXPERIENCE_EVALUATOR_VERSION, PROGRAM_EXPERIENCE_PRIVACY_EVALUATOR_VERSION } from "./playbook-adaptation.mjs";

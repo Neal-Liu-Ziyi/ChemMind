@@ -96,6 +96,16 @@ Context Playbook adaptation is held-out and reversible. Run-end Reflector lesson
 
 Program Experience applies the same standard across Projects. Programs requires a de-identification/generalization audit and passing evaluation on at least two non-source Projects before activation. Later negative transfer can deprecate and roll back the Item without rewriting past Context or scientific records. Program Experience stores reusable process guidance only; chemistry facts remain in Evidence, Reactions, Knowledge Returns and Landscape.
 
+Entropy governance runs at Workflow approval and Completion boundaries. Auto R
+rebuilds current residue from Capability/Skill, Sandbox, Token, Team branch,
+Recovery Job and Security Event ledgers, while preserving unresolved manual
+findings. Agent Team shows the exact Audit and requires researcher confirmation
+before a category-allowed release, revoke, destroy, cancel or non-destructive
+isolation action. Every cleanup has an append-only idempotent receipt and a
+follow-up Audit; Completion cannot pass while the latest Audit still requires
+review. Avoidable Human Intervention gaps create evaluated candidate Context
+Deltas only and never change the Playbook or scientific records automatically.
+
 Before authorized Memory enters model Context, Auto R now creates a replayable
 Memory Manifest. A soft Memory budget estimates additional model API input
 tokens. Overflow is not silently truncated: the researcher can accept the

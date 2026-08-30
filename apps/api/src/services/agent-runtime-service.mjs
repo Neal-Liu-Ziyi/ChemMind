@@ -62,6 +62,7 @@ import { createRunGraphEvaluationCase, executeRunGraphEvaluationCase } from "./g
 import { assertAgenticChannelAvailability, executeAgenticRetrievalBranch } from "./agentic-retrieval-channel-service.mjs";
 import { getAgenticRetrievalPlan } from "../repositories/agentic-retrieval-repository.mjs";
 import { decideRunRequirement } from "../repositories/requirement-review-repository.mjs";
+import { runAutomaticEntropyAudit } from "./operations-audit-service.mjs";
 
 const harness = new HarnessRuntime({ sessionStore: new PostgresAgentSessionStore() });
 
@@ -305,11 +306,18 @@ export async function promoteAgentResearchDrafts(runId, payload) {
   return promoteApprovedResearchDrafts(detail.run.projectId, runId, input);
 }
 
-export async function decideAgentApproval(approvalRequestId, payload) {
-  return harness.decideApproval(
+export async function decideAgentApproval(approvalRequestId, payload, dependencies = {}) {
+  const decideApproval = dependencies.decideApproval
+    || ((requestId, input) => harness.decideApproval(requestId, input));
+  const result = await decideApproval(
     approvalRequestId,
     validateApprovalDecisionInput(payload)
   );
+  await (dependencies.auditEntropy || runAutomaticEntropyAudit)(result.run.id, {
+    boundaryType: "workflow-approval",
+    boundaryId: approvalRequestId
+  });
+  return (dependencies.getRun || getAgentRun)(result.run.id);
 }
 
 export async function decideAgentRunRequirement(runId, requirementId, payload) {

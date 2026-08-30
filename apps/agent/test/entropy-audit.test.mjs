@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { auditEntropy, buildHumanIntervention } from "../src/index.mjs";
+import { auditEntropy, buildHumanIntervention, deriveEntropyResources, planEntropyCleanup } from "../src/index.mjs";
 
 test("Entropy Audit identifies residue, duplicates and high-risk permission expansion", () => {
   const result = auditEntropy({ runId: "RUN-ENT-001", resources: [
@@ -13,6 +13,66 @@ test("Entropy Audit identifies residue, duplicates and high-risk permission expa
   assert.equal(result.highRisk, true);
   assert.equal(result.findings.filter((finding) => finding.category === "duplicate").length, 1);
   assert.match(result.auditHash, /^sha256:/);
+});
+test("Entropy resources derive from authoritative lifecycle and cleanup is category-bound", () => {
+  const resources = deriveEntropyResources({
+    detail: {
+      run: { id: "RUN-1" },
+      capabilityLoads: [{ id: "LOAD-1", status: "loaded" }],
+      capabilityLifecycleEvents: [],
+      skillLoads: [],
+      skillLifecycleEvents: [],
+      teamPlans: [],
+      steps: []
+    },
+    security: {
+      sandboxes: [{ id: "SBX-1", status: "provisioned" }],
+      tokens: [{ tokenId: "TOK-1", status: "active" }]
+    },
+    recovery: { jobs: [] }
+  });
+  const audit = {
+    id: "ENT-1",
+    runId: "RUN-1",
+    auditHash: "sha256:a",
+    findings: auditEntropy({ runId: "RUN-1", resources }).findings
+  };
+  assert.equal(resources.length, 3);
+  assert.equal(planEntropyCleanup({
+    audit,
+    resourceId: "SBX-1",
+    category: "scratch-residue",
+    action: "destroy",
+    reason: "Cleanup the exact Sandbox.",
+    researcherConfirmed: true
+  }).action, "destroy");
+  assert.throws(() => planEntropyCleanup({
+    audit,
+    resourceId: "SBX-1",
+    category: "scratch-residue",
+    action: "revoke",
+    reason: "Invalid action.",
+    researcherConfirmed: true
+  }), /not allowed/);
+});
+
+test("Entropy cleanup rejects an ambiguous Resource ID across categories", () => {
+  const audit = {
+    id: "ENT-2",
+    runId: "RUN-1",
+    auditHash: "sha256:b",
+    findings: [
+      { resourceId: "RES-1", category: "orphan" },
+      { resourceId: "RES-1", category: "duplicate" }
+    ]
+  };
+  assert.throws(() => planEntropyCleanup({
+    audit,
+    resourceId: "RES-1",
+    action: "isolate",
+    reason: "Ambiguous cleanup.",
+    researcherConfirmed: true
+  }), /one exact finding/);
 });
 
 test("Clean Run has zero entropy and is replayable", () => {

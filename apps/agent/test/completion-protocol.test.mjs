@@ -57,3 +57,32 @@ test("Episode Package Manifest is bound to the Completion hash", () => {
   assert.match(manifest.manifestHash, /^sha256:/);
   assert.throws(() => buildEpisodePackageManifest({ detail, completion: { ...completion, runId: "RUN-other" } }), /matching Completion/);
 });
+
+test("Clean mandatory Entropy inventory does not impersonate the experimental Audit layer", () => {
+  const base = {
+    ...detail,
+    verificationReports: [],
+    candidates: [],
+    entropyAudits: [{ findingCount: 0, entropyDelta: 0 }]
+  };
+  const cleanCompletion = assessRunCompletion({ detail: base, outcomeRecordPresent: true });
+  const cleanManifest = buildEpisodePackageManifest({ detail: base, completion: cleanCompletion });
+  assert.equal(
+    cleanManifest.observedHarnessLayers.attributionVerificationSandboxAndAudit,
+    false
+  );
+
+  const governed = {
+    ...base,
+    entropyAudits: [{ findingCount: 1, entropyDelta: 1 }]
+  };
+  const governedCompletion = assessRunCompletion({ detail: governed, outcomeRecordPresent: true });
+  const governedManifest = buildEpisodePackageManifest({
+    detail: governed,
+    completion: governedCompletion
+  });
+  assert.equal(
+    governedManifest.observedHarnessLayers.attributionVerificationSandboxAndAudit,
+    true
+  );
+});

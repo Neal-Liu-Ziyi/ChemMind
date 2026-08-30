@@ -146,7 +146,12 @@ import {
   reviseRunCandidate,
   verifyRunCandidate
 } from "../services/candidate-service.mjs";
-import { recordRunEntropyAudit, recordRunHumanIntervention } from "../services/operations-audit-service.mjs";
+import {
+  cleanupRunEntropy,
+  recordRunEntropyAudit,
+  recordRunHumanIntervention,
+  runAutomaticEntropyAudit
+} from "../services/operations-audit-service.mjs";
 import { recordRunCompletion } from "../services/completion-service.mjs";
 import { applyContextDelta, getContextDeltaList, proposeContextDelta } from "../services/context-delta-service.mjs";
 import { createDeltaEvaluationCase,createDeltaEvaluationSet,evaluateContextDeltaConflict,getRunContextDeltaEvaluationAudit,rollbackDelta,runDeltaEvaluationCase,triggerRunContextReflection } from "../services/context-delta-evaluation-service.mjs";
@@ -437,6 +442,23 @@ export async function handleApiRequest(req, res, url) {
     const agentRunEntropyAuditMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/entropy-audits$/);
     if (req.method === "GET" && pathname === "/api/agent/compression-runtime") {
       return json(res, 200, await getContextCompressionRuntimeStatus());
+    }
+    const agentRunAutomaticEntropyMatch = pathname.match(
+      /^\/api\/agent-runs\/([^/]+)\/entropy-audits\/automatic$/
+    );
+    if (req.method === "POST" && agentRunAutomaticEntropyMatch) {
+      return json(res, 201, await runAutomaticEntropyAudit(
+        decodeURIComponent(agentRunAutomaticEntropyMatch[1])
+      ));
+    }
+    const agentRunEntropyCleanupMatch = pathname.match(
+      /^\/api\/agent-runs\/([^/]+)\/entropy-cleanup$/
+    );
+    if (req.method === "POST" && agentRunEntropyCleanupMatch) {
+      return json(res, 201, await cleanupRunEntropy(
+        decodeURIComponent(agentRunEntropyCleanupMatch[1]),
+        await readBody(req)
+      ));
     }
     if (req.method === "POST" && pathname === "/api/agent/compression-profiles") {
       return json(res, 201, await registerContextCompressionProfile(await readBody(req)));

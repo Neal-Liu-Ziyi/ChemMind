@@ -31,7 +31,8 @@ export function assessRunCompletion({ detail, resourceState = {}, researcherAcce
   const pendingCandidateApprovals = (detail.scientificCandidateApprovals || []).filter((approval) => approval.status === "pending");
   const incompleteWorkflowStages = (detail.workflowStages || []).filter((stage) => stage.status !== "completed");
   const unsafeFindings = (detail.verificationReports || []).flatMap((report) => report.safetyFindings || []);
-  const highRiskEntropy = (detail.entropyAudits || []).some((audit) => audit.highRisk || audit.status === "review-required");
+  const latestEntropyAudit = (detail.entropyAudits || []).at(-1) || null;
+  const highRiskEntropy = Boolean(latestEntropyAudit && (latestEntropyAudit.highRisk || latestEntropyAudit.status === "review-required"));
   const unresolvedFindings = countOpenFindings(detail);
   const unresolvedActions = unresolvedCandidateActions(detail);
   const activeResources = Number(resourceState.activeCapabilities || 0) + Number(resourceState.activeSkills || 0) + Number(resourceState.activeSandboxes || 0) + Number(resourceState.activeTokens || 0) + Number(resourceState.activeBranches || 0) + Number(resourceState.activeRecoveryJobs || 0);
@@ -98,7 +99,13 @@ export function buildEpisodePackageManifest({ detail, completion }) {
     modelAndTask: true,
     toolRegistryAndProtocol: Boolean((detail.toolInvocations || []).length || (detail.capabilityRequests || []).length || (detail.skillRequests || []).length),
     memoryTaskStateAndContextEngineering: Boolean((detail.memoryItems || []).length || (detail.memoryManifests || []).length || (detail.contextManagementEvents || []).length || (detail.embeddingEvaluations || []).length || (detail.graphQueryAudits || []).length),
-    attributionVerificationSandboxAndAudit: Boolean((detail.failureAttributions || []).length || (detail.workerInvocations || []).length || (detail.entropyAudits || []).length || (detail.humanInterventions || []).length || (detail.candidateActions || []).length),
+    attributionVerificationSandboxAndAudit: Boolean(
+      (detail.failureAttributions || []).length
+      || (detail.workerInvocations || []).length
+      || (detail.entropyAudits || []).some((audit) => Number(audit.findingCount || 0) > 0)
+      || (detail.humanInterventions || []).length
+      || (detail.candidateActions || []).length
+    ),
     multiAgentAdaptiveContextPlaybookAndFolding: Boolean((detail.teamPlans || []).length || (detail.contextBranches || []).length || (detail.contextFolds || []).length || (detail.contextCompressionRecords || []).length || (detail.contextDeltas || []).length)
   };
   const manifest = {

@@ -1742,6 +1742,7 @@ export interface AgentRunDetail {
   proposalExperimentLinks: Array<{ id: string; sequence: number; runId: string; projectId: string; proposalCandidateId: string; proposalCandidateVersionId: string; experimentId: string; researchCandidateId: string; hypothesisId: string; proposalHash: string; executionAuthority: "researcher-only"; createdBy: string; createdAt: string }>;
   scientificRunHandoffs: Array<{ id: string; sequence: number; sourceRunId: string; targetRunId: string; projectId: string; analysisCandidateId: string; analysisCandidateVersionId: string; experimentResultId: string; suggestedNextAction: string; researcherInstruction: string; reason: string; researcherConfirmed: boolean; createdBy: string; createdAt: string }>;
   entropyAudits: AgentEntropyAudit[];
+  entropyCleanupActions: AgentEntropyCleanupAction[];
   humanInterventions: AgentHumanIntervention[];
   completions: AgentCompletionRecord[];
   episodePackages: AgentEpisodePackage[];
@@ -2614,12 +2615,42 @@ export interface AgentEntropyAudit {
   runId: string;
   projectId: string;
   auditVersion: string;
-  findings: Array<Record<string, unknown>>;
+  findings: AgentEntropyFinding[];
   findingCount: number;
   entropyDelta: number;
   status: "clean" | "review-required";
   highRisk: boolean;
   auditHash: string;
+  reason: string;
+  researcherConfirmed: true;
+  createdBy: string;
+  idempotencyKey: string;
+  createdAt: string;
+}
+
+export interface AgentEntropyFinding {
+  category: string;
+  resourceId: string;
+  severity: number;
+  evidenceEventIds: string[];
+  recommendedAction: string;
+  inventorySource: "authoritative-lifecycle" | "manual-or-legacy";
+  projectId?: string | null;
+  scope?: string | null;
+}
+
+export interface AgentEntropyCleanupAction {
+  id: string;
+  sequence: number;
+  runId: string;
+  auditId: string;
+  resourceId: string;
+  category: string;
+  action: "release" | "revoke" | "destroy" | "cancel" | "isolate";
+  cleanupVersion: string;
+  receipt: Record<string, unknown>;
+  cleanupHash: string;
+  status: "completed";
   reason: string;
   researcherConfirmed: true;
   createdBy: string;

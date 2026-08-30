@@ -20,10 +20,20 @@ import {
   getScientificRunHandoffByAnalysisVersion,
   recordScientificRunHandoff
 } from "../repositories/scientific-run-handoff-repository.mjs";
+import { runAutomaticEntropyAudit } from "./operations-audit-service.mjs";
 
-export async function decideRunScientificCandidateApproval(approvalId, payload) {
-  const decision = await decideScientificCandidateApproval(approvalId, validateApprovalDecisionInput(payload));
-  return { ...await getAgentRun(decision.runId), candidateApprovalDecision: decision.approval };
+export async function decideRunScientificCandidateApproval(approvalId, payload, dependencies = {}) {
+  const decision = await (
+    dependencies.decideApproval || decideScientificCandidateApproval
+  )(approvalId, validateApprovalDecisionInput(payload));
+  await (dependencies.auditEntropy || runAutomaticEntropyAudit)(decision.runId, {
+    boundaryType: "workflow-approval",
+    boundaryId: approvalId
+  });
+  return {
+    ...await (dependencies.getRun || getAgentRun)(decision.runId),
+    candidateApprovalDecision: decision.approval
+  };
 }
 
 export async function getRunScientificLoopInputs(runId) {

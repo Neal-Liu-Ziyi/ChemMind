@@ -8,13 +8,42 @@ import {
 import { getRunSecurityStatus } from "../repositories/agent-security-repository.mjs";
 import { listRecoveryJobs } from "../repositories/recovery-job-repository.mjs";
 import { triggerRunContextReflection } from "./context-delta-evaluation-service.mjs";
+import { runAutomaticEntropyAudit } from "./operations-audit-service.mjs";
 
 export async function recordRunCompletion(runId, payload = {}, dependencies = {}) {
-  const detail = await (dependencies.getRun || getAgentRun)(runId);
+  let detail = await (dependencies.getRun || getAgentRun)(runId);
+  const requestedBaseKey = String(payload.idempotencyKey || "").trim();
+  if (requestedBaseKey) {
+    const existingCompletion = (detail.completions || [])
+      .find((record) => record.idempotencyKey === `${requestedBaseKey}:completion`);
+    const existingEpisode = (detail.episodePackages || [])
+      .find((record) => record.idempotencyKey === `${requestedBaseKey}:episode`);
+    if (existingCompletion || existingEpisode) {
+      if (!existingCompletion || !existingEpisode
+        || existingEpisode.completionHash !== existingCompletion.completionHash) {
+        throw new Error("Completion replay found an incomplete or conflicting ledger pair");
+      }
+      return {
+        completion: existingCompletion,
+        episode: existingEpisode,
+        created: false,
+        replayed: true
+      };
+    }
+  }
   const [security, recovery] = await Promise.all([
     (dependencies.getSecurity || getRunSecurityStatus)(runId),
     (dependencies.getRecovery || listRecoveryJobs)({ runId })
   ]);
+  const shouldAuditEntropy = Boolean(dependencies.auditEntropy)
+    || (!dependencies.createCompletion && !dependencies.createEpisode);
+  if (shouldAuditEntropy) {
+    await (dependencies.auditEntropy || runAutomaticEntropyAudit)(runId, {
+      boundaryType: "completion",
+      boundaryId: String(payload.idempotencyKey || `state-${detail.run.stateVersion}`)
+    });
+    detail = await (dependencies.getRun || getAgentRun)(runId);
+  }
   const inventory = (dependencies.inventoryResources || inventoryCompletionResources)({ detail, security, recovery });
   const resourceState = { ...inventory.counts, version: inventory.version, inventoryHash: inventory.inventoryHash };
   const outcomeRecordPresent = Boolean(detail.run.outcome || String(payload.outcomeRecordHash || "").match(/^sha256:[a-f0-9]{64}$/));

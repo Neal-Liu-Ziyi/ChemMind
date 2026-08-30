@@ -2433,8 +2433,99 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   });
   assert.equal(completionRoute.statusCode, 200);
   assert.equal(completionRoute.body.completion.eligible, false);
+  assert.ok(completionRoute.body.completion.reasons.includes("HIGH_RISK_ENTROPY"));
   assert.ok(completionRoute.body.completion.reasons.includes("APPROVALS_PENDING") || completionRoute.body.completion.reasons.includes("OUTCOME_RECORD_MISSING") || completionRoute.body.completion.reasons.includes("REQUIREMENTS_UNRESOLVED"));
   assert.equal(completionRoute.body.episode.packageVersion, "episode-package-v1");
+  const runAfterEntropyCompletion = await callApiRoute(
+    handleApiRequest,
+    "GET",
+    `/api/agent-runs/${agentRunId}`
+  );
+  let cleanupAudit = runAfterEntropyCompletion.body.entropyAudits.at(-1);
+  const cleanupEntropy = async (finding) => {
+    assert.ok(finding, "Expected Entropy finding was not present in the latest Audit");
+    const supportedActions = new Set(["release", "revoke", "destroy", "cancel", "isolate"]);
+    const action = supportedActions.has(finding.recommendedAction)
+      ? finding.recommendedAction
+      : "isolate";
+    const response = await callApiRoute(
+      handleApiRequest,
+      "POST",
+      `/api/agent-runs/${agentRunId}/entropy-cleanup`,
+      {
+        auditId: cleanupAudit.id,
+        resourceId: finding.resourceId,
+        category: finding.category,
+        action,
+        reason: "Researcher reconciled this exact residual record from active completion state.",
+        idempotencyKey: `integration-entropy-cleanup-${finding.category}-${finding.resourceId}`,
+        researcherConfirmed: true
+      }
+    );
+    assert.equal(response.statusCode, 201, JSON.stringify(response.body));
+    cleanupAudit = response.body.nextAudit;
+    return response;
+  };
+  const firstEntropyCleanupRoute = await cleanupEntropy(
+    cleanupAudit.findings.find((finding) => finding.resourceId === "BR-ABANDONED-001")
+  );
+  const replayedEntropyCleanupRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/agent-runs/${agentRunId}/entropy-cleanup`,
+    {
+      auditId: firstEntropyCleanupRoute.body.cleanup.auditId,
+      resourceId: firstEntropyCleanupRoute.body.cleanup.resourceId,
+      category: firstEntropyCleanupRoute.body.cleanup.category,
+      action: firstEntropyCleanupRoute.body.cleanup.action,
+      reason: firstEntropyCleanupRoute.body.cleanup.reason,
+      idempotencyKey: `integration-entropy-cleanup-${firstEntropyCleanupRoute.body.cleanup.category}-${firstEntropyCleanupRoute.body.cleanup.resourceId}`,
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(replayedEntropyCleanupRoute.statusCode, 201);
+  assert.equal(replayedEntropyCleanupRoute.body.created, false);
+  assert.equal(
+    replayedEntropyCleanupRoute.body.cleanup.id,
+    firstEntropyCleanupRoute.body.cleanup.id
+  );
+  await cleanupEntropy(
+    cleanupAudit.findings.find((finding) => finding.resourceId === "CAP-EXPANSION-001")
+  );
+  for (let attempt = 0; cleanupAudit.status !== "clean" && attempt < 20; attempt += 1) {
+    assert.ok(cleanupAudit.findings.length > 0, "Review-required Entropy Audit has no findings");
+    await cleanupEntropy(cleanupAudit.findings[0]);
+  }
+  assert.equal(cleanupAudit.status, "clean", JSON.stringify(cleanupAudit.findings));
+  await assert.rejects(
+    database.query(
+      "UPDATE agent_entropy_cleanup_actions SET reason = 'changed' WHERE id = $1",
+      [firstEntropyCleanupRoute.body.cleanup.id]
+    ),
+    /append-only/
+  );
+  await assert.rejects(
+    database.query(
+      "DELETE FROM agent_entropy_cleanup_actions WHERE id = $1",
+      [firstEntropyCleanupRoute.body.cleanup.id]
+    ),
+    /append-only/
+  );
+  const completionAfterCleanupRoute = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/agent-runs/${agentRunId}/completion`,
+    {
+      outcomeRecordHash: "sha256:integration-outcome-record",
+      reason: "Reassess after Entropy cleanup.",
+      idempotencyKey: "integration-completion-after-cleanup"
+    }
+  );
+  assert.equal(completionAfterCleanupRoute.statusCode, 200);
+  assert.equal(
+    completionAfterCleanupRoute.body.completion.reasons.includes("HIGH_RISK_ENTROPY"),
+    false
+  );
   const capabilityRequestPayload = {
     stepId: recoveryStepId,
     agentId: "retrieval-worker-discovery-integration",
@@ -6031,6 +6122,36 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   });
   assert.equal(stageFinalCompletion.statusCode, 200, JSON.stringify(stageFinalCompletion.body));
   assert.equal(stageFinalCompletion.body.completion.eligible, true);
+  const replayedStageFinalCompletion = await callApiRoute(
+    handleApiRequest,
+    "POST",
+    `/api/agent-runs/${literatureStageRunId}/completion`,
+    {
+      resourceState: {
+        activeCapabilities: 0,
+        activeSkills: 0,
+        activeSandboxes: 0,
+        activeTokens: 0,
+        activeBranches: 0,
+        avoidableInterventionCount: 0
+      },
+      outcomeRecordHash: stageResultAnalysis.body.candidate.currentVersion.contentHash,
+      reason: "Researcher confirms all Stage, Requirement, approval, resource and Outcome gates.",
+      idempotencyKey: "integration-stage-final-completion-001",
+      researcherConfirmed: true
+    }
+  );
+  assert.equal(replayedStageFinalCompletion.statusCode, 200);
+  assert.equal(replayedStageFinalCompletion.body.created, false);
+  assert.equal(replayedStageFinalCompletion.body.replayed, true);
+  assert.equal(
+    replayedStageFinalCompletion.body.completion.id,
+    stageFinalCompletion.body.completion.id
+  );
+  assert.equal(
+    replayedStageFinalCompletion.body.episode.id,
+    stageFinalCompletion.body.episode.id
+  );
   const completedStageRun = await callApiRoute(handleApiRequest, "GET", `/api/agent-runs/${literatureStageRunId}`);
   assert.equal(completedStageRun.body.run.status, "completed");
   assert.equal(completedStageRun.body.run.outcome, "autonomous_verified_success");
@@ -6983,6 +7104,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const programExperienceBeforeRollback=await callApiRoute(handleApiRequest,"GET",`/api/programs/${created.project.programId}/experience`);const activeExperience=programExperienceBeforeRollback.body.items.find(item=>item.id===programExperienceId);
   const programExperienceRollbackRoute=await callApiRoute(handleApiRequest,"POST",`/api/program-experience/${programExperienceId}/rollback`,{evaluationSetId:failedExperienceSetRoute.body.set.id,expectedItemHash:activeExperience.itemHash,expectedSetHash:failedExperienceSetRoute.body.set.setHash,reason:"Rollback harmful Program Experience while preserving replay.",idempotencyKey:"integration-program-experience-rollback",researcherConfirmed:true});assert.equal(programExperienceRollbackRoute.statusCode,201,JSON.stringify(programExperienceRollbackRoute.body));assert.equal(programExperienceRollbackRoute.body.item.status,"deprecated");
   await assert.rejects(database.query("UPDATE agent_program_experience_rollbacks SET reason='changed' WHERE id=$1",[programExperienceRollbackRoute.body.rollback.id]),/append-only/);
+  const entropyBeforeRestart = await agentRepository.getAgentRun(agentRunId);
   await database.closeDatabase();
 
   const script = `
@@ -7385,6 +7507,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       playbookContextManifestIds: [...new Set(agentRun.contextManifests.flatMap((manifest) => manifest.playbookItemIds || []))],
       entropyAuditCount: agentRun.entropyAudits.length,
       entropyAuditStatuses: agentRun.entropyAudits.map((audit) => audit.status),
+      entropyCleanupCount: agentRun.entropyCleanupActions.length,
       humanInterventionCount: agentRun.humanInterventions.length,
       avoidableInterventionCount: agentRun.humanInterventions.filter((intervention) => intervention.avoidable).length,
       completionCount: agentRun.completions.length,
@@ -7705,8 +7828,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.deepEqual(persisted.programExperienceEvaluationCounts,{privacy_count:1,case_count:4,activation_count:1,rollback_count:1});
   assert.deepEqual(persisted.programExperienceRunStatuses,["passed","passed","failed","failed"]);
   assert.deepEqual(persisted.programExperienceSetStatuses,["passed","failed"]);
-  assert.equal(persisted.contextDeltaCount, 1);
-  assert.deepEqual(persisted.contextDeltaStatuses, ["rolled-back"]);
+  assert.equal(persisted.contextDeltaCount, 2);
+  assert.deepEqual(persisted.contextDeltaStatuses, ["candidate","rolled-back"]);
   assert.ok(persisted.runPlaybookItemStatuses.includes("deprecated"));
   assert.equal(persisted.contextDeltaEvaluationCaseCount, 4);
   assert.deepEqual(persisted.contextDeltaEvaluationRunStatuses, ["passed", "passed", "failed", "failed"]);
@@ -8042,14 +8165,20 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(persisted.teamHandoffCount, 3);
   assert.equal(persisted.teamReturnCount, 3);
   assert.ok(persisted.playbookContextManifestIds.includes(programExperienceId), JSON.stringify(persisted.playbookContextManifestIds));
-  assert.equal(persisted.entropyAuditCount, 1);
-  assert.deepEqual(persisted.entropyAuditStatuses, ["review-required"]);
+  assert.equal(persisted.entropyAuditCount, entropyBeforeRestart.entropyAudits.length);
+  assert.deepEqual(
+    persisted.entropyAuditStatuses,
+    entropyBeforeRestart.entropyAudits.map((audit) => audit.status)
+  );
+  assert.equal(persisted.entropyAuditStatuses.at(-1), "clean");
+  assert.equal(persisted.entropyCleanupCount, entropyBeforeRestart.entropyCleanupActions.length);
+  assert.ok(persisted.entropyCleanupCount >= 3);
   assert.equal(persisted.humanInterventionCount, 1);
   assert.equal(persisted.avoidableInterventionCount, 1);
-  assert.equal(persisted.completionCount, 1);
+  assert.equal(persisted.completionCount, 2);
   assert.equal(persisted.completionEligible, false);
   assert.equal(persisted.completionOutcome, "review_required");
-  assert.equal(persisted.episodePackageCount, 1);
+  assert.equal(persisted.episodePackageCount, 2);
   assert.equal(persisted.harnessEpisodeCaseCount, 2);
   assert.equal(persisted.harnessEpisodeRunCount, 4);
   assert.equal(persisted.harnessEpisodeSetCount, 1);

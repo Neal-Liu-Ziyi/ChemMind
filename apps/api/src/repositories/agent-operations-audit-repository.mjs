@@ -47,6 +47,26 @@ function mapIntervention(row) {
     createdAt: iso(row.created_at)
   };
 }
+function mapCleanup(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    runId: row.run_id,
+    auditId: row.audit_id,
+    resourceId: row.resource_id,
+    category: row.category,
+    action: row.action,
+    cleanupVersion: row.cleanup_version,
+    receipt: row.receipt,
+    cleanupHash: row.cleanup_hash,
+    status: row.status,
+    reason: row.reason,
+    researcherConfirmed: row.researcher_confirmed,
+    createdBy: row.created_by,
+    idempotencyKey: row.idempotency_key,
+    createdAt: iso(row.created_at)
+  };
+}
 
 export async function listRunEntropyAudits(runId) {
   const result = await query("SELECT * FROM agent_entropy_audits WHERE run_id = $1 ORDER BY sequence", [runId]);
@@ -56,6 +76,55 @@ export async function listRunEntropyAudits(runId) {
 export async function listRunHumanInterventions(runId) {
   const result = await query("SELECT * FROM agent_human_interventions WHERE run_id = $1 ORDER BY sequence", [runId]);
   return result.rows.map(mapIntervention);
+}
+export async function listRunEntropyCleanupActions(runId) {
+  const result = await query(
+    "SELECT * FROM agent_entropy_cleanup_actions WHERE run_id = $1 ORDER BY sequence",
+    [runId]
+  );
+  return result.rows.map(mapCleanup);
+}
+
+export async function getEntropyCleanupActionByIdempotencyKey(idempotencyKey) {
+  const result = await query(
+    "SELECT * FROM agent_entropy_cleanup_actions WHERE idempotency_key = $1",
+    [idempotencyKey]
+  );
+  return result.rowCount ? mapCleanup(result.rows[0]) : null;
+}
+
+export async function createEntropyCleanupAction({ runId, auditId, receipt, idempotencyKey }) {
+  const existing = await getEntropyCleanupActionByIdempotencyKey(idempotencyKey);
+  if (existing) {
+    if (existing.runId !== runId || existing.auditId !== auditId || existing.cleanupHash !== receipt.cleanupHash) {
+      throw new Error("Entropy cleanup idempotency key was used with different input");
+    }
+    return { cleanup: existing, created: false };
+  }
+  const result = await query(
+    `INSERT INTO agent_entropy_cleanup_actions (
+      id, run_id, audit_id, resource_id, category, action, cleanup_version,
+      receipt, cleanup_hash, status, reason, researcher_confirmed, created_by,
+      idempotency_key
+    ) VALUES (
+      $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, 'completed', $10, TRUE,
+      'researcher', $11
+    ) RETURNING *`,
+    [
+      makeId("ECA"),
+      runId,
+      auditId,
+      receipt.resourceId,
+      receipt.category,
+      receipt.action,
+      receipt.cleanupVersion,
+      JSON.stringify(receipt),
+      receipt.cleanupHash,
+      receipt.reason,
+      idempotencyKey
+    ]
+  );
+  return { cleanup: mapCleanup(result.rows[0]), created: true };
 }
 
 export async function createAgentEntropyAudit({ runId, projectId, auditVersion, findings, findingCount, entropyDelta, status, highRisk, auditHash, reason, createdBy = "harness", idempotencyKey }) {

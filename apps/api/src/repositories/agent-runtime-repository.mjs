@@ -39,6 +39,7 @@ import { listRunCandidateActions } from "./candidate-action-repository.mjs";
 import { listRunCandidateGeneratorRoutingDecisions } from "./candidate-generator-repository.mjs";
 import { listRunContextDeltaEvaluations } from "./context-delta-evaluation-repository.mjs";
 import {
+  listRunEntropyCleanupActions,
   listRunEntropyAudits,
   listRunHumanInterventions
 } from "./agent-operations-audit-repository.mjs";
@@ -1199,7 +1200,8 @@ export async function getAgentRun(runId) {
   ]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   const contextContractEvaluationResult = await query("SELECT * FROM agent_context_contract_evaluations WHERE run_id = $1 ORDER BY sequence", [runId]);
-  const contextDeltaEvaluations=await listRunContextDeltaEvaluations(runId);
+  const contextDeltaEvaluations = await listRunContextDeltaEvaluations(runId);
+  const entropyCleanupActions = await listRunEntropyCleanupActions(runId);
   return {
     run: mapRun(runResult.rows[0]),
     steps: stepResult.rows.map(mapStep),
@@ -1287,6 +1289,7 @@ export async function getAgentRun(runId) {
     } : null,
     contextDeltas,
     contextDeltaEvaluations,
+    entropyCleanupActions,
     teamPlans,
     providerRoutingDecisions,
     workflowStages: workflowStageRuntime.stages,
