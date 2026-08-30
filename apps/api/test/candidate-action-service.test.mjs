@@ -192,6 +192,36 @@ test("approved Retrieval Return expands Proposal Sources only through a confirme
   assert.equal(completion.artifactType, "experiment-proposal");
 });
 
+test("approved Retrieval Return adds Analysis support without changing the formal Result", async () => {
+  const returnHash = `sha256:${"a".repeat(64)}`;
+  const action = { id: "CANA-A", candidateId: "CAND-A", candidateVersionId: "CAND-A-V1", findingId: "CANF-A", runId: "RUN-1", projectId: "PRJ-1", route: "retrieve", status: "awaiting-researcher", retrievalReturn: { id: "CARR-A", actionId: "CANA-A", artifactId: "ART-R", returnHash, sourceSpanIds: ["LIT-2:p3"] }, regenerationReturn: null };
+  const version = { id: "CAND-A-V1", candidateVersionId: "CAND-A-V1", candidateId: "CAND-A", version: 1, contentHash: "sha256:old", sourceSpanIds: [], content: { classification: "inconclusive" } };
+  const current = { id: "CAND-A", artifactType: "result-analysis", currentVersion: version, versions: [version] };
+  const proposalVersion = { id: "CAND-P-V1", contentHash: "sha256:proposal-content", content: { proposalHash: "sha256:proposal", experiment: { measurement: "isolated yield" } } };
+  const proposalCandidate = { id: "CAND-P", runId: "RUN-1", projectId: "PRJ-1", artifactType: "experiment-proposal", currentVersion: proposalVersion, versions: [proposalVersion], findings: [] };
+  const proposalApproval = { id: "SCA-P", runId: "RUN-1", candidateId: "CAND-P", candidateVersionId: "CAND-P-V1", approvalType: "experiment-proposal", status: "approved", researcherConfirmed: true };
+  const proposalExperimentLink = { id: "APE-1", runId: "RUN-1", proposalCandidateId: "CAND-P", proposalCandidateVersionId: "CAND-P-V1", experimentId: "EXP-1", proposalHash: "sha256:proposal", executionAuthority: "researcher-only" };
+  const retrievalArtifact = { id: "ART-R", content: { candidateAction: { actionId: action.id }, sourceSpans: [{ documentId: "LIT-2", pageNumber: 3 }] } };
+  let createdInput;
+  let completion;
+  const result = await executeRunCandidateRegenerationAction(action.id, { candidateVersionId: version.id, expectedRunStateVersion: 8, expectedRetrievalReturnHash: returnHash, reason: "Add approved Analysis support.", idempotencyKey: "analysis-regenerate-1", researcherConfirmed: true }, {
+    getAction: async () => action,
+    getRun: async () => ({ run: { id: "RUN-1", stateVersion: 8, projectId: "PRJ-1" }, candidates: [current, proposalCandidate], artifacts: [retrievalArtifact], scientificCandidateApprovals: [proposalApproval], proposalExperimentLinks: [proposalExperimentLink] }),
+    loadState: async () => ({ experimentResults: [{ id: "EXR-1", projectId: "PRJ-1", experimentId: "EXP-1", evidenceId: "EVD-1", reactionId: "RXN-1", summary: "The isolated yield improved as expected.", researcherConfirmed: true, immutable: true }], reactions: [{ id: "RXN-1", projectId: "PRJ-1", yieldPercent: 82, immutable: true }] }),
+    routeGenerator: generatorRoute("source-supported-result-analysis-regenerator", "source-supported-result-analysis-generator-v1", "source-supported-result-analysis-verifier-v1"),
+    createVersion: async (_actionId, input) => { createdInput = input; return { version: { id: "CAND-A-V2" }, created: true }; },
+    verifyCandidate: async () => ({ finding: { id: "CANF-FRESH" }, action: { id: "CANA-FRESH", route: "awaiting-researcher", status: "awaiting-researcher" } }),
+    completeRegeneration: async (_actionId, input) => { completion = input; return { action: { ...action, status: "completed" }, regenerationReturn: { id: "CAGR-A", ...input }, created: true }; }
+  });
+  assert.equal(result.candidateAction.status, "completed");
+  assert.equal(createdInput.expectedArtifactType, "result-analysis");
+  assert.deepEqual(createdInput.sourceSpanIds, ["LIT-2:p3"]);
+  assert.equal(createdInput.content.observedValue, 82);
+  assert.equal(createdInput.content.retrievalSupport.formalResultModified, false);
+  assert.equal(createdInput.content.retrievalSupport.scientificConclusionIntroducedByRetrieval, false);
+  assert.equal(completion.artifactType, "result-analysis");
+});
+
 test("Finding closure completes only its awaiting-researcher Action", async () => {
   let completed;
   const action = { id: "CANA-CORRECT", route: "awaiting-researcher", status: "awaiting-researcher", findingId: "CANF-CORRECT" };
