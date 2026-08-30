@@ -236,11 +236,78 @@ export interface ProjectResearchState {
   project: Project & { mode: "private-research" | "public-sandbox"; cycle: number; subtitle?: string };
   evidence: EvidenceRecord[];
   hypotheses: HypothesisRecord[];
-  reactions: unknown[];
+  reactions: ReactionRecord[];
   candidates: unknown[];
   experiments: unknown[];
   auditLog: unknown[];
   metrics: Record<string, number>;
+}
+
+export type ReactionOutcome = "success" | "failure" | "inconclusive" | "unknown";
+export type ReactionComponentRole = "reactant" | "product" | "reagent" | "catalyst" | "ligand" | "base" | "additive" | "solvent";
+
+export interface ReactionComponent {
+  id: string;
+  role: ReactionComponentRole;
+  name: string;
+  smiles: string;
+  amountValue: number | null;
+  amountUnit: string;
+  equivalents: number | null;
+  position: number;
+  sourceStructureStatus: string;
+  structureStatus: "validated" | "invalid" | "unvalidated" | "not_provided";
+  canonicalSmiles: string;
+  descriptors: { molecularWeight?: number; cLogP?: number; topologicalPolarSurfaceArea?: number };
+  morganFingerprint: string;
+  fingerprintRadius: number | null;
+  fingerprintBits: number | null;
+  encodingError: string;
+}
+
+export interface ReactionRecord {
+  id: string;
+  projectId: string;
+  cycle: number;
+  title: string;
+  outcome: ReactionOutcome;
+  yieldPercent: number | null;
+  selectivityPercent: number | null;
+  temperatureC: number | null;
+  durationHours: number | null;
+  notes: string;
+  sourceEvidenceId: string;
+  sourceEvidenceTitle: string;
+  reactionSmiles: string;
+  encodingStatus: "validated" | "invalid" | "unvalidated";
+  canonicalReactionSmiles: string;
+  encodingToolkit: string;
+  encodingToolkitVersion: string;
+  encodingProfile: string;
+  encodingError: string;
+  encodedAt: string | null;
+  components: ReactionComponent[];
+  observedAt: string;
+  recordedAt: string;
+  availableToSystemAt: string;
+  createdBy: string;
+  immutable: boolean;
+  revisionNumber: number;
+  supersedesReactionId: string | null;
+}
+
+export interface ReactionPayload {
+  title: string;
+  outcome: ReactionOutcome;
+  yieldPercent: number | null;
+  selectivityPercent: number | null;
+  temperatureC: number | null;
+  durationHours: number | null;
+  notes: string;
+  sourceEvidenceId: string;
+  observedAt: string;
+  availableToSystemAt: string;
+  components: Array<{ role: ReactionComponentRole; name: string; smiles: string; amountValue: number | null; amountUnit: string; equivalents: number | null }>;
 }
 
 export type HypothesisStatus = "active" | "leading" | "weakened" | "retired";

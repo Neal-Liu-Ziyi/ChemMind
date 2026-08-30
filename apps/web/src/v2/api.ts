@@ -73,6 +73,7 @@ import type {
   ProgramPayload,
   Project,
   ProjectResearchState,
+  ReactionPayload,
   ProjectConversationState,
   ProjectPayload,
   ProjectRelationPayload,
@@ -285,6 +286,10 @@ export const api = {
   reviseHypothesis: (projectId: string, hypothesisId: string, payload: HypothesisPayload) => request<ProjectResearchState>(`/api/projects/${encodeURIComponent(projectId)}/hypotheses/${encodeURIComponent(hypothesisId)}`, { method: "PATCH", body: JSON.stringify(payload) }),
   linkHypothesisEvidence: (projectId: string, hypothesisId: string, payload: { evidenceId: string; relationship: string; rationale: string }) => request<ProjectResearchState>(`/api/projects/${encodeURIComponent(projectId)}/hypotheses/${encodeURIComponent(hypothesisId)}/evidence`, { method: "POST", body: JSON.stringify(payload) }),
   hypothesisHistory: (projectId: string, hypothesisId: string) => request<HypothesisHistory>(`/api/projects/${encodeURIComponent(projectId)}/hypotheses/${encodeURIComponent(hypothesisId)}/history`),
+  createReaction: (projectId: string, payload: ReactionPayload) => request<ProjectResearchState>(`/api/projects/${encodeURIComponent(projectId)}/reactions`, { method: "POST", body: JSON.stringify(payload) }),
+  reviseReaction: (projectId: string, reactionId: string, payload: ReactionPayload) => request<ProjectResearchState>(`/api/projects/${encodeURIComponent(projectId)}/reactions/${encodeURIComponent(reactionId)}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  encodeReactions: (projectId: string) => request<ProjectResearchState>(`/api/projects/${encodeURIComponent(projectId)}/reactions/encode`, { method: "POST" }),
+  reactionExportUrl: (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/reactions/export.csv`,
   createProject: (payload: ProjectPayload) => request<{ project: Project }>("/api/projects", {
     method: "POST",
     body: JSON.stringify(payload)
