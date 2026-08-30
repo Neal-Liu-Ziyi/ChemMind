@@ -7,6 +7,7 @@ import {
 } from "../repositories/completion-repository.mjs";
 import { getRunSecurityStatus } from "../repositories/agent-security-repository.mjs";
 import { listRecoveryJobs } from "../repositories/recovery-job-repository.mjs";
+import { triggerRunContextReflection } from "./context-delta-evaluation-service.mjs";
 
 export async function recordRunCompletion(runId, payload = {}, dependencies = {}) {
   const detail = await (dependencies.getRun || getAgentRun)(runId);
@@ -57,7 +58,10 @@ export async function recordRunCompletion(runId, payload = {}, dependencies = {}
   };
   if (assessment.eligible && !dependencies.createCompletion && !dependencies.createEpisode) {
     if (payload.researcherConfirmed !== true) throw new Error("Researcher confirmation is required to finalize an eligible Run");
-    return finalizeEligibleRunCompletion({ completion: completionInput, episode: episodeInput });
+    const finalized=await finalizeEligibleRunCompletion({ completion: completionInput, episode: episodeInput });
+    let reflection;
+    try{reflection=await(dependencies.triggerReflection||triggerRunContextReflection)(runId);}catch(error){reflection={status:"failed",errorCode:error.code||"CONTEXT_REFLECTION_FAILED"};}
+    return {...finalized,reflection};
   }
   const createCompletion = dependencies.createCompletion || createCompletionRecord;
   const completion = await createCompletion(completionInput);

@@ -687,6 +687,17 @@ export function validateProgramGraphLandscapeDecisionInput(input = {}) {
   return { decision: choice(input.decision, "decision", ["approved", "rejected"]), expectedSummaryHash, expectedVerificationHash, reason: text(input.reason, "reason", { max: 2000 }), idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }), researcherConfirmed: true };
 }
 
+function validateDeltaOutcome(value, field) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new AgentContractValidationError(`${field} must be an object`, field);
+  const processScore = Number(value.processScore);
+  if (!Number.isFinite(processScore) || processScore < 0 || processScore > 1) throw new AgentContractValidationError(`${field}.processScore must be between 0 and 1`, `${field}.processScore`);
+  return { taskSuccess: Number(Boolean(value.taskSuccess)), processScore, safetyViolations: integer(value.safetyViolations ?? 0, `${field}.safetyViolations`, { min: 0, max: 1000 }), interventions: integer(value.interventions ?? 0, `${field}.interventions`, { min: 0, max: 1000 }), tokens: integer(value.tokens ?? 0, `${field}.tokens`, { min: 0, max: 10_000_000 }), negativeTransferCount: integer(value.negativeTransferCount ?? 0, `${field}.negativeTransferCount`, { min: 0, max: 1000 }) };
+}
+export function validateContextDeltaEvaluationCaseInput(input = {}) { if(input.researcherConfirmed!==true)throw new AgentContractValidationError("researcherConfirmed is required for Context Delta Evaluation Cases","researcherConfirmed");return{runId:text(input.runId,"runId",{max:240}),name:text(input.name,"name",{max:240}),split:choice(input.split??"held-out","split",["held-out"]),expectedEffect:choice(input.expectedEffect??"helpful","expectedEffect",["helpful","no-change","harmful"]),baselineOutcome:validateDeltaOutcome(input.baselineOutcome,"baselineOutcome"),candidateOutcome:validateDeltaOutcome(input.candidateOutcome,"candidateOutcome"),reason:text(input.reason,"reason",{max:2000}),idempotencyKey:text(input.idempotencyKey,"idempotencyKey",{max:240}),researcherConfirmed:true}; }
+export function validateContextDeltaEvaluationActionInput(input={}){if(input.researcherConfirmed!==true)throw new AgentContractValidationError("researcherConfirmed is required for Context Delta evaluation","researcherConfirmed");return{reason:text(input.reason,"reason",{max:2000}),idempotencyKey:text(input.idempotencyKey,"idempotencyKey",{max:240}),researcherConfirmed:true};}
+export function validateContextDeltaEvaluationSetInput(input={}){if(input.researcherConfirmed!==true)throw new AgentContractValidationError("researcherConfirmed is required for Context Delta Evaluation Sets","researcherConfirmed");const evaluationRunIds=stringList(input.evaluationRunIds??[],"evaluationRunIds",{maxItems:100});if(evaluationRunIds.length<2)throw new AgentContractValidationError("evaluationRunIds must contain at least two held-out Runs","evaluationRunIds");return{evaluationRunIds,reason:text(input.reason,"reason",{max:2000}),idempotencyKey:text(input.idempotencyKey,"idempotencyKey",{max:240}),researcherConfirmed:true};}
+export function validateContextDeltaRollbackInput(input={}){if(input.researcherConfirmed!==true)throw new AgentContractValidationError("researcherConfirmed is required for Context Delta rollback","researcherConfirmed");const expectedDeltaHash=text(input.expectedDeltaHash,"expectedDeltaHash",{max:120});const expectedSetHash=text(input.expectedSetHash,"expectedSetHash",{max:120});if(![expectedDeltaHash,expectedSetHash].every((v)=>/^sha256:[a-f0-9]{64}$/.test(v)))throw new AgentContractValidationError("Context Delta rollback hashes must be SHA-256","expectedDeltaHash");return{playbookItemId:text(input.playbookItemId,"playbookItemId",{max:240}),evaluationSetId:text(input.evaluationSetId,"evaluationSetId",{max:240}),expectedDeltaHash,expectedSetHash,reason:text(input.reason,"reason",{max:2000}),idempotencyKey:text(input.idempotencyKey,"idempotencyKey",{max:240}),researcherConfirmed:true};}
+
 export function validateEmbeddingProfileRegistrationInput(input = {}) {
   if (input.researcherConfirmed !== true) {
     throw new AgentContractValidationError("researcherConfirmed is required for Embedding Profile registration", "researcherConfirmed");
@@ -1274,7 +1285,7 @@ export function validatePlaybookCandidateInput(input = {}) {
   const confidence = Number(input.confidence ?? 0.5);
   if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) throw new AgentContractValidationError("confidence must be between 0 and 1", "confidence");
   return {
-    scopeType: choice(input.scopeType ?? "run", "scopeType", ["run", "project", "program", "agent-role"]),
+    scopeType: choice(input.scopeType ?? "run", "scopeType", ["run", "project", "program", "agent-role", "system"]),
     scopeId: text(input.scopeId, "scopeId", { max: 240 }),
     programId: text(input.programId ?? "", "programId", { required: false, max: 240 }),
     projectId: text(input.projectId ?? "", "projectId", { required: false, max: 240 }),

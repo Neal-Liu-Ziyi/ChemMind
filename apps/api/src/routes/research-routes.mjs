@@ -148,6 +148,7 @@ import {
 import { recordRunEntropyAudit, recordRunHumanIntervention } from "../services/operations-audit-service.mjs";
 import { recordRunCompletion } from "../services/completion-service.mjs";
 import { applyContextDelta, getContextDeltaList, proposeContextDelta } from "../services/context-delta-service.mjs";
+import { createDeltaEvaluationCase,createDeltaEvaluationSet,evaluateContextDeltaConflict,getRunContextDeltaEvaluationAudit,rollbackDelta,runDeltaEvaluationCase,triggerRunContextReflection } from "../services/context-delta-evaluation-service.mjs";
 import { createRunTeamPlan, createTeamHandoff, createTeamReturn } from "../services/agent-team-service.mjs";
 import { createNextRunFromAnalysis, createRunExperimentProposal, createRunResultAnalysis, decideRunScientificCandidateApproval, getRunScientificLoopInputs, submitRunProposalExperimentResult } from "../services/scientific-loop-service.mjs";
 import { executeAgentTeamPlan } from "../services/agent-team-execution-service.mjs";
@@ -603,6 +604,20 @@ export async function handleApiRequest(req, res, url) {
     if (req.method === "POST" && contextDeltaApplyMatch) {
       return json(res, 200, await applyContextDelta(decodeURIComponent(contextDeltaApplyMatch[1]), await readBody(req)));
     }
+    const contextDeltaConflictMatch=pathname.match(/^\/api\/context-deltas\/([^/]+)\/conflict-evaluation$/);
+    if(req.method==="POST"&&contextDeltaConflictMatch)return json(res,201,await evaluateContextDeltaConflict(decodeURIComponent(contextDeltaConflictMatch[1])));
+    const contextDeltaCasesMatch=pathname.match(/^\/api\/context-deltas\/([^/]+)\/evaluation-cases$/);
+    if(req.method==="POST"&&contextDeltaCasesMatch)return json(res,201,await createDeltaEvaluationCase(decodeURIComponent(contextDeltaCasesMatch[1]),await readBody(req)));
+    const contextDeltaCaseRunMatch=pathname.match(/^\/api\/context-deltas\/([^/]+)\/evaluation-cases\/([^/]+)\/run$/);
+    if(req.method==="POST"&&contextDeltaCaseRunMatch)return json(res,201,await runDeltaEvaluationCase(decodeURIComponent(contextDeltaCaseRunMatch[1]),decodeURIComponent(contextDeltaCaseRunMatch[2]),await readBody(req)));
+    const contextDeltaSetMatch=pathname.match(/^\/api\/context-deltas\/([^/]+)\/evaluation-sets$/);
+    if(req.method==="POST"&&contextDeltaSetMatch)return json(res,201,await createDeltaEvaluationSet(decodeURIComponent(contextDeltaSetMatch[1]),await readBody(req)));
+    const contextDeltaRollbackMatch=pathname.match(/^\/api\/context-deltas\/([^/]+)\/rollback$/);
+    if(req.method==="POST"&&contextDeltaRollbackMatch)return json(res,201,await rollbackDelta(decodeURIComponent(contextDeltaRollbackMatch[1]),await readBody(req)));
+    const runContextDeltaEvaluationMatch=pathname.match(/^\/api\/agent-runs\/([^/]+)\/context-delta-evaluations$/);
+    if(req.method==="GET"&&runContextDeltaEvaluationMatch)return json(res,200,await getRunContextDeltaEvaluationAudit(decodeURIComponent(runContextDeltaEvaluationMatch[1])));
+    const runContextReflectionMatch=pathname.match(/^\/api\/agent-runs\/([^/]+)\/context-reflection$/);
+    if(req.method==="POST"&&runContextReflectionMatch)return json(res,201,await triggerRunContextReflection(decodeURIComponent(runContextReflectionMatch[1])));
     const agentRunTeamPlanMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/team-plans$/);
     if (req.method === "POST" && agentRunTeamPlanMatch) {
       return json(res, 201, await createRunTeamPlan(decodeURIComponent(agentRunTeamPlanMatch[1]), await readBody(req)));

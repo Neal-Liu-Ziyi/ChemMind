@@ -3204,6 +3204,7 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 - Grow-and-Refine、dedup、conflict retention 和 Context Collapse detection。
 - Run-local online adaptation 和 Project/Program/System promotion gate。
 - held-out evaluation、rollback、harmful delta isolation 和 cache invalidation。
+- 当前已交付：immutable atomic Playbook、feedback/lifecycle events、`reflector-v1`、`context-curator-v1`、itemized Delta 和 deterministic merge。Migration 093 新增 bounded semantic conflict/duplicate/Context-Collapse evaluator、held-out baseline/candidate Case/Run/Set、negative-transfer/safety/process gates、harmful isolation Rollback 和 terminal Run Reflection receipt。Apply 必须 conflict clear + passing two-Case Set；add、immutable clarify/supersede successor、deprecate、mark-conflict、helpful/harmful feedback 均已接通，不原地改写。Run/Project/Program/Agent-role/System promotion 都经过 scope/privacy/evaluation/researcher gate。later harmful Set 只能 exact-hash rollback，deprecate Item 并要求 cache invalidation；旧 Context 仅用于 replay。React 提供完整 review controls。V2.10 完成。
 
 ### V2.11：Program Experience 和 Program Playbook
 

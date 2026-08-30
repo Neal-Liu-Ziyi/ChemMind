@@ -20,6 +20,8 @@ test("Applying an add Delta creates an active Playbook Item only after confirmat
   const result = await applyContextDelta("CTXD-2", { reason: "Apply the reviewed lesson.", researcherConfirmed: true, idempotencyKey: "delta-apply-test-001" }, {
     getDelta: async () => ({ id: "CTXD-2", deltaHash: "sha256:delta-2", status: "candidate", targetScopeType: "run", targetScopeId: "RUN-DELTA-001", runId: "RUN-DELTA-001", operation: "add", category: "tool-and-harness", candidateContent: "Keep Source Span identity.", evidence: { runIds: ["RUN-DELTA-001"], sourceSpanIds: ["LIT:p1"] }, applicability: {}, nonApplicability: [], confidence: 0.8 }),
     listItems: async () => [],
+    getConflict: async () => ({ id: "CDCE-1", status: "clear", contextCollapseRisk: false }),
+    getEvaluationSet: async () => ({ id: "CDES-1", status: "passed", setHash: "sha256:set" }),
     assertScope: async () => ({ runId: "RUN-DELTA-001", projectId: "PRJ-1", programId: "PRG-1" }),
     createItem: async (item) => { createdItem = item; return { item: { id: "PB-DELTA-1" }, created: true }; },
     appendEvent: async (event) => ({ delta: { id: "CTXD-2", status: "applied" }, event })
@@ -29,14 +31,20 @@ test("Applying an add Delta creates an active Playbook Item only after confirmat
   assert.equal(createdItem.trustLevel, "researcher-confirmed");
 });
 
-test("Context Delta rejects apply without confirmation and rejects unconnected operations", async () => {
+test("Context Delta rejects apply without confirmation and versions clarify operations", async () => {
   await assert.rejects(() => applyContextDelta("CTXD-3", { reason: "No confirmation", researcherConfirmed: false }, { getDelta: async () => ({ id: "CTXD-3", status: "candidate" }) }), (error) => error.code === "CONTEXT_DELTA_RESEARCHER_CONFIRMATION_REQUIRED");
-  let event;
+  let itemInput;
   const result = await applyContextDelta("CTXD-4", { reason: "Do not silently mutate an item.", researcherConfirmed: true, idempotencyKey: "delta-reject-test-001" }, {
     getDelta: async () => ({ id: "CTXD-4", deltaHash: "sha256:delta-4", status: "candidate", targetScopeType: "program", targetScopeId: "PRG-1", operation: "clarify", targetPlaybookItemId: "PB-1", category: "tool", candidateContent: "Clarify.", evidence: {}, applicability: {}, nonApplicability: [], confidence: 0.5 }),
     listItems: async () => [],
-    appendEvent: async (value) => { event = value; return { delta: { id: "CTXD-4", status: "rejected" } }; }
+    getConflict: async () => ({ id: "CDCE-1", status: "clear", contextCollapseRisk: false }),
+    getEvaluationSet: async () => ({ id: "CDES-1", status: "passed", setHash: "sha256:set" }),
+    getItem: async () => ({ id: "PB-1", scopeType: "program", scopeId: "PRG-1", version: 1 }),
+    createItem: async (input) => { itemInput=input; return {item:{id:"PB-2"}}; },
+    appendItemEvent: async () => ({item:{id:"PB-1"}}),
+    appendEvent: async () => ({ delta: { id: "CTXD-4", status: "applied" } })
   });
-  assert.equal(result.delta.status, "rejected");
-  assert.equal(event.eventType, "rejected");
+  assert.equal(result.delta.status, "applied");
+  assert.equal(itemInput.version,2);
+  assert.equal(itemInput.supersedesItemId,"PB-1");
 });

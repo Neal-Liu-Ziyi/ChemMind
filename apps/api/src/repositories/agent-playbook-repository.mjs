@@ -34,6 +34,7 @@ function applyEvents(row, events) {
       status = event.event_type === "activated" ? "active" : event.event_type;
       if (event.event_type === "activated") trustLevel = "researcher-confirmed";
     }
+    if (event.event_type === "rollback") status = "deprecated";
     if (event.event_type === "conflict") status = "conflicted";
   }
   return { status, trustLevel, ...counts };

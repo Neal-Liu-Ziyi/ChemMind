@@ -37,6 +37,7 @@ import { listRunRetrievalFusionAudits } from "./retrieval-fusion-repository.mjs"
 import { listRunAgentCandidates } from "./agent-candidate-repository.mjs";
 import { listRunCandidateActions } from "./candidate-action-repository.mjs";
 import { listRunCandidateGeneratorRoutingDecisions } from "./candidate-generator-repository.mjs";
+import { listRunContextDeltaEvaluations } from "./context-delta-evaluation-repository.mjs";
 import {
   listRunEntropyAudits,
   listRunHumanInterventions
@@ -1198,6 +1199,7 @@ export async function getAgentRun(runId) {
   ]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   const contextContractEvaluationResult = await query("SELECT * FROM agent_context_contract_evaluations WHERE run_id = $1 ORDER BY sequence", [runId]);
+  const contextDeltaEvaluations=await listRunContextDeltaEvaluations(runId);
   return {
     run: mapRun(runResult.rows[0]),
     steps: stepResult.rows.map(mapStep),
@@ -1284,6 +1286,7 @@ export async function getAgentRun(runId) {
       createdAt: iso(episodeFactorResult.rows[0].created_at)
     } : null,
     contextDeltas,
+    contextDeltaEvaluations,
     teamPlans,
     providerRoutingDecisions,
     workflowStages: workflowStageRuntime.stages,

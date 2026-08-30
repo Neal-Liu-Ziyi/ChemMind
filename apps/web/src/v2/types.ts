@@ -1743,6 +1743,7 @@ export interface AgentRunDetail {
   completions: AgentCompletionRecord[];
   episodePackages: AgentEpisodePackage[];
   contextDeltas: AgentContextDelta[];
+  contextDeltaEvaluations: AgentContextDeltaEvaluationAudit;
   teamPlans: AgentTeamPlan[];
   agenticRetrieval: { plans: AgenticRetrievalPlan[]; events: AgenticRetrievalEvent[]; rounds: AgenticRetrievalRound[]; outcomes: AgenticRetrievalOutcome[] };
   workerInvocations: AgentWorkerInvocation[];
@@ -2829,6 +2830,16 @@ export interface AgentContextDelta {
   deltaHash: string;
   idempotencyKey: string;
   createdAt: string;
+  events:Array<{id:string;eventType:string;payload:Record<string,unknown>;createdAt:string}>;
+}
+
+export interface AgentContextDeltaEvaluationAudit {
+  conflicts:Array<{id:string;sequence:number;deltaId:string;evaluatorVersion:string;status:"clear"|"duplicate"|"review-required";conflictItemIds:string[];duplicateItemIds:string[];contextCollapseRisk:boolean;evaluationHash:string;createdAt:string}>;
+  cases: Array<{id:string;sequence:number;deltaId:string;runId:string;name:string;split:"held-out";expectedEffect:"helpful"|"no-change"|"harmful";baselineOutcome:Record<string,number>;candidateOutcome:Record<string,number>;conflictEvaluationId:string;definitionHash:string;reason:string;createdAt:string}>;
+  runs: Array<{id:string;sequence:number;caseId:string;deltaId:string;evaluatorVersion:string;status:"passed"|"limited"|"failed";harmful:boolean;metrics:Record<string,number>;gates:Record<string,boolean>;evaluationHash:string;reason:string;createdAt:string}>;
+  sets: Array<{id:string;sequence:number;deltaId:string;evaluationRunIds:string[];evaluatorVersion:string;status:"passed"|"limited"|"failed";metrics:Record<string,number>;gates:Record<string,boolean>;setHash:string;reason:string;createdAt:string}>;
+  rollbacks:Array<{id:string;sequence:number;deltaId:string;playbookItemId:string;evaluationSetId:string;rollbackVersion:string;receipt:Record<string,unknown>;rollbackHash:string;reason:string;createdAt:string}>;
+  reflections:Array<Record<string,unknown>>;
 }
 
 export interface AgentTeamTask {

@@ -209,6 +209,7 @@ export function normalizeAgentRunDetail(detail: AgentRunDetail): AgentRunDetail 
     episodeFactors: detail.episodeFactors || null,
     contextManifests,
     contextManagementEvents,
+    contextDeltaEvaluations: { conflicts: detail.contextDeltaEvaluations?.conflicts || [], cases: detail.contextDeltaEvaluations?.cases || [], runs: detail.contextDeltaEvaluations?.runs || [], sets: detail.contextDeltaEvaluations?.sets || [], rollbacks: detail.contextDeltaEvaluations?.rollbacks || [], reflections: detail.contextDeltaEvaluations?.reflections || [] },
     agenticRetrieval: {
       plans: Array.isArray(detail.agenticRetrieval?.plans) ? detail.agenticRetrieval.plans : [],
       events: Array.isArray(detail.agenticRetrieval?.events) ? detail.agenticRetrieval.events : [],
@@ -502,6 +503,12 @@ export const api = {
     `/api/context-deltas/${encodeURIComponent(deltaId)}/apply`,
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
   ),
+  evaluateContextDeltaConflict: (deltaId: string) => request<Record<string, unknown>>(`/api/context-deltas/${encodeURIComponent(deltaId)}/conflict-evaluation`, { method: "POST" }),
+  createContextDeltaEvaluationCase: (deltaId: string, payload: { runId: string; name: string; expectedEffect: "helpful"|"no-change"|"harmful"; baselineOutcome: Record<string, number|boolean>; candidateOutcome: Record<string, number|boolean>; reason: string; idempotencyKey: string }) => request<{case: import("./types").AgentContextDeltaEvaluationAudit["cases"][number];created:boolean}>(`/api/context-deltas/${encodeURIComponent(deltaId)}/evaluation-cases`,{method:"POST",body:JSON.stringify({...payload,split:"held-out",researcherConfirmed:true})}),
+  runContextDeltaEvaluationCase: (deltaId:string,caseId:string,payload:{reason:string;idempotencyKey:string})=>request<{run:import("./types").AgentContextDeltaEvaluationAudit["runs"][number];created:boolean}>(`/api/context-deltas/${encodeURIComponent(deltaId)}/evaluation-cases/${encodeURIComponent(caseId)}/run`,{method:"POST",body:JSON.stringify({...payload,researcherConfirmed:true})}),
+  createContextDeltaEvaluationSet:(deltaId:string,payload:{evaluationRunIds:string[];reason:string;idempotencyKey:string})=>request<{set:import("./types").AgentContextDeltaEvaluationAudit["sets"][number];created:boolean}>(`/api/context-deltas/${encodeURIComponent(deltaId)}/evaluation-sets`,{method:"POST",body:JSON.stringify({...payload,researcherConfirmed:true})}),
+  rollbackContextDelta:(deltaId:string,payload:{playbookItemId:string;evaluationSetId:string;expectedDeltaHash:string;expectedSetHash:string;reason:string;idempotencyKey:string})=>request<{rollback:import("./types").AgentContextDeltaEvaluationAudit["rollbacks"][number];created:boolean}>(`/api/context-deltas/${encodeURIComponent(deltaId)}/rollback`,{method:"POST",body:JSON.stringify({...payload,researcherConfirmed:true})}),
+  triggerContextReflection:(runId:string)=>request<Record<string,unknown>>(`/api/agent-runs/${encodeURIComponent(runId)}/context-reflection`,{method:"POST"}),
   createTeamPlan: (runId: string, payload: { supervisorAgentId: string; objective: string; workers: Array<Record<string, unknown>>; maxWorkers: number; sharedMemoryIds: string[]; idempotencyKey: string }) => request<{ plan: AgentTeamPlan; created: boolean }>(
     `/api/agent-runs/${encodeURIComponent(runId)}/team-plans`,
     { method: "POST", body: JSON.stringify(payload) }

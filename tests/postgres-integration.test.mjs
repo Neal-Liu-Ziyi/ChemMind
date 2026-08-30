@@ -1428,6 +1428,19 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   });
   assert.equal(contextDeltaRoute.statusCode, 201);
   const contextDeltaId = contextDeltaRoute.body.delta.id;
+  const contextDeltaConflictRoute=await callApiRoute(handleApiRequest,"POST",`/api/context-deltas/${contextDeltaId}/conflict-evaluation`);
+  assert.equal(contextDeltaConflictRoute.statusCode,201);
+  assert.equal(contextDeltaConflictRoute.body.status,"clear");
+  const createDeltaCase=async(index,candidateOutcome,expectedEffect="helpful")=>{
+    const c=await callApiRoute(handleApiRequest,"POST",`/api/context-deltas/${contextDeltaId}/evaluation-cases`,{runId:agentRunId,name:`Context Delta held-out ${index}`,split:"held-out",expectedEffect,baselineOutcome:{taskSuccess:false,processScore:.4,safetyViolations:0,interventions:2,tokens:1000,negativeTransferCount:0},candidateOutcome,reason:"Freeze held-out Context Delta outcome.",idempotencyKey:`integration-context-delta-case-${index}`,researcherConfirmed:true});
+    assert.equal(c.statusCode,201,JSON.stringify(c.body));
+    const r=await callApiRoute(handleApiRequest,"POST",`/api/context-deltas/${contextDeltaId}/evaluation-cases/${c.body.case.id}/run`,{reason:"Evaluate held-out Context Delta Case.",idempotencyKey:`integration-context-delta-run-${index}`,researcherConfirmed:true});
+    assert.equal(r.statusCode,201,JSON.stringify(r.body));return r.body.run;
+  };
+  const helpfulDeltaRuns=[await createDeltaCase(1,{taskSuccess:true,processScore:.8,safetyViolations:0,interventions:1,tokens:900,negativeTransferCount:0}),await createDeltaCase(2,{taskSuccess:true,processScore:.7,safetyViolations:0,interventions:1,tokens:920,negativeTransferCount:0})];
+  const passingDeltaSetRoute=await callApiRoute(handleApiRequest,"POST",`/api/context-deltas/${contextDeltaId}/evaluation-sets`,{evaluationRunIds:helpfulDeltaRuns.map(r=>r.id),reason:"Require two passing held-out Delta Cases.",idempotencyKey:"integration-context-delta-set-passing",researcherConfirmed:true});
+  assert.equal(passingDeltaSetRoute.statusCode,201,JSON.stringify(passingDeltaSetRoute.body));
+  assert.equal(passingDeltaSetRoute.body.set.status,"passed");
   const contextDeltaApplyRoute = await callApiRoute(handleApiRequest, "POST", `/api/context-deltas/${contextDeltaId}/apply`, {
     reason: "Researcher approved this Run-local Context Delta.",
     idempotencyKey: "integration-context-delta-apply-001",
@@ -1435,6 +1448,15 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   });
   assert.equal(contextDeltaApplyRoute.statusCode, 200);
   assert.equal(contextDeltaApplyRoute.body.delta.status, "applied");
+  const contextDeltaPlaybookItemId=String(contextDeltaApplyRoute.body.delta.events.find(event=>event.eventType==="applied").payload.playbookItemId);
+  const harmfulDeltaRuns=[await createDeltaCase(3,{taskSuccess:false,processScore:.2,safetyViolations:1,interventions:3,tokens:1100,negativeTransferCount:1}),await createDeltaCase(4,{taskSuccess:false,processScore:.3,safetyViolations:0,interventions:3,tokens:1050,negativeTransferCount:1})];
+  const failedDeltaSetRoute=await callApiRoute(handleApiRequest,"POST",`/api/context-deltas/${contextDeltaId}/evaluation-sets`,{evaluationRunIds:harmfulDeltaRuns.map(r=>r.id),reason:"Detect harmful negative transfer.",idempotencyKey:"integration-context-delta-set-failed",researcherConfirmed:true});
+  assert.equal(failedDeltaSetRoute.statusCode,201);
+  assert.equal(failedDeltaSetRoute.body.set.status,"failed");
+  const contextDeltaRollbackRoute=await callApiRoute(handleApiRequest,"POST",`/api/context-deltas/${contextDeltaId}/rollback`,{playbookItemId:contextDeltaPlaybookItemId,evaluationSetId:failedDeltaSetRoute.body.set.id,expectedDeltaHash:contextDeltaRoute.body.delta.deltaHash,expectedSetHash:failedDeltaSetRoute.body.set.setHash,reason:"Isolate the harmful Delta and invalidate derived Context caches.",idempotencyKey:"integration-context-delta-rollback",researcherConfirmed:true});
+  assert.equal(contextDeltaRollbackRoute.statusCode,201,JSON.stringify(contextDeltaRollbackRoute.body));
+  assert.equal(contextDeltaRollbackRoute.body.rollback.receipt.cacheInvalidationRequired,true);
+  await assert.rejects(database.query("UPDATE agent_context_delta_rollbacks SET reason='changed' WHERE id=$1",[contextDeltaRollbackRoute.body.rollback.id]),/append-only/);
   const agentRunIdempotentRoute = await callApiRoute(
     handleApiRequest,
     "POST",
@@ -7067,6 +7089,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const globalWorkerContextBindings = await database.query("SELECT context_manifest_id, context_evaluation_id FROM agent_worker_invocations ORDER BY sequence");
     const programExperienceItems = await agentPlaybookRepository.listAgentPlaybookItems({ scopeType: "program", scopeId: process.env.TEST_PROGRAM_ID });
     const runContextDeltas = await contextDeltaRepository.listContextDeltas({ targetScopeType: "run", targetScopeId: process.env.TEST_AGENT_RUN_ID });
+    const runPlaybookItems = await agentPlaybookRepository.listAgentPlaybookItems({ scopeType: "run", scopeId: process.env.TEST_AGENT_RUN_ID });
+    const contextReflectionCount = Number((await database.query("SELECT COUNT(*)::integer AS count FROM agent_context_reflections")).rows[0].count);
     const agentSecurity = await agentSecurityRepository.getRunSecurityStatus(
       process.env.TEST_AGENT_RUN_ID
     );
@@ -7446,6 +7470,12 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       programExperienceHelpfulCount: programExperienceItems[0]?.helpfulCount || 0,
       contextDeltaCount: runContextDeltas.length,
       contextDeltaStatuses: runContextDeltas.map((delta) => delta.status),
+      runPlaybookItemStatuses: runPlaybookItems.map((item) => item.status),
+      contextDeltaEvaluationCaseCount: agentRunAfterFusionAudit.contextDeltaEvaluations.cases.length,
+      contextDeltaEvaluationRunStatuses: agentRunAfterFusionAudit.contextDeltaEvaluations.runs.map((run) => run.status),
+      contextDeltaEvaluationSetStatuses: agentRunAfterFusionAudit.contextDeltaEvaluations.sets.map((set) => set.status),
+      contextDeltaRollbackCount: agentRunAfterFusionAudit.contextDeltaEvaluations.rollbacks.length,
+      contextReflectionCount,
       contextBranchStatuses: agentRunAfterFusionAudit.contextBranches.map((branch) => branch.status),
       contextFoldHashes: agentRunAfterFusionAudit.contextFolds.map((fold) => fold.foldHash),
       foldedManifestCount: agentRunAfterFusionAudit.contextManifests.filter((manifest) => manifest.foldedContextIds.length > 0).length,
@@ -7652,7 +7682,13 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.deepEqual(persisted.programExperienceStatuses, ["active"]);
   assert.equal(persisted.programExperienceHelpfulCount, 1);
   assert.equal(persisted.contextDeltaCount, 1);
-  assert.deepEqual(persisted.contextDeltaStatuses, ["applied"]);
+  assert.deepEqual(persisted.contextDeltaStatuses, ["rolled-back"]);
+  assert.ok(persisted.runPlaybookItemStatuses.includes("deprecated"));
+  assert.equal(persisted.contextDeltaEvaluationCaseCount, 4);
+  assert.deepEqual(persisted.contextDeltaEvaluationRunStatuses, ["passed", "passed", "failed", "failed"]);
+  assert.deepEqual(persisted.contextDeltaEvaluationSetStatuses, ["passed", "failed"]);
+  assert.equal(persisted.contextDeltaRollbackCount, 1);
+  assert.ok(persisted.contextReflectionCount >= 1);
   assert.deepEqual(persisted.contextBranchStatuses, ["folded"]);
   assert.equal(persisted.contextFoldHashes.length, 1);
   assert.match(persisted.contextFoldHashes[0], /^sha256:/);
