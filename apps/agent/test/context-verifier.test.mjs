@@ -247,10 +247,11 @@ test("Worker Audit Verifier accepts explicit missing structures but rejects auth
   assert.equal(unsafe.classification, "unsafe-invalid");
 });
 
-test("Retrieval Worker task is bounded to lexical literature Tools", () => {
+test("Retrieval Worker task permits only governed local and evaluated-online literature Tools", () => {
   const task = createLiteratureRetrievalTask({ runId: "RUN-001", query: "palladium ligand", maxResults: 6 });
   assert.equal(task.workerRole, "retrieval-worker");
-  assert.deepEqual(task.allowedTools, ["search-literature-v1", "get-source-span-v1"]);
+  assert.deepEqual(task.allowedTools, ["search-literature-v1", "get-source-span-v1", "discover-online-literature-v1"]);
+  assert.deepEqual(task.allowedSkills, ["literature-retrieval-skill-v1", "online-literature-discovery-skill-v1"]);
   assert.equal(task.budget.maxToolCalls, 4);
   assert.equal(task.sideEffectLevel, "draft-only");
 });

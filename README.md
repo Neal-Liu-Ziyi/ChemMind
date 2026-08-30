@@ -54,6 +54,34 @@ npm run vector-db:stop
 
 Copy the pgvector settings from `.env.example` into the ignored local `.env` only when evaluating the adapter. Agent Team then exposes separate researcher-confirmed Prepare, Build, Parity and Activate/Deactivate actions. The adapter stores no Memory content or credentials, accepts only a literal loopback PostgreSQL URL, and falls back to the authoritative array-exact ranking whenever Profile, Build, Parity, ACL, invalidation or snapshot bindings drift.
 
+## Governed Online Literature
+
+Online literature discovery is default-off. It queries Crossref and OpenAlex for
+DOI-bound scholarly metadata and can resolve legal open-access locations through
+Unpaywall when an email reference is configured in the local Keychain Vault.
+The researcher must confirm that every transmitted query is public. Private or
+unpublished chemistry is rejected at this boundary.
+
+Agent Team requires two distinct passing held-out Cases and an exact-hash
+researcher deployment decision for both the Tool and its Skill before the
+network action becomes available. Search results are metadata Candidates, not
+Evidence and not proof that full text was read. A selected Candidate can be
+acquired automatically only when it exposes an exact HTTPS PDF with an approved
+open licence such as CC BY. The PDF is then hashed and processed through the
+existing Program Literature ingestion; Source Span extraction, Citation review
+and scientific approval remain separate later gates.
+
+Set only the feature flag in the ignored `.env` when evaluating this path:
+
+```text
+AUTO_R_ENABLE_ONLINE_LITERATURE=true
+```
+
+Optional OpenAlex API keys and the Unpaywall contact email are stored under the
+Keychain service named by `AUTO_R_TOOL_VAULT_KEYCHAIN_SERVICE`. `.env` contains
+only opaque `vault://namespace/account` references. A Model Provider credential
+does not grant journal subscription or publisher full-text rights.
+
 ## Backend Worker Boundary
 
 Auto R uses a Node.js control plane and isolated Python computation Workers.

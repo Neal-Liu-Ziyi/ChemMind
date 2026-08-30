@@ -1702,6 +1702,7 @@ export interface AgentRunDetail {
   compressionProfileRollbacks: AgentCompressionProfileRollback[];
   researchStateSnapshots: AgentResearchStateSnapshot[];
   conversationCompactionReceipts: AgentConversationCompactionReceipt[];
+  onlineLiteratureSearches: OnlineLiteratureSearchDetail[];
   verificationReports: AgentVerificationReport[];
   modelCalls: AgentModelCall[];
   providerRoutingDecisions: ModelProviderRoutingDecision[];
@@ -1887,6 +1888,142 @@ export interface AgentSecurityScopeRevocation {
   checkpointRefs: Array<{ runId: string; checkpointId: string | null; status: string; reasonCode: string | null }>;
   researcherConfirmed: true;
   createdAt: string;
+}
+
+export interface CapabilityEvaluationCase {
+  id: string;
+  sequence: number;
+  resourceType: "tool" | "skill";
+  resourceId: string;
+  resourceVersion: string;
+  name: string;
+  split: "calibration" | "held-out";
+  definition: Record<string, unknown>;
+  definitionHash: string;
+  reason: string;
+  createdAt: string;
+}
+
+export interface CapabilityEvaluationRun {
+  id: string;
+  caseId: string;
+  resourceType: "tool" | "skill";
+  resourceId: string;
+  resourceVersion: string;
+  resourceHash: string;
+  evaluatorVersion: string;
+  status: "passed" | "failed";
+  metrics: Record<string, unknown>;
+  externalCallCounts: Record<string, number>;
+  resultHash: string;
+  createdAt: string;
+}
+
+export interface CapabilityEvaluationSet {
+  id: string;
+  resourceType: "tool" | "skill";
+  resourceId: string;
+  resourceVersion: string;
+  resourceHash: string;
+  evaluationRunIds: string[];
+  status: "passed" | "failed";
+  thresholds: Record<string, unknown>;
+  setHash: string;
+  createdAt: string;
+}
+
+export interface CapabilityDeploymentDecision {
+  id: string;
+  resourceType: "tool" | "skill";
+  resourceId: string;
+  resourceVersion: string;
+  resourceHash: string;
+  evaluationSetId: string;
+  action: "activate" | "deactivate" | "reject";
+  decisionHash: string;
+  createdAt: string;
+}
+
+export interface CapabilityEvaluationStatus {
+  evaluatorVersion: string;
+  onlineLiterature: {
+    enabled: boolean;
+    providers: Array<{ id: string; credentialRequired: boolean; configured: boolean; credentialReferenceConfigured?: boolean }>;
+    metadataOnly: true;
+    fullTextRetrieved: false;
+    formalRecordWrite: false;
+  };
+  resources: Array<{
+    resourceType: "tool" | "skill";
+    resourceId: string;
+    resourceVersion: string;
+    resourceHash: string | null;
+    activationPolicy: string;
+    deployed: boolean;
+    latestDecision: CapabilityDeploymentDecision | null;
+  }>;
+  cases: CapabilityEvaluationCase[];
+  runs: CapabilityEvaluationRun[];
+  sets: CapabilityEvaluationSet[];
+  decisions: CapabilityDeploymentDecision[];
+  fallbackDecisions: Array<Record<string, unknown>>;
+}
+
+export interface OnlineLiteratureCandidate {
+  id: string;
+  searchId: string;
+  runId: string;
+  rank: number;
+  doi: string | null;
+  title: string;
+  authors: string[];
+  publicationDate: string | null;
+  venue: string | null;
+  workType: string | null;
+  landingUrl: string | null;
+  citedByCount: number | null;
+  abstractAvailable: boolean;
+  providers: Array<{ provider: string; rank: number; score: number | null }>;
+  access: { status: "open" | "closed" | "unknown"; oaStatus?: string | null; bestUrl?: string | null; pdfUrl?: string | null; license?: string | null; version?: string | null; source?: string | null };
+  candidateHash: string;
+  metadataOnly: true;
+  fullTextRetrieved: false;
+  evidenceEligible: false;
+  createdAt: string;
+}
+
+export interface OnlineLiteratureSearchDetail {
+  search: {
+    id: string;
+    runId: string;
+    query: string;
+    queryHash: string;
+    providers: string[];
+    informationCutoff: string | null;
+    maxResults: number;
+    status: "candidates-ready" | "failed";
+    metadataOnly: true;
+    fullTextRetrieved: false;
+    evidenceEligible: false;
+    formalRecordWrite: false;
+    createdAt: string;
+  };
+  candidates: OnlineLiteratureCandidate[];
+  decisions: Array<{ id: string; candidateId: string; decision: "selected-for-acquisition" | "rejected"; reason: string; createdAt: string }>;
+  acquisitions: Array<{
+    id: string;
+    candidateId: string;
+    candidateDecisionId: string;
+    literatureDocumentId: string;
+    license: string;
+    contentVersion: string | null;
+    byteCount: number;
+    contentSha256: string;
+    status: "ingested";
+    evidenceWritten: false;
+    formalRecordWrite: false;
+    createdAt: string;
+  }>;
 }
 
 export interface AgentModelAdapterStatus {

@@ -1,0 +1,138 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  ScholarlyDiscoveryAdapter,
+  validateScholarlyDiscoveryRequest
+} from "../src/index.mjs";
+
+function jsonResponse(value, status = 200) {
+  return new Response(JSON.stringify(value), {
+    status,
+    headers: { "content-type": "application/json" }
+  });
+}
+
+test("Scholarly Discovery merges Crossref, OpenAlex and Unpaywall into non-evidentiary candidates", async () => {
+  const requests = [];
+  const egress = [];
+  const adapter = new ScholarlyDiscoveryAdapter({
+    enabled: true,
+    egressAuthorizer: async (request, allowlist) => {
+      egress.push({ request, policyId: allowlist[0].policyId });
+      return { policyId: allowlist[0].policyId };
+    },
+    openAlexCredentialLoader: async () => "openalex-secret",
+    unpaywallEmailLoader: async () => "researcher@example.org",
+    fetchImplementation: async (url, options) => {
+      requests.push({ url: url.toString(), headers: options.headers });
+      if (url.hostname === "api.crossref.org") {
+        return jsonResponse({ message: { items: [{
+          DOI: "10.1000/suzuki.1",
+          title: ["Source-grounded Suzuki coupling optimization"],
+          author: [{ given: "Ada", family: "Chemist" }],
+          "container-title": ["Journal of Test Chemistry"],
+          published: { "date-parts": [[2025, 4, 2]] },
+          URL: "https://doi.org/10.1000/suzuki.1",
+          type: "journal-article",
+          "is-referenced-by-count": 14,
+          score: 21.5,
+          abstract: "<jats:p>Copyrighted abstract is not persisted.</jats:p>"
+        }] } });
+      }
+      if (url.hostname === "api.openalex.org") {
+        assert.equal(options.headers.authorization, "Bearer openalex-secret");
+        return jsonResponse({ results: [{
+          id: "https://openalex.org/W123",
+          doi: "https://doi.org/10.1000/suzuki.1",
+          title: "Source-grounded Suzuki coupling optimization",
+          publication_date: "2025-04-02",
+          type: "article",
+          authorships: [{ author: { display_name: "Ada Chemist" } }],
+          primary_location: { source: { display_name: "Journal of Test Chemistry" }, landing_page_url: "https://publisher.example/article" },
+          open_access: { is_oa: true, oa_status: "green" },
+          best_oa_location: { landing_page_url: "https://repository.example/article", pdf_url: "https://repository.example/article.pdf", license: "cc-by", version: "acceptedVersion" },
+          cited_by_count: 16,
+          relevance_score: 18.2,
+          abstract_inverted_index: { source: [0] }
+        }] });
+      }
+      assert.equal(url.hostname, "api.unpaywall.org");
+      return jsonResponse({
+        doi: "10.1000/suzuki.1",
+        is_oa: true,
+        oa_status: "green",
+        best_oa_location: {
+          url_for_landing_page: "https://repository.example/article",
+          url_for_pdf: "https://repository.example/article.pdf",
+          license: "cc-by",
+          version: "acceptedVersion"
+        }
+      });
+    }
+  });
+  const result = await adapter.search({
+    query: "Suzuki coupling palladium ligand optimization",
+    queryPrivacy: "public",
+    providers: ["crossref", "openalex"],
+    maxResults: 5,
+    resolveOpenAccess: true,
+    informationCutoff: "2026-08-30T00:00:00.000Z",
+    researcherConfirmed: true
+  });
+  assert.equal(result.candidates.length, 1);
+  assert.equal(result.candidates[0].doi, "10.1000/suzuki.1");
+  assert.deepEqual(result.candidates[0].providers.map((item) => item.provider), ["crossref", "openalex"]);
+  assert.equal(result.candidates[0].access.source, "unpaywall");
+  assert.equal(result.candidates[0].access.status, "open");
+  assert.equal(result.candidates[0].metadataOnly, true);
+  assert.equal(result.candidates[0].fullTextRetrieved, false);
+  assert.equal(result.candidates[0].evidenceEligible, false);
+  assert.equal(result.formalRecordWrite, false);
+  assert.equal(JSON.stringify(result).includes("Copyrighted abstract"), false);
+  assert.equal(JSON.stringify(result).includes("researcher@example.org"), false);
+  assert.equal(JSON.stringify(result).includes("openalex-secret"), false);
+  assert.deepEqual(egress.map((item) => [item.policyId, item.request.dataClass]), [
+    ["crossref-works-v1", "public-query"],
+    ["openalex-works-v1", "public-query"],
+    ["unpaywall-doi-v2", "public-doi"]
+  ]);
+  assert.equal(requests.length, 3);
+  assert.match(result.resultHash, /^sha256:/);
+});
+
+test("Scholarly Discovery blocks private, unconfirmed, secret-like and disabled queries before network access", async () => {
+  let calls = 0;
+  const adapter = new ScholarlyDiscoveryAdapter({
+    enabled: true,
+    egressAuthorizer: async () => { calls += 1; },
+    fetchImplementation: async () => { calls += 1; return jsonResponse({}); }
+  });
+  for (const input of [
+    { query: "unpublished catalyst", queryPrivacy: "project-private", researcherConfirmed: true },
+    { query: "public catalyst", queryPrivacy: "public", researcherConfirmed: false },
+    { query: "Bearer abcdefghijklmnopqrstuvwxyz123", queryPrivacy: "public", researcherConfirmed: true }
+  ]) {
+    await assert.rejects(adapter.search(input), (error) => ["SCHOLARLY_QUERY_APPROVAL_REQUIRED", "SCHOLARLY_QUERY_DLP_BLOCKED"].includes(error.code));
+  }
+  const disabled = new ScholarlyDiscoveryAdapter({
+    enabled: false,
+    fetchImplementation: async () => { calls += 1; return jsonResponse({}); }
+  });
+  await assert.rejects(disabled.search({ query: "public catalyst", queryPrivacy: "public", researcherConfirmed: true }), (error) => error.code === "SCHOLARLY_DISCOVERY_DISABLED");
+  assert.equal(calls, 0);
+});
+
+test("Scholarly Discovery request contract is bounded and source-specific", () => {
+  const request = validateScholarlyDiscoveryRequest({
+    query: "  oxidative addition mechanism  ",
+    queryPrivacy: "public",
+    providers: ["openalex", "crossref", "openalex"],
+    maxResults: 20,
+    researcherConfirmed: true
+  });
+  assert.equal(request.query, "oxidative addition mechanism");
+  assert.deepEqual(request.providers, ["crossref", "openalex"]);
+  assert.match(request.queryHash, /^sha256:/);
+  assert.throws(() => validateScholarlyDiscoveryRequest({ query: "x", queryPrivacy: "public", researcherConfirmed: true }), (error) => error.code === "SCHOLARLY_QUERY_INVALID");
+  assert.throws(() => validateScholarlyDiscoveryRequest({ query: "chemistry", queryPrivacy: "public", providers: ["arbitrary-web"], researcherConfirmed: true }), (error) => error.code === "SCHOLARLY_PROVIDER_INVALID");
+});

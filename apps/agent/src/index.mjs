@@ -186,6 +186,25 @@ export {
   validateCredentialReference
 } from "./tool-proxy.mjs";
 export {
+  ScholarlyDiscoveryAdapter,
+  ScholarlyDiscoveryError,
+  validateScholarlyDiscoveryRequest
+} from "./scholarly-discovery-adapter.mjs";
+export {
+  OpenAccessAcquisitionError,
+  OpenAccessPdfAcquisitionAdapter,
+  validateOpenAccessCandidate
+} from "./open-access-acquisition-adapter.mjs";
+export {
+  CAPABILITY_EVALUATOR_VERSION,
+  capabilityResourceHash,
+  defineCapabilityEvaluationCase,
+  evaluateCapabilityFallback,
+  evaluateCapabilitySet,
+  evaluateSkillCapabilityCase,
+  evaluateToolCapabilityCase
+} from "./capability-evaluator.mjs";
+export {
   CapabilityTokenService,
   LocalSandboxProvider,
   ROLE_PERMISSION_MATRIX,

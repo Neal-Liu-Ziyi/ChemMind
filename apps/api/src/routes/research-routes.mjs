@@ -114,6 +114,21 @@ import {
   getModelProviderAdapterEvaluationAudit
 } from "../services/model-adapter-service.mjs";
 import { getModelProviderRegistryStatus } from "../services/model-provider-registry-service.mjs";
+import {
+  createCapabilityEvaluationCase,
+  createCapabilityEvaluationSet,
+  decideCapabilityDeployment,
+  decideCapabilityFallback,
+  executeCapabilityEvaluationCase,
+  getCapabilityEvaluationStatus
+} from "../services/capability-evaluation-service.mjs";
+import {
+  acquireOnlineLiteratureCandidate,
+  decideOnlineLiteratureSearchCandidate,
+  executeOnlineLiteratureSearch,
+  getOnlineLiteratureSearchDetail,
+  getOnlineLiteratureStatus
+} from "../services/online-literature-service.mjs";
 import { getPythonWorkerStatus } from "../services/python-worker-service.mjs";
 import { getAgentRunEnvironmentObservations, observeAgentRunEnvironment } from "../services/environment-adapter-service.mjs";
 import { buildAgentVectorIndex, decideAgentVectorIndexProfile, evaluateAgentVectorIndexBuildParity, getAgentVectorIndexRuntime, prepareAgentVectorIndexProfile } from "../services/vector-index-service.mjs";
@@ -315,6 +330,46 @@ export async function handleApiRequest(req, res, url) {
     }
     if (req.method === "POST" && pathname === "/api/agent/security/revocations") {
       return json(res, 201, await activateSecurityScopeRevocation(await readBody(req)));
+    }
+    if (req.method === "GET" && pathname === "/api/agent/capability-evaluations") {
+      return json(res, 200, await getCapabilityEvaluationStatus());
+    }
+    if (req.method === "POST" && pathname === "/api/agent/capability-evaluation-cases") {
+      return json(res, 201, await createCapabilityEvaluationCase(await readBody(req)));
+    }
+    const capabilityEvaluationRunMatch = pathname.match(/^\/api\/agent\/capability-evaluation-cases\/([^/]+)\/run$/);
+    if (req.method === "POST" && capabilityEvaluationRunMatch) {
+      return json(res, 201, await executeCapabilityEvaluationCase(decodeURIComponent(capabilityEvaluationRunMatch[1]), await readBody(req)));
+    }
+    if (req.method === "POST" && pathname === "/api/agent/capability-evaluation-sets") {
+      return json(res, 201, await createCapabilityEvaluationSet(await readBody(req)));
+    }
+    const capabilityDeploymentMatch = pathname.match(/^\/api\/agent\/capabilities\/(tool|skill)\/([^/]+)\/versions\/([^/]+)\/deployment$/);
+    if (req.method === "POST" && capabilityDeploymentMatch) {
+      return json(res, 201, await decideCapabilityDeployment(capabilityDeploymentMatch[1], decodeURIComponent(capabilityDeploymentMatch[2]), decodeURIComponent(capabilityDeploymentMatch[3]), await readBody(req)));
+    }
+    const capabilityFallbackMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/capability-fallback-decisions$/);
+    if (req.method === "POST" && capabilityFallbackMatch) {
+      return json(res, 201, await decideCapabilityFallback(decodeURIComponent(capabilityFallbackMatch[1]), await readBody(req)));
+    }
+    if (req.method === "GET" && pathname === "/api/agent/online-literature") {
+      return json(res, 200, await getOnlineLiteratureStatus());
+    }
+    const onlineLiteratureRunMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/online-literature-searches$/);
+    if (req.method === "POST" && onlineLiteratureRunMatch) {
+      return json(res, 201, await executeOnlineLiteratureSearch(decodeURIComponent(onlineLiteratureRunMatch[1]), await readBody(req)));
+    }
+    const onlineLiteratureSearchMatch = pathname.match(/^\/api\/online-literature-searches\/([^/]+)$/);
+    if (req.method === "GET" && onlineLiteratureSearchMatch) {
+      return json(res, 200, await getOnlineLiteratureSearchDetail(decodeURIComponent(onlineLiteratureSearchMatch[1])));
+    }
+    const onlineLiteratureCandidateDecisionMatch = pathname.match(/^\/api\/online-literature-candidates\/([^/]+)\/decision$/);
+    if (req.method === "POST" && onlineLiteratureCandidateDecisionMatch) {
+      return json(res, 201, await decideOnlineLiteratureSearchCandidate(decodeURIComponent(onlineLiteratureCandidateDecisionMatch[1]), await readBody(req)));
+    }
+    const onlineLiteratureCandidateAcquisitionMatch = pathname.match(/^\/api\/online-literature-candidates\/([^/]+)\/acquire$/);
+    if (req.method === "POST" && onlineLiteratureCandidateAcquisitionMatch) {
+      return json(res, 201, await acquireOnlineLiteratureCandidate(decodeURIComponent(onlineLiteratureCandidateAcquisitionMatch[1]), await readBody(req)));
     }
 
     if (req.method === "GET" && pathname === "/api/agent/model-adapter") {

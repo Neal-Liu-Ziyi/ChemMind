@@ -1,6 +1,6 @@
 # Auto R V2 Agent 架构
 
-**文档状态：** V2 架构与当前实现权威；V2.0–V2.3、V2.6–V2.19 已完成，V2.2 已通过最终安全审计，V2.4、V2.5 与剩余产品/多 Agent/化学提取模块正在最终收口
+**文档状态：** V2 架构与当前实现权威；V2.0–V2.4、V2.6–V2.19 已完成，V2.5 与剩余产品/多 Agent/化学提取模块正在最终收口
 
 **最后更新：** 2026-08-30
 
@@ -10,7 +10,7 @@
 
 这些边界已经接入两条真实 Run 执行切片：研究人员批准计划后，Harness 创建受限 Step，通过持久化 Capability Token 和 Tool Proxy 调用内部只读 `get-approved-brief-v1`，或让 Retrieval Worker 调用 `search-literature-v1`/`get-source-span-v1` 读取当前 Project 可见的 ready Program PDF。两条路径都写 Tool Invocation ledger、持久化 Context Manifest、通过独立 Verifier/Auditor，并只生成等待研究人员审核的 Draft。Citation Verifier、Evidence/Hypothesis/Reaction Draft、Formal Record Promotion Contract 和单事务 Promotion ledger 已连接；任何缺少批准版本、Project Source Span、字段 Citation、时间戳或 validated reactant/product SMILES 的 Promotion 都整体拒绝。
 
-Provider-neutral OpenAI/Anthropic ModelAdapter、local Molecular Transformer、model-call ledger、Provider Circuit/fallback、Failure Attribution/Recovery、Durable Scheduler、complete Episode、Hybrid/Graph/Agentic RAG、Context engineering/compression/recovery、Candidate severity loop 和 researcher-operated scientific loop 均已连接并默认按各自 feature/evaluation gate fail closed。V2.4 的 typed Tool/Skill Discovery、separate Authorization、Level 2 Schema/Instruction Load/Release 与 Invocation binding，以及 V2.5 的四 scope Memory/Grant/lifecycle/relationship/retrieval Manifest 已存在；最终审计仍需关闭其 Roadmap 中的 broader Skill evaluation/fallback 与 broader Worker Memory adoption。通用多 Agent production Worker、Conversation/Replay 产品整合和更广机制/figure/table extraction 仍是明确未完成模块，不能描述为可用。该系统不控制实验设备，也不会自动把模型或 Agent 输出写为正式科研记录。
+Provider-neutral OpenAI/Anthropic ModelAdapter、local Molecular Transformer、model-call ledger、Provider Circuit/fallback、Failure Attribution/Recovery、Durable Scheduler、complete Episode、Hybrid/Graph/Agentic RAG、Context engineering/compression/recovery、Candidate severity loop 和 researcher-operated scientific loop 均已连接并默认按各自 feature/evaluation gate fail closed。V2.4 已完成 typed Tool/Skill Discovery、separate Authorization、Level 2 Load/Release、Invocation binding、held-out evaluation/deployment/fallback，以及真实 Crossref/OpenAlex/Unpaywall metadata Candidate 与 licensed open-PDF Program ingestion。V2.5 的四 scope Memory/Grant/lifecycle/relationship/retrieval Manifest 已存在，最终审计仍需关闭 broader Worker adoption。通用多 Agent production Worker、Conversation/Replay 产品整合、更广机制/figure/table extraction 和 PaddleOCR `ocr-required` 路径仍是明确未完成模块，不能描述为可用。该系统不控制实验设备，也不会自动把模型或 Agent 输出写为正式科研记录。
 
 ## 1. 架构目标
 
@@ -3164,8 +3164,10 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 - version/trust/privacy/side-effect/health/compatibility hard filters。
 - loaded-schema token budget、iterative discovery、fallback 和 loop detection。
 - Tool Proxy credentials、event log 和 Context Manifest integration。
-- 当前已交付：Retrieval Worker 的 typed Capability Request、deterministic hard-filter/ranking、semantic fingerprint 三轮 loop budget、separate Authorization、Level 2 Schema Load/Release、active Load + fresh post-load Token 的 Invocation binding、三条 lineage ID 的 Invocation ledger 和 concurrent exactly-once receipt。
-- 当前仍待实现：trusted Skill 的独立 Registry lifecycle、经过评估的 fallback decision、Skill instructions 的 taint/版本加载和动态 Tool/Skill 安装；Discovery 不能自动扩大权限或安装执行代码。
+- 当前已交付：Retrieval Worker 的 typed Capability Request、deterministic hard-filter/ranking、semantic fingerprint 三轮 loop budget、separate Authorization、Level 2 Schema/Instruction Load/Release、active Load + fresh post-load Token 的 Invocation binding、三条 lineage ID 的 Invocation ledger 和 concurrent exactly-once receipt。Migration 102 增加 Tool/Skill held-out Case/Run/Set、exact-hash researcher deployment 与 request-bound compatible fallback Decision；`evaluated-researcher` 资源在 deployment 前始终不 eligible。
+- 在线文献完成边界：registered scholarly-discovery Server 必须把研究人员批准且 privacy-classified 的 query 分别路由到明确来源；返回 DOI/题录/摘要可用性/开放获取与 license metadata/来源时间/hash，不把结果冒充已读取全文。Crossref/OpenAlex/Unpaywall 或 institutional/publisher connector 各自具有 version、health、rate、timeout、egress、credential 和 access policy；Model Provider 不是文献版权或机构订阅。只有研究人员选择并通过合法下载/导入、内容 hash、Source Span、Citation Verification 的记录才可进入 Evidence/Hypothesis 流程。
+- 当前在线实现：`scholarly-discovery-adapter-v1` 只接受 researcher-confirmed public query，通过独立 allowlist/DNS/timeout/byte/DLP 访问 Crossref/OpenAlex，并可用 Vault reference 调用 Unpaywall；统一 Candidate 固定 DOI/provider/access/license/hash 与 `metadataOnly=true/fullTextRetrieved=false/evidenceEligible=false`。研究人员选择后，Migration 103 只允许 exact HTTPS PDF + approved open licence，通过独立 Acquisition Adapter 校验/下载/hash/receipt 后复用 Program Literature ingestion；此时仍为 Source，不是 Evidence。真实 Crossref/OpenAlex smoke 已通过。
+- Skill evaluator 检查 Level 1 instruction leakage、taint、Tool/scope expansion、instruction hash 与 token budget；fallback `allow` 必须引用 primary/fallback 双方 passing Set 且 capability/privacy/side-effect 完全相容。运行时下载或安装 executable code 在 V2 明确禁止；新 Adapter 只能经 reviewed application release 进入 Registry，再走同一评估/部署门禁。Discovery 不能自动扩大权限、发送 private chemistry query 或写正式科研记录。V2.4 完成。
 
 ### V2.5：Agent Memory 和 State Management
 
@@ -3343,6 +3345,10 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 - [The Complexity Trap：Observation Masking](https://arxiv.org/abs/2508.21433)
 - [SWE-Pruner：Task-aware Context Pruning](https://arxiv.org/abs/2601.16746)
 - [MCP-Zero：Active Tool Discovery](https://arxiv.org/abs/2506.01056)
+- [Crossref REST API](https://www.crossref.org/documentation/retrieve-metadata/rest-api/)
+- [OpenAlex API](https://help.openalex.org/api/)
+- [Unpaywall REST API](https://unpaywall.org/api)
+- [PaddleOCR Apple Silicon Usage](https://www.paddleocr.ai/v3.6.0/en/version3.x/pipeline_usage/PaddleOCR-VL-Apple-Silicon.html)
 - [ACE：Agentic Context Engineering](https://arxiv.org/abs/2510.04618)
 - [OpenAI Model Guidance：lean prompts、tools、approval and stopping limits](https://developers.openai.com/api/docs/guides/latest-model)
 - [Anthropic：Effective Harnesses for Long-Running Agents](https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents)

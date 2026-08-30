@@ -1,0 +1,233 @@
+import crypto from "node:crypto";
+import {
+  ScholarlyDiscoveryAdapter,
+  authorizeSkillSelection,
+  defineCapabilityEvaluationCase,
+  evaluateCapabilityFallback,
+  evaluateCapabilitySet,
+  evaluateSkillCapabilityCase,
+  evaluateToolCapabilityCase,
+  getRolePermissionPolicy,
+  routeSkillRequest
+} from "@auto-r/agent";
+import {
+  validateCapabilityDeploymentDecisionInput,
+  validateCapabilityEvaluationCaseInput,
+  validateCapabilityEvaluationRunInput,
+  validateCapabilityEvaluationSetInput,
+  validateCapabilityFallbackDecisionInput
+} from "@auto-r/contracts/agent";
+import {
+  getCapabilityEvaluationCase,
+  getCapabilityEvaluationRun,
+  getCapabilityEvaluationRuntime,
+  getCapabilityEvaluationSet,
+  getCapabilityRequestForFallback,
+  getCapabilityResource,
+  recordCapabilityDeploymentDecision,
+  recordCapabilityEvaluationCase,
+  recordCapabilityEvaluationRun,
+  recordCapabilityEvaluationSet,
+  recordCapabilityFallbackDecision
+} from "../repositories/capability-evaluation-repository.mjs";
+import { createToolCredentialResolver } from "./tool-credential-vault-service.mjs";
+
+function stableValue(value) {
+  if (Array.isArray(value)) return value.map(stableValue);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).sort(([left], [right]) => left.localeCompare(right)).map(([key, child]) => [key, stableValue(child)]));
+  return value;
+}
+
+function hash(value) {
+  return `sha256:${crypto.createHash("sha256").update(JSON.stringify(stableValue(value))).digest("hex")}`;
+}
+
+export function onlineLiteratureFeatureEnabled() {
+  return String(process.env.AUTO_R_ENABLE_ONLINE_LITERATURE || "").toLowerCase() === "true";
+}
+
+function configuredCredentialLoader(environmentName) {
+  const reference = String(process.env[environmentName] || "").trim();
+  if (!reference) return null;
+  const resolver = createToolCredentialResolver();
+  return () => resolver.resolve(reference, { purpose: environmentName });
+}
+
+export function createConfiguredScholarlyDiscoveryAdapter(dependencies = {}) {
+  return new ScholarlyDiscoveryAdapter({
+    enabled: dependencies.enabled ?? onlineLiteratureFeatureEnabled(),
+    fetchImplementation: dependencies.fetchImplementation,
+    egressAuthorizer: dependencies.egressAuthorizer,
+    resolver: dependencies.resolver,
+    openAlexCredentialLoader: dependencies.openAlexCredentialLoader === undefined
+      ? configuredCredentialLoader("SCHOLARLY_OPENALEX_CREDENTIAL_REF")
+      : dependencies.openAlexCredentialLoader,
+    unpaywallEmailLoader: dependencies.unpaywallEmailLoader === undefined
+      ? configuredCredentialLoader("SCHOLARLY_UNPAYWALL_EMAIL_CREDENTIAL_REF")
+      : dependencies.unpaywallEmailLoader
+  });
+}
+
+export async function getCapabilityEvaluationStatus(dependencies = {}) {
+  const runtime = await (dependencies.getRuntime || getCapabilityEvaluationRuntime)();
+  const resources = [];
+  for (const [resourceType, resourceId] of [
+    ["tool", "discover-online-literature-v1"],
+    ["skill", "online-literature-discovery-skill-v1"]
+  ]) {
+    try {
+      const resource = await (dependencies.getResource || getCapabilityResource)(resourceType, resourceId, "1");
+      const latestDecision = [...runtime.decisions].reverse().find((item) => item.resourceType === resourceType && item.resourceId === resourceId && item.resourceVersion === "1") || null;
+      resources.push({ resourceType, resourceId, resourceVersion: "1", resourceHash: resource.resourceHash, activationPolicy: resource.definition.activationPolicy, deployed: latestDecision?.action === "activate", latestDecision });
+    } catch {
+      resources.push({ resourceType, resourceId, resourceVersion: "1", resourceHash: null, activationPolicy: "evaluated-researcher", deployed: false, latestDecision: null });
+    }
+  }
+  return {
+    evaluatorVersion: "capability-evaluator-v1",
+    onlineLiterature: {
+      enabled: onlineLiteratureFeatureEnabled(),
+      providers: [
+        { id: "crossref", credentialRequired: false, configured: true },
+        { id: "openalex", credentialRequired: false, configured: true, credentialReferenceConfigured: Boolean(process.env.SCHOLARLY_OPENALEX_CREDENTIAL_REF) },
+        { id: "unpaywall", credentialRequired: true, configured: Boolean(process.env.SCHOLARLY_UNPAYWALL_EMAIL_CREDENTIAL_REF) }
+      ],
+      metadataOnly: true,
+      fullTextRetrieved: false,
+      formalRecordWrite: false
+    },
+    resources,
+    ...runtime
+  };
+}
+
+export async function createCapabilityEvaluationCase(payload, dependencies = {}) {
+  const input = (dependencies.validate || validateCapabilityEvaluationCaseInput)(payload);
+  const resource = await (dependencies.getResource || getCapabilityResource)(input.resourceType, input.resourceId, input.resourceVersion);
+  if (resource.definition.activationPolicy !== "evaluated-researcher" || resource.definition.status !== "active") throw new Error("Capability resource is not eligible for evaluated deployment");
+  if (input.resourceType === "tool") {
+    const request = input.definition.request;
+    if (!request || request.queryPrivacy !== "public" || request.researcherConfirmed === true
+      || !Array.isArray(request.providers) || !request.providers.length) {
+      throw new Error("Tool Evaluation Case must freeze a public query without stored authority");
+    }
+  }
+  const evaluationCase = defineCapabilityEvaluationCase(input);
+  return (dependencies.recordCase || recordCapabilityEvaluationCase)({ ...input, ...evaluationCase });
+}
+
+export async function executeCapabilityEvaluationCase(caseId, payload, dependencies = {}) {
+  const input = (dependencies.validateRun || validateCapabilityEvaluationRunInput)(payload);
+  const evaluationCase = await (dependencies.getCase || getCapabilityEvaluationCase)(caseId);
+  const resource = await (dependencies.getResource || getCapabilityResource)(evaluationCase.resourceType, evaluationCase.resourceId, evaluationCase.resourceVersion);
+  let evaluation;
+  if (evaluationCase.resourceType === "tool") {
+    if (resource.resourceId !== "discover-online-literature-v1") throw new Error("No Tool evaluator is registered for this resource");
+    const adapter = dependencies.adapter || createConfiguredScholarlyDiscoveryAdapter();
+    const result = await adapter.search({
+      ...evaluationCase.definition.request,
+      informationCutoff: evaluationCase.definition.request.informationCutoff || null,
+      researcherConfirmed: true
+    });
+    evaluation = (dependencies.evaluateTool || evaluateToolCapabilityCase)({ evaluationCase, toolDefinition: resource.definition, result });
+  } else {
+    const request = evaluationCase.definition.request;
+    if (!request || request.roleId !== "retrieval-worker") throw new Error("Skill Evaluation Case Request is invalid");
+    const candidate = {
+      ...resource.definition,
+      permissionDomain: "scholarly-discovery",
+      serverTrustTier: resource.server.trustTier,
+      serverHealth: resource.server.health,
+      serverStatus: resource.server.status,
+      deploymentEligible: true
+    };
+    const rolePolicy = getRolePermissionPolicy(request.roleId);
+    const routed = routeSkillRequest({ request, candidates: [candidate], rolePolicy, researchMode: request.researchMode });
+    const authorization = authorizeSkillSelection({
+      request: { ...request, selectedSkillIds: routed.selected.map((item) => item.skillId) },
+      decisions: routed.decisions.map((item) => ({ skillId: item.skillId, decision: item.rank == null ? "rejected" : "policy-eligible", rank: item.rank })),
+      candidates: [candidate],
+      rolePolicy,
+      step: {
+        workerRole: request.roleId,
+        allowedTools: evaluationCase.definition.allowedTools,
+        allowedSkills: [resource.resourceId],
+        sideEffectLevel: "draft-only"
+      },
+      requestedSkillIds: [resource.resourceId]
+    });
+    evaluation = (dependencies.evaluateSkill || evaluateSkillCapabilityCase)({ evaluationCase, skillDefinition: resource.definition, routed, authorization });
+  }
+  return (dependencies.recordRun || recordCapabilityEvaluationRun)({
+    caseId: evaluationCase.id,
+    ...evaluation,
+    reason: input.reason,
+    researcherConfirmed: true,
+    idempotencyKey: input.idempotencyKey
+  });
+}
+
+export async function createCapabilityEvaluationSet(payload, dependencies = {}) {
+  const input = (dependencies.validateSet || validateCapabilityEvaluationSetInput)(payload);
+  const resource = await (dependencies.getResource || getCapabilityResource)(input.resourceType, input.resourceId, input.resourceVersion);
+  const runs = await Promise.all(input.evaluationRunIds.map((id) => (dependencies.getRun || getCapabilityEvaluationRun)(id)));
+  const cases = await Promise.all(runs.map((run) => (dependencies.getCase || getCapabilityEvaluationCase)(run.caseId)));
+  const evaluated = (dependencies.evaluateSet || evaluateCapabilitySet)({
+    resourceType: input.resourceType,
+    resourceId: input.resourceId,
+    resourceVersion: input.resourceVersion,
+    resourceHash: resource.resourceHash,
+    cases,
+    runs
+  });
+  return (dependencies.recordSet || recordCapabilityEvaluationSet)({ ...input, ...evaluated });
+}
+
+export async function decideCapabilityDeployment(resourceType, resourceId, resourceVersion, payload, dependencies = {}) {
+  const input = (dependencies.validateDecision || validateCapabilityDeploymentDecisionInput)(payload);
+  const [resource, evaluationSet] = await Promise.all([
+    (dependencies.getResource || getCapabilityResource)(resourceType, resourceId, resourceVersion),
+    (dependencies.getSet || getCapabilityEvaluationSet)(input.evaluationSetId)
+  ]);
+  if (evaluationSet.resourceType !== resourceType || evaluationSet.resourceId !== resourceId
+    || evaluationSet.resourceVersion !== String(resourceVersion)
+    || evaluationSet.resourceHash !== resource.resourceHash
+    || input.expectedResourceHash !== resource.resourceHash
+    || input.expectedSetHash !== evaluationSet.setHash) throw new Error("Capability deployment binding is stale");
+  if (input.action === "activate" && evaluationSet.status !== "passed") throw new Error("Only a passing held-out Capability Set can be activated");
+  const body = { resourceType, resourceId, resourceVersion: String(resourceVersion), resourceHash: resource.resourceHash, evaluationSetId: evaluationSet.id, expectedSetHash: evaluationSet.setHash, action: input.action, reason: input.reason };
+  return (dependencies.recordDecision || recordCapabilityDeploymentDecision)({ ...input, ...body, decisionHash: hash(body) });
+}
+
+export async function decideCapabilityFallback(runId, payload, dependencies = {}) {
+  const input = (dependencies.validateFallback || validateCapabilityFallbackDecisionInput)(payload);
+  const request = await (dependencies.getRequest || getCapabilityRequestForFallback)(input.resourceType, input.requestId);
+  if (request.runId !== runId || request.requestHash !== input.expectedRequestHash) throw new Error("Capability fallback Request binding is stale");
+  const [primary, fallback, primarySet, fallbackSet] = await Promise.all([
+    (dependencies.getResource || getCapabilityResource)(input.resourceType, input.primaryResourceId, "1"),
+    (dependencies.getResource || getCapabilityResource)(input.resourceType, input.fallbackResourceId, "1"),
+    (dependencies.getSet || getCapabilityEvaluationSet)(input.primaryEvaluationSetId),
+    (dependencies.getSet || getCapabilityEvaluationSet)(input.fallbackEvaluationSetId)
+  ]);
+  const normalize = (resource) => ({
+    id: resource.resourceId,
+    resourceType: resource.resourceType,
+    capabilityClass: [...resource.definition.requiredScopes].sort().join("|"),
+    sideEffectLevel: resource.definition.sideEffectLevel,
+    privacyClass: [...resource.definition.privacyClasses].sort().join("|")
+  });
+  const evaluation = (dependencies.evaluateFallback || evaluateCapabilityFallback)({
+    requestHash: request.requestHash,
+    primary: normalize(primary),
+    fallback: normalize(fallback),
+    primarySet,
+    fallbackSet
+  });
+  if (input.decision === "allow" && evaluation.status !== "passed") throw new Error("Capability fallback requires compatible passing Sets");
+  return (dependencies.recordFallback || recordCapabilityFallbackDecision)({
+    runId,
+    ...input,
+    requestHash: request.requestHash,
+    decisionHash: evaluation.decisionHash
+  });
+}

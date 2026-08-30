@@ -67,6 +67,7 @@ import { listRunCompressionEvaluationCases, listRunCompressionEvaluationRuns, li
 import { listRunCompressionDivergences, listRunCompressionGuidelineCandidates, listRunCompressionGuidelineDecisions } from "./compression-guideline-repository.mjs";
 import { listRunCompressionProfileDriftEvaluations, listRunCompressionProfileRollbacks } from "./compression-profile-drift-repository.mjs";
 import { listRunConversationCompactionReceipts, listRunResearchStateSnapshots } from "./research-state-snapshot-repository.mjs";
+import { listRunOnlineLiteratureSearches } from "./online-literature-repository.mjs";
 import {
   appendRunWorkflowStageEvidenceWithClient,
   assertRunWorkflowStageStatusWithClient,
@@ -1090,7 +1091,7 @@ export async function listAgentRuns(projectId) {
 }
 
 export async function getAgentRun(runId) {
-  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents, graphEvaluationCases, graphEvaluationRuns, retrievalFusionAudits, fusionVerifications, candidates, entropyAudits, humanInterventions, completions, episodePackages, contextDeltas, teamPlans, providerRoutingDecisions, workflowStageRuntime, scientificCandidateApprovalRuntime, requirementReviewEvents, proposalExperimentLinks, scientificRunHandoffs, contextBranches, contextFolds, contextCheckpoints, contextResumeEvents, contextProcessEvaluationCases, contextProcessEvaluationRuns, contextCompressionRecords, compressionEvaluationCases, compressionEvaluationRuns, compressionEvaluationSets, compressionDivergences, compressionGuidelineCandidates, compressionGuidelineDecisions, compressionProfileDriftEvaluations, compressionProfileRollbacks, researchStateSnapshots, conversationCompactionReceipts, episodeFactorResult, candidateActions, candidateGeneratorRoutingDecisions] = await Promise.all([
+  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents, graphEvaluationCases, graphEvaluationRuns, retrievalFusionAudits, fusionVerifications, candidates, entropyAudits, humanInterventions, completions, episodePackages, contextDeltas, teamPlans, providerRoutingDecisions, workflowStageRuntime, scientificCandidateApprovalRuntime, requirementReviewEvents, proposalExperimentLinks, scientificRunHandoffs, contextBranches, contextFolds, contextCheckpoints, contextResumeEvents, contextProcessEvaluationCases, contextProcessEvaluationRuns, contextCompressionRecords, compressionEvaluationCases, compressionEvaluationRuns, compressionEvaluationSets, compressionDivergences, compressionGuidelineCandidates, compressionGuidelineDecisions, compressionProfileDriftEvaluations, compressionProfileRollbacks, researchStateSnapshots, conversationCompactionReceipts, episodeFactorResult, candidateActions, candidateGeneratorRoutingDecisions, onlineLiteratureSearches] = await Promise.all([
     query(
       `SELECT run.*, project.name AS project_name, program.name AS program_name,
         version.title AS research_brief_title, version.research_mode,
@@ -1212,7 +1213,8 @@ export async function getAgentRun(runId) {
     listRunConversationCompactionReceipts(runId),
     query("SELECT * FROM agent_run_episode_factors WHERE run_id = $1", [runId]),
     listRunCandidateActions(runId),
-    listRunCandidateGeneratorRoutingDecisions(runId)
+    listRunCandidateGeneratorRoutingDecisions(runId),
+    listRunOnlineLiteratureSearches(runId)
   ]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   const contextContractEvaluationResult = await query("SELECT * FROM agent_context_contract_evaluations WHERE run_id = $1 ORDER BY sequence", [runId]);
@@ -1336,6 +1338,7 @@ export async function getAgentRun(runId) {
     compressionProfileRollbacks,
     researchStateSnapshots,
     conversationCompactionReceipts,
+    onlineLiteratureSearches,
     workerInvocations: workerInvocationResult.rows.map(mapWorkerInvocation)
   };
 }
@@ -1788,6 +1791,43 @@ export class PostgresAgentSessionStore {
           client,
           runId,
           { fromState: run.status, toState: nextState, reason: approved ? "researcher-approved-worker-audit" : "researcher-rejected-worker-audit" },
+          `${run.workflowProtocolId}@${run.workflowProtocolVersion}`,
+          "researcher"
+        );
+        await insertSessionEvent(client, {
+          runId,
+          eventType: `approval-${decision.decision}`,
+          actorType: "researcher",
+          payload: {
+            approvalRequestId,
+            artifactId: approval.artifact_id,
+            approvalType: approval.approval_type,
+            reason: decision.reason,
+            scientificRecordWritten: false
+          }
+        });
+        return;
+      }
+      if (approval.approval_type === "online-source-selection") {
+        await client.query(
+          `UPDATE agent_runs
+           SET status = 'planned', outcome = NULL,
+               proposed_state = proposed_state - 'pendingApprovalRequestId',
+               verified_state = verified_state || $2::jsonb,
+               state_version = state_version + 1, updated_at = NOW()
+           WHERE id = $1`,
+          [runId, JSON.stringify({
+            onlineSourceSearchReviewed: true,
+            onlineSourceSearchAccepted: approved,
+            onlineSourceArtifactId: approval.artifact_id,
+            approvalDecisionReason: decision.reason,
+            scientificRecordWritten: false
+          })]
+        );
+        await insertTransition(
+          client,
+          runId,
+          { fromState: run.status, toState: "planned", reason: approved ? "researcher-accepted-online-source-candidates" : "researcher-rejected-online-source-candidates" },
           `${run.workflowProtocolId}@${run.workflowProtocolVersion}`,
           "researcher"
         );

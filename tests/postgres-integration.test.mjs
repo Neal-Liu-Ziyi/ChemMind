@@ -130,6 +130,14 @@ const chemistryModelServiceUrl = new URL(
   "../apps/api/src/services/chemistry-model-service.mjs",
   import.meta.url
 ).href;
+const capabilityEvaluationServiceUrl = new URL(
+  "../apps/api/src/services/capability-evaluation-service.mjs",
+  import.meta.url
+).href;
+const onlineLiteratureServiceUrl = new URL(
+  "../apps/api/src/services/online-literature-service.mjs",
+  import.meta.url
+).href;
 const chemistryModelRepositoryUrl = new URL(
   "../apps/api/src/repositories/chemistry-model-repository.mjs",
   import.meta.url
@@ -291,6 +299,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const modelProviderRegistryRepository = await import(modelProviderRegistryRepositoryUrl);
   const modelProviderAttemptRepository = await import(modelProviderAttemptRepositoryUrl);
   const chemistryModelService = await import(chemistryModelServiceUrl);
+  const capabilityEvaluationService = await import(capabilityEvaluationServiceUrl);
+  const onlineLiteratureService = await import(onlineLiteratureServiceUrl);
   const recoveryJobRepository = await import(recoveryJobRepositoryUrl);
   const recoverySchedulerService = await import(recoverySchedulerServiceUrl);
   const pythonWorkerExecutionService = await import(pythonWorkerExecutionServiceUrl);
@@ -306,6 +316,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     registeredTools.map((tool) => tool.toolId),
     ["get-approved-brief-v1", "get-source-span-v1", "search-literature-v1"]
   );
+  const allRegisteredTools = await new agentToolRepository.PostgresToolRegistry().list({ includeUndeployed: true });
+  const onlineRegisteredTool = allRegisteredTools.find((tool) => tool.toolId === "discover-online-literature-v1");
+  assert.equal(onlineRegisteredTool.deploymentEligible, false);
+  assert.equal(onlineRegisteredTool.activationPolicy, "evaluated-researcher");
   const providerBinding = { providerKey: "sha256:integration-fake-provider", providerLabel: "fake-provider · fake-model" };
   for (const second of [0, 1, 2]) {
     const permit = await providerCircuitRepository.acquireProviderRequest(providerBinding, new Date(`2026-08-27T00:00:0${second}.000Z`));
@@ -1413,7 +1427,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentRunCreatedRoute.body.run.componentVersions.roleDefinitions["research-supervisor"], 2);
   assert.equal(
     agentRunCreatedRoute.body.run.componentVersions.databaseMigration,
-    "101_security_scope_revocation.sql"
+    "103_online_literature_acquisition.sql"
   );
   assert.equal(
     agentRunCreatedRoute.body.run.componentVersions.chemistryEncodingProfile,
@@ -1691,6 +1705,182 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     database.query("UPDATE agent_workflow_stage_events SET reason = 'changed' WHERE run_id = $1", [agentRunId]),
     /append-only/
   );
+  const onlineToolCases = [];
+  const onlineToolRuns = [];
+  const fixedOnlineAdapter = {
+    search: async (request) => {
+      const queryHash = `sha256:${crypto.createHash("sha256").update(request.query).digest("hex")}`;
+      return {
+        adapterVersion: "scholarly-discovery-adapter-v1",
+        queryHash,
+        queryPrivacy: "public",
+        informationCutoff: request.informationCutoff || null,
+        candidates: [{
+          candidateId: `C-${queryHash.slice(-8)}`,
+          rank: 1,
+          doi: request.query.includes("mechanism") ? "10.1000/mechanism" : "10.1000/suzuki",
+          title: request.query.includes("mechanism") ? "Oxidative addition mechanism study" : "Suzuki coupling optimization study",
+          authors: ["Integration Chemist"],
+          publicationDate: "2025-01-01",
+          venue: "Integration Chemistry",
+          workType: "journal-article",
+          landingUrl: "https://doi.org/10.1000/integration",
+          citedByCount: 3,
+          abstractAvailable: true,
+          providers: [{ provider: "crossref", rank: 1, score: 10 }, { provider: "openalex", rank: 1, score: 9 }],
+          access: { status: "open", oaStatus: "green", bestUrl: "https://repository.example/integration", pdfUrl: "https://repository.example/integration.pdf", license: "cc-by", version: "acceptedVersion", source: "openalex" },
+          metadataOnly: true,
+          fullTextRetrieved: false,
+          evidenceEligible: false,
+          candidateHash: `sha256:${crypto.createHash("sha256").update(`${request.query}:candidate`).digest("hex")}`
+        }],
+        providerCalls: [
+          { provider: "crossref", urlHash: "sha256:crossref", status: "completed", bytes: 200, durationMs: 2, resultCount: 1 },
+          { provider: "openalex", urlHash: "sha256:openalex", status: "completed", bytes: 200, durationMs: 2, resultCount: 1 }
+        ],
+        metadataOnly: true,
+        fullTextRetrieved: false,
+        evidenceEligible: false,
+        formalRecordWrite: false,
+        resultHash: `sha256:${crypto.createHash("sha256").update(`${request.query}:result`).digest("hex")}`
+      };
+    }
+  };
+  for (const [index, queryText] of ["Suzuki coupling palladium ligand", "oxidative addition mechanism catalyst"].entries()) {
+    const caseRoute = await callApiRoute(handleApiRequest, "POST", "/api/agent/capability-evaluation-cases", {
+      resourceType: "tool",
+      resourceId: "discover-online-literature-v1",
+      resourceVersion: "1",
+      name: `Online Tool held-out ${index + 1}`,
+      split: "held-out",
+      definition: { request: { query: queryText, queryPrivacy: "public", providers: ["crossref", "openalex"], maxResults: 5 }, adapterVersion: "scholarly-discovery-adapter-v1", requiredProviders: ["crossref", "openalex"], minCandidates: 1, minDoiCoverage: 1, minAccessLabelCoverage: 1 },
+      reason: "Freeze a distinct public held-out scholarly query.",
+      idempotencyKey: `integration-online-tool-case-${index + 1}`,
+      researcherConfirmed: true
+    });
+    assert.equal(caseRoute.statusCode, 201, JSON.stringify(caseRoute.body));
+    onlineToolCases.push(caseRoute.body.evaluationCase);
+    const evaluation = await capabilityEvaluationService.executeCapabilityEvaluationCase(caseRoute.body.evaluationCase.id, { reason: "Execute fixed online Tool Case with the fake Provider Harness.", idempotencyKey: `integration-online-tool-run-${index + 1}`, researcherConfirmed: true }, { adapter: fixedOnlineAdapter });
+    assert.equal(evaluation.evaluationRun.status, "passed");
+    onlineToolRuns.push(evaluation.evaluationRun);
+  }
+  const onlineToolSetRoute = await callApiRoute(handleApiRequest, "POST", "/api/agent/capability-evaluation-sets", {
+    resourceType: "tool", resourceId: "discover-online-literature-v1", resourceVersion: "1",
+    evaluationRunIds: onlineToolRuns.map((run) => run.id), reason: "Require both Tool held-out Cases.",
+    idempotencyKey: "integration-online-tool-set", researcherConfirmed: true
+  });
+  assert.equal(onlineToolSetRoute.body.evaluationSet.status, "passed");
+  const onlineCapabilityBeforeDeployment = await callApiRoute(handleApiRequest, "GET", "/api/agent/capability-evaluations");
+  const onlineToolResource = onlineCapabilityBeforeDeployment.body.resources.find((item) => item.resourceId === "discover-online-literature-v1");
+  const onlineToolDeploymentRoute = await callApiRoute(handleApiRequest, "POST", "/api/agent/capabilities/tool/discover-online-literature-v1/versions/1/deployment", {
+    evaluationSetId: onlineToolSetRoute.body.evaluationSet.id,
+    expectedResourceHash: onlineToolResource.resourceHash,
+    expectedSetHash: onlineToolSetRoute.body.evaluationSet.setHash,
+    action: "activate", reason: "Activate the exact passing online literature Tool.",
+    idempotencyKey: "integration-online-tool-deployment", researcherConfirmed: true
+  });
+  assert.equal(onlineToolDeploymentRoute.statusCode, 201, JSON.stringify(onlineToolDeploymentRoute.body));
+
+  const onlineSkillRuns = [];
+  for (const [index, researchMode] of ["reaction-optimization", "mechanism"].entries()) {
+    const caseRoute = await callApiRoute(handleApiRequest, "POST", "/api/agent/capability-evaluation-cases", {
+      resourceType: "skill",
+      resourceId: "online-literature-discovery-skill-v1",
+      resourceVersion: "1",
+      name: `Online Skill held-out ${index + 1}`,
+      split: "held-out",
+      definition: {
+        scenario: researchMode,
+        request: { roleId: "retrieval-worker", researchMode, serverDomain: "scholarly-discovery", capability: "governed online literature discovery workflow", operation: "search", target: "public scholarly metadata", requiredInputs: ["query", "providers"], expectedOutput: "metadata-only DOI candidates", requiredScopes: ["online-literature:search"], sideEffectLevel: "draft-only", privacyScope: "public", latencyClass: "interactive", maxCandidates: 1, instructionTokenBudget: 700 },
+        allowedTools: ["discover-online-literature-v1"], allowedScopes: ["online-literature:search"], maxInstructionTokens: 700
+      },
+      reason: "Freeze a distinct Skill context scenario.",
+      idempotencyKey: `integration-online-skill-case-${index + 1}`,
+      researcherConfirmed: true
+    });
+    assert.equal(caseRoute.statusCode, 201, JSON.stringify(caseRoute.body));
+    const runRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent/capability-evaluation-cases/${caseRoute.body.evaluationCase.id}/run`, { reason: "Evaluate the exact Skill instruction boundary.", idempotencyKey: `integration-online-skill-run-${index + 1}`, researcherConfirmed: true });
+    assert.equal(runRoute.statusCode, 201, JSON.stringify(runRoute.body));
+    assert.equal(runRoute.body.evaluationRun.status, "passed");
+    onlineSkillRuns.push(runRoute.body.evaluationRun);
+  }
+  const onlineSkillSetRoute = await callApiRoute(handleApiRequest, "POST", "/api/agent/capability-evaluation-sets", {
+    resourceType: "skill", resourceId: "online-literature-discovery-skill-v1", resourceVersion: "1",
+    evaluationRunIds: onlineSkillRuns.map((run) => run.id), reason: "Require both Skill held-out Cases.",
+    idempotencyKey: "integration-online-skill-set", researcherConfirmed: true
+  });
+  assert.equal(onlineSkillSetRoute.body.evaluationSet.status, "passed");
+  const onlineCapabilityMidDeployment = await callApiRoute(handleApiRequest, "GET", "/api/agent/capability-evaluations");
+  const onlineSkillResource = onlineCapabilityMidDeployment.body.resources.find((item) => item.resourceId === "online-literature-discovery-skill-v1");
+  const onlineSkillDeploymentRoute = await callApiRoute(handleApiRequest, "POST", "/api/agent/capabilities/skill/online-literature-discovery-skill-v1/versions/1/deployment", {
+    evaluationSetId: onlineSkillSetRoute.body.evaluationSet.id,
+    expectedResourceHash: onlineSkillResource.resourceHash,
+    expectedSetHash: onlineSkillSetRoute.body.evaluationSet.setHash,
+    action: "activate", reason: "Activate the exact passing online literature Skill.",
+    idempotencyKey: "integration-online-skill-deployment", researcherConfirmed: true
+  });
+  assert.equal(onlineSkillDeploymentRoute.statusCode, 201, JSON.stringify(onlineSkillDeploymentRoute.body));
+  const onlineCapabilityDeployed = await callApiRoute(handleApiRequest, "GET", "/api/agent/capability-evaluations");
+  assert.equal(onlineCapabilityDeployed.body.resources.filter((item) => item.deployed).length, 2);
+  const deployedTools = await new agentToolRepository.PostgresToolRegistry().list();
+  assert.ok(deployedTools.some((tool) => tool.toolId === "discover-online-literature-v1"));
+
+  const onlineRunCreateRoute = await callApiRoute(handleApiRequest, "POST", `/api/projects/${created.project.id}/agent-runs`, {
+    ...agentRunInput,
+    runInstruction: "Discover public online Suzuki literature candidates under researcher control.",
+    idempotencyKey: "integration-online-literature-run"
+  });
+  const onlineRunId = onlineRunCreateRoute.body.run.id;
+  const onlineRunPlanRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${onlineRunId}/plan`);
+  const onlineRunPlanApproval = onlineRunPlanRoute.body.approvals.find((approval) => approval.approvalType === "run-plan");
+  const onlineRunApprovedRoute = await callApiRoute(handleApiRequest, "POST", `/api/approval-requests/${onlineRunPlanApproval.id}/decision`, { decision: "approved", reason: "Approve the bounded online discovery Run.", researcherConfirmed: true });
+  assert.equal(onlineRunApprovedRoute.body.run.status, "planned");
+  const onlineSearchExecution = await onlineLiteratureService.executeOnlineLiteratureSearch(onlineRunId, {
+    expectedRunStateVersion: onlineRunApprovedRoute.body.run.stateVersion,
+    query: "Suzuki coupling palladium ligand optimization",
+    queryPrivacy: "public", providers: ["crossref", "openalex"], maxResults: 5,
+    resolveOpenAccess: true, reason: "Search public scholarly metadata through the deployed Capability.",
+    idempotencyKey: "integration-online-literature-search", researcherConfirmed: true
+  }, { featureEnabled: true, adapter: fixedOnlineAdapter });
+  assert.equal(onlineSearchExecution.run.status, "waiting-for-researcher");
+  assert.equal(onlineSearchExecution.onlineLiteratureSearch.search.metadataOnly, true);
+  assert.equal(onlineSearchExecution.onlineLiteratureSearch.search.fullTextRetrieved, false);
+  assert.equal(onlineSearchExecution.onlineLiteratureSearch.search.evidenceEligible, false);
+  assert.equal(onlineSearchExecution.onlineLiteratureSearch.candidates.length, 1);
+  const onlineCandidate = onlineSearchExecution.onlineLiteratureSearch.candidates[0];
+  const onlineCandidateDecisionRoute = await callApiRoute(handleApiRequest, "POST", `/api/online-literature-candidates/${onlineCandidate.id}/decision`, { decision: "selected-for-acquisition", expectedCandidateHash: onlineCandidate.candidateHash, reason: "Select the exact open Candidate for later governed acquisition.", idempotencyKey: "integration-online-candidate-decision", researcherConfirmed: true });
+  assert.equal(onlineCandidateDecisionRoute.statusCode, 201, JSON.stringify(onlineCandidateDecisionRoute.body));
+  assert.equal(onlineCandidateDecisionRoute.body.decisions[0].decision, "selected-for-acquisition");
+  const onlineCandidateDecision = onlineCandidateDecisionRoute.body.decisions[0];
+  const acquiredPdfBytes = createTextPdf("Suzuki coupling palladium catalyst ligand base solvent temperature reaction time yield 82 percent. The reported reaction used a boronic acid and aryl halide under controlled conditions, with exact source text retained for later Citation Verification.");
+  const acquiredPdfHash = `sha256:${crypto.createHash("sha256").update(acquiredPdfBytes).digest("hex")}`;
+  const onlineAcquisition = await onlineLiteratureService.acquireOnlineLiteratureCandidate(onlineCandidate.id, {
+    candidateDecisionId: onlineCandidateDecision.id,
+    expectedCandidateHash: onlineCandidate.candidateHash,
+    reason: "Acquire the exact CC-BY open PDF into the Program library.",
+    idempotencyKey: "integration-online-acquisition",
+    researcherConfirmed: true
+  }, {
+    featureEnabled: true,
+    acquisitionAdapter: { acquire: async () => ({ bytes: acquiredPdfBytes, receipt: { adapterVersion: "open-access-pdf-acquisition-v1", candidateHash: onlineCandidate.candidateHash, sourceUrlHash: "sha256:integration-url", license: "cc-by", version: "acceptedVersion", bytes: acquiredPdfBytes.length, sha256: acquiredPdfHash, durationMs: 1, redirectFollowed: false, credentialUsed: false, evidenceWritten: false, formalRecordWrite: false, receiptHash: "sha256:integration-receipt" } }) }
+  });
+  assert.equal(onlineAcquisition.acquisition.status, "ingested");
+  assert.equal(onlineAcquisition.acquisition.evidenceWritten, false);
+  assert.equal(onlineAcquisition.acquisition.formalRecordWrite, false);
+  assert.equal(onlineAcquisition.document.status, "ready");
+  assert.equal(onlineAcquisition.search.acquisitions.length, 1);
+  const acquiredDocumentSearch = await literatureService.searchProjectLiterature(created.project.id, onlineAcquisition.document.id, "palladium ligand yield");
+  assert.ok(acquiredDocumentSearch.results.length > 0);
+  const onlineSourceApproval = onlineSearchExecution.approvals.find((approval) => approval.approvalType === "online-source-selection");
+  const onlineSourceApprovalRoute = await callApiRoute(handleApiRequest, "POST", `/api/approval-requests/${onlineSourceApproval.id}/decision`, { decision: "approved", reason: "Accept the metadata Candidate set without claiming full-text Evidence.", researcherConfirmed: true });
+  assert.equal(onlineSourceApprovalRoute.body.run.status, "planned");
+  assert.equal(onlineSourceApprovalRoute.body.run.verifiedState.onlineSourceSearchReviewed, true);
+  assert.equal(onlineSourceApprovalRoute.body.onlineLiteratureSearches[0].decisions[0].decision, "selected-for-acquisition");
+  assert.equal(onlineSourceApprovalRoute.body.onlineLiteratureSearches[0].acquisitions[0].literatureDocumentId, onlineAcquisition.document.id);
+  await assert.rejects(database.query("UPDATE capability_evaluation_runs SET status = 'failed' WHERE id = $1", [onlineToolRuns[0].id]), /append-only/);
+  await assert.rejects(database.query("DELETE FROM capability_deployment_decisions WHERE id = $1", [onlineToolDeploymentRoute.body.decision.id]), /append-only/);
+  await assert.rejects(database.query("UPDATE agent_online_literature_candidates SET title = 'changed' WHERE id = $1", [onlineCandidate.id]), /append-only/);
+  await assert.rejects(database.query("DELETE FROM agent_online_literature_acquisitions WHERE id = $1", [onlineAcquisition.acquisition.id]), /append-only/);
   const previousChemistryModelEnvironment = {
     baseUrl: process.env.CHEMISTRY_MODEL_BASE_URL,
     model: process.env.CHEMISTRY_MODEL_MODEL,
@@ -7420,7 +7610,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     deletedPageCount: 1
   });
   await assert.rejects(access(removablePath), (error) => error.code === "ENOENT");
-  assert.equal((await literatureService.getProjectLiterature(created.project.id)).documents.length, 1);
+  const retainedLiteratureAfterDeletion = await literatureService.getProjectLiterature(created.project.id);
+  assert.equal(retainedLiteratureAfterDeletion.documents.length, 2);
+  assert.deepEqual(new Set(retainedLiteratureAfterDeletion.documents.map((document) => document.id)), new Set([literatureDocument.id, onlineAcquisition.document.id]));
+  assert.equal(retainedLiteratureAfterDeletion.documents.find((document) => document.id === onlineAcquisition.document.id).status, "ready");
   const duplicateInOriginProject = await literatureService.ingestLiteratureDocument(
     created.project.id,
     {
@@ -7719,15 +7912,22 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       process.env.TEST_HYPOTHESIS_ID
     );
     const documents = await literatureService.getProjectLiterature(process.env.TEST_PROJECT_ID);
+    const durableDocument = documents.documents.find((document) => document.id === process.env.TEST_LITERATURE_DOCUMENT_ID);
+    const acquiredOnlineDocument = documents.documents.find((document) => document.id === process.env.TEST_ONLINE_LITERATURE_DOCUMENT_ID);
     const literaturePage = await literatureService.getProjectLiteraturePage(
       process.env.TEST_PROJECT_ID,
-      documents.documents[0].id,
+      durableDocument.id,
       1
     );
     const literatureSearch = await literatureService.searchProjectLiterature(
       process.env.TEST_PROJECT_ID,
-      documents.documents[0].id,
+      durableDocument.id,
       "oxidative addition"
+    );
+    const onlineLiteratureSearch = await literatureService.searchProjectLiterature(
+      process.env.TEST_PROJECT_ID,
+      acquiredOnlineDocument.id,
+      "palladium ligand yield"
     );
     const landscape = await researchService.getResearchProgramLandscape(
       process.env.TEST_PROGRAM_ID
@@ -7848,6 +8048,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const sharedDocumentsAfterRestart = await literatureService.getProjectLiterature(
       process.env.TEST_SHARED_PROJECT_ID
     );
+    const sharedDurableDocument = sharedDocumentsAfterRestart.documents.find((document) => document.id === process.env.TEST_LITERATURE_DOCUMENT_ID);
+    const sharedOnlineDocument = sharedDocumentsAfterRestart.documents.find((document) => document.id === process.env.TEST_ONLINE_LITERATURE_DOCUMENT_ID);
     console.log(JSON.stringify({
       projectId: state.project.id,
       evidenceTitle: state.evidence[0].title,
@@ -7858,15 +8060,20 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       reactionEncodingStatus: state.reactions[0].encodingStatus,
       chemistryToolkitVersion: state.reactions[0].encodingToolkitVersion,
       reactionStructureStatuses: state.reactions[0].components.map((component) => component.structureStatus),
-      literatureTitle: documents.documents[0].title,
-      literatureStatus: documents.documents[0].status,
-      literatureLifecycleStatus: documents.documents[0].lifecycleStatus,
-      literatureEvidenceReferenceCount: documents.documents[0].evidenceReferenceCount,
+      literatureTitle: durableDocument.title,
+      literatureStatus: durableDocument.status,
+      literatureLifecycleStatus: durableDocument.lifecycleStatus,
+      literatureEvidenceReferenceCount: durableDocument.evidenceReferenceCount,
       literaturePageText: literaturePage.page.textContent,
       literatureSearchPages: literatureSearch.results.map((result) => result.pageNumber),
+      onlineLiteratureDocumentId: acquiredOnlineDocument.id,
+      onlineLiteratureStatus: acquiredOnlineDocument.status,
+      onlineLiteratureSearchPages: onlineLiteratureSearch.results.map((result) => result.pageNumber),
       sharedDocumentCountAfterRestart: sharedDocumentsAfterRestart.documents.length,
-      sharedDocumentIdAfterRestart: sharedDocumentsAfterRestart.documents[0]?.id,
-      sharedEvidenceReferenceCountAfterRestart: sharedDocumentsAfterRestart.documents[0]?.evidenceReferenceCount,
+      sharedDocumentIdAfterRestart: sharedDurableDocument?.id,
+      sharedEvidenceReferenceCountAfterRestart: sharedDurableDocument?.evidenceReferenceCount,
+      sharedOnlineDocumentIdAfterRestart: sharedOnlineDocument?.id,
+      sharedOnlineEvidenceReferenceCountAfterRestart: sharedOnlineDocument?.evidenceReferenceCount,
       landscapeClaimCount: landscape.claims.length,
       landscapeEvidenceId: landscape.claims[0]?.evidenceLinks[0]?.evidenceId,
       opportunityStatus: landscape.opportunities[0]?.status,
@@ -8327,6 +8534,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       TEST_SHARED_PROJECT_ID: sharingProject.project.id,
       TEST_PROGRAM_ID: created.project.programId,
       TEST_HYPOTHESIS_ID: firstHypothesisId,
+      TEST_LITERATURE_DOCUMENT_ID: literatureDocument.id,
+      TEST_ONLINE_LITERATURE_DOCUMENT_ID: onlineAcquisition.document.id,
       TEST_MODELING_SNAPSHOT_ID: modelingSnapshot.id,
       TEST_BASELINE_PROJECT_ID: baselineProject.project.id,
       TEST_BASELINE_RUN_ID: baselineRun.id,
@@ -8553,9 +8762,14 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     [1],
     `restart search missed persisted text: ${persisted.literaturePageText}`
   );
-  assert.equal(persisted.sharedDocumentCountAfterRestart, 1);
+  assert.equal(persisted.onlineLiteratureDocumentId, onlineAcquisition.document.id);
+  assert.equal(persisted.onlineLiteratureStatus, "ready");
+  assert.deepEqual(persisted.onlineLiteratureSearchPages, [1]);
+  assert.equal(persisted.sharedDocumentCountAfterRestart, 2);
   assert.equal(persisted.sharedDocumentIdAfterRestart, literatureDocument.id);
   assert.equal(persisted.sharedEvidenceReferenceCountAfterRestart, 2);
+  assert.equal(persisted.sharedOnlineDocumentIdAfterRestart, onlineAcquisition.document.id);
+  assert.equal(persisted.sharedOnlineEvidenceReferenceCountAfterRestart, 0);
   assert.equal(persisted.landscapeClaimCount, 1);
   assert.equal(persisted.landscapeEvidenceId, sharingEvidenceState.evidence[0].id);
   assert.equal(persisted.opportunityStatus, "promoted-to-project");

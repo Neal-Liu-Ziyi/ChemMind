@@ -10,7 +10,9 @@ import {
 import { query, withTransaction } from "./database.mjs";
 
 const INTERNAL_SERVER_ID = "capability-server-internal-research";
+const SCHOLARLY_SERVER_ID = "capability-server-scholarly-discovery";
 const APPROVED_BRIEF_TOOL_ID = "get-approved-brief-v1";
+const ONLINE_LITERATURE_TOOL_ID = "discover-online-literature-v1";
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 const iso = (value) => value == null ? null : new Date(value).toISOString();
 
@@ -113,6 +115,41 @@ const sourceSpanOutputSchema = {
   }
 };
 
+const onlineLiteratureInputSchema = {
+  type: "object",
+  required: ["runId", "query", "queryPrivacy", "providers", "maxResults", "researcherConfirmed"],
+  additionalProperties: false,
+  properties: {
+    runId: { type: "string", maxLength: 200 },
+    query: { type: "string", minLength: 2, maxLength: 500 },
+    queryPrivacy: { type: "string", enum: ["public"] },
+    providers: { type: "array", maxItems: 2, items: { type: "string", enum: ["crossref", "openalex"] } },
+    maxResults: { type: "integer", minimum: 1, maximum: 20 },
+    informationCutoff: { type: "string", maxLength: 120 },
+    resolveOpenAccess: { type: "boolean" },
+    researcherConfirmed: { type: "boolean", enum: [true] }
+  }
+};
+
+const onlineLiteratureOutputSchema = {
+  type: "object",
+  required: ["adapterVersion", "queryHash", "queryPrivacy", "candidates", "providerCalls", "metadataOnly", "fullTextRetrieved", "evidenceEligible", "formalRecordWrite", "resultHash"],
+  additionalProperties: false,
+  properties: {
+    adapterVersion: { type: "string", maxLength: 120 },
+    queryHash: { type: "string", maxLength: 100 },
+    queryPrivacy: { type: "string", enum: ["public"] },
+    informationCutoff: {},
+    candidates: { type: "array", maxItems: 20 },
+    providerCalls: { type: "array", maxItems: 42 },
+    metadataOnly: { type: "boolean", enum: [true] },
+    fullTextRetrieved: { type: "boolean", enum: [false] },
+    evidenceEligible: { type: "boolean", enum: [false] },
+    formalRecordWrite: { type: "boolean", enum: [false] },
+    resultHash: { type: "string", maxLength: 100 }
+  }
+};
+
 const approvedBriefDefinition = Object.freeze({
   toolId: APPROVED_BRIEF_TOOL_ID,
   serverId: INTERNAL_SERVER_ID,
@@ -176,10 +213,33 @@ const sourceSpanDefinition = Object.freeze({
   credentialRef: null
 });
 
+const onlineLiteratureDefinition = Object.freeze({
+  toolId: ONLINE_LITERATURE_TOOL_ID,
+  serverId: SCHOLARLY_SERVER_ID,
+  name: ONLINE_LITERATURE_TOOL_ID,
+  capabilitySummary: "Search evaluated scholarly metadata providers for DOI-bound literature candidates and legal open-access locations.",
+  inputSchema: onlineLiteratureInputSchema,
+  outputSchema: onlineLiteratureOutputSchema,
+  sideEffectLevel: "read-only",
+  requiredScopes: ["online-literature:search"],
+  privacyClasses: ["public"],
+  idempotencyStrategy: "run-tool-public-query-key",
+  retryPolicy: { maxAttempts: 1, retryable: false },
+  costClass: "external-metered",
+  latencyClass: "interactive",
+  compatibility: { agentRoles: ["retrieval-worker"], researchModes: ["reaction-optimization", "reaction-discovery", "mechanism"] },
+  trustTier: "verified",
+  version: "1",
+  status: "active",
+  credentialRef: null,
+  activationPolicy: "evaluated-researcher"
+});
+
 const definitions = Object.freeze({
   [approvedBriefDefinition.toolId]: approvedBriefDefinition,
   [literatureSearchDefinition.toolId]: literatureSearchDefinition,
-  [sourceSpanDefinition.toolId]: sourceSpanDefinition
+  [sourceSpanDefinition.toolId]: sourceSpanDefinition,
+  [onlineLiteratureDefinition.toolId]: onlineLiteratureDefinition
 });
 
 function makeSkill(input) {
@@ -258,6 +318,24 @@ const skillDefinitions = Object.freeze({
     version: "1",
     status: "active",
     evaluationVersion: "skill-eval-v1"
+  }),
+  "online-literature-discovery-skill-v1": makeSkill({
+    skillId: "online-literature-discovery-skill-v1",
+    serverId: SCHOLARLY_SERVER_ID,
+    name: "Online literature discovery",
+    capabilitySummary: "Find DOI-bound scholarly candidates through evaluated metadata providers without claiming full-text access.",
+    instructions: "Send only a researcher-confirmed public query through the authorized scholarly discovery Tool. Treat every result as metadata-only and untrusted until selected, legally acquired, hashed, Source-Spanned and citation-verified. Never claim that a Model Provider grants publisher access, never transmit private chemistry, and never create Evidence or a formal scientific record from search metadata.",
+    requiredTools: [ONLINE_LITERATURE_TOOL_ID],
+    requiredScopes: ["online-literature:search"],
+    privacyClasses: ["public"],
+    compatibility: { agentRoles: ["retrieval-worker"], researchModes: ["reaction-optimization", "reaction-discovery", "mechanism"] },
+    latencyClass: "interactive",
+    sideEffectLevel: "draft-only",
+    trustTier: "verified",
+    version: "1",
+    status: "active",
+    evaluationVersion: "capability-evaluator-v1",
+    activationPolicy: "evaluated-researcher"
   })
 });
 
@@ -515,15 +593,27 @@ export async function initializeAgentToolRepository() {
     ON CONFLICT (id) DO NOTHING`,
     [INTERNAL_SERVER_ID]
   );
+  await query(
+    `INSERT INTO capability_servers (
+      id, provider, trust_tier, permission_domain, description,
+      data_residency, auth_profile_type, health, version, source, status,
+      activation_policy
+    ) VALUES ($1, 'crossref-openalex-unpaywall', 'verified', 'scholarly-discovery',
+      'External scholarly metadata and open-access resolution; metadata candidates only.',
+      'external', 'optional-vault', 'healthy', '1', 'application', 'active',
+      'evaluated-researcher')
+    ON CONFLICT (id) DO NOTHING`,
+    [SCHOLARLY_SERVER_ID]
+  );
   for (const tool of Object.values(definitions)) {
     await query(
     `INSERT INTO capability_tools (
       id, server_id, name, capability_summary, input_schema, output_schema,
       side_effect_level, required_scopes, privacy_classes, idempotency_strategy,
       retry_policy, cost_class, latency_class, compatibility, trust_tier,
-      version, status, credential_ref
+      version, status, credential_ref, activation_policy
     ) VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8::jsonb, $9::jsonb,
-      $10, $11::jsonb, $12, $13, $14::jsonb, $15, $16, $17, $18)
+      $10, $11::jsonb, $12, $13, $14::jsonb, $15, $16, $17, $18, $19)
     ON CONFLICT (id) DO NOTHING`,
     [
       tool.toolId,
@@ -543,7 +633,8 @@ export async function initializeAgentToolRepository() {
       tool.trustTier,
       tool.version,
       tool.status,
-      tool.credentialRef
+      tool.credentialRef,
+      tool.activationPolicy || "baseline-internal"
     ]
     );
   }
@@ -553,16 +644,17 @@ export async function initializeAgentToolRepository() {
         id, server_id, name, capability_summary, instructions, required_tools,
         required_scopes, privacy_classes, compatibility, latency_class, side_effect_level,
         trust_tier, version, status, evaluation_version, instruction_hash,
-        instruction_token_count
+        instruction_token_count, activation_policy
       ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, $9::jsonb,
-        $10, $11, $12, $13, $14, $15, $16, $17)
+        $10, $11, $12, $13, $14, $15, $16, $17, $18)
       ON CONFLICT (id) DO NOTHING`,
       [
         skill.skillId, skill.serverId, skill.name, skill.capabilitySummary, skill.instructions,
         JSON.stringify(skill.requiredTools), JSON.stringify(skill.requiredScopes),
         JSON.stringify(skill.privacyClasses), JSON.stringify(skill.compatibility), skill.latencyClass,
         skill.sideEffectLevel, skill.trustTier, skill.version, skill.status,
-        skill.evaluationVersion, skill.instructionHash, skill.instructionTokenCount
+        skill.evaluationVersion, skill.instructionHash, skill.instructionTokenCount,
+        skill.activationPolicy || "baseline-internal"
       ]
     );
   }
@@ -659,9 +751,15 @@ export async function discoverCapabilitiesForRun(runId, input) {
     const candidateResult = await client.query(
       `SELECT tool.*, server.trust_tier AS server_trust_tier,
         server.permission_domain, server.health AS server_health,
-        server.status AS server_status
+        server.status AS server_status, deployment.action AS deployment_action
        FROM capability_tools tool
        JOIN capability_servers server ON server.id = tool.server_id
+       LEFT JOIN LATERAL (
+         SELECT action FROM capability_deployment_decisions decision
+         WHERE decision.resource_type = 'tool' AND decision.resource_id = tool.id
+           AND decision.resource_version = tool.version
+         ORDER BY decision.sequence DESC LIMIT 1
+       ) deployment ON TRUE
        ORDER BY server.id, tool.id LIMIT 200`
     );
     const candidates = candidateResult.rows.map((row) => ({
@@ -682,7 +780,8 @@ export async function discoverCapabilitiesForRun(runId, input) {
       permissionDomain: row.permission_domain,
       serverTrustTier: row.server_trust_tier,
       serverHealth: row.server_health,
-      serverStatus: row.server_status
+      serverStatus: row.server_status,
+      deploymentEligible: row.activation_policy === "baseline-internal" || row.deployment_action === "activate"
     }));
     const routed = routeCapabilityRequest({
       request: input,
@@ -906,9 +1005,15 @@ export async function authorizeAndLoadCapabilitiesForRun({
     const toolsResult = await client.query(
       `SELECT tool.*, server.trust_tier AS server_trust_tier,
         server.permission_domain, server.health AS server_health,
-        server.status AS server_status
+        server.status AS server_status, deployment.action AS deployment_action
        FROM capability_tools tool
        JOIN capability_servers server ON server.id = tool.server_id
+       LEFT JOIN LATERAL (
+         SELECT action FROM capability_deployment_decisions decision
+         WHERE decision.resource_type = 'tool' AND decision.resource_id = tool.id
+           AND decision.resource_version = tool.version
+         ORDER BY decision.sequence DESC LIMIT 1
+       ) deployment ON TRUE
        WHERE tool.id = ANY($1::text[]) ORDER BY tool.id`,
       [requestedToolIds]
     );
@@ -934,6 +1039,7 @@ export async function authorizeAndLoadCapabilitiesForRun({
       serverTrustTier: row.server_trust_tier,
       serverHealth: row.server_health,
       serverStatus: row.server_status,
+      deploymentEligible: row.activation_policy === "baseline-internal" || row.deployment_action === "activate",
       idempotencyStrategy: row.idempotency_strategy,
       retryPolicy: row.retry_policy,
       costClass: row.cost_class
@@ -1093,7 +1199,10 @@ function skillCandidateFromRow(row) {
     serverTrustTier: row.server_trust_tier,
     serverHealth: row.server_health,
     serverStatus: row.server_status,
-    latencyClass: row.latency_class
+    latencyClass: row.latency_class,
+    activationPolicy: row.activation_policy,
+    deploymentAction: row.deployment_action || null,
+    deploymentEligible: row.activation_policy === "baseline-internal" || row.deployment_action === "activate"
   };
 }
 
@@ -1104,9 +1213,16 @@ async function listSkillCandidates(client, skillIds = null) {
   const result = await client.query(
     `SELECT skill.*, server.trust_tier AS server_trust_tier,
       server.permission_domain, server.health AS server_health,
-      server.status AS server_status, server.id AS server_id
+      server.status AS server_status, server.id AS server_id,
+      deployment.action AS deployment_action
      FROM capability_skills skill
      JOIN capability_servers server ON server.id = skill.server_id
+     LEFT JOIN LATERAL (
+       SELECT action FROM capability_deployment_decisions decision
+       WHERE decision.resource_type = 'skill' AND decision.resource_id = skill.id
+         AND decision.resource_version = skill.version
+       ORDER BY decision.sequence DESC LIMIT 1
+     ) deployment ON TRUE
      ${filter}
      ORDER BY skill.id`,
     params
@@ -1382,14 +1498,22 @@ export async function releaseLoadedSkillsForRun({ runId, requestId, loadIds, rea
 }
 
 export class PostgresSkillRegistry {
-  async list() {
+  async list({ includeUndeployed = false } = {}) {
     const result = await query(
       `SELECT skill.*, server.permission_domain, server.trust_tier AS server_trust_tier,
-        server.health AS server_health, server.status AS server_status
+        server.health AS server_health, server.status AS server_status,
+        deployment.action AS deployment_action
        FROM capability_skills skill JOIN capability_servers server ON server.id = skill.server_id
+       LEFT JOIN LATERAL (
+         SELECT action FROM capability_deployment_decisions decision
+         WHERE decision.resource_type = 'skill' AND decision.resource_id = skill.id
+           AND decision.resource_version = skill.version
+         ORDER BY decision.sequence DESC LIMIT 1
+       ) deployment ON TRUE
        WHERE skill.status = 'active' ORDER BY skill.id`
     );
-    return result.rows.map(skillCandidateFromRow);
+    const items = result.rows.map(skillCandidateFromRow);
+    return includeUndeployed ? items : items.filter((item) => item.deploymentEligible);
   }
 }
 
@@ -1398,15 +1522,24 @@ export class PostgresToolRegistry {
     return definitions[toolId] || null;
   }
 
-  async list() {
+  async list({ includeUndeployed = false } = {}) {
     const result = await query(
-      `SELECT id, server_id, name, capability_summary, input_schema, output_schema,
-        side_effect_level, required_scopes, privacy_classes, idempotency_strategy,
-        retry_policy, cost_class, latency_class, compatibility, trust_tier, version,
-        status, credential_ref, created_at
-       FROM capability_tools WHERE status = 'active' ORDER BY id`
+      `SELECT tool.id, tool.server_id, tool.name, tool.capability_summary,
+        tool.input_schema, tool.output_schema, tool.side_effect_level,
+        tool.required_scopes, tool.privacy_classes, tool.idempotency_strategy,
+        tool.retry_policy, tool.cost_class, tool.latency_class, tool.compatibility,
+        tool.trust_tier, tool.version, tool.status, tool.credential_ref,
+        tool.activation_policy, tool.created_at, deployment.action AS deployment_action
+       FROM capability_tools tool
+       LEFT JOIN LATERAL (
+         SELECT action FROM capability_deployment_decisions decision
+         WHERE decision.resource_type = 'tool' AND decision.resource_id = tool.id
+           AND decision.resource_version = tool.version
+         ORDER BY decision.sequence DESC LIMIT 1
+       ) deployment ON TRUE
+       WHERE tool.status = 'active' ORDER BY tool.id`
     );
-    return result.rows.map((row) => ({
+    const items = result.rows.map((row) => ({
       toolId: row.id,
       serverId: row.server_id,
       name: row.name,
@@ -1425,8 +1558,12 @@ export class PostgresToolRegistry {
       version: row.version,
       status: row.status,
       credentialRef: row.credential_ref,
+      activationPolicy: row.activation_policy,
+      deploymentAction: row.deployment_action || null,
+      deploymentEligible: row.activation_policy === "baseline-internal" || row.deployment_action === "activate",
       createdAt: iso(row.created_at)
     }));
+    return includeUndeployed ? items : items.filter((item) => item.deploymentEligible);
   }
 }
 
@@ -1619,8 +1756,11 @@ export class PostgresToolInvocationStore {
 
 export {
   APPROVED_BRIEF_TOOL_ID,
+  ONLINE_LITERATURE_TOOL_ID,
+  SCHOLARLY_SERVER_ID,
   definitions as agentToolDefinitions,
   approvedBriefDefinition as approvedBriefToolDefinition,
   literatureSearchDefinition,
-  sourceSpanDefinition
+  sourceSpanDefinition,
+  onlineLiteratureDefinition
 };

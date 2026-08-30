@@ -132,6 +132,65 @@ test("Capability Router records vague and role-ineligible requests as rejected",
   assert.ok(wrongRole.decisions[0].reasonCodes.includes("ROLE_CANNOT_REQUEST_CAPABILITY"));
 });
 
+test("Evaluated external Tool and Skill candidates remain unavailable until researcher deployment", () => {
+  const externalTool = {
+    ...candidates[0],
+    toolId: "discover-online-literature-v1",
+    serverId: "scholarly",
+    name: "discover-online-literature-v1",
+    capabilitySummary: "Search public scholarly metadata for DOI literature candidates.",
+    requiredScopes: ["online-literature:search"],
+    privacyClasses: ["public"],
+    trustTier: "verified",
+    serverTrustTier: "verified",
+    deploymentEligible: false
+  };
+  const externalRequest = {
+    ...request,
+    capability: "online scholarly literature discovery",
+    target: "public scholarly metadata",
+    expectedOutput: "DOI metadata candidates",
+    requiredScopes: ["online-literature:search"],
+    privacyScope: "public"
+  };
+  const blocked = routeCapabilityRequest({
+    request: externalRequest,
+    candidates: [externalTool],
+    rolePolicy: getRolePermissionPolicy("retrieval-worker"),
+    researchMode: "reaction-optimization"
+  });
+  assert.equal(blocked.status, "rejected");
+  assert.ok(blocked.decisions[0].reasonCodes.includes("TOOL_EVALUATION_OR_DEPLOYMENT_REQUIRED"));
+  const deployed = routeCapabilityRequest({
+    request: externalRequest,
+    candidates: [{ ...externalTool, deploymentEligible: true }],
+    rolePolicy: getRolePermissionPolicy("retrieval-worker"),
+    researchMode: "reaction-optimization"
+  });
+  assert.equal(deployed.status, "policy-eligible");
+
+  const externalSkill = {
+    ...skills[0],
+    skillId: "online-literature-discovery-skill-v1",
+    name: "Online literature discovery",
+    capabilitySummary: "Find DOI scholarly metadata candidates.",
+    requiredTools: ["discover-online-literature-v1"],
+    requiredScopes: ["online-literature:search"],
+    privacyClasses: ["public"],
+    trustTier: "verified",
+    serverTrustTier: "verified",
+    deploymentEligible: false
+  };
+  const blockedSkill = routeSkillRequest({
+    request: { ...skillRequest, ...externalRequest, sideEffectLevel: "draft-only", instructionTokenBudget: 600 },
+    candidates: [externalSkill],
+    rolePolicy: getRolePermissionPolicy("retrieval-worker"),
+    researchMode: "reaction-optimization"
+  });
+  assert.equal(blockedSkill.status, "rejected");
+  assert.ok(blockedSkill.decisions[0].reasonCodes.includes("SKILL_EVALUATION_OR_DEPLOYMENT_REQUIRED"));
+});
+
 test("Capability Authorization loads bounded Level 2 Schemas without granting invocation", () => {
   const routed = routeCapabilityRequest({
     request,

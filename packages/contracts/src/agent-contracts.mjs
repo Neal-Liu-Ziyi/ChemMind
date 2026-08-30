@@ -458,6 +458,120 @@ export function validateCapabilityRequestInput(input = {}) {
   };
 }
 
+export function validateCapabilityEvaluationCaseInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for a Capability Evaluation Case", "researcherConfirmed");
+  if (!input.definition || typeof input.definition !== "object" || Array.isArray(input.definition)
+    || JSON.stringify(input.definition).length > 12000) {
+    throw new AgentContractValidationError("definition must be a bounded object", "definition");
+  }
+  return {
+    resourceType: choice(input.resourceType, "resourceType", ["tool", "skill"]),
+    resourceId: text(input.resourceId, "resourceId", { max: 240 }),
+    resourceVersion: text(input.resourceVersion, "resourceVersion", { max: 80 }),
+    name: text(input.name, "name", { max: 240 }),
+    split: choice(input.split, "split", ["calibration", "held-out"]),
+    definition: input.definition,
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateCapabilityEvaluationRunInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for a Capability Evaluation Run", "researcherConfirmed");
+  return {
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateCapabilityEvaluationSetInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for a Capability Evaluation Set", "researcherConfirmed");
+  const evaluationRunIds = stringList(input.evaluationRunIds ?? [], "evaluationRunIds", { maxItems: 20 });
+  if (evaluationRunIds.length < 2) throw new AgentContractValidationError("evaluationRunIds must include at least two Runs", "evaluationRunIds");
+  return {
+    resourceType: choice(input.resourceType, "resourceType", ["tool", "skill"]),
+    resourceId: text(input.resourceId, "resourceId", { max: 240 }),
+    resourceVersion: text(input.resourceVersion, "resourceVersion", { max: 80 }),
+    evaluationRunIds,
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateCapabilityDeploymentDecisionInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for a Capability deployment decision", "researcherConfirmed");
+  return {
+    evaluationSetId: text(input.evaluationSetId, "evaluationSetId", { max: 240 }),
+    expectedResourceHash: text(input.expectedResourceHash, "expectedResourceHash", { max: 100 }),
+    expectedSetHash: text(input.expectedSetHash, "expectedSetHash", { max: 100 }),
+    action: choice(input.action, "action", ["activate", "deactivate", "reject"]),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateCapabilityFallbackDecisionInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for a Capability fallback decision", "researcherConfirmed");
+  return {
+    requestId: text(input.requestId, "requestId", { max: 240 }),
+    resourceType: choice(input.resourceType, "resourceType", ["tool", "skill"]),
+    primaryResourceId: text(input.primaryResourceId, "primaryResourceId", { max: 240 }),
+    fallbackResourceId: text(input.fallbackResourceId, "fallbackResourceId", { max: 240 }),
+    primaryEvaluationSetId: text(input.primaryEvaluationSetId, "primaryEvaluationSetId", { max: 240 }),
+    fallbackEvaluationSetId: text(input.fallbackEvaluationSetId, "fallbackEvaluationSetId", { max: 240 }),
+    decision: choice(input.decision, "decision", ["allow", "deny"]),
+    expectedRequestHash: text(input.expectedRequestHash, "expectedRequestHash", { max: 100 }),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateOnlineLiteratureSearchInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required before transmitting an online literature query", "researcherConfirmed");
+  const query = text(input.query, "query", { max: 500 });
+  if (query.length < 2) throw new AgentContractValidationError("query must contain at least 2 characters", "query");
+  const providers = stringList(input.providers ?? ["crossref", "openalex"], "providers", { maxItems: 2 });
+  if (!providers.length || providers.some((provider) => !["crossref", "openalex"].includes(provider))) throw new AgentContractValidationError("providers contains an unsupported scholarly source", "providers");
+  return {
+    expectedRunStateVersion: integer(input.expectedRunStateVersion, "expectedRunStateVersion", { min: 1, max: 1_000_000 }),
+    query,
+    queryPrivacy: choice(input.queryPrivacy, "queryPrivacy", ["public"]),
+    providers,
+    maxResults: integer(input.maxResults ?? 10, "maxResults", { min: 1, max: 20 }),
+    resolveOpenAccess: input.resolveOpenAccess !== false,
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateOnlineLiteratureCandidateDecisionInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for an online literature Candidate decision", "researcherConfirmed");
+  return {
+    decision: choice(input.decision, "decision", ["selected-for-acquisition", "rejected"]),
+    expectedCandidateHash: text(input.expectedCandidateHash, "expectedCandidateHash", { max: 100 }),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateOnlineLiteratureAcquisitionInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for open-access acquisition", "researcherConfirmed");
+  return {
+    candidateDecisionId: text(input.candidateDecisionId, "candidateDecisionId", { max: 240 }),
+    expectedCandidateHash: text(input.expectedCandidateHash, "expectedCandidateHash", { max: 100 }),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
 export function validateMemoryCandidateInput(input = {}) {
   if (!input.content || typeof input.content !== "object" || Array.isArray(input.content)) {
     throw new AgentContractValidationError("content must be an object", "content");

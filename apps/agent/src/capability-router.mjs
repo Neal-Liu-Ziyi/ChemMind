@@ -72,6 +72,7 @@ function hardFilterReasons(request, candidate, rolePolicy, researchMode) {
   if (!TRUSTED_TIERS.has(candidate.serverTrustTier) || !TRUSTED_TIERS.has(candidate.trustTier)) reasons.push("TRUST_TIER_NOT_ELIGIBLE");
   if (candidate.permissionDomain !== request.serverDomain) reasons.push("SERVER_DOMAIN_MISMATCH");
   if (candidate.status !== "active") reasons.push("TOOL_NOT_ACTIVE");
+  if (candidate.deploymentEligible === false) reasons.push("TOOL_EVALUATION_OR_DEPLOYMENT_REQUIRED");
   if (candidate.sideEffectLevel !== request.sideEffectLevel) reasons.push("SIDE_EFFECT_MISMATCH");
   if (!(candidate.privacyClasses || []).includes(request.privacyScope)) reasons.push("PRIVACY_SCOPE_MISMATCH");
   if ((candidate.requiredScopes || []).some((scope) => !(request.requiredScopes || []).includes(scope))) reasons.push("TOOL_REQUIRES_UNREQUESTED_SCOPE");
@@ -179,6 +180,7 @@ export function authorizeCapabilitySelection({ request, decisions, candidates, r
     if (candidate && candidate.sideEffectLevel !== request.sideEffectLevel) authorizationReasons.push("SIDE_EFFECT_MISMATCH");
     if (candidate && SIDE_EFFECT_ORDER[candidate.sideEffectLevel] > SIDE_EFFECT_ORDER[step.sideEffectLevel]) authorizationReasons.push("TOOL_EXCEEDS_STEP_SIDE_EFFECT");
     if (candidate && (candidate.status !== "active" || candidate.serverStatus !== "active")) authorizationReasons.push("CAPABILITY_NOT_ACTIVE");
+    if (candidate?.deploymentEligible === false) authorizationReasons.push("CAPABILITY_DEPLOYMENT_NOT_ACTIVE");
     if (candidate && candidate.serverHealth !== "healthy") authorizationReasons.push("SERVER_NOT_HEALTHY");
     if (candidate && (!TRUSTED_TIERS.has(candidate.trustTier) || !TRUSTED_TIERS.has(candidate.serverTrustTier))) authorizationReasons.push("TRUST_TIER_NOT_ELIGIBLE");
     const authorized = authorizationReasons.length === 0;
@@ -235,6 +237,7 @@ function skillHardFilterReasons(request, candidate, rolePolicy, researchMode) {
   if (!TRUSTED_TIERS.has(candidate.serverTrustTier) || !TRUSTED_TIERS.has(candidate.trustTier)) reasons.push("TRUST_TIER_NOT_ELIGIBLE");
   if (candidate.permissionDomain !== request.serverDomain) reasons.push("SERVER_DOMAIN_MISMATCH");
   if (candidate.status !== "active") reasons.push("SKILL_NOT_ACTIVE");
+  if (candidate.deploymentEligible === false) reasons.push("SKILL_EVALUATION_OR_DEPLOYMENT_REQUIRED");
   if (candidate.sideEffectLevel !== request.sideEffectLevel) reasons.push("SIDE_EFFECT_MISMATCH");
   if (!(candidate.privacyClasses || []).includes(request.privacyScope)) reasons.push("PRIVACY_SCOPE_MISMATCH");
   if ((candidate.requiredScopes || []).some((scope) => !(request.requiredScopes || []).includes(scope))) reasons.push("SKILL_REQUIRES_UNREQUESTED_SCOPE");
@@ -319,6 +322,7 @@ export function authorizeSkillSelection({ request, decisions, candidates, rolePo
     if (candidate && candidate.sideEffectLevel !== request.sideEffectLevel) authorizationReasons.push("SIDE_EFFECT_MISMATCH");
     if (candidate && SIDE_EFFECT_ORDER[candidate.sideEffectLevel] > SIDE_EFFECT_ORDER[step.sideEffectLevel]) authorizationReasons.push("SKILL_EXCEEDS_STEP_SIDE_EFFECT");
     if (candidate && (candidate.status !== "active" || candidate.serverStatus !== "active")) authorizationReasons.push("SKILL_NOT_ACTIVE");
+    if (candidate?.deploymentEligible === false) authorizationReasons.push("SKILL_DEPLOYMENT_NOT_ACTIVE");
     if (candidate && candidate.serverHealth !== "healthy") authorizationReasons.push("SERVER_NOT_HEALTHY");
     if (candidate && (!TRUSTED_TIERS.has(candidate.trustTier) || !TRUSTED_TIERS.has(candidate.serverTrustTier))) authorizationReasons.push("TRUST_TIER_NOT_ELIGIBLE");
     if (candidate && (candidate.requiredTools || []).some((toolId) => !(step.allowedTools || []).includes(toolId))) authorizationReasons.push("SKILL_TOOL_OUTSIDE_TASK_ENVELOPE");
