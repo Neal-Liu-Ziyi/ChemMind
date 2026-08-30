@@ -40,7 +40,7 @@ function resolveWebFile(pathname) {
   if (pathname.startsWith("/v2/")) {
     return path.join(webV2DistDir, "index.html");
   }
-  if (pathname === "/" || pathname === "/index.html") {
+  if (pathname === "/v1" || pathname === "/v1/" || pathname === "/v1/index.html") {
     return path.join(webPublicDir, "index.html");
   }
   if (pathname === "/assets/app.js") return path.join(webSourceDir, "app.js");
@@ -104,6 +104,10 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   if (url.pathname.startsWith("/api/")) {
     return handleApiRequest(req, res, url);
+  }
+  if (url.pathname === "/" || url.pathname === "/index.html") {
+    res.writeHead(302, { Location: `/v2/${url.search}` });
+    return res.end();
   }
   return serveWeb(res, url.pathname);
 });

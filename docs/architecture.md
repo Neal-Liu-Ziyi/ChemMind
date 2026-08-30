@@ -13,7 +13,7 @@ Browser -> apps/web -> apps/api/routes -> apps/api/services
         -> packages/modeling -> apps/api/repositories -> PostgreSQL
 ```
 
-The existing V1 browser workbench remains at `/`. Vite builds the incremental React + TypeScript V2 surface under `/v2/`; both use the same REST API and PostgreSQL source of truth.
+The complete React + TypeScript V2 workbench is built under `/v2/`, and `/` redirects to it as the default product surface. The retired static V1 workbench is available only at `/v1/` for explicit rollback inspection. Both use the same REST API and PostgreSQL source of truth; V1 is not an independent authority.
 
 ## Ownership Boundaries
 

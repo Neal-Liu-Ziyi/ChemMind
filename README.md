@@ -21,8 +21,9 @@ Start or restart the complete local workbench from the repository root:
 
 The script starts PostgreSQL 16 through Docker Compose, safely restarts only a previously confirmed Auto R process, runs database migrations, and starts the API and web workbench on the same local server.
 
-After startup, open `http://localhost:4173/#overview` for the complete V1 workbench or
-`http://localhost:4173/v2/` for the incremental React Command Center.
+After startup, open `http://localhost:4173/`. The server redirects to the complete
+React V2 research workbench. The retired static V1 surface remains available only at
+`http://localhost:4173/v1/` as an explicit rollback aid.
 
 The browser and API use port `4173`. PostgreSQL listens only on `127.0.0.1:54329`.
 Stop the complete local workbench with:
@@ -249,7 +250,7 @@ Open `Settings` at the bottom of the left sidebar to choose `Standard`, `Comfort
 
 ## V2 React Command Center
 
-The V2 surface is being introduced incrementally at `/v2/`; the V1 workspaces remain available at `/` during migration. V2 now provides independent Command Center, Programs, Projects, Conversation, Research Brief, Agent Team, Review Queue, Sources, and Connections routes. Programs and Projects support Active/Archived filters, creation, archive, restore, protected-record boundaries and guarded exact-name deletion in V2. Connections is native in V2 and preserves relationship history, selected Evidence, fixed Hypothesis versions and Reactions by reference, end reasons, and researcher-confirmed Program/Landscape/Opportunity knowledge returns.
+The complete React + TypeScript V2 workbench is the default product surface at `/v2/`, and `/` redirects there. Native routes cover Command Center, Programs, Projects, Connections, Landscape/Opportunities, Conversation, Research Brief, Agent Team, Review Queue, Evaluations, Sources/Literature, Evidence, Hypotheses, Reactions, Modeling/Baseline ML, Experiment Decisions and Research Replay. They reuse the same REST API, PostgreSQL transactions, immutable provenance and researcher gates. The retired static V1 workbench is served only at `/v1/` for explicit rollback inspection.
 
 Conversation is the governed one-sentence research entry point. A request stays local and first becomes an editable, review-only Research Brief draft without a model or network call. Researcher approval creates the exact Brief-bound Run and deterministic Task Plan; a second gate reviews the Plan and a separate public-safe scholarly query. Online metadata Candidates, licensed open-PDF acquisition, local Source Span retrieval, Draft review and one safe Workflow advance remain visible and approval-gated. Disabled or undeployed online discovery is shown as a durable blocker rather than a successful search. Conversation messages and state transitions are append-only and never store hidden reasoning or grant scientific authority.
 

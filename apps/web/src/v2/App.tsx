@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   ChevronRight,
   Database,
-  ExternalLink,
   FileCheck2,
   FileClock,
   Files,
@@ -609,7 +608,6 @@ export function App() {
           <ChevronRight size={16} aria-hidden="true" />
           <label><span>Project</span><select value={requestedProjectId} disabled={!availableProjects.length} onChange={(event) => selectContext(requestedProgramId, event.target.value)}>{!availableProjects.length && <option value="">No Projects</option>}{availableProjects.map((item) => <option key={item.id} value={item.id}>{item.name}{item.status === "archived" ? " · Archived" : ""}</option>)}</select></label>
         </div>
-        <a className="legacy-link" href="/#overview"><ExternalLink size={15} /> V1 workspaces</a>
       </header>
 
       <aside className="sidebar" aria-label="V2 navigation">
