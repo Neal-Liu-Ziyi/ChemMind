@@ -205,6 +205,11 @@ export {
   evaluateToolCapabilityCase
 } from "./capability-evaluator.mjs";
 export {
+  MEMORY_VERIFIER_VERSION,
+  memoryCandidateHash,
+  verifyMemoryCandidate
+} from "./memory-verifier.mjs";
+export {
   CapabilityTokenService,
   LocalSandboxProvider,
   ROLE_PERMISSION_MATRIX,

@@ -93,12 +93,17 @@ import {
   createAgentRunMemoryCandidate,
   createAgentRunMemoryManifest,
   createAgentRunMemoryRelation,
+  forgetUserPreferenceMemory,
+  getUserPreferenceMemory,
   decideAgentRunMemoryManifest,
   grantAgentRunMemoryAccess,
   planProjectAgentRun,
   promoteAgentResearchDrafts,
   promoteAgentMemory,
+  rememberUserPreferenceMemory,
+  reviseUserPreferenceMemory,
   transitionAgentMemory,
+  verifyAgentMemory,
   retrieveAgentRunLiterature
 } from "../services/agent-runtime-service.mjs";
 import {
@@ -1169,6 +1174,10 @@ export async function handleApiRequest(req, res, url) {
         await promoteAgentMemory(decodeURIComponent(agentMemoryPromotionMatch[1]), await readBody(req))
       );
     }
+    const agentMemoryVerificationMatch = pathname.match(/^\/api\/agent-memories\/([^/]+)\/verify$/);
+    if (req.method === "POST" && agentMemoryVerificationMatch) {
+      return json(res, 201, await verifyAgentMemory(decodeURIComponent(agentMemoryVerificationMatch[1]), await readBody(req)));
+    }
     const agentMemoryLifecycleMatch = pathname.match(/^\/api\/agent-memories\/([^/]+)\/lifecycle$/);
     if (req.method === "POST" && agentMemoryLifecycleMatch) {
       return json(
@@ -1176,6 +1185,20 @@ export async function handleApiRequest(req, res, url) {
         200,
         await transitionAgentMemory(decodeURIComponent(agentMemoryLifecycleMatch[1]), await readBody(req))
       );
+    }
+    if (req.method === "GET" && pathname === "/api/agent/user-preferences") {
+      return json(res, 200, await getUserPreferenceMemory());
+    }
+    if (req.method === "POST" && pathname === "/api/agent/user-preferences") {
+      return json(res, 201, await rememberUserPreferenceMemory(await readBody(req)));
+    }
+    const userPreferenceRevisionMatch = pathname.match(/^\/api\/agent\/user-preferences\/([^/]+)\/revise$/);
+    if (req.method === "POST" && userPreferenceRevisionMatch) {
+      return json(res, 201, await reviseUserPreferenceMemory(decodeURIComponent(userPreferenceRevisionMatch[1]), await readBody(req)));
+    }
+    const userPreferenceForgetMatch = pathname.match(/^\/api\/agent\/user-preferences\/([^/]+)\/forget$/);
+    if (req.method === "POST" && userPreferenceForgetMatch) {
+      return json(res, 201, await forgetUserPreferenceMemory(decodeURIComponent(userPreferenceForgetMatch[1]), await readBody(req)));
     }
 
     const agentRunCancelMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/cancel$/);

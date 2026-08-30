@@ -18,7 +18,7 @@ import {
 } from "./recovery-job-repository.mjs";
 import { listRunMemoryManifests } from "./agent-memory-manifest-repository.mjs";
 import { ensureAgentPromptEvaluations, getAgentPromptGovernanceStatus, getEffectiveAgentRoleVersions } from "./agent-prompt-governance-repository.mjs";
-import { listRunAgentMemoryRelations } from "./agent-memory-repository.mjs";
+import { listRunAgentMemoryPromotionDecisions, listRunAgentMemoryRelations, listRunAgentMemoryVerifications } from "./agent-memory-repository.mjs";
 import {
   listRunAgentEmbeddingEvaluationCases,
   listRunAgentEmbeddingEvaluations,
@@ -257,6 +257,7 @@ function mapContextManifest(row) {
     briefVersion: Number(row.brief_version),
     informationCutoff: iso(row.information_cutoff),
     memoryIds: row.memory_ids,
+    systemProceduralMemoryIds: row.system_procedural_memory_ids || [],
     memoryManifestId: row.memory_manifest_id,
     playbookItemIds: row.playbook_item_ids,
     contextDeltaIds: row.context_delta_ids,
@@ -631,6 +632,7 @@ function mapMemoryItem(row) {
     informationCutoff: iso(row.information_cutoff),
     createdByAgentId: row.created_by_agent_id,
     createdInRunId: row.created_in_run_id,
+    createdInStepId: row.created_in_step_id,
     projectId: row.project_id,
     programId: row.program_id,
     ownerAgentId: row.owner_agent_id,
@@ -1091,7 +1093,7 @@ export async function listAgentRuns(projectId) {
 }
 
 export async function getAgentRun(runId) {
-  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents, graphEvaluationCases, graphEvaluationRuns, retrievalFusionAudits, fusionVerifications, candidates, entropyAudits, humanInterventions, completions, episodePackages, contextDeltas, teamPlans, providerRoutingDecisions, workflowStageRuntime, scientificCandidateApprovalRuntime, requirementReviewEvents, proposalExperimentLinks, scientificRunHandoffs, contextBranches, contextFolds, contextCheckpoints, contextResumeEvents, contextProcessEvaluationCases, contextProcessEvaluationRuns, contextCompressionRecords, compressionEvaluationCases, compressionEvaluationRuns, compressionEvaluationSets, compressionDivergences, compressionGuidelineCandidates, compressionGuidelineDecisions, compressionProfileDriftEvaluations, compressionProfileRollbacks, researchStateSnapshots, conversationCompactionReceipts, episodeFactorResult, candidateActions, candidateGeneratorRoutingDecisions, onlineLiteratureSearches] = await Promise.all([
+  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents, graphEvaluationCases, graphEvaluationRuns, retrievalFusionAudits, fusionVerifications, candidates, entropyAudits, humanInterventions, completions, episodePackages, contextDeltas, teamPlans, providerRoutingDecisions, workflowStageRuntime, scientificCandidateApprovalRuntime, requirementReviewEvents, proposalExperimentLinks, scientificRunHandoffs, contextBranches, contextFolds, contextCheckpoints, contextResumeEvents, contextProcessEvaluationCases, contextProcessEvaluationRuns, contextCompressionRecords, compressionEvaluationCases, compressionEvaluationRuns, compressionEvaluationSets, compressionDivergences, compressionGuidelineCandidates, compressionGuidelineDecisions, compressionProfileDriftEvaluations, compressionProfileRollbacks, researchStateSnapshots, conversationCompactionReceipts, episodeFactorResult, candidateActions, candidateGeneratorRoutingDecisions, onlineLiteratureSearches, memoryVerifications, memoryPromotionDecisions] = await Promise.all([
     query(
       `SELECT run.*, project.name AS project_name, program.name AS program_name,
         version.title AS research_brief_title, version.research_mode,
@@ -1214,7 +1216,9 @@ export async function getAgentRun(runId) {
     query("SELECT * FROM agent_run_episode_factors WHERE run_id = $1", [runId]),
     listRunCandidateActions(runId),
     listRunCandidateGeneratorRoutingDecisions(runId),
-    listRunOnlineLiteratureSearches(runId)
+    listRunOnlineLiteratureSearches(runId),
+    listRunAgentMemoryVerifications(runId),
+    listRunAgentMemoryPromotionDecisions(runId)
   ]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   const contextContractEvaluationResult = await query("SELECT * FROM agent_context_contract_evaluations WHERE run_id = $1 ORDER BY sequence", [runId]);
@@ -1273,6 +1277,8 @@ export async function getAgentRun(runId) {
     memoryEvents: memoryEventResult.rows.map(mapMemoryEvent),
     memoryManifests,
     memoryRelations,
+    memoryVerifications,
+    memoryPromotionDecisions,
     embeddingEvaluations,
     embeddingEvaluationCases,
     embeddingEvaluationSets,

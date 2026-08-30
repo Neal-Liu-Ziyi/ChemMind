@@ -569,6 +569,7 @@ export interface AgentContextManifest {
   briefVersion: number;
   informationCutoff: string;
   memoryIds: string[];
+  systemProceduralMemoryIds: string[];
   memoryManifestId: string | null;
   capabilityRequestIds: string[];
   capabilityAuthorizationIds: string[];
@@ -1446,6 +1447,7 @@ export interface AgentMemoryItem {
   informationCutoff: string | null;
   createdByAgentId: string | null;
   createdInRunId: string | null;
+  createdInStepId: string | null;
   projectId: string | null;
   programId: string | null;
   ownerAgentId: string | null;
@@ -1480,6 +1482,57 @@ export interface AgentMemoryRelation {
   createdBy: string;
   researcherConfirmed: true;
   createdAt: string;
+}
+
+export interface AgentMemoryVerification {
+  id: string;
+  sequence: number;
+  memoryId: string;
+  runId: string | null;
+  projectId: string | null;
+  programId: string | null;
+  verifierRole: "verifier-auditor";
+  verifierVersion: string;
+  classification: "verified" | "rejected";
+  findings: string[];
+  candidateHash: string;
+  sourceRefsHash: string;
+  authorityPreserved: boolean;
+  permissionExpansion: boolean;
+  status: "passed" | "failed";
+  verificationHash: string;
+  reason: string;
+  createdAt: string;
+}
+
+export interface AgentMemoryPromotionDecision {
+  id: string;
+  sequence: number;
+  candidateMemoryId: string;
+  promotedMemoryId: string;
+  verificationId: string;
+  candidateHash: string;
+  expectedVerificationHash: string;
+  targetScopeType: "project" | "program";
+  targetScopeId: string;
+  reason: string;
+  decisionHash: string;
+  createdAt: string;
+}
+
+export interface UserPreferenceMemoryResponse {
+  preferences: AgentMemoryItem[];
+  commands: Array<{
+    id: string;
+    sequence: number;
+    action: "remember" | "revise" | "forget";
+    preferenceKey: string;
+    previousMemoryId: string | null;
+    resultingMemoryId: string | null;
+    reason: string;
+    commandHash: string;
+    createdAt: string;
+  }>;
 }
 
 export interface AgentMemoryManifestDecision {
@@ -1726,6 +1779,8 @@ export interface AgentRunDetail {
   memoryEvents: AgentMemoryEvent[];
   memoryManifests: AgentMemoryManifest[];
   memoryRelations: AgentMemoryRelation[];
+  memoryVerifications: AgentMemoryVerification[];
+  memoryPromotionDecisions: AgentMemoryPromotionDecision[];
   embeddingEvaluations: AgentEmbeddingEvaluation[];
   embeddingEvaluationCases: AgentEmbeddingEvaluationCase[];
   embeddingEvaluationSets: AgentEmbeddingEvaluationSet[];

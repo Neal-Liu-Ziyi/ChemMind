@@ -50,7 +50,7 @@ import {
   listRunMemoryManifests,
   loadReadyMemoryManifestItems
 } from "../repositories/agent-memory-manifest-repository.mjs";
-import { createRetrievedAgentMemoryManifest, matchesMemoryManifestRetrievalRequest } from "./memory-manifest-retrieval-service.mjs";
+import { createRetrievedAgentMemoryManifest, matchesMemoryManifestRetrievalRequest, prepareWorkerMemoryContext } from "./memory-manifest-retrieval-service.mjs";
 import { listAgentPlaybookItems } from "../repositories/agent-playbook-repository.mjs";
 
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
@@ -228,6 +228,15 @@ export async function executeProjectAgentRun(runId) {
       throw new ResourceSecurityError("Approved internal Tool is not registered", "TOOL_NOT_REGISTERED");
     }
     const agentId = "research-supervisor-001";
+    const memoryContext = await prepareWorkerMemoryContext({
+      runId,
+      stepId,
+      agentId,
+      roleId: ROLE_ID,
+      purpose: "supervisor-approved-brief",
+      queryText: current.run.runInstruction,
+      idempotencyKey: `supervisor-memory:${started.stateVersion}:${agentId}`
+    });
     const discovery = await discoverCapabilitiesForRun(runId, validateCapabilityRequestInput({
       stepId,
       agentId,
@@ -282,6 +291,9 @@ export async function executeProjectAgentRun(runId) {
       roleId: ROLE_ID,
       agentId,
       toolDefinitions: [loadedDefinition],
+      memoryItems: memoryContext.memoryItems,
+      memoryManifestId: memoryContext.manifest.id,
+      systemProceduralMemory: memoryContext.systemProceduralMemory,
       playbookItems,
       foldedContextItems: current.contextFolds || [],
       contextCheckpointId: current.contextResumeEvents?.at(-1)?.checkpointId || null,
@@ -544,9 +556,9 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
   const agentId = candidateAction ? `retrieval-worker-${candidateAction.id.slice(-12)}` : `retrieval-worker-${String(current.recoveryAttempts.length + 1).padStart(3, "0")}`;
   const memoryPurpose = candidateAction ? `candidate-retrieval:${candidateAction.id}` : "literature-retrieval-context";
   const existingMemoryManifests = await listRunMemoryManifests(runId);
-  let memoryManifest = [...existingMemoryManifests].reverse().find((manifest) => matchesMemoryManifestRetrievalRequest(manifest, { runStateVersion: current.run.stateVersion, agentId, roleId: requestedTask.workerRole, purpose: memoryPurpose, queryText: requestedTask.query }));
-  if (!memoryManifest) {
-    memoryManifest = await createRetrievedAgentMemoryManifest({
+  let preflightMemoryManifest = [...existingMemoryManifests].reverse().find((manifest) => matchesMemoryManifestRetrievalRequest(manifest, { runStateVersion: current.run.stateVersion, agentId, roleId: requestedTask.workerRole, purpose: memoryPurpose, queryText: requestedTask.query }));
+  if (!preflightMemoryManifest) {
+    preflightMemoryManifest = await createRetrievedAgentMemoryManifest({
       runId,
       agentId,
       roleId: requestedTask.workerRole,
@@ -559,26 +571,25 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       idempotencyKey: `retrieval-memory:${current.run.stateVersion}:${agentId}`
     });
   }
-  if (memoryManifest.effectiveStatus === "awaiting-researcher") {
+  if (preflightMemoryManifest.effectiveStatus === "awaiting-researcher") {
     throw new ResourceSecurityError(
       "Memory Context exceeds its soft model-input budget and requires a researcher decision",
       "MEMORY_MANIFEST_DECISION_REQUIRED",
       {
-        manifestId: memoryManifest.id,
-        selectedTokens: memoryManifest.selectedTokens,
-        softTokenBudget: memoryManifest.softTokenBudget,
-        overflowIds: memoryManifest.overflowIds,
-        requiredRelatedIds: memoryManifest.requiredRelatedIds,
-        relationshipReviewReasons: memoryManifest.relationshipReviewReasons,
-        relationshipBlocked: memoryManifest.relationshipBlocked
+        manifestId: preflightMemoryManifest.id,
+        selectedTokens: preflightMemoryManifest.selectedTokens,
+        softTokenBudget: preflightMemoryManifest.softTokenBudget,
+        overflowIds: preflightMemoryManifest.overflowIds,
+        requiredRelatedIds: preflightMemoryManifest.requiredRelatedIds,
+        relationshipReviewReasons: preflightMemoryManifest.relationshipReviewReasons,
+        relationshipBlocked: preflightMemoryManifest.relationshipBlocked
       }
     );
   }
-  if (memoryManifest.effectiveStatus === "cancelled") {
-    throw new ResourceSecurityError("Memory Context was cancelled by the researcher", "MEMORY_MANIFEST_CANCELLED", { manifestId: memoryManifest.id });
+  if (preflightMemoryManifest.effectiveStatus === "cancelled") {
+    throw new ResourceSecurityError("Memory Context was cancelled by the researcher", "MEMORY_MANIFEST_CANCELLED", { manifestId: preflightMemoryManifest.id });
   }
-  const loadedMemory = await loadReadyMemoryManifestItems(memoryManifest.id);
-  const scopedMemory = loadedMemory.memoryItems;
+  const preflightLoadedMemory = await loadReadyMemoryManifestItems(preflightMemoryManifest.id);
   const stepId = makeId("STEP");
   const artifactId = makeId("ART");
   const approvalRequestId = makeId("APR");
@@ -603,7 +614,24 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
   let capabilityLoadIds = [];
   let skillRequestId = null;
   let skillLoadIds = [];
+  let memoryManifest = preflightMemoryManifest;
+  let scopedMemory = preflightLoadedMemory.memoryItems;
   try {
+    const executionMemory = await prepareWorkerMemoryContext({
+      runId,
+      stepId,
+      agentId,
+      roleId: requestedTask.workerRole,
+      purpose: `${memoryPurpose}:execution`,
+      queryText: requestedTask.query,
+      softTokenBudget: 3000,
+      hardTokenLimit: 3000,
+      maxItems: 20,
+      relationshipTokenBudget: 600,
+      idempotencyKey: `retrieval-execution-memory:${started.stateVersion}:${agentId}`
+    });
+    memoryManifest = executionMemory.manifest;
+    scopedMemory = executionMemory.memoryItems;
     const registeredTools = new Map(
       (await new PostgresToolRegistry().list()).map((registeredTool) => [registeredTool.toolId, registeredTool])
     );
@@ -712,6 +740,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       toolDefinitions: authorization.loadedDefinitions,
       skillDefinitions: skillAuthorization.loadedDefinitions,
       memoryItems: scopedMemory,
+      systemProceduralMemory: executionMemory.systemProceduralMemory,
       playbookItems,
       foldedContextItems: current.contextFolds || [],
       contextCheckpointId: current.contextResumeEvents?.at(-1)?.checkpointId || null,
@@ -924,6 +953,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
         toolDefinitions: authorization.loadedDefinitions,
         skillDefinitions: skillAuthorization.loadedDefinitions,
         memoryItems: scopedMemory,
+        systemProceduralMemory: executionMemory.systemProceduralMemory,
         foldedContextItems: current.contextFolds || [],
         contextCheckpointId: current.contextResumeEvents?.at(-1)?.checkpointId || null,
         contextResume: current.contextResumeEvents?.at(-1) || null,

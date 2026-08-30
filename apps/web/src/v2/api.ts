@@ -48,6 +48,8 @@ import type {
   AgentMemoryItem,
   AgentMemoryManifest,
   AgentMemoryRelation,
+  AgentMemoryVerification,
+  UserPreferenceMemoryResponse,
   AgentModelAdapterStatus,
   ModelProviderRegistryStatus,
   AgentPythonWorkerStatus,
@@ -753,6 +755,13 @@ export const api = {
     `/api/agent-runs/${encodeURIComponent(runId)}/recovery`,
     { method: "POST", body: JSON.stringify(payload) }
   ),
+  createAgentMemoryCandidate: (runId: string, payload: { scopeType: "agent-private" | "run-shared" | "project"; scopeId: string; memoryType: "working" | "episodic" | "semantic" | "procedural" | "preference"; content: Record<string, unknown>; sourceRefs: string[]; confidence: number; importance: number; informationCutoff: string | null; ownerAgentId: string | null; createdInStepId: string | null }) => request<AgentMemoryItem>(`/api/agent-runs/${encodeURIComponent(runId)}/memory-candidates`, { method: "POST", body: JSON.stringify(payload) }),
+  verifyAgentMemory: (memoryId: string, payload: { reason: string; idempotencyKey: string }) => request<AgentMemoryVerification>(`/api/agent-memories/${encodeURIComponent(memoryId)}/verify`, { method: "POST", body: JSON.stringify(payload) }),
+  promoteAgentMemory: (memoryId: string, payload: { verificationId: string; expectedCandidateHash: string; expectedVerificationHash: string; targetScopeType: "project" | "program"; targetScopeId: string; projectId: string | null; programId: string | null; verifiedBy: string; reason: string; idempotencyKey: string }) => request<AgentMemoryItem>(`/api/agent-memories/${encodeURIComponent(memoryId)}/promote`, { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
+  userPreferences: () => request<UserPreferenceMemoryResponse>("/api/agent/user-preferences"),
+  rememberUserPreference: (payload: { key: string; value: string; applicability: string[]; reason: string; idempotencyKey: string }) => request<{ memory: AgentMemoryItem; created: boolean }>("/api/agent/user-preferences", { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
+  reviseUserPreference: (memoryId: string, payload: { key: string; value: string; applicability: string[]; reason: string; idempotencyKey: string }) => request<{ memory: AgentMemoryItem; created: boolean }>(`/api/agent/user-preferences/${encodeURIComponent(memoryId)}/revise`, { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
+  forgetUserPreference: (memoryId: string, payload: { reason: string; idempotencyKey: string }) => request<{ memory: AgentMemoryItem; created: boolean }>(`/api/agent/user-preferences/${encodeURIComponent(memoryId)}/forget`, { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
   transitionAgentMemory: (memoryId: string, payload: { action: "expire" | "archive" | "revoke"; reason: string; idempotencyKey: string }) => request<AgentMemoryItem>(
     `/api/agent-memories/${encodeURIComponent(memoryId)}/lifecycle`,
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }

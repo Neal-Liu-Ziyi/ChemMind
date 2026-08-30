@@ -39,6 +39,7 @@ import { ChemistryModelPanel } from "./ChemistryModelPanel";
 import { WorkflowAdvancePanel } from "./WorkflowAdvancePanel";
 import { ProviderEvaluationPanel } from "./ProviderEvaluationPanel";
 import { OnlineLiteraturePanel } from "./OnlineLiteraturePanel";
+import { MemoryGovernancePanel } from "./MemoryGovernancePanel";
 
 function formatTime(value: string) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" })
@@ -1732,6 +1733,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><Bot size={15} /> Model trace</div><h2>Provider Routing + Model Calls</h2></div><span className="count-label">{detail.providerRoutingDecisions.length + detail.modelCalls.length}</span></div><div className="compact-ledger">{detail.providerRoutingDecisions.map((decision) => <div key={decision.id}><span>{decision.routerVersion} · {decision.operation}</span><strong>{statusLabel(decision.status)} · {decision.selectedProfileId || "No eligible Provider"}</strong><small>{decision.fallbackAllowed ? `${decision.fallbackProfileIds.length} approved fallback(s)` : "Fallback denied"} · {formatTime(decision.createdAt)}</small></div>)}{detail.modelCalls.map((call) => <div key={call.id}><span>{call.protocol} · {call.model}</span><strong>{statusLabel(call.status)} · {call.inputTokens ?? "--"}/{call.outputTokens ?? "--"} tokens</strong><small>{call.errorCode || `${call.requestHash.slice(0, 18)}…`} · {call.routingDecisionId ? `route ${call.routingDecisionId.slice(0, 14)}… · ` : ""}{formatTime(call.createdAt)}</small></div>)}{!detail.providerRoutingDecisions.length && !detail.modelCalls.length && <div className="ledger-empty">No Provider route or model call recorded.</div>}</div></section>
                   <ProviderAttemptPanel detail={detail} />
                   <ProviderEvaluationPanel />
+                  <MemoryGovernancePanel detail={detail} project={project} onRefresh={refreshRun} onNotice={setNotice} />
                   <OnlineLiteraturePanel detail={detail} onRefresh={refreshRun} onNotice={setNotice} />
                   <ChemistryModelPanel detail={detail} />
                   <WorkflowAdvancePanel detail={detail} />

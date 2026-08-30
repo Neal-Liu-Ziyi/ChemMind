@@ -37,6 +37,7 @@ import {
 } from "../repositories/agent-embedding-repository.mjs";
 import { listProjectStructureCandidates } from "../repositories/structure-retrieval-repository.mjs";
 import { encodeMolecule, matchSmarts, rankMorganFingerprints } from "@auto-r/chemistry";
+import { prepareWorkerMemoryContext } from "./memory-manifest-retrieval-service.mjs";
 
 function estimateTokens(value) {
   return Math.max(1, Math.ceil(JSON.stringify(value).length / 4));
@@ -51,6 +52,17 @@ function sourceRefs(result) {
 
 async function persistAgenticBranchContext({ plan, planRecord, branch, run, stepId, agentId, outputSchema, allowedTools = [], allowedSources = [], toolDefinitions = [], capabilityRequestIds = [], capabilityAuthorizationIds = [], capabilityLoadIds = [], dependencies = {} }) {
   const brief = await (dependencies.briefReader || getApprovedBriefForRun)(run.id);
+  const memoryPreparer = dependencies.memoryPreparer
+    || (dependencies.contextPersister ? async () => ({ manifest: { id: "MMF-TEST-UNBOUND" }, memoryItems: [] }) : prepareWorkerMemoryContext);
+  const memoryContext = await memoryPreparer({
+    runId: run.id,
+    stepId,
+    agentId,
+    roleId: branch.workerRole,
+    purpose: `agentic-${branch.channel}-retrieval`,
+    queryText: branch.queryText,
+    idempotencyKey: `agentic-memory:${planRecord.id}:${branch.branchId}`
+  });
   const handoffContext = buildTypedHandoffContext({ fromAgentId: planRecord.agentId, toRole: branch.workerRole, objective: branch.objective, constraints: ["Read-only retrieval", "Preserve exact Source refs", "Do not change Verification criteria"], requiredOutputSchema: outputSchema });
   return (dependencies.contextPersister || persistContextManifest)(compileContextManifest({
     run,
@@ -62,6 +74,9 @@ async function persistAgenticBranchContext({ plan, planRecord, branch, run, step
     capabilityRequestIds,
     capabilityAuthorizationIds,
     capabilityLoadIds,
+    memoryItems: memoryContext.memoryItems,
+    memoryManifestId: memoryContext.manifest.id,
+    systemProceduralMemory: memoryContext.systemProceduralMemory || [],
     handoffContext,
     executionKind: "worker",
     additionalContext: { agenticRetrieval: { planId: planRecord.id, planHash: plan.planHash, roundNumber: Number(branch.roundNumber || 1), branchId: branch.branchId, channel: branch.channel, queryHash: `sha256:${crypto.createHash("sha256").update(String(branch.queryText)).digest("hex")}` } }

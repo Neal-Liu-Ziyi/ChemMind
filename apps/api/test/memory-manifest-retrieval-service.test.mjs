@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createRetrievedAgentMemoryManifest, matchesMemoryManifestRetrievalRequest, memoryRetrievalQueryHash } from "../src/services/memory-manifest-retrieval-service.mjs";
+import { createRetrievedAgentMemoryManifest, matchesMemoryManifestRetrievalRequest, memoryRetrievalQueryHash, prepareWorkerMemoryContext } from "../src/services/memory-manifest-retrieval-service.mjs";
 
 const memory = (id, text) => ({ id, scopeType: "run-shared", memoryType: "semantic", content: { text }, sourceRefs: [`EVD-${id}`], trustLevel: "verified", effectiveStatus: "active", importance: 0.7, confidence: 0.8, createdAt: "2026-08-30T00:00:00Z" });
 const baseInput = { runId: "RUN-1", agentId: "retrieval-worker-001", roleId: "retrieval-worker", purpose: "literature-retrieval-context", queryText: "palladium ligand yield", softTokenBudget: 1200, hardTokenLimit: 3000, maxItems: 20, relationshipTokenBudget: 600, idempotencyKey: "manifest-1" };
@@ -70,4 +70,36 @@ test("Manifest replay requires the exact retrieval query hash", () => {
   const manifest = { runStateVersion: 4, agentId: "A", roleId: "retrieval-worker", purpose: "P", retrievalSelection: { queryHash: memoryRetrievalQueryHash("palladium ligand") } };
   assert.equal(matchesMemoryManifestRetrievalRequest(manifest, { runStateVersion: 4, agentId: "A", roleId: "retrieval-worker", purpose: "P", queryText: "palladium ligand" }), true);
   assert.equal(matchesMemoryManifestRetrievalRequest(manifest, { runStateVersion: 4, agentId: "A", roleId: "retrieval-worker", purpose: "P", queryText: "different query" }), false);
+});
+
+test("Worker Memory preparation creates scoped state, grants applicable preferences and loads one exact Manifest", async () => {
+  const calls = [];
+  const detail = {
+    run: { id: "RUN-1", stateVersion: 5, projectId: "PRJ-1", programId: "PRG-1", informationCutoff: "2026-08-30T00:00:00.000Z", proposedState: {} },
+    steps: [{ id: "STEP-1", status: "waiting-for-tool" }, { id: "STEP-0", status: "completed" }],
+    artifacts: [{ id: "ART-1", artifactType: "finding" }],
+    approvals: [{ id: "APR-1", status: "pending" }],
+    contextCheckpoints: []
+  };
+  const manifest = { id: "MMF-1", runStateVersion: 5, agentId: "A-1", roleId: "retrieval-worker", purpose: "online-literature-discovery", effectiveStatus: "ready", retrievalSelection: { queryHash: memoryRetrievalQueryHash("Suzuki") } };
+  const systemMemory = { ...memory("MEM-SYSTEM", "registry ref"), scopeType: "system-procedural", effectiveStatus: "active", content: { protectedLayerAuthority: true, instructionBodyCopied: false, permissionAuthority: false, allowedRoles: ["retrieval-worker"], registry: "workflow-protocols" } };
+  const result = await prepareWorkerMemoryContext({ runId: "RUN-1", stepId: "STEP-1", agentId: "A-1", roleId: "retrieval-worker", purpose: "online-literature-discovery", queryText: "Suzuki", idempotencyKey: "worker-memory-1" }, {
+    getRun: async () => detail,
+    listManifests: async () => [],
+    ensureScoped: async (input) => { calls.push(["scoped", input.completedStepIds, input.pendingApprovalIds]); },
+    grantPreferences: async (input) => { calls.push(["preferences", input.purpose]); },
+    createRetrieved: async (input) => { calls.push(["manifest", input.stepId]); return manifest; },
+    load: async (id) => { calls.push(["load", id]); return { manifest, memoryItems: [memory("MEM-1", "bounded")] }; },
+    listCandidates: async () => ({ candidates: [memory("MEM-1", "bounded")], relationships: [], systemProceduralMemory: [systemMemory] }),
+    recordAccess: async (input) => { calls.push(["system-access", input.memoryIds]); }
+  });
+  assert.equal(result.manifest.id, "MMF-1");
+  assert.deepEqual(result.systemProceduralMemory.map((item) => item.id), ["MEM-SYSTEM"]);
+  assert.deepEqual(calls, [
+    ["scoped", ["STEP-0"], ["APR-1"]],
+    ["preferences", "online-literature-discovery"],
+    ["manifest", "STEP-1"],
+    ["load", "MMF-1"],
+    ["system-access", ["MEM-SYSTEM"]]
+  ]);
 });

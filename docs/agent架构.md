@@ -1,8 +1,8 @@
 # Auto R V2 Agent 架构
 
-**文档状态：** V2 架构与当前实现权威；V2.0–V2.4、V2.6–V2.19 已完成，V2.5 与剩余产品/多 Agent/化学提取模块正在最终收口
+**文档状态：** V2 架构与当前实现权威；V2.0–V2.19 已完成，剩余 Conversation 产品整合、通用多 Agent Worker 和化学/OCR 模块正在最终收口
 
-**最后更新：** 2026-08-30
+**最后更新：** 2026-08-31
 
 **适用范围：** Agent Definition/Prompt Governance、Harness Runtime、Workflow Protocol、Session、Sandbox、Resource Security、Agent 角色和协作、Active Tool/Skill Discovery、Memory、Program Experience、RAG/Graph RAG/Agentic RAG、Context Engineering/Playbook/Management/Folding/Compression、Candidate Verification/Revision/Regeneration、Failure Attribution、Verified Completion、Entropy、Human Intervention、Runtime Operations、Episode Evaluation、权限、安全和恢复。
 
@@ -10,7 +10,7 @@
 
 这些边界已经接入两条真实 Run 执行切片：研究人员批准计划后，Harness 创建受限 Step，通过持久化 Capability Token 和 Tool Proxy 调用内部只读 `get-approved-brief-v1`，或让 Retrieval Worker 调用 `search-literature-v1`/`get-source-span-v1` 读取当前 Project 可见的 ready Program PDF。两条路径都写 Tool Invocation ledger、持久化 Context Manifest、通过独立 Verifier/Auditor，并只生成等待研究人员审核的 Draft。Citation Verifier、Evidence/Hypothesis/Reaction Draft、Formal Record Promotion Contract 和单事务 Promotion ledger 已连接；任何缺少批准版本、Project Source Span、字段 Citation、时间戳或 validated reactant/product SMILES 的 Promotion 都整体拒绝。
 
-Provider-neutral OpenAI/Anthropic ModelAdapter、local Molecular Transformer、model-call ledger、Provider Circuit/fallback、Failure Attribution/Recovery、Durable Scheduler、complete Episode、Hybrid/Graph/Agentic RAG、Context engineering/compression/recovery、Candidate severity loop 和 researcher-operated scientific loop 均已连接并默认按各自 feature/evaluation gate fail closed。V2.4 已完成 typed Tool/Skill Discovery、separate Authorization、Level 2 Load/Release、Invocation binding、held-out evaluation/deployment/fallback，以及真实 Crossref/OpenAlex/Unpaywall metadata Candidate 与 licensed open-PDF Program ingestion。V2.5 的四 scope Memory/Grant/lifecycle/relationship/retrieval Manifest 已存在，最终审计仍需关闭 broader Worker adoption。通用多 Agent production Worker、Conversation/Replay 产品整合、更广机制/figure/table extraction 和 PaddleOCR `ocr-required` 路径仍是明确未完成模块，不能描述为可用。该系统不控制实验设备，也不会自动把模型或 Agent 输出写为正式科研记录。
+Provider-neutral OpenAI/Anthropic ModelAdapter、local Molecular Transformer、model-call ledger、Provider Circuit/fallback、Failure Attribution/Recovery、Durable Scheduler、complete Episode、Hybrid/Graph/Agentic RAG、Context engineering/compression/recovery、Candidate severity loop 和 researcher-operated scientific loop 均已连接并默认按各自 feature/evaluation gate fail closed。V2.4 已完成 typed Tool/Skill Discovery、separate Authorization、Level 2 Load/Release、Invocation binding、held-out evaluation/deployment/fallback，以及真实 Crossref/OpenAlex/Unpaywall metadata Candidate 与 licensed open-PDF Program ingestion。V2.5 已完成四 scope Memory/Grant/lifecycle/relationship/retrieval Manifest、独立 Candidate Verification/Promotion、User Preference、System Procedural Registry reference 和所有现有 production Worker 的统一 Memory Context。通用多 Agent production Worker、Conversation/Replay 产品整合、更广机制/figure/table extraction 和 PaddleOCR `ocr-required` 路径仍是明确未完成模块，不能描述为可用。该系统不控制实验设备，也不会自动把模型或 Agent 输出写为正式科研记录。
 
 ## 1. 架构目标
 
@@ -775,9 +775,9 @@ active -> expired
 
 所有状态变化写入 append-only Memory Event，不原地抹除历史原因。
 
-**当前实现切片：** PostgreSQL 已建立 `agent_memory_items`、`agent_memory_events`、`agent_memory_access_grants`、`agent_memory_links`、`agent_memory_relations` 以及 evaluation-only Embedding 四表账本。Memory item 按 `scope_type/scope_id` 保存 working、episodic、semantic、procedural 或 preference 内容；Project/Program Memory 只有显式 Grant 且匹配 Run/Project/Program/Agent/Role/cutoff 才能召回。Candidate 晋升产生新的 active Memory、`supersedes` provenance 和关系边。科研人员可以添加 `supports`、`contradicts` 或 `derived-from`。Embedding Profile 固定 provider/model/version/dimensions/input schema/normalization/configuration hash；Embedding record 固定 Memory input/source/vector/request hash。Memory 的 `rejected`、`superseded`、`expired`、`archived` 或 `revoked` Event 由 PostgreSQL trigger 追加 embedding invalidation，失效向量不得进入排名。当前 Retrieval Worker 已将授权 Memory 作为 Context Compiler 的 `memory` layer；live embedding 与 dense Manifest selection 仍关闭。
+**当前实现切片：** PostgreSQL 已建立 `agent_memory_items`、`agent_memory_events`、`agent_memory_access_grants`、`agent_memory_links`、`agent_memory_relations`、独立 Verification/Promotion Decision、User Preference Command 以及 evaluation-only Embedding 账本。Memory item 按 `scope_type/scope_id` 保存 working、episodic、semantic、procedural 或 preference 内容；Project/Program Memory 只有显式 Grant 且匹配 Run/Project/Program/Agent/Role/cutoff 才能召回。每个 Worker Step 只有一份并发安全的 Agent-private working Memory，同一 Run 只有一份并发安全的 Run-shared working Memory。Candidate 必须先由独立 `verifier-auditor` 固定 Candidate/Source/Verification hash，研究人员才能按这些精确 hash 晋升；晋升产生新的 active Memory、`supersedes` provenance 和关系边。User Preference 只有研究人员明确 remember/revise/forget 才变化。四个只读 System Procedural Memory 只引用 Role、Workflow、Capability 和 Context/Approval registry，不复制 instruction body、不能赋予 permission。科研人员仍可添加 `supports`、`contradicts` 或 `derived-from`。Embedding Profile 固定 provider/model/version/dimensions/input schema/normalization/configuration hash；Embedding record 固定 Memory input/source/vector/request hash。Memory 的 `rejected`、`superseded`、`expired`、`archived` 或 `revoked` Event 由 PostgreSQL trigger 追加 embedding invalidation，失效向量不得进入排名。Supervisor、本地/模型 Retrieval、在线文献、Reaction Python Worker 和 Agentic branches 都将授权 Memory 作为 Context Compiler 的 `memory` layer；live embedding 与 dense Manifest selection 仍默认关闭。
 
-**当前生命周期实现：** Memory item 继续完全不可变；`expire`、`archive` 和 `revoke` 通过带幂等键的 terminal Event 表达。`expiresAt` 到期时 Harness 先追加一次自动 `expired` Event。`effectiveStatus` 由 item 初始状态与最新 terminal Event 重建，终止后立即阻止 Grant、重复 Promotion、authorized retrieval 和 Context 装载。研究人员重复提交相同 idempotency key 返回同一结果，不同 terminal action 被拒绝。Candidate 成功晋升时产生唯一 active successor，并追加 `verified`、`superseded` 和关系 provenance；历史内容不删除。Run/API/React audit 与跨重启重建已验证。
+**当前生命周期实现：** Memory item 继续完全不可变；`expire`、`archive` 和 `revoke` 通过带幂等键的 terminal Event 表达。`expiresAt` 到期时 Harness 先追加一次自动 `expired` Event；Step 进入 terminal 状态时数据库自动过期该 Step 的 Agent-private working Memory，Run 进入 terminal 状态时自动过期剩余 private 并归档 Run-shared Memory。`effectiveStatus` 由 item 初始状态与最新 terminal Event 重建，终止后立即阻止 Grant、重复 Promotion、authorized retrieval 和 Context 装载并失效对应 Embedding。研究人员重复提交相同 idempotency key 返回同一结果，不同 terminal action 被拒绝。Candidate 成功晋升时产生唯一 active successor，并追加 `verified`、`superseded` 和关系 provenance；历史内容不删除。Run/API/React audit 与跨重启重建已验证。
 
 ### 7.9 Memory 检索和 Prompt 组装
 
@@ -810,7 +810,7 @@ scope and ACL
 
 如果一条 Memory 有 `supersedes`、`contradicts` 或 `derived-from` 关系，检索器必须同时加载必要的关联记录，不能只返回最新的正面摘要。
 
-**当前 Memory Manifest 实现：** Migration 086 将新建记录升级为 append-only `memory-manifest-v3`；历史 v2 保持可回放。v3 先对已授权、active/verified、cutoff-eligible 的基础 Memory 做 lexical 排名。Dense deployment resolver 还要求两个本地 flags、exact researcher-approved Profile、同 Profile/version 的 passing Evaluation Set、该 Set 至少两个真实 active held-out Cases且query hash不同、zero-leak gate、匹配model/dimensions/installed digest；缺任一资格只写 lexical fallback。Eligible dense ranking使用现有weighted RRF。Manifest只保存query/fusion/selection hash、mode/fallback reason、rank/score/channels/source refs、Embedding ID和Profile/Approval/Evaluation/Set/digest引用，不保存query、vector或复制正文。排序后再执行强制关系闭包和预算治理。Context load重新检查Run、ACL/lifecycle/cutoff、relationship/selection hash、Profile Approval/Set、Memory input hash和Embedding invalidation。已批准deployment的环境漂移直接阻断。
+**当前 Memory Manifest 实现：** Migration 086 将新建记录升级为 append-only `memory-manifest-v3`；历史 v2 保持可回放。v3 先对已授权、active/verified、cutoff-eligible 的基础 Memory 做 lexical 排名。Dense deployment resolver 还要求两个本地 flags、exact researcher-approved Profile、同 Profile/version 的 passing Evaluation Set、该 Set 至少两个真实 active held-out Cases且query hash不同、zero-leak gate、匹配model/dimensions/installed digest；缺任一资格只写 lexical fallback。Eligible dense ranking使用现有weighted RRF。Manifest只保存query/fusion/selection hash、mode/fallback reason、rank/score/channels/source refs、Embedding ID和Profile/Approval/Evaluation/Set/digest引用，不保存query、vector或复制正文。排序后再执行强制关系闭包和预算治理。System Procedural records 不占用普通 Memory 选择预算，而是作为受保护 stable-policy registry reference 单独装载并记录访问。Context load重新检查Run、ACL/lifecycle/cutoff、relationship/selection hash、Profile Approval/Set、Memory input hash和Embedding invalidation。已批准deployment的环境漂移直接阻断。
 
 ### 7.10 冲突、陈旧和遗忘管理
 
@@ -1167,9 +1167,11 @@ Context Compiler 是确定性编排组件。模型可以参与相关性判断和
   "modelVersion": "pinned-model-version",
   "promptVersion": "chemistry-extractor-v1",
   "contextContractVersion": "chemistry-extractor-context-v1",
+  "contextCacheIdentityVersion": "context-cache-identity-v2",
   "briefVersion": 2,
   "informationCutoff": "2026-08-26T00:00:00Z",
   "memoryIds": [],
+  "systemProceduralMemoryIds": [],
   "playbookItemIds": [],
   "contextDeltaIds": [],
   "artifactIds": [],
@@ -1189,7 +1191,7 @@ Context Compiler 是确定性编排组件。模型可以参与相关性判断和
 }
 ```
 
-Context Manifest 保存引用和版本，不需要复制整个 Prompt。结合 Durable Session、Memory、Artifact 和 Source Span，可以重建当时 Agent 可见的输入。
+Context Manifest 保存引用和版本，不需要复制整个 Prompt。结合 Durable Session、Memory、Artifact 和 Source Span，可以重建当时 Agent 可见的输入。`context-cache-identity-v2` 将受保护的 System Procedural Memory ID 纳入 cache identity；历史 `context-cache-identity-v1` 仍按原字段集合计算，不能因为新字段出现而破坏旧 Run 重放。
 
 ### 11.5 Token Budget 和选择策略
 

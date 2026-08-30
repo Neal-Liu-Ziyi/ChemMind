@@ -46,6 +46,7 @@ import {
 import { createConfiguredScholarlyDiscoveryAdapter, getCapabilityEvaluationStatus, onlineLiteratureFeatureEnabled } from "./capability-evaluation-service.mjs";
 import { createToolCredentialResolver } from "./tool-credential-vault-service.mjs";
 import { ingestLiteratureDocument } from "./literature-service.mjs";
+import { prepareWorkerMemoryContext } from "./memory-manifest-retrieval-service.mjs";
 
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 
@@ -124,6 +125,15 @@ export async function executeOnlineLiteratureSearch(runId, payload, dependencies
   let skillLoadIds = [];
   let contextManifest;
   try {
+    const memoryContext = await (dependencies.prepareMemory || prepareWorkerMemoryContext)({
+      runId,
+      stepId,
+      agentId,
+      roleId: "retrieval-worker",
+      purpose: "online-literature-discovery",
+      queryText: input.query,
+      idempotencyKey: `online-memory:${started.stateVersion}:${agentId}`
+    });
     const registry = new Map((await (dependencies.listTools || (() => new PostgresToolRegistry().list()))()).map((tool) => [tool.toolId, tool]));
     const toolDefinition = registry.get(ONLINE_LITERATURE_TOOL_ID);
     if (!toolDefinition) throw new ResourceSecurityError("Online Literature Tool is not deployed", "TOOL_NOT_REGISTERED");
@@ -200,6 +210,9 @@ export async function executeOnlineLiteratureSearch(runId, payload, dependencies
       agentId,
       toolDefinitions: [loadedTool],
       skillDefinitions: [loadedSkill],
+      memoryItems: memoryContext.memoryItems,
+      memoryManifestId: memoryContext.manifest.id,
+      systemProceduralMemory: memoryContext.systemProceduralMemory || [],
       capabilityRequestIds: [capabilityRequestId],
       capabilityAuthorizationIds: [capabilityAuthorizationId],
       capabilityLoadIds: [capabilityLoadId],

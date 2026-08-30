@@ -58,6 +58,10 @@ const agentMemoryManifestRepositoryUrl = new URL(
   "../apps/api/src/repositories/agent-memory-manifest-repository.mjs",
   import.meta.url
 ).href;
+const memoryManifestRetrievalServiceUrl = new URL(
+  "../apps/api/src/services/memory-manifest-retrieval-service.mjs",
+  import.meta.url
+).href;
 const agentEmbeddingRepositoryUrl = new URL(
   "../apps/api/src/repositories/agent-embedding-repository.mjs",
   import.meta.url
@@ -285,6 +289,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const agentContextRepository = await import(agentContextRepositoryUrl);
   const agentMemoryRepository = await import(agentMemoryRepositoryUrl);
   const agentMemoryManifestRepository = await import(agentMemoryManifestRepositoryUrl);
+  const memoryManifestRetrievalService = await import(memoryManifestRetrievalServiceUrl);
   const agentPlaybookRepository = await import(agentPlaybookRepositoryUrl);
   const agentEmbeddingRepository = await import(agentEmbeddingRepositoryUrl);
   const agentEnvironmentRepository = await import(agentEnvironmentRepositoryUrl);
@@ -311,6 +316,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   await agentRepository.initializeAgentRuntimeRepository();
   await agentSecurityRepository.initializeAgentSecurityRepository();
   await agentToolRepository.initializeAgentToolRepository();
+  await agentMemoryRepository.initializeAgentMemoryRepository();
   const registeredTools = await new agentToolRepository.PostgresToolRegistry().list();
   assert.deepEqual(
     registeredTools.map((tool) => tool.toolId),
@@ -1427,7 +1433,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentRunCreatedRoute.body.run.componentVersions.roleDefinitions["research-supervisor"], 2);
   assert.equal(
     agentRunCreatedRoute.body.run.componentVersions.databaseMigration,
-    "103_online_literature_acquisition.sql"
+    "104_memory_state_completion.sql"
   );
   assert.equal(
     agentRunCreatedRoute.body.run.componentVersions.chemistryEncodingProfile,
@@ -1877,6 +1883,15 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(onlineSourceApprovalRoute.body.run.verifiedState.onlineSourceSearchReviewed, true);
   assert.equal(onlineSourceApprovalRoute.body.onlineLiteratureSearches[0].decisions[0].decision, "selected-for-acquisition");
   assert.equal(onlineSourceApprovalRoute.body.onlineLiteratureSearches[0].acquisitions[0].literatureDocumentId, onlineAcquisition.document.id);
+  const onlinePrivateWorkingMemory = onlineSourceApprovalRoute.body.memoryItems.find((memory) => memory.scopeType === "agent-private" && memory.createdInStepId);
+  const onlineRunSharedMemory = onlineSourceApprovalRoute.body.memoryItems.find((memory) => memory.scopeType === "run-shared" && memory.createdInStepId === onlinePrivateWorkingMemory.createdInStepId);
+  assert.equal(onlinePrivateWorkingMemory.effectiveStatus, "expired");
+  assert.equal(onlinePrivateWorkingMemory.lifecycleReason, "Agent-private working Memory settled with terminal Step");
+  assert.equal(onlineRunSharedMemory.effectiveStatus, "verified");
+  const cancelledOnlineRunRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${onlineRunId}/cancel`, { reason: "Complete the isolated online Memory lifecycle integration scenario.", researcherConfirmed: true });
+  assert.equal(cancelledOnlineRunRoute.body.run.status, "cancelled");
+  assert.equal(cancelledOnlineRunRoute.body.memoryItems.find((memory) => memory.id === onlineRunSharedMemory.id).effectiveStatus, "archived");
+  assert.equal(cancelledOnlineRunRoute.body.memoryItems.find((memory) => memory.id === onlineRunSharedMemory.id).lifecycleReason, "Run-shared Memory archived with terminal Run");
   await assert.rejects(database.query("UPDATE capability_evaluation_runs SET status = 'failed' WHERE id = $1", [onlineToolRuns[0].id]), /append-only/);
   await assert.rejects(database.query("DELETE FROM capability_deployment_decisions WHERE id = $1", [onlineToolDeploymentRoute.body.decision.id]), /append-only/);
   await assert.rejects(database.query("UPDATE agent_online_literature_candidates SET title = 'changed' WHERE id = $1", [onlineCandidate.id]), /append-only/);
@@ -3321,13 +3336,19 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     roleId: "retrieval-worker",
     informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff
   });
-  assert.deepEqual(new Set(authorizedMemory.map((memory) => memory.id)), new Set([privateMemory.id, sharedMemory.id]));
+  const systemProceduralMemory = authorizedMemory.filter((memory) => memory.scopeType === "system-procedural");
+  assert.equal(systemProceduralMemory.length, 4);
+  assert.ok(systemProceduralMemory.every((memory) => memory.content.instructionBodyCopied === false && memory.content.permissionAuthority === false));
+  const automaticRunSharedMemory = authorizedMemory.find((memory) => memory.scopeType === "run-shared" && memory.content.authoritativeRecordCopied === false);
+  assert.ok(automaticRunSharedMemory);
+  assert.equal(automaticRunSharedMemory.content.hiddenReasoningStored, false);
+  assert.deepEqual(new Set(authorizedMemory.filter((memory) => memory.scopeType !== "system-procedural").map((memory) => memory.id)), new Set([privateMemory.id, sharedMemory.id, automaticRunSharedMemory.id]));
   const memoryAuditRoute = await callApiRoute(handleApiRequest, "GET", `/api/agent-runs/${agentRunId}/memory`);
   assert.equal(memoryAuditRoute.statusCode, 200);
   assert.ok(memoryAuditRoute.body.memoryItems.some((memory) => memory.id === privateMemory.id));
   const authorizedMemoryRoute = await callApiRoute(handleApiRequest, "GET", `/api/agent-runs/${agentRunId}/memory?agentId=retrieval-worker-discovery-integration&roleId=retrieval-worker`);
   assert.equal(authorizedMemoryRoute.statusCode, 200);
-  assert.deepEqual(new Set(authorizedMemoryRoute.body.memoryItems.map((memory) => memory.id)), new Set([privateMemory.id, sharedMemory.id]));
+  assert.deepEqual(new Set(authorizedMemoryRoute.body.memoryItems.filter((memory) => memory.scopeType !== "system-procedural").map((memory) => memory.id)), new Set([privateMemory.id, sharedMemory.id, automaticRunSharedMemory.id]));
   const revokedMemoryRoute = await callApiRoute(
     handleApiRequest,
     "POST",
@@ -3384,7 +3405,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     roleId: "retrieval-worker",
     informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff
   });
-  assert.deepEqual(authorizedAfterRevoke.map((memory) => memory.id), [privateMemory.id]);
+  assert.deepEqual(new Set(authorizedAfterRevoke.filter((memory) => memory.scopeType !== "system-procedural").map((memory) => memory.id)), new Set([privateMemory.id, automaticRunSharedMemory.id]));
   const expiredMemory = await agentMemoryRepository.createAgentMemoryItem({
     scopeType: "project",
     scopeId: created.project.id,
@@ -3420,15 +3441,25 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     projectId: created.project.id,
     programId: created.project.programId
   });
+  const memoryVerificationRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-memories/${memoryCandidate.id}/verify`, {
+    reason: "Independently verify provenance, authority and permission boundaries.",
+    idempotencyKey: "integration-memory-verification"
+  });
+  assert.equal(memoryVerificationRoute.statusCode, 201, JSON.stringify(memoryVerificationRoute.body));
+  assert.equal(memoryVerificationRoute.body.status, "passed");
   const promotedMemory = await agentMemoryRepository.promoteAgentMemoryCandidate({
     memoryId: memoryCandidate.id,
+    verificationId: memoryVerificationRoute.body.id,
+    expectedCandidateHash: memoryVerificationRoute.body.candidateHash,
+    expectedVerificationHash: memoryVerificationRoute.body.verificationHash,
     targetScopeType: "project",
     targetScopeId: created.project.id,
     projectId: created.project.id,
     programId: created.project.programId,
     researcherConfirmed: true,
     verifiedBy: "researcher",
-    reason: "Promote one verified reusable retrieval lesson."
+    reason: "Promote one verified reusable retrieval lesson.",
+    idempotencyKey: "integration-memory-promotion"
   });
   assert.equal(promotedMemory.effectiveStatus, "active");
   assert.equal((await agentMemoryRepository.getAgentMemoryItem(memoryCandidate.id)).effectiveStatus, "superseded");
@@ -3438,14 +3469,71 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     && relation.relationshipType === "supersedes"));
   await assert.rejects(agentMemoryRepository.promoteAgentMemoryCandidate({
     memoryId: memoryCandidate.id,
+    verificationId: memoryVerificationRoute.body.id,
+    expectedCandidateHash: memoryVerificationRoute.body.candidateHash,
+    expectedVerificationHash: memoryVerificationRoute.body.verificationHash,
     targetScopeType: "project",
     targetScopeId: created.project.id,
     projectId: created.project.id,
     programId: created.project.programId,
     researcherConfirmed: true,
     verifiedBy: "researcher",
-    reason: "Duplicate promotion must fail."
+    reason: "Duplicate promotion must fail.",
+    idempotencyKey: "integration-memory-promotion-duplicate"
   }), /Only an active candidate/);
+  const rememberedPreferenceRoute = await callApiRoute(handleApiRequest, "POST", "/api/agent/user-preferences", {
+    key: "report-units",
+    value: "Use SI units in researcher-facing reports.",
+    applicability: ["reports", "experiment-proposals"],
+    reason: "The researcher explicitly asked Auto R to remember this preference.",
+    idempotencyKey: "integration-user-preference-remember",
+    researcherConfirmed: true
+  });
+  assert.equal(rememberedPreferenceRoute.statusCode, 201, JSON.stringify(rememberedPreferenceRoute.body));
+  assert.equal(rememberedPreferenceRoute.body.memory.scopeType, "user-preference");
+  const revisedPreferenceRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent/user-preferences/${rememberedPreferenceRoute.body.memory.id}/revise`, {
+    key: "report-units",
+    value: "Use SI units and degrees Celsius in researcher-facing reports.",
+    applicability: ["reports", "experiment-proposals"],
+    reason: "The researcher explicitly revised the preference.",
+    idempotencyKey: "integration-user-preference-revise",
+    researcherConfirmed: true
+  });
+  assert.equal(revisedPreferenceRoute.statusCode, 201, JSON.stringify(revisedPreferenceRoute.body));
+  assert.equal((await agentMemoryRepository.getAgentMemoryItem(rememberedPreferenceRoute.body.memory.id)).effectiveStatus, "superseded");
+  await agentMemoryRepository.grantAgentMemoryAccess({
+    memoryId: revisedPreferenceRoute.body.memory.id,
+    runId: agentRunId,
+    projectId: created.project.id,
+    programId: created.project.programId,
+    granteeAgentId: "preference-supervisor",
+    granteeRoleId: "research-supervisor",
+    reason: "Load the explicit user preference for this Run only."
+  });
+  const authorizedPreference = await agentMemoryRepository.listAuthorizedAgentMemory({
+    runId: agentRunId,
+    projectId: created.project.id,
+    programId: created.project.programId,
+    agentId: "preference-supervisor",
+    roleId: "research-supervisor",
+    informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff
+  });
+  assert.ok(authorizedPreference.some((memory) => memory.id === revisedPreferenceRoute.body.memory.id));
+  assert.equal(authorizedPreference.filter((memory) => memory.scopeType === "user-preference").length, 1);
+  assert.equal(authorizedPreference.filter((memory) => memory.scopeType === "system-procedural").length, 4);
+  assert.ok(authorizedPreference.some((memory) => memory.scopeType === "run-shared" && memory.content.hiddenReasoningStored === false));
+  const forgottenPreferenceRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent/user-preferences/${revisedPreferenceRoute.body.memory.id}/forget`, {
+    reason: "The researcher explicitly asked Auto R to forget this preference.",
+    idempotencyKey: "integration-user-preference-forget",
+    researcherConfirmed: true
+  });
+  assert.equal(forgottenPreferenceRoute.statusCode, 201, JSON.stringify(forgottenPreferenceRoute.body));
+  assert.equal(forgottenPreferenceRoute.body.memory.effectiveStatus, "revoked");
+  const userPreferenceLedgerRoute = await callApiRoute(handleApiRequest, "GET", "/api/agent/user-preferences");
+  assert.equal(userPreferenceLedgerRoute.body.commands.length, 3);
+  assert.deepEqual(userPreferenceLedgerRoute.body.preferences.map((memory) => memory.effectiveStatus), ["superseded", "revoked"]);
+  await assert.rejects(database.query("UPDATE agent_user_preference_commands SET reason = 'changed' WHERE id = $1", [rememberedPreferenceRoute.body.command.id]), /append-only/);
+  await assert.rejects(database.query("DELETE FROM agent_memory_verifications WHERE id = $1", [memoryVerificationRoute.body.id]), /append-only/);
   const manifestMemories = [];
   for (const [index, importance] of [0.95, 0.85, 0.3].entries()) {
     const memory = await agentMemoryRepository.createAgentMemoryItem({
@@ -4592,12 +4680,26 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   });
   assert.equal(integrationModelResult.output.status, "ok");
   assert.ok(integrationModelResult.ledger.id);
+  const workerMemoryContext = await memoryManifestRetrievalService.prepareWorkerMemoryContext({
+    runId: agentRunId,
+    stepId: recoveryStepId,
+    agentId: "chemistry-extractor-integration",
+    roleId: "retrieval-worker",
+    purpose: "low-level-worker-context-binding",
+    queryText: "Verify low-level Worker Context binding.",
+    softTokenBudget: 3000,
+    hardTokenLimit: 3000,
+    idempotencyKey: "integration-low-level-worker-memory"
+  });
   const workerContext = await agentContextRepository.persistContextManifest(compileContextManifest({
     run: { ...agentApprovalRoute.body.run, status: "waiting-for-worker", stateVersion: recoveryStarted.stateVersion },
     brief: { id: researchBriefApprovedRoute.body.brief.id, version: researchBriefApprovedRoute.body.brief.version, researchMode: researchBriefApprovedRoute.body.brief.researchMode, objective: researchBriefApprovedRoute.body.brief.objective, scope: researchBriefApprovedRoute.body.brief.scope, successCriteria: researchBriefApprovedRoute.body.brief.successCriteria, safetyBoundaries: researchBriefApprovedRoute.body.brief.safetyBoundaries, informationCutoff: researchBriefApprovedRoute.body.brief.informationCutoff },
     step: { id: recoveryStepId, objective: "Verify low-level Worker Context binding.", allowedTools: [], allowedSkills: [], allowedWorkerCapabilities: ["reaction-input-audit"], allowedSources: ["researcher-input"], outputSchema: "reaction-input-audit-v1", sideEffectLevel: "read-only" },
     roleId: "retrieval-worker",
     agentId: "chemistry-extractor-integration",
+    memoryItems: workerMemoryContext.memoryItems,
+    memoryManifestId: workerMemoryContext.manifest.id,
+    systemProceduralMemory: workerMemoryContext.systemProceduralMemory,
     handoffContext: buildTypedHandoffContext({ fromAgentId: "research-supervisor-integration", toRole: "retrieval-worker", objective: "Verify low-level Worker Context binding.", requiredOutputSchema: "reaction-input-audit-v1" }),
     executionKind: "worker"
   }));
@@ -7901,6 +8003,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     const recoveryJobRepository = await import(process.env.RECOVERY_JOB_REPOSITORY_MODULE_URL);
     const episodeEvaluationService = await import(process.env.EPISODE_EVALUATION_SERVICE_MODULE_URL);
       const candidateGeneratorRepository = await import(process.env.CANDIDATE_GENERATOR_REPOSITORY_MODULE_URL);
+      const agentMemoryRepository = await import(process.env.AGENT_MEMORY_REPOSITORY_MODULE_URL);
       const chemistryModelRepository = await import(process.env.CHEMISTRY_MODEL_REPOSITORY_MODULE_URL);
       const researchModeEvaluationRepository = await import(process.env.RESEARCH_MODE_EVALUATION_REPOSITORY_MODULE_URL);
       const modelProviderRegistryRepository = await import(process.env.MODEL_PROVIDER_REGISTRY_REPOSITORY_MODULE_URL);
@@ -7960,6 +8063,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     );
     const agentRegistry = await agentRepository.getAgentRegistry();
     const agentRun = await agentRepository.getAgentRun(process.env.TEST_AGENT_RUN_ID);
+    const userPreferenceLedger = await agentMemoryRepository.listUserPreferences("local-researcher");
     const chemistryModelAudit = await chemistryModelRepository.listChemistryModelEvaluationAudit();
     const chemistryModelPredictions = await chemistryModelRepository.listRunChemistryModelPredictions(process.env.TEST_AGENT_RUN_ID);
     const researchModeEvaluationAudit = await researchModeEvaluationRepository.listResearchModeEvaluationAudit();
@@ -8372,6 +8476,12 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       memoryManifestRetrievalSelectionHashes: agentRun.memoryManifests.map((manifest) => manifest.retrievalSelectionHash).filter(Boolean),
       memoryManifestRawQueryStoredFlags: agentRun.memoryManifests.map((manifest) => JSON.stringify(manifest.retrievalSelection || {}).includes("Manifest overflow fixture 1")),
       memoryManifestDenseApprovalIds: agentRun.memoryManifests.map((manifest) => manifest.retrievalSelection?.profile?.approvalId).filter(Boolean),
+      workerContextManifestCount: agentRun.contextManifests.filter((manifest) => manifest.executionKind === "worker" && manifest.manifestVersion === "context-manifest-v2").length,
+      workerContextWithMemoryCount: agentRun.contextManifests.filter((manifest) => manifest.executionKind === "worker" && manifest.manifestVersion === "context-manifest-v2" && manifest.memoryManifestId).length,
+      memoryVerificationCount: agentRun.memoryVerifications.length,
+      memoryPromotionDecisionCount: agentRun.memoryPromotionDecisions.length,
+      userPreferenceCommandActions: userPreferenceLedger.commands.map((command) => command.action),
+      userPreferenceStatuses: userPreferenceLedger.preferences.map((memory) => memory.effectiveStatus),
       memoryRelationCount: agentRun.memoryRelations.length,
       memoryRelationTypes: agentRun.memoryRelations.map((relation) => relation.relationshipType),
       memoryManifestRelationshipHashes: agentRun.memoryManifests.map((manifest) => manifest.relationshipHash),
@@ -8511,6 +8621,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       AGENT_REPOSITORY_MODULE_URL: agentRepositoryUrl,
       AGENT_SECURITY_REPOSITORY_MODULE_URL: agentSecurityRepositoryUrl,
       AGENT_TOOL_REPOSITORY_MODULE_URL: agentToolRepositoryUrl,
+      AGENT_MEMORY_REPOSITORY_MODULE_URL: agentMemoryRepositoryUrl,
       AGENT_WORKER_REPOSITORY_MODULE_URL: agentWorkerRepositoryUrl,
       AGENT_EMBEDDING_REPOSITORY_MODULE_URL: agentEmbeddingRepositoryUrl,
       AGENT_ENVIRONMENT_REPOSITORY_MODULE_URL: agentEnvironmentRepositoryUrl,
@@ -8599,6 +8710,12 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.ok(persisted.memoryManifestRetrievalSelectionHashes.every((value) => typeof value === "string" && value.startsWith("sha256:")));
   assert.ok(persisted.memoryManifestRawQueryStoredFlags.every((value) => value === false));
   assert.ok(persisted.memoryManifestDenseApprovalIds.includes(approvedEmbeddingProfile.approval.id));
+  assert.ok(persisted.workerContextManifestCount >= 1);
+  assert.equal(persisted.workerContextWithMemoryCount, persisted.workerContextManifestCount);
+  assert.equal(persisted.memoryVerificationCount, 1);
+  assert.equal(persisted.memoryPromotionDecisionCount, 1);
+  assert.deepEqual(persisted.userPreferenceCommandActions, ["remember", "revise", "forget"]);
+  assert.deepEqual(persisted.userPreferenceStatuses, ["superseded", "revoked"]);
   assert.ok(persisted.memoryRelationCount >= 2);
   assert.ok(persisted.memoryRelationTypes.includes("contradicts"));
   assert.ok(persisted.memoryRelationTypes.includes("supersedes"));

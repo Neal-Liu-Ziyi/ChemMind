@@ -7,6 +7,7 @@ import { initializeResearchRepository } from "./repositories/research-state-repo
 import { initializeAgentRuntimeRepository } from "./repositories/agent-runtime-repository.mjs";
 import { initializeAgentSecurityRepository } from "./repositories/agent-security-repository.mjs";
 import { initializeAgentToolRepository } from "./repositories/agent-tool-repository.mjs";
+import { initializeAgentMemoryRepository } from "./repositories/agent-memory-repository.mjs";
 import { initializeCandidateGeneratorRegistry } from "./repositories/candidate-generator-repository.mjs";
 import { closeDatabase } from "./repositories/database.mjs";
 import { reconcileLiteratureStorage } from "./services/literature-service.mjs";
@@ -80,6 +81,7 @@ try {
   await initializeAgentRuntimeRepository();
   await initializeAgentSecurityRepository();
   await initializeAgentToolRepository();
+  await initializeAgentMemoryRepository();
   await initializeCandidateGeneratorRegistry();
   const storageMaintenance = await reconcileLiteratureStorage({ trigger: "startup" });
   if (storageMaintenance.status === "failed") {

@@ -90,6 +90,7 @@ test("Online Literature executes through Sandbox, Tool/Skill loads and researche
       completeDeterministicExecution: async (_runId, version, input) => { completedInput = input; lifecycle.push(["complete", version, input.approvalType]); return { run: { ...runDetail.run, status: "waiting-for-researcher", stateVersion: 6 } }; },
       failDeterministicExecution: async () => { throw new Error("unexpected failure"); }
     },
+    prepareMemory: async () => ({ manifest: { id: "MMF-1" }, memoryItems: [] }),
     processSandboxProvider: {
       inspect: async () => ({ available: true, type: "test-isolation" }),
       execute: async () => ({ stdout: JSON.stringify({ runId: "RUN-1", toolId: "discover-online-literature-v1", input: { runId: "RUN-1", query: payload().query, queryPrivacy: "public", providers: payload().providers, maxResults: 5, informationCutoff: runDetail.run.informationCutoff, resolveOpenAccess: true, researcherConfirmed: true } }) })

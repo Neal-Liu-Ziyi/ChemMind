@@ -22,6 +22,7 @@ function mapManifest(row) {
     briefVersion: Number(row.brief_version),
     informationCutoff: iso(row.information_cutoff),
     memoryIds: row.memory_ids,
+    systemProceduralMemoryIds: row.system_procedural_memory_ids || [],
     memoryManifestId: row.memory_manifest_id,
     playbookItemIds: row.playbook_item_ids,
     contextDeltaIds: row.context_delta_ids,
@@ -163,7 +164,7 @@ export async function persistContextManifest(manifest) {
       id, run_id, step_id, agent_id, agent_role, manifest_version,
       context_contract_version, context_contract_hash, context_cache_identity_version,
       layer_order, execution_kind, brief_version, information_cutoff, memory_ids,
-      memory_manifest_id, playbook_item_ids, context_delta_ids, folded_context_ids, artifact_ids, source_span_ids,
+      system_procedural_memory_ids, memory_manifest_id, playbook_item_ids, context_delta_ids, folded_context_ids, artifact_ids, source_span_ids,
       session_event_ids, capability_request_ids, capability_authorization_ids,
       capability_load_ids, skill_authorization_ids, skill_load_ids,
       loaded_capability_ids, tool_schema_versions,
@@ -173,16 +174,16 @@ export async function persistContextManifest(manifest) {
       context_checkpoint_id, research_state_snapshot_id,
       conversation_compaction_receipt_id, context, context_hash
     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, $13, $14::jsonb,
-      $15, $16::jsonb, $17::jsonb, $18::jsonb, $19::jsonb, $20::jsonb, $21::jsonb,
-      $22::jsonb, $23::jsonb, $24::jsonb, $25::jsonb, $26::jsonb, $27::jsonb,
-      $28::jsonb, $29::jsonb, $30::jsonb, $31::jsonb, $32, $33, $34, $35, $36, $37, $38, $39::jsonb, $40)
+      $15::jsonb, $16, $17::jsonb, $18::jsonb, $19::jsonb, $20::jsonb, $21::jsonb, $22::jsonb,
+      $23::jsonb, $24::jsonb, $25::jsonb, $26::jsonb, $27::jsonb, $28::jsonb,
+      $29::jsonb, $30::jsonb, $31::jsonb, $32::jsonb, $33, $34, $35, $36, $37, $38, $39, $40::jsonb, $41)
       RETURNING *`,
       [
       id, manifest.runId, manifest.stepId, manifest.agentId, manifest.agentRole,
       manifest.manifestVersion, manifest.contextContractVersion, manifest.contextContractHash,
       manifest.contextCacheIdentityVersion, JSON.stringify(manifest.layerOrder), manifest.executionKind,
       manifest.briefVersion, manifest.informationCutoff, JSON.stringify(manifest.memoryIds),
-      manifest.memoryManifestId, JSON.stringify(manifest.playbookItemIds), JSON.stringify(manifest.contextDeltaIds),
+      JSON.stringify(manifest.systemProceduralMemoryIds || []), manifest.memoryManifestId, JSON.stringify(manifest.playbookItemIds), JSON.stringify(manifest.contextDeltaIds),
       JSON.stringify(manifest.foldedContextIds || []), JSON.stringify(manifest.artifactIds), JSON.stringify(manifest.sourceSpanIds),
       JSON.stringify(manifest.sessionEventIds), JSON.stringify(manifest.capabilityRequestIds),
       JSON.stringify(manifest.capabilityAuthorizationIds), JSON.stringify(manifest.capabilityLoadIds),

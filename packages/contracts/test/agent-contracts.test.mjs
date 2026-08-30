@@ -29,6 +29,8 @@ import {
   validateMemoryCandidateInput,
   validateMemoryAccessGrantInput,
   validateMemoryPromotionInput,
+  validateMemoryVerificationInput,
+  validateUserPreferenceInput,
   validateMemoryLifecycleInput,
   validateMemoryRelationInput,
   validateMemoryManifestInput,
@@ -335,12 +337,18 @@ test("scoped Memory contracts keep candidates bounded and promotions explicit", 
     expiresAt: "2026-08-28T00:00:00Z"
   }).accessLevel, "read");
   assert.equal(validateMemoryPromotionInput({
+    verificationId: "MVF-001",
+    expectedCandidateHash: `sha256:${"a".repeat(64)}`,
+    expectedVerificationHash: `sha256:${"b".repeat(64)}`,
     targetScopeType: "project",
     targetScopeId: "PRJ-001",
     reason: "Researcher reviewed the reusable constraint.",
+    idempotencyKey: "memory-promotion-001",
     researcherConfirmed: true
   }).researcherConfirmed, true);
   assert.throws(() => validateMemoryPromotionInput({ targetScopeType: "project", targetScopeId: "PRJ-001", reason: "missing" }), AgentContractValidationError);
+  assert.equal(validateMemoryVerificationInput({ reason: "Run independent Memory checks.", idempotencyKey: "memory-verify-001" }).idempotencyKey, "memory-verify-001");
+  assert.equal(validateUserPreferenceInput({ key: "units", value: "Use SI units", applicability: ["reports"], reason: "Remember my reporting preference.", idempotencyKey: "preference-001", researcherConfirmed: true }).key, "units");
   assert.equal(validateMemoryLifecycleInput({
     action: "revoke",
     reason: "Source permission was withdrawn.",

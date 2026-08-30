@@ -27,7 +27,10 @@ export function getContextContract(roleId) {
 export function listContextContracts() { return Object.keys(DEFINITIONS).sort().map(getContextContract); }
 
 export function contextCacheIdentity(manifest) {
-  const descriptor = { cacheIdentityVersion: "context-cache-identity-v1", manifestVersion: manifest.manifestVersion, contextContractVersion: manifest.contextContractVersion, contextContractHash: manifest.contextContractHash, promptVersion: manifest.promptVersion, runId: manifest.runId, stepId: manifest.stepId, agentId: manifest.agentId, agentRole: manifest.agentRole, layerOrder: manifest.layerOrder, briefVersion: manifest.briefVersion, informationCutoff: manifest.informationCutoff, memoryIds: manifest.memoryIds, playbookItemIds: manifest.playbookItemIds, contextDeltaIds: manifest.contextDeltaIds, foldedContextIds: manifest.foldedContextIds, artifactIds: manifest.artifactIds, sourceSpanIds: manifest.sourceSpanIds, capabilityAuthorizationIds: manifest.capabilityAuthorizationIds, capabilityLoadIds: manifest.capabilityLoadIds, skillAuthorizationIds: manifest.skillAuthorizationIds, skillLoadIds: manifest.skillLoadIds, toolSchemaVersions: manifest.toolSchemaVersions, skillVersions: manifest.skillVersions, outputSchema: manifest.context?.output?.schema, sideEffectLevel: manifest.context?.output?.sideEffectLevel, contextHash: manifest.contextHash };
+  const cacheIdentityVersion = manifest.contextCacheIdentityVersion || "context-cache-identity-v1";
+  if (!["context-cache-identity-v1", "context-cache-identity-v2"].includes(cacheIdentityVersion)) throw new Error("Context cache identity version is not supported");
+  const descriptor = { cacheIdentityVersion, manifestVersion: manifest.manifestVersion, contextContractVersion: manifest.contextContractVersion, contextContractHash: manifest.contextContractHash, promptVersion: manifest.promptVersion, runId: manifest.runId, stepId: manifest.stepId, agentId: manifest.agentId, agentRole: manifest.agentRole, layerOrder: manifest.layerOrder, briefVersion: manifest.briefVersion, informationCutoff: manifest.informationCutoff, memoryIds: manifest.memoryIds, playbookItemIds: manifest.playbookItemIds, contextDeltaIds: manifest.contextDeltaIds, foldedContextIds: manifest.foldedContextIds, artifactIds: manifest.artifactIds, sourceSpanIds: manifest.sourceSpanIds, capabilityAuthorizationIds: manifest.capabilityAuthorizationIds, capabilityLoadIds: manifest.capabilityLoadIds, skillAuthorizationIds: manifest.skillAuthorizationIds, skillLoadIds: manifest.skillLoadIds, toolSchemaVersions: manifest.toolSchemaVersions, skillVersions: manifest.skillVersions, outputSchema: manifest.context?.output?.schema, sideEffectLevel: manifest.context?.output?.sideEffectLevel, contextHash: manifest.contextHash };
+  if (cacheIdentityVersion === "context-cache-identity-v2") descriptor.systemProceduralMemoryIds = manifest.systemProceduralMemoryIds || [];
   return { ...descriptor, cacheKey: hash(descriptor) };
 }
 
@@ -47,7 +50,12 @@ export function evaluateContextManifestContract({ manifest, expected = {} }) {
   const trustLayers = new Set((manifest?.trustLabels || []).map((item) => item.layer));
   if ((contract?.requiredLayerOrder || []).some((layer) => !trustLayers.has(layer)) || (manifest?.trustLabels || []).some((item) => !item.trust || !item.taint)) findings.push({ code: "CONTEXT_TRUST_TAINT_INCOMPLETE" });
   if (unique(manifest?.memoryIds).length !== (manifest?.memoryIds || []).length || unique(manifest?.sourceSpanIds).length !== (manifest?.sourceSpanIds || []).length || unique(manifest?.artifactIds).length !== (manifest?.artifactIds || []).length) findings.push({ code: "CONTEXT_REFERENCE_DUPLICATE" });
-  const cache = manifest ? contextCacheIdentity(manifest) : null;
+  const proceduralRefs = manifest?.context?.stablePolicy?.proceduralMemoryRefs || [];
+  if (unique(manifest?.systemProceduralMemoryIds || []).length !== (manifest?.systemProceduralMemoryIds || []).length
+    || JSON.stringify(proceduralRefs.map((item) => item.id)) !== JSON.stringify(manifest?.systemProceduralMemoryIds || [])
+    || proceduralRefs.some((item) => item.contentCopied !== false || item.permissionAuthority !== false)) findings.push({ code: "CONTEXT_SYSTEM_PROCEDURAL_MEMORY_INVALID" });
+  let cache = null;
+  try { cache = manifest ? contextCacheIdentity(manifest) : null; } catch { findings.push({ code: "CONTEXT_CACHE_IDENTITY_VERSION_UNSUPPORTED" }); }
   if (!cache || manifest.contextCacheIdentityVersion !== cache.cacheIdentityVersion || manifest.promptCacheKey !== cache.cacheKey) findings.push({ code: "CONTEXT_CACHE_IDENTITY_INVALID" });
   const handoff = manifest?.context?.handoff || null;
   if (expected.requireHandoff && !handoff) findings.push({ code: "CONTEXT_HANDOFF_REQUIRED" });

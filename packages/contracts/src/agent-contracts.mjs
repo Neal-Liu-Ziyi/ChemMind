@@ -598,7 +598,15 @@ export function validateMemoryCandidateInput(input = {}) {
     confidence,
     importance,
     informationCutoff: informationCutoff ? informationCutoff.toISOString() : null,
-    ownerAgentId: text(input.ownerAgentId, "ownerAgentId", { required: false, max: 200 }) || null
+    ownerAgentId: text(input.ownerAgentId, "ownerAgentId", { required: false, max: 200 }) || null,
+    createdInStepId: text(input.createdInStepId, "createdInStepId", { required: false, max: 200 }) || null
+  };
+}
+
+export function validateMemoryVerificationInput(input = {}) {
+  return {
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 })
   };
 }
 
@@ -623,15 +631,40 @@ export function validateMemoryPromotionInput(input = {}) {
   if (input.researcherConfirmed !== true) {
     throw new AgentContractValidationError("researcherConfirmed is required for Memory promotion", "researcherConfirmed");
   }
+  const expectedCandidateHash = text(input.expectedCandidateHash, "expectedCandidateHash", { max: 100 });
+  const expectedVerificationHash = text(input.expectedVerificationHash, "expectedVerificationHash", { max: 100 });
+  if (!/^sha256:[a-f0-9]{64}$/i.test(expectedCandidateHash) || !/^sha256:[a-f0-9]{64}$/i.test(expectedVerificationHash)) throw new AgentContractValidationError("Memory promotion hashes must be full SHA-256 values", "expectedCandidateHash");
   return {
+    verificationId: text(input.verificationId, "verificationId", { max: 240 }),
+    expectedCandidateHash,
+    expectedVerificationHash,
     targetScopeType: choice(input.targetScopeType, "targetScopeType", ["project", "program"]),
     targetScopeId: text(input.targetScopeId, "targetScopeId", { max: 240 }),
     projectId: text(input.projectId, "projectId", { required: false, max: 240 }) || null,
     programId: text(input.programId, "programId", { required: false, max: 240 }) || null,
     verifiedBy: text(input.verifiedBy, "verifiedBy", { required: false, max: 240 }) || "researcher",
     reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
     researcherConfirmed: true
   };
+}
+
+export function validateUserPreferenceInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required to remember a preference", "researcherConfirmed");
+  const key = text(input.key, "key", { max: 120 });
+  const value = text(input.value, "value", { max: 4000 });
+  return {
+    key,
+    value,
+    applicability: stringList(input.applicability ?? [], "applicability", { maxItems: 20 }),
+    reason: text(input.reason, "reason", { max: 2000 }),
+    idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
+    researcherConfirmed: true
+  };
+}
+
+export function validateUserPreferenceRevisionInput(input = {}) {
+  return validateUserPreferenceInput(input);
 }
 
 export function validateMemoryLifecycleInput(input = {}) {

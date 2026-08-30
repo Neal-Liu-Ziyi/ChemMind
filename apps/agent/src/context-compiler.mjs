@@ -98,6 +98,7 @@ export function compileContextManifest({
   skillDefinitions = [],
   memoryItems = [],
   memoryManifestId = null,
+  systemProceduralMemory = [],
   playbookItemIds = [],
   contextDeltaIds = [],
   sourceSpanIds = [],
@@ -126,9 +127,11 @@ export function compileContextManifest({
     throw new Error("Context Manifest requires Run, Brief, Step, Role and Agent bindings");
   }
   const memoryIds = memoryItems.map((item) => item.id).filter(Boolean);
+  const systemProceduralMemoryIds = systemProceduralMemory.map((item) => item.id).filter(Boolean);
   const contextContract = getContextContract(roleId);
   const promptVersion = `${roleId}-v${Number(run.componentVersions?.roleDefinitions?.[roleId] || 1)}`;
   if (memoryItems.some((item) => item.effectiveStatus && !["active", "verified"].includes(item.effectiveStatus)) || memoryItems.some((item) => item.informationCutoff && new Date(item.informationCutoff) > new Date(brief.informationCutoff || brief.information_cutoff)) || memoryItems.some((item) => (item.scopeType || item.scope) && !contextContract.allowedMemoryScopes.includes(item.scopeType || item.scope))) throw new Error("Memory item is outside the Context Contract scope, lifecycle or cutoff");
+  if (systemProceduralMemory.some((item) => item.scopeType !== "system-procedural" || item.effectiveStatus !== "active" || item.content?.protectedLayerAuthority !== true || item.content?.instructionBodyCopied !== false || item.content?.permissionAuthority !== false || !(item.content?.allowedRoles || []).includes(roleId))) throw new Error("System Procedural Memory reference is invalid for the protected Context layer");
   if (handoffContext && (handoffContext.toRole !== roleId || handoffContext.contextContractVersion !== contextContract.version || handoffContext.requiredOutputSchema !== step.outputSchema)) throw new Error("Typed Context Handoff does not match the receiving Context Contract");
   if (!Array.isArray(foldedContextItems) || foldedContextItems.length > 8) throw new Error("Folded Context input is invalid");
   for (const item of foldedContextItems) {
@@ -148,7 +151,8 @@ export function compileContextManifest({
       networkEgress: "deny-by-default",
       hostAccess: false,
       approvalPolicy: "researcher-gated",
-      contextContract: { version: contextContract.version, contractHash: contextContract.contractHash, executionKind }
+      contextContract: { version: contextContract.version, contractHash: contextContract.contractHash, executionKind },
+      proceduralMemoryRefs: systemProceduralMemory.map((item) => ({ id: item.id, registry: item.content.registry, sourceRefs: item.sourceRefs, contentCopied: false, permissionAuthority: false }))
     },
     agentRole: { roleId, agentId, promptVersion, contextContractVersion: contextContract.version },
     capabilities: toolDefinitions.map(toolManifest),
@@ -257,12 +261,13 @@ export function compileContextManifest({
     promptVersion,
     contextContractVersion: contextContract.version,
     contextContractHash: contextContract.contractHash,
-    contextCacheIdentityVersion: "context-cache-identity-v1",
+    contextCacheIdentityVersion: "context-cache-identity-v2",
     layerOrder: [...CONTEXT_LAYER_ORDER],
     briefVersion: Number(brief.version || brief.briefVersion),
     informationCutoff: brief.informationCutoff || brief.information_cutoff,
     memoryIds,
     memoryManifestId,
+    systemProceduralMemoryIds,
     playbookItemIds: playbookItemIds.length ? [...playbookItemIds] : [...context.playbook.selectedIds],
     contextDeltaIds: [...contextDeltaIds],
     foldedContextIds: foldedContextItems.map((item) => item.id),

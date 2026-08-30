@@ -1,8 +1,8 @@
 import crypto from "node:crypto";
 import { OllamaEmbeddingAdapter, buildMemoryRetrievalSelection, scanForSensitiveData } from "@auto-r/agent";
 import { getAgentRun } from "../repositories/agent-runtime-repository.mjs";
-import { listAuthorizedAgentMemoryContextCandidates } from "../repositories/agent-memory-repository.mjs";
-import { createAgentMemoryManifest } from "../repositories/agent-memory-manifest-repository.mjs";
+import { ensureWorkerScopedMemory, grantApplicableUserPreferencesToWorker, listAuthorizedAgentMemoryContextCandidates, recordAgentMemoryAccess } from "../repositories/agent-memory-repository.mjs";
+import { createAgentMemoryManifest, listRunMemoryManifests, loadReadyMemoryManifestItems } from "../repositories/agent-memory-manifest-repository.mjs";
 import { getDeploymentReadyAgentEmbeddingProfile } from "../repositories/agent-embedding-repository.mjs";
 import { rankAuthorizedAgentMemoryEmbeddingsWithVectorIndex } from "./vector-index-service.mjs";
 
@@ -88,4 +88,97 @@ export async function createRetrievedAgentMemoryManifest(input, dependencies = {
 
 export function denseManifestSelectionConfigured() {
   return enabled(process.env.AUTO_R_ENABLE_DENSE_MANIFEST_SELECTION);
+}
+
+export async function prepareWorkerMemoryContext({
+  runId,
+  agentId,
+  roleId,
+  purpose,
+  queryText = "",
+  stepId = null,
+  softTokenBudget = 1200,
+  hardTokenLimit = 3000,
+  maxItems = 20,
+  relationshipTokenBudget = 600,
+  idempotencyKey
+}, dependencies = {}) {
+  const detail = await (dependencies.getRun || getAgentRun)(runId);
+  if (stepId) {
+    const step = detail.steps?.find((item) => item.id === stepId);
+    if (!step) throw new Error("Worker Memory Step is not part of the Run");
+    await (dependencies.ensureScoped || ensureWorkerScopedMemory)({
+      runId,
+      stepId,
+      projectId: detail.run.projectId,
+      programId: detail.run.programId,
+      agentId,
+      roleId,
+      informationCutoff: detail.run.informationCutoff,
+      currentGoal: purpose,
+      completedStepIds: (detail.steps || []).filter((item) => item.status === "completed").map((item) => item.id),
+      activeTaskIds: (detail.steps || []).filter((item) => !["completed", "failed", "cancelled", "unsafe-invalid"].includes(item.status)).map((item) => item.id),
+      findingArtifactIds: (detail.artifacts || []).filter((item) => item.artifactType === "finding").map((item) => item.id),
+      pendingApprovalIds: (detail.approvals || []).filter((item) => item.status === "pending").map((item) => item.id),
+      latestCheckpointId: detail.contextCheckpoints?.at(-1)?.id || null,
+      nextGoal: detail.contextCheckpoints?.at(-1)?.nextGoal || detail.run.proposedState?.nextGoal || null
+    });
+  }
+  await (dependencies.grantPreferences || grantApplicableUserPreferencesToWorker)({
+    runId,
+    projectId: detail.run.projectId,
+    programId: detail.run.programId,
+    agentId,
+    roleId,
+    purpose
+  });
+  const manifests = await (dependencies.listManifests || listRunMemoryManifests)(runId);
+  let manifest = [...manifests].reverse().find((item) => matchesMemoryManifestRetrievalRequest(item, {
+    runStateVersion: detail.run.stateVersion,
+    agentId,
+    roleId,
+    purpose,
+    queryText
+  }));
+  if (!manifest) {
+    manifest = await (dependencies.createRetrieved || createRetrievedAgentMemoryManifest)({
+      runId,
+      stepId,
+      agentId,
+      roleId,
+      purpose,
+      queryText,
+      softTokenBudget,
+      hardTokenLimit,
+      maxItems,
+      relationshipTokenBudget,
+      idempotencyKey
+    });
+  }
+  if (manifest.effectiveStatus === "awaiting-researcher") {
+    const error = new Error("Memory Context requires a researcher decision before Worker execution");
+    error.code = "MEMORY_MANIFEST_DECISION_REQUIRED";
+    error.details = { manifestId: manifest.id, selectedTokens: manifest.selectedTokens, softTokenBudget: manifest.softTokenBudget, hardTokenLimit: manifest.hardTokenLimit, overflowIds: manifest.overflowIds, requiredRelatedIds: manifest.requiredRelatedIds, relationshipBlocked: manifest.relationshipBlocked };
+    throw error;
+  }
+  if (manifest.effectiveStatus === "cancelled") {
+    const error = new Error("Memory Context was cancelled by the researcher");
+    error.code = "MEMORY_MANIFEST_CANCELLED";
+    throw error;
+  }
+  const loaded = await (dependencies.load || loadReadyMemoryManifestItems)(manifest.id);
+  const contextCandidates = await (dependencies.listCandidates || listAuthorizedAgentMemoryContextCandidates)({
+    runId,
+    projectId: detail.run.projectId,
+    programId: detail.run.programId,
+    agentId,
+    roleId,
+    informationCutoff: detail.run.informationCutoff,
+    limit: 100
+  });
+  const systemProceduralMemory = contextCandidates.systemProceduralMemory || [];
+  if (systemProceduralMemory.length) {
+    await (dependencies.recordAccess || recordAgentMemoryAccess)({ memoryIds: systemProceduralMemory.map((item) => item.id), runId, agentId, roleId, informationCutoff: detail.run.informationCutoff });
+  }
+  return { ...loaded, systemProceduralMemory };
 }

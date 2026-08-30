@@ -17,6 +17,7 @@ import { persistContextManifest } from "../repositories/agent-context-repository
 import { getApprovedBriefForRun } from "../repositories/agent-tool-repository.mjs";
 import { executeIsolatedPythonWorkerTask } from "./python-worker-execution-service.mjs";
 import { getPythonWorkerStatus } from "./python-worker-service.mjs";
+import { prepareWorkerMemoryContext } from "./memory-manifest-retrieval-service.mjs";
 
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 
@@ -26,7 +27,8 @@ export async function auditAgentRunReactionInput(runId, payload, {
   briefReader = getApprovedBriefForRun,
   workerStatusReader = getPythonWorkerStatus,
   workerExecutor = executeIsolatedPythonWorkerTask,
-  contextPersister = persistContextManifest
+  contextPersister = persistContextManifest,
+  memoryPreparer = null
 } = {}) {
   const input = validateReactionInputAuditInput(payload);
   const current = await runReader(runId);
@@ -77,6 +79,18 @@ export async function auditAgentRunReactionInput(runId, payload, {
   let contextManifest = null;
   let workerInvocationId = null;
   try {
+    const prepareMemory = memoryPreparer || (contextPersister !== persistContextManifest
+      ? async () => ({ manifest: { id: "MMF-TEST-UNBOUND" }, memoryItems: [] })
+      : prepareWorkerMemoryContext);
+    const memoryContext = await prepareMemory({
+      runId,
+      stepId,
+      agentId,
+      roleId: "chemistry-extractor",
+      purpose: "reaction-input-audit",
+      queryText: input.reason,
+      idempotencyKey: `worker-memory:${started.stateVersion}:${agentId}`
+    });
     const handoffContext = buildTypedHandoffContext({ fromAgentId: "research-supervisor-001", toRole: "chemistry-extractor", objective: task.objective, constraints: ["Do not infer missing chemistry", "No database, network or formal-record authority"], knownUnknowns: input.components.filter((component) => !component.smiles).map((component) => `${component.role}:${component.name || "unnamed"}:smiles-missing`), requiredOutputSchema: task.outputSchema });
     contextManifest = await contextPersister(compileContextManifest({
       run: { ...current.run, status: started.status, stateVersion: started.stateVersion },
@@ -88,6 +102,9 @@ export async function auditAgentRunReactionInput(runId, payload, {
       contextCheckpointId: current.contextResumeEvents?.at(-1)?.checkpointId || null,
       contextResume: current.contextResumeEvents?.at(-1) || null,
       handoffContext,
+      memoryItems: memoryContext.memoryItems,
+      memoryManifestId: memoryContext.manifest.id,
+      systemProceduralMemory: memoryContext.systemProceduralMemory || [],
       executionKind: "worker",
       additionalContext: { workerInput: { operation: "reaction-input-audit", components: input.components, reason: input.reason } }
     }));

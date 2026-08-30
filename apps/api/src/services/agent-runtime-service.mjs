@@ -12,6 +12,9 @@ import {
   validateMemoryRelationInput,
   validateMemoryManifestInput,
   validateMemoryManifestDecisionInput,
+  validateMemoryVerificationInput,
+  validateUserPreferenceInput,
+  validateUserPreferenceRevisionInput,
   validatePromptDeploymentDecisionInput,
   validatePromptEvaluationInput,
   validateEmbeddingProfileDecisionInput,
@@ -32,8 +35,13 @@ import {
   createAgentMemoryRelation,
   expireDueAgentMemory,
   grantAgentMemoryAccess,
+  forgetUserPreference,
+  listUserPreferences,
   listAuthorizedAgentMemory,
   promoteAgentMemoryCandidate,
+  rememberUserPreference,
+  reviseUserPreference,
+  verifyAgentMemoryCandidate,
   transitionAgentMemoryLifecycle
 } from "../repositories/agent-memory-repository.mjs";
 import {
@@ -211,15 +219,25 @@ export async function createAgentRunMemoryCandidate(runId, payload) {
   if (input.scopeType === "agent-private" && input.scopeId !== input.ownerAgentId) throw new AgentContractValidationError("Agent-private Memory scope must match ownerAgentId", "scopeId");
   if (input.scopeType === "run-shared" && input.scopeId !== runId) throw new AgentContractValidationError("Run-shared Memory scope must match the current Run", "scopeId");
   if (input.scopeType === "project" && input.scopeId !== detail.run.projectId) throw new AgentContractValidationError("Project Memory scope must match the current Project", "scopeId");
+  if (input.createdInStepId && !detail.steps.some((step) => step.id === input.createdInStepId)) throw new AgentContractValidationError("Memory Step must belong to the current Run", "createdInStepId");
+  if (input.scopeType === "agent-private" && input.memoryType === "working") {
+    const step = detail.steps.find((item) => item.id === input.createdInStepId);
+    if (!step || ["completed", "failed", "cancelled", "unsafe-invalid"].includes(step.status)) throw new AgentContractValidationError("Agent-private working Memory requires an active creating Step", "createdInStepId");
+  }
   return createAgentMemoryItem({
     ...input,
     createdByAgentId: input.ownerAgentId || "researcher",
     createdInRunId: runId,
+    createdInStepId: input.createdInStepId,
     projectId: detail.run.projectId,
     programId: detail.run.programId,
     status: "candidate",
     trustLevel: "agent-derived"
   });
+}
+
+export async function verifyAgentMemory(memoryId, payload) {
+  return verifyAgentMemoryCandidate({ memoryId, ...validateMemoryVerificationInput(payload) });
 }
 
 export async function grantAgentRunMemoryAccess(runId, payload) {
@@ -233,6 +251,23 @@ export async function promoteAgentMemory(memoryId, payload) {
   if (input.targetScopeType === "project" && input.projectId !== input.targetScopeId) throw new AgentContractValidationError("Project Memory promotion target must match projectId", "targetScopeId");
   if (input.targetScopeType === "program" && input.programId !== input.targetScopeId) throw new AgentContractValidationError("Program Memory promotion target must match programId", "targetScopeId");
   return promoteAgentMemoryCandidate({ memoryId, ...input });
+}
+
+export async function getUserPreferenceMemory() {
+  return listUserPreferences("local-researcher");
+}
+
+export async function rememberUserPreferenceMemory(payload) {
+  return rememberUserPreference({ userScopeId: "local-researcher", ...validateUserPreferenceInput(payload) });
+}
+
+export async function reviseUserPreferenceMemory(memoryId, payload) {
+  return reviseUserPreference({ memoryId, userScopeId: "local-researcher", ...validateUserPreferenceRevisionInput(payload) });
+}
+
+export async function forgetUserPreferenceMemory(memoryId, payload) {
+  const input = validateMemoryLifecycleInput({ ...payload, action: "revoke" });
+  return forgetUserPreference({ memoryId, userScopeId: "local-researcher", reason: input.reason, researcherConfirmed: true, idempotencyKey: input.idempotencyKey });
 }
 
 export async function transitionAgentMemory(memoryId, payload) {
