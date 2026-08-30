@@ -78,7 +78,7 @@ limits.
 Memory relationships are stored in a separate append-only ledger. Researchers
 can confirm source-grounded support, contradiction and derivation edges, while
 versioned promotion creates supersession lineage automatically. Memory Manifest
-v2 pins that graph and must carry required opposing or superseded context with a
+v3 pins lexical/dense ranking provenance before that graph and must carry required opposing or superseded context with a
 selected Memory. Relationship soft-budget overflow pauses before model use; if
 the required context cannot fit the hard limit, the request can only be
 cancelled and split into a smaller Context.
@@ -87,18 +87,20 @@ Dense Memory retrieval now has an evaluation-only foundation. Immutable
 Embedding Profiles, vectors, lifecycle invalidations and evaluation results are
 stored in PostgreSQL with exact content and vector hashes. A default-off Ollama
 Adapter follows `POST /api/embed`, sends `truncate: false`, and rejects
-secret-like or malformed input/output. No embedding model is configured or
-downloaded by default, and dense candidates do not enter Memory Manifest until
-one exact model/dimension Profile passes evaluation and receives researcher
-approval. The current PostgreSQL array storage is bounded; pgvector indexing is
-a later migration after the Profile dimension is stable.
+secret-like or malformed input/output. Memory Manifest v3 always records a
+hash-only lexical ranking when a retrieval query is available. Dense candidates
+can join RRF only when both local feature flags are enabled and one exact
+model/dimension Profile has a passing Evaluation plus researcher approval.
+The current PostgreSQL array storage is bounded; pgvector indexing is a later
+migration after the target Profile dimension is stable.
 
 Embedding Profile approval is a separate append-only researcher decision bound
 to the exact Profile version, passing Evaluation ID, Profile/Evaluation hashes
 and full model manifest digest. A previous evaluation cannot approve a changed
 model or dimension, and one Profile version cannot receive a second terminal
-decision. Local Ollama configuration remains in ignored `.env`; the enable flag
-stays off until real chemistry retrieval cases pass.
+decision. Local Ollama configuration remains in ignored `.env`; both
+`AUTO_R_ENABLE_OLLAMA_EMBEDDINGS` and
+`AUTO_R_ENABLE_DENSE_MANIFEST_SELECTION` default to `false`.
 
 The Agent Team can register the configured loopback Ollama model as an
 evaluation-only Profile. Registration pins the installed manifest digest and
@@ -111,12 +113,16 @@ approved Run. The Harness rechecks Memory authorization and cutoff, batches the
 query with canonical Memory inputs through the pinned local Ollama Profile, and
 records only vector/input hashes, IDs, rankings and metrics. It compares the
 lexical baseline with dense cosine retrieval, but never approves the Profile or
-enables Dense Manifest selection automatically.
+changes either production feature flag.
 
 Researchers can define reusable calibration or held-out embedding cases and
 run an immutable Evaluation Set. The Set records quality thresholds and
 dense-versus-lexical metrics, but Profile Approval remains a separate explicit
-decision and no dense result enters Memory Manifest automatically.
+decision. When production selection is explicitly enabled, the Manifest stores
+only query/fusion hashes and rank/channel/Profile/Approval/Embedding references,
+never raw query text, vectors or duplicated Memory content. Context load
+revalidates authorization, lifecycle, cutoff, relationships, Profile approval
+and Embedding invalidation.
 
 The V2 Graph foundation stores source-grounded chemistry nodes and relations in
 PostgreSQL and exposes bounded Run-scoped neighborhood queries. Graph records

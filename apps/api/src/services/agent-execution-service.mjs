@@ -46,10 +46,10 @@ import { readLiteratureSourceSpan, searchProgramLiterature } from "./literature-
 import { generateWithAgentModel, getAgentModelAdapterStatus } from "./model-adapter-service.mjs";
 import { verifyRecoveryJobDispatch } from "../repositories/recovery-job-repository.mjs";
 import {
-  createAgentMemoryManifest,
   listRunMemoryManifests,
   loadReadyMemoryManifestItems
 } from "../repositories/agent-memory-manifest-repository.mjs";
+import { createRetrievedAgentMemoryManifest, matchesMemoryManifestRetrievalRequest } from "./memory-manifest-retrieval-service.mjs";
 import { listAgentPlaybookItems } from "../repositories/agent-playbook-repository.mjs";
 
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
@@ -542,17 +542,14 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
   const agentId = candidateAction ? `retrieval-worker-${candidateAction.id.slice(-12)}` : `retrieval-worker-${String(current.recoveryAttempts.length + 1).padStart(3, "0")}`;
   const memoryPurpose = candidateAction ? `candidate-retrieval:${candidateAction.id}` : "literature-retrieval-context";
   const existingMemoryManifests = await listRunMemoryManifests(runId);
-  let memoryManifest = [...existingMemoryManifests].reverse().find((manifest) =>
-    manifest.runStateVersion === current.run.stateVersion
-    && manifest.agentId === agentId
-    && manifest.roleId === requestedTask.workerRole
-    && manifest.purpose === memoryPurpose);
+  let memoryManifest = [...existingMemoryManifests].reverse().find((manifest) => matchesMemoryManifestRetrievalRequest(manifest, { runStateVersion: current.run.stateVersion, agentId, roleId: requestedTask.workerRole, purpose: memoryPurpose, queryText: requestedTask.query }));
   if (!memoryManifest) {
-    memoryManifest = await createAgentMemoryManifest({
+    memoryManifest = await createRetrievedAgentMemoryManifest({
       runId,
       agentId,
       roleId: requestedTask.workerRole,
       purpose: memoryPurpose,
+      queryText: requestedTask.query,
       softTokenBudget: 1200,
       hardTokenLimit: 3000,
       maxItems: 20,

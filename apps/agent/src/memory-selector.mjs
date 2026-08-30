@@ -1,4 +1,8 @@
 import crypto from "node:crypto";
+import { rankLexicalMemoryCandidates } from "./embedding-runtime.mjs";
+import { fuseRetrievalCandidates } from "./retrieval-fusion.mjs";
+
+export const MEMORY_RETRIEVAL_SELECTION_VERSION = "memory-retrieval-selection-v1";
 
 function stableValue(value) {
   if (Array.isArray(value)) return value.map(stableValue);
@@ -10,6 +14,56 @@ function stableValue(value) {
 
 function hash(value) {
   return `sha256:${crypto.createHash("sha256").update(JSON.stringify(stableValue(value))).digest("hex")}`;
+}
+
+export function buildMemoryRetrievalSelection({ queryText = "", candidates = [], denseCandidates = null, denseProfile = null, denseFallbackReason = null, rankConstant = 60, maxResults = 100 }) {
+  const baseCandidates = candidates.filter((memory) => memory.relationOnly !== true);
+  const eligibleIds = new Set(baseCandidates.map((memory) => memory.id));
+  const query = String(queryText || "").trim();
+  if (!query) {
+    const result = { selectionVersion: MEMORY_RETRIEVAL_SELECTION_VERSION, mode: "deterministic", queryHash: null, denseFallbackReason: "query-not-provided", profile: null, ranking: [], orderedCandidateIds: orderedCandidates(baseCandidates).map((memory) => memory.id), fusionHash: null };
+    return { ...result, retrievalSelectionHash: hash(result) };
+  }
+  const lexical = rankLexicalMemoryCandidates({
+    query,
+    candidates: baseCandidates.map((memory) => ({ memoryId: memory.id, text: `${JSON.stringify(memory.content)} ${(memory.sourceRefs || []).join(" ")}`, importance: memory.importance, sourceRefs: memory.sourceRefs || [], authorized: true, lifecycleEligible: ["active", "verified"].includes(memory.effectiveStatus || memory.status), cutoffEligible: true })),
+    maxResults: Math.min(100, Math.max(1, baseCandidates.length))
+  });
+  const dense = denseCandidates == null ? [] : denseCandidates.map((candidate) => {
+    if (!eligibleIds.has(candidate.memoryId)) throw new Error("Dense Memory selection contains an unauthorized candidate");
+    return { ...candidate, authorized: true, lifecycleEligible: true, cutoffEligible: true };
+  });
+  if (new Set(dense.map((candidate) => candidate.memoryId)).size !== dense.length) throw new Error("Dense Memory selection contains duplicate candidates");
+  if (denseCandidates != null && (!denseProfile?.profileId || !denseProfile?.profileVersion || !denseProfile?.approvalId || !denseProfile?.modelDigest)) throw new Error("Dense Memory selection Profile binding is incomplete");
+  const fusion = fuseRetrievalCandidates({ lexical, dense, weights: { lexical: 1, dense: 1, graph: 0, structure: 0 }, rankConstant, maxResults: Math.min(maxResults, Math.max(1, baseCandidates.length)) });
+  const ranking = fusion.candidates.map((candidate) => ({ memoryId: candidate.memoryId, rank: candidate.rank, score: candidate.score, channels: candidate.channels, sourceRefs: candidate.sourceRefs, details: candidate.details }));
+  const rankedIds = ranking.map((candidate) => candidate.memoryId);
+  const orderedCandidateIds = [...rankedIds, ...orderedCandidates(baseCandidates).map((memory) => memory.id).filter((memoryId) => !rankedIds.includes(memoryId))];
+  const result = {
+    selectionVersion: MEMORY_RETRIEVAL_SELECTION_VERSION,
+    mode: denseCandidates == null ? "lexical" : "dense-hybrid",
+    queryHash: hash(query),
+    denseFallbackReason: denseCandidates == null ? String(denseFallbackReason || "dense-not-eligible") : null,
+    profile: denseCandidates == null ? null : denseProfile,
+    ranking,
+    orderedCandidateIds,
+    fusionHash: fusion.fusionHash
+  };
+  return { ...result, retrievalSelectionHash: hash(result) };
+}
+
+export function verifyMemoryRetrievalSelection(selection, candidates) {
+  const candidateIds = new Set((candidates || []).filter((memory) => memory.relationOnly !== true).map((memory) => memory.id));
+  const findings = [];
+  const descriptor = Object.fromEntries(Object.entries(selection || {}).filter(([key]) => key !== "retrievalSelectionHash"));
+  if (!selection || selection.selectionVersion !== MEMORY_RETRIEVAL_SELECTION_VERSION || selection.retrievalSelectionHash !== hash(descriptor)) findings.push("MEMORY_RETRIEVAL_SELECTION_HASH_INVALID");
+  if (!["deterministic", "lexical", "dense-hybrid"].includes(selection?.mode)) findings.push("MEMORY_RETRIEVAL_SELECTION_MODE_INVALID");
+  if ((selection?.orderedCandidateIds || []).some((memoryId) => !candidateIds.has(memoryId)) || new Set(selection?.orderedCandidateIds || []).size !== (selection?.orderedCandidateIds || []).length) findings.push("MEMORY_RETRIEVAL_SELECTION_SCOPE_INVALID");
+  if ((selection?.ranking || []).some((item, index) => !candidateIds.has(item.memoryId) || item.rank !== index + 1 || !Array.isArray(item.channels) || !item.channels.length)) findings.push("MEMORY_RETRIEVAL_SELECTION_RANKING_INVALID");
+  if ((selection?.ranking || []).some((item) => item.channels.includes("dense") && !item.details?.dense?.embeddingId)) findings.push("MEMORY_RETRIEVAL_SELECTION_EMBEDDING_INVALID");
+  if (selection?.mode === "dense-hybrid" && (!selection.profile?.profileId || !selection.profile?.approvalId || !selection.profile?.modelDigest || selection.denseFallbackReason != null)) findings.push("MEMORY_RETRIEVAL_SELECTION_PROFILE_INVALID");
+  if (selection?.mode !== "dense-hybrid" && selection?.profile != null) findings.push("MEMORY_RETRIEVAL_SELECTION_PROFILE_INVALID");
+  return { status: findings.length ? "failed" : "passed", findings };
 }
 
 export function estimateMemoryTokens(memory) {
@@ -26,7 +80,8 @@ export function estimateMemoryTokens(memory) {
 
 function orderedCandidates(candidates) {
   return [...candidates].sort((left, right) =>
-    Number(right.importance || 0) - Number(left.importance || 0)
+    Number(left.retrievalRank ?? Number.MAX_SAFE_INTEGER) - Number(right.retrievalRank ?? Number.MAX_SAFE_INTEGER)
+    || Number(right.importance || 0) - Number(left.importance || 0)
     || Number(right.confidence || 0) - Number(left.confidence || 0)
     || String(right.createdAt || "").localeCompare(String(left.createdAt || ""))
     || left.id.localeCompare(right.id));

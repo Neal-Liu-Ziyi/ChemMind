@@ -673,13 +673,16 @@ export async function getAgentEmbeddingRuntimeStatus() {
   const approved = mappedApprovals.find((approval) => approval.decision === "approved"
     && mappedEvaluations.some((evaluation) => evaluation.id === approval.evaluationId && evaluation.status === "passed")
     && mappedProfiles.some((profile) => profile.id === approval.profileId && profile.version === approval.profileVersion && profile.contentHash === approval.profileContentHash));
+  const adapterConnected = String(process.env.AUTO_R_ENABLE_OLLAMA_EMBEDDINGS || "").toLowerCase() === "true";
+  const denseManifestSelectionEnabled = String(process.env.AUTO_R_ENABLE_DENSE_MANIFEST_SELECTION || "").toLowerCase() === "true";
+  const ready = Boolean(approved && adapterConnected && denseManifestSelectionEnabled);
   return {
-    ready: false,
-    reason: approved ? "embedding-adapter-not-connected" : mappedProfiles.length ? "no-approved-evaluated-profile" : "no-embedding-profile",
+    ready,
+    reason: ready ? "ready" : !denseManifestSelectionEnabled ? "dense-manifest-selection-disabled" : !adapterConnected ? "embedding-adapter-disabled" : mappedProfiles.length ? "no-approved-evaluated-profile" : "no-embedding-profile",
     storage: "postgresql-double-precision-array",
     vectorIndex: false,
-    adapterConnected: false,
-    denseManifestSelectionEnabled: false,
+    adapterConnected,
+    denseManifestSelectionEnabled,
     inputSchemaVersion: EMBEDDING_INPUT_SCHEMA_VERSION,
     profiles: mappedProfiles.map(({ configuration, idempotencyKey, ...profile }) => profile),
     evaluations: mappedEvaluations.map(({ caseDefinitions, caseResults, idempotencyKey, ...evaluation }) => evaluation),

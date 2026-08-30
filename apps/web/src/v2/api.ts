@@ -613,7 +613,7 @@ export const api = {
     `/api/agent-runs/${encodeURIComponent(runId)}/memory-relations`,
     { method: "POST", body: JSON.stringify({ ...payload, createdBy: "researcher", researcherConfirmed: true }) }
   ),
-  createAgentMemoryManifest: (runId: string, payload: { agentId: string; roleId: string; purpose: string; softTokenBudget: number; hardTokenLimit: number; maxItems: number; relationshipTokenBudget: number; idempotencyKey: string }) => request<AgentMemoryManifest>(
+  createAgentMemoryManifest: (runId: string, payload: { agentId: string; roleId: string; purpose: string; queryText?: string; softTokenBudget: number; hardTokenLimit: number; maxItems: number; relationshipTokenBudget: number; idempotencyKey: string }) => request<AgentMemoryManifest>(
     `/api/agent-runs/${encodeURIComponent(runId)}/memory-manifests`,
     { method: "POST", body: JSON.stringify(payload) }
   ),

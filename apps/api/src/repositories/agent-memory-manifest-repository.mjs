@@ -1,10 +1,11 @@
 import crypto from "node:crypto";
-import { decideMemorySelection, getRolePermissionPolicy, planMemorySelection } from "@auto-r/agent";
+import { buildMemoryRetrievalSelection, decideMemorySelection, getRolePermissionPolicy, memoryEmbeddingInputHash, planMemorySelection, verifyMemoryRetrievalSelection } from "@auto-r/agent";
 import { query, withTransaction } from "./database.mjs";
 import {
   listAuthorizedAgentMemoryContextCandidates,
   recordAgentMemoryAccess
 } from "./agent-memory-repository.mjs";
+import { getApprovedAgentEmbeddingProfile } from "./agent-embedding-repository.mjs";
 
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 const iso = (value) => value == null ? null : new Date(value).toISOString();
@@ -72,6 +73,8 @@ function mapManifest(row) {
     relationshipExpansionTokens: Number(row.relationship_expansion_tokens),
     relationshipBlocked: row.relationship_blocked,
     relationshipHash: row.relationship_hash,
+    retrievalSelection: row.retrieval_selection || null,
+    retrievalSelectionHash: row.retrieval_selection_hash || null,
     requestHash: row.request_hash,
     selectionHash: row.selection_hash,
     decision,
@@ -101,14 +104,51 @@ export async function listRunMemoryManifests(runId) {
   return result.rows.map(mapManifest);
 }
 
-export async function createAgentMemoryManifest({ runId, stepId = null, agentId, roleId, purpose, softTokenBudget, hardTokenLimit, maxItems, relationshipTokenBudget, idempotencyKey }) {
+async function assertDenseSelectionCurrent(retrievalSelection, memoryById, requiredMemoryIds = null, errorCode = "MEMORY_RETRIEVAL_SELECTION_INVALID") {
+  if (retrievalSelection?.mode !== "dense-hybrid") return;
+  const fail = (message) => {
+    const error = new Error(message);
+    error.code = errorCode;
+    throw error;
+  };
+  const profileBinding = retrievalSelection.profile;
+  let approved;
+  try {
+    approved = await getApprovedAgentEmbeddingProfile(profileBinding.profileId, profileBinding.profileVersion);
+  } catch {
+    fail("Memory retrieval selection dense Profile is not approved");
+  }
+  if (approved.approval.id !== profileBinding.approvalId || approved.approval.modelDigest !== profileBinding.modelDigest) fail("Memory retrieval selection dense Profile binding changed");
+  const required = requiredMemoryIds ? new Set(requiredMemoryIds) : null;
+  const denseRankings = retrievalSelection.ranking.filter((item) => item.channels.includes("dense") && (!required || required.has(item.memoryId)));
+  if (!denseRankings.length) return;
+  const embeddingResult = await query(
+    `SELECT embedding.*, invalidation.id AS invalidation_event_id
+     FROM agent_memory_embeddings embedding
+     LEFT JOIN LATERAL (
+       SELECT id FROM agent_memory_embedding_events event
+       WHERE event.embedding_id = embedding.id AND event.event_type = 'invalidated'
+       ORDER BY sequence DESC LIMIT 1
+     ) invalidation ON TRUE
+     WHERE embedding.id = ANY($1::text[])`,
+    [denseRankings.map((item) => item.details.dense.embeddingId)]
+  );
+  const embeddingById = new Map(embeddingResult.rows.map((row) => [row.id, row]));
+  if (denseRankings.some((item) => {
+    const row = embeddingById.get(item.details.dense.embeddingId);
+    const memory = memoryById.get(item.memoryId);
+    return !row || !memory || row.invalidation_event_id || row.memory_id !== item.memoryId || row.profile_id !== profileBinding.profileId || Number(row.profile_version) !== Number(profileBinding.profileVersion) || row.memory_input_hash !== memoryEmbeddingInputHash(memory);
+  })) fail("Memory retrieval selection contains an invalidated or changed Embedding");
+}
+
+export async function createAgentMemoryManifest({ runId, stepId = null, agentId, roleId, purpose, softTokenBudget, hardTokenLimit, maxItems, relationshipTokenBudget, retrievalSelection = null, idempotencyKey }) {
   getRolePermissionPolicy(roleId);
   let requestHash;
   const existing = await query("SELECT id, request_hash FROM agent_memory_manifests WHERE run_id = $1 AND idempotency_key = $2", [runId, idempotencyKey]);
   const runResult = await query("SELECT id, project_id, program_id, information_cutoff, status, state_version FROM agent_runs WHERE id = $1", [runId]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   const run = runResult.rows[0];
-  const requestInput = { runId, runStateVersion: Number(run.state_version), stepId, agentId, roleId, purpose, softTokenBudget, hardTokenLimit, maxItems, relationshipTokenBudget };
+  const requestInput = { runId, runStateVersion: Number(run.state_version), stepId, agentId, roleId, purpose, softTokenBudget, hardTokenLimit, maxItems, relationshipTokenBudget, retrievalSelectionHash: retrievalSelection?.retrievalSelectionHash || null };
   requestHash = stableHash(requestInput);
   if (existing.rowCount) {
     if (existing.rows[0].request_hash !== requestHash) throw new Error("Memory Manifest idempotency key was used with different input");
@@ -125,7 +165,19 @@ export async function createAgentMemoryManifest({ runId, stepId = null, agentId,
     limit: 100
   });
   const { candidates, relationships } = contextCandidates;
-  const selection = planMemorySelection({ candidates, relationships, softTokenBudget, hardTokenLimit, maxItems, relationshipTokenBudget });
+  const effectiveRetrievalSelection = retrievalSelection || buildMemoryRetrievalSelection({ candidates });
+  const retrievalVerification = verifyMemoryRetrievalSelection(effectiveRetrievalSelection, candidates);
+  if (retrievalVerification.status !== "passed") {
+    const error = new Error("Memory retrieval selection failed verification");
+    error.code = "MEMORY_RETRIEVAL_SELECTION_INVALID";
+    error.details = { findings: retrievalVerification.findings };
+    throw error;
+  }
+  await assertDenseSelectionCurrent(effectiveRetrievalSelection, new Map(candidates.map((memory) => [memory.id, memory])));
+  const retrievalRankById = new Map(effectiveRetrievalSelection.orderedCandidateIds.map((memoryId, index) => [memoryId, index + 1]));
+  const rankedCandidates = candidates.map((memory) => ({ ...memory, retrievalRank: retrievalRankById.get(memory.id) }));
+  const selection = planMemorySelection({ candidates: rankedCandidates, relationships, softTokenBudget, hardTokenLimit, maxItems, relationshipTokenBudget });
+  const retrievalById = new Map(effectiveRetrievalSelection.ranking.map((item) => [item.memoryId, item]));
   const candidateSummaries = candidates.map((memory) => ({
     memoryId: memory.id,
     scopeType: memory.scopeType,
@@ -137,7 +189,8 @@ export async function createAgentMemoryManifest({ runId, stepId = null, agentId,
     estimatedModelInputTokens: selection.tokenEstimates[memory.id],
     contentPreview: JSON.stringify(memory.content).slice(0, 240),
     sourceRefs: memory.sourceRefs.slice(0, 10),
-    relationOnly: memory.relationOnly === true
+    relationOnly: memory.relationOnly === true,
+    retrieval: retrievalById.get(memory.id) || null
   }));
   const manifestId = makeId("MMF");
   await query(
@@ -149,11 +202,13 @@ export async function createAgentMemoryManifest({ runId, stepId = null, agentId,
       base_candidate_ids, relationship_edges, required_related_ids,
       relationship_overflow_ids, relationship_excluded, relationship_review_reasons,
       relationship_token_budget, relationship_expansion_tokens, relationship_blocked,
-      relationship_hash, idempotency_key, request_hash, selection_hash
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'memory-manifest-v2', $11,
+      relationship_hash, idempotency_key, request_hash, selection_hash,
+      retrieval_selection, retrieval_selection_hash
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'memory-manifest-v3', $11,
       $12::jsonb, $13::jsonb, $14::jsonb, $15::jsonb, $16::jsonb, $17::jsonb,
       $18, $19, $20, $21, $22::jsonb, $23::jsonb, $24::jsonb,
-      $25::jsonb, $26::jsonb, $27::jsonb, $28, $29, $30, $31, $32, $33, $34)`,
+      $25::jsonb, $26::jsonb, $27::jsonb, $28, $29, $30, $31, $32, $33, $34,
+      $35::jsonb, $36)`,
     [manifestId, runId, Number(run.state_version), stepId, run.project_id, run.program_id, agentId, roleId,
       run.information_cutoff, purpose, selection.status, JSON.stringify(selection.candidateIds),
       JSON.stringify(candidateSummaries), JSON.stringify(selection.selectedIds),
@@ -164,7 +219,8 @@ export async function createAgentMemoryManifest({ runId, stepId = null, agentId,
       JSON.stringify(selection.relationshipOverflowIds), JSON.stringify(selection.relationshipExcluded),
       JSON.stringify(selection.relationshipReviewReasons), selection.relationshipTokenBudget,
       selection.relationshipExpansionTokens, selection.relationshipBlocked, selection.relationshipHash,
-      idempotencyKey, requestHash, selection.selectionHash]
+      idempotencyKey, requestHash, selection.selectionHash,
+      JSON.stringify(effectiveRetrievalSelection), effectiveRetrievalSelection.retrievalSelectionHash]
   );
   return getAgentMemoryManifest(manifestId);
 }
@@ -245,6 +301,14 @@ export async function loadReadyMemoryManifestItems(manifestId) {
     limit: 100
   });
   const currentCandidates = currentContext.candidates;
+  if (manifest.retrievalSelection) {
+    const retrievalVerification = verifyMemoryRetrievalSelection(manifest.retrievalSelection, currentCandidates);
+    if (retrievalVerification.status !== "passed" || manifest.retrievalSelection.retrievalSelectionHash !== manifest.retrievalSelectionHash) {
+      const error = new Error("Memory Manifest is stale because its retrieval selection changed");
+      error.code = "MEMORY_MANIFEST_STALE";
+      throw error;
+    }
+  }
   const currentRelationshipPlan = planMemorySelection({
     candidates: currentCandidates,
     relationships: currentContext.relationships,
@@ -263,6 +327,9 @@ export async function loadReadyMemoryManifestItems(manifestId) {
     const error = new Error("Memory Manifest is stale because a selected Memory is no longer authorized");
     error.code = "MEMORY_MANIFEST_STALE";
     throw error;
+  }
+  if (manifest.retrievalSelection?.mode === "dense-hybrid") {
+    await assertDenseSelectionCurrent(manifest.retrievalSelection, byId, selectedIds, "MEMORY_MANIFEST_STALE");
   }
   await recordAgentMemoryAccess({
     memoryIds: selectedIds,

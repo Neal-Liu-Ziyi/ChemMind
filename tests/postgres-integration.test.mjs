@@ -5,7 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
 import pg from "pg";
-import { buildPreservationContract, compileContextManifest, routeFailure, ToolProxy } from "../apps/agent/src/index.mjs";
+import { buildMemoryRetrievalSelection, buildPreservationContract, compileContextManifest, routeFailure, ToolProxy } from "../apps/agent/src/index.mjs";
 
 const { Pool } = pg;
 const run = promisify(execFile);
@@ -2912,10 +2912,50 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     maxResults: 2
   });
   assert.equal(rankedEmbeddingMemories[0].memoryId, manifestMemories[0].id);
+  const rankedEmbeddingMemoriesAll = await agentEmbeddingRepository.rankAuthorizedAgentMemoryEmbeddings({
+    profileId: evaluationEmbeddingProfile.id,
+    profileVersion: evaluationEmbeddingProfile.version,
+    queryVector: [1, 0, 0],
+    context: embeddingRetrievalContext,
+    maxResults: 3
+  });
+  const denseManifestContext = await agentMemoryRepository.listAuthorizedAgentMemoryContextCandidates({ ...embeddingRetrievalContext, limit: 100 });
+  const denseRetrievalSelection = buildMemoryRetrievalSelection({
+    queryText: "Manifest overflow fixture 1",
+    candidates: denseManifestContext.candidates,
+    denseCandidates: rankedEmbeddingMemoriesAll,
+    denseProfile: {
+      profileId: evaluationEmbeddingProfile.id,
+      profileVersion: evaluationEmbeddingProfile.version,
+      approvalId: approvedEmbeddingProfile.approval.id,
+      evaluationId: approvedEmbeddingProfile.approval.evaluationId,
+      evaluationHash: approvedEmbeddingProfile.approval.evaluationHash,
+      modelRef: approvedEmbeddingProfile.profile.modelRef,
+      dimensions: approvedEmbeddingProfile.profile.dimensions,
+      modelDigest: approvedEmbeddingProfile.approval.modelDigest
+    }
+  });
+  const denseMemoryManifest = await agentMemoryManifestRepository.createAgentMemoryManifest({
+    runId: agentRunId,
+    agentId: "retrieval-worker-discovery-integration",
+    roleId: "retrieval-worker",
+    purpose: "integration-dense-memory-context",
+    softTokenBudget: 2000,
+    hardTokenLimit: 3000,
+    maxItems: 10,
+    relationshipTokenBudget: 600,
+    retrievalSelection: denseRetrievalSelection,
+    idempotencyKey: "integration-dense-memory-manifest-001"
+  });
+  assert.equal(denseMemoryManifest.manifestVersion, "memory-manifest-v3");
+  assert.equal(denseMemoryManifest.retrievalSelection.mode, "dense-hybrid");
+  assert.equal(denseMemoryManifest.retrievalSelection.profile.approvalId, approvedEmbeddingProfile.approval.id);
+  assert.equal(JSON.stringify(denseMemoryManifest.retrievalSelection).includes("Manifest overflow fixture 1"), false);
+  assert.equal((await agentMemoryManifestRepository.loadReadyMemoryManifestItems(denseMemoryManifest.id)).manifest.id, denseMemoryManifest.id);
   const embeddingRuntimeRoute = await callApiRoute(handleApiRequest, "GET", "/api/agent/embedding-runtime");
   assert.equal(embeddingRuntimeRoute.statusCode, 200);
   assert.equal(embeddingRuntimeRoute.body.ready, false);
-  assert.equal(embeddingRuntimeRoute.body.reason, "embedding-adapter-not-connected");
+  assert.equal(embeddingRuntimeRoute.body.reason, "dense-manifest-selection-disabled");
   assert.equal(embeddingRuntimeRoute.body.approvals.length, 1);
   assert.equal(embeddingRuntimeRoute.body.embeddingCount, 3);
   assert.equal(embeddingRuntimeRoute.body.vectorIndex, false);
@@ -2928,6 +2968,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       agentId: "retrieval-worker-discovery-integration",
       roleId: "retrieval-worker",
       purpose: "integration-memory-context",
+      queryText: "Manifest overflow fixture 1",
       softTokenBudget: 300,
       hardTokenLimit: 1000,
       maxItems: 10,
@@ -2936,6 +2977,11 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     }
   );
   assert.equal(memoryManifestRoute.statusCode, 201);
+  assert.equal(memoryManifestRoute.body.manifestVersion, "memory-manifest-v3");
+  assert.equal(memoryManifestRoute.body.retrievalSelection.mode, "lexical");
+  assert.equal(memoryManifestRoute.body.retrievalSelection.denseFallbackReason, "dense-selection-disabled");
+  assert.equal(memoryManifestRoute.body.retrievalSelection.ranking[0].memoryId, manifestMemories[0].id);
+  assert.equal(JSON.stringify(memoryManifestRoute.body.retrievalSelection).includes("Manifest overflow fixture 1"), false);
   assert.equal(memoryManifestRoute.body.status, "awaiting-researcher");
   assert.ok(memoryManifestRoute.body.overflowIds.length > 0);
   assert.ok(memoryManifestRoute.body.excluded.some((item) => item.reasonCode === "MEMORY_SOFT_BUDGET_EXCEEDED"));
@@ -3674,6 +3720,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(archivedEmbeddedMemoryRoute.statusCode, 200);
   assert.equal((await agentEmbeddingRepository.getAgentMemoryEmbedding(memoryEmbeddingRecords[2].id)).effectiveStatus, "invalidated");
   assert.equal((await agentEmbeddingRepository.getAgentEmbeddingRuntimeStatus()).invalidationCount, 1);
+  await assert.rejects(
+    agentMemoryManifestRepository.loadReadyMemoryManifestItems(denseMemoryManifest.id),
+    (error) => error.code === "MEMORY_MANIFEST_STALE"
+  );
   await assert.rejects(
     agentMemoryRepository.createAgentMemoryItem({
       scopeType: "agent-private",
@@ -6990,6 +7040,12 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       memoryManifestCount: agentRun.memoryManifests.length,
       memoryManifestStatuses: agentRun.memoryManifests.map((manifest) => manifest.effectiveStatus),
       memoryManifestDecisionActions: agentRun.memoryManifests.map((manifest) => manifest.decision?.action).filter(Boolean),
+      memoryManifestVersions: agentRun.memoryManifests.map((manifest) => manifest.manifestVersion),
+      memoryManifestRetrievalModes: agentRun.memoryManifests.map((manifest) => manifest.retrievalSelection?.mode).filter(Boolean),
+      memoryManifestDenseFallbackReasons: agentRun.memoryManifests.map((manifest) => manifest.retrievalSelection?.denseFallbackReason).filter(Boolean),
+      memoryManifestRetrievalSelectionHashes: agentRun.memoryManifests.map((manifest) => manifest.retrievalSelectionHash).filter(Boolean),
+      memoryManifestRawQueryStoredFlags: agentRun.memoryManifests.map((manifest) => JSON.stringify(manifest.retrievalSelection || {}).includes("Manifest overflow fixture 1")),
+      memoryManifestDenseApprovalIds: agentRun.memoryManifests.map((manifest) => manifest.retrievalSelection?.profile?.approvalId).filter(Boolean),
       memoryRelationCount: agentRun.memoryRelations.length,
       memoryRelationTypes: agentRun.memoryRelations.map((relation) => relation.relationshipType),
       memoryManifestRelationshipHashes: agentRun.memoryManifests.map((manifest) => manifest.relationshipHash),
@@ -7174,6 +7230,13 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.ok(persisted.memoryManifestCount >= 1);
   assert.ok(persisted.memoryManifestStatuses.includes("approved"));
   assert.ok(persisted.memoryManifestDecisionActions.includes("include-selected"));
+  assert.ok(persisted.memoryManifestVersions.includes("memory-manifest-v3"));
+  assert.ok(persisted.memoryManifestRetrievalModes.includes("lexical"));
+  assert.ok(persisted.memoryManifestRetrievalModes.includes("dense-hybrid"));
+  assert.ok(persisted.memoryManifestDenseFallbackReasons.includes("dense-selection-disabled"));
+  assert.ok(persisted.memoryManifestRetrievalSelectionHashes.every((value) => typeof value === "string" && value.startsWith("sha256:")));
+  assert.ok(persisted.memoryManifestRawQueryStoredFlags.every((value) => value === false));
+  assert.ok(persisted.memoryManifestDenseApprovalIds.includes(approvedEmbeddingProfile.approval.id));
   assert.ok(persisted.memoryRelationCount >= 2);
   assert.ok(persisted.memoryRelationTypes.includes("contradicts"));
   assert.ok(persisted.memoryRelationTypes.includes("supersedes"));
@@ -7269,7 +7332,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.ok(persisted.agenticPlanEventCount >= 1);
   assert.deepEqual(persisted.agenticOutcomeStatuses, ["completed", "completed", "completed"]);
   assert.deepEqual(persisted.embeddingApprovalDecisions, ["approved"]);
-  assert.equal(persisted.embeddingRuntimeReason, "embedding-adapter-not-connected");
+  assert.equal(persisted.embeddingRuntimeReason, "dense-manifest-selection-disabled");
   assert.equal(persisted.embeddingRecordCount, 5);
   assert.equal(persisted.embeddingInvalidationCount, 1);
   assert.equal(persisted.denseManifestSelectionEnabled, false);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { decideMemorySelection, planMemorySelection } from "../src/index.mjs";
+import { buildMemoryRetrievalSelection, decideMemorySelection, planMemorySelection, verifyMemoryRetrievalSelection } from "../src/index.mjs";
 
 const candidates = [
   { id: "MEM-HIGH", scopeType: "project", memoryType: "semantic", content: { text: "a".repeat(300) }, sourceRefs: [], trustLevel: "verified", importance: 0.9, confidence: 0.9, createdAt: "2026-08-29T00:00:00Z" },
@@ -102,4 +102,27 @@ test("Researcher-added Memory expands its own required conflict closure", () => 
   });
   assert.ok(decision.finalSelectedIds.includes("MEM-MEDIUM"));
   assert.ok(decision.finalSelectedIds.includes("MEM-LOW"));
+});
+
+test("lexical and approved dense rankings order candidates before relationship closure", () => {
+  const retrievalCandidates = candidates.map((memory, index) => ({ ...memory, effectiveStatus: "active", content: { text: index === 2 ? "palladium ligand yield" : `unrelated ${index}` } }));
+  const selection = buildMemoryRetrievalSelection({
+    queryText: "palladium ligand yield",
+    candidates: retrievalCandidates,
+    denseCandidates: [{ memoryId: "MEM-MEDIUM", embeddingId: "EMB-2", rank: 1, score: 0.95, sourceRefs: ["EVD-2"] }],
+    denseProfile: { profileId: "EMBP-1", profileVersion: 1, approvalId: "EMBA-1", modelDigest: `sha256:${"a".repeat(64)}` }
+  });
+  assert.equal(selection.mode, "dense-hybrid");
+  assert.deepEqual(new Set(selection.ranking.flatMap((item) => item.channels)), new Set(["dense", "lexical"]));
+  assert.equal(verifyMemoryRetrievalSelection(selection, retrievalCandidates).status, "passed");
+  const rankById = new Map(selection.orderedCandidateIds.map((memoryId, index) => [memoryId, index + 1]));
+  const manifest = planMemorySelection({ candidates: retrievalCandidates.map((memory) => ({ ...memory, retrievalRank: rankById.get(memory.id) })), softTokenBudget: 1000, hardTokenLimit: 1200, maxItems: 3 });
+  assert.deepEqual(manifest.baseCandidateIds, selection.orderedCandidateIds);
+});
+
+test("dense selection rejects unauthorized candidates and lexical fallback is explicit", () => {
+  const fallback = buildMemoryRetrievalSelection({ queryText: "palladium", candidates: candidates.map((memory) => ({ ...memory, effectiveStatus: "active" })), denseFallbackReason: "profile-not-approved" });
+  assert.equal(fallback.mode, "lexical");
+  assert.equal(fallback.denseFallbackReason, "profile-not-approved");
+  assert.throws(() => buildMemoryRetrievalSelection({ queryText: "palladium", candidates, denseCandidates: [{ memoryId: "MEM-OTHER", rank: 1, score: 1 }], denseProfile: { profileId: "P", profileVersion: 1, approvalId: "A", modelDigest: "D" } }), /unauthorized/);
 });

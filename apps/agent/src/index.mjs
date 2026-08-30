@@ -14,7 +14,7 @@ export { compileContextManifest, compilePlaybookContext } from "./context-compil
 export { verifyApprovedBriefFinding, verifyLiteratureRetrieval, verifyModelLiteratureFinding, verifyReactionInputAudit } from "./verifier.mjs";
 export { createLiteratureRetrievalTask } from "./retrieval-worker.mjs";
 export { evaluateRetrievalComparison, RETRIEVAL_EVALUATOR_VERSION } from "./retrieval-evaluator.mjs";
-export { decideMemorySelection, estimateMemoryTokens, planMemorySelection } from "./memory-selector.mjs";
+export { buildMemoryRetrievalSelection, decideMemorySelection, estimateMemoryTokens, MEMORY_RETRIEVAL_SELECTION_VERSION, planMemorySelection, verifyMemoryRetrievalSelection } from "./memory-selector.mjs";
 export {
   canonicalMemoryEmbeddingInput,
   cosineSimilarity,

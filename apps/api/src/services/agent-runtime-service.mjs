@@ -35,9 +35,9 @@ import {
   transitionAgentMemoryLifecycle
 } from "../repositories/agent-memory-repository.mjs";
 import {
-  createAgentMemoryManifest,
   decideAgentMemoryManifest
 } from "../repositories/agent-memory-manifest-repository.mjs";
+import { createRetrievedAgentMemoryManifest } from "./memory-manifest-retrieval-service.mjs";
 import { executeProjectAgentRun, retrieveLiteratureForAgentRun } from "./agent-execution-service.mjs";
 import { auditAgentRunReactionInput } from "./reaction-input-audit-service.mjs";
 import {
@@ -241,7 +241,7 @@ export async function createAgentRunMemoryRelation(runId, payload) {
 }
 
 export async function createAgentRunMemoryManifest(runId, payload) {
-  return createAgentMemoryManifest({ runId, ...validateMemoryManifestInput(payload) });
+  return createRetrievedAgentMemoryManifest({ runId, ...validateMemoryManifestInput(payload) });
 }
 
 export async function decideAgentRunMemoryManifest(manifestId, payload) {

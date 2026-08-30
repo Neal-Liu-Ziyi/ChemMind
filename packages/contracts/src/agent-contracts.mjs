@@ -549,6 +549,7 @@ export function validateMemoryManifestInput(input = {}) {
     agentId: text(input.agentId, "agentId", { max: 240 }),
     roleId: choice(input.roleId, "roleId", AGENT_ROLE_IDS),
     purpose: text(input.purpose, "purpose", { max: 2000 }),
+    queryText: input.queryText == null || input.queryText === "" ? "" : text(input.queryText, "queryText", { max: 2000 }),
     softTokenBudget,
     hardTokenLimit,
     relationshipTokenBudget,

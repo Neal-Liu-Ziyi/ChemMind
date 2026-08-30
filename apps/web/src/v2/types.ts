@@ -1378,6 +1378,7 @@ export interface AgentMemoryManifest {
     contentPreview: string;
     sourceRefs: string[];
     relationOnly: boolean;
+    retrieval?: { memoryId: string; rank: number; score: number; channels: string[]; sourceRefs: string[]; details: Record<string, { rank: number; score: number; embeddingId?: string | null }> } | null;
   }>;
   selectedIds: string[];
   overflowIds: string[];
@@ -1397,6 +1398,18 @@ export interface AgentMemoryManifest {
   relationshipExpansionTokens: number;
   relationshipBlocked: boolean;
   relationshipHash: string;
+  retrievalSelection: {
+    selectionVersion: string;
+    mode: "deterministic" | "lexical" | "dense-hybrid";
+    queryHash: string | null;
+    denseFallbackReason: string | null;
+    profile: { profileId: string; profileVersion: number; approvalId: string; evaluationId?: string; evaluationHash?: string; modelRef?: string; dimensions?: number; modelDigest: string } | null;
+    ranking: Array<{ memoryId: string; rank: number; score: number; channels: string[]; sourceRefs: string[]; details: Record<string, { rank: number; score: number; embeddingId?: string | null }> }>;
+    orderedCandidateIds: string[];
+    fusionHash: string | null;
+    retrievalSelectionHash: string;
+  } | null;
+  retrievalSelectionHash: string | null;
   selectionHash: string;
   decision: AgentMemoryManifestDecision | null;
   createdAt: string;
