@@ -10,6 +10,7 @@ import { CANDIDATE_STRUCTURED_REPLAN_GENERATOR_VERSION, CANDIDATE_STRUCTURED_REP
 import { CANDIDATE_STRUCTURED_REGENERATOR_VERSION, CANDIDATE_STRUCTURED_REGENERATION_VERIFIER_VERSION } from "./candidate-structured-retrieval-regeneration.mjs";
 import { CANDIDATE_HYPOTHESIS_CRITICAL_GENERATOR_VERSION, CANDIDATE_HYPOTHESIS_CRITICAL_VERIFIER_VERSION } from "./candidate-hypothesis-critical-generation.mjs";
 import { CANDIDATE_HYPOTHESIS_REPLAN_GENERATOR_VERSION, CANDIDATE_HYPOTHESIS_REPLAN_VERIFIER_VERSION } from "./candidate-hypothesis-replan-generation.mjs";
+import { CANDIDATE_HYPOTHESIS_REGENERATOR_VERSION, CANDIDATE_HYPOTHESIS_REGENERATION_VERIFIER_VERSION } from "./candidate-hypothesis-retrieval-regeneration.mjs";
 
 export const CANDIDATE_GENERATOR_PROFILE_VERSION = "candidate-generator-profile-v1";
 export const CANDIDATE_GENERATOR_ROUTER_VERSION = "candidate-generator-router-v1";
@@ -204,6 +205,23 @@ const BASE_PROFILES = Object.freeze([
     allowedOutputFields: ["draftVersion", "runId", "title", "statement", "status", "confidence", "evidenceDraftArtifactId", "evidenceLinks", "opposingEvidenceLinks", "sourceSpanIds", "variables", "limitations", "formalRecordWritten", "assertionStatus", "causalStatus", "falsifiers", "sourceCitations", "sourceCandidateContentUsed"],
     generatorVersion: CANDIDATE_HYPOTHESIS_REPLAN_GENERATOR_VERSION,
     verifierVersion: CANDIDATE_HYPOTHESIS_REPLAN_VERIFIER_VERSION,
+    trustLevel: "evaluated",
+    evaluationStatus: "passed",
+    status: "active",
+    priority: 100,
+    modelExecution: false,
+    toolExecution: false
+  },
+  {
+    profileId: "source-supported-hypothesis-draft-regenerator",
+    version: 1,
+    adapterType: "deterministic",
+    artifactType: "hypothesis-draft",
+    routes: ["retrieve"],
+    requiredInputTypes: ["approved-evidence-draft", "approved-retrieval-return", "candidate-version", "finding"],
+    allowedOutputFields: ["draftVersion", "runId", "title", "statement", "status", "confidence", "evidenceDraftArtifactId", "evidenceLinks", "opposingEvidenceLinks", "sourceSpanIds", "variables", "limitations", "formalRecordWritten", "assertionStatus", "causalStatus", "falsifiers", "sourceCitations", "sourceCandidateContentUsed", "additionalEvidenceLinks", "retrievalSupport"],
+    generatorVersion: CANDIDATE_HYPOTHESIS_REGENERATOR_VERSION,
+    verifierVersion: CANDIDATE_HYPOTHESIS_REGENERATION_VERIFIER_VERSION,
     trustLevel: "evaluated",
     evaluationStatus: "passed",
     status: "active",

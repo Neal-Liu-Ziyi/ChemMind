@@ -7,6 +7,7 @@ import {
   buildCriticalStructuredExtractionReplacement,
   buildStructuredExtractionReplanReplacement,
   buildSourceGroundedStructuredRegeneration,
+  buildSourceSupportedHypothesisRegeneration,
   buildCriticalHypothesisDraftReplacement,
   buildHypothesisDraftReplanReplacement,
   buildSourceGroundedCandidateRegeneration,
@@ -34,6 +35,8 @@ import {
   CANDIDATE_HYPOTHESIS_CRITICAL_VERIFIER_VERSION,
   CANDIDATE_HYPOTHESIS_REPLAN_GENERATOR_VERSION,
   CANDIDATE_HYPOTHESIS_REPLAN_VERIFIER_VERSION,
+  CANDIDATE_HYPOTHESIS_REGENERATOR_VERSION,
+  CANDIDATE_HYPOTHESIS_REGENERATION_VERIFIER_VERSION,
   detectCandidateNoProgress,
   routeCandidateVerification,
   scanForSensitiveData,
@@ -47,6 +50,7 @@ import {
   verifySourceGroundedStructuredRegeneration,
   verifyCriticalHypothesisDraftReplacement,
   verifyHypothesisDraftReplanReplacement,
+  verifySourceSupportedHypothesisRegeneration,
   verifyTaskPlanCandidateReplacement,
   verifySourceGroundedCandidateRegeneration
 } from "@auto-r/agent";
@@ -323,34 +327,48 @@ export async function executeRunCandidateRegenerationAction(actionId, payload, d
   const parentVersion = candidate.versions.find((version) => version.id === action.candidateVersionId);
   if (!parentVersion) throw new Error("Candidate regeneration parent Version is unavailable");
   const parentCandidate = { ...candidate, currentVersion: parentVersion };
+  const evidenceArtifact = candidate.artifactType === "hypothesis-draft"
+    ? detail.artifacts.find((artifact) => artifact.id === parentVersion.content?.evidenceDraftArtifactId && artifact.artifactType === "evidence-draft" && artifact.status === "approved")
+    : null;
   const adapter = candidate.artifactType === "finding" ? {
     profileId: "source-grounded-finding-regenerator",
+    requiredInputTypes: ["approved-retrieval-return", "candidate-version", "finding"],
     generatorVersion: CANDIDATE_REGENERATOR_VERSION,
     verifierVersion: CANDIDATE_REGENERATION_VERIFIER_VERSION,
     build: buildSourceGroundedCandidateRegeneration,
     verify: verifySourceGroundedCandidateRegeneration
   } : candidate.artifactType === "evidence-draft" ? {
     profileId: "source-grounded-evidence-draft-regenerator",
+    requiredInputTypes: ["approved-retrieval-return", "candidate-version", "finding"],
     generatorVersion: CANDIDATE_EVIDENCE_REGENERATOR_VERSION,
     verifierVersion: CANDIDATE_EVIDENCE_REGENERATION_VERIFIER_VERSION,
     build: buildSourceGroundedEvidenceRegeneration,
     verify: verifySourceGroundedEvidenceRegeneration
   } : candidate.artifactType === "structured-extraction" ? {
     profileId: "source-grounded-structured-extraction-regenerator",
+    requiredInputTypes: ["approved-retrieval-return", "candidate-version", "finding"],
     generatorVersion: CANDIDATE_STRUCTURED_REGENERATOR_VERSION,
     verifierVersion: CANDIDATE_STRUCTURED_REGENERATION_VERIFIER_VERSION,
     build: buildSourceGroundedStructuredRegeneration,
     verify: verifySourceGroundedStructuredRegeneration
+  } : candidate.artifactType === "hypothesis-draft" ? {
+    profileId: "source-supported-hypothesis-draft-regenerator",
+    requiredInputTypes: ["approved-evidence-draft", "approved-retrieval-return", "candidate-version", "finding"],
+    generatorVersion: CANDIDATE_HYPOTHESIS_REGENERATOR_VERSION,
+    verifierVersion: CANDIDATE_HYPOTHESIS_REGENERATION_VERIFIER_VERSION,
+    build: buildSourceSupportedHypothesisRegeneration,
+    verify: verifySourceSupportedHypothesisRegeneration
   } : null;
   if (!adapter) {
     await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: [], expectedProfileId: "unsupported", expectedGeneratorVersion: "unsupported", expectedVerifierVersion: "unsupported", idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
     throw new Error("Candidate regeneration artifact type is unsupported");
   }
-  const generatorRouting = await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: ["approved-retrieval-return", "candidate-version", "finding"], expectedProfileId: adapter.profileId, expectedGeneratorVersion: adapter.generatorVersion, expectedVerifierVersion: adapter.verifierVersion, idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
+  if (candidate.artifactType === "hypothesis-draft" && !evidenceArtifact) throw new Error("Hypothesis regeneration approved Evidence Draft is unavailable");
+  const generatorRouting = await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: adapter.requiredInputTypes, expectedProfileId: adapter.profileId, expectedGeneratorVersion: adapter.generatorVersion, expectedVerifierVersion: adapter.verifierVersion, idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
   const buildGeneration = dependencies.buildGeneration || adapter.build;
-  const generation = await buildGeneration({ action, candidate: parentCandidate, retrievalReturn: action.retrievalReturn, retrievalArtifact });
+  const generation = await buildGeneration({ action, candidate: parentCandidate, retrievalReturn: action.retrievalReturn, retrievalArtifact, run: detail.run, evidenceArtifact });
   const verifyGeneration = dependencies.verifyGeneration || adapter.verify;
-  const verification = await verifyGeneration({ action, candidate: parentCandidate, retrievalReturn: action.retrievalReturn, retrievalArtifact, generation });
+  const verification = await verifyGeneration({ action, candidate: parentCandidate, retrievalReturn: action.retrievalReturn, retrievalArtifact, run: detail.run, evidenceArtifact, generation });
   if (verification.status !== "passed" || verification.classification !== "correct") {
     const error = new Error("Source-grounded Candidate regeneration failed fresh Verification");
     error.code = "CANDIDATE_REGENERATION_VERIFICATION_FAILED";

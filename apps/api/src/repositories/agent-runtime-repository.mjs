@@ -1829,7 +1829,14 @@ export class PostgresAgentSessionStore {
     let execution;
     await withTransaction(async (client) => {
       const run = await getRawRun(client, runId, true);
-      assertExpectedRun(run, expectedStateVersion, "planned");
+      const settledCandidateResume = task.settledCandidateResume === true && run.status === "waiting-for-researcher";
+      if (settledCandidateResume) {
+        assertExpectedRun(run, expectedStateVersion, "waiting-for-researcher");
+        const pendingApprovals = await client.query("SELECT COUNT(*) FROM agent_approval_requests WHERE run_id = $1 AND status = 'pending'", [runId]);
+        if (Number(pendingApprovals.rows[0]?.count || 0) !== 0) throw new Error("Candidate retrieval cannot resume while researcher approvals are pending");
+      } else {
+        assertExpectedRun(run, expectedStateVersion, "planned");
+      }
       if (run.verifiedState?.planApproved !== true) {
         throw new Error("Researcher approval is required before execution");
       }
@@ -1854,6 +1861,7 @@ export class PostgresAgentSessionStore {
       }
       const waitingState = task.executionTarget === "worker" ? "waiting-for-worker" : "waiting-for-tool";
       const transitions = [
+        ...(settledCandidateResume ? [{ fromState: "waiting-for-researcher", toState: "planned", reason: "candidate-retrieval-settled-review-resume" }] : []),
         { fromState: "planned", toState: "queued", reason: "harness-queued-approved-plan" },
         { fromState: "queued", toState: "leased", reason: "harness-leased-deterministic-step" },
         { fromState: "leased", toState: "running", reason: "harness-started-deterministic-step" },

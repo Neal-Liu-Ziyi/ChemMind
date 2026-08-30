@@ -23,7 +23,8 @@ const REPLAN_GENERATION_ALLOWED_FIELDS = Object.freeze({
 const REGENERATION_ALLOWED_FIELDS = Object.freeze({
   finding: ["summary", "claims", "unknowns"],
   "evidence-draft": ["title", "summary", "limitations", "sourceCitations"],
-  "structured-extraction": ["components", "conditions", "unknowns", "sourceCitations", "citationReports", "extractionVersions", "sourceCandidateContentUsed"]
+  "structured-extraction": ["components", "conditions", "unknowns", "sourceCitations", "citationReports", "extractionVersions", "sourceCandidateContentUsed"],
+  "hypothesis-draft": ["draftVersion", "runId", "title", "statement", "status", "confidence", "evidenceDraftArtifactId", "evidenceLinks", "opposingEvidenceLinks", "sourceSpanIds", "variables", "limitations", "formalRecordWritten", "assertionStatus", "causalStatus", "falsifiers", "sourceCitations", "sourceCandidateContentUsed", "additionalEvidenceLinks", "retrievalSupport"]
 });
 
 async function assertGeneratorRoutingWithClient(client, { decisionId, actionId, profileHash, generatorVersion, verifierVersion }) {
@@ -375,7 +376,9 @@ export async function startCandidateRetrievalActionRecord(actionId, input) {
     if (action.candidateVersionId !== input.expectedCandidateVersionId) throw new Error("Candidate retrieval Action targets a stale Candidate Version");
     const binding = await client.query(
       `SELECT run.status AS run_status, run.state_version, run.verified_state,
-        version.id AS current_version_id
+        version.id AS current_version_id,
+        (SELECT COUNT(*) FROM agent_approval_requests approval
+         WHERE approval.run_id = run.id AND approval.status = 'pending') AS pending_approval_count
        FROM agent_candidate_records candidate
        JOIN agent_runs run ON run.id = candidate.run_id
        JOIN LATERAL (
@@ -386,7 +389,9 @@ export async function startCandidateRetrievalActionRecord(actionId, input) {
       [action.candidateId, action.runId, action.projectId]
     );
     const findingClosed = await client.query("SELECT 1 FROM agent_candidate_events WHERE finding_id = $1 AND event_type = 'finding-closed' LIMIT 1", [action.findingId]);
-    if (!binding.rowCount || binding.rows[0].run_status !== "planned" || Number(binding.rows[0].state_version) !== Number(input.expectedRunStateVersion) || binding.rows[0].verified_state?.planApproved !== true || binding.rows[0].current_version_id !== action.candidateVersionId || findingClosed.rowCount) throw new Error("Candidate retrieval Action Run, Version or Finding binding is invalid");
+    const row = binding.rows[0];
+    const runReady = row?.run_status === "planned" || (row?.run_status === "waiting-for-researcher" && Number(row?.pending_approval_count) === 0);
+    if (!row || !runReady || Number(row.state_version) !== Number(input.expectedRunStateVersion) || row.verified_state?.planApproved !== true || row.current_version_id !== action.candidateVersionId || findingClosed.rowCount) throw new Error("Candidate retrieval Action Run, Version or Finding binding is invalid");
     const result = { executionRequestHash: input.executionRequestHash, queryHash: input.queryHash, expectedRunStateVersion: Number(input.expectedRunStateVersion), candidateVersionId: action.candidateVersionId, findingId: action.findingId };
     await client.query(
       `INSERT INTO agent_candidate_action_events (

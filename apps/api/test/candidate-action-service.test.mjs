@@ -143,6 +143,30 @@ test("approved Retrieval Return reruns deterministic Structured Extraction", asy
   assert.equal(completion.artifactType, "structured-extraction");
 });
 
+test("approved Retrieval Return adds Hypothesis support without new causal variables", async () => {
+  const returnHash = `sha256:${"a".repeat(64)}`;
+  const action = { id: "CANA-H", candidateId: "CAND-H", candidateVersionId: "CAND-H-V1", findingId: "CANF-H", runId: "RUN-1", projectId: "PRJ-1", route: "retrieve", status: "awaiting-researcher", retrievalReturn: { id: "CARR-H", actionId: "CANA-H", artifactId: "ART-R", returnHash, sourceSpanIds: ["LIT-2:p3"] }, regenerationReturn: null };
+  const version = { id: "CAND-H-V1", candidateVersionId: "CAND-H-V1", candidateId: "CAND-H", version: 1, contentHash: "sha256:old", sourceSpanIds: ["LIT-1:p2"], content: { evidenceDraftArtifactId: "ART-E", statement: "Tentative signal." } };
+  const current = { id: "CAND-H", artifactType: "hypothesis-draft", currentVersion: version, versions: [version] };
+  const evidenceArtifact = { id: "ART-E", artifactType: "evidence-draft", version: 1, status: "approved", sourceSpanIds: ["LIT-1:p2"], content: { title: "Evidence", sourceSpanIds: ["LIT-1:p2"], sourceCitations: [{ sourceSpanId: "LIT-1:p2" }], structuredChemistry: [{ conditions: { catalysts: ["Pd"] } }], limitations: [] } };
+  const retrievalArtifact = { id: "ART-R", content: { candidateAction: { actionId: action.id }, results: [{ documentId: "LIT-2", pageNumber: 3, quote: "A ligand comparison was reported." }], sourceSpans: [{ documentId: "LIT-2", documentTitle: "Paper 2", pageNumber: 3, textContent: "A ligand comparison was reported." }] } };
+  let createdInput;
+  let completion;
+  const result = await executeRunCandidateRegenerationAction(action.id, { candidateVersionId: version.id, expectedRunStateVersion: 8, expectedRetrievalReturnHash: returnHash, reason: "Add approved source support.", idempotencyKey: "hypothesis-regenerate-1", researcherConfirmed: true }, {
+    getAction: async () => action,
+    getRun: async () => ({ run: { id: "RUN-1", stateVersion: 8 }, candidates: [current], artifacts: [evidenceArtifact, retrievalArtifact] }),
+    routeGenerator: generatorRoute("source-supported-hypothesis-draft-regenerator", "source-supported-hypothesis-draft-generator-v1", "source-supported-hypothesis-draft-verifier-v1"),
+    createVersion: async (_actionId, input) => { createdInput = input; return { version: { id: "CAND-H-V2" }, created: true }; },
+    verifyCandidate: async () => ({ finding: { id: "CANF-FRESH" }, action: { id: "CANA-FRESH", route: "awaiting-researcher", status: "awaiting-researcher" } }),
+    completeRegeneration: async (_actionId, input) => { completion = input; return { action: { ...action, status: "completed" }, regenerationReturn: { id: "CAGR-H", ...input }, created: true }; }
+  });
+  assert.equal(result.candidateAction.status, "completed");
+  assert.equal(createdInput.expectedArtifactType, "hypothesis-draft");
+  assert.deepEqual(createdInput.sourceSpanIds, ["LIT-1:p2", "LIT-2:p3"]);
+  assert.equal(createdInput.content.retrievalSupport.causalVariableIntroduced, false);
+  assert.equal(completion.artifactType, "hypothesis-draft");
+});
+
 test("Finding closure completes only its awaiting-researcher Action", async () => {
   let completed;
   const action = { id: "CANA-CORRECT", route: "awaiting-researcher", status: "awaiting-researcher", findingId: "CANF-CORRECT" };

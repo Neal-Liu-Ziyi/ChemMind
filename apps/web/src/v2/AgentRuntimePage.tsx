@@ -1560,9 +1560,11 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                     const stale = candidate?.currentVersion?.id !== action.candidateVersionId;
                     const latestEvent = action.events.at(-1);
                     const generatorDecision = [...detail.candidateGeneratorRoutingDecisions].reverse().find((decision) => decision.actionId === action.id);
-                    const retrievalReady = action.route === "retrieve" && action.status === "waiting-for-adapter" && detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && !stale;
+                    const approvalsSettled = detail.approvals.every((approval) => approval.status !== "pending");
+                    const retrievalRunReady = detail.run.status === "planned" || (detail.run.status === "waiting-for-researcher" && approvalsSettled);
+                    const retrievalReady = action.route === "retrieve" && action.status === "waiting-for-adapter" && retrievalRunReady && detail.run.verifiedState.planApproved === true && !stale;
                     const retrievalApproval = action.retrievalReturn ? detail.approvals.find((approval) => approval.id === action.retrievalReturn?.approvalId) : null;
-                    const regenerationSupported = ["finding", "evidence-draft", "structured-extraction"].includes(candidate?.artifactType || "");
+                    const regenerationSupported = ["finding", "evidence-draft", "structured-extraction", "hypothesis-draft"].includes(candidate?.artifactType || "");
                     const regenerationReady = action.route === "retrieve" && action.status === "awaiting-researcher" && Boolean(action.retrievalReturn) && retrievalApproval?.status === "approved" && detail.run.status === "waiting-for-researcher" && regenerationSupported && !stale;
                     const reviewReady = action.route === "awaiting-researcher" && action.status === "awaiting-researcher" && !stale;
                     const replanReady = action.route === "replan" && action.status === "waiting-for-adapter" && !action.replanReturn && !stale && !terminal;

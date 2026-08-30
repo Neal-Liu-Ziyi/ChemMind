@@ -463,7 +463,8 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
   }
   const current = await getAgentRun(runId);
   assertExecutionActive();
-  if (current.run.status !== "planned") {
+  const settledCandidateReview = Boolean(candidateAction) && current.run.status === "waiting-for-researcher" && (current.approvals || []).every((approval) => approval.status !== "pending");
+  if (current.run.status !== "planned" && !settledCandidateReview) {
     throw new Error("Agent Run must be planned and researcher-approved before literature retrieval");
   }
   const literatureStage = current.workflowStages?.[1] || null;
@@ -589,6 +590,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
     ...task,
     stepId,
     toolId: searchToolId,
+    settledCandidateResume: settledCandidateReview,
     ...(candidateAction ? {} : { workflowStageIndex: 1 }),
     idempotencyKey
   });
