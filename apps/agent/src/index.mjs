@@ -80,6 +80,7 @@ export { buildSourceGroundedStructuredRegeneration, verifySourceGroundedStructur
 export { buildCriticalHypothesisDraftReplacement, verifyCriticalHypothesisDraftReplacement, CANDIDATE_HYPOTHESIS_CRITICAL_GENERATOR_VERSION, CANDIDATE_HYPOTHESIS_CRITICAL_VERIFIER_VERSION } from "./candidate-hypothesis-critical-generation.mjs";
 export { buildHypothesisDraftReplanReplacement, verifyHypothesisDraftReplanReplacement, CANDIDATE_HYPOTHESIS_REPLAN_GENERATOR_VERSION, CANDIDATE_HYPOTHESIS_REPLAN_VERIFIER_VERSION } from "./candidate-hypothesis-replan-generation.mjs";
 export { buildSourceSupportedHypothesisRegeneration, verifySourceSupportedHypothesisRegeneration, CANDIDATE_HYPOTHESIS_REGENERATOR_VERSION, CANDIDATE_HYPOTHESIS_REGENERATION_VERIFIER_VERSION } from "./candidate-hypothesis-retrieval-regeneration.mjs";
+export { buildCriticalExperimentProposalReplacement, verifyCriticalExperimentProposalReplacement, CANDIDATE_PROPOSAL_CRITICAL_GENERATOR_VERSION, CANDIDATE_PROPOSAL_CRITICAL_VERIFIER_VERSION } from "./candidate-proposal-critical-generation.mjs";
 export { FAILURE_ATTRIBUTION_VERSION, FAILURE_EVIDENCE_VERSION, FAILURE_TYPES, RECOVERY_ROUTES, routeFailure } from "./failure-router.mjs";
 export {
   authorizeCapabilitySelection,

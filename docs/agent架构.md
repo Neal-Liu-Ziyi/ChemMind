@@ -2759,6 +2759,8 @@ Migration 085 完成 `evidence-draft + insufficient-evidence -> retrieve -> rege
 
 第 12 个 Profile 完成 `hypothesis-draft + insufficient-evidence -> retrieve -> regenerate`。`source-supported-hypothesis-draft-generator-v1` 同时要求 exact same-Run approved Evidence Draft 和 approved Retrieval Return：canonical statement/variables/confidence 仍只由 Evidence 决定；Return 的 exact Source Spans 只追加 `additionalEvidenceLinks/sourceCitations/retrievalSupport`，固定 `causalVariableIntroduced=false` 和 `retrieval-support-not-causal-proof`，不能绕过 Evidence gate或提升因果结论。独立 Verifier 重算 Evidence/Return/Artifact/Source/content/diff/generation hashes并检查 causal/falsifier/formal-write/DLP/zero Model/Tool 边界。集成发现正常 Artifact 执行后的 Run 即使审批结清仍保持 `waiting-for-researcher`；Runtime 因此增加严格 settled resume：仅 Candidate Retrieval、所有 Approval terminal、exact state/version 时记录 `waiting-for-researcher -> planned -> queued` 后执行；pending approval、普通 Workflow Retrieval和其它状态仍失败关闭。
 
+第 13 个 Profile 连接 `experiment-proposal + critically-flawed -> regenerate`。由于 approved Brief/Hypothesis 不能确定 baseline、test value、control 和 measurement，Harness 禁止从 flawed Candidate 或模型猜设计；`validateExperimentProposalDesignInput` 要求研究人员重新确认 active formal Hypothesis、objective、单一差异变量、fixed variables、matched controls、measurement、expected/falsifying outcomes、rationale、frozen Sources、safety 和 stop conditions。服务从 formal research ledger 重新读取 Hypothesis并执行 DLP，不接受完整 Candidate body。`candidate-critical-experiment-proposal-generator-v1` 调用现有 `buildExperimentProposal`，输出明确 what/why、`executionAuthority=researcher-only`、draft/no formal write；独立 Verifier 重算 Action/Candidate/Finding/Run/Brief/Hypothesis/design/content/generation hashes和 completeness/authority/DLP/zero Model/Tool。React Critical dialog提供完整新设计表单且不预填 flawed fields。
+
 ## 16. Entropy 和 Human Intervention Audit
 
 ### 16.1 Entropy 定义
@@ -3236,7 +3238,7 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 - Planner/Generator replan/regenerate routes。
 - revision/verifier/retrieval budgets 和 no-progress detection。
 - researcher approval gate and workflow event trace。
-- 当前已交付：immutable Graph、severity policy、Migration 076 Action ledger、researcher-guided minor Reviser、Migration 077-081 initial finding/task-plan routes、Migration 082 exact evaluated Generator Registry/Router/Return lineage、Migration 083-085 source-grounded Evidence routes、Structured/Hypothesis critical/major/insufficient routes、settled Candidate Retrieval resume、no-progress/Completion/Research State gate/React controls。Evidence、Structured 和 Hypothesis 的六类 severity 已有 governed path；Proposal/Analysis/Review schema Adapter、自动 Reviser和通用 Workflow transition 仍待完成，V2.15 保持 In Progress。
+- 当前已交付：immutable Graph、severity policy、Migration 076 Action ledger、researcher-guided minor Reviser、Migration 077-081 initial finding/task-plan routes、Migration 082 exact evaluated Generator Registry/Router/Return lineage、Migration 083-085 source-grounded Evidence routes、Structured/Hypothesis complete routes、critical Proposal replacement、settled Candidate Retrieval resume、no-progress/Completion/Research State gate/React controls。Evidence、Structured 和 Hypothesis 的六类 severity 已有 governed path；Proposal major/insufficient、Analysis/Review schema Adapter、自动 Reviser和通用 Workflow transition 仍待完成，V2.15 保持 In Progress。
 
 ### V2.16：Entropy 和 Intervention Audit
 

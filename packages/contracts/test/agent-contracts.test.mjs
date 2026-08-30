@@ -66,6 +66,7 @@ import {
   validateCandidateCriticalGenerationInput,
   validateCandidateFindingCloseInput,
   validateExperimentProposalInput,
+  validateExperimentProposalDesignInput,
   validateResultAnalysisInput,
   validateAgenticRetrievalPlanInput
 } from "../src/agent-contracts.mjs";
@@ -477,6 +478,8 @@ test("scoped Memory contracts keep candidates bounded and promotions explicit", 
   assert.equal(validateCandidateCriticalGenerationInput({ candidateVersionId: "CAND-001-V1", expectedRunStateVersion: 10, reason: "Discard and replace the critically flawed Candidate.", idempotencyKey: "candidate-critical-generation-001", researcherConfirmed: true }).expectedRunStateVersion, 10);
   assert.equal(validateCandidateFindingCloseInput({ candidateVersionId: "CAND-001-V2", reason: "Resolved.", idempotencyKey: "candidate-close-001", researcherConfirmed: true }).researcherConfirmed, true);
   assert.equal(validateExperimentProposalInput({ hypothesisId: "HYP-1", stepId: "STEP-1", objective: "Test ligand effect", variable: "ligand", baselineValue: "L0", testValue: "L1", measurement: "yield", expectedOutcome: "increase", falsifyingOutcome: "no increase", rationale: "single-variable test", sourceSpanIds: ["LIT:p1"], idempotencyKey: "proposal-001" }).variable, "ligand");
+  assert.equal(validateExperimentProposalDesignInput({ hypothesisId: "HYP-1", objective: "Test ligand effect", variable: "ligand", baselineValue: "L0", testValue: "L1", fixedVariables: { temperatureC: 80 }, controls: ["matched baseline"], measurement: "yield", expectedOutcome: "increase", falsifyingOutcome: "no increase", rationale: "single-variable test", sourceSpanIds: ["LIT:p1"], safetyBoundaries: ["researcher-only execution"], stopConditions: ["stop after matched comparison"], researcherConfirmed: true }).researcherConfirmed, true);
+  assert.throws(() => validateExperimentProposalDesignInput({ hypothesisId: "HYP-1", objective: "Test ligand effect", variable: "ligand", baselineValue: "L0", testValue: "L1", measurement: "yield", expectedOutcome: "increase", falsifyingOutcome: "no increase", rationale: "single-variable test", sourceSpanIds: ["LIT:p1"], safetyBoundaries: ["researcher-only"], stopConditions: ["stop"], researcherConfirmed: true }), /control/);
   assert.equal(validateResultAnalysisInput({ proposalCandidateId: "CAND-1", experimentResultId: "EXR-1", observedValue: 80, expectedValue: 75, tolerance: 5, stepId: "STEP-1", idempotencyKey: "analysis-001", researcherConfirmed: true }).observedValue, 80);
   assert.equal(validateAgenticRetrievalPlanInput({
     agentId: "supervisor-001",

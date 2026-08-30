@@ -11,6 +11,7 @@ import { CANDIDATE_STRUCTURED_REGENERATOR_VERSION, CANDIDATE_STRUCTURED_REGENERA
 import { CANDIDATE_HYPOTHESIS_CRITICAL_GENERATOR_VERSION, CANDIDATE_HYPOTHESIS_CRITICAL_VERIFIER_VERSION } from "./candidate-hypothesis-critical-generation.mjs";
 import { CANDIDATE_HYPOTHESIS_REPLAN_GENERATOR_VERSION, CANDIDATE_HYPOTHESIS_REPLAN_VERIFIER_VERSION } from "./candidate-hypothesis-replan-generation.mjs";
 import { CANDIDATE_HYPOTHESIS_REGENERATOR_VERSION, CANDIDATE_HYPOTHESIS_REGENERATION_VERIFIER_VERSION } from "./candidate-hypothesis-retrieval-regeneration.mjs";
+import { CANDIDATE_PROPOSAL_CRITICAL_GENERATOR_VERSION, CANDIDATE_PROPOSAL_CRITICAL_VERIFIER_VERSION } from "./candidate-proposal-critical-generation.mjs";
 
 export const CANDIDATE_GENERATOR_PROFILE_VERSION = "candidate-generator-profile-v1";
 export const CANDIDATE_GENERATOR_ROUTER_VERSION = "candidate-generator-router-v1";
@@ -222,6 +223,23 @@ const BASE_PROFILES = Object.freeze([
     allowedOutputFields: ["draftVersion", "runId", "title", "statement", "status", "confidence", "evidenceDraftArtifactId", "evidenceLinks", "opposingEvidenceLinks", "sourceSpanIds", "variables", "limitations", "formalRecordWritten", "assertionStatus", "causalStatus", "falsifiers", "sourceCitations", "sourceCandidateContentUsed", "additionalEvidenceLinks", "retrievalSupport"],
     generatorVersion: CANDIDATE_HYPOTHESIS_REGENERATOR_VERSION,
     verifierVersion: CANDIDATE_HYPOTHESIS_REGENERATION_VERIFIER_VERSION,
+    trustLevel: "evaluated",
+    evaluationStatus: "passed",
+    status: "active",
+    priority: 100,
+    modelExecution: false,
+    toolExecution: false
+  },
+  {
+    profileId: "critical-experiment-proposal-generator",
+    version: 1,
+    adapterType: "deterministic",
+    artifactType: "experiment-proposal",
+    routes: ["regenerate"],
+    requiredInputTypes: ["active-formal-hypothesis", "approved-research-brief", "candidate-version", "finding", "researcher-confirmed-experiment-design"],
+    allowedOutputFields: ["__fullReplacement__"],
+    generatorVersion: CANDIDATE_PROPOSAL_CRITICAL_GENERATOR_VERSION,
+    verifierVersion: CANDIDATE_PROPOSAL_CRITICAL_VERIFIER_VERSION,
     trustLevel: "evaluated",
     evaluationStatus: "passed",
     status: "active",

@@ -8,6 +8,7 @@ import {
   buildStructuredExtractionReplanReplacement,
   buildSourceGroundedStructuredRegeneration,
   buildSourceSupportedHypothesisRegeneration,
+  buildCriticalExperimentProposalReplacement,
   buildCriticalHypothesisDraftReplacement,
   buildHypothesisDraftReplanReplacement,
   buildSourceGroundedCandidateRegeneration,
@@ -37,6 +38,8 @@ import {
   CANDIDATE_HYPOTHESIS_REPLAN_VERIFIER_VERSION,
   CANDIDATE_HYPOTHESIS_REGENERATOR_VERSION,
   CANDIDATE_HYPOTHESIS_REGENERATION_VERIFIER_VERSION,
+  CANDIDATE_PROPOSAL_CRITICAL_GENERATOR_VERSION,
+  CANDIDATE_PROPOSAL_CRITICAL_VERIFIER_VERSION,
   detectCandidateNoProgress,
   routeCandidateVerification,
   scanForSensitiveData,
@@ -51,6 +54,7 @@ import {
   verifyCriticalHypothesisDraftReplacement,
   verifyHypothesisDraftReplanReplacement,
   verifySourceSupportedHypothesisRegeneration,
+  verifyCriticalExperimentProposalReplacement,
   verifyTaskPlanCandidateReplacement,
   verifySourceGroundedCandidateRegeneration
 } from "@auto-r/agent";
@@ -64,7 +68,8 @@ import {
   validateCandidateReplanGenerationInput,
   validateCandidateRetrievalActionInput,
   validateCandidateRevisionInput,
-  validateCandidateVerificationInput
+  validateCandidateVerificationInput,
+  validateExperimentProposalDesignInput
 } from "@auto-r/contracts/agent";
 import { getAgentRun } from "../repositories/agent-runtime-repository.mjs";
 import {
@@ -96,6 +101,7 @@ import { retrieveLiteratureForAgentRun } from "./agent-execution-service.mjs";
 import { getResearchBrief } from "../repositories/research-brief-repository.mjs";
 import { getCandidateGeneratorRegistryStatus, routeCandidateGeneratorForAction } from "../repositories/candidate-generator-repository.mjs";
 import { readLiteratureSourceSpan } from "./literature-service.mjs";
+import { loadState } from "../repositories/research-state-repository.mjs";
 
 const stableHash = (value) => `sha256:${crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;
 const allowedFields = Object.freeze({
@@ -596,6 +602,14 @@ export async function executeRunCandidateCriticalGeneration(actionId, payload, d
   const evidenceArtifact = candidate.artifactType === "hypothesis-draft"
     ? detail.artifacts.find((artifact) => artifact.id === parentVersion.content?.evidenceDraftArtifactId && artifact.artifactType === "evidence-draft" && artifact.status === "approved")
     : null;
+  let proposalDesign = null;
+  let formalHypothesis = null;
+  if (candidate.artifactType === "experiment-proposal") {
+    proposalDesign = (dependencies.validateProposalDesign || validateExperimentProposalDesignInput)({ ...(payload.proposalDesign || {}), researcherConfirmed: true });
+    if (!scanForSensitiveData(proposalDesign).safe) throw new Error("Experiment Proposal replacement design contains secret-like data");
+    const researchState = await (dependencies.loadState || loadState)(detail.run.projectId);
+    formalHypothesis = (researchState.hypotheses || []).find((hypothesis) => hypothesis.id === proposalDesign.hypothesisId && hypothesis.status !== "retired") || null;
+  }
   const adapter = candidate.artifactType === "task-plan" ? {
     profileId: "critical-task-plan-generator",
     requiredInputTypes: ["approved-research-brief", "candidate-version", "finding", "workflow-snapshot"],
@@ -624,18 +638,26 @@ export async function executeRunCandidateCriticalGeneration(actionId, payload, d
     verifierVersion: CANDIDATE_HYPOTHESIS_CRITICAL_VERIFIER_VERSION,
     build: buildCriticalHypothesisDraftReplacement,
     verify: verifyCriticalHypothesisDraftReplacement
+  } : candidate.artifactType === "experiment-proposal" ? {
+    profileId: "critical-experiment-proposal-generator",
+    requiredInputTypes: ["active-formal-hypothesis", "approved-research-brief", "candidate-version", "finding", "researcher-confirmed-experiment-design"],
+    generatorVersion: CANDIDATE_PROPOSAL_CRITICAL_GENERATOR_VERSION,
+    verifierVersion: CANDIDATE_PROPOSAL_CRITICAL_VERIFIER_VERSION,
+    build: buildCriticalExperimentProposalReplacement,
+    verify: verifyCriticalExperimentProposalReplacement
   } : null;
   if (!adapter) {
     await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: [], expectedProfileId: "unsupported", expectedGeneratorVersion: "unsupported", expectedVerifierVersion: "unsupported", idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
     throw new Error("Critical Candidate replacement artifact type is unsupported");
   }
   if (candidate.artifactType === "hypothesis-draft" && !evidenceArtifact) throw new Error("Critical Hypothesis replacement approved Evidence Draft is unavailable");
+  if (candidate.artifactType === "experiment-proposal" && !formalHypothesis) throw new Error("Critical Experiment Proposal replacement active formal Hypothesis is unavailable");
   const sourceRecords = ["evidence-draft", "structured-extraction"].includes(candidate.artifactType) ? await loadVerifiedCandidateSourceRecords(detail.run.projectId, parentCandidate, dependencies) : [];
   const generatorRouting = await requireCandidateGeneratorRoute({ action, candidate: parentCandidate, requiredInputTypes: adapter.requiredInputTypes, expectedProfileId: adapter.profileId, expectedGeneratorVersion: adapter.generatorVersion, expectedVerifierVersion: adapter.verifierVersion, idempotencyKey: `${input.idempotencyKey}:generator-route`, dependencies });
   const buildGeneration = dependencies.buildGeneration || adapter.build;
-  const generation = await buildGeneration({ action, candidate: parentCandidate, finding, run: detail.run, brief, workflowStages: detail.workflowStages, sourceRecords, evidenceArtifact });
+  const generation = await buildGeneration({ action, candidate: parentCandidate, finding, run: detail.run, brief, workflowStages: detail.workflowStages, sourceRecords, evidenceArtifact, formalHypothesis, design: proposalDesign });
   const verifyGeneration = dependencies.verifyGeneration || adapter.verify;
-  const verification = await verifyGeneration({ action, candidate: parentCandidate, finding, run: detail.run, brief, workflowStages: detail.workflowStages, sourceRecords, evidenceArtifact, generation });
+  const verification = await verifyGeneration({ action, candidate: parentCandidate, finding, run: detail.run, brief, workflowStages: detail.workflowStages, sourceRecords, evidenceArtifact, formalHypothesis, design: proposalDesign, generation });
   if (verification.status !== "passed" || verification.classification !== "correct") {
     const error = new Error("Critical Candidate replacement failed fresh Verification");
     error.code = "CANDIDATE_CRITICAL_GENERATION_VERIFICATION_FAILED";

@@ -1400,6 +1400,17 @@ export function validateExperimentProposalInput(input = {}) {
   };
 }
 
+export function validateExperimentProposalDesignInput(input = {}) {
+  if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required for replacement Experiment Design", "researcherConfirmed");
+  const design = validateExperimentProposalInput({ ...input, stepId: input.stepId || "replacement-design", idempotencyKey: input.idempotencyKey || "replacement-design" });
+  if (!design.controls.length) throw new AgentContractValidationError("controls must include at least one matched control", "controls");
+  if (!design.safetyBoundaries.length) throw new AgentContractValidationError("safetyBoundaries must not be empty", "safetyBoundaries");
+  if (!design.stopConditions.length) throw new AgentContractValidationError("stopConditions must not be empty", "stopConditions");
+  if (design.baselineValue === design.testValue) throw new AgentContractValidationError("testValue must differ from baselineValue", "testValue");
+  const { stepId, idempotencyKey, ...replacementDesign } = design;
+  return { ...replacementDesign, researcherConfirmed: true };
+}
+
 export function validateResultAnalysisInput(input = {}) {
   const numeric = (value, field) => {
     if (value == null || value === "") return null;

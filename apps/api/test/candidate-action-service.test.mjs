@@ -391,3 +391,27 @@ test("critically flawed Hypothesis Draft is rebuilt only from approved Evidence"
   assert.equal(createdInput.content.causalStatus, "not-established");
   assert.equal(completion.artifactType, "hypothesis-draft");
 });
+
+test("critically flawed Experiment Proposal requires a researcher-confirmed replacement design", async () => {
+  const action = { id: "CANA-P", candidateId: "CAND-P", candidateVersionId: "CAND-P-V1", findingId: "CANF-P", runId: "RUN-1", route: "regenerate", status: "waiting-for-adapter", criticalGenerationReturn: null };
+  const version = { id: "CAND-P-V1", candidateVersionId: "CAND-P-V1", candidateId: "CAND-P", version: 1, contentHash: "sha256:flawed", sourceSpanIds: ["LIT-1:p2"], content: { hypothesisArtifactId: "HYP-1", executionAuthority: "agent-only" } };
+  const current = { id: "CAND-P", runId: "RUN-1", projectId: "PRJ-1", artifactType: "experiment-proposal", currentVersion: version, versions: [version], findings: [{ id: "CANF-P", classification: "critically-flawed", findingHash: "sha256:finding" }] };
+  const proposalDesign = { hypothesisId: "HYP-1", objective: "Test ligand effect on yield.", variable: "ligand", baselineValue: "L0", testValue: "L1", fixedVariables: { substrate: "S1", temperatureC: 80 }, controls: ["matched baseline"], measurement: "isolated yield", expectedOutcome: "Yield increases.", falsifyingOutcome: "Yield is unchanged or lower.", rationale: "One variable tests the active Hypothesis.", sourceSpanIds: ["LIT-1:p2"], safetyBoundaries: ["Researcher-only execution."], stopConditions: ["Stop after one comparison."] };
+  let createdInput;
+  let completion;
+  const result = await executeRunCandidateCriticalGeneration(action.id, { candidateVersionId: version.id, expectedRunStateVersion: 7, reason: "Rebuild proposal.", idempotencyKey: "proposal-critical-1", researcherConfirmed: true, proposalDesign }, {
+    getAction: async () => action,
+    getRun: async () => ({ run: { id: "RUN-1", stateVersion: 7, status: "planned", projectId: "PRJ-1", researchBriefId: "BRF-1", researchBriefVersion: 1, workflowProtocolId: "reaction-optimization-v1", workflowProtocolVersion: 2 }, candidates: [current], artifacts: [], workflowStages: [] }),
+    getBrief: async () => ({ versions: [{ id: "BRF-1", version: 1, title: "Proposal brief" }] }),
+    loadState: async () => ({ hypotheses: [{ id: "HYP-1", title: "Ligand effect", statement: "Ligand L1 may improve yield.", status: "active", confidence: 0.5 }] }),
+    routeGenerator: generatorRoute("critical-experiment-proposal-generator", "candidate-critical-experiment-proposal-generator-v1", "candidate-critical-experiment-proposal-verifier-v1"),
+    createVersion: async (_actionId, input) => { createdInput = input; return { version: { id: "CAND-P-V2" }, created: true }; },
+    verifyCandidate: async () => ({ finding: { id: "CANF-FRESH" }, action: { id: "CANA-FRESH", status: "awaiting-researcher" } }),
+    completeGeneration: async (_actionId, input) => { completion = input; return { action: { ...action, status: "completed" }, criticalGenerationReturn: { id: "CAGC-P", ...input }, created: true }; }
+  });
+  assert.equal(result.candidateAction.status, "completed");
+  assert.equal(createdInput.expectedArtifactType, "experiment-proposal");
+  assert.equal(createdInput.content.executionAuthority, "researcher-only");
+  assert.equal(createdInput.content.experiment.change.variable, "ligand");
+  assert.equal(completion.artifactType, "experiment-proposal");
+});

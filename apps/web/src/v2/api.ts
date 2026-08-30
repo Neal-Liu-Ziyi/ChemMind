@@ -428,10 +428,10 @@ export const api = {
     );
     return { ...normalizeAgentRunDetail(response), candidateAction: response.candidateAction, candidateReplanGenerationReturn: response.candidateReplanGenerationReturn, freshVerificationAction: response.freshVerificationAction, replayed: response.replayed };
   },
-  generateCriticalCandidateReplacement: async (actionId: string, payload: { candidateVersionId: string; expectedRunStateVersion: number; reason: string; idempotencyKey: string }) => {
+  generateCriticalCandidateReplacement: async (actionId: string, payload: { candidateVersionId: string; expectedRunStateVersion: number; reason: string; idempotencyKey: string; proposalDesign?: { hypothesisId: string; objective: string; variable: string; baselineValue: string; testValue: string; fixedVariables: Record<string, string>; controls: string[]; measurement: string; expectedOutcome: string; falsifyingOutcome: string; rationale: string; sourceSpanIds: string[]; safetyBoundaries: string[]; stopConditions: string[] } }) => {
     const response = await request<AgentRunDetail & { candidateAction: import("./types").AgentCandidateAction; candidateCriticalGenerationReturn: import("./types").AgentCandidateCriticalGenerationReturn; freshVerificationAction: import("./types").AgentCandidateAction; replayed: boolean }>(
       `/api/candidate-actions/${encodeURIComponent(actionId)}/generate-critical-replacement`,
-      { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+      { method: "POST", body: JSON.stringify({ ...payload, ...(payload.proposalDesign ? { proposalDesign: { ...payload.proposalDesign, researcherConfirmed: true } } : {}), researcherConfirmed: true }) }
     );
     return { ...normalizeAgentRunDetail(response), candidateAction: response.candidateAction, candidateCriticalGenerationReturn: response.candidateCriticalGenerationReturn, freshVerificationAction: response.freshVerificationAction, replayed: response.replayed };
   },
