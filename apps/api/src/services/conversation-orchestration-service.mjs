@@ -31,7 +31,7 @@ import {
 } from "./agent-runtime-service.mjs";
 import { getAgentRun } from "../repositories/agent-runtime-repository.mjs";
 import { executeOnlineLiteratureSearch } from "./online-literature-service.mjs";
-import { advanceAgentWorkflow } from "./workflow-advance-service.mjs";
+import { advanceAgentWorkflowUntilGate } from "./workflow-advance-service.mjs";
 
 function runIdForIntake(intake) {
   return [...(intake.events || [])].reverse().find((event) => event.runId)?.runId || null;
@@ -296,7 +296,8 @@ export async function advanceConversationWorkflow(intakeId, payload, dependencie
   if (replay) return getProjectConversationState(intake.projectId, dependencies);
   const runId = runIdForIntake(intake);
   if (!runId) throw new Error("Conversation Run has not been created");
-  const result = await (dependencies.advance || advanceAgentWorkflow)(runId, input);
+  const result = await (dependencies.advance || advanceAgentWorkflowUntilGate)(runId, input);
+  const workflowEvents = result.events || (result.event ? [result.event] : []);
   const artifactIds = (result.detail?.artifacts || []).map((artifact) => artifact.id);
   await (dependencies.appendEvent || appendConversationIntakeEvent)({
     intakeId,
@@ -307,7 +308,7 @@ export async function advanceConversationWorkflow(intakeId, payload, dependencie
     summary: result.detail?.run?.status === "completed"
       ? "The governed scientific Workflow reached its verified terminal state."
       : "One architecture-defined Workflow action completed or stopped at the next researcher gate.",
-    details: { workflowEventId: result.event?.id || null, action: result.event?.action || null, created: result.created === true },
+    details: { workflowEventId: workflowEvents.at(-1)?.id || null, action: workflowEvents.at(-1)?.action || null, workflowEventIds: workflowEvents.map((event) => event.id), actions: workflowEvents.map((event) => event.action), stopAction: result.stop?.action || null, stopReasonCode: result.stop?.reasonCode || null, exhausted: result.exhausted === true },
     createdBy: "harness",
     idempotencyKey: `${input.idempotencyKey}:event`
   });

@@ -143,6 +143,27 @@ export async function advanceAgentWorkflow(runId, payload = {}, dependencies = {
   return { detail: after, decision, event: stored.event, created: stored.created };
 }
 
+export async function advanceAgentWorkflowUntilGate(runId, payload = {}, dependencies = {}) {
+  if (payload.researcherConfirmed !== true) throw new Error("Researcher confirmation is required for automatic safe Workflow advancement");
+  const reason = requiredText(payload.reason, "reason");
+  const idempotencyKey = requiredText(payload.idempotencyKey, "idempotencyKey", 240);
+  const maxActions = Math.min(12, Math.max(1, Number(payload.maxActions || 8)));
+  const getRun = dependencies.getRun || getAgentRun;
+  const decide = dependencies.decide || decideWorkflowAdvance;
+  const advance = dependencies.advance || advanceAgentWorkflow;
+  const safeActions = new Set(["plan-run", "retrieve-literature", "create-evidence-draft", "create-research-drafts"]);
+  let detail = await getRun(runId);
+  const events = [];
+  for (let index = 0; index < maxActions; index += 1) {
+    const decision = decide(detail);
+    if (!safeActions.has(decision.action)) return { detail, events, stop: decision, exhausted: false };
+    const result = await advance(runId, { query: payload.query, maxResults: payload.maxResults, reason, idempotencyKey: `${idempotencyKey}:action-${index + 1}`, researcherConfirmed: true });
+    detail = result.detail;
+    if (result.event) events.push(result.event);
+  }
+  return { detail, events, stop: decide(detail), exhausted: true };
+}
+
 export async function getRunWorkflowAdvanceAudit(runId, dependencies = {}) {
   return { events: await (dependencies.listEvents || listRunWorkflowAdvanceEvents)(runId) };
 }

@@ -336,6 +336,28 @@ export async function evaluateModelProviderAdapter(profileId, profileVersion, pa
   return { ...stored, upgradedProfile };
 }
 
+export async function generateWithModelProviderEvaluationProfile({ profileId, profileVersion, context, outputSchema, maxOutputTokens = 1200, maxTotalTokens = 12000, reasoningEffort = "low", metadata = {} }, dependencies = {}) {
+  const registry = await (dependencies.getRegistry || getModelProviderRegistryStatus)();
+  const profile = registry.profiles.find((item) => item.profileId === profileId && item.version === Number(profileVersion));
+  if (!profile || !profile.currentDeployment || profile.deploymentStatus !== "available"
+    || !["limited", "passed"].includes(profile.evaluationStatus)
+    || profile.providerKind !== "general-llm") throw new Error("Model Provider Profile is not eligible for held-out generation");
+  const adapter = dependencies.adapter || configuredAdapterForProfile(profile);
+  if (!adapter || typeof adapter.generate !== "function") throw new Error("Model Provider Profile has no configured Adapter");
+  const binding = providerBinding({ profile });
+  let permit;
+  try {
+    permit = await (dependencies.acquireProviderRequest || acquireProviderRequest)(binding);
+    if (!permit.allowed) throw new ModelAdapterError("Model Provider Circuit blocked held-out generation", "MODEL_PROVIDER_CIRCUIT_OPEN", { retryAt: permit.retryAt, modelExecutionStarted: false });
+    const result = await adapter.generate({ context, outputSchema, tools: [], maxOutputTokens, maxTotalTokens, reasoningEffort, metadata: { ...metadata, evaluationOnly: true } });
+    await (dependencies.completeProviderRequest || completeProviderRequest)(binding, permit, { outcome: "success", reasonCode: "MODEL_PROVIDER_HELD_OUT_GENERATION_PASSED", statusCode: 200, details: { requestHash: result.requestHash, responseHash: result.responseHash } });
+    return { profile, result };
+  } catch (error) {
+    if (permit?.allowed) await (dependencies.completeProviderRequest || completeProviderRequest)(binding, permit, { outcome: transientProviderFailure(error) ? "transient-failure" : "neutral", reasonCode: "MODEL_PROVIDER_HELD_OUT_GENERATION_FAILED", statusCode: error.details?.status || null, errorCode: error.code || "MODEL_PROVIDER_GENERATION_FAILED", details: { requestHash: error.details?.requestHash || null } }).catch(() => {});
+    throw error;
+  }
+}
+
 export async function generateWithAgentModel({
   runId,
   stepId,

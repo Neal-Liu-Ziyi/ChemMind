@@ -2270,6 +2270,10 @@ a {
   min-height: 300px;
 }
 
+.experiment-design-actions {
+  flex-wrap: wrap;
+}
+
 .run-sidebar {
   position: sticky;
   top: 84px;
@@ -4107,6 +4111,23 @@ a {
 
   .runtime-disclosure-body .runtime-boundary .button {
     width: 100%;
+  }
+
+  .experiment-design-actions .button {
+    width: 100%;
+  }
+
+  .compact-ledger > div {
+    grid-template-columns: 1fr;
+    align-items: start;
+    gap: 4px;
+  }
+
+  .compact-ledger span,
+  .compact-ledger strong,
+  .compact-ledger small {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .runtime-disclosure .security-boundary-strip,

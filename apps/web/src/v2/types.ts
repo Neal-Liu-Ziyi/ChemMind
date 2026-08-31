@@ -2680,6 +2680,59 @@ export interface ModelProviderAdapterEvaluation {
   createdAt: string;
 }
 
+export interface ExperimentDesignEvaluationCase {
+  id: string;
+  name: string;
+  researchMode: ResearchMode;
+  split: "calibration" | "held-out";
+  definition: { hypothesisId: string; hypothesisStatement: string; sourceSpans: Array<{ id: string; text: string }>; safetyBoundaries: string[]; requiredTerms: string[]; forbiddenTerms: string[] };
+  definitionHash: string;
+  createdAt: string;
+}
+
+export interface ExperimentDesignEvaluationRun {
+  id: string;
+  caseId: string;
+  profileId: string;
+  profileVersion: number;
+  profileHash: string;
+  status: "passed" | "failed";
+  output: Record<string, unknown>;
+  outputHash: string;
+  verification: { status: "passed" | "failed"; findings: Array<{ code: string }> };
+  inputTokens: number | null;
+  outputTokens: number | null;
+  metrics: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface ExperimentDesignEvaluationSet {
+  id: string;
+  profileId: string;
+  profileVersion: number;
+  profileHash: string;
+  evaluationRunIds: string[];
+  status: "passed" | "failed";
+  metrics: { modeCounts: Partial<Record<ResearchMode, number>>; thresholds: Record<string, unknown> };
+  findings: string[];
+  setHash: string;
+  createdAt: string;
+}
+
+export interface ExperimentDesignRuntime {
+  generatorVersion: string;
+  verifierVersion: string;
+  profile: { profileId: string; version: number; profileHash: string; modelRef: string; evaluationStatus: string } | null;
+  deployed: boolean;
+  ready: boolean;
+  reason: string;
+  cases: ExperimentDesignEvaluationCase[];
+  runs: ExperimentDesignEvaluationRun[];
+  sets: ExperimentDesignEvaluationSet[];
+  decisions: Array<{ id: string; action: "activate" | "deactivate" | "reject"; decisionHash: string; createdAt: string }>;
+  deployment: { id: string; action: "activate"; decisionHash: string } | null;
+}
+
 export interface ModelProviderRegistryStatus {
   routerVersion: string;
   fallbackDefault: "deny";
@@ -3508,6 +3561,8 @@ export interface V2ExperimentResultPayload {
   summary: string;
   evidenceConfidence: number;
   researcherConfirmed: true;
+  autoAnalyze?: boolean;
+  analysis?: { observedValue?: number | null; expectedValue?: number | null; tolerance?: number | null; limitations?: string[] };
   reaction: {
     title: string;
     outcome: "success" | "failure" | "inconclusive" | "unknown";

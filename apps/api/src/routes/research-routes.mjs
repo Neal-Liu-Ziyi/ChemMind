@@ -119,6 +119,7 @@ import {
   getModelProviderAdapterEvaluationAudit
 } from "../services/model-adapter-service.mjs";
 import { getModelProviderRegistryStatus } from "../services/model-provider-registry-service.mjs";
+import { aggregateExperimentDesignEvaluationSet, decideExperimentDesignDeployment, executeExperimentDesignEvaluationCase, getExperimentDesignRuntime, registerCanonicalExperimentDesignEvaluationCases, registerExperimentDesignEvaluationCase } from "../services/experiment-design-evaluation-service.mjs";
 import {
   createCapabilityEvaluationCase,
   createCapabilityEvaluationSet,
@@ -192,6 +193,7 @@ import { applyContextDelta, getContextDeltaList, proposeContextDelta } from "../
 import { createDeltaEvaluationCase,createDeltaEvaluationSet,evaluateContextDeltaConflict,getRunContextDeltaEvaluationAudit,rollbackDelta,runDeltaEvaluationCase,triggerRunContextReflection } from "../services/context-delta-evaluation-service.mjs";
 import { createRunTeamPlan, createTeamHandoff, createTeamReturn } from "../services/agent-team-service.mjs";
 import { createNextRunFromAnalysis, createRunExperimentProposal, createRunResultAnalysis, decideRunScientificCandidateApproval, getRunScientificLoopInputs, submitRunProposalExperimentResult } from "../services/scientific-loop-service.mjs";
+import { generateRunExperimentDesign } from "../services/experiment-design-service.mjs";
 import { cancelAgentTeamPlan, executeAgentTeamPlan, retryAgentTeamTask } from "../services/agent-team-execution-service.mjs";
 import { createRunContextBranch, foldRunContextBranch, returnRunContextBranch } from "../services/context-branch-service.mjs";
 import { createRunContextCheckpoint, resumeRunContextCheckpoint } from "../services/context-checkpoint-service.mjs";
@@ -223,6 +225,7 @@ import {
 } from "../services/chemistry-model-service.mjs";
 import {
   advanceAgentWorkflow,
+  advanceAgentWorkflowUntilGate,
   createModeEvaluationCase,
   createModeEvaluationSet,
   executeModeEvaluationCase,
@@ -391,6 +394,25 @@ export async function handleApiRequest(req, res, url) {
     }
     if (req.method === "GET" && pathname === "/api/agent/model-providers") {
       return json(res, 200, await getModelProviderRegistryStatus());
+    }
+    if (req.method === "GET" && pathname === "/api/agent/experiment-design") {
+      return json(res, 200, await getExperimentDesignRuntime());
+    }
+    if (req.method === "POST" && pathname === "/api/agent/experiment-design/evaluation-cases") {
+      return json(res, 201, await registerExperimentDesignEvaluationCase(await readBody(req)));
+    }
+    if (req.method === "POST" && pathname === "/api/agent/experiment-design/canonical-evaluation-cases") {
+      return json(res, 201, { cases: await registerCanonicalExperimentDesignEvaluationCases(await readBody(req)) });
+    }
+    const experimentDesignRunMatch = pathname.match(/^\/api\/agent\/experiment-design\/evaluation-cases\/([^/]+)\/run$/);
+    if (req.method === "POST" && experimentDesignRunMatch) {
+      return json(res, 201, await executeExperimentDesignEvaluationCase(decodeURIComponent(experimentDesignRunMatch[1]), await readBody(req)));
+    }
+    if (req.method === "POST" && pathname === "/api/agent/experiment-design/evaluation-sets") {
+      return json(res, 201, await aggregateExperimentDesignEvaluationSet(await readBody(req)));
+    }
+    if (req.method === "POST" && pathname === "/api/agent/experiment-design/deployment") {
+      return json(res, 201, await decideExperimentDesignDeployment(await readBody(req)));
     }
     if (req.method === "GET" && pathname === "/api/agent/model-provider-evaluations") {
       return json(res, 200, await getModelProviderAdapterEvaluationAudit());
@@ -564,6 +586,7 @@ export async function handleApiRequest(req, res, url) {
     }
     const agentRunEntropyAuditMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/entropy-audits$/);
     const runWorkflowAdvanceMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/advance$/);
+    const runWorkflowAutoAdvanceMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/advance-until-gate$/);
     if (req.method === "GET" && runWorkflowAdvanceMatch) {
       return json(res, 200, await getRunWorkflowAdvanceAudit(
         decodeURIComponent(runWorkflowAdvanceMatch[1])
@@ -572,6 +595,12 @@ export async function handleApiRequest(req, res, url) {
     if (req.method === "POST" && runWorkflowAdvanceMatch) {
       return json(res, 200, await advanceAgentWorkflow(
         decodeURIComponent(runWorkflowAdvanceMatch[1]),
+        await readBody(req)
+      ));
+    }
+    if (req.method === "POST" && runWorkflowAutoAdvanceMatch) {
+      return json(res, 200, await advanceAgentWorkflowUntilGate(
+        decodeURIComponent(runWorkflowAutoAdvanceMatch[1]),
         await readBody(req)
       ));
     }
@@ -881,12 +910,16 @@ export async function handleApiRequest(req, res, url) {
       return json(res, 200, await retryAgentTeamTask(decodeURIComponent(teamTaskRetryMatch[1]), { ...(await readBody(req)), taskKey: decodeURIComponent(teamTaskRetryMatch[2]) }));
     }
     const agentRunExperimentProposalMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/experiment-proposals$/);
+    const agentRunExperimentDesignMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/experiment-design$/);
     const agentRunScientificLoopInputsMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/scientific-loop-inputs$/);
     if (req.method === "GET" && agentRunScientificLoopInputsMatch) {
       return json(res, 200, await getRunScientificLoopInputs(decodeURIComponent(agentRunScientificLoopInputsMatch[1])));
     }
     if (req.method === "POST" && agentRunExperimentProposalMatch) {
       return json(res, 201, await createRunExperimentProposal(decodeURIComponent(agentRunExperimentProposalMatch[1]), await readBody(req)));
+    }
+    if (req.method === "POST" && agentRunExperimentDesignMatch) {
+      return json(res, 201, await generateRunExperimentDesign(decodeURIComponent(agentRunExperimentDesignMatch[1]), await readBody(req)));
     }
     const agentRunResultAnalysisMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/result-analyses$/);
     if (req.method === "POST" && agentRunResultAnalysisMatch) {

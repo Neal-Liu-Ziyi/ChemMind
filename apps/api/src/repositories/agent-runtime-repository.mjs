@@ -2207,6 +2207,41 @@ export class PostgresAgentSessionStore {
     return getAgentRun(runId);
   }
 
+  async completeCandidateGenerationExecution(runId, expectedStateVersion, result) {
+    await withTransaction(async (client) => {
+      const run = await getRawRun(client, runId, true);
+      assertExpectedRun(run, expectedStateVersion, "waiting-for-tool");
+      const protocol = getWorkflowProtocol(run.workflowProtocolId, run.workflowProtocolVersion);
+      const transitions = [
+        { fromState: "waiting-for-tool", toState: "running", reason: "model-generation-result-received" },
+        { fromState: "running", toState: "verifying", reason: "model-generation-verification-started" },
+        { fromState: "verifying", toState: "waiting-for-researcher", reason: "verified-candidate-review-required" }
+      ];
+      for (const transition of transitions) assertWorkflowTransition(protocol, transition.fromState, transition.toState);
+      await client.query(
+        `UPDATE agent_steps SET status='completed',
+          proposed_state=proposed_state || $2::jsonb,
+          verified_state=verified_state || $3::jsonb,
+          completed_at=NOW()
+         WHERE id=$1 AND run_id=$4 AND status='waiting-for-tool'`,
+        [result.stepId, JSON.stringify({ candidateId: result.candidateId, candidateVersionId: result.candidateVersionId, approvalId: result.approvalId, modelCallId: result.modelCallId, contextManifestId: result.contextManifestId }), JSON.stringify({ modelExecutionStarted: true, candidateVerified: true, designVerificationHash: result.verificationHash, scientificRecordWritten: false }), runId]
+      );
+      const policyVersion = `${run.workflowProtocolId}@${run.workflowProtocolVersion}`;
+      for (const transition of transitions) await insertTransition(client, runId, transition, policyVersion);
+      await client.query(
+        `UPDATE agent_runs SET status='waiting-for-researcher',
+          proposed_state=proposed_state || $2::jsonb,
+          verified_state=verified_state || $3::jsonb,
+          state_version=state_version+1, updated_at=NOW()
+         WHERE id=$1`,
+        [runId, JSON.stringify({ executionStepId: result.stepId, experimentProposalCandidateId: result.candidateId, pendingScientificCandidateApprovalId: result.approvalId, modelCallId: result.modelCallId, contextManifestId: result.contextManifestId }), JSON.stringify({ modelExecutionStarted: true, experimentDesignGenerated: true, experimentDesignVerified: true, designVerificationHash: result.verificationHash, scientificRecordWritten: false })]
+      );
+      await insertSessionEvent(client, { runId, stepId: result.stepId, eventType: "model-candidate-generated", actorType: "agent", payload: { candidateId: result.candidateId, candidateVersionId: result.candidateVersionId, approvalId: result.approvalId, modelCallId: result.modelCallId, contextManifestId: result.contextManifestId, verificationHash: result.verificationHash, executionAuthority: "researcher-only", formalRecordWritten: false } });
+      await insertSessionEvent(client, { runId, stepId: result.stepId, eventType: "verification-completed", actorType: "auditor", payload: { candidateId: result.candidateId, verificationHash: result.verificationHash, classification: "correct", recommendedRoute: "review" } });
+    });
+    return getAgentRun(runId);
+  }
+
   async failDeterministicExecution(runId, expectedStateVersion, stepId, error, failureContext = {}) {
     await withTransaction(async (client) => {
       const run = await getRawRun(client, runId, true);

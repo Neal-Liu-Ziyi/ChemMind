@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { getWorkflowProtocolForResearchMode } from "@auto-r/agent";
-import { advanceAgentWorkflow } from "../src/services/workflow-advance-service.mjs";
+import { advanceAgentWorkflow, advanceAgentWorkflowUntilGate } from "../src/services/workflow-advance-service.mjs";
 
 function detail(mode = "reaction-discovery") {
   const protocol = getWorkflowProtocolForResearchMode(mode);
@@ -78,5 +78,24 @@ test("Workflow Advance never executes a researcher-input-required experiment sta
   });
   assert.equal(result.decision.action, "researcher-input-required");
   assert.equal(result.event.outcome, "researcher-input-required");
+  assert.equal(executed, false);
+});
+
+test("automatic Workflow advancement runs consecutive safe actions and stops at review", async () => {
+  let current = { step: 0 };
+  const actions = ["retrieve-literature", "create-evidence-draft", "await-researcher"];
+  const calls = [];
+  const result = await advanceAgentWorkflowUntilGate("RUN-1", { query: "public chemistry", maxResults: 5, maxActions: 8, reason: "Continue safe steps.", idempotencyKey: "auto-1", researcherConfirmed: true }, { getRun: async () => current, decide: (detail) => ({ action: actions[detail.step], reasonCode: detail.step === 2 ? "APPROVAL_PENDING" : "SAFE", runStateVersion: detail.step }), advance: async (_runId, payload) => { calls.push(payload.idempotencyKey); current = { step: current.step + 1 }; return { detail: current, event: { id: `EVENT-${current.step}`, action: actions[current.step - 1] } }; } });
+  assert.deepEqual(calls, ["auto-1:action-1", "auto-1:action-2"]);
+  assert.deepEqual(result.events.map((event) => event.action), ["retrieve-literature", "create-evidence-draft"]);
+  assert.equal(result.stop.action, "await-researcher");
+  assert.equal(result.exhausted, false);
+});
+
+test("automatic Workflow advancement never enters experiment or formal-result authority", async () => {
+  let executed = false;
+  const result = await advanceAgentWorkflowUntilGate("RUN-1", { reason: "Stop at authority.", idempotencyKey: "auto-stop", researcherConfirmed: true }, { getRun: async () => ({}), decide: () => ({ action: "researcher-input-required", reasonCode: "EXPERIMENT_DESIGN_REQUIRES_RESEARCHER" }), advance: async () => { executed = true; } });
+  assert.equal(result.events.length, 0);
+  assert.equal(result.stop.action, "researcher-input-required");
   assert.equal(executed, false);
 });

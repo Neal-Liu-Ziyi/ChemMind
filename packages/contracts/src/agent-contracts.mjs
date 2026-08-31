@@ -733,6 +733,7 @@ export function validateConversationWorkflowAdvanceInput(input = {}) {
   return {
     query: input.query == null || input.query === "" ? "" : text(input.query, "query", { max: 2000 }),
     maxResults: integer(input.maxResults ?? 8, "maxResults", { min: 1, max: 20 }),
+    maxActions: integer(input.maxActions ?? 8, "maxActions", { min: 1, max: 12 }),
     reason: text(input.reason, "reason", { max: 2000 }),
     idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
     researcherConfirmed: true

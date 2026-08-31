@@ -161,7 +161,7 @@ export async function createRunResultAnalysis(runId, payload, dependencies = {})
     proposalCandidateId: proposalCandidate.id,
     proposal: proposalCandidate.currentVersion.content,
     experimentResultId: result.id,
-    observedOutcome: result.summary || result.reactionOutcome || result.hypothesisOutcome,
+    observedOutcome: [result.summary, `reaction outcome: ${result.reactionOutcome}`, `hypothesis outcome: ${result.hypothesisOutcome}`].filter(Boolean).join("; "),
     observedValue: input.observedValue,
     expectedValue: input.expectedValue,
     tolerance: input.tolerance,
@@ -220,10 +220,33 @@ export async function submitRunProposalExperimentResult(runId, proposalCandidate
     link = committed.link;
   }
   const state = await submitExperimentResult(detail.run.projectId, link.experimentId, payload);
+  const experimentResult = state.experimentResults.find((result) => result.experimentId === link.experimentId);
+  let analysisCandidate = null;
+  let analysisError = null;
+  if (payload.autoAnalyze === true && experimentResult) {
+    try {
+      const analyzed = await createRunResultAnalysis(runId, {
+        proposalCandidateId,
+        experimentResultId: experimentResult.id,
+        observedValue: payload.analysis?.observedValue ?? null,
+        expectedValue: payload.analysis?.expectedValue ?? null,
+        tolerance: payload.analysis?.tolerance ?? null,
+        limitations: Array.isArray(payload.analysis?.limitations) ? payload.analysis.limitations : ["Automatically drafted from the exact approved Proposal and researcher-confirmed formal Experiment Result."],
+        stepId: candidate.currentVersion.stepId,
+        idempotencyKey: `${payload.submissionKey}:auto-analysis`,
+        researcherConfirmed: true
+      });
+      analysisCandidate = analyzed.candidate;
+    } catch (error) {
+      analysisError = { code: String(error.code || "AUTO_RESULT_ANALYSIS_FAILED"), message: String(error.message || "Automatic Result Analysis failed").slice(0, 1000) };
+    }
+  }
   return {
     link,
-    experimentResult: state.experimentResults.find((result) => result.experimentId === link.experimentId),
-    metrics: state.metrics
+    experimentResult,
+    metrics: state.metrics,
+    analysisCandidate,
+    analysisError
   };
 }
 

@@ -191,11 +191,25 @@ can match both reaction sides, but Auto R performs no atom mapping or inferred
 reaction-center/causal claim.
 
 The mode-aware Workflow controller advances at most one safe step per confirmed
-request: plan, local literature retrieval, Evidence Draft, or Research Draft.
-It stops at every approval, experiment-design, experiment-execution and formal
-result boundary. Replay-only held-out process evaluation requires two passing
-zero-call Cases for each of reaction optimization, reaction discovery and
-mechanism before the three-mode Set passes.
+request at the low-level API. Conversation uses the bounded multi-step wrapper to
+continue consecutive plan, local literature retrieval, Evidence Draft and
+Research Draft actions until the next approval, experiment-design,
+experiment-execution, formal-result, blocked or terminal boundary. It never
+approves a Draft or crosses researcher authority. Replay-only held-out process
+evaluation requires two passing zero-call Cases for each of reaction
+optimization, reaction discovery and mechanism before the three-mode Set passes.
+
+Migration 108 adds a model-assisted Experiment Design Generator behind a
+separate six-Case held-out gate: two Cases each for optimization, discovery and
+mechanism. Its strict Schema requires one changed variable, baseline/test values,
+fixed variables, controls, measurement, expected and falsifying outcomes,
+rationale, exact approved Source Spans, safety boundaries, stop conditions,
+mode-specific discrimination, explicit unknowns and `researcher-only`
+execution. Independent Verification rejects source drift, missing controls,
+structure inference or authority claims. A passing output becomes the existing
+`experiment-proposal` Candidate and still requires researcher approval. After a
+researcher records the real experiment result, Auto R may immediately create a
+deterministic Result Analysis Candidate and pauses for its review.
 
 Before authorized Memory enters model Context, Auto R now creates a replayable
 Memory Manifest. A soft Memory budget estimates additional model API input

@@ -142,6 +142,10 @@ const chemistryModelServiceUrl = new URL(
   "../apps/api/src/services/chemistry-model-service.mjs",
   import.meta.url
 ).href;
+const experimentDesignEvaluationServiceUrl = new URL(
+  "../apps/api/src/services/experiment-design-evaluation-service.mjs",
+  import.meta.url
+).href;
 const capabilityEvaluationServiceUrl = new URL(
   "../apps/api/src/services/capability-evaluation-service.mjs",
   import.meta.url
@@ -315,6 +319,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const modelProviderRegistryRepository = await import(modelProviderRegistryRepositoryUrl);
   const modelProviderAttemptRepository = await import(modelProviderAttemptRepositoryUrl);
   const chemistryModelService = await import(chemistryModelServiceUrl);
+  const experimentDesignEvaluationService = await import(experimentDesignEvaluationServiceUrl);
   const capabilityEvaluationService = await import(capabilityEvaluationServiceUrl);
   const onlineLiteratureService = await import(onlineLiteratureServiceUrl);
   const recoveryJobRepository = await import(recoveryJobRepositoryUrl);
@@ -337,6 +342,28 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const onlineRegisteredTool = allRegisteredTools.find((tool) => tool.toolId === "discover-online-literature-v1");
   assert.equal(onlineRegisteredTool.deploymentEligible, false);
   assert.equal(onlineRegisteredTool.activationPolicy, "evaluated-researcher");
+  const designProfile = defineModelProviderProfile({ profileId: "integration-experiment-designer", version: 3, providerKind: "general-llm", protocol: "openai-compatible-responses", modelRef: "integration-design-model", deploymentStatus: "available", evaluationStatus: "limited", capabilities: ["structured-generation"], researchModes: ["reaction-optimization", "reaction-discovery", "mechanism"], dataClasses: ["model-context"], sideEffectLevels: ["draft-only"], dataBoundary: "remote-approved-context", endpointHash: "sha256:integration-design-endpoint", fallbackGroup: "general-structured-generation", priority: 100 });
+  await modelProviderRegistryRepository.registerModelProviderProfile(designProfile);
+  const designRuns = [];
+  for (const researchMode of ["reaction-optimization", "reaction-discovery", "mechanism"]) {
+    for (const number of [1, 2]) {
+      const sourceId = `EVAL-${researchMode}-${number}:p1`;
+      const evaluationCase = await experimentDesignEvaluationService.registerExperimentDesignEvaluationCase({ name: `${researchMode} held-out ${number}`, researchMode, split: "held-out", definition: { hypothesisId: `HYP-${researchMode}-${number}`, hypothesisStatement: "One controlled variable produces a discriminating measured outcome.", sourceSpans: [{ id: sourceId, text: "The public synthetic baseline fixes temperature and time and requires a matched researcher-executed control." }], safetyBoundaries: ["Researcher execution only."], requiredTerms: ["control"], forbiddenTerms: ["automatically execute"] }, reason: "Integration mode-balanced design Case.", idempotencyKey: `integration-design-case-${researchMode}-${number}`, researcherConfirmed: true });
+      const modeConsiderations = { optimizationMetric: researchMode === "reaction-optimization" ? "maximize isolated yield" : "not applicable", noveltyCheck: researchMode === "reaction-discovery" ? "compare against prior art" : "not applicable", competingExplanation: researchMode === "mechanism" ? "a competing pathway" : "not applicable", discriminatingObservation: researchMode === "mechanism" ? "a control-dependent rate response" : "not applicable" };
+      const output = { researchMode, hypothesisId: `HYP-${researchMode}-${number}`, objective: "Run one matched researcher-executed comparison.", variable: "catalyst loading", baselineValue: "1 mol%", testValue: "2 mol%", fixedVariables: [{ name: "temperature", value: "80 C" }], controls: ["matched baseline control"], measurement: researchMode === "reaction-optimization" ? "isolated yield" : "calibrated product distribution", expectedOutcome: "The test produces the predicted discriminating observation.", falsifyingOutcome: "The test is indistinguishable from baseline.", rationale: "The source-grounded control directly tests the Hypothesis.", sourceSpanIds: [sourceId], safetyBoundaries: ["Researcher execution only."], stopConditions: ["Stop after the matched comparison."], modeConsiderations, unknowns: [], executionAuthority: "researcher-only", formalRecordWritten: false, structureInferenceUsed: false };
+      const evaluated = await experimentDesignEvaluationService.executeExperimentDesignEvaluationCase(evaluationCase.evaluationCase.id, { profileId: designProfile.profileId, profileVersion: designProfile.version, reason: "Execute injected Experiment Design evaluation.", idempotencyKey: `integration-design-run-${researchMode}-${number}`, researcherConfirmed: true }, { generate: async () => ({ profile: designProfile, result: { output, requestHash: `sha256:request-${researchMode}-${number}`, responseHash: `sha256:response-${researchMode}-${number}`, usage: { input_tokens: 100, output_tokens: 100 } } }) });
+      assert.equal(evaluated.evaluationRun.status, "passed");
+      designRuns.push(evaluated.evaluationRun);
+    }
+  }
+  const designSet = await experimentDesignEvaluationService.aggregateExperimentDesignEvaluationSet({ profileId: designProfile.profileId, profileVersion: designProfile.version, profileHash: designProfile.profileHash, evaluationRunIds: designRuns.map((run) => run.id), reason: "Aggregate all six injected design Runs.", idempotencyKey: "integration-design-set", researcherConfirmed: true });
+  assert.equal(designSet.evaluationSet.status, "passed");
+  const designDeployment = await experimentDesignEvaluationService.decideExperimentDesignDeployment({ profileId: designProfile.profileId, profileVersion: designProfile.version, expectedProfileHash: designProfile.profileHash, evaluationSetId: designSet.evaluationSet.id, expectedSetHash: designSet.evaluationSet.setHash, action: "activate", reason: "Activate exact injected design Set.", idempotencyKey: "integration-design-deployment", researcherConfirmed: true }, { getRegistry: async () => ({ profiles: [{ ...designProfile, currentDeployment: true }] }) });
+  assert.equal(designDeployment.decision.action, "activate");
+  const designRuntime = await experimentDesignEvaluationService.getExperimentDesignRuntime({ getRegistry: async () => ({ profiles: [{ ...designProfile, currentDeployment: true }] }) });
+  assert.equal(designRuntime.deployed, true);
+  assert.equal(designRuntime.ready, false);
+  await assert.rejects(database.query("UPDATE agent_experiment_design_evaluation_sets SET status='failed' WHERE id=$1", [designSet.evaluationSet.id]), /append-only/);
   const providerBinding = { providerKey: "sha256:integration-fake-provider", providerLabel: "fake-provider · fake-model" };
   for (const second of [0, 1, 2]) {
     const permit = await providerCircuitRepository.acquireProviderRequest(providerBinding, new Date(`2026-08-27T00:00:0${second}.000Z`));
@@ -1598,7 +1625,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentRunCreatedRoute.body.run.componentVersions.roleDefinitions["research-supervisor"], 2);
   assert.equal(
     agentRunCreatedRoute.body.run.componentVersions.databaseMigration,
-    "107_paddle_ocr_document_worker.sql"
+    "108_experiment_design_generation.sql"
   );
   assert.equal(
     agentRunCreatedRoute.body.run.componentVersions.chemistryEncodingProfile,

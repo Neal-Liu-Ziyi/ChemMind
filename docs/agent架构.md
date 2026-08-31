@@ -1,6 +1,6 @@
 # Auto R V2 Agent 架构
 
-**文档状态：** V2 架构与当前实现权威；V2.0–V2.19、完整 React 产品迁移和 Structured Chemistry/PaddleOCR 初始范围均已完成；Production End-to-End Research Closure 进行中
+**文档状态：** V2 架构与当前实现权威；V2.0–V2.19、完整 React 产品迁移和 Structured Chemistry/PaddleOCR 初始范围均已完成；Production End-to-End Research Closure 的软件与评估已完成，activation 待研究人员决定
 
 **最后更新：** 2026-08-31
 
@@ -351,6 +351,8 @@ private researcher request
 Migration 105 持久化 Project Conversation Thread、researcher/Harness Message、immutable Research Intake 和 append-only Intake Event。Intake 只根据显式关键词确定 optimization/discovery/mechanism，保留原始目标并生成完整可编辑 Brief 草稿；它固定 `hiddenReasoningIncluded=false`、`modelExecutionUsed=false`、`externalNetworkUsed=false`、`scientificAuthority=false`。研究人员审批前不创建正式 Brief 或 Run。审批后继续复用 Research Brief、Workflow Registry、Run/Task Plan、Approval、Tool/Skill、Memory/Context、online source、local Source Span 和 scientific-loop ledger，不建立第二套事实或权限状态。
 
 外部查询与本地私有 request 分离。只有研究人员重新查看并确认的 `public-safe` query 可以进入已评估/部署的 scholarly Tool；disabled、undeployed、Run-state mismatch 或 Sandbox failure 都写为 bounded blocker，不可伪装为检索成功。Conversation Message 只保存研究人员原文或 Harness 状态摘要和引用，不保存 chain-of-thought、Credential、Tool raw payload 或 scientific authority。React 只是这些 API 的操作面，不能直接写 event/status。
+
+Migration 108 的 `advance-until-gate` 在一次确认后只循环 `plan-run`、`retrieve-literature`、`create-evidence-draft`、`create-research-drafts` 四类 read-only/draft-only 动作；每步继续复用原 `mode-aware-workflow-advance-v1` Decision、幂等键和 append-only Event。出现 pending Approval、online source decision、Stage 5 experiment design、Stage 6 formal result、blocked、terminal 或最大 12 步时立即停止。Approval、正式 Promotion、实验执行和真实结果都不在自动循环内。Conversation 在研究人员批准当前 Draft 后调用同一循环，因此科研人员只在真实治理边界作决定，不再手工点击每个中间安全步骤。
 
 ## 5. Active Tool 和 Skill Discovery
 
@@ -3367,6 +3369,8 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 - Next-step Proposal。
 
 **当前实现：** `experiment-proposal-v1` 已要求 active formal Hypothesis、明确单一变量的 baseline/test value、固定变量、controls、measurement、expected/falsifying outcome、why/rationale、Source Span、安全边界和 stop conditions，并固定 `executionAuthority=researcher-only`。Proposal 作为 immutable Candidate Version 进入 Verification Loop，不启动实验。`result-analysis-v1` 只接受当前 Project 的 researcher-confirmed formal Experiment Result，比较 observed/expected/tolerance，分类 matches/exceeds/partial/contradicts/inconclusive，给出 Hypothesis impact 和下一信息增益动作，仍为 draft Candidate、不自动写 Evidence。`mode-aware-workflow-advance-v1` 每次只决定/执行一个 Harness-owned safe step：plan、local literature retrieval、Evidence Draft 或 Research Draft；approval pending、Stage 5 experiment design、实验执行和 Stage 6 formal result 都停止为 researcher gate。Chemistry Model prediction 仅作为独立 draft，不自动触发 Proposal、实验或记录写入。
+
+**Production closure：** Migration 108 增加 `model-experiment-design-generator-v1`、`experiment-design-verifier-v1` 和独立 Case/Run/Set/Deployment ledger。模型输出使用 strict JSON Schema，固定 research mode、formal Hypothesis、exact approved Source set、single variable、baseline/test、fixed variables、controls、measurement、expected/falsifying、why、safety/stops、unknowns、`structureInferenceUsed=false`、`executionAuthority=researcher-only` 和 `formalRecordWritten=false`。Optimization 必须有定量 metric；Discovery 必须有 prior-art/novelty check；Mechanism 必须有 competing explanation 和 discriminating observation。六个公开合成真实 Model Runs 覆盖三模式各两例并全部通过，Set 绑定 exact Provider Profile/hash；普通 Run 只有在 exact Set activation 和 Model feature flag 同时满足后才可创建现有 `experiment-proposal` Candidate。研究人员确认真实 Result 的原子写入后，Harness 可立即创建 deterministic `result-analysis` Candidate并停在审批；分析失败不会撤销或隐藏已经提交的正式结果。
 
 **当前反馈切片：** V2 React 已可从 approved Proposal 记录真实实验结果。Proposal 先映射为 researcher-only Experiment Plan；Result 使用现有原子 Feedback contract 生成 Evidence、RDKit Reaction、immutable receipt 和 Hypothesis update。结果不会由 Agent 生成或从 Candidate approval 推断。Analysis 输入随正式 receipt 刷新；completed Analysis 可由研究人员确认后启动带完整 lineage 的新 Run。V2.18 初始范围已完成。
 

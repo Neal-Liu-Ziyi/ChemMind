@@ -674,6 +674,7 @@ export const api = {
     `/api/agent-runs/${encodeURIComponent(runId)}/advance`,
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
   ),
+  advanceWorkflowUntilGate: (runId: string, payload: { query?: string; maxResults?: number; maxActions?: number; reason: string; idempotencyKey: string }) => request<{ detail: AgentRunDetail; events: import("./types").WorkflowAdvanceEvent[]; stop: Record<string, unknown>; exhausted: boolean }>(`/api/agent-runs/${encodeURIComponent(runId)}/advance-until-gate`, { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
   getResearchModeEvaluations: () => request<import("./types").ResearchModeEvaluationAudit>(
     "/api/research-mode-evaluations"
   ),
@@ -692,6 +693,12 @@ export const api = {
     `/api/agent/model-providers/${encodeURIComponent(profileId)}/versions/${profileVersion}/evaluate-adapter`,
     { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
   ),
+  experimentDesignRuntime: () => request<import("./types").ExperimentDesignRuntime>("/api/agent/experiment-design"),
+  createExperimentDesignEvaluationCase: (payload: { name: string; researchMode: import("./types").ResearchMode; split: "calibration" | "held-out"; definition: import("./types").ExperimentDesignEvaluationCase["definition"]; reason: string; idempotencyKey: string }) => request<{ evaluationCase: import("./types").ExperimentDesignEvaluationCase; created: boolean }>("/api/agent/experiment-design/evaluation-cases", { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
+  registerCanonicalExperimentDesignEvaluationCases: (payload: { reason: string; idempotencyKey: string }) => request<{ cases: Array<{ evaluationCase: import("./types").ExperimentDesignEvaluationCase; created: boolean }> }>("/api/agent/experiment-design/canonical-evaluation-cases", { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
+  runExperimentDesignEvaluationCase: (caseId: string, payload: { profileId: string; profileVersion: number; reason: string; idempotencyKey: string }) => request<{ evaluationRun: import("./types").ExperimentDesignEvaluationRun; created: boolean }>(`/api/agent/experiment-design/evaluation-cases/${encodeURIComponent(caseId)}/run`, { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
+  createExperimentDesignEvaluationSet: (payload: { profileId: string; profileVersion: number; profileHash: string; evaluationRunIds: string[]; reason: string; idempotencyKey: string }) => request<{ evaluationSet: import("./types").ExperimentDesignEvaluationSet; created: boolean }>("/api/agent/experiment-design/evaluation-sets", { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
+  decideExperimentDesignDeployment: (payload: { profileId: string; profileVersion: number; expectedProfileHash: string; evaluationSetId: string; expectedSetHash: string; action: "activate" | "deactivate" | "reject"; reason: string; idempotencyKey: string }) => request<{ decision: Record<string, unknown>; created: boolean }>("/api/agent/experiment-design/deployment", { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
   createResearchModeEvaluationCase: (
     payload: { researchMode: import("./types").ResearchMode; scenario: "plan-boundary" | "experiment-boundary"; split: "calibration" | "held-out"; reason: string; idempotencyKey: string }
   ) => request<{ case: import("./types").ResearchModeEvaluationCase; created: boolean }>(
@@ -726,6 +733,7 @@ export const api = {
   executeTeamPlan: (planId: string, payload: { idempotencyKey: string }) => request<{ plan: AgentTeamPlan; merge: Record<string, unknown>; verification: AgentTeamPlan["mergeVerifications"][number]; replayed: boolean }>(`/api/team-plans/${encodeURIComponent(planId)}/execute`, { method: "POST", body: JSON.stringify(payload) }),
   cancelTeamPlan: (planId: string, payload: { reason: string; idempotencyKey: string }) => request<{ plan: AgentTeamPlan; replayed: boolean }>(`/api/team-plans/${encodeURIComponent(planId)}/cancel`, { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
   retryTeamTask: (planId: string, taskKey: string, payload: { changedStrategy: string; revisedObjective: string | null; reason: string; idempotencyKey: string }) => request<{ plan: AgentTeamPlan; merge: Record<string, unknown>; verification: AgentTeamPlan["mergeVerifications"][number]; replayed: boolean }>(`/api/team-plans/${encodeURIComponent(planId)}/tasks/${encodeURIComponent(taskKey)}/retry`, { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
+  generateExperimentDesign: (runId: string, payload: { hypothesisId: string; reason: string; idempotencyKey: string }) => requestAgentRunDetail(`/api/agent-runs/${encodeURIComponent(runId)}/experiment-design`, { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
   createExperimentProposal: (runId: string, payload: { hypothesisId: string; stepId: string; objective: string; variable: string; baselineValue: string; testValue: string; fixedVariables: Record<string, unknown>; controls: string[]; measurement: string; expectedOutcome: string; falsifyingOutcome: string; rationale: string; sourceSpanIds: string[]; safetyBoundaries: string[]; stopConditions: string[]; idempotencyKey: string }) => request<{ candidate: AgentCandidate; approval: ScientificCandidateApproval; created: boolean }>(
     `/api/agent-runs/${encodeURIComponent(runId)}/experiment-proposals`,
     { method: "POST", body: JSON.stringify(payload) }
@@ -733,7 +741,7 @@ export const api = {
   scientificLoopInputs: (runId: string) => request<ScientificLoopInputs>(
     `/api/agent-runs/${encodeURIComponent(runId)}/scientific-loop-inputs`
   ),
-  submitProposalExperimentResult: (runId: string, proposalCandidateId: string, payload: V2ExperimentResultPayload) => request<{ link: Record<string, unknown>; experimentResult: Record<string, unknown>; metrics: Record<string, number> }>(
+  submitProposalExperimentResult: (runId: string, proposalCandidateId: string, payload: V2ExperimentResultPayload) => request<{ link: Record<string, unknown>; experimentResult: Record<string, unknown>; metrics: Record<string, number>; analysisCandidate: AgentCandidate | null; analysisError: { code: string; message: string } | null }>(
     `/api/agent-runs/${encodeURIComponent(runId)}/proposals/${encodeURIComponent(proposalCandidateId)}/result`,
     { method: "POST", body: JSON.stringify(payload) }
   ),
@@ -900,5 +908,5 @@ export const api = {
   approveConversationBrief: (intakeId: string, payload: { brief: ResearchBriefPayload; runInstruction: string; harnessLevel: "H0" | "H1" | "H2" | "H3" | "H4"; budget: { maxTokens: number; maxToolCalls: number; maxDurationSeconds: number; maxSteps: number }; reason: string; idempotencyKey: string }) => request<ProjectConversationState>(`/api/conversation-intakes/${encodeURIComponent(intakeId)}/approve-brief`, { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
   decideConversationPlanDiscovery: (intakeId: string, payload: { decision: "approved" | "rejected"; startDiscovery: boolean; publicQuery: string; publicQueryConfirmed: boolean; providers: string[]; maxResults: number; reason: string; idempotencyKey: string }) => request<ProjectConversationState>(`/api/conversation-intakes/${encodeURIComponent(intakeId)}/plan-discovery`, { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
   continueConversationLocalRetrieval: (intakeId: string, payload: { query: string; maxResults: number; modelAssist: boolean; reason: string; idempotencyKey: string }) => request<ProjectConversationState>(`/api/conversation-intakes/${encodeURIComponent(intakeId)}/local-retrieval`, { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }),
-  advanceConversationWorkflow: (intakeId: string, payload: { query?: string; maxResults: number; reason: string; idempotencyKey: string }) => request<ProjectConversationState>(`/api/conversation-intakes/${encodeURIComponent(intakeId)}/advance`, { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) })
+  advanceConversationWorkflow: (intakeId: string, payload: { query?: string; maxResults: number; maxActions?: number; reason: string; idempotencyKey: string }) => request<ProjectConversationState>(`/api/conversation-intakes/${encodeURIComponent(intakeId)}/advance`, { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) })
 };
