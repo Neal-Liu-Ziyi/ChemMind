@@ -343,6 +343,39 @@ test("Chemistry Extractor separates reported mechanistic observations from sourc
   assert.ok(citations.fields.some((field) => field.fieldPath.startsWith("mechanisticEvidence") && field.verification === "exact"));
 });
 
+test("Chemistry Extractor does not turn figure labels or model timing into reaction conditions", async () => {
+  const extraction = await extractStructuredChemistry({
+    sourceSpan: {
+      documentId: "LIT-ML",
+      documentTitle: "Computational chemistry source",
+      pageNumber: 3,
+      textContent: "The dataset contains metal, ligand, base, solvent, temperature, time and catalyst loading. XGBoost achieved R2 = 0.903 (Fig. 1c). Training time was 12 minutes. Twelve phosphine ligands and five metals were compared."
+    }
+  });
+  assert.equal(extraction.conditions.temperatureC, null);
+  assert.equal(extraction.conditions.durationHours, null);
+  assert.deepEqual(extraction.conditions.catalysts, []);
+  assert.deepEqual(extraction.conditions.ligands, []);
+  assert.ok(extraction.unknowns.includes("catalyst"));
+  assert.ok(extraction.unknowns.includes("ligand"));
+});
+
+test("Chemistry Extractor accepts an explicit SMILES table even when PDF text omits colons", async () => {
+  const extraction = await extractStructuredChemistry({
+    sourceSpan: {
+      documentId: "LIT-TABLE",
+      documentTitle: "Explicit structure table",
+      pageNumber: 1,
+      textContent: "Field Explicit value Reactant SMILES Brc1ccccc1 Product SMILES c1ccc(-c2ccccc2)cc1 Ligand: PPh3. Yield: 75%."
+    }
+  });
+  assert.equal(extraction.substrates[0].rawSmiles, "Brc1ccccc1");
+  assert.equal(extraction.substrates[0].encoding.status, "validated");
+  assert.equal(extraction.products[0].rawSmiles, "c1ccc(-c2ccccc2)cc1");
+  assert.equal(extraction.products[0].encoding.status, "validated");
+  assert.equal(extraction.conditions.reportedYieldPercent, 75);
+});
+
 test("approved Evidence Draft builds citation-preserving Hypothesis and Reaction drafts", () => {
   const evidenceDraft = {
     title: "Evidence Draft: palladium ligand",

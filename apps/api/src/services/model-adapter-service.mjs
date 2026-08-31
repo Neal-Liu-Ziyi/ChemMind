@@ -80,10 +80,12 @@ function normalizedAttemptProfile(profile, fallback = {}) {
     version: Number(profile?.version || fallback.version || 1),
     profileHash: String(profile?.profileHash || fallback.profileHash || "").trim(),
     modelRef: String(profile?.modelRef || fallback.modelRef || "unknown").trim(),
+    protocol: String(profile?.protocol || fallback.protocol || "").trim(),
     fallbackGroup: profile?.fallbackGroup || null
   };
   if (!normalized.profileId || !Number.isInteger(normalized.version) || normalized.version < 1
-    || !/^sha256:/.test(normalized.profileHash)) {
+    || !/^sha256:/.test(normalized.profileHash)
+    || !["openai-compatible-responses", "anthropic-messages"].includes(normalized.protocol)) {
     throw new ModelAdapterError(
       "Model Provider route returned an incomplete Profile binding",
       "MODEL_PROVIDER_PROFILE_BINDING_INVALID",

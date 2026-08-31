@@ -17,7 +17,7 @@ function firstCapture(text, pattern) {
 }
 
 function labeledCandidates(text, labels) {
-  const pattern = new RegExp(`(?:${labels.join("|")})\\s*(?:is|are|:|=)?\\s*([^.;\\n]{2,160})`, "i");
+  const pattern = new RegExp(`\\b(?:${labels.join("|")})\\b\\s*(?::|=|\\bis\\b|\\bare\\b|\\bwas\\b|\\bwere\\b)\\s*([^.;\\n]{2,160})`, "i");
   const value = firstCapture(text, pattern);
   return value ? [value] : [];
 }
@@ -29,20 +29,23 @@ function extractYield(text) {
 }
 
 function extractTemperature(text) {
-  const match = text.match(/(-?\d+(?:\.\d+)?)\s*°?\s*C\b/i);
+  const match = text.match(/(-?\d+(?:\.\d+)?)\s*°\s*C\b/i)
+    || text.match(/(-?\d+(?:\.\d+)?)\s+C\b/i);
   return match ? Number(match[1]) : null;
 }
 
 function extractDuration(text) {
-  const match = text.match(/(\d+(?:\.\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|min)\b/i);
+  const match = text.match(/(?:reaction\s+time|duration|stirred|heated|reacted|allowed\s+to\s+react|used)[^.;\n]{0,120}?(\d+(?:\.\d+)?)\s*(hours?|hrs?|h|minutes?|mins?|min)\b/i);
   if (!match) return null;
   const value = Number(match[1]);
   return /min/i.test(match[2]) ? value / 60 : value;
 }
 
 function explicitSmiles(text, labels) {
-  const pattern = new RegExp(`(?:${labels.join("|")})\\s*(?:SMILES)?\\s*[:=]\\s*([A-Za-z0-9@+\\-\\[\\]\\(\\)=#$\\\\/.]+)`, "i");
-  return firstCapture(text, pattern);
+  const smilesToken = "([A-Za-z0-9@+\\-\\[\\]\\(\\)=#$\\\\/.]+)";
+  const explicitLabel = new RegExp(`\\b(?:${labels.join("|")})\\b\\s+SMILES\\s*(?::|=)?\\s*${smilesToken}`, "i");
+  const delimited = new RegExp(`\\b(?:${labels.join("|")})\\b\\s*(?:SMILES)?\\s*[:=]\\s*${smilesToken}`, "i");
+  return firstCapture(text, explicitLabel) || firstCapture(text, delimited);
 }
 
 const mechanismPatterns = [

@@ -697,6 +697,35 @@ async function insertSessionEvent(client, { runId, stepId = null, eventType, act
   );
 }
 
+export async function cancelPendingScientificApprovalSiblingsWithClient(client, runId, decidedApprovalId) {
+  const cancelled = await client.query(
+    `UPDATE agent_approval_requests
+     SET status = 'cancelled',
+         decision_reason = 'Cancelled because another scientific record in the same Run review bundle was rejected.',
+         decided_by = 'harness', decided_at = NOW()
+     WHERE run_id = $1 AND id <> $2 AND approval_type = 'scientific-record'
+       AND status = 'pending'
+     RETURNING id, artifact_id`,
+    [runId, decidedApprovalId]
+  );
+  if (!cancelled.rowCount) return [];
+  const artifactIds = cancelled.rows.map((row) => row.artifact_id);
+  await client.query(
+    `UPDATE agent_artifacts SET status = 'rejected', updated_at = NOW()
+     WHERE run_id = $1 AND id = ANY($2::text[]) AND status = 'awaiting-review'`,
+    [runId, artifactIds]
+  );
+  for (const sibling of cancelled.rows) {
+    await insertSessionEvent(client, {
+      runId,
+      eventType: "approval-cancelled",
+      actorType: "harness",
+      payload: { approvalRequestId: sibling.id, artifactId: sibling.artifact_id, reason: "sibling-scientific-record-rejected", scientificRecordWritten: false }
+    });
+  }
+  return cancelled.rows;
+}
+
 async function insertTransition(client, runId, transition, policyVersion, actorType = "harness") {
   await client.query(
     `INSERT INTO agent_workflow_transition_events (
@@ -1766,6 +1795,7 @@ export class PostgresAgentSessionStore {
           }
         }
         if (!approved) {
+          await cancelPendingScientificApprovalSiblingsWithClient(client, runId, approvalRequestId);
           await client.query(
             `UPDATE agent_runs
              SET status = 'blocked', outcome = NULL,
@@ -2059,6 +2089,18 @@ export class PostgresAgentSessionStore {
       const artifactType = result.artifactType || "finding";
       const toolIds = result.toolIds || (result.toolId ? [result.toolId] : []);
       const modelExecutionStarted = result.modelExecutionStarted === true;
+      const contentSourceSpanIds = [...new Set((result.artifactContent?.sourceSpans || []).map((sourceSpan) => {
+        const explicitId = String(sourceSpan?.sourceSpanId || "").trim();
+        if (/^[^\s:]+:p[1-9]\d*$/.test(explicitId)) return explicitId;
+        const documentId = String(sourceSpan?.documentId || "").trim();
+        const pageNumber = Number(sourceSpan?.pageNumber);
+        if (!documentId || !Number.isInteger(pageNumber) || pageNumber < 1) throw new Error("Artifact Source Span binding is invalid");
+        return `${documentId}:p${pageNumber}`;
+      }))].sort();
+      const declaredSourceSpanIds = [...new Set(result.sourceSpanIds || [])].sort();
+      if (declaredSourceSpanIds.length && JSON.stringify(declaredSourceSpanIds) !== JSON.stringify(contentSourceSpanIds)) {
+        throw new Error("Artifact Source Span declaration does not match Tool-derived content");
+      }
       await client.query(
         `UPDATE agent_steps
          SET status = 'completed', proposed_state = proposed_state || $2::jsonb,
@@ -2086,8 +2128,8 @@ export class PostgresAgentSessionStore {
         `INSERT INTO agent_artifact_versions (
           id, run_id, step_id, artifact_id, version, content,
           source_span_ids, proposed_changes, created_by_role
-        ) VALUES ($1, $2, $3, $4, 1, $5::jsonb, '[]'::jsonb, '[]'::jsonb, $6)`,
-        [makeId("ARV"), runId, result.stepId, result.artifactId, JSON.stringify(result.artifactContent), createdByRole]
+        ) VALUES ($1, $2, $3, $4, 1, $5::jsonb, $6::jsonb, '[]'::jsonb, $7)`,
+        [makeId("ARV"), runId, result.stepId, result.artifactId, JSON.stringify(result.artifactContent), JSON.stringify(contentSourceSpanIds), createdByRole]
       );
       const verificationReport = result.verificationReport;
       if (!verificationReport || verificationReport.classification !== "correct") {

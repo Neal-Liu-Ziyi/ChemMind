@@ -896,6 +896,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       sourceSpans.push(sourceInvocation.output);
       if (sourceInvocation.invocationId) sourceInvocationIds.push(sourceInvocation.invocationId);
     }
+    const sourceSpanIds = sourceSpans.map((sourceSpan) => `${sourceSpan.documentId}:p${sourceSpan.pageNumber}`);
     const structuredExtractions = await Promise.all(
       sourceSpans.map((sourceSpan) => extractStructuredChemistry({ sourceSpan }))
     );
@@ -907,7 +908,6 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       if (!sourceSpans.length) {
         throw new ResourceSecurityError("Model-assisted retrieval requires at least one exact Source Span", "MODEL_SOURCE_SPANS_REQUIRED");
       }
-      const sourceSpanIds = sourceSpans.map((sourceSpan) => `${sourceSpan.documentId}:p${sourceSpan.pageNumber}`);
       const maxTotalTokens = Math.min(current.run.budget.maxTokens, 12_000);
       const defaultMaxOutputTokens = Math.min(800, Math.max(300, Math.floor(maxTotalTokens * 0.15)));
       const maxOutputTokens = recoveryStrategy?.contextProfile?.maxOutputTokens
@@ -1078,6 +1078,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       toolInvocationId: searchInvocation.invocationId || null,
       toolInvocationIds: [searchInvocation.invocationId, ...sourceInvocationIds].filter(Boolean),
       contextManifestId: (modelContextManifest || contextManifest).id,
+      sourceSpanIds,
       verificationReport: combinedVerificationReport,
       modelExecutionStarted: modelAssist,
       ...(candidateAction ? {} : { workflowStageIndex: 1 }),

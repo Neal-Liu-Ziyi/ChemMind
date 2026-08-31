@@ -3365,6 +3365,18 @@ export async function appendReaction(projectId, reactionInput, encoding = null) 
   return loadState(projectId);
 }
 
+export function buildPromotedReactionComponents(reactionRecord = {}) {
+  const component = (role, name, smiles) => ({ role, name, smiles, amountValue: null, amountUnit: "", equivalents: null });
+  return [
+    ...(reactionRecord.components?.substrates || []).map((item) => component("reactant", "", item.rawSmiles)),
+    ...(reactionRecord.components?.products || []).map((item) => component("product", "", item.rawSmiles)),
+    ...(reactionRecord.conditions?.catalysts || []).map((name) => component("catalyst", name, "")),
+    ...(reactionRecord.conditions?.ligands || []).map((name) => component("ligand", name, "")),
+    ...(reactionRecord.conditions?.solvents || []).map((name) => component("solvent", name, "")),
+    ...(reactionRecord.conditions?.bases || []).map((name) => component("base", name, ""))
+  ];
+}
+
 export async function promoteApprovedResearchDrafts(projectId, runId, input) {
   let promotion;
   await withTransaction(async (client) => {
@@ -3502,14 +3514,7 @@ export async function promoteApprovedResearchDrafts(projectId, runId, input) {
       relationship: "supporting",
       rationale: "Promoted from the researcher-approved citation-linked Evidence Draft."
     }, { createdBy: "researcher" });
-    const components = [
-      ...(reactionRecord.components.substrates || []).map((item) => ({ role: "reactant", name: "", smiles: item.rawSmiles })),
-      ...(reactionRecord.components.products || []).map((item) => ({ role: "product", name: "", smiles: item.rawSmiles })),
-      ...(reactionRecord.conditions?.catalysts || []).map((name) => ({ role: "catalyst", name, smiles: "" })),
-      ...(reactionRecord.conditions?.ligands || []).map((name) => ({ role: "ligand", name, smiles: "" })),
-      ...(reactionRecord.conditions?.solvents || []).map((name) => ({ role: "solvent", name, smiles: "" })),
-      ...(reactionRecord.conditions?.bases || []).map((name) => ({ role: "base", name, smiles: "" }))
-    ];
+    const components = buildPromotedReactionComponents(reactionRecord);
     const reactionInput = {
       title: `Promoted reaction from ${sourceTitle} p.${reactionRecord.pageNumber}`,
       outcome: "unknown",

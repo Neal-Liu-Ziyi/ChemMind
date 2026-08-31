@@ -1,6 +1,6 @@
 # Auto R V2 Agent 架构
 
-**文档状态：** V2 架构与当前实现权威；V2.0–V2.19、完整 React 产品迁移和 Structured Chemistry/PaddleOCR 初始范围均已完成；Production End-to-End Research Closure 的 Experiment Design 已激活，Online Tool/Skill v2 已通过评估并等待 exact activation，真实纵向验收进行中
+**文档状态：** V2 架构与当前实现权威；V2.0–V2.19、完整 React 产品迁移、Structured Chemistry/PaddleOCR 和 Production End-to-End Research Closure 均已完成并通过真实服务纵向软件验收
 
 **最后更新：** 2026-08-31
 
@@ -3375,6 +3375,12 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 **Online Registry v2 修正：** 第一次真实 Conversation 纵向验收在网络调用前触发 `TOOL_SCHEMA_ENUM_INVALID`。原因是 PostgreSQL 中已经评估/部署且 append-only 的 `discover-online-literature-v1` 仍保存旧 Crossref/OpenAlex Provider 枚举，而当前 Adapter、Research Brief 和 API Contract 已加入 ChemRxiv。Harness 不修改或伪装旧 v1；它发布新的 `discover-online-literature-v2@1` 与 `online-literature-discovery-skill-v2@2`。Step 的 `allowedTools`/`allowedSkills` 在 Capability/Skill Router 之前成为候选过滤条件，旧的已部署资源因此不能进入 v2 Task 的 Level 1 候选或后续 Authorization。Tool v2 的两个真实 held-out Runs 都实际调用 ChemRxiv/Crossref/OpenAlex，并达到 8 个候选、DOI 100%、access-label 100%、zero Evidence/formal-write authority；Skill v2 在 optimization/mechanism 两个 distinct Cases 中通过 Authorization/Load、zero instruction leak。两条新 Set 必须由研究人员按 exact Resource/Set hash 激活；旧 v1 决策不具有 v2 authority。
 
 **Result/Design 状态边界修正：** Experiment Design 可从没有任何 pending Approval 的 settled `waiting-for-researcher` 边界恢复，但 Session Store 必须先记录 `waiting-for-researcher -> planned`，随后仍走 queued/leased/running/model/verification/researcher-review 全链，不能绕过 Proposal approval。`submitRunProposalExperimentResult` 的 formal Result commit 与自动 Analysis draft 是先后两步；自动 Analysis 成功返回 reviewable Candidate，失败只返回有界 `analysisError`，绝不回滚已经确认的正式 Result。服务级成功/失败测试与 PostgreSQL 模型设计、自动 Analysis、Analysis approval、next-Run handoff 纵向测试均覆盖该保证。
+
+**真实 Production Closure 软件验收：** Tool v2、Skill v2 和 Experiment Design 三条 exact deployment 均由研究人员确认。真实 public query 同时调用 ChemRxiv/Crossref/OpenAlex；ChemRxiv 候选只有 DOI/许可证而无 PDF URL 时，`open-access-pdf-acquisition-v2` 仅可查询 Cambridge Open Engage 官方 DOI detail，并重新验证 exact DOI/title、`origin=CHEMRXIV`、PUBLISHED/latest、开放许可证、PDF MIME/大小及官方 item asset path 后下载；receipt 只保存 URL/record/item hash。普通 Provider route 现在保留 Profile `protocol`，避免 evaluated Profile 丢失 Adapter。Conversation 必须看到一个新 Source-bound Finding、pending approval 和 `waiting-for-researcher` 才能写 completed Event；失败 Run 只能写 blocker。Artifact Repository 从 Tool-derived `content.sourceSpans` canonicalize 顶层 Source IDs，拒绝声明漂移。Chemistry Extractor 不再把 `Fig. 1c` 或 ML training minutes 当反应条件，只接受有语境的时间/温度和显式 SMILES 标签；PDF 表格可在字段名明确包含 `SMILES` 时省略冒号。Promotion 为所有未知计量写显式 null/empty fields，不推断用量。
+
+纵向验收把真实 ChemRxiv Source 与单独的 synthetic researcher-upload fixture 分开：前者证明公共发现、许可证与合法获取；后者明确标注非发表/非实验，仅提供显式 SMILES 和 simulated 结果以验证软件闭环，不可成为外部科学结论。最终正式 Reaction 为 `Brc1ccccc1>>c1ccc(-c2ccccc2)cc1`，Proposal 固定 PPh3→XPhos 单变量并保留 precursor/loading/workup unknown，结果明确写明 no physical experiment，Analysis 保留三条 synthetic 限制。source Run 完成六 Stage、23/23 当前 Requirement、zero active resources、Completion/Episode；下一周期 Run 只由 exact approved Analysis Version 和 formal Result handoff 创建，仍从 `created`/Stage 1 gate 开始。Module 44 完成。
+
+同一 Stage bundle 中若一个 `scientific-record` Draft 被研究人员拒绝，Harness 必须在同一事务把其余 pending sibling approvals 标为 `cancelled`、对应未审 Artifact 标为 `rejected` 并追加取消事件；否则 Run 已 blocked 后 sibling 将成为不可处理的 Review Queue 残留。Proposal/Result Analysis 使用独立 Candidate Approval ledger，不参与该级联。
 
 **当前反馈切片：** V2 React 已可从 approved Proposal 记录真实实验结果。Proposal 先映射为 researcher-only Experiment Plan；Result 使用现有原子 Feedback contract 生成 Evidence、RDKit Reaction、immutable receipt 和 Hypothesis update。结果不会由 Agent 生成或从 Candidate approval 推断。Analysis 输入随正式 receipt 刷新；completed Analysis 可由研究人员确认后启动带完整 lineage 的新 Run。V2.18 初始范围已完成。
 

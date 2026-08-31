@@ -4914,7 +4914,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     executionKind: "model"
   }));
   const integrationModelResult = await modelAdapterService.generateWithAgentModel({ runId: agentRunId, stepId: recoveryStepId, contextManifestId: integrationModelContext.id, researchMode: "reaction-optimization", operation: "literature-synthesis", requiredCapabilities: ["structured-generation"], context: integrationModelContext.context, outputSchema: { type: "object" }, maxOutputTokens: 64 }, {
-    routeProvider: async () => ({ id: null, status: "selected", requestHash: "sha256:integration-context-route", selectedProfile: { profileHash: "sha256:integration-context-profile" }, selectedProfileId: "PROVIDER-CONTEXT-INTEGRATION" }),
+    routeProvider: async () => ({ id: null, status: "selected", requestHash: "sha256:integration-context-route", selectedProfile: { profileId: "PROVIDER-CONTEXT-INTEGRATION", version: 1, profileHash: "sha256:integration-context-profile", modelRef: "integration-context-model", protocol: "openai-compatible-responses" }, selectedProfileId: "PROVIDER-CONTEXT-INTEGRATION", selectedProfileVersion: 1 }),
     adapter: { generate: async () => ({ provider: "integration", protocol: "responses", model: "integration-context-model", requestHash: "sha256:integration-context-request", responseHash: "sha256:integration-context-response", usage: { input_tokens: 10, output_tokens: 2 }, toolCalls: [], output: { status: "ok" } }) }
   });
   assert.equal(integrationModelResult.output.status, "ok");
@@ -6340,6 +6340,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   );
   assert.equal(literatureStageCompleted.workflowStages[1].status, "waiting-approval");
   assert.equal(literatureStageCompleted.workflowStages[1].verificationIds.length, 1);
+  assert.deepEqual(literatureStageCompleted.artifacts.find((artifact) => artifact.id === literatureStageArtifactId).sourceSpanIds, ["LIT-INTEGRATION:p1"]);
   const literatureStageApproved = await callApiRoute(handleApiRequest, "POST", `/api/approval-requests/${literatureStageApprovalId}/decision`, {
     decision: "approved",
     reason: "The exact Source Span and independent Verifier gate are sufficient for Stage 2.",

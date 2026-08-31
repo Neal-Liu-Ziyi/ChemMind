@@ -147,21 +147,42 @@ test("Conversation records a configuration blocker instead of claiming online su
 test("Conversation local continuation produces only a reviewable Finding", async () => {
   const intake = baseIntake();
   intake.events.push({ eventType: "run-created", status: "plan-review", runId: "RUN-1" });
-  let detail = { run: { id: "RUN-1", verifiedState: { planApproved: true } }, approvals: [], artifacts: [] };
+  let detail = { run: { id: "RUN-1", status: "planned", verifiedState: { planApproved: true } }, approvals: [], artifacts: [] };
   const appendEvent = async (event) => { intake.events.push(event); return event; };
   const response = await continueConversationLocalRetrieval(intake.id, { query: "Suzuki ligand yield", maxResults: 8, modelAssist: false, reason: "Continue with reviewed sources.", idempotencyKey: "conversation-local-1", researcherConfirmed: true }, {
     getIntake: async () => intake,
     getEvent: async () => null,
     getRun: async () => detail,
     retrieve: async () => {
-      detail = { ...detail, artifacts: [{ id: "ART-FINDING", artifactType: "finding", status: "awaiting-review" }], approvals: [{ id: "APR-FINDING", approvalType: "scientific-record", status: "pending" }] };
+      detail = { ...detail, run: { ...detail.run, status: "waiting-for-researcher" }, artifacts: [{ id: "ART-FINDING", artifactType: "finding", status: "review", sourceSpanIds: ["LIT-1:p1"] }], approvals: [{ id: "APR-FINDING", artifactId: "ART-FINDING", approvalType: "scientific-record", status: "pending" }] };
       return detail;
     },
     appendEvent,
     getConversation: async () => ({ thread: { id: "CTH-1" }, messages: [], intakes: [intake] })
   });
   assert.equal(response.latestIntake.latestEvent.status, "scientific-review");
-  assert.equal(response.runDetail.artifacts[0].status, "awaiting-review");
+  assert.equal(response.runDetail.artifacts[0].status, "review");
+});
+
+test("Conversation records a retrieval blocker when the returned Run failed without a new Finding", async () => {
+  const intake = baseIntake();
+  intake.events.push({ eventType: "run-created", status: "plan-review", runId: "RUN-1" });
+  let detail = { run: { id: "RUN-1", status: "planned", verifiedState: { planApproved: true } }, approvals: [], artifacts: [{ id: "ART-ONLINE", artifactType: "finding", status: "approved", sourceSpanIds: [] }] };
+  const appendEvent = async (event) => { intake.events.push(event); return event; };
+  const response = await continueConversationLocalRetrieval(intake.id, { query: "Suzuki ligand yield", maxResults: 8, modelAssist: true, reason: "Continue with reviewed sources.", idempotencyKey: "conversation-local-failed", researcherConfirmed: true }, {
+    getIntake: async () => intake,
+    getEvent: async () => null,
+    getRun: async () => detail,
+    retrieve: async () => {
+      detail = { ...detail, run: { ...detail.run, status: "failed", verifiedState: { ...detail.run.verifiedState, executionError: "Provider Adapter unavailable", executionErrorCode: "MODEL_PROVIDER_FALLBACK_ADAPTER_UNAVAILABLE" } } };
+      return detail;
+    },
+    appendEvent,
+    getConversation: async () => ({ thread: { id: "CTH-1" }, messages: [], intakes: [intake] })
+  });
+  assert.equal(response.action.status, "blocked");
+  assert.equal(response.action.code, "MODEL_PROVIDER_FALLBACK_ADAPTER_UNAVAILABLE");
+  assert.equal(response.latestIntake.latestEvent.eventType, "local-retrieval-blocked");
 });
 
 test("Conversation Workflow advance records only the architecture-defined action result", async () => {

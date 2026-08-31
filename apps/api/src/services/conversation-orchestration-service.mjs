@@ -50,6 +50,14 @@ function safeError(error) {
   return { code: String(error?.code || "CONVERSATION_OPERATION_BLOCKED").slice(0, 120), message };
 }
 
+function artifactSourceSpanIds(artifact) {
+  const direct = Array.isArray(artifact?.sourceSpanIds) ? artifact.sourceSpanIds : [];
+  const embedded = Array.isArray(artifact?.content?.sourceSpans)
+    ? artifact.content.sourceSpans.map((sourceSpan) => `${sourceSpan.documentId}:p${sourceSpan.pageNumber}`)
+    : [];
+  return [...new Set([...direct, ...embedded].filter(Boolean))];
+}
+
 export async function getProjectConversationState(projectId, dependencies = {}) {
   const conversation = await (dependencies.getConversation || getProjectConversation)(projectId);
   const latestStoredIntake = conversation.intakes.at(-1) || null;
@@ -259,7 +267,17 @@ export async function continueConversationLocalRetrieval(intakeId, payload, depe
   });
   try {
     const result = await (dependencies.retrieve || retrieveAgentRunLiterature)(runId, { query: input.query, maxResults: input.maxResults, modelAssist: input.modelAssist });
-    const artifactIds = (result.artifacts || []).filter((artifact) => artifact.artifactType === "finding").map((artifact) => artifact.id);
+    const existingArtifactIds = new Set((detail.artifacts || []).map((artifact) => artifact.id));
+    const newFindings = (result.artifacts || []).filter((artifact) => artifact.artifactType === "finding"
+      && !existingArtifactIds.has(artifact.id) && artifactSourceSpanIds(artifact).length);
+    const pendingFindingApprovals = (result.approvals || []).filter((approval) => approval.status === "pending"
+      && newFindings.some((artifact) => artifact.id === approval.artifactId));
+    if (result.run?.status !== "waiting-for-researcher" || newFindings.length !== 1 || pendingFindingApprovals.length !== 1) {
+      const error = new Error(result.run?.verifiedState?.executionError || "Local literature retrieval did not create one new source-grounded Finding review");
+      error.code = result.run?.verifiedState?.executionErrorCode || "CONVERSATION_RETRIEVAL_NOT_COMPLETED";
+      throw error;
+    }
+    const artifactIds = newFindings.map((artifact) => artifact.id);
     await (dependencies.appendEvent || appendConversationIntakeEvent)({
       intakeId,
       eventType: "local-retrieval-completed",

@@ -18,7 +18,8 @@ test("Model Context tampering is blocked before Provider routing", async () => {
 test("Valid evaluated Model Context reaches the selected Adapter and ledger", async () => {
   const records = [];
   const checkedScopes = [];
-  const result = await generateWithAgentModel({ runId: "RUN-1", stepId: "STEP-1", contextManifestId: manifest.id, researchMode: "reaction-optimization", operation: "literature-synthesis", requiredCapabilities: ["structured-generation"], context: manifest.context, outputSchema: { type: "object" }, maxOutputTokens: 100 }, { getContextManifest: async () => manifest, getContextEvaluation: async () => evaluation, routeProvider: async () => ({ id: "ROUTE-1", status: "selected", requestHash: "sha256:route", selectedProfile: { profileHash: "sha256:profile" }, selectedProfileId: "PROVIDER-1" }), assertProviderScopeActive: async (scope) => checkedScopes.push(scope), adapter: { generate: async () => ({ provider: "test", protocol: "responses", model: "test-model", requestHash: "sha256:req", responseHash: "sha256:res", usage: { input_tokens: 10, output_tokens: 5 }, toolCalls: [], output: { summary: "ok" } }) }, recordModelCall: async (input) => { records.push(input); return { id: "MOD-1" }; } });
+  const adapter = { generate: async () => ({ provider: "test", protocol: "responses", model: "test-model", requestHash: "sha256:req", responseHash: "sha256:res", usage: { input_tokens: 10, output_tokens: 5 }, toolCalls: [], output: { summary: "ok" } }) };
+  const result = await generateWithAgentModel({ runId: "RUN-1", stepId: "STEP-1", contextManifestId: manifest.id, researchMode: "reaction-optimization", operation: "literature-synthesis", requiredCapabilities: ["structured-generation"], context: manifest.context, outputSchema: { type: "object" }, maxOutputTokens: 100 }, { getContextManifest: async () => manifest, getContextEvaluation: async () => evaluation, routeProvider: async () => ({ id: "ROUTE-1", status: "selected", requestHash: "sha256:route", selectedProfile: { profileId: "PROVIDER-1", version: 3, profileHash: "sha256:profile", modelRef: "test-model", protocol: "openai-compatible-responses" }, selectedProfileId: "PROVIDER-1", selectedProfileVersion: 3 }), assertProviderScopeActive: async (scope) => checkedScopes.push(scope), adapterForProfile: async (profile) => { assert.equal(profile.protocol, "openai-compatible-responses"); return adapter; }, recordModelCall: async (input) => { records.push(input); return { id: "MOD-1" }; } });
   assert.equal(result.output.summary, "ok");
   assert.equal(records[0].contextEvaluationId, evaluation.id);
   assert.deepEqual(checkedScopes.map((scope) => [scope.scopeType, scope.scopeId]), [["provider", "PROVIDER-1"]]);
@@ -30,6 +31,7 @@ test("Researcher-authorized Provider fallback preserves Context and records ever
     version: 1,
     profileHash: `sha256:${"1".repeat(64)}`,
     modelRef: "primary-model",
+    protocol: "openai-compatible-responses",
     fallbackGroup: "general-generation"
   };
   const fallback = {
@@ -37,6 +39,7 @@ test("Researcher-authorized Provider fallback preserves Context and records ever
     version: 1,
     profileHash: `sha256:${"2".repeat(64)}`,
     modelRef: "fallback-model",
+    protocol: "openai-compatible-responses",
     fallbackGroup: "general-generation"
   };
   const contexts = [];
@@ -220,6 +223,7 @@ test("Provider fallback never switches on Context, Schema, DLP or output failure
     version: 1,
     profileHash: `sha256:${"3".repeat(64)}`,
     modelRef: "primary",
+    protocol: "openai-compatible-responses",
     fallbackGroup: "group-1"
   };
   const fallback = {
@@ -227,6 +231,7 @@ test("Provider fallback never switches on Context, Schema, DLP or output failure
     version: 1,
     profileHash: `sha256:${"4".repeat(64)}`,
     modelRef: "fallback",
+    protocol: "openai-compatible-responses",
     fallbackGroup: "group-1"
   };
   let fallbackCalls = 0;
