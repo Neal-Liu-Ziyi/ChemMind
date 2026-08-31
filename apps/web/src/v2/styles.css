@@ -2618,6 +2618,7 @@ a {
 }
 
 .compact-ledger > div {
+  min-width: 0;
   min-height: 48px;
   display: grid;
   grid-template-columns: 120px minmax(0, 1fr) auto;
@@ -2641,7 +2642,16 @@ a {
 }
 
 .compact-ledger small {
+  min-width: 0;
   color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.compact-ledger > .ledger-empty {
+  width: 100%;
+  min-width: 0;
+  padding-inline: 8px;
+  overflow-wrap: anywhere;
 }
 
 .requirement-list > div {
@@ -3592,7 +3602,7 @@ a {
 
 .memory-governance-grid {
   display: grid;
-  grid-template-columns: minmax(280px, 0.8fr) minmax(0, 1.2fr);
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
   gap: 12px;
   min-width: 0;
 }
