@@ -1077,8 +1077,11 @@ export async function listAgentRuns(projectId) {
       version.title AS research_brief_title, version.research_mode,
       (SELECT COUNT(*)::integer FROM agent_steps step WHERE step.run_id = run.id) AS step_count,
       (SELECT COUNT(*)::integer FROM agent_artifacts artifact WHERE artifact.run_id = run.id) AS artifact_count,
-      (SELECT COUNT(*)::integer FROM agent_approval_requests approval
-       WHERE approval.run_id = run.id AND approval.status = 'pending') AS pending_approval_count
+      ((SELECT COUNT(*)::integer FROM agent_approval_requests approval
+        WHERE approval.run_id = run.id AND approval.status = 'pending')
+       +
+       (SELECT COUNT(*)::integer FROM agent_scientific_candidate_approvals approval
+        WHERE approval.run_id = run.id AND approval.status = 'pending')) AS pending_approval_count
      FROM agent_runs run
      JOIN projects project ON project.id = run.project_id
      JOIN research_programs program ON program.id = run.program_id
@@ -1099,8 +1102,11 @@ export async function getAgentRun(runId) {
         version.title AS research_brief_title, version.research_mode,
         (SELECT COUNT(*)::integer FROM agent_steps step WHERE step.run_id = run.id) AS step_count,
         (SELECT COUNT(*)::integer FROM agent_artifacts artifact WHERE artifact.run_id = run.id) AS artifact_count,
-        (SELECT COUNT(*)::integer FROM agent_approval_requests approval
-         WHERE approval.run_id = run.id AND approval.status = 'pending') AS pending_approval_count
+        ((SELECT COUNT(*)::integer FROM agent_approval_requests approval
+          WHERE approval.run_id = run.id AND approval.status = 'pending')
+         +
+         (SELECT COUNT(*)::integer FROM agent_scientific_candidate_approvals approval
+          WHERE approval.run_id = run.id AND approval.status = 'pending')) AS pending_approval_count
        FROM agent_runs run
        JOIN projects project ON project.id = run.project_id
        JOIN research_programs program ON program.id = run.program_id

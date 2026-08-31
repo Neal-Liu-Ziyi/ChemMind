@@ -1972,6 +1972,118 @@ a {
   align-items: center;
 }
 
+.runtime-admin-disclosures {
+  display: grid;
+  gap: 9px;
+  margin-bottom: 18px;
+}
+
+.runtime-disclosure {
+  overflow: hidden;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.runtime-disclosure > summary {
+  min-height: 50px;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 20px;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 13px;
+  color: var(--ink);
+  cursor: pointer;
+  list-style: none;
+}
+
+.runtime-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.runtime-disclosure > summary > svg:first-child {
+  color: var(--accent-dark);
+}
+
+.runtime-disclosure > summary > span {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.runtime-disclosure > summary strong {
+  font-size: 12px;
+}
+
+.runtime-disclosure > summary small {
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.runtime-disclosure .disclosure-chevron {
+  color: var(--muted);
+  transition: transform 160ms ease;
+}
+
+.runtime-disclosure[open] .disclosure-chevron {
+  transform: rotate(180deg);
+}
+
+.runtime-disclosure-body {
+  padding: 12px;
+  background: #f8faf9;
+  border-top: 1px solid var(--line);
+}
+
+.runtime-disclosure-body .runtime-boundary {
+  margin-bottom: 8px;
+  color: var(--ink);
+  background: #ffffff;
+  border-color: var(--line);
+}
+
+.runtime-disclosure-body .runtime-boundary:last-child {
+  margin-bottom: 0;
+}
+
+.runtime-disclosure-body .runtime-boundary svg {
+  color: var(--accent-dark);
+}
+
+.runtime-disclosure-body .runtime-boundary span {
+  color: var(--muted);
+}
+
+.runtime-disclosure .security-boundary-strip {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 12px 0 0;
+}
+
+.runtime-disclosure .security-boundary-strip > div:nth-child(3n) {
+  border-right: 0;
+}
+
+.runtime-disclosure .security-boundary-strip > div:nth-child(-n + 6) {
+  border-bottom: 1px solid var(--line);
+}
+
+.security-disclosure > summary > svg:first-child {
+  color: var(--danger);
+}
+
+.runtime-disclosure-body .security-control-row {
+  background: #fff8f6;
+  border-color: #eccbc4;
+}
+
+.runtime-disclosure-body .security-control-row > svg {
+  color: var(--danger);
+}
+
 .runtime-boundary {
   min-height: 48px;
   display: flex;
@@ -2116,6 +2228,46 @@ a {
   grid-template-columns: 290px minmax(0, 1fr);
   align-items: start;
   gap: 18px;
+}
+
+.review-runtime-main {
+  display: grid;
+  gap: 14px;
+}
+
+.review-context-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid var(--line);
+}
+
+.review-context-facts > div {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 13px 15px;
+  border-right: 1px solid var(--line);
+}
+
+.review-context-facts > div:last-child {
+  border-right: 0;
+}
+
+.review-context-facts small {
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.review-context-facts strong {
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+.review-empty-state {
+  min-height: 300px;
 }
 
 .run-sidebar {
@@ -3702,6 +3854,14 @@ a {
     border-bottom: 1px solid var(--line);
   }
 
+  .runtime-disclosure .security-boundary-strip > div {
+    border-right: 1px solid var(--line);
+  }
+
+  .runtime-disclosure .security-boundary-strip > div:nth-child(3n) {
+    border-right: 0;
+  }
+
   .agent-role-strip > div:nth-child(2) {
     border-right: 0;
   }
@@ -3929,6 +4089,47 @@ a {
   .agent-route-heading {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .runtime-disclosure > summary {
+    align-items: start;
+  }
+
+  .runtime-disclosure > summary small {
+    overflow: visible;
+    white-space: normal;
+  }
+
+  .runtime-disclosure-body .runtime-boundary {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .runtime-disclosure-body .runtime-boundary .button {
+    width: 100%;
+  }
+
+  .runtime-disclosure .security-boundary-strip,
+  .review-context-facts {
+    grid-template-columns: 1fr;
+  }
+
+  .runtime-disclosure .security-boundary-strip > div {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .runtime-disclosure .security-boundary-strip > div:last-child {
+    border-bottom: 0;
+  }
+
+  .review-context-facts > div {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .review-context-facts > div:last-child {
+    border-bottom: 0;
   }
 
   .route-actions {

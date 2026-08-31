@@ -6,15 +6,18 @@ import {
   Bot,
   Check,
   CheckCircle2,
+  ChevronDown,
   ClipboardCheck,
   Clock3,
   FileCheck2,
   GitBranch,
   ListChecks,
+  LockKeyhole,
   Play,
   Plus,
   RotateCcw,
   Search,
+  Settings2,
   ShieldCheck,
   TriangleAlert,
   UsersRound,
@@ -200,21 +203,22 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   view?: "team" | "reviews";
 }) {
   const queryClient = useQueryClient();
-  const registryQuery = useQuery({ queryKey: ["agent-registry"], queryFn: api.agentRegistry });
-  const securityQuery = useQuery({ queryKey: ["agent-security"], queryFn: api.agentSecurity });
-  const modelAdapterQuery = useQuery({ queryKey: ["agent-model-adapter"], queryFn: api.agentModelAdapter });
-  const providerRegistryQuery = useQuery({ queryKey: ["model-provider-registry"], queryFn: api.modelProviderRegistry });
-  const candidateGeneratorRegistryQuery = useQuery({ queryKey: ["candidate-generator-registry"], queryFn: api.candidateGeneratorRegistry });
-  const embeddingRuntimeQuery = useQuery({ queryKey: ["agent-embedding-runtime"], queryFn: api.agentEmbeddingRuntime });
-  const contextContractRuntimeQuery = useQuery({ queryKey: ["agent-context-contract-runtime"], queryFn: api.agentContextContractRuntime });
-  const vectorIndexRuntimeQuery = useQuery({ queryKey: ["agent-vector-index-runtime"], queryFn: api.agentVectorIndexRuntime });
-  const compressionRuntimeQuery = useQuery({ queryKey: ["context-compression-runtime"], queryFn: api.contextCompressionRuntime });
-  const pythonWorkerQuery = useQuery({ queryKey: ["agent-python-worker"], queryFn: api.agentPythonWorker });
-  const providerHealthQuery = useQuery({ queryKey: ["provider-health"], queryFn: api.providerHealth });
-  const recoverySchedulerQuery = useQuery({ queryKey: ["recovery-scheduler", project.id], queryFn: () => api.recoveryScheduler(project.id), refetchInterval: 5000 });
+  const runtimeDiagnosticsEnabled = view === "team";
+  const registryQuery = useQuery({ queryKey: ["agent-registry"], queryFn: api.agentRegistry, enabled: runtimeDiagnosticsEnabled });
+  const securityQuery = useQuery({ queryKey: ["agent-security"], queryFn: api.agentSecurity, enabled: runtimeDiagnosticsEnabled });
+  const modelAdapterQuery = useQuery({ queryKey: ["agent-model-adapter"], queryFn: api.agentModelAdapter, enabled: runtimeDiagnosticsEnabled });
+  const providerRegistryQuery = useQuery({ queryKey: ["model-provider-registry"], queryFn: api.modelProviderRegistry, enabled: runtimeDiagnosticsEnabled });
+  const candidateGeneratorRegistryQuery = useQuery({ queryKey: ["candidate-generator-registry"], queryFn: api.candidateGeneratorRegistry, enabled: runtimeDiagnosticsEnabled });
+  const embeddingRuntimeQuery = useQuery({ queryKey: ["agent-embedding-runtime"], queryFn: api.agentEmbeddingRuntime, enabled: runtimeDiagnosticsEnabled });
+  const contextContractRuntimeQuery = useQuery({ queryKey: ["agent-context-contract-runtime"], queryFn: api.agentContextContractRuntime, enabled: runtimeDiagnosticsEnabled });
+  const vectorIndexRuntimeQuery = useQuery({ queryKey: ["agent-vector-index-runtime"], queryFn: api.agentVectorIndexRuntime, enabled: runtimeDiagnosticsEnabled });
+  const compressionRuntimeQuery = useQuery({ queryKey: ["context-compression-runtime"], queryFn: api.contextCompressionRuntime, enabled: runtimeDiagnosticsEnabled });
+  const pythonWorkerQuery = useQuery({ queryKey: ["agent-python-worker"], queryFn: api.agentPythonWorker, enabled: runtimeDiagnosticsEnabled });
+  const providerHealthQuery = useQuery({ queryKey: ["provider-health"], queryFn: api.providerHealth, enabled: runtimeDiagnosticsEnabled });
+  const recoverySchedulerQuery = useQuery({ queryKey: ["recovery-scheduler", project.id], queryFn: () => api.recoveryScheduler(project.id), refetchInterval: 5000, enabled: runtimeDiagnosticsEnabled });
   const runsQuery = useQuery({ queryKey: ["agent-runs", project.id], queryFn: () => api.agentRuns(project.id) });
   const [selectedRunId, setSelectedRunId] = useState("");
-  const environmentObservationsQuery = useQuery({ queryKey: ["agent-environment-observations", selectedRunId], queryFn: () => api.agentEnvironmentObservations(selectedRunId), enabled: Boolean(selectedRunId) });
+  const environmentObservationsQuery = useQuery({ queryKey: ["agent-environment-observations", selectedRunId], queryFn: () => api.agentEnvironmentObservations(selectedRunId), enabled: runtimeDiagnosticsEnabled && Boolean(selectedRunId) });
   const [notice, setNotice] = useState("");
   const [runInstruction, setRunInstruction] = useState("Prepare a bounded reaction optimization research plan from the approved Brief.");
   const [harnessLevel, setHarnessLevel] = useState<"H0" | "H1" | "H2" | "H3" | "H4">("H4");
@@ -400,11 +404,14 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const [candidateCriticalGenerationConfirmed, setCandidateCriticalGenerationConfirmed] = useState(false);
 
   const runs = runsQuery.data?.runs || [];
+  const visibleRuns = useMemo(
+    () => view === "reviews" ? runs.filter((run) => run.pendingApprovalCount > 0) : runs,
+    [runsQuery.data?.runs, view]
+  );
   useEffect(() => {
-    if (runs.some((run) => run.id === selectedRunId)) return;
-    const pending = runs.find((run) => run.pendingApprovalCount > 0);
-    setSelectedRunId((view === "reviews" ? pending : null)?.id || runs[0]?.id || "");
-  }, [runs, selectedRunId, view]);
+    if (visibleRuns.some((run) => run.id === selectedRunId)) return;
+    setSelectedRunId(visibleRuns[0]?.id || "");
+  }, [visibleRuns, selectedRunId]);
   useEffect(() => {
     if (!retrievalQuery && brief?.objective) setRetrievalQuery(brief.objective.slice(0, 200));
   }, [brief, retrievalQuery]);
@@ -418,7 +425,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const scientificInputsQuery = useQuery({
     queryKey: ["scientific-loop-inputs", selectedRunId],
     queryFn: () => api.scientificLoopInputs(selectedRunId),
-    enabled: Boolean(selectedRunId)
+    enabled: runtimeDiagnosticsEnabled && Boolean(selectedRunId)
   });
   const memoryManifestDecision = detail?.memoryManifests.find((manifest) => manifest.id === memoryManifestDecisionId) || null;
   const compressionGuidelineCandidate = detail?.compressionGuidelineCandidates.find((candidate) => candidate.id === compressionGuidelineCandidateId) || null;
@@ -464,7 +471,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const runSecurityQuery = useQuery({
     queryKey: ["agent-run-security", selectedRunId],
     queryFn: () => api.agentRunSecurity(selectedRunId),
-    enabled: Boolean(selectedRunId)
+    enabled: runtimeDiagnosticsEnabled && Boolean(selectedRunId)
   });
   const acceptedRecovery = detail?.recoveryAttempts.at(-1);
   const schedulerOwnsRetry = (detail?.run.proposedState.recoveryStrategy as { action?: string } | undefined)?.action === "retry-provider";
@@ -1458,6 +1465,8 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     && workflowRuntimeReady;
   const terminal = detail ? ["completed", "failed", "cancelled", "unsafe-invalid"].includes(detail.run.status) : true;
   const pendingApprovals = detail?.approvals.filter((approval) => approval.status === "pending") || [];
+  const pendingScientificApprovals = detail?.scientificCandidateApprovals.filter((approval) => approval.status === "pending") || [];
+  const totalPendingReviewCount = runs.reduce((sum, run) => sum + run.pendingApprovalCount, 0);
   const approvedRequirements = detail?.requirements.filter((requirement) => requirement.status === "verified").length || 0;
   const allWorkflowStagesCompleted = Boolean(detail?.workflowStages.length) && detail!.workflowStages.every((stage) => stage.status === "completed");
   const unresolvedRequirements = detail?.requirements.filter((requirement) => requirement.status !== "verified") || [];
@@ -1512,51 +1521,118 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     setPromotionOpen(true);
   };
 
-  const runCards = useMemo(() => runs.map((run) => (
+  const runCards = useMemo(() => visibleRuns.map((run) => (
     <button className={`agent-run-row ${run.id === selectedRunId ? "is-selected" : ""}`} type="button" key={run.id} onClick={() => setSelectedRunId(run.id)}>
       <span className="run-status-dot" data-status={run.status} />
       <span><strong>{run.researchBriefTitle}</strong><small>{statusLabel(run.status)} · {formatTime(run.createdAt)}</small></span>
       {run.pendingApprovalCount > 0 && <em>{run.pendingApprovalCount} review</em>}
     </button>
-  )), [runs, selectedRunId]);
+  )), [visibleRuns, selectedRunId]);
+
+  if (view === "reviews") {
+    return (
+      <div className="route-page review-queue-page">
+        <header className="route-heading agent-route-heading">
+          <div><span className="page-kicker">Researcher decisions · {project.programName}</span><h1>Review Queue</h1><p>{project.name}</p></div>
+          <span className={`status-badge ${totalPendingReviewCount > 0 ? "status-waiting-for-researcher" : "status-approved"}`}>
+            {totalPendingReviewCount > 0 ? <ClipboardCheck size={15} /> : <CheckCircle2 size={15} />}
+            {totalPendingReviewCount > 0 ? `${totalPendingReviewCount} pending` : "No pending review"}
+          </span>
+        </header>
+
+        {notice && <div className="connection-notice" role="status"><CheckCircle2 size={16} />{notice}</div>}
+
+        {visibleRuns.length > 0 ? (
+          <div className="agent-runtime-grid review-runtime-grid">
+            <aside className="workspace-section run-sidebar" aria-label="Runs awaiting researcher review">
+              <div className="section-heading compact-heading"><div><div className="section-kicker"><Clock3 size={15} /> Decision queue</div><h2>Needs Review</h2></div><span className="count-label">{visibleRuns.length}</span></div>
+              <div className="agent-run-list">{runCards}</div>
+            </aside>
+
+            <main className="runtime-main review-runtime-main">
+              {detailQuery.isLoading && <section className="workspace-section"><div className="connection-empty"><Clock3 size={22} /><strong>Loading review</strong><small>Retrieving the exact Candidate and approval state.</small></div></section>}
+              {detail && (
+                <>
+                  <section className="workspace-section review-context-section">
+                    <div className="section-heading compact-heading"><div><div className="section-kicker"><ClipboardCheck size={15} /> Current decision set</div><h2>{detail.run.researchBriefTitle}</h2></div><span className="count-label">{pendingApprovals.length + pendingScientificApprovals.length}</span></div>
+                    <div className="review-context-facts"><div><small>Research mode</small><strong>{statusLabel(detail.run.researchMode)}</strong></div><div><small>Run status</small><strong>{statusLabel(detail.run.status)}</strong></div><div><small>Information cutoff</small><strong>{new Date(detail.run.informationCutoff).toLocaleDateString()}</strong></div></div>
+                  </section>
+
+                  {pendingApprovals.length > 0 && (
+                    <section className="workspace-section approval-section">
+                      <div className="section-heading compact-heading"><div><div className="section-kicker"><ClipboardCheck size={15} /> Plan and research artifacts</div><h2>Researcher Approval</h2></div><span className="count-label">{pendingApprovals.length}</span></div>
+                      <div className="approval-list">{pendingApprovals.map((approval) => { const artifact = detail.artifacts.find((item) => item.id === approval.artifactId); const stage = artifact ? detail.workflowStages.find((item) => item.outputArtifactType === artifact.artifactType && item.artifactIds.includes(artifact.id)) : undefined; const blockedReason = stage && stage.status !== "waiting-approval" && stage.status !== "completed" ? `Complete the prior Workflow Stage before reviewing Stage ${stage.stageIndex + 1}: ${statusLabel(stage.stageId)}.` : undefined; return <ApprovalCard key={approval.id} approval={approval} artifact={artifact} busy={decideApproval.isPending} blockedReason={blockedReason} onDecision={(decision, reason) => decideApproval.mutate({ approvalId: approval.id, decision, reason })} />; })}</div>
+                    </section>
+                  )}
+
+                  {pendingScientificApprovals.length > 0 && (
+                    <section className="workspace-section approval-section">
+                      <div className="section-heading compact-heading"><div><div className="section-kicker"><GitBranch size={15} /> Scientific candidates</div><h2>Proposal and Analysis</h2></div><span className="count-label">{pendingScientificApprovals.length}</span></div>
+                      <div className="approval-list">{pendingScientificApprovals.map((approval) => { const candidate = detail.candidates.find((item) => item.id === approval.candidateId); const version = candidate?.versions.find((item) => item.id === approval.candidateVersionId); return <ScientificCandidateApprovalCard key={approval.id} approval={approval} content={version?.content} busy={decideScientificCandidateApproval.isPending} onDecision={(decision, reason) => decideScientificCandidateApproval.mutate({ approvalId: approval.id, decision, reason })} />; })}</div>
+                    </section>
+                  )}
+
+                  {pendingApprovals.length === 0 && pendingScientificApprovals.length === 0 && <section className="workspace-section"><div className="connection-empty"><CheckCircle2 size={22} /><strong>Review resolved</strong><small>This Run no longer has a pending researcher decision.</small></div></section>}
+                </>
+              )}
+            </main>
+          </div>
+        ) : (
+          <section className="workspace-section review-empty-state"><div className="connection-empty"><CheckCircle2 size={24} /><strong>No pending review</strong><small>New Brief, Plan, Evidence, Hypothesis, Experiment Proposal and Result Analysis decisions will appear here.</small></div></section>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="route-page">
       <header className="route-heading agent-route-heading">
-        <div><span className="page-kicker">Governed Agent Runtime · {project.programName}</span><h1>{view === "reviews" ? "Review Queue" : "Agent Team"}</h1><p>{project.name}</p></div>
-        <span className="status-badge status-approved"><ShieldCheck size={15} /> Harness foundation ready</span>
+        <div><span className="page-kicker">Governed Agent Runtime · {project.programName}</span><h1>Agent Team</h1><p>{project.name}</p></div>
+        <span className={`status-badge ${totalPendingReviewCount > 0 ? "status-waiting-for-researcher" : "status-approved"}`}>
+          {totalPendingReviewCount > 0 ? <ClipboardCheck size={15} /> : <ShieldCheck size={15} />}
+          {totalPendingReviewCount > 0 ? `${totalPendingReviewCount} review${totalPendingReviewCount === 1 ? "" : "s"} pending` : modelAdapterQuery.data?.enabled ? "System ready" : "Deterministic mode"}
+        </span>
       </header>
 
-      <div className="runtime-boundary"><ShieldCheck size={18} /><div><strong>{modelAdapterQuery.data?.enabled ? "Controlled ModelAdapter experiment enabled" : "Model execution disabled by feature flag"}</strong><span>{modelAdapterQuery.data?.enabled ? "Model output remains Source Span-bound, independently verified and researcher-gated." : "Deterministic Run, Tool, Sandbox, verification and approval controls remain active."}</span></div></div>
-      <div className="runtime-boundary"><ShieldCheck size={18} /><div><strong>{securityQuery.data ? `${securityQuery.data.revocations.length} active Security Scope revocation(s)` : "Loading security revocations"}</strong><span>{securityQuery.data ? `${securityQuery.data.boundary.credentialVault.provider} Vault · references are opaque and non-enumerable · Agent receives no credential value` : "Agent, Run, Project, Tool, Server, credential and Provider authority can be revoked independently."}</span></div><button className="button button-danger" type="button" onClick={() => { const useRun = Boolean(selectedRunId); setScopeRevocationType(useRun ? "run" : "project"); setScopeRevocationId(useRun ? selectedRunId : project.id); setScopeRevocationReason(""); setScopeRevocationConfirmed(false); setScopeRevocationOpen(true); }}><Ban size={15} /> Revoke Scope</button></div>
-      <div className="runtime-boundary"><FileCheck2 size={18} /><div><strong>{registryQuery.data ? `${registryQuery.data.promptGovernance.passingRoleCount}/${Object.keys(registryQuery.data.promptGovernance.effectiveVersions).length} effective Role Prompt evaluation(s) passed` : "Loading Prompt Governance"}</strong><span>{registryQuery.data ? `${registryQuery.data.promptGovernance.evaluatorVersion} · ${registryQuery.data.promptGovernance.decisions.length} rollout/rollback decision(s) · permission expansion denied` : "Fixed Role evaluation, drift lint and append-only deployment decisions."}</span></div></div>
-      <div className="runtime-boundary"><ListChecks size={18} /><div><strong>{contextContractRuntimeQuery.data ? `${contextContractRuntimeQuery.data.contracts.length} Context Contract(s) · ${contextContractRuntimeQuery.data.passedCount}/${contextContractRuntimeQuery.data.evaluationCount} evaluation(s) passed` : "Loading Context Contracts"}</strong><span>{contextContractRuntimeQuery.data ? `${contextContractRuntimeQuery.data.registryVersion} · ${contextContractRuntimeQuery.data.manifestCount} v2 Manifest · ${contextContractRuntimeQuery.data.failedCount} failed · model ${contextContractRuntimeQuery.data.executionCounts.model || 0} / worker ${contextContractRuntimeQuery.data.executionCounts.worker || 0} / deterministic ${contextContractRuntimeQuery.data.executionCounts.deterministic || 0}` : "Per-Role Contract, layer order, cache identity and execution preflight."}</span></div></div>
-      <div className="runtime-boundary"><Bot size={18} /><div><strong>{providerRegistryQuery.data ? `${providerRegistryQuery.data.profiles.filter((profile) => profile.currentDeployment).length} current Provider Profile(s)` : "Loading Provider Registry"}</strong><span>Router v1 matches capability, research mode, data boundary and evaluation before credentials or network. Fallback defaults to deny and requires the latest researcher-accepted Provider Recovery.</span></div></div>
-      <div className="runtime-boundary"><GitBranch size={18} /><div><strong>{candidateGeneratorRegistryQuery.data ? `${candidateGeneratorRegistryQuery.data.profiles.filter((profile) => profile.status === "active" && profile.evaluationStatus === "passed").length} evaluated Candidate Generator Profile(s)` : "Loading Candidate Generator Registry"}</strong><span>{candidateGeneratorRegistryQuery.data ? `${candidateGeneratorRegistryQuery.data.routerVersion} · fallback ${candidateGeneratorRegistryQuery.data.fallbackDefault}` : "Exact artifact/route/input matching is required before generation."}</span></div></div>
-      <div className="runtime-boundary"><Search size={18} /><div><strong>{embeddingRuntimeQuery.data?.ready ? "Dense Memory retrieval ready" : "Dense Memory retrieval not enabled"}</strong><span>{embeddingRuntimeQuery.data ? `${embeddingRuntimeQuery.data.adapter.model || "No Ollama embedding model configured"} · ${embeddingRuntimeQuery.data.profiles.length} Profile · ${embeddingRuntimeQuery.data.evaluations.length} evaluation · ${embeddingRuntimeQuery.data.evaluationSets.length} Set · ${embeddingRuntimeQuery.data.approvals.length} decision · ${embeddingRuntimeQuery.data.embeddingCount} vector · ${embeddingRuntimeQuery.data.invalidationCount} invalidated · ${statusLabel(embeddingRuntimeQuery.data.reason)}${embeddingRuntimeQuery.data.manifestReadiness.missingPrerequisites.length ? ` · missing ${embeddingRuntimeQuery.data.manifestReadiness.missingPrerequisites.map(statusLabel).join(", ")}` : ""} · Authoritative Store: Array Exact` : "Loading immutable Embedding Profile and evaluation status."}</span></div>{embeddingRuntimeQuery.data?.adapter.configured && embeddingRuntimeQuery.data.profiles.length === 0 && <button className="button button-secondary" type="button" onClick={() => { setEmbeddingRegistrationConfirmed(false); setEmbeddingRegistrationOpen(true); }}><Plus size={15} /> Register Evaluation Profile</button>}</div>
-      <div className="runtime-boundary"><Search size={18} /><div><strong>{vectorIndexRuntimeQuery.data?.ready ? "Exact pgvector derivative active" : "Exact array index remains authoritative"}</strong><span>{vectorIndexRuntimeQuery.data ? `${statusLabel(vectorIndexRuntimeQuery.data.reason)} · ${vectorIndexRuntimeQuery.data.profiles.length} Profile · ${vectorIndexRuntimeQuery.data.builds.length} Build · ${vectorIndexRuntimeQuery.data.parities.length} Parity · ${vectorIndexRuntimeQuery.data.decisions.length} decision · separate derivative store` : "Loading optional Vector Index boundary."}</span></div>{vectorIndexRuntimeQuery.data?.adapter.enabled && vectorIndexRuntimeQuery.data.adapter.configured && !vectorIndexProfile && <button className="button button-secondary" type="button" disabled={!embeddingRuntimeQuery.data?.manifestReadiness.ready} onClick={() => openVectorIndexAction("prepare")}><Plus size={15} /> Prepare Index</button>}{vectorIndexProfile && !vectorIndexBuild && <button className="button button-secondary" type="button" onClick={() => openVectorIndexAction("build")}><Play size={15} /> Build Index</button>}{vectorIndexBuild && !vectorIndexParity && <button className="button button-secondary" type="button" onClick={() => openVectorIndexAction("parity")}><ShieldCheck size={15} /> Run Parity</button>}{vectorIndexParity && !vectorIndexRuntimeQuery.data?.ready && <button className="button button-secondary" type="button" onClick={() => openVectorIndexAction("activate")}><CheckCircle2 size={15} /> Activate</button>}{vectorIndexRuntimeQuery.data?.ready && <button className="button button-secondary" type="button" onClick={() => openVectorIndexAction("deactivate")}><Ban size={15} /> Deactivate</button>}</div>
-      <div className="runtime-boundary"><ListChecks size={18} /><div><strong>{compressionRuntimeQuery.data?.productionProfileEnabled ? "Compression Profile production gate passed" : "Compression Profiles are not active in production"}</strong><span>{compressionRuntimeQuery.data ? `${compressionRuntimeQuery.data.profileCount} Profile version(s) · ${compressionRuntimeQuery.data.recordCount} record(s) · ${compressionRuntimeQuery.data.eligibleProfileCount} eligible · ${compressionRuntimeQuery.data.divergenceCount} divergence(s) · ${compressionRuntimeQuery.data.guidelineDecisionCount}/${compressionRuntimeQuery.data.guidelineCandidateCount} guideline decision(s) · ${compressionRuntimeQuery.data.driftEvaluationCount} drift · ${compressionRuntimeQuery.data.rollbackCount} rollback · ${statusLabel(compressionRuntimeQuery.data.reason)}` : "Loading immutable Compression Profile, evaluation and decision status."}</span></div></div>
-      <div className="runtime-boundary"><ShieldCheck size={18} /><div><strong>{environmentObservationsQuery.data?.observations.length || 0} verified Environment Observation(s)</strong><span>Bounded runtime, isolation, Worker, Circuit and resource evidence · read-only · zero authority</span></div><button className="button button-secondary" type="button" disabled={!selectedRunId || observeEnvironment.isPending || terminal} onClick={() => observeEnvironment.mutate()}><ShieldCheck size={15} /> Observe Environment</button></div>
+      <div className="runtime-admin-disclosures">
+        <details className="runtime-disclosure">
+          <summary><Settings2 size={17} /><span><strong>Runtime Diagnostics</strong><small>Provider, Context, retrieval, compression and isolation</small></span><ChevronDown className="disclosure-chevron" size={17} /></summary>
+          <div className="runtime-disclosure-body">
+            <div className="runtime-boundary"><ShieldCheck size={18} /><div><strong>{modelAdapterQuery.data?.enabled ? "Controlled ModelAdapter experiment enabled" : "Model execution disabled by feature flag"}</strong><span>{modelAdapterQuery.data?.enabled ? "Model output remains Source Span-bound, independently verified and researcher-gated." : "Deterministic Run, Tool, Sandbox, verification and approval controls remain active."}</span></div></div>
+            <div className="runtime-boundary"><FileCheck2 size={18} /><div><strong>{registryQuery.data ? `${registryQuery.data.promptGovernance.passingRoleCount}/${Object.keys(registryQuery.data.promptGovernance.effectiveVersions).length} effective Role Prompt evaluation(s) passed` : "Loading Prompt Governance"}</strong><span>{registryQuery.data ? `${registryQuery.data.promptGovernance.evaluatorVersion} · ${registryQuery.data.promptGovernance.decisions.length} rollout/rollback decision(s) · permission expansion denied` : "Fixed Role evaluation, drift lint and append-only deployment decisions."}</span></div></div>
+            <div className="runtime-boundary"><ListChecks size={18} /><div><strong>{contextContractRuntimeQuery.data ? `${contextContractRuntimeQuery.data.contracts.length} Context Contract(s) · ${contextContractRuntimeQuery.data.passedCount}/${contextContractRuntimeQuery.data.evaluationCount} evaluation(s) passed` : "Loading Context Contracts"}</strong><span>{contextContractRuntimeQuery.data ? `${contextContractRuntimeQuery.data.registryVersion} · ${contextContractRuntimeQuery.data.manifestCount} v2 Manifest · ${contextContractRuntimeQuery.data.failedCount} failed · model ${contextContractRuntimeQuery.data.executionCounts.model || 0} / worker ${contextContractRuntimeQuery.data.executionCounts.worker || 0} / deterministic ${contextContractRuntimeQuery.data.executionCounts.deterministic || 0}` : "Per-Role Contract, layer order, cache identity and execution preflight."}</span></div></div>
+            <div className="runtime-boundary"><Bot size={18} /><div><strong>{providerRegistryQuery.data ? `${providerRegistryQuery.data.profiles.filter((profile) => profile.currentDeployment).length} current Provider Profile(s)` : "Loading Provider Registry"}</strong><span>Router v1 matches capability, research mode, data boundary and evaluation before credentials or network. Fallback defaults to deny and requires the latest researcher-accepted Provider Recovery.</span></div></div>
+            <div className="runtime-boundary"><GitBranch size={18} /><div><strong>{candidateGeneratorRegistryQuery.data ? `${candidateGeneratorRegistryQuery.data.profiles.filter((profile) => profile.status === "active" && profile.evaluationStatus === "passed").length} evaluated Candidate Generator Profile(s)` : "Loading Candidate Generator Registry"}</strong><span>{candidateGeneratorRegistryQuery.data ? `${candidateGeneratorRegistryQuery.data.routerVersion} · fallback ${candidateGeneratorRegistryQuery.data.fallbackDefault}` : "Exact artifact/route/input matching is required before generation."}</span></div></div>
+            <div className="runtime-boundary"><Search size={18} /><div><strong>{embeddingRuntimeQuery.data?.ready ? "Dense Memory retrieval ready" : "Dense Memory retrieval not enabled"}</strong><span>{embeddingRuntimeQuery.data ? `${embeddingRuntimeQuery.data.adapter.model || "No Ollama embedding model configured"} · ${embeddingRuntimeQuery.data.profiles.length} Profile · ${embeddingRuntimeQuery.data.evaluations.length} evaluation · ${embeddingRuntimeQuery.data.evaluationSets.length} Set · ${embeddingRuntimeQuery.data.approvals.length} decision · ${embeddingRuntimeQuery.data.embeddingCount} vector · ${embeddingRuntimeQuery.data.invalidationCount} invalidated · ${statusLabel(embeddingRuntimeQuery.data.reason)}${embeddingRuntimeQuery.data.manifestReadiness.missingPrerequisites.length ? ` · missing ${embeddingRuntimeQuery.data.manifestReadiness.missingPrerequisites.map(statusLabel).join(", ")}` : ""} · Authoritative Store: Array Exact` : "Loading immutable Embedding Profile and evaluation status."}</span></div>{embeddingRuntimeQuery.data?.adapter.configured && embeddingRuntimeQuery.data.profiles.length === 0 && <button className="button button-secondary" type="button" onClick={() => { setEmbeddingRegistrationConfirmed(false); setEmbeddingRegistrationOpen(true); }}><Plus size={15} /> Register Evaluation Profile</button>}</div>
+            <div className="runtime-boundary"><Search size={18} /><div><strong>{vectorIndexRuntimeQuery.data?.ready ? "Exact pgvector derivative active" : "Exact array index remains authoritative"}</strong><span>{vectorIndexRuntimeQuery.data ? `${statusLabel(vectorIndexRuntimeQuery.data.reason)} · ${vectorIndexRuntimeQuery.data.profiles.length} Profile · ${vectorIndexRuntimeQuery.data.builds.length} Build · ${vectorIndexRuntimeQuery.data.parities.length} Parity · ${vectorIndexRuntimeQuery.data.decisions.length} decision · separate derivative store` : "Loading optional Vector Index boundary."}</span></div>{vectorIndexRuntimeQuery.data?.adapter.enabled && vectorIndexRuntimeQuery.data.adapter.configured && !vectorIndexProfile && <button className="button button-secondary" type="button" disabled={!embeddingRuntimeQuery.data?.manifestReadiness.ready} onClick={() => openVectorIndexAction("prepare")}><Plus size={15} /> Prepare Index</button>}{vectorIndexProfile && !vectorIndexBuild && <button className="button button-secondary" type="button" onClick={() => openVectorIndexAction("build")}><Play size={15} /> Build Index</button>}{vectorIndexBuild && !vectorIndexParity && <button className="button button-secondary" type="button" onClick={() => openVectorIndexAction("parity")}><ShieldCheck size={15} /> Run Parity</button>}{vectorIndexParity && !vectorIndexRuntimeQuery.data?.ready && <button className="button button-secondary" type="button" onClick={() => openVectorIndexAction("activate")}><CheckCircle2 size={15} /> Activate</button>}{vectorIndexRuntimeQuery.data?.ready && <button className="button button-secondary" type="button" onClick={() => openVectorIndexAction("deactivate")}><Ban size={15} /> Deactivate</button>}</div>
+            <div className="runtime-boundary"><ListChecks size={18} /><div><strong>{compressionRuntimeQuery.data?.productionProfileEnabled ? "Compression Profile production gate passed" : "Compression Profiles are not active in production"}</strong><span>{compressionRuntimeQuery.data ? `${compressionRuntimeQuery.data.profileCount} Profile version(s) · ${compressionRuntimeQuery.data.recordCount} record(s) · ${compressionRuntimeQuery.data.eligibleProfileCount} eligible · ${compressionRuntimeQuery.data.divergenceCount} divergence(s) · ${compressionRuntimeQuery.data.guidelineDecisionCount}/${compressionRuntimeQuery.data.guidelineCandidateCount} guideline decision(s) · ${compressionRuntimeQuery.data.driftEvaluationCount} drift · ${compressionRuntimeQuery.data.rollbackCount} rollback · ${statusLabel(compressionRuntimeQuery.data.reason)}` : "Loading immutable Compression Profile, evaluation and decision status."}</span></div></div>
+            <div className="runtime-boundary"><ShieldCheck size={18} /><div><strong>{environmentObservationsQuery.data?.observations.length || 0} verified Environment Observation(s)</strong><span>Bounded runtime, isolation, Worker, Circuit and resource evidence · read-only · zero authority</span></div><button className="button button-secondary" type="button" disabled={!selectedRunId || observeEnvironment.isPending || terminal} onClick={() => observeEnvironment.mutate()}><ShieldCheck size={15} /> Observe Environment</button></div>
+            <section className="security-boundary-strip" aria-label="Agent runtime boundary">
+              <div><small>Filesystem</small><strong>{securityQuery.data?.boundary.defaultFilesystemAccess || "checking"}</strong></div>
+              <div><small>Network egress</small><strong>{securityQuery.data?.boundary.defaultNetworkEgress || "checking"}</strong></div>
+              <div><small>Role policies</small><strong>{securityQuery.data?.rolePolicies.length ?? "--"}</strong></div>
+              <div><small>Token lifetime</small><strong>{securityQuery.data ? `${securityQuery.data.boundary.maxCapabilityTokenLifetimeSeconds}s max` : "--"}</strong></div>
+              <div><small>Process isolation</small><strong className="text-warning">{securityQuery.data?.boundary.processIsolationConnected ? "Connected" : "Pending"}</strong></div>
+              <div><small>OS sandbox</small><strong>{securityQuery.data?.boundary.processIsolationAvailable ? securityQuery.data.boundary.processIsolationType : "Unavailable"}</strong></div>
+              <div><small>Provider circuit</small><strong className={providerCircuit?.state === "open" ? "text-warning" : ""}>{providerCircuit?.state ? statusLabel(providerCircuit.state) : "Not initialized"}</strong></div>
+              <div><small>Recovery scheduler</small><strong>{recoverySchedulerQuery.data?.enabled ? "Enabled" : "Disabled"}</strong></div>
+              <div><small>Active resources</small><strong>{runSecurityQuery.data ? `${activeSandboxCount} SBX · ${activeTokenCount} tokens` : "None"}</strong></div>
+            </section>
+          </div>
+        </details>
+
+        <details className="runtime-disclosure security-disclosure">
+          <summary><LockKeyhole size={17} /><span><strong>Security Controls</strong><small>{securityQuery.data ? `${securityQuery.data.revocations.length} active revocation${securityQuery.data.revocations.length === 1 ? "" : "s"}` : "Loading security state"}</small></span><ChevronDown className="disclosure-chevron" size={17} /></summary>
+          <div className="runtime-disclosure-body">
+            <div className="runtime-boundary security-control-row"><ShieldCheck size={18} /><div><strong>{securityQuery.data ? `${securityQuery.data.revocations.length} active Security Scope revocation(s)` : "Loading security revocations"}</strong><span>{securityQuery.data ? `${securityQuery.data.boundary.credentialVault.provider} Vault · references are opaque and non-enumerable · Agent receives no credential value` : "Agent, Run, Project, Tool, Server, credential and Provider authority can be revoked independently."}</span></div><button className="button button-danger" type="button" onClick={() => { const useRun = Boolean(selectedRunId); setScopeRevocationType(useRun ? "run" : "project"); setScopeRevocationId(useRun ? selectedRunId : project.id); setScopeRevocationReason(""); setScopeRevocationConfirmed(false); setScopeRevocationOpen(true); }}><Ban size={15} /> Revoke Scope</button></div>
+          </div>
+        </details>
+      </div>
       {notice && <div className="connection-notice" role="status"><CheckCircle2 size={16} />{notice}</div>}
 
-      {view === "team" && (
-        <>
-          <section className="agent-role-strip" aria-label="Agent roles">
-            {(registryQuery.data?.roles || []).filter((role) => registryQuery.data?.promptGovernance.effectiveVersions[role.roleId] === role.version).map((role) => <div key={role.roleId}><span className="role-icon"><Bot size={16} /></span><span><strong>{role.displayName}</strong><small>effective v{role.version} · {role.tokenEstimate} tokens</small></span><em>{Object.entries(roleBindings).find(([, roleId]) => roleId === role.roleId)?.[0] || "specialist"}</em></div>)}
-          </section>
-          <section className="security-boundary-strip" aria-label="Agent security boundary">
-            <div><small>Filesystem</small><strong>{securityQuery.data?.boundary.defaultFilesystemAccess || "checking"}</strong></div>
-            <div><small>Network egress</small><strong>{securityQuery.data?.boundary.defaultNetworkEgress || "checking"}</strong></div>
-            <div><small>Role policies</small><strong>{securityQuery.data?.rolePolicies.length ?? "--"}</strong></div>
-            <div><small>Token lifetime</small><strong>{securityQuery.data ? `${securityQuery.data.boundary.maxCapabilityTokenLifetimeSeconds}s max` : "--"}</strong></div>
-            <div><small>Process isolation</small><strong className="text-warning">{securityQuery.data?.boundary.processIsolationConnected ? "Connected" : "Pending"}</strong></div>
-            <div><small>OS sandbox</small><strong>{securityQuery.data?.boundary.processIsolationAvailable ? securityQuery.data.boundary.processIsolationType : "Unavailable"}</strong></div>
-            <div><small>Provider circuit</small><strong className={providerCircuit?.state === "open" ? "text-warning" : ""}>{providerCircuit?.state ? statusLabel(providerCircuit.state) : "Not initialized"}</strong></div>
-            <div><small>Recovery scheduler</small><strong>{recoverySchedulerQuery.data?.enabled ? "Enabled" : "Disabled"}</strong></div>
-            <div><small>Active resources</small><strong>{runSecurityQuery.data ? `${activeSandboxCount} SBX · ${activeTokenCount} tokens` : "None"}</strong></div>
-          </section>
-        </>
-      )}
+      <section className="agent-role-strip" aria-label="Agent roles">
+        {(registryQuery.data?.roles || []).filter((role) => registryQuery.data?.promptGovernance.effectiveVersions[role.roleId] === role.version).map((role) => <div key={role.roleId}><span className="role-icon"><Bot size={16} /></span><span><strong>{role.displayName}</strong><small>effective v{role.version} · {role.tokenEstimate} tokens</small></span><em>{Object.entries(roleBindings).find(([, roleId]) => roleId === role.roleId)?.[0] || "specialist"}</em></div>)}
+      </section>
 
       <div className="agent-runtime-grid">
         <aside className="workspace-section run-sidebar" aria-label="Agent Runs">
@@ -1759,7 +1835,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
               </section>
             </>
           ) : (
-            <section className="workspace-section"><div className="connection-empty"><UsersRound size={22} /><strong>{view === "reviews" ? "No approval selected" : "No Agent Run selected"}</strong><small>{view === "reviews" ? "Pending plan reviews will appear here." : "Create or select a durable Run."}</small></div></section>
+            <section className="workspace-section"><div className="connection-empty"><UsersRound size={22} /><strong>No Agent Run selected</strong><small>Create or select a durable Run.</small></div></section>
           )}
         </div>
       </div>

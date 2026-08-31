@@ -6704,6 +6704,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(stageExperimentProposal.statusCode, 201, JSON.stringify(stageExperimentProposal.body));
   assert.equal(stageExperimentProposal.body.candidate.currentVersion.content.executionAuthority, "researcher-only");
   assert.equal(stageExperimentProposal.body.approval.status, "pending");
+  const projectRunsWithPendingProposal = await callApiRoute(handleApiRequest, "GET", `/api/projects/${created.project.id}/agent-runs`);
+  assert.equal(projectRunsWithPendingProposal.statusCode, 200);
+  assert.equal(projectRunsWithPendingProposal.body.runs.find((run) => run.id === literatureStageRunId).pendingApprovalCount, 1);
   const stageProposalRun = await callApiRoute(handleApiRequest, "GET", `/api/agent-runs/${literatureStageRunId}`);
   assert.equal(stageProposalRun.body.workflowStages[4].status, "waiting-approval");
   const stageProposalApproved = await callApiRoute(handleApiRequest, "POST", `/api/scientific-candidate-approvals/${stageExperimentProposal.body.approval.id}/decision`, {
