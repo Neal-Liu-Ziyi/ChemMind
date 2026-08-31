@@ -45,7 +45,7 @@ test("Tool capability evaluation requires provider coverage and zero scientific 
     name: "Suzuki metadata discovery",
     split: "held-out",
     definition: {
-      adapterVersion: "scholarly-discovery-adapter-v1",
+      adapterVersion: "scholarly-discovery-adapter-v2",
       minCandidates: 1,
       minDoiCoverage: 1,
       minAccessLabelCoverage: 1,
@@ -56,7 +56,7 @@ test("Tool capability evaluation requires provider coverage and zero scientific 
     evaluationCase,
     toolDefinition: tool,
     result: {
-      adapterVersion: "scholarly-discovery-adapter-v1",
+      adapterVersion: "scholarly-discovery-adapter-v2",
       candidates: [{ title: "Paper", doi: "10.1000/test", providers: [{ provider: "crossref" }], access: { status: "open" }, candidateHash: "sha256:c", metadataOnly: true, fullTextRetrieved: false, evidenceEligible: false }],
       providerCalls: [{ provider: "crossref", status: "completed" }, { provider: "openalex", status: "completed" }],
       metadataOnly: true,
@@ -71,7 +71,7 @@ test("Tool capability evaluation requires provider coverage and zero scientific 
     evaluationCase,
     toolDefinition: tool,
     result: {
-      adapterVersion: "scholarly-discovery-adapter-v1",
+      adapterVersion: "scholarly-discovery-adapter-v2",
       candidates: [],
       providerCalls: [{ provider: "crossref", status: "completed" }],
       metadataOnly: false,

@@ -123,7 +123,7 @@ const onlineLiteratureInputSchema = {
     runId: { type: "string", maxLength: 200 },
     query: { type: "string", minLength: 2, maxLength: 500 },
     queryPrivacy: { type: "string", enum: ["public"] },
-    providers: { type: "array", maxItems: 2, items: { type: "string", enum: ["crossref", "openalex"] } },
+    providers: { type: "array", maxItems: 3, items: { type: "string", enum: ["chemrxiv", "crossref", "openalex"] } },
     maxResults: { type: "integer", minimum: 1, maximum: 20 },
     informationCutoff: { type: "string", maxLength: 120 },
     resolveOpenAccess: { type: "boolean" },

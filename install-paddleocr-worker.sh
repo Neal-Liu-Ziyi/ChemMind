@@ -4,7 +4,8 @@ set -euo pipefail
 
 PYTHON_BIN="${AUTO_R_PADDLE_OCR_PYTHON:-/Library/Developer/CommandLineTools/usr/bin/python3}"
 INSTALL_ROOT="${AUTO_R_PADDLE_OCR_INSTALL_ROOT:-/Users/Shared/AutoR/paddleocr}"
-SITE_PACKAGES="$INSTALL_ROOT/site-packages"
+INSTALL_MODE="${AUTO_R_PADDLE_OCR_INSTALL_MODE:-target}"
+SITE_PACKAGES="${AUTO_R_PADDLE_OCR_SITE_PACKAGES:-$INSTALL_ROOT/site-packages}"
 MODEL_ROOT="$INSTALL_ROOT/models"
 DETECTION_DIR="$MODEL_ROOT/PP-OCRv5_mobile_det"
 RECOGNITION_DIR="$MODEL_ROOT/en_PP-OCRv5_mobile_rec"
@@ -26,11 +27,27 @@ esac
 
 mkdir -p "$SITE_PACKAGES" "$MODEL_ROOT"
 
-"$PYTHON_BIN" -m pip install --upgrade --target "$SITE_PACKAGES" \
-  --index-url "https://www.paddlepaddle.org.cn/packages/stable/cpu/" \
-  "paddlepaddle==3.2.1"
-"$PYTHON_BIN" -m pip install --upgrade --target "$SITE_PACKAGES" \
-  "paddleocr[doc-parser]==3.6.0"
+if [[ "$INSTALL_MODE" == "environment" ]]; then
+  expected_site_packages="$("$PYTHON_BIN" -I -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
+  if [[ "$SITE_PACKAGES" != "$expected_site_packages" ]]; then
+    echo "Configured site-packages does not belong to the managed Python environment."
+    exit 1
+  fi
+  "$PYTHON_BIN" -m pip install --upgrade \
+    --index-url "https://www.paddlepaddle.org.cn/packages/stable/cpu/" \
+    "paddlepaddle==3.2.1"
+  "$PYTHON_BIN" -m pip install --upgrade \
+    -r "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/environments/paddleocr-requirements.txt"
+elif [[ "$INSTALL_MODE" == "target" ]]; then
+  "$PYTHON_BIN" -m pip install --upgrade --target "$SITE_PACKAGES" \
+    --index-url "https://www.paddlepaddle.org.cn/packages/stable/cpu/" \
+    "paddlepaddle==3.2.1"
+  "$PYTHON_BIN" -m pip install --upgrade --target "$SITE_PACKAGES" \
+    -r "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/environments/paddleocr-requirements.txt"
+else
+  echo "AUTO_R_PADDLE_OCR_INSTALL_MODE must be environment or target."
+  exit 1
+fi
 
 install_model() {
   local model_url="$1"

@@ -97,7 +97,7 @@ test("real PaddleOCR held-out scans pass exact deployment and source gates", { s
   assert.equal(statusBefore.installed, true);
   assert.equal(statusBefore.evaluationReady, true);
   assert.equal(statusBefore.ready, false);
-  assert.deepEqual(statusBefore.versions, { paddle: "3.2.1", paddleocr: "3.6.0", python: "3.9.6" });
+  assert.deepEqual(statusBefore.versions, { paddle: "3.2.1", paddleocr: "3.6.0", python: "3.9.23" });
 
   const caseDefinitions = [
     { document: documents[0], name: "Organoborane scan", expectedTerms: ["organoborane", "coupling", "Suzuki"] },

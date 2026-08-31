@@ -2415,7 +2415,7 @@ export interface CapabilityEvaluationStatus {
   evaluatorVersion: string;
   onlineLiterature: {
     enabled: boolean;
-    providers: Array<{ id: string; credentialRequired: boolean; configured: boolean; credentialReferenceConfigured?: boolean }>;
+    providers: Array<{ id: string; credentialRequired: boolean; configured: boolean; credentialReferenceConfigured?: boolean; contentType?: string }>;
     metadataOnly: true;
     fullTextRetrieved: false;
     formalRecordWrite: false;

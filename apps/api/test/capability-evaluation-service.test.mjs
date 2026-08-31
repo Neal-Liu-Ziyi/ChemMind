@@ -39,7 +39,7 @@ test("Capability Tool evaluation executes only the frozen public Case and persis
     split: "held-out",
     definition: {
       request: { query: "Suzuki catalyst", queryPrivacy: "public", providers: ["crossref", "openalex"], maxResults: 5 },
-      adapterVersion: "scholarly-discovery-adapter-v1",
+      adapterVersion: "scholarly-discovery-adapter-v2",
       requiredProviders: ["crossref", "openalex"],
       minCandidates: 1,
       minDoiCoverage: 1,
@@ -66,7 +66,7 @@ test("Capability Tool evaluation executes only the frozen public Case and persis
     adapter: { search: async (input) => {
       adapterInput = input;
       return {
-        adapterVersion: "scholarly-discovery-adapter-v1",
+        adapterVersion: "scholarly-discovery-adapter-v2",
         candidates: [{ title: "Paper", doi: "10.1000/test", candidateHash: "sha256:c", providers: [{ provider: "crossref" }], access: { status: "open" }, metadataOnly: true, fullTextRetrieved: false, evidenceEligible: false }],
         providerCalls: [{ provider: "crossref", status: "completed" }, { provider: "openalex", status: "completed" }],
         metadataOnly: true,

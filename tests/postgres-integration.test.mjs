@@ -1882,7 +1882,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     search: async (request) => {
       const queryHash = `sha256:${crypto.createHash("sha256").update(request.query).digest("hex")}`;
       return {
-        adapterVersion: "scholarly-discovery-adapter-v1",
+        adapterVersion: "scholarly-discovery-adapter-v2",
         queryHash,
         queryPrivacy: "public",
         informationCutoff: request.informationCutoff || null,
@@ -1924,7 +1924,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       resourceVersion: "1",
       name: `Online Tool held-out ${index + 1}`,
       split: "held-out",
-      definition: { request: { query: queryText, queryPrivacy: "public", providers: ["crossref", "openalex"], maxResults: 5 }, adapterVersion: "scholarly-discovery-adapter-v1", requiredProviders: ["crossref", "openalex"], minCandidates: 1, minDoiCoverage: 1, minAccessLabelCoverage: 1 },
+      definition: { request: { query: queryText, queryPrivacy: "public", providers: ["crossref", "openalex"], maxResults: 5 }, adapterVersion: "scholarly-discovery-adapter-v2", requiredProviders: ["crossref", "openalex"], minCandidates: 1, minDoiCoverage: 1, minAccessLabelCoverage: 1 },
       reason: "Freeze a distinct public held-out scholarly query.",
       idempotencyKey: `integration-online-tool-case-${index + 1}`,
       researcherConfirmed: true

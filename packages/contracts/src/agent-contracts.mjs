@@ -535,8 +535,8 @@ export function validateOnlineLiteratureSearchInput(input = {}) {
   if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required before transmitting an online literature query", "researcherConfirmed");
   const query = text(input.query, "query", { max: 500 });
   if (query.length < 2) throw new AgentContractValidationError("query must contain at least 2 characters", "query");
-  const providers = stringList(input.providers ?? ["crossref", "openalex"], "providers", { maxItems: 2 });
-  if (!providers.length || providers.some((provider) => !["crossref", "openalex"].includes(provider))) throw new AgentContractValidationError("providers contains an unsupported scholarly source", "providers");
+  const providers = stringList(input.providers ?? ["chemrxiv", "crossref", "openalex"], "providers", { maxItems: 3 });
+  if (!providers.length || providers.some((provider) => !["chemrxiv", "crossref", "openalex"].includes(provider))) throw new AgentContractValidationError("providers contains an unsupported scholarly source", "providers");
   return {
     expectedRunStateVersion: integer(input.expectedRunStateVersion, "expectedRunStateVersion", { min: 1, max: 1_000_000 }),
     query,
@@ -702,7 +702,7 @@ export function validateConversationPlanDiscoveryInput(input = {}) {
   const providers = stringList(input.providers ?? [], "providers", { maxItems: 3 });
   if (startDiscovery && input.publicQueryConfirmed !== true) throw new AgentContractValidationError("publicQueryConfirmed is required before external discovery", "publicQueryConfirmed");
   if (startDiscovery && (!publicQuery || !providers.length)) throw new AgentContractValidationError("A public-safe query and provider are required to start discovery", "publicQuery");
-  if (providers.some((provider) => !["crossref", "openalex", "unpaywall"].includes(provider))) throw new AgentContractValidationError("Unsupported scholarly provider", "providers");
+  if (providers.some((provider) => !["chemrxiv", "crossref", "openalex"].includes(provider))) throw new AgentContractValidationError("Unsupported scholarly provider", "providers");
   return {
     decision,
     startDiscovery,

@@ -88,6 +88,7 @@ export async function getCapabilityEvaluationStatus(dependencies = {}) {
     onlineLiterature: {
       enabled: onlineLiteratureFeatureEnabled(),
       providers: [
+        { id: "chemrxiv", credentialRequired: false, configured: true, contentType: "preprint-not-peer-reviewed" },
         { id: "crossref", credentialRequired: false, configured: true },
         { id: "openalex", credentialRequired: false, configured: true, credentialReferenceConfigured: Boolean(process.env.SCHOLARLY_OPENALEX_CREDENTIAL_REF) },
         { id: "unpaywall", credentialRequired: true, configured: Boolean(process.env.SCHOLARLY_UNPAYWALL_EMAIL_CREDENTIAL_REF) }

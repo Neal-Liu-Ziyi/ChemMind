@@ -129,7 +129,7 @@ test("Online Literature executes through Sandbox, Tool/Skill loads and researche
     },
     verifyCapabilityBinding: async () => {},
     adapter: { search: async () => ({
-      adapterVersion: "scholarly-discovery-adapter-v1",
+      adapterVersion: "scholarly-discovery-adapter-v2",
       queryHash: "sha256:query",
       queryPrivacy: "public",
       informationCutoff: runDetail.run.informationCutoff,

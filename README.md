@@ -9,9 +9,26 @@ Auto R is an evidence-driven closed-loop prototype for chemical reaction researc
 5. Ingest experimental results and update hypotheses.
 6. Preserve a complete research event trail.
 
-## Start Locally
+## First-time Setup
 
-Prerequisites: Node.js 20+ and Docker Desktop. Keep Docker Desktop running while using the workbench.
+Prerequisites: Node.js 20+, Miniforge and Docker Desktop. Keep Docker Desktop running while using the workbench.
+
+Run the idempotent setup once on a new computer:
+
+```bash
+./setup-auto-r.sh
+```
+
+Use `./setup-auto-r.sh --check` for a read-only prerequisite and path check. Setup
+creates a managed PaddleOCR Conda environment under
+`/Users/Shared/AutoR/conda/envs/paddleocr`, keeps fixed OCR models under
+`/Users/Shared/AutoR/paddleocr/models`, runs `npm ci`, starts PostgreSQL and
+updates only non-secret local runtime paths in the ignored `.env`. Node, Docker,
+Ollama and Keychain remain separately managed services. Optional Model, online
+literature, dense retrieval and OCR execution flags stay off until their exact
+held-out Sets and deployment decisions pass.
+
+## Start Locally
 
 Start or restart the complete local workbench from the repository root:
 
@@ -57,9 +74,12 @@ Copy the pgvector settings from `.env.example` into the ignored local `.env` onl
 
 ## Governed Online Literature
 
-Online literature discovery is default-off. It queries Crossref and OpenAlex for
-DOI-bound scholarly metadata and can resolve legal open-access locations through
-Unpaywall when an email reference is configured in the local Keychain Vault.
+Online literature discovery is default-off. It queries ChemRxiv, Crossref and
+OpenAlex for DOI-bound scholarly metadata and can resolve legal open-access
+locations through Unpaywall when an email reference is configured in the local
+Keychain Vault. ChemRxiv records are explicitly labelled as preprints that have
+not undergone peer review. Auto R records their item licence and uses an exact
+official PDF asset only when the provider exposes one.
 The researcher must confirm that every transmitted query is public. Private or
 unpublished chemistry is rejected at this boundary.
 
@@ -71,6 +91,11 @@ acquired automatically only when it exposes an exact HTTPS PDF with an approved
 open licence such as CC BY. The PDF is then hashed and processed through the
 existing Program Literature ingestion; Source Span extraction, Citation review
 and scientific approval remain separate later gates.
+
+The v2 scholarly Adapter retries bounded `429`/`5xx` failures and records each
+Provider independently. A rate-limited Provider cannot erase results returned by
+another selected source, while held-out deployment evaluation still fails when a
+required Provider is missing.
 
 Set only the feature flag in the ignored `.env` when evaluating this path:
 

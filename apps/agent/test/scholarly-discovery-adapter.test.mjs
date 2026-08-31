@@ -100,6 +100,84 @@ test("Scholarly Discovery merges Crossref, OpenAlex and Unpaywall into non-evide
   assert.match(result.resultHash, /^sha256:/);
 });
 
+test("Scholarly Discovery treats ChemRxiv as an open preprint source with explicit licence", async () => {
+  let requestedUrl;
+  let policyId;
+  const adapter = new ScholarlyDiscoveryAdapter({
+    enabled: true,
+    egressAuthorizer: async (_request, allowlist) => { policyId = allowlist[0].policyId; },
+    fetchImplementation: async (url) => {
+      requestedUrl = new URL(url);
+      return jsonResponse({ message: { items: [{
+        DOI: "10.26434/chemrxiv-2026-example-v1",
+        title: ["Open chemistry reaction optimization preprint"],
+        author: [{ given: "Ada", family: "Chemist" }],
+        published: { "date-parts": [[2026, 8, 1]] },
+        URL: "https://doi.org/10.26434/chemrxiv-2026-example-v1",
+        type: "posted-content",
+        score: 12,
+        link: [{ URL: "https://chemrxiv.org/engage/api-gateway/chemrxiv/assets/orp/resource/item/example/original/manuscript.pdf", "content-type": "application/pdf" }],
+        license: [{ URL: "https://creativecommons.org/licenses/by/4.0/" }]
+      }] } });
+    }
+  });
+  const result = await adapter.search({
+    query: "reaction optimization catalyst",
+    queryPrivacy: "public",
+    providers: ["chemrxiv"],
+    maxResults: 5,
+    resolveOpenAccess: false,
+    informationCutoff: "2026-08-30T00:00:00.000Z",
+    researcherConfirmed: true
+  });
+  const candidate = result.candidates[0];
+  assert.equal(result.adapterVersion, "scholarly-discovery-adapter-v2");
+  assert.equal(policyId, "chemrxiv-crossref-works-v1");
+  assert.match(requestedUrl.searchParams.get("filter"), /prefix:10[.]26434/);
+  assert.match(requestedUrl.searchParams.get("filter"), /until-pub-date:2026-08-30/);
+  assert.equal(candidate.providers[0].provider, "chemrxiv");
+  assert.equal(candidate.venue, "ChemRxiv");
+  assert.equal(candidate.workType, "preprint-not-peer-reviewed");
+  assert.equal(candidate.access.status, "open");
+  assert.equal(candidate.access.source, "chemrxiv");
+  assert.equal(candidate.access.license, "cc-by-4.0");
+  assert.equal(candidate.access.version, "submittedVersion");
+  assert.match(candidate.access.pdfUrl, /^https:\/\/chemrxiv[.]org\//);
+  assert.equal(candidate.metadataOnly, true);
+  assert.equal(candidate.evidenceEligible, false);
+});
+
+test("Scholarly Discovery preserves successful providers when another provider is rate limited", async () => {
+  const adapter = new ScholarlyDiscoveryAdapter({
+    enabled: true,
+    retryBaseMs: 0,
+    egressAuthorizer: async () => {},
+    fetchImplementation: async (url) => {
+      if (url.hostname === "api.crossref.org") return jsonResponse({ message: "rate limited" }, 429);
+      return jsonResponse({ results: [{
+        id: "https://openalex.org/W-RATE-LIMIT-FALLBACK",
+        doi: "https://doi.org/10.1000/openalex-only",
+        title: "OpenAlex result retained after Crossref limit",
+        publication_date: "2026-08-01",
+        type: "article",
+        authorships: [],
+        primary_location: { source: { display_name: "Test Chemistry" }, landing_page_url: "https://example.org/article" },
+        open_access: { is_oa: false },
+        best_oa_location: null,
+        cited_by_count: 0,
+        relevance_score: 1,
+        abstract_inverted_index: null
+      }] });
+    }
+  });
+  const result = await adapter.search({ query: "public chemistry", queryPrivacy: "public", providers: ["crossref", "openalex"], maxResults: 5, resolveOpenAccess: false, researcherConfirmed: true });
+  assert.equal(result.candidates.length, 1);
+  assert.deepEqual(result.providerCalls.map((call) => [call.provider, call.status]), [["crossref", "failed"], ["openalex", "completed"]]);
+  assert.equal(result.providerCalls[0].errorCode, "SCHOLARLY_PROVIDER_REJECTED");
+  assert.equal(result.providerCalls[0].httpStatus, 429);
+  assert.equal(result.formalRecordWrite, false);
+});
+
 test("Scholarly Discovery blocks private, unconfirmed, secret-like and disabled queries before network access", async () => {
   let calls = 0;
   const adapter = new ScholarlyDiscoveryAdapter({
