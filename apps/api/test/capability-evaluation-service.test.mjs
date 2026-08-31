@@ -10,11 +10,11 @@ import {
 
 const resource = {
   resourceType: "tool",
-  resourceId: "discover-online-literature-v1",
+  resourceId: "discover-online-literature-v2",
   resourceVersion: "1",
   resourceHash: `sha256:${"a".repeat(64)}`,
   definition: {
-    toolId: "discover-online-literature-v1",
+    toolId: "discover-online-literature-v2",
     serverId: "scholarly",
     version: "1",
     status: "active",

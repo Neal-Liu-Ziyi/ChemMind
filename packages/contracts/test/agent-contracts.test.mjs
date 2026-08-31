@@ -279,7 +279,7 @@ test("agent run contract pins a Brief version, instruction, idempotency, and bou
 test("Capability evaluation, deployment, fallback and online literature inputs are researcher-gated", () => {
   const evaluationCase = validateCapabilityEvaluationCaseInput({
     resourceType: "tool",
-    resourceId: "discover-online-literature-v1",
+    resourceId: "discover-online-literature-v2",
     resourceVersion: "1",
     name: "Suzuki held-out discovery",
     split: "held-out",
@@ -290,7 +290,7 @@ test("Capability evaluation, deployment, fallback and online literature inputs a
   });
   assert.equal(evaluationCase.split, "held-out");
   assert.equal(validateCapabilityEvaluationRunInput({ reason: "Execute the fixed Case.", idempotencyKey: "capability-run-1", researcherConfirmed: true }).researcherConfirmed, true);
-  assert.equal(validateCapabilityEvaluationSetInput({ resourceType: "tool", resourceId: "discover-online-literature-v1", resourceVersion: "1", evaluationRunIds: ["RUN-1", "RUN-2"], reason: "Evaluate both held-out cases.", idempotencyKey: "capability-set-1", researcherConfirmed: true }).evaluationRunIds.length, 2);
+  assert.equal(validateCapabilityEvaluationSetInput({ resourceType: "tool", resourceId: "discover-online-literature-v2", resourceVersion: "1", evaluationRunIds: ["RUN-1", "RUN-2"], reason: "Evaluate both held-out cases.", idempotencyKey: "capability-set-1", researcherConfirmed: true }).evaluationRunIds.length, 2);
   assert.equal(validateCapabilityDeploymentDecisionInput({ evaluationSetId: "SET-1", expectedResourceHash: "sha256:resource", expectedSetHash: "sha256:set", action: "activate", reason: "Activate the exact passing Tool.", idempotencyKey: "capability-decision-1", researcherConfirmed: true }).action, "activate");
   assert.equal(validateCapabilityFallbackDecisionInput({ requestId: "REQ-1", resourceType: "tool", primaryResourceId: "primary", fallbackResourceId: "fallback", primaryEvaluationSetId: "SET-1", fallbackEvaluationSetId: "SET-2", decision: "allow", expectedRequestHash: "sha256:request", reason: "Allow only the exact evaluated fallback.", idempotencyKey: "fallback-1", researcherConfirmed: true }).decision, "allow");
   assert.deepEqual(validateOnlineLiteratureSearchInput({ expectedRunStateVersion: 4, query: "Suzuki coupling palladium ligand", queryPrivacy: "public", providers: ["crossref", "openalex"], maxResults: 8, reason: "Search public scholarly metadata.", idempotencyKey: "online-search-1", researcherConfirmed: true }).providers, ["crossref", "openalex"]);

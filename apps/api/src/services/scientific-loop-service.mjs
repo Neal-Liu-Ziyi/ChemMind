@@ -186,20 +186,20 @@ export async function createRunResultAnalysis(runId, payload, dependencies = {})
   });
 }
 
-export async function submitRunProposalExperimentResult(runId, proposalCandidateId, payload) {
-  const detail = await getAgentRun(runId);
+export async function submitRunProposalExperimentResult(runId, proposalCandidateId, payload, dependencies = {}) {
+  const detail = await (dependencies.getRun || getAgentRun)(runId);
   if (!detail.workflowStages?.[5] || detail.workflowStages[5].status !== "ready") throw new Error("Experiment Result entry requires Workflow Stage 6 to be ready");
-  const candidate = await getAgentCandidate(proposalCandidateId);
+  const candidate = await (dependencies.getCandidate || getAgentCandidate)(proposalCandidateId);
   if (candidate.runId !== runId || candidate.artifactType !== "experiment-proposal" || !candidate.currentVersion) throw new Error("Experiment Result Proposal binding is invalid");
-  const approval = await getApprovedScientificCandidateApproval(proposalCandidateId, "experiment-proposal");
+  const approval = await (dependencies.getProposalApproval || getApprovedScientificCandidateApproval)(proposalCandidateId, "experiment-proposal");
   if (!approval || approval.candidateVersionId !== candidate.currentVersion.id) throw new Error("Experiment Result requires the exact approved Proposal Candidate Version");
-  let link = await getAgentProposalExperimentLink(proposalCandidateId);
+  let link = await (dependencies.getLink || getAgentProposalExperimentLink)(proposalCandidateId);
   if (!link) {
-    const state = await loadState(detail.run.projectId);
+    const state = await (dependencies.loadState || loadState)(detail.run.projectId);
     const proposal = candidate.currentVersion.content;
     const researchCandidateId = `CAN-${crypto.randomUUID()}`;
     const experimentId = `EXP-${crypto.randomUUID()}`;
-    const next = registerApprovedProposalExperiment(state, {
+    const next = (dependencies.registerProposalExperiment || registerApprovedProposalExperiment)(state, {
       candidateId: researchCandidateId,
       experimentId,
       hypothesisId: proposal.hypothesisArtifactId,
@@ -207,7 +207,7 @@ export async function submitRunProposalExperimentResult(runId, proposalCandidate
       proposalCandidateVersionId: candidate.currentVersion.id,
       proposal
     });
-    const committed = await commitAgentProposalExperiment(next, {
+    const committed = await (dependencies.commitProposalExperiment || commitAgentProposalExperiment)(next, {
       id: `APE-${crypto.randomUUID()}`,
       runId,
       proposalCandidateId,
@@ -219,13 +219,13 @@ export async function submitRunProposalExperimentResult(runId, proposalCandidate
     });
     link = committed.link;
   }
-  const state = await submitExperimentResult(detail.run.projectId, link.experimentId, payload);
+  const state = await (dependencies.submitResult || submitExperimentResult)(detail.run.projectId, link.experimentId, payload);
   const experimentResult = state.experimentResults.find((result) => result.experimentId === link.experimentId);
   let analysisCandidate = null;
   let analysisError = null;
   if (payload.autoAnalyze === true && experimentResult) {
     try {
-      const analyzed = await createRunResultAnalysis(runId, {
+      const analyzed = await (dependencies.createAnalysis || createRunResultAnalysis)(runId, {
         proposalCandidateId,
         experimentResultId: experimentResult.id,
         observedValue: payload.analysis?.observedValue ?? null,

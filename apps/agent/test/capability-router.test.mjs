@@ -135,9 +135,9 @@ test("Capability Router records vague and role-ineligible requests as rejected",
 test("Evaluated external Tool and Skill candidates remain unavailable until researcher deployment", () => {
   const externalTool = {
     ...candidates[0],
-    toolId: "discover-online-literature-v1",
+    toolId: "discover-online-literature-v2",
     serverId: "scholarly",
-    name: "discover-online-literature-v1",
+    name: "discover-online-literature-v2",
     capabilitySummary: "Search public scholarly metadata for DOI literature candidates.",
     requiredScopes: ["online-literature:search"],
     privacyClasses: ["public"],
@@ -171,10 +171,10 @@ test("Evaluated external Tool and Skill candidates remain unavailable until rese
 
   const externalSkill = {
     ...skills[0],
-    skillId: "online-literature-discovery-skill-v1",
+    skillId: "online-literature-discovery-skill-v2",
     name: "Online literature discovery",
     capabilitySummary: "Find DOI scholarly metadata candidates.",
-    requiredTools: ["discover-online-literature-v1"],
+    requiredTools: ["discover-online-literature-v2"],
     requiredScopes: ["online-literature:search"],
     privacyClasses: ["public"],
     trustTier: "verified",

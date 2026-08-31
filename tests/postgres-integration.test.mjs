@@ -146,6 +146,10 @@ const experimentDesignEvaluationServiceUrl = new URL(
   "../apps/api/src/services/experiment-design-evaluation-service.mjs",
   import.meta.url
 ).href;
+const experimentDesignServiceUrl = new URL(
+  "../apps/api/src/services/experiment-design-service.mjs",
+  import.meta.url
+).href;
 const capabilityEvaluationServiceUrl = new URL(
   "../apps/api/src/services/capability-evaluation-service.mjs",
   import.meta.url
@@ -320,6 +324,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const modelProviderAttemptRepository = await import(modelProviderAttemptRepositoryUrl);
   const chemistryModelService = await import(chemistryModelServiceUrl);
   const experimentDesignEvaluationService = await import(experimentDesignEvaluationServiceUrl);
+  const experimentDesignService = await import(experimentDesignServiceUrl);
   const capabilityEvaluationService = await import(capabilityEvaluationServiceUrl);
   const onlineLiteratureService = await import(onlineLiteratureServiceUrl);
   const recoveryJobRepository = await import(recoveryJobRepositoryUrl);
@@ -339,9 +344,15 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     ["get-approved-brief-v1", "get-source-span-v1", "search-literature-v1"]
   );
   const allRegisteredTools = await new agentToolRepository.PostgresToolRegistry().list({ includeUndeployed: true });
-  const onlineRegisteredTool = allRegisteredTools.find((tool) => tool.toolId === "discover-online-literature-v1");
+  const onlineRegisteredTool = allRegisteredTools.find((tool) => tool.toolId === "discover-online-literature-v2");
   assert.equal(onlineRegisteredTool.deploymentEligible, false);
   assert.equal(onlineRegisteredTool.activationPolicy, "evaluated-researcher");
+  assert.equal(onlineRegisteredTool.version, "1");
+  assert.deepEqual(onlineRegisteredTool.inputSchema.properties.providers.items.enum, ["chemrxiv", "crossref", "openalex"]);
+  const onlineRegisteredSkill = (await new agentToolRepository.PostgresSkillRegistry().list({ includeUndeployed: true })).find((skill) => skill.skillId === "online-literature-discovery-skill-v2");
+  assert.equal(onlineRegisteredSkill.deploymentEligible, false);
+  assert.equal(onlineRegisteredSkill.version, "2");
+  assert.deepEqual(onlineRegisteredSkill.requiredTools, ["discover-online-literature-v2"]);
   const designProfile = defineModelProviderProfile({ profileId: "integration-experiment-designer", version: 3, providerKind: "general-llm", protocol: "openai-compatible-responses", modelRef: "integration-design-model", deploymentStatus: "available", evaluationStatus: "limited", capabilities: ["structured-generation"], researchModes: ["reaction-optimization", "reaction-discovery", "mechanism"], dataClasses: ["model-context"], sideEffectLevels: ["draft-only"], dataBoundary: "remote-approved-context", endpointHash: "sha256:integration-design-endpoint", fallbackGroup: "general-structured-generation", priority: 100 });
   await modelProviderRegistryRepository.registerModelProviderProfile(designProfile);
   const designRuns = [];
@@ -1947,7 +1958,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   for (const [index, queryText] of ["Suzuki coupling palladium ligand", "oxidative addition mechanism catalyst"].entries()) {
     const caseRoute = await callApiRoute(handleApiRequest, "POST", "/api/agent/capability-evaluation-cases", {
       resourceType: "tool",
-      resourceId: "discover-online-literature-v1",
+      resourceId: "discover-online-literature-v2",
       resourceVersion: "1",
       name: `Online Tool held-out ${index + 1}`,
       split: "held-out",
@@ -1963,14 +1974,14 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     onlineToolRuns.push(evaluation.evaluationRun);
   }
   const onlineToolSetRoute = await callApiRoute(handleApiRequest, "POST", "/api/agent/capability-evaluation-sets", {
-    resourceType: "tool", resourceId: "discover-online-literature-v1", resourceVersion: "1",
+    resourceType: "tool", resourceId: "discover-online-literature-v2", resourceVersion: "1",
     evaluationRunIds: onlineToolRuns.map((run) => run.id), reason: "Require both Tool held-out Cases.",
     idempotencyKey: "integration-online-tool-set", researcherConfirmed: true
   });
   assert.equal(onlineToolSetRoute.body.evaluationSet.status, "passed");
   const onlineCapabilityBeforeDeployment = await callApiRoute(handleApiRequest, "GET", "/api/agent/capability-evaluations");
-  const onlineToolResource = onlineCapabilityBeforeDeployment.body.resources.find((item) => item.resourceId === "discover-online-literature-v1");
-  const onlineToolDeploymentRoute = await callApiRoute(handleApiRequest, "POST", "/api/agent/capabilities/tool/discover-online-literature-v1/versions/1/deployment", {
+  const onlineToolResource = onlineCapabilityBeforeDeployment.body.resources.find((item) => item.resourceId === "discover-online-literature-v2");
+  const onlineToolDeploymentRoute = await callApiRoute(handleApiRequest, "POST", "/api/agent/capabilities/tool/discover-online-literature-v2/versions/1/deployment", {
     evaluationSetId: onlineToolSetRoute.body.evaluationSet.id,
     expectedResourceHash: onlineToolResource.resourceHash,
     expectedSetHash: onlineToolSetRoute.body.evaluationSet.setHash,
@@ -1983,14 +1994,14 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   for (const [index, researchMode] of ["reaction-optimization", "mechanism"].entries()) {
     const caseRoute = await callApiRoute(handleApiRequest, "POST", "/api/agent/capability-evaluation-cases", {
       resourceType: "skill",
-      resourceId: "online-literature-discovery-skill-v1",
-      resourceVersion: "1",
+      resourceId: "online-literature-discovery-skill-v2",
+      resourceVersion: "2",
       name: `Online Skill held-out ${index + 1}`,
       split: "held-out",
       definition: {
         scenario: researchMode,
         request: { roleId: "retrieval-worker", researchMode, serverDomain: "scholarly-discovery", capability: "governed online literature discovery workflow", operation: "search", target: "public scholarly metadata", requiredInputs: ["query", "providers"], expectedOutput: "metadata-only DOI candidates", requiredScopes: ["online-literature:search"], sideEffectLevel: "draft-only", privacyScope: "public", latencyClass: "interactive", maxCandidates: 1, instructionTokenBudget: 700 },
-        allowedTools: ["discover-online-literature-v1"], allowedScopes: ["online-literature:search"], maxInstructionTokens: 700
+        allowedTools: ["discover-online-literature-v2"], allowedScopes: ["online-literature:search"], maxInstructionTokens: 700
       },
       reason: "Freeze a distinct Skill context scenario.",
       idempotencyKey: `integration-online-skill-case-${index + 1}`,
@@ -2003,14 +2014,14 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     onlineSkillRuns.push(runRoute.body.evaluationRun);
   }
   const onlineSkillSetRoute = await callApiRoute(handleApiRequest, "POST", "/api/agent/capability-evaluation-sets", {
-    resourceType: "skill", resourceId: "online-literature-discovery-skill-v1", resourceVersion: "1",
+    resourceType: "skill", resourceId: "online-literature-discovery-skill-v2", resourceVersion: "2",
     evaluationRunIds: onlineSkillRuns.map((run) => run.id), reason: "Require both Skill held-out Cases.",
     idempotencyKey: "integration-online-skill-set", researcherConfirmed: true
   });
   assert.equal(onlineSkillSetRoute.body.evaluationSet.status, "passed");
   const onlineCapabilityMidDeployment = await callApiRoute(handleApiRequest, "GET", "/api/agent/capability-evaluations");
-  const onlineSkillResource = onlineCapabilityMidDeployment.body.resources.find((item) => item.resourceId === "online-literature-discovery-skill-v1");
-  const onlineSkillDeploymentRoute = await callApiRoute(handleApiRequest, "POST", "/api/agent/capabilities/skill/online-literature-discovery-skill-v1/versions/1/deployment", {
+  const onlineSkillResource = onlineCapabilityMidDeployment.body.resources.find((item) => item.resourceId === "online-literature-discovery-skill-v2");
+  const onlineSkillDeploymentRoute = await callApiRoute(handleApiRequest, "POST", "/api/agent/capabilities/skill/online-literature-discovery-skill-v2/versions/2/deployment", {
     evaluationSetId: onlineSkillSetRoute.body.evaluationSet.id,
     expectedResourceHash: onlineSkillResource.resourceHash,
     expectedSetHash: onlineSkillSetRoute.body.evaluationSet.setHash,
@@ -2021,7 +2032,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const onlineCapabilityDeployed = await callApiRoute(handleApiRequest, "GET", "/api/agent/capability-evaluations");
   assert.equal(onlineCapabilityDeployed.body.resources.filter((item) => item.deployed).length, 2);
   const deployedTools = await new agentToolRepository.PostgresToolRegistry().list();
-  assert.ok(deployedTools.some((tool) => tool.toolId === "discover-online-literature-v1"));
+  assert.ok(deployedTools.some((tool) => tool.toolId === "discover-online-literature-v2"));
 
   const onlineRunCreateRoute = await callApiRoute(handleApiRequest, "POST", `/api/projects/${created.project.id}/agent-runs`, {
     ...agentRunInput,
@@ -3344,16 +3355,21 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(skillAuthorizationResult.loads[0].status, "loaded");
   assert.equal(skillAuthorizationResult.loadedDefinitions[0].instructions.includes("Do not use external network"), true);
   assert.equal(Object.hasOwn(skillAuthorizationResult.loadedDefinitions[0], "credentialRef"), false);
-  const capabilityAuthorizationResult = await agentToolRepository.authorizeAndLoadCapabilitiesForRun({
+  await assert.rejects(agentToolRepository.authorizeAndLoadCapabilitiesForRun({
     runId: agentRunId,
     requestId: capabilityRequestResult.request.id,
     expectedRunStateVersion: recoveryStarted.stateVersion,
     toolIds: ["search-literature-v1", "get-source-span-v1", "get-approved-brief-v1"]
+  }), /exact Discovery Decision/);
+  const capabilityAuthorizationResult = await agentToolRepository.authorizeAndLoadCapabilitiesForRun({
+    runId: agentRunId,
+    requestId: capabilityRequestResult.request.id,
+    expectedRunStateVersion: recoveryStarted.stateVersion,
+    toolIds: ["search-literature-v1", "get-source-span-v1"]
   });
-  assert.equal(capabilityAuthorizationResult.authorizations.length, 3);
+  assert.equal(capabilityAuthorizationResult.authorizations.length, 2);
   assert.equal(capabilityAuthorizationResult.authorizations.find((authorization) => authorization.toolId === "search-literature-v1").status, "authorized");
   assert.equal(capabilityAuthorizationResult.authorizations.find((authorization) => authorization.toolId === "get-source-span-v1").status, "authorized");
-  assert.equal(capabilityAuthorizationResult.authorizations.find((authorization) => authorization.toolId === "get-approved-brief-v1").status, "rejected");
   assert.deepEqual(new Set(capabilityAuthorizationResult.loadedDefinitions.map((definition) => definition.toolId)), new Set(["search-literature-v1", "get-source-span-v1"]));
   assert.ok(capabilityAuthorizationResult.loadedDefinitions.every((definition) => definition.inputSchema));
   assert.ok(capabilityAuthorizationResult.loadedDefinitions.every((definition) => !Object.hasOwn(definition, "credentialRef")));
@@ -3411,7 +3427,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     runId: agentRunId,
     requestId: capabilityRequestResult.request.id,
     expectedRunStateVersion: recoveryStarted.stateVersion,
-    toolIds: ["search-literature-v1", "get-source-span-v1", "get-approved-brief-v1"]
+    toolIds: ["search-literature-v1", "get-source-span-v1"]
   });
   assert.deepEqual(new Set(capabilityAuthorizationReplay.loadedDefinitions.map((definition) => definition.toolId)), new Set(["search-literature-v1", "get-source-span-v1"]));
   const invocationTokenService = agentSecurityRepository.createPersistedCapabilityTokenService();
@@ -5040,7 +5056,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     runId: agentRunId,
     requestId: capabilityRequestResult.request.id,
     expectedRunStateVersion: recoveryStarted.stateVersion,
-    toolIds: ["search-literature-v1", "get-source-span-v1", "get-approved-brief-v1"]
+    toolIds: ["search-literature-v1", "get-source-span-v1"]
   });
   assert.equal(capabilityAuthorizationAfterRelease.loadedDefinitions.length, 0);
   const capabilityIdempotentResult = await agentToolRepository.discoverCapabilitiesForRun(agentRunId, capabilityRequestPayload);
@@ -6710,26 +6726,14 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(proposalInputsRoute.body.currentStage.stageIndex, 4);
   assert.ok(proposalInputsRoute.body.hypotheses.some((hypothesis) => hypothesis.id === firstHypothesisId));
   assert.equal(proposalInputsRoute.body.approvedProposals.length, 0);
-  const stageExperimentProposal = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${literatureStageRunId}/experiment-proposals`, {
-    hypothesisId: firstHypothesisId,
-    stepId: literatureStageRunPlanned.body.steps[0].id,
-    objective: "Test whether one ligand change improves yield.",
-    variable: "ligand",
-    baselineValue: "L0",
-    testValue: "L1",
-    fixedVariables: { substrate: "integration substrate", temperatureC: 80 },
-    controls: ["no-ligand control"],
-    measurement: "isolated yield",
-    expectedOutcome: "Yield increases by at least 10 percentage points.",
-    falsifyingOutcome: "Yield is unchanged or lower.",
-    rationale: "A single-variable matched comparison directly tests the active formal Hypothesis.",
-    sourceSpanIds: ["LIT-INTEGRATION:p1"],
-    safetyBoundaries: ["Researcher performs the experiment outside Auto R."],
-    stopConditions: ["Stop after the matched comparison."],
-    idempotencyKey: "integration-stage-experiment-proposal-001"
-  });
-  assert.equal(stageExperimentProposal.statusCode, 201, JSON.stringify(stageExperimentProposal.body));
+  const designRunBefore = await agentRepository.getAgentRun(literatureStageRunId);
+  const designSourceSpanIds = [...new Set(designRunBefore.artifacts.filter((artifact) => artifact.status === "approved").flatMap((artifact) => artifact.sourceSpanIds || []))].sort();
+  const generatedDesignRun = await experimentDesignService.generateRunExperimentDesign(literatureStageRunId, { hypothesisId: firstHypothesisId, reason: "Generate one source-grounded matched ligand comparison.", idempotencyKey: "integration-stage-model-experiment-design-001", researcherConfirmed: true }, { getRuntime: async () => ({ ready: true, profile: designProfile, deployment: designDeployment.decision }), generate: async () => ({ output: { researchMode: "reaction-optimization", hypothesisId: firstHypothesisId, objective: "Test whether one ligand change improves yield.", variable: "ligand", baselineValue: "L0", testValue: "L1", fixedVariables: [{ name: "substrate", value: "integration substrate" }, { name: "temperature", value: "80 C" }], controls: ["no-ligand control"], measurement: "isolated yield", expectedOutcome: "Yield increases by at least 10 percentage points.", falsifyingOutcome: "Yield is unchanged or lower.", rationale: "A source-grounded single-variable matched comparison directly tests the active formal Hypothesis.", sourceSpanIds: designSourceSpanIds, safetyBoundaries: ["Researcher performs the experiment outside Auto R."], stopConditions: ["Stop after the matched comparison."], modeConsiderations: { optimizationMetric: "maximize isolated yield", noveltyCheck: "not applicable", competingExplanation: "not applicable", discriminatingObservation: "not applicable" }, unknowns: [], executionAuthority: "researcher-only", formalRecordWritten: false, structureInferenceUsed: false }, ledger: { id: "MCL-INTEGRATION-DESIGN" } }) });
+  const generatedProposalCandidate = generatedDesignRun.candidates.find((candidate) => candidate.artifactType === "experiment-proposal" && candidate.idempotencyKey === "integration-stage-model-experiment-design-001");
+  const generatedProposalApproval = generatedDesignRun.scientificCandidateApprovals.find((approval) => approval.candidateId === generatedProposalCandidate.id && approval.status === "pending");
+  const stageExperimentProposal = { statusCode: 201, body: { candidate: generatedProposalCandidate, approval: generatedProposalApproval } };
   assert.equal(stageExperimentProposal.body.candidate.currentVersion.content.executionAuthority, "researcher-only");
+  assert.equal(stageExperimentProposal.body.candidate.currentVersion.content.generation.generatorVersion, "model-experiment-design-generator-v1");
   assert.equal(stageExperimentProposal.body.approval.status, "pending");
   const projectRunsWithPendingProposal = await callApiRoute(handleApiRequest, "GET", `/api/projects/${created.project.id}/agent-runs`);
   assert.equal(projectRunsWithPendingProposal.statusCode, 200);
@@ -6749,6 +6753,13 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     summary: "The matched comparison improved yield as expected.",
     evidenceConfidence: 0.9,
     researcherConfirmed: true,
+    autoAnalyze: true,
+    analysis: {
+      observedValue: 82,
+      expectedValue: 80,
+      tolerance: 5,
+      limitations: ["single researcher-confirmed comparison"]
+    },
     reaction: {
       title: "Stage-integrated ligand comparison",
       outcome: "success",
@@ -6767,7 +6778,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   });
   assert.equal(stageExperimentResultRoute.statusCode, 200, JSON.stringify(stageExperimentResultRoute.body));
   assert.equal(stageExperimentResultRoute.body.link.executionAuthority, "researcher-only");
+  assert.equal(stageExperimentResultRoute.body.analysisError, null);
+  assert.equal(stageExperimentResultRoute.body.analysisCandidate.currentVersion.content.classification, "matches-expectation");
   const stageExperimentResultId = stageExperimentResultRoute.body.experimentResult.id;
+  const automaticStageResultAnalysis = stageExperimentResultRoute.body.analysisCandidate;
   const candidateResultAnalysisRepairRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${literatureStageRunId}/candidates`, {
     projectId: created.project.id,
     stepId: literatureStageRunPlanned.body.steps[0].id,
@@ -6948,18 +6962,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(analysisInputsRoute.body.currentStage.stageIndex, 5);
   assert.equal(analysisInputsRoute.body.approvedProposals[0].candidateId, stageExperimentProposal.body.candidate.id);
   assert.equal(analysisInputsRoute.body.experimentResults[0].id, stageExperimentResultId);
-  const stageResultAnalysis = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${literatureStageRunId}/result-analyses`, {
-    proposalCandidateId: stageExperimentProposal.body.candidate.id,
-    experimentResultId: stageExperimentResultId,
-    observedValue: 82,
-    expectedValue: 80,
-    tolerance: 5,
-    limitations: ["single researcher-confirmed comparison"],
-    stepId: literatureStageRunPlanned.body.steps[0].id,
-    idempotencyKey: "integration-stage-result-analysis-001",
-    researcherConfirmed: true
-  });
-  assert.equal(stageResultAnalysis.statusCode, 201, JSON.stringify(stageResultAnalysis.body));
+  const automaticStageAnalysisRun = await agentRepository.getAgentRun(literatureStageRunId);
+  const automaticStageAnalysisApproval = automaticStageAnalysisRun.scientificCandidateApprovals.find((approval) => approval.candidateId === automaticStageResultAnalysis.id && approval.status === "pending");
+  const stageResultAnalysis = { statusCode: 201, body: { candidate: automaticStageResultAnalysis, approval: automaticStageAnalysisApproval } };
+  assert.ok(stageResultAnalysis.body.approval);
   assert.equal(stageResultAnalysis.body.candidate.currentVersion.content.classification, "matches-expectation");
   const stageAnalysisRun = await callApiRoute(handleApiRequest, "GET", `/api/agent-runs/${literatureStageRunId}`);
   assert.equal(stageAnalysisRun.body.workflowStages[5].status, "waiting-approval");
@@ -9135,8 +9141,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.deepEqual(new Set(persisted.capabilityRequestStatuses), new Set(["policy-eligible", "rejected"]));
   assert.ok(persisted.capabilityDecisionCount >= 6);
   assert.ok(persisted.capabilityDiscoveryEventCount >= 10);
-  assert.deepEqual(new Set(persisted.capabilityAuthorizationStatuses), new Set(["authorized", "rejected"]));
-  assert.deepEqual(new Set(persisted.capabilityLoadStatuses), new Set(["loaded", "rejected"]));
+  assert.deepEqual(new Set(persisted.capabilityAuthorizationStatuses), new Set(["authorized"]));
+  assert.deepEqual(new Set(persisted.capabilityLoadStatuses), new Set(["loaded"]));
   assert.equal(persisted.capabilityLifecycleTypes.filter((eventType) => eventType === "released").length, 6);
   assert.equal(persisted.agentCapabilityManifestAuthorizationCount, 2);
   assert.equal(persisted.agentCapabilityManifestLoadCount, 2);

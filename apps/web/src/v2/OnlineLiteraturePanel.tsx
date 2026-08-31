@@ -19,7 +19,8 @@ export function OnlineLiteraturePanel({ detail, onRefresh, onNotice }: {
   const runtimeQuery = useQuery({ queryKey: ["capability-evaluation-status"], queryFn: api.capabilityEvaluationStatus });
   const runtime = runtimeQuery.data;
   const [resourceType, setResourceType] = useState<ResourceType>("tool");
-  const resourceId = resourceType === "tool" ? "discover-online-literature-v1" : "online-literature-discovery-skill-v1";
+  const resourceId = resourceType === "tool" ? "discover-online-literature-v2" : "online-literature-discovery-skill-v2";
+  const resourceVersion = resourceType === "tool" ? "1" : "2";
   const resource = runtime?.resources.find((item) => item.resourceType === resourceType && item.resourceId === resourceId) || null;
   const [caseName, setCaseName] = useState("Suzuki public literature held-out case");
   const [caseQuery, setCaseQuery] = useState("Suzuki coupling palladium ligand optimization");
@@ -39,13 +40,14 @@ export function OnlineLiteraturePanel({ detail, onRefresh, onNotice }: {
   const resourceSets = useMemo(() => (runtime?.sets || []).filter((item) => item.resourceType === resourceType && item.resourceId === resourceId), [runtime, resourceType, resourceId]);
   const passingRuns = resourceRuns.filter((item) => item.status === "passed" && resourceCases.some((evaluationCase) => evaluationCase.id === item.caseId && evaluationCase.split === "held-out"));
   const passingSet = [...resourceSets].reverse().find((item) => item.status === "passed") || null;
-  const allDeployed = (runtime?.resources || []).filter((item) => ["discover-online-literature-v1", "online-literature-discovery-skill-v1"].includes(item.resourceId)).every((item) => item.deployed);
+  const onlineResources = (runtime?.resources || []).filter((item) => ["discover-online-literature-v2", "online-literature-discovery-skill-v2"].includes(item.resourceId));
+  const allDeployed = onlineResources.length === 2 && onlineResources.every((item) => item.deployed);
 
   const createCase = useMutation({
     mutationFn: () => api.createCapabilityEvaluationCase({
       resourceType,
       resourceId,
-      resourceVersion: "1",
+      resourceVersion,
       name: caseName.trim(),
       split: "held-out",
       definition: resourceType === "tool" ? {
@@ -58,7 +60,7 @@ export function OnlineLiteraturePanel({ detail, onRefresh, onNotice }: {
       } : {
         scenario: caseName.trim(),
         request: { roleId: "retrieval-worker", researchMode: detail.run.researchMode, serverDomain: "scholarly-discovery", capability: "governed online literature discovery workflow", operation: "search", target: "public scholarly metadata", requiredInputs: ["query", "providers"], expectedOutput: "metadata-only DOI candidates", requiredScopes: ["online-literature:search"], sideEffectLevel: "draft-only", privacyScope: "public", latencyClass: "interactive", maxCandidates: 1, instructionTokenBudget: 700 },
-        allowedTools: ["discover-online-literature-v1"],
+        allowedTools: ["discover-online-literature-v2"],
         allowedScopes: ["online-literature:search"],
         maxInstructionTokens: 700
       },
@@ -76,7 +78,7 @@ export function OnlineLiteraturePanel({ detail, onRefresh, onNotice }: {
   });
 
   const createSet = useMutation({
-    mutationFn: () => api.createCapabilityEvaluationSet({ resourceType, resourceId, resourceVersion: "1", evaluationRunIds: passingRuns.slice(-2).map((item) => item.id), reason: "Require two distinct passing held-out Capability Cases.", idempotencyKey: `capability-set:${resourceType}:${Date.now()}` }),
+    mutationFn: () => api.createCapabilityEvaluationSet({ resourceType, resourceId, resourceVersion, evaluationRunIds: passingRuns.slice(-2).map((item) => item.id), reason: "Require two distinct passing held-out Capability Cases.", idempotencyKey: `capability-set:${resourceType}:${Date.now()}` }),
     onSuccess: async ({ evaluationSet }) => { await refreshRuntime(); onNotice(`Capability Set ${evaluationSet.status}.`); },
     onError: (error) => onNotice(error instanceof ApiError || error instanceof Error ? error.message : "Capability Set could not be created.")
   });
@@ -84,7 +86,7 @@ export function OnlineLiteraturePanel({ detail, onRefresh, onNotice }: {
   const deploy = useMutation({
     mutationFn: () => {
       if (!resource?.resourceHash || !passingSet) throw new Error("Passing Set and Resource hash are required.");
-      return api.decideCapabilityDeployment(resourceType, resourceId, "1", { evaluationSetId: passingSet.id, expectedResourceHash: resource.resourceHash, expectedSetHash: passingSet.setHash, action: "activate", reason: "Activate this exact passing Capability version for governed use.", idempotencyKey: `capability-deploy:${resourceType}:${Date.now()}` });
+      return api.decideCapabilityDeployment(resourceType, resourceId, resourceVersion, { evaluationSetId: passingSet.id, expectedResourceHash: resource.resourceHash, expectedSetHash: passingSet.setHash, action: "activate", reason: "Activate this exact passing Capability version for governed use.", idempotencyKey: `capability-deploy:${resourceType}:${Date.now()}` });
     },
     onSuccess: async () => { await refreshRuntime(); onNotice(`${label(resourceType)} deployed.`); },
     onError: (error) => onNotice(error instanceof ApiError || error instanceof Error ? error.message : "Capability deployment failed.")

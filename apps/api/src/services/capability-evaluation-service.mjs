@@ -30,6 +30,7 @@ import {
   recordCapabilityEvaluationSet,
   recordCapabilityFallbackDecision
 } from "../repositories/capability-evaluation-repository.mjs";
+import { ONLINE_LITERATURE_SKILL_ID, ONLINE_LITERATURE_TOOL_ID } from "../repositories/agent-tool-repository.mjs";
 import { createToolCredentialResolver } from "./tool-credential-vault-service.mjs";
 
 function stableValue(value) {
@@ -71,16 +72,16 @@ export function createConfiguredScholarlyDiscoveryAdapter(dependencies = {}) {
 export async function getCapabilityEvaluationStatus(dependencies = {}) {
   const runtime = await (dependencies.getRuntime || getCapabilityEvaluationRuntime)();
   const resources = [];
-  for (const [resourceType, resourceId] of [
-    ["tool", "discover-online-literature-v1"],
-    ["skill", "online-literature-discovery-skill-v1"]
+  for (const [resourceType, resourceId, resourceVersion] of [
+    ["tool", ONLINE_LITERATURE_TOOL_ID, "1"],
+    ["skill", ONLINE_LITERATURE_SKILL_ID, "2"]
   ]) {
     try {
-      const resource = await (dependencies.getResource || getCapabilityResource)(resourceType, resourceId, "1");
-      const latestDecision = [...runtime.decisions].reverse().find((item) => item.resourceType === resourceType && item.resourceId === resourceId && item.resourceVersion === "1") || null;
-      resources.push({ resourceType, resourceId, resourceVersion: "1", resourceHash: resource.resourceHash, activationPolicy: resource.definition.activationPolicy, deployed: latestDecision?.action === "activate", latestDecision });
+      const resource = await (dependencies.getResource || getCapabilityResource)(resourceType, resourceId, resourceVersion);
+      const latestDecision = [...runtime.decisions].reverse().find((item) => item.resourceType === resourceType && item.resourceId === resourceId && item.resourceVersion === resourceVersion) || null;
+      resources.push({ resourceType, resourceId, resourceVersion, resourceHash: resource.resourceHash, activationPolicy: resource.definition.activationPolicy, deployed: latestDecision?.action === "activate", latestDecision });
     } catch {
-      resources.push({ resourceType, resourceId, resourceVersion: "1", resourceHash: null, activationPolicy: "evaluated-researcher", deployed: false, latestDecision: null });
+      resources.push({ resourceType, resourceId, resourceVersion, resourceHash: null, activationPolicy: "evaluated-researcher", deployed: false, latestDecision: null });
     }
   }
   return {
@@ -123,7 +124,7 @@ export async function executeCapabilityEvaluationCase(caseId, payload, dependenc
   const resource = await (dependencies.getResource || getCapabilityResource)(evaluationCase.resourceType, evaluationCase.resourceId, evaluationCase.resourceVersion);
   let evaluation;
   if (evaluationCase.resourceType === "tool") {
-    if (resource.resourceId !== "discover-online-literature-v1") throw new Error("No Tool evaluator is registered for this resource");
+    if (resource.resourceId !== ONLINE_LITERATURE_TOOL_ID) throw new Error("No Tool evaluator is registered for this resource");
     const adapter = dependencies.adapter || createConfiguredScholarlyDiscoveryAdapter();
     const result = await adapter.search({
       ...evaluationCase.definition.request,

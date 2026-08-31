@@ -10,7 +10,7 @@ import {
 } from "../src/index.mjs";
 
 const tool = {
-  toolId: "discover-online-literature-v1",
+  toolId: "discover-online-literature-v2",
   serverId: "scholarly",
   version: "1",
   inputSchema: { type: "object" },
@@ -23,7 +23,7 @@ const tool = {
 };
 
 const skill = {
-  skillId: "online-literature-discovery-skill-v1",
+  skillId: "online-literature-discovery-skill-v2",
   serverId: "scholarly",
   version: "1",
   instructions: "Use only a confirmed public query. Return metadata candidates and stop before acquisition.",

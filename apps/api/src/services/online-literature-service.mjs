@@ -24,6 +24,7 @@ import {
   registerSandbox
 } from "../repositories/agent-security-repository.mjs";
 import {
+  ONLINE_LITERATURE_SKILL_ID,
   ONLINE_LITERATURE_TOOL_ID,
   PostgresToolInvocationStore,
   PostgresToolRegistry,
@@ -97,7 +98,7 @@ export async function executeOnlineLiteratureSearch(runId, payload, dependencies
     throw error;
   }
   const capabilityStatus = await (dependencies.getCapabilityStatus || getCapabilityEvaluationStatus)();
-  const requiredResourceIds = new Set([ONLINE_LITERATURE_TOOL_ID, "online-literature-discovery-skill-v1"]);
+  const requiredResourceIds = new Set([ONLINE_LITERATURE_TOOL_ID, ONLINE_LITERATURE_SKILL_ID]);
   if (capabilityStatus.resources.filter((resource) => requiredResourceIds.has(resource.resourceId) && resource.deployed).length !== 2) {
     const error = new Error("Online Literature Tool and Skill require passing held-out Sets and researcher deployment");
     error.code = "ONLINE_LITERATURE_CAPABILITY_NOT_DEPLOYED";
@@ -119,7 +120,7 @@ export async function executeOnlineLiteratureSearch(runId, payload, dependencies
     objective: "Search evaluated scholarly metadata providers and return DOI-bound candidates for researcher selection.",
     inputRefs: [],
     allowedTools: [ONLINE_LITERATURE_TOOL_ID],
-    allowedSkills: ["online-literature-discovery-skill-v1"],
+    allowedSkills: [ONLINE_LITERATURE_SKILL_ID],
     allowedSources: input.providers,
     informationCutoff: current.run.informationCutoff,
     budget: { maxToolCalls: 1, maxTokens: Math.min(3000, current.run.budget.maxTokens), maxDurationSeconds: Math.min(180, current.run.budget.maxDurationSeconds) },
@@ -197,7 +198,7 @@ export async function executeOnlineLiteratureSearch(runId, payload, dependencies
       idempotencyKey: `${input.idempotencyKey}:skill-discovery`
     });
     skillRequestId = skillDiscovery.request.id;
-    const skillId = "online-literature-discovery-skill-v1";
+    const skillId = ONLINE_LITERATURE_SKILL_ID;
     if (!skillDiscovery.request.selectedSkillIds.includes(skillId)) throw new ResourceSecurityError("Online Literature Skill was not policy-eligible", "SKILL_DISCOVERY_INSUFFICIENT");
     const skillAuthorization = await (dependencies.authorizeSkills || authorizeAndLoadSkillsForRun)({ runId, requestId: skillRequestId, expectedRunStateVersion: started.stateVersion, skillIds: [skillId] });
     const loadedSkill = skillAuthorization.loadedDefinitions.find((skill) => skill.skillId === skillId);

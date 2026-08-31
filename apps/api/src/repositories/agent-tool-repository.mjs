@@ -12,7 +12,8 @@ import { query, withTransaction } from "./database.mjs";
 const INTERNAL_SERVER_ID = "capability-server-internal-research";
 const SCHOLARLY_SERVER_ID = "capability-server-scholarly-discovery";
 const APPROVED_BRIEF_TOOL_ID = "get-approved-brief-v1";
-const ONLINE_LITERATURE_TOOL_ID = "discover-online-literature-v1";
+const ONLINE_LITERATURE_TOOL_ID = "discover-online-literature-v2";
+const ONLINE_LITERATURE_SKILL_ID = "online-literature-discovery-skill-v2";
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 const iso = (value) => value == null ? null : new Date(value).toISOString();
 
@@ -319,8 +320,8 @@ const skillDefinitions = Object.freeze({
     status: "active",
     evaluationVersion: "skill-eval-v1"
   }),
-  "online-literature-discovery-skill-v1": makeSkill({
-    skillId: "online-literature-discovery-skill-v1",
+  [ONLINE_LITERATURE_SKILL_ID]: makeSkill({
+    skillId: ONLINE_LITERATURE_SKILL_ID,
     serverId: SCHOLARLY_SERVER_ID,
     name: "Online literature discovery",
     capabilitySummary: "Find DOI-bound scholarly candidates through evaluated metadata providers without claiming full-text access.",
@@ -332,7 +333,7 @@ const skillDefinitions = Object.freeze({
     latencyClass: "interactive",
     sideEffectLevel: "draft-only",
     trustTier: "verified",
-    version: "1",
+    version: "2",
     status: "active",
     evaluationVersion: "capability-evaluator-v1",
     activationPolicy: "evaluated-researcher"
@@ -762,6 +763,7 @@ export async function discoverCapabilitiesForRun(runId, input) {
        ) deployment ON TRUE
        ORDER BY server.id, tool.id LIMIT 200`
     );
+    const allowedToolIds = new Set(stepResult.rows[0].allowed_tools || []);
     const candidates = candidateResult.rows.map((row) => ({
       toolId: row.id,
       serverId: row.server_id,
@@ -782,7 +784,7 @@ export async function discoverCapabilitiesForRun(runId, input) {
       serverHealth: row.server_health,
       serverStatus: row.server_status,
       deploymentEligible: row.activation_policy === "baseline-internal" || row.deployment_action === "activate"
-    }));
+    })).filter((candidate) => allowedToolIds.has(candidate.toolId));
     const routed = routeCapabilityRequest({
       request: input,
       candidates,
@@ -1276,7 +1278,8 @@ export async function discoverSkillsForRun(runId, input) {
       error.code = "AGENT_RUN_CONFLICT";
       throw error;
     }
-    const candidates = await listSkillCandidates(client);
+    const allowedSkillIds = new Set(stepResult.rows[0].allowed_skills || []);
+    const candidates = (await listSkillCandidates(client)).filter((candidate) => allowedSkillIds.has(candidate.skillId));
     const routed = routeSkillRequest({ request: input, candidates, rolePolicy: getRolePermissionPolicy(input.roleId), researchMode: run.research_mode });
     const limitedRoute = priorRoundCount >= 2
       ? { ...routed, status: "rejected", selected: [], reasonCodes: ["SKILL_DISCOVERY_LOOP_DETECTED"], decisions: routed.decisions.map((decision) => ({ ...decision, rank: null, reasonCodes: ["SKILL_DISCOVERY_LOOP_DETECTED"] })) }
@@ -1757,6 +1760,7 @@ export class PostgresToolInvocationStore {
 
 export {
   APPROVED_BRIEF_TOOL_ID,
+  ONLINE_LITERATURE_SKILL_ID,
   ONLINE_LITERATURE_TOOL_ID,
   SCHOLARLY_SERVER_ID,
   definitions as agentToolDefinitions,

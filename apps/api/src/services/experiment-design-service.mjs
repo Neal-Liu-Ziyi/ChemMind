@@ -29,7 +29,8 @@ export async function generateRunExperimentDesign(runId, payload, dependencies =
   const detail = await (dependencies.getRun || getAgentRun)(runId);
   const replay = detail.scientificCandidateApprovals.find((approval) => approval.idempotencyKey === `${idempotencyKey}:approval`);
   if (replay) return detail;
-  if (detail.run.status !== "planned" || detail.run.verifiedState.planApproved !== true || detail.workflowStages?.[4]?.status !== "ready") throw new Error("Experiment Design requires an approved planned Run at Workflow Stage 5");
+  const settledReviewResume = detail.run.status === "waiting-for-researcher";
+  if (!["planned", "waiting-for-researcher"].includes(detail.run.status) || detail.run.verifiedState.planApproved !== true || detail.workflowStages?.[4]?.status !== "ready") throw new Error("Experiment Design requires an approved active Run at Workflow Stage 5");
   if (detail.approvals.some((approval) => approval.status === "pending") || detail.scientificCandidateApprovals.some((approval) => approval.status === "pending")) throw new Error("Experiment Design cannot start while another researcher decision is pending");
   const runtime = await (dependencies.getRuntime || getExperimentDesignRuntime)();
   if (!runtime.ready || !runtime.profile || !runtime.deployment) throw new Error(`Experiment Design Generator is not ready: ${runtime.reason}`);
@@ -45,7 +46,7 @@ export async function generateRunExperimentDesign(runId, payload, dependencies =
   const agentId = `experiment-designer-${String(detail.candidates.filter((candidate) => candidate.artifactType === "experiment-proposal").length + 1).padStart(3, "0")}`;
   const task = validateTaskEnvelope({ runId, parentStepId: null, workerRole: "research-supervisor", objective: "Generate one source-grounded Experiment Proposal Candidate that states exactly what to run and why.", inputRefs: [hypothesis.id, ...approvedArtifacts.map((artifact) => artifact.id), ...sourceSpanIds], allowedTools: [], allowedSkills: [], allowedWorkerCapabilities: [], allowedSources: sourceSpanIds, informationCutoff: brief.informationCutoff, budget: { maxToolCalls: 0, maxTokens: Math.min(12000, detail.run.budget.maxTokens), maxDurationSeconds: Math.min(300, detail.run.budget.maxDurationSeconds) }, outputSchema: "experiment-proposal-v1", sideEffectLevel: "draft-only" });
   const sessionStore = dependencies.sessionStore || new PostgresAgentSessionStore();
-  const started = await sessionStore.startDeterministicExecution(runId, detail.run.stateVersion, { ...task, stepId, toolId: "model-experiment-design-generator-v1", workflowStageIndex: 4, idempotencyKey });
+  const started = await sessionStore.startDeterministicExecution(runId, detail.run.stateVersion, { ...task, stepId, toolId: "model-experiment-design-generator-v1", workflowStageIndex: 4, settledCandidateResume: settledReviewResume, idempotencyKey });
   let modelResult;
   let contextManifest;
   try {

@@ -25,12 +25,12 @@ const runDetail = {
 };
 
 const skillDefinition = {
-  skillId: "online-literature-discovery-skill-v1",
+  skillId: "online-literature-discovery-skill-v2",
   serverId: "capability-server-scholarly-discovery",
   name: "Online discovery",
   capabilitySummary: "Metadata-only public scholarly discovery.",
   instructions: "Use only a confirmed public query and return metadata-only candidates.",
-  requiredTools: ["discover-online-literature-v1"],
+  requiredTools: ["discover-online-literature-v2"],
   requiredScopes: ["online-literature:search"],
   privacyClasses: ["public"],
   compatibility: { agentRoles: ["retrieval-worker"], researchModes: ["reaction-optimization"] },
@@ -68,7 +68,7 @@ test("Online Literature preflight blocks disabled or undeployed execution before
   await assert.rejects(executeOnlineLiteratureSearch("RUN-1", payload(), {
     featureEnabled: true,
     getRun: async () => runDetail,
-    getCapabilityStatus: async () => ({ resources: [{ resourceId: "discover-online-literature-v1", deployed: false }] }),
+    getCapabilityStatus: async () => ({ resources: [{ resourceId: "discover-online-literature-v2", deployed: false }] }),
     sessionStore: { startDeterministicExecution: async () => { starts += 1; } }
   }), (error) => error.code === "ONLINE_LITERATURE_CAPABILITY_NOT_DEPLOYED");
   assert.equal(starts, 0);
@@ -82,8 +82,8 @@ test("Online Literature executes through Sandbox, Tool/Skill loads and researche
     featureEnabled: true,
     getRun: async () => runDetail,
     getCapabilityStatus: async () => ({ resources: [
-      { resourceId: "discover-online-literature-v1", deployed: true },
-      { resourceId: "online-literature-discovery-skill-v1", deployed: true }
+      { resourceId: "discover-online-literature-v2", deployed: true },
+      { resourceId: "online-literature-discovery-skill-v2", deployed: true }
     ] }),
     sessionStore: {
       startDeterministicExecution: async (_runId, version, task) => { lifecycle.push(["start", version, task.toolId]); return { status: "waiting-for-tool", stateVersion: 5 }; },
@@ -93,7 +93,7 @@ test("Online Literature executes through Sandbox, Tool/Skill loads and researche
     prepareMemory: async () => ({ manifest: { id: "MMF-1" }, memoryItems: [] }),
     processSandboxProvider: {
       inspect: async () => ({ available: true, type: "test-isolation" }),
-      execute: async () => ({ stdout: JSON.stringify({ runId: "RUN-1", toolId: "discover-online-literature-v1", input: { runId: "RUN-1", query: payload().query, queryPrivacy: "public", providers: payload().providers, maxResults: 5, informationCutoff: runDetail.run.informationCutoff, resolveOpenAccess: true, researcherConfirmed: true } }) })
+      execute: async () => ({ stdout: JSON.stringify({ runId: "RUN-1", toolId: "discover-online-literature-v2", input: { runId: "RUN-1", query: payload().query, queryPrivacy: "public", providers: payload().providers, maxResults: 5, informationCutoff: runDetail.run.informationCutoff, resolveOpenAccess: true, researcherConfirmed: true } }) })
     },
     sandboxProvider: {
       provision: async () => sandbox,
@@ -103,13 +103,13 @@ test("Online Literature executes through Sandbox, Tool/Skill loads and researche
     registerSandbox: async () => {},
     destroySandboxRecord: async () => {},
     listTools: async () => [{ ...onlineLiteratureDefinition, deploymentEligible: true }],
-    discoverTools: async () => ({ request: { id: "REQ-1", selectedCandidateIds: ["discover-online-literature-v1"] } }),
+    discoverTools: async () => ({ request: { id: "REQ-1", selectedCandidateIds: ["discover-online-literature-v2"] } }),
     authorizeTools: async () => ({
       loadedDefinitions: [{ ...onlineLiteratureDefinition, deploymentEligible: true }],
-      authorizations: [{ id: "AUTH-1", toolId: "discover-online-literature-v1", status: "authorized" }],
-      loads: [{ id: "LOAD-1", toolId: "discover-online-literature-v1", status: "loaded" }]
+      authorizations: [{ id: "AUTH-1", toolId: "discover-online-literature-v2", status: "authorized" }],
+      loads: [{ id: "LOAD-1", toolId: "discover-online-literature-v2", status: "loaded" }]
     }),
-    discoverSkills: async () => ({ request: { id: "SREQ-1", selectedSkillIds: ["online-literature-discovery-skill-v1"] } }),
+    discoverSkills: async () => ({ request: { id: "SREQ-1", selectedSkillIds: ["online-literature-discovery-skill-v2"] } }),
     authorizeSkills: async () => ({
       loadedDefinitions: [skillDefinition],
       authorizations: [{ id: "SAUTH-1", skillId: skillDefinition.skillId, status: "authorized" }],
@@ -152,7 +152,7 @@ test("Online Literature executes through Sandbox, Tool/Skill loads and researche
   assert.equal(completedInput.artifactContent.evidenceEligible, false);
   assert.equal(completedInput.verificationReport.classification, "correct");
   assert.deepEqual(lifecycle, [
-    ["start", 4, "discover-online-literature-v1"],
+    ["start", 4, "discover-online-literature-v2"],
     ["complete", 5, "online-source-selection"],
     ["token-revoked"],
     ["tools-released"],
