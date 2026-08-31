@@ -312,7 +312,7 @@ Open `Hypotheses` inside an active private project to create testable competing 
 Open `Literature` inside an active private Project. The list contains every PDF in the active Program and labels each source as either used by the current Project or available from the Program.
 
 1. `Upload PDF` stores a distinct original once at Program scope and links it to the current Project. SHA-256 reuses an existing Program file instead of copying it.
-2. The server extracts page text with PDF.js and labels the document `Searchable`, `OCR Required`, or `Failed`.
+2. The server extracts reliable text layers with PDF.js and labels the document `Searchable`, `OCR Required`, or `Failed`. A default-off, locally installed PaddleOCR Worker handles only approved `OCR Required` scans after exact Profile evaluation and researcher deployment.
 3. Search results show the extracted PDF page and nearby source context.
 4. `Open Page` renders the preserved PDF at that page number and highlights the current lexical search phrase using PDF.js text coordinates. Page navigation and zoom remain available; `Open in new tab` opens the unchanged original.
 5. `Use in Project` creates an explicit source link. `Create Evidence` then appends a Project-owned Evidence record and a durable Program/PDF/page source span.
@@ -321,7 +321,7 @@ Open `Literature` inside an active private Project. The list contains every PDF 
 
 The original PDF remains the source of truth. Page text and coordinates are derived records, while confirmed source spans and Evidence content remain immutable. An accidental Evidence record can be permanently deleted only while it has zero downstream references and the researcher explicitly confirms the deletion; the Audit Log retains the event and the Program PDF remains unchanged. Permanent PDF deletion requires zero Project links, zero Evidence references, and exact-title confirmation. Deleting a Project removes its link and Project-owned Evidence but never deletes a Program PDF still used elsewhere. The public simulation sandbox, archived Projects, and archived Programs remain read-only mutation boundaries.
 
-Literature V1 uses lexical PostgreSQL search only. It has no OCR, embeddings, semantic search, RAG, GraphRAG, Agentic RAG, or language-model summarization. Scanned PDFs are preserved but marked `OCR Required`; complex tables, schemes, and molecular structure images are not interpreted reliably. If the original PDF is ever missing while extracted pages remain in PostgreSQL, the UI labels the source as missing: search results are retained for recovery, but Open Page and new Evidence are blocked until the PDF is restored or the stale unreferenced record is deleted and re-uploaded.
+The V2 Literature route keeps lexical PostgreSQL search and immutable PDF/page provenance, and also connects evaluated Hybrid/Graph/Agentic RAG through governed Agent workflows. Scanned PDFs remain `OCR Required` until an exact deployed PaddleOCR Profile produces a passing Run and the researcher approves that Run as a source. OCR text retains page image hashes, coordinates and confidence. Complex document structure may later use a separately evaluated Docling Worker; low-confidence visual interpretation may later use a VLM fallback; molecular structure images require a dedicated OCSR Adapter. None can directly write Evidence, Reaction or SMILES. If the original PDF is missing while derived pages remain, search is retained for recovery but Open Page and new Evidence remain blocked.
 
 ## Research Landscape And Opportunity Backlog V1
 

@@ -14,11 +14,54 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
+import traceback
 from typing import Any
 
 
 WORKER_VERSION = "paddle-ocr-document-worker-v1"
+PADDLE_AVX_PROBES = {
+    "sysctl machdep.cpu.features | grep -i avx",
+    "sysctl machdep.cpu.leaf7_features | grep -i avx",
+}
+
+
+class NoAvxProbe:
+    returncode = 1
+
+    def read(self) -> str:
+        return ""
+
+    def close(self) -> None:
+        return None
+
+    def communicate(self) -> tuple[bytes, bytes]:
+        return b"", b""
+
+
+@contextlib.contextmanager
+def suppress_paddle_avx_shell_probe():
+    original_os_popen = os.popen
+    original_subprocess_popen = subprocess.Popen
+
+    def safe_os_popen(command: str, *args: Any, **kwargs: Any) -> NoAvxProbe:
+        if command in PADDLE_AVX_PROBES:
+            return NoAvxProbe()
+        raise PermissionError("unexpected subprocess probe during Paddle initialization")
+
+    def safe_subprocess_popen(command: Any, *args: Any, **kwargs: Any) -> NoAvxProbe:
+        if command in PADDLE_AVX_PROBES and kwargs.get("shell") is True:
+            return NoAvxProbe()
+        raise PermissionError("unexpected subprocess probe during Paddle initialization")
+
+    os.popen = safe_os_popen
+    subprocess.Popen = safe_subprocess_popen
+    try:
+        yield
+    finally:
+        os.popen = original_os_popen
+        subprocess.Popen = original_subprocess_popen
 
 
 def required_text(value: Any, field: str) -> str:
@@ -46,6 +89,12 @@ def image_hash(result: Any, document_sha256: str, page_number: int) -> str:
     return "sha256:" + hashlib.sha256(body).hexdigest()
 
 
+def stage_error(stage: str, error: Exception) -> RuntimeError:
+    frames = traceback.extract_tb(error.__traceback__)[-4:]
+    locations = " > ".join(f"{Path(frame.filename).name}:{frame.lineno}:{frame.name}" for frame in frames)
+    return RuntimeError(f"{stage}: {type(error).__name__}: {error}; at {locations}")
+
+
 def execute(task: dict[str, Any]) -> dict[str, Any]:
     if task.get("workerVersion") != WORKER_VERSION:
         raise ValueError("workerVersion is not supported")
@@ -64,23 +113,38 @@ def execute(task: dict[str, Any]) -> dict[str, Any]:
     if hashlib.sha256(source_bytes).hexdigest() != document_sha256:
         raise ValueError("Sandbox source PDF hash does not match the Task")
 
-    with contextlib.redirect_stdout(sys.stderr):
-        import paddleocr  # type: ignore
-        from paddleocr import PaddleOCR  # type: ignore
+    paddlex_cache = Path(__file__).resolve().parent / "paddlex-cache"
+    paddlex_cache.mkdir(mode=0o700, exist_ok=False)
+    os.environ["PADDLE_PDX_CACHE_HOME"] = str(paddlex_cache)
 
-        pipeline = PaddleOCR(
-            ocr_version="PP-OCRv5",
-            lang="en",
-            text_detection_model_name=required_text(profile.get("detectionModel"), "profile.detectionModel"),
-            text_detection_model_dir=required_text(profile.get("detectionModelDir"), "profile.detectionModelDir"),
-            text_recognition_model_name=required_text(profile.get("recognitionModel"), "profile.recognitionModel"),
-            text_recognition_model_dir=required_text(profile.get("recognitionModelDir"), "profile.recognitionModelDir"),
-            use_doc_orientation_classify=False,
-            use_doc_unwarping=False,
-            use_textline_orientation=False,
-            device="cpu",
-        )
-        predictions = list(pipeline.predict(str(source_pdf), text_rec_score_thresh=float(profile["scoreThreshold"])))
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            import paddleocr  # type: ignore
+            from paddleocr import PaddleOCR  # type: ignore
+    except Exception as error:
+        raise stage_error("paddle-import", error) from error
+
+    try:
+        with suppress_paddle_avx_shell_probe(), contextlib.redirect_stdout(sys.stderr):
+            pipeline = PaddleOCR(
+                ocr_version="PP-OCRv5",
+                lang="en",
+                text_detection_model_name=required_text(profile.get("detectionModel"), "profile.detectionModel"),
+                text_detection_model_dir=required_text(profile.get("detectionModelDir"), "profile.detectionModelDir"),
+                text_recognition_model_name=required_text(profile.get("recognitionModel"), "profile.recognitionModel"),
+                text_recognition_model_dir=required_text(profile.get("recognitionModelDir"), "profile.recognitionModelDir"),
+                use_doc_orientation_classify=False,
+                use_doc_unwarping=False,
+                use_textline_orientation=False,
+                device="cpu",
+            )
+    except Exception as error:
+        raise stage_error("pipeline-init", error) from error
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            predictions = list(pipeline.predict(str(source_pdf), text_rec_score_thresh=float(profile["scoreThreshold"])))
+    except Exception as error:
+        raise stage_error("paddle-predict", error) from error
 
     max_pages = int(profile["maxPages"])
     if len(predictions) > max_pages:

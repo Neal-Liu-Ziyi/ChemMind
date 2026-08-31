@@ -14,6 +14,7 @@ import {
   authorizeNetworkEgress,
   buildLinuxBubblewrapArgs,
   detectOsSandbox,
+  pythonFrameworkHelper,
   resolveAndAuthorizeNetworkEgress,
   scanForSensitiveData,
   validateCredentialReference
@@ -274,6 +275,15 @@ test("Process Sandbox fails closed when OS isolation is unavailable", async () =
   }), (error) => error.code === "OS_ISOLATION_UNAVAILABLE");
   const isolation = await detectOsSandbox();
   assert.equal(typeof isolation.available, "boolean");
+});
+
+test("macOS Command Line Tools Python permits only its exact Framework helper", () => {
+  assert.equal(
+    pythonFrameworkHelper("/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/bin/python3.9"),
+    "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python"
+  );
+  assert.equal(pythonFrameworkHelper("/opt/homebrew/bin/python3"), null);
+  assert.equal(pythonFrameworkHelper("/tmp/Python3.framework/Versions/3.9/bin/python3.9"), null);
 });
 
 test("Linux bubblewrap plan mounts only system runtimes and the current Sandbox", () => {

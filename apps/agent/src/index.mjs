@@ -165,7 +165,7 @@ export {
   RESEARCH_MODE_EVALUATOR_VERSION,
   WORKFLOW_ADVANCE_VERSION
 } from "./workflow-advance.mjs";
-export { ProcessSandboxProvider, buildLinuxBubblewrapArgs, detectOsSandbox } from "./process-sandbox.mjs";
+export { ProcessSandboxProvider, buildLinuxBubblewrapArgs, detectOsSandbox, pythonFrameworkHelper } from "./process-sandbox.mjs";
 export {
   DisabledPythonWorkerAdapter,
   ProcessSandboxPythonWorkerTransport,

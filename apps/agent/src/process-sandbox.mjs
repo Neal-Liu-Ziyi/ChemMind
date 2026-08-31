@@ -10,7 +10,14 @@ function quoteSandboxPath(value) {
   return String(value).replaceAll("\\", "\\\\").replaceAll('"', '\\"');
 }
 
-function sandboxProfile(root, scratch, outputs, runtimePath, runtimeType, runtimeReadOnlyPaths = []) {
+export function pythonFrameworkHelper(runtimePath) {
+  const match = String(runtimePath || "").match(/^\/Library\/Developer\/CommandLineTools\/Library\/Frameworks\/Python3[.]framework\/Versions\/([^/]+)\/bin\/python(?:3(?:[.]\d+)?)?$/);
+  return match
+    ? `/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/${match[1]}/Resources/Python.app/Contents/MacOS/Python`
+    : null;
+}
+
+function sandboxProfile(root, scratch, outputs, runtimePath, runtimeType, runtimeReadOnlyPaths = [], runtimeExecutables = [runtimePath]) {
   const runtimeDirectory = path.dirname(runtimePath);
   const runtimeLibraryDirectory = path.resolve(runtimeDirectory, "../lib");
   const pythonRuntimeReads = runtimeType === "python"
@@ -21,7 +28,7 @@ function sandboxProfile(root, scratch, outputs, runtimePath, runtimeType, runtim
     "(version 1)",
     "(import \"system.sb\")",
     "(allow process-info*)",
-    `(allow process-exec (literal \"${quoteSandboxPath(runtimePath)}\"))`,
+    `(allow process-exec ${runtimeExecutables.map((item) => `(literal \"${quoteSandboxPath(item)}\")`).join(" ")})`,
     `(allow file-read* (literal \"${quoteSandboxPath(runtimePath)}\") (subpath \"${quoteSandboxPath(runtimeDirectory)}\") (subpath \"${quoteSandboxPath(runtimeLibraryDirectory)}\") ${pythonRuntimeReads} ${runtimeAssets} (subpath \"/opt/homebrew\") (subpath \"/usr/lib\") (subpath \"/System/Library\") (literal \"/dev/null\"))`,
     "(allow file-read* (literal \"/Library\") (literal \"/Library/Developer\") (literal \"/Library/Developer/CommandLineTools\") (literal \"/Library/Developer/CommandLineTools/Library\") (literal \"/Library/Developer/CommandLineTools/Library/Frameworks\") (literal \"/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework\") (literal \"/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions\") (literal \"/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9\") (literal \"/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/bin\"))",
     "(allow file-read-metadata (literal \"/\") (literal \"/Library\") (literal \"/Library/Developer\") (literal \"/Library/Developer/CommandLineTools\") (subpath \"/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework\"))",
@@ -173,6 +180,17 @@ export class ProcessSandboxProvider {
     } catch {
       throw new ResourceSecurityError("Process runtime executable is unavailable", "PROCESS_RUNTIME_UNAVAILABLE");
     }
+    const runtimeExecutables = [runtimePath];
+    const frameworkHelper = runtimeType === "python" && process.platform === "darwin"
+      ? pythonFrameworkHelper(runtimePath)
+      : null;
+    if (frameworkHelper) {
+      const resolvedHelper = await realpath(frameworkHelper).catch(() => null);
+      if (!resolvedHelper || resolvedHelper !== frameworkHelper) {
+        throw new ResourceSecurityError("Python Framework helper executable is unavailable", "PROCESS_RUNTIME_UNAVAILABLE");
+      }
+      runtimeExecutables.push(resolvedHelper);
+    }
     const configuredReadPaths = Array.isArray(runtime?.readOnlyPaths) ? runtime.readOnlyPaths : [];
     if (configuredReadPaths.length > 8) throw new ResourceSecurityError("Process runtime has too many read-only asset paths", "PROCESS_RUNTIME_READ_PATH_INVALID");
     const runtimeReadOnlyPaths = [];
@@ -222,7 +240,7 @@ export class ProcessSandboxProvider {
     };
     const command = isolation.command;
     const commandArgs = isolation.type === "macos-sandbox-exec"
-      ? ["-p", sandboxProfile(sandboxRoot, scratch, outputs, runtimePath, runtimeType, runtimeReadOnlyPaths), runtimePath,
+      ? ["-p", sandboxProfile(sandboxRoot, scratch, outputs, runtimePath, runtimeType, runtimeReadOnlyPaths, runtimeExecutables), runtimePath,
           ...(runtimeType === "python" ? ["-I", "-B"] : []), modulePath, ...args]
       : isolation.type === "linux-bubblewrap"
         ? buildLinuxBubblewrapArgs({ sandboxRoot, scratch, outputs, runtimePath, runtimeType, modulePath, args, env: baseEnv, runtimeReadOnlyPaths })

@@ -1,6 +1,6 @@
 # Auto R V2 Agent 架构
 
-**文档状态：** V2 架构与当前实现权威；V2.0–V2.19 已完成，剩余 Conversation 产品整合、通用多 Agent Worker 和化学/OCR 模块正在最终收口
+**文档状态：** V2 架构与当前实现权威；V2.0–V2.19、完整 React 产品迁移和 Structured Chemistry/PaddleOCR 初始范围均已完成
 
 **最后更新：** 2026-08-31
 
@@ -10,7 +10,7 @@
 
 这些边界已经接入两条真实 Run 执行切片：研究人员批准计划后，Harness 创建受限 Step，通过持久化 Capability Token 和 Tool Proxy 调用内部只读 `get-approved-brief-v1`，或让 Retrieval Worker 调用 `search-literature-v1`/`get-source-span-v1` 读取当前 Project 可见的 ready Program PDF。两条路径都写 Tool Invocation ledger、持久化 Context Manifest、通过独立 Verifier/Auditor，并只生成等待研究人员审核的 Draft。Citation Verifier、Evidence/Hypothesis/Reaction Draft、Formal Record Promotion Contract 和单事务 Promotion ledger 已连接；任何缺少批准版本、Project Source Span、字段 Citation、时间戳或 validated reactant/product SMILES 的 Promotion 都整体拒绝。
 
-Provider-neutral OpenAI/Anthropic ModelAdapter、local Molecular Transformer、model-call ledger、Provider Circuit/fallback、Failure Attribution/Recovery、Durable Scheduler、complete Episode、Hybrid/Graph/Agentic RAG、Context engineering/compression/recovery、Candidate severity loop 和 researcher-operated scientific loop 均已连接并默认按各自 feature/evaluation gate fail closed。V2.4 已完成 typed Tool/Skill Discovery、separate Authorization、Level 2 Load/Release、Invocation binding、held-out evaluation/deployment/fallback，以及真实 Crossref/OpenAlex/Unpaywall metadata Candidate 与 licensed open-PDF Program ingestion。V2.5 已完成四 scope Memory/Grant/lifecycle/relationship/retrieval Manifest、独立 Candidate Verification/Promotion、User Preference、System Procedural Registry reference 和所有现有 production Worker 的统一 Memory Context。Migration 105 已连接一句话 Conversation Intake 到现有 Brief/Run/Plan、public-query online discovery、Source review/local retrieval 和 scientific Workflow gate。Migration 106 已完成通用多 Agent production Retrieval/Chemistry Worker、independent Merge Verifier、active cancellation、single-Task retry 和 React control。Migration 107 已实现 default-off PaddleOCR Document Worker 的软件边界：固定 Profile/model/runtime hash、page image hash、coordinates/confidence、独立 Verification、两份不同文档的 held-out evaluation/deployment，以及科研人员对精确 OCR Run 的来源使用审批。它没有网络、数据库、正式科研记录或分子结构推断权限；真实本机 Paddle 安装和真实化学扫描文档评估仍未完成，因此 OCR 不能描述为当前可用。该系统不控制实验设备，也不会自动把模型或 Agent 输出写为正式科研记录。
+Provider-neutral OpenAI/Anthropic ModelAdapter、local Molecular Transformer、model-call ledger、Provider Circuit/fallback、Failure Attribution/Recovery、Durable Scheduler、complete Episode、Hybrid/Graph/Agentic RAG、Context engineering/compression/recovery、Candidate severity loop 和 researcher-operated scientific loop 均已连接并默认按各自 feature/evaluation gate fail closed。V2.4 已完成 typed Tool/Skill Discovery、separate Authorization、Level 2 Load/Release、Invocation binding、held-out evaluation/deployment/fallback，以及真实 Crossref/OpenAlex/Unpaywall metadata Candidate 与 licensed open-PDF Program ingestion。V2.5 已完成四 scope Memory/Grant/lifecycle/relationship/retrieval Manifest、独立 Candidate Verification/Promotion、User Preference、System Procedural Registry reference 和所有现有 production Worker 的统一 Memory Context。Migration 105 已连接一句话 Conversation Intake 到现有 Brief/Run/Plan、public-query online discovery、Source review/local retrieval 和 scientific Workflow gate。Migration 106 已完成通用多 Agent production Retrieval/Chemistry Worker、independent Merge Verifier、active cancellation、single-Task retry 和 React control。Migration 107 的 default-off PaddleOCR Document Worker 已在当前 Apple Silicon 主机完成隔离安装与真实评估：PaddlePaddle `3.2.1`、PaddleOCR `3.6.0`、PP-OCRv5 mobile detection/English recognition、固定 Profile/model/runtime hash、page image hash、coordinates/confidence、独立 Verification、两份不同真实化学扫描文档 held-out Case/Set、exact deployment、普通 Run、来源审批、搜索、Evidence bounding boxes 和新进程重放全部通过。Worker 没有网络、数据库、正式科研记录或分子结构推断权限；正式主数据库不会自动复制测试部署或开启 feature flag，目标 Program 仍需对 exact Profile 作独立研究人员决定。该系统不控制实验设备，也不会自动把模型或 Agent 输出写为正式科研记录。
 
 ## 1. 架构目标
 
@@ -230,6 +230,35 @@ Knowledge Pipeline 不是 LLM Agent，而是确定性后台服务，负责：
 - SMILES、SMARTS、InChIKey 和 fingerprint 规范化。
 - 实体解析和关系索引。
 - Graph 构建和版本化。
+
+#### 3.8.1 文档解析分层
+
+V2 使用可验证的分层路由，不把 OCR、文档结构理解和视觉推理混为一个 Authority：
+
+```text
+带可靠文本层的 PDF
+  -> pdfjs-dist 原始文本层
+
+扫描或低文本 PDF
+  -> default-off PaddleOCR Document Worker
+  -> page/image hash + text + coordinates + confidence
+  -> independent OCR Verifier
+  -> researcher source-use decision
+
+复杂 reading order / table / formula / figure segmentation
+  -> future evaluated Docling Document Structure Worker
+
+低置信视觉页面
+  -> future optional VLM fallback Candidate
+
+分子结构图
+  -> future dedicated OCSR Candidate
+```
+
+- Docling 是文档结构编排候选，不是 OCR Authority 的同义词。只有通过同一 held-out、source-coordinate、timeout、privacy 和 replay 评价后，才可以进入生产 Context。
+- VLM 不能整篇取代确定性文本/坐标来源。它只处理明确选择的困难页面，输出标记为 `inferred`，不得直接写 Evidence、Reaction、Mechanism 或 SMILES。
+- 分子结构图片不交给通用 VLM 自动成为正式 SMILES；必须使用单独评估的 OCSR Profile、结构校验和科研人员确认。
+- 任一层失败都保留原始 PDF 与失败 receipt，不静默切换、不降低 Citation 标准。
 
 ## 4. 多 Agent 协作协议
 
@@ -3375,6 +3404,10 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 - [OpenAlex API](https://help.openalex.org/api/)
 - [Unpaywall REST API](https://unpaywall.org/api)
 - [PaddleOCR Apple Silicon Usage](https://www.paddleocr.ai/v3.6.0/en/version3.x/pipeline_usage/PaddleOCR-VL-Apple-Silicon.html)
+- [PaddleOCR PP-OCRv5 Usage](https://www.paddleocr.ai/main/en/version3.x/pipeline_usage/OCR.html)
+- [Docling Architecture](https://docling-project.github.io/docling/concepts/architecture/)
+- [Docling OCR Engines](https://docling-project.github.io/docling/concepts/OCR/)
+- [Docling Vision Models](https://docling-project.github.io/docling/usage/vision_models/)
 - [ACE：Agentic Context Engineering](https://arxiv.org/abs/2510.04618)
 - [OpenAI Model Guidance：lean prompts、tools、approval and stopping limits](https://developers.openai.com/api/docs/guides/latest-model)
 - [Anthropic：Effective Harnesses for Long-Running Agents](https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents)

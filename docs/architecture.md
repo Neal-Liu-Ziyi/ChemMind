@@ -21,7 +21,7 @@ The complete React + TypeScript V2 workbench is built under `/v2/`, and `/` redi
 - `apps/api/src/routes` owns HTTP parsing and response status codes.
 - `apps/api/src/services` coordinates use cases and domain operations.
 - `apps/api/src/repositories` owns PostgreSQL access, migrations, and transaction boundaries.
-- `apps/agent` owns short versioned Role Contracts, Prompt linting, Workflow Protocol definitions, and the provider-neutral Harness Runtime. Its current deterministic foundation does not call a model or Tool.
+- `apps/agent` owns short versioned Role Contracts, Prompt linting, Workflow Protocol definitions, provider-neutral Model/Tool/Worker adapters, Context and Memory assembly, retrieval orchestration, independent Verification, and the governed Harness Runtime. External execution stays behind explicit evaluation, permission, Sandbox, budget, and researcher gates.
 - `packages/research-core` owns deterministic research-domain behavior, including Opportunity transitions, Project-origin snapshot construction, and Project relationship normalization, and has no HTTP or storage dependency.
 - `packages/chemistry` owns deterministic RDKit parsing, canonical structure encoding, molecular descriptors, and Morgan fingerprints. Chemistry safety checks remain planned.
 - `packages/modeling` owns immutable dataset construction, deterministic baseline feature reconstruction, readiness gates, transparent algorithms, metrics, and uncertainty calculations. It has no HTTP or storage dependency.
@@ -86,19 +86,19 @@ The complete React + TypeScript V2 workbench is built under `/v2/`, and `/` redi
 
 ## V2 Product And Model Provider Boundary
 
-The V2 React application reads typed REST responses only. It does not contain Agent prompts, database queries, provider credentials, or Workflow transition authority. V1 remains operational until each workspace replacement reaches behavioral and visual parity.
+The V2 React application reads typed REST responses only. It does not contain Agent prompts, database queries, provider credentials, or Workflow transition authority. All V1 workspaces now have native React parity; `/` and `/v2/` are the product surface, while `/v1/` is retained only for rollback inspection.
 
 `MODELING_AI_BASE_URL`, `MODELING_AI_MODEL`, `MODELING_AI_KEYCHAIN_SERVICE`, and `MODELING_AI_KEYCHAIN_ACCOUNT` define the initial OpenAI-compatible Model Provider configuration on macOS. The secret is stored in the login Keychain; `MODELING_AI_API_KEY` is an optional process-environment fallback for other deployments. System status may report provider name, model, protocol and credential source type, but never the credential, Keychain identifiers or filesystem paths.
 
-A configured Provider is not model execution. The Role/Workflow Registry, deterministic HarnessRuntime, PostgreSQL SessionStore, proposed/verified state, Approval, append-only trace, Role Permission Matrix, local Sandbox path/quota policy, tested macOS ProcessSandboxProvider, deny-by-default egress plus resolved-address authorization, hash-only Capability Token, Credential Reference validation, Tool Proxy core checks and Kill Switch foundation are connected. ProcessSandboxProvider and Tool Proxy are not yet wired into real Run execution; ModelAdapter generation, Vault credential resolution, Context Compiler, retrieval, Verifier execution, recovery, and scientific completion remain disconnected until implemented and evaluated.
+A configured Provider is not authorization to execute it. The Role/Workflow Registry, HarnessRuntime, PostgreSQL SessionStore, ModelAdapter, Context Compiler, Memory, Hybrid/Graph/Agentic retrieval, independent Verifiers, Tool Proxy, ProcessSandbox, recovery, scientific loop, approvals and append-only ledgers are connected. Each production adapter remains default-off until its exact Profile passes held-out evaluation and receives the required Project or Program decision; model or Worker output remains a Candidate until the applicable researcher gate is satisfied.
 
-The current V2.2 resource-security layer provides application-enforced path/quota boundaries and a tested macOS OS ProcessSandboxProvider, but it does not yet invoke real Agent work from a Run. Local Sandbox paths are rooted outside the repository and user Home; callers receive only opaque references. Inputs are read-only, scratch/output writes are extension and quota limited, and path resolution rejects absolute paths, traversal, backslashes, Unicode ambiguity, symlinks and escape targets. The OS profile blocks repository/Home/credential reads and network access. Network egress is denied unless an explicit HTTPS origin/path/method/data-class policy matches and resolved addresses are public; Tool Proxy execution remains disabled until DLP, schema, idempotency and Credential Vault wiring are complete. Linux bwrap execution is deliberately disabled until a minimal root filesystem is implemented.
+The resource-security layer enforces application path/quota policy and OS isolation for real Node and Python Worker Steps. Local Sandbox paths are rooted outside the repository and user Home; callers receive only opaque references. Inputs are read-only, scratch/output writes are extension and quota limited, and path resolution rejects absolute paths, traversal, backslashes, Unicode ambiguity, symlinks and escape targets. The OS profile blocks repository/Home/credential reads and network access. Network egress is denied unless an explicit HTTPS origin/path/method/data-class policy matches and resolved addresses are public. Tool execution also requires schema, DLP, idempotency, active Load, fresh Capability Token and exact Run/Step/Task/Role binding. Linux bwrap remains fail-closed until its minimal root filesystem is explicitly deployed and attested.
 
 Unused-Evidence deletion is a narrow correction boundary rather than general ledger mutation. The transaction locks the owning active private Project and Evidence row, requires explicit researcher confirmation, and checks Hypothesis, Reaction, Landscape, Opportunity, Project-inheritance, Program-return, experiment-candidate, and modeling-dataset references. Any reference blocks deletion. A successful deletion preserves the source PDF and derived pages and appends an Audit event containing the deleted identity and confirmation.
 
 Original PDF bytes remain in ignored `runtime/uploads/literature`; their Program identity, status, extracted pages, Project links, and provenance belong in PostgreSQL. Document archive and restore mutate only Program-level lifecycle metadata and append a Project audit event. Document deletion is allowed only when no Project link and no `literature_evidence_spans` reference exists and the researcher confirms the exact title. Permanent Project deletion cascades only its links and Project-owned records; the shared file remains while another Project or Evidence record depends on it.
 
-The storage maintenance job runs at API startup and can be triggered from Settings. It first loads every database-referenced literature path, then reports failure without deleting if PostgreSQL is unavailable or any referenced file is missing. Unreferenced managed PDFs are reported and preserved, because an alternate or incomplete database must never be treated as deletion authority. A source file is removed only after the researcher confirms deletion of that exact unreferenced document; its shard directory is then removed only if empty. Semantic retrieval, `pgvector`, GraphRAG, and agent orchestration are not implemented in this milestone.
+The storage maintenance job runs at API startup and can be triggered from Settings. It first loads every database-referenced literature path, then reports failure without deleting if PostgreSQL is unavailable or any referenced file is missing. Unreferenced managed PDFs are reported and preserved, because an alternate or incomplete database must never be treated as deletion authority. A source file is removed only after the researcher confirms deletion of that exact unreferenced document; its shard directory is then removed only if empty. Hybrid retrieval, the evaluated optional `pgvector` derivative, Graph RAG and bounded Agentic RAG reuse the same Project ACL, immutable Source Span and independent Verification boundaries.
 
 ## Experiment Feedback Boundary
 
@@ -158,7 +158,7 @@ The in-app PDF reviewer loads the unchanged original through the existing file e
 
 ## Literature Data Boundary
 
-Program Shared Literature V1 treats the original PDF as the source of truth and extracted text as derived, reproducible data:
+Program Shared Literature treats the original PDF as the source of truth and extracted text as derived, reproducible data:
 
 ```text
 Original PDF + SHA-256
@@ -170,7 +170,21 @@ Original PDF + SHA-256
   -> protected source (active or archived, never document-deleted)
 ```
 
-Parsing is local and synchronous in V1. Text-based PDFs become searchable; insufficient extractable text is labeled `ocr-required`, while malformed or unsupported files retain a `failed` record and the original bytes. If a database document remains but its original PDF is missing, derived page text is retained and clearly marked as recoverable search data; opening the source returns a recoverable missing-source error and new Evidence is blocked until the original is restored. Archived documents retain read and search access but cannot create new Evidence until restored. The system does not interpret schemes, molecular structure images, or complex tables, and it does not use a language model to invent or rewrite source evidence.
+PDF.js first extracts deterministic text and coordinates. Text-based PDFs become searchable; insufficient extractable text is labeled `ocr-required`, while malformed or unsupported files retain a `failed` record and the original bytes. If a database document remains but its original PDF is missing, derived page text is retained and clearly marked as recoverable search data; opening the source returns a recoverable missing-source error and new Evidence is blocked until the original is restored. Archived documents retain read and search access but cannot create new Evidence until restored. The system does not use a language model to invent or rewrite source evidence.
+
+## Document Processing Boundary
+
+Document processing uses a governed escalation ladder:
+
+```text
+PDF.js text and coordinates
+  -> default-off PaddleOCR for approved image-only pages
+  -> future evaluated Docling structure extraction
+  -> future page-scoped VLM fallback for low-confidence visual interpretation
+  -> dedicated OCSR adapter for molecular structure images
+```
+
+The installed PaddleOCR Worker has no network, database, repository, Home, formal-record or molecular-structure authority. An exact fixed Profile must pass two distinct held-out Cases and an Evaluation Set, then receive a deployment decision. Ordinary OCR output requires a separate researcher source approval before it becomes searchable or eligible for Evidence; provenance retains the source PDF hash, page image hash, text coordinates, confidence, Worker/runtime/model hashes and OCR Run. Docling is a future structure adapter rather than a replacement authority. Any future VLM output must remain page-scoped and `inferred`; it cannot write Evidence, Reaction, Mechanism or SMILES. Structure images require a separately evaluated OCSR Profile plus chemical validation and researcher confirmation.
 
 ## Reaction Data Boundary
 
