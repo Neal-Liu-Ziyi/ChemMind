@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title description">
+  <title id="title">Auto R research mark</title>
+  <description id="description">A molecular reaction path inside a hexagonal chemistry symbol.</description>
+  <path fill="#087f63" d="M32 3.5 56.68 17.75v28.5L32 60.5 7.32 46.25v-28.5Z"/>
+  <path fill="none" stroke="#dff8ef" stroke-linecap="round" stroke-linejoin="round" stroke-width="4" d="m17.5 38.5 10-17 9 17M22 31.5h18.5"/>
+  <path fill="none" stroke="#dff8ef" stroke-linecap="round" stroke-linejoin="round" stroke-width="4" d="M36.5 21.5v17M36.5 28.5h6.3c4.1 0 6.7-2.2 6.7-5.7 0-3.6-2.6-5.8-6.7-5.8h-6.3M42.2 28.5l7.3 10"/>
+  <circle cx="17.5" cy="38.5" r="4" fill="#5de0b5"/>
+  <circle cx="49.5" cy="38.5" r="4" fill="#f2b84b"/>
+  <circle cx="27.5" cy="21.5" r="3.2" fill="#ffffff"/>
+</svg>

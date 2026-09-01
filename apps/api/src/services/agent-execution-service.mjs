@@ -463,6 +463,10 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
   };
   assertExecutionActive();
   const candidateAction = executionContext.candidateAction || null;
+  const preferredSourceRefs = [...new Set((Array.isArray(payload.preferredSourceRefs) ? payload.preferredSourceRefs : []).map((value) => String(value || "").trim()).filter(Boolean))];
+  if (preferredSourceRefs.length > 20 || preferredSourceRefs.some((value) => !/^[^:]+:p[1-9]\d*$/.test(value))) {
+    throw new ResourceSecurityError("Agentic preferred Source refs are invalid", "PREFERRED_SOURCE_REFS_INVALID");
+  }
   if (candidateAction && (candidateAction.runId !== runId || candidateAction.route !== "retrieve" || !candidateAction.id || !candidateAction.candidateId || !candidateAction.candidateVersionId || !candidateAction.findingId || !candidateAction.requestHash)) throw new Error("Candidate retrieval Action execution binding is invalid");
   const modelAssist = payload.modelAssist === true;
   if (modelAssist) {
@@ -863,7 +867,20 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
     });
     const sourceSpans = [];
     const sourceInvocationIds = [];
-    for (const [index, result] of searchInvocation.output.results.slice(0, sourceSpanBudget).entries()) {
+    const preferredCandidates = preferredSourceRefs.map((sourceRef) => {
+      const match = sourceRef.match(/^([^:]+):p([1-9]\d*)$/);
+      return { documentId: match[1], pageNumber: Number(match[2]), sourceRef, preferred: true };
+    });
+    const searchCandidates = searchInvocation.output.results.map((result) => ({ ...result, sourceRef: `${result.documentId}:p${result.pageNumber}`, preferred: false }));
+    const selectedCandidates = [];
+    const selectedKeys = new Set();
+    for (const candidate of [...preferredCandidates, ...searchCandidates]) {
+      if (selectedCandidates.length >= sourceSpanBudget || selectedKeys.has(candidate.sourceRef)) continue;
+      selectedKeys.add(candidate.sourceRef);
+      selectedCandidates.push(candidate);
+    }
+    const selectedSearchResults = searchInvocation.output.results.filter((result) => selectedKeys.has(`${result.documentId}:p${result.pageNumber}`));
+    for (const [index, result] of selectedCandidates.entries()) {
       assertExecutionActive();
       const resourceId = `${result.documentId}:p${result.pageNumber}`;
       const sourceToken = await tokenService.issue({
@@ -919,7 +936,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       const additionalContext = {
         ...buildModelLiteratureContext({
           query: requestedTask.query,
-          results: searchInvocation.output.results,
+          results: selectedSearchResults,
           sourceSpans,
           sourceTextCharacters
         }),
@@ -1025,7 +1042,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       runId,
       projectId: brief.projectId,
       query: requestedTask.query,
-      results: searchInvocation.output.results,
+      results: selectedSearchResults,
       sourceSpans,
       structuredExtractions,
       citationReports,
@@ -1088,7 +1105,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       artifactContent: {
         findingType: "literature-retrieval",
         query: requestedTask.query,
-        results: searchInvocation.output.results,
+        results: selectedSearchResults,
         sourceSpans,
         structuredExtractions,
         citationReports,
@@ -1101,6 +1118,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
           modelExecutionStarted: modelAssist,
           modelCall: modelResult?.ledger || null,
           sourceSpanCount: sourceSpans.length,
+          preferredSourceRefs,
           extractionRole: "chemistry-extractor",
           extractionVersion: "deterministic-chemistry-extraction-v1",
           contextManifestId: (modelContextManifest || contextManifest).id

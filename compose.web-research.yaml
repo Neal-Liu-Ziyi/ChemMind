@@ -1,0 +1,17 @@
+services:
+  web-search:
+    image: docker.io/searxng/searxng:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8888:8080"
+    environment:
+      SEARXNG_BASE_URL: http://127.0.0.1:8888/
+      SEARXNG_SECRET: ${SEARXNG_SECRET_KEY:?Set SEARXNG_SECRET_KEY in the ignored local .env before starting Web Research}
+      SEARXNG_LIMITER: "false"
+      SEARXNG_PUBLIC_INSTANCE: "false"
+    volumes:
+      - ./config/searxng:/etc/searxng:ro
+      - web-search-cache:/var/cache/searxng
+
+volumes:
+  web-search-cache:

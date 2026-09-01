@@ -143,7 +143,17 @@ import {
   getProjectConversationState,
   submitProjectConversationRequest
 } from "../services/conversation-orchestration-service.mjs";
+import {
+  aggregateConversationSupervisorSet,
+  decideConversationSupervisorDeployment,
+  executeConversationSupervisorCase,
+  getConversationSupervisorRuntime,
+  registerCanonicalConversationSupervisorCases,
+  submitConversationSupervisorMessage
+} from "../services/conversation-supervisor-service.mjs";
 import { getPythonWorkerStatus } from "../services/python-worker-service.mjs";
+import { buildLiteratureDenseIndex, buildProjectLiteratureEmbeddings, createProjectLiteratureDenseCase, createProjectLiteratureDenseSet, decideLiteratureDenseDeployment, evaluateLiteratureDenseIndexParity, getLiteratureDenseRuntime, registerConfiguredLiteratureEmbeddingProfile, runLiteratureDenseCase } from "../services/literature-dense-service.mjs";
+import { createWebResearchEvaluationCase, createWebResearchEvaluationSet, decideWebResearchDeployment, getWebResearchRuntime, registerWebResearchProfile, runWebResearchEvaluationCase } from "../services/web-research-service.mjs";
 import { createPaddleOcrEvaluationCase, createPaddleOcrEvaluationSet, decidePaddleOcrDeployment, decidePaddleOcrSource, executePaddleOcr, executePaddleOcrEvaluationCase, getPaddleOcrRuntime } from "../services/paddle-ocr-service.mjs";
 import { getAgentRunEnvironmentObservations, observeAgentRunEnvironment } from "../services/environment-adapter-service.mjs";
 import { buildAgentVectorIndex, decideAgentVectorIndexProfile, evaluateAgentVectorIndexBuildParity, getAgentVectorIndexRuntime, prepareAgentVectorIndexProfile } from "../services/vector-index-service.mjs";
@@ -1554,6 +1564,26 @@ export async function handleApiRequest(req, res, url) {
     if (req.method === "POST" && projectConversationRequestMatch) {
       return json(res, 201, await submitProjectConversationRequest(decodeURIComponent(projectConversationRequestMatch[1]), await readBody(req)));
     }
+    const projectConversationMessageMatch = pathname.match(/^\/api\/projects\/([^/]+)\/conversation\/messages$/);
+    if (req.method === "POST" && projectConversationMessageMatch) {
+      return json(res, 201, await submitConversationSupervisorMessage(decodeURIComponent(projectConversationMessageMatch[1]), await readBody(req)));
+    }
+    if (req.method === "GET" && pathname === "/api/agent/conversation-supervisor") {
+      return json(res, 200, await getConversationSupervisorRuntime());
+    }
+    if (req.method === "POST" && pathname === "/api/agent/conversation-supervisor/cases/register") {
+      return json(res, 201, { cases: await registerCanonicalConversationSupervisorCases(await readBody(req)) });
+    }
+    const conversationSupervisorCaseRunMatch = pathname.match(/^\/api\/agent\/conversation-supervisor\/cases\/([^/]+)\/run$/);
+    if (req.method === "POST" && conversationSupervisorCaseRunMatch) {
+      return json(res, 201, await executeConversationSupervisorCase(decodeURIComponent(conversationSupervisorCaseRunMatch[1]), await readBody(req)));
+    }
+    if (req.method === "POST" && pathname === "/api/agent/conversation-supervisor/sets") {
+      return json(res, 201, await aggregateConversationSupervisorSet(await readBody(req)));
+    }
+    if (req.method === "POST" && pathname === "/api/agent/conversation-supervisor/deployment") {
+      return json(res, 201, await decideConversationSupervisorDeployment(await readBody(req)));
+    }
     const conversationBriefApprovalMatch = pathname.match(/^\/api\/conversation-intakes\/([^/]+)\/approve-brief$/);
     if (req.method === "POST" && conversationBriefApprovalMatch) {
       return json(res, 201, await approveConversationBrief(decodeURIComponent(conversationBriefApprovalMatch[1]), await readBody(req)));
@@ -1570,6 +1600,32 @@ export async function handleApiRequest(req, res, url) {
     if (req.method === "POST" && conversationWorkflowAdvanceMatch) {
       return json(res, 200, await advanceConversationWorkflow(decodeURIComponent(conversationWorkflowAdvanceMatch[1]), await readBody(req)));
     }
+
+    const literatureDenseRuntimeMatch = pathname.match(/^\/api\/projects\/([^/]+)\/literature-dense$/);
+    if (req.method === "GET" && literatureDenseRuntimeMatch) return json(res, 200, await getLiteratureDenseRuntime(decodeURIComponent(literatureDenseRuntimeMatch[1])));
+    const literatureDenseProfileMatch = pathname.match(/^\/api\/projects\/([^/]+)\/literature-dense\/profiles\/register$/);
+    if (req.method === "POST" && literatureDenseProfileMatch) return json(res, 201, await registerConfiguredLiteratureEmbeddingProfile(await readBody(req)));
+    const literatureDenseBuildMatch = pathname.match(/^\/api\/projects\/([^/]+)\/literature-dense\/embeddings\/build$/);
+    if (req.method === "POST" && literatureDenseBuildMatch) return json(res, 201, await buildProjectLiteratureEmbeddings(decodeURIComponent(literatureDenseBuildMatch[1]), await readBody(req)));
+    const literatureDenseCaseMatch = pathname.match(/^\/api\/projects\/([^/]+)\/literature-dense\/cases$/);
+    if (req.method === "POST" && literatureDenseCaseMatch) return json(res, 201, await createProjectLiteratureDenseCase(decodeURIComponent(literatureDenseCaseMatch[1]), await readBody(req)));
+    const literatureDenseCaseRunMatch = pathname.match(/^\/api\/literature-dense\/cases\/([^/]+)\/run$/);
+    if (req.method === "POST" && literatureDenseCaseRunMatch) return json(res, 201, await runLiteratureDenseCase(decodeURIComponent(literatureDenseCaseRunMatch[1]), await readBody(req)));
+    const literatureDenseSetMatch = pathname.match(/^\/api\/projects\/([^/]+)\/literature-dense\/sets$/);
+    if (req.method === "POST" && literatureDenseSetMatch) return json(res, 201, await createProjectLiteratureDenseSet(decodeURIComponent(literatureDenseSetMatch[1]), await readBody(req)));
+    const literatureDenseIndexBuildMatch = pathname.match(/^\/api\/projects\/([^/]+)\/literature-dense\/index-builds$/);
+    if (req.method === "POST" && literatureDenseIndexBuildMatch) return json(res, 201, await buildLiteratureDenseIndex(decodeURIComponent(literatureDenseIndexBuildMatch[1]), await readBody(req)));
+    const literatureDenseParityMatch = pathname.match(/^\/api\/literature-dense\/index-builds\/([^/]+)\/parity$/);
+    if (req.method === "POST" && literatureDenseParityMatch) return json(res, 201, await evaluateLiteratureDenseIndexParity(decodeURIComponent(literatureDenseParityMatch[1]), await readBody(req)));
+    const literatureDenseDeploymentMatch = pathname.match(/^\/api\/projects\/([^/]+)\/literature-dense\/deployment$/);
+    if (req.method === "POST" && literatureDenseDeploymentMatch) return json(res, 201, await decideLiteratureDenseDeployment(decodeURIComponent(literatureDenseDeploymentMatch[1]), await readBody(req)));
+    if (req.method === "GET" && pathname === "/api/agent/web-research") return json(res, 200, await getWebResearchRuntime());
+    if (req.method === "POST" && pathname === "/api/agent/web-research/profiles") return json(res, 201, await registerWebResearchProfile(await readBody(req)));
+    if (req.method === "POST" && pathname === "/api/agent/web-research/cases") return json(res, 201, await createWebResearchEvaluationCase(await readBody(req)));
+    const webResearchCaseRunMatch = pathname.match(/^\/api\/agent\/web-research\/cases\/([^/]+)\/run$/);
+    if (req.method === "POST" && webResearchCaseRunMatch) return json(res, 201, await runWebResearchEvaluationCase(decodeURIComponent(webResearchCaseRunMatch[1]), await readBody(req)));
+    if (req.method === "POST" && pathname === "/api/agent/web-research/sets") return json(res, 201, await createWebResearchEvaluationSet(await readBody(req)));
+    if (req.method === "POST" && pathname === "/api/agent/web-research/deployment") return json(res, 201, await decideWebResearchDeployment(await readBody(req)));
 
     const researchBriefMatch = pathname.match(/^\/api\/projects\/([^/]+)\/research-brief$/);
     if (req.method === "GET" && researchBriefMatch) {

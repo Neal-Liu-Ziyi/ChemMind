@@ -7,7 +7,6 @@ import {
   ProcessSandboxProvider,
   ResourceSecurityError,
   ToolProxy,
-  OllamaEmbeddingAdapter,
   buildTypedHandoffContext,
   compileContextManifest
 } from "@auto-r/agent";
@@ -31,10 +30,8 @@ import { persistContextManifest } from "../repositories/agent-context-repository
 import { getApprovedBriefForRun } from "../repositories/agent-tool-repository.mjs";
 import { readLiteratureSourceSpan, searchProgramLiterature } from "./literature-service.mjs";
 import { createToolCredentialResolver } from "./tool-credential-vault-service.mjs";
-import {
-  getApprovedAgentEmbeddingProfile,
-  rankAuthorizedAgentMemoryEmbeddings
-} from "../repositories/agent-embedding-repository.mjs";
+import { getActiveLiteratureDenseDeployment } from "../repositories/literature-dense-repository.mjs";
+import { rankProjectLiteratureDense } from "./literature-dense-service.mjs";
 import { listProjectStructureCandidates } from "../repositories/structure-retrieval-repository.mjs";
 import { encodeMolecule, matchSmarts, rankMorganFingerprints } from "@auto-r/chemistry";
 import { prepareWorkerMemoryContext } from "./memory-manifest-retrieval-service.mjs";
@@ -135,17 +132,6 @@ export async function executeAgenticGraphBranch({ plan, planRecord, branch, run,
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 const stableHash = (value) => `sha256:${crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;
 
-function localEmbeddingSettings() {
-  const baseUrl = String(process.env.OLLAMA_EMBEDDING_BASE_URL || "http://127.0.0.1:11434").replace(/\/+$/, "");
-  const parsed = new URL(baseUrl);
-  if (parsed.protocol !== "http:" || parsed.hostname !== "127.0.0.1" || parsed.username || parsed.password || !["", "/"].includes(parsed.pathname)) {
-    const error = new Error("Dense Agentic retrieval permits only a credential-free literal 127.0.0.1 Ollama origin");
-    error.code = "DENSE_AGENTIC_LOCAL_ORIGIN_REQUIRED";
-    throw error;
-  }
-  return { baseUrl, origin: parsed.origin, model: String(process.env.OLLAMA_EMBEDDING_MODEL || "").trim(), dimensions: Number(process.env.OLLAMA_EMBEDDING_DIMENSIONS || 0) };
-}
-
 export async function assertAgenticChannelAvailability(channels, dependencies = {}) {
   const channelList = Array.isArray(channels) ? channels : channels.channels || [];
   const unsupported = channelList.filter((channel) => !["graph", "lexical", "dense", "structure"].includes(channel));
@@ -161,7 +147,12 @@ export async function assertAgenticChannelAvailability(channels, dependencies = 
       error.code = "EMBEDDING_EVALUATION_DISABLED";
       throw error;
     }
-    await (dependencies.getApprovedProfile || getApprovedAgentEmbeddingProfile)();
+    const projectId = dependencies.projectId || channels.projectId || channels.run?.projectId;
+    if (projectId && !(await (dependencies.getDenseDeployment || getActiveLiteratureDenseDeployment)(projectId))) {
+      const error = new Error("Dense Literature requires an active Project Profile/Set/Build/Parity deployment");
+      error.code = "LITERATURE_DENSE_DEPLOYMENT_REQUIRED";
+      throw error;
+    }
   }
   if (channelList.includes("structure") && !Array.isArray(channels)) {
     const structureBranches = (channels.branches || []).filter((branch) => branch.channel === "structure");
@@ -312,43 +303,11 @@ export async function executeAgenticDenseBranch({ plan, planRecord, branch, run,
     error.code = "AGENTIC_CHANNEL_ADAPTER_NOT_CONNECTED";
     throw error;
   }
-  const approved = await (dependencies.getApprovedProfile || getApprovedAgentEmbeddingProfile)();
-  const profile = approved.profile;
-  const settings = dependencies.settings || localEmbeddingSettings();
-  if (settings.model !== profile.modelRef || settings.dimensions !== profile.dimensions) {
-    const error = new Error("Dense Agentic configuration does not match the approved Embedding Profile");
-    error.code = "EMBEDDING_PROFILE_STALE";
-    throw error;
-  }
-  const adapter = dependencies.adapter || new OllamaEmbeddingAdapter({
-    baseUrl: settings.baseUrl,
-    model: settings.model,
-    dimensions: settings.dimensions,
-    enabled: true,
-    egressAuthorizer: async ({ url, method }) => {
-      const allowed = (method === "POST" && url === `${settings.origin}/api/embed`) || (method === "GET" && url === `${settings.origin}/api/tags`);
-      if (!allowed) throw new Error("Dense Agentic egress is outside the approved loopback endpoints");
-    }
-  });
-  const inspected = dependencies.inspectedModel || await adapter.inspectModel({ signal });
-  if (inspected.digest !== approved.approval.modelDigest || inspected.digest !== String(profile.configuration?.modelDigest || "")) {
-    const error = new Error("Installed Ollama digest does not match the approved Embedding Profile");
-    error.code = "EMBEDDING_PROFILE_STALE";
-    throw error;
-  }
-  const embedded = await adapter.embed({ inputs: [branch.queryText], signal });
-  const rank = dependencies.rank || rankAuthorizedAgentMemoryEmbeddings;
-  const ranked = await rank({
-    profileId: profile.id,
-    profileVersion: profile.version,
-    queryVector: embedded.vectors[0],
-    context: { runId: run.id, projectId: run.projectId, programId: run.programId, agentId: planRecord.agentId, roleId: branch.workerRole, informationCutoff: run.informationCutoff },
-    maxResults: Math.min(20, Math.max(1, Number(branch.maxToolCalls || 10))),
-    minScore: -1
-  });
-  const sourceRefs = [...new Set(ranked.flatMap((candidate) => candidate.sourceRefs || []))].sort();
-  const observation = { sourceRefs, coverage: ranked.length ? 1 : 0, safetyPassed: true, permissionPassed: true, toolCalls: 1, tokens: Number(embedded.promptEvalCount || estimateTokens(branch.queryText)), returnArtifact: { type: "dense-retrieval-return-v1" } };
-  return { observations: [observation], toolCalls: 1, tokens: observation.tokens, returnArtifact: { type: "dense-retrieval-return-v1" }, candidates: ranked.map(({ vector, ...candidate }) => candidate) };
+  const ranked = await (dependencies.rankLiterature || rankProjectLiteratureDense)(run.projectId, { queryText: branch.queryText, informationCutoff: run.informationCutoff, maxResults: Math.min(20, Math.max(1, Number(branch.maxToolCalls || 10))), signal });
+  const candidates = ranked.candidates || [];
+  const sourceRefs = [...new Set(candidates.flatMap((candidate) => candidate.sourceRefs || []))].sort();
+  const observation = { sourceRefs, coverage: candidates.length ? 1 : 0, safetyPassed: true, permissionPassed: true, toolCalls: 1, tokens: estimateTokens(branch.queryText), returnArtifact: { type: "dense-literature-retrieval-return-v1" } };
+  return { observations: [observation], toolCalls: 1, tokens: observation.tokens, returnArtifact: { type: "dense-literature-retrieval-return-v1" }, candidates, backend: ranked.backend, fallbackReason: ranked.fallbackReason };
 }
 
 export async function executeAgenticStructureBranch({ plan, planRecord, branch, run, signal = null, dependencies = {} }) {
@@ -402,7 +361,7 @@ export async function executeAgenticRetrievalBranch(args) {
   const stepId = `STEP-${planRecord.id}-${branch.branchId}`;
   const agentId = `${planRecord.agentId}-${branch.branchId}`;
   const outputSchema = `${branch.channel}-retrieval-return-v1`;
-  const allowedSources = branch.channel === "dense" ? ["scoped-memory"] : branch.channel === "graph" ? ["project-graph"] : ["validated-reaction"];
+  const allowedSources = branch.channel === "dense" ? ["program-literature"] : branch.channel === "graph" ? ["project-graph"] : ["validated-reaction"];
   await (dependencies.createBranchStep || createAgenticBranchStep)({ runId: run.id, stepId, workerRole: branch.workerRole, objective: branch.objective, inputRefs: [], allowedTools: [], allowedSkills: [], allowedWorkerCapabilities: [], allowedSources, informationCutoff: run.informationCutoff, budget: { maxToolCalls: Number(branch.maxToolCalls || 1), maxTokens: Number(branch.maxTokens || 512), maxDurationSeconds: Number(branch.maxDurationSeconds || 30) }, outputSchema, sideEffectLevel: "draft-only", agenticPlanId: planRecord.id, agenticBranchId: branch.branchId });
   let status = "completed";
   try {

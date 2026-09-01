@@ -11,7 +11,6 @@ import {
   FileCheck2,
   FileClock,
   Files,
-  FlaskConical,
   FolderKanban,
   Layers3,
   LockKeyhole,
@@ -25,6 +24,7 @@ import {
   Save,
   TableProperties,
   Search,
+  Settings as SettingsIcon,
   ShieldCheck,
   TriangleAlert,
   UsersRound
@@ -52,8 +52,34 @@ import { ReactionsPage } from "./ReactionsPage";
 import { ModelingPage } from "./ModelingPage";
 import { ExperimentsPage } from "./ExperimentsPage";
 import { ReplayPage } from "./ReplayPage";
+import { SettingsDialog, type TextSizePreference } from "./SettingsDialog";
+import autoRMarkUrl from "./assets/auto-r-mark.svg";
+import { LocaleProvider, localized, useLocale, useTranslation, type ConversationLanguage, type InterfaceLanguage } from "./localization";
 
 const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
+const TEXT_SIZE_KEY = "auto-r-text-size";
+const INTERFACE_LANGUAGE_KEY = "auto-r-interface-language";
+const CONVERSATION_LANGUAGE_KEY = "auto-r-conversation-language";
+
+function initialTextSize(): TextSizePreference {
+  try {
+    const value = localStorage.getItem(TEXT_SIZE_KEY);
+    return value === "standard" || value === "comfortable" || value === "large" ? value : "comfortable";
+  } catch {
+    return "comfortable";
+  }
+}
+
+function initialInterfaceLanguage(): InterfaceLanguage {
+  try { return localStorage.getItem(INTERFACE_LANGUAGE_KEY) === "zh" ? "zh" : "en"; } catch { return "en"; }
+}
+
+function initialConversationLanguage(): ConversationLanguage {
+  try {
+    const value = localStorage.getItem(CONVERSATION_LANGUAGE_KEY);
+    return value === "zh" || value === "en" ? value : "auto";
+  } catch { return "auto"; }
+}
 
 function ContextLink({ to, className, children }: { to: string; className?: string; children: ReactNode }) {
   const { search } = useLocation();
@@ -210,6 +236,7 @@ function ToggleList<T extends string>({
 }
 
 function ResearchBriefEditor({ project }: { project: Project }) {
+  const { t, term } = useTranslation();
   const queryClient = useQueryClient();
   const editable = project.status === "active" && project.id !== PUBLIC_PROJECT_ID;
   const queryKey = ["research-brief", project.id];
@@ -279,12 +306,12 @@ function ResearchBriefEditor({ project }: { project: Project }) {
     <section className="workspace-section brief-section" id="brief" aria-labelledby="brief-title">
       <div className="section-heading">
         <div>
-          <div className="section-kicker"><FileCheck2 size={15} /> Research contract</div>
-          <h2 id="brief-title">Research Brief</h2>
+          <div className="section-kicker"><FileCheck2 size={15} /> {t("Research contract", "研究契约")}</div>
+          <h2 id="brief-title">{t("Research Brief", "研究简报")}</h2>
         </div>
         <div className={`status-badge status-${brief?.status || "missing"}`}>
           {brief?.status === "approved" && <CheckCircle2 size={15} />}
-          {formatStatus(brief?.status)}{brief ? ` · v${brief.version}` : ""}
+          {brief ? term(brief.status) : t("Missing", "缺失")}{brief ? ` · v${brief.version}` : ""}
         </div>
       </div>
 
@@ -292,20 +319,20 @@ function ResearchBriefEditor({ project }: { project: Project }) {
         <div className="boundary-notice">
           <LockKeyhole size={18} />
           <span>{project.id === PUBLIC_PROJECT_ID
-            ? "Public simulation data is read-only. Select a private Project to create a Research Brief."
-            : "Archived Projects are read-only."}</span>
+            ? t("Public simulation data is read-only. Select a private Project to create a Research Brief.", "公共模拟数据只读。请选择私有项目以创建研究简报。")
+            : t("Archived Projects are read-only.", "已归档项目只读。")}</span>
         </div>
       )}
 
       {briefQuery.isLoading ? (
-        <div className="loading-row"><span className="spinner" /> Loading Research Brief</div>
+        <div className="loading-row"><span className="spinner" /> {t("Loading Research Brief", "正在加载研究简报")}</div>
       ) : briefQuery.isError ? (
-        <div className="error-row"><TriangleAlert size={18} /> Research Brief could not be loaded.</div>
+        <div className="error-row"><TriangleAlert size={18} /> {t("Research Brief could not be loaded.", "无法加载研究简报。")}</div>
       ) : (
         <form className="brief-form" onSubmit={submitDraft}>
           <div className="form-grid form-grid-primary">
             <label className="field-group field-span-2">
-              <span>Brief title</span>
+              <span>{t("Brief title", "简报标题")}</span>
               <input
                 value={form.title}
                 onChange={(event) => setForm({ ...form, title: event.target.value })}
@@ -314,19 +341,19 @@ function ResearchBriefEditor({ project }: { project: Project }) {
               />
             </label>
             <label className="field-group">
-              <span>Research mode</span>
+              <span>{t("Research mode", "研究模式")}</span>
               <select
                 value={form.researchMode}
                 onChange={(event) => setForm({ ...form, researchMode: event.target.value as ResearchMode })}
                 disabled={disabled}
               >
-                <option value="reaction-optimization">Reaction optimization</option>
-                <option value="reaction-discovery">Reaction discovery</option>
-                <option value="mechanism">Mechanism</option>
+                <option value="reaction-optimization">{t("Reaction optimization", "反应优化")}</option>
+                <option value="reaction-discovery">{t("Reaction discovery", "新反应发现")}</option>
+                <option value="mechanism">{t("Mechanism", "机理研究")}</option>
               </select>
             </label>
             <label className="field-group">
-              <span>Information cutoff</span>
+              <span>{t("Information cutoff", "信息截止时间")}</span>
               <input
                 type="datetime-local"
                 value={form.informationCutoff}
@@ -337,7 +364,7 @@ function ResearchBriefEditor({ project }: { project: Project }) {
               />
             </label>
             <label className="field-group field-span-2">
-              <span>Objective</span>
+              <span>{t("Objective", "研究目标")}</span>
               <textarea
                 rows={3}
                 value={form.objective}
@@ -347,7 +374,7 @@ function ResearchBriefEditor({ project }: { project: Project }) {
               />
             </label>
             <label className="field-group">
-              <span>Scope · one item per line</span>
+              <span>{t("Scope · one item per line", "范围 · 每行一项")}</span>
               <textarea
                 rows={4}
                 value={form.scope}
@@ -357,7 +384,7 @@ function ResearchBriefEditor({ project }: { project: Project }) {
               />
             </label>
             <label className="field-group">
-              <span>Exclusions · one item per line</span>
+              <span>{t("Exclusions · one item per line", "排除项 · 每行一项")}</span>
               <textarea
                 rows={4}
                 value={form.exclusions}
@@ -366,7 +393,7 @@ function ResearchBriefEditor({ project }: { project: Project }) {
               />
             </label>
             <label className="field-group">
-              <span>Success criteria · one item per line</span>
+              <span>{t("Success criteria · one item per line", "成功标准 · 每行一项")}</span>
               <textarea
                 rows={4}
                 value={form.successCriteria}
@@ -376,7 +403,7 @@ function ResearchBriefEditor({ project }: { project: Project }) {
               />
             </label>
             <label className="field-group">
-              <span>Safety boundaries · one item per line</span>
+              <span>{t("Safety boundaries · one item per line", "安全边界 · 每行一项")}</span>
               <textarea
                 rows={4}
                 value={form.safetyBoundaries}
@@ -388,32 +415,32 @@ function ResearchBriefEditor({ project }: { project: Project }) {
           </div>
 
           <div className="form-subsection">
-            <h3>Run limits</h3>
+            <h3>{t("Run limits", "Run 限制")}</h3>
             <div className="limits-grid">
-              <label className="field-group"><span>Literature sources</span><input type="number" min="1" max="500" value={form.maxLiteratureSources} onChange={(event) => setForm({ ...form, maxLiteratureSources: Number(event.target.value) })} disabled={disabled} /></label>
-              <label className="field-group"><span>Agent steps</span><input type="number" min="1" max="1000" value={form.maxAgentSteps} onChange={(event) => setForm({ ...form, maxAgentSteps: Number(event.target.value) })} disabled={disabled} /></label>
-              <label className="field-group"><span>Tool calls</span><input type="number" min="1" max="5000" value={form.maxToolCalls} onChange={(event) => setForm({ ...form, maxToolCalls: Number(event.target.value) })} disabled={disabled} /></label>
-              <label className="field-group"><span>Runtime minutes</span><input type="number" min="1" max="10080" value={form.maxRuntimeMinutes} onChange={(event) => setForm({ ...form, maxRuntimeMinutes: Number(event.target.value) })} disabled={disabled} /></label>
+              <label className="field-group"><span>{t("Literature sources", "文献来源数")}</span><input type="number" min="1" max="500" value={form.maxLiteratureSources} onChange={(event) => setForm({ ...form, maxLiteratureSources: Number(event.target.value) })} disabled={disabled} /></label>
+              <label className="field-group"><span>{t("Agent steps", "Agent 步数")}</span><input type="number" min="1" max="1000" value={form.maxAgentSteps} onChange={(event) => setForm({ ...form, maxAgentSteps: Number(event.target.value) })} disabled={disabled} /></label>
+              <label className="field-group"><span>{t("Tool calls", "工具调用数")}</span><input type="number" min="1" max="5000" value={form.maxToolCalls} onChange={(event) => setForm({ ...form, maxToolCalls: Number(event.target.value) })} disabled={disabled} /></label>
+              <label className="field-group"><span>{t("Runtime minutes", "运行分钟数")}</span><input type="number" min="1" max="10080" value={form.maxRuntimeMinutes} onChange={(event) => setForm({ ...form, maxRuntimeMinutes: Number(event.target.value) })} disabled={disabled} /></label>
             </div>
             <label className="field-group">
-              <span>Budget notes</span>
+              <span>{t("Budget notes", "预算备注")}</span>
               <input value={form.budgetNotes} onChange={(event) => setForm({ ...form, budgetNotes: event.target.value })} disabled={disabled} />
             </label>
           </div>
 
           <div className="form-grid">
-            <ToggleList label="Approved sources" options={sourceOptions} value={form.approvedSources} onChange={(approvedSources) => setForm({ ...form, approvedSources })} disabled={disabled} />
-            <ToggleList label="Requested outputs" options={outputOptions} value={form.requestedOutputs} onChange={(requestedOutputs) => setForm({ ...form, requestedOutputs })} disabled={disabled} />
+            <ToggleList label={t("Approved sources", "已批准来源")} options={sourceOptions.map((option) => ({ ...option, label: option.value === "project-library" ? t("Project library", "项目文献库") : option.value === "program-library" ? t("Program library", "计划文献库") : option.value === "researcher-upload" ? t("Researcher uploads", "研究人员上传") : option.value === "open-access-web" ? t("Open-access web", "开放获取网络") : t("Licensed provider", "授权提供方") }))} value={form.approvedSources} onChange={(approvedSources) => setForm({ ...form, approvedSources })} disabled={disabled} />
+            <ToggleList label={t("Requested outputs", "所需产出")} options={outputOptions.map((option) => ({ ...option, label: option.value === "literature-review" ? t("Literature review", "文献综述") : option.value === "structured-reaction-records" ? t("Structured reactions", "结构化反应") : option.value === "evidence-drafts" ? t("Evidence drafts", "证据草稿") : option.value === "hypothesis-drafts" ? t("Hypothesis drafts", "假设草稿") : option.value === "experiment-proposals" ? t("Experiment proposals", "实验方案") : t("Result analysis", "结果分析") }))} value={form.requestedOutputs} onChange={(requestedOutputs) => setForm({ ...form, requestedOutputs })} disabled={disabled} />
           </div>
 
           <label className="field-group">
-            <span>Change reason</span>
+            <span>{t("Change reason", "修改原因")}</span>
             <input
               value={form.changeReason}
               onChange={(event) => setForm({ ...form, changeReason: event.target.value })}
               disabled={disabled}
               required
-              placeholder={brief ? "What changed in this version?" : "Why is this brief being created?"}
+              placeholder={brief ? t("What changed in this version?", "此版本发生了什么变化？") : t("Why is this brief being created?", "为什么创建此简报？")}
             />
           </label>
 
@@ -422,13 +449,13 @@ function ResearchBriefEditor({ project }: { project: Project }) {
               {notice}
             </div>
             <button className="button button-secondary" type="submit" disabled={disabled}>
-              <Save size={16} /> Save draft
+              <Save size={16} /> {t("Save draft", "保存草稿")}
             </button>
             <button className="button button-secondary" type="button" disabled={disabled} onClick={() => save("ready-for-review")}>
-              <FileClock size={16} /> Send to review
+              <FileClock size={16} /> {t("Send to review", "发送审阅")}
             </button>
             <button className="button button-primary" type="button" disabled={disabled} onClick={() => save("approved", true)}>
-              <CheckCircle2 size={16} /> Approve brief
+              <CheckCircle2 size={16} /> {t("Approve brief", "批准简报")}
             </button>
           </div>
         </form>
@@ -436,7 +463,7 @@ function ResearchBriefEditor({ project }: { project: Project }) {
 
       {!!briefQuery.data?.versions.length && (
         <div className="version-history">
-          <h3>Version history</h3>
+          <h3>{t("Version history", "版本历史")}</h3>
           <div className="version-list">
             {briefQuery.data.versions.map((version) => (
               <div className="version-row" key={`${version.id}-${version.version}`}>
@@ -461,12 +488,14 @@ function RouteHeading({ kicker, title, subtitle }: { kicker: string; title: stri
 }
 
 function ProjectRequired({ project, children }: { project?: Project; children: ReactNode }) {
+  const { interfaceLanguage } = useLocale();
+  const t = (english: string, chinese: string) => localized(interfaceLanguage, english, chinese);
   if (project) return children;
   return (
     <section className="empty-workspace">
       <Archive size={24} />
-      <h1>No Project selected</h1>
-      <ContextLink to="/projects">Open Projects <FolderKanban size={15} /></ContextLink>
+      <h1>{t("No Project selected", "尚未选择项目")}</h1>
+      <ContextLink to="/projects">{t("Open Projects", "打开项目")} <FolderKanban size={15} /></ContextLink>
     </section>
   );
 }
@@ -492,37 +521,39 @@ function CommandCenterPage({
   pendingApprovalCount: number;
   latestRunStatus?: string;
 }) {
+  const { interfaceLanguage } = useLocale();
+  const t = (english: string, chinese: string) => localized(interfaceLanguage, english, chinese);
   return (
     <ProjectRequired project={project}>
       <div className="route-page">
         <section className="page-heading">
-          <div><div className="page-kicker">Research operations · {project?.programName}</div><h1>Command Center</h1><p>{project?.name}</p></div>
-          <div className="page-state"><span className="status-dot online" /><div><strong>API connected</strong><small>{storageLabel || "Checking storage"}</small></div></div>
+          <div><div className="page-kicker">{t("Research operations", "研究运行")} · {project?.programName}</div><h1>{t("Command Center", "指挥中心")}</h1><p>{project?.name}</p></div>
+          <div className="page-state"><span className="status-dot online" /><div><strong>{t("API connected", "API 已连接")}</strong><small>{storageLabel || t("Checking storage", "正在检查存储")}</small></div></div>
         </section>
-        <section className="metric-strip" aria-label="Project status">
-          <div><small>Brief status</small><strong>{formatStatus(brief?.status)}</strong></div>
-          <div><small>Brief version</small><strong>{brief ? `v${brief.version}` : "--"}</strong></div>
-          <div><small>Evidence</small><strong>{project?.evidenceCount}</strong></div>
-          <div><small>Hypotheses</small><strong>{project?.hypothesisCount}</strong></div>
-          <div><small>Model provider</small><strong className={providerConfigured ? "text-positive" : "text-warning"}>{providerModel || "Not configured"}</strong></div>
-          <div><small>Agent runtime</small><strong className="text-positive">Foundation ready</strong></div>
+        <section className="metric-strip" aria-label={t("Project status", "项目状态")}>
+          <div><small>{t("Brief status", "简报状态")}</small><strong>{brief ? localized(interfaceLanguage, formatStatus(brief.status), brief.status === "approved" ? "已批准" : brief.status === "draft" ? "草稿" : brief.status === "ready-for-review" ? "等待审阅" : formatStatus(brief.status)) : t("Missing", "缺失")}</strong></div>
+          <div><small>{t("Brief version", "简报版本")}</small><strong>{brief ? `v${brief.version}` : "--"}</strong></div>
+          <div><small>{t("Evidence", "证据")}</small><strong>{project?.evidenceCount}</strong></div>
+          <div><small>{t("Hypotheses", "假设")}</small><strong>{project?.hypothesisCount}</strong></div>
+          <div><small>{t("Model provider", "模型提供方")}</small><strong className={providerConfigured ? "text-positive" : "text-warning"}>{providerModel || t("Not configured", "未配置")}</strong></div>
+          <div><small>{t("Agent runtime", "Agent 运行时")}</small><strong className="text-positive">{t("Foundation ready", "基础运行环境就绪")}</strong></div>
         </section>
         <div className="command-grid">
           <section className="workspace-section command-summary">
-            <div className="section-heading compact-heading"><div><div className="section-kicker"><FileCheck2 size={15} /> Research contract</div><h2>Research Brief</h2></div><span className={`status-badge status-${brief?.status || "missing"}`}>{formatStatus(brief?.status)}</span></div>
-            <div className="command-body"><strong>{brief?.title || "No Brief recorded"}</strong><p>{brief?.objective || project?.objective}</p><ContextLink className="inline-command" to="/brief">Open Research Brief <ChevronRight size={15} /></ContextLink></div>
+            <div className="section-heading compact-heading"><div><div className="section-kicker"><FileCheck2 size={15} /> {t("Research contract", "研究契约")}</div><h2>{t("Research Brief", "研究简报")}</h2></div><span className={`status-badge status-${brief?.status || "missing"}`}>{brief ? localized(interfaceLanguage, formatStatus(brief.status), brief.status === "approved" ? "已批准" : brief.status === "draft" ? "草稿" : brief.status === "ready-for-review" ? "等待审阅" : formatStatus(brief.status)) : t("Missing", "缺失")}</span></div>
+            <div className="command-body"><strong>{brief?.title || t("No Brief recorded", "尚无研究简报")}</strong><p>{brief?.objective || project?.objective}</p><ContextLink className="inline-command" to="/brief">{t("Open Research Brief", "打开研究简报")} <ChevronRight size={15} /></ContextLink></div>
           </section>
           <section className="workspace-section command-summary">
-            <div className="section-heading compact-heading"><div><div className="section-kicker"><MessageSquareText size={15} /> Research conversation</div><h2>Agent workspace</h2></div><span className="status-badge status-approved">Ready</span></div>
-            <div className="command-body"><strong>{agentLabel}</strong><p>Model execution remains disconnected from the governed Harness foundation.</p><ContextLink className="inline-command" to="/conversation">Open conversation <ChevronRight size={15} /></ContextLink></div>
+            <div className="section-heading compact-heading"><div><div className="section-kicker"><MessageSquareText size={15} /> {t("Research conversation", "研究对话")}</div><h2>{t("Agent workspace", "Agent 工作台")}</h2></div><span className="status-badge status-approved">{t("Ready", "就绪")}</span></div>
+            <div className="command-body"><strong>{agentLabel}</strong><p>{t("Research conversation, live progress and researcher decisions share one governed workspace.", "研究对话、实时进度和研究人员决策集中在同一个受控工作台中。")}</p><ContextLink className="inline-command" to="/workspace">{t("Open Research Workspace", "打开研究工作台")} <ChevronRight size={15} /></ContextLink></div>
           </section>
           <section className="workspace-section command-summary">
-            <div className="section-heading compact-heading"><div><div className="section-kicker"><UsersRound size={15} /> Workflow control</div><h2>Agent Team</h2></div></div>
-            <div className="command-body"><strong>{runCount ? `${runCount} durable Run${runCount === 1 ? "" : "s"}` : "No Runs"}</strong><p>{latestRunStatus ? `Latest state: ${formatAgentStatus(latestRunStatus)}.` : "Four governed Role Contracts are registered."}</p><ContextLink className="inline-command" to="/team">Open Agent Team <ChevronRight size={15} /></ContextLink></div>
+            <div className="section-heading compact-heading"><div><div className="section-kicker"><UsersRound size={15} /> {t("Workflow control", "工作流控制")}</div><h2>{t("Agent Team", "Agent 团队")}</h2></div></div>
+            <div className="command-body"><strong>{runCount ? t(`${runCount} durable Run${runCount === 1 ? "" : "s"}`, `${runCount} 个持久化 Run`) : t("No Runs", "暂无 Run")}</strong><p>{latestRunStatus ? t(`Latest state: ${formatAgentStatus(latestRunStatus)}.`, `最新状态：${formatAgentStatus(latestRunStatus)}。`) : t("Four governed Role Contracts are registered.", "已注册四个受控角色契约。")}</p><ContextLink className="inline-command" to="/team">{t("Open Agent Team", "打开 Agent 团队")} <ChevronRight size={15} /></ContextLink></div>
           </section>
           <section className="workspace-section command-summary">
-            <div className="section-heading compact-heading"><div><div className="section-kicker"><ShieldCheck size={15} /> Researcher control</div><h2>Review Queue</h2></div></div>
-            <div className="command-body"><strong>{pendingApprovalCount ? `${pendingApprovalCount} pending approval${pendingApprovalCount === 1 ? "" : "s"}` : "No pending review"}</strong><p>{brief ? `${brief.title} · version ${brief.version}` : project?.name}</p><ContextLink className="inline-command" to="/reviews">Open Review Queue <ChevronRight size={15} /></ContextLink></div>
+            <div className="section-heading compact-heading"><div><div className="section-kicker"><ShieldCheck size={15} /> {t("Researcher control", "研究人员控制")}</div><h2>{t("Review Queue", "审批队列")}</h2></div></div>
+            <div className="command-body"><strong>{pendingApprovalCount ? t(`${pendingApprovalCount} pending approval${pendingApprovalCount === 1 ? "" : "s"}`, `${pendingApprovalCount} 项待审批`) : t("No pending review", "暂无待审批事项")}</strong><p>{brief ? `${brief.title} · ${t("version", "版本")} ${brief.version}` : project?.name}</p><ContextLink className="inline-command" to="/reviews">{t("Open Review Queue", "打开审批队列")} <ChevronRight size={15} /></ContextLink></div>
           </section>
         </div>
       </div>
@@ -531,7 +562,12 @@ function CommandCenterPage({
 }
 
 export function App() {
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [textSize, setTextSize] = useState<TextSizePreference>(initialTextSize);
+  const [interfaceLanguage, setInterfaceLanguage] = useState<InterfaceLanguage>(initialInterfaceLanguage);
+  const [conversationLanguage, setConversationLanguage] = useState<ConversationLanguage>(initialConversationLanguage);
   const programsQuery = useQuery({ queryKey: ["programs"], queryFn: api.programs });
   const projectsQuery = useQuery({ queryKey: ["projects"], queryFn: api.projects });
   const statusQuery = useQuery({ queryKey: ["system-status"], queryFn: api.systemStatus });
@@ -539,6 +575,22 @@ export function App() {
   const projects = projectsQuery.data?.projects || [];
   const requestedProgramId = searchParams.get("programId") || "";
   const requestedProjectId = searchParams.get("projectId") || "";
+  const isResearchWorkspace = ["/workspace", "/conversation"].includes(location.pathname);
+  const t = (english: string, chinese: string) => localized(interfaceLanguage, english, chinese);
+
+  useEffect(() => {
+    document.documentElement.dataset.textSize = textSize;
+    try { localStorage.setItem(TEXT_SIZE_KEY, textSize); } catch { /* Session-only preference. */ }
+  }, [textSize]);
+
+  useEffect(() => {
+    document.documentElement.lang = interfaceLanguage === "zh" ? "zh-CN" : "en";
+    try { localStorage.setItem(INTERFACE_LANGUAGE_KEY, interfaceLanguage); } catch { /* Session-only preference. */ }
+  }, [interfaceLanguage]);
+
+  useEffect(() => {
+    try { localStorage.setItem(CONVERSATION_LANGUAGE_KEY, conversationLanguage); } catch { /* Session-only preference. */ }
+  }, [conversationLanguage]);
 
   useEffect(() => {
     if (!programs.length) return;
@@ -578,51 +630,55 @@ export function App() {
   const contextSearch = searchParams.toString();
   const routeTo = (pathname: string) => ({ pathname, search: contextSearch });
   const navigation = [
-    { path: "/", label: "Command Center", icon: Database, end: true },
-    { path: "/programs", label: "Programs", icon: Layers3 },
-    { path: "/projects", label: "Projects", icon: FolderKanban },
-    { path: "/landscape", label: "Landscape", icon: MapPinned },
-    { path: "/connections", label: "Connections", icon: Network, nested: true },
-    { path: "/conversation", label: "Conversation", icon: MessageSquareText },
-    { path: "/brief", label: "Research Brief", icon: FileCheck2 },
-    { path: "/team", label: "Agent Team", icon: UsersRound },
-    { path: "/reviews", label: "Review Queue", icon: ShieldCheck },
-    { path: "/evaluations", label: "Evaluations", icon: BarChart3 },
-    { path: "/sources", label: "Sources", icon: Search },
-    { path: "/evidence", label: "Evidence Ledger", icon: Files },
-    { path: "/hypotheses", label: "Hypotheses", icon: Lightbulb },
-    { path: "/reactions", label: "Reaction Dataset", icon: TableProperties },
-    { path: "/modeling", label: "Modeling", icon: ChartNoAxesCombined },
-    { path: "/experiments", label: "Experiment Decisions", icon: ListChecks },
-    { path: "/replay", label: "Research Replay", icon: History }
+    { path: "/", label: t("Command Center", "指挥中心"), icon: Database, end: true },
+    { path: "/programs", label: t("Programs", "研究计划"), icon: Layers3 },
+    { path: "/projects", label: t("Projects", "项目"), icon: FolderKanban },
+    { path: "/landscape", label: t("Landscape", "研究全景"), icon: MapPinned },
+    { path: "/connections", label: t("Connections", "项目关联"), icon: Network, nested: true },
+    { path: "/workspace", label: t("Research Workspace", "研究工作台"), icon: MessageSquareText },
+    { path: "/brief", label: t("Research Brief", "研究简报"), icon: FileCheck2 },
+    { path: "/team", label: t("Agent Team", "Agent 团队"), icon: UsersRound },
+    { path: "/reviews", label: t("Review Queue", "审批队列"), icon: ShieldCheck },
+    { path: "/evaluations", label: t("Evaluations", "评估"), icon: BarChart3 },
+    { path: "/sources", label: t("Literature & Sources", "文献与来源"), icon: Search },
+    { path: "/evidence", label: t("Evidence Ledger", "证据台账"), icon: Files },
+    { path: "/hypotheses", label: t("Hypotheses", "研究假设"), icon: Lightbulb },
+    { path: "/reactions", label: t("Reaction Dataset", "反应数据集"), icon: TableProperties },
+    { path: "/modeling", label: t("Modeling", "建模"), icon: ChartNoAxesCombined },
+    { path: "/experiments", label: t("Experiment Decisions", "实验决策"), icon: ListChecks },
+    { path: "/replay", label: t("Research Replay", "研究回放"), icon: History }
   ];
 
-  if (programsQuery.isLoading || projectsQuery.isLoading) return <main className="initial-loading"><span className="spinner" /> Loading Auto R</main>;
+  if (programsQuery.isLoading || projectsQuery.isLoading) return <main className="initial-loading"><span className="spinner" /> {t("Loading Auto R", "正在加载 Auto R")}</main>;
 
   return (
-    <div className="app-shell">
+    <LocaleProvider interfaceLanguage={interfaceLanguage} conversationLanguage={conversationLanguage}>
+    <div className={`app-shell ${isResearchWorkspace ? "is-research-workspace-shell" : ""}`}>
       <header className="topbar">
-        <Link className="brand" to={routeTo("/")} aria-label="Auto R V2 home"><span className="brand-mark"><FlaskConical size={20} /></span><span><strong>AUTO R</strong><small>V2 Research Operations</small></span></Link>
+        <Link className="brand" to={routeTo("/")} aria-label={t("Auto R home", "Auto R 首页")}><span className="brand-mark"><img src={autoRMarkUrl} alt="" /></span><span><strong>AUTO R</strong><small>{t("Autonomous Chemistry Research", "自主化学研究")}</small></span></Link>
         <div className="context-controls">
-          <label><span>Program</span><select value={requestedProgramId} onChange={(event) => changeProgram(event.target.value)}>{programs.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}</select></label>
+          <label><span>{t("Program", "计划")}</span><select value={requestedProgramId} onChange={(event) => changeProgram(event.target.value)}>{programs.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}</select></label>
           <ChevronRight size={16} aria-hidden="true" />
-          <label><span>Project</span><select value={requestedProjectId} disabled={!availableProjects.length} onChange={(event) => selectContext(requestedProgramId, event.target.value)}>{!availableProjects.length && <option value="">No Projects</option>}{availableProjects.map((item) => <option key={item.id} value={item.id}>{item.name}{item.status === "archived" ? " · Archived" : ""}</option>)}</select></label>
+          <label><span>{t("Project", "项目")}</span><select value={requestedProjectId} disabled={!availableProjects.length} onChange={(event) => selectContext(requestedProgramId, event.target.value)}>{!availableProjects.length && <option value="">{t("No Projects", "无项目")}</option>}{availableProjects.map((item) => <option key={item.id} value={item.id}>{item.name}{item.status === "archived" ? ` · ${t("Archived", "已归档")}` : ""}</option>)}</select></label>
         </div>
+        <div className="topbar-actions"><button className="topbar-icon-button" type="button" aria-label={t("Open Settings", "打开设置")} title={t("Settings", "设置")} onClick={() => setSettingsOpen(true)}><SettingsIcon size={19} /></button></div>
       </header>
 
-      <aside className="sidebar" aria-label="V2 navigation">
+      <aside className="sidebar" aria-label={t("V2 navigation", "V2 导航")}>
         <nav>{navigation.map(({ path, label, icon: Icon, end, nested }) => <NavLink key={path} to={routeTo(path)} end={end} title={label} className={({ isActive }) => `${isActive ? "active" : ""}${nested ? " is-subnav" : ""}`.trim()}><Icon size={18} /><span>{label}</span></NavLink>)}</nav>
-        <div className="sidebar-state"><span className="status-dot online" /><div><strong>Harness ready</strong><small>{statusQuery.data?.agent.modelAdapter?.enabled ? "Controlled model enabled" : "Model execution disabled"}</small></div></div>
+        <div className="sidebar-state"><span className="status-dot online" /><div><strong>{t("Harness ready", "系统就绪")}</strong><small>{statusQuery.data?.agent.modelAdapter?.enabled ? t("Controlled model enabled", "受控模型已启用") : t("Model execution disabled", "模型执行已禁用")}</small></div></div>
       </aside>
 
       <main className="main-content">
         <Routes>
           <Route index element={<CommandCenterPage project={project} brief={brief} providerModel={statusQuery.data?.modelProvider.model} providerConfigured={statusQuery.data?.modelProvider.status === "configured"} storageLabel={statusQuery.data?.storage.label} agentLabel={statusQuery.data?.agent.label || "Harness foundation ready"} runCount={commandRuns.length} pendingApprovalCount={pendingApprovalCount} latestRunStatus={commandRuns[0]?.status} />} />
+          <Route path="overview" element={<Navigate to={routeTo("/")} replace />} />
           <Route path="programs" element={<ManagementPage mode="programs" programs={programs} projects={projects} activeProgramId={requestedProgramId} activeProjectId={requestedProjectId} onSelect={selectContext} />} />
           <Route path="projects" element={<ManagementPage mode="projects" programs={programs} projects={projects} activeProgramId={requestedProgramId} activeProjectId={requestedProjectId} onSelect={selectContext} />} />
           <Route path="landscape" element={program ? <LandscapePage program={program} /> : <Navigate to={routeTo("/programs")} replace />} />
-          <Route path="conversation" element={<ProjectRequired project={project}>{project ? <ConversationPage project={project} /> : null}</ProjectRequired>} />
-          <Route path="brief" element={<ProjectRequired project={project}><div className="route-page"><RouteHeading kicker="Research contract" title="Research Brief" subtitle={project?.name || ""} /><ResearchBriefEditor project={project!} /></div></ProjectRequired>} />
+          <Route path="workspace" element={<ProjectRequired project={project}>{project ? <ConversationPage project={project} /> : null}</ProjectRequired>} />
+          <Route path="conversation" element={<Navigate to={routeTo("/workspace")} replace />} />
+          <Route path="brief" element={<ProjectRequired project={project}><div className="route-page"><RouteHeading kicker={t("Research contract", "研究契约")} title={t("Research Brief", "研究简报")} subtitle={project?.name || ""} /><ResearchBriefEditor project={project!} /></div></ProjectRequired>} />
           <Route path="team" element={<ProjectRequired project={project}>{project ? <AgentRuntimePage project={project} brief={brief} view="team" /> : null}</ProjectRequired>} />
           <Route path="reviews" element={<ProjectRequired project={project}>{project ? <AgentRuntimePage project={project} brief={brief} view="reviews" /> : null}</ProjectRequired>} />
           <Route path="evaluations" element={<ProjectRequired project={project}>{project ? <RetrievalEvaluationsPage project={project} /> : null}</ProjectRequired>} />
@@ -637,6 +693,8 @@ export function App() {
           <Route path="*" element={<Navigate to={routeTo("/")} replace />} />
         </Routes>
       </main>
+      {settingsOpen && <SettingsDialog status={statusQuery.data} textSize={textSize} onTextSize={setTextSize} interfaceLanguage={interfaceLanguage} onInterfaceLanguage={setInterfaceLanguage} conversationLanguage={conversationLanguage} onConversationLanguage={setConversationLanguage} onClose={() => setSettingsOpen(false)} />}
     </div>
+    </LocaleProvider>
   );
 }

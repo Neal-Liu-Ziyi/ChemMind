@@ -360,6 +360,42 @@ export async function generateWithModelProviderEvaluationProfile({ profileId, pr
   }
 }
 
+export async function generateWithConversationSupervisorModel({ projectId, threadId = null, routingResearchMode = "reaction-optimization", context, outputSchema, maxOutputTokens = 900, maxTotalTokens = 10000, reasoningEffort = "medium", metadata = {} }, dependencies = {}) {
+  const executionEnabled = dependencies.executionEnabled == null ? anyModelAdapterFeatureEnabled() : dependencies.executionEnabled === true;
+  const routing = await (dependencies.routeProvider || routeAgentModelProvider)({
+    runId: null,
+    stepId: null,
+    contextManifestId: null,
+    operation: "conversation-supervision",
+    researchMode: routingResearchMode,
+    requiredCapabilities: ["structured-generation"],
+    dataClasses: ["model-context"],
+    sideEffectLevel: "draft-only",
+    allowedProviderKinds: ["general-llm"],
+    allowedEvaluationStatuses: ["passed", "limited"],
+    allowRemoteProvider: true,
+    allowFallback: false,
+    executionEnabled
+  });
+  if (routing.status !== "selected") throw new ModelAdapterError(executionEnabled ? "No evaluated Model Provider satisfies Conversation Supervisor routing" : "ModelAdapter is disabled by feature flag", executionEnabled ? "CONVERSATION_SUPERVISOR_PROVIDER_UNAVAILABLE" : "MODEL_ADAPTER_DISABLED", { routingDecisionId: routing.id, modelExecutionStarted: false });
+  const profile = normalizedAttemptProfile(routing.selectedProfile, { profileId: routing.selectedProfileId, version: routing.selectedProfileVersion, profileHash: routing.candidateEvaluations?.find((item) => item.profileId === routing.selectedProfileId)?.profileHash });
+  await (dependencies.assertProviderScopeActive || assertSecurityScopeActive)({ scopeType: "provider", scopeId: profile.profileId, binding: { projectId, threadId, operation: "conversation-supervision" } });
+  const adapter = dependencies.adapter || configuredAdapterForProfile(profile);
+  if (!adapter || typeof adapter.generate !== "function") throw new ModelAdapterError("Conversation Supervisor Profile has no configured Adapter", "CONVERSATION_SUPERVISOR_ADAPTER_UNAVAILABLE", { routingDecisionId: routing.id, modelExecutionStarted: false });
+  const binding = providerBinding({ profile });
+  let permit;
+  try {
+    permit = await (dependencies.acquireProviderRequest || acquireProviderRequest)(binding);
+    if (!permit.allowed) throw new ModelAdapterError("Model Provider Circuit blocked Conversation Supervisor", "MODEL_PROVIDER_CIRCUIT_OPEN", { retryAt: permit.retryAt, routingDecisionId: routing.id, modelExecutionStarted: false });
+    const result = await adapter.generate({ context, outputSchema, tools: [], maxOutputTokens, maxTotalTokens, reasoningEffort, metadata: { ...metadata, operation: "conversation-supervision", providerProfileId: profile.profileId } });
+    await (dependencies.completeProviderRequest || completeProviderRequest)(binding, permit, { outcome: "success", reasonCode: "CONVERSATION_SUPERVISOR_REQUEST_SUCCEEDED", statusCode: 200, details: { requestHash: result.requestHash, responseHash: result.responseHash } });
+    return { ...result, routingDecisionId: routing.id, providerProfileId: profile.profileId, providerProfileVersion: profile.version, providerProfileHash: profile.profileHash, modelRef: profile.modelRef };
+  } catch (error) {
+    if (permit?.allowed) await (dependencies.completeProviderRequest || completeProviderRequest)(binding, permit, { outcome: transientProviderFailure(error) ? "transient-failure" : "neutral", reasonCode: "CONVERSATION_SUPERVISOR_REQUEST_FAILED", statusCode: error.details?.status || null, errorCode: error.code || "CONVERSATION_SUPERVISOR_FAILED", details: { requestHash: error.details?.requestHash || null } }).catch(() => {});
+    throw error;
+  }
+}
+
 export async function generateWithAgentModel({
   runId,
   stepId,

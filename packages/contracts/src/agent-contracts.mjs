@@ -718,10 +718,16 @@ export function validateConversationPlanDiscoveryInput(input = {}) {
 
 export function validateConversationRetrievalInput(input = {}) {
   if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required to continue Conversation retrieval", "researcherConfirmed");
+  const retrievalMode = choice(input.retrievalMode ?? "lexical", "retrievalMode", ["lexical", "agentic"]);
+  const allowedChannels = stringListOrEmpty(input.allowedChannels, "allowedChannels", 4);
+  if (allowedChannels.some((channel) => !["lexical", "dense", "graph", "structure"].includes(channel))) throw new AgentContractValidationError("Conversation retrieval channel is not available for the literature path", "allowedChannels");
   return {
     query: text(input.query, "query", { max: 2000 }),
     maxResults: integer(input.maxResults ?? 8, "maxResults", { min: 1, max: 20 }),
     modelAssist: input.modelAssist === true,
+    retrievalMode,
+    allowedChannels: retrievalMode === "agentic" ? [...new Set(["lexical", ...allowedChannels])] : ["lexical"],
+    maxRounds: integer(input.maxRounds ?? 3, "maxRounds", { min: 1, max: 3 }),
     reason: text(input.reason, "reason", { max: 2000 }),
     idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
     researcherConfirmed: true

@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, CheckCircle2, ShieldCheck, TriangleAlert } from "lucide-react";
 import { api, ApiError } from "./api";
 import type { AgentEntropyAudit, AgentRunDetail } from "./types";
+import { useTranslation } from "./localization";
 
 const label = (value: string) => value
   .replaceAll("-", " ")
@@ -11,6 +12,7 @@ const label = (value: string) => value
 type EntropyFinding = AgentEntropyAudit["findings"][number];
 
 export function EntropyPanel({ detail }: { detail: AgentRunDetail }) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const [reason, setReason] = useState(
     "Reconcile this exact Entropy resource under researcher control."
@@ -62,17 +64,17 @@ export function EntropyPanel({ detail }: { detail: AgentRunDetail }) {
   const allowed = new Set(["release", "revoke", "destroy", "cancel", "isolate"]);
 
   return (
-    <section className="workspace-section">
+    <section className="workspace-section operational-form-panel entropy-panel">
       <div className="section-heading compact-heading">
         <div>
-          <div className="section-kicker"><TriangleAlert size={15} /> Entropy</div>
-          <h2>Residue Audit + Cleanup</h2>
+          <div className="section-kicker"><TriangleAlert size={15} /> {t("Entropy", "熵审计")}</div>
+          <h2>{t("Residue Audit + Cleanup", "残留审计与清理")}</h2>
         </div>
         <span className="count-label">{detail.entropyAudits.length}</span>
       </div>
       <div className="management-form-grid">
         <label className="field-group">
-          <span>Cleanup reason</span>
+          <span>{t("Cleanup reason", "清理原因")}</span>
           <textarea rows={2} value={reason} onChange={(event) => setReason(event.target.value)} />
         </label>
         <label className="researcher-confirmation">
@@ -82,7 +84,7 @@ export function EntropyPanel({ detail }: { detail: AgentRunDetail }) {
             onChange={(event) => setConfirmed(event.target.checked)}
           />
           <span className="check-box">{confirmed && <Check size={14} />}</span>
-          <span>I confirm the next exact Entropy action.</span>
+          <span>{t("I confirm the next exact Entropy action.", "我确认下一项精确熵审计操作。")}</span>
         </label>
       </div>
       {!runIsTerminal && (
@@ -91,7 +93,7 @@ export function EntropyPanel({ detail }: { detail: AgentRunDetail }) {
           disabled={!confirmed || audit.isPending}
           onClick={() => audit.mutate()}
         >
-          <ShieldCheck size={14} /> Run Automatic Inventory
+          <ShieldCheck size={14} /> {t("Run Automatic Inventory", "运行自动清单")}
         </button>
       )}
       {notice && (

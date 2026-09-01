@@ -14,8 +14,10 @@ test("isolated pgvector derivative store preserves exact bounded ranking", { ski
   await admin.query("CREATE DATABASE auto_r_vector_test");
 
   const adapter = new PgvectorIndexAdapter({ enabled: true, databaseUrl: testUrl });
+  const literatureAdapter = new PgvectorIndexAdapter({ enabled: true, databaseUrl: testUrl, namespace: "literature" });
   t.after(async () => {
     await adapter.close();
+    await literatureAdapter.close();
     await admin.query("DROP DATABASE IF EXISTS auto_r_vector_test WITH (FORCE)");
     await admin.end();
   });
@@ -45,4 +47,12 @@ test("isolated pgvector derivative store preserves exact bounded ranking", { ski
   const replacement = await adapter.replaceSnapshot({ dimensions: 3, profileHash, sourceSnapshotHash: `sha256:${"c".repeat(64)}`, records: records.slice(1, 2) });
   assert.deepEqual(replacement.records.map((record) => record.embeddingId), ["EMB-2"]);
   assert.deepEqual(await adapter.rankExact({ queryVector: [1, 0, 0], dimensions: 3, allowedEmbeddingIds: ["EMB-1"], maxResults: 2 }), []);
+
+  const literatureSnapshot = await literatureAdapter.replaceSnapshot({ dimensions: 3, profileHash: `sha256:${"d".repeat(64)}`, sourceSnapshotHash: `sha256:${"e".repeat(64)}`, records: [
+    { embeddingId: "LEMB-1", memoryId: "LIT-1:p7", memoryInputHash: "sha256:page-1", sourceRefsHash: "sha256:literature-source-1", vectorHash: "sha256:literature-vector-1", vector: [1, 0, 0] },
+    { embeddingId: "LEMB-2", memoryId: "LIT-2:p3", memoryInputHash: "sha256:page-2", sourceRefsHash: "sha256:literature-source-2", vectorHash: "sha256:literature-vector-2", vector: [0, 1, 0] }
+  ] });
+  assert.deepEqual(literatureSnapshot.records.map((record) => record.memoryId), ["LIT-1:p7", "LIT-2:p3"]);
+  assert.deepEqual((await literatureAdapter.rankExact({ queryVector: [1, 0, 0], dimensions: 3, allowedEmbeddingIds: ["LEMB-1", "LEMB-2"], maxResults: 2 })).map((item) => item.memoryId), ["LIT-1:p7", "LIT-2:p3"]);
+  assert.deepEqual((await adapter.readSnapshot()).records.map((record) => record.embeddingId), ["EMB-2"]);
 });

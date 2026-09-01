@@ -3,11 +3,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Atom, Check, CheckCircle2, Play, Plus } from "lucide-react";
 import { api, ApiError } from "./api";
 import type { AgentRunDetail } from "./types";
+import { useTranslation } from "./localization";
 
 const lines = (value: string) => value.split("\n").map((item) => item.trim()).filter(Boolean);
 const profileKey = (profileId: string, version: number) => `${profileId}@${version}`;
 
 export function ChemistryModelPanel({ detail }: { detail: AgentRunDetail }) {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const runtimeQuery = useQuery({ queryKey: ["chemistry-model-runtime"], queryFn: api.getChemistryModelRuntime });
   const auditQuery = useQuery({
@@ -107,17 +109,17 @@ export function ChemistryModelPanel({ detail }: { detail: AgentRunDetail }) {
   const runForCase = new Map((auditQuery.data?.runs || []).map((run) => [run.caseId, run]));
 
   return (
-    <section className="workspace-section">
+    <section className="workspace-section operational-form-panel chemistry-model-panel">
       <div className="section-heading compact-heading">
         <div>
-          <div className="section-kicker"><Atom size={15} /> Chemistry model</div>
-          <h2>Forward Prediction Evaluation</h2>
+          <div className="section-kicker"><Atom size={15} /> {t("Chemistry model", "化学模型")}</div>
+          <h2>{t("Forward Prediction Evaluation", "正向预测评估")}</h2>
         </div>
         <span className="count-label">{auditQuery.data?.predictions.length || 0}</span>
       </div>
       <div className="management-form-grid">
         <label className="field-group">
-          <span>Profile</span>
+          <span>{t("Profile", "模型配置")}</span>
           <select value={selectedProfile} onChange={(event) => setSelectedProfile(event.target.value)}>
             <option value="">No Chemistry Model Profile</option>
             {profiles.map((item) => (
@@ -127,22 +129,22 @@ export function ChemistryModelPanel({ detail }: { detail: AgentRunDetail }) {
             ))}
           </select>
         </label>
-        <label className="field-group"><span>Reactant SMILES</span><textarea rows={3} value={reactants} onChange={(event) => setReactants(event.target.value)} /></label>
-        <label className="field-group"><span>Reagent SMILES</span><textarea rows={3} value={reagents} onChange={(event) => setReagents(event.target.value)} /></label>
-        <label className="field-group"><span>Expected product SMILES</span><textarea rows={3} value={expectedProducts} onChange={(event) => setExpectedProducts(event.target.value)} /></label>
-        <label className="field-group"><span>Split</span><select value={split} onChange={(event) => setSplit(event.target.value as "calibration" | "held-out")}><option value="held-out">Held out</option><option value="calibration">Calibration</option></select></label>
-        <label className="field-group"><span>Top K</span><input type="number" min="1" max="10" value={topK} onChange={(event) => setTopK(Number(event.target.value))} /></label>
-        <label className="field-group"><span>Reason</span><textarea rows={2} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
+        <label className="field-group"><span>{t("Reactant SMILES", "反应物 SMILES")}</span><textarea rows={3} value={reactants} onChange={(event) => setReactants(event.target.value)} /></label>
+        <label className="field-group"><span>{t("Reagent SMILES", "试剂 SMILES")}</span><textarea rows={3} value={reagents} onChange={(event) => setReagents(event.target.value)} /></label>
+        <label className="field-group"><span>{t("Expected product SMILES", "预期产物 SMILES")}</span><textarea rows={3} value={expectedProducts} onChange={(event) => setExpectedProducts(event.target.value)} /></label>
+        <label className="field-group"><span>{t("Split", "数据划分")}</span><select value={split} onChange={(event) => setSplit(event.target.value as "calibration" | "held-out")}><option value="held-out">{t("Held out", "留出集")}</option><option value="calibration">{t("Calibration", "校准集")}</option></select></label>
+        <label className="field-group"><span>{t("Top K", "Top K 候选数")}</span><input type="number" min="1" max="10" value={topK} onChange={(event) => setTopK(Number(event.target.value))} /></label>
+        <label className="field-group"><span>{t("Reason", "原因")}</span><textarea rows={2} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
         <label className="researcher-confirmation">
           <input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />
           <span className="check-box">{confirmed && <Check size={14} />}</span>
-          <span>I confirm this exact draft-only Chemistry Model action.</span>
+          <span>{t("I confirm this exact draft-only Chemistry Model action.", "我确认此精确且仅生成草稿的化学模型操作。")}</span>
         </label>
       </div>
       <div className="approval-actions">
-        <button className="button button-secondary" disabled={!confirmed || busy || !profile} onClick={() => createCase.mutate()}><Plus size={14} /> Create Case</button>
-        <button className="button button-secondary" disabled={!confirmed || busy || selectedRunIds.length < 2} onClick={() => createSet.mutate()}><CheckCircle2 size={14} /> Create Set</button>
-        <button className="button button-primary" disabled={!confirmed || busy || profile?.evaluationStatus !== "passed"} onClick={() => predict.mutate()}><Atom size={14} /> Predict Draft</button>
+        <button className="button button-secondary" disabled={!confirmed || busy || !profile} onClick={() => createCase.mutate()}><Plus size={14} /> {t("Create Case", "创建 Case")}</button>
+        <button className="button button-secondary" disabled={!confirmed || busy || selectedRunIds.length < 2} onClick={() => createSet.mutate()}><CheckCircle2 size={14} /> {t("Create Set", "创建集合")}</button>
+        <button className="button button-primary" disabled={!confirmed || busy || profile?.evaluationStatus !== "passed"} onClick={() => predict.mutate()}><Atom size={14} /> {t("Predict Draft", "预测草稿")}</button>
       </div>
       {notice && <div className="connection-notice"><CheckCircle2 size={16} />{notice}</div>}
       <div className="compact-ledger">

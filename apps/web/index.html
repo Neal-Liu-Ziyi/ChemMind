@@ -3,8 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f4f6f5" />
-    <title>Auto R V2</title>
+    <meta name="theme-color" content="#087f63" />
+    <meta name="description" content="Auto R autonomous chemistry research workspace" />
+    <link rel="icon" type="image/svg+xml" href="/src/v2/assets/auto-r-mark.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/src/v2/assets/auto-r-favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/src/v2/assets/auto-r-mark-180.png" />
+    <title>Auto R | Autonomous Chemistry Research</title>
+    <script>
+      try {
+        const saved = localStorage.getItem("auto-r-text-size");
+        document.documentElement.dataset.textSize = ["standard", "comfortable", "large"].includes(saved) ? saved : "comfortable";
+      } catch {
+        document.documentElement.dataset.textSize = "comfortable";
+      }
+    </script>
   </head>
   <body>
     <div id="root">

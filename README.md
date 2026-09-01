@@ -24,9 +24,10 @@ creates a managed PaddleOCR Conda environment under
 `/Users/Shared/AutoR/conda/envs/paddleocr`, keeps fixed OCR models under
 `/Users/Shared/AutoR/paddleocr/models`, runs `npm ci`, starts PostgreSQL and
 updates only non-secret local runtime paths in the ignored `.env`. Node, Docker,
-Ollama and Keychain remain separately managed services. Optional Model, online
-literature, dense retrieval and OCR execution flags stay off until their exact
-held-out Sets and deployment decisions pass.
+Ollama and Keychain remain separately managed services. Installed Model, online
+literature, dense retrieval, PaddleOCR and bounded Python Worker adapters are
+enabled on first setup; exact held-out Sets, deployment decisions, permissions,
+source review and researcher approval still gate every consequential use.
 
 ## Start Locally
 
@@ -74,7 +75,7 @@ Copy the pgvector settings from `.env.example` into the ignored local `.env` onl
 
 ## Governed Online Literature
 
-Online literature discovery is default-off. It queries ChemRxiv, Crossref and
+Online literature discovery is enabled after first-time setup. It queries ChemRxiv, Crossref and
 OpenAlex for DOI-bound scholarly metadata and can resolve legal open-access
 locations through Unpaywall when an email reference is configured in the local
 Keychain Vault. ChemRxiv records are explicitly labelled as preprints that have
@@ -229,7 +230,7 @@ cancelled and split into a smaller Context.
 
 Dense Memory retrieval now has an evaluation-only foundation. Immutable
 Embedding Profiles, vectors, lifecycle invalidations and evaluation results are
-stored in PostgreSQL with exact content and vector hashes. A default-off Ollama
+stored in PostgreSQL with exact content and vector hashes. The setup-enabled Ollama
 Adapter follows `POST /api/embed`, sends `truncate: false`, and rejects
 secret-like or malformed input/output. Memory Manifest v3 always records a
 hash-only lexical ranking when a retrieval query is available. Dense candidates
@@ -248,7 +249,9 @@ and full model manifest digest. A previous evaluation cannot approve a changed
 model or dimension, and one Profile version cannot receive a second terminal
 decision. Local Ollama configuration remains in ignored `.env`; both
 `AUTO_R_ENABLE_OLLAMA_EMBEDDINGS` and
-`AUTO_R_ENABLE_DENSE_MANIFEST_SELECTION` default to `false`.
+`AUTO_R_ENABLE_DENSE_MANIFEST_SELECTION` default to `true` after setup. Dense
+results still require an exact approved Profile and passing held-out Set;
+otherwise the authoritative lexical/array-exact path remains in use.
 
 The Agent Team can register the configured loopback Ollama model as an
 evaluation-only Profile. Registration pins the installed manifest digest and
@@ -285,13 +288,17 @@ See `docs/worker-protocol.md`.
 
 ## Appearance And Local Data
 
-Open `Settings` at the bottom of the left sidebar to choose `Standard`, `Comfortable`, or `Large` text. The preference applies across every workbench module and is remembered by that browser; `Comfortable` is the default.
+Use the gear button at the upper right to open `Settings`. Every default V2 route and its primary operational panels can switch immediately between English and Simplified Chinese through one shared terminology/status catalog. Project names, researcher/model messages, literature quotations, scientific record content, chemistry formulae, SMILES/SMARTS, DOI values, IDs, hashes, units, model/Profile/protocol names and proper names remain in their recorded form. Conversation language is a separate persisted choice: `Auto` follows the latest researcher message, while `中文` and `English` force one reply language. `Standard`, `Comfortable`, and `Large` text also apply immediately and are remembered by that browser; `Comfortable` is the default. Settings reports the Docker PostgreSQL volume, original Literature PDF folder and service log, runs non-destructive storage reconciliation, copies the PDF path and opens the PDF folder on macOS.
 
-## V2 React Command Center
+## V2 Research Workspace And Command Center
 
-The complete React + TypeScript V2 workbench is the default product surface at `/v2/`, and `/` redirects there. Native routes cover Command Center, Programs, Projects, Connections, Landscape/Opportunities, Conversation, Research Brief, Agent Team, Review Queue, Evaluations, Sources/Literature, Evidence, Hypotheses, Reactions, Modeling/Baseline ML, Experiment Decisions and Research Replay. They reuse the same REST API, PostgreSQL transactions, immutable provenance and researcher gates. The retired static V1 workbench is served only at `/v1/` for explicit rollback inspection.
+The complete React + TypeScript V2 workbench is the default product surface at `/v2/`, and `/` redirects there. `/v2/` remains the Command Center; `/v2/workspace` is the primary Project Research Workspace and sits above Research Brief in navigation. It uses fixed, independently scrolling Research Conversation, Research Progress and Needs Your Attention panes. The former `/v2/conversation` deep link redirects to `/v2/workspace`; `/v2/overview` redirects compatibly to Command Center. Native routes also cover Programs, Projects, Connections, Landscape/Opportunities, Research Brief, Agent Team, Review Queue, Evaluations, Sources/Literature, Evidence, Hypotheses, Reactions, Modeling/Baseline ML, Experiment Decisions and Research Replay. They reuse the same REST API, PostgreSQL transactions, immutable provenance and researcher gates. The retired static V1 workbench is served only at `/v1/` for explicit rollback inspection.
 
-Conversation is the governed one-sentence research entry point. A request stays local and first becomes an editable, review-only Research Brief draft without a model or network call. Researcher approval creates the exact Brief-bound Run and deterministic Task Plan; a second gate reviews the Plan and a separate public-safe scholarly query. Online metadata Candidates, licensed open-PDF acquisition, local Source Span retrieval, Draft review and one safe Workflow advance remain visible and approval-gated. Disabled or undeployed online discovery is shown as a durable blocker rather than a successful search. Conversation messages and state transitions are append-only and never store hidden reasoning or grant scientific authority.
+Research Conversation is a persistent multi-turn Research Supervisor surface. Its exact Schema distinguishes greeting, insufficient information, research-ready, out-of-scope and active-workflow follow-up. Each message carries a validated `auto|zh|en` conversation-language preference. `Auto` resolves deterministically from the latest researcher message, and the resolved rule enters the Supervisor Context hash, model metadata and verification audit. The configured model may ask bounded clarification questions; only a verified `research-ready` output creates an editable Brief Candidate, never a formal Brief or Run. The exact Supervisor Profile and eight-Case held-out Set, including Chinese and English turns, active-context greeting and workflow follow-up, require researcher activation. Brief approval creates the exact Brief-bound Run and deterministic Task Plan; a later gate reviews the Plan and a separate public-safe scholarly query. Conversation messages, Supervisor turns, routing/model hashes, verification and state transitions are append-only and never store hidden reasoning or grant scientific authority.
+
+Brief approval also freezes `research-query-plan-v1`: three bounded public Query Candidates (direct prior art, analog expansion and negative evidence), one local Source query, channel policies and three-round stop conditions. These are review candidates only; they do not authorize network access. After source review, Research Workspace can run the existing Agentic Retrieval Planner/Executor with lexical retrieval always enabled, Dense Literature only after its Project Profile/two-Case Set/Build/Parity deployment, Graph RAG only when source-grounded Project nodes exist, and structure retrieval only for explicit `SMILES:`/`SMARTS:` input. Fusion Audit, independent Verification, round/stop records and exact `Document:pN` refs feed the subsequent Finding Retrieval. Optional `gpt-5.6-terra` synthesis receives only those bounded Source Spans. Literature embeddings use a separate append-only authority and pgvector namespace; scoped Memory embeddings are never presented as document embeddings.
+
+`compose.web-research.yaml` provides an optional literal-loopback SearXNG instance for `controlled-web-research-adapter-v1`. Put `SEARXNG_SECRET_KEY` only in ignored `.env`, then use `npm run web-search:start`. The committed settings enable JSON search and bind Docker only to `127.0.0.1:8888`. Auto R returns metadata-only URL/title/snippet candidates, marks Prompt Injection patterns as tainted, performs no login/cookie/paywall operation, and requires two passing distinct-query held-out Runs plus exact researcher deployment before ordinary Conversation discovery can use the channel.
 
 Programs also exposes governed Graph RAG landscape summaries. The researcher selects the private Projects and information cutoff; Auto R freezes only eligible source-grounded Graph Nodes/Edges, preserves explicit conflicts and unknowns, independently verifies the deterministic inventory, and then requests an exact-hash approval or rejection. Approved summaries do not create or edit Landscape Claims or Opportunities.
 
@@ -351,7 +358,7 @@ Open `Hypotheses` inside an active private project to create testable competing 
 Open `Literature` inside an active private Project. The list contains every PDF in the active Program and labels each source as either used by the current Project or available from the Program.
 
 1. `Upload PDF` stores a distinct original once at Program scope and links it to the current Project. SHA-256 reuses an existing Program file instead of copying it.
-2. The server extracts reliable text layers with PDF.js and labels the document `Searchable`, `OCR Required`, or `Failed`. A default-off, locally installed PaddleOCR Worker handles only approved `OCR Required` scans after exact Profile evaluation and researcher deployment.
+2. The server extracts reliable text layers with PDF.js and labels the document `Searchable`, `OCR Required`, or `Failed`. A setup-enabled, locally installed PaddleOCR Worker handles only approved `OCR Required` scans after exact Profile evaluation and researcher deployment.
 3. Search results show the extracted PDF page and nearby source context.
 4. `Open Page` renders the preserved PDF at that page number and highlights the current lexical search phrase using PDF.js text coordinates. Page navigation and zoom remain available; `Open in new tab` opens the unchanged original.
 5. `Use in Project` creates an explicit source link. `Create Evidence` then appends a Project-owned Evidence record and a durable Program/PDF/page source span.

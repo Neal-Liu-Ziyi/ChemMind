@@ -24,6 +24,9 @@ function vectorLiteral(vector, dimensions) {
 export class PgvectorIndexAdapter {
   constructor(settings = {}) {
     this.settings = parsePgvectorIndexSettings(settings);
+    this.namespace = settings.namespace === "literature" ? "literature" : "memory";
+    this.metadataTable = this.namespace === "literature" ? "auto_r_literature_vector_index_metadata" : "auto_r_vector_index_metadata";
+    this.indexTable = this.namespace === "literature" ? "auto_r_literature_embedding_index" : "auto_r_memory_embedding_index";
     this.pool = this.settings.configured ? new Pool({ connectionString: this.settings.databaseUrl, max: 2, ssl: false }) : null;
   }
 
@@ -36,10 +39,10 @@ export class PgvectorIndexAdapter {
     try {
       const result = await this.pool.query(`SELECT
         (SELECT extversion FROM pg_extension WHERE extname = 'vector') AS extension_version,
-        to_regclass('public.auto_r_memory_embedding_index') IS NOT NULL AS table_ready,
-        (SELECT dimensions FROM auto_r_vector_index_metadata WHERE singleton = TRUE) AS dimensions,
-        (SELECT profile_hash FROM auto_r_vector_index_metadata WHERE singleton = TRUE) AS profile_hash,
-        (SELECT source_snapshot_hash FROM auto_r_vector_index_metadata WHERE singleton = TRUE) AS source_snapshot_hash`);
+        to_regclass('public.${this.indexTable}') IS NOT NULL AS table_ready,
+        (SELECT dimensions FROM ${this.metadataTable} WHERE singleton = TRUE) AS dimensions,
+        (SELECT profile_hash FROM ${this.metadataTable} WHERE singleton = TRUE) AS profile_hash,
+        (SELECT source_snapshot_hash FROM ${this.metadataTable} WHERE singleton = TRUE) AS source_snapshot_hash`);
       const row = result.rows[0];
       return { adapterVersion: PGVECTOR_INDEX_ADAPTER_VERSION, schemaVersion: PGVECTOR_INDEX_SCHEMA_VERSION, enabled: true, configured: true, reachable: true, endpointHash: this.settings.endpointHash, extensionInstalled: Boolean(row.extension_version), extensionVersion: row.extension_version || null, tableReady: row.table_ready === true, dimensions: row.dimensions == null ? null : Number(row.dimensions), profileHash: row.profile_hash || null, sourceSnapshotHash: row.source_snapshot_hash || null };
     } catch (error) {
@@ -55,7 +58,7 @@ export class PgvectorIndexAdapter {
     try {
       await client.query("BEGIN");
       await client.query("CREATE EXTENSION IF NOT EXISTS vector");
-      await client.query(`CREATE TABLE IF NOT EXISTS auto_r_vector_index_metadata (
+      await client.query(`CREATE TABLE IF NOT EXISTS ${this.metadataTable} (
         singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton = TRUE),
         schema_version TEXT NOT NULL,
         dimensions INTEGER NOT NULL CHECK (dimensions BETWEEN 2 AND 4096),
@@ -63,9 +66,9 @@ export class PgvectorIndexAdapter {
         source_snapshot_hash TEXT,
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )`);
-      const metadata = await client.query("SELECT * FROM auto_r_vector_index_metadata WHERE singleton = TRUE FOR UPDATE");
+      const metadata = await client.query(`SELECT * FROM ${this.metadataTable} WHERE singleton = TRUE FOR UPDATE`);
       if (metadata.rowCount && Number(metadata.rows[0].dimensions) !== Number(dimensions)) throw new Error("pgvector derivative database is bound to a different vector dimension");
-      await client.query(`CREATE TABLE IF NOT EXISTS auto_r_memory_embedding_index (
+      await client.query(`CREATE TABLE IF NOT EXISTS ${this.indexTable} (
         embedding_id TEXT PRIMARY KEY,
         memory_id TEXT NOT NULL,
         memory_input_hash TEXT NOT NULL,
@@ -75,7 +78,7 @@ export class PgvectorIndexAdapter {
         source_snapshot_hash TEXT NOT NULL,
         indexed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )`);
-      await client.query(`INSERT INTO auto_r_vector_index_metadata (singleton, schema_version, dimensions, profile_hash)
+      await client.query(`INSERT INTO ${this.metadataTable} (singleton, schema_version, dimensions, profile_hash)
         VALUES (TRUE, $1, $2, $3)
         ON CONFLICT (singleton) DO UPDATE SET profile_hash = EXCLUDED.profile_hash, schema_version = EXCLUDED.schema_version, updated_at = NOW()`, [PGVECTOR_INDEX_SCHEMA_VERSION, Number(dimensions), profileHash]);
       await client.query("COMMIT");
@@ -96,15 +99,15 @@ export class PgvectorIndexAdapter {
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
-      await client.query("LOCK TABLE auto_r_memory_embedding_index IN ACCESS EXCLUSIVE MODE");
-      await client.query("DELETE FROM auto_r_memory_embedding_index");
+      await client.query(`LOCK TABLE ${this.indexTable} IN ACCESS EXCLUSIVE MODE`);
+      await client.query(`DELETE FROM ${this.indexTable}`);
       for (const record of normalized) {
-        await client.query(`INSERT INTO auto_r_memory_embedding_index (
+        await client.query(`INSERT INTO ${this.indexTable} (
           embedding_id, memory_id, memory_input_hash, source_refs_hash, vector_hash,
           embedding, source_snapshot_hash
         ) VALUES ($1, $2, $3, $4, $5, $6::vector, $7)`, [record.embeddingId, record.memoryId, record.memoryInputHash, record.sourceRefsHash, record.vectorHash, record.vectorLiteral, sourceSnapshotHash]);
       }
-      await client.query("UPDATE auto_r_vector_index_metadata SET source_snapshot_hash = $1, profile_hash = $2, updated_at = NOW() WHERE singleton = TRUE", [sourceSnapshotHash, profileHash]);
+      await client.query(`UPDATE ${this.metadataTable} SET source_snapshot_hash = $1, profile_hash = $2, updated_at = NOW() WHERE singleton = TRUE`, [sourceSnapshotHash, profileHash]);
       await client.query("COMMIT");
     } catch (error) {
       await client.query("ROLLBACK");
@@ -118,8 +121,8 @@ export class PgvectorIndexAdapter {
   async readSnapshot() {
     this.assertUsable();
     const [metadata, rows] = await Promise.all([
-      this.pool.query("SELECT * FROM auto_r_vector_index_metadata WHERE singleton = TRUE"),
-      this.pool.query("SELECT embedding_id, memory_id, memory_input_hash, source_refs_hash, vector_hash FROM auto_r_memory_embedding_index ORDER BY embedding_id")
+      this.pool.query(`SELECT * FROM ${this.metadataTable} WHERE singleton = TRUE`),
+      this.pool.query(`SELECT embedding_id, memory_id, memory_input_hash, source_refs_hash, vector_hash FROM ${this.indexTable} ORDER BY embedding_id`)
     ]);
     const records = rows.rows.map((row) => ({ embeddingId: row.embedding_id, memoryId: row.memory_id, memoryInputHash: row.memory_input_hash, sourceRefsHash: row.source_refs_hash, vectorHash: row.vector_hash }));
     const descriptor = { schemaVersion: PGVECTOR_INDEX_SCHEMA_VERSION, dimensions: Number(metadata.rows[0]?.dimensions || 0), profileHash: metadata.rows[0]?.profile_hash || null, sourceSnapshotHash: metadata.rows[0]?.source_snapshot_hash || null, records };
@@ -132,7 +135,7 @@ export class PgvectorIndexAdapter {
     if (!allowedEmbeddingIds.length) return [];
     const result = await this.pool.query(`SELECT embedding_id, memory_id,
       1 - (embedding <=> $1::vector) AS score
-      FROM auto_r_memory_embedding_index
+      FROM ${this.indexTable}
       WHERE embedding_id = ANY($2::text[])
       ORDER BY embedding <=> $1::vector, memory_id, embedding_id
       LIMIT $3`, [vectorLiteral(queryVector, Number(dimensions)), allowedEmbeddingIds, maxResults]);

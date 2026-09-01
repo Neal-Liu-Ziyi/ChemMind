@@ -1388,6 +1388,23 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.ok(conversationReadRoute.body.conversation.messages.every((message) => message.hiddenReasoningIncluded === false));
   assert.equal((await conversationRepository.getProjectConversation(sharingProject.project.id)).intakes[0].latestEvent.status, "scientific-review");
   await assert.rejects(database.query("UPDATE agent_conversation_messages SET content = 'changed' WHERE thread_id = $1", [conversationReadRoute.body.conversation.thread.id]), /append-only/);
+  const supervisorRepository = await import("../apps/api/src/repositories/conversation-supervisor-repository.mjs");
+  const supervisorAgent = await import("../apps/agent/src/conversation-supervisor.mjs");
+  const supervisorRegistry = await (await import("../apps/api/src/services/model-provider-registry-service.mjs")).getModelProviderRegistryStatus();
+  const supervisorProfile = supervisorRegistry.profiles.find((profile) => profile.providerKind === "general-llm");
+  assert.ok(supervisorProfile);
+  const supervisorCase = (await supervisorRepository.createConversationSupervisorCase({ caseKey: "greeting", caseVersion: 99, name: "Integration greeting", split: "held-out", definition: { messages: [{ role: "researcher", content: "Hello" }], expectedIntent: "greeting", expectedResearchMode: "undetermined" }, definitionHash: "sha256:integration-supervisor-case", reason: "Integration Supervisor ledger.", researcherConfirmed: true, idempotencyKey: "integration-supervisor-case" })).evaluationCase;
+  const supervisorOutput = { intent: "greeting", assistantMessage: "Hello. What chemistry direction would you like to investigate?", researchMode: "undetermined", clarifyingQuestions: [], brief: { ready: false, title: "", objective: "", scope: [], exclusions: [], successCriteria: [], safetyBoundaries: [] }, hiddenReasoningIncluded: false, formalRecordWrite: false, externalActionRequested: false };
+  const supervisorVerification = supervisorAgent.verifyConversationSupervisorOutput(supervisorOutput).verification;
+  const supervisorRun = (await supervisorRepository.createConversationSupervisorRun({ caseId: supervisorCase.id, profileId: supervisorProfile.profileId, profileVersion: supervisorProfile.version, profileHash: supervisorProfile.profileHash, supervisorVersion: supervisorAgent.CONVERSATION_SUPERVISOR_VERSION, verifierVersion: supervisorAgent.CONVERSATION_SUPERVISOR_VERIFIER_VERSION, status: "passed", output: supervisorOutput, outputHash: supervisorVerification.outputHash, verification: supervisorVerification, requestHash: "sha256:integration-supervisor-request", responseHash: "sha256:integration-supervisor-response", inputTokens: 10, outputTokens: 5, reason: "Integration Supervisor Run.", researcherConfirmed: true, idempotencyKey: "integration-supervisor-run" })).evaluationRun;
+  const supervisorSet = (await supervisorRepository.createConversationSupervisorSet({ profileId: supervisorProfile.profileId, profileVersion: supervisorProfile.version, profileHash: supervisorProfile.profileHash, evaluationRunIds: [supervisorRun.id], status: "passed", findings: [], setHash: "sha256:integration-supervisor-set", reason: "Integration Supervisor Set.", researcherConfirmed: true, idempotencyKey: "integration-supervisor-set" })).evaluationSet;
+  const supervisorDeployment = (await supervisorRepository.createConversationSupervisorDeployment({ profileId: supervisorProfile.profileId, profileVersion: supervisorProfile.version, profileHash: supervisorProfile.profileHash, evaluationSetId: supervisorSet.id, expectedSetHash: supervisorSet.setHash, action: "activate", reason: "Integration Supervisor deployment.", researcherConfirmed: true, idempotencyKey: "integration-supervisor-deployment", decisionHash: "sha256:integration-supervisor-deployment" })).deployment;
+  await conversationRepository.recordConversationSupervisorTurn({ projectId: sharingProject.project.id, message: "Hello", contextHash: "sha256:integration-supervisor-context", output: supervisorOutput, verification: supervisorVerification, briefCandidate: null, deploymentId: supervisorDeployment.id, model: { supervisorVersion: supervisorAgent.CONVERSATION_SUPERVISOR_VERSION, profileId: supervisorProfile.profileId, profileVersion: supervisorProfile.version, profileHash: supervisorProfile.profileHash, routingDecisionId: null, requestHash: "sha256:integration-supervisor-request", responseHash: "sha256:integration-supervisor-response", inputTokens: 10, outputTokens: 5 }, idempotencyKey: "integration-supervisor-turn" });
+  const supervisorConversation = await conversationRepository.getProjectConversation(sharingProject.project.id);
+  assert.equal(supervisorConversation.supervisorTurns.length, 1);
+  assert.equal(supervisorConversation.supervisorTurns[0].intent, "greeting");
+  assert.equal(supervisorConversation.supervisorTurns[0].formalRecordWrite, false);
+  await assert.rejects(database.query("UPDATE agent_conversation_supervisor_turns SET intent = 'out-of-scope' WHERE id = $1", [supervisorConversation.supervisorTurns[0].id]), /append-only/);
   await assert.rejects(database.query("DELETE FROM agent_research_intake_events WHERE intake_id = $1", [conversationIntakeId]), /append-only/);
   const ocrProgram = await repository.createProgram({ name: "OCR Integration Program", description: "Isolated scanned chemistry source evaluation." });
   const ocrProject = await repository.createProject({ programId: ocrProgram.id, name: "PaddleOCR integration", objective: "Verify scanned chemistry PDFs remain source-grounded.", constraints: ["Local OCR only"], successCriteria: ["OCR source is searchable after approval"], budgetNotes: "Test database only", safetyConstraints: ["No inferred molecular structures"], stopConditions: ["Two held-out cases and one source decision pass"] });
@@ -1636,8 +1653,12 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentRunCreatedRoute.body.run.componentVersions.roleDefinitions["research-supervisor"], 2);
   assert.equal(
     agentRunCreatedRoute.body.run.componentVersions.databaseMigration,
-    "108_experiment_design_generation.sql"
+    "112_literature_dense_and_web_research.sql"
   );
+  const retrievalInfrastructureTables = await database.query("SELECT to_regclass('agent_literature_page_embeddings') AS embeddings, to_regclass('agent_literature_dense_sets') AS dense_sets, to_regclass('agent_literature_index_parities') AS parities, to_regclass('agent_web_research_profiles') AS web_profiles, to_regclass('agent_web_research_searches') AS web_searches");
+  assert.ok(Object.values(retrievalInfrastructureTables.rows[0]).every(Boolean));
+  await database.query(`INSERT INTO agent_literature_embedding_profiles (id,version,provider_type,model_ref,dimensions,max_input_characters,model_digest,profile_hash,reason,researcher_confirmed,idempotency_key) VALUES ('LP-INTEGRATION',1,'local-ollama','fixture',3,12000,$1,$2,'append-only integration',TRUE,'lp-integration')`, ["a".repeat(64), `sha256:${"a".repeat(64)}`]);
+  await assert.rejects(database.query("UPDATE agent_literature_embedding_profiles SET reason='changed' WHERE id='LP-INTEGRATION'"), /append-only/);
   assert.equal(
     agentRunCreatedRoute.body.run.componentVersions.chemistryEncodingProfile,
     "auto-r-rdkit-v1"

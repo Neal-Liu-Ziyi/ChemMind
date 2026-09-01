@@ -52,6 +52,15 @@ test("Conversation request creates only a local review Intake", async () => {
   assert.equal(response.latestIntake.id, intake.id);
 });
 
+test("Conversation request rejects the public simulation Project by mode", async () => {
+  await assert.rejects(
+    submitProjectConversationRequest("PRJ-PUBLIC-001", { message: "Start research", privacy: "private-local", idempotencyKey: "conversation-public-1" }, {
+      getProjects: async () => ({ projects: [{ id: "PRJ-PUBLIC-001", name: "Public Reaction Sandbox", status: "active", mode: "public-sandbox", privacy: "Public Demo | No Unpublished Structures" }] })
+    }),
+    /active private Project/
+  );
+});
+
 test("Conversation Brief approval reuses the authoritative Brief, Run and Plan services", async () => {
   const intake = baseIntake();
   let detail = null;
@@ -83,6 +92,9 @@ test("Conversation Brief approval reuses the authoritative Brief, Run and Plan s
     getRun: async () => detail
   });
   assert.deepEqual(appended.map((event) => event.eventType), ["brief-approved", "run-created", "plan-created"]);
+  assert.equal(appended[0].details.retrievalQueryPlan.planVersion, "research-query-plan-v1");
+  assert.equal(appended[0].details.retrievalQueryPlan.researcherReviewRequired, true);
+  assert.equal(appended[0].details.retrievalQueryPlan.externalActionRequested, false);
   assert.equal(response.runDetail.approvals[0].status, "pending");
 });
 
@@ -116,6 +128,7 @@ test("Conversation plan approval sends only the separately confirmed public quer
       detail = { ...detail, artifacts: [{ id: "ART-ONLINE", content: { findingType: "online-literature-candidates" } }] };
       return { ...detail, onlineLiteratureSearch: { search: { id: "OLS-1" }, candidates: [] } };
     },
+    executeWeb: async () => ({ search: { id: "WRS-1" }, candidates: [{ id: "WRCAN-1", rank: 1, title: "Public chemistry result", url: "https://example.org/paper", domain: "example.org", snippet: "Public result", promptInjectionDetected: false, candidateHash: "sha256:web", metadataOnly: true }] }),
     appendEvent,
     getConversation: async () => ({ thread: { id: "CTH-1" }, messages: [], intakes: [intake] })
   });
@@ -123,6 +136,7 @@ test("Conversation plan approval sends only the separately confirmed public quer
   assert.equal(externalInput.queryPrivacy, "public");
   assert.equal(externalInput.researcherConfirmed, true);
   assert.ok(appended.some((event) => event.eventType === "discovery-completed"));
+  assert.equal(appended.find((event) => event.eventType === "discovery-completed").details.webResearch.status, "completed");
   assert.equal(response.latestIntake.latestEvent.status, "source-review");
 });
 
@@ -162,6 +176,37 @@ test("Conversation local continuation produces only a reviewable Finding", async
   });
   assert.equal(response.latestIntake.latestEvent.status, "scientific-review");
   assert.equal(response.runDetail.artifacts[0].status, "review");
+});
+
+test("Conversation Agentic retrieval fuses eligible channels and passes exact literature refs into the Finding", async () => {
+  const intake = baseIntake();
+  intake.events.push({ eventType: "run-created", status: "plan-review", runId: "RUN-1" });
+  let detail = { run: { id: "RUN-1", researchMode: "reaction-discovery", status: "planned", budget: { maxTokens: 12000, maxDurationSeconds: 900 }, verifiedState: { planApproved: true } }, approvals: [], artifacts: [], graphNodes: [{ id: "AGN-1" }] };
+  const appended = [];
+  const appendEvent = async (event) => { appended.push(event); intake.events.push(event); return event; };
+  let planInput;
+  let retrievalInput;
+  const response = await continueConversationLocalRetrieval(intake.id, { query: "Can A and B form C?", maxResults: 8, modelAssist: true, retrievalMode: "agentic", allowedChannels: ["lexical", "graph"], maxRounds: 3, reason: "Run reviewed Agentic RAG.", idempotencyKey: "conversation-agentic-1", researcherConfirmed: true }, {
+    getIntake: async () => intake,
+    getEvent: async () => null,
+    getRun: async () => detail,
+    planAgentic: async (_runId, input) => { planInput = input; return { plan: { id: "ARP-1" }, created: true }; },
+    executeAgentic: async () => ({ id: "ARO-1", sourceRefs: ["LIT-1:p2", "EVD-1"], roundCount: 2, stopReason: "quality-target-reached", fusionAudit: { id: "RFA-1" }, fusionVerification: { id: "RFV-1" } }),
+    retrieve: async (_runId, input) => {
+      retrievalInput = input;
+      detail = { ...detail, run: { ...detail.run, status: "waiting-for-researcher" }, artifacts: [{ id: "ART-FINDING", artifactType: "finding", status: "review", sourceSpanIds: ["LIT-1:p2"] }], approvals: [{ id: "APR-FINDING", artifactId: "ART-FINDING", approvalType: "scientific-record", status: "pending" }] };
+      return detail;
+    },
+    appendEvent,
+    getConversation: async () => ({ thread: { id: "CTH-1" }, messages: [], intakes: [intake] })
+  });
+  assert.deepEqual(planInput.allowedChannels, ["lexical", "graph"]);
+  assert.equal(planInput.maxRounds, 3);
+  assert.equal(retrievalInput.modelAssist, true);
+  assert.deepEqual(retrievalInput.preferredSourceRefs, ["LIT-1:p2"]);
+  assert.equal(appended.at(-1).details.agenticOutcomeId, "ARO-1");
+  assert.equal(appended.at(-1).details.fusionVerificationId, "RFV-1");
+  assert.equal(response.runDetail.run.status, "waiting-for-researcher");
 });
 
 test("Conversation records a retrieval blocker when the returned Run failed without a new Finding", async () => {

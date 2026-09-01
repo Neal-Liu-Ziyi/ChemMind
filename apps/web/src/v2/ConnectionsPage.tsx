@@ -25,6 +25,7 @@ import type {
   ProjectRelation,
   ProjectRelationshipType
 } from "./types";
+import { useTranslation } from "./localization";
 
 type ConnectionDialog = "create" | "end" | "return" | null;
 
@@ -80,6 +81,7 @@ function DialogFrame({ title, kicker, busy, onClose, children, actions }: {
 }
 
 export function ConnectionsPage({ project }: { project: Project }) {
+  const { t, term } = useTranslation();
   const queryClient = useQueryClient();
   const queryKey = ["connections", project.id];
   const connectionsQuery = useQuery({ queryKey, queryFn: () => api.connections(project.id) });
@@ -305,33 +307,33 @@ export function ConnectionsPage({ project }: { project: Project }) {
   return (
     <div className="route-page">
       <header className="route-heading connection-route-heading">
-        <div><span className="page-kicker">Cross-project continuity · {project.programName}</span><h1>Connections</h1><p>{project.name}</p></div>
+        <div><span className="page-kicker">{t("Cross-project continuity", "跨项目连续性")} · {project.programName}</span><h1>{t("Connections", "项目关联")}</h1><p>{project.name}</p></div>
         <div className="route-actions">
-          <button className="button button-secondary" type="button" onClick={openReturnDialog} disabled={returnDisabled} title={returnDisabled ? "No unreturned observed result is available" : "Return observed result to Program"}><FileInput size={16} /> Return Result</button>
-          <button className="button button-primary" type="button" onClick={openCreateDialog} disabled={createDisabled} title={createDisabled ? "No unconnected active Project is available" : "Create Project relationship"}><Plus size={16} /> Connect Project</button>
+          <button className="button button-secondary" type="button" onClick={openReturnDialog} disabled={returnDisabled} title={returnDisabled ? t("No unreturned observed result is available", "没有可返回的未处理观察结果") : t("Return observed result to Program", "将观察结果返回研究计划")}><FileInput size={16} /> {t("Return Result", "返回结果")}</button>
+          <button className="button button-primary" type="button" onClick={openCreateDialog} disabled={createDisabled} title={createDisabled ? t("No unconnected active Project is available", "没有尚未关联的有效项目") : t("Create Project relationship", "创建项目关系")}><Plus size={16} /> {t("Connect Project", "关联项目")}</button>
         </div>
       </header>
 
-      {!data.editable && <div className="boundary-notice connection-boundary"><ShieldCheck size={18} /> Restore this private Project and its Program before changing Connections.</div>}
+      {!data.editable && <div className="boundary-notice connection-boundary"><ShieldCheck size={18} /> {t("Restore this private Project and its Program before changing Connections.", "更改项目关联前，请先恢复此私有项目及其研究计划。")}</div>}
       {notice && <div className="connection-notice" role="status"><CheckCircle2 size={16} />{notice}</div>}
 
-      <section className="connection-metrics" aria-label="Connection metrics">
-        <div><small>Active relations</small><strong>{data.metrics.activeRelations}</strong></div>
-        <div><small>Inherited records</small><strong>{data.metrics.inheritedRecords}</strong></div>
-        <div><small>Knowledge returns</small><strong>{data.metrics.knowledgeReturns}</strong></div>
+      <section className="connection-metrics" aria-label={t("Connection metrics", "关联指标")}>
+        <div><small>{t("Active relations", "有效关系")}</small><strong>{data.metrics.activeRelations}</strong></div>
+        <div><small>{t("Inherited records", "继承记录")}</small><strong>{data.metrics.inheritedRecords}</strong></div>
+        <div><small>{t("Knowledge returns", "知识返回")}</small><strong>{data.metrics.knowledgeReturns}</strong></div>
       </section>
 
       <div className="connections-grid">
         <section className="workspace-section relation-section" aria-labelledby="relation-list-title">
-          <div className="section-heading compact-heading"><div><div className="section-kicker"><Network size={15} /> Relationship ledger</div><h2 id="relation-list-title">Project relationships</h2></div><span className="count-label">{data.relations.length} total</span></div>
+          <div className="section-heading compact-heading"><div><div className="section-kicker"><Network size={15} /> {t("Relationship ledger", "关系台账")}</div><h2 id="relation-list-title">{t("Project relationships", "项目关系")}</h2></div><span className="count-label">{t(`${data.relations.length} total`, `共 ${data.relations.length} 个`)}</span></div>
           <div className="relation-list">
             {data.relations.map((relation) => {
               const inherited = data.inheritedRecords.filter((record) => record.relationId === relation.id);
               return (
                 <article className={`relation-record relation-${relation.status}`} key={relation.id}>
-                  <div className="relation-heading"><span className="relation-kind"><GitBranch size={14} />{relationLabel(relation)}</span><span className={`record-status status-${relation.status}`}>{relation.status}</span></div>
+                  <div className="relation-heading"><span className="relation-kind"><GitBranch size={14} />{relationLabel(relation)}</span><span className={`record-status status-${relation.status}`}>{term(relation.status)}</span></div>
                   <h3>{relation.relatedProjectName}</h3>
-                  <div className="relation-meta"><time>{formatTime(relation.createdAt)}</time><span>{inherited.length} inherited</span></div>
+                  <div className="relation-meta"><time>{formatTime(relation.createdAt)}</time><span>{t(`${inherited.length} inherited`, `继承 ${inherited.length} 条`)}</span></div>
                   {!!inherited.length && (
                     <div className="inherited-list">
                       {inherited.map((record) => (
@@ -343,26 +345,26 @@ export function ConnectionsPage({ project }: { project: Project }) {
                     </div>
                   )}
                   {relation.status === "ended" && <p className="end-reason">{relation.endReason}</p>}
-                  {data.editable && relation.status === "active" && <button className="text-command" type="button" onClick={() => openEndDialog(relation)}>End relationship <ArrowRightLeft size={14} /></button>}
+                  {data.editable && relation.status === "active" && <button className="text-command" type="button" onClick={() => openEndDialog(relation)}>{t("End relationship", "结束关系")} <ArrowRightLeft size={14} /></button>}
                 </article>
               );
             })}
-            {!data.relations.length && <div className="connection-empty"><Network size={20} /><strong>No Project relationships</strong><small>This Project currently stands alone in its Program.</small></div>}
+            {!data.relations.length && <div className="connection-empty"><Network size={20} /><strong>{t("No Project relationships", "暂无项目关系")}</strong><small>{t("This Project currently stands alone in its Program.", "此项目当前在研究计划中独立存在。")}</small></div>}
           </div>
         </section>
 
         <section className="workspace-section return-section" aria-labelledby="return-list-title">
-          <div className="section-heading compact-heading"><div><div className="section-kicker"><FileInput size={15} /> Program learning</div><h2 id="return-list-title">Knowledge returns</h2></div><span className="count-label">{data.knowledgeReturns.length} total</span></div>
+          <div className="section-heading compact-heading"><div><div className="section-kicker"><FileInput size={15} /> {t("Program learning", "计划学习")}</div><h2 id="return-list-title">{t("Knowledge returns", "知识返回")}</h2></div><span className="count-label">{t(`${data.knowledgeReturns.length} total`, `共 ${data.knowledgeReturns.length} 条`)}</span></div>
           <div className="return-list">
             {data.knowledgeReturns.map((returned) => (
               <article className="return-record" key={returned.id}>
                 <div className="relation-heading"><span className="relation-kind"><Link2 size={14} />{returned.targetType.replaceAll("-", " ")}</span><time>{formatTime(returned.createdAt)}</time></div>
                 <h3>{returned.title}</h3>
                 <p>{returned.summary}</p>
-                <dl><div><dt>Evidence</dt><dd>{returned.evidenceTitle}</dd></div><div><dt>Destination</dt><dd>{returned.targetTitle}</dd></div><div><dt>Action</dt><dd>{returned.action.replaceAll("-", " ")}</dd></div></dl>
+                <dl><div><dt>{t("Evidence", "证据")}</dt><dd>{returned.evidenceTitle}</dd></div><div><dt>{t("Destination", "目标")}</dt><dd>{returned.targetTitle}</dd></div><div><dt>{t("Action", "操作")}</dt><dd>{term(returned.action)}</dd></div></dl>
               </article>
             ))}
-            {!data.knowledgeReturns.length && <div className="connection-empty"><FileInput size={20} /><strong>No approved returns</strong><small>Observed results remain Project-scoped until researcher confirmation.</small></div>}
+            {!data.knowledgeReturns.length && <div className="connection-empty"><FileInput size={20} /><strong>{t("No approved returns", "暂无已批准返回")}</strong><small>{t("Observed results remain Project-scoped until researcher confirmation.", "观察结果在研究人员确认前保持项目范围。")}</small></div>}
           </div>
         </section>
       </div>

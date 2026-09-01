@@ -37,23 +37,20 @@ test("Structure Agentic preflight requires explicit SMILES or SMARTS", async () 
   await assert.rejects(() => assertAgenticChannelAvailability({ channels: ["structure"], branches: [{ channel: "structure", queryText: "find a similar molecule" }] }), (error) => error.code === "STRUCTURE_QUERY_REQUIRED");
 });
 
-test("Dense Agentic channel requires the exact approved Profile and strips vectors from return", async () => {
-  const digest = "a".repeat(64);
+test("Dense Agentic channel uses the deployed Literature index and returns no vectors", async () => {
   const result = await executeAgenticDenseBranch({ plan, planRecord, branch: { ...branch, channel: "dense", maxToolCalls: 3 }, run, dependencies: {
-    getApprovedProfile: async () => ({ profile: { id: "PROFILE-1", version: 1, modelRef: "qwen3-embedding:0.6b", dimensions: 3, configuration: { modelDigest: digest } }, approval: { modelDigest: digest } }),
-    settings: { baseUrl: "http://127.0.0.1:11434", origin: "http://127.0.0.1:11434", model: "qwen3-embedding:0.6b", dimensions: 3 },
-    adapter: { inspectModel: async () => ({ digest }), embed: async () => ({ vectors: [[1, 0, 0]], promptEvalCount: 4 }) },
-    rank: async () => [{ memoryId: "MEM-1", embeddingId: "MEMB-1", score: 0.9, sourceRefs: ["EVD-1"], vector: [1, 0, 0] }]
+    rankLiterature: async () => ({ backend: "pgvector-exact", fallbackReason: null, candidates: [{ id: "LIT-1:p1", memoryId: "LIT-1:p1", embeddingId: "LEMB-1", score: 0.9, sourceRefs: ["LIT-1:p1"] }] })
   } });
-  assert.deepEqual(result.observations[0].sourceRefs, ["EVD-1"]);
+  assert.deepEqual(result.observations[0].sourceRefs, ["LIT-1:p1"]);
   assert.equal(Object.hasOwn(result.candidates[0], "vector"), false);
+  assert.equal(result.backend, "pgvector-exact");
 });
 
 test("Dense preflight fails before concurrency when the Profile is not approved", async () => {
   const previous = process.env.AUTO_R_ENABLE_OLLAMA_EMBEDDINGS;
   process.env.AUTO_R_ENABLE_OLLAMA_EMBEDDINGS = "true";
   try {
-    await assert.rejects(() => assertAgenticChannelAvailability(["dense"], { getApprovedProfile: async () => { const error = new Error("not approved"); error.code = "EMBEDDING_PROFILE_NOT_APPROVED"; throw error; } }), (error) => error.code === "EMBEDDING_PROFILE_NOT_APPROVED");
+    await assert.rejects(() => assertAgenticChannelAvailability({ channels: ["dense"], projectId: run.projectId }, { getDenseDeployment: async () => null }), (error) => error.code === "LITERATURE_DENSE_DEPLOYMENT_REQUIRED");
   } finally {
     if (previous == null) delete process.env.AUTO_R_ENABLE_OLLAMA_EMBEDDINGS;
     else process.env.AUTO_R_ENABLE_OLLAMA_EMBEDDINGS = previous;

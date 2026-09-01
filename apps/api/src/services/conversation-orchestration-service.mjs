@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import {
   buildConversationResearchBriefDraft,
+  buildResearchQueryPlan,
   getWorkflowProtocolForResearchMode
 } from "@auto-r/agent";
 import {
@@ -26,11 +27,15 @@ import {
 import {
   createProjectAgentRun,
   decideAgentApproval,
+  executeAgenticRetrieval,
   planProjectAgentRun,
+  planAgenticRetrieval,
   retrieveAgentRunLiterature
 } from "./agent-runtime-service.mjs";
 import { getAgentRun } from "../repositories/agent-runtime-repository.mjs";
+import { getActiveLiteratureDenseDeployment } from "../repositories/literature-dense-repository.mjs";
 import { executeOnlineLiteratureSearch } from "./online-literature-service.mjs";
+import { executeWebResearchSearch } from "./web-research-service.mjs";
 import { advanceAgentWorkflowUntilGate } from "./workflow-advance-service.mjs";
 
 function runIdForIntake(intake) {
@@ -74,7 +79,7 @@ export async function submitProjectConversationRequest(projectId, payload, depen
   const projects = await (dependencies.getProjects || getResearchProjects)();
   const project = projects.projects.find((item) => item.id === projectId);
   if (!project) throw new Error("Conversation Project not found");
-  if (project.status !== "active" || project.privacy === "public-sandbox") throw new Error("Conversation requires an active private Project");
+  if (project.status !== "active" || project.mode === "public-sandbox") throw new Error("Conversation requires an active private Project");
   const intake = buildConversationResearchBriefDraft({ projectName: project.name, request: input.message });
   await (dependencies.createIntake || createProjectConversationIntake)({ projectId, message: input.message, privacy: input.privacy, intake, idempotencyKey: input.idempotencyKey });
   return getProjectConversationState(projectId, dependencies);
@@ -85,8 +90,9 @@ export async function approveConversationBrief(intakeId, payload, dependencies =
   let intake = await (dependencies.getIntake || getResearchIntake)(intakeId);
   const reviewedBrief = validateResearchBriefInput({ ...input.brief, status: "approved", researcherConfirmed: true });
   if (reviewedBrief.researchMode !== intake.researchMode) throw new Error("Conversation Brief research mode cannot change without a new Intake");
+  const retrievalQueryPlan = buildResearchQueryPlan({ brief: reviewedBrief });
   const reviewedBriefHash = hash(reviewedBrief);
-  const runConfigurationHash = hash({ runInstruction: input.runInstruction, harnessLevel: input.harnessLevel, budget: input.budget });
+  const runConfigurationHash = hash({ runInstruction: input.runInstruction, harnessLevel: input.harnessLevel, budget: input.budget, retrievalQueryPlanHash: retrievalQueryPlan.planHash });
   let briefEvent = intake.events.find((event) => event.eventType === "brief-approved");
   let brief;
   if (briefEvent) {
@@ -104,7 +110,7 @@ export async function approveConversationBrief(intakeId, payload, dependencies =
       researchBriefId: brief.id,
       researchBriefVersion: brief.version,
       summary: "The reviewed Research Brief was approved. A version-bound Run can now be created.",
-      details: { draftHash: intake.draftHash, researchMode: brief.researchMode, reviewedBriefHash, runConfigurationHash },
+      details: { draftHash: intake.draftHash, researchMode: brief.researchMode, reviewedBriefHash, runConfigurationHash, retrievalQueryPlan },
       createdBy: "researcher",
       idempotencyKey: `${input.idempotencyKey}:brief`
     });
@@ -211,6 +217,13 @@ export async function decideConversationPlanAndDiscovery(intakeId, payload, depe
       idempotencyKey: `${input.idempotencyKey}:online`,
       researcherConfirmed: true
     });
+    let webResearch = { status: "not-deployed", searchId: null, candidates: [] };
+    try {
+      const webResult = await (dependencies.executeWeb || executeWebResearchSearch)({ runId, projectId: intake.projectId, query: input.publicQuery, maximumResults: input.maxResults, idempotencyKey: `${input.idempotencyKey}:web` });
+      webResearch = { status: "completed", searchId: webResult.search.id, candidates: webResult.candidates.map((candidate) => ({ id: candidate.id, rank: candidate.rank, title: candidate.title, url: candidate.url, domain: candidate.domain, snippet: candidate.snippet, promptInjectionDetected: candidate.promptInjectionDetected, candidateHash: candidate.candidateHash, metadataOnly: true })) };
+    } catch (error) {
+      webResearch = { status: ["WEB_RESEARCH_DEPLOYMENT_REQUIRED", "WEB_RESEARCH_DISABLED"].includes(error?.code) ? "not-deployed" : "failed", searchId: null, candidates: [], errorCode: String(error?.code || "WEB_RESEARCH_UNAVAILABLE") };
+    }
     const searchId = searchResult.onlineLiteratureSearch?.search?.id || searchResult.onlineLiteratureSearches?.at(-1)?.search?.id || null;
     await (dependencies.appendEvent || appendConversationIntakeEvent)({
       intakeId,
@@ -220,7 +233,7 @@ export async function decideConversationPlanAndDiscovery(intakeId, payload, depe
       onlineSearchId: searchId,
       artifactIds: (searchResult.artifacts || []).filter((artifact) => artifact.content?.findingType === "online-literature-candidates").map((artifact) => artifact.id),
       summary: "Online literature metadata Candidates are ready for researcher review and legal source acquisition.",
-      details: { metadataOnly: true, evidenceEligible: false, publicQueryHashOnly: true },
+      details: { metadataOnly: true, evidenceEligible: false, publicQueryHashOnly: true, webResearch },
       createdBy: "harness",
       idempotencyKey: `${input.idempotencyKey}:discovery-completed`
     });
@@ -260,13 +273,49 @@ export async function continueConversationLocalRetrieval(intakeId, payload, depe
     eventType: "local-retrieval-started",
     status: "local-retrieval-ready",
     runId,
-    summary: "The researcher released the reviewed local/Program Sources to bounded Source Span retrieval.",
-    details: { maxResults: input.maxResults, modelAssist: input.modelAssist },
+    summary: input.retrievalMode === "agentic"
+      ? "The researcher released reviewed Sources to bounded Agentic RAG and Source Span retrieval."
+      : "The researcher released the reviewed local/Program Sources to bounded Source Span retrieval.",
+    details: { maxResults: input.maxResults, modelAssist: input.modelAssist, retrievalMode: input.retrievalMode, requestedChannels: input.allowedChannels, maxRounds: input.maxRounds },
     createdBy: "researcher",
     idempotencyKey: `${input.idempotencyKey}:started`
   });
   try {
-    const result = await (dependencies.retrieve || retrieveAgentRunLiterature)(runId, { query: input.query, maxResults: input.maxResults, modelAssist: input.modelAssist });
+    let agentic = null;
+    let preferredSourceRefs = [];
+    let effectiveChannels = ["lexical"];
+    const excludedChannels = [];
+    if (input.retrievalMode === "agentic") {
+      const structureEligible = /(?:^|\s)(?:SMILES|SMARTS)\s*[:=]\s*[^\s,;]+/i.test(input.query);
+      const denseDeployment = input.allowedChannels.includes("dense") ? await (dependencies.getDenseDeployment || getActiveLiteratureDenseDeployment)(detail.run.projectId) : null;
+      effectiveChannels = input.allowedChannels.filter((channel) => {
+        if (channel === "dense" && !denseDeployment) { excludedChannels.push({ channel, reason: "literature-dense-deployment-required" }); return false; }
+        if (channel === "graph" && !(detail.graphNodes || []).length) { excludedChannels.push({ channel, reason: "no-source-grounded-project-graph" }); return false; }
+        if (channel === "structure" && !structureEligible) { excludedChannels.push({ channel, reason: "explicit-smiles-or-smarts-required" }); return false; }
+        return true;
+      });
+      if (!effectiveChannels.includes("lexical")) effectiveChannels.unshift("lexical");
+      const planned = await (dependencies.planAgentic || planAgenticRetrieval)(runId, {
+        agentId: `conversation-retrieval-${intakeId.slice(-12)}`,
+        roleId: "retrieval-worker",
+        queryText: input.query,
+        researchMode: detail.run.researchMode,
+        maxWorkers: Math.min(3, effectiveChannels.length),
+        maxToolCalls: Math.min(12, Math.max(4, input.maxResults + effectiveChannels.length)),
+        maxTokens: Math.min(6000, detail.run.budget?.maxTokens || 6000),
+        maxDurationSeconds: Math.min(180, detail.run.budget?.maxDurationSeconds || 180),
+        maxRounds: input.maxRounds,
+        evidenceCoverageTarget: 1,
+        allowedChannels: effectiveChannels,
+        reason: input.reason,
+        idempotencyKey: `${input.idempotencyKey}:agentic-plan`,
+        researcherConfirmed: true
+      });
+      const planRecord = planned.plan || planned;
+      agentic = await (dependencies.executeAgentic || executeAgenticRetrieval)(planRecord.id, { maxResults: input.maxResults, idempotencyKey: `${input.idempotencyKey}:agentic-execution` });
+      preferredSourceRefs = [...new Set((agentic.sourceRefs || agentic.outcome?.sourceRefs || []).filter((sourceRef) => /^[^:]+:p[1-9]\d*$/.test(String(sourceRef))))].slice(0, input.maxResults);
+    }
+    const result = await (dependencies.retrieve || retrieveAgentRunLiterature)(runId, { query: input.query, maxResults: input.maxResults, modelAssist: input.modelAssist, preferredSourceRefs });
     const existingArtifactIds = new Set((detail.artifacts || []).map((artifact) => artifact.id));
     const newFindings = (result.artifacts || []).filter((artifact) => artifact.artifactType === "finding"
       && !existingArtifactIds.has(artifact.id) && artifactSourceSpanIds(artifact).length);
@@ -285,7 +334,19 @@ export async function continueConversationLocalRetrieval(intakeId, payload, depe
       runId,
       artifactIds,
       summary: "Source-grounded local retrieval completed. The Finding Draft is waiting for researcher review.",
-      details: { modelAssist: input.modelAssist, formalRecordWrite: false },
+      details: {
+        modelAssist: input.modelAssist,
+        formalRecordWrite: false,
+        retrievalMode: input.retrievalMode,
+        effectiveChannels,
+        excludedChannels,
+        agenticOutcomeId: agentic?.id || agentic?.outcome?.id || null,
+        agenticRoundCount: agentic?.roundCount || agentic?.outcome?.roundCount || 0,
+        agenticStopReason: agentic?.stopReason || agentic?.outcome?.stopReason || null,
+        fusionAuditId: agentic?.fusionAudit?.id || null,
+        fusionVerificationId: agentic?.fusionVerification?.id || null,
+        preferredSourceRefs
+      },
       createdBy: "harness",
       idempotencyKey: `${input.idempotencyKey}:completed`
     });
@@ -299,7 +360,7 @@ export async function continueConversationLocalRetrieval(intakeId, payload, depe
       runId,
       blockerCode: blocked.code,
       summary: `Local literature retrieval paused: ${blocked.message}`,
-      details: { modelAssist: input.modelAssist },
+      details: { modelAssist: input.modelAssist, retrievalMode: input.retrievalMode, requestedChannels: input.allowedChannels },
       createdBy: "harness",
       idempotencyKey: `${input.idempotencyKey}:blocked`
     });

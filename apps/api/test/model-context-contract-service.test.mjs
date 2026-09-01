@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { compileContextManifest, evaluateContextManifestContract, ModelAdapterError } from "@auto-r/agent";
-import { generateWithAgentModel } from "../src/services/model-adapter-service.mjs";
+import { generateWithAgentModel, generateWithConversationSupervisorModel } from "../src/services/model-adapter-service.mjs";
 
 const manifest = { id: "CTX-1", ...compileContextManifest({ run: { id: "RUN-1", status: "running", stateVersion: 2, budget: { maxTokens: 2000 }, proposedState: {}, verifiedState: {} }, brief: { id: "BRF-1", version: 1, researchMode: "reaction-optimization", objective: "Synthesize sources", scope: [], successCriteria: [], safetyBoundaries: [], informationCutoff: "2026-08-30T00:00:00Z" }, step: { id: "STEP-1", objective: "Synthesize", outputSchema: "finding-v1", sideEffectLevel: "draft-only", allowedTools: [], allowedSkills: [], allowedWorkerCapabilities: [], allowedSources: ["program-library"] }, roleId: "retrieval-worker", agentId: "retrieval-1", executionKind: "model" }) };
 const evaluation = { id: "CCE-1", ...evaluateContextManifestContract({ manifest, expected: { executionKind: "model" } }), contextContractHash: manifest.contextContractHash, contextHash: manifest.contextHash };
@@ -23,6 +23,21 @@ test("Valid evaluated Model Context reaches the selected Adapter and ledger", as
   assert.equal(result.output.summary, "ok");
   assert.equal(records[0].contextEvaluationId, evaluation.id);
   assert.deepEqual(checkedScopes.map((scope) => [scope.scopeType, scope.scopeId]), [["provider", "PROVIDER-1"]]);
+});
+
+test("Pre-Run Conversation Supervisor uses an evaluated routed Profile and Circuit", async () => {
+  const checks = [];
+  const result = await generateWithConversationSupervisorModel({ projectId: "PRJ-1", threadId: "THREAD-1", context: { task: "Classify the greeting", conversation: [{ role: "researcher", content: "Hello" }] }, outputSchema: { type: "object" } }, {
+    executionEnabled: true,
+    routeProvider: async (request) => { checks.push(["route", request.operation, request.runId]); return { id: "ROUTE-CONVERSATION", status: "selected", selectedProfileId: "PROVIDER-1", selectedProfileVersion: 3, selectedProfile: { profileId: "PROVIDER-1", version: 3, profileHash: "sha256:profile", modelRef: "test-model", protocol: "openai-compatible-responses" } }; },
+    assertProviderScopeActive: async (scope) => checks.push(["scope", scope.scopeId, scope.binding.projectId]),
+    acquireProviderRequest: async () => ({ allowed: true, requestId: "PERMIT-1" }),
+    completeProviderRequest: async (_binding, _permit, completion) => checks.push(["circuit", completion.outcome, completion.reasonCode]),
+    adapter: { generate: async () => ({ requestHash: "sha256:req", responseHash: "sha256:res", usage: { input_tokens: 20, output_tokens: 10 }, output: { intent: "greeting" } }) }
+  });
+  assert.equal(result.output.intent, "greeting");
+  assert.equal(result.routingDecisionId, "ROUTE-CONVERSATION");
+  assert.deepEqual(checks, [["route", "conversation-supervision", null], ["scope", "PROVIDER-1", "PRJ-1"], ["circuit", "success", "CONVERSATION_SUPERVISOR_REQUEST_SUCCEEDED"]]);
 });
 
 test("Researcher-authorized Provider fallback preserves Context and records every attempt", async () => {

@@ -125,8 +125,8 @@ echo "$new_pid" > "$PID_FILE"
 for _ in {1..30}; do
   if curl -fsS "http://127.0.0.1:$PORT/api/state" >/dev/null 2>&1; then
     echo "Auto R started successfully."
-    echo "Open: http://localhost:$PORT/#overview"
-    echo "V2: http://localhost:$PORT/v2/"
+    echo "Open Command Center: http://localhost:$PORT/v2/"
+    echo "Research Workspace: http://localhost:$PORT/v2/workspace"
     echo "Database: PostgreSQL on 127.0.0.1:54329"
     echo "Log: $LOG_FILE"
     echo "Stop: ./stop-auto-r.sh"

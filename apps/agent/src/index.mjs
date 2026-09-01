@@ -16,6 +16,10 @@ export { buildTypedHandoffContext, contextCacheIdentity, evaluateContextManifest
 export { verifyMultiAgentMerge, MULTI_AGENT_MERGE_VERIFIER_VERSION } from "./multi-agent-merge-verifier.mjs";
 export { ocrResultHash, verifyOcrDocumentResult, OCR_VERIFIER_VERSION } from "./ocr-verifier.mjs";
 export { buildConversationResearchBriefDraft, classifyResearchRequest, CONVERSATION_INTAKE_VERSION } from "./conversation-intake.mjs";
+export { buildResearchQueryPlan, RESEARCH_QUERY_PLAN_VERSION } from "./research-query-planner.mjs";
+export { canonicalLiteraturePageEmbeddingInput, evaluateLiteratureDenseCase, literatureDenseHash, literaturePageInputHash, rankDenseLiteraturePages, LITERATURE_DENSE_EVALUATOR_VERSION, LITERATURE_EMBEDDING_INPUT_VERSION } from "./literature-dense.mjs";
+export { ControlledWebResearchAdapter, parseWebResearchSettings, WEB_RESEARCH_ADAPTER_VERSION } from "./web-research-adapter.mjs";
+export { buildSupervisorBriefCandidate, conversationSupervisorOutputSchema, evaluateConversationSupervisorSet, verifyConversationSupervisorOutput, CONVERSATION_SUPERVISOR_INTENTS, CONVERSATION_SUPERVISOR_SET_EVALUATOR_VERSION, CONVERSATION_SUPERVISOR_VERIFIER_VERSION, CONVERSATION_SUPERVISOR_VERSION } from "./conversation-supervisor.mjs";
 export { verifyApprovedBriefFinding, verifyLiteratureRetrieval, verifyModelLiteratureFinding, verifyReactionInputAudit } from "./verifier.mjs";
 export { createLiteratureRetrievalTask } from "./retrieval-worker.mjs";
 export { evaluateRetrievalComparison, RETRIEVAL_EVALUATOR_VERSION } from "./retrieval-evaluator.mjs";

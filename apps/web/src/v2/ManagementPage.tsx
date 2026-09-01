@@ -16,6 +16,7 @@ import { api, ApiError } from "./api";
 import type { Program, Project, ProjectPayload } from "./types";
 import { ProgramGraphLandscapePanel } from "./ProgramGraphLandscapePanel";
 import {ProgramExperiencePanel} from "./ProgramExperiencePanel";
+import { useTranslation } from "./localization";
 
 const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
 const lines = (value: string) => value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
@@ -51,20 +52,21 @@ const initialProjectForm = {
   stopConditions: "Stop when the success criteria are met or a safety boundary is reached"
 };
 
-function researchModeLabel(project: Project) {
-  if (project.id === PUBLIC_PROJECT_ID) return "Public sandbox";
-  if (project.researchMode === "reaction-optimization") return "Reaction Optimization";
-  if (project.researchMode === "reaction-discovery") return "Reaction Discovery";
-  if (project.researchMode === "mechanism") return "Mechanism";
-  return "Brief not set";
+function researchModeLabel(project: Project, t: (english: string, chinese: string) => string) {
+  if (project.id === PUBLIC_PROJECT_ID) return t("Public sandbox", "公共沙盒");
+  if (project.researchMode === "reaction-optimization") return t("Reaction Optimization", "反应优化");
+  if (project.researchMode === "reaction-discovery") return t("Reaction Discovery", "新反应发现");
+  if (project.researchMode === "mechanism") return t("Mechanism", "机理研究");
+  return t("Brief not set", "未设置简报");
 }
 
 function SegmentedFilter({ value, onChange }: {
   value: LifecycleFilter;
   onChange: (value: LifecycleFilter) => void;
 }) {
+  const { t, term } = useTranslation();
   return (
-    <div className="segmented-control" role="group" aria-label="Lifecycle filter">
+    <div className="segmented-control" role="group" aria-label={t("Lifecycle filter", "生命周期筛选")}>
       {(["active", "archived", "all"] as LifecycleFilter[]).map((option) => (
         <button
           type="button"
@@ -72,7 +74,7 @@ function SegmentedFilter({ value, onChange }: {
           className={value === option ? "is-active" : ""}
           onClick={() => onChange(option)}
         >
-          {option[0].toUpperCase() + option.slice(1)}
+          {option === "all" ? t("All", "全部") : term(option)}
         </button>
       ))}
     </div>
@@ -161,6 +163,7 @@ export function ManagementPage({
   activeProjectId,
   onSelect
 }: ManagementPageProps) {
+  const { t, term } = useTranslation();
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState("");
   const [programForm, setProgramForm] = useState({ name: "", description: "" });
@@ -286,13 +289,13 @@ export function ManagementPage({
     return (
       <div className="route-page">
         <header className="route-heading">
-          <div><span className="page-kicker">Research portfolio</span><h1>Programs</h1><p>Chemistry research directions</p></div>
-          <span className="count-label">{programs.length} total</span>
+          <div><span className="page-kicker">{t("Research portfolio", "研究组合")}</span><h1>{t("Programs", "研究计划")}</h1><p>{t("Chemistry research directions", "化学研究方向")}</p></div>
+          <span className="count-label">{t(`${programs.length} total`, `共 ${programs.length} 个`)}</span>
         </header>
         <div className="management-grid">
           <section className="workspace-section management-list" aria-labelledby="program-list-title">
             <div className="section-heading compact-heading management-heading">
-              <div><div className="section-kicker"><Layers3 size={15} /> Program registry</div><h2 id="program-list-title">Programs</h2></div>
+              <div><div className="section-kicker"><Layers3 size={15} /> {t("Program registry", "计划注册表")}</div><h2 id="program-list-title">{t("Programs", "研究计划")}</h2></div>
               <SegmentedFilter value={filter} onChange={setFilter} />
             </div>
             <div className="record-list">
@@ -304,9 +307,9 @@ export function ManagementPage({
                   <div className={`record-row ${item.id === activeProgramId ? "is-selected" : ""}`} key={item.id}>
                     <button className="record-main" type="button" onClick={() => onSelect(item.id)} aria-label={`Select ${item.name}`}>
                       <span className="record-icon"><Layers3 size={17} /></span>
-                      <span className="record-copy"><strong>{item.name}</strong><small>{item.description || "No description"}</small></span>
-                      <span className="record-meta"><strong>{item.projectCount}</strong><small>Projects</small></span>
-                      <span className={`record-status status-${item.status}`}>{item.status}</span>
+                      <span className="record-copy"><strong>{item.name}</strong><small>{item.description || t("No description", "无描述")}</small></span>
+                      <span className="record-meta"><strong>{item.projectCount}</strong><small>{t("Projects", "项目")}</small></span>
+                      <span className={`record-status status-${item.status}`}>{term(item.status)}</span>
                     </button>
                     <div className="record-actions">
                       {item.protected ? (
@@ -323,16 +326,16 @@ export function ManagementPage({
                   </div>
                 );
               })}
-              {!filteredPrograms.length && <div className="empty-records"><TriangleAlert size={18} /> No {filter} Programs.</div>}
+              {!filteredPrograms.length && <div className="empty-records"><TriangleAlert size={18} /> {t(`No ${filter} Programs.`, `没有${term(filter)}的研究计划。`)}</div>}
             </div>
           </section>
           <section className="workspace-section create-panel" aria-labelledby="create-program-title">
-            <div className="section-heading compact-heading"><div><div className="section-kicker"><Plus size={15} /> New direction</div><h2 id="create-program-title">Create Program</h2></div></div>
+            <div className="section-heading compact-heading"><div><div className="section-kicker"><Plus size={15} /> {t("New direction", "新研究方向")}</div><h2 id="create-program-title">{t("Create Program", "创建研究计划")}</h2></div></div>
             <form className="management-form" onSubmit={submitProgram}>
-              <label className="field-group"><span>Name</span><input value={programForm.name} onChange={(event) => setProgramForm({ ...programForm, name: event.target.value })} required /></label>
-              <label className="field-group"><span>Description</span><textarea rows={5} value={programForm.description} onChange={(event) => setProgramForm({ ...programForm, description: event.target.value })} /></label>
+              <label className="field-group"><span>{t("Name", "名称")}</span><input value={programForm.name} onChange={(event) => setProgramForm({ ...programForm, name: event.target.value })} required /></label>
+              <label className="field-group"><span>{t("Description", "描述")}</span><textarea rows={5} value={programForm.description} onChange={(event) => setProgramForm({ ...programForm, description: event.target.value })} /></label>
               <div className={`management-notice ${isError ? "is-error" : ""}`}>{notice}</div>
-              <button className="button button-primary" type="submit" disabled={createProgram.isPending}><Plus size={16} /> Create Program</button>
+              <button className="button button-primary" type="submit" disabled={createProgram.isPending}><Plus size={16} /> {t("Create Program", "创建研究计划")}</button>
             </form>
           </section>
         </div>
@@ -346,13 +349,13 @@ export function ManagementPage({
   return (
     <div className="route-page">
       <header className="route-heading">
-        <div><span className="page-kicker">{program?.name || "Research Program"}</span><h1>Projects</h1><p>Research workspaces and mission boundaries</p></div>
-        <span className="count-label">{programProjects.length} in Program</span>
+        <div><span className="page-kicker">{program?.name || t("Research Program", "研究计划")}</span><h1>{t("Projects", "项目")}</h1><p>{t("Research workspaces and mission boundaries", "研究工作空间与任务边界")}</p></div>
+        <span className="count-label">{t(`${programProjects.length} in Program`, `计划内 ${programProjects.length} 个`)}</span>
       </header>
       <div className="management-grid project-management-grid">
         <section className="workspace-section management-list" aria-labelledby="project-list-title">
           <div className="section-heading compact-heading management-heading">
-            <div><div className="section-kicker"><FolderKanban size={15} /> Project registry</div><h2 id="project-list-title">{program?.name || "Projects"}</h2></div>
+            <div><div className="section-kicker"><FolderKanban size={15} /> {t("Project registry", "项目注册表")}</div><h2 id="project-list-title">{program?.name || t("Projects", "项目")}</h2></div>
             <SegmentedFilter value={filter} onChange={setFilter} />
           </div>
           <div className="record-list">
@@ -360,9 +363,9 @@ export function ManagementPage({
               <div className={`record-row ${item.id === activeProjectId ? "is-selected" : ""}`} key={item.id}>
                 <button className="record-main" type="button" onClick={() => onSelect(item.programId, item.id)} aria-label={`Select ${item.name}`}>
                   <span className="record-icon"><FolderKanban size={17} /></span>
-                  <span className="record-copy"><span className="record-title-line"><strong>{item.name}</strong><em className={`project-mode-tag ${item.researchMode ? "has-mode" : ""}`}>{researchModeLabel(item)}</em></span><small>{item.objective}</small></span>
-                  <span className="record-meta"><strong>{item.evidenceCount}</strong><small>Evidence</small></span>
-                  <span className={`record-status status-${item.status}`}>{item.status}</span>
+                  <span className="record-copy"><span className="record-title-line"><strong>{item.name}</strong><em className={`project-mode-tag ${item.researchMode ? "has-mode" : ""}`}>{researchModeLabel(item, t)}</em></span><small>{item.objective}</small></span>
+                  <span className="record-meta"><strong>{item.evidenceCount}</strong><small>{t("Evidence", "证据")}</small></span>
+                  <span className={`record-status status-${item.status}`}>{term(item.status)}</span>
                 </button>
                 <div className="record-actions">
                   {item.id === PUBLIC_PROJECT_ID ? (
@@ -378,27 +381,27 @@ export function ManagementPage({
                 </div>
               </div>
             ))}
-            {!filteredProjects.length && <div className="empty-records"><TriangleAlert size={18} /> No {filter} Projects in this Program.</div>}
+            {!filteredProjects.length && <div className="empty-records"><TriangleAlert size={18} /> {t(`No ${filter} Projects in this Program.`, `此计划中没有${term(filter)}的项目。`)}</div>}
           </div>
         </section>
         <section className="workspace-section create-panel" aria-labelledby="create-project-title">
-          <div className="section-heading compact-heading"><div><div className="section-kicker"><Plus size={15} /> New workspace</div><h2 id="create-project-title">Create Project</h2></div></div>
+          <div className="section-heading compact-heading"><div><div className="section-kicker"><Plus size={15} /> {t("New workspace", "新工作空间")}</div><h2 id="create-project-title">{t("Create Project", "创建项目")}</h2></div></div>
           <form className="management-form" onSubmit={submitProject}>
-            {!canCreateProject && <div className="form-boundary"><LockKeyhole size={17} /> Select or restore an active Program before creating a Project.</div>}
+            {!canCreateProject && <div className="form-boundary"><LockKeyhole size={17} /> {t("Select or restore an active Program before creating a Project.", "创建项目前，请选择或恢复一个有效研究计划。")}</div>}
             <fieldset className="form-fieldset" disabled={!canCreateProject || createProject.isPending}>
-              <label className="field-group"><span>Program</span><select value={canCreateProject ? activeProgramId : ""} onChange={(event) => onSelect(event.target.value)} required><option value="" disabled>Select active Program</option>{programs.filter((item) => item.status === "active").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-              <label className="field-group"><span>Name</span><input value={projectForm.name} onChange={(event) => setProjectForm({ ...projectForm, name: event.target.value })} required /></label>
-              <label className="field-group"><span>Objective</span><textarea rows={3} value={projectForm.objective} onChange={(event) => setProjectForm({ ...projectForm, objective: event.target.value })} required /></label>
+              <label className="field-group"><span>{t("Program", "研究计划")}</span><select value={canCreateProject ? activeProgramId : ""} onChange={(event) => onSelect(event.target.value)} required><option value="" disabled>{t("Select active Program", "选择有效研究计划")}</option>{programs.filter((item) => item.status === "active").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+              <label className="field-group"><span>{t("Name", "名称")}</span><input value={projectForm.name} onChange={(event) => setProjectForm({ ...projectForm, name: event.target.value })} required /></label>
+              <label className="field-group"><span>{t("Objective", "目标")}</span><textarea rows={3} value={projectForm.objective} onChange={(event) => setProjectForm({ ...projectForm, objective: event.target.value })} required /></label>
               <div className="management-form-grid">
-                <label className="field-group"><span>Constraints · one per line</span><textarea rows={4} value={projectForm.constraints} onChange={(event) => setProjectForm({ ...projectForm, constraints: event.target.value })} required /></label>
-                <label className="field-group"><span>Success criteria · one per line</span><textarea rows={4} value={projectForm.successCriteria} onChange={(event) => setProjectForm({ ...projectForm, successCriteria: event.target.value })} required /></label>
-                <label className="field-group"><span>Safety constraints · one per line</span><textarea rows={4} value={projectForm.safetyConstraints} onChange={(event) => setProjectForm({ ...projectForm, safetyConstraints: event.target.value })} required /></label>
-                <label className="field-group"><span>Stop conditions · one per line</span><textarea rows={4} value={projectForm.stopConditions} onChange={(event) => setProjectForm({ ...projectForm, stopConditions: event.target.value })} required /></label>
+                <label className="field-group"><span>{t("Constraints · one per line", "约束条件 · 每行一项")}</span><textarea rows={4} value={projectForm.constraints} onChange={(event) => setProjectForm({ ...projectForm, constraints: event.target.value })} required /></label>
+                <label className="field-group"><span>{t("Success criteria · one per line", "成功标准 · 每行一项")}</span><textarea rows={4} value={projectForm.successCriteria} onChange={(event) => setProjectForm({ ...projectForm, successCriteria: event.target.value })} required /></label>
+                <label className="field-group"><span>{t("Safety constraints · one per line", "安全约束 · 每行一项")}</span><textarea rows={4} value={projectForm.safetyConstraints} onChange={(event) => setProjectForm({ ...projectForm, safetyConstraints: event.target.value })} required /></label>
+                <label className="field-group"><span>{t("Stop conditions · one per line", "停止条件 · 每行一项")}</span><textarea rows={4} value={projectForm.stopConditions} onChange={(event) => setProjectForm({ ...projectForm, stopConditions: event.target.value })} required /></label>
               </div>
-              <label className="field-group"><span>Budget notes</span><input value={projectForm.budgetNotes} onChange={(event) => setProjectForm({ ...projectForm, budgetNotes: event.target.value })} /></label>
+              <label className="field-group"><span>{t("Budget notes", "预算备注")}</span><input value={projectForm.budgetNotes} onChange={(event) => setProjectForm({ ...projectForm, budgetNotes: event.target.value })} /></label>
             </fieldset>
             <div className={`management-notice ${isError ? "is-error" : ""}`}>{notice}</div>
-            <button className="button button-primary" type="submit" disabled={!canCreateProject || createProject.isPending}><CheckCircle2 size={16} /> Create Project</button>
+            <button className="button button-primary" type="submit" disabled={!canCreateProject || createProject.isPending}><CheckCircle2 size={16} /> {t("Create Project", "创建项目")}</button>
           </form>
         </section>
       </div>

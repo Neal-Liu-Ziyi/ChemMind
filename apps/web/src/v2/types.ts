@@ -157,6 +157,7 @@ export interface Project {
   programName: string;
   name: string;
   objective: string;
+  mode: "public-sandbox" | "private-research";
   status: "active" | "archived";
   privacy: string;
   researchMode: ResearchMode | null;
@@ -4258,7 +4259,7 @@ export interface ConversationMessage {
   threadId: string;
   projectId: string;
   role: "researcher" | "harness";
-  messageType: "request" | "intake-summary" | "status" | "decision" | "blocker";
+  messageType: "request" | "intake-summary" | "status" | "decision" | "blocker" | "supervisor-request" | "supervisor-response" | "supervisor-blocker";
   content: string;
   sourceRefs: string[];
   contentHash: string;
@@ -4286,6 +4287,49 @@ export interface ResearchIntakeEvent {
   createdAt: string;
 }
 
+export interface ResearchQueryPlan {
+  planVersion: "research-query-plan-v1";
+  researchMode: ResearchMode;
+  publicQueryCandidate: string;
+  localQuery: string;
+  agenticQuery: string;
+  queryCandidates: Array<{ id: string; purpose: string; query: string; privacy: "public-candidate"; networkAuthorized: false }>;
+  channels: Array<{ channel: "lexical" | "dense" | "graph" | "structure"; policy: string; sourcePlane: string }>;
+  stopConditions: { maxRounds: number; stopOnNoNewSources: boolean; stopOnRepeatedQuery: boolean; stopOnSafetyFailure: boolean; evidenceCoverageTarget: number };
+  researcherReviewRequired: true;
+  externalActionRequested: false;
+  formalRecordWrite: false;
+  planHash: string;
+}
+
+export interface LiteratureDenseRuntime {
+  ready: boolean;
+  reason: string;
+  deployment: null | { id: string; action: string; profileId: string; profileVersion: number; evaluationSetId: string; buildId: string; parityId: string };
+  index: { enabled: boolean; configured: boolean; reachable: boolean | null; tableReady?: boolean };
+  profiles: Array<{ id: string; version: number; modelRef: string; dimensions: number; modelDigest: string; profileHash: string }>;
+  embeddings: Array<{ id: string; sourceRef: string; profileId: string; profileVersion: number; pageInputHash: string; vectorHash: string }>;
+  cases: Array<{ id: string; profileId: string; profileVersion: number; name: string; queryText: string; queryHash: string; expectedSourceRefs: string[] }>;
+  runs: Array<{ id: string; caseId: string; status: "passed" | "failed"; metrics: Record<string, number>; evaluationHash: string }>;
+  sets: Array<{ id: string; profileId: string; profileVersion: number; runIds: string[]; status: "passed" | "failed"; setHash: string }>;
+  builds: Array<{ id: string; evaluationSetId: string; status: "passed" | "failed"; buildHash: string }>;
+  parities: Array<{ id: string; buildId: string; status: "passed" | "failed"; parityHash: string }>;
+  deployments: Array<{ id: string; action: string; profileId: string; profileVersion: number; evaluationSetId: string; buildId: string; parityId: string }>;
+}
+
+export interface WebResearchRuntime {
+  ready: boolean;
+  reason: string;
+  adapterVersion: string;
+  settings: { enabled: boolean; configured: boolean; endpointHash: string };
+  deployment: null | { id: string; profileId: string; evaluationSetId: string; action: string };
+  profiles: Array<{ id: string; profileHash: string; endpointHash: string }>;
+  cases: Array<{ id: string; profileId: string; name: string; queryText: string; queryHash: string }>;
+  runs: Array<{ id: string; caseId: string; status: "passed" | "failed"; evaluationHash: string }>;
+  sets: Array<{ id: string; profileId: string; runIds: string[]; status: "passed" | "failed"; setHash: string }>;
+  deployments: Array<{ id: string; profileId: string; evaluationSetId: string; action: string }>;
+}
+
 export interface ResearchIntake {
   id: string;
   sequence: number;
@@ -4293,13 +4337,13 @@ export interface ResearchIntake {
   requestMessageId: string;
   projectId: string;
   programId: string;
-  intakeVersion: "conversation-intake-v1";
-  requestPrivacy: "private-local" | "public-safe";
+  intakeVersion: string;
+  requestPrivacy: "private-local" | "public-safe" | "model-assisted-private";
   researchMode: ResearchMode;
   draftBrief: ResearchBriefPayload;
   draftHash: string;
-  modelExecutionUsed: false;
-  externalNetworkUsed: false;
+  modelExecutionUsed: boolean;
+  externalNetworkUsed: boolean;
   scientificAuthority: false;
   events: ResearchIntakeEvent[];
   latestEvent: ResearchIntakeEvent | null;
@@ -4311,16 +4355,85 @@ export interface ProjectConversationState {
     thread: null | { id: string; sequence: number; projectId: string; programId: string; title: string; createdAt: string };
     messages: ConversationMessage[];
     intakes: ResearchIntake[];
+    supervisorTurns: ConversationSupervisorTurn[];
   };
   latestIntake: ResearchIntake | null;
   runDetail: AgentRunDetail | null;
   action?: { status: "blocked"; code: string; message: string };
 }
 
+export interface ConversationSupervisorTurn {
+  id: string;
+  sequence: number;
+  threadId: string;
+  projectId: string;
+  programId: string;
+  requestMessageId: string;
+  responseMessageId: string;
+  intakeId: string | null;
+  routingDecisionId: string;
+  deploymentId: string;
+  profileId: string;
+  profileVersion: number;
+  profileHash: string;
+  supervisorVersion: string;
+  verifierVersion: string;
+  intent: "greeting" | "insufficient-information" | "research-ready" | "out-of-scope" | "workflow-follow-up";
+  researchMode: ResearchMode | "undetermined";
+  output: Record<string, unknown>;
+  outputHash: string;
+  verification: Record<string, unknown>;
+  verificationHash: string;
+  contextHash: string;
+  requestHash: string;
+  responseHash: string;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  hiddenReasoningIncluded: false;
+  formalRecordWrite: false;
+  externalActionRequested: false;
+  createdAt: string;
+}
+
+export interface ConversationSupervisorRuntime {
+  supervisorVersion: string;
+  verifierVersion: string;
+  setEvaluatorVersion: string;
+  profile: null | { profileId: string; version: number; profileHash: string; modelRef: string; evaluationStatus: string };
+  deployment: null | { id: string; action: string; evaluationSetId: string; decisionHash: string };
+  ready: boolean;
+  reason: string;
+  cases: Array<{ id: string; caseKey: string; name: string; definitionHash: string }>;
+  runs: Array<{ id: string; caseId: string; profileId: string; profileVersion: number; profileHash: string; status: "passed" | "failed" }>;
+  sets: Array<{ id: string; profileId: string; profileVersion: number; profileHash: string; evaluationRunIds: string[]; status: "passed" | "failed"; setHash: string; eligibleForCurrentDeployment: boolean }>;
+  deployments: Array<{ id: string; profileId: string; profileVersion: number; profileHash: string; evaluationSetId: string; action: "activate" | "deactivate" | "reject"; decisionHash: string }>;
+}
+
 export interface SystemStatus {
   api: { status: string; label: string };
   engine: { status: string; label: string; agentic: boolean };
-  storage: { status: string; label: string };
+  storage: {
+    status: string;
+    label: string;
+    locations?: {
+      database: { kind: string; name: string; label: string };
+      literature: { kind: string; path: string; label: string };
+      logs: { kind: string; path: string; label: string };
+    };
+    maintenance?: {
+      status: "pending" | "ok" | "failed";
+      checkedAt?: string;
+      referencedFileCount: number;
+      orphanFileCount: number;
+      orphanBytes: number;
+      filesDeleted: number;
+      emptyDirectoriesRemoved: number;
+      bytesReclaimed: number;
+      missingReferencedFileCount: number;
+      unmanagedEntryCount: number;
+      errorMessage?: string | null;
+    };
+  };
   agent: {
     status: string;
     label: string;
