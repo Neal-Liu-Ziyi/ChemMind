@@ -63,4 +63,10 @@ test("Research Workspace exposes bounded Query Plan and deployment-gated Dense/A
   assert.match(conversation, /denseRuntimeQuery\.data\?\.ready/);
   assert.match(conversation, /Profile, two held-out Cases, Build, Parity and deployment required/);
   assert.match(conversation, /retrievalMode, allowedChannels, maxRounds:/);
+  assert.match(conversation, /Continue Auto Research/);
+  assert.match(conversation, /advanced-retrieval-controls/);
+  assert.match(conversation, /resumeConversationAutopilot/);
+  assert.match(conversation, /detail\?\.autopilotDecisions/);
+  assert.match(conversation, /Autopilot activity/);
+  assert.match(styles, /\.autopilot-decision-list/);
 });

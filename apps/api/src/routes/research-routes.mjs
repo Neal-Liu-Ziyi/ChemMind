@@ -141,6 +141,7 @@ import {
   continueConversationLocalRetrieval,
   decideConversationPlanAndDiscovery,
   getProjectConversationState,
+  resumeConversationAutopilot,
   submitProjectConversationRequest
 } from "../services/conversation-orchestration-service.mjs";
 import {
@@ -1600,6 +1601,8 @@ export async function handleApiRequest(req, res, url) {
     if (req.method === "POST" && conversationWorkflowAdvanceMatch) {
       return json(res, 200, await advanceConversationWorkflow(decodeURIComponent(conversationWorkflowAdvanceMatch[1]), await readBody(req)));
     }
+    const conversationAutopilotResumeMatch = pathname.match(/^\/api\/conversation-intakes\/([^/]+)\/autopilot-resume$/);
+    if (req.method === "POST" && conversationAutopilotResumeMatch) return json(res, 200, await resumeConversationAutopilot(decodeURIComponent(conversationAutopilotResumeMatch[1]), await readBody(req)));
 
     const literatureDenseRuntimeMatch = pathname.match(/^\/api\/projects\/([^/]+)\/literature-dense$/);
     if (req.method === "GET" && literatureDenseRuntimeMatch) return json(res, 200, await getLiteratureDenseRuntime(decodeURIComponent(literatureDenseRuntimeMatch[1])));

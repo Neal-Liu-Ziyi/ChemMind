@@ -2221,6 +2221,7 @@ export interface AgentRunDetail {
   contextDeltaEvaluations: AgentContextDeltaEvaluationAudit;
   teamPlans: AgentTeamPlan[];
   agenticRetrieval: { plans: AgenticRetrievalPlan[]; events: AgenticRetrievalEvent[]; rounds: AgenticRetrievalRound[]; outcomes: AgenticRetrievalOutcome[] };
+  autopilotDecisions: Array<{ id: string; sequence: number; action: string; targetType: string; targetId: string | null; riskClass: "low-risk-automatic" | "researcher-required" | "denied"; decision: "auto-execute" | "await-researcher" | "deny"; sideEffectLevel: string; reasonCodes: string[]; decisionHash: string; createdAt: string }>;
   workerInvocations: AgentWorkerInvocation[];
 }
 
@@ -4272,7 +4273,7 @@ export interface ResearchIntakeEvent {
   id: string;
   sequence: number;
   intakeId: string;
-  eventType: "request-created" | "brief-approved" | "run-created" | "plan-created" | "plan-approved" | "plan-rejected" | "discovery-started" | "discovery-completed" | "discovery-blocked" | "local-retrieval-started" | "local-retrieval-completed" | "local-retrieval-blocked" | "workflow-advanced";
+  eventType: "request-created" | "brief-approved" | "autopilot-policy-confirmed" | "run-created" | "plan-created" | "plan-approved" | "plan-rejected" | "discovery-started" | "discovery-completed" | "discovery-blocked" | "local-retrieval-started" | "local-retrieval-completed" | "local-retrieval-blocked" | "workflow-advanced";
   status: "brief-review" | "plan-review" | "discovery-ready" | "source-review" | "local-retrieval-ready" | "scientific-review" | "blocked" | "completed";
   researchBriefId: string | null;
   researchBriefVersion: number | null;

@@ -359,6 +359,11 @@ export async function decideAgentApproval(approvalRequestId, payload, dependenci
   return (dependencies.getRun || getAgentRun)(result.run.id);
 }
 
+export async function decideAgentApprovalByAutopilot(approvalRequestId, payload) {
+  if (payload?.decision !== "approved" || payload?.researcherConfirmed !== true || !payload?.autopilotDecisionId) throw new Error("Autopilot approval requires an approved Policy Decision");
+  return harness.decideApproval(approvalRequestId, { decision: "approved", reason: payload.reason, researcherConfirmed: true, decidedBy: "harness-autopilot", autopilotDecisionId: payload.autopilotDecisionId });
+}
+
 export async function decideAgentRunRequirement(runId, requirementId, payload) {
   return decideRunRequirement({
     runId,

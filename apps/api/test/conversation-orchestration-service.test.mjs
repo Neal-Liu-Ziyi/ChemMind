@@ -77,6 +77,7 @@ test("Conversation Brief approval reuses the authoritative Brief, Run and Plan s
   }, {
     getIntake: async () => intake,
     saveBrief: async (_projectId, brief) => ({ brief: { ...brief, id: "BRF-1", version: 1 } }),
+    createAutopilotPolicy: async (input) => ({ id: "APPOL-1", version: 1, mode: input.policy.mode, policyHash: input.policyHash }),
     createRun: async (_projectId, input) => {
       assert.equal(input.researchBriefId, "BRF-1");
       assert.equal(input.workflowProtocolId, "reaction-optimization-v1");
@@ -91,7 +92,7 @@ test("Conversation Brief approval reuses the authoritative Brief, Run and Plan s
     getConversation: async () => ({ thread: { id: "CTH-1" }, messages: [], intakes: [intake] }),
     getRun: async () => detail
   });
-  assert.deepEqual(appended.map((event) => event.eventType), ["brief-approved", "run-created", "plan-created"]);
+  assert.deepEqual(appended.map((event) => event.eventType), ["brief-approved", "autopilot-policy-confirmed", "run-created", "plan-created"]);
   assert.equal(appended[0].details.retrievalQueryPlan.planVersion, "research-query-plan-v1");
   assert.equal(appended[0].details.retrievalQueryPlan.researcherReviewRequired, true);
   assert.equal(appended[0].details.retrievalQueryPlan.externalActionRequested, false);
@@ -129,6 +130,7 @@ test("Conversation plan approval sends only the separately confirmed public quer
       return { ...detail, onlineLiteratureSearch: { search: { id: "OLS-1" }, candidates: [] } };
     },
     executeWeb: async () => ({ search: { id: "WRS-1" }, candidates: [{ id: "WRCAN-1", rank: 1, title: "Public chemistry result", url: "https://example.org/paper", domain: "example.org", snippet: "Public result", promptInjectionDetected: false, candidateHash: "sha256:web", metadataOnly: true }] }),
+    autopilotAcquire: async () => ({ status: "await-researcher", reason: "no-clearly-licensed-open-pdf" }),
     appendEvent,
     getConversation: async () => ({ thread: { id: "CTH-1" }, messages: [], intakes: [intake] })
   });
@@ -138,6 +140,30 @@ test("Conversation plan approval sends only the separately confirmed public quer
   assert.ok(appended.some((event) => event.eventType === "discovery-completed"));
   assert.equal(appended.find((event) => event.eventType === "discovery-completed").details.webResearch.status, "completed");
   assert.equal(response.latestIntake.latestEvent.status, "source-review");
+});
+
+test("Conversation Autopilot continues from clearly open discovery to the next risk gate", async () => {
+  const intake = baseIntake();
+  intake.events.push({ eventType: "brief-approved", status: "plan-review", runId: null, details: { retrievalQueryPlan: { localQuery: "A B C" } } }, { eventType: "run-created", status: "plan-review", runId: "RUN-1" });
+  let detail = { run: { id: "RUN-1", projectId: "PRJ-1", researchBriefId: "BRF-1", researchBriefVersion: 1, stateVersion: 3, verifiedState: {} }, approvals: [{ id: "APR-PLAN", approvalType: "run-plan", status: "pending" }], artifacts: [] };
+  const appended = [];
+  const appendEvent = async (event) => { appended.push(event); intake.events.push(event); return event; };
+  const response = await decideConversationPlanAndDiscovery(intake.id, { decision: "approved", startDiscovery: true, publicQuery: "A B C public", publicQueryConfirmed: true, providers: ["crossref"], maxResults: 8, reason: "Start Auto Research.", idempotencyKey: "conversation-autopilot", researcherConfirmed: true }, {
+    getIntake: async () => intake,
+    getEvent: async () => null,
+    getRun: async () => detail,
+    decideApproval: async () => { detail = { ...detail, run: { ...detail.run, stateVersion: 4, verifiedState: { planApproved: true } }, approvals: [{ ...detail.approvals[0], status: "approved" }] }; return detail; },
+    executeOnline: async () => ({ ...detail, onlineLiteratureSearch: { search: { id: "OLS-AUTO" }, candidates: [] }, artifacts: [{ id: "ART-ONLINE", content: { findingType: "online-literature-candidates" } }] }),
+    executeWeb: async () => ({ search: { id: "WRS-AUTO" }, candidates: [] }),
+    autopilotAcquire: async () => ({ status: "approved", acquired: 1 }),
+    autopilotRun: async () => ({ detail: { ...detail, run: { ...detail.run, status: "waiting-for-researcher" }, artifacts: [{ id: "ART-F", artifactType: "finding" }, { id: "ART-E", artifactType: "evidence-draft" }] }, agentic: { id: "ARO-1", fusionVerification: { observedChannels: ["lexical", "dense"] } }, stop: { reason: "experiment-proposal" } }),
+    appendEvent,
+    getConversation: async () => ({ thread: { id: "CTH-1" }, messages: [], intakes: [intake] })
+  });
+  assert.ok(appended.some((event) => event.eventType === "local-retrieval-completed"));
+  assert.equal(appended.at(-1).eventType, "workflow-advanced");
+  assert.equal(appended.at(-1).details.stop.reason, "experiment-proposal");
+  assert.equal(response.latestIntake.latestEvent.eventType, "workflow-advanced");
 });
 
 test("Conversation records a configuration blocker instead of claiming online success", async () => {

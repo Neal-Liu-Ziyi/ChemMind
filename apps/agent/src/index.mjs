@@ -19,6 +19,7 @@ export { buildConversationResearchBriefDraft, classifyResearchRequest, CONVERSAT
 export { buildResearchQueryPlan, RESEARCH_QUERY_PLAN_VERSION } from "./research-query-planner.mjs";
 export { canonicalLiteraturePageEmbeddingInput, evaluateLiteratureDenseCase, literatureDenseHash, literaturePageInputHash, rankDenseLiteraturePages, LITERATURE_DENSE_EVALUATOR_VERSION, LITERATURE_EMBEDDING_INPUT_VERSION } from "./literature-dense.mjs";
 export { ControlledWebResearchAdapter, parseWebResearchSettings, WEB_RESEARCH_ADAPTER_VERSION } from "./web-research-adapter.mjs";
+export { buildProjectAutopilotPolicy, decideAutopilotAction, AUTOPILOT_POLICY_VERSION } from "./autopilot-policy.mjs";
 export { buildSupervisorBriefCandidate, conversationSupervisorOutputSchema, evaluateConversationSupervisorSet, verifyConversationSupervisorOutput, CONVERSATION_SUPERVISOR_INTENTS, CONVERSATION_SUPERVISOR_SET_EVALUATOR_VERSION, CONVERSATION_SUPERVISOR_VERIFIER_VERSION, CONVERSATION_SUPERVISOR_VERSION } from "./conversation-supervisor.mjs";
 export { verifyApprovedBriefFinding, verifyLiteratureRetrieval, verifyModelLiteratureFinding, verifyReactionInputAudit } from "./verifier.mjs";
 export { createLiteratureRetrievalTask } from "./retrieval-worker.mjs";

@@ -13,11 +13,11 @@ function mapCandidate(row) {
 }
 
 function mapDecision(row) {
-  return { id: row.id, sequence: Number(row.sequence), searchId: row.search_id, candidateId: row.candidate_id, runId: row.run_id, decision: row.decision, expectedCandidateHash: row.expected_candidate_hash, reason: row.reason, researcherConfirmed: row.researcher_confirmed, createdBy: row.created_by, idempotencyKey: row.idempotency_key, createdAt: iso(row.created_at) };
+  return { id: row.id, sequence: Number(row.sequence), searchId: row.search_id, candidateId: row.candidate_id, runId: row.run_id, decision: row.decision, expectedCandidateHash: row.expected_candidate_hash, reason: row.reason, researcherConfirmed: row.researcher_confirmed, createdBy: row.created_by, autopilotDecisionId: row.autopilot_decision_id || null, idempotencyKey: row.idempotency_key, createdAt: iso(row.created_at) };
 }
 
 function mapAcquisition(row) {
-  return { id: row.id, sequence: Number(row.sequence), searchId: row.search_id, candidateId: row.candidate_id, candidateDecisionId: row.candidate_decision_id, runId: row.run_id, projectId: row.project_id, literatureDocumentId: row.literature_document_id, adapterVersion: row.adapter_version, candidateHash: row.candidate_hash, sourceUrlHash: row.source_url_hash, license: row.license, contentVersion: row.content_version, byteCount: Number(row.byte_count), contentSha256: row.content_sha256, receipt: row.receipt, receiptHash: row.receipt_hash, status: row.status, evidenceWritten: row.evidence_written, formalRecordWrite: row.formal_record_write, reason: row.reason, researcherConfirmed: row.researcher_confirmed, createdAt: iso(row.created_at) };
+  return { id: row.id, sequence: Number(row.sequence), searchId: row.search_id, candidateId: row.candidate_id, candidateDecisionId: row.candidate_decision_id, runId: row.run_id, projectId: row.project_id, literatureDocumentId: row.literature_document_id, adapterVersion: row.adapter_version, candidateHash: row.candidate_hash, sourceUrlHash: row.source_url_hash, license: row.license, contentVersion: row.content_version, byteCount: Number(row.byte_count), contentSha256: row.content_sha256, receipt: row.receipt, receiptHash: row.receipt_hash, status: row.status, evidenceWritten: row.evidence_written, formalRecordWrite: row.formal_record_write, reason: row.reason, researcherConfirmed: row.researcher_confirmed, createdBy: row.created_by, autopilotDecisionId: row.autopilot_decision_id || null, createdAt: iso(row.created_at) };
 }
 
 export async function recordOnlineLiteratureSearch(input) {
@@ -113,6 +113,21 @@ export async function decideOnlineLiteratureCandidate(candidateId, input) {
     const row = candidate.rows[0];
     searchId = row.search_id;
     if (row.candidate_hash !== input.expectedCandidateHash) throw new Error("Online Literature Candidate hash is stale");
+    const autopilot = (input.createdBy || "researcher") === "harness-autopilot";
+    if (autopilot) {
+      if (!input.autopilotDecisionId) throw new Error("Autopilot source selection requires a Policy Decision");
+      const policyDecision = await client.query(
+        `SELECT run_id, action, target_type, target_id, decision
+         FROM agent_autopilot_decisions WHERE id = $1 FOR SHARE`,
+        [input.autopilotDecisionId]
+      );
+      const boundDecision = policyDecision.rows[0];
+      if (!boundDecision || boundDecision.run_id !== row.run_id || boundDecision.action !== "open-pdf-acquisition"
+        || boundDecision.target_type !== "online-literature-candidate" || boundDecision.target_id !== candidateId
+        || boundDecision.decision !== "auto-execute") throw new Error("Autopilot source Decision binding mismatch");
+    } else if (input.autopilotDecisionId) {
+      throw new Error("Researcher source selection cannot claim an Autopilot Decision");
+    }
     const existing = await client.query("SELECT * FROM agent_online_literature_candidate_decisions WHERE candidate_id = $1", [candidateId]);
     if (existing.rowCount) {
       if (existing.rows[0].decision !== input.decision || existing.rows[0].expected_candidate_hash !== input.expectedCandidateHash) throw new Error("Online Literature Candidate already has a different decision");
@@ -121,10 +136,10 @@ export async function decideOnlineLiteratureCandidate(candidateId, input) {
     await client.query(
       `INSERT INTO agent_online_literature_candidate_decisions (
         id, search_id, candidate_id, run_id, decision, expected_candidate_hash,
-        reason, researcher_confirmed, idempotency_key
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, $8)`,
+        reason, researcher_confirmed, created_by, autopilot_decision_id, idempotency_key
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, $8, $9, $10)`,
       [makeId("OLD"), row.search_id, candidateId, row.run_id, input.decision,
-        input.expectedCandidateHash, input.reason, input.idempotencyKey]
+        input.expectedCandidateHash, input.reason, input.createdBy || "researcher", input.autopilotDecisionId || null, input.idempotencyKey]
     );
   });
   return getOnlineLiteratureSearch(searchId);
@@ -148,26 +163,46 @@ export async function getOnlineLiteratureCandidateForAcquisition(candidateId, ca
 }
 
 export async function recordOnlineLiteratureAcquisition(input) {
-  const result = await query(
-    `INSERT INTO agent_online_literature_acquisitions (
-      id, search_id, candidate_id, candidate_decision_id, run_id, project_id,
-      literature_document_id, adapter_version, candidate_hash, source_url_hash,
-      license, content_version, byte_count, content_sha256, receipt, receipt_hash,
-      status, evidence_written, formal_record_write, reason, researcher_confirmed,
-      idempotency_key
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-      $13, $14, $15::jsonb, $16, 'ingested', FALSE, FALSE, $17, TRUE, $18)
-    ON CONFLICT (idempotency_key) DO NOTHING RETURNING *`,
-    [makeId("OLA"), input.searchId, input.candidateId, input.candidateDecisionId,
-      input.runId, input.projectId, input.literatureDocumentId, input.adapterVersion,
-      input.candidateHash, input.sourceUrlHash, input.license, input.contentVersion,
-      input.byteCount, input.contentSha256, JSON.stringify(input.receipt),
-      input.receiptHash, input.reason, input.idempotencyKey]
-  );
-  if (result.rowCount) return { acquisition: mapAcquisition(result.rows[0]), created: true };
-  const existing = await query("SELECT * FROM agent_online_literature_acquisitions WHERE idempotency_key = $1", [input.idempotencyKey]);
-  if (!existing.rowCount || existing.rows[0].candidate_hash !== input.candidateHash || existing.rows[0].content_sha256 !== input.contentSha256) throw new Error("Online Literature Acquisition idempotency conflict");
-  return { acquisition: mapAcquisition(existing.rows[0]), created: false };
+  let stored;
+  let created = false;
+  await withTransaction(async (client) => {
+    const autopilot = (input.createdBy || "researcher") === "harness-autopilot";
+    if (autopilot) {
+      if (!input.autopilotDecisionId) throw new Error("Autopilot acquisition requires a Policy Decision");
+      const policyDecision = await client.query(
+        `SELECT run_id, action, target_type, target_id, decision
+         FROM agent_autopilot_decisions WHERE id = $1 FOR SHARE`,
+        [input.autopilotDecisionId]
+      );
+      const boundDecision = policyDecision.rows[0];
+      if (!boundDecision || boundDecision.run_id !== input.runId || boundDecision.action !== "open-pdf-acquisition"
+        || boundDecision.target_type !== "online-literature-candidate" || boundDecision.target_id !== input.candidateId
+        || boundDecision.decision !== "auto-execute") throw new Error("Autopilot acquisition Decision binding mismatch");
+    } else if (input.autopilotDecisionId) {
+      throw new Error("Researcher acquisition cannot claim an Autopilot Decision");
+    }
+    const result = await client.query(
+      `INSERT INTO agent_online_literature_acquisitions (
+        id, search_id, candidate_id, candidate_decision_id, run_id, project_id,
+        literature_document_id, adapter_version, candidate_hash, source_url_hash,
+        license, content_version, byte_count, content_sha256, receipt, receipt_hash,
+        status, evidence_written, formal_record_write, reason, researcher_confirmed,
+        created_by, autopilot_decision_id, idempotency_key
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+        $13, $14, $15::jsonb, $16, 'ingested', FALSE, FALSE, $17, TRUE, $18, $19, $20)
+      ON CONFLICT (idempotency_key) DO NOTHING RETURNING *`,
+      [makeId("OLA"), input.searchId, input.candidateId, input.candidateDecisionId,
+        input.runId, input.projectId, input.literatureDocumentId, input.adapterVersion,
+        input.candidateHash, input.sourceUrlHash, input.license, input.contentVersion,
+        input.byteCount, input.contentSha256, JSON.stringify(input.receipt),
+        input.receiptHash, input.reason, input.createdBy || "researcher", input.autopilotDecisionId || null, input.idempotencyKey]
+    );
+    if (result.rowCount) { stored = result.rows[0]; created = true; return; }
+    const existing = await client.query("SELECT * FROM agent_online_literature_acquisitions WHERE idempotency_key = $1", [input.idempotencyKey]);
+    if (!existing.rowCount || existing.rows[0].candidate_hash !== input.candidateHash || existing.rows[0].content_sha256 !== input.contentSha256) throw new Error("Online Literature Acquisition idempotency conflict");
+    stored = existing.rows[0];
+  });
+  return { acquisition: mapAcquisition(stored), created };
 }
 
 export async function listRunOnlineLiteratureAcquisitions(runId) {

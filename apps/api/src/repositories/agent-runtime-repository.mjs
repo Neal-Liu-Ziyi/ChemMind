@@ -68,6 +68,7 @@ import { listRunCompressionDivergences, listRunCompressionGuidelineCandidates, l
 import { listRunCompressionProfileDriftEvaluations, listRunCompressionProfileRollbacks } from "./compression-profile-drift-repository.mjs";
 import { listRunConversationCompactionReceipts, listRunResearchStateSnapshots } from "./research-state-snapshot-repository.mjs";
 import { listRunOnlineLiteratureSearches } from "./online-literature-repository.mjs";
+import { listRunAutopilotDecisions } from "./autopilot-repository.mjs";
 import {
   appendRunWorkflowStageEvidenceWithClient,
   assertRunWorkflowStageStatusWithClient,
@@ -1125,7 +1126,7 @@ export async function listAgentRuns(projectId) {
 }
 
 export async function getAgentRun(runId) {
-  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents, graphEvaluationCases, graphEvaluationRuns, retrievalFusionAudits, fusionVerifications, candidates, entropyAudits, humanInterventions, completions, episodePackages, contextDeltas, teamPlans, providerRoutingDecisions, workflowStageRuntime, scientificCandidateApprovalRuntime, requirementReviewEvents, proposalExperimentLinks, scientificRunHandoffs, contextBranches, contextFolds, contextCheckpoints, contextResumeEvents, contextProcessEvaluationCases, contextProcessEvaluationRuns, contextCompressionRecords, compressionEvaluationCases, compressionEvaluationRuns, compressionEvaluationSets, compressionDivergences, compressionGuidelineCandidates, compressionGuidelineDecisions, compressionProfileDriftEvaluations, compressionProfileRollbacks, researchStateSnapshots, conversationCompactionReceipts, episodeFactorResult, candidateActions, candidateGeneratorRoutingDecisions, onlineLiteratureSearches, memoryVerifications, memoryPromotionDecisions] = await Promise.all([
+  const [runResult, stepResult, requirementResult, artifactResult, approvalResult, eventResult, transitionResult, invocationResult, manifestResult, verificationResult, modelCallResult, failureResult, recoveryResult, capabilityRequestResult, capabilityDecisionResult, capabilityEventResult, capabilityAuthorizationResult, capabilityLoadResult, capabilityLifecycleResult, skillRequestResult, skillDecisionResult, skillAuthorizationResult, skillLoadResult, skillLifecycleResult, memoryItemResult, memoryEventResult, workerInvocationResult, memoryManifests, memoryRelations, embeddingEvaluations, embeddingEvaluationCases, embeddingEvaluationSets, graphQueryAudits, graphNodes, graphEdges, agenticRetrieval, contextManagementEvents, graphEvaluationCases, graphEvaluationRuns, retrievalFusionAudits, fusionVerifications, candidates, entropyAudits, humanInterventions, completions, episodePackages, contextDeltas, teamPlans, providerRoutingDecisions, workflowStageRuntime, scientificCandidateApprovalRuntime, requirementReviewEvents, proposalExperimentLinks, scientificRunHandoffs, contextBranches, contextFolds, contextCheckpoints, contextResumeEvents, contextProcessEvaluationCases, contextProcessEvaluationRuns, contextCompressionRecords, compressionEvaluationCases, compressionEvaluationRuns, compressionEvaluationSets, compressionDivergences, compressionGuidelineCandidates, compressionGuidelineDecisions, compressionProfileDriftEvaluations, compressionProfileRollbacks, researchStateSnapshots, conversationCompactionReceipts, episodeFactorResult, candidateActions, candidateGeneratorRoutingDecisions, onlineLiteratureSearches, memoryVerifications, memoryPromotionDecisions, autopilotDecisions] = await Promise.all([
     query(
       `SELECT run.*, project.name AS project_name, program.name AS program_name,
         version.title AS research_brief_title, version.research_mode,
@@ -1253,7 +1254,8 @@ export async function getAgentRun(runId) {
     listRunCandidateGeneratorRoutingDecisions(runId),
     listRunOnlineLiteratureSearches(runId),
     listRunAgentMemoryVerifications(runId),
-    listRunAgentMemoryPromotionDecisions(runId)
+    listRunAgentMemoryPromotionDecisions(runId),
+    listRunAutopilotDecisions(runId)
   ]);
   if (!runResult.rowCount) throw new Error("Agent Run not found");
   const contextContractEvaluationResult = await query("SELECT * FROM agent_context_contract_evaluations WHERE run_id = $1 ORDER BY sequence", [runId]);
@@ -1314,6 +1316,7 @@ export async function getAgentRun(runId) {
     memoryRelations,
     memoryVerifications,
     memoryPromotionDecisions,
+    autopilotDecisions,
     embeddingEvaluations,
     embeddingEvaluationCases,
     embeddingEvaluationSets,
@@ -1726,12 +1729,30 @@ export class PostgresAgentSessionStore {
       const run = await getRawRun(client, runId, true);
       assertExpectedRun(run, expectedStateVersion, "waiting-for-researcher");
       const approved = decision.decision === "approved";
+      const autopilot = decision.decidedBy === "harness-autopilot";
+      const actorType = autopilot ? "harness" : "researcher";
+      const actorLabel = autopilot ? "autopilot" : "researcher";
+      if (autopilot) {
+        if (!decision.autopilotDecisionId) throw new Error("Autopilot approval requires a Policy Decision");
+        const policyDecision = await client.query(
+          `SELECT run_id, target_type, target_id, decision
+           FROM agent_autopilot_decisions WHERE id = $1 FOR SHARE`,
+          [decision.autopilotDecisionId]
+        );
+        const boundDecision = policyDecision.rows[0];
+        if (!boundDecision || boundDecision.run_id !== runId || boundDecision.target_type !== "approval"
+          || boundDecision.target_id !== approvalRequestId || boundDecision.decision !== "auto-execute") {
+          throw new Error("Autopilot approval Decision binding mismatch");
+        }
+      } else if (decision.autopilotDecisionId) {
+        throw new Error("Researcher approval cannot claim an Autopilot Decision");
+      }
       await client.query(
         `UPDATE agent_approval_requests
          SET status = $2, decision_reason = $3, researcher_confirmed = TRUE,
-             decided_by = 'researcher', decided_at = NOW()
+             decided_by = $4, autopilot_decision_id = $5, decided_at = NOW()
          WHERE id = $1`,
-        [approvalRequestId, decision.decision, decision.reason]
+        [approvalRequestId, decision.decision, decision.reason, autopilot ? "harness-autopilot" : "researcher", decision.autopilotDecisionId || null]
       );
       await client.query(
         `UPDATE agent_artifacts SET status = $2, updated_at = NOW()
@@ -1754,8 +1775,8 @@ export class PostgresAgentSessionStore {
             runId,
             stageIndex: workflowStage.stageIndex,
             toStatus: approved ? "completed" : "blocked",
-            reason: approved ? `researcher-approved-${workflowStage.stageId}` : `researcher-rejected-${workflowStage.stageId}`,
-            actorType: "researcher",
+            reason: approved ? `${actorLabel}-approved-${workflowStage.stageId}` : `${actorLabel}-rejected-${workflowStage.stageId}`,
+            actorType,
             artifactIds: [approval.artifact_id],
             approvalIds: [approvalRequestId],
             expectedOutputArtifactType: approval.artifact_type
@@ -1808,9 +1829,9 @@ export class PostgresAgentSessionStore {
           await insertTransition(
             client,
             runId,
-            { fromState: run.status, toState: nextState, reason: "researcher-rejected-finding-draft" },
+            { fromState: run.status, toState: nextState, reason: `${actorLabel}-rejected-finding-draft` },
             `${run.workflowProtocolId}@${run.workflowProtocolVersion}`,
-            "researcher"
+            actorType
           );
         } else {
           await client.query(
@@ -1825,7 +1846,7 @@ export class PostgresAgentSessionStore {
         await insertSessionEvent(client, {
           runId,
           eventType: `approval-${decision.decision}`,
-          actorType: "researcher",
+          actorType,
           payload: {
             approvalRequestId,
             artifactId: approval.artifact_id,
@@ -1856,14 +1877,14 @@ export class PostgresAgentSessionStore {
         await insertTransition(
           client,
           runId,
-          { fromState: run.status, toState: nextState, reason: approved ? "researcher-approved-worker-audit" : "researcher-rejected-worker-audit" },
+          { fromState: run.status, toState: nextState, reason: approved ? `${actorLabel}-approved-worker-audit` : `${actorLabel}-rejected-worker-audit` },
           `${run.workflowProtocolId}@${run.workflowProtocolVersion}`,
-          "researcher"
+          actorType
         );
         await insertSessionEvent(client, {
           runId,
           eventType: `approval-${decision.decision}`,
-          actorType: "researcher",
+          actorType,
           payload: {
             approvalRequestId,
             artifactId: approval.artifact_id,
@@ -1893,14 +1914,14 @@ export class PostgresAgentSessionStore {
         await insertTransition(
           client,
           runId,
-          { fromState: run.status, toState: "planned", reason: approved ? "researcher-accepted-online-source-candidates" : "researcher-rejected-online-source-candidates" },
+          { fromState: run.status, toState: "planned", reason: approved ? `${actorLabel}-accepted-online-source-candidates` : `${actorLabel}-rejected-online-source-candidates` },
           `${run.workflowProtocolId}@${run.workflowProtocolVersion}`,
-          "researcher"
+          actorType
         );
         await insertSessionEvent(client, {
           runId,
           eventType: `approval-${decision.decision}`,
-          actorType: "researcher",
+          actorType,
           payload: {
             approvalRequestId,
             artifactId: approval.artifact_id,
@@ -1916,8 +1937,8 @@ export class PostgresAgentSessionStore {
           runId,
           stageIndex: 0,
           toStatus: approved ? "completed" : "blocked",
-          reason: approved ? "researcher-approved-run-plan-stage" : "researcher-rejected-run-plan-stage",
-          actorType: "researcher",
+          reason: approved ? `${actorLabel}-approved-run-plan-stage` : `${actorLabel}-rejected-run-plan-stage`,
+          actorType,
           artifactIds: [approval.artifact_id],
           approvalIds: [approvalRequestId],
           allowMissing: true
@@ -1956,12 +1977,12 @@ export class PostgresAgentSessionStore {
         runId,
         transition,
         `${run.workflowProtocolId}@${run.workflowProtocolVersion}`,
-        "researcher"
+        actorType
       );
       await insertSessionEvent(client, {
         runId,
         eventType: `approval-${decision.decision}`,
-        actorType: "researcher",
+        actorType,
         payload: {
           approvalRequestId,
           artifactId: approval.artifact_id,

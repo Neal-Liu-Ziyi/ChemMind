@@ -5,6 +5,7 @@ import { PostgresAgentSessionStore, getAgentRun } from "../repositories/agent-ru
 import { persistContextManifest } from "../repositories/agent-context-repository.mjs";
 import { getApprovedBriefForRun } from "../repositories/agent-tool-repository.mjs";
 import { createVerifiedScientificCandidate } from "../repositories/scientific-candidate-approval-repository.mjs";
+import { getAutopilotDecision } from "../repositories/autopilot-repository.mjs";
 import { loadState } from "../repositories/research-state-repository.mjs";
 import { generateWithAgentModel } from "./model-adapter-service.mjs";
 import { getExperimentDesignRuntime } from "./experiment-design-evaluation-service.mjs";
@@ -23,7 +24,7 @@ function boundedArtifact(artifact) {
 }
 
 export async function generateRunExperimentDesign(runId, payload, dependencies = {}) {
-  if (payload?.researcherConfirmed !== true) throw new Error("Researcher confirmation is required for remote Experiment Design generation");
+  if (payload?.researcherConfirmed !== true && !payload?.autopilotDecisionId) throw new Error("Researcher confirmation or an exact Autopilot Decision is required for remote Experiment Design generation");
   const reason = required(payload.reason, "reason");
   const idempotencyKey = required(payload.idempotencyKey, "idempotencyKey", 240);
   const detail = await (dependencies.getRun || getAgentRun)(runId);
@@ -38,6 +39,13 @@ export async function generateRunExperimentDesign(runId, payload, dependencies =
   const hypothesisId = required(payload.hypothesisId, "hypothesisId", 240);
   const hypothesis = (state.hypotheses || []).find((item) => item.id === hypothesisId && item.status !== "retired");
   if (!hypothesis) throw new Error("Experiment Design requires an active formal Hypothesis in the current Project");
+  let autopilotDecision = null;
+  if (payload.autopilotDecisionId) {
+    autopilotDecision = await (dependencies.getAutopilotDecision || getAutopilotDecision)(payload.autopilotDecisionId);
+    if (autopilotDecision.runId !== runId || autopilotDecision.action !== "experiment-design-generation"
+      || autopilotDecision.targetType !== "hypothesis" || autopilotDecision.targetId !== hypothesisId
+      || autopilotDecision.decision !== "auto-execute") throw new Error("Experiment Design Autopilot Decision binding mismatch");
+  }
   const approvedArtifacts = detail.artifacts.filter((artifact) => artifact.status === "approved" && artifact.sourceSpanIds?.length).slice(-6);
   const sourceSpanIds = [...new Set(approvedArtifacts.flatMap((artifact) => artifact.sourceSpanIds))].sort();
   if (!sourceSpanIds.length || sourceSpanIds.length > 12) throw new Error("Experiment Design requires between one and twelve approved Source Spans");

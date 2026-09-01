@@ -880,6 +880,7 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
       selectedCandidates.push(candidate);
     }
     const selectedSearchResults = searchInvocation.output.results.filter((result) => selectedKeys.has(`${result.documentId}:p${result.pageNumber}`));
+    const selectedResultKeys = new Set(selectedSearchResults.map((result) => `${result.documentId}:p${result.pageNumber}`));
     for (const [index, result] of selectedCandidates.entries()) {
       assertExecutionActive();
       const resourceId = `${result.documentId}:p${result.pageNumber}`;
@@ -911,6 +912,11 @@ export async function retrieveLiteratureForAgentRun(runId, payload = {}, executi
         ...capabilityBindingFor(sourceToolId)
       });
       sourceSpans.push(sourceInvocation.output);
+      if (!selectedResultKeys.has(resourceId)) {
+        selectedResultKeys.add(resourceId);
+        const excerpt = String(sourceInvocation.output.textContent || "").slice(0, 500);
+        selectedSearchResults.push({ documentId: sourceInvocation.output.documentId, documentTitle: sourceInvocation.output.documentTitle, pageNumber: sourceInvocation.output.pageNumber, quote: excerpt, context: excerpt, rank: selectedSearchResults.length + 1, retrievalChannel: "agentic-preferred" });
+      }
       if (sourceInvocation.invocationId) sourceInvocationIds.push(sourceInvocation.invocationId);
     }
     const sourceSpanIds = sourceSpans.map((sourceSpan) => `${sourceSpan.documentId}:p${sourceSpan.pageNumber}`);

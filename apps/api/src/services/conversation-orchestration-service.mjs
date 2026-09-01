@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import {
   buildConversationResearchBriefDraft,
+  buildProjectAutopilotPolicy,
   buildResearchQueryPlan,
   getWorkflowProtocolForResearchMode
 } from "@auto-r/agent";
@@ -34,9 +35,11 @@ import {
 } from "./agent-runtime-service.mjs";
 import { getAgentRun } from "../repositories/agent-runtime-repository.mjs";
 import { getActiveLiteratureDenseDeployment } from "../repositories/literature-dense-repository.mjs";
+import { createProjectAutopilotPolicy } from "../repositories/autopilot-repository.mjs";
 import { executeOnlineLiteratureSearch } from "./online-literature-service.mjs";
 import { executeWebResearchSearch } from "./web-research-service.mjs";
 import { advanceAgentWorkflowUntilGate } from "./workflow-advance-service.mjs";
+import { autopilotAcquireAndApproveSources, autopilotRunResearchUntilGate } from "./autopilot-service.mjs";
 
 function runIdForIntake(intake) {
   return [...(intake.events || [])].reverse().find((event) => event.runId)?.runId || null;
@@ -116,6 +119,9 @@ export async function approveConversationBrief(intakeId, payload, dependencies =
     });
     intake = await (dependencies.getIntake || getResearchIntake)(intakeId);
   }
+  const policyDescriptor = buildProjectAutopilotPolicy({ projectId: intake.projectId, programId: intake.programId, researchBriefId: brief.id, researchBriefVersion: brief.version, resourceLimits: reviewedBrief.resourceLimits });
+  const autopilotPolicy = await (dependencies.createAutopilotPolicy || createProjectAutopilotPolicy)({ projectId: intake.projectId, programId: intake.programId, researchBriefId: brief.id, researchBriefVersion: brief.version, policyVersion: policyDescriptor.policyVersion, policy: policyDescriptor, policyHash: policyDescriptor.policyHash, reason: "The researcher approved the Brief and its bounded Auto-until-risk-gate operating policy.", idempotencyKey: `${input.idempotencyKey}:autopilot-policy` });
+  await (dependencies.appendEvent || appendConversationIntakeEvent)({ intakeId, eventType: "autopilot-policy-confirmed", status: "plan-review", researchBriefId: brief.id, researchBriefVersion: brief.version, summary: "Project Autopilot Policy confirmed. Read-only and Draft-only work may run automatically until the next risk gate.", details: { policyId: autopilotPolicy.id, policyVersion: autopilotPolicy.version, policyHash: autopilotPolicy.policyHash, mode: autopilotPolicy.mode }, createdBy: "researcher", idempotencyKey: `${input.idempotencyKey}:autopilot-event` });
   const protocol = getWorkflowProtocolForResearchMode(brief.researchMode);
   if (!protocol) throw new Error("No active Workflow Protocol is registered for the reviewed Brief mode");
   let runId = runIdForIntake(intake);
@@ -237,6 +243,22 @@ export async function decideConversationPlanAndDiscovery(intakeId, payload, depe
       createdBy: "harness",
       idempotencyKey: `${input.idempotencyKey}:discovery-completed`
     });
+    const acquisition = await (dependencies.autopilotAcquire || autopilotAcquireAndApproveSources)({ runId, searchId, reason: "Continue under the researcher-confirmed Project Autopilot Policy.", idempotencyKey: `${input.idempotencyKey}:autopilot-sources` });
+    if (acquisition.status === "approved") {
+      const queryPlan = [...(intake.events || [])].reverse().find((event) => event.eventType === "brief-approved")?.details?.retrievalQueryPlan;
+      const localQuery = String(queryPlan?.localQuery || input.publicQuery).slice(0, 200);
+      try {
+        const automated = await (dependencies.autopilotRun || autopilotRunResearchUntilGate)({ runId, query: localQuery, maxResults: input.maxResults, reason: "Auto-execute bounded read-only and Draft-only research until the next risk gate.", idempotencyKey: `${input.idempotencyKey}:autopilot-run` });
+        const findingArtifactIds = (automated.detail?.artifacts || []).filter((artifact) => artifact.artifactType === "finding").map((artifact) => artifact.id);
+        await (dependencies.appendEvent || appendConversationIntakeEvent)({ intakeId, eventType: "local-retrieval-completed", status: "scientific-review", runId, artifactIds: findingArtifactIds, summary: "Autopilot completed source-grounded RAG retrieval and Citation Verification.", details: { policyMode: "auto-until-risk-gate", effectiveChannels: automated.agentic?.fusionVerification?.observedChannels || [], agenticOutcomeId: automated.agentic?.id || automated.agentic?.outcome?.id || null }, createdBy: "harness", idempotencyKey: `${input.idempotencyKey}:autopilot-retrieval-completed` });
+        await (dependencies.appendEvent || appendConversationIntakeEvent)({ intakeId, eventType: "workflow-advanced", status: automated.detail?.run?.status === "completed" ? "completed" : "scientific-review", runId, artifactIds: (automated.detail?.artifacts || []).map((artifact) => artifact.id), summary: "Autopilot completed bounded discovery, RAG, extraction and verified Draft work, then stopped at the next risk gate.", details: { policyMode: "auto-until-risk-gate", acquiredSourceCount: acquisition.acquired, stop: automated.stop, agenticOutcomeId: automated.agentic?.id || automated.agentic?.outcome?.id || null }, createdBy: "harness", idempotencyKey: `${input.idempotencyKey}:autopilot-completed` });
+        return getProjectConversationState(intake.projectId, dependencies);
+      } catch (error) {
+        const blocked = safeError(error);
+        await (dependencies.appendEvent || appendConversationIntakeEvent)({ intakeId, eventType: "local-retrieval-blocked", status: "blocked", runId, blockerCode: blocked.code, summary: `Autopilot paused: ${blocked.message}`, details: { policyMode: "auto-until-risk-gate", acquiredSourceCount: acquisition.acquired }, createdBy: "harness", idempotencyKey: `${input.idempotencyKey}:autopilot-blocked` });
+        return { ...(await getProjectConversationState(intake.projectId, dependencies)), action: { status: "blocked", ...blocked } };
+      }
+    }
     return getProjectConversationState(intake.projectId, dependencies);
   } catch (error) {
     const blocked = safeError(error);
@@ -391,5 +413,21 @@ export async function advanceConversationWorkflow(intakeId, payload, dependencie
     createdBy: "harness",
     idempotencyKey: `${input.idempotencyKey}:event`
   });
+  return getProjectConversationState(intake.projectId, dependencies);
+}
+
+export async function resumeConversationAutopilot(intakeId, payload={}, dependencies={}) {
+  if (payload.researcherConfirmed !== true) throw new Error("Researcher confirmation is required to resume Project Autopilot");
+  const intake = await (dependencies.getIntake || getResearchIntake)(intakeId);
+  const runId = runIdForIntake(intake);
+  if (!runId) throw new Error("Conversation Run has not been created");
+  const detail = await (dependencies.getRun || getAgentRun)(runId);
+  if (detail.approvals.some((approval) => approval.status === "pending")) throw new Error("Resolve the current risk gate before resuming Autopilot");
+  const queryPlan = [...(intake.events || [])].reverse().find((event) => event.eventType === "brief-approved")?.details?.retrievalQueryPlan;
+  const query = String(queryPlan?.localQuery || detail.run.runInstruction).slice(0, 200);
+  const automated = await (dependencies.autopilotRun || autopilotRunResearchUntilGate)({ runId, query, maxResults: Number(payload.maxResults || 8), reason: String(payload.reason || "Resume bounded Auto Research until the next risk gate."), idempotencyKey: String(payload.idempotencyKey || crypto.randomUUID()) });
+  const findingArtifactIds = (automated.detail?.artifacts || []).filter((artifact) => artifact.artifactType === "finding").map((artifact) => artifact.id);
+  if (findingArtifactIds.length) await (dependencies.appendEvent || appendConversationIntakeEvent)({ intakeId, eventType: "local-retrieval-completed", status: "scientific-review", runId, artifactIds: findingArtifactIds, summary: "Autopilot completed source-grounded RAG retrieval and Citation Verification.", details: { policyMode: "auto-until-risk-gate", agenticOutcomeId: automated.agentic?.id || automated.agentic?.outcome?.id || null }, createdBy: "harness", idempotencyKey: `${payload.idempotencyKey}:resume-retrieval-event` });
+  await (dependencies.appendEvent || appendConversationIntakeEvent)({ intakeId, eventType: "workflow-advanced", status: automated.detail?.run?.status === "completed" ? "completed" : "scientific-review", runId, artifactIds: (automated.detail?.artifacts || []).map((artifact) => artifact.id), summary: "Project Autopilot resumed and stopped at the next true risk gate.", details: { policyMode: "auto-until-risk-gate", stop: automated.stop, agenticOutcomeId: automated.agentic?.id || automated.agentic?.outcome?.id || null }, createdBy: "harness", idempotencyKey: `${payload.idempotencyKey}:resume-event` });
   return getProjectConversationState(intake.projectId, dependencies);
 }

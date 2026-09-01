@@ -1320,7 +1320,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(conversationBriefRoute.statusCode, 201, JSON.stringify(conversationBriefRoute.body));
   assert.equal(conversationBriefRoute.body.runDetail.run.status, "waiting-for-researcher");
   assert.equal(conversationBriefRoute.body.runDetail.approvals.find((approval) => approval.approvalType === "run-plan").status, "pending");
-  assert.deepEqual(conversationBriefRoute.body.latestIntake.events.slice(-3).map((event) => event.eventType), ["brief-approved", "run-created", "plan-created"]);
+  assert.deepEqual(conversationBriefRoute.body.latestIntake.events.slice(-4).map((event) => event.eventType), ["brief-approved", "autopilot-policy-confirmed", "run-created", "plan-created"]);
   const conversationPlanRoute = await callApiRoute(
     handleApiRequest,
     "POST",
@@ -1653,10 +1653,14 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentRunCreatedRoute.body.run.componentVersions.roleDefinitions["research-supervisor"], 2);
   assert.equal(
     agentRunCreatedRoute.body.run.componentVersions.databaseMigration,
-    "112_literature_dense_and_web_research.sql"
+    "113_project_autopilot_policy.sql"
   );
   const retrievalInfrastructureTables = await database.query("SELECT to_regclass('agent_literature_page_embeddings') AS embeddings, to_regclass('agent_literature_dense_sets') AS dense_sets, to_regclass('agent_literature_index_parities') AS parities, to_regclass('agent_web_research_profiles') AS web_profiles, to_regclass('agent_web_research_searches') AS web_searches");
   assert.ok(Object.values(retrievalInfrastructureTables.rows[0]).every(Boolean));
+  const autopilotTables = await database.query("SELECT to_regclass('agent_project_autopilot_policies') AS policies, to_regclass('agent_autopilot_decisions') AS decisions");
+  assert.ok(Object.values(autopilotTables.rows[0]).every(Boolean));
+  await database.query(`INSERT INTO agent_project_autopilot_policies (id,version,project_id,program_id,research_brief_id,research_brief_version,policy_version,policy,policy_hash,status,reason,researcher_confirmed,idempotency_key) VALUES ('APPOL-INTEGRATION',1,$1,$2,$3,2,'project-autopilot-policy-v1',$4::jsonb,$5,'active','append-only integration',TRUE,'autopilot-policy-integration')`, [created.project.id, created.project.programId, researchBriefApprovedRoute.body.brief.id, JSON.stringify({ mode: "auto-until-risk-gate" }), `sha256:${"b".repeat(64)}`]);
+  await assert.rejects(database.query("UPDATE agent_project_autopilot_policies SET reason='changed' WHERE id='APPOL-INTEGRATION'"), /append-only/);
   await database.query(`INSERT INTO agent_literature_embedding_profiles (id,version,provider_type,model_ref,dimensions,max_input_characters,model_digest,profile_hash,reason,researcher_confirmed,idempotency_key) VALUES ('LP-INTEGRATION',1,'local-ollama','fixture',3,12000,$1,$2,'append-only integration',TRUE,'lp-integration')`, ["a".repeat(64), `sha256:${"a".repeat(64)}`]);
   await assert.rejects(database.query("UPDATE agent_literature_embedding_profiles SET reason='changed' WHERE id='LP-INTEGRATION'"), /append-only/);
   assert.equal(

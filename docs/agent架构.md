@@ -3404,7 +3404,23 @@ Migration 075 持久化 immutable Case/Run/Set：Case 必须恰好包含五个�
 
 **当前已交付：** 三种研究方向已经从 Project/Brief 标签提升为版本化 executable Workflow Protocol。三者共享计划、检索、结构化/证据、假设、实验建议、结果分析的治理骨架；discovery 保留 prior-art/novelty/falsifiability，mechanism 保留 competing hypotheses 与 reported/inferred separation，optimization 保持 single-variable/measurement。每条 Run 固定 mode Stage/Artifact/Verifier/approval/completion Requirements，模式不匹配在创建前失败。Migration 099 的 one-step Advance 使用与生产相同的纯 decision function，自动动作仅限 plan/local retrieval/draft generation，所有科研/实验 authority gate 不可绕过；每次结果写 append-only Event。`research-mode-process-evaluator-v1` 从 Harness canonical snapshot 创建 held-out plan/experiment boundary Cases，不接受客户端伪造 snapshot；三模式各两个、全部 passing、zero external calls 才形成 Set。Migration 098/100 加入 default-off Anthropic 与 local Molecular Transformer Adapter、immutable v1/v2/v3 Profile evaluation、reaction pattern 和完整 React controls。V2.19 完成；配置实际 Provider/model 与运行 Project-specific quality evaluation 仍是部署动作，不是自动启用。
 
-## 20. 参考资料
+## 20. Project Autopilot：基于风险而非步骤的人工门控
+
+Auto R 的默认运行语义是 `auto-until-risk-gate`，而不是“每完成一步就等待研究人员点击”。Research Supervisor 生成可审阅 Brief；研究人员批准 Brief 时，Harness 同时冻结与该 Brief 版本、Project、Program 精确绑定的 `project-autopilot-policy-v1`。后续 Agent、Tool、Worker、RAG 和 Model 调用只能在该 Policy、Role Permission、Capability、Context、预算和 Workflow 的交集内运行，任何一层都不能通过 Autopilot 扩权。
+
+Policy 把动作划分为三类：
+
+1. `low-risk-automatic`：只读、外部只读或仅草稿。包括受控在线发现、明确开放许可证 PDF 获取、lexical/Dense Literature/Graph/structure 自动路由、最多三轮 Agentic RAG、Source Span-only 模型综合、确定性抽取、Citation Verification、通过独立 Verifier 的 Finding/Evidence/Hypothesis/Structured Draft 批准、安全 Draft Workflow 推进，以及 Experiment Design Draft 生成。
+2. `researcher-required`：公开查询发送、隐私或许可证歧义、新 credential/provider/deployment、预算扩张、正式 Evidence/Hypothesis/Reaction 提升、Experiment Proposal 批准、实验室执行、真实 Result 录入和异常安全恢复。
+3. `denied`：不属于 Policy、Role 或 Workflow allowlist 的动作，或任何试图修改 Brief、权限、验证标准、真实结果和正式记录的自动请求。
+
+Autopilot Controller 每次行动前重新加载当前 Policy，并生成 append-only `Autopilot Decision`。Decision 固定 Policy ID/version/hash、Brief ID/version、Run/Project、action、target、risk class、side-effect level、reason codes、Context hash 和 decision hash。自动批准的 Approval 和自动来源获取必须记录 `decidedBy/createdBy=harness-autopilot` 以及 Decision ID；不能借用 `researcher` 身份。重放只能返回原 Decision，Policy 漂移、Run 状态变化、资源撤销、许可证不确定、预算不足或 Verifier 未通过均立即停止。
+
+Autopilot 不要求研究人员选择 RAG 算法。Controller 根据实时资格自动组合 lexical、Dense Literature、Graph 和 structure 分支；不可用分支被记录为未选择，不会阻塞其他合格分支，也不会用 Memory embedding 冒充 Literature embedding。融合结果仍必须通过独立 Verification并绑定精确 `Document:pN` Source Span。Research Workspace 的进度窗口显示每一条自动、等待和拒绝 Decision、原因和时间；低层路由开关只保留为高级诊断与受控覆盖，不属于日常科研流程。
+
+Experiment Design 可以自动生成和验证，但 `executionAuthority` 永远为 `researcher-only`。Autopilot 停在 Proposal 审批；研究人员在外部完成实验并录入真实结果后，系统才能分析预期差异、Hypothesis 影响和下一轮建议。任何 Agent 都不能控制实验设备、伪造观察值、把 Draft 自动提升为正式科研事实，或通过“自动化”绕过不可逆科研责任。
+
+## 21. 参考资料
 
 - [OpenAI Agent 架构指南](https://openai.com/business/guides-and-resources/a-practical-guide-to-building-ai-agents/)
 - [OpenAI Responses API](https://developers.openai.com/api/reference/cli/resources/responses/methods/create)
