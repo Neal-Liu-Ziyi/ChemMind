@@ -152,9 +152,9 @@ export function ChemistryModelPanel({ detail }: { detail: AgentRunDetail }) {
           const run = runForCase.get(item.id);
           return (
             <div key={item.id}>
-              <span>{item.split} · {item.id}</span>
+              <span>{item.split} · evaluation case</span>
               <strong>{run ? `${run.status} · top1 ${run.top1Correct ? "yes" : "no"} · topK ${run.topKCorrect ? "yes" : "no"}` : "Not executed"}</strong>
-              <small>{item.caseHash.slice(0, 18)}… · {item.expectedProductSmiles.join(" · ")}</small>
+              <small>{item.expectedProductSmiles.join(" · ")}</small>
               <div className="approval-actions">
                 {!run && <button className="button button-secondary" disabled={!confirmed || busy} onClick={() => runCase.mutate(item.id)}><Play size={14} /> Run Case</button>}
                 {run?.split === "held-out" && (
@@ -178,7 +178,7 @@ export function ChemistryModelPanel({ detail }: { detail: AgentRunDetail }) {
           <div key={prediction.id}>
             <span>{prediction.modelRef} · {prediction.status}</span>
             <strong>{prediction.predictions.map((item) => item.canonicalProductSmiles || item.productSmiles).join(" · ")}</strong>
-            <small>{prediction.outputHash.slice(0, 18)}… · draft only</small>
+            <small>Draft only</small>
           </div>
         ))}
       </div>

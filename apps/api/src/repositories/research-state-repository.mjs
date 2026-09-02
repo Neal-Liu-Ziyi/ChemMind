@@ -4160,6 +4160,78 @@ export async function restoreProject(projectId) {
   return changeProjectStatus(projectId, "active");
 }
 
+async function purgeProjectRuntimeState(client, projectId) {
+  const runFilter = "SELECT id FROM agent_runs WHERE project_id = $1";
+  const intakeFilter = "SELECT id FROM agent_research_intakes WHERE project_id = $1";
+  const threadFilter = "SELECT id FROM agent_conversation_threads WHERE project_id = $1";
+  const memoryFilter = `
+    SELECT id
+    FROM agent_memory_items
+    WHERE project_id = $1
+       OR created_in_run_id IN (${runFilter})`;
+
+  // Memory is append-only during normal operation. Project deletion is the
+  // explicit lifecycle reset, so remove its dependent ledger rows first and
+  // avoid relying on a cascading delete to invoke append-only triggers.
+  await client.query(`DELETE FROM agent_memory_promotion_decisions
+    WHERE candidate_memory_id IN (${memoryFilter})
+       OR promoted_memory_id IN (${memoryFilter})`, [projectId]);
+  await client.query(`DELETE FROM agent_memory_embedding_events
+    WHERE memory_id IN (${memoryFilter})`, [projectId]);
+  await client.query(`DELETE FROM agent_memory_embeddings
+    WHERE memory_id IN (${memoryFilter})`, [projectId]);
+  await client.query(`DELETE FROM agent_memory_verifications
+    WHERE memory_id IN (${memoryFilter})
+       OR run_id IN (${runFilter})
+       OR project_id = $1`, [projectId]);
+  await client.query(`DELETE FROM agent_memory_relations
+    WHERE source_memory_id IN (${memoryFilter})
+       OR target_memory_id IN (${memoryFilter})
+       OR run_id IN (${runFilter})
+       OR project_id = $1`, [projectId]);
+  await client.query(`DELETE FROM agent_memory_access_grants
+    WHERE memory_id IN (${memoryFilter})
+       OR run_id IN (${runFilter})
+       OR project_id = $1`, [projectId]);
+  await client.query(`DELETE FROM agent_memory_links
+    WHERE memory_id IN (${memoryFilter})`, [projectId]);
+  await client.query(`DELETE FROM agent_memory_manifest_decisions
+    WHERE manifest_id IN (
+      SELECT id FROM agent_memory_manifests
+      WHERE project_id = $1 OR run_id IN (${runFilter})
+    )
+       OR run_id IN (${runFilter})`, [projectId]);
+  await client.query(`DELETE FROM agent_memory_events
+    WHERE memory_id IN (${memoryFilter})
+       OR run_id IN (${runFilter})`, [projectId]);
+  await client.query(`DELETE FROM agent_memory_items
+    WHERE id IN (${memoryFilter})`, [projectId]);
+
+  // Context manifests are also append-only and are owned by the project's
+  // runs. Remove their evaluation rows before the manifests themselves so
+  // the later project cascade does not invoke those triggers.
+  const contextManifestFilter = `SELECT id FROM agent_context_manifests WHERE run_id IN (${runFilter})`;
+  await client.query(`DELETE FROM agent_context_contract_evaluations
+    WHERE run_id IN (${runFilter})
+       OR context_manifest_id IN (${contextManifestFilter})`, [projectId]);
+  await client.query(`DELETE FROM agent_context_manifests
+    WHERE run_id IN (${runFilter})`, [projectId]);
+  await client.query(`DELETE FROM agent_memory_manifests
+    WHERE project_id = $1 OR run_id IN (${runFilter})`, [projectId]);
+
+  await client.query(`DELETE FROM agent_online_literature_acquisitions WHERE project_id = $1 OR run_id IN (${runFilter})`, [projectId]);
+  await client.query(`DELETE FROM agent_online_literature_candidate_decisions WHERE run_id IN (${runFilter})`, [projectId]);
+  await client.query(`DELETE FROM agent_approval_requests WHERE run_id IN (${runFilter})`, [projectId]);
+  await client.query("DELETE FROM agent_autopilot_decisions WHERE project_id = $1", [projectId]);
+  await client.query("DELETE FROM agent_project_autopilot_policies WHERE project_id = $1", [projectId]);
+
+  await client.query(`DELETE FROM agent_research_intake_events WHERE intake_id IN (${intakeFilter}) OR run_id IN (${runFilter})`, [projectId]);
+  await client.query(`DELETE FROM agent_conversation_supervisor_turns WHERE project_id = $1 OR intake_id IN (${intakeFilter}) OR thread_id IN (${threadFilter})`, [projectId]);
+  await client.query("DELETE FROM agent_research_intakes WHERE project_id = $1", [projectId]);
+  await client.query("DELETE FROM agent_conversation_messages WHERE project_id = $1", [projectId]);
+  await client.query("DELETE FROM agent_conversation_threads WHERE project_id = $1", [projectId]);
+}
+
 export async function deleteProject(projectId, confirmationName) {
   return withTransaction(async (client) => {
     const result = await client.query(
@@ -4220,6 +4292,7 @@ export async function deleteProject(projectId, confirmationName) {
     }
 
     await client.query("SELECT set_config('auto_r.allow_ledger_reset', 'on', TRUE)");
+    await purgeProjectRuntimeState(client, projectId);
     await client.query("DELETE FROM projects WHERE id = $1", [projectId]);
     return {
       deleted: true,

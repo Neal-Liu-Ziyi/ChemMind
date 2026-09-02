@@ -36,7 +36,7 @@ function EvaluationMetrics({ evaluation }: { evaluation: RetrievalEvaluationRun 
 }
 
 const harnessLevels: HarnessLevel[] = ["H0", "H1", "H2", "H3", "H4"];
-const shortHash = (value?: string) => value ? `${value.slice(0, 18)}…` : "--";
+const shortHash = (value?: string) => value ? "Bound" : "--";
 
 function HarnessEvaluationPanel({ project }: { project: Project }) {
   const { t } = useTranslation();

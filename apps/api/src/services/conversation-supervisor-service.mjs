@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import {
   buildSupervisorBriefCandidate,
+  classifyResearchRequest,
   conversationSupervisorOutputSchema,
   evaluateConversationSupervisorSet,
   scanForSensitiveData,
@@ -174,7 +175,13 @@ export async function submitConversationSupervisorMessage(projectId, payload, de
   const runtime = await (dependencies.getRuntime || getConversationSupervisorRuntime)();
   if (!runtime.ready || !runtime.profile || !runtime.deployment) throw new Error(`Research Supervisor is not ready: ${runtime.reason}`);
   const model = await (dependencies.generate || generateWithConversationSupervisorModel)({ projectId, threadId: state.conversation.thread?.id || null, routingResearchMode: state.latestIntake?.researchMode || project.researchMode || "reaction-optimization", context, outputSchema: conversationSupervisorOutputSchema(), maxOutputTokens: 900, maxTotalTokens: 10000, reasoningEffort: "medium", metadata: { supervisor: CONVERSATION_SUPERVISOR_VERSION, projectId, responseLanguage: context.responseLanguage.resolved } });
-  const checked = verifyConversationSupervisorOutput(model.output, { briefCreationAllowed, existingResearchMode: state.latestIntake?.researchMode || project.researchMode || null });
+  const deterministicMode = briefCreationAllowed && model.output?.intent === "research-ready"
+    ? classifyResearchRequest(messages.filter((item) => item.role === "researcher").map((item) => item.content).join("\n"))
+    : null;
+  const routedOutput = deterministicMode && model.output.researchMode !== deterministicMode
+    ? { ...model.output, researchMode: deterministicMode }
+    : model.output;
+  const checked = verifyConversationSupervisorOutput(routedOutput, { briefCreationAllowed, existingResearchMode: state.latestIntake?.researchMode || project.researchMode || null, ...(deterministicMode ? { researchMode: deterministicMode } : {}) });
   if (!scanForSensitiveData(checked.output).safe) checked.verification.findings.push("secret-like-output");
   if (checked.verification.status !== "passed" || checked.verification.findings.length) throw new Error(`Research Supervisor verification failed: ${checked.verification.findings.join(", ")}`);
   const briefCandidate = checked.output.intent === "research-ready" ? buildSupervisorBriefCandidate({ projectName: project.name, output: checked.output }) : null;

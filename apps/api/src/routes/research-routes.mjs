@@ -125,6 +125,7 @@ import {
   createCapabilityEvaluationSet,
   decideCapabilityDeployment,
   decideCapabilityFallback,
+  evaluateAndActivateEnhancedScholarlySearch,
   executeCapabilityEvaluationCase,
   getCapabilityEvaluationStatus
 } from "../services/capability-evaluation-service.mjs";
@@ -361,6 +362,9 @@ export async function handleApiRequest(req, res, url) {
     }
     if (req.method === "GET" && pathname === "/api/agent/capability-evaluations") {
       return json(res, 200, await getCapabilityEvaluationStatus());
+    }
+    if (req.method === "POST" && pathname === "/api/agent/capabilities/enhanced-scholarly-search/activate") {
+      return json(res, 200, await evaluateAndActivateEnhancedScholarlySearch(await readBody(req)));
     }
     if (req.method === "POST" && pathname === "/api/agent/capability-evaluation-cases") {
       return json(res, 201, await createCapabilityEvaluationCase(await readBody(req)));

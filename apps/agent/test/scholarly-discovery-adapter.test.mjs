@@ -178,6 +178,140 @@ test("Scholarly Discovery preserves successful providers when another provider i
   assert.equal(result.formalRecordWrite, false);
 });
 
+test("Scholarly Discovery supports a Keychain-backed SerpApi Google Scholar provider", async () => {
+  const requests = [];
+  const egress = [];
+  const adapter = new ScholarlyDiscoveryAdapter({
+    enabled: true,
+    googleScholarApiKeyLoader: async () => "serpapi-secret",
+    egressAuthorizer: async (request, allowlist) => { egress.push({ request, policyId: allowlist[0].policyId }); },
+    fetchImplementation: async (url) => {
+      requests.push(new URL(url));
+      return jsonResponse({ organic_results: [{
+        position: 0,
+        result_id: "SCHOLAR-1",
+        title: "Suzuki coupling of aryl bromides with phenylboronic acid",
+        link: "https://repository.example/suzuki",
+        snippet: "A source-grounded Suzuki coupling example.",
+        publication_info: { summary: "A Chemist - Journal of Test Chemistry, 2024", authors: [{ name: "A Chemist" }] },
+        inline_links: { cited_by: { total: 12 } },
+        resources: [{ file_format: "PDF", link: "https://repository.example/suzuki.pdf" }]
+      }] });
+    }
+  });
+  const result = await adapter.search({ query: "bromobenzene phenylboronic acid Suzuki", queryPrivacy: "public", providers: ["google-scholar"], maxResults: 5, resolveOpenAccess: false, researcherConfirmed: true });
+  assert.equal(result.candidates.length, 1);
+  assert.equal(result.candidates[0].providers[0].provider, "google-scholar");
+  assert.equal(result.candidates[0].publicationDate, null);
+  assert.equal(result.candidates[0].access.status, "unknown");
+  assert.equal(result.candidates[0].access.pdfUrl, "https://repository.example/suzuki.pdf");
+  assert.equal(result.providerCalls[0].status, "completed");
+  assert.equal(egress[0].policyId, "google-scholar-serpapi-v1");
+  assert.equal(requests[0].searchParams.get("engine"), "google_scholar");
+  assert.equal(requests[0].searchParams.get("num"), "5");
+  assert.equal(JSON.stringify(result).includes("serpapi-secret"), false);
+});
+
+test("Scholarly Discovery prioritizes Google Scholar results when it is enabled with fallback providers", async () => {
+  const adapter = new ScholarlyDiscoveryAdapter({
+    enabled: true,
+    googleScholarApiKeyLoader: async () => "serpapi-secret",
+    egressAuthorizer: async () => {},
+    fetchImplementation: async (url) => {
+      const request = new URL(url);
+      if (request.hostname === "serpapi.com") return jsonResponse({ organic_results: [{ title: "Suzuki coupling ligand study", link: "https://scholar.example/suzuki", publication_info: { summary: "A Chemist - Journal of Test Chemistry, 2024", authors: [{ name: "A Chemist" }] }, inline_links: { cited_by: { total: 1 } }, resources: [] }] });
+      return jsonResponse({ message: { items: [{ DOI: "10.1000/unrelated", title: ["Unrelated Crossref result"], author: [], published: { "date-parts": [[2024]] }, URL: "https://doi.org/10.1000/unrelated", type: "journal-article", "is-referenced-by-count": 100, score: 100 }] } });
+    }
+  });
+  const result = await adapter.search({ query: "Suzuki coupling ligand", queryPrivacy: "public", providers: ["crossref", "google-scholar"], maxResults: 2, resolveOpenAccess: false, researcherConfirmed: true });
+  assert.equal(result.candidates[0].providers[0].provider, "google-scholar");
+  assert.equal(result.candidates[0].title, "Suzuki coupling ligand study");
+});
+
+test("Scholarly Discovery preserves provider diversity when Scholar can fill the result budget", async () => {
+  const adapter = new ScholarlyDiscoveryAdapter({
+    enabled: true,
+    googleScholarApiKeyLoader: async () => "serpapi-secret",
+    egressAuthorizer: async () => {},
+    fetchImplementation: async (url) => {
+      const request = new URL(url);
+      if (request.hostname === "serpapi.com") return jsonResponse({ organic_results: [
+        { title: "Suzuki phenylboronic acid ligand result one", link: "https://scholar.example/one", publication_info: { summary: "A Chemist, 2024" } },
+        { title: "Suzuki phenylboronic acid ligand result two", link: "https://scholar.example/two", publication_info: { summary: "B Chemist, 2023" } }
+      ] });
+      return jsonResponse({ results: [{
+        id: "https://openalex.org/W-DIVERSE",
+        doi: "https://doi.org/10.1000/open-suzuki",
+        title: "Suzuki phenylboronic acid open ligand study",
+        publication_date: "2022-01-01",
+        type: "article",
+        authorships: [],
+        primary_location: { source: { display_name: "Open Chemistry" }, landing_page_url: "https://repository.example/open" },
+        open_access: { is_oa: true, oa_status: "gold" },
+        best_oa_location: { landing_page_url: "https://repository.example/open", pdf_url: "https://repository.example/open.pdf", license: "cc-by", version: "publishedVersion" },
+        cited_by_count: 2,
+        relevance_score: 2,
+        abstract_inverted_index: null
+      }] });
+    }
+  });
+  const result = await adapter.search({ query: "Suzuki phenylboronic acid ligand", queryPrivacy: "public", providers: ["google-scholar", "openalex"], maxResults: 2, resolveOpenAccess: false, researcherConfirmed: true });
+  assert.deepEqual(result.candidates.map((candidate) => candidate.providers[0].provider), ["openalex", "google-scholar"]);
+  assert.equal(result.candidates[0].access.pdfUrl, "https://repository.example/open.pdf");
+});
+
+test("Scholarly Discovery ranks chemically relevant titles ahead of generic provider matches", async () => {
+  const adapter = new ScholarlyDiscoveryAdapter({
+    enabled: true,
+    egressAuthorizer: async () => {},
+    fetchImplementation: async () => jsonResponse({ message: { items: [
+      { DOI: "10.1000/generic", title: ["The impact of digital transformation"], author: [], published: { "date-parts": [[2024]] }, URL: "https://doi.org/10.1000/generic", type: "journal-article", "is-referenced-by-count": 100, score: 100 },
+      { DOI: "10.1000/relevant", title: ["Suzuki coupling of aryl bromides with phenylboronic acid"], author: [], published: { "date-parts": [[2024]] }, URL: "https://doi.org/10.1000/relevant", type: "journal-article", "is-referenced-by-count": 1, score: 1 }
+    ] } })
+  });
+  const result = await adapter.search({ query: "Suzuki phenylboronic acid", queryPrivacy: "public", providers: ["crossref"], maxResults: 2, resolveOpenAccess: false, researcherConfirmed: true });
+  assert.equal(result.candidates[0].doi, "10.1000/relevant");
+});
+
+test("Scholarly Discovery executes a bounded three-query batch and deduplicates DOI results", async () => {
+  let calls = 0;
+  const adapter = new ScholarlyDiscoveryAdapter({
+    enabled: true,
+    egressAuthorizer: async () => {},
+    fetchImplementation: async () => {
+      calls += 1;
+      return jsonResponse({ message: { items: [{
+        DOI: "10.1000/batch-suzuki",
+        title: ["Batch Suzuki precedent"],
+        author: [{ given: "A", family: "Chemist" }],
+        published: { "date-parts": [[2024, 1, 1]] },
+        URL: "https://doi.org/10.1000/batch-suzuki",
+        type: "journal-article",
+        "is-referenced-by-count": 5,
+        score: 10
+      }] } });
+    }
+  });
+  const result = await adapter.search({
+    query: "bromobenzene phenylboronic acid Suzuki",
+    queryVariants: [
+      { purpose: "direct-prior-art", query: "bromobenzene phenylboronic acid Suzuki direct" },
+      { purpose: "analog-expansion", query: "bromobenzene phenylboronic acid Suzuki analog" },
+      { purpose: "negative-evidence", query: "bromobenzene phenylboronic acid Suzuki failed" }
+    ],
+    queryPrivacy: "public",
+    providers: ["crossref"],
+    maxResults: 5,
+    resolveOpenAccess: false,
+    researcherConfirmed: true
+  });
+  assert.equal(calls, 3);
+  assert.equal(result.queryVariants.length, 3);
+  assert.equal(result.candidates.length, 1);
+  assert.equal(result.candidates[0].providers.length, 3);
+  assert.deepEqual(result.providerCalls.map((call) => call.queryPurpose), ["direct-prior-art", "analog-expansion", "negative-evidence"]);
+});
+
 test("Scholarly Discovery blocks private, unconfirmed, secret-like and disabled queries before network access", async () => {
   let calls = 0;
   const adapter = new ScholarlyDiscoveryAdapter({

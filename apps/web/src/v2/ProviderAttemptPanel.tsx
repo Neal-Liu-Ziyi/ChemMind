@@ -18,7 +18,7 @@ export function ProviderAttemptPanel({ detail }: { detail: AgentRunDetail }) {
         {detail.providerAttemptEvents.map((event) => (
           <div key={event.id}>
             <span>{t("Attempt", "尝试")} {event.attemptNumber} · {event.fallback ? t("fallback", "回退") : t("primary", "主提供方")}</span>
-            <strong>{event.profileId} · {term(event.eventType)}</strong>
+            <strong>{t("Configured provider", "已配置提供方")} · {term(event.eventType)}</strong>
             <small>
               {event.errorCode || event.triggerErrorCode || event.responseHash?.slice(0, 18) || "pre-provider gate"}
               {event.inputTokens != null || event.outputTokens != null

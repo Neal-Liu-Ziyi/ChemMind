@@ -107,6 +107,14 @@ test("Research Supervisor research-ready output creates only an unapproved Brief
   assert.equal(captured.turn.briefCandidate.researchMode, "reaction-optimization");
 });
 
+test("Research Supervisor corrects an optimization request misclassified by the model", async () => {
+  const captured = {};
+  const output = { intent: "research-ready", assistantMessage: "I prepared a reviewable Brief.", researchMode: "reaction-discovery", clarifyingQuestions: [], brief: { ready: true, title: "Suzuki ligand study", objective: "Compare ligands for a known Suzuki coupling.", scope: ["Known Suzuki coupling"], exclusions: ["No substrate change"], successCriteria: ["Compare reported yield"], safetyBoundaries: ["No autonomous experiment"] }, hiddenReasoningIncluded: false, formalRecordWrite: false, externalActionRequested: false };
+  await submitConversationSupervisorMessage("PRJ-1", { message: "Optimize a known Suzuki coupling by changing only the ligand.", idempotencyKey: "TURN-MODE-CORRECTION" }, dependencies(output, captured));
+  assert.equal(captured.turn.output.researchMode, "reaction-optimization");
+  assert.equal(captured.turn.briefCandidate.researchMode, "reaction-optimization");
+});
+
 test("Research Supervisor fails before model access without exact deployment", async () => {
   let called = false;
   await assert.rejects(submitConversationSupervisorMessage("PRJ-1", { message: "Hello", idempotencyKey: "TURN-3" }, {

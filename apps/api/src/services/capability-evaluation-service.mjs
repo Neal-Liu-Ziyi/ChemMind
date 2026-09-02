@@ -8,7 +8,8 @@ import {
   evaluateSkillCapabilityCase,
   evaluateToolCapabilityCase,
   getRolePermissionPolicy,
-  routeSkillRequest
+  routeSkillRequest,
+  validateCredentialReference
 } from "@auto-r/agent";
 import {
   validateCapabilityDeploymentDecisionInput,
@@ -30,7 +31,7 @@ import {
   recordCapabilityEvaluationSet,
   recordCapabilityFallbackDecision
 } from "../repositories/capability-evaluation-repository.mjs";
-import { ONLINE_LITERATURE_SKILL_ID, ONLINE_LITERATURE_TOOL_ID } from "../repositories/agent-tool-repository.mjs";
+import { ONLINE_LITERATURE_SKILL_ID, ONLINE_LITERATURE_TOOL_ID, ONLINE_LITERATURE_SKILL_ID_V3, ONLINE_LITERATURE_TOOL_ID_V3 } from "../repositories/agent-tool-repository.mjs";
 import { createToolCredentialResolver } from "./tool-credential-vault-service.mjs";
 
 function stableValue(value) {
@@ -49,9 +50,14 @@ export function onlineLiteratureFeatureEnabled() {
 
 function configuredCredentialLoader(environmentName) {
   const reference = String(process.env[environmentName] || "").trim();
-  if (!reference) return null;
+  try { validateCredentialReference(reference); } catch { return null; }
   const resolver = createToolCredentialResolver();
   return () => resolver.resolve(reference, { purpose: environmentName });
+}
+
+function credentialReferenceConfigured(environmentName) {
+  const reference = String(process.env[environmentName] || "").trim();
+  try { validateCredentialReference(reference); return true; } catch { return false; }
 }
 
 export function createConfiguredScholarlyDiscoveryAdapter(dependencies = {}) {
@@ -63,6 +69,9 @@ export function createConfiguredScholarlyDiscoveryAdapter(dependencies = {}) {
     openAlexCredentialLoader: dependencies.openAlexCredentialLoader === undefined
       ? configuredCredentialLoader("SCHOLARLY_OPENALEX_CREDENTIAL_REF")
       : dependencies.openAlexCredentialLoader,
+    googleScholarApiKeyLoader: dependencies.googleScholarApiKeyLoader === undefined
+      ? configuredCredentialLoader("SCHOLARLY_GOOGLE_SCHOLAR_CREDENTIAL_REF")
+      : dependencies.googleScholarApiKeyLoader,
     unpaywallEmailLoader: dependencies.unpaywallEmailLoader === undefined
       ? configuredCredentialLoader("SCHOLARLY_UNPAYWALL_EMAIL_CREDENTIAL_REF")
       : dependencies.unpaywallEmailLoader
@@ -74,7 +83,9 @@ export async function getCapabilityEvaluationStatus(dependencies = {}) {
   const resources = [];
   for (const [resourceType, resourceId, resourceVersion] of [
     ["tool", ONLINE_LITERATURE_TOOL_ID, "1"],
-    ["skill", ONLINE_LITERATURE_SKILL_ID, "2"]
+    ["skill", ONLINE_LITERATURE_SKILL_ID, "2"],
+    ["tool", ONLINE_LITERATURE_TOOL_ID_V3, "1"],
+    ["skill", ONLINE_LITERATURE_SKILL_ID_V3, "3"]
   ]) {
     try {
       const resource = await (dependencies.getResource || getCapabilityResource)(resourceType, resourceId, resourceVersion);
@@ -91,8 +102,9 @@ export async function getCapabilityEvaluationStatus(dependencies = {}) {
       providers: [
         { id: "chemrxiv", credentialRequired: false, configured: true, contentType: "preprint-not-peer-reviewed" },
         { id: "crossref", credentialRequired: false, configured: true },
-        { id: "openalex", credentialRequired: false, configured: true, credentialReferenceConfigured: Boolean(process.env.SCHOLARLY_OPENALEX_CREDENTIAL_REF) },
-        { id: "unpaywall", credentialRequired: true, configured: Boolean(process.env.SCHOLARLY_UNPAYWALL_EMAIL_CREDENTIAL_REF) }
+        { id: "openalex", credentialRequired: false, configured: true, credentialReferenceConfigured: credentialReferenceConfigured("SCHOLARLY_OPENALEX_CREDENTIAL_REF") },
+        { id: "google-scholar", credentialRequired: true, configured: credentialReferenceConfigured("SCHOLARLY_GOOGLE_SCHOLAR_CREDENTIAL_REF"), credentialReferenceConfigured: credentialReferenceConfigured("SCHOLARLY_GOOGLE_SCHOLAR_CREDENTIAL_REF"), providerKind: "serpapi-google-scholar" },
+        { id: "unpaywall", credentialRequired: true, configured: credentialReferenceConfigured("SCHOLARLY_UNPAYWALL_EMAIL_CREDENTIAL_REF") }
       ],
       metadataOnly: true,
       fullTextRetrieved: false,
@@ -124,7 +136,7 @@ export async function executeCapabilityEvaluationCase(caseId, payload, dependenc
   const resource = await (dependencies.getResource || getCapabilityResource)(evaluationCase.resourceType, evaluationCase.resourceId, evaluationCase.resourceVersion);
   let evaluation;
   if (evaluationCase.resourceType === "tool") {
-    if (resource.resourceId !== ONLINE_LITERATURE_TOOL_ID) throw new Error("No Tool evaluator is registered for this resource");
+    if (![ONLINE_LITERATURE_TOOL_ID, ONLINE_LITERATURE_TOOL_ID_V3].includes(resource.resourceId)) throw new Error("No Tool evaluator is registered for this resource");
     const adapter = dependencies.adapter || createConfiguredScholarlyDiscoveryAdapter();
     const result = await adapter.search({
       ...evaluationCase.definition.request,
@@ -199,6 +211,71 @@ export async function decideCapabilityDeployment(resourceType, resourceId, resou
   if (input.action === "activate" && evaluationSet.status !== "passed") throw new Error("Only a passing held-out Capability Set can be activated");
   const body = { resourceType, resourceId, resourceVersion: String(resourceVersion), resourceHash: resource.resourceHash, evaluationSetId: evaluationSet.id, expectedSetHash: evaluationSet.setHash, action: input.action, reason: input.reason };
   return (dependencies.recordDecision || recordCapabilityDeploymentDecision)({ ...input, ...body, decisionHash: hash(body) });
+}
+
+const SCHOLARLY_V3_CASES = Object.freeze({
+  tool: [
+    { key: "suzuki-direct", name: "Enhanced scholarly search · Suzuki direct precedent", query: "4-bromoanisole phenylboronic acid Suzuki 4-methoxybiphenyl direct precedent" },
+    { key: "suzuki-mechanism", name: "Enhanced scholarly search · Suzuki mechanism evidence", query: "palladium Suzuki mechanism oxidative addition transmetalation competing evidence" }
+  ],
+  skill: [
+    { key: "optimization", name: "Enhanced scholarly discovery skill · optimization", researchMode: "reaction-optimization" },
+    { key: "mechanism", name: "Enhanced scholarly discovery skill · mechanism", researchMode: "mechanism" }
+  ]
+});
+
+const unwrap = (value, field) => value?.[field] || value;
+
+export async function evaluateAndActivateEnhancedScholarlySearch(payload = {}, dependencies = {}) {
+  if (payload.researcherConfirmed !== true) throw new Error("Researcher confirmation is required to evaluate and activate enhanced scholarly search");
+  const reason = String(payload.reason || "").trim();
+  const idempotencyKey = String(payload.idempotencyKey || "").trim();
+  if (!reason || reason.length > 2000 || !idempotencyKey || idempotencyKey.length > 240) throw new Error("Enhanced scholarly search activation input is invalid");
+  const initialStatus = await (dependencies.getStatus || getCapabilityEvaluationStatus)();
+  const googleScholar = initialStatus.onlineLiterature.providers.find((provider) => provider.id === "google-scholar");
+  if (!googleScholar?.configured) throw new Error("Google Scholar SerpApi credential reference is not configured");
+  const createCase = dependencies.createCase || createCapabilityEvaluationCase;
+  const runCase = dependencies.runCase || executeCapabilityEvaluationCase;
+  const createSet = dependencies.createSet || createCapabilityEvaluationSet;
+  const deploy = dependencies.deploy || decideCapabilityDeployment;
+  const activated = [];
+  for (const resourceType of ["tool", "skill"]) {
+    const resourceId = resourceType === "tool" ? ONLINE_LITERATURE_TOOL_ID_V3 : ONLINE_LITERATURE_SKILL_ID_V3;
+    const resourceVersion = resourceType === "tool" ? "1" : "3";
+    const existingResource = initialStatus.resources.find((resource) => resource.resourceType === resourceType && resource.resourceId === resourceId && resource.resourceVersion === resourceVersion);
+    if (!existingResource?.resourceHash) throw new Error(`Enhanced scholarly ${resourceType} resource is unavailable`);
+    if (existingResource.deployed) { activated.push(existingResource); continue; }
+    const runs = [];
+    for (const item of SCHOLARLY_V3_CASES[resourceType]) {
+      const definition = resourceType === "tool" ? {
+        request: { query: item.query, queryPrivacy: "public", providers: ["chemrxiv", "crossref", "openalex", "google-scholar"], maxResults: 8, resolveOpenAccess: false, activationAttempt: idempotencyKey },
+        adapterVersion: "scholarly-discovery-adapter-v2",
+        requiredProviders: ["chemrxiv", "crossref", "openalex", "google-scholar"],
+        minCandidates: 1,
+        minDoiCoverage: 0,
+        minAccessLabelCoverage: 1
+      } : {
+        scenario: item.name,
+        activationAttempt: idempotencyKey,
+        request: { roleId: "retrieval-worker", researchMode: item.researchMode, serverDomain: "scholarly-discovery", capability: "governed enhanced online literature discovery workflow", operation: "search", target: "public scholarly metadata", requiredInputs: ["query", "queryVariants", "providers"], expectedOutput: "metadata-only DOI/title candidates with query-purpose provenance", requiredScopes: ["online-literature:search"], sideEffectLevel: "draft-only", privacyScope: "public", latencyClass: "interactive", maxCandidates: 1, instructionTokenBudget: 900 },
+        allowedTools: [ONLINE_LITERATURE_TOOL_ID_V3],
+        allowedScopes: ["online-literature:search"],
+        maxInstructionTokens: 900
+      };
+      const created = await createCase({ resourceType, resourceId, resourceVersion, name: item.name, split: "held-out", definition, reason, idempotencyKey: `${idempotencyKey}:${resourceType}:case:${item.key}`, researcherConfirmed: true });
+      const evaluationCase = unwrap(created, "evaluationCase");
+      const executed = await runCase(evaluationCase.id, { reason, idempotencyKey: `${idempotencyKey}:${resourceType}:run:${item.key}`, researcherConfirmed: true });
+      const evaluationRun = unwrap(executed, "evaluationRun");
+      if (evaluationRun.status !== "passed") throw new Error(`Enhanced scholarly ${resourceType} held-out Case failed: ${item.name}`);
+      runs.push(evaluationRun);
+    }
+    const setResult = await createSet({ resourceType, resourceId, resourceVersion, evaluationRunIds: runs.map((run) => run.id), reason, idempotencyKey: `${idempotencyKey}:${resourceType}:set`, researcherConfirmed: true });
+    const evaluationSet = unwrap(setResult, "evaluationSet");
+    if (evaluationSet.status !== "passed") throw new Error(`Enhanced scholarly ${resourceType} Set did not pass`);
+    const deployment = await deploy(resourceType, resourceId, resourceVersion, { evaluationSetId: evaluationSet.id, expectedResourceHash: existingResource.resourceHash, expectedSetHash: evaluationSet.setHash, action: "activate", reason, idempotencyKey: `${idempotencyKey}:${resourceType}:deploy`, researcherConfirmed: true });
+    activated.push(unwrap(deployment, "decision"));
+  }
+  return { status: "activated", activated, runtime: await (dependencies.getFinalStatus || getCapabilityEvaluationStatus)() };
 }
 
 export async function decideCapabilityFallback(runId, payload, dependencies = {}) {

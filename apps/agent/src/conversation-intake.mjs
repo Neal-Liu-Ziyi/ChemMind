@@ -8,6 +8,10 @@ const MODE_RULES = Object.freeze([
     patterns: [/\bmechanis(?:m|tic)\b/i, /\bcatalytic cycle\b/i, /\btransition state\b/i, /\bintermediate\b/i, /机理/u, /机制/u, /过渡态/u, /中间体/u]
   },
   {
+    mode: "reaction-optimization",
+    patterns: [/\breaction[- ]optimi[sz]ation\b/i, /\boptimi[sz](?:e|ing|ation)\b/i, /\bligand[- ]only\b/i, /反应优化/u, /优化(?:反应|条件|配体)/u]
+  },
+  {
     mode: "reaction-discovery",
     patterns: [/\bnew reaction\b/i, /\bnovel reaction\b/i, /\bnew transformation\b/i, /\breaction discovery\b/i, /\bmethod development\b/i, /新反应/u, /反应发现/u, /新转化/u, /方法开发/u]
   }

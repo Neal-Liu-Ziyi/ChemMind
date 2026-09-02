@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
@@ -31,6 +31,7 @@ import { api, ApiError } from "./api";
 import type {
   AgentApproval,
   AgentArtifact,
+  AgentRequirement,
   AgentRun,
   AgentRunDetail,
   Project,
@@ -38,16 +39,8 @@ import type {
   ScientificCandidateApproval
 } from "./types";
 import { ContextDeltaPanel } from "./ContextDeltaPanel";
-import { EntropyPanel } from "./EntropyPanel";
 import { EpisodeExportPanel } from "./EpisodeExportPanel";
 import { ProviderAttemptPanel } from "./ProviderAttemptPanel";
-import { ChemistryModelPanel } from "./ChemistryModelPanel";
-import { WorkflowAdvancePanel } from "./WorkflowAdvancePanel";
-import { ProviderEvaluationPanel } from "./ProviderEvaluationPanel";
-import { OnlineLiteraturePanel } from "./OnlineLiteraturePanel";
-import { MemoryGovernancePanel } from "./MemoryGovernancePanel";
-import { AgentTeamPanel } from "./AgentTeamPanel";
-import { ExperimentDesignEvaluationPanel } from "./ExperimentDesignEvaluationPanel";
 import { useTranslation } from "./localization";
 
 function formatTime(value: string) {
@@ -78,6 +71,35 @@ function reactionComponentLines(value: string) {
     if (!roles.has(role) || !name) throw new Error("Each component must include a supported role and name.");
     return { role: role as "reactant" | "reagent" | "catalyst" | "ligand" | "solvent" | "base" | "additive" | "product", name, smiles: smiles || undefined, equivalents: equivalents ? Number(equivalents) : null };
   });
+}
+
+function requirementEvidence(detail: AgentRunDetail, requirement: AgentRequirement) {
+  const key = `${requirement.requirementType} ${requirement.statement}`.toLowerCase();
+  const artifactTypes = new Set<string>();
+  const candidateTypes = new Set<string>();
+  const includeAll = key.includes("every formal scientific record")
+    || key.includes("all inputs")
+    || key.includes("make no claim");
+
+  if (key.includes("result-analysis") || key.includes("final synthetic-only") || key.includes("all conclusions") || key.includes("synthetic values")) candidateTypes.add("result-analysis");
+  if (key.includes("experiment-proposal") || key.includes("only changed variable")) candidateTypes.add("experiment-proposal");
+  if (key.includes("structured-reaction") || key.includes("reactant smiles") || key.includes("fixture identity") || key.includes("unknown chemistry")) artifactTypes.add("structured-extraction");
+  if (key.includes("hypothesis-draft")) artifactTypes.add("hypothesis-draft");
+  if (key.includes("evidence-draft")) artifactTypes.add("evidence-draft");
+  if (key.includes("literature-review") || key.includes("public-safe")) artifactTypes.add("finding");
+
+  let evidenceArtifactIds = detail.artifacts
+    .filter((artifact) => artifact.status === "approved" && (includeAll || artifactTypes.has(artifact.artifactType)))
+    .map((artifact) => artifact.id);
+  let evidenceCandidateVersionIds = detail.scientificCandidateApprovals
+    .filter((approval) => approval.status === "approved" && (includeAll || candidateTypes.has(approval.approvalType)))
+    .map((approval) => approval.candidateVersionId);
+
+  if (!evidenceArtifactIds.length && !evidenceCandidateVersionIds.length) {
+    evidenceArtifactIds = detail.artifacts.filter((artifact) => artifact.status === "approved").map((artifact) => artifact.id);
+    evidenceCandidateVersionIds = detail.scientificCandidateApprovals.filter((approval) => approval.status === "approved").map((approval) => approval.candidateVersionId);
+  }
+  return { evidenceArtifactIds, evidenceCandidateVersionIds };
 }
 
 function editableCandidateValue(value: unknown) {
@@ -358,6 +380,10 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const [requirementEvidenceIds, setRequirementEvidenceIds] = useState<string[]>([]);
   const [requirementCandidateEvidenceIds, setRequirementCandidateEvidenceIds] = useState<string[]>([]);
   const [requirementReviewConfirmed, setRequirementReviewConfirmed] = useState(false);
+  const [batchRequirementOpen, setBatchRequirementOpen] = useState(false);
+  const [batchRequirementStatus, setBatchRequirementStatus] = useState<"verified" | "limited">("verified");
+  const [batchRequirementReason, setBatchRequirementReason] = useState("");
+  const [batchRequirementConfirmed, setBatchRequirementConfirmed] = useState(false);
   const [completionOpen, setCompletionOpen] = useState(false);
   const [completionReason, setCompletionReason] = useState("");
   const [completionAcceptLimited, setCompletionAcceptLimited] = useState(false);
@@ -1261,6 +1287,37 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
     onError: (error) => setNotice(error instanceof ApiError || error instanceof Error ? error.message : "Requirement decision could not be recorded.")
   });
 
+  const decideAllRequirements = useMutation({
+    mutationFn: async () => {
+      if (!detail) throw new Error("Run detail is unavailable.");
+      const requirements = detail.requirements.filter((requirement) => !["verified", "limited"].includes(requirement.status));
+      if (!requirements.length) throw new Error("No unresolved Requirements remain.");
+      for (const requirement of requirements) {
+        const evidence = requirementEvidence(detail, requirement);
+        await api.decideRequirement(selectedRunId, requirement.id, {
+          expectedCurrentStatus: requirement.status as "pending" | "failed",
+          status: batchRequirementStatus,
+          reason: batchRequirementReason.trim(),
+          ...evidence
+        });
+      }
+    },
+    onSuccess: async () => {
+      await refreshRun(await api.agentRun(selectedRunId));
+      setBatchRequirementOpen(false);
+      setBatchRequirementConfirmed(false);
+      setCompletionReason("Finalize this verified scientific Run and persist its Episode Package.");
+      setCompletionAcceptLimited(false);
+      setCompletionConfirmed(false);
+      setCompletionOpen(true);
+      setNotice("All remaining Requirements were recorded in one researcher-confirmed review.");
+    },
+    onError: async (error) => {
+      await refreshRun(await api.agentRun(selectedRunId));
+      setNotice(error instanceof ApiError || error instanceof Error ? error.message : "The grouped Requirement review could not be recorded.");
+    }
+  });
+
   const finalizeCompletion = useMutation({
     mutationFn: () => {
       if (!detail) throw new Error("Run detail is unavailable.");
@@ -1502,6 +1559,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
   const approvedRequirements = detail?.requirements.filter((requirement) => requirement.status === "verified").length || 0;
   const allWorkflowStagesCompleted = Boolean(detail?.workflowStages.length) && detail!.workflowStages.every((stage) => stage.status === "completed");
   const unresolvedRequirements = detail?.requirements.filter((requirement) => requirement.status !== "verified") || [];
+  const reviewableRequirements = detail?.requirements.filter((requirement) => !["verified", "limited"].includes(requirement.status)) || [];
   const roleBindings = workflow?.roleBindings || {};
   const approvedFinding = detail?.artifacts.some((artifact) => artifact.artifactType === "finding" && artifact.status === "approved");
   const evidenceDraftExists = detail?.artifacts.some((artifact) => artifact.artifactType === "evidence-draft");
@@ -1560,6 +1618,13 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
       {run.pendingApprovalCount > 0 && <em>{t(`${run.pendingApprovalCount} review`, `${run.pendingApprovalCount} 项审批`)}</em>}
     </button>
   )), [visibleRuns, selectedRunId, interfaceLanguage]);
+  const runtimeAgents = useMemo(() => (detail?.steps || []).map((step) => ({
+    id: step.id,
+    roleId: step.workerRole,
+    objective: step.objective,
+    status: step.status,
+    createdAt: step.createdAt
+  })), [detail?.steps]);
 
   if (view === "reviews") {
     return (
@@ -1622,7 +1687,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
         <div><span className="page-kicker">{t("Governed Agent Runtime", "受控 Agent 运行时")} · {project.programName}</span><h1>{t("Agent Team", "Agent 团队")}</h1><p>{project.name}</p></div>
         <span className={`status-badge ${totalPendingReviewCount > 0 ? "status-waiting-for-researcher" : "status-approved"}`}>
           {totalPendingReviewCount > 0 ? <ClipboardCheck size={15} /> : <ShieldCheck size={15} />}
-          {totalPendingReviewCount > 0 ? t(`${totalPendingReviewCount} review${totalPendingReviewCount === 1 ? "" : "s"} pending`, `${totalPendingReviewCount} 项审批待处理`) : modelAdapterQuery.data?.enabled ? t("System ready", "系统就绪") : t("Deterministic mode", "确定性模式")}
+          {totalPendingReviewCount > 0 ? t(`${totalPendingReviewCount} review${totalPendingReviewCount === 1 ? "" : "s"} pending`, `${totalPendingReviewCount} 项审批待处理`) : t(`${runtimeAgents.length} Agent instance${runtimeAgents.length === 1 ? "" : "s"}`, `${runtimeAgents.length} 个 Agent 实例`)}
         </span>
       </header>
 
@@ -1664,7 +1729,8 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
       {notice && <div className="connection-notice" role="status"><CheckCircle2 size={16} />{notice}</div>}
 
       <section className="agent-role-strip" aria-label={t("Agent roles", "Agent 角色")}>
-        {(registryQuery.data?.roles || []).filter((role) => registryQuery.data?.promptGovernance.effectiveVersions[role.roleId] === role.version).map((role) => <div key={role.roleId}><span className="role-icon"><Bot size={16} /></span><span><strong>{interfaceLanguage === "zh" ? term(role.roleId) : role.displayName}</strong><small>{t(`effective v${role.version} · ${role.tokenEstimate} tokens`, `生效版本 v${role.version} · ${role.tokenEstimate} tokens`)}</small></span><em>{term(Object.entries(roleBindings).find(([, roleId]) => roleId === role.roleId)?.[0] || "specialist")}</em></div>)}
+        {runtimeAgents.map((agent) => <div key={agent.id}><span className="role-icon"><Bot size={16} /></span><span><strong>{term(agent.roleId)}</strong><small>{agent.objective}</small><code>{agent.id}</code></span><em>{term(agent.status)}</em></div>)}
+        {!runtimeAgents.length && <div className="agent-role-empty"><UsersRound size={19} /><span><strong>{t("No Agent instances yet", "尚未创建 Agent 实例")}</strong><small>{t("Agents appear here only after Research Workspace creates a governed Run Step.", "仅当研究工作台创建受控 Run Step 后，Agent 才会显示在这里。")}</small></span></div>}
       </section>
 
       <div className="agent-runtime-grid">
@@ -1674,29 +1740,6 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
         </aside>
 
         <div className="runtime-main">
-          {view === "team" && (
-            <section className="workspace-section create-run-section">
-              <div className="section-heading compact-heading"><div><div className="section-kicker"><Plus size={15} /> {t("New governed session", "新建受控会话")}</div><h2>{t("Create Run", "创建 Run")}</h2></div></div>
-              <form className="create-run-form" onSubmit={(event: FormEvent) => { event.preventDefault(); createRun.mutate(); }}>
-                {!canCreate && workflow && !workflowRuntimeReady
-                  ? <div className="form-boundary"><TriangleAlert size={17} /> {t("The running API has an older Workflow schema. Restart Auto R before creating a Run.", "当前 API 使用旧版工作流 Schema。创建 Run 前请重启 Auto R。")}</div>
-                  : !canCreate && <div className="form-boundary"><TriangleAlert size={17} /> {t("An approved Brief with a matching active Workflow Protocol is required.", "需要已批准的简报以及匹配的有效工作流协议。")}</div>}
-                {canCreate && workflow && <div className="form-boundary"><ShieldCheck size={17} /> {workflow.name} · {workflowStages.length} governed stages · protocol v{workflow.version}</div>}
-                <fieldset className="form-fieldset" disabled={!canCreate || createRun.isPending}>
-                  <label className="field-group"><span>{t("Run instruction", "Run 指令")}</span><textarea rows={3} value={runInstruction} onChange={(event) => setRunInstruction(event.target.value)} required /></label>
-                  <div className="run-budget-grid">
-                    <label className="field-group"><span>{t("Harness profile", "Harness 配置")}</span><select value={harnessLevel} onChange={(event) => setHarnessLevel(event.target.value as typeof harnessLevel)}><option value="H0">H0 · {t("Model + Task", "模型 + 任务")}</option><option value="H1">H1 · {t("Tool Protocol", "工具协议")}</option><option value="H2">H2 · {t("Memory + Context", "记忆 + 上下文")}</option><option value="H3">H3 · {t("Verification + Audit", "验证 + 审计")}</option><option value="H4">H4 · {t("Full Harness", "完整 Harness")}</option></select></label>
-                    <label className="field-group"><span>{t("Max tokens", "最大 tokens")}</span><input type="number" min="1000" max="2000000" value={budget.maxTokens} onChange={(event) => setBudget({ ...budget, maxTokens: Number(event.target.value) })} /></label>
-                    <label className="field-group"><span>{t("Tool calls", "工具调用数")}</span><input type="number" min="0" max="10000" value={budget.maxToolCalls} onChange={(event) => setBudget({ ...budget, maxToolCalls: Number(event.target.value) })} /></label>
-                    <label className="field-group"><span>{t("Duration seconds", "持续秒数")}</span><input type="number" min="30" max="604800" value={budget.maxDurationSeconds} onChange={(event) => setBudget({ ...budget, maxDurationSeconds: Number(event.target.value) })} /></label>
-                    <label className="field-group"><span>{t("Max steps", "最大步数")}</span><input type="number" min="1" max="1000" value={budget.maxSteps} onChange={(event) => setBudget({ ...budget, maxSteps: Number(event.target.value) })} /></label>
-                  </div>
-                </fieldset>
-                <button className="button button-primary" type="submit" disabled={!canCreate || createRun.isPending}><Plus size={16} /> {t("Create Run", "创建 Run")}</button>
-              </form>
-            </section>
-          )}
-
           {detail ? (
             <>
               <section className="workspace-section run-overview">
@@ -1726,6 +1769,7 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                     {detail.workflowStages[4]?.status === "ready" && <><button className="button button-primary" type="button" onClick={() => { setExperimentDesignHypothesisId(scientificInputsQuery.data?.hypotheses[0]?.id || ""); setExperimentDesignReason("Generate one source-grounded, single-variable Experiment Proposal that states exactly what to run and why."); setExperimentDesignConfirmed(false); setExperimentDesignOpen(true); }} disabled={!experimentDesignRuntimeQuery.data?.ready || !scientificInputsQuery.data?.hypotheses.length || generateExperimentDesign.isPending}><FlaskConical size={16} /> Generate Experiment Design</button><button className="button button-secondary" type="button" onClick={() => { const inputs = scientificInputsQuery.data; setProposalHypothesisId(inputs?.hypotheses[0]?.id || ""); setProposalObjective("Test one variable against the active Hypothesis."); setProposalSourceRefs(detail.artifacts.flatMap((artifact) => artifact.sourceSpanIds || []).filter(Boolean).join("\n")); setProposalOpen(true); }} disabled={!scientificInputsQuery.data?.hypotheses.length}><Plus size={16} /> Enter Proposal Manually</button></>}
                     {detail.workflowStages[5]?.status === "ready" && <button className="button button-secondary" type="button" onClick={() => { const now = new Date().toISOString().slice(0, 16); const inputs = scientificInputsQuery.data; setResultProposalId(inputs?.approvedProposals.find((proposal) => proposal.experimentStatus !== "completed")?.candidateId || inputs?.approvedProposals[0]?.candidateId || ""); setResultObservedAt(now); setResultAvailableAt(now); setResultConfirmed(false); setResultEntryOpen(true); }} disabled={!scientificInputsQuery.data?.approvedProposals.length}><FileCheck2 size={16} /> Record Experiment Result</button>}
                     {detail.workflowStages[5]?.status === "ready" && <button className="button button-primary" type="button" onClick={() => { const inputs = scientificInputsQuery.data; setAnalysisProposalId(inputs?.approvedProposals[0]?.candidateId || ""); setAnalysisResultId(inputs?.experimentResults[0]?.id || ""); setAnalysisOpen(true); }} disabled={!scientificInputsQuery.data?.approvedProposals.length || !scientificInputsQuery.data?.experimentResults.length}><ListChecks size={16} /> Analyze Experiment Result</button>}
+                    {allWorkflowStagesCompleted && !terminal && !!reviewableRequirements.length && <button className="button button-primary" type="button" onClick={() => { setBatchRequirementStatus("verified"); setBatchRequirementReason("Confirm the completed workflow outputs against the approved Artifact and Candidate evidence linked to each Requirement."); setBatchRequirementConfirmed(false); setBatchRequirementOpen(true); }}><ClipboardCheck size={16} /> {t(`Review ${reviewableRequirements.length} remaining`, `批量核对剩余 ${reviewableRequirements.length} 项`)}</button>}
                     {allWorkflowStagesCompleted && !terminal && <button className="button button-primary" type="button" onClick={() => { setCompletionReason("Finalize this verified scientific Run and persist its Episode Package."); setCompletionAcceptLimited(false); setCompletionConfirmed(false); setCompletionOpen(true); }} disabled={unresolvedRequirements.some((requirement) => !["verified", "limited"].includes(requirement.status))}><CheckCircle2 size={16} /> Finalize Run</button>}
                     {detail.run.status === "completed" && scientificInputsQuery.data?.approvedAnalyses.some((analysis) => !analysis.targetRunId) && <button className="button button-primary" type="button" onClick={() => { const analysis = scientificInputsQuery.data!.approvedAnalyses.find((item) => !item.targetRunId)!; setNextRunAnalysisId(analysis.candidateId); setNextRunInstruction(analysis.nextAction); setNextRunReason("Continue from the approved Result Analysis without reopening the completed Run."); setNextRunConfirmed(false); setNextRunOpen(true); }}><Plus size={16} /> Start Next Run</button>}
                     {!terminal && <><button className="button button-secondary" type="button" onClick={() => { setCancelReason(""); setCancelConfirmed(false); setCancelOpen(true); }}><Ban size={16} /> {t("Cancel Run", "取消 Run")}</button><button className="button button-danger" type="button" onClick={() => { setKillReason(""); setKillConfirmed(false); setKillOpen(true); }}><ShieldCheck size={16} /> {t("Kill Switch", "紧急停止")}</button></>}
@@ -1755,8 +1799,8 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
               {view === "team" && capabilityStep && detail.memoryItems.length > 0 && (
                 <section className="workspace-section">
                   <div className="section-heading compact-heading"><div><div className="section-kicker"><Clock3 size={15} /> Scoped state</div><h2>Memory Ledger</h2></div><div className="record-actions"><span className="count-label">{detail.memoryItems.length}</span>{detail.memoryItems.length > 1 && <button className="button button-secondary" type="button" onClick={() => { setMemoryRelationSourceId(detail.memoryItems[0].id); setMemoryRelationTargetId(detail.memoryItems[1].id); setMemoryRelationType("supports"); setMemoryRelationRationale(""); setMemoryRelationSourceRefs(""); setMemoryRelationConfirmed(false); setMemoryRelationOpen(true); }}><Plus size={15} /> Link Memory</button>}</div></div>
-                  <div className="compact-ledger">{detail.memoryItems.slice().reverse().map((memory) => <div key={memory.id}><span>{memory.scopeType}</span><strong>{memory.memoryType} · {statusLabel(memory.effectiveStatus)}</strong><small>{memory.lifecycleReason || `${memory.trustLevel} · ${memory.sourceRefs.length} source refs · ${memory.expiresAt ? `expires ${formatTime(memory.expiresAt)}` : "lifecycle-bound"}`}</small>{!["expired", "archived", "revoked", "rejected", "superseded"].includes(memory.effectiveStatus) && <span className="record-actions"><button className="record-action" type="button" title="Archive Memory" aria-label={`Archive Memory ${memory.id}`} onClick={() => { setMemoryLifecycleId(memory.id); setMemoryLifecycleAction("archive"); setMemoryLifecycleReason(""); setMemoryLifecycleConfirmed(false); }}><Archive size={14} /></button><button className="record-action" type="button" title="Expire Memory" aria-label={`Expire Memory ${memory.id}`} onClick={() => { setMemoryLifecycleId(memory.id); setMemoryLifecycleAction("expire"); setMemoryLifecycleReason(""); setMemoryLifecycleConfirmed(false); }}><Clock3 size={14} /></button><button className="record-action danger-action" type="button" title="Revoke Memory" aria-label={`Revoke Memory ${memory.id}`} onClick={() => { setMemoryLifecycleId(memory.id); setMemoryLifecycleAction("revoke"); setMemoryLifecycleReason(""); setMemoryLifecycleConfirmed(false); }}><Ban size={14} /></button></span>}</div>)}{detail.memoryEvents.slice().reverse().slice(0, 8).map((event) => <div key={event.id}><span>{event.eventType}</span><strong>{event.memoryId}</strong><small>{event.roleId || event.agentId || "harness"} · {formatTime(event.createdAt)}</small></div>)}</div>
-                  {!!detail.memoryRelations.length && <div className="compact-ledger">{detail.memoryRelations.slice().reverse().map((relation) => <div key={relation.id}><span>{statusLabel(relation.relationshipType)} · researcher confirmed</span><strong>{relation.sourceMemoryId} → {relation.targetMemoryId}</strong><small>{relation.rationale} · {relation.sourceRefs.length} provenance ref{relation.sourceRefs.length === 1 ? "" : "s"}</small></div>)}</div>}
+                  <div className="compact-ledger">{detail.memoryItems.slice().reverse().map((memory) => <div key={memory.id}><span>{memory.scopeType}</span><strong>{memory.memoryType} · {statusLabel(memory.effectiveStatus)}</strong><small>{memory.lifecycleReason || `${memory.trustLevel} · ${memory.sourceRefs.length} source refs · ${memory.expiresAt ? `expires ${formatTime(memory.expiresAt)}` : "lifecycle-bound"}`}</small>{!["expired", "archived", "revoked", "rejected", "superseded"].includes(memory.effectiveStatus) && <span className="record-actions"><button className="record-action" type="button" title="Archive Memory" aria-label={`Archive Memory ${memory.id}`} onClick={() => { setMemoryLifecycleId(memory.id); setMemoryLifecycleAction("archive"); setMemoryLifecycleReason(""); setMemoryLifecycleConfirmed(false); }}><Archive size={14} /></button><button className="record-action" type="button" title="Expire Memory" aria-label={`Expire Memory ${memory.id}`} onClick={() => { setMemoryLifecycleId(memory.id); setMemoryLifecycleAction("expire"); setMemoryLifecycleReason(""); setMemoryLifecycleConfirmed(false); }}><Clock3 size={14} /></button><button className="record-action danger-action" type="button" title="Revoke Memory" aria-label={`Revoke Memory ${memory.id}`} onClick={() => { setMemoryLifecycleId(memory.id); setMemoryLifecycleAction("revoke"); setMemoryLifecycleReason(""); setMemoryLifecycleConfirmed(false); }}><Ban size={14} /></button></span>}</div>)}{detail.memoryEvents.slice().reverse().slice(0, 8).map((event) => <div key={event.id}><span>{event.eventType}</span><strong>{event.roleId || event.agentId || "harness"}</strong><small>{formatTime(event.createdAt)}</small></div>)}</div>
+                  {!!detail.memoryRelations.length && <div className="compact-ledger">{detail.memoryRelations.slice().reverse().map((relation) => <div key={relation.id}><span>{statusLabel(relation.relationshipType)} · researcher confirmed</span><strong>Linked memory records</strong><small>{relation.rationale} · {relation.sourceRefs.length} provenance ref{relation.sourceRefs.length === 1 ? "" : "s"}</small></div>)}</div>}
                   {!!detail.embeddingEvaluations.length && <div className="compact-ledger">{detail.embeddingEvaluations.slice().reverse().map((evaluation) => <div key={evaluation.id}><span>Dense Evaluation · {statusLabel(evaluation.status)}</span><strong>{evaluation.profileId} v{evaluation.profileVersion} · {evaluation.candidateIds.length} candidates · {evaluation.expectedMemoryIds.length} expected</strong><small>Dense Recall@K {Number(evaluation.metrics.meanRecallAtK ?? 0).toFixed(2)} · Lexical Recall@K {Number(evaluation.metrics.lexicalMeanRecallAtK ?? 0).toFixed(2)} · delta {Number(evaluation.metrics.denseRecallDelta ?? 0).toFixed(2)}</small><small>{evaluation.evaluationKind} · {evaluation.modelDigest ? `digest ${evaluation.modelDigest.slice(0, 12)}…` : "no model digest"} · {formatTime(evaluation.createdAt)}</small></div>)}</div>}
                   {!!detail.embeddingEvaluationCases.length && <div className="compact-ledger">{detail.embeddingEvaluationCases.slice().reverse().map((evaluationCase) => <div key={evaluationCase.id}><span>Evaluation Case · {evaluationCase.split} · {statusLabel(evaluationCase.status)}</span><strong>{evaluationCase.name}</strong><small>{evaluationCase.candidateIds.length} candidates · {evaluationCase.expectedMemoryIds.length} expected · {evaluationCase.sourceRefs.length} source refs · query hash {evaluationCase.queryHash.slice(0, 18)}…</small>{evaluationCase.status === "active" && <button className="button button-secondary" type="button" onClick={() => executeEmbeddingCase.mutate({ caseId: evaluationCase.id })} disabled={!embeddingRuntimeQuery.data?.adapter.enabled || executeEmbeddingCase.isPending}><Play size={14} /> Run Case</button>}</div>)}</div>}
                   {!!detail.graphQueryAudits.length && <div className="compact-ledger">{detail.graphQueryAudits.slice().reverse().map((audit) => <div key={audit.id}><span>Graph Query · {audit.maxHops} hops · researcher confirmed</span><strong>{audit.returnedNodeIds.length} nodes · {audit.returnedEdgeIds.length} edges</strong><small>{audit.agentId} · {audit.roleId} · query hash {audit.queryHash.slice(0, 18)}… · snapshot {audit.snapshotHash.slice(0, 18)}…</small></div>)}</div>}
@@ -1836,8 +1880,6 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                 <div className="runtime-detail-grid">
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><FileCheck2 size={15} /> {t("Proposed output", "拟议产出")}</div><h2>{t("Artifacts", "产出记录")}</h2></div><span className="count-label">{detail.artifacts.length}</span></div><div className="compact-ledger">{detail.artifacts.map((artifact) => <div key={artifact.id}><span>{term(artifact.artifactType)}</span><strong>v{artifact.version} · {term(artifact.status)}</strong><small>{term(artifact.createdByRole)}</small></div>)}</div></section>
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><GitBranch size={15} /> {t("Candidate versions", "候选版本")}</div><h2>{t("Verification State", "验证状态")}</h2></div><span className="count-label">{detail.candidates.length}</span></div><div className="compact-ledger">{detail.candidates.map((candidate) => <div key={candidate.id}><span>{term(candidate.artifactType)} · {candidate.currentVersion ? `v${candidate.currentVersion.version}` : t("no version", "无版本")}</span><strong>{candidate.openFindings.length ? t(`${candidate.openFindings.length} open Finding${candidate.openFindings.length === 1 ? "" : "s"}`, `${candidate.openFindings.length} 个未关闭 Finding`) : t("No open Findings", "无未关闭 Finding")}</strong><small>{candidate.currentVersion?.candidateVersionId || candidate.id} · {candidate.currentVersion?.changedFields.join(", ") || t("initial candidate", "初始候选稿")}</small></div>)}{!detail.candidates.length && <div className="ledger-empty">{t("No Candidate Version Graph record for this Run.", "此 Run 没有候选版本图记录。")}</div>}</div></section>
-                  <AgentTeamPanel detail={detail} onRefresh={refreshRun} onNotice={setNotice} />
-                  <EntropyPanel detail={detail} />
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><UsersRound size={15} /> {t("Human intervention", "人工干预")}</div><h2>{t("Intervention Ledger", "干预台账")}</h2></div><span className="count-label">{detail.humanInterventions.length}</span></div><div className="compact-ledger">{detail.humanInterventions.slice().reverse().map((intervention) => <div key={intervention.id}><span>{term(intervention.interventionType)} · {intervention.avoidable ? t("avoidable", "可避免") : t("required governance", "必要治理")}</span><strong>{t("burden", "负担")} {intervention.burdenMinutes} min · {t("level", "等级")} {intervention.burdenLevel}</strong><small>{intervention.harnessGap || t("no Harness gap", "无 Harness 缺口")} · {intervention.reason}</small></div>)}{!detail.humanInterventions.length && <div className="ledger-empty">{t("No Human Intervention recorded for this Run.", "此 Run 尚未记录人工干预。")}</div>}</div></section>
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><ShieldCheck size={15} /> {t("Completion","完成")}</div><h2>{t("Episode Package","研究阶段包")}</h2></div><span className="count-label">{detail.completions.length}</span></div><div className="compact-ledger">{detail.completions.slice().reverse().map((completion) => <div key={completion.id}><span>{completion.outcome} · {completion.eligible ? "eligible" : "review required"}</span><strong>{completion.reasons.length ? completion.reasons.join(" · ") : "All completion gates passed"}</strong><small>{completion.completionHash.slice(0, 18)}… · {completion.outcomeRecordPresent ? "outcome recorded" : "outcome record missing"}</small></div>)}{detail.episodePackages.slice().reverse().map((episode) => <div key={episode.id}><span>{episode.packageVersion}</span><strong>{episode.manifest.traceCounts ? `${String(episode.manifest.traceCounts)} traces` : "Manifest persisted"}</strong><small>{episode.manifestHash.slice(0, 18)}… · bound to completion {episode.completionHash.slice(0, 18)}…</small></div>)}{!detail.completions.length && !detail.episodePackages.length && <div className="ledger-empty">{t("No Completion Record or Episode Package recorded.","尚未记录完成记录或研究阶段包。")}</div>}</div></section>
                   {!!detail.episodePackages.length && <EpisodeExportPanel detail={detail} />}
@@ -1845,14 +1887,8 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><ListChecks size={15} /> {t("Completion evidence","完成证据")}</div><h2>{t("Requirements","需求项")}</h2></div><span className="count-label">{detail.requirements.length}</span></div><div className="requirement-list">{detail.requirements.map((requirement) => <div key={requirement.id}><span className={`requirement-status status-${requirement.status}`} /><div><strong>{requirement.statement}</strong><small>{requirement.requirementType} · {requirement.status}</small></div>{allWorkflowStagesCompleted && requirement.status !== "verified" && <button className="button button-secondary" type="button" onClick={() => { setRequirementReviewId(requirement.id); setRequirementReviewStatus("verified"); setRequirementReviewReason(""); setRequirementEvidenceIds([]); setRequirementCandidateEvidenceIds([]); setRequirementReviewConfirmed(false); }}><ClipboardCheck size={14} /> Review</button>}</div>)}</div></section>
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><Wrench size={15} /> {t("Tool trace","工具追踪")}</div><h2>{t("Invocations","调用记录")}</h2></div><span className="count-label">{detail.toolInvocations.length}</span></div><div className="compact-ledger">{detail.toolInvocations.map((invocation) => <div key={invocation.id}><span>{invocation.toolId}</span><strong>{statusLabel(invocation.status)} · {invocation.policyDecision}</strong><small>{invocation.reasonCode} · {invocation.durationMs ?? "--"} ms</small></div>)}{!detail.toolInvocations.length && <div className="ledger-empty">{t("No Tool invocation recorded.","尚未记录工具调用。")}</div>}</div></section>
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><Bot size={15} /> {t("Worker trace","Worker 追踪")}</div><h2>{t("Python Workers","Python 工作进程")}</h2></div><span className="count-label">{detail.workerInvocations.length}</span></div><div className="compact-ledger">{detail.workerInvocations.map((invocation) => <div key={invocation.id}><span>{invocation.workerType}</span><strong>{invocation.operation} · {term(invocation.status)}</strong><small>{invocation.workerVersion || t("unknown version", "未知版本")} · {invocation.isolationType} · {invocation.durationMs ?? "--"} ms</small></div>)}{!detail.workerInvocations.length && <div className="ledger-empty">{t("No isolated Worker invocation recorded.","尚未记录隔离 Worker 调用。")}</div>}</div></section>
-                  <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><Bot size={15} /> {t("Model trace","模型追踪")}</div><h2>{t("Provider Routing + Model Calls","提供方路由与模型调用")}</h2></div><span className="count-label">{detail.providerRoutingDecisions.length + detail.modelCalls.length}</span></div><div className="compact-ledger">{detail.providerRoutingDecisions.map((decision) => <div key={decision.id}><span>{decision.routerVersion} · {decision.operation}</span><strong>{statusLabel(decision.status)} · {decision.selectedProfileId || "No eligible Provider"}</strong><small>{decision.fallbackAllowed ? `${decision.fallbackProfileIds.length} approved fallback(s)` : "Fallback denied"} · {formatTime(decision.createdAt)}</small></div>)}{detail.modelCalls.map((call) => <div key={call.id}><span>{call.protocol} · {call.model}</span><strong>{statusLabel(call.status)} · {call.inputTokens ?? "--"}/{call.outputTokens ?? "--"} tokens</strong><small>{call.errorCode || `${call.requestHash.slice(0, 18)}…`} · {call.routingDecisionId ? `route ${call.routingDecisionId.slice(0, 14)}… · ` : ""}{formatTime(call.createdAt)}</small></div>)}{!detail.providerRoutingDecisions.length && !detail.modelCalls.length && <div className="ledger-empty">{t("No Provider route or model call recorded.","尚未记录提供方路由或模型调用。")}</div>}</div></section>
+                  <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><Bot size={15} /> {t("Model trace","模型追踪")}</div><h2>{t("Provider Routing + Model Calls","提供方路由与模型调用")}</h2></div><span className="count-label">{detail.providerRoutingDecisions.length + detail.modelCalls.length}</span></div><div className="compact-ledger">{detail.providerRoutingDecisions.map((decision) => <div key={decision.id}><span>{decision.routerVersion} · {decision.operation}</span><strong>{statusLabel(decision.status)} · {decision.selectedProfileId ? t("Configured provider", "已配置提供方") : t("No eligible Provider", "无可用提供方")}</strong><small>{decision.fallbackAllowed ? `${decision.fallbackProfileIds.length} approved fallback(s)` : "Fallback denied"} · {formatTime(decision.createdAt)}</small></div>)}{detail.modelCalls.map((call) => <div key={call.id}><span>{call.protocol} · {call.model}</span><strong>{statusLabel(call.status)} · {call.inputTokens ?? "--"}/{call.outputTokens ?? "--"} tokens</strong><small>{call.errorCode ? `${call.errorCode} · ` : ""}{formatTime(call.createdAt)}</small></div>)}{!detail.providerRoutingDecisions.length && !detail.modelCalls.length && <div className="ledger-empty">{t("No Provider route or model call recorded.","尚未记录提供方路由或模型调用。")}</div>}</div></section>
                   <ProviderAttemptPanel detail={detail} />
-                  <ProviderEvaluationPanel />
-                  <ExperimentDesignEvaluationPanel />
-                  <MemoryGovernancePanel detail={detail} project={project} onRefresh={refreshRun} onNotice={setNotice} />
-                  <OnlineLiteraturePanel detail={detail} onRefresh={refreshRun} onNotice={setNotice} />
-                  <ChemistryModelPanel detail={detail} />
-                  <WorkflowAdvancePanel detail={detail} />
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><TriangleAlert size={15} /> {t("Failure trace","失败追踪")}</div><h2>{t("Attribution + Recovery","归因与恢复")}</h2></div><span className="count-label">{detail.failureAttributions.length}</span></div><div className="compact-ledger">{detail.failureAttributions.map((failure) => <div key={failure.id}><span>{failure.failureType} · {failure.attributionVersion}</span><strong>{statusLabel(failure.recommendedRoute)} · {Math.round(failure.confidence * 100)}% · diagnostic {failure.diagnosticSideEffectLevel}</strong><small>{failure.reasonCodes.join(", ")} · evidence {failure.evidenceHash.slice(0, 18)}… · {failure.recoveryPreconditions.join(" / ") || "no recovery precondition"} · {formatTime(failure.createdAt)}</small></div>)}{detail.recoveryAttempts.map((attempt) => <div key={attempt.id}><span>Recovery {attempt.attemptNumber}</span><strong>{statusLabel(attempt.action)} · {statusLabel(attempt.status)}</strong><small>{attempt.changeSummary}</small></div>)}{!detail.failureAttributions.length && <div className="ledger-empty">No attributed failure recorded.</div>}</div></section>
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><ShieldCheck size={15} /> {t("Provider runtime","提供方运行时")}</div><h2>{t("Health + Circuit","健康状态与 Circuit")}</h2></div><span className="count-label">{providerHealthQuery.data?.events.length || 0}</span></div><div className="compact-ledger">{providerCircuit && <div><span>{providerCircuit.state}</span><strong>{providerCircuit.consecutiveFailures} consecutive failure{providerCircuit.consecutiveFailures === 1 ? "" : "s"} · {providerCircuit.activeRequests} active</strong><small>{providerCircuit.nextProbeAt ? `next probe ${formatTime(providerCircuit.nextProbeAt)}` : `updated ${formatTime(providerCircuit.updatedAt)}`}</small></div>}{(providerHealthQuery.data?.events || []).slice(0, 8).map((event) => <div key={event.id}><span>{statusLabel(event.eventType)}</span><strong>{event.stateBefore} → {event.stateAfter}</strong><small>{event.reasonCode} · {event.latencyMs ?? "--"} ms</small></div>)}{!providerCircuit && <div className="ledger-empty">Circuit state initializes on the first controlled model request.</div>}</div></section>
                   <section className="workspace-section"><div className="section-heading compact-heading"><div><div className="section-kicker"><Clock3 size={15} /> {t("Durable runtime","持久化运行时")}</div><h2>{t("Recovery Queue","恢复队列")}</h2></div><span className="count-label">{recoveryJobs.length}</span></div><div className="compact-ledger">{recoveryJobs.map((job) => { const checkpoint = recoveryCheckpoints.find((item) => item.id === job.checkpointId); const canRequeue = job.status === "dead-letter" && job.resumptionNumber === 0 && Boolean(checkpoint); return <div key={job.id}><span>{statusLabel(job.status)}</span><strong>Attempt {job.attemptCount}/{job.maxAttempts} · delivery {job.resumptionNumber + 1}</strong>{["pending", "leased", "running"].includes(job.status) ? <button className="record-action danger-action" type="button" title="Cancel Recovery Job" aria-label={`Cancel Recovery Job ${job.id}`} onClick={() => { setRecoveryJobCancelId(job.id); setRecoveryJobCancelReason(""); setRecoveryJobCancelConfirmed(false); }}><X size={15} /></button> : canRequeue ? <button className="record-action" type="button" title="Requeue from Checkpoint" aria-label={`Requeue Recovery Job ${job.id} from Checkpoint`} onClick={() => { setRecoveryJobRequeueId(job.id); setRecoveryJobRequeueCheckpointId(checkpoint?.id || ""); setRecoveryJobRequeueReason(""); setRecoveryJobRequeueConfirmed(false); }}><RotateCcw size={15} /></button> : <small>{job.lastError?.code || job.action}</small>}{checkpoint && <small>Checkpoint v{checkpoint.runStateVersion} · {checkpoint.sourceSpanIds.length} sources · {checkpoint.toolInvocationIds.length} calls</small>}</div>; })}{(recoverySchedulerQuery.data?.events || []).filter((event) => recoveryJobs.some((job) => job.id === event.jobId)).slice(0, 6).map((event) => <div key={event.id}><span>{statusLabel(event.eventType)}</span><strong>{event.fromStatus || "none"} → {event.toStatus}</strong><small>{event.reasonCode}</small></div>)}{!recoveryJobs.length && <div className="ledger-empty">{t("No durable Recovery Job for this Run.","此 Run 没有持久化恢复 Job。")}</div>}</div></section>
@@ -2085,6 +2121,16 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
             <div className="dialog-heading"><div><span className="section-kicker">Completion Requirement</span><h2 id="requirement-title">Review Requirement</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setRequirementReviewId("")} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
             <div className="dialog-content"><strong>{detail.requirements.find((requirement) => requirement.id === requirementReviewId)?.statement}</strong><label className="field-group"><span>Decision</span><select value={requirementReviewStatus} onChange={(event) => setRequirementReviewStatus(event.target.value as typeof requirementReviewStatus)}><option value="verified">Verified</option><option value="limited">Limited</option><option value="failed">Failed</option></select></label><label className="field-group"><span>Approved Artifact evidence</span><div className="compact-ledger">{detail.artifacts.filter((artifact) => artifact.status === "approved").map((artifact) => <label key={artifact.id} className="researcher-confirmation"><input type="checkbox" checked={requirementEvidenceIds.includes(artifact.id)} onChange={(event) => setRequirementEvidenceIds(event.target.checked ? [...requirementEvidenceIds, artifact.id] : requirementEvidenceIds.filter((id) => id !== artifact.id))} /><span className="check-box" aria-hidden="true">{requirementEvidenceIds.includes(artifact.id) && <Check size={14} />}</span><span><strong>{statusLabel(artifact.artifactType)}</strong><small>{artifact.id}</small></span></label>)}</div></label><label className="field-group"><span>Approved Candidate Version evidence</span><div className="compact-ledger">{detail.scientificCandidateApprovals.filter((approval) => approval.status === "approved").map((approval) => <label key={approval.candidateVersionId} className="researcher-confirmation"><input type="checkbox" checked={requirementCandidateEvidenceIds.includes(approval.candidateVersionId)} onChange={(event) => setRequirementCandidateEvidenceIds(event.target.checked ? [...requirementCandidateEvidenceIds, approval.candidateVersionId] : requirementCandidateEvidenceIds.filter((id) => id !== approval.candidateVersionId))} /><span className="check-box" aria-hidden="true">{requirementCandidateEvidenceIds.includes(approval.candidateVersionId) && <Check size={14} />}</span><span><strong>{statusLabel(approval.approvalType)}</strong><small>{approval.candidateVersionId}</small></span></label>)}</div></label><label className="field-group"><span>Scientific reason</span><textarea rows={3} value={requirementReviewReason} onChange={(event) => setRequirementReviewReason(event.target.value)} required /></label><label className="researcher-confirmation"><input type="checkbox" checked={requirementReviewConfirmed} onChange={(event) => setRequirementReviewConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{requirementReviewConfirmed && <Check size={14} />}</span><span>I confirm this Requirement decision and evidence as the researcher.</span></label></div>
             <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setRequirementReviewId("")}>Cancel</button><button className="button button-primary" type="button" onClick={() => decideRequirement.mutate()} disabled={decideRequirement.isPending || !requirementReviewConfirmed || !requirementReviewReason.trim() || (requirementReviewStatus === "verified" && !requirementEvidenceIds.length && !requirementCandidateEvidenceIds.length)}><CheckCircle2 size={16} /> Record Requirement</button></div>
+          </section>
+        </div>
+      )}
+
+      {batchRequirementOpen && detail && (
+        <div className="dialog-backdrop" role="presentation">
+          <section className="confirmation-dialog" role="dialog" aria-modal="true" aria-labelledby="batch-requirement-title">
+            <div className="dialog-heading"><div><span className="section-kicker">Completion Requirements</span><h2 id="batch-requirement-title">{t("Review all remaining", "批量核对剩余要求")}</h2></div><button className="icon-button dialog-close" type="button" onClick={() => setBatchRequirementOpen(false)} title="Close dialog" aria-label="Close dialog"><X size={18} /></button></div>
+            <div className="dialog-content"><div className="form-boundary"><ClipboardCheck size={16} /><span><strong>{t(`${reviewableRequirements.length} Requirements will be recorded together`, `将一次记录 ${reviewableRequirements.length} 项要求`)}</strong><small>{t("Each Requirement keeps its own approved Artifact and Candidate evidence links.", "每项要求仍会保留各自对应的已批准产出和候选版本证据。")}</small></span></div><div className="compact-ledger">{reviewableRequirements.map((requirement) => { const evidence = requirementEvidence(detail, requirement); return <div key={requirement.id}><span>{statusLabel(requirement.requirementType)}</span><strong>{requirement.statement}</strong><small>{evidence.evidenceArtifactIds.length} Artifact · {evidence.evidenceCandidateVersionIds.length} Candidate</small></div>; })}</div><label className="field-group"><span>Decision</span><select value={batchRequirementStatus} onChange={(event) => setBatchRequirementStatus(event.target.value as typeof batchRequirementStatus)}><option value="verified">Verified</option><option value="limited">Limited</option></select></label><label className="field-group"><span>Scientific reason</span><textarea rows={3} value={batchRequirementReason} onChange={(event) => setBatchRequirementReason(event.target.value)} required /></label><label className="researcher-confirmation"><input type="checkbox" checked={batchRequirementConfirmed} onChange={(event) => setBatchRequirementConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{batchRequirementConfirmed && <Check size={14} />}</span><span>{t("I confirm this grouped Requirement decision and the displayed evidence links as the researcher.", "我以研究人员身份确认这次批量要求决定及其显示的证据链接。")}</span></label></div>
+            <div className="dialog-actions"><button className="button button-secondary" type="button" onClick={() => setBatchRequirementOpen(false)}>{t("Cancel", "取消")}</button><button className="button button-primary" type="button" onClick={() => decideAllRequirements.mutate()} disabled={decideAllRequirements.isPending || !batchRequirementConfirmed || !batchRequirementReason.trim()}><CheckCircle2 size={16} /> {decideAllRequirements.isPending ? t("Recording…", "正在记录…") : t("Record all remaining", "记录全部剩余项")}</button></div>
           </section>
         </div>
       )}

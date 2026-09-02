@@ -155,7 +155,7 @@ function blankBrief(project?: Project): BriefFormState {
   };
 }
 
-function formFromBrief(brief: ResearchBrief): BriefFormState {
+function formFromBriefPayload(brief: ResearchBriefPayload | ResearchBrief): BriefFormState {
   return {
     title: brief.title,
     researchMode: brief.researchMode,
@@ -174,6 +174,10 @@ function formFromBrief(brief: ResearchBrief): BriefFormState {
     informationCutoff: localDateTime(brief.informationCutoff),
     changeReason: ""
   };
+}
+
+function formFromBrief(brief: ResearchBrief): BriefFormState {
+  return formFromBriefPayload(brief);
 }
 
 const lines = (value: string) => value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
@@ -244,13 +248,24 @@ function ResearchBriefEditor({ project }: { project: Project }) {
     queryKey,
     queryFn: () => api.researchBrief(project.id)
   });
+  const conversationQuery = useQuery({
+    queryKey: ["project-conversation", project.id],
+    queryFn: () => api.projectConversation(project.id),
+    enabled: editable
+  });
   const [form, setForm] = useState<BriefFormState>(() => blankBrief(project));
   const [notice, setNotice] = useState("");
 
+  const activeIntake = conversationQuery.data?.latestIntake || null;
+  const intakeBriefPending = Boolean(activeIntake && !activeIntake.events.some((event) => event.eventType === "brief-approved"));
+  const activeRun = conversationQuery.data?.runDetail?.run || null;
+  const runInProgress = Boolean(activeRun && !["completed", "failed", "cancelled"].includes(activeRun.status));
+  const conversationBriefLocked = intakeBriefPending || runInProgress;
+
   useEffect(() => {
-    setForm(briefQuery.data?.brief ? formFromBrief(briefQuery.data.brief) : blankBrief(project));
+    setForm(briefQuery.data?.brief ? formFromBrief(briefQuery.data.brief) : activeIntake?.draftBrief ? formFromBriefPayload(activeIntake.draftBrief) : blankBrief(project));
     setNotice("");
-  }, [briefQuery.data?.brief, project.id]);
+  }, [briefQuery.data?.brief, activeIntake?.id, project.id]);
 
   const saveMutation = useMutation({
     mutationFn: ({ status, researcherConfirmed }: {
@@ -300,7 +315,8 @@ function ResearchBriefEditor({ project }: { project: Project }) {
   };
 
   const brief = briefQuery.data?.brief;
-  const disabled = !editable || saveMutation.isPending;
+  const displayedBriefStatus = brief?.status || (intakeBriefPending ? "ready-for-review" : "missing");
+  const disabled = !editable || saveMutation.isPending || conversationBriefLocked;
 
   return (
     <section className="workspace-section brief-section" id="brief" aria-labelledby="brief-title">
@@ -309,9 +325,9 @@ function ResearchBriefEditor({ project }: { project: Project }) {
           <div className="section-kicker"><FileCheck2 size={15} /> {t("Research contract", "研究契约")}</div>
           <h2 id="brief-title">{t("Research Brief", "研究简报")}</h2>
         </div>
-        <div className={`status-badge status-${brief?.status || "missing"}`}>
+        <div className={`status-badge status-${displayedBriefStatus}`}>
           {brief?.status === "approved" && <CheckCircle2 size={15} />}
-          {brief ? term(brief.status) : t("Missing", "缺失")}{brief ? ` · v${brief.version}` : ""}
+          {brief ? term(brief.status) : intakeBriefPending ? t("Candidate ready for review", "候选稿待审阅") : t("Missing", "缺失")}{brief ? ` · v${brief.version}` : ""}
         </div>
       </div>
 
@@ -321,6 +337,22 @@ function ResearchBriefEditor({ project }: { project: Project }) {
           <span>{project.id === PUBLIC_PROJECT_ID
             ? t("Public simulation data is read-only. Select a private Project to create a Research Brief.", "公共模拟数据只读。请选择私有项目以创建研究简报。")
             : t("Archived Projects are read-only.", "已归档项目只读。")}</span>
+        </div>
+      )}
+
+      {intakeBriefPending && (
+        <div className="boundary-notice is-info">
+          <MessageSquareText size={18} />
+          <span>{t("A Research Workspace Brief Candidate is awaiting review. Edit and approve that exact Candidate there to keep one source of truth.", "研究工作台中有一份待审阅的简报候选稿。请在那里编辑并批准同一份候选稿，以保持唯一事实来源。")}
+            <ContextLink to="/workspace" className="button button-secondary">{t("Open Research Workspace", "打开研究工作台")}</ContextLink>
+          </span>
+        </div>
+      )}
+
+      {runInProgress && !intakeBriefPending && (
+        <div className="boundary-notice is-info">
+          <LockKeyhole size={18} />
+          <span>{t(`The active Run is bound to Research Brief v${activeRun?.researchBriefVersion}. Finish it before creating a new Brief version.`, `当前 Run 已绑定研究简报 v${activeRun?.researchBriefVersion}。请先完成此 Run，再创建新的简报版本。`)}</span>
         </div>
       )}
 

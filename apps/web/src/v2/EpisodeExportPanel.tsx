@@ -66,9 +66,8 @@ export function EpisodeExportPanel({ detail }: { detail: AgentRunDetail }) {
           const exportRecord = detail.episodeExports.find((item) => item.episodeId === episode.id);
           return (
             <div key={episode.id}>
-              <span>{episode.packageVersion} · {episode.id}</span>
+              <span>{episode.packageVersion}</span>
               <strong>{exportRecord ? `${exportRecord.fileCount} files · ${formatBytes(exportRecord.totalBytes)}` : "Not exported"}</strong>
-              <small>{episode.manifestHash.slice(0, 18)}…</small>
               {!exportRecord && (
                 <div className="approval-actions">
                   <button

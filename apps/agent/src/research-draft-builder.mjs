@@ -3,7 +3,10 @@ function unique(values) {
 }
 
 function conditionSummary(extractions) {
-  const conditions = extractions.map((item) => item.conditions || {});
+  const conditions = extractions.filter((item) => (item.substrates || []).length > 0
+    && (item.products || []).length > 0
+    && [...(item.substrates || []), ...(item.products || [])].every((component) => component.encoding?.status === "validated"))
+    .map((item) => item.conditions || {});
   return {
     catalysts: unique(conditions.flatMap((item) => item.catalysts || [])),
     ligands: unique(conditions.flatMap((item) => item.ligands || [])),
@@ -15,20 +18,24 @@ function conditionSummary(extractions) {
   };
 }
 
-function hypothesisStatement(summary) {
+function hypothesisStatement(summary, { synthetic = false } = {}) {
   const variables = [
     ...summary.catalysts,
     ...summary.ligands,
     ...summary.solvents,
     ...summary.bases
   ];
+  let statement;
   if (variables.length && summary.reportedYieldsPercent.length) {
-    return `The cited combination of ${variables.slice(0, 4).join(", ")} may contribute to the reported yield range of ${summary.reportedYieldsPercent.join("–")}% under the documented conditions.`;
+    statement = `The cited combination of ${variables.slice(0, 4).join(", ")} may contribute to the reported yield range of ${summary.reportedYieldsPercent.join("–")}% under the documented conditions.`;
+  } else if (variables.length) {
+    statement = `The cited use of ${variables.slice(0, 4).join(", ")} may affect the reaction outcome, but the current Source Spans do not establish causality.`;
+  } else {
+    statement = "The approved Evidence Draft may contain a transferable research signal, but no chemistry-specific causal variables were extracted from the current Source Spans.";
   }
-  if (variables.length) {
-    return `The cited use of ${variables.slice(0, 4).join(", ")} may affect the reaction outcome, but the current Source Spans do not establish causality.`;
-  }
-  return "The approved Evidence Draft may contain a transferable research signal, but no chemistry-specific causal variables were extracted from the current Source Spans.";
+  return synthetic
+    ? `[SYNTHETIC TEST DATA] ${statement} This is a software-simulation hypothesis only; no laboratory evidence is claimed.`
+    : statement;
 }
 
 export function buildResearchDrafts({ runId, evidenceDraftArtifactId, evidenceDraft }) {
@@ -40,11 +47,18 @@ export function buildResearchDrafts({ runId, evidenceDraftArtifactId, evidenceDr
     : [];
   const summary = conditionSummary(extractions);
   const sourceSpanIds = unique(citations.map((item) => item.sourceSpanId));
+  const synthetic = /\bSYNTHETIC(?: E2E)? TEST(?: DATA)?\b/i.test([
+    evidenceDraft.title,
+    evidenceDraft.summary,
+    ...(evidenceDraft.limitations || []),
+    ...citations.map((item) => item.documentTitle)
+  ].filter(Boolean).join(" "));
+  const hypothesisTitle = `Hypothesis Draft from ${evidenceDraft.title || "approved literature evidence"}`;
   const hypothesisDraft = {
     draftVersion: "hypothesis-draft-v1",
     runId,
-    title: `Hypothesis Draft from ${evidenceDraft.title || "approved literature evidence"}`,
-    statement: hypothesisStatement(summary),
+    title: synthetic ? `[SYNTHETIC TEST DATA] ${hypothesisTitle}` : hypothesisTitle,
+    statement: hypothesisStatement(summary, { synthetic }),
     status: "draft",
     confidence: extractions.length ? 0.4 : 0.2,
     evidenceDraftArtifactId,
@@ -119,6 +133,11 @@ export function verifyResearchDrafts({ evidenceDraftArtifactId, hypothesisDraft,
     if (!record.sourceSpanId) reactionFindings.push({ code: "REACTION_SOURCE_MISSING", message: "Reaction record has no Source Span" });
     if (!["validated", "invalid", "not-provided"].includes(record.encodingStatus)) reactionFindings.push({ code: "REACTION_ENCODING_STATUS_INVALID", message: "Reaction encoding status is invalid" });
   }
+  const completeReaction = (structuredDraft.reactionRecords || []).some((record) => record.completeness === "complete"
+    && record.encodingStatus === "validated"
+    && record.components?.substrates?.length
+    && record.components?.products?.length);
+  if (!completeReaction) reactionFindings.push({ code: "REACTION_STRUCTURE_EVIDENCE_INCOMPLETE", message: "No Source Span contains a complete reaction with validated reactant and product SMILES" });
   const sourceCoverage = (structuredDraft.sourceSpanIds || []).map((sourceId) => ({ sourceId, status: "linked" }));
   return {
     hypothesisReport: report(

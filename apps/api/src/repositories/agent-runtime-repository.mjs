@@ -2732,10 +2732,8 @@ export class PostgresAgentSessionStore {
         evidenceDraftArtifactId: evidenceArtifact.id,
         ...drafts
       });
-      if (reports.hypothesisReport.classification !== "correct"
-          || reports.structuredReport.classification !== "correct") {
-        throw new Error("Research Draft Verifier rejected the proposed drafts");
-      }
+      const researchDraftVerifierPassed = reports.hypothesisReport.classification === "correct"
+        && reports.structuredReport.classification === "correct";
       const definitions = [
         {
           artifactId: makeId("ART"),
@@ -2743,7 +2741,9 @@ export class PostgresAgentSessionStore {
           content: drafts.hypothesisDraft,
           createdByRole: "research-supervisor",
           requestedAction: "review-hypothesis-draft",
-          rationale: "Review the Evidence links, scope, limitations and causal uncertainty before any formal Hypothesis write.",
+          rationale: reports.hypothesisReport.status === "passed"
+            ? "Review the Evidence links, scope, limitations and causal uncertainty before any formal Hypothesis write."
+            : `Verifier blocked this Hypothesis Draft: ${reports.hypothesisReport.findings.map((finding) => finding.message).join(" ")}`,
           report: reports.hypothesisReport
         },
         {
@@ -2752,7 +2752,9 @@ export class PostgresAgentSessionStore {
           content: drafts.structuredDraft,
           createdByRole: "chemistry-extractor",
           requestedAction: "review-reaction-mechanism-draft",
-          rationale: "Review every Reaction/Mechanism field, encoding status, Source Span and unknown before any formal Reaction write.",
+          rationale: reports.structuredReport.status === "passed"
+            ? "Review every Reaction/Mechanism field, encoding status, Source Span and unknown before any formal Reaction write."
+            : `Verifier blocked this Structured Draft: ${reports.structuredReport.findings.map((finding) => finding.message).join(" ")}`,
           report: reports.structuredReport
         }
       ];
@@ -2852,7 +2854,7 @@ export class PostgresAgentSessionStore {
           pendingResearchDraftApprovalIds: approvalIds
         }), JSON.stringify({
           evidenceDraftApproved: true,
-          researchDraftVerifierPassed: true,
+          researchDraftVerifierPassed,
           verificationReportIds: verificationIds,
           formalHypothesisWritten: false,
           formalReactionWritten: false

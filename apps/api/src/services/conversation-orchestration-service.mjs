@@ -2,8 +2,14 @@ import crypto from "node:crypto";
 import {
   buildConversationResearchBriefDraft,
   buildProjectAutopilotPolicy,
+  applyVerifiedQueryPlannerOutput,
+  buildQueryPlannerContext,
   buildResearchQueryPlan,
-  getWorkflowProtocolForResearchMode
+  compactPublicSearchQuery,
+  getWorkflowProtocolForResearchMode,
+  QUERY_PLANNER_MODEL_VERSION,
+  queryPlannerOutputSchema,
+  verifyQueryPlannerOutput
 } from "@auto-r/agent";
 import {
   validateConversationBriefApprovalInput,
@@ -33,6 +39,7 @@ import {
   planAgenticRetrieval,
   retrieveAgentRunLiterature
 } from "./agent-runtime-service.mjs";
+import { generateWithConversationSupervisorModel } from "./model-adapter-service.mjs";
 import { getAgentRun } from "../repositories/agent-runtime-repository.mjs";
 import { getActiveLiteratureDenseDeployment } from "../repositories/literature-dense-repository.mjs";
 import { createProjectAutopilotPolicy } from "../repositories/autopilot-repository.mjs";
@@ -66,6 +73,55 @@ function artifactSourceSpanIds(artifact) {
   return [...new Set([...direct, ...embedded].filter(Boolean))];
 }
 
+async function buildGovernedResearchQueryPlan({ brief, projectId, dependencies }) {
+  const deterministicPlan = buildResearchQueryPlan({ brief });
+  const enabled = dependencies.queryPlannerEnabled ?? process.env.AUTO_R_ENABLE_MODEL_ADAPTER === "true";
+  if (!enabled) return deterministicPlan;
+  try {
+    const generated = await (dependencies.generateQueryPlanner || generateWithConversationSupervisorModel)({
+      projectId,
+      threadId: null,
+      routingResearchMode: brief.researchMode,
+      operation: "query-planning",
+      context: buildQueryPlannerContext({ brief }),
+      outputSchema: queryPlannerOutputSchema(),
+      maxOutputTokens: 700,
+      maxTotalTokens: 8000,
+      reasoningEffort: "low",
+      metadata: { queryPlanner: QUERY_PLANNER_MODEL_VERSION, projectId }
+    }, dependencies.modelAdapter || {});
+    const output = generated?.output || generated?.result?.output;
+    const verification = verifyQueryPlannerOutput(output, { brief });
+    if (verification.status !== "passed") {
+      return {
+        ...deterministicPlan,
+        queryPlanner: {
+          status: "deterministic-fallback",
+          plannerVersion: QUERY_PLANNER_MODEL_VERSION,
+          verifierVersion: verification.verifierVersion,
+          verificationHash: verification.verificationHash,
+          findings: verification.findings
+        },
+        planHash: hash({ ...deterministicPlan, queryPlanner: { status: "deterministic-fallback", verificationHash: verification.verificationHash, findings: verification.findings } })
+      };
+    }
+    return applyVerifiedQueryPlannerOutput({
+      deterministicPlan,
+      output: verification.output,
+      verification,
+      modelRequestHash: generated?.requestHash || generated?.result?.requestHash || null,
+      modelResponseHash: generated?.responseHash || generated?.result?.responseHash || null
+    });
+  } catch (error) {
+    const blocked = safeError(error);
+    return {
+      ...deterministicPlan,
+      queryPlanner: { status: "deterministic-fallback", plannerVersion: QUERY_PLANNER_MODEL_VERSION, reasonCode: blocked.code },
+      planHash: hash({ ...deterministicPlan, queryPlanner: { status: "deterministic-fallback", plannerVersion: QUERY_PLANNER_MODEL_VERSION, reasonCode: blocked.code } })
+    };
+  }
+}
+
 export async function getProjectConversationState(projectId, dependencies = {}) {
   const conversation = await (dependencies.getConversation || getProjectConversation)(projectId);
   const latestStoredIntake = conversation.intakes.at(-1) || null;
@@ -92,8 +148,9 @@ export async function approveConversationBrief(intakeId, payload, dependencies =
   const input = validateConversationBriefApprovalInput(payload);
   let intake = await (dependencies.getIntake || getResearchIntake)(intakeId);
   const reviewedBrief = validateResearchBriefInput({ ...input.brief, status: "approved", researcherConfirmed: true });
-  if (reviewedBrief.researchMode !== intake.researchMode) throw new Error("Conversation Brief research mode cannot change without a new Intake");
-  const retrievalQueryPlan = buildResearchQueryPlan({ brief: reviewedBrief });
+  const modeChanged = reviewedBrief.researchMode !== intake.researchMode;
+  if (modeChanged && !reviewedBrief.changeReason.trim()) throw new Error("A research mode change requires an explicit change reason");
+  const retrievalQueryPlan = await buildGovernedResearchQueryPlan({ brief: reviewedBrief, projectId: intake.projectId, dependencies });
   const reviewedBriefHash = hash(reviewedBrief);
   const runConfigurationHash = hash({ runInstruction: input.runInstruction, harnessLevel: input.harnessLevel, budget: input.budget, retrievalQueryPlanHash: retrievalQueryPlan.planHash });
   let briefEvent = intake.events.find((event) => event.eventType === "brief-approved");
@@ -112,8 +169,10 @@ export async function approveConversationBrief(intakeId, payload, dependencies =
       status: "plan-review",
       researchBriefId: brief.id,
       researchBriefVersion: brief.version,
-      summary: "The reviewed Research Brief was approved. A version-bound Run can now be created.",
-      details: { draftHash: intake.draftHash, researchMode: brief.researchMode, reviewedBriefHash, runConfigurationHash, retrievalQueryPlan },
+      summary: modeChanged
+        ? `The reviewed Research Brief was approved after researcher reclassification from ${intake.researchMode} to ${brief.researchMode}.`
+        : "The reviewed Research Brief was approved. A version-bound Run can now be created.",
+      details: { draftHash: intake.draftHash, intakeResearchMode: intake.researchMode, researchMode: brief.researchMode, modeChanged, modeChangeReason: modeChanged ? reviewedBrief.changeReason : null, reviewedBriefHash, runConfigurationHash, retrievalQueryPlan },
       createdBy: "researcher",
       idempotencyKey: `${input.idempotencyKey}:brief`
     });
@@ -187,6 +246,17 @@ export async function decideConversationPlanAndDiscovery(intakeId, payload, depe
   } else if ((input.decision === "approved") !== (planApproval.status === "approved")) {
     throw new Error("Conversation Run Plan already has a different terminal decision");
   }
+  if (input.decision === "approved") {
+    const emptySourceApproval = detail.approvals.find((approval) => approval.approvalType === "online-source-selection" && approval.status === "pending");
+    const latestSearch = detail.onlineLiteratureSearches?.at(-1);
+    if (emptySourceApproval && latestSearch && latestSearch.candidates.length === 0) {
+      detail = await (dependencies.decideApproval || decideAgentApproval)(emptySourceApproval.id, {
+        decision: "rejected",
+        reason: `No scholarly source Candidate was returned. Close the empty review before retrying: ${input.reason}`,
+        researcherConfirmed: true
+      });
+    }
+  }
   await (dependencies.appendEvent || appendConversationIntakeEvent)({
     intakeId,
     eventType: input.decision === "approved" ? "plan-approved" : "plan-rejected",
@@ -207,14 +277,25 @@ export async function decideConversationPlanAndDiscovery(intakeId, payload, depe
     status: "discovery-ready",
     runId,
     summary: "The confirmed public-safe query was released to the evaluated scholarly discovery boundary.",
-    details: { queryHash: hash(input.publicQuery), providers: input.providers, maxResults: input.maxResults, publicQueryConfirmed: true },
+    details: { queryHash: hash(input.publicQuery), providers: input.providers, maxResults: input.maxResults, publicQueryConfirmed: true, queryVariantCount: input.queryVariants.length || 1, queryVariantPurposes: input.queryVariants.map((variant) => variant.purpose) },
     createdBy: "researcher",
     idempotencyKey: `${input.idempotencyKey}:discovery-started`
   });
   try {
-    const searchResult = await (dependencies.executeOnline || executeOnlineLiteratureSearch)(runId, {
+    const plannedQueryPlan = [...(intake.events || [])].reverse().find((event) => event.eventType === "brief-approved")?.details?.retrievalQueryPlan;
+    const plannedVariants = Array.isArray(plannedQueryPlan?.queryCandidates) ? plannedQueryPlan.queryCandidates.map((candidate) => ({ purpose: candidate.purpose, query: candidate.query })) : [];
+    const requestedVariants = input.queryVariants.length
+      ? input.queryVariants
+      : plannedVariants.length && input.publicQuery.trim() === String(plannedVariants[0].query || "").trim()
+        ? plannedVariants
+        : [{ purpose: "direct-prior-art", query: input.publicQuery }];
+    const publicQueryVariants = requestedVariants.length > 1 && input.publicQuery.trim() !== String(requestedVariants[0].query || "").trim()
+      ? [{ ...requestedVariants[0], query: input.publicQuery }, ...requestedVariants.slice(1)]
+      : requestedVariants;
+    let searchResult = await (dependencies.executeOnline || executeOnlineLiteratureSearch)(runId, {
       expectedRunStateVersion: detail.run.stateVersion,
       query: input.publicQuery,
+      queryVariants: publicQueryVariants.length > 1 ? publicQueryVariants : [],
       queryPrivacy: "public",
       providers: input.providers,
       maxResults: input.maxResults,
@@ -223,9 +304,44 @@ export async function decideConversationPlanAndDiscovery(intakeId, payload, depe
       idempotencyKey: `${input.idempotencyKey}:online`,
       researcherConfirmed: true
     });
+    const firstSearch = searchResult.onlineLiteratureSearch;
+    const compactQuery = compactPublicSearchQuery(input.publicQuery);
+    if (firstSearch?.candidates?.length === 0 && compactQuery && compactQuery !== input.publicQuery.trim()) {
+      const currentAfterEmpty = await (dependencies.getRun || getAgentRun)(runId);
+      const emptyApproval = (currentAfterEmpty.approvals || []).find((approval) => approval.approvalType === "online-source-selection" && approval.status === "pending");
+      if (emptyApproval) {
+        const retryDetail = await (dependencies.decideApproval || decideAgentApproval)(emptyApproval.id, {
+          decision: "rejected",
+          reason: `No scholarly candidates were returned for the initial query. Autopilot is retrying with a compact chemistry-keyword query: ${compactQuery}`,
+          researcherConfirmed: true
+        });
+        await (dependencies.appendEvent || appendConversationIntakeEvent)({
+          intakeId,
+          eventType: "discovery-retry-started",
+          status: "discovery-ready",
+          runId,
+          summary: "The initial scholarly query returned no candidates. Autopilot started one compact chemistry-keyword retry.",
+          details: { initialQueryHash: hash(input.publicQuery), retryQueryHash: hash(compactQuery), retryQuery: compactQuery, boundedRetry: true },
+          createdBy: "harness",
+          idempotencyKey: `${input.idempotencyKey}:discovery-retry-started`
+        });
+        searchResult = await (dependencies.executeOnline || executeOnlineLiteratureSearch)(runId, {
+          expectedRunStateVersion: retryDetail.run.stateVersion,
+          query: compactQuery,
+          queryPrivacy: "public",
+          providers: input.providers,
+          maxResults: input.maxResults,
+          resolveOpenAccess: true,
+          reason: `Bounded retry after zero candidates from the researcher-approved query: ${input.reason}`,
+          idempotencyKey: `${input.idempotencyKey}:online-retry`,
+          researcherConfirmed: true
+        });
+      }
+    }
+    const effectivePublicQuery = searchResult.onlineLiteratureSearch?.search?.query || input.publicQuery;
     let webResearch = { status: "not-deployed", searchId: null, candidates: [] };
     try {
-      const webResult = await (dependencies.executeWeb || executeWebResearchSearch)({ runId, projectId: intake.projectId, query: input.publicQuery, maximumResults: input.maxResults, idempotencyKey: `${input.idempotencyKey}:web` });
+      const webResult = await (dependencies.executeWeb || executeWebResearchSearch)({ runId, projectId: intake.projectId, query: effectivePublicQuery, maximumResults: input.maxResults, idempotencyKey: `${input.idempotencyKey}:web` });
       webResearch = { status: "completed", searchId: webResult.search.id, candidates: webResult.candidates.map((candidate) => ({ id: candidate.id, rank: candidate.rank, title: candidate.title, url: candidate.url, domain: candidate.domain, snippet: candidate.snippet, promptInjectionDetected: candidate.promptInjectionDetected, candidateHash: candidate.candidateHash, metadataOnly: true })) };
     } catch (error) {
       webResearch = { status: ["WEB_RESEARCH_DEPLOYMENT_REQUIRED", "WEB_RESEARCH_DISABLED"].includes(error?.code) ? "not-deployed" : "failed", searchId: null, candidates: [], errorCode: String(error?.code || "WEB_RESEARCH_UNAVAILABLE") };
@@ -424,10 +540,14 @@ export async function resumeConversationAutopilot(intakeId, payload={}, dependen
   const detail = await (dependencies.getRun || getAgentRun)(runId);
   if (detail.approvals.some((approval) => approval.status === "pending")) throw new Error("Resolve the current risk gate before resuming Autopilot");
   const queryPlan = [...(intake.events || [])].reverse().find((event) => event.eventType === "brief-approved")?.details?.retrievalQueryPlan;
-  const query = String(queryPlan?.localQuery || detail.run.runInstruction).slice(0, 200);
+  const recoveryStrategy = detail.run.proposedState?.recoveryStrategy;
+  const query = String(recoveryStrategy?.action === "revise-query" && recoveryStrategy.revisedQuery
+    ? recoveryStrategy.revisedQuery
+    : queryPlan?.localQuery || detail.run.runInstruction).slice(0, 200);
   const automated = await (dependencies.autopilotRun || autopilotRunResearchUntilGate)({ runId, query, maxResults: Number(payload.maxResults || 8), reason: String(payload.reason || "Resume bounded Auto Research until the next risk gate."), idempotencyKey: String(payload.idempotencyKey || crypto.randomUUID()) });
-  const findingArtifactIds = (automated.detail?.artifacts || []).filter((artifact) => artifact.artifactType === "finding").map((artifact) => artifact.id);
+  const findingArtifactIds = (automated.detail?.artifacts || []).filter((artifact) => artifact.artifactType === "finding" && artifactSourceSpanIds(artifact).length).map((artifact) => artifact.id);
   if (findingArtifactIds.length) await (dependencies.appendEvent || appendConversationIntakeEvent)({ intakeId, eventType: "local-retrieval-completed", status: "scientific-review", runId, artifactIds: findingArtifactIds, summary: "Autopilot completed source-grounded RAG retrieval and Citation Verification.", details: { policyMode: "auto-until-risk-gate", agenticOutcomeId: automated.agentic?.id || automated.agentic?.outcome?.id || null }, createdBy: "harness", idempotencyKey: `${payload.idempotencyKey}:resume-retrieval-event` });
-  await (dependencies.appendEvent || appendConversationIntakeEvent)({ intakeId, eventType: "workflow-advanced", status: automated.detail?.run?.status === "completed" ? "completed" : "scientific-review", runId, artifactIds: (automated.detail?.artifacts || []).map((artifact) => artifact.id), summary: "Project Autopilot resumed and stopped at the next true risk gate.", details: { policyMode: "auto-until-risk-gate", stop: automated.stop, agenticOutcomeId: automated.agentic?.id || automated.agentic?.outcome?.id || null }, createdBy: "harness", idempotencyKey: `${payload.idempotencyKey}:resume-event` });
+  const blocked = automated.detail?.run?.status === "blocked";
+  await (dependencies.appendEvent || appendConversationIntakeEvent)({ intakeId, eventType: "workflow-advanced", status: automated.detail?.run?.status === "completed" ? "completed" : blocked ? "blocked" : "scientific-review", runId, artifactIds: (automated.detail?.artifacts || []).map((artifact) => artifact.id), ...(blocked ? { blockerCode: automated.detail?.run?.verifiedState?.executionErrorCode || "AUTO_RESEARCH_BLOCKED" } : {}), summary: blocked ? `Auto Research paused: ${automated.detail?.run?.verifiedState?.executionError || automated.stop?.reason || "recovery required"}` : "Project Autopilot resumed and stopped at the next true risk gate.", details: { policyMode: "auto-until-risk-gate", stop: automated.stop, agenticOutcomeId: automated.agentic?.id || automated.agentic?.outcome?.id || null }, createdBy: "harness", idempotencyKey: `${payload.idempotencyKey}:resume-event` });
   return getProjectConversationState(intake.projectId, dependencies);
 }

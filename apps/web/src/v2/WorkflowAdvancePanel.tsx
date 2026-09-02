@@ -65,7 +65,7 @@ export function WorkflowAdvancePanel({ detail }: { detail: AgentRunDetail }) {
           <div key={event.id}>
             <span>{event.action} · {event.outcome}</span>
             <strong>{event.stageId || "Run complete"} · state {event.runStateVersionBefore} → {event.runStateVersionAfter}</strong>
-            <small>{event.reasonCode} · {event.resultHash.slice(0, 18)}…</small>
+            <small>{event.reasonCode}</small>
           </div>
         ))}
       </div>

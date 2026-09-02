@@ -250,8 +250,8 @@ test("Worker Audit Verifier accepts explicit missing structures but rejects auth
 test("Retrieval Worker task permits only governed local and evaluated-online literature Tools", () => {
   const task = createLiteratureRetrievalTask({ runId: "RUN-001", query: "palladium ligand", maxResults: 6 });
   assert.equal(task.workerRole, "retrieval-worker");
-  assert.deepEqual(task.allowedTools, ["search-literature-v1", "get-source-span-v1", "discover-online-literature-v2"]);
-  assert.deepEqual(task.allowedSkills, ["literature-retrieval-skill-v1", "online-literature-discovery-skill-v2"]);
+  assert.deepEqual(task.allowedTools, ["search-literature-v1", "get-source-span-v1", "discover-online-literature-v2", "discover-online-literature-v3"]);
+  assert.deepEqual(task.allowedSkills, ["literature-retrieval-skill-v1", "online-literature-discovery-skill-v2", "online-literature-discovery-skill-v3"]);
   assert.equal(task.budget.maxToolCalls, 4);
   assert.equal(task.sideEffectLevel, "draft-only");
 });
@@ -360,6 +360,19 @@ test("Chemistry Extractor does not turn figure labels or model timing into react
   assert.ok(extraction.unknowns.includes("ligand"));
 });
 
+test("Chemistry Extractor does not turn comparative yields or prose labels into exact conditions", async () => {
+  const extraction = await extractStructuredChemistry({
+    sourceSpan: {
+      documentId: "LIT-LIMIT",
+      documentTitle: "Screening discussion",
+      pageNumber: 2,
+      textContent: "Product yield for selectivity measurements was <1% yield. The ligand was then calculated and a second ligand is required."
+    }
+  });
+  assert.equal(extraction.conditions.reportedYieldPercent, null);
+  assert.deepEqual(extraction.conditions.ligands, []);
+});
+
 test("Chemistry Extractor accepts an explicit SMILES table even when PDF text omits colons", async () => {
   const extraction = await extractStructuredChemistry({
     sourceSpan: {
@@ -397,5 +410,42 @@ test("approved Evidence Draft builds citation-preserving Hypothesis and Reaction
   assert.equal(drafts.structuredDraft.formalRecordWritten, false);
   const reports = verifyResearchDrafts({ evidenceDraftArtifactId: "ART-EVD-001", ...drafts });
   assert.equal(reports.hypothesisReport.classification, "correct");
+  assert.equal(reports.structuredReport.classification, "insufficient-evidence");
+  assert.ok(reports.structuredReport.findings.some((finding) => finding.code === "REACTION_STRUCTURE_EVIDENCE_INCOMPLETE"));
+});
+
+test("complete validated reaction structures pass Research Draft verification", async () => {
+  const evidenceDraft = {
+    title: "Evidence Draft: explicit reaction",
+    structuredChemistry: [{
+      sourceSpanId: "LIT-002:p1", documentId: "LIT-002", documentTitle: "Explicit reaction", pageNumber: 1,
+      substrates: [{ rawSmiles: "Brc1ccccc1", encoding: { status: "validated" } }],
+      products: [{ rawSmiles: "c1ccc(-c2ccccc2)cc1", encoding: { status: "validated" } }],
+      conditions: { catalysts: [], ligands: ["PPh3"], solvents: [], bases: [], temperatureC: null, durationHours: null, reportedYieldPercent: 75 },
+      unknowns: []
+    }],
+    sourceCitations: [{ sourceSpanId: "LIT-002:p1", documentId: "LIT-002", pageNumber: 1, classification: "correct" }],
+    limitations: []
+  };
+  const drafts = buildResearchDrafts({ runId: "RUN-002", evidenceDraftArtifactId: "ART-EVD-002", evidenceDraft });
+  const reports = verifyResearchDrafts({ evidenceDraftArtifactId: "ART-EVD-002", ...drafts });
   assert.equal(reports.structuredReport.classification, "correct");
+});
+
+test("Hypothesis summary ignores conditions from partial unrelated reaction records", () => {
+  const evidenceDraft = {
+    title: "SYNTHETIC TEST Evidence",
+    structuredChemistry: [
+      { sourceSpanId: "LIT-PARTIAL:p1", documentId: "LIT-PARTIAL", pageNumber: 1, substrates: [], products: [], conditions: { catalysts: [], ligands: [], solvents: [], bases: ["pyridine"], temperatureC: null, durationHours: null, reportedYieldPercent: null }, unknowns: ["substrate-smiles", "product-smiles"] },
+      { sourceSpanId: "LIT-COMPLETE:p1", documentId: "LIT-COMPLETE", pageNumber: 1, substrates: [{ rawSmiles: "Brc1ccccc1", encoding: { status: "validated" } }], products: [{ rawSmiles: "c1ccc(-c2ccccc2)cc1", encoding: { status: "validated" } }], conditions: { catalysts: ["Pd(OAc)2"], ligands: ["PPh3"], solvents: ["ethanol"], bases: ["K2CO3"], temperatureC: 80, durationHours: 2, reportedYieldPercent: 78 }, unknowns: [] }
+    ],
+    sourceCitations: [{ sourceSpanId: "LIT-COMPLETE:p1", documentId: "LIT-COMPLETE", pageNumber: 1, classification: "correct" }],
+    limitations: []
+  };
+  const drafts = buildResearchDrafts({ runId: "RUN-SYN", evidenceDraftArtifactId: "ART-SYN", evidenceDraft });
+  assert.match(drafts.hypothesisDraft.title, /^\[SYNTHETIC TEST DATA\]/);
+  assert.match(drafts.hypothesisDraft.statement, /^\[SYNTHETIC TEST DATA\]/);
+  assert.match(drafts.hypothesisDraft.statement, /no laboratory evidence is claimed/i);
+  assert.match(drafts.hypothesisDraft.statement, /Pd\(OAc\)2, PPh3, ethanol, K2CO3/);
+  assert.doesNotMatch(drafts.hypothesisDraft.statement, /pyridine/i);
 });

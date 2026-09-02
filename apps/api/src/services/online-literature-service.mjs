@@ -26,6 +26,8 @@ import {
 import {
   ONLINE_LITERATURE_SKILL_ID,
   ONLINE_LITERATURE_TOOL_ID,
+  ONLINE_LITERATURE_SKILL_ID_V3,
+  ONLINE_LITERATURE_TOOL_ID_V3,
   PostgresToolInvocationStore,
   PostgresToolRegistry,
   authorizeAndLoadCapabilitiesForRun,
@@ -51,10 +53,10 @@ import { prepareWorkerMemoryContext } from "./memory-manifest-retrieval-service.
 
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 
-function parseSandboxRequest(result, runId) {
+function parseSandboxRequest(result, runId, expectedToolId) {
   let request;
   try { request = JSON.parse(result.stdout.trim()); } catch { throw new ResourceSecurityError("Online Literature Worker returned invalid JSON", "SCHOLARLY_WORKER_OUTPUT_INVALID"); }
-  if (request?.runId !== runId || request?.toolId !== ONLINE_LITERATURE_TOOL_ID || !request.input) {
+  if (request?.runId !== runId || request?.toolId !== expectedToolId || !request.input) {
     throw new ResourceSecurityError("Online Literature Worker request binding mismatch", "SCHOLARLY_WORKER_BINDING_MISMATCH");
   }
   return request;
@@ -91,14 +93,21 @@ export async function executeOnlineLiteratureSearch(runId, payload, dependencies
     throw error;
   }
   const current = await (dependencies.getRun || getAgentRun)(runId);
-  if (current.run.status !== "planned" || current.run.stateVersion !== input.expectedRunStateVersion
+  const latestSearch = current.onlineLiteratureSearches?.at(-1);
+  const settledEmptySearchRetry = current.run.status === "waiting-for-researcher"
+    && latestSearch?.candidates?.length === 0
+    && !(current.approvals || []).some((approval) => approval.status === "pending");
+  if ((!settledEmptySearchRetry && current.run.status !== "planned") || current.run.stateVersion !== input.expectedRunStateVersion
     || current.run.verifiedState.planApproved !== true) {
     const error = new Error("Online Literature Search requires the exact researcher-approved planned Run state");
     error.code = "ONLINE_LITERATURE_RUN_NOT_READY";
     throw error;
   }
   const capabilityStatus = await (dependencies.getCapabilityStatus || getCapabilityEvaluationStatus)();
-  const requiredResourceIds = new Set([ONLINE_LITERATURE_TOOL_ID, ONLINE_LITERATURE_SKILL_ID]);
+  const usesGoogleScholar = input.providers.includes("google-scholar") || input.queryVariants.length > 1;
+  const toolId = usesGoogleScholar ? ONLINE_LITERATURE_TOOL_ID_V3 : ONLINE_LITERATURE_TOOL_ID;
+  const skillId = usesGoogleScholar ? ONLINE_LITERATURE_SKILL_ID_V3 : ONLINE_LITERATURE_SKILL_ID;
+  const requiredResourceIds = new Set([toolId, skillId]);
   if (capabilityStatus.resources.filter((resource) => requiredResourceIds.has(resource.resourceId) && resource.deployed).length !== 2) {
     const error = new Error("Online Literature Tool and Skill require passing held-out Sets and researcher deployment");
     error.code = "ONLINE_LITERATURE_CAPABILITY_NOT_DEPLOYED";
@@ -119,15 +128,15 @@ export async function executeOnlineLiteratureSearch(runId, payload, dependencies
     workerRole: "retrieval-worker",
     objective: "Search evaluated scholarly metadata providers and return DOI-bound candidates for researcher selection.",
     inputRefs: [],
-    allowedTools: [ONLINE_LITERATURE_TOOL_ID],
-    allowedSkills: [ONLINE_LITERATURE_SKILL_ID],
+    allowedTools: [toolId],
+    allowedSkills: [skillId],
     allowedSources: input.providers,
     informationCutoff: current.run.informationCutoff,
     budget: { maxToolCalls: 1, maxTokens: Math.min(3000, current.run.budget.maxTokens), maxDurationSeconds: Math.min(180, current.run.budget.maxDurationSeconds) },
     outputSchema: "online-literature-candidates-v1",
     sideEffectLevel: "draft-only"
   });
-  const started = await sessionStore.startDeterministicExecution(runId, current.run.stateVersion, { ...task, stepId, toolId: ONLINE_LITERATURE_TOOL_ID, idempotencyKey: input.idempotencyKey });
+  const started = await sessionStore.startDeterministicExecution(runId, current.run.stateVersion, { ...task, stepId, toolId, settledCandidateResume: settledEmptySearchRetry, idempotencyKey: input.idempotencyKey });
   let sandbox;
   let issued;
   let capabilityRequestId;
@@ -146,7 +155,7 @@ export async function executeOnlineLiteratureSearch(runId, payload, dependencies
       idempotencyKey: `online-memory:${started.stateVersion}:${agentId}`
     });
     const registry = new Map((await (dependencies.listTools || (() => new PostgresToolRegistry().list()))()).map((tool) => [tool.toolId, tool]));
-    const toolDefinition = registry.get(ONLINE_LITERATURE_TOOL_ID);
+    const toolDefinition = registry.get(toolId);
     if (!toolDefinition) throw new ResourceSecurityError("Online Literature Tool is not deployed", "TOOL_NOT_REGISTERED");
     const discovery = await (dependencies.discoverTools || discoverCapabilitiesForRun)(runId, validateCapabilityRequestInput({
       stepId,
@@ -169,13 +178,13 @@ export async function executeOnlineLiteratureSearch(runId, payload, dependencies
       idempotencyKey: `${input.idempotencyKey}:tool-discovery`
     }));
     capabilityRequestId = discovery.request.id;
-    if (!discovery.request.selectedCandidateIds.includes(ONLINE_LITERATURE_TOOL_ID)) throw new ResourceSecurityError("Online Literature Tool was not policy-eligible", "CAPABILITY_DISCOVERY_INSUFFICIENT");
-    const authorization = await (dependencies.authorizeTools || authorizeAndLoadCapabilitiesForRun)({ runId, requestId: capabilityRequestId, expectedRunStateVersion: started.stateVersion, toolIds: [ONLINE_LITERATURE_TOOL_ID] });
-    const loadedTool = authorization.loadedDefinitions.find((tool) => tool.toolId === ONLINE_LITERATURE_TOOL_ID);
+    if (!discovery.request.selectedCandidateIds.includes(toolId)) throw new ResourceSecurityError("Online Literature Tool was not policy-eligible", "CAPABILITY_DISCOVERY_INSUFFICIENT");
+    const authorization = await (dependencies.authorizeTools || authorizeAndLoadCapabilitiesForRun)({ runId, requestId: capabilityRequestId, expectedRunStateVersion: started.stateVersion, toolIds: [toolId] });
+    const loadedTool = authorization.loadedDefinitions.find((tool) => tool.toolId === toolId);
     if (!loadedTool) throw new ResourceSecurityError("Online Literature Tool Schema was not loaded", "CAPABILITY_SCHEMA_LOAD_INSUFFICIENT");
     capabilityLoadIds = authorization.loads.filter((load) => load.status === "loaded").map((load) => load.id);
-    const capabilityAuthorizationId = authorization.authorizations.find((item) => item.toolId === ONLINE_LITERATURE_TOOL_ID)?.id;
-    const capabilityLoadId = authorization.loads.find((item) => item.toolId === ONLINE_LITERATURE_TOOL_ID && item.status === "loaded")?.id;
+    const capabilityAuthorizationId = authorization.authorizations.find((item) => item.toolId === toolId)?.id;
+    const capabilityLoadId = authorization.loads.find((item) => item.toolId === toolId && item.status === "loaded")?.id;
 
     const skillDiscovery = await (dependencies.discoverSkills || discoverSkillsForRun)(runId, {
       stepId,
@@ -198,7 +207,6 @@ export async function executeOnlineLiteratureSearch(runId, payload, dependencies
       idempotencyKey: `${input.idempotencyKey}:skill-discovery`
     });
     skillRequestId = skillDiscovery.request.id;
-    const skillId = ONLINE_LITERATURE_SKILL_ID;
     if (!skillDiscovery.request.selectedSkillIds.includes(skillId)) throw new ResourceSecurityError("Online Literature Skill was not policy-eligible", "SKILL_DISCOVERY_INSUFFICIENT");
     const skillAuthorization = await (dependencies.authorizeSkills || authorizeAndLoadSkillsForRun)({ runId, requestId: skillRequestId, expectedRunStateVersion: started.stateVersion, skillIds: [skillId] });
     const loadedSkill = skillAuthorization.loadedDefinitions.find((skill) => skill.skillId === skillId);
@@ -237,11 +245,11 @@ export async function executeOnlineLiteratureSearch(runId, payload, dependencies
       sandbox,
       taskModule: path.join(sandbox.root, "scratch", "online-literature-request.mjs"),
       timeoutMs: task.budget.maxDurationSeconds * 1000,
-      env: { AUTO_R_ONLINE_LITERATURE_REQUEST: JSON.stringify({ runId, toolId: ONLINE_LITERATURE_TOOL_ID, input: { runId, query: input.query, queryPrivacy: "public", providers: input.providers, maxResults: input.maxResults, informationCutoff: current.run.informationCutoff, resolveOpenAccess: input.resolveOpenAccess, researcherConfirmed: true } }) }
+      env: { AUTO_R_ONLINE_LITERATURE_REQUEST: JSON.stringify({ runId, toolId, input: { runId, query: input.query, queryPrivacy: "public", providers: input.providers, queryVariants: input.queryVariants, maxResults: input.maxResults, informationCutoff: current.run.informationCutoff, resolveOpenAccess: input.resolveOpenAccess, researcherConfirmed: true } }) }
     });
-    const request = parseSandboxRequest(processResult, runId);
+    const request = parseSandboxRequest(processResult, runId, toolId);
     const tokenService = dependencies.tokenService || new CapabilityTokenService({ tokenStore: new PostgresCapabilityTokenStore() });
-    issued = await tokenService.issue({ roleId: "retrieval-worker", agentId, runId, projectId: current.run.projectId, toolId: ONLINE_LITERATURE_TOOL_ID, scopes: ["online-literature:search"], sideEffectLevel: "read-only", resourceIds: [], expiresInSeconds: Math.min(900, task.budget.maxDurationSeconds) });
+    issued = await tokenService.issue({ roleId: "retrieval-worker", agentId, runId, projectId: current.run.projectId, toolId, scopes: ["online-literature:search"], sideEffectLevel: "read-only", resourceIds: [], expiresInSeconds: Math.min(900, task.budget.maxDurationSeconds) });
     const invocationStore = dependencies.invocationStore || new PostgresToolInvocationStore();
     const adapter = dependencies.adapter || createConfiguredScholarlyDiscoveryAdapter();
     const proxy = new ToolProxy({
@@ -253,16 +261,16 @@ export async function executeOnlineLiteratureSearch(runId, payload, dependencies
       requireCapabilityBinding: true,
       capabilityBindingVerifier: dependencies.verifyCapabilityBinding || verifyCapabilityBindingForInvocation,
       invoke: async (definition, toolInput) => {
-        if (definition.toolId !== ONLINE_LITERATURE_TOOL_ID || toolInput.runId !== runId) throw new ResourceSecurityError("Online Literature Tool input is outside Run binding", "TOOL_INPUT_BINDING_MISMATCH");
+        if (definition.toolId !== toolId || toolInput.runId !== runId) throw new ResourceSecurityError("Online Literature Tool input is outside Run binding", "TOOL_INPUT_BINDING_MISMATCH");
         const { runId: omittedRunId, ...adapterInput } = toolInput;
         return adapter.search(adapterInput);
       }
     });
-    const invocation = await proxy.invoke({ token: issued.token, roleId: "retrieval-worker", agentId, runId, projectId: current.run.projectId, stepId, toolId: ONLINE_LITERATURE_TOOL_ID, scopes: ["online-literature:search"], sideEffectLevel: "read-only", resourceIds: [], input: request.input, idempotencyKey: `${input.idempotencyKey}:tool`, capabilityRequestId, capabilityAuthorizationId, capabilityLoadId });
+    const invocation = await proxy.invoke({ token: issued.token, roleId: "retrieval-worker", agentId, runId, projectId: current.run.projectId, stepId, toolId, scopes: ["online-literature:search"], sideEffectLevel: "read-only", resourceIds: [], input: request.input, idempotencyKey: `${input.idempotencyKey}:tool`, capabilityRequestId, capabilityAuthorizationId, capabilityLoadId });
     const search = await (dependencies.recordSearch || recordOnlineLiteratureSearch)({
       runId,
       stepId,
-      toolId: ONLINE_LITERATURE_TOOL_ID,
+      toolId,
       capabilityRequestId,
       capabilityAuthorizationId,
       capabilityLoadId,
@@ -282,7 +290,7 @@ export async function executeOnlineLiteratureSearch(runId, payload, dependencies
       approvalRequestId,
       artifactType: "finding",
       workerRole: "retrieval-worker",
-      toolId: ONLINE_LITERATURE_TOOL_ID,
+      toolId,
       toolInvocationId: invocation.invocationId,
       contextManifestId: contextManifest.id,
       artifactContent: {

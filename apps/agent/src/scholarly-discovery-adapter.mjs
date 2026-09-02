@@ -5,6 +5,8 @@ import { scanForSensitiveData } from "./tool-proxy.mjs";
 const MAX_RESPONSE_BYTES = 2_000_000;
 const DEFAULT_TIMEOUT_MS = 15_000;
 const DOI_PATTERN = /^10[.][0-9]{4,9}\/[-._;()/:a-z0-9]+$/i;
+const PROVIDER_PRIORITY = Object.freeze({ "google-scholar": 0, chemrxiv: 1, openalex: 2, crossref: 3 });
+const RELEVANCE_STOPWORDS = new Set(["about", "after", "and", "before", "conditions", "direct", "exact", "evidence", "for", "from", "into", "negative", "precedent", "reaction", "reported", "results", "selectivity", "target", "the", "with"]);
 
 function stableValue(value) {
   if (Array.isArray(value)) return value.map(stableValue);
@@ -36,12 +38,21 @@ function safeHttpsUrl(value) {
   }
 }
 
+function normalizePublicationDate(value) {
+  const candidate = String(value || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(candidate)) return null;
+  const date = new Date(`${candidate}T00:00:00.000Z`);
+  return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== candidate
+    ? null
+    : candidate;
+}
+
 function dateParts(value) {
   const parts = value?.["date-parts"]?.[0];
   if (!Array.isArray(parts) || !parts.length) return null;
   const [year, month = 1, day = 1] = parts.map(Number);
   if (!Number.isInteger(year) || year < 1000 || year > 9999) return null;
-  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  return normalizePublicationDate(`${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`);
 }
 
 function normalizeAuthors(values) {
@@ -114,7 +125,7 @@ function openAlexCandidate(item, rank) {
     doi,
     title,
     authors,
-    publicationDate: /^\d{4}-\d{2}-\d{2}$/.test(String(item.publication_date || "")) ? item.publication_date : null,
+    publicationDate: normalizePublicationDate(item.publication_date),
     venue: boundedText(item.primary_location?.source?.display_name, 1000) || null,
     workType: boundedText(item.type, 120) || null,
     landingUrl: safeHttpsUrl(item.primary_location?.landing_page_url) || (doi ? `https://doi.org/${doi}` : safeHttpsUrl(item.id)),
@@ -129,6 +140,39 @@ function openAlexCandidate(item, rank) {
       license: boundedText(bestLocation?.license, 160) || null,
       version: boundedText(bestLocation?.version, 80) || null,
       source: isOpen ? "openalex" : null
+    }
+  };
+}
+
+function googleScholarCandidate(item, rank) {
+  const title = boundedText(item.title, 2000);
+  if (!title) return null;
+  const publicationSummary = boundedText(item.publication_info?.summary, 1000);
+  const publicationYear = publicationSummary.match(/\b(?:19|20)\d{2}\b/)?.[0] || null;
+  const authors = normalizeAuthors((item.publication_info?.authors || []).map((author) => author.name));
+  const landingUrl = safeHttpsUrl(item.link);
+  const pdfUrl = safeHttpsUrl((item.resources || []).find((resource) => String(resource?.file_format || "").toUpperCase() === "PDF")?.link);
+  const citedByCount = Number(item.inline_links?.cited_by?.total);
+  return {
+    key: `title:${hash(`${title}|${publicationYear || "unknown"}`)}`,
+    doi: normalizeDoi(item.doi),
+    title,
+    authors,
+    publicationDate: null,
+    venue: publicationSummary || null,
+    workType: "scholar-indexed-result",
+    landingUrl,
+    citedByCount: Number.isFinite(citedByCount) ? citedByCount : null,
+    abstractAvailable: Boolean(item.snippet),
+    providers: [{ provider: "google-scholar", rank, score: null }],
+    access: {
+      status: "unknown",
+      oaStatus: null,
+      bestUrl: landingUrl,
+      pdfUrl,
+      license: null,
+      version: null,
+      source: "google-scholar"
     }
   };
 }
@@ -191,6 +235,63 @@ function mergeCandidate(target, incoming) {
   };
 }
 
+function candidateProviderPriority(candidate) {
+  return Math.min(...candidate.providers.map((item) => PROVIDER_PRIORITY[item.provider] ?? 99));
+}
+
+function primaryCandidateProvider(candidate) {
+  return [...candidate.providers].sort((left, right) => (PROVIDER_PRIORITY[left.provider] ?? 99) - (PROVIDER_PRIORITY[right.provider] ?? 99))[0]?.provider || "unknown";
+}
+
+function candidateAccessPriority(candidate) {
+  if (candidate.access.status === "open" && candidate.access.pdfUrl && candidate.access.license) return 0;
+  if (candidate.access.status === "open" && candidate.access.pdfUrl) return 1;
+  if (candidate.access.status === "open") return 2;
+  if (candidate.doi) return 3;
+  if (candidate.access.pdfUrl) return 4;
+  return 5;
+}
+
+function queryTerms(query) {
+  return [...new Set(String(query || "").toLowerCase().match(/[a-z0-9][a-z0-9+.#()\-_/]*/g) || [])]
+    .filter((term) => term.length > 3 && !RELEVANCE_STOPWORDS.has(term));
+}
+
+function candidateRelevance(candidate, query) {
+  const title = candidate.title.toLowerCase();
+  return queryTerms(query).reduce((score, term) => score + (title.includes(term) ? Math.min(6, term.length / 3) : 0), 0);
+}
+
+function rankCandidates(left, right, query = "") {
+  return candidateRelevance(right, query) - candidateRelevance(left, query)
+    || candidateAccessPriority(left) - candidateAccessPriority(right)
+    || candidateProviderPriority(left) - candidateProviderPriority(right)
+    || Math.min(...left.providers.map((item) => item.rank)) - Math.min(...right.providers.map((item) => item.rank))
+    || (right.citedByCount || 0) - (left.citedByCount || 0)
+    || left.title.localeCompare(right.title);
+}
+
+function selectDiverseCandidates(values, maxResults, query) {
+  const ranked = [...values].sort((left, right) => rankCandidates(left, right, query));
+  const providerCap = Math.max(1, Math.ceil(maxResults / 2));
+  const providerCounts = new Map();
+  const selected = [];
+  const deferred = [];
+  for (const candidate of ranked) {
+    const provider = primaryCandidateProvider(candidate);
+    const count = providerCounts.get(provider) || 0;
+    if (count >= providerCap) {
+      deferred.push(candidate);
+      continue;
+    }
+    selected.push(candidate);
+    providerCounts.set(provider, count + 1);
+    if (selected.length === maxResults) break;
+  }
+  if (selected.length < maxResults) selected.push(...deferred.slice(0, maxResults - selected.length));
+  return selected;
+}
+
 export class ScholarlyDiscoveryError extends Error {
   constructor(message, code, details = {}) {
     super(message);
@@ -204,12 +305,16 @@ export function validateScholarlyDiscoveryRequest(input = {}) {
   const query = boundedText(input.query, 500);
   const maxResults = Number(input.maxResults ?? 10);
   const providers = [...new Set(input.providers || ["chemrxiv", "crossref", "openalex"])].sort();
+  const rawQueryVariants = Array.isArray(input.queryVariants) ? input.queryVariants : [];
+  const queryVariants = rawQueryVariants.map((variant) => ({ purpose: boundedText(variant?.purpose, 80), query: boundedText(variant?.query, 500) }));
+  if (queryVariants.some((variant) => !variant.purpose || variant.query.length < 2)) throw new ScholarlyDiscoveryError("Online literature query variants are invalid", "SCHOLARLY_QUERY_VARIANTS_INVALID");
+  if (queryVariants.length > 3 || new Set(queryVariants.map((variant) => variant.purpose)).size !== queryVariants.length) throw new ScholarlyDiscoveryError("Online literature query variants are invalid", "SCHOLARLY_QUERY_VARIANTS_INVALID");
   if (query.length < 2) throw new ScholarlyDiscoveryError("Online literature query is too short", "SCHOLARLY_QUERY_INVALID");
   if (!Number.isInteger(maxResults) || maxResults < 1 || maxResults > 20) throw new ScholarlyDiscoveryError("Online literature result budget is invalid", "SCHOLARLY_RESULT_BUDGET_INVALID");
   if (input.queryPrivacy !== "public" || input.researcherConfirmed !== true) {
     throw new ScholarlyDiscoveryError("Online literature search requires a researcher-confirmed public query", "SCHOLARLY_QUERY_APPROVAL_REQUIRED");
   }
-  if (!providers.length || providers.some((provider) => !["chemrxiv", "crossref", "openalex"].includes(provider))) {
+  if (!providers.length || providers.some((provider) => !["chemrxiv", "crossref", "openalex", "google-scholar"].includes(provider))) {
     throw new ScholarlyDiscoveryError("Online literature provider selection is invalid", "SCHOLARLY_PROVIDER_INVALID");
   }
   const informationCutoff = input.informationCutoff == null ? null : new Date(input.informationCutoff);
@@ -222,6 +327,7 @@ export function validateScholarlyDiscoveryRequest(input = {}) {
     queryPrivacy: "public",
     maxResults,
     providers,
+    queryVariants,
     resolveOpenAccess: input.resolveOpenAccess !== false,
     informationCutoff: informationCutoff?.toISOString() || null,
     researcherConfirmed: true
@@ -234,6 +340,7 @@ export class ScholarlyDiscoveryAdapter {
     egressAuthorizer = resolveAndAuthorizeNetworkEgress,
     resolver,
     openAlexCredentialLoader = null,
+    googleScholarApiKeyLoader = null,
     unpaywallEmailLoader = null,
     timeoutMs = DEFAULT_TIMEOUT_MS,
     maxResponseBytes = MAX_RESPONSE_BYTES,
@@ -246,6 +353,7 @@ export class ScholarlyDiscoveryAdapter {
     this.egressAuthorizer = egressAuthorizer;
     this.resolver = resolver;
     this.openAlexCredentialLoader = openAlexCredentialLoader;
+    this.googleScholarApiKeyLoader = googleScholarApiKeyLoader;
     this.unpaywallEmailLoader = unpaywallEmailLoader;
     this.timeoutMs = timeoutMs;
     this.maxResponseBytes = maxResponseBytes;
@@ -260,6 +368,7 @@ export class ScholarlyDiscoveryAdapter {
       crossref: [{ policyId: "crossref-works-v1", baseUrl: "https://api.crossref.org", pathPrefix: "/v1/works", methods: ["GET"], dataClasses: ["public-query"] }],
       chemrxiv: [{ policyId: "chemrxiv-crossref-works-v1", baseUrl: "https://api.crossref.org", pathPrefix: "/v1/works", methods: ["GET"], dataClasses: ["public-query"] }],
       openalex: [{ policyId: "openalex-works-v1", baseUrl: "https://api.openalex.org", pathPrefix: "/works", methods: ["GET"], dataClasses: ["public-query"] }],
+      "google-scholar": [{ policyId: "google-scholar-serpapi-v1", baseUrl: "https://serpapi.com", pathPrefix: "/search", methods: ["GET"], dataClasses: ["public-query"] }],
       unpaywall: [{ policyId: "unpaywall-doi-v2", baseUrl: "https://api.unpaywall.org", pathPrefix: "/v2/", methods: ["GET"], dataClasses: ["public-doi"] }]
     }[provider];
     await this.egressAuthorizer({ url: url.toString(), method: "GET", dataClass: provider === "unpaywall" ? "public-doi" : "public-query" }, allowlist, this.resolver);
@@ -302,6 +411,25 @@ export class ScholarlyDiscoveryAdapter {
   async search(input, { signal = null } = {}) {
     if (!this.enabled) throw new ScholarlyDiscoveryError("Online literature discovery is disabled", "SCHOLARLY_DISCOVERY_DISABLED");
     const request = validateScholarlyDiscoveryRequest(input);
+    if (request.queryVariants.length) {
+      const variantResults = await Promise.all(request.queryVariants.map((variant) => this.search({ ...input, query: variant.query, queryVariants: [], resolveOpenAccess: request.resolveOpenAccess }, { signal })));
+      const merged = new Map();
+      for (let index = 0; index < variantResults.length; index += 1) {
+        const variant = request.queryVariants[index];
+        for (const candidate of variantResults[index].candidates) {
+          const key = candidate.doi ? `doi:${candidate.doi}` : `title:${hash(candidate.title.toLowerCase())}`;
+          const existing = merged.get(key);
+          const providers = candidate.providers.map((item) => ({ ...item, queryPurpose: variant.purpose }));
+          if (!existing) merged.set(key, { ...candidate, providers, candidateHash: null });
+          else merged.set(key, { ...existing, authors: existing.authors.length ? existing.authors : candidate.authors, publicationDate: existing.publicationDate || candidate.publicationDate, venue: existing.venue || candidate.venue, landingUrl: existing.landingUrl || candidate.landingUrl, citedByCount: Math.max(existing.citedByCount ?? -1, candidate.citedByCount ?? -1) < 0 ? null : Math.max(existing.citedByCount ?? -1, candidate.citedByCount ?? -1), abstractAvailable: existing.abstractAvailable || candidate.abstractAvailable, providers: [...existing.providers, ...providers], access: existing.access.status === "open" ? existing.access : candidate.access });
+        }
+      }
+      const candidates = selectDiverseCandidates(merged.values(), request.maxResults, request.queryVariants.map((variant) => variant.query).join(" ")).map((candidate, index) => ({ ...candidate, rank: index + 1, candidateHash: hash({ ...candidate, rank: index + 1, candidateHash: undefined }) }));
+      const providerCalls = variantResults.flatMap((result, index) => result.providerCalls.map((call) => ({ ...call, queryPurpose: request.queryVariants[index].purpose })));
+      const result = { adapterVersion: "scholarly-discovery-adapter-v2", queryHash: hash(request.queryVariants.map((variant) => ({ purpose: variant.purpose, queryHash: hash(variant.query) }))), queryPrivacy: "public", informationCutoff: request.informationCutoff, candidates, providerCalls, metadataOnly: true, fullTextRetrieved: false, evidenceEligible: false, formalRecordWrite: false, queryVariants: request.queryVariants };
+      if (!scanForSensitiveData(result).safe) throw new ScholarlyDiscoveryError("Scholarly discovery output failed DLP", "SCHOLARLY_OUTPUT_DLP_BLOCKED");
+      return { ...result, resultHash: hash(result) };
+    }
     const map = new Map();
     const calls = [];
     for (const provider of request.providers) {
@@ -324,7 +452,7 @@ export class ScholarlyDiscoveryAdapter {
             if (candidate) map.set(candidate.key, mergeCandidate(map.get(candidate.key), candidate));
           });
           calls.push({ ...response.audit, resultCount: items.length });
-        } else {
+        } else if (provider === "openalex") {
           const url = new URL("https://api.openalex.org/works");
           url.searchParams.set("search", request.query);
           url.searchParams.set("per_page", String(request.maxResults));
@@ -336,6 +464,24 @@ export class ScholarlyDiscoveryAdapter {
           if (!Array.isArray(items)) throw new ScholarlyDiscoveryError("OpenAlex result envelope is invalid", "SCHOLARLY_RESPONSE_INVALID", { provider });
           items.slice(0, request.maxResults).forEach((item, index) => {
             const candidate = openAlexCandidate(item, index + 1);
+            if (candidate) map.set(candidate.key, mergeCandidate(map.get(candidate.key), candidate));
+          });
+          calls.push({ ...response.audit, resultCount: items.length });
+        } else if (provider === "google-scholar") {
+          const apiKey = this.googleScholarApiKeyLoader ? await this.googleScholarApiKeyLoader() : null;
+          if (!apiKey) throw new ScholarlyDiscoveryError("Google Scholar SerpApi credential is unavailable", "SCHOLARLY_CREDENTIAL_UNAVAILABLE", { provider });
+          const url = new URL("https://serpapi.com/search");
+          url.searchParams.set("engine", "google_scholar");
+          url.searchParams.set("q", request.query);
+          url.searchParams.set("num", String(request.maxResults));
+          url.searchParams.set("hl", "en");
+          if (request.informationCutoff) url.searchParams.set("as_yhi", request.informationCutoff.slice(0, 4));
+          url.searchParams.set("api_key", String(apiKey));
+          const response = await this.fetchJson(provider, url, { signal });
+          const items = response.data?.organic_results;
+          if (!Array.isArray(items)) throw new ScholarlyDiscoveryError("Google Scholar SerpApi result envelope is invalid", "SCHOLARLY_RESPONSE_INVALID", { provider });
+          items.slice(0, request.maxResults).forEach((item, index) => {
+            const candidate = googleScholarCandidate(item, index + 1);
             if (candidate) map.set(candidate.key, mergeCandidate(map.get(candidate.key), candidate));
           });
           calls.push({ ...response.audit, resultCount: items.length });
@@ -365,13 +511,7 @@ export class ScholarlyDiscoveryAdapter {
         }
       }
     }
-    const candidates = [...map.values()]
-      .sort((left, right) => {
-        const leftRank = Math.min(...left.providers.map((item) => item.rank));
-        const rightRank = Math.min(...right.providers.map((item) => item.rank));
-        return leftRank - rightRank || (right.citedByCount || 0) - (left.citedByCount || 0) || left.title.localeCompare(right.title);
-      })
-      .slice(0, request.maxResults)
+    const candidates = selectDiverseCandidates(map.values(), request.maxResults, request.query)
       .map((candidate, index) => ({
         candidateId: `OLC-${hash({ key: candidate.key, queryHash: request.queryHash }).slice("sha256:".length, "sha256:".length + 24)}`,
         rank: index + 1,

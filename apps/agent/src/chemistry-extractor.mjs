@@ -17,7 +17,7 @@ function firstCapture(text, pattern) {
 }
 
 function labeledCandidates(text, labels) {
-  const pattern = new RegExp(`\\b(?:${labels.join("|")})\\b\\s*(?::|=|\\bis\\b|\\bare\\b|\\bwas\\b|\\bwere\\b)\\s*([^.;\\n]{2,160})`, "i");
+  const pattern = new RegExp(`\\b(?:${labels.join("|")})\\b\\s*(?::|=)\\s*([^.;\\n]{2,160})`, "i");
   const value = firstCapture(text, pattern);
   return value ? [value] : [];
 }
@@ -25,7 +25,10 @@ function labeledCandidates(text, labels) {
 function extractYield(text) {
   const match = text.match(/(?:yield|conversion)[^\d]{0,30}(\d+(?:\.\d+)?)\s*%/i)
     || text.match(/(\d+(?:\.\d+)?)\s*%\s*(?:yield|conversion)/i);
-  return match ? Number(match[1]) : null;
+  if (!match) return null;
+  const matchedText = text.slice(Math.max(0, Number(match.index || 0) - 40), Number(match.index || 0) + match[0].length);
+  if (/[<>≤≥]|\b(?:less|greater|higher|lower|up to|at least|at most)\b/i.test(matchedText)) return null;
+  return Number(match[1]);
 }
 
 function extractTemperature(text) {

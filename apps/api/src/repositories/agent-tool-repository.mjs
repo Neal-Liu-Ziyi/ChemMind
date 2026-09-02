@@ -14,6 +14,8 @@ const SCHOLARLY_SERVER_ID = "capability-server-scholarly-discovery";
 const APPROVED_BRIEF_TOOL_ID = "get-approved-brief-v1";
 const ONLINE_LITERATURE_TOOL_ID = "discover-online-literature-v2";
 const ONLINE_LITERATURE_SKILL_ID = "online-literature-discovery-skill-v2";
+const ONLINE_LITERATURE_TOOL_ID_V3 = "discover-online-literature-v3";
+const ONLINE_LITERATURE_SKILL_ID_V3 = "online-literature-discovery-skill-v3";
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 const iso = (value) => value == null ? null : new Date(value).toISOString();
 
@@ -116,7 +118,7 @@ const sourceSpanOutputSchema = {
   }
 };
 
-const onlineLiteratureInputSchema = {
+const onlineLiteratureInputSchemaV2 = {
   type: "object",
   required: ["runId", "query", "queryPrivacy", "providers", "maxResults", "researcherConfirmed"],
   additionalProperties: false,
@@ -129,6 +131,15 @@ const onlineLiteratureInputSchema = {
     informationCutoff: { type: "string", maxLength: 120 },
     resolveOpenAccess: { type: "boolean" },
     researcherConfirmed: { type: "boolean", enum: [true] }
+  }
+};
+
+const onlineLiteratureInputSchemaV3 = {
+  ...onlineLiteratureInputSchemaV2,
+  properties: {
+    ...onlineLiteratureInputSchemaV2.properties,
+    providers: { type: "array", maxItems: 4, items: { type: "string", enum: ["chemrxiv", "crossref", "openalex", "google-scholar"] } },
+    queryVariants: { type: "array", maxItems: 3, items: { type: "object", additionalProperties: false, required: ["purpose", "query"], properties: { purpose: { type: "string", minLength: 2, maxLength: 80 }, query: { type: "string", minLength: 2, maxLength: 500 } } } }
   }
 };
 
@@ -148,6 +159,14 @@ const onlineLiteratureOutputSchema = {
     evidenceEligible: { type: "boolean", enum: [false] },
     formalRecordWrite: { type: "boolean", enum: [false] },
     resultHash: { type: "string", maxLength: 100 }
+  }
+};
+
+const onlineLiteratureOutputSchemaV3 = {
+  ...onlineLiteratureOutputSchema,
+  properties: {
+    ...onlineLiteratureOutputSchema.properties,
+    queryVariants: { type: "array", maxItems: 3, items: { type: "object", additionalProperties: false, required: ["purpose", "query"], properties: { purpose: { type: "string", minLength: 2, maxLength: 80 }, query: { type: "string", minLength: 2, maxLength: 500 } } } }
   }
 };
 
@@ -219,7 +238,7 @@ const onlineLiteratureDefinition = Object.freeze({
   serverId: SCHOLARLY_SERVER_ID,
   name: ONLINE_LITERATURE_TOOL_ID,
   capabilitySummary: "Search evaluated scholarly metadata providers for DOI-bound literature candidates and legal open-access locations.",
-  inputSchema: onlineLiteratureInputSchema,
+  inputSchema: onlineLiteratureInputSchemaV2,
   outputSchema: onlineLiteratureOutputSchema,
   sideEffectLevel: "read-only",
   requiredScopes: ["online-literature:search"],
@@ -236,11 +255,21 @@ const onlineLiteratureDefinition = Object.freeze({
   activationPolicy: "evaluated-researcher"
 });
 
+const onlineLiteratureDefinitionV3 = Object.freeze({
+  ...onlineLiteratureDefinition,
+  toolId: ONLINE_LITERATURE_TOOL_ID_V3,
+  name: ONLINE_LITERATURE_TOOL_ID_V3,
+  capabilitySummary: "Search evaluated scholarly metadata providers including the optional SerpApi Google Scholar engine without claiming full-text access.",
+  inputSchema: onlineLiteratureInputSchemaV3,
+  outputSchema: onlineLiteratureOutputSchemaV3
+});
+
 const definitions = Object.freeze({
   [approvedBriefDefinition.toolId]: approvedBriefDefinition,
   [literatureSearchDefinition.toolId]: literatureSearchDefinition,
   [sourceSpanDefinition.toolId]: sourceSpanDefinition,
-  [onlineLiteratureDefinition.toolId]: onlineLiteratureDefinition
+  [onlineLiteratureDefinition.toolId]: onlineLiteratureDefinition,
+  [onlineLiteratureDefinitionV3.toolId]: onlineLiteratureDefinitionV3
 });
 
 function makeSkill(input) {
@@ -334,6 +363,24 @@ const skillDefinitions = Object.freeze({
     sideEffectLevel: "draft-only",
     trustTier: "verified",
     version: "2",
+    status: "active",
+    evaluationVersion: "capability-evaluator-v1",
+    activationPolicy: "evaluated-researcher"
+  }),
+  [ONLINE_LITERATURE_SKILL_ID_V3]: makeSkill({
+    skillId: ONLINE_LITERATURE_SKILL_ID_V3,
+    serverId: SCHOLARLY_SERVER_ID,
+    name: "Online literature discovery v3",
+    capabilitySummary: "Find DOI-bound scholarly candidates through evaluated metadata providers including the optional Google Scholar SerpApi engine.",
+    instructions: "Send only a researcher-confirmed public query through the authorized scholarly discovery Tool. Treat every result as metadata-only and untrusted until selected, legally acquired, hashed, Source-Spanned and citation-verified. Never claim that a Model Provider grants publisher access, never transmit private chemistry, and never create Evidence or a formal scientific record from search metadata. Google Scholar results are third-party indexed metadata and require separate access and licence verification.",
+    requiredTools: [ONLINE_LITERATURE_TOOL_ID_V3],
+    requiredScopes: ["online-literature:search"],
+    privacyClasses: ["public"],
+    compatibility: { agentRoles: ["retrieval-worker"], researchModes: ["reaction-optimization", "reaction-discovery", "mechanism"] },
+    latencyClass: "interactive",
+    sideEffectLevel: "draft-only",
+    trustTier: "verified",
+    version: "3",
     status: "active",
     evaluationVersion: "capability-evaluator-v1",
     activationPolicy: "evaluated-researcher"
@@ -1762,10 +1809,13 @@ export {
   APPROVED_BRIEF_TOOL_ID,
   ONLINE_LITERATURE_SKILL_ID,
   ONLINE_LITERATURE_TOOL_ID,
+  ONLINE_LITERATURE_SKILL_ID_V3,
+  ONLINE_LITERATURE_TOOL_ID_V3,
   SCHOLARLY_SERVER_ID,
   definitions as agentToolDefinitions,
   approvedBriefDefinition as approvedBriefToolDefinition,
   literatureSearchDefinition,
   sourceSpanDefinition,
-  onlineLiteratureDefinition
+  onlineLiteratureDefinition,
+  onlineLiteratureDefinitionV3
 };

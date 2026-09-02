@@ -16,7 +16,8 @@ export { buildTypedHandoffContext, contextCacheIdentity, evaluateContextManifest
 export { verifyMultiAgentMerge, MULTI_AGENT_MERGE_VERIFIER_VERSION } from "./multi-agent-merge-verifier.mjs";
 export { ocrResultHash, verifyOcrDocumentResult, OCR_VERIFIER_VERSION } from "./ocr-verifier.mjs";
 export { buildConversationResearchBriefDraft, classifyResearchRequest, CONVERSATION_INTAKE_VERSION } from "./conversation-intake.mjs";
-export { buildResearchQueryPlan, RESEARCH_QUERY_PLAN_VERSION } from "./research-query-planner.mjs";
+export { buildResearchQueryPlan, compactPublicSearchQuery, RESEARCH_QUERY_PLAN_VERSION } from "./research-query-planner.mjs";
+export { applyVerifiedQueryPlannerOutput, buildQueryPlannerContext, QUERY_PLANNER_MODEL_VERSION, QUERY_PLANNER_VERIFIER_VERSION, queryPlannerOutputSchema, verifyQueryPlannerOutput } from "./query-planner-model.mjs";
 export { canonicalLiteraturePageEmbeddingInput, evaluateLiteratureDenseCase, literatureDenseHash, literaturePageInputHash, rankDenseLiteraturePages, LITERATURE_DENSE_EVALUATOR_VERSION, LITERATURE_EMBEDDING_INPUT_VERSION } from "./literature-dense.mjs";
 export { ControlledWebResearchAdapter, parseWebResearchSettings, WEB_RESEARCH_ADAPTER_VERSION } from "./web-research-adapter.mjs";
 export { buildProjectAutopilotPolicy, decideAutopilotAction, AUTOPILOT_POLICY_VERSION } from "./autopilot-policy.mjs";

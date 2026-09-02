@@ -4,6 +4,7 @@ import { buildConversationResearchBriefDraft, classifyResearchRequest } from "..
 
 test("Conversation Intake classifies the three research modes deterministically", () => {
   assert.equal(classifyResearchRequest("Optimize Suzuki coupling yield and ligand loading"), "reaction-optimization");
+  assert.equal(classifyResearchRequest("Run a new reaction-optimization study with a ligand-only comparison"), "reaction-optimization");
   assert.equal(classifyResearchRequest("Develop a new reaction between these substrate classes"), "reaction-discovery");
   assert.equal(classifyResearchRequest("研究这个催化反应机理和可能的中间体"), "mechanism");
 });

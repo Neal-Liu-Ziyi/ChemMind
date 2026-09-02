@@ -2468,6 +2468,7 @@ export interface OnlineLiteratureSearchDetail {
     query: string;
     queryHash: string;
     providers: string[];
+    queryVariants?: Array<{ purpose: string; query: string }>;
     informationCutoff: string | null;
     maxResults: number;
     status: "candidates-ready" | "failed";
@@ -2498,7 +2499,7 @@ export interface OnlineLiteratureSearchDetail {
 export interface LiteratureDocument {
   id: string;
   programId: string;
-  uploadedByProjectId: string;
+  uploadedByProjectId: string | null;
   title: string;
   doi: string;
   originalFilename: string;
@@ -4273,7 +4274,7 @@ export interface ResearchIntakeEvent {
   id: string;
   sequence: number;
   intakeId: string;
-  eventType: "request-created" | "brief-approved" | "autopilot-policy-confirmed" | "run-created" | "plan-created" | "plan-approved" | "plan-rejected" | "discovery-started" | "discovery-completed" | "discovery-blocked" | "local-retrieval-started" | "local-retrieval-completed" | "local-retrieval-blocked" | "workflow-advanced";
+  eventType: "request-created" | "brief-approved" | "autopilot-policy-confirmed" | "run-created" | "plan-created" | "plan-approved" | "plan-rejected" | "discovery-started" | "discovery-retry-started" | "discovery-completed" | "discovery-blocked" | "local-retrieval-started" | "local-retrieval-completed" | "local-retrieval-blocked" | "workflow-advanced";
   status: "brief-review" | "plan-review" | "discovery-ready" | "source-review" | "local-retrieval-ready" | "scientific-review" | "blocked" | "completed";
   researchBriefId: string | null;
   researchBriefVersion: number | null;
@@ -4289,7 +4290,7 @@ export interface ResearchIntakeEvent {
 }
 
 export interface ResearchQueryPlan {
-  planVersion: "research-query-plan-v1";
+  planVersion: "research-query-plan-v2";
   researchMode: ResearchMode;
   publicQueryCandidate: string;
   localQuery: string;
@@ -4300,6 +4301,7 @@ export interface ResearchQueryPlan {
   researcherReviewRequired: true;
   externalActionRequested: false;
   formalRecordWrite: false;
+  queryPlanner?: { status: "passed" | "deterministic-fallback"; plannerVersion: string; verifierVersion?: string; modelRequestHash?: string | null; modelResponseHash?: string | null; verificationHash?: string; preservedTerms?: string[]; findings?: string[]; reasonCode?: string };
   planHash: string;
 }
 

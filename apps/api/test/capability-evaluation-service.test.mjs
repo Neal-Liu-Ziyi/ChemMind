@@ -5,8 +5,30 @@ import {
   createCapabilityEvaluationSet,
   decideCapabilityDeployment,
   decideCapabilityFallback,
+  evaluateAndActivateEnhancedScholarlySearch,
   executeCapabilityEvaluationCase
 } from "../src/services/capability-evaluation-service.mjs";
+
+test("Enhanced scholarly activation runs canonical v3 Tool/Skill Sets from the Research Workspace gate", async () => {
+  const createdCases = [];
+  const deployed = [];
+  const initialStatus = { onlineLiterature: { providers: [{ id: "google-scholar", configured: true }] }, resources: [
+    { resourceType: "tool", resourceId: "discover-online-literature-v3", resourceVersion: "1", resourceHash: "sha256:tool-v3", deployed: false },
+    { resourceType: "skill", resourceId: "online-literature-discovery-skill-v3", resourceVersion: "3", resourceHash: "sha256:skill-v3", deployed: false }
+  ] };
+  const result = await evaluateAndActivateEnhancedScholarlySearch({ reason: "Enable the reviewed enhanced scholarly providers.", idempotencyKey: "enhanced-search-activation-1", researcherConfirmed: true }, {
+    getStatus: async () => initialStatus,
+    createCase: async (input) => { const evaluationCase = { id: `CASE-${createdCases.length + 1}`, ...input }; createdCases.push(evaluationCase); return { evaluationCase, created: true }; },
+    runCase: async (caseId, payload) => ({ evaluationRun: { id: `RUN-${caseId}`, caseId, status: "passed", payload }, created: true }),
+    createSet: async (input) => ({ evaluationSet: { id: `SET-${input.resourceType}`, status: "passed", setHash: `sha256:set-${input.resourceType}`, ...input }, created: true }),
+    deploy: async (resourceType, resourceId, resourceVersion, input) => { const decision = { id: `DEPLOY-${resourceType}`, resourceType, resourceId, resourceVersion, ...input }; deployed.push(decision); return { decision, created: true }; },
+    getFinalStatus: async () => ({ ...initialStatus, resources: initialStatus.resources.map((item) => ({ ...item, deployed: true })) })
+  });
+  assert.equal(createdCases.length, 4);
+  assert.equal(deployed.length, 2);
+  assert.equal(createdCases.filter((item) => item.resourceType === "tool").every((item) => item.definition.request.providers.includes("google-scholar")), true);
+  assert.equal(result.runtime.resources.every((item) => item.deployed), true);
+});
 
 const resource = {
   resourceType: "tool",

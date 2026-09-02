@@ -4,8 +4,17 @@ import { query, withTransaction } from "./database.mjs";
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 const iso = (value) => value ? new Date(value).toISOString() : null;
 
+function databaseDateOrNull(value) {
+  const candidate = String(value || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(candidate)) return null;
+  const date = new Date(`${candidate}T00:00:00.000Z`);
+  return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== candidate
+    ? null
+    : candidate;
+}
+
 function mapSearch(row) {
-  return { id: row.id, sequence: Number(row.sequence), runId: row.run_id, stepId: row.step_id, projectId: row.project_id, programId: row.program_id, toolId: row.tool_id, capabilityRequestId: row.capability_request_id, capabilityAuthorizationId: row.capability_authorization_id, capabilityLoadId: row.capability_load_id, toolInvocationId: row.tool_invocation_id, adapterVersion: row.adapter_version, query: row.query_text, queryHash: row.query_hash, queryPrivacy: row.query_privacy, providers: row.providers, informationCutoff: iso(row.information_cutoff), maxResults: Number(row.max_results), providerCalls: row.provider_calls, resultHash: row.result_hash, status: row.status, metadataOnly: row.metadata_only, fullTextRetrieved: row.full_text_retrieved, evidenceEligible: row.evidence_eligible, formalRecordWrite: row.formal_record_write, reason: row.reason, researcherConfirmed: row.researcher_confirmed, createdBy: row.created_by, idempotencyKey: row.idempotency_key, createdAt: iso(row.created_at) };
+  return { id: row.id, sequence: Number(row.sequence), runId: row.run_id, stepId: row.step_id, projectId: row.project_id, programId: row.program_id, toolId: row.tool_id, capabilityRequestId: row.capability_request_id, capabilityAuthorizationId: row.capability_authorization_id, capabilityLoadId: row.capability_load_id, toolInvocationId: row.tool_invocation_id, adapterVersion: row.adapter_version, query: row.query_text, queryHash: row.query_hash, queryPrivacy: row.query_privacy, providers: row.providers, queryVariants: row.query_variants || [], informationCutoff: iso(row.information_cutoff), maxResults: Number(row.max_results), providerCalls: row.provider_calls, resultHash: row.result_hash, status: row.status, metadataOnly: row.metadata_only, fullTextRetrieved: row.full_text_retrieved, evidenceEligible: row.evidence_eligible, formalRecordWrite: row.formal_record_write, reason: row.reason, researcherConfirmed: row.researcher_confirmed, createdBy: row.created_by, idempotencyKey: row.idempotency_key, createdAt: iso(row.created_at) };
 }
 
 function mapCandidate(row) {
@@ -57,16 +66,16 @@ export async function recordOnlineLiteratureSearch(input) {
         id, run_id, step_id, project_id, program_id, tool_id,
         capability_request_id, capability_authorization_id, capability_load_id,
         tool_invocation_id, adapter_version, query_text, query_hash, query_privacy,
-        providers, information_cutoff, max_results, provider_calls, result_hash,
+        providers, query_variants, information_cutoff, max_results, provider_calls, result_hash,
         status, metadata_only, full_text_retrieved, evidence_eligible,
         formal_record_write, reason, researcher_confirmed, idempotency_key
       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-        $13, 'public', $14::jsonb, $15, $16, $17::jsonb, $18,
-        'candidates-ready', TRUE, FALSE, FALSE, FALSE, $19, TRUE, $20)`,
+        $13, 'public', $14::jsonb, $15::jsonb, $16, $17, $18::jsonb, $19,
+        'candidates-ready', TRUE, FALSE, FALSE, FALSE, $20, TRUE, $21)`,
       [searchId, input.runId, input.stepId, row.project_id, row.program_id, input.toolId,
         input.capabilityRequestId, input.capabilityAuthorizationId, input.capabilityLoadId,
         input.toolInvocationId, input.adapterVersion, input.query, input.queryHash,
-        JSON.stringify(input.providers), input.informationCutoff, input.maxResults,
+        JSON.stringify(input.providers), JSON.stringify(input.queryVariants || []), input.informationCutoff, input.maxResults,
         JSON.stringify(input.providerCalls), input.resultHash, input.reason, input.idempotencyKey]
     );
     for (const candidate of input.candidates) {
@@ -79,7 +88,7 @@ export async function recordOnlineLiteratureSearch(input) {
         ) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11,
           $12, $13, $14::jsonb, $15::jsonb, $16, TRUE, FALSE, FALSE)`,
         [makeId("OLC"), searchId, input.runId, candidate.rank, candidate.doi,
-          candidate.title, JSON.stringify(candidate.authors), candidate.publicationDate,
+          candidate.title, JSON.stringify(candidate.authors), databaseDateOrNull(candidate.publicationDate),
           candidate.venue, candidate.workType, candidate.landingUrl, candidate.citedByCount,
           candidate.abstractAvailable, JSON.stringify(candidate.providers),
           JSON.stringify(candidate.access), candidate.candidateHash]

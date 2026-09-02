@@ -59,6 +59,14 @@ function payload() {
   };
 }
 
+function googlePayload() {
+  return { ...payload(), providers: ["crossref", "openalex", "google-scholar"], queryVariants: [
+    { purpose: "direct-prior-art", query: "Suzuki coupling direct precedent" },
+    { purpose: "analog-expansion", query: "Suzuki coupling related substrate" },
+    { purpose: "negative-evidence", query: "Suzuki coupling failed conversion" }
+  ] };
+}
+
 test("Online Literature preflight blocks disabled or undeployed execution before a Run Step", async () => {
   let starts = 0;
   await assert.rejects(executeOnlineLiteratureSearch("RUN-1", payload(), {
@@ -69,6 +77,48 @@ test("Online Literature preflight blocks disabled or undeployed execution before
     featureEnabled: true,
     getRun: async () => runDetail,
     getCapabilityStatus: async () => ({ resources: [{ resourceId: "discover-online-literature-v2", deployed: false }] }),
+    sessionStore: { startDeterministicExecution: async () => { starts += 1; } }
+  }), (error) => error.code === "ONLINE_LITERATURE_CAPABILITY_NOT_DEPLOYED");
+  assert.equal(starts, 0);
+});
+
+test("Online Literature retry resumes a settled empty-search Run", async () => {
+  const settledRun = {
+    ...runDetail,
+    run: { ...runDetail.run, status: "waiting-for-researcher" },
+    onlineLiteratureSearches: [{ candidates: [] }],
+    approvals: []
+  };
+  let resumed = false;
+  await assert.rejects(executeOnlineLiteratureSearch("RUN-1", payload(), {
+    featureEnabled: true,
+    getRun: async () => settledRun,
+    getCapabilityStatus: async () => ({ resources: [
+      { resourceId: "discover-online-literature-v2", deployed: true },
+      { resourceId: "online-literature-discovery-skill-v2", deployed: true }
+    ] }),
+    sessionStore: {
+      startDeterministicExecution: async (_runId, _version, task) => {
+        resumed = task.settledCandidateResume === true;
+        throw new Error("stop-after-settled-retry-preflight");
+      },
+      failDeterministicExecution: async () => {}
+    }
+  }), /stop-after-settled-retry-preflight/);
+  assert.equal(resumed, true);
+});
+
+test("Google Scholar or query batches select the separately evaluated v3 Capability", async () => {
+  let starts = 0;
+  await assert.rejects(executeOnlineLiteratureSearch("RUN-1", googlePayload(), {
+    featureEnabled: true,
+    getRun: async () => runDetail,
+    getCapabilityStatus: async () => ({ resources: [
+      { resourceId: "discover-online-literature-v2", deployed: true },
+      { resourceId: "online-literature-discovery-skill-v2", deployed: true },
+      { resourceId: "discover-online-literature-v3", deployed: false },
+      { resourceId: "online-literature-discovery-skill-v3", deployed: false }
+    ] }),
     sessionStore: { startDeterministicExecution: async () => { starts += 1; } }
   }), (error) => error.code === "ONLINE_LITERATURE_CAPABILITY_NOT_DEPLOYED");
   assert.equal(starts, 0);

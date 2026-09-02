@@ -106,7 +106,7 @@ export function EntropyPanel({ detail }: { detail: AgentRunDetail }) {
               {label(entropyAudit.status)}{entropyAudit.highRisk ? " · high risk" : ""}
             </span>
             <strong>{entropyAudit.findingCount} findings · delta {entropyAudit.entropyDelta}</strong>
-            <small>{entropyAudit.auditHash.slice(0, 18)}… · {entropyAudit.reason}</small>
+            <small>{entropyAudit.reason}</small>
             {entropyAudit.id === latest?.id && entropyAudit.findings.map((finding) => {
               const action = allowed.has(String(finding.recommendedAction))
                 ? String(finding.recommendedAction)
@@ -118,7 +118,7 @@ export function EntropyPanel({ detail }: { detail: AgentRunDetail }) {
               ));
               return (
                 <div className="approval-actions" key={`${finding.category}:${finding.resourceId}`}>
-                  <span>{finding.category} · {finding.resourceId}</span>
+                  <span>{finding.category}</span>
                   {!done && (
                     <button
                       className="button button-secondary"
@@ -140,8 +140,8 @@ export function EntropyPanel({ detail }: { detail: AgentRunDetail }) {
         {detail.entropyCleanupActions.map((receipt) => (
           <div key={receipt.id}>
             <span>Cleanup · {label(receipt.action)}</span>
-            <strong>{receipt.category} · {receipt.resourceId}</strong>
-            <small>{receipt.cleanupHash.slice(0, 18)}… · {receipt.reason}</small>
+            <strong>{receipt.category} · lifecycle updated</strong>
+            <small>{receipt.reason}</small>
           </div>
         ))}
       </div>

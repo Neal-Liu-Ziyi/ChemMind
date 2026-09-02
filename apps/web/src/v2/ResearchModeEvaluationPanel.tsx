@@ -82,7 +82,7 @@ export function ResearchModeEvaluationPanel() {
             <div key={evaluationCase.id}>
               <span>{evaluationCase.researchMode} · {evaluationCase.scenario}</span>
               <strong>{run ? `${term(run.status)} · ${term(run.action)}` : t("Not executed", "未执行")}</strong>
-              <small>{evaluationCase.caseHash.slice(0, 18)}… · {evaluationCase.expectedAction}</small>
+              <small>{evaluationCase.expectedAction}</small>
               <div className="approval-actions">
                 {!run && <button className="button button-secondary" disabled={!confirmed || busy} onClick={() => runCase.mutate(evaluationCase.id)}><Play size={14} /> Run Case</button>}
                 {run && <label className="researcher-confirmation"><input type="checkbox" checked={selectedRunIds.includes(run.id)} onChange={(event) => setSelectedRunIds((current) => event.target.checked ? [...new Set([...current, run.id])] : current.filter((id) => id !== run.id))} /><span className="check-box">{selectedRunIds.includes(run.id) && <Check size={14} />}</span><span>Select Evaluation Run</span></label>}
@@ -90,7 +90,7 @@ export function ResearchModeEvaluationPanel() {
             </div>
           );
         })}
-        {(auditQuery.data?.sets || []).map((set) => <div key={set.id}><span>{t("Mode Set", "模式集合")} · {term(set.status)}</span><strong>{Object.entries(set.modeCoverage).map(([key, value]) => `${term(key)} ${value}`).join(" · ")}</strong><small>{set.setHash.slice(0, 18)}… · {t("zero external calls", "零外部调用")}</small></div>)}
+        {(auditQuery.data?.sets || []).map((set) => <div key={set.id}><span>{t("Mode Set", "模式集合")} · {term(set.status)}</span><strong>{Object.entries(set.modeCoverage).map(([key, value]) => `${term(key)} ${value}`).join(" · ")}</strong><small>{t("zero external calls", "零外部调用")}</small></div>)}
       </div>
     </section>
   );

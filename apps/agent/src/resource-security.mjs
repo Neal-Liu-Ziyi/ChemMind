@@ -25,8 +25,8 @@ export const ROLE_PERMISSION_MATRIX = Object.freeze({
     version: 4,
     readScopes: ["literature:read", "source-span:read", "retrieval-index:read", "online-literature:search"],
     writeScopes: ["finding:draft", "coverage:draft", "capability:request"],
-    allowedTools: ["search-literature", "get-source-span", "search-literature-v1", "get-source-span-v1", "discover-online-literature-v2", "request-capability"],
-    allowedSkills: ["literature-retrieval-skill-v1", "online-literature-discovery-skill-v2"],
+    allowedTools: ["search-literature", "get-source-span", "search-literature-v1", "get-source-span-v1", "discover-online-literature-v2", "discover-online-literature-v3", "request-capability"],
+    allowedSkills: ["literature-retrieval-skill-v1", "online-literature-discovery-skill-v2", "online-literature-discovery-skill-v3"],
     sideEffectLevels: ["read-only", "draft-only"],
     filesystemAreas: ["inputs", "scratch", "outputs"]
   }),

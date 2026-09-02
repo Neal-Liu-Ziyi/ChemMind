@@ -535,13 +535,18 @@ export function validateOnlineLiteratureSearchInput(input = {}) {
   if (input.researcherConfirmed !== true) throw new AgentContractValidationError("researcherConfirmed is required before transmitting an online literature query", "researcherConfirmed");
   const query = text(input.query, "query", { max: 500 });
   if (query.length < 2) throw new AgentContractValidationError("query must contain at least 2 characters", "query");
-  const providers = stringList(input.providers ?? ["chemrxiv", "crossref", "openalex"], "providers", { maxItems: 3 });
-  if (!providers.length || providers.some((provider) => !["chemrxiv", "crossref", "openalex"].includes(provider))) throw new AgentContractValidationError("providers contains an unsupported scholarly source", "providers");
+  const providers = stringList(input.providers ?? ["chemrxiv", "crossref", "openalex"], "providers", { maxItems: 4 });
+  if (!providers.length || providers.some((provider) => !["chemrxiv", "crossref", "openalex", "google-scholar"].includes(provider))) throw new AgentContractValidationError("providers contains an unsupported scholarly source", "providers");
+  const queryVariants = Array.isArray(input.queryVariants)
+    ? input.queryVariants.map((variant, index) => ({ purpose: text(variant?.purpose, `queryVariants[${index}].purpose`, { max: 80 }), query: text(variant?.query, `queryVariants[${index}].query`, { max: 500 }) }))
+    : [];
+  if (queryVariants.length > 3 || (queryVariants.length && new Set(queryVariants.map((variant) => variant.purpose)).size !== queryVariants.length)) throw new AgentContractValidationError("queryVariants must contain at most three distinct purposes", "queryVariants");
   return {
     expectedRunStateVersion: integer(input.expectedRunStateVersion, "expectedRunStateVersion", { min: 1, max: 1_000_000 }),
     query,
     queryPrivacy: choice(input.queryPrivacy, "queryPrivacy", ["public"]),
     providers,
+    queryVariants,
     maxResults: integer(input.maxResults ?? 10, "maxResults", { min: 1, max: 20 }),
     resolveOpenAccess: input.resolveOpenAccess !== false,
     reason: text(input.reason, "reason", { max: 2000 }),
@@ -699,16 +704,21 @@ export function validateConversationPlanDiscoveryInput(input = {}) {
   const decision = choice(input.decision, "decision", ["approved", "rejected"]);
   const startDiscovery = decision === "approved" && input.startDiscovery !== false;
   const publicQuery = input.publicQuery == null || input.publicQuery === "" ? "" : text(input.publicQuery, "publicQuery", { max: 2000 });
-  const providers = stringList(input.providers ?? [], "providers", { maxItems: 3 });
+  const providers = stringList(input.providers ?? [], "providers", { maxItems: 4 });
+  const queryVariants = Array.isArray(input.queryVariants)
+    ? input.queryVariants.map((variant, index) => ({ purpose: text(variant?.purpose, `queryVariants[${index}].purpose`, { max: 80 }), query: text(variant?.query, `queryVariants[${index}].query`, { max: 500 }) }))
+    : [];
+  if (queryVariants.length > 3 || (queryVariants.length && new Set(queryVariants.map((variant) => variant.purpose)).size !== queryVariants.length)) throw new AgentContractValidationError("queryVariants must contain at most three distinct purposes", "queryVariants");
   if (startDiscovery && input.publicQueryConfirmed !== true) throw new AgentContractValidationError("publicQueryConfirmed is required before external discovery", "publicQueryConfirmed");
   if (startDiscovery && (!publicQuery || !providers.length)) throw new AgentContractValidationError("A public-safe query and provider are required to start discovery", "publicQuery");
-  if (providers.some((provider) => !["chemrxiv", "crossref", "openalex"].includes(provider))) throw new AgentContractValidationError("Unsupported scholarly provider", "providers");
+  if (providers.some((provider) => !["chemrxiv", "crossref", "openalex", "google-scholar"].includes(provider))) throw new AgentContractValidationError("Unsupported scholarly provider", "providers");
   return {
     decision,
     startDiscovery,
     publicQuery,
     publicQueryConfirmed: input.publicQueryConfirmed === true,
     providers,
+    queryVariants,
     maxResults: integer(input.maxResults ?? 8, "maxResults", { min: 1, max: 20 }),
     reason: text(input.reason, "reason", { max: 2000 }),
     idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),

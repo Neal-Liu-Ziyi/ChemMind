@@ -52,7 +52,7 @@ export function ProviderEvaluationPanel() {
             <div key={`${profile.profileId}@${profile.version}`}>
               <span>{profile.protocol} · {profile.modelRef}</span>
               <strong>v{profile.version} · {profile.deploymentStatus} · {profile.evaluationStatus}</strong>
-              <small>{evaluation ? `${evaluation.status} · ${evaluation.evaluationHash.slice(0, 18)}…` : `${profile.profileHash.slice(0, 18)}…`}</small>
+              <small>{evaluation ? `Evaluation ${evaluation.status}` : "Awaiting evaluation"}</small>
               {profile.evaluationStatus === "unverified" && (
                 <div className="approval-actions">
                   <button className="button button-secondary" disabled={!confirmed || !reason.trim() || evaluate.isPending || profile.deploymentStatus !== "available"} onClick={() => evaluate.mutate({ profileId: profile.profileId, version: profile.version })}><PlugZap size={14} /> {t("Evaluate Adapter", "评估 Adapter")}</button>

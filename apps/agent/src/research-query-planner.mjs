@@ -1,6 +1,10 @@
 import crypto from "node:crypto";
 
-export const RESEARCH_QUERY_PLAN_VERSION = "research-query-plan-v1";
+export const RESEARCH_QUERY_PLAN_VERSION = "research-query-plan-v2";
+
+const SEARCH_STOPWORDS = new Set([
+  "a", "accessible", "acquisition", "an", "and", "are", "art", "as", "at", "be", "by", "can", "changing", "chemical", "comparison", "conditions", "could", "crossref", "determine", "discovery", "evaluate", "exact", "experiment", "extract", "for", "form", "from", "get", "give", "google", "how", "identities", "identify", "in", "into", "is", "it", "lawful", "legally", "ligand-only", "literature", "of", "on", "one", "only", "open", "open-pdf", "openalex", "or", "pdf", "prior", "prioritizing", "produce", "propose", "public", "publicly", "reaction", "reported", "researcher-confirmed", "scholar", "scholarly", "scholarly-source", "search", "source", "source-grounded", "sources", "spans", "the", "this", "to", "toward", "transformation", "under", "use", "what", "whether", "with", "yields", "能否", "是否", "得到", "基于", "公开", "文献", "寻找", "支持", "反驳", "证据", "抽取", "最后", "提出", "一个", "条件", "下"
+]);
 
 function stable(value) {
   if (Array.isArray(value)) return value.map(stable);
@@ -19,6 +23,21 @@ function bounded(value, maximum) {
   return clipped.slice(0, boundary >= Math.floor(maximum * 0.6) ? boundary : maximum).trim();
 }
 
+function searchTokens(value) {
+  return String(value || "")
+    .normalize("NFKC")
+    .match(/[A-Za-z0-9][A-Za-z0-9+.#()\-_/]*/g) || [];
+}
+
+/** Keep public discovery queries short and chemically specific across mixed-language briefs. */
+export function compactPublicSearchQuery(value, maximum = 220) {
+  const tokens = searchTokens(value)
+    .map((token) => token.replace(/^[+.#()\-_/]+|[+.#()\-_/]+$/g, ""))
+    .filter((token) => token.length > 1 && !SEARCH_STOPWORDS.has(token.toLowerCase()))
+    .filter((token, index, all) => all.findIndex((candidate) => candidate.toLowerCase() === token.toLowerCase()) === index);
+  return bounded(tokens.join(" "), maximum);
+}
+
 function modeTerms(researchMode) {
   if (researchMode === "reaction-discovery") return "reaction synthesis transformation product prior art";
   if (researchMode === "mechanism") return "reported mechanism intermediate pathway competing evidence";
@@ -31,11 +50,13 @@ export function buildResearchQueryPlan({ brief }) {
   const scope = Array.isArray(brief.scope) ? brief.scope.map(clean).filter(Boolean) : [];
   const successCriteria = Array.isArray(brief.successCriteria) ? brief.successCriteria.map(clean).filter(Boolean) : [];
   if (!objective || !scope.length || !successCriteria.length) throw new Error("Research Query planning requires objective, scope and success criteria");
-  const core = bounded([objective, scope.slice(0, 3).join("; ")].filter(Boolean).join("; "), 360);
-  const direct = bounded(`${core} ${modeTerms(brief.researchMode)}`, 500);
-  const analog = bounded(`${core} analogous substrate reported examples functional group tolerance`, 500);
-  const negative = bounded(`${core} negative results limitations incompatibility side reactions`, 500);
-  const localQuery = bounded(objective, 200);
+  const core = compactPublicSearchQuery([objective, scope.slice(0, 2).join("; ")].filter(Boolean).join("; "), 260)
+    || bounded([objective, scope.slice(0, 2).join("; ")].filter(Boolean).join("; "), 120);
+  const direct = compactPublicSearchQuery(`${core} ${modeTerms(brief.researchMode)}`, 220);
+  const analog = compactPublicSearchQuery(`${core} analogous substrate examples functional group tolerance related`, 220);
+  const negative = compactPublicSearchQuery(`${core} limitations incompatibility side reactions failed conversion conflicting`, 220);
+  const exactFixtureId = `${objective} ${scope.join(" ")}`.match(/\bSYN-[A-Z0-9-]{4,}\b/i)?.[0] || null;
+  const localQuery = exactFixtureId || bounded(core.split(/\s+/).slice(0, 8).join(" OR "), 200);
   const explicitStructure = /(?:^|\s)(?:SMILES|SMARTS)\s*[:=]\s*[^\s,;]+/i.test(`${objective} ${scope.join(" ")}`);
   const descriptor = {
     planVersion: RESEARCH_QUERY_PLAN_VERSION,

@@ -55,3 +55,19 @@ test("Tool credential Vault fails closed before Keychain access when the referen
   );
   assert.equal(keychainCalled, false);
 });
+
+test("Tool credential Vault migrates the exact legacy SerpApi account without exposing the key", async () => {
+  const accounts = [];
+  const resolver = createToolCredentialResolver({
+    platform: "darwin",
+    keychainService: "AutoResearch-Chemistry Tool Vault",
+    assertScopeActive: async () => {},
+    runFile: async (_command, args) => {
+      accounts.push(args[2]);
+      if (args[2] === "serpapi/google-scholar") throw new Error("not found");
+      return { stdout: "legacy-private-value\n" };
+    }
+  });
+  assert.equal(await resolver.resolve("vault://serpapi/google-scholar", { purpose: "test" }), "legacy-private-value");
+  assert.deepEqual(accounts, ["serpapi/google-scholar", "serpapi-google-scholar"]);
+});

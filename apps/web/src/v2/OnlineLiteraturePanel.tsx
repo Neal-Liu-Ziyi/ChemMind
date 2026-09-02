@@ -21,8 +21,11 @@ export function OnlineLiteraturePanel({ detail, onRefresh, onNotice }: {
   const runtimeQuery = useQuery({ queryKey: ["capability-evaluation-status"], queryFn: api.capabilityEvaluationStatus });
   const runtime = runtimeQuery.data;
   const [resourceType, setResourceType] = useState<ResourceType>("tool");
-  const resourceId = resourceType === "tool" ? "discover-online-literature-v2" : "online-literature-discovery-skill-v2";
-  const resourceVersion = resourceType === "tool" ? "1" : "2";
+  const [capabilityVersion, setCapabilityVersion] = useState<"v2" | "v3">("v2");
+  const resourceId = resourceType === "tool"
+    ? capabilityVersion === "v3" ? "discover-online-literature-v3" : "discover-online-literature-v2"
+    : capabilityVersion === "v3" ? "online-literature-discovery-skill-v3" : "online-literature-discovery-skill-v2";
+  const resourceVersion = resourceType === "tool" ? "1" : capabilityVersion === "v3" ? "3" : "2";
   const resource = runtime?.resources.find((item) => item.resourceType === resourceType && item.resourceId === resourceId) || null;
   const [caseName, setCaseName] = useState("Suzuki public literature held-out case");
   const [caseQuery, setCaseQuery] = useState("Suzuki coupling palladium ligand optimization");
@@ -44,6 +47,8 @@ export function OnlineLiteraturePanel({ detail, onRefresh, onNotice }: {
   const passingSet = [...resourceSets].reverse().find((item) => item.status === "passed") || null;
   const onlineResources = (runtime?.resources || []).filter((item) => ["discover-online-literature-v2", "online-literature-discovery-skill-v2"].includes(item.resourceId));
   const allDeployed = onlineResources.length === 2 && onlineResources.every((item) => item.deployed);
+  const googleScholarConfigured = Boolean(runtime?.onlineLiterature.providers.find((provider) => provider.id === "google-scholar")?.configured);
+  const googleScholarDeployed = (runtime?.resources || []).filter((item) => ["discover-online-literature-v3", "online-literature-discovery-skill-v3"].includes(item.resourceId)).length === 2 && (runtime?.resources || []).filter((item) => ["discover-online-literature-v3", "online-literature-discovery-skill-v3"].includes(item.resourceId)).every((item) => item.deployed);
 
   const createCase = useMutation({
     mutationFn: () => api.createCapabilityEvaluationCase({
@@ -53,16 +58,16 @@ export function OnlineLiteraturePanel({ detail, onRefresh, onNotice }: {
       name: caseName.trim(),
       split: "held-out",
       definition: resourceType === "tool" ? {
-        request: { query: caseQuery.trim(), queryPrivacy: "public", providers: ["chemrxiv", "crossref", "openalex"], maxResults: 8, resolveOpenAccess: true },
+        request: { query: caseQuery.trim(), queryPrivacy: "public", providers: capabilityVersion === "v3" ? ["chemrxiv", "crossref", "openalex", "google-scholar"] : ["chemrxiv", "crossref", "openalex"], maxResults: 8, resolveOpenAccess: true },
         adapterVersion: "scholarly-discovery-adapter-v2",
-        requiredProviders: ["chemrxiv", "crossref", "openalex"],
+        requiredProviders: capabilityVersion === "v3" ? ["chemrxiv", "crossref", "openalex", "google-scholar"] : ["chemrxiv", "crossref", "openalex"],
         minCandidates: 1,
         minDoiCoverage: 0.5,
         minAccessLabelCoverage: 1
       } : {
         scenario: caseName.trim(),
         request: { roleId: "retrieval-worker", researchMode: detail.run.researchMode, serverDomain: "scholarly-discovery", capability: "governed online literature discovery workflow", operation: "search", target: "public scholarly metadata", requiredInputs: ["query", "providers"], expectedOutput: "metadata-only DOI candidates", requiredScopes: ["online-literature:search"], sideEffectLevel: "draft-only", privacyScope: "public", latencyClass: "interactive", maxCandidates: 1, instructionTokenBudget: 700 },
-        allowedTools: ["discover-online-literature-v2"],
+        allowedTools: [capabilityVersion === "v3" ? "discover-online-literature-v3" : "discover-online-literature-v2"],
         allowedScopes: ["online-literature:search"],
         maxInstructionTokens: 700
       },
@@ -114,7 +119,7 @@ export function OnlineLiteraturePanel({ detail, onRefresh, onNotice }: {
 
   const latestSearch = detail.onlineLiteratureSearches?.at(-1) || null;
   const decidedCandidateIds = new Set(latestSearch?.decisions.map((item) => item.candidateId) || []);
-  const canSearch = runtime?.onlineLiterature.enabled && allDeployed && detail.run.status === "planned" && detail.run.verifiedState.planApproved === true;
+  const canSearch = runtime?.onlineLiterature.enabled && allDeployed && detail.run.status === "planned" && detail.run.verifiedState.planApproved === true && (!searchProviders.includes("google-scholar") || (googleScholarConfigured && googleScholarDeployed));
 
   return <section className="workspace-section online-literature-panel">
     <div className="section-heading compact-heading"><div><div className="section-kicker"><Globe2 size={15} /> {t("External scholarly sources", "外部学术来源")}</div><h2>{t("Online Literature", "在线文献")}</h2></div><span className={`record-status ${allDeployed ? "status-approved" : "status-pending"}`}>{allDeployed ? t("Deployed", "已部署") : t("Evaluation required", "需要评估")}</span></div>
@@ -122,6 +127,7 @@ export function OnlineLiteraturePanel({ detail, onRefresh, onNotice }: {
     <div className="online-literature-grid">
       <div className="online-evaluation-controls">
         <div className="segmented-control" aria-label={t("Capability type", "能力类型")}><button type="button" aria-pressed={resourceType === "tool"} className={resourceType === "tool" ? "is-active" : ""} onClick={() => setResourceType("tool")}>{t("Tool", "工具")}</button><button type="button" aria-pressed={resourceType === "skill"} className={resourceType === "skill" ? "is-active" : ""} onClick={() => setResourceType("skill")}>{t("Skill", "技能")}</button></div>
+        <div className="segmented-control" aria-label={t("Capability version", "能力版本")}><button type="button" aria-pressed={capabilityVersion === "v2"} className={capabilityVersion === "v2" ? "is-active" : ""} onClick={() => setCapabilityVersion("v2")}>{t("v2 · Standard scholarly search", "v2 · 标准学术检索")}</button><button type="button" aria-pressed={capabilityVersion === "v3"} className={capabilityVersion === "v3" ? "is-active" : ""} onClick={() => setCapabilityVersion("v3")}>{t("v3 · Extended scholarly search", "v3 · 增强学术检索")}</button></div>
         <label className="field-group"><span>{t("Case name", "Case 名称")}</span><input value={caseName} onChange={(event) => setCaseName(event.target.value)} /></label>
         {resourceType === "tool" && <label className="field-group"><span>{t("Public held-out query", "公开留出查询")}</span><input value={caseQuery} onChange={(event) => setCaseQuery(event.target.value)} /></label>}
         <label className="field-group"><span>{t("Reason", "原因")}</span><textarea rows={2} value={caseReason} onChange={(event) => setCaseReason(event.target.value)} /></label>
@@ -137,7 +143,7 @@ export function OnlineLiteraturePanel({ detail, onRefresh, onNotice }: {
 
     <div className="online-search-controls">
       <label className="field-group online-query-field"><span>{t("Public literature query", "公开文献查询")}</span><input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder={t("e.g. Suzuki coupling palladium ligand yield", "例如：Suzuki 偶联 钯 配体 产率")} /></label>
-      <div className="provider-toggle-group">{["chemrxiv", "crossref", "openalex"].map((provider) => <label key={provider}><input type="checkbox" checked={searchProviders.includes(provider)} onChange={(event) => setSearchProviders((current) => event.target.checked ? [...new Set([...current, provider])] : current.filter((item) => item !== provider))} /> {provider === "chemrxiv" ? "ChemRxiv · preprints" : provider === "crossref" ? "Crossref" : "OpenAlex"}</label>)}</div>
+      <div className="provider-toggle-group">{["chemrxiv", "crossref", "openalex", "google-scholar"].map((provider) => <label key={provider}><input type="checkbox" checked={searchProviders.includes(provider)} disabled={provider === "google-scholar" && !(googleScholarConfigured && googleScholarDeployed)} onChange={(event) => setSearchProviders((current) => event.target.checked ? [...new Set([...current, provider])] : current.filter((item) => item !== provider))} /> {provider === "chemrxiv" ? "ChemRxiv · preprints" : provider === "crossref" ? "Crossref" : provider === "openalex" ? "OpenAlex" : "Google Scholar · SerpApi"}</label>)}</div>
       <label className="field-group"><span>{t("Maximum results", "最大结果数")}</span><input type="number" min={1} max={20} value={searchMax} onChange={(event) => setSearchMax(Number(event.target.value))} /></label>
       <label className="field-group"><span>{t("Reason", "原因")}</span><textarea rows={2} value={searchReason} onChange={(event) => setSearchReason(event.target.value)} /></label>
       <label className="researcher-confirmation"><input type="checkbox" checked={searchConfirmed} onChange={(event) => setSearchConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{searchConfirmed && <Check size={14} />}</span><span>{t("I confirm this query contains only public information and may be sent to the selected providers.", "我确认此查询仅包含公开信息，可以发送给所选提供方。")}</span></label>

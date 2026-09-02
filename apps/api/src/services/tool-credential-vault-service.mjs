@@ -10,6 +10,15 @@ function credentialAccount(reference) {
   return normalized.slice("vault://".length);
 }
 
+function credentialAccounts(reference) {
+  const account = credentialAccount(reference);
+  // One exact migration alias for the Google Scholar credential created before
+  // vault references required namespace/account form.
+  return account === "serpapi/google-scholar"
+    ? [account, "serpapi-google-scholar"]
+    : [account];
+}
+
 export function createToolCredentialResolver(dependencies = {}) {
   const execute = dependencies.runFile || runFile;
   const platform = dependencies.platform || process.platform;
@@ -31,25 +40,26 @@ export function createToolCredentialResolver(dependencies = {}) {
           "CREDENTIAL_VAULT_UNAVAILABLE"
         );
       }
-      try {
-        const { stdout } = await execute("security", [
-          "find-generic-password",
-          "-a",
-          credentialAccount(reference),
-          "-s",
-          service,
-          "-w"
-        ]);
-        const credential = String(stdout || "").trim();
-        if (!credential) throw new Error("empty");
-        return credential;
-      } catch (error) {
-        if (error instanceof ResourceSecurityError) throw error;
-        throw new ResourceSecurityError(
-          "Tool credential is unavailable in the local Keychain Vault",
-          "CREDENTIAL_REFERENCE_UNAVAILABLE"
-        );
+      for (const account of credentialAccounts(reference)) {
+        try {
+          const { stdout } = await execute("security", [
+            "find-generic-password",
+            "-a",
+            account,
+            "-s",
+            service,
+            "-w"
+          ]);
+          const credential = String(stdout || "").trim();
+          if (credential) return credential;
+        } catch (error) {
+          if (error instanceof ResourceSecurityError) throw error;
+        }
       }
+      throw new ResourceSecurityError(
+        "Tool credential is unavailable in the local Keychain Vault",
+        "CREDENTIAL_REFERENCE_UNAVAILABLE"
+      );
     }
   });
 }
