@@ -209,3 +209,16 @@ test("researcher-facing pages conceal opaque database identities without removin
   assert.doesNotMatch(episodeExport, /episode\.packageVersion\} · \{episode\.id/);
   assert.doesNotMatch(episodeExport, /episode\.manifestHash\.slice/);
 });
+
+test("Agent Team cards and top navigation cannot expand beyond their responsive tracks", () => {
+  assert.match(styles, /\.runtime-detail-grid\s*\{[^}]*align-items:\s*start/);
+  assert.match(styles, /\.episode-export-actions\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit, minmax\(190px, 1fr\)\)/);
+  assert.match(styles, /\.episode-export-actions \.button\s*\{[^}]*overflow-wrap:\s*anywhere/);
+  assert.match(styles, /\.episode-export-panel > \.episode-export-form/);
+  assert.match(styles, /\.context-delta-panel > \.management-form-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/);
+  assert.match(styles, /@media \(max-width: 1280px\)[\s\S]*?\.topbar\s*\{[^}]*grid-template-columns:\s*190px minmax\(0, 1fr\) 52px/);
+  assert.match(styles, /\.brand small\s*\{[^}]*text-overflow:\s*ellipsis/);
+  assert.match(episodeExport, /className="episode-export-files"/);
+  assert.match(agentRuntime, /traceCountTotal/);
+  assert.doesNotMatch(agentRuntime, /String\(episode\.manifest\.traceCounts\)/);
+});

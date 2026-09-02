@@ -557,6 +557,7 @@ a {
 }
 
 .brand {
+  min-width: 0;
   height: 66px;
   display: flex;
   align-items: center;
@@ -585,17 +586,24 @@ a {
   min-width: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .brand strong {
+  overflow: hidden;
   font-size: calc(14px + var(--text-increase));
   line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .brand small {
+  display: block;
+  overflow: hidden;
   margin-top: 2px;
   color: #aebbb4;
   font-size: calc(11px + var(--text-increase));
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -605,10 +613,12 @@ a {
   align-items: center;
   gap: 10px;
   padding: 0 18px;
+  overflow: hidden;
 }
 
 .context-controls label {
   min-width: 0;
+  flex: 1 1 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -3652,7 +3662,9 @@ a {
 }
 
 .approval-actions {
+  min-width: 0;
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
 }
@@ -3679,7 +3691,12 @@ a {
 .runtime-detail-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 18px;
+}
+
+.runtime-detail-grid > * {
+  min-width: 0;
 }
 
 .runtime-main > .workspace-section .compact-ledger > div > small,
@@ -3722,6 +3739,82 @@ a {
   min-width: 0;
   color: var(--muted);
   overflow-wrap: anywhere;
+}
+
+.compact-ledger > div > span,
+.compact-ledger > div > strong,
+.compact-ledger > div > small {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.episode-export-panel,
+.context-delta-panel {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.episode-export-panel > .episode-export-form,
+.context-delta-panel > .management-form-grid {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 14px;
+}
+
+.episode-export-panel > .connection-notice,
+.context-delta-panel > .connection-notice {
+  margin: 0 14px 14px;
+}
+
+.context-delta-panel > .button {
+  width: calc(100% - 28px);
+  margin: 0 14px 14px;
+}
+
+.episode-export-list > .episode-export-row {
+  grid-template-columns: minmax(100px, .7fr) minmax(120px, 1fr);
+  align-items: start;
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.episode-export-files {
+  min-width: 0;
+  grid-column: 1 / -1;
+  margin-top: 2px;
+}
+
+.episode-export-files summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent-dark);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.episode-export-files summary svg,
+.episode-export-actions svg {
+  flex: none;
+}
+
+.episode-export-actions {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px;
+  padding-top: 10px;
+}
+
+.episode-export-actions .button {
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 38px;
+  justify-content: flex-start;
+  overflow-wrap: anywhere;
+  text-align: left;
+  white-space: normal;
 }
 
 .entropy-panel .compact-ledger > div > .approval-actions {
@@ -5275,7 +5368,7 @@ a {
 
 @media (max-width: 1280px) {
   .topbar {
-    grid-template-columns: 190px minmax(0, 1fr);
+    grid-template-columns: 190px minmax(0, 1fr) 52px;
   }
 
   .sidebar {

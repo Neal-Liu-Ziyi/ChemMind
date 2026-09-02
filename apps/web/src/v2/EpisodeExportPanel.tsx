@@ -37,7 +37,7 @@ export function EpisodeExportPanel({ detail }: { detail: AgentRunDetail }) {
   });
 
   return (
-    <section className="workspace-section">
+    <section className="workspace-section episode-export-panel">
       <div className="section-heading compact-heading">
         <div>
           <div className="section-kicker"><FileArchive size={15} /> Episode export</div>
@@ -45,7 +45,7 @@ export function EpisodeExportPanel({ detail }: { detail: AgentRunDetail }) {
         </div>
         <span className="count-label">{detail.episodeExports.length}</span>
       </div>
-      <div className="management-form-grid">
+      <div className="management-form-grid episode-export-form">
         <label className="field-group">
           <span>Export reason</span>
           <textarea rows={2} value={reason} onChange={(event) => setReason(event.target.value)} />
@@ -61,11 +61,11 @@ export function EpisodeExportPanel({ detail }: { detail: AgentRunDetail }) {
         </label>
       </div>
       {notice && <div className="connection-notice"><CheckCircle2 size={16} />{notice}</div>}
-      <div className="compact-ledger">
+      <div className="compact-ledger episode-export-list">
         {detail.episodePackages.slice().reverse().map((episode) => {
           const exportRecord = detail.episodeExports.find((item) => item.episodeId === episode.id);
           return (
-            <div key={episode.id}>
+            <div className="episode-export-row" key={episode.id}>
               <span>{episode.packageVersion}</span>
               <strong>{exportRecord ? `${exportRecord.fileCount} files · ${formatBytes(exportRecord.totalBytes)}` : "Not exported"}</strong>
               {!exportRecord && (
@@ -80,26 +80,29 @@ export function EpisodeExportPanel({ detail }: { detail: AgentRunDetail }) {
                 </div>
               )}
               {exportRecord && (
-                <div className="approval-actions">
-                  <a
-                    className="button button-secondary"
-                    href={fileUrl(exportRecord.id, "episode-export-manifest.json")}
-                    download
-                  >
-                    <Download size={14} /> Manifest
-                  </a>
-                  {exportRecord.fileManifest.map((file) => (
+                <details className="episode-export-files">
+                  <summary><Download size={14} /> Download replay files</summary>
+                  <div className="episode-export-actions">
                     <a
                       className="button button-secondary"
-                      href={fileUrl(exportRecord.id, file.filename)}
+                      href={fileUrl(exportRecord.id, "episode-export-manifest.json")}
                       download
-                      key={file.filename}
-                      title={`${file.sha256} · ${formatBytes(file.bytes)}`}
                     >
-                      <Download size={14} /> {file.filename}
+                      <Download size={14} /> Manifest
                     </a>
-                  ))}
-                </div>
+                    {exportRecord.fileManifest.map((file) => (
+                      <a
+                        className="button button-secondary"
+                        href={fileUrl(exportRecord.id, file.filename)}
+                        download
+                        key={file.filename}
+                        title={`${file.sha256} · ${formatBytes(file.bytes)}`}
+                      >
+                        <Download size={14} /> {file.filename}
+                      </a>
+                    ))}
+                  </div>
+                </details>
               )}
             </div>
           );
