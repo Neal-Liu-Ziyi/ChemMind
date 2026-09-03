@@ -29,8 +29,9 @@ test("Linux full setup uses only the approved shared runtime and verifies Bubble
   assert.match(setup, /OLLAMA_EMBEDDING_MODEL" "qwen3-embedding:0\.6b"/);
   assert.match(setup, /OLLAMA_EMBEDDING_DIMENSIONS" "1024"/);
   assert.match(webResearchCompose, /WEB_RESEARCH_PORT:-8888/);
-  for (const engine of ["arxiv", "crossref", "openalex", "pubmed", "semantic scholar"]) {
+  for (const engine of ["arxiv", "crossref", "openalex", "pubmed"]) {
     assert.match(webResearchSettings, new RegExp(`- ${engine.replace(" ", "\\s")}`));
   }
+  assert.doesNotMatch(webResearchSettings, /- semantic scholar/);
   assert.doesNotMatch(webResearchSettings, /use_default_settings:\s+true/);
 });
