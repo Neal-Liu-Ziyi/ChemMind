@@ -12,6 +12,7 @@ import { initializeCandidateGeneratorRegistry } from "./repositories/candidate-g
 import { closeDatabase } from "./repositories/database.mjs";
 import { reconcileLiteratureStorage } from "./services/literature-service.mjs";
 import { startRecoverySchedulerLoop } from "./services/recovery-scheduler-service.mjs";
+import { getAuthenticatedUser, handleAuthRequest, rejectUnauthenticated } from "./services/auth-service.mjs";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const webPublicDir = path.join(projectRoot, "apps", "web", "public");
@@ -102,7 +103,11 @@ try {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+  if (url.pathname.startsWith("/api/auth/")) {
+    return handleAuthRequest(req, res, url);
+  }
   if (url.pathname.startsWith("/api/")) {
+    if (!getAuthenticatedUser(req)) return rejectUnauthenticated(res);
     return handleApiRequest(req, res, url);
   }
   if (url.pathname === "/" || url.pathname === "/index.html") {

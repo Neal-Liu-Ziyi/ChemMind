@@ -109,12 +109,14 @@ export class ApiError extends Error {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     ...init,
+    credentials: "same-origin",
     headers: init?.body
       ? { "Content-Type": "application/json", ...init.headers }
       : init?.headers
   });
   const body = await response.json().catch(() => ({})) as T & ApiErrorBody;
   if (!response.ok) {
+    if (response.status === 401 && !path.startsWith("/api/auth/")) window.dispatchEvent(new Event("auto-r:auth-required"));
     throw new ApiError(body.error || `Request failed with status ${response.status}`, body.field, body.details);
   }
   return body;
@@ -245,6 +247,9 @@ async function requestAgentRunDetail(path: string, init?: RequestInit): Promise<
 }
 
 export const api = {
+  authSession: () => request<{ authenticated: boolean; user: { username: string } | null }>("/api/auth/session"),
+  login: (username: string, password: string) => request<{ authenticated: true; user: { username: string } }>("/api/auth/login", { method: "POST", body: JSON.stringify({ username, password }) }),
+  logout: () => request<{ authenticated: false; user: null }>("/api/auth/logout", { method: "POST" }),
   programs: () => request<{ programs: Program[] }>("/api/programs"),
   programLandscape: (programId: string) => request<ProgramLandscape>(`/api/programs/${encodeURIComponent(programId)}/landscape`),
   createLandscapeClaim: (programId: string, payload: { claimType: string; title: string; statement: string; evidenceLinks: Array<{ evidenceId: string; relationship: string; rationale: string }> }) => request<ProgramLandscape>(`/api/programs/${encodeURIComponent(programId)}/landscape/claims`, { method: "POST", body: JSON.stringify(payload) }),

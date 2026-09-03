@@ -9,12 +9,23 @@ const agentRuntime = fs.readFileSync(new URL("../src/v2/AgentRuntimePage.tsx", i
 const episodeExport = fs.readFileSync(new URL("../src/v2/EpisodeExportPanel.tsx", import.meta.url), "utf8");
 const replay = fs.readFileSync(new URL("../src/v2/ReplayPage.tsx", import.meta.url), "utf8");
 const styles = fs.readFileSync(new URL("../src/v2/styles.css", import.meta.url), "utf8");
+const authGate = fs.readFileSync(new URL("../src/v2/AuthGate.tsx", import.meta.url), "utf8");
 
 test("online literature Tool and Skill controls expose pressed state and the shared active class", () => {
   assert.match(onlineLiterature, /aria-pressed=\{resourceType === "tool"\}/);
   assert.match(onlineLiterature, /aria-pressed=\{resourceType === "skill"\}/);
   assert.equal((onlineLiterature.match(/\? "is-active" : ""/g) || []).length >= 2, true);
   assert.doesNotMatch(onlineLiterature, /resourceType === "(?:tool|skill)" \? "active"/);
+});
+
+test("login is a server-backed gate with accessible password and session controls", () => {
+  assert.match(authGate, /api\.authSession/);
+  assert.match(authGate, /api\.login\(username, password\)/);
+  assert.match(authGate, /autoComplete="username"/);
+  assert.match(authGate, /autoComplete="current-password"/);
+  assert.match(authGate, /显示密码/);
+  assert.match(app, /auth\.logout\(\)/);
+  assert.match(styles, /\.login-shell/);
 });
 
 test("icon buttons retain a stable touch target inside flex action groups", () => {
@@ -220,7 +231,7 @@ test("Agent Team cards and top navigation cannot expand beyond their responsive 
   assert.match(styles, /\.episode-export-actions \.button\s*\{[^}]*overflow-wrap:\s*anywhere/);
   assert.match(styles, /\.episode-export-panel > \.episode-export-form/);
   assert.match(styles, /\.context-delta-panel > \.management-form-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/);
-  assert.match(styles, /@media \(max-width: 1280px\)[\s\S]*?\.topbar\s*\{[^}]*grid-template-columns:\s*190px minmax\(0, 1fr\) 52px/);
+  assert.match(styles, /@media \(max-width: 1280px\)[\s\S]*?\.topbar\s*\{[^}]*grid-template-columns:\s*190px minmax\(0, 1fr\) 94px/);
   assert.match(styles, /\.brand small\s*\{[^}]*text-overflow:\s*ellipsis/);
   assert.match(episodeExport, /className="episode-export-files"/);
   assert.match(agentRuntime, /traceCountTotal/);

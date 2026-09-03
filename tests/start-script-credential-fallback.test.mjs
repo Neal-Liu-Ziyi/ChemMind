@@ -17,6 +17,8 @@ test("startup credential fallback is syntax-valid, local-only, and ignored by Gi
   assert.match(startScript, /chmod 600/);
   assert.match(startScript, /-L "\$file_path"/);
   assert.doesNotMatch(startScript, /echo[^\n]*LOCAL_CREDENTIAL_VALUE/);
+  assert.match(startScript, /curl -fsS "http:\/\/127\.0\.0\.1:\$PORT\/api\/auth\/session"/);
+  assert.doesNotMatch(startScript, /curl -fsS "http:\/\/127\.0\.0\.1:\$PORT\/api\/state"/);
   for (const filename of ["openai_key.txt", "google_scholar_key.txt", "googla_scholar_key.txt"]) {
     assert.match(ignoreFile, new RegExp(`^${filename.replace(".", "\\.")}$`, "m"));
   }

@@ -15,6 +15,7 @@ import {
   Layers3,
   LockKeyhole,
   Lightbulb,
+  LogOut,
   MapPinned,
   MessageSquareText,
   ChartNoAxesCombined,
@@ -55,6 +56,7 @@ import { ReplayPage } from "./ReplayPage";
 import { SettingsDialog, type TextSizePreference } from "./SettingsDialog";
 import autoRMarkUrl from "./assets/auto-r-mark.svg";
 import { LocaleProvider, localized, useLocale, useTranslation, type ConversationLanguage, type InterfaceLanguage } from "./localization";
+import { useAuth } from "./AuthGate";
 
 const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
 const TEXT_SIZE_KEY = "auto-r-text-size";
@@ -594,6 +596,7 @@ function CommandCenterPage({
 }
 
 export function App() {
+  const auth = useAuth();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -693,7 +696,7 @@ export function App() {
           <ChevronRight size={16} aria-hidden="true" />
           <label><span>{t("Project", "项目")}</span><select value={requestedProjectId} disabled={!availableProjects.length} onChange={(event) => selectContext(requestedProgramId, event.target.value)}>{!availableProjects.length && <option value="">{t("No Projects", "无项目")}</option>}{availableProjects.map((item) => <option key={item.id} value={item.id}>{item.name}{item.status === "archived" ? ` · ${t("Archived", "已归档")}` : ""}</option>)}</select></label>
         </div>
-        <div className="topbar-actions"><button className="topbar-icon-button" type="button" aria-label={t("Open Settings", "打开设置")} title={t("Settings", "设置")} onClick={() => setSettingsOpen(true)}><SettingsIcon size={19} /></button></div>
+        <div className="topbar-actions"><button className="topbar-icon-button" type="button" aria-label={t("Open Settings", "打开设置")} title={t("Settings", "设置")} onClick={() => setSettingsOpen(true)}><SettingsIcon size={19} /></button><button className="topbar-icon-button" type="button" aria-label={t("Sign out", "退出登录")} title={t(`Sign out ${auth.username}`, `退出 ${auth.username}`)} onClick={() => void auth.logout()}><LogOut size={18} /></button></div>
       </header>
 
       <aside className="sidebar" aria-label={t("V2 navigation", "V2 导航")}>
