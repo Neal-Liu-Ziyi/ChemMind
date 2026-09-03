@@ -71,3 +71,29 @@ test("Tool credential Vault migrates the exact legacy SerpApi account without ex
   assert.equal(await resolver.resolve("vault://serpapi/google-scholar", { purpose: "test" }), "legacy-private-value");
   assert.deepEqual(accounts, ["serpapi/google-scholar", "serpapi-google-scholar"]);
 });
+
+test("Tool credential Vault accepts only the exact process-scoped Google Scholar fallback", async () => {
+  let keychainCalled = false;
+  const resolver = createToolCredentialResolver({
+    platform: "linux",
+    environmentCredentials: { "vault://serpapi/google-scholar": "local-file-private-value" },
+    assertScopeActive: async () => {},
+    runFile: async () => { keychainCalled = true; return { stdout: "never" }; }
+  });
+  assert.equal(await resolver.resolve("vault://serpapi/google-scholar", { purpose: "test" }), "local-file-private-value");
+  assert.equal(keychainCalled, false);
+  await assert.rejects(
+    resolver.resolve("vault://literature/provider", { purpose: "test" }),
+    (error) => error.code === "CREDENTIAL_VAULT_UNAVAILABLE"
+  );
+  assert.deepEqual(getToolCredentialVaultStatus({
+    platform: "linux",
+    environmentCredentials: { "vault://serpapi/google-scholar": "local-file-private-value" }
+  }), {
+    provider: "local-process-environment",
+    available: true,
+    referenceScheme: "vault://",
+    enumerable: false,
+    secretReturnedToAgent: false
+  });
+});

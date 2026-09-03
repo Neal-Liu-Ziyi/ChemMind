@@ -52,6 +52,39 @@ Stop the complete local workbench with:
 
 This stops every confirmed Auto R web/API process from this workspace and the PostgreSQL container without deleting the PostgreSQL data volume or uploaded research files. The next `./start-auto-r.sh` resumes the same local data.
 
+### Local credential-file fallback
+
+Each researcher should use a separate key for the configured OpenAI-compatible
+Provider. On macOS, Keychain remains
+the preferred credential source. When the configured Keychain item is missing,
+`start-auto-r.sh` can read these ignored, local-only files from the repository root:
+
+- `openai_key.txt` for the configured OpenAI-compatible Provider key;
+- `google_scholar_key.txt` for a SerpApi key used by its Google Scholar engine;
+- `googla_scholar_key.txt` is accepted only as a compatibility spelling.
+
+Each file must be a regular non-symlink file with exactly one non-empty line. The
+startup script changes its permissions to `600`, loads the value only into the
+server process, and never prints the value. Do not put either key in `.env`, source
+code, screenshots, chat, or Git. If the Provider URL or model is otherwise unset,
+this fallback uses the shared Auto R defaults `https://cs.jaspervault.pro/v1` and
+`gpt-5.6-terra`; each researcher supplies only their own key.
+
+Create the empty files, restrict them, then open them in a local text editor and
+paste one key into each file:
+
+```bash
+touch openai_key.txt google_scholar_key.txt
+chmod 600 openai_key.txt google_scholar_key.txt
+open -e openai_key.txt
+open -e google_scholar_key.txt
+```
+
+Google Scholar access in Auto R is supplied by the third-party SerpApi
+`google_scholar` engine, not by an official Google Scholar API. After first startup,
+Research Workspace still requires the one-time evaluated Provider and enhanced
+scholarly-search activation before ordinary research use.
+
 You can run `npm start` only when PostgreSQL is already available. Run automated tests with:
 
 ```bash

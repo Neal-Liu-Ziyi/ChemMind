@@ -70,7 +70,7 @@ export function buildConversationResearchBriefDraft({ projectName, request, info
       "No unsupported molecule structure, yield, novelty or mechanism inference"
     ],
     successCriteria: defaults.successCriteria,
-    resourceLimits: { maxLiteratureSources: 30, maxAgentSteps: 60, maxToolCalls: 120, maxRuntimeMinutes: 90 },
+    resourceLimits: { maxLiteratureSources: 60, maxAgentSteps: 60, maxToolCalls: 120, maxRuntimeMinutes: 90 },
     budgetNotes: "Researcher may reduce or expand these bounded limits before approval.",
     safetyBoundaries: [
       "Researcher approval before every formal scientific record or Experiment Proposal",

@@ -874,6 +874,10 @@ export const api = {
     `/api/agent-runs/${encodeURIComponent(runId)}/research-drafts`,
     { method: "POST" }
   ),
+  confirmAgentResearcherReactionStructure: (runId: string, payload: { artifactId: string; expectedArtifactVersion: number; expectedRunStateVersion: number; reactants: Array<{ name: string; smiles: string }>; products: Array<{ name: string; smiles: string }>; reason: string }) => requestAgentRunDetail(
+    `/api/agent-runs/${encodeURIComponent(runId)}/researcher-reaction-structure`,
+    { method: "POST", body: JSON.stringify({ ...payload, researcherConfirmed: true }) }
+  ),
   promoteAgentResearchDrafts: (runId: string, payload: AgentDraftPromotionPayload) => request<AgentDraftPromotionResponse>(
     `/api/agent-runs/${encodeURIComponent(runId)}/promote-records`,
     { method: "POST", body: JSON.stringify(payload) }

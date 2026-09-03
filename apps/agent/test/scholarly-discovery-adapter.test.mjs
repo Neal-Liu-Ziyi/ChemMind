@@ -81,6 +81,7 @@ test("Scholarly Discovery merges Crossref, OpenAlex and Unpaywall into non-evide
   });
   assert.equal(result.candidates.length, 1);
   assert.equal(result.candidates[0].doi, "10.1000/suzuki.1");
+  assert.equal(result.candidates[0].language, "en");
   assert.deepEqual(result.candidates[0].providers.map((item) => item.provider), ["crossref", "openalex"]);
   assert.equal(result.candidates[0].access.source, "unpaywall");
   assert.equal(result.candidates[0].access.status, "open");
@@ -273,6 +274,20 @@ test("Scholarly Discovery ranks chemically relevant titles ahead of generic prov
   assert.equal(result.candidates[0].doi, "10.1000/relevant");
 });
 
+test("Scholarly Discovery keeps global English papers and rejects declared non-English records", async () => {
+  const adapter = new ScholarlyDiscoveryAdapter({
+    enabled: true,
+    egressAuthorizer: async () => {},
+    fetchImplementation: async () => jsonResponse({ message: { items: [
+      { DOI: "10.1000/english", title: ["Palladium-catalyzed Suzuki coupling study"], language: "en", author: [], published: { "date-parts": [[2024]] }, URL: "https://doi.org/10.1000/english", type: "journal-article", score: 1 },
+      { DOI: "10.1000/chinese", title: ["钯催化 Suzuki 偶联研究"], language: "zh", author: [], published: { "date-parts": [[2024]] }, URL: "https://doi.org/10.1000/chinese", type: "journal-article", score: 2 }
+    ] } })
+  });
+  const result = await adapter.search({ query: "Suzuki coupling", queryPrivacy: "public", providers: ["crossref"], maxResults: 10, resolveOpenAccess: false, researcherConfirmed: true });
+  assert.deepEqual(result.candidates.map((candidate) => candidate.doi), ["10.1000/english"]);
+  assert.equal(result.candidates[0].language, "en");
+});
+
 test("Scholarly Discovery executes a bounded three-query batch and deduplicates DOI results", async () => {
   let calls = 0;
   const adapter = new ScholarlyDiscoveryAdapter({
@@ -347,4 +362,6 @@ test("Scholarly Discovery request contract is bounded and source-specific", () =
   assert.match(request.queryHash, /^sha256:/);
   assert.throws(() => validateScholarlyDiscoveryRequest({ query: "x", queryPrivacy: "public", researcherConfirmed: true }), (error) => error.code === "SCHOLARLY_QUERY_INVALID");
   assert.throws(() => validateScholarlyDiscoveryRequest({ query: "chemistry", queryPrivacy: "public", providers: ["arbitrary-web"], researcherConfirmed: true }), (error) => error.code === "SCHOLARLY_PROVIDER_INVALID");
+  assert.equal(validateScholarlyDiscoveryRequest({ query: "chemistry", queryPrivacy: "public", maxResults: 60, researcherConfirmed: true }).maxResults, 60);
+  assert.throws(() => validateScholarlyDiscoveryRequest({ query: "chemistry", queryPrivacy: "public", maxResults: 101, researcherConfirmed: true }), (error) => error.code === "SCHOLARLY_RESULT_BUDGET_INVALID");
 });

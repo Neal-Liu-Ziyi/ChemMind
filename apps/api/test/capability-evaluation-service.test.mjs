@@ -9,12 +9,12 @@ import {
   executeCapabilityEvaluationCase
 } from "../src/services/capability-evaluation-service.mjs";
 
-test("Enhanced scholarly activation runs canonical v3 Tool/Skill Sets from the Research Workspace gate", async () => {
+test("Enhanced scholarly activation runs canonical v4 Tool/Skill Sets from the Research Workspace gate", async () => {
   const createdCases = [];
   const deployed = [];
   const initialStatus = { onlineLiterature: { providers: [{ id: "google-scholar", configured: true }] }, resources: [
-    { resourceType: "tool", resourceId: "discover-online-literature-v3", resourceVersion: "1", resourceHash: "sha256:tool-v3", deployed: false },
-    { resourceType: "skill", resourceId: "online-literature-discovery-skill-v3", resourceVersion: "3", resourceHash: "sha256:skill-v3", deployed: false }
+    { resourceType: "tool", resourceId: "discover-online-literature-v4", resourceVersion: "1", resourceHash: "sha256:tool-v4", deployed: false },
+    { resourceType: "skill", resourceId: "online-literature-discovery-skill-v4", resourceVersion: "4", resourceHash: "sha256:skill-v4", deployed: false }
   ] };
   const result = await evaluateAndActivateEnhancedScholarlySearch({ reason: "Enable the reviewed enhanced scholarly providers.", idempotencyKey: "enhanced-search-activation-1", researcherConfirmed: true }, {
     getStatus: async () => initialStatus,

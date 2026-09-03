@@ -466,7 +466,8 @@ export async function searchProjectLiteraturePages(projectId, search, limit = 20
       ts_rank_cd(to_tsvector('english', p.text_content), requested_query.query) AS rank
     FROM effective_pages p
     JOIN literature_documents d ON d.id = p.document_id
-    JOIN projects project ON project.id = $1 AND project.program_id = d.program_id
+    JOIN project_literature_links link ON link.project_id = $1 AND link.document_id = p.document_id
+    JOIN projects project ON project.id = link.project_id AND project.program_id = d.program_id
     CROSS JOIN requested_query
     WHERE (
         to_tsvector('english', p.text_content) @@ requested_query.query
@@ -504,7 +505,8 @@ export async function getLiteratureSourceSpan(projectId, documentId, pageNumber)
        ocr.runtime_hash AS ocr_runtime_hash, ocr.result_hash AS ocr_result_hash
      FROM literature_pages p
      JOIN literature_documents d ON d.id = p.document_id
-     JOIN projects project ON project.id = $1 AND project.program_id = d.program_id
+     JOIN project_literature_links link ON link.project_id = $1 AND link.document_id = p.document_id
+     JOIN projects project ON project.id = link.project_id AND project.program_id = d.program_id
      LEFT JOIN active_literature_ocr_pages ocr ON ocr.document_id = p.document_id AND ocr.page_number = p.page_number
      WHERE p.document_id = $2 AND p.page_number = $3
        AND ((d.status = 'ready' AND NULLIF(p.text_content, '') IS NOT NULL)

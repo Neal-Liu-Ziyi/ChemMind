@@ -31,6 +31,113 @@ fi
 
 mkdir -p "$RUNTIME_DIR"
 
+config_value() {
+  local key="$1"
+  local fallback="${2:-}"
+  local inherited="${!key:-}"
+  local stored=""
+
+  if [[ -n "$inherited" ]]; then
+    printf '%s' "$inherited"
+    return 0
+  fi
+  if [[ -f "$PROJECT_ROOT/.env" ]]; then
+    stored="$(awk -v key="$key" 'index($0, key "=") == 1 { print substr($0, length(key) + 2); exit }' "$PROJECT_ROOT/.env")"
+  fi
+  printf '%s' "${stored:-$fallback}"
+}
+
+has_keychain_credential() {
+  local service="$1"
+  local account="$2"
+  [[ "$(uname -s)" == "Darwin" ]] \
+    && command -v security >/dev/null 2>&1 \
+    && [[ -n "$service" && -n "$account" ]] \
+    && security find-generic-password -a "$account" -s "$service" >/dev/null 2>&1
+}
+
+LOCAL_CREDENTIAL_VALUE=""
+load_local_credential_file() {
+  local file_path="$1"
+  local credential_label="$2"
+  local nonempty_lines
+
+  [[ -e "$file_path" ]] || return 1
+  if [[ -L "$file_path" || ! -f "$file_path" ]]; then
+    echo "$credential_label fallback must be a regular non-symlink file: $file_path"
+    exit 1
+  fi
+  nonempty_lines="$(awk 'NF { count += 1 } END { print count + 0 }' "$file_path")"
+  if [[ "$nonempty_lines" != "1" ]]; then
+    echo "$credential_label fallback must contain exactly one non-empty line: $file_path"
+    exit 1
+  fi
+  chmod 600 "$file_path"
+  LOCAL_CREDENTIAL_VALUE="$(LC_ALL=C tr -d '\r\n' < "$file_path")"
+  if [[ -z "$LOCAL_CREDENTIAL_VALUE" || "$LOCAL_CREDENTIAL_VALUE" =~ [[:space:]] ]]; then
+    echo "$credential_label fallback contains whitespace or is empty: $file_path"
+    exit 1
+  fi
+  return 0
+}
+
+load_local_credential_fallbacks() {
+  local model_key
+  local model_service
+  local model_account
+  local model_available=false
+  local scholar_key
+  local scholar_service
+  local scholar_reference
+  local scholar_account
+  local scholar_file=""
+
+  model_key="$(config_value MODELING_AI_API_KEY)"
+  model_service="$(config_value MODELING_AI_KEYCHAIN_SERVICE 'AutoResearch-Chemistry.ModelProvider')"
+  model_account="$(config_value MODELING_AI_KEYCHAIN_ACCOUNT 'AutoResearch-Chemistry')"
+  if [[ -n "$model_key" ]] || has_keychain_credential "$model_service" "$model_account"; then
+    model_available=true
+  elif load_local_credential_file "$PROJECT_ROOT/openai_key.txt" "OpenAI-compatible Provider key"; then
+    export MODELING_AI_API_KEY="$LOCAL_CREDENTIAL_VALUE"
+    model_available=true
+    echo "Using the ignored openai_key.txt fallback for this Auto R process."
+  fi
+  if [[ "$model_available" == "true" ]]; then
+    if [[ -z "$(config_value MODELING_AI_BASE_URL)" ]]; then
+      export MODELING_AI_BASE_URL="https://cs.jaspervault.pro/v1"
+    fi
+    if [[ -z "$(config_value MODELING_AI_MODEL)" ]]; then
+      export MODELING_AI_MODEL="gpt-5.6-terra"
+    fi
+  fi
+
+  scholar_key="$(config_value SCHOLARLY_GOOGLE_SCHOLAR_API_KEY)"
+  scholar_service="$(config_value AUTO_R_TOOL_VAULT_KEYCHAIN_SERVICE 'AutoResearch-Chemistry Tool Vault')"
+  scholar_reference="$(config_value SCHOLARLY_GOOGLE_SCHOLAR_CREDENTIAL_REF)"
+  scholar_account="${scholar_reference#vault://}"
+  [[ -n "$scholar_reference" ]] || scholar_account="serpapi/google-scholar"
+  if [[ -n "$scholar_key" ]]; then
+    export SCHOLARLY_GOOGLE_SCHOLAR_CREDENTIAL_REF="vault://serpapi/google-scholar"
+  elif has_keychain_credential "$scholar_service" "$scholar_account" \
+    || { [[ "$scholar_account" == "serpapi/google-scholar" ]] && has_keychain_credential "$scholar_service" "serpapi-google-scholar"; }; then
+    [[ -n "$scholar_reference" ]] || export SCHOLARLY_GOOGLE_SCHOLAR_CREDENTIAL_REF="vault://serpapi/google-scholar"
+  else
+    if [[ -e "$PROJECT_ROOT/google_scholar_key.txt" ]]; then
+      scholar_file="$PROJECT_ROOT/google_scholar_key.txt"
+    elif [[ -e "$PROJECT_ROOT/googla_scholar_key.txt" ]]; then
+      scholar_file="$PROJECT_ROOT/googla_scholar_key.txt"
+    fi
+    if [[ -n "$scholar_file" ]] && load_local_credential_file "$scholar_file" "Google Scholar SerpApi key"; then
+      export SCHOLARLY_GOOGLE_SCHOLAR_API_KEY="$LOCAL_CREDENTIAL_VALUE"
+      export SCHOLARLY_GOOGLE_SCHOLAR_CREDENTIAL_REF="vault://serpapi/google-scholar"
+      echo "Using the ignored $(basename "$scholar_file") fallback for this Auto R process."
+    fi
+  fi
+  LOCAL_CREDENTIAL_VALUE=""
+}
+
+load_local_credential_fallbacks
+
 if ! command -v docker >/dev/null 2>&1; then
   echo "Docker is required to run the local PostgreSQL database. Install Docker Desktop and try again."
   exit 1

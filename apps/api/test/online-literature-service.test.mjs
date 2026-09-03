@@ -183,7 +183,7 @@ test("Online Literature executes through Sandbox, Tool/Skill loads and researche
       queryHash: "sha256:query",
       queryPrivacy: "public",
       informationCutoff: runDetail.run.informationCutoff,
-      candidates: [{ candidateId: "C-1", rank: 1, doi: "10.1000/test", title: "Suzuki test", authors: ["A Chemist"], publicationDate: "2025-01-01", venue: "Test Journal", workType: "article", landingUrl: "https://doi.org/10.1000/test", citedByCount: 1, abstractAvailable: false, providers: [{ provider: "crossref", rank: 1, score: 1 }], access: { status: "open", source: "openalex" }, metadataOnly: true, fullTextRetrieved: false, evidenceEligible: false, candidateHash: "sha256:candidate" }],
+      candidates: [{ candidateId: "C-1", rank: 1, doi: "10.1000/test", title: "Suzuki test", language: "en", authors: ["A Chemist"], publicationDate: "2025-01-01", venue: "Test Journal", workType: "article", landingUrl: "https://doi.org/10.1000/test", citedByCount: 1, abstractAvailable: false, providers: [{ provider: "crossref", rank: 1, score: 1 }], access: { status: "open", source: "openalex" }, metadataOnly: true, fullTextRetrieved: false, evidenceEligible: false, candidateHash: "sha256:candidate" }],
       providerCalls: [{ provider: "crossref", status: "completed", urlHash: "sha256:url", bytes: 10, durationMs: 1, resultCount: 1 }],
       metadataOnly: true,
       fullTextRetrieved: false,

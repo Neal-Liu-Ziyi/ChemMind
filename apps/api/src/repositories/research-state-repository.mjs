@@ -2599,7 +2599,7 @@ export async function commitAgentProposalExperiment(state, link) {
       [link.proposalCandidateVersionId]
     );
     if (existing.rowCount) {
-      if (existing.rows[0].experiment_id !== link.experimentId || existing.rows[0].proposal_hash !== link.proposalHash) {
+      if (existing.rows[0].proposal_hash !== link.proposalHash) {
         throw new Error("Proposal Experiment link conflicts with its immutable Candidate Version");
       }
       stored = mapProposalExperimentLink(existing.rows[0]);
@@ -3402,7 +3402,7 @@ export async function promoteApprovedResearchDrafts(projectId, runId, input) {
     for (const [artifactId, version, expectedType] of artifactIds) {
       const result = await client.query(
         `SELECT artifact.id, artifact.artifact_type, artifact.status,
-          version.version, version.content
+          version.version, version.content, version.created_by_role
          FROM agent_artifacts artifact
          JOIN agent_artifact_versions version
            ON version.artifact_id = artifact.id AND version.version = $3
@@ -3448,10 +3448,27 @@ export async function promoteApprovedResearchDrafts(projectId, runId, input) {
     if (!reactionRecord) {
       throw new Error("Promotion requires at least one complete Reaction Draft with validated reactant and product SMILES");
     }
+    const researcherStructure = reactionRecord.structureEvidence?.kind === "researcher-confirmed-brief-structure"
+      ? reactionRecord.structureEvidence
+      : null;
+    if (researcherStructure && (artifacts["structured-extraction"].created_by_role !== "researcher"
+      || researcherStructure.researcherConfirmed !== true
+      || researcherStructure.literatureClaim !== false)) {
+      throw new Error("Researcher-confirmed Reaction structure provenance is invalid");
+    }
+    if (researcherStructure) {
+      const binding = await client.query("SELECT research_brief_id, research_brief_version FROM agent_runs WHERE id = $1", [runId]);
+      if (!binding.rowCount || researcherStructure.researchBriefId !== binding.rows[0].research_brief_id
+        || Number(researcherStructure.researchBriefVersion) !== Number(binding.rows[0].research_brief_version)) {
+        throw new Error("Researcher-confirmed Reaction structure is not bound to this Run Brief");
+      }
+    }
     const evidenceId = makeId("EVD");
     const hypothesisId = makeId("HYP");
     const reactionId = makeId("RXN");
-    const sourceTitle = structuredContent.reactionRecords?.[0]?.documentTitle || "Program literature source";
+    const sourceTitle = researcherStructure
+      ? "Researcher-confirmed target reaction"
+      : structuredContent.reactionRecords?.[0]?.documentTitle || "Program literature source";
     await insertEvidence(client, projectId, {
       id: evidenceId,
       cycle: project.cycle,
@@ -3477,6 +3494,34 @@ export async function promoteApprovedResearchDrafts(projectId, runId, input) {
       linkedHypotheses: [hypothesisId],
       createdBy: "researcher"
     });
+    let reactionEvidenceId = evidenceId;
+    if (researcherStructure) {
+      reactionEvidenceId = makeId("EVD");
+      await insertEvidence(client, projectId, {
+        id: reactionEvidenceId,
+        cycle: project.cycle,
+        type: "unknown",
+        title: "Researcher-confirmed target reaction structure",
+        summary: "The researcher confirmed the planned reactant and product structures. This record is not a literature-reported reaction result or condition set.",
+        sourceType: "researcher-note",
+        sourceTitle: "Approved Research Brief",
+        sourceLocator: `${researcherStructure.researchBriefId} v${researcherStructure.researchBriefVersion}`,
+        evidenceBasis: "reported",
+        provenance: {
+          promotion: "researcher-confirmed-brief-structure-v1",
+          runId,
+          structuredDraftArtifactId: input.structuredDraftArtifactId,
+          structuredDraftVersion: input.structuredDraftVersion,
+          structureEvidence: researcherStructure,
+          literatureClaim: false
+        },
+        confidence: 1,
+        observedAt: researcherStructure.confirmedAt || input.observedAt,
+        availableToSystemAt: input.availableToSystemAt,
+        linkedHypotheses: [],
+        createdBy: "researcher"
+      });
+    }
     const firstCitation = citedSources[0];
     const firstQuote = (firstCitation.fields || [])
       .find((field) => field.status === "reported" && field.quote)?.quote
@@ -3516,14 +3561,16 @@ export async function promoteApprovedResearchDrafts(projectId, runId, input) {
     }, { createdBy: "researcher" });
     const components = buildPromotedReactionComponents(reactionRecord);
     const reactionInput = {
-      title: `Promoted reaction from ${sourceTitle} p.${reactionRecord.pageNumber}`,
+      title: researcherStructure ? "Researcher-confirmed planned target reaction" : `Promoted reaction from ${sourceTitle} p.${reactionRecord.pageNumber}`,
       outcome: "unknown",
       yieldPercent: reactionRecord.conditions?.reportedYieldPercent ?? null,
       temperatureC: reactionRecord.conditions?.temperatureC ?? null,
       durationHours: reactionRecord.conditions?.durationHours ?? null,
       selectivityPercent: null,
-      notes: "Promoted from an approved Reaction/Mechanism Draft; mechanism claims were not inferred.",
-      sourceEvidenceId: evidenceId,
+      notes: researcherStructure
+        ? "Reactant and product structures were confirmed by the researcher and are not claimed as literature-reported conditions or results."
+        : "Promoted from an approved Reaction/Mechanism Draft; mechanism claims were not inferred.",
+      sourceEvidenceId: reactionEvidenceId,
       observedAt: input.observedAt,
       availableToSystemAt: input.availableToSystemAt,
       components
@@ -3552,6 +3599,7 @@ export async function promoteApprovedResearchDrafts(projectId, runId, input) {
         hypothesisDraftArtifactId: input.hypothesisDraftArtifactId,
         structuredDraftArtifactId: input.structuredDraftArtifactId,
         evidenceId,
+        reactionEvidenceId,
         hypothesisId,
         reactionIds: [reactionId],
         researcherConfirmed: true

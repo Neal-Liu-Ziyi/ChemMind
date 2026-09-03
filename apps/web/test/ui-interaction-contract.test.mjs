@@ -89,7 +89,7 @@ test("Research Workspace exposes bounded Query Plan and deployment-gated Dense/A
   assert.match(conversation, /No searchable PDF source is ready/);
   assert.match(conversation, /Waiting for sources/);
   assert.match(conversation, /Run is waiting for the next governed state/);
-  assert.match(conversation, /Open Agent Team recovery/);
+  assert.match(conversation, /attributedRecovery/);
   assert.match(conversation, /autopilot-action-status/);
   assert.match(conversation, /detail\?\.autopilotDecisions/);
   assert.match(conversation, /Autopilot activity/);
@@ -197,6 +197,10 @@ test("Agent Team can review all completion requirements with one researcher conf
   assert.match(agentRuntime, /Record all remaining/);
   assert.match(agentRuntime, /requirementEvidence\(detail, requirement\)/);
   assert.match(agentRuntime, /Each Requirement keeps its own approved Artifact and Candidate evidence links/);
+});
+
+test("review and Agent Team views load scientific loop inputs for approved Proposal queue repair", () => {
+  assert.match(agentRuntime, /queryKey: \["scientific-loop-inputs", selectedRunId\][\s\S]*?enabled: Boolean\(selectedRunId\)/);
 });
 
 test("researcher-facing pages conceal opaque database identities without removing audit data", () => {

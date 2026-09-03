@@ -12,6 +12,12 @@ import { getExperimentDesignRuntime } from "./experiment-design-evaluation-servi
 
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 function required(value, field, max = 2000) { const text = String(value || "").trim(); if (!text || text.length > max) throw new Error(`${field} is invalid`); return text; }
+function researcherOutputLanguage(...values) {
+  const chinese = /[\u3400-\u9fff]/u.test(values.flat(Infinity).map((value) => String(value || "")).join(" "));
+  return chinese
+    ? { code: "zh-CN", instruction: "Write every researcher-facing prose field in concise Simplified Chinese. Preserve chemical names, formulae, SMILES, units, DOI values and Source Span IDs exactly." }
+    : { code: "en", instruction: "Write every researcher-facing prose field in concise English." };
+}
 
 function boundedArtifact(artifact) {
   const content = artifact.content || {};
@@ -50,9 +56,10 @@ export async function generateRunExperimentDesign(runId, payload, dependencies =
   const sourceSpanIds = [...new Set(approvedArtifacts.flatMap((artifact) => artifact.sourceSpanIds))].sort();
   if (!sourceSpanIds.length || sourceSpanIds.length > 12) throw new Error("Experiment Design requires between one and twelve approved Source Spans");
   const brief = await (dependencies.getBrief || getApprovedBriefForRun)(runId);
+  const responseLanguage = researcherOutputLanguage(brief.objective, brief.scope, brief.successCriteria, hypothesis.title, hypothesis.statement);
   const stepId = makeId("STEP");
   const agentId = `experiment-designer-${String(detail.candidates.filter((candidate) => candidate.artifactType === "experiment-proposal").length + 1).padStart(3, "0")}`;
-  const task = validateTaskEnvelope({ runId, parentStepId: null, workerRole: "research-supervisor", objective: "Generate one source-grounded Experiment Proposal Candidate that states exactly what to run and why.", inputRefs: [hypothesis.id, ...approvedArtifacts.map((artifact) => artifact.id), ...sourceSpanIds], allowedTools: [], allowedSkills: [], allowedWorkerCapabilities: [], allowedSources: sourceSpanIds, informationCutoff: brief.informationCutoff, budget: { maxToolCalls: 0, maxTokens: Math.min(12000, detail.run.budget.maxTokens), maxDurationSeconds: Math.min(300, detail.run.budget.maxDurationSeconds) }, outputSchema: "experiment-proposal-v1", sideEffectLevel: "draft-only" });
+  const task = validateTaskEnvelope({ runId, parentStepId: null, workerRole: "research-supervisor", objective: responseLanguage.code === "zh-CN" ? "生成一个由来源支撑的实验方案候选稿，明确说明要做什么以及为什么。" : "Generate one source-grounded Experiment Proposal Candidate that states exactly what to run and why.", inputRefs: [hypothesis.id, ...approvedArtifacts.map((artifact) => artifact.id), ...sourceSpanIds], allowedTools: [], allowedSkills: [], allowedWorkerCapabilities: [], allowedSources: sourceSpanIds, informationCutoff: brief.informationCutoff, budget: { maxToolCalls: 0, maxTokens: Math.min(12000, detail.run.budget.maxTokens), maxDurationSeconds: Math.min(300, detail.run.budget.maxDurationSeconds) }, outputSchema: "experiment-proposal-v1", sideEffectLevel: "draft-only" });
   const sessionStore = dependencies.sessionStore || new PostgresAgentSessionStore();
   const started = await sessionStore.startDeterministicExecution(runId, detail.run.stateVersion, { ...task, stepId, toolId: "model-experiment-design-generator-v1", workflowStageIndex: 4, settledCandidateResume: settledReviewResume, idempotencyKey });
   let modelResult;
@@ -67,7 +74,7 @@ export async function generateRunExperimentDesign(runId, payload, dependencies =
       artifactIds: approvedArtifacts.map((artifact) => artifact.id),
       sourceSpanIds,
       executionKind: "model",
-      additionalContext: { experimentDesign: { hypothesis: { id: hypothesis.id, title: hypothesis.title, statement: hypothesis.statement, confidence: hypothesis.confidence }, approvedArtifacts: approvedArtifacts.map(boundedArtifact), constraints: { oneVariable: true, researcherExecutionOnly: true, noStructureInference: true, reason } } }
+      additionalContext: { experimentDesign: { hypothesis: { id: hypothesis.id, title: hypothesis.title, statement: hypothesis.statement, confidence: hypothesis.confidence }, approvedArtifacts: approvedArtifacts.map(boundedArtifact), responseLanguage, constraints: { oneVariable: true, researcherExecutionOnly: true, noStructureInference: true, reason } } }
     }));
     modelResult = await (dependencies.generate || generateWithAgentModel)({ runId, stepId, contextManifestId: contextManifest.id, researchMode: detail.run.researchMode, operation: "experiment-design", requiredCapabilities: ["structured-generation"], context: contextManifest.context, outputSchema: experimentDesignOutputSchema({ researchMode: detail.run.researchMode, hypothesisId: hypothesis.id, sourceSpanIds }), maxOutputTokens: 1400, maxTotalTokens: Math.min(12000, detail.run.budget.maxTokens), reasoningEffort: "medium", metadata: { experiment: "model-experiment-design-generator-v1", runId } });
     const designVerification = verifyGeneratedExperimentDesign({ output: modelResult.output, researchMode: detail.run.researchMode, hypothesisId: hypothesis.id, sourceSpanIds });

@@ -57,6 +57,7 @@ export interface LandscapeClaim {
   programId: string;
   claimType: LandscapeClaimType;
   title: string;
+  language: "en" | null;
   statement: string;
   status: "active" | "retired";
   createdBy: string;

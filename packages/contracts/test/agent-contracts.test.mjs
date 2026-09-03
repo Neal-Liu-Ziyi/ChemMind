@@ -12,6 +12,7 @@ import {
   validateLiteratureRetrievalInput,
   validateRetrievalEvaluationCaseInput,
   validateResearchDraftPromotionInput,
+  validateResearcherReactionStructureInput,
   validateRecoveryDecisionInput,
   validateDeadLetterRequeueInput,
   validateCapabilityRequestInput,
@@ -96,6 +97,20 @@ import {
   validateResultAnalysisInput,
   validateAgenticRetrievalPlanInput
 } from "../src/agent-contracts.mjs";
+
+test("researcher reaction structure confirmation is version-bound and explicit", () => {
+  const input = validateResearcherReactionStructureInput({
+    artifactId: "ART-STRUCTURE",
+    expectedArtifactVersion: 1,
+    expectedRunStateVersion: 7,
+    reactants: [{ name: "4-bromoanisole", smiles: "COc1ccc(Br)cc1" }, { name: "phenylboronic acid", smiles: "OB(O)c1ccccc1" }],
+    products: [{ name: "4-methoxybiphenyl", smiles: "COc1ccc(-c2ccccc2)cc1" }],
+    reason: "Confirm the planned target structures separately from literature-reported conditions.",
+    researcherConfirmed: true
+  });
+  assert.equal(input.reactants.length, 2);
+  assert.throws(() => validateResearcherReactionStructureInput({ ...input, researcherConfirmed: false }), AgentContractValidationError);
+});
 
 test("Context process evaluation is immutable, held-out, and researcher-confirmed", () => {
   const evaluationCase = validateContextProcessEvaluationCaseInput({

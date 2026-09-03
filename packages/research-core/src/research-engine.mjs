@@ -211,9 +211,6 @@ export function registerApprovedProposalExperiment(state, {
   }
   const hypothesis = next.hypotheses.find((item) => item.id === hypothesisId && item.status !== "retired");
   if (!hypothesis) throw new Error("Approved Proposal requires an active formal Hypothesis");
-  if (next.experiments.some((experiment) => experiment.status === "awaiting-result")) {
-    throw new Error("This Project already has an Experiment awaiting a result");
-  }
   if (proposal?.executionAuthority !== "researcher-only" || proposal?.formalRecordWritten !== false) {
     throw new Error("Proposal cannot create an Experiment plan with autonomous execution authority");
   }

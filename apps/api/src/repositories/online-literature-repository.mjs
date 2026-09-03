@@ -18,7 +18,7 @@ function mapSearch(row) {
 }
 
 function mapCandidate(row) {
-  return { id: row.id, sequence: Number(row.sequence), searchId: row.search_id, runId: row.run_id, rank: Number(row.rank), doi: row.doi, title: row.title, authors: row.authors, publicationDate: row.publication_date ? String(row.publication_date).slice(0, 10) : null, venue: row.venue, workType: row.work_type, landingUrl: row.landing_url, citedByCount: row.cited_by_count == null ? null : Number(row.cited_by_count), abstractAvailable: row.abstract_available, providers: row.providers, access: row.access, candidateHash: row.candidate_hash, metadataOnly: row.metadata_only, fullTextRetrieved: row.full_text_retrieved, evidenceEligible: row.evidence_eligible, createdAt: iso(row.created_at) };
+  return { id: row.id, sequence: Number(row.sequence), searchId: row.search_id, runId: row.run_id, rank: Number(row.rank), doi: row.doi, title: row.title, language: row.language || null, authors: row.authors, publicationDate: row.publication_date ? String(row.publication_date).slice(0, 10) : null, venue: row.venue, workType: row.work_type, landingUrl: row.landing_url, citedByCount: row.cited_by_count == null ? null : Number(row.cited_by_count), abstractAvailable: row.abstract_available, providers: row.providers, access: row.access, candidateHash: row.candidate_hash, metadataOnly: row.metadata_only, fullTextRetrieved: row.full_text_retrieved, evidenceEligible: row.evidence_eligible, createdAt: iso(row.created_at) };
 }
 
 function mapDecision(row) {
@@ -81,14 +81,14 @@ export async function recordOnlineLiteratureSearch(input) {
     for (const candidate of input.candidates) {
       await client.query(
         `INSERT INTO agent_online_literature_candidates (
-          id, search_id, run_id, rank, doi, title, authors, publication_date,
+          id, search_id, run_id, rank, doi, title, language, authors, publication_date,
           venue, work_type, landing_url, cited_by_count, abstract_available,
           providers, access, candidate_hash, metadata_only, full_text_retrieved,
           evidence_eligible
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11,
-          $12, $13, $14::jsonb, $15::jsonb, $16, TRUE, FALSE, FALSE)`,
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12,
+          $13, $14, $15::jsonb, $16::jsonb, $17, TRUE, FALSE, FALSE)`,
         [makeId("OLC"), searchId, input.runId, candidate.rank, candidate.doi,
-          candidate.title, JSON.stringify(candidate.authors), databaseDateOrNull(candidate.publicationDate),
+          candidate.title, candidate.language, JSON.stringify(candidate.authors), databaseDateOrNull(candidate.publicationDate),
           candidate.venue, candidate.workType, candidate.landingUrl, candidate.citedByCount,
           candidate.abstractAvailable, JSON.stringify(candidate.providers),
           JSON.stringify(candidate.access), candidate.candidateHash]

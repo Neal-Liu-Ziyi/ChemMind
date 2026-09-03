@@ -7,6 +7,8 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 const DOI_PATTERN = /^10[.][0-9]{4,9}\/[-._;()/:a-z0-9]+$/i;
 const PROVIDER_PRIORITY = Object.freeze({ "google-scholar": 0, chemrxiv: 1, openalex: 2, crossref: 3 });
 const RELEVANCE_STOPWORDS = new Set(["about", "after", "and", "before", "conditions", "direct", "exact", "evidence", "for", "from", "into", "negative", "precedent", "reaction", "reported", "results", "selectivity", "target", "the", "with"]);
+const NON_ENGLISH_SCRIPT = /\p{Script=Han}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Script=Hangul}|\p{Script=Arabic}|\p{Script=Cyrillic}|\p{Script=Devanagari}/u;
+const ENGLISH_TITLE_SIGNAL = /\b(?:a|an|and|as|at|by|cataly(?:s|z)|coupling|effect|evidence|for|from|high|in|ligand|low|mechanis|method|new|nickel|of|on|optimization|palladium|properties|reaction|result|selectiv|study|suzuki|synthes|the|to|toward|using|via|with|yield)\w*\b/i;
 
 function stableValue(value) {
   if (Array.isArray(value)) return value.map(stableValue);
@@ -69,6 +71,13 @@ function normalizeOpenLicense(value) {
   return boundedText(normalized, 160) || null;
 }
 
+function englishLanguage(title, declaredLanguage = null, provider = "") {
+  const declared = String(declaredLanguage || "").trim().toLowerCase();
+  if (declared) return /^(?:en|eng)(?:[-_]|$)/.test(declared) ? "en" : null;
+  if (NON_ENGLISH_SCRIPT.test(String(title || ""))) return null;
+  return ["chemrxiv", "openalex"].includes(provider) || ENGLISH_TITLE_SIGNAL.test(String(title || "")) ? "en" : null;
+}
+
 function crossrefCandidate(item, rank, provider = "crossref") {
   const doi = normalizeDoi(item.DOI);
   const title = boundedText(item.title?.[0], 2000);
@@ -76,6 +85,8 @@ function crossrefCandidate(item, rank, provider = "crossref") {
   const authors = normalizeAuthors((item.author || []).map((author) => [author.given, author.family].filter(Boolean).join(" ")));
   const publicationDate = dateParts(item.published) || dateParts(item.issued) || dateParts(item["published-online"]) || dateParts(item["published-print"]);
   const preprint = provider === "chemrxiv" || doi?.startsWith("10.26434/");
+  const language = englishLanguage(title, item.language, provider);
+  if (!language) return null;
   const pdfUrl = safeHttpsUrl((item.link || []).find((link) => {
     if (String(link?.["content-type"] || "").toLowerCase() === "application/pdf") return true;
     try {
@@ -92,6 +103,7 @@ function crossrefCandidate(item, rank, provider = "crossref") {
     key: doi ? `doi:${doi}` : `title:${hash(`${title}|${publicationDate || "unknown"}`)}`,
     doi,
     title,
+    language,
     authors,
     publicationDate,
     venue: preprint ? "ChemRxiv" : boundedText(item["container-title"]?.[0], 1000) || null,
@@ -116,6 +128,8 @@ function openAlexCandidate(item, rank) {
   const doi = normalizeDoi(item.doi);
   const title = boundedText(item.title || item.display_name, 2000);
   if (!title) return null;
+  const language = englishLanguage(title, item.language, "openalex");
+  if (!language) return null;
   const authors = normalizeAuthors((item.authorships || []).map((authorship) => authorship.author?.display_name));
   const openAccess = item.open_access || {};
   const bestLocation = item.best_oa_location || null;
@@ -124,6 +138,7 @@ function openAlexCandidate(item, rank) {
     key: doi ? `doi:${doi}` : `title:${hash(`${title}|${item.publication_date || "unknown"}`)}`,
     doi,
     title,
+    language,
     authors,
     publicationDate: normalizePublicationDate(item.publication_date),
     venue: boundedText(item.primary_location?.source?.display_name, 1000) || null,
@@ -147,6 +162,8 @@ function openAlexCandidate(item, rank) {
 function googleScholarCandidate(item, rank) {
   const title = boundedText(item.title, 2000);
   if (!title) return null;
+  const language = englishLanguage(title, null, "google-scholar");
+  if (!language) return null;
   const publicationSummary = boundedText(item.publication_info?.summary, 1000);
   const publicationYear = publicationSummary.match(/\b(?:19|20)\d{2}\b/)?.[0] || null;
   const authors = normalizeAuthors((item.publication_info?.authors || []).map((author) => author.name));
@@ -157,6 +174,7 @@ function googleScholarCandidate(item, rank) {
     key: `title:${hash(`${title}|${publicationYear || "unknown"}`)}`,
     doi: normalizeDoi(item.doi),
     title,
+    language,
     authors,
     publicationDate: null,
     venue: publicationSummary || null,
@@ -310,7 +328,7 @@ export function validateScholarlyDiscoveryRequest(input = {}) {
   if (queryVariants.some((variant) => !variant.purpose || variant.query.length < 2)) throw new ScholarlyDiscoveryError("Online literature query variants are invalid", "SCHOLARLY_QUERY_VARIANTS_INVALID");
   if (queryVariants.length > 3 || new Set(queryVariants.map((variant) => variant.purpose)).size !== queryVariants.length) throw new ScholarlyDiscoveryError("Online literature query variants are invalid", "SCHOLARLY_QUERY_VARIANTS_INVALID");
   if (query.length < 2) throw new ScholarlyDiscoveryError("Online literature query is too short", "SCHOLARLY_QUERY_INVALID");
-  if (!Number.isInteger(maxResults) || maxResults < 1 || maxResults > 20) throw new ScholarlyDiscoveryError("Online literature result budget is invalid", "SCHOLARLY_RESULT_BUDGET_INVALID");
+  if (!Number.isInteger(maxResults) || maxResults < 1 || maxResults > 100) throw new ScholarlyDiscoveryError("Online literature result budget is invalid", "SCHOLARLY_RESULT_BUDGET_INVALID");
   if (input.queryPrivacy !== "public" || input.researcherConfirmed !== true) {
     throw new ScholarlyDiscoveryError("Online literature search requires a researcher-confirmed public query", "SCHOLARLY_QUERY_APPROVAL_REQUIRED");
   }
@@ -456,8 +474,10 @@ export class ScholarlyDiscoveryAdapter {
           const url = new URL("https://api.openalex.org/works");
           url.searchParams.set("search", request.query);
           url.searchParams.set("per_page", String(request.maxResults));
-          url.searchParams.set("select", "id,doi,title,display_name,publication_date,type,authorships,primary_location,open_access,best_oa_location,cited_by_count,relevance_score,abstract_inverted_index");
-          if (request.informationCutoff) url.searchParams.set("filter", `from_publication_date:1000-01-01,to_publication_date:${request.informationCutoff.slice(0, 10)}`);
+          url.searchParams.set("select", "id,doi,title,display_name,publication_date,language,type,authorships,primary_location,open_access,best_oa_location,cited_by_count,relevance_score,abstract_inverted_index");
+          const openAlexFilters = ["language:en"];
+          if (request.informationCutoff) openAlexFilters.push(`from_publication_date:1000-01-01`, `to_publication_date:${request.informationCutoff.slice(0, 10)}`);
+          url.searchParams.set("filter", openAlexFilters.join(","));
           const apiKey = this.openAlexCredentialLoader ? await this.openAlexCredentialLoader() : null;
           const response = await this.fetchJson("openalex", url, { headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {}, signal });
           const items = response.data?.results;
@@ -473,7 +493,7 @@ export class ScholarlyDiscoveryAdapter {
           const url = new URL("https://serpapi.com/search");
           url.searchParams.set("engine", "google_scholar");
           url.searchParams.set("q", request.query);
-          url.searchParams.set("num", String(request.maxResults));
+          url.searchParams.set("num", String(Math.min(request.maxResults, 20)));
           url.searchParams.set("hl", "en");
           if (request.informationCutoff) url.searchParams.set("as_yhi", request.informationCutoff.slice(0, 4));
           url.searchParams.set("api_key", String(apiKey));
@@ -517,6 +537,7 @@ export class ScholarlyDiscoveryAdapter {
         rank: index + 1,
         doi: candidate.doi,
         title: candidate.title,
+        language: candidate.language,
         authors: candidate.authors,
         publicationDate: candidate.publicationDate,
         venue: candidate.venue,

@@ -36,7 +36,7 @@ export function queryPlannerOutputSchema() {
 export function buildQueryPlannerContext({ brief }) {
   if (!brief || typeof brief !== "object") throw new Error("A structured Brief is required for Query Planner context");
   return {
-    task: "Generate three concise public scholarly search queries from the approved chemistry Brief. Preserve explicit chemical names, formulae, SMILES and SMARTS exactly. Do not invent molecules, yields, conditions, mechanisms, citations, URLs or private identifiers. Queries are candidates only; do not search or request an external action.",
+    task: "Generate three concise public scholarly search queries from the approved chemistry Brief. Preserve explicit chemical names and formulae. Omit SMILES and SMARTS from external scholarly queries; those encodings are reserved for governed local structure retrieval. Do not invent molecules, yields, conditions, mechanisms, citations, URLs or private identifiers. Queries are candidates only; do not search or request an external action.",
     brief: {
       researchMode: brief.researchMode,
       objective: text(brief.objective, 2000),
@@ -63,10 +63,11 @@ function requiredTerms(brief) {
 
 export function verifyQueryPlannerOutput(output, { brief } = {}) {
   const findings = [];
+  const rawQueries = queryFields.map((field) => text(output?.[field]));
   const normalized = {
-    directQuery: text(output?.directQuery),
-    analogQuery: text(output?.analogQuery),
-    negativeQuery: text(output?.negativeQuery),
+    directQuery: compactPublicSearchQuery(output?.directQuery, 320),
+    analogQuery: compactPublicSearchQuery(output?.analogQuery, 320),
+    negativeQuery: compactPublicSearchQuery(output?.negativeQuery, 320),
     preservedTerms: [...new Set((output?.preservedTerms || []).map((item) => text(item, 100)).filter(Boolean))].slice(0, 24),
     noNewStructures: output?.noNewStructures === true,
     publicOnly: output?.publicOnly === true
@@ -81,8 +82,7 @@ export function verifyQueryPlannerOutput(output, { brief } = {}) {
   const allQueryText = queries.join(" ").toLowerCase();
   const missingTerms = sourceTerms.filter((term) => !allQueryText.includes(term.toLowerCase()));
   if (missingTerms.length) findings.push("EXPLICIT_TERM_LOSS");
-  const explicitStructure = /(?:^|\s)(?:SMILES|SMARTS)\s*[:=]\s*[^\s,;]+/i.test(`${brief?.objective || ""} ${(brief?.scope || []).join(" ")}`);
-  if (!explicitStructure && /(?:SMILES|SMARTS)\s*[:=]/i.test(allQueryText)) findings.push("UNAUTHORIZED_STRUCTURE_TERM");
+  if (rawQueries.some((query) => /(?:SMILES|SMARTS)\s*[:=]?/i.test(query))) findings.push("UNAUTHORIZED_STRUCTURE_TERM");
   return {
     verifierVersion: QUERY_PLANNER_VERIFIER_VERSION,
     status: findings.length ? "failed" : "passed",

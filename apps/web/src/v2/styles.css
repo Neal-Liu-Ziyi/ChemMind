@@ -4332,6 +4332,17 @@ a {
   line-height: 1.55;
 }
 
+.confirmation-dialog .compact-ledger > div {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 4px;
+}
+
+.confirmation-dialog .compact-ledger > div > strong {
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
 .settings-backdrop {
   align-items: flex-start;
   justify-content: flex-end;

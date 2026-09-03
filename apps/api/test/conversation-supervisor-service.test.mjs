@@ -115,6 +115,18 @@ test("Research Supervisor corrects an optimization request misclassified by the 
   assert.equal(captured.turn.briefCandidate.researchMode, "reaction-optimization");
 });
 
+test("Research Supervisor turns an explicit terminal Run restart into a new reviewable Brief", async () => {
+  const captured = {};
+  const output = { intent: "workflow-follow-up", assistantMessage: "The cancelled optimization Run can be restarted.", researchMode: "reaction-optimization", clarifyingQuestions: [], brief: { ready: false, title: "", objective: "", scope: [], exclusions: [], successCriteria: [], safetyBoundaries: [] }, hiddenReasoningIncluded: false, formalRecordWrite: false, externalActionRequested: false };
+  const deps = dependencies(output, captured);
+  deps.getConversation = async () => ({ thread: { id: "THREAD-1" }, messages: [], supervisorTurns: [], intakes: [{ id: "INTAKE-OLD", researchMode: "reaction-optimization", events: [{ runId: "RUN-OLD" }], latestEvent: { status: "plan-review" } }] });
+  deps.getRun = async () => ({ run: { status: "cancelled" }, approvals: [] });
+  await submitConversationSupervisorMessage("PRJ-1", { message: "重新开始这个 Suzuki 反应优化研究并运行 60 条文献候选检索。", idempotencyKey: "TURN-RESTART" }, deps);
+  assert.equal(captured.turn.output.intent, "research-ready");
+  assert.equal(captured.turn.briefCandidate.status, "ready-for-review");
+  assert.equal(captured.turn.briefCandidate.resourceLimits.maxLiteratureSources, 60);
+});
+
 test("Research Supervisor fails before model access without exact deployment", async () => {
   let called = false;
   await assert.rejects(submitConversationSupervisorMessage("PRJ-1", { message: "Hello", idempotencyKey: "TURN-3" }, {

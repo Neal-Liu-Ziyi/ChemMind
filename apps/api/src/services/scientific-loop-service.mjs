@@ -26,6 +26,16 @@ export async function decideRunScientificCandidateApproval(approvalId, payload, 
   const decision = await (
     dependencies.decideApproval || decideScientificCandidateApproval
   )(approvalId, validateApprovalDecisionInput(payload));
+  if (decision.approval?.status === "approved"
+      && decision.approval.approvalType === "experiment-proposal"
+      && decision.candidate) {
+    await ensureApprovedProposalExperiment({
+      runId: decision.runId,
+      projectId: decision.candidate.projectId,
+      candidate: decision.candidate,
+      approval: decision.approval
+    }, dependencies);
+  }
   await (dependencies.auditEntropy || runAutomaticEntropyAudit)(decision.runId, {
     boundaryType: "workflow-approval",
     boundaryId: approvalId
@@ -38,12 +48,22 @@ export async function decideRunScientificCandidateApproval(approvalId, payload, 
 
 export async function getRunScientificLoopInputs(runId) {
   const detail = await getAgentRun(runId);
-  const state = await loadState(detail.run.projectId);
   const approvedByCandidate = new Map(
     detail.scientificCandidateApprovals
       .filter((approval) => approval.approvalType === "experiment-proposal" && approval.status === "approved")
       .map((approval) => [approval.candidateId, approval])
   );
+  await Promise.all(detail.candidates
+    .filter((candidate) => candidate.artifactType === "experiment-proposal"
+      && candidate.currentVersion
+      && approvedByCandidate.get(candidate.id)?.candidateVersionId === candidate.currentVersion.id)
+    .map((candidate) => ensureApprovedProposalExperiment({
+      runId,
+      projectId: detail.run.projectId,
+      candidate,
+      approval: approvedByCandidate.get(candidate.id)
+    })));
+  const state = await loadState(detail.run.projectId);
   const approvedProposals = await Promise.all(detail.candidates
     .filter((candidate) => candidate.artifactType === "experiment-proposal" && candidate.currentVersion && approvedByCandidate.get(candidate.id)?.candidateVersionId === candidate.currentVersion.id)
     .map(async (candidate) => {
@@ -100,6 +120,43 @@ export async function getRunScientificLoopInputs(runId) {
       }))
   };
 }
+
+export async function ensureApprovedProposalExperiment({ runId, projectId, candidate, approval }, dependencies = {}) {
+  if (approval?.status !== "approved" || approval.approvalType !== "experiment-proposal") return null;
+  if (candidate?.runId !== runId || candidate.artifactType !== "experiment-proposal" || !candidate.currentVersion) {
+    throw new Error("Approved Experiment Proposal binding is invalid");
+  }
+  if (approval.candidateVersionId !== candidate.currentVersion.id) {
+    throw new Error("Experiment plan requires the exact approved Proposal Candidate Version");
+  }
+  const findLink = dependencies.getLink || getAgentProposalExperimentLink;
+  const existing = await findLink(candidate.id);
+  if (existing) return existing;
+  const proposal = candidate.currentVersion.content;
+  const researchCandidateId = `CAN-${crypto.randomUUID()}`;
+  const experimentId = `EXP-${crypto.randomUUID()}`;
+  const state = await (dependencies.loadState || loadState)(projectId);
+  const next = (dependencies.registerProposalExperiment || registerApprovedProposalExperiment)(state, {
+    candidateId: researchCandidateId,
+    experimentId,
+    hypothesisId: proposal.hypothesisArtifactId,
+    proposalCandidateId: candidate.id,
+    proposalCandidateVersionId: candidate.currentVersion.id,
+    proposal
+  });
+  const committed = await (dependencies.commitProposalExperiment || commitAgentProposalExperiment)(next, {
+    id: `APE-${crypto.randomUUID()}`,
+    runId,
+    proposalCandidateId: candidate.id,
+    proposalCandidateVersionId: candidate.currentVersion.id,
+    experimentId,
+    researchCandidateId,
+    hypothesisId: proposal.hypothesisArtifactId,
+    proposalHash: proposal.proposalHash
+  });
+  return committed.link;
+}
+
 export async function createRunExperimentProposal(runId, payload, dependencies = {}) {
   const input = (dependencies.validateProposal || validateExperimentProposalInput)(payload);
   const detail = await (dependencies.getRun || getAgentRun)(runId);
@@ -193,32 +250,12 @@ export async function submitRunProposalExperimentResult(runId, proposalCandidate
   if (candidate.runId !== runId || candidate.artifactType !== "experiment-proposal" || !candidate.currentVersion) throw new Error("Experiment Result Proposal binding is invalid");
   const approval = await (dependencies.getProposalApproval || getApprovedScientificCandidateApproval)(proposalCandidateId, "experiment-proposal");
   if (!approval || approval.candidateVersionId !== candidate.currentVersion.id) throw new Error("Experiment Result requires the exact approved Proposal Candidate Version");
-  let link = await (dependencies.getLink || getAgentProposalExperimentLink)(proposalCandidateId);
-  if (!link) {
-    const state = await (dependencies.loadState || loadState)(detail.run.projectId);
-    const proposal = candidate.currentVersion.content;
-    const researchCandidateId = `CAN-${crypto.randomUUID()}`;
-    const experimentId = `EXP-${crypto.randomUUID()}`;
-    const next = (dependencies.registerProposalExperiment || registerApprovedProposalExperiment)(state, {
-      candidateId: researchCandidateId,
-      experimentId,
-      hypothesisId: proposal.hypothesisArtifactId,
-      proposalCandidateId,
-      proposalCandidateVersionId: candidate.currentVersion.id,
-      proposal
-    });
-    const committed = await (dependencies.commitProposalExperiment || commitAgentProposalExperiment)(next, {
-      id: `APE-${crypto.randomUUID()}`,
-      runId,
-      proposalCandidateId,
-      proposalCandidateVersionId: candidate.currentVersion.id,
-      experimentId,
-      researchCandidateId,
-      hypothesisId: proposal.hypothesisArtifactId,
-      proposalHash: proposal.proposalHash
-    });
-    link = committed.link;
-  }
+  const link = await ensureApprovedProposalExperiment({
+    runId,
+    projectId: detail.run.projectId,
+    candidate,
+    approval
+  }, dependencies);
   const state = await (dependencies.submitResult || submitExperimentResult)(detail.run.projectId, link.experimentId, payload);
   const experimentResult = state.experimentResults.find((result) => result.experimentId === link.experimentId);
   let analysisCandidate = null;

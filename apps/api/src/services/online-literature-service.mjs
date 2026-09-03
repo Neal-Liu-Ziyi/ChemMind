@@ -28,6 +28,8 @@ import {
   ONLINE_LITERATURE_TOOL_ID,
   ONLINE_LITERATURE_SKILL_ID_V3,
   ONLINE_LITERATURE_TOOL_ID_V3,
+  ONLINE_LITERATURE_SKILL_ID_V4,
+  ONLINE_LITERATURE_TOOL_ID_V4,
   PostgresToolInvocationStore,
   PostgresToolRegistry,
   authorizeAndLoadCapabilitiesForRun,
@@ -66,7 +68,7 @@ function onlineCandidateVerification(result) {
   const findings = [];
   if (result.metadataOnly !== true || result.fullTextRetrieved !== false
     || result.evidenceEligible !== false || result.formalRecordWrite !== false) findings.push({ code: "ONLINE_SOURCE_AUTHORITY_INVALID", message: "Online metadata cannot claim Evidence or full-text authority." });
-  if (result.candidates.some((candidate) => !candidate.title || !candidate.candidateHash || candidate.metadataOnly !== true || candidate.fullTextRetrieved !== false || candidate.evidenceEligible !== false)) findings.push({ code: "ONLINE_SOURCE_CANDIDATE_INVALID", message: "Every Candidate requires bounded metadata and a provenance hash." });
+  if (result.candidates.some((candidate) => !candidate.title || candidate.language !== "en" || !candidate.candidateHash || candidate.metadataOnly !== true || candidate.fullTextRetrieved !== false || candidate.evidenceEligible !== false)) findings.push({ code: "ONLINE_SOURCE_CANDIDATE_INVALID", message: "Every Candidate requires English-language bounded metadata and a provenance hash." });
   return {
     verifierRole: "verifier-auditor",
     reportVersion: "online-literature-candidate-verifier-v1",
@@ -104,9 +106,10 @@ export async function executeOnlineLiteratureSearch(runId, payload, dependencies
     throw error;
   }
   const capabilityStatus = await (dependencies.getCapabilityStatus || getCapabilityEvaluationStatus)();
+  const usesLargeCandidateBudget = input.maxResults > 20;
   const usesGoogleScholar = input.providers.includes("google-scholar") || input.queryVariants.length > 1;
-  const toolId = usesGoogleScholar ? ONLINE_LITERATURE_TOOL_ID_V3 : ONLINE_LITERATURE_TOOL_ID;
-  const skillId = usesGoogleScholar ? ONLINE_LITERATURE_SKILL_ID_V3 : ONLINE_LITERATURE_SKILL_ID;
+  const toolId = usesLargeCandidateBudget ? ONLINE_LITERATURE_TOOL_ID_V4 : usesGoogleScholar ? ONLINE_LITERATURE_TOOL_ID_V3 : ONLINE_LITERATURE_TOOL_ID;
+  const skillId = usesLargeCandidateBudget ? ONLINE_LITERATURE_SKILL_ID_V4 : usesGoogleScholar ? ONLINE_LITERATURE_SKILL_ID_V3 : ONLINE_LITERATURE_SKILL_ID;
   const requiredResourceIds = new Set([toolId, skillId]);
   if (capabilityStatus.resources.filter((resource) => requiredResourceIds.has(resource.resourceId) && resource.deployed).length !== 2) {
     const error = new Error("Online Literature Tool and Skill require passing held-out Sets and researcher deployment");
@@ -245,7 +248,7 @@ export async function executeOnlineLiteratureSearch(runId, payload, dependencies
       sandbox,
       taskModule: path.join(sandbox.root, "scratch", "online-literature-request.mjs"),
       timeoutMs: task.budget.maxDurationSeconds * 1000,
-      env: { AUTO_R_ONLINE_LITERATURE_REQUEST: JSON.stringify({ runId, toolId, input: { runId, query: input.query, queryPrivacy: "public", providers: input.providers, queryVariants: input.queryVariants, maxResults: input.maxResults, informationCutoff: current.run.informationCutoff, resolveOpenAccess: input.resolveOpenAccess, researcherConfirmed: true } }) }
+      env: { AUTO_R_ONLINE_LITERATURE_REQUEST: JSON.stringify({ runId, toolId, input: { runId, query: input.query, queryPrivacy: "public", providers: input.providers, ...(toolId === "discover-online-literature-v2" ? {} : { queryVariants: input.queryVariants }), maxResults: input.maxResults, informationCutoff: current.run.informationCutoff, resolveOpenAccess: input.resolveOpenAccess, researcherConfirmed: true } }) }
     });
     const request = parseSandboxRequest(processResult, runId, toolId);
     const tokenService = dependencies.tokenService || new CapabilityTokenService({ tokenStore: new PostgresCapabilityTokenStore() });

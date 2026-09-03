@@ -1,0 +1,2 @@
+ALTER TABLE agent_agentic_retrieval_rounds
+  DROP CONSTRAINT agent_agentic_retrieval_rounds_assessment_hash_key;

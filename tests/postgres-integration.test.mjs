@@ -865,6 +865,11 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(availableToSharingProject.documents.length, 1);
   assert.equal(availableToSharingProject.documents[0].id, literatureDocument.id);
   assert.equal(availableToSharingProject.documents[0].linkedToProject, false);
+  assert.equal((await literatureService.searchProgramLiterature(sharingProject.project.id, "palladium catalyst", 5)).results.length, 0);
+  await assert.rejects(
+    literatureService.readLiteratureSourceSpan(sharingProject.project.id, literatureDocument.id, 1),
+    /Literature source span not found/
+  );
   const sharingSearch = await literatureService.searchProjectLiterature(
     sharingProject.project.id,
     literatureDocument.id,
@@ -894,6 +899,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     sharingProject.project.id,
     literatureDocument.id
   );
+  assert.equal((await literatureService.searchProgramLiterature(sharingProject.project.id, "palladium catalyst", 5)).results.length, 1);
   assert.equal(linkedSharedDocument.document.linkedToProject, true);
   assert.equal(linkedSharedDocument.document.linkedProjectCount, 2);
   const reusedDocument = await literatureService.ingestLiteratureDocument(
@@ -1653,7 +1659,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentRunCreatedRoute.body.run.componentVersions.roleDefinitions["research-supervisor"], 2);
   assert.equal(
     agentRunCreatedRoute.body.run.componentVersions.databaseMigration,
-    "113_project_autopilot_policy.sql"
+    "116_agentic_assessment_hash_scope.sql"
   );
   const retrievalInfrastructureTables = await database.query("SELECT to_regclass('agent_literature_page_embeddings') AS embeddings, to_regclass('agent_literature_dense_sets') AS dense_sets, to_regclass('agent_literature_index_parities') AS parities, to_regclass('agent_web_research_profiles') AS web_profiles, to_regclass('agent_web_research_searches') AS web_searches");
   assert.ok(Object.values(retrievalInfrastructureTables.rows[0]).every(Boolean));
@@ -1954,6 +1960,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
           rank: 1,
           doi: request.query.includes("mechanism") ? "10.1000/mechanism" : "10.1000/suzuki",
           title: request.query.includes("mechanism") ? "Oxidative addition mechanism study" : "Suzuki coupling optimization study",
+          language: "en",
           authors: ["Integration Chemist"],
           publicationDate: "2025-01-01",
           venue: "Integration Chemistry",
@@ -6773,6 +6780,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   });
   assert.equal(stageProposalApproved.statusCode, 200);
   assert.deepEqual(stageProposalApproved.body.workflowStages.slice(4, 6).map((stage) => stage.status), ["completed", "ready"]);
+  const approvedProposalState = await callApiRoute(handleApiRequest, "GET", `/api/state?projectId=${encodeURIComponent(created.project.id)}`);
+  const approvedProposalExperiment = approvedProposalState.body.experiments.find((experiment) => experiment.protocol?.proposalCandidateId === stageExperimentProposal.body.candidate.id);
+  assert.equal(approvedProposalExperiment?.status, "awaiting-result");
+  assert.equal(stageProposalApproved.body.proposalExperimentLinks.some((link) => link.experimentId === approvedProposalExperiment.id), true);
   const stageExperimentResultRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${literatureStageRunId}/proposals/${stageExperimentProposal.body.candidate.id}/result`, {
     submissionKey: "workflow-stage-result-integration",
     hypothesisOutcome: "supported",

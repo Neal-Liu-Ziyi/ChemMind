@@ -14,10 +14,25 @@ test("ordinary Experiment Design uses evaluated Context and creates only a revie
   const result = await generateRunExperimentDesign("RUN-1", { hypothesisId: "HYP-1", reason: "Generate a bounded design.", idempotencyKey: "design-1", researcherConfirmed: true }, { getRun: async () => detail, getRuntime: async () => ({ ready: true, profile: { profileId: "provider", version: 3 }, deployment: { id: "DEP-1" } }), loadState: async () => ({ hypotheses: [{ id: "HYP-1", title: "Ligand effect", statement: "Ligand identity changes yield.", confidence: 0.7, status: "active" }] }), getBrief: async () => ({ briefId: "BRF-1", briefVersion: 1, projectId: "PRJ-1", researchMode: "reaction-optimization", objective: "Optimize yield.", scope: ["Suzuki"], successCriteria: ["higher yield"], safetyBoundaries: ["researcher execution"], informationCutoff: "2026-08-30T00:00:00.000Z" }), persistContext: async (manifest) => ({ ...manifest, id: "CTX-1" }), generate: async (input) => { generatedContext = input.context; return { output: modelOutput, ledger: { id: "MCL-1" } }; }, createCandidate: async (input) => { candidateInput = input; return { candidate: { id: "CAN-1", currentVersion: { id: "CAV-1", content: input.content } }, approval: { id: "SCA-1" }, created: true }; }, sessionStore });
   assert.equal(result.run.status, "waiting-for-researcher");
   assert.equal(generatedContext.experimentDesign.hypothesis.id, "HYP-1");
+  assert.equal(generatedContext.experimentDesign.responseLanguage.code, "en");
   assert.equal(candidateInput.content.executionAuthority, "researcher-only");
   assert.equal(candidateInput.content.formalRecordWritten, false);
   assert.deepEqual(candidateInput.sourceSpanIds, sourceIds);
   assert.deepEqual(calls, [["start", 4], ["complete", 2, "CAN-1", "MCL-1"]]);
+});
+
+test("Experiment Design asks for Chinese prose when the approved research context is Chinese", async () => {
+  const detail = { run: { id: "RUN-ZH", projectId: "PRJ-1", programId: "PRG-1", researchBriefId: "BRF-ZH", researchBriefVersion: 1, researchMode: "reaction-optimization", status: "planned", stateVersion: 1, budget: { maxTokens: 12000, maxDurationSeconds: 900 }, verifiedState: { planApproved: true } }, workflowStages: [{}, {}, {}, {}, { status: "ready" }], approvals: [], scientificCandidateApprovals: [], candidates: [], artifacts: [{ id: "ART-1", status: "approved", sourceSpanIds: sourceIds, content: {} }] };
+  let task;
+  const sessionStore = { startDeterministicExecution: async (_runId, _version, input) => { task = input; throw new Error("language-captured"); }, failDeterministicExecution: async () => {} };
+  await assert.rejects(generateRunExperimentDesign("RUN-ZH", { hypothesisId: "HYP-1", reason: "生成方案", idempotencyKey: "design-zh", researcherConfirmed: true }, {
+    getRun: async () => detail,
+    getRuntime: async () => ({ ready: true, profile: {}, deployment: {} }),
+    loadState: async () => ({ hypotheses: [{ id: "HYP-1", title: "配体效应", statement: "配体会影响分离产率", status: "active" }] }),
+    getBrief: async () => ({ briefId: "BRF-ZH", briefVersion: 1, researchMode: "reaction-optimization", objective: "优化 Suzuki 偶联分离产率", scope: [], successCriteria: [], safetyBoundaries: [], informationCutoff: "2026-08-30T00:00:00.000Z" }),
+    sessionStore
+  }), /language-captured/);
+  assert.match(task.objective, /生成一个/);
 });
 
 test("Experiment Design blocks before model access when deployment is not ready", async () => {

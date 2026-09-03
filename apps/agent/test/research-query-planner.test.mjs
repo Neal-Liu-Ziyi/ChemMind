@@ -26,6 +26,11 @@ test("Compact public query removes mixed-language brief filler while preserving 
   assert.equal(query, "4-bromoanisole phenylboronic acid Suzuki 4-methoxybiphenyl");
 });
 
+test("Public queries omit provider names and researcher-confirmed SMILES encodings", () => {
+  const query = compactPublicSearchQuery("ChemRxiv Google Scholar target 60 SMILES COc1ccc(Br)cc1 OB(O)c1ccccc1 4-bromoanisole phenylboronic acid Suzuki");
+  assert.equal(query, "target 4-bromoanisole phenylboronic acid Suzuki");
+});
+
 test("Research Query Plan excludes workflow prose and provider names from public queries", () => {
   const plan = buildResearchQueryPlan({ brief: {
     ...brief,
@@ -33,7 +38,7 @@ test("Research Query Plan excludes workflow prose and provider names from public
     objective: "Evaluate whether 4-bromoanisole and phenylboronic acid can produce 4-methoxybiphenyl under Suzuki coupling conditions; identify publicly accessible literature, extract reported yields, and propose one ligand-only comparison experiment.",
     scope: ["Search scholarly sources prioritizing Google Scholar, Crossref and OpenAlex"]
   } });
-  assert.equal(plan.publicQueryCandidate, "4-bromoanisole phenylboronic acid 4-methoxybiphenyl Suzuki coupling catalyst ligand solvent temperature time yield selectivity");
+  assert.equal(plan.publicQueryCandidate, "4-bromoanisole phenylboronic acid 4-methoxybiphenyl Suzuki direct precedent isolated yield");
   assert.equal(plan.localQuery, "4-bromoanisole OR phenylboronic OR acid OR 4-methoxybiphenyl OR Suzuki OR coupling");
   assert.doesNotMatch(plan.queryCandidates.map((candidate) => candidate.query).join(" "), /\b(?:evaluate|literature|scholar|crossref|openalex|propose)\b/i);
 });

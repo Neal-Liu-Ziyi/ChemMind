@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import {
   buildSupervisorBriefCandidate,
+  buildConversationResearchBriefDraft,
   classifyResearchRequest,
   conversationSupervisorOutputSchema,
   evaluateConversationSupervisorSet,
@@ -175,12 +176,31 @@ export async function submitConversationSupervisorMessage(projectId, payload, de
   const runtime = await (dependencies.getRuntime || getConversationSupervisorRuntime)();
   if (!runtime.ready || !runtime.profile || !runtime.deployment) throw new Error(`Research Supervisor is not ready: ${runtime.reason}`);
   const model = await (dependencies.generate || generateWithConversationSupervisorModel)({ projectId, threadId: state.conversation.thread?.id || null, routingResearchMode: state.latestIntake?.researchMode || project.researchMode || "reaction-optimization", context, outputSchema: conversationSupervisorOutputSchema(), maxOutputTokens: 900, maxTotalTokens: 10000, reasoningEffort: "medium", metadata: { supervisor: CONVERSATION_SUPERVISOR_VERSION, projectId, responseLanguage: context.responseLanguage.resolved } });
-  const deterministicMode = briefCreationAllowed && model.output?.intent === "research-ready"
+  const restartRequested = terminal && /(?:重新(?:开始|启动|运行)|重启(?:研究|运行)|restart|start (?:a )?new run|rerun)/i.test(message);
+  const restartDraft = restartRequested && model.output?.intent === "workflow-follow-up"
+    ? buildConversationResearchBriefDraft({ projectName: project.name, request: message }).draft
+    : null;
+  const candidateOutput = restartDraft ? {
+    ...model.output,
+    intent: "research-ready",
+    researchMode: restartDraft.researchMode,
+    clarifyingQuestions: [],
+    brief: {
+      ready: true,
+      title: restartDraft.title,
+      objective: restartDraft.objective,
+      scope: restartDraft.scope,
+      exclusions: restartDraft.exclusions,
+      successCriteria: restartDraft.successCriteria,
+      safetyBoundaries: restartDraft.safetyBoundaries
+    }
+  } : model.output;
+  const deterministicMode = briefCreationAllowed && candidateOutput?.intent === "research-ready"
     ? classifyResearchRequest(messages.filter((item) => item.role === "researcher").map((item) => item.content).join("\n"))
     : null;
-  const routedOutput = deterministicMode && model.output.researchMode !== deterministicMode
-    ? { ...model.output, researchMode: deterministicMode }
-    : model.output;
+  const routedOutput = deterministicMode && candidateOutput.researchMode !== deterministicMode
+    ? { ...candidateOutput, researchMode: deterministicMode }
+    : candidateOutput;
   const checked = verifyConversationSupervisorOutput(routedOutput, { briefCreationAllowed, existingResearchMode: state.latestIntake?.researchMode || project.researchMode || null, ...(deterministicMode ? { researchMode: deterministicMode } : {}) });
   if (!scanForSensitiveData(checked.output).safe) checked.verification.findings.push("secret-like-output");
   if (checked.verification.status !== "passed" || checked.verification.findings.length) throw new Error(`Research Supervisor verification failed: ${checked.verification.findings.join(", ")}`);

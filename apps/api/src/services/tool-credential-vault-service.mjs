@@ -22,6 +22,9 @@ function credentialAccounts(reference) {
 export function createToolCredentialResolver(dependencies = {}) {
   const execute = dependencies.runFile || runFile;
   const platform = dependencies.platform || process.platform;
+  const environmentCredentials = dependencies.environmentCredentials || {
+    "vault://serpapi/google-scholar": process.env.SCHOLARLY_GOOGLE_SCHOLAR_API_KEY
+  };
   const service = String(
     dependencies.keychainService
       || process.env.AUTO_R_TOOL_VAULT_KEYCHAIN_SERVICE
@@ -34,6 +37,10 @@ export function createToolCredentialResolver(dependencies = {}) {
         scopeId: reference,
         binding
       });
+      const environmentCredential = reference === "vault://serpapi/google-scholar"
+        ? String(environmentCredentials[reference] || "").trim()
+        : "";
+      if (environmentCredential) return environmentCredential;
       if (platform !== "darwin" || !service) {
         throw new ResourceSecurityError(
           "Tool Credential Vault requires macOS Keychain on this deployment",
@@ -66,14 +73,17 @@ export function createToolCredentialResolver(dependencies = {}) {
 
 export function getToolCredentialVaultStatus(dependencies = {}) {
   const platform = dependencies.platform || process.platform;
+  const environmentCredential = String((dependencies.environmentCredentials || {
+    "vault://serpapi/google-scholar": process.env.SCHOLARLY_GOOGLE_SCHOLAR_API_KEY
+  })["vault://serpapi/google-scholar"] || "").trim();
   const serviceConfigured = Boolean(String(
     dependencies.keychainService
       || process.env.AUTO_R_TOOL_VAULT_KEYCHAIN_SERVICE
       || "AutoResearch-Chemistry Tool Vault"
   ).trim());
   return {
-    provider: platform === "darwin" ? "macos-keychain" : "unavailable",
-    available: platform === "darwin" && serviceConfigured,
+    provider: environmentCredential ? "local-process-environment" : platform === "darwin" ? "macos-keychain" : "unavailable",
+    available: Boolean(environmentCredential) || (platform === "darwin" && serviceConfigured),
     referenceScheme: "vault://",
     enumerable: false,
     secretReturnedToAgent: false

@@ -24,6 +24,9 @@ output/
 !.env.example
 OpenAI_apikey.txt
 apikey.txt
+openai_key.txt
+google_scholar_key.txt
+googla_scholar_key.txt
 
 # Build and test output
 dist/

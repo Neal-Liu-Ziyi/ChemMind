@@ -16,6 +16,8 @@ const ONLINE_LITERATURE_TOOL_ID = "discover-online-literature-v2";
 const ONLINE_LITERATURE_SKILL_ID = "online-literature-discovery-skill-v2";
 const ONLINE_LITERATURE_TOOL_ID_V3 = "discover-online-literature-v3";
 const ONLINE_LITERATURE_SKILL_ID_V3 = "online-literature-discovery-skill-v3";
+const ONLINE_LITERATURE_TOOL_ID_V4 = "discover-online-literature-v4";
+const ONLINE_LITERATURE_SKILL_ID_V4 = "online-literature-discovery-skill-v4";
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 const iso = (value) => value == null ? null : new Date(value).toISOString();
 
@@ -143,6 +145,14 @@ const onlineLiteratureInputSchemaV3 = {
   }
 };
 
+const onlineLiteratureInputSchemaV4 = {
+  ...onlineLiteratureInputSchemaV3,
+  properties: {
+    ...onlineLiteratureInputSchemaV3.properties,
+    maxResults: { type: "integer", minimum: 1, maximum: 100 }
+  }
+};
+
 const onlineLiteratureOutputSchema = {
   type: "object",
   required: ["adapterVersion", "queryHash", "queryPrivacy", "candidates", "providerCalls", "metadataOnly", "fullTextRetrieved", "evidenceEligible", "formalRecordWrite", "resultHash"],
@@ -167,6 +177,15 @@ const onlineLiteratureOutputSchemaV3 = {
   properties: {
     ...onlineLiteratureOutputSchema.properties,
     queryVariants: { type: "array", maxItems: 3, items: { type: "object", additionalProperties: false, required: ["purpose", "query"], properties: { purpose: { type: "string", minLength: 2, maxLength: 80 }, query: { type: "string", minLength: 2, maxLength: 500 } } } }
+  }
+};
+
+const onlineLiteratureOutputSchemaV4 = {
+  ...onlineLiteratureOutputSchemaV3,
+  properties: {
+    ...onlineLiteratureOutputSchemaV3.properties,
+    candidates: { type: "array", maxItems: 100 },
+    providerCalls: { type: "array", maxItems: 400 }
   }
 };
 
@@ -264,12 +283,22 @@ const onlineLiteratureDefinitionV3 = Object.freeze({
   outputSchema: onlineLiteratureOutputSchemaV3
 });
 
+const onlineLiteratureDefinitionV4 = Object.freeze({
+  ...onlineLiteratureDefinitionV3,
+  toolId: ONLINE_LITERATURE_TOOL_ID_V4,
+  name: ONLINE_LITERATURE_TOOL_ID_V4,
+  capabilitySummary: "Search up to 100 deduplicated scholarly metadata candidates across evaluated providers without claiming full-text access.",
+  inputSchema: onlineLiteratureInputSchemaV4,
+  outputSchema: onlineLiteratureOutputSchemaV4
+});
+
 const definitions = Object.freeze({
   [approvedBriefDefinition.toolId]: approvedBriefDefinition,
   [literatureSearchDefinition.toolId]: literatureSearchDefinition,
   [sourceSpanDefinition.toolId]: sourceSpanDefinition,
   [onlineLiteratureDefinition.toolId]: onlineLiteratureDefinition,
-  [onlineLiteratureDefinitionV3.toolId]: onlineLiteratureDefinitionV3
+  [onlineLiteratureDefinitionV3.toolId]: onlineLiteratureDefinitionV3,
+  [onlineLiteratureDefinitionV4.toolId]: onlineLiteratureDefinitionV4
 });
 
 function makeSkill(input) {
@@ -381,6 +410,24 @@ const skillDefinitions = Object.freeze({
     sideEffectLevel: "draft-only",
     trustTier: "verified",
     version: "3",
+    status: "active",
+    evaluationVersion: "capability-evaluator-v1",
+    activationPolicy: "evaluated-researcher"
+  }),
+  [ONLINE_LITERATURE_SKILL_ID_V4]: makeSkill({
+    skillId: ONLINE_LITERATURE_SKILL_ID_V4,
+    serverId: SCHOLARLY_SERVER_ID,
+    name: "Large-scale online literature discovery v4",
+    capabilitySummary: "Build a deduplicated scholarly candidate set of up to 100 records, including optional Google Scholar metadata.",
+    instructions: "Send only researcher-confirmed public query variants through the authorized v4 scholarly discovery Tool. Treat every result as metadata-only until lawful acquisition and Source Span verification. Preserve query-purpose provenance, deduplicate records across providers, and do not turn a candidate count into evidence strength. Never claim publisher access, infer missing chemistry, or create formal scientific records from metadata.",
+    requiredTools: [ONLINE_LITERATURE_TOOL_ID_V4],
+    requiredScopes: ["online-literature:search"],
+    privacyClasses: ["public"],
+    compatibility: { agentRoles: ["retrieval-worker"], researchModes: ["reaction-optimization", "reaction-discovery", "mechanism"] },
+    latencyClass: "interactive",
+    sideEffectLevel: "draft-only",
+    trustTier: "verified",
+    version: "4",
     status: "active",
     evaluationVersion: "capability-evaluator-v1",
     activationPolicy: "evaluated-researcher"
@@ -1811,11 +1858,14 @@ export {
   ONLINE_LITERATURE_TOOL_ID,
   ONLINE_LITERATURE_SKILL_ID_V3,
   ONLINE_LITERATURE_TOOL_ID_V3,
+  ONLINE_LITERATURE_SKILL_ID_V4,
+  ONLINE_LITERATURE_TOOL_ID_V4,
   SCHOLARLY_SERVER_ID,
   definitions as agentToolDefinitions,
   approvedBriefDefinition as approvedBriefToolDefinition,
   literatureSearchDefinition,
   sourceSpanDefinition,
   onlineLiteratureDefinition,
-  onlineLiteratureDefinitionV3
+  onlineLiteratureDefinitionV3,
+  onlineLiteratureDefinitionV4
 };

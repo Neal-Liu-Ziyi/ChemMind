@@ -12,6 +12,7 @@ import {
   verifyResearchDrafts
 } from "@auto-r/agent";
 import { query, withTransaction } from "./database.mjs";
+import { encodeMolecule } from "@auto-r/chemistry";
 import {
   createRecoveryCheckpointWithClient,
   scheduleRecoveryJobWithClient
@@ -725,6 +726,158 @@ export async function cancelPendingScientificApprovalSiblingsWithClient(client, 
     });
   }
   return cancelled.rows;
+}
+
+export async function confirmResearcherReactionStructure(runId, input) {
+  const encodeComponents = async (components, field) => Promise.all(components.map(async (component, index) => {
+    const encoding = await encodeMolecule(component.smiles);
+    if (encoding.status !== "validated") {
+      const error = new Error(`${field}.${index}.smiles is not a valid molecular structure`);
+      error.code = encoding.errorCode || "REACTION_STRUCTURE_INVALID";
+      throw error;
+    }
+    return { name: component.name, rawSmiles: component.smiles, encoding };
+  }));
+  const [substrates, products] = await Promise.all([
+    encodeComponents(input.reactants, "reactants"),
+    encodeComponents(input.products, "products")
+  ]);
+  await withTransaction(async (client) => {
+    const run = await getRawRun(client, runId, true);
+    assertExpectedRun(run, input.expectedRunStateVersion, "waiting-for-researcher");
+    const artifactResult = await client.query(
+      `SELECT artifact.*, version.content
+       FROM agent_artifacts artifact
+       JOIN agent_artifact_versions version
+         ON version.artifact_id = artifact.id AND version.version = artifact.current_version
+       WHERE artifact.run_id = $1 AND artifact.id = $2 FOR UPDATE OF artifact`,
+      [runId, input.artifactId]
+    );
+    const artifact = artifactResult.rows[0];
+    if (!artifact || artifact.artifact_type !== "structured-extraction" || artifact.status !== "awaiting-review"
+      || Number(artifact.current_version) !== input.expectedArtifactVersion) {
+      throw new Error("The pending Structured Draft version is stale or unavailable");
+    }
+    const approvalResult = await client.query(
+      `SELECT id FROM agent_approval_requests
+       WHERE run_id = $1 AND artifact_id = $2 AND status = 'pending'
+         AND approval_type = 'scientific-record' FOR UPDATE`,
+      [runId, input.artifactId]
+    );
+    if (approvalResult.rowCount !== 1) throw new Error("A pending Structured Draft approval is required");
+    const failedVerification = await client.query(
+      `SELECT findings FROM agent_verification_reports
+       WHERE run_id = $1 AND artifact_id = $2
+       ORDER BY sequence DESC LIMIT 1`,
+      [runId, input.artifactId]
+    );
+    if (!failedVerification.rowCount || !failedVerification.rows[0].findings.some((finding) => finding.code === "REACTION_STRUCTURE_EVIDENCE_INCOMPLETE")) {
+      throw new Error("Researcher structure confirmation is available only for an incomplete Reaction Structure finding");
+    }
+    const briefResult = await client.query(
+      `SELECT status, researcher_confirmed FROM research_brief_versions
+       WHERE brief_id = $1 AND version = $2 FOR SHARE`,
+      [run.researchBriefId, run.researchBriefVersion]
+    );
+    if (!briefResult.rowCount || briefResult.rows[0].status !== "approved" || briefResult.rows[0].researcher_confirmed !== true) {
+      throw new Error("An approved researcher-confirmed Brief version is required");
+    }
+    const confirmedAt = new Date().toISOString();
+    const structureEvidence = {
+      kind: "researcher-confirmed-brief-structure",
+      researchBriefId: run.researchBriefId,
+      researchBriefVersion: run.researchBriefVersion,
+      researcherConfirmed: true,
+      confirmedAt,
+      reason: input.reason,
+      literatureClaim: false
+    };
+    const record = {
+      sourceSpanId: null,
+      documentId: null,
+      documentTitle: "Researcher-confirmed target reaction",
+      pageNumber: null,
+      components: { substrates, products },
+      conditions: {},
+      encodingStatus: "validated",
+      completeness: "complete",
+      unknowns: ["literature-precedent-for-exact-structure-not-established"],
+      structureEvidence
+    };
+    const content = {
+      ...artifact.content,
+      reactionRecords: [
+        ...(artifact.content.reactionRecords || []).filter((item) => item.structureEvidence?.kind !== "researcher-confirmed-brief-structure"),
+        record
+      ],
+      limitations: [...new Set([...(artifact.content.limitations || []), "researcher-confirmed-structure-is-not-a-literature-reported-result"])]
+    };
+    const hypothesisResult = await client.query(
+      `SELECT artifact.id, version.content
+       FROM agent_artifacts artifact
+       JOIN agent_artifact_versions version
+         ON version.artifact_id = artifact.id AND version.version = artifact.current_version
+       WHERE artifact.run_id = $1 AND artifact.artifact_type = 'hypothesis-draft'
+       ORDER BY artifact.created_at DESC LIMIT 1`,
+      [runId]
+    );
+    if (!hypothesisResult.rowCount) throw new Error("The bound Hypothesis Draft is unavailable");
+    const reports = verifyResearchDrafts({
+      evidenceDraftArtifactId: content.evidenceDraftArtifactId,
+      hypothesisDraft: hypothesisResult.rows[0].content,
+      structuredDraft: content
+    });
+    if (reports.structuredReport.status !== "passed") throw new Error("Researcher-confirmed structures did not pass independent verification");
+    const nextVersion = Number(artifact.current_version) + 1;
+    const verificationReportId = makeId("VRF");
+    await client.query(
+      `INSERT INTO agent_artifact_versions (
+        id, run_id, step_id, artifact_id, version, content,
+        source_span_ids, proposed_changes, created_by_role
+      ) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb, 'researcher')`,
+      [makeId("ARV"), runId, artifact.step_id, artifact.id, nextVersion,
+        JSON.stringify(content), JSON.stringify(content.sourceSpanIds || []),
+        JSON.stringify([{ field: "reactionRecords", action: "append-researcher-confirmed-structure" }])]
+    );
+    await client.query(
+      "UPDATE agent_artifacts SET current_version = $2, status = 'awaiting-review', updated_at = NOW() WHERE id = $1",
+      [artifact.id, nextVersion]
+    );
+    const report = reports.structuredReport;
+    await client.query(
+      `INSERT INTO agent_verification_reports (
+        id, run_id, step_id, artifact_id, verifier_role, report_version,
+        classification, status, findings, requirement_coverage, source_coverage,
+        safety_findings, recommended_route, confidence
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10::jsonb,
+        $11::jsonb, $12::jsonb, $13, $14)`,
+      [verificationReportId, runId, artifact.step_id, artifact.id, report.verifierRole,
+        report.reportVersion, report.classification, report.status, JSON.stringify(report.findings),
+        JSON.stringify(report.requirementCoverage), JSON.stringify(report.sourceCoverage),
+        JSON.stringify(report.safetyFindings), report.recommendedRoute, report.confidence]
+    );
+    await client.query(
+      `UPDATE agent_approval_requests
+       SET rationale = 'Review the separately researcher-confirmed target structures and their RDKit validation. These structures are not literature-reported conditions.'
+       WHERE id = $1`,
+      [approvalResult.rows[0].id]
+    );
+    await client.query(
+      `UPDATE agent_runs
+       SET verified_state = verified_state || $2::jsonb,
+           state_version = state_version + 1, updated_at = NOW()
+       WHERE id = $1`,
+      [runId, JSON.stringify({ researcherReactionStructureConfirmed: true, researchDraftVerifierPassed: true, structureVerificationReportId: verificationReportId })]
+    );
+    await insertSessionEvent(client, {
+      runId,
+      stepId: artifact.step_id,
+      eventType: "researcher-reaction-structure-confirmed",
+      actorType: "researcher",
+      payload: { artifactId: artifact.id, artifactVersion: nextVersion, verificationReportId, structureEvidence }
+    });
+  });
+  return getAgentRun(runId);
 }
 
 async function insertTransition(client, runId, transition, policyVersion, actorType = "harness") {

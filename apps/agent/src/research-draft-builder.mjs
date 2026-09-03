@@ -127,17 +127,22 @@ export function verifyResearchDrafts({ evidenceDraftArtifactId, hypothesisDraft,
   if (!hypothesisDraft.evidenceLinks?.length) hypothesisFindings.push({ code: "HYPOTHESIS_EVIDENCE_LINK_MISSING", message: "Hypothesis Draft has no Evidence Draft link" });
   if (hypothesisDraft.formalRecordWritten !== false) hypothesisFindings.push({ code: "FORMAL_RECORD_BOUNDARY", message: "Hypothesis Draft incorrectly claims a formal write" });
   const reactionFindings = [];
+  const researcherStructureConfirmed = (record) => record?.structureEvidence?.kind === "researcher-confirmed-brief-structure"
+    && record.structureEvidence.researcherConfirmed === true
+    && Boolean(record.structureEvidence.researchBriefId)
+    && Number.isInteger(Number(record.structureEvidence.researchBriefVersion));
   if (structuredDraft.evidenceDraftArtifactId !== evidenceDraftArtifactId) reactionFindings.push({ code: "REACTION_EVIDENCE_MISMATCH", message: "Structured Draft is not bound to the approved Evidence Draft" });
   if (structuredDraft.formalRecordWritten !== false) reactionFindings.push({ code: "FORMAL_RECORD_BOUNDARY", message: "Structured Draft incorrectly claims a formal write" });
   for (const record of structuredDraft.reactionRecords || []) {
-    if (!record.sourceSpanId) reactionFindings.push({ code: "REACTION_SOURCE_MISSING", message: "Reaction record has no Source Span" });
+    if (!record.sourceSpanId && !researcherStructureConfirmed(record)) reactionFindings.push({ code: "REACTION_SOURCE_MISSING", message: "Reaction record has neither a Source Span nor a separately governed researcher-confirmed Brief structure" });
     if (!["validated", "invalid", "not-provided"].includes(record.encodingStatus)) reactionFindings.push({ code: "REACTION_ENCODING_STATUS_INVALID", message: "Reaction encoding status is invalid" });
   }
   const completeReaction = (structuredDraft.reactionRecords || []).some((record) => record.completeness === "complete"
     && record.encodingStatus === "validated"
     && record.components?.substrates?.length
-    && record.components?.products?.length);
-  if (!completeReaction) reactionFindings.push({ code: "REACTION_STRUCTURE_EVIDENCE_INCOMPLETE", message: "No Source Span contains a complete reaction with validated reactant and product SMILES" });
+    && record.components?.products?.length
+    && (Boolean(record.sourceSpanId) || researcherStructureConfirmed(record)));
+  if (!completeReaction) reactionFindings.push({ code: "REACTION_STRUCTURE_EVIDENCE_INCOMPLETE", message: "No Source Span or separately governed researcher confirmation contains a complete reaction with validated reactant and product SMILES" });
   const sourceCoverage = (structuredDraft.sourceSpanIds || []).map((sourceId) => ({ sourceId, status: "linked" }));
   return {
     hypothesisReport: report(

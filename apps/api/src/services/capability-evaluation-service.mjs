@@ -31,7 +31,7 @@ import {
   recordCapabilityEvaluationSet,
   recordCapabilityFallbackDecision
 } from "../repositories/capability-evaluation-repository.mjs";
-import { ONLINE_LITERATURE_SKILL_ID, ONLINE_LITERATURE_TOOL_ID, ONLINE_LITERATURE_SKILL_ID_V3, ONLINE_LITERATURE_TOOL_ID_V3 } from "../repositories/agent-tool-repository.mjs";
+import { ONLINE_LITERATURE_SKILL_ID, ONLINE_LITERATURE_TOOL_ID, ONLINE_LITERATURE_SKILL_ID_V3, ONLINE_LITERATURE_TOOL_ID_V3, ONLINE_LITERATURE_SKILL_ID_V4, ONLINE_LITERATURE_TOOL_ID_V4 } from "../repositories/agent-tool-repository.mjs";
 import { createToolCredentialResolver } from "./tool-credential-vault-service.mjs";
 
 function stableValue(value) {
@@ -85,7 +85,9 @@ export async function getCapabilityEvaluationStatus(dependencies = {}) {
     ["tool", ONLINE_LITERATURE_TOOL_ID, "1"],
     ["skill", ONLINE_LITERATURE_SKILL_ID, "2"],
     ["tool", ONLINE_LITERATURE_TOOL_ID_V3, "1"],
-    ["skill", ONLINE_LITERATURE_SKILL_ID_V3, "3"]
+    ["skill", ONLINE_LITERATURE_SKILL_ID_V3, "3"],
+    ["tool", ONLINE_LITERATURE_TOOL_ID_V4, "1"],
+    ["skill", ONLINE_LITERATURE_SKILL_ID_V4, "4"]
   ]) {
     try {
       const resource = await (dependencies.getResource || getCapabilityResource)(resourceType, resourceId, resourceVersion);
@@ -136,7 +138,7 @@ export async function executeCapabilityEvaluationCase(caseId, payload, dependenc
   const resource = await (dependencies.getResource || getCapabilityResource)(evaluationCase.resourceType, evaluationCase.resourceId, evaluationCase.resourceVersion);
   let evaluation;
   if (evaluationCase.resourceType === "tool") {
-    if (![ONLINE_LITERATURE_TOOL_ID, ONLINE_LITERATURE_TOOL_ID_V3].includes(resource.resourceId)) throw new Error("No Tool evaluator is registered for this resource");
+    if (![ONLINE_LITERATURE_TOOL_ID, ONLINE_LITERATURE_TOOL_ID_V3, ONLINE_LITERATURE_TOOL_ID_V4].includes(resource.resourceId)) throw new Error("No Tool evaluator is registered for this resource");
     const adapter = dependencies.adapter || createConfiguredScholarlyDiscoveryAdapter();
     const result = await adapter.search({
       ...evaluationCase.definition.request,
@@ -213,7 +215,7 @@ export async function decideCapabilityDeployment(resourceType, resourceId, resou
   return (dependencies.recordDecision || recordCapabilityDeploymentDecision)({ ...input, ...body, decisionHash: hash(body) });
 }
 
-const SCHOLARLY_V3_CASES = Object.freeze({
+const SCHOLARLY_V4_CASES = Object.freeze({
   tool: [
     { key: "suzuki-direct", name: "Enhanced scholarly search · Suzuki direct precedent", query: "4-bromoanisole phenylboronic acid Suzuki 4-methoxybiphenyl direct precedent" },
     { key: "suzuki-mechanism", name: "Enhanced scholarly search · Suzuki mechanism evidence", query: "palladium Suzuki mechanism oxidative addition transmetalation competing evidence" }
@@ -240,13 +242,13 @@ export async function evaluateAndActivateEnhancedScholarlySearch(payload = {}, d
   const deploy = dependencies.deploy || decideCapabilityDeployment;
   const activated = [];
   for (const resourceType of ["tool", "skill"]) {
-    const resourceId = resourceType === "tool" ? ONLINE_LITERATURE_TOOL_ID_V3 : ONLINE_LITERATURE_SKILL_ID_V3;
-    const resourceVersion = resourceType === "tool" ? "1" : "3";
+    const resourceId = resourceType === "tool" ? ONLINE_LITERATURE_TOOL_ID_V4 : ONLINE_LITERATURE_SKILL_ID_V4;
+    const resourceVersion = resourceType === "tool" ? "1" : "4";
     const existingResource = initialStatus.resources.find((resource) => resource.resourceType === resourceType && resource.resourceId === resourceId && resource.resourceVersion === resourceVersion);
     if (!existingResource?.resourceHash) throw new Error(`Enhanced scholarly ${resourceType} resource is unavailable`);
     if (existingResource.deployed) { activated.push(existingResource); continue; }
     const runs = [];
-    for (const item of SCHOLARLY_V3_CASES[resourceType]) {
+    for (const item of SCHOLARLY_V4_CASES[resourceType]) {
       const definition = resourceType === "tool" ? {
         request: { query: item.query, queryPrivacy: "public", providers: ["chemrxiv", "crossref", "openalex", "google-scholar"], maxResults: 8, resolveOpenAccess: false, activationAttempt: idempotencyKey },
         adapterVersion: "scholarly-discovery-adapter-v2",
@@ -258,7 +260,7 @@ export async function evaluateAndActivateEnhancedScholarlySearch(payload = {}, d
         scenario: item.name,
         activationAttempt: idempotencyKey,
         request: { roleId: "retrieval-worker", researchMode: item.researchMode, serverDomain: "scholarly-discovery", capability: "governed enhanced online literature discovery workflow", operation: "search", target: "public scholarly metadata", requiredInputs: ["query", "queryVariants", "providers"], expectedOutput: "metadata-only DOI/title candidates with query-purpose provenance", requiredScopes: ["online-literature:search"], sideEffectLevel: "draft-only", privacyScope: "public", latencyClass: "interactive", maxCandidates: 1, instructionTokenBudget: 900 },
-        allowedTools: [ONLINE_LITERATURE_TOOL_ID_V3],
+        allowedTools: [ONLINE_LITERATURE_TOOL_ID_V4],
         allowedScopes: ["online-literature:search"],
         maxInstructionTokens: 900
       };

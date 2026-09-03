@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 export const RESEARCH_QUERY_PLAN_VERSION = "research-query-plan-v2";
 
 const SEARCH_STOPWORDS = new Set([
-  "a", "accessible", "acquisition", "an", "and", "are", "art", "as", "at", "be", "by", "can", "changing", "chemical", "comparison", "conditions", "could", "crossref", "determine", "discovery", "evaluate", "exact", "experiment", "extract", "for", "form", "from", "get", "give", "google", "how", "identities", "identify", "in", "into", "is", "it", "lawful", "legally", "ligand-only", "literature", "of", "on", "one", "only", "open", "open-pdf", "openalex", "or", "pdf", "prior", "prioritizing", "produce", "propose", "public", "publicly", "reaction", "reported", "researcher-confirmed", "scholar", "scholarly", "scholarly-source", "search", "source", "source-grounded", "sources", "spans", "the", "this", "to", "toward", "transformation", "under", "use", "what", "whether", "with", "yields", "能否", "是否", "得到", "基于", "公开", "文献", "寻找", "支持", "反驳", "证据", "抽取", "最后", "提出", "一个", "条件", "下"
+  "a", "accessible", "acquisition", "an", "and", "are", "art", "as", "at", "be", "by", "can", "changing", "chemical", "chemrxiv", "comparison", "conditions", "could", "crossref", "determine", "discovery", "english", "evaluate", "exact", "experiment", "extract", "for", "form", "from", "get", "give", "global", "google", "how", "identities", "identify", "in", "into", "is", "it", "language", "lawful", "legally", "ligand-only", "literature", "of", "on", "one", "only", "open", "open-pdf", "openalex", "or", "papers", "pdf", "prior", "prioritizing", "produce", "propose", "public", "publicly", "reaction", "reported", "researcher-confirmed", "run", "scholar", "scholarly", "scholarly-source", "search", "smarts", "smiles", "source", "source-grounded", "sources", "spans", "the", "this", "to", "toward", "transformation", "under", "use", "what", "whether", "with", "yields", "能否", "是否", "得到", "基于", "公开", "文献", "寻找", "支持", "反驳", "证据", "抽取", "最后", "提出", "一个", "条件", "下"
 ]);
 
 function stable(value) {
@@ -29,11 +29,18 @@ function searchTokens(value) {
     .match(/[A-Za-z0-9][A-Za-z0-9+.#()\-_/]*/g) || [];
 }
 
+function looksLikeStructureEncoding(token) {
+  return /[()\[\]=#@\\/]/.test(token) && /[cnopsb]{3}|[cnopsb][1-9]/.test(token);
+}
+
 /** Keep public discovery queries short and chemically specific across mixed-language briefs. */
 export function compactPublicSearchQuery(value, maximum = 220) {
-  const tokens = searchTokens(value)
+  const publicText = String(value || "").replace(/\b(?:SMILES|SMARTS)\s*[:=]?\s*[^\s,;，；]+/gi, " ");
+  const tokens = searchTokens(publicText)
     .map((token) => token.replace(/^[+.#()\-_/]+|[+.#()\-_/]+$/g, ""))
     .filter((token) => token.length > 1 && !SEARCH_STOPWORDS.has(token.toLowerCase()))
+    .filter((token) => !/^\d+(?:[.]\d+)?$/.test(token))
+    .filter((token) => !looksLikeStructureEncoding(token))
     .filter((token, index, all) => all.findIndex((candidate) => candidate.toLowerCase() === token.toLowerCase()) === index);
   return bounded(tokens.join(" "), maximum);
 }
@@ -52,9 +59,11 @@ export function buildResearchQueryPlan({ brief }) {
   if (!objective || !scope.length || !successCriteria.length) throw new Error("Research Query planning requires objective, scope and success criteria");
   const core = compactPublicSearchQuery([objective, scope.slice(0, 2).join("; ")].filter(Boolean).join("; "), 260)
     || bounded([objective, scope.slice(0, 2).join("; ")].filter(Boolean).join("; "), 120);
-  const direct = compactPublicSearchQuery(`${core} ${modeTerms(brief.researchMode)}`, 220);
-  const analog = compactPublicSearchQuery(`${core} analogous substrate examples functional group tolerance related`, 220);
-  const negative = compactPublicSearchQuery(`${core} limitations incompatibility side reactions failed conversion conflicting`, 220);
+  const coreTokens = core.split(/\s+/).filter(Boolean);
+  const identityCore = coreTokens.slice(0, 5).join(" ");
+  const direct = compactPublicSearchQuery(`${identityCore} direct precedent isolated yield`, 220);
+  const analog = compactPublicSearchQuery(`${identityCore} aryl bromide boronic acid palladium ligand analogous substrate`, 220);
+  const negative = compactPublicSearchQuery(`${identityCore} limitations incompatibility side reactions failed conversion`, 220);
   const exactFixtureId = `${objective} ${scope.join(" ")}`.match(/\bSYN-[A-Z0-9-]{4,}\b/i)?.[0] || null;
   const localQuery = exactFixtureId || bounded(core.split(/\s+/).slice(0, 8).join(" OR "), 200);
   const explicitStructure = /(?:^|\s)(?:SMILES|SMARTS)\s*[:=]\s*[^\s,;]+/i.test(`${objective} ${scope.join(" ")}`);

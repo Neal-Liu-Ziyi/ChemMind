@@ -65,6 +65,7 @@ import {
   createProjectAgentRun,
   createAgentEvidenceDraft,
   createAgentResearchDrafts,
+  confirmAgentResearcherReactionStructure,
   decideAgentApproval,
   decideAgentRunRequirement,
   executeAgentRun,
@@ -1188,6 +1189,18 @@ export async function handleApiRequest(req, res, url) {
         200,
         await promoteAgentResearchDrafts(
           decodeURIComponent(agentRunPromotionMatch[1]),
+          await readBody(req)
+        )
+      );
+    }
+
+    const agentRunResearcherStructureMatch = pathname.match(/^\/api\/agent-runs\/([^/]+)\/researcher-reaction-structure$/);
+    if (req.method === "POST" && agentRunResearcherStructureMatch) {
+      return json(
+        res,
+        200,
+        await confirmAgentResearcherReactionStructure(
+          decodeURIComponent(agentRunResearcherStructureMatch[1]),
           await readBody(req)
         )
       );

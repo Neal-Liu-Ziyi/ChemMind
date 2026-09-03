@@ -547,7 +547,7 @@ export function validateOnlineLiteratureSearchInput(input = {}) {
     queryPrivacy: choice(input.queryPrivacy, "queryPrivacy", ["public"]),
     providers,
     queryVariants,
-    maxResults: integer(input.maxResults ?? 10, "maxResults", { min: 1, max: 20 }),
+    maxResults: integer(input.maxResults ?? 10, "maxResults", { min: 1, max: 100 }),
     resolveOpenAccess: input.resolveOpenAccess !== false,
     reason: text(input.reason, "reason", { max: 2000 }),
     idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
@@ -719,7 +719,7 @@ export function validateConversationPlanDiscoveryInput(input = {}) {
     publicQueryConfirmed: input.publicQueryConfirmed === true,
     providers,
     queryVariants,
-    maxResults: integer(input.maxResults ?? 8, "maxResults", { min: 1, max: 20 }),
+    maxResults: integer(input.maxResults ?? 8, "maxResults", { min: 1, max: 100 }),
     reason: text(input.reason, "reason", { max: 2000 }),
     idempotencyKey: text(input.idempotencyKey, "idempotencyKey", { max: 240 }),
     researcherConfirmed: true
@@ -1885,5 +1885,29 @@ export function validateResearchDraftPromotionInput(input = {}) {
     evidenceConfidence,
     observedAt,
     availableToSystemAt
+  };
+}
+
+export function validateResearcherReactionStructureInput(input = {}) {
+  if (input.researcherConfirmed !== true) {
+    throw new AgentContractValidationError("researcherConfirmed is required for a researcher-provided reaction structure", "researcherConfirmed");
+  }
+  const components = (value, field) => {
+    if (!Array.isArray(value) || value.length < 1 || value.length > 12) {
+      throw new AgentContractValidationError(`${field} must contain 1-12 structures`, field);
+    }
+    return value.map((item, index) => ({
+      name: text(item?.name, `${field}.${index}.name`, { required: false, max: 240 }),
+      smiles: text(item?.smiles, `${field}.${index}.smiles`, { max: 2000 })
+    }));
+  };
+  return {
+    artifactId: text(input.artifactId, "artifactId", { max: 200 }),
+    expectedArtifactVersion: integer(input.expectedArtifactVersion, "expectedArtifactVersion", { min: 1, max: 1_000_000 }),
+    expectedRunStateVersion: integer(input.expectedRunStateVersion, "expectedRunStateVersion", { min: 1, max: 1_000_000 }),
+    reactants: components(input.reactants, "reactants"),
+    products: components(input.products, "products"),
+    reason: text(input.reason, "reason", { max: 4000 }),
+    researcherConfirmed: true
   };
 }

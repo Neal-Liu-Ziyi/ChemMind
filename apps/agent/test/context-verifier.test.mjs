@@ -250,8 +250,8 @@ test("Worker Audit Verifier accepts explicit missing structures but rejects auth
 test("Retrieval Worker task permits only governed local and evaluated-online literature Tools", () => {
   const task = createLiteratureRetrievalTask({ runId: "RUN-001", query: "palladium ligand", maxResults: 6 });
   assert.equal(task.workerRole, "retrieval-worker");
-  assert.deepEqual(task.allowedTools, ["search-literature-v1", "get-source-span-v1", "discover-online-literature-v2", "discover-online-literature-v3"]);
-  assert.deepEqual(task.allowedSkills, ["literature-retrieval-skill-v1", "online-literature-discovery-skill-v2", "online-literature-discovery-skill-v3"]);
+  assert.deepEqual(task.allowedTools, ["search-literature-v1", "get-source-span-v1", "discover-online-literature-v2", "discover-online-literature-v3", "discover-online-literature-v4"]);
+  assert.deepEqual(task.allowedSkills, ["literature-retrieval-skill-v1", "online-literature-discovery-skill-v2", "online-literature-discovery-skill-v3", "online-literature-discovery-skill-v4"]);
   assert.equal(task.budget.maxToolCalls, 4);
   assert.equal(task.sideEffectLevel, "draft-only");
 });
@@ -430,6 +430,34 @@ test("complete validated reaction structures pass Research Draft verification", 
   const drafts = buildResearchDrafts({ runId: "RUN-002", evidenceDraftArtifactId: "ART-EVD-002", evidenceDraft });
   const reports = verifyResearchDrafts({ evidenceDraftArtifactId: "ART-EVD-002", ...drafts });
   assert.equal(reports.structuredReport.classification, "correct");
+});
+
+test("separately governed researcher-confirmed Brief structures pass without becoming literature claims", async () => {
+  const evidenceDraft = {
+    title: "Evidence Draft: real open literature",
+    structuredChemistry: [],
+    sourceCitations: [{ sourceSpanId: "LIT-REAL:p1", documentId: "LIT-REAL", pageNumber: 1, classification: "correct" }],
+    limitations: ["exact-structure-not-reported-in-source"]
+  };
+  const drafts = buildResearchDrafts({ runId: "RUN-HUMAN", evidenceDraftArtifactId: "ART-EVD-HUMAN", evidenceDraft });
+  drafts.structuredDraft.reactionRecords.push({
+    sourceSpanId: null,
+    documentId: null,
+    documentTitle: "Researcher-confirmed target reaction",
+    pageNumber: null,
+    components: {
+      substrates: [{ rawSmiles: "Brc1ccccc1", encoding: { status: "validated" } }],
+      products: [{ rawSmiles: "c1ccc(-c2ccccc2)cc1", encoding: { status: "validated" } }]
+    },
+    conditions: {},
+    encodingStatus: "validated",
+    completeness: "complete",
+    unknowns: ["literature-precedent-for-exact-structure-not-established"],
+    structureEvidence: { kind: "researcher-confirmed-brief-structure", researchBriefId: "BRF-1", researchBriefVersion: 2, researcherConfirmed: true }
+  });
+  const reports = verifyResearchDrafts({ evidenceDraftArtifactId: "ART-EVD-HUMAN", ...drafts });
+  assert.equal(reports.structuredReport.classification, "correct");
+  assert.equal(drafts.structuredDraft.reactionRecords[0].sourceSpanId, null);
 });
 
 test("Hypothesis summary ignores conditions from partial unrelated reaction records", () => {

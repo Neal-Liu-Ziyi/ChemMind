@@ -89,6 +89,19 @@ test("approved V2 Proposal creates only a researcher-executed Experiment plan", 
   assert.equal(initial.experiments.length, 0);
 });
 
+test("multiple approved V2 Proposals can wait for researcher-recorded results", async () => {
+  const initial = await seed();
+  const hypothesis = initial.hypotheses.find((item) => item.status !== "retired");
+  const proposal = {
+    objective: "Compare one ligand", rationale: "Discriminate the active Hypothesis.", proposalHash: "sha256:proposal-1",
+    executionAuthority: "researcher-only", formalRecordWritten: false, safetyBoundaries: [], stopConditions: [],
+    experiment: { change: { variable: "ligand", baselineValue: "L0", testValue: "L1" }, fixedVariables: {}, controls: [], measurement: "yield", expectedOutcome: "increase", falsifyingOutcome: "no increase" }
+  };
+  const first = registerApprovedProposalExperiment(initial, { candidateId: "CAN-V2-1", experimentId: "EXP-V2-1", hypothesisId: hypothesis.id, proposalCandidateId: "CAND-V2-1", proposalCandidateVersionId: "CVER-V2-1", proposal });
+  const second = registerApprovedProposalExperiment(first, { candidateId: "CAN-V2-2", experimentId: "EXP-V2-2", hypothesisId: hypothesis.id, proposalCandidateId: "CAND-V2-2", proposalCandidateVersionId: "CVER-V2-2", proposal: { ...proposal, proposalHash: "sha256:proposal-2" } });
+  assert.equal(second.experiments.filter((item) => item.status === "awaiting-result").length, 2);
+});
+
 test("confirmed feedback creates traceable Evidence and Reaction identities", async () => {
   const generated = generateCandidates(await seed());
   const candidate = generated.candidates[0];

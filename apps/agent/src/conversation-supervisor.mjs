@@ -123,7 +123,7 @@ export function buildSupervisorBriefCandidate({ projectName, output, information
     scope: brief.scope,
     exclusions: [...new Set([...brief.exclusions, "No autonomous wet-lab execution", "No unsupported molecule structure, yield, novelty or mechanism inference"])],
     successCriteria: brief.successCriteria,
-    resourceLimits: { maxLiteratureSources: 30, maxAgentSteps: 60, maxToolCalls: 120, maxRuntimeMinutes: 90 },
+    resourceLimits: { maxLiteratureSources: 60, maxAgentSteps: 60, maxToolCalls: 120, maxRuntimeMinutes: 90 },
     budgetNotes: "Researcher may reduce or expand these bounded limits before approval.",
     safetyBoundaries: [...new Set([...brief.safetyBoundaries, "Researcher approval before every formal scientific record or Experiment Proposal", "External literature queries must be separately reviewed as public-safe", "Unknown chemistry fields remain explicit and are never guessed"])],
     approvedSources: ["project-library", "program-library", "researcher-upload", "open-access-web"],

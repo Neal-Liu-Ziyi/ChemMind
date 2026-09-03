@@ -19,6 +19,7 @@ import {
   validatePromptEvaluationInput,
   validateEmbeddingProfileDecisionInput,
   validateResearchDraftPromotionInput,
+  validateResearcherReactionStructureInput,
   validateRunCancellationInput
 } from "@auto-r/contracts/agent";
 import {
@@ -26,6 +27,7 @@ import {
   createAgentRun,
   getAgentRegistry,
   getAgentRun,
+  confirmResearcherReactionStructure,
   listAgentRuns
 } from "../repositories/agent-runtime-repository.mjs";
 import { getModelProviderStatus } from "./model-provider-config.mjs";
@@ -343,6 +345,10 @@ export async function promoteAgentResearchDrafts(runId, payload) {
   const detail = await getAgentRun(runId);
   const input = validateResearchDraftPromotionInput(payload);
   return promoteApprovedResearchDrafts(detail.run.projectId, runId, input);
+}
+
+export async function confirmAgentResearcherReactionStructure(runId, payload) {
+  return confirmResearcherReactionStructure(runId, validateResearcherReactionStructureInput(payload));
 }
 
 export async function decideAgentApproval(approvalRequestId, payload, dependencies = {}) {
