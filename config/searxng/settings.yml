@@ -1,4 +1,11 @@
-use_default_settings: true
+use_default_settings:
+  engines:
+    keep_only:
+      - arxiv
+      - crossref
+      - openalex
+      - pubmed
+      - semantic scholar
 
 general:
   debug: false
@@ -16,3 +23,9 @@ server:
   image_proxy: false
   public_instance: false
   method: GET
+
+engines:
+  - name: crossref
+    disabled: false
+  - name: openalex
+    disabled: false

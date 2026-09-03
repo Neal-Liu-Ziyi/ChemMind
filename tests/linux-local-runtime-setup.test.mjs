@@ -8,6 +8,7 @@ const setup = fs.readFileSync(new URL("setup-auto-r.sh", root), "utf8");
 const installOcr = fs.readFileSync(new URL("install-paddleocr-worker.sh", root), "utf8");
 const verifyWorker = fs.readFileSync(new URL("scripts/verify-python-worker-sandbox.mjs", root), "utf8");
 const webResearchCompose = fs.readFileSync(new URL("compose.web-research.yaml", root), "utf8");
+const webResearchSettings = fs.readFileSync(new URL("config/searxng/settings.yml", root), "utf8");
 
 test("Linux full setup uses only the approved shared runtime and verifies Bubblewrap isolation", () => {
   for (const script of ["setup-auto-r.sh", "install-paddleocr-worker.sh"]) {
@@ -28,4 +29,8 @@ test("Linux full setup uses only the approved shared runtime and verifies Bubble
   assert.match(setup, /OLLAMA_EMBEDDING_MODEL" "qwen3-embedding:0\.6b"/);
   assert.match(setup, /OLLAMA_EMBEDDING_DIMENSIONS" "1024"/);
   assert.match(webResearchCompose, /WEB_RESEARCH_PORT:-8888/);
+  for (const engine of ["arxiv", "crossref", "openalex", "pubmed", "semantic scholar"]) {
+    assert.match(webResearchSettings, new RegExp(`- ${engine.replace(" ", "\\s")}`));
+  }
+  assert.doesNotMatch(webResearchSettings, /use_default_settings:\s+true/);
 });
