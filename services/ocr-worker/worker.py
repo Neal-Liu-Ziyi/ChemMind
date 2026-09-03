@@ -73,7 +73,7 @@ def required_text(value: Any, field: str) -> str:
 
 def safe_site_packages(value: str) -> str:
     path = str(Path(value).resolve())
-    allowed = ("/Users/Shared/AutoR/", "/opt/homebrew/")
+    allowed = ("/Users/Shared/AutoR/", "/opt/homebrew/", "/opt/auto-r/")
     if not any(path.startswith(prefix) for prefix in allowed):
         raise ValueError("OCR site-packages path is outside the approved local runtime roots")
     return path

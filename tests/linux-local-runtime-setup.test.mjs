@@ -6,6 +6,7 @@ import test from "node:test";
 const root = new URL("../", import.meta.url);
 const setup = fs.readFileSync(new URL("setup-auto-r.sh", root), "utf8");
 const installOcr = fs.readFileSync(new URL("install-paddleocr-worker.sh", root), "utf8");
+const ocrWorker = fs.readFileSync(new URL("services/ocr-worker/worker.py", root), "utf8");
 const verifyWorker = fs.readFileSync(new URL("scripts/verify-python-worker-sandbox.mjs", root), "utf8");
 const webResearchCompose = fs.readFileSync(new URL("compose.web-research.yaml", root), "utf8");
 const webResearchSettings = fs.readFileSync(new URL("config/searxng/settings.yml", root), "utf8");
@@ -23,6 +24,7 @@ test("Linux full setup uses only the approved shared runtime and verifies Bubble
   assert.match(setup, /AUTO_R_PYTHON_EXECUTABLE/);
   assert.match(setup, /verify-python-worker-sandbox\.mjs/);
   assert.match(installOcr, /\/opt\/auto-r\/\*/);
+  assert.match(ocrWorker, /"\/opt\/auto-r\/"/);
   assert.match(verifyWorker, /linux-bubblewrap/);
   assert.match(verifyWorker, /\.bashrc/);
   assert.match(verifyWorker, /probe\.cwd === "\/sandbox\/scratch"/);
