@@ -1184,8 +1184,28 @@ export function AgentRuntimePage({ project, brief, view = "team" }: {
       decision: "approved" | "rejected";
       reason: string;
     }) => api.decideApproval(approvalId, decision, reason),
-    onSuccess: async (next) => {
+    onSuccess: async (next, variables) => {
       await refreshRun(next);
+      if (view === "reviews" && variables.decision === "approved" && next.run.status === "waiting-for-researcher"
+        && !next.approvals.some((approval) => approval.status === "pending")) {
+        try {
+          const conversation = await api.projectConversation(project.id);
+          if (conversation.latestIntake && conversation.runDetail?.run.id === next.run.id) {
+            const resumed = await api.resumeConversationAutopilot(conversation.latestIntake.id, {
+              maxResults: 8,
+              reason: "Continue bounded Auto Research after the Review Queue approval.",
+              idempotencyKey: crypto.randomUUID()
+            });
+            queryClient.setQueryData(["project-conversation", project.id], resumed);
+            if (resumed.runDetail) await refreshRun(resumed.runDetail);
+            setNotice("Decision recorded. Auto Research continued to the next necessary human gate.");
+            return;
+          }
+        } catch (error) {
+          setNotice(`Decision recorded. ${error instanceof ApiError || error instanceof Error ? error.message : "Auto Research could not continue."}`);
+          return;
+        }
+      }
       setNotice(next.run.status === "planned"
         ? "Plan approved. Safe Tool retrieval and the controlled ModelAdapter experiment are now researcher-triggered."
         : next.run.status === "blocked"

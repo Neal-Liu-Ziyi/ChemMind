@@ -163,6 +163,14 @@ test("Research Brief has one editing source while allowing explicit mode reclass
   assert.match(conversation, /Research mode reclassified by researcher/);
 });
 
+test("Review Queue approvals continue the current Project Autopilot instead of leaving a ready Stage stranded", () => {
+  assert.match(agentRuntime, /view === "reviews" && variables\.decision === "approved"/);
+  assert.match(agentRuntime, /api\.projectConversation\(project\.id\)/);
+  assert.match(agentRuntime, /conversation\.runDetail\?\.run\.id === next\.run\.id/);
+  assert.match(agentRuntime, /api\.resumeConversationAutopilot\(conversation\.latestIntake\.id/);
+  assert.match(agentRuntime, /Auto Research continued to the next necessary human gate/);
+});
+
 test("custom researcher confirmation controls remain keyboard and browser-checkable", () => {
   const confirmationRule = styles.match(/(?:^|\n)\.researcher-confirmation input\s*\{([^}]*)\}/)?.[1] || "";
   assert.doesNotMatch(confirmationRule, /pointer-events:\s*none/);
