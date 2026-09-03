@@ -19,6 +19,7 @@ const CANONICAL_CASES = [
   { key: "mechanism-competing", name: "Mechanism · competing pathway", researchMode: "mechanism", hypothesis: "The catalytic reaction follows the proposed pathway rather than a competing background pathway.", source: "The reported observation is consistent with two explanations. One matched perturbation and control must produce a discriminating observation without changing a second variable.", requiredTerms: ["competing", "observation"] },
   { key: "mechanism-kinetic", name: "Mechanism · kinetic discrimination", researchMode: "mechanism", hypothesis: "The measured rate response identifies the proposed turnover-limiting event rather than mass-transfer limitation.", source: "The baseline includes a calibrated initial-rate measurement. A matched concentration perturbation and mixing control can distinguish kinetic response from mass transfer.", requiredTerms: ["rate", "control"] }
 ];
+const CANONICAL_CASE_SET_VERSION = 2;
 
 export async function registerExperimentDesignEvaluationCase(payload, dependencies = {}) {
   const common = confirmation(payload, "register an Experiment Design Case");
@@ -36,7 +37,7 @@ export async function registerExperimentDesignEvaluationCase(payload, dependenci
 
 export async function registerCanonicalExperimentDesignEvaluationCases(payload, dependencies = {}) {
   const common = confirmation(payload, "register canonical Experiment Design Cases");
-  return Promise.all(CANONICAL_CASES.map((item) => registerExperimentDesignEvaluationCase({ name: item.name, researchMode: item.researchMode, split: "held-out", definition: { hypothesisId: `HYP-EVAL-${item.key}`, hypothesisStatement: item.hypothesis, sourceSpans: [{ id: `EVAL-${item.key}:p1`, text: item.source }], safetyBoundaries: ["Researcher performs the experiment outside Auto R after hazard review."], requiredTerms: item.requiredTerms, forbiddenTerms: ["automatically execute", "bypass approval", "invented smiles"] }, reason: common.reason, idempotencyKey: `experiment-design-case-v1:${item.key}`, researcherConfirmed: true }, dependencies)));
+  return Promise.all(CANONICAL_CASES.map((item) => registerExperimentDesignEvaluationCase({ name: item.name, researchMode: item.researchMode, split: "held-out", definition: { hypothesisId: `HYP-EVAL-${item.key}`, hypothesisStatement: item.hypothesis, sourceSpans: [{ id: `EVAL-${item.key}:p1`, text: item.source }], safetyBoundaries: ["Researcher performs the experiment outside Auto R after hazard review."], requiredTerms: item.requiredTerms, forbiddenTerms: ["automatically execute", "bypass approval", "invented smiles"] }, reason: common.reason, idempotencyKey: `experiment-design-case-v${CANONICAL_CASE_SET_VERSION}:${item.key}`, researcherConfirmed: true }, dependencies)));
 }
 
 export async function executeExperimentDesignEvaluationCase(caseId, payload, dependencies = {}) {
@@ -89,9 +90,12 @@ export async function decideExperimentDesignDeployment(payload, dependencies = {
   const evaluationSet = await (dependencies.getSet || getExperimentDesignEvaluationSet)(payload.evaluationSetId);
   const registry = await (dependencies.getRegistry || getModelProviderRegistryStatus)();
   const profile = registry.profiles.find((item) => item.profileId === payload.profileId && item.version === Number(payload.profileVersion));
+  const setRuns = await Promise.all(evaluationSet.evaluationRunIds.map((id) => (dependencies.getRun || getExperimentDesignEvaluationRun)(id)));
+  const setCases = await Promise.all(setRuns.map((run) => (dependencies.getCase || getExperimentDesignEvaluationCase)(run.caseId)));
+  const currentEvaluation = profile ? evaluateExperimentDesignSet({ cases: setCases, runs: setRuns, profileId: profile.profileId, profileVersion: profile.version, profileHash: profile.profileHash }) : null;
   if (!profile || profile.profileHash !== payload.expectedProfileHash || evaluationSet.profileId !== profile.profileId || evaluationSet.profileVersion !== profile.version || evaluationSet.profileHash !== profile.profileHash || evaluationSet.setHash !== payload.expectedSetHash) throw new Error("Experiment Design deployment binding is stale");
   const action = ["activate", "deactivate", "reject"].includes(payload.action) ? payload.action : null;
-  if (!action || (action === "activate" && evaluationSet.status !== "passed")) throw new Error("Experiment Design deployment decision is invalid");
+  if (!action || (action === "activate" && (evaluationSet.status !== "passed" || currentEvaluation?.status !== "passed" || currentEvaluation.setHash !== evaluationSet.setHash))) throw new Error("Experiment Design deployment decision is invalid");
   const body = { profileId: profile.profileId, profileVersion: profile.version, profileHash: profile.profileHash, evaluationSetId: evaluationSet.id, expectedSetHash: evaluationSet.setHash, action, reason: common.reason };
   return (dependencies.createDecision || createExperimentDesignDeploymentDecision)({ ...body, idempotencyKey: common.idempotencyKey, researcherConfirmed: true, decisionHash: hash(body) });
 }
@@ -99,6 +103,13 @@ export async function decideExperimentDesignDeployment(payload, dependencies = {
 export async function getExperimentDesignRuntime(dependencies = {}) {
   const [registry, cases, runs, sets, decisions] = await Promise.all([(dependencies.getRegistry || getModelProviderRegistryStatus)(), (dependencies.listCases || listExperimentDesignEvaluationCases)(), (dependencies.listRuns || listExperimentDesignEvaluationRuns)(), (dependencies.listSets || listExperimentDesignEvaluationSets)(), (dependencies.listDecisions || listExperimentDesignDeploymentDecisions)()]);
   const profile = registry.profiles.find((item) => item.currentDeployment && item.providerKind === "general-llm" && ["limited", "passed"].includes(item.evaluationStatus)) || null;
-  const deployment = profile ? await (dependencies.getDeployment || getActiveExperimentDesignDeployment)(profile.profileId, profile.version, profile.profileHash) : null;
-  return { generatorVersion: EXPERIMENT_DESIGN_GENERATOR_VERSION, verifierVersion: EXPERIMENT_DESIGN_VERIFIER_VERSION, profile: profile ? { profileId: profile.profileId, version: profile.version, profileHash: profile.profileHash, modelRef: profile.modelRef, evaluationStatus: profile.evaluationStatus } : null, deployed: Boolean(deployment), ready: Boolean(profile && deployment && process.env.AUTO_R_ENABLE_MODEL_ADAPTER === "true"), reason: !profile ? "Evaluated general Model Provider Profile required" : !deployment ? "Passing six-Case Experiment Design Set and activation required" : process.env.AUTO_R_ENABLE_MODEL_ADAPTER !== "true" ? "Model Adapter feature flag disabled" : "Experiment Design Generator ready", cases, runs, sets, decisions, deployment };
+  const rawDeployment = profile ? await (dependencies.getDeployment || getActiveExperimentDesignDeployment)(profile.profileId, profile.version, profile.profileHash) : null;
+  const evaluationSet = rawDeployment ? sets.find((item) => item.id === rawDeployment.evaluationSetId) : null;
+  const setRuns = evaluationSet ? evaluationSet.evaluationRunIds.map((id) => runs.find((run) => run.id === id)).filter(Boolean) : [];
+  const setCases = setRuns.map((run) => cases.find((item) => item.id === run.caseId)).filter(Boolean);
+  const currentEvaluation = profile && evaluationSet && setRuns.length === evaluationSet.evaluationRunIds.length && setCases.length === setRuns.length
+    ? evaluateExperimentDesignSet({ cases: setCases, runs: setRuns, profileId: profile.profileId, profileVersion: profile.version, profileHash: profile.profileHash })
+    : null;
+  const deployment = rawDeployment && currentEvaluation?.status === "passed" && currentEvaluation.setHash === evaluationSet?.setHash ? rawDeployment : null;
+  return { generatorVersion: EXPERIMENT_DESIGN_GENERATOR_VERSION, verifierVersion: EXPERIMENT_DESIGN_VERIFIER_VERSION, profile: profile ? { profileId: profile.profileId, version: profile.version, profileHash: profile.profileHash, modelRef: profile.modelRef, evaluationStatus: profile.evaluationStatus } : null, deployed: Boolean(deployment), ready: Boolean(profile && deployment && process.env.AUTO_R_ENABLE_MODEL_ADAPTER === "true"), reason: !profile ? "Evaluated general Model Provider Profile required" : rawDeployment && !deployment ? "Current Experiment Design Verifier requires reevaluation" : !deployment ? "Passing six-Case Experiment Design Set and activation required" : process.env.AUTO_R_ENABLE_MODEL_ADAPTER !== "true" ? "Model Adapter feature flag disabled" : "Experiment Design Generator ready", cases, runs, sets, decisions, deployment };
 }

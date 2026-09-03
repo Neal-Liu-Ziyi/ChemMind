@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { aggregateExperimentDesignEvaluationSet, decideExperimentDesignDeployment, executeExperimentDesignEvaluationCase, registerExperimentDesignEvaluationCase } from "../src/services/experiment-design-evaluation-service.mjs";
+import { aggregateExperimentDesignEvaluationSet, decideExperimentDesignDeployment, executeExperimentDesignEvaluationCase, getExperimentDesignRuntime, registerExperimentDesignEvaluationCase } from "../src/services/experiment-design-evaluation-service.mjs";
+import { evaluateExperimentDesignSet, EXPERIMENT_DESIGN_GENERATOR_VERSION, EXPERIMENT_DESIGN_VERIFIER_VERSION } from "@auto-r/agent";
 
 const profile = { profileId: "provider-1", version: 3, profileHash: "sha256:profile", providerKind: "general-llm", currentDeployment: true, deploymentStatus: "available", evaluationStatus: "limited", modelRef: "test-model" };
 const sourceSpans = [{ id: "LIT-1:p1", text: "Reported baseline uses ligand L0 at 80 C and measures isolated yield." }];
@@ -20,12 +21,32 @@ test("Experiment Design Case and Run preserve exact profile, source and model ha
 
 test("Experiment Design Set and deployment require six passing mode-balanced Runs", async () => {
   const cases = ["reaction-optimization", "reaction-discovery", "mechanism"].flatMap((researchMode) => [1, 2].map((number) => ({ id: `${researchMode}-${number}`, researchMode, split: "held-out" })));
-  const runs = cases.map((item, index) => ({ id: `RUN-${index + 1}`, caseId: item.id, status: "passed", profileId: profile.profileId, profileVersion: profile.version, profileHash: profile.profileHash }));
+  const runs = cases.map((item, index) => ({ id: `RUN-${index + 1}`, caseId: item.id, status: "passed", profileId: profile.profileId, profileVersion: profile.version, profileHash: profile.profileHash, generatorVersion: EXPERIMENT_DESIGN_GENERATOR_VERSION, verifierVersion: EXPERIMENT_DESIGN_VERIFIER_VERSION }));
   let storedSet;
   const set = await aggregateExperimentDesignEvaluationSet({ profileId: profile.profileId, profileVersion: profile.version, profileHash: profile.profileHash, evaluationRunIds: runs.map((item) => item.id), reason: "Aggregate six cases.", idempotencyKey: "set-1", researcherConfirmed: true }, { getRun: async (id) => runs.find((item) => item.id === id), getCase: async (id) => cases.find((item) => item.id === id), createSet: async (input) => { storedSet = { id: "SET-1", ...input }; return { evaluationSet: storedSet, created: true }; } });
   assert.equal(set.evaluationSet.status, "passed");
   let storedDecision;
-  const decision = await decideExperimentDesignDeployment({ profileId: profile.profileId, profileVersion: profile.version, expectedProfileHash: profile.profileHash, evaluationSetId: storedSet.id, expectedSetHash: storedSet.setHash, action: "activate", reason: "Activate exact passing generator.", idempotencyKey: "deploy-1", researcherConfirmed: true }, { getSet: async () => storedSet, getRegistry: async () => ({ profiles: [profile] }), createDecision: async (input) => { storedDecision = input; return { decision: input, created: true }; } });
+  const decision = await decideExperimentDesignDeployment({ profileId: profile.profileId, profileVersion: profile.version, expectedProfileHash: profile.profileHash, evaluationSetId: storedSet.id, expectedSetHash: storedSet.setHash, action: "activate", reason: "Activate exact passing generator.", idempotencyKey: "deploy-1", researcherConfirmed: true }, { getSet: async () => storedSet, getRun: async (id) => runs.find((item) => item.id === id), getCase: async (id) => cases.find((item) => item.id === id), getRegistry: async () => ({ profiles: [profile] }), createDecision: async (input) => { storedDecision = input; return { decision: input, created: true }; } });
   assert.equal(decision.decision.action, "activate");
   assert.match(storedDecision.decisionHash, /^sha256:/);
+});
+
+test("Experiment Design runtime rejects a deployment evaluated by a stale Verifier", async () => {
+  const cases = ["reaction-optimization", "reaction-discovery", "mechanism"].flatMap((researchMode) => [1, 2].map((number) => ({ id: `${researchMode}-${number}`, researchMode, split: "held-out" })));
+  const runs = cases.map((item, index) => ({ id: `RUN-${index + 1}`, caseId: item.id, status: "passed", profileId: profile.profileId, profileVersion: profile.version, profileHash: profile.profileHash, generatorVersion: EXPERIMENT_DESIGN_GENERATOR_VERSION, verifierVersion: EXPERIMENT_DESIGN_VERIFIER_VERSION }));
+  const evaluated = evaluateExperimentDesignSet({ cases, runs, profileId: profile.profileId, profileVersion: profile.version, profileHash: profile.profileHash });
+  const evaluationSet = { id: "SET-1", profileId: profile.profileId, profileVersion: profile.version, profileHash: profile.profileHash, evaluationRunIds: runs.map((run) => run.id), status: "passed", setHash: evaluated.setHash };
+  const dependencies = { getRegistry: async () => ({ profiles: [profile] }), listCases: async () => cases, listRuns: async () => runs, listSets: async () => [evaluationSet], listDecisions: async () => [], getDeployment: async () => ({ id: "DEPLOY-1", evaluationSetId: evaluationSet.id }) };
+  const prior = process.env.AUTO_R_ENABLE_MODEL_ADAPTER;
+  process.env.AUTO_R_ENABLE_MODEL_ADAPTER = "true";
+  try {
+    assert.equal((await getExperimentDesignRuntime(dependencies)).ready, true);
+    dependencies.listRuns = async () => runs.map((run, index) => index === 0 ? { ...run, verifierVersion: "experiment-design-verifier-v1" } : run);
+    const stale = await getExperimentDesignRuntime(dependencies);
+    assert.equal(stale.ready, false);
+    assert.equal(stale.reason, "Current Experiment Design Verifier requires reevaluation");
+  } finally {
+    if (prior == null) delete process.env.AUTO_R_ENABLE_MODEL_ADAPTER;
+    else process.env.AUTO_R_ENABLE_MODEL_ADAPTER = prior;
+  }
 });

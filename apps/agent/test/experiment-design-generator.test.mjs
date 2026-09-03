@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildProposalFromGeneratedDesign, evaluateExperimentDesignSet, experimentDesignOutputSchema, verifyGeneratedExperimentDesign } from "../src/index.mjs";
+import { buildProposalFromGeneratedDesign, evaluateExperimentDesignSet, experimentDesignOutputSchema, verifyGeneratedExperimentDesign, EXPERIMENT_DESIGN_GENERATOR_VERSION, EXPERIMENT_DESIGN_VERIFIER_VERSION } from "../src/index.mjs";
 
 const sources = ["LIT-1:p2", "LIT-2:p4"];
 function design(researchMode) {
@@ -71,9 +71,10 @@ test("execution authority verifier accepts prohibitions and rejects positive aut
 
 test("experiment design Set requires two passing distinct Cases for every mode", () => {
   const cases = ["reaction-optimization", "reaction-discovery", "mechanism"].flatMap((researchMode) => [1, 2].map((number) => ({ id: `${researchMode}-${number}`, researchMode, split: "held-out" })));
-  const runs = cases.map((item, index) => ({ id: `RUN-${index + 1}`, caseId: item.id, status: "passed", profileId: "provider", profileVersion: 3, profileHash: "sha256:profile" }));
+  const runs = cases.map((item, index) => ({ id: `RUN-${index + 1}`, caseId: item.id, status: "passed", profileId: "provider", profileVersion: 3, profileHash: "sha256:profile", generatorVersion: EXPERIMENT_DESIGN_GENERATOR_VERSION, verifierVersion: EXPERIMENT_DESIGN_VERIFIER_VERSION }));
   const result = evaluateExperimentDesignSet({ cases, runs, profileId: "provider", profileVersion: 3, profileHash: "sha256:profile" });
   assert.equal(result.status, "passed");
   assert.equal(result.modeCounts.mechanism, 2);
   assert.equal(evaluateExperimentDesignSet({ cases, runs: runs.slice(0, 5), profileId: "provider", profileVersion: 3, profileHash: "sha256:profile" }).status, "failed");
+  assert.equal(evaluateExperimentDesignSet({ cases, runs: runs.map((run, index) => index === 0 ? { ...run, verifierVersion: "experiment-design-verifier-v1" } : run), profileId: "provider", profileVersion: 3, profileHash: "sha256:profile" }).status, "failed");
 });

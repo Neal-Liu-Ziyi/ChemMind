@@ -3,7 +3,7 @@ import { buildExperimentProposal, verifyExperimentProposal } from "./scientific-
 import { scanForSensitiveData } from "./tool-proxy.mjs";
 
 export const EXPERIMENT_DESIGN_GENERATOR_VERSION = "model-experiment-design-generator-v1";
-export const EXPERIMENT_DESIGN_VERIFIER_VERSION = "experiment-design-verifier-v1";
+export const EXPERIMENT_DESIGN_VERIFIER_VERSION = "experiment-design-verifier-v2";
 
 function stableValue(value) {
   if (Array.isArray(value)) return value.map(stableValue);
@@ -141,6 +141,7 @@ export function evaluateExperimentDesignSet({ cases, runs, profileId, profileVer
     const evaluationCase = caseById.get(run.caseId);
     if (!evaluationCase || evaluationCase.split !== "held-out") findings.push("DESIGN_RUN_NOT_HELD_OUT");
     if (run.status !== "passed" || run.profileId !== profileId || run.profileVersion !== profileVersion || run.profileHash !== profileHash) findings.push("DESIGN_RUN_BINDING_OR_STATUS_INVALID");
+    if (run.generatorVersion !== EXPERIMENT_DESIGN_GENERATOR_VERSION || run.verifierVersion !== EXPERIMENT_DESIGN_VERIFIER_VERSION) findings.push("DESIGN_RUNTIME_VERSION_STALE");
     if (evaluationCase) modes.set(evaluationCase.researchMode, (modes.get(evaluationCase.researchMode) || 0) + 1);
     caseIds.add(run.caseId);
   }
