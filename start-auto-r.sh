@@ -229,7 +229,7 @@ nohup "$NODE_BIN" --env-file-if-exists="$PROJECT_ROOT/.env" "$SERVER_FILE" >> "$
 new_pid="$!"
 echo "$new_pid" > "$PID_FILE"
 
-for _ in {1..30}; do
+for _ in {1..120}; do
   if curl -fsS "http://127.0.0.1:$PORT/api/auth/session" >/dev/null 2>&1; then
     echo "Auto R started successfully."
     echo "Open Command Center: http://localhost:$PORT/v2/"
@@ -246,7 +246,7 @@ for _ in {1..30}; do
     exit 1
   fi
 
-  sleep 0.2
+  sleep 0.5
 done
 
 echo "Startup timed out. Check the log: $LOG_FILE"
