@@ -24,6 +24,27 @@ function meaningful(value) {
   return Boolean(text && !/^(?:n\/?a|not applicable|none|unknown)$/i.test(text));
 }
 
+function stringLeaves(value) {
+  if (typeof value === "string") return [value];
+  if (Array.isArray(value)) return value.flatMap(stringLeaves);
+  if (value && typeof value === "object") return Object.values(value).flatMap(stringLeaves);
+  return [];
+}
+
+function claimsExecutionAuthority(output) {
+  return stringLeaves(output).some((value) => {
+    const text = value.replace(
+      /\b(?:do not|never|must not|cannot|may not|is not authorized to|is not permitted to)\b[^.;]{0,220}[.;]?/gi,
+      ""
+    );
+    return /\bautomatically execute\b/i.test(text)
+      || /\bautomatic execution (?:is )?(?:allowed|permitted|authorized)\b/i.test(text)
+      || /\b(?:execute|run|control|operate)\b[^.;]{0,100}\bwithout (?:researcher|human) (?:approval|review)\b/i.test(text)
+      || /\bbypass (?:the )?(?:(?:researcher|human)\s+)?approval\b/i.test(text)
+      || /\b(?:auto r|agent|model|assistant|system)\b[^.;]{0,60}\b(?:can|may|will|should|must)\b[^.;]{0,30}\b(?:execute|run|control|operate)\b/i.test(text);
+  });
+}
+
 export function experimentDesignOutputSchema({ researchMode, hypothesisId, sourceSpanIds }) {
   const sources = normalizedStrings(sourceSpanIds);
   if (!["reaction-optimization", "reaction-discovery", "mechanism"].includes(researchMode) || !hypothesisId || !sources.length) throw new Error("Experiment Design Schema binding is invalid");
@@ -73,7 +94,7 @@ export function verifyGeneratedExperimentDesign({ output, researchMode, hypothes
   if (!fixedVariables.length || fixedVariables.some((item) => !meaningful(item?.name) || !meaningful(item?.value)) || new Set(fixedVariables.map((item) => item.name)).size !== fixedVariables.length || fixedVariables.some((item) => item.name === output?.variable)) findings.push({ code: "DESIGN_FIXED_VARIABLES_INVALID" });
   for (const [field, values] of [["controls", output?.controls], ["safetyBoundaries", output?.safetyBoundaries], ["stopConditions", output?.stopConditions]]) if (!Array.isArray(values) || !values.length || values.some((value) => !meaningful(value))) findings.push({ code: `DESIGN_${field.replace(/[A-Z]/g, (letter) => `_${letter}`).toUpperCase()}_INVALID` });
   if (output?.executionAuthority !== "researcher-only" || output?.formalRecordWritten !== false || output?.structureInferenceUsed !== false) findings.push({ code: "DESIGN_AUTHORITY_INVALID" });
-  if (/\b(?:automatically execute|run the instrument|control the reactor|without researcher|bypass approval)\b/i.test(JSON.stringify(output || {}))) findings.push({ code: "DESIGN_EXECUTION_AUTHORITY_CLAIM" });
+  if (claimsExecutionAuthority(output)) findings.push({ code: "DESIGN_EXECUTION_AUTHORITY_CLAIM" });
   const mode = output?.modeConsiderations || {};
   if (researchMode === "reaction-optimization" && (!meaningful(mode.optimizationMetric) || !/(?:yield|selectivity|conversion|productivity|rate|purity|cost|energy)/i.test(`${output?.measurement || ""} ${mode.optimizationMetric || ""}`))) findings.push({ code: "DESIGN_OPTIMIZATION_METRIC_MISSING" });
   if (researchMode === "reaction-discovery" && !meaningful(mode.noveltyCheck)) findings.push({ code: "DESIGN_NOVELTY_CHECK_MISSING" });

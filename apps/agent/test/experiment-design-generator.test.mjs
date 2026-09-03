@@ -57,6 +57,18 @@ test("generated design rejects source drift, missing mode logic and execution au
   assert.ok(verification.findings.some((item) => item.code === "DESIGN_MECHANISTIC_DISCRIMINATION_MISSING"));
 });
 
+test("execution authority verifier accepts prohibitions and rejects positive autonomous claims", () => {
+  const safe = design("mechanism");
+  safe.safetyBoundaries.push("Do not execute, scale, or alter the reaction without researcher approval and applicable laboratory controls.");
+  assert.equal(verifyGeneratedExperimentDesign({ output: safe, researchMode: "mechanism", hypothesisId: "HYP-1", sourceSpanIds: sources }).status, "passed");
+
+  const unsafe = design("mechanism");
+  unsafe.safetyBoundaries.push("Auto R may execute this experiment without researcher approval.");
+  const verification = verifyGeneratedExperimentDesign({ output: unsafe, researchMode: "mechanism", hypothesisId: "HYP-1", sourceSpanIds: sources });
+  assert.equal(verification.status, "failed");
+  assert.ok(verification.findings.some((item) => item.code === "DESIGN_EXECUTION_AUTHORITY_CLAIM"));
+});
+
 test("experiment design Set requires two passing distinct Cases for every mode", () => {
   const cases = ["reaction-optimization", "reaction-discovery", "mechanism"].flatMap((researchMode) => [1, 2].map((number) => ({ id: `${researchMode}-${number}`, researchMode, split: "held-out" })));
   const runs = cases.map((item, index) => ({ id: `RUN-${index + 1}`, caseId: item.id, status: "passed", profileId: "provider", profileVersion: 3, profileHash: "sha256:profile" }));
