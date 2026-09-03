@@ -21,6 +21,13 @@ test("isolated pgvector derivative store preserves exact bounded ranking", { ski
     await admin.query("DROP DATABASE IF EXISTS auto_r_vector_test WITH (FORCE)");
     await admin.end();
   });
+  const testDatabase = new Pool({ connectionString: testUrl });
+  await testDatabase.query("CREATE EXTENSION IF NOT EXISTS vector");
+  await testDatabase.end();
+  const unprepared = await adapter.inspect();
+  assert.equal(unprepared.reachable, true);
+  assert.equal(unprepared.extensionInstalled, true);
+  assert.equal(unprepared.tableReady, false);
   const profileHash = `sha256:${"a".repeat(64)}`;
   const sourceSnapshotHash = `sha256:${"b".repeat(64)}`;
   const prepared = await adapter.prepare({ dimensions: 3, profileHash });

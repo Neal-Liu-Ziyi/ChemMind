@@ -37,16 +37,17 @@ export class PgvectorIndexAdapter {
   async inspect() {
     if (!this.settings.enabled || !this.settings.configured || !this.pool) return { adapterVersion: PGVECTOR_INDEX_ADAPTER_VERSION, schemaVersion: PGVECTOR_INDEX_SCHEMA_VERSION, enabled: this.settings.enabled, configured: this.settings.configured, reachable: null, endpointHash: this.settings.endpointHash, extensionInstalled: false, extensionVersion: null, tableReady: false, dimensions: null, profileHash: null, sourceSnapshotHash: null };
     try {
-      const result = await this.pool.query(`SELECT
+      const capability = await this.pool.query(`SELECT
         (SELECT extversion FROM pg_extension WHERE extname = 'vector') AS extension_version,
-        to_regclass('public.${this.indexTable}') IS NOT NULL AS table_ready,
-        (SELECT dimensions FROM ${this.metadataTable} WHERE singleton = TRUE) AS dimensions,
-        (SELECT profile_hash FROM ${this.metadataTable} WHERE singleton = TRUE) AS profile_hash,
-        (SELECT source_snapshot_hash FROM ${this.metadataTable} WHERE singleton = TRUE) AS source_snapshot_hash`);
-      const row = result.rows[0];
-      return { adapterVersion: PGVECTOR_INDEX_ADAPTER_VERSION, schemaVersion: PGVECTOR_INDEX_SCHEMA_VERSION, enabled: true, configured: true, reachable: true, endpointHash: this.settings.endpointHash, extensionInstalled: Boolean(row.extension_version), extensionVersion: row.extension_version || null, tableReady: row.table_ready === true, dimensions: row.dimensions == null ? null : Number(row.dimensions), profileHash: row.profile_hash || null, sourceSnapshotHash: row.source_snapshot_hash || null };
+        to_regclass('public.${this.indexTable}') IS NOT NULL AS index_table_ready,
+        to_regclass('public.${this.metadataTable}') IS NOT NULL AS metadata_table_ready`);
+      const status = capability.rows[0];
+      const tableReady = status.index_table_ready === true && status.metadata_table_ready === true;
+      if (!tableReady) return { adapterVersion: PGVECTOR_INDEX_ADAPTER_VERSION, schemaVersion: PGVECTOR_INDEX_SCHEMA_VERSION, enabled: true, configured: true, reachable: true, endpointHash: this.settings.endpointHash, extensionInstalled: Boolean(status.extension_version), extensionVersion: status.extension_version || null, tableReady: false, dimensions: null, profileHash: null, sourceSnapshotHash: null };
+      const metadata = await this.pool.query(`SELECT dimensions, profile_hash, source_snapshot_hash FROM ${this.metadataTable} WHERE singleton = TRUE`);
+      const row = metadata.rows[0] || {};
+      return { adapterVersion: PGVECTOR_INDEX_ADAPTER_VERSION, schemaVersion: PGVECTOR_INDEX_SCHEMA_VERSION, enabled: true, configured: true, reachable: true, endpointHash: this.settings.endpointHash, extensionInstalled: Boolean(status.extension_version), extensionVersion: status.extension_version || null, tableReady: true, dimensions: row.dimensions == null ? null : Number(row.dimensions), profileHash: row.profile_hash || null, sourceSnapshotHash: row.source_snapshot_hash || null };
     } catch (error) {
-      if (error?.code === "42P01") return { adapterVersion: PGVECTOR_INDEX_ADAPTER_VERSION, schemaVersion: PGVECTOR_INDEX_SCHEMA_VERSION, enabled: true, configured: true, reachable: true, endpointHash: this.settings.endpointHash, extensionInstalled: false, extensionVersion: null, tableReady: false, dimensions: null, profileHash: null, sourceSnapshotHash: null };
       return { adapterVersion: PGVECTOR_INDEX_ADAPTER_VERSION, schemaVersion: PGVECTOR_INDEX_SCHEMA_VERSION, enabled: true, configured: true, reachable: false, endpointHash: this.settings.endpointHash, extensionInstalled: false, extensionVersion: null, tableReady: false, dimensions: null, profileHash: null, sourceSnapshotHash: null, errorCode: error?.code || "PGVECTOR_UNAVAILABLE" };
     }
   }
