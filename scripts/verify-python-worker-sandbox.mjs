@@ -54,12 +54,14 @@ function requireCheck(value, name, details) {
 async function main() {
   await rm(attestationPath, { force: true });
   const isolation = await detectOsSandbox();
-  if (!isolation.available || isolation.type !== "macos-sandbox-exec") {
-    throw new Error(`macOS sandbox-exec is required; detected ${isolation.type}`);
+  if (!isolation.available || !["macos-sandbox-exec", "linux-bubblewrap"].includes(isolation.type)) {
+    throw new Error(`A supported OS sandbox is required; detected ${isolation.type}`);
   }
   const pythonExecutable = await realpath(pythonCandidate);
   const homeProbe = await firstExisting([
     path.join(os.homedir(), ".zshrc"),
+    path.join(os.homedir(), ".bashrc"),
+    path.join(os.homedir(), ".profile"),
     path.join(os.homedir(), ".gitconfig"),
     path.join(os.homedir(), "Library", "Keychains", "login.keychain-db")
   ]);

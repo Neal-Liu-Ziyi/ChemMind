@@ -18,9 +18,9 @@ if [[ ! -x "$PYTHON_BIN" ]]; then
 fi
 
 case "$INSTALL_ROOT" in
-  /Users/Shared/AutoR/*|/opt/homebrew/*) ;;
+  /Users/Shared/AutoR/*|/opt/homebrew/*|/opt/auto-r/*) ;;
   *)
-    echo "PaddleOCR install root must be under /Users/Shared/AutoR or /opt/homebrew."
+    echo "PaddleOCR install root must be under /Users/Shared/AutoR, /opt/homebrew or /opt/auto-r."
     exit 1
     ;;
 esac

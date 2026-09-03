@@ -11,7 +11,7 @@ Auto R is an evidence-driven closed-loop prototype for chemical reaction researc
 
 ## First-time Setup
 
-Prerequisites: Node.js 20+, Miniforge and Docker Desktop. Keep Docker Desktop running while using the workbench.
+Prerequisites: Node.js 20+, Miniforge and Docker Engine or Docker Desktop. Keep Docker running while using the workbench. Linux Python Workers additionally require Bubblewrap.
 
 Run the idempotent setup once on a new computer:
 
@@ -20,9 +20,7 @@ Run the idempotent setup once on a new computer:
 ```
 
 Use `./setup-auto-r.sh --check` for a read-only prerequisite and path check. Setup
-creates a managed PaddleOCR Conda environment under
-`/Users/Shared/AutoR/conda/envs/paddleocr`, keeps fixed OCR models under
-`/Users/Shared/AutoR/paddleocr/models`, runs `npm ci`, starts PostgreSQL and
+creates a managed PaddleOCR Conda environment under `/Users/Shared/AutoR` on macOS or `/opt/auto-r` on Linux, keeps fixed OCR models under that managed root, runs `npm ci`, starts PostgreSQL and
 updates only non-secret local runtime paths in the ignored `.env`. Node, Docker,
 Ollama and Keychain remain separately managed services. Installed Model, online
 literature, dense retrieval, PaddleOCR and bounded Python Worker adapters are

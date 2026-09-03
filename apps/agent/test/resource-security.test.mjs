@@ -286,7 +286,7 @@ test("macOS Command Line Tools Python permits only its exact Framework helper", 
   assert.equal(pythonFrameworkHelper("/tmp/Python3.framework/Versions/3.9/bin/python3.9"), null);
 });
 
-test("Linux bubblewrap plan mounts only system runtimes and the current Sandbox", () => {
+test("Linux bubblewrap plan exposes only the exact runtime and the current Sandbox", () => {
   const commandArgs = buildLinuxBubblewrapArgs({
     sandboxRoot: "/tmp/auto-r/RUN-001/worker-001",
     scratch: "/tmp/auto-r/RUN-001/worker-001/scratch",
@@ -304,7 +304,20 @@ test("Linux bubblewrap plan mounts only system runtimes and the current Sandbox"
   assert.ok(commandArgs.includes("/sandbox/scratch/task.py"));
   assert.ok(!commandArgs.some((value, index) => value === "/" && commandArgs[index - 1] === "--ro-bind"));
   assert.ok(!commandArgs.some((value) => value.includes("/Users/")));
+  assert.ok(commandArgs.some((value, index) => value === "/usr/bin" && commandArgs[index - 1] === "--tmpfs"));
+  assert.ok(commandArgs.some((value, index) => value === "/usr/bin/python3" && commandArgs[index - 1] === "--ro-bind"));
   assert.ok(commandArgs.some((value, index) => value === "/opt" && commandArgs[index - 1] === "--ro-bind-try"));
+  assert.doesNotThrow(() => buildLinuxBubblewrapArgs({
+    sandboxRoot: "/tmp/auto-r/RUN-001/worker-001",
+    scratch: "/tmp/auto-r/RUN-001/worker-001/scratch",
+    outputs: "/tmp/auto-r/RUN-001/worker-001/outputs",
+    runtimePath: "/opt/auto-r/conda/envs/paddleocr/bin/python",
+    runtimeType: "python",
+    modulePath: "/tmp/auto-r/RUN-001/worker-001/scratch/task.py",
+    args: [],
+    env: {},
+    runtimeReadOnlyPaths: ["/opt/auto-r/paddleocr"]
+  }));
   assert.throws(() => buildLinuxBubblewrapArgs({
     sandboxRoot: "/tmp/auto-r/RUN-001/worker-001",
     scratch: "/tmp/auto-r/RUN-001/worker-001/scratch",

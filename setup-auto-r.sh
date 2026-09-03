@@ -3,7 +3,13 @@
 set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-INSTALL_ROOT="${AUTO_R_INSTALL_ROOT:-/Users/Shared/AutoR}"
+if [[ -n "${AUTO_R_INSTALL_ROOT:-}" ]]; then
+  INSTALL_ROOT="$AUTO_R_INSTALL_ROOT"
+elif [[ "$(uname -s)" == "Linux" ]]; then
+  INSTALL_ROOT="/opt/auto-r"
+else
+  INSTALL_ROOT="/Users/Shared/AutoR"
+fi
 CONDA_BIN="${AUTO_R_CONDA_BIN:-}"
 PADDLE_ENV_PREFIX="$INSTALL_ROOT/conda/envs/paddleocr"
 PADDLE_ASSET_ROOT="$INSTALL_ROOT/paddleocr"
@@ -76,8 +82,12 @@ ensure_env_value() {
 find_conda
 require_command node "Node.js 20+ is required."
 require_command npm "npm is required."
-require_command docker "Docker Desktop is required."
+require_command docker "Docker Engine or Docker Desktop is required."
 require_command curl "curl is required."
+if [[ "$(uname -s)" == "Linux" ]]; then
+  require_command bwrap "Bubblewrap is required for isolated Python Workers on Linux. Install the bubblewrap package and run setup again."
+  require_command python3 "System Python 3 is required for isolated Python Workers on Linux."
+fi
 
 node_major="$(node -p 'Number(process.versions.node.split(".")[0])')"
 if [[ "$node_major" -lt 20 ]]; then
@@ -99,7 +109,7 @@ if [[ "$CHECK_ONLY" == "true" ]]; then
 fi
 
 if ! docker info >/dev/null 2>&1; then
-  echo "Docker Desktop is not running. Start Docker Desktop and run setup again."
+  echo "Docker Engine or Docker Desktop is not available to this user. Start Docker or grant the current user Docker access, then run setup again."
   exit 1
 fi
 
@@ -126,9 +136,17 @@ docker compose up -d postgres
 set_env_value "AUTO_R_PADDLE_OCR_PYTHON" "$paddle_python"
 set_env_value "AUTO_R_PADDLE_OCR_SITE_PACKAGES" "$paddle_site_packages"
 set_env_value "AUTO_R_PADDLE_OCR_MODEL_ROOT" "$PADDLE_ASSET_ROOT/models"
+if [[ "$(uname -s)" == "Linux" ]]; then
+  worker_python="$(readlink -f "$(command -v python3)")"
+  set_env_value "AUTO_R_PYTHON_EXECUTABLE" "$worker_python"
+  AUTO_R_PYTHON_EXECUTABLE="$worker_python" node "$PROJECT_ROOT/scripts/verify-python-worker-sandbox.mjs"
+fi
 ensure_env_value "AUTO_R_ENABLE_PADDLE_OCR" "true"
 ensure_env_value "AUTO_R_ENABLE_MODEL_ADAPTER" "true"
 ensure_env_value "AUTO_R_ENABLE_ONLINE_LITERATURE" "true"
+ensure_env_value "OLLAMA_EMBEDDING_BASE_URL" "http://127.0.0.1:11434"
+ensure_env_value "OLLAMA_EMBEDDING_MODEL" "qwen3-embedding:0.6b"
+ensure_env_value "OLLAMA_EMBEDDING_DIMENSIONS" "1024"
 ensure_env_value "AUTO_R_ENABLE_OLLAMA_EMBEDDINGS" "true"
 ensure_env_value "AUTO_R_ENABLE_DENSE_MANIFEST_SELECTION" "true"
 ensure_env_value "AUTO_R_ENABLE_PYTHON_WORKERS" "true"

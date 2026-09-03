@@ -71,12 +71,12 @@ export async function detectOsSandbox() {
 }
 
 export function buildLinuxBubblewrapArgs({ sandboxRoot, scratch, outputs, runtimePath, runtimeType, modulePath, args, env, runtimeReadOnlyPaths = [] }) {
-  const allowedRuntimeRoot = ["/usr/bin", "/bin"].find((root) => (
+  const allowedRuntimeRoot = ["/usr/bin", "/bin", "/opt/auto-r"].find((root) => (
     runtimePath === root || runtimePath.startsWith(`${root}/`)
   ));
   if (!allowedRuntimeRoot) {
     throw new ResourceSecurityError(
-      "Linux Sandbox runtime must be supplied by the isolated system runtime",
+      "Linux Sandbox runtime must be supplied by the isolated system or managed Auto R runtime",
       "LINUX_RUNTIME_OUTSIDE_ISOLATED_ROOT"
     );
   }
@@ -86,6 +86,9 @@ export function buildLinuxBubblewrapArgs({ sandboxRoot, scratch, outputs, runtim
   }
   const isolatedModule = `/sandbox/${relativeModule.split(path.sep).join("/")}`;
   const isolatedRuntime = runtimePath;
+  const managedRuntime = runtimePath === "/opt/auto-r" || runtimePath.startsWith("/opt/auto-r/");
+  const runtimeBinDirectory = path.dirname(runtimePath);
+  const optMountArgs = runtimeReadOnlyPaths.length || managedRuntime ? ["--ro-bind-try", "/opt", "/opt"] : [];
   const environmentArgs = Object.entries(env)
     .sort(([left], [right]) => left.localeCompare(right))
     .flatMap(([key, value]) => ["--setenv", key, String(value)]);
@@ -101,11 +104,12 @@ export function buildLinuxBubblewrapArgs({ sandboxRoot, scratch, outputs, runtim
     "--dir", "/etc",
     "--dir", "/sandbox",
     "--ro-bind", "/usr", "/usr",
-    "--ro-bind-try", "/bin", "/bin",
+    ...optMountArgs,
+    "--tmpfs", runtimeBinDirectory,
+    "--ro-bind", runtimePath, runtimePath,
     "--ro-bind-try", "/lib", "/lib",
     "--ro-bind-try", "/lib64", "/lib64",
     "--ro-bind-try", "/etc/ld.so.cache", "/etc/ld.so.cache",
-    ...(runtimeReadOnlyPaths.length ? ["--ro-bind-try", "/opt", "/opt"] : []),
     "--ro-bind", path.join(sandboxRoot, "inputs"), "/sandbox/inputs",
     "--bind", scratch, "/sandbox/scratch",
     "--bind", outputs, "/sandbox/outputs",
