@@ -22,6 +22,8 @@ test("startup credential fallback is syntax-valid, local-only, and ignored by Gi
   assert.match(startScript, /for _ in \{1\.\.120\}/);
   const startupLoop = startScript.slice(startScript.indexOf("for _ in {1..120}"));
   assert.ok(startupLoop.indexOf('kill -0 "$new_pid"') < startupLoop.indexOf('curl -fsS "http://127.0.0.1:$PORT/api/auth/session"'));
+  assert.match(startupLoop, /listener_pid=.*lsof -tiTCP:/);
+  assert.match(startupLoop, /"\$listener_pid" == "\$new_pid"/);
   for (const filename of ["openai_key.txt", "google_scholar_key.txt", "googla_scholar_key.txt"]) {
     assert.match(ignoreFile, new RegExp(`^${filename.replace(".", "\\.")}$`, "m"));
   }

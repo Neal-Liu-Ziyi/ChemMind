@@ -236,7 +236,9 @@ for _ in {1..120}; do
     exit 1
   fi
 
-  if curl -fsS "http://127.0.0.1:$PORT/api/auth/session" >/dev/null 2>&1; then
+  listener_pid="$(lsof -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null | head -n 1 || true)"
+  if [[ "$listener_pid" == "$new_pid" ]] \
+    && curl -fsS "http://127.0.0.1:$PORT/api/auth/session" >/dev/null 2>&1; then
     echo "Auto R started successfully."
     echo "Open Command Center: http://localhost:$PORT/v2/"
     echo "Research Workspace: http://localhost:$PORT/v2/workspace"
