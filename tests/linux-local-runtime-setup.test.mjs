@@ -24,8 +24,11 @@ test("Linux full setup uses only the approved shared runtime and verifies Bubble
   assert.match(setup, /AUTO_R_PYTHON_EXECUTABLE/);
   assert.match(setup, /verify-python-worker-sandbox\.mjs/);
   assert.match(installOcr, /\/opt\/auto-r\/\*/);
+  assert.match(installOcr, /DEFAULT_PYTHON_BIN="\/usr\/bin\/python3"/);
   assert.match(ocrWorker, /"\/opt\/auto-r\/"/);
   assert.match(verifyWorker, /linux-bubblewrap/);
+  assert.match(verifyWorker, /process\.platform === "linux"/);
+  assert.match(verifyWorker, /"\/usr\/bin\/python3"/);
   assert.match(verifyWorker, /\.bashrc/);
   assert.match(verifyWorker, /probe\.cwd === "\/sandbox\/scratch"/);
   assert.match(setup, /OLLAMA_EMBEDDING_MODEL" "qwen3-embedding:0\.6b"/);

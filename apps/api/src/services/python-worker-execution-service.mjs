@@ -26,6 +26,9 @@ import { getContextContractEvaluation, getContextManifest } from "../repositorie
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 const workerSourcePath = path.join(projectRoot, "services", "chemistry-worker", "worker.py");
 const sandboxRoot = path.join(os.tmpdir(), "auto-r-python-worker-sandboxes");
+const defaultPythonExecutable = process.platform === "linux"
+  ? "/usr/bin/python3"
+  : "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python";
 
 function hash(value) {
   return `sha256:${crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;
@@ -40,7 +43,7 @@ function invocationStatus(error) {
 export async function executeIsolatedPythonWorkerTask(input, {
   idempotencyKey,
   signal = null,
-  pythonExecutable = process.env.AUTO_R_PYTHON_EXECUTABLE || "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python",
+  pythonExecutable = process.env.AUTO_R_PYTHON_EXECUTABLE || defaultPythonExecutable,
   localSandboxProvider = new LocalSandboxProvider({ rootDir: sandboxRoot }),
   processSandboxProvider = null,
   attestationVerifier = getPythonWorkerStatus,

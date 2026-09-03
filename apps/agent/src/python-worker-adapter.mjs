@@ -9,6 +9,9 @@ const DEFAULT_WORKER_SCRIPT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../../../services/chemistry-worker/worker.py"
 );
+const DEFAULT_PYTHON_EXECUTABLE = process.platform === "linux"
+  ? "/usr/bin/python3"
+  : "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python";
 
 function hash(value) {
   return `sha256:${crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;
@@ -35,7 +38,7 @@ export class DisabledPythonWorkerAdapter {
 
 export class StdioPythonWorkerTransport {
   constructor({
-    pythonExecutable = process.env.AUTO_R_PYTHON_EXECUTABLE || "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python",
+    pythonExecutable = process.env.AUTO_R_PYTHON_EXECUTABLE || DEFAULT_PYTHON_EXECUTABLE,
     workerScript = DEFAULT_WORKER_SCRIPT,
     allowHostExecution = false,
     spawnImplementation = spawn

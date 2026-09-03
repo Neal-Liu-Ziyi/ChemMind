@@ -2,7 +2,12 @@
 
 set -euo pipefail
 
-PYTHON_BIN="${AUTO_R_PADDLE_OCR_PYTHON:-/Library/Developer/CommandLineTools/usr/bin/python3}"
+if [[ "$(uname -s)" == "Linux" ]]; then
+  DEFAULT_PYTHON_BIN="/usr/bin/python3"
+else
+  DEFAULT_PYTHON_BIN="/Library/Developer/CommandLineTools/usr/bin/python3"
+fi
+PYTHON_BIN="${AUTO_R_PADDLE_OCR_PYTHON:-$DEFAULT_PYTHON_BIN}"
 INSTALL_ROOT="${AUTO_R_PADDLE_OCR_INSTALL_ROOT:-/Users/Shared/AutoR/paddleocr}"
 INSTALL_MODE="${AUTO_R_PADDLE_OCR_INSTALL_MODE:-target}"
 SITE_PACKAGES="${AUTO_R_PADDLE_OCR_SITE_PACKAGES:-$INSTALL_ROOT/site-packages}"

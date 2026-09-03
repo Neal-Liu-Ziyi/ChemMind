@@ -12,10 +12,13 @@ const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 const attestationPath = path.join(projectRoot, "runtime", "state", "python-worker-isolation-attestation.json");
 const processSandboxSourcePath = path.join(projectRoot, "apps", "agent", "src", "process-sandbox.mjs");
 const workerSourcePath = path.join(projectRoot, "services", "chemistry-worker", "worker.py");
+const defaultPythonExecutable = process.platform === "linux"
+  ? "/usr/bin/python3"
+  : "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python";
 
 export async function getPythonWorkerStatus() {
   const enabled = process.env.AUTO_R_ENABLE_PYTHON_WORKERS === "true";
-  const pythonExecutable = process.env.AUTO_R_PYTHON_EXECUTABLE || "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python";
+  const pythonExecutable = process.env.AUTO_R_PYTHON_EXECUTABLE || defaultPythonExecutable;
   const isolation = await detectOsSandbox();
   let resolvedExecutable = null;
   let attestation = null;
