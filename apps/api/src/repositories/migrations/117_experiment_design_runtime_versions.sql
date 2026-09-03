@@ -1,0 +1,6 @@
+ALTER TABLE agent_experiment_design_evaluation_runs
+  DROP CONSTRAINT agent_experiment_design_evalu_case_id_profile_id_profile_ve_key;
+
+ALTER TABLE agent_experiment_design_evaluation_runs
+  ADD CONSTRAINT agent_experiment_design_runs_case_profile_runtime_unique
+  UNIQUE (case_id, profile_id, profile_version, profile_hash, generator_version, verifier_version);

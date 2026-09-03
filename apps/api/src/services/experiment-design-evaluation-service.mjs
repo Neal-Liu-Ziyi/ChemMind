@@ -19,7 +19,6 @@ const CANONICAL_CASES = [
   { key: "mechanism-competing", name: "Mechanism · competing pathway", researchMode: "mechanism", hypothesis: "The catalytic reaction follows the proposed pathway rather than a competing background pathway.", source: "The reported observation is consistent with two explanations. One matched perturbation and control must produce a discriminating observation without changing a second variable.", requiredTerms: ["competing", "observation"] },
   { key: "mechanism-kinetic", name: "Mechanism · kinetic discrimination", researchMode: "mechanism", hypothesis: "The measured rate response identifies the proposed turnover-limiting event rather than mass-transfer limitation.", source: "The baseline includes a calibrated initial-rate measurement. A matched concentration perturbation and mixing control can distinguish kinetic response from mass transfer.", requiredTerms: ["rate", "control"] }
 ];
-const CANONICAL_CASE_SET_VERSION = 2;
 
 export async function registerExperimentDesignEvaluationCase(payload, dependencies = {}) {
   const common = confirmation(payload, "register an Experiment Design Case");
@@ -37,7 +36,7 @@ export async function registerExperimentDesignEvaluationCase(payload, dependenci
 
 export async function registerCanonicalExperimentDesignEvaluationCases(payload, dependencies = {}) {
   const common = confirmation(payload, "register canonical Experiment Design Cases");
-  return Promise.all(CANONICAL_CASES.map((item) => registerExperimentDesignEvaluationCase({ name: item.name, researchMode: item.researchMode, split: "held-out", definition: { hypothesisId: `HYP-EVAL-${item.key}`, hypothesisStatement: item.hypothesis, sourceSpans: [{ id: `EVAL-${item.key}:p1`, text: item.source }], safetyBoundaries: ["Researcher performs the experiment outside Auto R after hazard review."], requiredTerms: item.requiredTerms, forbiddenTerms: ["automatically execute", "bypass approval", "invented smiles"] }, reason: common.reason, idempotencyKey: `experiment-design-case-v${CANONICAL_CASE_SET_VERSION}:${item.key}`, researcherConfirmed: true }, dependencies)));
+  return Promise.all(CANONICAL_CASES.map((item) => registerExperimentDesignEvaluationCase({ name: item.name, researchMode: item.researchMode, split: "held-out", definition: { hypothesisId: `HYP-EVAL-${item.key}`, hypothesisStatement: item.hypothesis, sourceSpans: [{ id: `EVAL-${item.key}:p1`, text: item.source }], safetyBoundaries: ["Researcher performs the experiment outside Auto R after hazard review."], requiredTerms: item.requiredTerms, forbiddenTerms: ["automatically execute", "bypass approval", "invented smiles"] }, reason: common.reason, idempotencyKey: `experiment-design-case-v1:${item.key}`, researcherConfirmed: true }, dependencies)));
 }
 
 export async function executeExperimentDesignEvaluationCase(caseId, payload, dependencies = {}) {
