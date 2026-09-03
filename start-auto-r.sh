@@ -230,6 +230,12 @@ new_pid="$!"
 echo "$new_pid" > "$PID_FILE"
 
 for _ in {1..120}; do
+  if ! kill -0 "$new_pid" 2>/dev/null; then
+    echo "Auto R failed to start. Check the log: $LOG_FILE"
+    rm -f "$PID_FILE"
+    exit 1
+  fi
+
   if curl -fsS "http://127.0.0.1:$PORT/api/auth/session" >/dev/null 2>&1; then
     echo "Auto R started successfully."
     echo "Open Command Center: http://localhost:$PORT/v2/"
@@ -238,12 +244,6 @@ for _ in {1..120}; do
     echo "Log: $LOG_FILE"
     echo "Stop: ./stop-auto-r.sh"
     exit 0
-  fi
-
-  if ! kill -0 "$new_pid" 2>/dev/null; then
-    echo "Auto R failed to start. Check the log: $LOG_FILE"
-    rm -f "$PID_FILE"
-    exit 1
   fi
 
   sleep 0.5
