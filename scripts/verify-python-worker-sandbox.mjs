@@ -159,8 +159,10 @@ print(json.dumps({
     passedChecks.push(requireCheck(probe.unixSocket === false, "unix-socket-denied"));
     passedChecks.push(requireCheck(probe.subprocess === false, "subprocess-denied"));
     passedChecks.push(requireCheck(probe.scratchWrite === true, "scratch-write-allowed"));
-    const allowedEnvironmentKeys = new Set(["LC_CTYPE", "__CF_USER_TEXT_ENCODING"]);
-    passedChecks.push(requireCheck(probe.environmentKeys.every((key) => key.startsWith("AUTO_R_") || allowedEnvironmentKeys.has(key)), "environment-minimized", probe.environmentKeys.join(",")));
+    const allowedEnvironmentKeys = new Set(["LC_CTYPE", "__CF_USER_TEXT_ENCODING", ...(isolation.type === "linux-bubblewrap" ? ["PWD"] : [])]);
+    const environmentMinimized = probe.environmentKeys.every((key) => key.startsWith("AUTO_R_") || allowedEnvironmentKeys.has(key))
+      && (isolation.type !== "linux-bubblewrap" || probe.cwd === "/sandbox/scratch");
+    passedChecks.push(requireCheck(environmentMinimized, "environment-minimized", probe.environmentKeys.join(",")));
 
     await local.writeTaskModule(sandbox, "sleep.py", "import time\ntime.sleep(5)\n");
     await provider.execute({ sandbox, taskModule: path.join(sandbox.root, "scratch", "sleep.py"), runtime: { type: "python", executable: pythonExecutable }, timeoutMs: 100 })

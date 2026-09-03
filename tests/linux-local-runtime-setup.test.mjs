@@ -16,11 +16,15 @@ test("Linux full setup uses only the approved shared runtime and verifies Bubble
   }
   assert.match(setup, /INSTALL_ROOT="\/opt\/auto-r"/);
   assert.match(setup, /require_command bwrap/);
+  assert.match(setup, /PYTHON_ENV_MODE/);
+  assert.match(setup, /python3 -m venv/);
+  assert.match(setup, /python3-venv package is required/);
   assert.match(setup, /AUTO_R_PYTHON_EXECUTABLE/);
   assert.match(setup, /verify-python-worker-sandbox\.mjs/);
   assert.match(installOcr, /\/opt\/auto-r\/\*/);
   assert.match(verifyWorker, /linux-bubblewrap/);
   assert.match(verifyWorker, /\.bashrc/);
+  assert.match(verifyWorker, /probe\.cwd === "\/sandbox\/scratch"/);
   assert.match(setup, /OLLAMA_EMBEDDING_MODEL" "qwen3-embedding:0\.6b"/);
   assert.match(setup, /OLLAMA_EMBEDDING_DIMENSIONS" "1024"/);
   assert.match(webResearchCompose, /WEB_RESEARCH_PORT:-8888/);

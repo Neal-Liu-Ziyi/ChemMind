@@ -11,7 +11,12 @@ else
   INSTALL_ROOT="/Users/Shared/AutoR"
 fi
 CONDA_BIN="${AUTO_R_CONDA_BIN:-}"
-PADDLE_ENV_PREFIX="$INSTALL_ROOT/conda/envs/paddleocr"
+PYTHON_ENV_MODE="${AUTO_R_PYTHON_ENV_MODE:-$([[ "$(uname -s)" == "Linux" ]] && printf 'venv' || printf 'conda')}"
+if [[ "$PYTHON_ENV_MODE" == "venv" ]]; then
+  PADDLE_ENV_PREFIX="$INSTALL_ROOT/venvs/paddleocr"
+else
+  PADDLE_ENV_PREFIX="$INSTALL_ROOT/conda/envs/paddleocr"
+fi
 PADDLE_ASSET_ROOT="$INSTALL_ROOT/paddleocr"
 ENV_FILE="$PROJECT_ROOT/.env"
 CHECK_ONLY=false
@@ -79,7 +84,12 @@ ensure_env_value() {
   set_env_value "$key" "$value"
 }
 
-find_conda
+if [[ "$PYTHON_ENV_MODE" == "conda" ]]; then
+  find_conda
+elif [[ "$PYTHON_ENV_MODE" != "venv" ]]; then
+  echo "AUTO_R_PYTHON_ENV_MODE must be conda or venv."
+  exit 1
+fi
 require_command node "Node.js 20+ is required."
 require_command npm "npm is required."
 require_command docker "Docker Engine or Docker Desktop is required."
@@ -87,6 +97,10 @@ require_command curl "curl is required."
 if [[ "$(uname -s)" == "Linux" ]]; then
   require_command bwrap "Bubblewrap is required for isolated Python Workers on Linux. Install the bubblewrap package and run setup again."
   require_command python3 "System Python 3 is required for isolated Python Workers on Linux."
+  if [[ "$PYTHON_ENV_MODE" == "venv" ]] && ! python3 -c "import venv, ensurepip" >/dev/null 2>&1; then
+    echo "The python3-venv package is required for the managed PaddleOCR environment on Linux."
+    exit 1
+  fi
 fi
 
 node_major="$(node -p 'Number(process.versions.node.split(".")[0])')"
@@ -97,7 +111,8 @@ fi
 
 echo "Auto R setup plan"
 echo "  Project: $PROJECT_ROOT"
-echo "  Conda: $CONDA_BIN"
+echo "  Python environment mode: $PYTHON_ENV_MODE"
+if [[ "$PYTHON_ENV_MODE" == "conda" ]]; then echo "  Conda: $CONDA_BIN"; fi
 echo "  PaddleOCR environment: $PADDLE_ENV_PREFIX"
 echo "  PaddleOCR models: $PADDLE_ASSET_ROOT/models"
 echo "  PostgreSQL: Docker service auto-research-chemistry/postgres"
@@ -113,12 +128,19 @@ if ! docker info >/dev/null 2>&1; then
   exit 1
 fi
 
-mkdir -p "$INSTALL_ROOT/conda/envs" "$PADDLE_ASSET_ROOT"
+mkdir -p "$(dirname "$PADDLE_ENV_PREFIX")" "$PADDLE_ASSET_ROOT"
 export CONDA_NUMBER_CHANNEL_NOTICES=0
-if [[ -x "$PADDLE_ENV_PREFIX/bin/python" ]]; then
-  "$CONDA_BIN" env update --prefix "$PADDLE_ENV_PREFIX" --file "$PROJECT_ROOT/environments/paddleocr.yml" --prune
+if [[ "$PYTHON_ENV_MODE" == "venv" ]]; then
+  if [[ ! -x "$PADDLE_ENV_PREFIX/bin/python" ]]; then
+    python3 -m venv "$PADDLE_ENV_PREFIX"
+  fi
+  "$PADDLE_ENV_PREFIX/bin/python" -m pip install --upgrade pip setuptools wheel
 else
-  "$CONDA_BIN" env create --prefix "$PADDLE_ENV_PREFIX" --file "$PROJECT_ROOT/environments/paddleocr.yml"
+  if [[ -x "$PADDLE_ENV_PREFIX/bin/python" ]]; then
+    "$CONDA_BIN" env update --prefix "$PADDLE_ENV_PREFIX" --file "$PROJECT_ROOT/environments/paddleocr.yml" --prune
+  else
+    "$CONDA_BIN" env create --prefix "$PADDLE_ENV_PREFIX" --file "$PROJECT_ROOT/environments/paddleocr.yml"
+  fi
 fi
 
 paddle_python="$PADDLE_ENV_PREFIX/bin/python"
