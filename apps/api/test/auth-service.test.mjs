@@ -2,18 +2,18 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { getAuthenticatedUser, handleAuthRequest, rejectUnauthenticated, resetAuthSessionsForTest } from "../src/services/auth-service.mjs";
 
-function request(method, path, body = null, cookie = "") {
+function request(method, path, body = null, cookie = "", extraHeaders = {}) {
   const payload = body == null ? Buffer.alloc(0) : Buffer.from(JSON.stringify(body));
   return {
     method,
     url: path,
-    headers: { cookie },
+    headers: { cookie, ...extraHeaders },
     socket: {},
     async *[Symbol.asyncIterator]() { if (payload.length) yield payload; }
   };
 }
 
-async function call(method, path, body = null, cookie = "") {
+async function call(method, path, body = null, cookie = "", extraHeaders = {}) {
   let statusCode;
   let headers = {};
   let output = "";
@@ -21,7 +21,7 @@ async function call(method, path, body = null, cookie = "") {
     writeHead(status, nextHeaders) { statusCode = status; headers = nextHeaders; },
     end(value = "") { output = String(value); }
   };
-  const req = request(method, path, body, cookie);
+  const req = request(method, path, body, cookie, extraHeaders);
   await handleAuthRequest(req, res, new URL(path, "http://localhost"));
   return { statusCode, headers, body: JSON.parse(output), req };
 }
@@ -37,6 +37,18 @@ test("local researcher login creates an HttpOnly strict session without returnin
   assert.match(response.headers["Set-Cookie"], /HttpOnly/);
   assert.match(response.headers["Set-Cookie"], /SameSite=Strict/);
   assert.equal(getAuthenticatedUser(request("GET", "/api/state", null, response.headers["Set-Cookie"].split(";")[0])).username, "researcher1");
+});
+
+test("HTTPS reverse proxy login marks the session Cookie Secure", async () => {
+  const response = await call(
+    "POST",
+    "/api/auth/login",
+    { username: "researcher1", password: "REDACTED-LEGACY-TEST" },
+    "",
+    { "x-forwarded-proto": "https" }
+  );
+  assert.equal(response.statusCode, 200);
+  assert.match(response.headers["Set-Cookie"], /; Secure$/);
 });
 
 test("invalid credentials fail with the same generic response", async () => {

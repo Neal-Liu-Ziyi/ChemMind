@@ -7,6 +7,7 @@ const deploymentScriptUrl = new URL("../deploy/public/deploy-auto-r-public.sh", 
 const deploymentScript = fs.readFileSync(deploymentScriptUrl, "utf8");
 const bootstrap = fs.readFileSync(new URL("../deploy/public/auto-r-bootstrap.nginx.conf.template", import.meta.url), "utf8");
 const https = fs.readFileSync(new URL("../deploy/public/auto-r.nginx.conf.template", import.meta.url), "utf8");
+const ignoreFile = fs.readFileSync(new URL("../.gitignore", import.meta.url), "utf8");
 const passwordHelperUrl = new URL("../deploy/public/hash-login-password.mjs", import.meta.url);
 
 test("public deployment is syntax-valid and preserves the HTTPS loopback boundary", () => {
@@ -19,6 +20,7 @@ test("public deployment is syntax-valid and preserves the HTTPS loopback boundar
   assert.match(deploymentScript, /chmod 644 "\$challenge_probe"/);
   assert.match(deploymentScript, /umask 022[\s\S]+--issue --server letsencrypt/);
   assert.match(deploymentScript, /sudoers\.d\/auto-r-nginx-reload/);
+  assert.match(ignoreFile, /^runtime\/tls\/$/m);
   assert.doesNotMatch(deploymentScript, /REDACTED-LEGACY-TEST/);
   assert.doesNotMatch(deploymentScript, /^AUTO_R_LOGIN_PASSWORD_HASH=['"][^$]/m);
   for (const template of [bootstrap, https]) {
@@ -31,7 +33,10 @@ test("public deployment is syntax-valid and preserves the HTTPS loopback boundar
   }
   assert.match(https, /return 301 https:\/\/\$host\$request_uri/);
   assert.match(https, /ssl_protocols TLSv1\.2 TLSv1\.3/);
+  assert.match(https, /http2 on/);
+  assert.doesNotMatch(https, /listen[^;]*http2/);
   assert.match(https, /Strict-Transport-Security/);
+  assert.match(https, /X-Robots-Tag "noindex, nofollow, noarchive"/);
   assert.match(https, /proxy_set_header X-Forwarded-Proto https/);
 });
 
