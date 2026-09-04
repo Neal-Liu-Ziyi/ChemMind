@@ -21,11 +21,28 @@ function researcherOutputLanguage(...values) {
 
 function boundedArtifact(artifact) {
   const content = artifact.content || {};
+  const reactionRecords = (content.reactionRecords || []).filter((record) => record?.completeness === "complete" && record?.encodingStatus === "validated").slice(-2).map((record) => ({
+    completeness: record.completeness,
+    encodingStatus: record.encodingStatus,
+    components: Object.fromEntries(["substrates", "products"].map((group) => [group, (record.components?.[group] || []).slice(0, 8).map((component) => ({ name: String(component.name || "").slice(0, 240), canonicalSmiles: String(component.encoding?.canonicalSmiles || component.rawSmiles || "").slice(0, 1000) }))])),
+    conditions: record.conditions || {},
+    structureEvidence: record.structureEvidence ? { kind: record.structureEvidence.kind, literatureClaim: record.structureEvidence.literatureClaim, researcherConfirmed: record.structureEvidence.researcherConfirmed } : null,
+    unknowns: (record.unknowns || []).slice(0, 20)
+  }));
+  const boundedContent = artifact.artifactType === "finding"
+    ? { modelFinding: content.modelFinding || null }
+    : artifact.artifactType === "evidence-draft"
+      ? { title: content.title, summary: content.summary, limitations: content.limitations }
+      : artifact.artifactType === "hypothesis-draft"
+        ? { title: content.title, statement: content.statement, variables: content.variables, confidence: content.confidence, limitations: content.limitations }
+        : artifact.artifactType === "structured-extraction"
+          ? { reactionRecords, mechanism: content.mechanism, limitations: content.limitations }
+          : {};
   return {
     id: artifact.id,
     artifactType: artifact.artifactType,
     sourceSpanIds: artifact.sourceSpanIds,
-    content: Object.fromEntries(["title", "summary", "statement", "variables", "limitations", "citations", "structuredExtractions", "modelFinding", "hypothesis"].filter((key) => content[key] != null).map((key) => [key, content[key]]))
+    content: Object.fromEntries(Object.entries(boundedContent).filter(([, value]) => value != null))
   };
 }
 
