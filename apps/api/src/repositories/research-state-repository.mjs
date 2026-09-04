@@ -2581,6 +2581,14 @@ export async function getAgentProposalExperimentLink(proposalCandidateId) {
   return result.rowCount ? mapProposalExperimentLink(result.rows[0]) : null;
 }
 
+export async function getAgentProposalExperimentLinkByExperiment(projectId, experimentId) {
+  const result = await query(
+    "SELECT * FROM agent_proposal_experiment_links WHERE project_id = $1 AND experiment_id = $2 ORDER BY sequence DESC LIMIT 1",
+    [projectId, experimentId]
+  );
+  return result.rowCount ? mapProposalExperimentLink(result.rows[0]) : null;
+}
+
 export async function listRunAgentProposalExperimentLinks(runId) {
   const result = await query(
     "SELECT * FROM agent_proposal_experiment_links WHERE run_id = $1 ORDER BY sequence",

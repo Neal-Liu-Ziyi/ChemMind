@@ -12,6 +12,7 @@ import {
 import {
   commitAgentProposalExperiment,
   getAgentProposalExperimentLink,
+  getAgentProposalExperimentLinkByExperiment,
   loadState
 } from "../repositories/research-state-repository.mjs";
 import { submitExperimentResult } from "./research-service.mjs";
@@ -280,11 +281,44 @@ export async function submitRunProposalExperimentResult(runId, proposalCandidate
   }
   return {
     link,
+    state,
     experimentResult,
     metrics: state.metrics,
     analysisCandidate,
     analysisError
   };
+}
+
+export async function submitExperimentResultWithAgentBridge(projectId, experimentId, payload, dependencies = {}) {
+  const findLink = dependencies.getLinkByExperiment || getAgentProposalExperimentLinkByExperiment;
+  const link = await findLink(projectId, experimentId);
+  if (!link) return (dependencies.submitResult || submitExperimentResult)(projectId, experimentId, payload);
+  if (link.projectId !== projectId || link.experimentId !== experimentId) {
+    throw new Error("Experiment Result Agent Run binding is invalid");
+  }
+  const limitations = [
+    "Automatically drafted from the exact approved Proposal and researcher-confirmed formal Experiment Result."
+  ];
+  if (/simulat(?:ed|ion)|software[- ]test|not a real experiment/i.test(String(payload.summary || ""))) {
+    limitations.push("The recorded measurements are explicitly marked as simulated software-test data and are not evidence of a physical experiment.");
+  }
+  const submitted = await (dependencies.submitRunResult || submitRunProposalExperimentResult)(
+    link.runId,
+    link.proposalCandidateId,
+    {
+      ...payload,
+      autoAnalyze: true,
+      analysis: {
+        observedValue: payload.analysis?.observedValue ?? payload.reaction?.yieldPercent ?? null,
+        expectedValue: payload.analysis?.expectedValue ?? null,
+        tolerance: payload.analysis?.tolerance ?? null,
+        limitations: Array.isArray(payload.analysis?.limitations) && payload.analysis.limitations.length
+          ? payload.analysis.limitations
+          : limitations
+      }
+    }
+  );
+  return submitted.state;
 }
 
 export async function createNextRunFromAnalysis(sourceRunId, analysisCandidateId, payload) {

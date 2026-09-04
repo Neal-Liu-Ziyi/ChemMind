@@ -49,7 +49,6 @@ import {
   addProjectModelingDatasetSnapshot,
   reviseProjectReaction,
   reviseProjectHypothesis,
-  submitExperimentResult,
   saveProjectResearchBrief,
   updateResearchLandscapeClaim,
   updateResearchOpportunity,
@@ -205,7 +204,7 @@ import { recordRunCompletion } from "../services/completion-service.mjs";
 import { applyContextDelta, getContextDeltaList, proposeContextDelta } from "../services/context-delta-service.mjs";
 import { createDeltaEvaluationCase,createDeltaEvaluationSet,evaluateContextDeltaConflict,getRunContextDeltaEvaluationAudit,rollbackDelta,runDeltaEvaluationCase,triggerRunContextReflection } from "../services/context-delta-evaluation-service.mjs";
 import { createRunTeamPlan, createTeamHandoff, createTeamReturn } from "../services/agent-team-service.mjs";
-import { createNextRunFromAnalysis, createRunExperimentProposal, createRunResultAnalysis, decideRunScientificCandidateApproval, getRunScientificLoopInputs, submitRunProposalExperimentResult } from "../services/scientific-loop-service.mjs";
+import { createNextRunFromAnalysis, createRunExperimentProposal, createRunResultAnalysis, decideRunScientificCandidateApproval, getRunScientificLoopInputs, submitExperimentResultWithAgentBridge, submitRunProposalExperimentResult } from "../services/scientific-loop-service.mjs";
 import { generateRunExperimentDesign } from "../services/experiment-design-service.mjs";
 import { cancelAgentTeamPlan, executeAgentTeamPlan, retryAgentTeamTask } from "../services/agent-team-execution-service.mjs";
 import { createRunContextBranch, foldRunContextBranch, returnRunContextBranch } from "../services/context-branch-service.mjs";
@@ -2215,7 +2214,7 @@ export async function handleApiRequest(req, res, url) {
       return json(
         res,
         200,
-        await submitExperimentResult(
+        await submitExperimentResultWithAgentBridge(
           selectedProjectId(),
           decodeURIComponent(resultMatch[1]),
           await readBody(req)

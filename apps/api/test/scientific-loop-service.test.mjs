@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createRunExperimentProposal, createRunResultAnalysis, decideRunScientificCandidateApproval, ensureApprovedProposalExperiment, submitRunProposalExperimentResult } from "../src/services/scientific-loop-service.mjs";
+import { createRunExperimentProposal, createRunResultAnalysis, decideRunScientificCandidateApproval, ensureApprovedProposalExperiment, submitExperimentResultWithAgentBridge, submitRunProposalExperimentResult } from "../src/services/scientific-loop-service.mjs";
 
 const runDetail = {
   run: { id: "RUN-SCI-SVC-1", projectId: "PRJ-1", status: "planned", verifiedState: { planApproved: true } },
@@ -125,4 +125,41 @@ test("Experiment Result remains committed when automatic Analysis drafting fails
   assert.equal(result.metrics.completedExperiments, 1);
   assert.equal(result.analysisCandidate, null);
   assert.deepEqual(result.analysisError, { code: "ANALYSIS_UNAVAILABLE", message: "analysis unavailable" });
+});
+
+test("generic Experiment Result entry bridges Agent proposal experiments into automatic Analysis", async () => {
+  let routed;
+  const state = { experiments: [{ id: "EXP-1", status: "completed" }] };
+  const result = await submitExperimentResultWithAgentBridge("PRJ-1", "EXP-1", {
+    ...resultPayload,
+    analysis: undefined,
+    summary: "[SIMULATED SOFTWARE TEST DATA - NOT A REAL EXPERIMENT] virtual result",
+    reaction: { ...resultPayload.reaction, yieldPercent: 83 }
+  }, {
+    getLinkByExperiment: async () => ({ projectId: "PRJ-1", experimentId: "EXP-1", runId: "RUN-1", proposalCandidateId: "CAND-1" }),
+    submitRunResult: async (runId, candidateId, payload) => {
+      routed = { runId, candidateId, payload };
+      return { state };
+    }
+  });
+  assert.equal(result, state);
+  assert.equal(routed.runId, "RUN-1");
+  assert.equal(routed.candidateId, "CAND-1");
+  assert.equal(routed.payload.autoAnalyze, true);
+  assert.equal(routed.payload.analysis.observedValue, 83);
+  assert.match(routed.payload.analysis.limitations[1], /simulated software-test data/i);
+});
+
+test("generic Experiment Result entry preserves the ordinary project path when no Agent link exists", async () => {
+  let submitted;
+  const state = { experiments: [{ id: "EXP-PLAIN", status: "completed" }] };
+  const result = await submitExperimentResultWithAgentBridge("PRJ-1", "EXP-PLAIN", resultPayload, {
+    getLinkByExperiment: async () => null,
+    submitResult: async (projectId, experimentId, payload) => {
+      submitted = { projectId, experimentId, payload };
+      return state;
+    }
+  });
+  assert.equal(result, state);
+  assert.deepEqual(submitted, { projectId: "PRJ-1", experimentId: "EXP-PLAIN", payload: resultPayload });
 });
