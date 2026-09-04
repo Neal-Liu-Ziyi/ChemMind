@@ -10,6 +10,7 @@ const episodeExport = fs.readFileSync(new URL("../src/v2/EpisodeExportPanel.tsx"
 const replay = fs.readFileSync(new URL("../src/v2/ReplayPage.tsx", import.meta.url), "utf8");
 const styles = fs.readFileSync(new URL("../src/v2/styles.css", import.meta.url), "utf8");
 const authGate = fs.readFileSync(new URL("../src/v2/AuthGate.tsx", import.meta.url), "utf8");
+const experiments = fs.readFileSync(new URL("../src/v2/ExperimentsPage.tsx", import.meta.url), "utf8");
 
 test("online literature Tool and Skill controls expose pressed state and the shared active class", () => {
   assert.match(onlineLiterature, /aria-pressed=\{resourceType === "tool"\}/);
@@ -83,6 +84,15 @@ test("reaction records keep chemistry details at readable product-surface sizes"
   assert.match(metaRule, /font-size:\s*calc\(10px \+ var\(--text-increase\)\)/);
   assert.match(encodingRule, /font-size:\s*calc\(10px \+ var\(--text-increase\)\)/);
   for (const rule of [structureCodeRule, componentRule, metaRule, encodingRule]) assert.match(rule, /line-height:/);
+});
+
+test("experiment result numeric fields accept decimal chemistry measurements", () => {
+  for (const label of ["Component amount", "Equivalents"]) {
+    assert.match(experiments, new RegExp(`aria-label="${label}"[^>]*step="any"`));
+  }
+  for (const label of ["Temperature C", "Duration hours", "Yield %", "Selectivity %"]) {
+    assert.match(experiments, new RegExp(`<span>${label}<\\/span><input[^>]*step="any"`));
+  }
 });
 
 test("Research Workspace exposes bounded Query Plan and deployment-gated Dense/Agentic RAG", () => {
