@@ -70,7 +70,7 @@ test("Failure Router blocks identical retry and exhausted recovery budgets", () 
   assert.equal(repeated.recoverable, false);
 });
 
-test("Failure Router never retries unsafe or postflight budget failures", () => {
+test("Failure Router stops unsafe output and recovers postflight budget failures through a smaller Context", () => {
   const unsafe = routeFailure({
     error: { code: "MODEL_OUTPUT_SECRET_BLOCKED", message: "secret", details: {} },
     strategy: {},
@@ -83,8 +83,10 @@ test("Failure Router never retries unsafe or postflight budget failures", () => 
   });
   assert.equal(unsafe.recommendedRoute, "stop-unsafe");
   assert.equal(unsafe.terminalStatus, "unsafe-invalid");
-  assert.equal(budget.recommendedRoute, "escalate");
-  assert.equal(budget.recoverable, false);
+  assert.equal(budget.failureType, "F_CONTEXT");
+  assert.equal(budget.recommendedRoute, "reduce-context");
+  assert.equal(budget.recoverable, true);
+  assert.equal(budget.terminalStatus, "blocked");
 });
 
 test("Failure Router retries only transient provider failures", () => {

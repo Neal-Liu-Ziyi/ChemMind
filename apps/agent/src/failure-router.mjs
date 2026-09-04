@@ -31,7 +31,7 @@ function baseRoute(code, details) {
     return { failureType: "F_CONTEXT", route: "reduce-context", recoverable: true, confidence: 1, diagnostic: "Reduce the bounded Source Span excerpt and output budget before another model request" };
   }
   if (code === "MODEL_TOKEN_BUDGET_EXCEEDED") {
-    return { failureType: "F_CONTEXT", route: "escalate", recoverable: false, confidence: 1, diagnostic: "Inspect actual provider usage and approve a larger Run budget or a new compression strategy" };
+    return { failureType: "F_CONTEXT", route: "reduce-context", recoverable: true, confidence: 1, diagnostic: "Reduce the bounded source context and output budget before another model request; do not expand the Run budget" };
   }
   if (["MODEL_SOURCE_SPANS_REQUIRED", "SOURCE_SPAN_MISSING", "LITERATURE_SOURCE_MISSING"].includes(code)) {
     return { failureType: "F_RETRIEVAL", route: "revise-query", recoverable: true, confidence: 0.95, diagnostic: "Revise the query or acquire an additional approved Source Span" };

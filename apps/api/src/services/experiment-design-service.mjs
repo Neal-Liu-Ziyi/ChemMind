@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { buildProposalFromGeneratedDesign, compileContextManifest, experimentDesignOutputSchema, verifyGeneratedExperimentDesign } from "@auto-r/agent";
+import { buildProposalFromGeneratedDesign, compileContextManifest, experimentDesignOutputSchema, getWorkflowProtocol, routeFailure, verifyGeneratedExperimentDesign } from "@auto-r/agent";
 import { validateTaskEnvelope } from "@auto-r/contracts/agent";
 import { PostgresAgentSessionStore, getAgentRun } from "../repositories/agent-runtime-repository.mjs";
 import { persistContextManifest } from "../repositories/agent-context-repository.mjs";
@@ -19,7 +19,14 @@ function researcherOutputLanguage(...values) {
     : { code: "en", instruction: "Write every researcher-facing prose field in concise English." };
 }
 
-function boundedArtifact(artifact) {
+function boundedValue(value, maxCharacters) {
+  if (typeof value === "string") return value.slice(0, maxCharacters);
+  if (Array.isArray(value)) return value.slice(0, 20).map((item) => boundedValue(item, maxCharacters));
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).slice(0, 30).map(([key, child]) => [key, boundedValue(child, maxCharacters)]));
+  return value;
+}
+
+function boundedArtifact(artifact, maxCharacters = 900) {
   const content = artifact.content || {};
   const reactionRecords = (content.reactionRecords || []).filter((record) => record?.completeness === "complete" && record?.encodingStatus === "validated").slice(-2).map((record) => ({
     completeness: record.completeness,
@@ -42,7 +49,7 @@ function boundedArtifact(artifact) {
     id: artifact.id,
     artifactType: artifact.artifactType,
     sourceSpanIds: artifact.sourceSpanIds,
-    content: Object.fromEntries(Object.entries(boundedContent).filter(([, value]) => value != null))
+    content: boundedValue(Object.fromEntries(Object.entries(boundedContent).filter(([, value]) => value != null)), maxCharacters)
   };
 }
 
@@ -58,6 +65,9 @@ export async function generateRunExperimentDesign(runId, payload, dependencies =
   if (detail.approvals.some((approval) => approval.status === "pending") || detail.scientificCandidateApprovals.some((approval) => approval.status === "pending")) throw new Error("Experiment Design cannot start while another researcher decision is pending");
   const runtime = await (dependencies.getRuntime || getExperimentDesignRuntime)();
   if (!runtime.ready || !runtime.profile || !runtime.deployment) throw new Error(`Experiment Design Generator is not ready: ${runtime.reason}`);
+  const recoveryContext = detail.run.proposedState?.recoveryStrategy?.action === "reduce-context" ? detail.run.proposedState.recoveryStrategy.contextProfile : null;
+  const sourceTextCharacters = Math.min(1200, Math.max(100, Number(recoveryContext?.sourceTextCharacters || 900)));
+  const maxOutputTokens = Math.min(1400, Math.max(100, Number(recoveryContext?.maxOutputTokens || 1400)));
   const state = await (dependencies.loadState || loadState)(detail.run.projectId);
   const hypothesisId = required(payload.hypothesisId, "hypothesisId", 240);
   const hypothesis = (state.hypotheses || []).find((item) => item.id === hypothesisId && item.status !== "retired");
@@ -91,15 +101,25 @@ export async function generateRunExperimentDesign(runId, payload, dependencies =
       artifactIds: approvedArtifacts.map((artifact) => artifact.id),
       sourceSpanIds,
       executionKind: "model",
-      additionalContext: { experimentDesign: { hypothesis: { id: hypothesis.id, title: hypothesis.title, statement: hypothesis.statement, confidence: hypothesis.confidence }, approvedArtifacts: approvedArtifacts.map(boundedArtifact), responseLanguage, constraints: { oneVariable: true, researcherExecutionOnly: true, noStructureInference: true, reason } } }
+      additionalContext: { experimentDesign: { hypothesis: boundedValue({ id: hypothesis.id, title: hypothesis.title, statement: hypothesis.statement, confidence: hypothesis.confidence }, sourceTextCharacters), approvedArtifacts: approvedArtifacts.map((artifact) => boundedArtifact(artifact, sourceTextCharacters)), responseLanguage, constraints: { oneVariable: true, researcherExecutionOnly: true, noStructureInference: true, reason } } }
     }));
-    modelResult = await (dependencies.generate || generateWithAgentModel)({ runId, stepId, contextManifestId: contextManifest.id, researchMode: detail.run.researchMode, operation: "experiment-design", requiredCapabilities: ["structured-generation"], context: contextManifest.context, outputSchema: experimentDesignOutputSchema({ researchMode: detail.run.researchMode, hypothesisId: hypothesis.id, sourceSpanIds }), maxOutputTokens: 1400, maxTotalTokens: Math.min(12000, detail.run.budget.maxTokens), reasoningEffort: "medium", metadata: { experiment: "model-experiment-design-generator-v1", runId } });
+    modelResult = await (dependencies.generate || generateWithAgentModel)({ runId, stepId, contextManifestId: contextManifest.id, researchMode: detail.run.researchMode, operation: "experiment-design", requiredCapabilities: ["structured-generation"], context: contextManifest.context, outputSchema: experimentDesignOutputSchema({ researchMode: detail.run.researchMode, hypothesisId: hypothesis.id, sourceSpanIds }), maxOutputTokens, maxTotalTokens: Math.min(12000, detail.run.budget.maxTokens), reasoningEffort: "medium", metadata: { experiment: "model-experiment-design-generator-v1", runId } });
     const designVerification = verifyGeneratedExperimentDesign({ output: modelResult.output, researchMode: detail.run.researchMode, hypothesisId: hypothesis.id, sourceSpanIds });
     const built = buildProposalFromGeneratedDesign({ runId, hypothesisStatement: hypothesis.statement, output: modelResult.output, verification: designVerification });
     const scientific = await (dependencies.createCandidate || createVerifiedScientificCandidate)({ runId, projectId: detail.run.projectId, artifactType: "experiment-proposal", stepId, content: built.proposal, sourceSpanIds: built.proposal.sourceSpanIds, createdByAgentId: agentId, idempotencyKey, verification: built.proposalVerification, approvalType: "experiment-proposal", requestedAction: "approve-experiment-proposal", rationale: "Confirm the exact model-generated, source-grounded experiment and why it should be run. Approval never grants Auto R execution authority.", riskLevel: "researcher-execution-only" });
     return await sessionStore.completeCandidateGenerationExecution(runId, started.stateVersion, { stepId, candidateId: scientific.candidate.id, candidateVersionId: scientific.candidate.currentVersion.id, approvalId: scientific.approval.id, modelCallId: modelResult.ledger?.id || null, contextManifestId: contextManifest.id, verificationHash: designVerification.verificationHash });
   } catch (error) {
-    await sessionStore.failDeterministicExecution(runId, started.stateVersion, stepId, error, { modelExecutionStarted: Boolean(modelResult) || error.details?.modelExecutionStarted === true, contextManifestId: contextManifest?.id || null, modelCallId: modelResult?.ledger?.id || error.details?.modelCallId || null }).catch(() => {});
+    const workflow = getWorkflowProtocol(detail.run.workflowProtocolId, detail.run.workflowProtocolVersion);
+    const failureRouting = routeFailure({
+      error,
+      expected: "A source-grounded, single-variable Experiment Proposal passes the current Verifier and remains researcher-executed",
+      strategy: { sourceTextCharacters, maxOutputTokens, hypothesisId, recoveryAction: recoveryContext ? "reduce-context" : null },
+      evidence: { contextManifestIds: contextManifest?.id ? [contextManifest.id] : [], sourceSpanIds, modelCallIds: [modelResult?.ledger?.id || error.details?.modelCallId].filter(Boolean) },
+      previousAttributions: detail.failureAttributions || [],
+      recoveryAttemptCount: detail.recoveryAttempts?.length || 0,
+      maxRecoveryAttempts: workflow?.retryRevisionBudget?.maxRetriesPerStep ?? 0
+    });
+    await sessionStore.failDeterministicExecution(runId, started.stateVersion, stepId, error, { modelExecutionStarted: Boolean(modelResult) || error.details?.modelExecutionStarted === true, contextManifestId: contextManifest?.id || null, modelCallId: modelResult?.ledger?.id || error.details?.modelCallId || null, failureRouting }).catch(() => {});
     throw error;
   }
 }
