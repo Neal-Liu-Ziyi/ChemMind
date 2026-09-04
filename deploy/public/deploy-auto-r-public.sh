@@ -81,7 +81,9 @@ bootstrap_config="$(mktemp)"
 final_config="$(mktemp)"
 sudoers_config="$(mktemp)"
 acme_source=""
+challenge_probe=""
 cleanup() {
+  [[ -z "$challenge_probe" ]] || rm -f "$challenge_probe"
   rm -f "$bootstrap_config" "$final_config" "$sudoers_config"
   [[ -z "$acme_source" ]] || rm -rf "$acme_source"
 }
@@ -104,9 +106,11 @@ sudo "$NGINX_BIN" -s reload -c "$NGINX_MAIN_CONF"
 
 challenge_probe="$ACME_WEBROOT/.well-known/acme-challenge/auto-r-probe"
 printf 'auto-r-public-probe\n' > "$challenge_probe"
+chmod 644 "$challenge_probe"
 curl -fsS --max-time 20 "http://$DOMAIN/.well-known/acme-challenge/auto-r-probe" | grep -qx 'auto-r-public-probe' \
   || fail "The HTTP-01 webroot is not publicly reachable"
 rm -f "$challenge_probe"
+challenge_probe=""
 
 if [[ ! -x "$ACME_HOME/acme.sh" ]]; then
   acme_source="$(mktemp -d)"
@@ -114,8 +118,11 @@ if [[ ! -x "$ACME_HOME/acme.sh" ]]; then
   "$acme_source/acme.sh/acme.sh" --install --home "$ACME_HOME" --config-home "$ACME_HOME"
 fi
 
-"$ACME_HOME/acme.sh" --issue --server letsencrypt --home "$ACME_HOME" --config-home "$ACME_HOME" \
-  --keylength ec-256 -d "$DOMAIN" -w "$ACME_WEBROOT"
+(
+  umask 022
+  "$ACME_HOME/acme.sh" --issue --server letsencrypt --home "$ACME_HOME" --config-home "$ACME_HOME" \
+    --keylength ec-256 -d "$DOMAIN" -w "$ACME_WEBROOT"
+)
 
 reload_command="sudo -n $NGINX_BIN -t -c $NGINX_MAIN_CONF && sudo -n $NGINX_BIN -s reload -c $NGINX_MAIN_CONF"
 "$ACME_HOME/acme.sh" --install-cert --home "$ACME_HOME" --config-home "$ACME_HOME" \

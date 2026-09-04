@@ -15,6 +15,8 @@ test("public deployment is syntax-valid and preserves the HTTPS loopback boundar
   assert.match(deploymentScript, /AUTO_R_LOGIN_PASSWORD_HASH=\[a-f0-9\]\{64\}/);
   assert.match(deploymentScript, /systemctl --user restart auto-r\.service/);
   assert.match(deploymentScript, /--issue --server letsencrypt/);
+  assert.match(deploymentScript, /chmod 644 "\$challenge_probe"/);
+  assert.match(deploymentScript, /umask 022[\s\S]+--issue --server letsencrypt/);
   assert.match(deploymentScript, /sudoers\.d\/auto-r-nginx-reload/);
   assert.doesNotMatch(deploymentScript, /REDACTED-LEGACY-TEST/);
   assert.doesNotMatch(deploymentScript, /^AUTO_R_LOGIN_PASSWORD_HASH=['"][^$]/m);
