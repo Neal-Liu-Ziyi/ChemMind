@@ -2464,7 +2464,10 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(reactionAuditArtifact.content.chemistryEncodingPerformed, false);
   assert.equal(reactionAuditArtifact.content.formalRecordWritten, false);
   assert.equal(reactionAuditRoute.body.workerInvocations.length, 1);
-  assert.equal(reactionAuditRoute.body.workerInvocations[0].isolationType, "macos-sandbox-exec");
+  assert.equal(
+    reactionAuditRoute.body.workerInvocations[0].isolationType,
+    process.platform === "darwin" ? "macos-sandbox-exec" : "linux-bubblewrap"
+  );
   const reactionAuditApproval = reactionAuditRoute.body.approvals.find((approval) => approval.artifactId === reactionAuditArtifact.id);
   assert.equal(reactionAuditApproval.approvalType, "worker-audit");
   const reactionAuditApprovalRoute = await callApiRoute(
