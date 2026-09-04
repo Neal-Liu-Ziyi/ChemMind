@@ -115,7 +115,10 @@ challenge_probe=""
 if [[ ! -x "$ACME_HOME/acme.sh" ]]; then
   acme_source="$(mktemp -d)"
   git clone --depth 1 https://github.com/acmesh-official/acme.sh.git "$acme_source/acme.sh"
-  "$acme_source/acme.sh/acme.sh" --install --home "$ACME_HOME" --config-home "$ACME_HOME"
+  (
+    cd "$acme_source/acme.sh"
+    ./acme.sh --install --home "$ACME_HOME" --config-home "$ACME_HOME"
+  )
 fi
 
 (
