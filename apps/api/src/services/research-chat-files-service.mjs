@@ -87,6 +87,7 @@ export async function uploadChatFile(projectId, filename, mediaType, bytes) {
     kind: validated.kind,
     bytes: bytes.length,
     hash: crypto.createHash("sha256").update(bytes).digest("hex"),
+    searchText: validated.kind==='data'?bytes.toString('utf8').slice(0,24000):'',
   };
   if (validated.kind === "literature") {
     const document = await ingestLiteratureDocument(

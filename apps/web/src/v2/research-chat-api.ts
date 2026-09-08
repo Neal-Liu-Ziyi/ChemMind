@@ -47,6 +47,8 @@ export interface ChatJob {
     kind: string;
     citations: ChatCitation[];
     warnings: string[];
+    memoryContext?: {items:number;history:number;programExperiences:number;rejectedUpdates:number};
+    memoryWrite?: {written:number;conflicts:number};
     statistics?: { candidates: number; pages: number };
   };
   error?: string;
@@ -78,6 +80,17 @@ export interface ChatSession {
   createdAt: string;
   updatedAt: string;
 }
+export interface ProjectMemoryItem {
+  id: string; memoryId: string; projectId: string; version: number;
+  category: string; evidenceType: string; status: string; content: string;
+  sourceRefs: Array<{kind:string;id:string;quote:string;url?:string;title?:string;pageNumber?:number}>;
+  reuse?: {summary:string;applicability:string[];nonApplicability:string[];counterexamples:string[]} | null;
+  createdBy: string; reason: string; createdAt: string;
+}
+export interface ProjectMemoryState {
+  items: ProjectMemoryItem[];
+  experiences: Array<{id:string;summary:string;applicability:string[];nonApplicability:string[];counterexamples:string[];evidenceType:string}>;
+}
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
   const body = await response.json();
@@ -87,9 +100,12 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 const base = (id: string) => `/api/projects/${encodeURIComponent(id)}/chat`;
 export const researchChatApi = {
-  state: (id: string, sessionId?: string) =>
+  memory: (id:string)=>request<ProjectMemoryState>(`${base(id)}/memory`),
+  memoryHistory: (id:string,memoryId:string)=>request<{versions:ProjectMemoryItem[]}>(`${base(id)}/memory/${encodeURIComponent(memoryId)}`),
+  reviseMemory: (id:string,memoryId:string,payload:Record<string,unknown>)=>request<ProjectMemoryItem>(`${base(id)}/memory/${encodeURIComponent(memoryId)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),
+  state: (id: string, sessionId?: string, jobId?:string) =>
     request<ChatState>(
-      `${base(id)}${sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : ""}`,
+      `${base(id)}?${new URLSearchParams({...(sessionId?{sessionId}:{}),...(jobId?{jobId}:{})})}`,
     ),
   sessions: (id: string) =>
     request<{ sessions: ChatSession[] }>(`${base(id)}/sessions`),

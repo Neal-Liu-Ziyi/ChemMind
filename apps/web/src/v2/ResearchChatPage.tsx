@@ -4,6 +4,7 @@ import {
   Archive,
   ArrowUp,
   Bot,
+  NotebookPen,
   Check,
   Copy,
   Download,
@@ -28,6 +29,7 @@ import {
   type ChatJob,
 } from "./research-chat-api";
 import { ChatFilePreview } from "./ChatFilePreview";
+import { ProjectMemoryPanel } from './ProjectMemoryPanel';
 import type { Project } from "./types";
 import { useLocale, useTranslation } from "./localization";
 
@@ -83,10 +85,11 @@ export function ResearchChatPage({ project }: { project: Project }) {
   const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const sessionId = params.get("sessionId") || undefined;
-  const key = ["research-chat", project.id, sessionId];
+  const anchorJobId=window.location.hash.startsWith('#chat-CHAT-')?window.location.hash.slice(6):undefined;
+  const key = ["research-chat", project.id, sessionId, anchorJobId];
   const state = useQuery({
     queryKey: key,
-    queryFn: () => researchChatApi.state(project.id, sessionId),
+    queryFn: () => researchChatApi.state(project.id, sessionId, anchorJobId),
     refetchInterval: 2000,
   });
   useEffect(() => {
@@ -116,7 +119,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
   });
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
-  const [pane, setPane] = useState<"files" | "results" | null>(null);
+  const [pane, setPane] = useState<"files" | "results" | "memory" | null>(null);
   const [preview, setPreview] = useState<{
     url: string;
     title: string;
@@ -138,6 +141,12 @@ export function ResearchChatPage({ project }: { project: Project }) {
     await queryClient.invalidateQueries({ queryKey: key });
   };
   useEffect(() => {
+    const anchor=window.location.hash.slice(1);
+    if(anchor.startsWith('chat-')&&document.getElementById(anchor)) {
+      document.getElementById(anchor)?.scrollIntoView({block:'start'});
+      nearBottom.current=false;
+      return;
+    }
     if (nearBottom.current)
       scroll.current?.scrollTo({
         top: scroll.current.scrollHeight,
@@ -286,6 +295,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
           )}
         </div>
         <div className="chat-header-actions">
+          <button className={pane==='memory'?'is-active':''} title={t('Project memory','项目记忆')} aria-label={t('Project memory','项目记忆')} onClick={()=>setPane(pane==='memory'?null:'memory')}><NotebookPen size={18}/><span>{t('Memory','记忆')}</span></button>
           <button
             className={pane === "files" ? "is-active" : ""}
             title={t("Project files", "项目文件")}
@@ -359,6 +369,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
               {state.data.legacyMessages.map((m) => (
                 <article
                   key={m.id}
+                  id={`chat-${m.id}`}
                   className={`chat-message ${m.role === "researcher" ? "from-user" : "from-assistant"}`}
                 >
                   <Markdown text={m.content} />
@@ -367,7 +378,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
             </section>
           )}
           {jobs.map((job) => (
-            <div className="chat-turn" key={job.id}>
+            <div className="chat-turn" key={job.id} id={`chat-${job.id}`}>
               <article className="chat-message from-user">
                 <p>{job.message}</p>
                 {job.attachmentIds.length > 0 && (
@@ -408,7 +419,9 @@ export function ResearchChatPage({ project }: { project: Project }) {
                   </div>
                   {!job.result.citations.length && (
                     <small className="chat-answer-basis">
-                      {job.attachmentIds.length
+                      {job.result.memoryContext?.items || job.result.memoryContext?.history
+                        ? t('Using project memory and relevant history', '已参考项目记忆和相关历史')
+                        : job.attachmentIds.length
                         ? t("Based on the supplied materials", "基于提供的材料")
                         : t(
                             "General analysis · no literature cited",
@@ -431,6 +444,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                       onPreview={sourcePreview}
                     />
                   </div>
+                  {!!job.result.memoryWrite?.conflicts && <p className="chat-answer-basis">{t('Some notes changed while this answer was being prepared. The newer memory versions were kept.', '回答期间部分记忆已有更新，已保留较新的记忆版本。')}</p>}
                   {job.result.citations.length > 0 && (
                     <details className="chat-sources">
                       <summary>
@@ -704,7 +718,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
         <aside className="chat-side-panel">
           <header>
             <h2>
-              {pane === "files"
+              {pane === "memory" ? t('Project memory','项目记忆') : pane === "files"
                 ? t("Project files", "项目文件")
                 : t("Research outputs", "研究成果")}
             </h2>
@@ -715,7 +729,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
               <X size={18} />
             </button>
           </header>
-          {pane === "files" ? (
+          {pane === "memory" ? <ProjectMemoryPanel projectId={project.id} editable={editable}/> : pane === "files" ? (
             <>
               <button
                 className="chat-add-file"

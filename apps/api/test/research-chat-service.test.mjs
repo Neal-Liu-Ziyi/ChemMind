@@ -83,6 +83,7 @@ const setup = (extra = {}) => ({
   getChatState: async () => emptyChat,
   fileInputs: async () => ({ images: [], documents: [] }),
   progress: async () => {},
+  retrieveSharedContext: async () => ({projectMemory:[],relatedHistory:[],relatedFileIds:[],programExperiences:[],totalMemoryItems:0}),
   ...extra,
 });
 

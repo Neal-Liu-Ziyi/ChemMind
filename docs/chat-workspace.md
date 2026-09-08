@@ -42,12 +42,60 @@ downloaded with their source list. They are Agent outputs, not researcher-signed
 experimental records. Existing formal records, research runs and administration
 remain under Advanced; the chat does not claim to perform physical experiments.
 
+## Shared project memory
+
+Every answer can now propose structured project notes alongside the response,
+without an additional model request. Notes cover goals, constraints, experiments,
+failures, open questions and decisions. The shared Memory panel is independent of
+the selected conversation; the existing rolling research notes remain session-scoped.
+Each note distinguishes user-reported observations, researcher-confirmed facts,
+full-text literature findings, model hypotheses and simulated data. Source quotes
+must match material supplied to that model request. Quote binding checks provenance,
+not whether a paraphrase is scientifically entailed; users can correct classifications.
+Model-generated notes cannot mark themselves researcher-confirmed.
+
+Notes and the completed answer publish in one lease-checked database transaction.
+Corrections create a new version with a reason and source references. Concurrent
+or stale edits cannot overwrite a newer version; retracted notes stay available in
+version history. Cancelling a task prevents it from publishing shared memory.
+The panel supports confirmation, correction, resolution, deactivation and source
+links. A corrected or retracted origin also removes its older Program experience
+from future retrieval. Memory does not create a formal experimental record.
+
+Before planning each answer, chat selects project notes (goals and constraints
+first, then relevance and recency; up to 35 notes / 14,000 serialized characters),
+up to eight relevant earlier turns across the same project including legacy chat,
+and matching attachment names/text. Message retrieval uses PostgreSQL text search
+plus literal word matching and Chinese bigrams, not a new embedding index. Newly
+uploaded data files index the first 24,000 characters; older attachments remain
+discoverable by name and their conversation references. Retrieved files are read
+only when the planner selects them. Older chats are retrieved on demand; there is
+no bulk model rereading of every old conversation at upgrade time.
+
+Program reuse carries a generalized summary, applicability, non-applicability and
+counterexamples. Full-text findings can contribute automatically; user-reported
+experimental lessons wait for confirmation of the source observation. The panel
+shows the proposed reusable summary before confirmation. Goals, personal constraints,
+model hypotheses and simulated results do not become Program experiences. Related
+projects receive only the experience summary and public literature references,
+not raw conversations or experimental files. This is conditional experience, not
+an independently validated universal chemical rule, and it does not activate the
+older governed Program Playbook. Up to four relevant same-Program experiences enter
+an answer. Extraction/generalization still needs researcher feedback when wrong.
+
+Migration 120 stores append-by-version project notes and Program experience summaries.
+It does not rewrite prior research records or automatically merge their facts.
+
 ## API
 
 - `GET/POST /api/projects/:projectId/chat`: read a conversation or enqueue a message.
   GET accepts `sessionId`; POST accepts `message`, `attachmentIds`, `sessionId`,
   `language`, `onlineAllowed`, and a stable `requestKey` for retries.
 - `GET/POST /api/projects/:projectId/chat/sessions`: list or create conversations.
+- `GET /api/projects/:projectId/chat/memory`: project notes and scoped Program summaries.
+- `GET /api/projects/:projectId/chat/memory/:memoryId`: version history.
+- `POST /api/projects/:projectId/chat/memory/:memoryId`: confirm, edit or retract,
+  with `expectedVersion` to prevent overwriting a concurrent correction.
 - `POST /api/projects/:projectId/chat/files?filename=...`: upload a binary file
   with its actual Content-Type (25 MB maximum; UTF-8 data files 1 MB maximum).
 - `GET /api/projects/:projectId/chat/files/:fileId/content` or `/preview`:

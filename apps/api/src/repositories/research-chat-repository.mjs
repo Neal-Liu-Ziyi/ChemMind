@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { query, withTransaction } from "./database.mjs";
+import { applyChatMemoryUpdates } from './research-project-memory-repository.mjs';
 
 export function mapChatJob(row) {
   return {
@@ -58,10 +59,10 @@ export async function assertChatProject(
   return project;
 }
 
-export async function listChatJobs(projectId, sessionId = null) {
+export async function listChatJobs(projectId, sessionId = null, anchorJobId = null) {
   const result = await query(
-    "SELECT * FROM (SELECT * FROM research_chat_jobs WHERE project_id=$1 AND ($2::text IS NULL OR session_id=$2) ORDER BY sequence DESC LIMIT 200) recent ORDER BY sequence",
-    [projectId, sessionId],
+    "SELECT * FROM ((SELECT * FROM research_chat_jobs WHERE project_id=$1 AND ($2::text IS NULL OR session_id=$2) ORDER BY sequence DESC LIMIT 200) UNION SELECT * FROM research_chat_jobs WHERE project_id=$1 AND ($2::text IS NULL OR session_id=$2) AND id=$3) recent ORDER BY sequence",
+    [projectId, sessionId, anchorJobId],
   );
   return result.rows.map(mapChatJob);
 }
@@ -216,7 +217,15 @@ export async function updateChatProgress(job, phase, progress) {
 }
 
 export async function finishChatJob(job, result, error = null) {
-  await query(
+  return withTransaction(async client => {
+  const owned=await client.query("SELECT * FROM research_chat_jobs WHERE id=$1 AND lease_token=$2 AND state='running' AND lease_until>NOW() FOR UPDATE",[job.id,job.leaseToken]);
+  if(!owned.rowCount)return;
+  if(result&&!error&&!owned.rows[0].cancel_requested) {
+    const receipt=await applyChatMemoryUpdates(client,job,result.projectMemoryUpdates||[]);
+    result={...result,memoryWrite:receipt};
+    if(receipt.conflicts)result.warnings=[...(result.warnings||[]),job.language==='en'?'Some memory updates overlapped a newer correction. The newer version was kept.':'部分记忆更新与较新的修正冲突，已保留较新的版本。'];
+  }
+  await client.query(
     `UPDATE research_chat_jobs SET state=CASE WHEN cancel_requested THEN 'cancelled' WHEN $4::text IS NOT NULL THEN 'failed' ELSE 'completed' END,
     phase=CASE WHEN cancel_requested THEN 'cancelled' WHEN $4::text IS NOT NULL THEN 'failed' ELSE 'completed' END,
     result=CASE WHEN cancel_requested THEN NULL ELSE COALESCE($3::jsonb,result) END, error_message=$4,
@@ -228,6 +237,7 @@ export async function finishChatJob(job, result, error = null) {
       error,
     ],
   );
+  });
 }
 
 export async function checkpointChatJob(job, result) {
@@ -276,8 +286,8 @@ export async function getChatFile(projectId, id) {
 
 export async function insertChatFile(input) {
   const result = await query(
-    `INSERT INTO research_chat_files(id,project_id,filename,media_type,byte_size,content_hash,storage_path,preview_path,document_id,kind,status)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(project_id,content_hash) DO UPDATE SET archived=FALSE, status=EXCLUDED.status, document_id=EXCLUDED.document_id RETURNING *`,
+    `INSERT INTO research_chat_files(id,project_id,filename,media_type,byte_size,content_hash,storage_path,preview_path,document_id,kind,status,search_text)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT(project_id,content_hash) DO UPDATE SET archived=FALSE, status=EXCLUDED.status, document_id=EXCLUDED.document_id,search_text=EXCLUDED.search_text RETURNING *`,
     [
       input.id,
       input.projectId,
@@ -290,6 +300,7 @@ export async function insertChatFile(input) {
       input.documentId || null,
       input.kind,
       input.status || "ready",
+      input.searchText || '',
     ],
   );
   return mapChatFile(result.rows[0]);
