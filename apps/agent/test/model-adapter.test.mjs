@@ -12,6 +12,13 @@ const outputSchema = {
   schema: { type: "object", properties: { answer: { type: "string" } }, required: ["answer"], additionalProperties: false }
 };
 
+test('chat can retain a validated over-budget response without exposing it in error serialization',async()=>{
+  const adapter=new OpenAICompatibleResponsesAdapter({baseUrl:'https://provider.example/v1',model:'fixture',enabled:true,credentialLoader:async()=>'test-key',fetchImplementation:async()=>({ok:true,json:async()=>({output_text:JSON.stringify({answer:'Completed report'}),usage:{input_tokens:9000,output_tokens:100}})})});
+  for(const retainOverBudgetResult of [false,true])await assert.rejects(adapter.generate({context:{},outputSchema,maxOutputTokens:100,maxTotalTokens:8000,retainOverBudgetResult}),error=>{
+    assert.equal(error.code,'MODEL_TOKEN_BUDGET_EXCEEDED');assert.equal(!!error.completedResult,retainOverBudgetResult);assert.equal(JSON.stringify(error).includes('Completed report'),false);return true;
+  });
+});
+
 test("ModelAdapter is disabled by default and never calls a provider", async () => {
   const adapter = new DisabledModelAdapter();
   assert.equal(adapter.status().enabled, false);

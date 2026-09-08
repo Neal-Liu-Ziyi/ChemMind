@@ -58,7 +58,9 @@ export interface ChatJob {
   attachmentIds: string[];
   language: string;
   onlineAllowed: boolean;
-  state: "queued" | "running" | "completed" | "failed" | "cancelled";
+  state: "queued" | "running" | "completed" | "failed" | "cancelled" | "awaiting-budget";
+  budget?:{perCallTokens:number;totalTokens:number;modelCalls:number};
+  budgetRequest?:{id:string;reason:string;limits:{perCallTokens:number;totalTokens:number;modelCalls:number};usedTokens:number|null;usedCalls:number|null;requiredCallTokens:number;suggested:{perCallTokens:number;totalTokens:number;modelCalls:number};canIncrease:boolean;resumeAvailable:boolean}|null;
   phase: string;
   cancelRequested: boolean;
   progress: {
@@ -185,6 +187,7 @@ export const researchChatApi = {
       `${base(id)}/jobs/${encodeURIComponent(jobId)}/${action}`,
       { method: "POST" },
     ),
+  increaseBudget:(id:string,jobId:string,payload:{requestId:string;budget:NonNullable<ChatJob['budget']>})=>request<ChatJob>(`${base(id)}/jobs/${encodeURIComponent(jobId)}/budget`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),
   upload: (id: string, file: File) =>
     request<ChatFile>(
       `${base(id)}/files?${new URLSearchParams({ filename: file.name })}`,

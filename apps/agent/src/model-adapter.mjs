@@ -77,7 +77,7 @@ export class OpenAICompatibleResponsesAdapter {
     };
   }
 
-  async generate({ context, outputSchema, tools = [], maxOutputTokens = 2000, maxTotalTokens = null, reasoningEffort = "low", metadata = {}, signal = null, images = [] }) {
+  async generate({ context, outputSchema, tools = [], maxOutputTokens = 2000, maxTotalTokens = null, reasoningEffort = "low", metadata = {}, signal = null, images = [], retainOverBudgetResult=false }) {
     if (!this.enabled) throw new ModelAdapterError("ModelAdapter is disabled by feature flag", "MODEL_ADAPTER_DISABLED");
     if (signal?.aborted) {
       const reason = signal.reason;
@@ -224,7 +224,7 @@ export class OpenAICompatibleResponsesAdapter {
     const actualInputTokens = Number(result.usage?.input_tokens || 0);
     const actualOutputTokens = Number(result.usage?.output_tokens || 0);
     if (boundedTotalTokens != null && actualInputTokens + actualOutputTokens > boundedTotalTokens) {
-      throw new ModelAdapterError("Model Provider usage exceeded the Run token budget", "MODEL_TOKEN_BUDGET_EXCEEDED", {
+      const error=new ModelAdapterError("Model Provider usage exceeded the Run token budget", "MODEL_TOKEN_BUDGET_EXCEEDED", {
         usage: result.usage,
         maxTotalTokens: boundedTotalTokens,
         requestHash: result.requestHash,
@@ -233,6 +233,8 @@ export class OpenAICompatibleResponsesAdapter {
         modelExecutionStarted: true,
         modelCallMetadata: { ...result, output: undefined }
       });
+      if(retainOverBudgetResult)Object.defineProperty(error,'completedResult',{value:result});
+      throw error;
     }
     return result;
   }
@@ -279,7 +281,8 @@ export class AnthropicMessagesAdapter {
     maxTotalTokens = null,
     metadata = {},
     signal = null,
-    images = []
+    images = [],
+    retainOverBudgetResult = false
   }) {
     if (!this.enabled) throw new ModelAdapterError("Anthropic Adapter is disabled by feature flag", "MODEL_ADAPTER_DISABLED");
     if (signal?.aborted) {
@@ -412,7 +415,7 @@ export class AnthropicMessagesAdapter {
     const actualInputTokens = Number(result.usage?.input_tokens || 0);
     const actualOutputTokens = Number(result.usage?.output_tokens || 0);
     if (boundedTotalTokens != null && actualInputTokens + actualOutputTokens > boundedTotalTokens) {
-      throw new ModelAdapterError("Anthropic Provider usage exceeded the Run token budget", "MODEL_TOKEN_BUDGET_EXCEEDED", {
+      const error=new ModelAdapterError("Anthropic Provider usage exceeded the Run token budget", "MODEL_TOKEN_BUDGET_EXCEEDED", {
         usage: result.usage,
         maxTotalTokens: boundedTotalTokens,
         requestHash: result.requestHash,
@@ -421,6 +424,8 @@ export class AnthropicMessagesAdapter {
         modelExecutionStarted: true,
         modelCallMetadata: { ...result, output: undefined }
       });
+      if(retainOverBudgetResult)Object.defineProperty(error,'completedResult',{value:result});
+      throw error;
     }
     return result;
   }

@@ -41,7 +41,7 @@ export function buildLiteratureReport(job,documents) {
   const result=job.result||{};
   const grouped=groupChatCitations(result.citations||[],documents);
   const receiptIds=new Set((result.acquisitionReceipts||[]).map(r=>r.documentId));
-  const useProgress=['queued','running','failed','cancelled'].includes(job.state)&&Array.isArray(job.progress?.literatureAcquisition);
+  const useProgress=['queued','running','failed','cancelled','awaiting-budget'].includes(job.state)&&Array.isArray(job.progress?.literatureAcquisition);
   const acquisition=(useProgress?job.progress.literatureAcquisition:result.literatureAcquisition)||job.progress?.literatureAcquisition||[];
   const knownDocumentIds=new Set([...receiptIds,...acquisition.map(r=>r.documentId).filter(Boolean)]);
   const rows=documents.filter(d=>d.linkedToProject!==false).map(doc=>{

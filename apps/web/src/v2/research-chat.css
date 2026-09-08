@@ -420,6 +420,16 @@
 .chat-activity-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 10px; font-size: 11px; }
 .chat-activity-footer > span, .chat-activity-footer > a { display: inline-flex; align-items: center; gap: 5px; }
 .chat-activity-footer a { color: #14684b; }
+.chat-budget-prompt { margin: 14px 0; padding: 18px 20px; border: 1px solid #c0d6c7; background: #f1f7f3; border-radius: 8px; color: #273b30; font-size: 13px; line-height: 1.7; }
+.chat-budget-prompt > strong { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.chat-budget-prompt p { margin: 10px 0; }
+.chat-budget-prompt label { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0; }
+.chat-budget-prompt select { min-width: 180px; padding: 7px 10px; border: 1px solid #b6cbbf; border-radius: 5px; color: #244e38; background: white; }
+.chat-budget-prompt small { display: block; color: #53685b; }
+.chat-budget-actions { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 14px; }
+.chat-workspace .chat-budget-actions button { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; border: 1px solid #b6cbbf; border-radius: 5px; color: #175441; background: white; }
+.chat-workspace .chat-budget-actions button:hover:not(:disabled) { background: #dfede4; color: #175441; }
+.chat-workspace .chat-budget-actions button:focus-visible { outline: 2px solid #087f63; outline-offset: 2px; }
 .literature-numbers { line-height: 1.7; white-space: normal; }
 .chat-citation-group { padding: 12px 0; border-bottom: 1px solid #e0e7e2; }
 .chat-citation-group > strong { display: block; line-height: 1.5; overflow-wrap: anywhere; }
@@ -444,7 +454,7 @@
 .acquisition-list article p { margin: 6px 0; }
 .acquisition-list article a { color: var(--accent-dark); }
 .literature-answer-notice { margin: 12px 18px; }
-.activity-overview { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 10px; margin-bottom: 18px; }
+.activity-overview { display: grid; grid-template-columns: repeat(auto-fit,minmax(110px,1fr)); gap: 10px; margin-bottom: 18px; }
 .activity-overview > div { display: grid; gap: 5px; padding: 12px 16px; background: #fff; border: 1px solid var(--line); border-radius: 5px; }
 .activity-overview strong { font-size: 22px; }
 .activity-overview span { color: var(--muted); font-size: 12px; }

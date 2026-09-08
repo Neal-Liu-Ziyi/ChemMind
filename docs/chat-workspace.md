@@ -177,7 +177,21 @@ send arrow becomes a filled-square Stop generating button. It cancels active tas
 in that conversation only, shows stopping feedback, then returns to Send. Draft text
 and attachments are preserved; Enter does not queue another message during generation.
 Failed/stopped tasks can be retried; leases prevent stale workers from publishing answers.
-The current task limits are 20 minutes, eight model calls, three search rounds,
+The default task allowance is 48,000 input/output tokens per model request, 85,000
+cumulative tokens and eight model calls. Migration 124 adds a durable budget decision:
+on exhaustion, the task pauses with a reviewable proposed increase, preserves completed
+model outputs and retrieval observations, and stops automatic execution. The researcher
+can increase only that task's budget (within supported ceilings) or finish with existing
+results. No approval means no additional model request. Resumption reuses saved planning,
+search, acquisition and page-read results. Validated provider output that exceeded the
+post-call accounting limit is retained privately and reused after approval instead of
+being paid for again. It may already have incurred provider charges before that limit
+was detected. Checkpoints are private to the worker and never returned in chat APIs.
+Old budget failures expose the same choice but have no model checkpoint to recover;
+existing downloaded files remain available when the work restarts. Duplicate/stale
+approvals, project mismatches and recycled projects cannot resume work.
+
+The task also has a 20-minute execution window, three search rounds,
 and up to twelve acquired PDFs. Limits are implementation defaults, not a claim
 of exhaustive literature coverage. Model requests and returned source labels
 are validated. Chemistry correctness still requires substantive review.

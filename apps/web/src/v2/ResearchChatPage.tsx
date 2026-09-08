@@ -31,6 +31,7 @@ import {
 } from "./research-chat-api";
 import { ChatFilePreview } from "./ChatFilePreview";
 import {ChatActivityPanel, chatActivityPhaseLabel} from './ChatActivityPanel';
+import {ChatBudgetPrompt} from './ChatBudgetPrompt';
 import { ProjectMemoryPanel } from './ProjectMemoryPanel';
 import { ProjectBriefPanel } from './ProjectBriefPanel';
 import {ChatCitations,LiteratureNumbers,LiteratureUsageBadge,SearchExecutionSummary} from './ChatLiteratureSummary';
@@ -491,7 +492,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                 )}
               </article>
               <ChatActivityPanel job={job} programId={project.programId}/>
-              {job.result && job.state !== "cancelled" && (
+              {job.result && (job.state !== "cancelled" || job.result.partial) && (
                 <article className="chat-message from-assistant">
                   <div className="chat-assistant-name">
                     <Bot size={18} />
@@ -561,6 +562,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                   </div>
                 </article>
               )}
+              {job.state==='awaiting-budget'&&job.budgetRequest&&<ChatBudgetPrompt key={job.budgetRequest.id} job={job} editable={editable} onChange={refresh}/>}
               {["failed", "cancelled"].includes(job.state) && (
                 <div className="chat-task-error" role="status">
                   <span>

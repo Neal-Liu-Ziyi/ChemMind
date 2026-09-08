@@ -27,6 +27,7 @@ import {decorateChatResult} from './chat-literature-report.mjs';
 import {recordChatModelActivity} from '../repositories/research-activity-repository.mjs';
 import {searchClaimIssues,withoutUnsupportedSearchClaims,searchExecutionNotice} from './chat-execution-policy.mjs';
 import {fetchPublicLiterature} from '../adapters/public-literature-fetch.mjs';
+import {createChatBudgetRuntime,isChatBudgetError} from './chat-budget-policy.mjs';
 
 const hash = (value) =>
   crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -361,22 +362,29 @@ async function readChatSources(
   return sources;
 }
 
-export async function executeChatWorkflow(
+export async function executeChatWorkflow(job,dependencies={},signal=null) {
+  const budget=createChatBudgetRuntime(job);
+  try {return await runChatWorkflow(job,dependencies,signal,budget);}
+  catch(error){if(isChatBudgetError(error))throw error.budgetRequest?error:budget.pause(error);throw error;}
+}
+
+async function runChatWorkflow(
   job,
   dependencies = {},
   signal = null,
+  budget,
 ) {
-  const progress =
-    dependencies.progress ||
-    ((phase, details) => store.updateChatProgress(job, phase, details));
+  const memo=async(label,work)=>{signal?.throwIfAborted();return budget.memo(label,work);};
+  const cacheRead=fn=>(...args)=>memo(`read:${hash(args)}`,()=>fn(...args));
+  const progress = (phase,details)=>budget.replaying?Promise.resolve():(dependencies.progress||((phase,details)=>store.updateChatProgress(job,phase,details)))(phase,details);
   const generate =
     dependencies.generate || generateWithConversationSupervisorModel;
   const modelActivity=dependencies.modelActivity||(job.leaseToken?(type,details)=>recordChatModelActivity(job,type,details):async()=>{});
   let modelSequence=0;
   await progress('context',{});
   const [state, chat] = await Promise.all([
-    (dependencies.loadState || loadState)(job.projectId),
-    (dependencies.getChatState || getChatState)(job.projectId, job.sessionId),
+    memo('initial-state',()=>(dependencies.loadState || loadState)(job.projectId)),
+    memo('initial-chat',()=>(dependencies.getChatState || getChatState)(job.projectId, job.sessionId)),
   ]);
   const prior = chat.jobs.filter((j) => j.sequence < job.sequence);
   const intake=chat.intake||{version:0,mode:'paused',fields:{}};
@@ -387,9 +395,11 @@ export async function executeChatWorkflow(
   const executionFacts=()=>({...execution,queries:[...execution.queries],providers:[...execution.providers],pagesRead:sourceList.filter(s=>s.kind==='full-text').length});
   const readSources=(projectId,queries,documents,selectedDocuments)=>readChatSources(projectId,queries,documents,selectedDocuments,{
     ...dependencies,
-    searchLocal:async(...args)=>{execution.localAttempts++;const result=await (dependencies.searchLocal||searchProgramLiterature)(...args);execution.localCompleted++;return result;},
+    searchLocal:async(...args)=>{execution.localAttempts++;const result=await memo(`local:${hash(args)}`,()=>(dependencies.searchLocal||searchProgramLiterature)(...args));execution.localCompleted++;return result;},
+    searchDense:async(projectId,input)=>memo(`dense:${projectId}:${input.queryText}`,()=>(dependencies.searchDense||rankProjectLiteratureDense)(projectId,input)),
+    readSpan:cacheRead(dependencies.readSpan||readLiteratureSourceSpan),
   },signal);
-  const shared = await (dependencies.retrieveSharedContext || retrieveSharedChatContext)(job, prior.slice(-24).map(j=>j.id));
+  const shared = await memo('shared-context',()=>(dependencies.retrieveSharedContext || retrieveSharedChatContext)(job, prior.slice(-24).map(j=>j.id)));
   const history = prior.slice(-24).flatMap((j) => [
     {
       role: "researcher",
@@ -422,7 +432,7 @@ export async function executeChatWorkflow(
   const explicitFiles = availableFiles.filter((f) =>
     job.attachmentIds.includes(f.id),
   );
-  const fileInputs = await (dependencies.fileInputs || chatFileModelInputs)(
+  const fileInputs = await cacheRead(dependencies.fileInputs || chatFileModelInputs)(
     job.projectId,
     explicitFiles,
   );
@@ -504,11 +514,19 @@ export async function executeChatWorkflow(
   let tokenCount = 0;
   const call = async (context, schema, images = [], maxOutputTokens = 2400) => {
     signal?.throwIfAborted();
-    if (calls.length >= 8 || tokenCount > 85000)
-      throw new Error(
-        "Research reached its model budget. Continue with a follow-up message.",
-      );
-    const callId=`${job.activityAttempt||1}:${++modelSequence}`;
+    const sequence=++modelSequence;
+    const saved=budget.snapshot.calls[sequence];
+    if(saved){
+      if(saved.schema!==schema.name)throw new Error('Saved research step does not match the current workflow');
+      const actual=Number(saved.result.usage?.input_tokens||0)+Number(saved.result.usage?.output_tokens||0);
+      if(actual>budget.limits.perCallTokens||budget.usedTokens+actual>budget.limits.totalTokens||budget.usedCalls>=budget.limits.modelCalls)throw budget.pause({details:{usage:saved.result.usage}});
+      budget.account(saved.result);tokenCount+=actual;calls.push(saved.metadata);
+      return structuredClone(saved.result.output);
+    }
+    budget.markLive();
+    budget.assertAvailable();
+    if(budget.limits.totalTokens-budget.usedTokens<maxOutputTokens)throw budget.pause({details:{estimatedInputTokens:0,maxOutputTokens}});
+    const callId=`${job.activityAttempt||1}:${sequence}`;
     const startedAt=Date.now();
     await modelActivity('model-started',{callId,schema:schema.name});
     let result;
@@ -520,13 +538,20 @@ export async function executeChatWorkflow(
       images,
       signal,
       maxOutputTokens,
-      maxTotalTokens: 48000,
+      maxTotalTokens: Math.min(budget.limits.perCallTokens,budget.limits.totalTokens-budget.usedTokens),
+      retainOverBudgetResult:true,
       reasoningEffort: "low",
       metadata: { chatJobId: job.id },
     });
     await modelActivity('model-completed',{callId,schema:schema.name,model:result.model||result.modelRef,inputTokens:result.usage?.input_tokens,outputTokens:result.usage?.output_tokens,durationMs:Date.now()-startedAt});
     }catch(error){
-      await modelActivity('model-failed',{callId,schema:schema.name,durationMs:Date.now()-startedAt,reasonCode:signal?.aborted?'cancelled':/^[A-Z0-9_]{1,100}$/.test(error.code||'')?error.code:'MODEL_CALL_FAILED'}).catch(()=>{});
+      if(error.completedResult){
+        const result=error.completedResult;
+        const metadata={requestHash:result.requestHash,responseHash:result.responseHash,model:result.model||result.modelRef,usage:result.usage,durationMs:Date.now()-startedAt,schema:schema.name};
+        budget.snapshot.calls[sequence]={schema:schema.name,result,metadata};budget.account(result);
+        await modelActivity('model-completed',{callId,schema:schema.name,model:metadata.model,inputTokens:result.usage?.input_tokens,outputTokens:result.usage?.output_tokens,durationMs:metadata.durationMs,reasonCode:'budget-result-retained'});
+      }else await modelActivity('model-failed',{callId,schema:schema.name,durationMs:Date.now()-startedAt,inputTokens:error.details?.usage?.input_tokens,outputTokens:error.details?.usage?.output_tokens,reasonCode:signal?.aborted?'cancelled':/^[A-Z0-9_]{1,100}$/.test(error.code||'')?error.code:'MODEL_CALL_FAILED'}).catch(()=>{});
+      if(isChatBudgetError(error))throw budget.pause(error);
       throw error;
     }
     tokenCount +=
@@ -541,6 +566,10 @@ export async function executeChatWorkflow(
       durationMs:Date.now()-startedAt,
       schema:schema.name,
     });
+    budget.snapshot.calls[sequence]={schema:schema.name,result:structuredClone(result),metadata:calls.at(-1)};
+    budget.account(result);
+    const actual=Number(result.usage?.input_tokens||0)+Number(result.usage?.output_tokens||0);
+    if(actual>budget.limits.perCallTokens||budget.usedTokens>budget.limits.totalTokens)throw budget.pause({code:'MODEL_TOKEN_BUDGET_EXCEEDED',details:{usage:result.usage}});
     return result.output;
   };
   const groundExecutionClaims=async(output,sources=[],images=[])=>{
@@ -552,7 +581,7 @@ export async function executeChatWorkflow(
         // A repair must still satisfy the same source/citation validation.
         verifyChatAnswer(repaired,sources);
         answer=repaired.answer;
-      }catch(error){if(signal?.aborted)throw error;}
+      }catch(error){if(signal?.aborted||isChatBudgetError(error))throw error;}
       answer=withoutUnsupportedSearchClaims(answer,executionFacts(),lang);
     }
     const notice=searchExecutionNotice(executionFacts(),lang);
@@ -593,7 +622,7 @@ export async function executeChatWorkflow(
     (f) =>
       job.attachmentIds.includes(f.id) || (plan.fileIds || []).includes(f.id),
   );
-  const inputs = await (dependencies.fileInputs || chatFileModelInputs)(
+  const inputs = await cacheRead(dependencies.fileInputs || chatFileModelInputs)(
     job.projectId,
     files,
   );
@@ -688,16 +717,7 @@ export async function executeChatWorkflow(
   try {
     for (let round = 0; round < (plan.intent === "research" ? 3 : 1); round++) {
       signal?.throwIfAborted();
-      if (finalOutput && (tokenCount >= 55000 || calls.length >= 6)) {
-        partial = true;
-        stopReason='budget-limit';
-        warnings.push(
-          lang === "zh"
-            ? "已保留当前报告；补充研究接近预算，可在聊天中继续。"
-            : "The current report is preserved. Continue in chat for additional research beyond this budget.",
-        );
-        break;
-      }
+      if(finalOutput)budget.assertAvailable();
       const newQueries = queries
         .map((q) => text(q, 350))
         .filter((q) => q.length > 1 && !usedQueries.has(q))
@@ -714,9 +734,7 @@ export async function executeChatWorkflow(
         newQueries.every((q) => !/[\p{Script=Han}]/u.test(q))
       ) {
         try {
-          const status = await (
-            dependencies.capabilityStatus || getCapabilityEvaluationStatus
-          )();
+          const status = await memo('capability-status',()=>(dependencies.capabilityStatus || getCapabilityEvaluationStatus)());
           const providers = (status.onlineLiterature?.providers || [])
             .filter(
               (p) =>
@@ -737,7 +755,7 @@ export async function executeChatWorkflow(
           execution.queries.push(...newQueries);
           execution.providers=[...new Set([...execution.providers,...providers])];
           execution.status='running';
-          const found = await adapter.search(
+          const found = await memo(`scholarly:${round}`,()=>adapter.search(
             {
               query: newQueries[0],
               queryVariants: newQueries.map((query, i) => ({
@@ -755,7 +773,7 @@ export async function executeChatWorkflow(
               resolveOpenAccess: true,
             },
             { signal },
-          );
+          ));
           const successful=!found.providerCalls?.length||found.providerCalls.some(audit=>audit.status==='completed');
           if(successful)execution.onlineCompleted++;
           execution.status=execution.onlineCompleted?'completed':'failed';
@@ -850,9 +868,10 @@ export async function executeChatWorkflow(
           await researchProgress('reading',{round:round+1});
           let resolved=candidate;
           try {
+            const obtained=await memo(`full-text:${round}:${identity}`,async()=>{
             if(fullTextResolver.resolveFullText){resolved=await fullTextResolver.resolveFullText(candidate,{signal});discoveryAudits.push({candidateHash:candidate.candidateHash,kind:'full-text-resolution',providerCalls:resolved.accessResolutionCalls||[]});}
             if(!resolved.access?.pdfUrl&&!resolved.access?.bestUrl&&!(resolved.access?.locations||[]).some(l=>l.pdfUrl||l.bestUrl)&&resolved.access?.status!=='open'){
-              recordAcquisition(resolved,'skipped','full-text-not-found',round+1);continue;
+              return {missing:true,resolved};
             }
             let result;
             try {result=await acquisitionAdapter.acquire(resolved,{researcherConfirmed:true,signal});}
@@ -873,12 +892,18 @@ export async function executeChatWorkflow(
               },
               result.bytes,
             );
+            return {resolved,doc,receipt:result.receipt,audits:discoveryAudits.filter(a=>a.candidateHash===candidate.candidateHash)};
+            });
+            resolved=obtained.resolved;
+            if(obtained.missing){recordAcquisition(resolved,'skipped','full-text-not-found',round+1);continue;}
+            const {doc,receipt}=obtained;
+            for(const audit of obtained.audits||[])if(!discoveryAudits.some(a=>a.kind===audit.kind&&a.candidateHash===audit.candidateHash))discoveryAudits.push(audit);
             acquired.add(identity);
-            recordAcquisition({...resolved,access:{...resolved.access,pdfUrl:result.receipt.sourceUrl||resolved.access?.pdfUrl,version:result.receipt.version||resolved.access?.version}},'acquired',doc.status==='ready'?'downloaded':'downloaded-needs-parsing',round+1,doc.id);
+            recordAcquisition({...resolved,access:{...resolved.access,pdfUrl:receipt.sourceUrl||resolved.access?.pdfUrl,version:receipt.version||resolved.access?.version}},'acquired',doc.status==='ready'?'downloaded':'downloaded-needs-parsing',round+1,doc.id);
             acquisitionReceipts.push({
               documentId: doc.id,
               candidateHash: candidate.candidateHash,
-              receipt: result.receipt,
+              receipt,
             });
             if (!docs.some((d) => d.id === doc.id)) docs.push(doc);
             selectedDocs.push(doc.id);
@@ -987,6 +1012,7 @@ export async function executeChatWorkflow(
       nextOutput=await groundExecutionClaims(nextOutput,answerContext.sources,inputs.images);
       finalOutput = nextOutput;
       collectMemory(nextOutput,answerContext.sources);
+      budget.snapshot.partialResult={...packaged(),partial:true};
       await (
         dependencies.checkpoint ||
         (job.leaseToken
@@ -999,7 +1025,7 @@ export async function executeChatWorkflow(
       if(round===2)stopReason='round-limit';
     }
   } catch (error) {
-    if (signal?.aborted || !finalOutput) throw error;
+    if (signal?.aborted || isChatBudgetError(error) || !finalOutput) throw error;
     partial = true;
     stopReason=/budget/i.test(error.message)?'budget-limit':'additional-research-interrupted';
     warnings.push(
@@ -1044,6 +1070,7 @@ export function startResearchChatLoop() {
       );
     } catch (error) {
       if (stopped) await store.releaseChatJob(job).catch(() => {});
+      else if(error.budgetRequest)await store.pauseChatForBudget(job,error.budgetRequest,error.resumeState).catch(()=>{});
       else
         await store
           .finishChatJob(job, null, text(error.message, 600))

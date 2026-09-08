@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {executeChatWorkflow} from '../src/services/research-chat-service.mjs';
+import {validateChatBudget,DEFAULT_CHAT_BUDGET} from '../src/services/chat-budget-policy.mjs';
+import {mapChatJob} from '../src/repositories/research-chat-repository.mjs';
+
+const job={id:'CHAT-BUDGET',projectId:'P',sessionId:'S',sequence:1,purpose:'research',message:'Start literature research',language:'en',onlineAllowed:true,attachmentIds:[]};
+const answer={answer:'The paper reports a catalyst comparison [S2].',citationIds:['S2'],researchNotes:'',nextQueries:[],projectMemoryUpdates:[],briefUpdates:[],nextBriefQuestions:[]};
+const makeDeps=(extra={})=>({loadState:async()=>({project:{name:'Budget fixture'}}),getChatState:async()=>({jobs:[],files:[],documents:[],legacyMessages:[],intake:{mode:'paused',version:0,fields:{}}}),retrieveSharedContext:async()=>({projectMemory:[],relatedHistory:[],relatedFileIds:[],programExperiences:[]}),fileInputs:async()=>({images:[],documents:[]}),progress:async()=>{},capabilityStatus:async()=>({onlineLiterature:{providers:[{id:'crossref',configured:true}]}}),searchLocal:async()=>({results:[]}),searchDense:async()=>({candidates:[]}),...extra});
+
+test('budget validation permits explicit increases only within supported bounds',()=>{
+  assert.throws(()=>validateChatBudget(DEFAULT_CHAT_BUDGET),/larger/);
+  for(const totalTokens of [-1,1.5,1000001,NaN])assert.throws(()=>validateChatBudget({...DEFAULT_CHAT_BUDGET,totalTokens}));
+  assert.deepEqual(validateChatBudget({perCallTokens:96000,totalTokens:200000,modelCalls:12}),{perCallTokens:96000,totalTokens:200000,modelCalls:12});
+});
+
+test('budget continuation reuses search, acquisition, source reads and a retained over-budget answer',async()=>{
+  let generated=0,searched=0,acquired=0,ingested=0,read=0;
+  const deps=makeDeps({
+    scholarAdapter:{search:async()=>{searched++;return {candidates:[{candidateHash:'paper',doi:'10.1234/test',title:'Catalyst study',language:'en',abstractText:'An abstract',access:{status:'open',pdfUrl:'https://paper.example/source.pdf'}}]};}},
+    acquisitionAdapter:{acquire:async()=>{acquired++;return {bytes:Buffer.from('PDF'),receipt:{sourceUrl:'https://paper.example/source.pdf'}};}},
+    ingest:async()=>{ingested++;return {id:'D',doi:'10.1234/test',title:'Catalyst study',status:'ready',pageCount:1};},
+    readSpan:async()=>{read++;return {sourceSpan:{documentTitle:'Catalyst study',textContent:'A catalyst comparison'}};},
+    generate:async({outputSchema})=>{
+      generated++;
+      if(generated===1)return {output:{intent:'research',queries:['catalyst study'],fileIds:[],answer:'',researchNotes:''},usage:{input_tokens:1000,output_tokens:100}};
+      if(generated===2)return {output:{candidateIds:['paper']},usage:{input_tokens:1000,output_tokens:100}};
+      assert.match(outputSchema.name,/answer/);
+      const result={output:answer,usage:{input_tokens:50000,output_tokens:1000},model:'fixture'};
+      throw Object.assign(new Error('Model Provider usage exceeded the Run token budget'),{code:'MODEL_TOKEN_BUDGET_EXCEEDED',details:{usage:result.usage},completedResult:result});
+    },
+  });
+  let stopped;
+  await assert.rejects(executeChatWorkflow(job,deps),error=>{stopped=error;return error.code==='CHAT_BUDGET_REQUIRED';});
+  assert.equal(stopped.budgetRequest.usedTokens,53200);assert.equal(stopped.budgetRequest.usedCalls,3);
+  assert.equal(stopped.resumeState.calls[3].result.output.answer,answer.answer);
+  const result=await executeChatWorkflow({...job,budget:stopped.budgetRequest.suggested,resumeState:JSON.parse(JSON.stringify(stopped.resumeState))},deps);
+  assert.equal(result.answer,answer.answer);assert.equal(result.statistics.acquired,1);assert.equal(result.statistics.pages,1);
+  assert.deepEqual({generated,searched,acquired,ingested,read},{generated:3,searched:1,acquired:1,ingested:1,read:1});
+});
+
+test('context preflight pauses before model execution and resumes the same pending request',async()=>{
+  let generated=0;
+  const deps=makeDeps({generate:async({maxTotalTokens})=>{generated++;if(maxTotalTokens===48000)throw Object.assign(new Error('Context budget'),{code:'MODEL_CONTEXT_BUDGET_EXCEEDED',details:{estimatedInputTokens:52000,maxOutputTokens:4000}});return {output:{intent:'answer',answer:'A direct response.',queries:[],fileIds:[],researchNotes:''},usage:{input_tokens:53000,output_tokens:100}};}});
+  let stopped;
+  await assert.rejects(executeChatWorkflow({...job,purpose:'question'},deps),error=>{stopped=error;return error.code==='CHAT_BUDGET_REQUIRED';});
+  assert.equal(stopped.budgetRequest.usedTokens,0);
+  const result=await executeChatWorkflow({...job,purpose:'question',budget:stopped.budgetRequest.suggested,resumeState:stopped.resumeState},deps);
+  assert.equal(result.answer,'A direct response.');assert.equal(generated,2);
+});
+
+test('budget snapshots are not exposed by public job mapping and legacy failures get a reviewable request',()=>{
+  const row={id:'OLD',sequence:1,state:'failed',error_message:'Model Provider usage exceeded the Run token budget',resume_state:{calls:{secret:'private generated output'}},created_at:new Date(),updated_at:new Date()};
+  const publicJob=mapChatJob(row);
+  assert.equal(publicJob.state,'awaiting-budget');assert.equal(publicJob.budgetRequest.resumeAvailable,false);
+  assert.equal('resumeState' in publicJob,false);assert.equal(JSON.stringify(publicJob).includes('private generated output'),false);
+});

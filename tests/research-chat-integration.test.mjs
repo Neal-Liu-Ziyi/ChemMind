@@ -371,5 +371,25 @@ test(
     assert.equal(resumedResult.kind,'intake');assert.equal(resumedResult.statistics.candidates,0);
     await store.finishChatJob(resumeLease,resumedResult);
     assert.equal((await chat.getChatState(stageProject.id,stageSession.id)).intake.mode,'guided');
+    const budgetJob=await chat.submitChatMessage(stageProject.id,{message:'Budget decision test',requestKey:'budget-test'});
+    const budgetLease=await store.claimChatJob();assert.equal(budgetLease.id,budgetJob.id);
+    await store.updateChatProgress(budgetLease,'writing',{candidates:60,acquired:1,pages:15});
+    const budgetRequest={id:'budget-request-1',limits:{perCallTokens:48000,totalTokens:85000,modelCalls:8},requiredCallTokens:51000,usedTokens:53200,usedCalls:3,suggested:{perCallTokens:96000,totalTokens:200000,modelCalls:12},canIncrease:true};
+    const budgetSnapshot={version:1,observations:{},calls:{},partialResult:{answer:'Saved intermediate report',citations:[],kind:'research',partial:true}};
+    assert.equal(await store.pauseChatForBudget({...budgetLease,leaseToken:'wrong'},budgetRequest,budgetSnapshot),false);
+    assert.equal(await store.pauseChatForBudget(budgetLease,budgetRequest,budgetSnapshot),true);
+    const waiting=(await chat.getChatState(stageProject.id)).jobs.find(j=>j.id===budgetJob.id);
+    assert.equal(waiting.state,'awaiting-budget');assert.equal(waiting.progress.pages,15);assert.equal(waiting.result.answer,'Saved intermediate report');assert.equal(waiting.resumeState,undefined);
+    assert.equal(await store.claimChatJob(),null);
+    await assert.rejects(store.increaseChatBudget(c1.id,budgetJob.id,{requestId:budgetRequest.id,budget:budgetRequest.suggested}),/not found/);
+    await assert.rejects(store.increaseChatBudget(stageProject.id,budgetJob.id,{requestId:'stale',budget:budgetRequest.suggested}),/no longer/);
+    await assert.rejects(store.increaseChatBudget(stageProject.id,budgetJob.id,{requestId:budgetRequest.id,budget:budgetRequest.limits}),/larger/);
+    const approval=await store.increaseChatBudget(stageProject.id,budgetJob.id,{requestId:budgetRequest.id,budget:budgetRequest.suggested});assert.equal(approval.state,'queued');
+    await assert.rejects(store.increaseChatBudget(stageProject.id,budgetJob.id,{requestId:budgetRequest.id,budget:budgetRequest.suggested}),/no longer/);
+    const approvedLease=await store.claimChatJob();assert.equal(approvedLease.resumeState.partialResult.answer,'Saved intermediate report');assert.equal(approvedLease.budget.perCallTokens,96000);
+    await store.pauseChatForBudget(approvedLease,{...budgetRequest,id:'budget-request-2'},budgetSnapshot);
+    await store.controlChatJob(stageProject.id,budgetJob.id,'cancel');assert.equal(await store.claimChatJob(),null);
+    await assert.rejects(store.increaseChatBudget(stageProject.id,budgetJob.id,{requestId:'budget-request-2',budget:budgetRequest.suggested}),/no longer/);
+    assert.equal((await db.query('SELECT resume_state FROM research_chat_jobs WHERE id=$1',[budgetJob.id])).rows[0].resume_state,null);
   },
 );

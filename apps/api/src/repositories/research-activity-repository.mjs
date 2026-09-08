@@ -4,7 +4,7 @@ import {scanForSensitiveData} from '@auto-r/agent';
 export async function appendActivity(client,jobId,attempt,eventType,phase=null,details={}) {
   // Activity stores compact observations and call metadata, never model prompts or responses.
   const safe={};
-  for(const key of ['round','candidates','acquired','pages','queries','callId','model','schema','inputTokens','outputTokens','durationMs','reasonCode','partial']) {
+  for(const key of ['round','candidates','acquired','pages','queries','callId','model','schema','inputTokens','outputTokens','durationMs','reasonCode','partial','budgetBefore','budgetAfter']) {
     if(details[key]!==undefined)safe[key]=details[key];
   }
   if(Array.isArray(safe.queries))safe.queries=safe.queries.slice(0,3).map(q=>String(q).slice(0,350));
@@ -30,7 +30,7 @@ export async function listResearchActivities(projectId,{before=null,limit=30}={}
     (SELECT COUNT(*)::int FROM research_chat_activity_events e WHERE e.job_id=j.id AND e.event_type='model-started') AS observed_model_calls
     FROM research_chat_jobs j WHERE j.project_id=$1 AND ($2::bigint IS NULL OR j.sequence<$2)
     ORDER BY j.sequence DESC LIMIT $3`,[projectId,before,max+1]);
-  const counts=await query('SELECT state,COUNT(*)::int AS count FROM research_chat_jobs WHERE project_id=$1 GROUP BY state',[projectId]);
+  const counts=await query(`SELECT CASE WHEN state='failed' AND error_message ~* '(token budget|model budget)' THEN 'awaiting-budget' ELSE state END AS state,COUNT(*)::int AS count FROM research_chat_jobs WHERE project_id=$1 GROUP BY 1`,[projectId]);
   const runs=await query('SELECT COUNT(*)::int AS count FROM agent_runs WHERE project_id=$1',[projectId]);
   return {rows:rows.rows.slice(0,max),counts:Object.fromEntries(counts.rows.map(r=>[r.state,r.count])),legacyRunCount:runs.rows[0].count,nextCursor:rows.rows.length>max?String(rows.rows[max-1].sequence):null};
 }

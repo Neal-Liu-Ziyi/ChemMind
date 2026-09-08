@@ -18,6 +18,7 @@ export const chatActivityPhaseLabel = (phase: string | null, t: (en: string, zh:
   reading: t('Acquiring and reading sources', '获取与阅读材料'),
   writing: t('Synthesizing the answer', '综合分析与整理回答'),
   verifying: t('Checking citations', '核对引用'),
+  'awaiting-budget':t('Waiting for a budget decision','等待预算选择'),
 })[phase || ''] || t('Processing the request', '处理当前请求');
 
 export function ChatActivityPanel({job, programId}: {job: ChatJob; programId: string}) {
@@ -65,12 +66,14 @@ export function ChatActivityPanel({job, programId}: {job: ChatJob; programId: st
     ? t(`${Math.floor(ms / 1000)} s`, `${Math.floor(ms / 1000)} 秒`)
     : t(`${Math.floor(ms / 60000)} min ${Math.floor(ms / 1000) % 60} s`, `${Math.floor(ms / 60000)} 分 ${Math.floor(ms / 1000) % 60} 秒`);
   const heading = active ? job.cancelRequested ? t('Stopping', '正在停止') : phaseLabel(job.phase)
+    : job.state === 'awaiting-budget' ? t('Paused · budget increase needed','已暂停 · 等待增加额度')
     : job.state === 'failed' ? t('Task failed · view activity', '任务失败 · 查看活动')
     : job.state === 'cancelled' ? t('Task stopped · view activity', '任务已停止 · 查看活动')
     : t('Activity completed', '活动已完成');
-  const StatusIcon = active ? LoaderCircle : job.state === 'failed' ? TriangleAlert : job.state === 'cancelled' ? Square : Check;
+  const StatusIcon = active ? LoaderCircle : job.state === 'awaiting-budget' ? Clock3 : job.state === 'failed' ? TriangleAlert : job.state === 'cancelled' ? Square : Check;
   const stats = active || job.state !== 'completed' ? job.progress : {...job.progress, ...job.result?.statistics};
   const showStats = [stats.candidates, stats.acquired, stats.pages].some(value => value != null && (active || value > 0)) || job.result?.kind === 'research';
+  const reused=new Set((job.progress.literatureAcquisition||job.result?.literatureAcquisition||[]).filter(record=>record.status==='reused').map(record=>record.documentId||record.doi||record.title)).size;
   const currentDetail = data?.activity.state === job.state;
   const entries = events.filter(event => !['model-completed', 'model-failed'].includes(event.type));
 
@@ -85,7 +88,7 @@ export function ChatActivityPanel({job, programId}: {job: ChatJob; programId: st
       <ChevronDown size={15} className="chat-activity-chevron" aria-hidden="true"/>
     </button>
     {showStats &&
-      <div className="chat-activity-counts"><LiteratureNumbers counts={stats}/></div>}
+      <div className="chat-activity-counts"><LiteratureNumbers counts={stats}/>{reused>0&&<span> · {t(`Reused ${reused} project full texts`,`另复用 ${reused} 篇项目全文`)}</span>}</div>}
     {open && <div id={panelId} className="chat-activity-body">
       <div className="chat-activity-scroll" ref={list} tabIndex={0} aria-label={t('Execution steps', '执行步骤')} onScroll={event => {
         const element = event.currentTarget;

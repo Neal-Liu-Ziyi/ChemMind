@@ -314,11 +314,12 @@ test('acquisition audit distinguishes acquired, reused, failed, unavailable and 
   assert.ok(!JSON.stringify(result.literatureAcquisition).includes('secret backend message'));
 });
 
-test("research delivers its completed report when additional rounds would exceed the budget", async () => {
+test("research pauses with its completed report preserved when additional rounds exceed the budget", async () => {
   let generated = 0;
   const checkpoints = [];
-  const result = await executeChatWorkflow(
-    { ...job, message: "Systematically research this catalyst" },
+  let paused;
+  await assert.rejects(executeChatWorkflow(
+    { ...job, budget:{perCallTokens:48000,totalTokens:65000,modelCalls:8},message: "Systematically research this catalyst" },
     setup({
       checkpoint: async (report) => checkpoints.push(report),
       capabilityStatus: async () => ({
@@ -361,10 +362,10 @@ test("research delivers its completed report when additional rounds would exceed
                 },
       }),
     }),
-  );
-  assert.equal(result.partial, true);
-  assert.equal(generated, 3);
-  assert.match(result.answer, /Metadata/);
+  ),error=>{paused=error;return error.code==='CHAT_BUDGET_REQUIRED';});
+  assert.equal(paused.resumeState.partialResult.partial, true);
+  assert.equal(generated, 4);
+  assert.match(paused.resumeState.partialResult.answer, /Metadata/);
   assert.equal(checkpoints.length, 1);
 });
 

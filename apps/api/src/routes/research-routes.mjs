@@ -60,7 +60,7 @@ import { getProjectIntake,getProjectIntakeHistory,changeProjectIntake } from '..
 import { listRecycleBin,moveToRecycleBin,restoreFromRecycleBin } from '../repositories/recycle-bin-repository.mjs';
 import {getChatLiteratureReport} from '../services/chat-literature-report.mjs';
 import {researchActivityList,researchActivityDetail} from '../services/research-activity-service.mjs';
-import { archiveChatFile, controlChatJob, createChatSession, listChatSessions } from '../repositories/research-chat-repository.mjs';
+import { archiveChatFile, controlChatJob, createChatSession, listChatSessions, increaseChatBudget } from '../repositories/research-chat-repository.mjs';
 import { CHAT_FILE_MAX_BYTES, readChatFile, uploadChatFile } from '../services/research-chat-files-service.mjs';
 import { ContractValidationError } from "../../../../packages/contracts/src/research-contracts.mjs";
 import { AgentContractValidationError } from "@auto-r/contracts/agent";
@@ -364,6 +364,8 @@ export async function handleApiRequest(req, res, url) {
     }
     const chatControl = pathname.match(/^\/api\/projects\/([^/]+)\/chat\/jobs\/([^/]+)\/(cancel|retry)$/);
     if (chatControl && req.method==='POST') return json(res,200,await controlChatJob(decodeURIComponent(chatControl[1]),decodeURIComponent(chatControl[2]),chatControl[3]));
+    const chatBudget=pathname.match(/^\/api\/projects\/([^/]+)\/chat\/jobs\/([^/]+)\/budget$/);
+    if(chatBudget&&req.method==='POST')return json(res,200,await increaseChatBudget(decodeURIComponent(chatBudget[1]),decodeURIComponent(chatBudget[2]),await readBody(req)));
     if (req.method === "GET" && pathname === "/api/state") {
       return json(res, 200, await getResearchState(selectedProjectId()));
     }

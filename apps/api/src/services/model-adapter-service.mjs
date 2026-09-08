@@ -360,7 +360,7 @@ export async function generateWithModelProviderEvaluationProfile({ profileId, pr
   }
 }
 
-export async function generateWithConversationSupervisorModel({ projectId, threadId = null, routingResearchMode = "reaction-optimization", operation = "conversation-supervision", context, outputSchema, maxOutputTokens = 900, maxTotalTokens = 10000, reasoningEffort = "medium", metadata = {}, images = [], signal = null }, dependencies = {}) {
+export async function generateWithConversationSupervisorModel({ projectId, threadId = null, routingResearchMode = "reaction-optimization", operation = "conversation-supervision", context, outputSchema, maxOutputTokens = 900, maxTotalTokens = 10000, reasoningEffort = "medium", metadata = {}, images = [], signal = null, retainOverBudgetResult=false }, dependencies = {}) {
   const executionEnabled = dependencies.executionEnabled == null ? anyModelAdapterFeatureEnabled() : dependencies.executionEnabled === true;
   const routing = await (dependencies.routeProvider || routeAgentModelProvider)({
     runId: null,
@@ -387,7 +387,7 @@ export async function generateWithConversationSupervisorModel({ projectId, threa
   try {
     permit = await (dependencies.acquireProviderRequest || acquireProviderRequest)(binding);
     if (!permit.allowed) throw new ModelAdapterError("Model Provider Circuit blocked Conversation Supervisor", "MODEL_PROVIDER_CIRCUIT_OPEN", { retryAt: permit.retryAt, routingDecisionId: routing.id, modelExecutionStarted: false });
-    const result = await adapter.generate({ context, outputSchema, tools: [], maxOutputTokens, maxTotalTokens, reasoningEffort, images, signal, metadata: { ...metadata, operation, providerProfileId: profile.profileId } });
+    const result = await adapter.generate({ context, outputSchema, tools: [], maxOutputTokens, maxTotalTokens, reasoningEffort, images, signal, retainOverBudgetResult, metadata: { ...metadata, operation, providerProfileId: profile.profileId } });
     await (dependencies.completeProviderRequest || completeProviderRequest)(binding, permit, { outcome: "success", reasonCode: "CONVERSATION_SUPERVISOR_REQUEST_SUCCEEDED", statusCode: 200, details: { requestHash: result.requestHash, responseHash: result.responseHash } });
     return { ...result, routingDecisionId: routing.id, providerProfileId: profile.profileId, providerProfileVersion: profile.version, providerProfileHash: profile.profileHash, modelRef: profile.modelRef };
   } catch (error) {

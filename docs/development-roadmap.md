@@ -10,6 +10,20 @@ This document is the living implementation order for Auto R. Update it in the sa
 
 **V3 guided intake:** Module 53 adds skippable first-project guidance, at most two focused follow-up questions, shared brief preview/edit/history, synchronization to project memory and an unapproved canonical Research Brief draft, and a real Start literature research action. Progress survives new conversations. Unknown conditions and hypotheses stay open; active/approved/externally edited formal briefs are preserved with a visible notice. See [Guided project setup](chat-workspace.md#guided-project-setup).
 
+**V3 research budget continuation (Migration 124):** Chat tasks pause for a per-task
+budget decision instead of failing on application token limits. The UI shows current
+and suggested limits, available usage and continuation/finish choices. Worker-only
+checkpoints retain completed model outputs, searches, acquisitions and source reads;
+approval resumes without repeating them. Provider accounting overruns preserve validated
+results for later reuse. Legacy failures offer an increase plus restart with existing
+files; their missing checkpoints are not reconstructed. Model context ceilings and
+source-site access restrictions remain separate from researcher-selected task budgets.
+Local acceptance: 670 tests passed with six environment skips, isolated PostgreSQL
+chat integration passed, and the web build passed. A replay test confirms an over-budget
+answer resumes without a second search, download, page read or model call; UI fixtures
+verify both budget increase and finish actions. The existing failed researcher task
+is exposed as awaiting a budget decision; its budget was not increased automatically.
+
 **V3 semantic intent update:** The existing planning model now classifies ordinary
 language into brief setup, Q&A, analysis, task status or research using current
 Project context, with an explicit retrieval scope and a quote from the latest

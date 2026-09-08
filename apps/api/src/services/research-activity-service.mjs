@@ -2,10 +2,12 @@ import {listResearchActivities,getResearchActivity} from '../repositories/resear
 import {getProjectLiterature} from './literature-service.mjs';
 import {groupChatCitations} from './chat-literature-report.mjs';
 import {scanForSensitiveData} from '@auto-r/agent';
+import {legacyChatBudgetRequest} from '../repositories/research-chat-repository.mjs';
 
 const iso=value=>value?new Date(value).toISOString():null;
 const publicText=value=>scanForSensitiveData({text:value}).safe?String(value||'').slice(0,1000):'Details unavailable';
 export function activityStopReason(row) {
+  if(row.state==='awaiting-budget'||legacyChatBudgetRequest(row))return 'budget-increase-required';
   if(['running','queued'].includes(row.state))return null;
   if(row.cancel_requested)return 'user-stopped';
   if(row.state==='completed'&&row.result?.stopReason)return row.result.stopReason;
@@ -15,10 +17,11 @@ export function activityStopReason(row) {
   return row.result?.partial?'partial-report':'completed';
 }
 export function activitySummary(row,now=Date.now()) {
+  if(legacyChatBudgetRequest(row))row={...row,state:'awaiting-budget',phase:'awaiting-budget',error_message:null};
   const active=['queued','running'].includes(row.state);
   const start=row.state==='queued'?row.updated_at:row.execution_started_at||row.created_at;
   const end=active?now:new Date(row.execution_ended_at||row.updated_at).getTime();
-  const stats=active||row.state==='failed'||row.state==='cancelled'?{...row.result?.statistics,...row.progress}:{...row.progress,...row.result?.statistics};
+  const stats=active||row.state==='awaiting-budget'||row.state==='failed'||row.state==='cancelled'?{...row.result?.statistics,...row.progress}:{...row.progress,...row.result?.statistics};
   return {id:row.id,sequence:Number(row.sequence),projectId:row.project_id,sessionId:row.session_id,message:row.message,state:row.state,phase:row.phase,purpose:row.chat_purpose,
     kind:row.result?.kind||(row.progress?.candidates!=null?'research':row.chat_purpose)||'auto',partial:row.result?.partial===true,cancelRequested:row.cancel_requested,
     createdAt:iso(row.created_at),startedAt:iso(row.execution_started_at),endedAt:active?null:iso(row.execution_ended_at||row.updated_at),
@@ -41,7 +44,7 @@ export async function researchActivityDetail(projectId,jobId) {
   const citations=groupChatCitations(row.result?.citations||[],library.documents);
   const terminal=[...events].reverse().find(e=>['completed','failed','cancelled'].includes(e.event_type));
   const activity=activitySummary({...row,observed_model_calls:calls.length});
-  if(terminal?.details.reasonCode&&!['queued','running'].includes(row.state))activity.stopReason=terminal.details.reasonCode;
+  if(terminal?.details.reasonCode&&!['queued','running','awaiting-budget'].includes(activity.state))activity.stopReason=terminal.details.reasonCode;
   return {activity,historyAvailable:events.length>0,events:events.map(e=>({sequence:Number(e.sequence),attempt:e.attempt,type:e.event_type,phase:e.phase,details:e.details,createdAt:iso(e.created_at)})),
     modelCalls:calls.length?calls:legacyCalls,modelHistoryComplete:calls.length>0,
     warnings:(row.result?.warnings||[]).map(publicText),

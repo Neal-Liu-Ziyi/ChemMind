@@ -29,7 +29,7 @@ async function projectEvent(client,p,type,payload) {
 async function cancelQueuedWork(client,projectIds) {
   // Acquire Job rows before Project rows, matching final chat publication order.
   const cancelled=await client.query(`UPDATE research_chat_jobs SET cancel_requested=TRUE,state='cancelled',phase='cancelled',
-    lease_token=NULL,lease_until=NULL,updated_at=NOW(),execution_ended_at=NOW() WHERE project_id=ANY($1::text[]) AND state IN ('queued','running') RETURNING id,activity_attempt`,[projectIds]);
+    lease_token=NULL,lease_until=NULL,resume_state=NULL,budget_request=NULL,updated_at=NOW(),execution_ended_at=NOW() WHERE project_id=ANY($1::text[]) AND state IN ('queued','running','awaiting-budget') RETURNING id,activity_attempt`,[projectIds]);
   for(const j of cancelled.rows)await appendActivity(client,j.id,j.activity_attempt,'cancelled','cancelled',{reasonCode:'project-deleted'});
   const jobs=await client.query(`SELECT j.* FROM agent_recovery_jobs j JOIN agent_runs r ON r.id=j.run_id
     WHERE r.project_id=ANY($1::text[]) AND j.status IN ('pending','leased','running') FOR UPDATE OF j`,[projectIds]);

@@ -3,6 +3,12 @@ import { query, withTransaction } from "./database.mjs";
 import { applyChatMemoryUpdates } from './research-project-memory-repository.mjs';
 import { applyProjectIntakeResult,ensureProjectIntake } from './project-intake-repository.mjs';
 import {appendActivity} from './research-activity-repository.mjs';
+import {DEFAULT_CHAT_BUDGET,validateChatBudget} from '../services/chat-budget-policy.mjs';
+
+export function legacyChatBudgetRequest(row) {
+  if(row.state!=='failed'||!/token budget|model budget/i.test(row.error_message||''))return null;
+  return {id:`legacy:${row.id}`,reason:'legacy-budget-limit',limits:row.budget||DEFAULT_CHAT_BUDGET,usedTokens:null,usedCalls:null,requiredCallTokens:48001,suggested:{perCallTokens:96000,totalTokens:200000,modelCalls:12},canIncrease:true,resumeAvailable:false};
+}
 
 export function mapChatJob(row) {
   return {
@@ -16,8 +22,10 @@ export function mapChatJob(row) {
     attachmentIds: row.attachment_ids,
     language: row.language,
     onlineAllowed: row.online_allowed,
-    state: row.state,
-    phase: row.phase,
+    state: legacyChatBudgetRequest(row)?'awaiting-budget':row.state,
+    phase: legacyChatBudgetRequest(row)?'awaiting-budget':row.phase,
+    budget:row.budget||DEFAULT_CHAT_BUDGET,
+    budgetRequest:row.budget_request||legacyChatBudgetRequest(row),
     progress: row.progress,
     result: row.result,
     error: row.error_message,
@@ -197,7 +205,7 @@ export async function claimChatJob() {
     );
     if(result.rowCount)await appendActivity(client,result.rows[0].id,result.rows[0].activity_attempt,'started','understanding');
     return result.rowCount
-      ? { ...mapChatJob(result.rows[0]), leaseToken: token }
+      ? { ...mapChatJob(result.rows[0]), leaseToken: token, resumeState:result.rows[0].resume_state }
       : null;
   });
 }
@@ -250,7 +258,7 @@ export async function finishChatJob(job, result, error = null) {
     `UPDATE research_chat_jobs SET state=CASE WHEN cancel_requested THEN 'cancelled' WHEN $4::text IS NOT NULL THEN 'failed' ELSE 'completed' END,
     phase=CASE WHEN cancel_requested THEN 'cancelled' WHEN $4::text IS NOT NULL THEN 'failed' ELSE 'completed' END,
     result=CASE WHEN cancel_requested THEN NULL ELSE COALESCE($3::jsonb,result) END, error_message=$4,
-    updated_at=NOW(),execution_ended_at=NOW(),lease_token=NULL,lease_until=NULL WHERE id=$1 AND lease_token=$2`,
+    updated_at=NOW(),execution_ended_at=NOW(),lease_token=NULL,lease_until=NULL,budget_request=NULL,resume_state=NULL WHERE id=$1 AND lease_token=$2`,
     [
       job.id,
       job.leaseToken,
@@ -274,20 +282,48 @@ export async function checkpointChatJob(job, result) {
   });
 }
 
+export async function pauseChatForBudget(job,request,resumeState) {
+  return withTransaction(async client=>{
+    const saved=await client.query(`UPDATE research_chat_jobs SET state='awaiting-budget',phase='awaiting-budget',budget_request=$3::jsonb,resume_state=$4::jsonb,
+      result=COALESCE($5::jsonb,result),error_message=NULL,lease_token=NULL,lease_until=NULL,execution_ended_at=NOW(),updated_at=NOW()
+      WHERE id=$1 AND lease_token=$2 AND state='running' AND lease_until>NOW() AND NOT cancel_requested RETURNING activity_attempt`,
+      [job.id,job.leaseToken,JSON.stringify({...request,resumeAvailable:true}),JSON.stringify(resumeState),resumeState.partialResult?JSON.stringify(resumeState.partialResult):null]);
+    if(saved.rowCount)await appendActivity(client,job.id,saved.rows[0].activity_attempt,'phase','awaiting-budget',{reasonCode:'budget-increase-required'});
+    return saved.rowCount>0;
+  });
+}
+
+export async function increaseChatBudget(projectId,id,payload) {
+  return withTransaction(async client=>{
+    await assertChatProject(projectId,client,true);
+    const row=(await client.query('SELECT * FROM research_chat_jobs WHERE project_id=$1 AND id=$2 FOR UPDATE',[projectId,id])).rows[0];
+    if(!row)throw new Error('Task not found in this project');
+    const request=row.budget_request||legacyChatBudgetRequest(row);
+    if(!request||payload.requestId!==request.id||!['awaiting-budget','failed'].includes(row.state))throw new Error('This budget request is no longer awaiting a decision');
+    const next=validateChatBudget(payload.budget,row.budget||DEFAULT_CHAT_BUDGET);
+    if(next.perCallTokens<request.requiredCallTokens||next.totalTokens<=(request.usedTokens||0))throw new Error('The selected budget is insufficient for the paused step');
+    const updated=await client.query(`UPDATE research_chat_jobs SET budget=$3::jsonb,budget_request=NULL,state='queued',phase='queued',attempts=0,
+      error_message=NULL,cancel_requested=FALSE,execution_started_at=NULL,execution_ended_at=NULL,updated_at=NOW() WHERE id=$1 AND project_id=$2 RETURNING *`,[id,projectId,JSON.stringify(next)]);
+    await appendActivity(client,id,row.activity_attempt,'requeued','queued',{reasonCode:'budget-increased',budgetBefore:row.budget||DEFAULT_CHAT_BUDGET,budgetAfter:next});
+    return mapChatJob(updated.rows[0]);
+  });
+}
+
 export async function controlChatJob(projectId, id, action) {
+  if(!['cancel','retry'].includes(action))throw new Error('Unknown task action');
   await assertChatProject(projectId, { query }, true);
   return withTransaction(async client=>{
   const result =
     action === "cancel"
       ? await client.query(
           `UPDATE research_chat_jobs SET cancel_requested=TRUE,
-    state=CASE WHEN state='queued' THEN 'cancelled' ELSE state END, updated_at=NOW()
-    WHERE project_id=$1 AND id=$2 AND state IN ('queued','running') RETURNING *`,
+    state=CASE WHEN state IN ('queued','awaiting-budget','failed') THEN 'cancelled' ELSE state END, error_message=NULL,budget_request=NULL,resume_state=NULL,updated_at=NOW()
+    WHERE project_id=$1 AND id=$2 AND state IN ('queued','running','awaiting-budget','failed') RETURNING *`,
           [projectId, id],
         )
       : await client.query(
           `UPDATE research_chat_jobs SET state='queued',phase='queued',error_message=NULL,cancel_requested=FALSE,
-      attempts=0,lease_token=NULL,lease_until=NULL,execution_started_at=NULL,execution_ended_at=NULL,updated_at=NOW() WHERE project_id=$1 AND id=$2 AND state IN ('failed','cancelled') RETURNING *`,
+      attempts=0,lease_token=NULL,lease_until=NULL,execution_started_at=NULL,execution_ended_at=NULL,updated_at=NOW() WHERE project_id=$1 AND id=$2 AND state IN ('failed','cancelled') AND budget_request IS NULL AND COALESCE(error_message,'') !~* '(token budget|model budget)' RETURNING *`,
           [projectId, id],
         );
   if (!result.rowCount)
