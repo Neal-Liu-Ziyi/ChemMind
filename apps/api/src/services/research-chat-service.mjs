@@ -23,6 +23,7 @@ import { retrieveSharedChatContext } from '../repositories/research-project-memo
 import { memoryUpdatesSchema, MEMORY_INSTRUCTIONS, validateMemoryUpdates } from '../repositories/research-memory-policy.mjs';
 import { getProjectIntake } from '../repositories/project-intake-repository.mjs';
 import { intakeUpdatesSchema, INTAKE_INSTRUCTIONS, chooseChatMode, validateIntakeUpdates } from '../repositories/project-intake-policy.mjs';
+import {decorateChatResult} from './chat-literature-report.mjs';
 
 const hash = (value) =>
   crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -146,7 +147,7 @@ export async function getChatState(projectId, sessionId = null, anchorJobId = nu
     sessions,
     intake,
     sessionId: session?.id || null,
-    jobs,
+    jobs:jobs.map(job=>({...job,result:decorateChatResult(job.result,library.documents)})),
     files: files.map((f) => ({
       ...f,
       status:
@@ -338,6 +339,8 @@ async function readChatSources(
       )(projectId, ref.documentId, ref.pageNumber);
       sources.push({
         key: `${ref.documentId}:p${ref.pageNumber}`,
+        documentId:ref.documentId,
+        doi:documents.find(d=>d.id===ref.documentId)?.doi||null,
         title: sourceSpan.documentTitle,
         kind: "full-text",
         pageNumber: ref.pageNumber,
@@ -581,6 +584,14 @@ export async function executeChatWorkflow(
   const acquired = new Set();
   const acquisitionReceipts = [];
   const discoveryAudits = [];
+  const acquisitionLog=new Map();
+  const recordAcquisition=(candidate,status,reasonCode,round,documentId=null)=>{
+    const identity=candidate.doi||candidate.title,old=acquisitionLog.get(identity);
+    const event={round,status,reasonCode};
+    const next={title:candidate.title,doi:candidate.doi||null,url:candidate.doi?`https://doi.org/${encodeURIComponent(candidate.doi)}`:candidate.landingUrl||null,candidateHash:candidate.candidateHash,status,reasonCode,documentId:documentId||old?.documentId||null,events:[...(old?.events||[]),event]};
+    acquisitionLog.set(identity,next);return next;
+  };
+  const researchProgress=(phase,details={})=>progress(phase,{candidates:metadata.size,acquired:acquired.size,pages:sourceList.filter(s=>s.kind==='full-text').length,literatureAcquisition:[...acquisitionLog.values()],...details});
   let finalOutput = null;
   let partial = false;
   const packaged = () => withMemory({
@@ -589,6 +600,7 @@ export async function executeChatWorkflow(
     modelCalls: calls,
     acquisitionReceipts,
     discoveryAudits,
+    literatureAcquisition:[...acquisitionLog.values()],
     warnings: [...new Set(warnings)],
     partial,
     statistics: {
@@ -616,7 +628,7 @@ export async function executeChatWorkflow(
         .slice(0, 3);
       if (!newQueries.length) break;
       newQueries.forEach((q) => usedQueries.add(q));
-      await progress("searching", {
+      await researchProgress("searching", {
         round: round + 1,
         queries: newQueries,
         candidates: metadata.size,
@@ -683,6 +695,7 @@ export async function executeChatWorkflow(
         }
       }
       const candidates = [...metadata.values()];
+      for(const candidate of candidates)if(!acquisitionLog.has(candidate.doi||candidate.title))recordAcquisition(candidate,'pending','awaiting-selection',round+1);
       for (const candidate of candidates)
         appendSource({
           key: candidate.doi || candidate.title,
@@ -705,7 +718,7 @@ export async function executeChatWorkflow(
         candidates.length &&
         acquired.size < 12
       ) {
-        await progress("selecting", {
+        await researchProgress("selecting", {
           round: round + 1,
           candidates: metadata.size,
         });
@@ -726,21 +739,32 @@ export async function executeChatWorkflow(
           [],
           1600,
         );
+        const evaluated=new Set(candidates.slice(0,100).map(c=>c.candidateHash));
+        for(const candidate of candidates){
+          const prior=acquisitionLog.get(candidate.doi||candidate.title);
+          if(['acquired','reused'].includes(prior?.status))continue;
+          if(!evaluated.has(candidate.candidateHash))recordAcquisition(candidate,'skipped','selection-window-limit',round+1);
+          else if(!choices.candidateIds.includes(candidate.candidateHash))recordAcquisition(candidate,'skipped','not-selected',round+1);
+        }
         for (const candidate of candidates.filter((c) =>
-          choices.candidateIds.includes(c.candidateHash),
+          evaluated.has(c.candidateHash)&&choices.candidateIds.includes(c.candidateHash),
         )) {
           const identity = candidate.doi || candidate.title;
-          if (acquired.has(identity) || acquired.size >= 12) continue;
+          if (acquired.has(identity))continue;
           const existingDocument = docs.find(
             (d) =>
               candidate.doi && d.doi === candidate.doi && d.status === "ready",
           );
           if (existingDocument) {
             selectedDocs.push(existingDocument.id);
+            recordAcquisition(candidate,'reused','already-in-project',round+1,existingDocument.id);
             continue;
           }
+          if(acquired.size>=12){recordAcquisition(candidate,'skipped','acquisition-limit',round+1);continue;}
           signal?.throwIfAborted();
-          if (candidate.access?.status !== "open") continue;
+          if (candidate.access?.status !== "open") {recordAcquisition(candidate,'skipped','open-access-unconfirmed',round+1);continue;}
+          recordAcquisition(candidate,'acquiring','selected',round+1);
+          await researchProgress('reading',{round:round+1});
           try {
             const result = await (
               dependencies.acquisitionAdapter ||
@@ -756,6 +780,7 @@ export async function executeChatWorkflow(
               result.bytes,
             );
             acquired.add(identity);
+            recordAcquisition(candidate,'acquired',doc.status==='ready'?'downloaded':'downloaded-needs-parsing',round+1,doc.id);
             acquisitionReceipts.push({
               documentId: doc.id,
               candidateHash: candidate.candidateHash,
@@ -763,17 +788,24 @@ export async function executeChatWorkflow(
             });
             if (!docs.some((d) => d.id === doc.id)) docs.push(doc);
             selectedDocs.push(doc.id);
-            await progress("reading", {
+            await researchProgress("reading", {
               round: round + 1,
               candidates: metadata.size,
               acquired: acquired.size,
             });
           } catch (error) {
             if (signal?.aborted) throw error;
+            const reason={OPEN_ACCESS_LICENSE_REQUIRED:'license-unconfirmed',OPEN_ACCESS_PDF_UNAVAILABLE:'pdf-url-unavailable',OPEN_ACCESS_REDIRECT_BLOCKED:'redirect-unverified',OPEN_ACCESS_PDF_TOO_LARGE:'file-too-large',OPEN_ACCESS_PDF_INVALID:'invalid-pdf',OPEN_ACCESS_PROVIDER_REJECTED:'provider-rejected',OPEN_ACCESS_PROVIDER_FAILED:'provider-unavailable',CHEMRXIV_METADATA_REJECTED:'metadata-provider-rejected',CHEMRXIV_METADATA_BINDING_MISMATCH:'source-mismatch'}[error.code]||'acquisition-failed';
+            recordAcquisition(candidate,'failed',reason,round+1);
           }
         }
+      }else{
+        for(const candidate of candidates){
+          const previous=acquisitionLog.get(candidate.doi||candidate.title);
+          if(previous.status==='pending')recordAcquisition(candidate,'skipped',plan.intent==='research'?'acquisition-limit':'metadata-only-task',round+1);
+        }
       }
-      await progress("reading", {
+      await researchProgress("reading", {
         round: round + 1,
         candidates: metadata.size,
         acquired: acquired.size,
@@ -791,7 +823,7 @@ export async function executeChatWorkflow(
         ...sourceList.filter((s) => s.kind === "full-text"),
         ...sourceList.filter((s) => s.kind !== "full-text"),
       ].slice(0, 75);
-      await progress("writing", {
+      await researchProgress("writing", {
         round: round + 1,
         candidates: metadata.size,
         pages: sourceList.filter((s) => s.kind === "full-text").length,

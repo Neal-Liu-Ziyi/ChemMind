@@ -292,6 +292,28 @@ test("chat citation verification rejects model-invented sources", () => {
   );
 });
 
+test('acquisition audit distinguishes acquired, reused, failed, unavailable and unselected sources',async()=>{
+  let generated=0;const progress=[];
+  const candidates=Array.from({length:5},(_,i)=>({candidateHash:`p${i}`,doi:`10.1/p${i}`,title:`Paper ${i}`,language:'en',access:{status:i===3?'closed':'open'}}));
+  const result=await executeChatWorkflow({...job,message:'Research papers'},setup({
+    getChatState:async()=>({...emptyChat,documents:[{id:'LIT-existing',doi:'10.1/p1',title:'Paper 1',status:'ready',pageCount:1}]}),
+    capabilityStatus:async()=>({onlineLiterature:{providers:[{id:'crossref',configured:true}]}}),scholarAdapter:{search:async()=>({candidates})},
+    searchLocal:async()=>({results:[]}),searchDense:async()=>({candidates:[]}),
+    readSpan:async(_p,id,page)=>({sourceSpan:{documentTitle:id,textContent:'Supported text'}}),
+    acquisitionAdapter:{acquire:async c=>{if(c.candidateHash==='p2')throw Object.assign(new Error('secret backend message'),{code:'OPEN_ACCESS_PROVIDER_FAILED'});return {bytes:Buffer.from('PDF'),receipt:{verified:true}};}},
+    ingest:async()=>({id:'LIT-new',title:'Paper 0',doi:'10.1/p0',status:'ready',pageCount:1}),
+    progress:async(phase,details)=>progress.push({phase,...details}),
+    generate:async()=>({output:++generated===1?{intent:'research',queries:['test research'],fileIds:[],answer:'',researchNotes:''}:generated===2?{candidateIds:['p0','p1','p2','p3']}:{answer:'Review complete.',citationIds:[],nextQueries:[],researchNotes:''}}),
+  }));
+  assert.deepEqual(result.literatureAcquisition.map(r=>r.status),['acquired','reused','failed','skipped','skipped']);
+  assert.equal(result.literatureAcquisition[2].reasonCode,'provider-unavailable');
+  assert.equal(result.literatureAcquisition[3].reasonCode,'open-access-unconfirmed');
+  assert.equal(result.literatureAcquisition[4].reasonCode,'not-selected');
+  assert.equal(result.statistics.acquired,1);assert.equal(result.statistics.pages,2);
+  assert.equal(progress.at(-1).acquired,1);assert.equal(progress.at(-1).pages,2);
+  assert.ok(!JSON.stringify(result.literatureAcquisition).includes('secret backend message'));
+});
+
 test("research delivers its completed report when additional rounds would exceed the budget", async () => {
   let generated = 0;
   const checkpoints = [];

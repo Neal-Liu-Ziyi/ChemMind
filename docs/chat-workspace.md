@@ -75,6 +75,23 @@ in the Project files panel and can be attached again in later messages. Archive
 hides a file from new selections while preserving earlier message references.
 PDF citations open the exact page in the built-in PDF viewer.
 
+Literature progress now separates candidates, acquired full-text PDFs and read pages.
+Reports show unique cited papers and distinct cited pages; repeated pages in one
+paper are not additional papers. Expand citations to see one group per paper and
+open its individual cited pages. Abstract/metadata references are counted separately.
+Page reading still uses bounded excerpts, not a claim to have read every word.
+
+“View literature for this answer” opens Sources with the exact answer selected.
+That page can switch between research answers; PDF badges distinguish cited papers,
+PDFs acquired for that answer but not cited, and other uncited project documents.
+Acquisition/selection details for new tasks record per-round selected, acquired,
+reused, skipped or failed outcomes and bounded reason codes. Raw provider error
+messages are not exposed. Reasons distinguish not selected, selection/acquisition
+limits, unavailable open access, licence/URL issues, invalid/oversized PDFs and
+provider/acquisition failures. A skipped paper is not automatically deemed irrelevant.
+Original task records remain unchanged: old answers derive grouping from persisted
+citations and acquisition receipts and explicitly report missing detailed reasons.
+
 Auto R answers general questions, interprets supported images, reads project
 papers, analyzes supplied data and conducts bounded literature research. Web
 search uses global English queries and existing configured scholarly providers.
@@ -159,6 +176,9 @@ It does not rewrite prior research records or automatically merge their facts.
   POST accepts `message`, `attachmentIds`, `sessionId`,
   `language`, `onlineAllowed`, and a stable `requestKey` for retries.
 - `GET/POST /api/projects/:projectId/chat/sessions`: list or create conversations.
+- `GET /api/projects/:projectId/chat/literature-report?jobId=...`: select a project
+  answer and return document usage, citation groups and recorded acquisition outcomes;
+  defaults to the latest research answer and rejects another project's Job ID.
 - `GET/POST /api/projects/:projectId/chat/brief`: read/update shared setup state;
   updates use `action=guide|skip|edit`, `expectedVersion` and optional field/value/basis.
 - `GET /api/projects/:projectId/chat/brief/history`: read outline revisions.

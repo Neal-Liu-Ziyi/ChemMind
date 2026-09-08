@@ -20,6 +20,16 @@ export interface ChatCitation {
   pageNumber?: number;
   text?: string;
   doi?: string;
+  documentId?:string;
+}
+export interface CitationGroup {id:string;title:string;documentId:string|null;doi:string|null;pages:number[];citations:ChatCitation[]}
+export interface AcquisitionRecord {title:string;doi:string|null;url:string|null;documentId:string|null;status:string;reasonCode:string;events:Array<{round:number;status:string;reasonCode:string}>}
+export interface LiteratureReport {
+  job:null|{id:string;sessionId:string;message:string;state:string;statistics:{candidates?:number;acquired?:number;pages?:number}};
+  jobs:Array<{id:string;message:string;state:string;createdAt:string}>;
+  documents:Array<{documentId:string;cited:boolean;pages:number[];acquiredForAnswer:boolean;status:string;acquisitionStatus:string|null;reasonCode:string|null}>;
+  acquisition:AcquisitionRecord[];historyAvailable:boolean;
+  citationGroups?:CitationGroup[];citationSummary?:{papers:number;pageReferences:number;otherReferences:number};
 }
 export interface ChatJob {
   id: string;
@@ -40,6 +50,7 @@ export interface ChatJob {
     pages?: number;
     acquired?: number;
     queries?: string[];
+    literatureAcquisition?:AcquisitionRecord[];
   };
   result?: {
     partial?: boolean;
@@ -47,11 +58,14 @@ export interface ChatJob {
     researchNotes: string;
     kind: string;
     citations: ChatCitation[];
+    citationGroups?:CitationGroup[];
+    citationSummary?:{papers:number;pageReferences:number;otherReferences:number};
+    literatureAcquisition?:AcquisitionRecord[];
     warnings: string[];
     memoryContext?: {items:number;history:number;programExperiences:number;rejectedUpdates:number};
     memoryWrite?: {written:number;conflicts:number};
     intakeWrite?: {updated:boolean;conflict?:boolean;syncNotice?:string};
-    statistics?: { candidates: number; pages: number };
+    statistics?: { candidates: number; pages: number;acquired?:number;queries?:number };
   };
   error?: string;
   createdAt: string;
@@ -111,6 +125,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 const base = (id: string) => `/api/projects/${encodeURIComponent(id)}/chat`;
 export const researchChatApi = {
+  literatureReport:(id:string,jobId?:string)=>request<LiteratureReport>(`${base(id)}/literature-report${jobId?`?jobId=${encodeURIComponent(jobId)}`:''}`),
   brief: (id:string)=>request<ProjectIntake>(`${base(id)}/brief`),
   briefHistory: (id:string)=>request<{versions:Array<{version:number;fields:Record<string,BriefField>;reason:string;created_at:string}>}>(`${base(id)}/brief/history`),
   changeBrief: (id:string,payload:Record<string,unknown>)=>request<ProjectIntake>(`${base(id)}/brief`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),

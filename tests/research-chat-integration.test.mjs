@@ -315,5 +315,16 @@ test(
     assert.equal((await repository.listProjects()).some(p=>p.id===c3.id),false);
     assert.ok((await bin.listRecycleBin()).projects.some(p=>p.id===c3.id));
     await bin.restoreFromRecycleBin('project',c3.id);
+    const reportService=await import('../apps/api/src/services/chat-literature-report.mjs');
+    const reportJob=await chat.submitChatMessage(c1.id,{message:'Report endpoint scope test',requestKey:'report-scope',purpose:'research'});
+    const reportLease=await store.claimChatJob();assert.equal(reportLease.id,reportJob.id);
+    const entries=[{title:'Unavailable paper',doi:'10.1000/example',url:'https://doi.org/10.1000/example',documentId:null,status:'failed',reasonCode:'provider-unavailable',events:[{round:1,status:'failed',reasonCode:'provider-unavailable'}]}];
+    await store.updateChatProgress(reportLease,'reading',{candidates:1,acquired:0,pages:0,literatureAcquisition:entries});
+    assert.equal((await reportService.getChatLiteratureReport(c1.id,reportJob.id)).acquisition[0].reasonCode,'provider-unavailable');
+    await store.finishChatJob(reportLease,{answer:'No full text acquired',kind:'research',citations:[],statistics:{candidates:1,acquired:0,pages:0},literatureAcquisition:entries});
+    const report=await reportService.getChatLiteratureReport(c1.id,reportJob.id);
+    assert.equal(report.historyAvailable,true);assert.equal(report.job.id,reportJob.id);
+    assert.equal(report.acquisition[0].status,'failed');
+    await assert.rejects(reportService.getChatLiteratureReport(c2.id,reportJob.id),/not found in this project/);
   },
 );

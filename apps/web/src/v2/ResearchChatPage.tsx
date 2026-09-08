@@ -31,6 +31,7 @@ import {
 import { ChatFilePreview } from "./ChatFilePreview";
 import { ProjectMemoryPanel } from './ProjectMemoryPanel';
 import { ProjectBriefPanel } from './ProjectBriefPanel';
+import {ChatCitations,LiteratureNumbers,LiteratureUsageBadge} from './ChatLiteratureSummary';
 import type { Project } from "./types";
 import { useLocale, useTranslation } from "./localization";
 
@@ -135,6 +136,8 @@ export function ResearchChatPage({ project }: { project: Project }) {
   const nearBottom = useRef(true);
   const draftKey = useRef("");
   const jobs = state.data?.jobs || [];
+  const lastAnswer=[...jobs].reverse().find(job=>job.result?.kind==='research'||job.result?.citations.length);
+  const fileReport=useQuery({queryKey:['answer-literature',project.id,lastAnswer?.id],queryFn:()=>researchChatApi.literatureReport(project.id,lastAnswer!.id),enabled:pane==='files'&&!!lastAnswer,refetchInterval:pane==='files'?5000:false});
   const files = state.data?.files || [];
   const intake=state.data?.intake;
   const guided=(intake?.mode==='offered'||intake?.mode==='guided')&&!jobs.some(j=>j.purpose==='research'&&['queued','running'].includes(j.state));
@@ -495,27 +498,9 @@ export function ResearchChatPage({ project }: { project: Project }) {
                   </div>
                   {!!job.result.memoryWrite?.conflicts && <p className="chat-answer-basis">{t('Some notes changed while this answer was being prepared. The newer memory versions were kept.', '回答期间部分记忆已有更新，已保留较新的记忆版本。')}</p>}
                   {!!job.result.intakeWrite?.conflict&&<p className="chat-answer-basis">{t('The brief changed while this reply was being prepared. The newer version was kept.','回复期间简报已有更新，已保留较新的版本。')}</p>}
-                  {job.result.citations.length > 0 && (
-                    <details className="chat-sources">
-                      <summary>
-                        {t("Sources", "来源")} · {job.result.citations.length}
-                      </summary>
-                      {job.result.citations.map((source) => (
-                        <button
-                          key={source.id}
-                          onClick={() => sourcePreview(source)}
-                        >
-                          <span>{source.id}</span>
-                          <strong>{source.title}</strong>
-                          <small>
-                            {source.pageNumber
-                              ? `${t("Page", "第")}${source.pageNumber}${t("", "页")}`
-                              : t("Metadata", "元数据")}
-                          </small>
-                        </button>
-                      ))}
-                    </details>
-                  )}
+                  {job.result.statistics&&(job.result.statistics.candidates>0||job.result.statistics.pages>0)&&<p className="chat-answer-basis"><LiteratureNumbers counts={job.result.statistics}/></p>}
+                  {job.result.citations.length>0&&<ChatCitations job={job} projectId={project.id} programId={project.programId} onPreview={sourcePreview}/>}
+                  {job.result.kind==='research'&&!job.result.citations.length&&<Link className="answer-literature-link" to={{pathname:'/sources',search:new URLSearchParams({projectId:project.id,programId:project.programId,answerId:job.id}).toString()}}>{t('View acquisition results','查看文献获取结果')}</Link>}
                   <div className="chat-message-tools">
                     <button
                       title={t("Copy answer", "复制回答")}
@@ -551,12 +536,8 @@ export function ResearchChatPage({ project }: { project: Project }) {
                         ? t("Stopping", "正在停止")
                         : phase(job.phase)}
                     </strong>
-                    {job.progress.candidates || job.progress.pages ? (
-                      <small>
-                        {job.progress.candidates || 0}{" "}
-                        {t("candidates", "个文献候选")} ·{" "}
-                        {job.progress.pages || 0} {t("pages read", "页已读")}
-                      </small>
+                    {job.progress.candidates!=null || job.progress.pages!=null ? (
+                      <small><LiteratureNumbers counts={job.progress}/></small>
                     ) : null}
                   </div>
                 </div>
@@ -777,6 +758,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
           </header>
           {pane === "brief" ? <ProjectBriefPanel projectId={project.id} editable={editable} taskBusy={sending||!!active.length} onStart={startResearch} onGuide={()=>void setGuidance('guide')}/> : pane === "memory" ? <ProjectMemoryPanel projectId={project.id} editable={editable}/> : pane === "files" ? (
             <>
+              {lastAnswer&&<p className="chat-answer-basis">{t('Citation labels refer to the latest research answer in this conversation.','引用标记对应当前会话最近一份研究回答。')}<Link to={{pathname:'/sources',search:new URLSearchParams({projectId:project.id,programId:project.programId,answerId:lastAnswer.id}).toString()}}>{t('View all acquisition results','查看完整获取情况')}</Link></p>}
               <button
                 className="chat-add-file"
                 disabled={!editable}
@@ -806,6 +788,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                       )}
                       <span>
                         <strong>{f.filename}</strong>
+                        {f.documentId&&<LiteratureUsageBadge report={fileReport.data} documentId={f.documentId}/>}
                         <small>
                           {(f.bytes / 1024).toFixed(0)} KB ·{" "}
                           {f.status === "ready"
@@ -862,6 +845,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                     <FileText size={21} />
                     <span>
                       <strong>{d.title}</strong>
+                      <LiteratureUsageBadge report={fileReport.data} documentId={d.id}/>
                       <small>
                         {d.pageCount} {t("pages", "页")}
                       </small>

@@ -58,6 +58,7 @@ import { getChatState, submitChatMessage } from '../services/research-chat-servi
 import { getProjectMemory, getMemoryHistory, reviseProjectMemory } from '../repositories/research-project-memory-repository.mjs';
 import { getProjectIntake,getProjectIntakeHistory,changeProjectIntake } from '../repositories/project-intake-repository.mjs';
 import { listRecycleBin,moveToRecycleBin,restoreFromRecycleBin } from '../repositories/recycle-bin-repository.mjs';
+import {getChatLiteratureReport} from '../services/chat-literature-report.mjs';
 import { archiveChatFile, controlChatJob, createChatSession, listChatSessions } from '../repositories/research-chat-repository.mjs';
 import { CHAT_FILE_MAX_BYTES, readChatFile, uploadChatFile } from '../services/research-chat-files-service.mjs';
 import { ContractValidationError } from "../../../../packages/contracts/src/research-contracts.mjs";
@@ -334,6 +335,8 @@ export async function handleApiRequest(req, res, url) {
     const trashMatch=pathname.match(/^\/api\/(projects|programs)\/([^/]+)\/trash(\/restore)?$/);
     if(trashMatch&&req.method==='POST')return json(res,200,trashMatch[3]?await restoreFromRecycleBin(trashMatch[1]==='projects'?'project':'program',decodeURIComponent(trashMatch[2])):await moveToRecycleBin(trashMatch[1]==='projects'?'project':'program',decodeURIComponent(trashMatch[2]),await readBody(req)));
     const chatMatch = pathname.match(/^\/api\/projects\/([^/]+)\/chat$/);
+    const reportMatch=pathname.match(/^\/api\/projects\/([^/]+)\/chat\/literature-report$/);
+    if(reportMatch&&req.method==='GET')return json(res,200,await getChatLiteratureReport(decodeURIComponent(reportMatch[1]),url.searchParams.get('jobId')));
     const intakeMatch=pathname.match(/^\/api\/projects\/([^/]+)\/chat\/brief(\/history)?$/);
     if(intakeMatch&&req.method==='GET')return json(res,200,intakeMatch[2]?await getProjectIntakeHistory(decodeURIComponent(intakeMatch[1])):await getProjectIntake(decodeURIComponent(intakeMatch[1])));
     if(intakeMatch&&!intakeMatch[2]&&req.method==='POST')return json(res,200,await changeProjectIntake(decodeURIComponent(intakeMatch[1]),await readBody(req)));
