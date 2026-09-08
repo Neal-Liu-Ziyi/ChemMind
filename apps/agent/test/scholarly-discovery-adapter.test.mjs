@@ -12,6 +12,19 @@ function jsonResponse(value, status = 200) {
   });
 }
 
+test('Scholar preserves PDF-looking HTML resources and version identifiers',async()=>{
+  const adapter=new ScholarlyDiscoveryAdapter({enabled:true,egressAuthorizer:async()=>{},googleScholarApiKeyLoader:async()=>'fixture-key',fetchImplementation:async()=>jsonResponse({organic_results:[{title:'Esterification of benzoic acid in microwave tubular flow reactor',link:'https://publisher.example/abstract',resources:[{file_format:'HTML',link:'https://repository.example/article.pdf'},{file_format:'HTML',link:'https://repository.example/record/1'}],inline_links:{versions:{cluster_id:'123456'},cited_by:{cites_id:'123456'}}}]})});
+  const result=await adapter.search({query:'"benzoic acid" esterification',providers:['google-scholar'],queryPrivacy:'public',researcherConfirmed:true,resolveOpenAccess:false});
+  assert.equal(result.candidates[0].access.pdfUrl,'https://repository.example/article.pdf');assert.equal(result.candidates[0].scholar.clusterId,'123456');assert.ok(result.candidates[0].access.locations.some(l=>l.bestUrl==='https://repository.example/record/1'));
+});
+
+test('Scholar versions lookup uses cluster without q and keeps only matching paper versions',async()=>{
+  const requests=[];const title='Esterification of benzoic acid in microwave tubular flow reactor';
+  const adapter=new ScholarlyDiscoveryAdapter({enabled:true,egressAuthorizer:async()=>{},googleScholarApiKeyLoader:async()=>'fixture-key',fetchImplementation:async url=>{requests.push(url);return jsonResponse({organic_results:[{title,resources:[{file_format:'PDF',link:'https://repository.example/accepted.pdf'}]},{title:'Unrelated catalysis paper',resources:[{file_format:'PDF',link:'https://repository.example/wrong.pdf'}]}]});}});
+  const result=await adapter.resolveFullText({title,candidateHash:'original-hash',authors:[],providers:[],scholar:{clusterId:'123456'},access:{status:'unknown',source:'google-scholar',pdfUrl:'https://publisher.example/paper.pdf'}});
+  assert.equal(requests.length,1);assert.equal(requests[0].searchParams.get('cluster'),'123456');assert.equal(requests[0].searchParams.has('q'),false);assert.ok(result.access.locations.some(l=>l.pdfUrl==='https://repository.example/accepted.pdf'));assert.equal(JSON.stringify(result.access).includes('wrong.pdf'),false);assert.equal(result.candidateHash,'original-hash');
+});
+
 test("Scholarly Discovery merges Crossref, OpenAlex and Unpaywall into non-evidentiary candidates", async () => {
   const requests = [];
   const egress = [];

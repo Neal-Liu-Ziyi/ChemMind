@@ -181,7 +181,9 @@ function googleScholarCandidate(item, rank) {
   const publicationYear = publicationSummary.match(/\b(?:19|20)\d{2}\b/)?.[0] || null;
   const authors = normalizeAuthors((item.publication_info?.authors || []).map((author) => author.name));
   const landingUrl = safeHttpsUrl(item.link);
-  const pdfUrl = safeHttpsUrl((item.resources || []).find((resource) => String(resource?.file_format || "").toUpperCase() === "PDF")?.link);
+  const resources=(item.resources||[]).filter(resource=>safeHttpsUrl(resource.link));
+  const isPdf=resource=>String(resource.file_format||'').toUpperCase()==='PDF'||/[.]pdf(?:[?#]|$)/i.test(resource.link||'');
+  const pdfUrl = safeHttpsUrl(resources.find(isPdf)?.link)||(/[.]pdf(?:[?#]|$)/i.test(landingUrl||'')?landingUrl:null);
   const citedByCount = Number(item.inline_links?.cited_by?.total);
   return {
     key: `title:${hash(`${title}|${publicationYear || "unknown"}`)}`,
@@ -197,6 +199,7 @@ function googleScholarCandidate(item, rank) {
     abstractAvailable: Boolean(item.snippet),
     abstractText: boundedText(item.snippet,2000),
     providers: [{ provider: "google-scholar", rank, score: null }],
+    scholar:{clusterId:/^\d+$/.test(item.inline_links?.versions?.cluster_id||'')?item.inline_links.versions.cluster_id:null,citesId:/^\d+$/.test(item.inline_links?.cited_by?.cites_id||'')?item.inline_links.cited_by.cites_id:null,resultId:boundedText(item.result_id,100)||null},
     access: {
       status: "unknown",
       oaStatus: null,
@@ -205,7 +208,7 @@ function googleScholarCandidate(item, rank) {
       license: null,
       version: null,
       source: "google-scholar",
-      locations:(item.resources||[]).filter(resource=>String(resource.file_format||'').toUpperCase()==='PDF').slice(0,12).map(resource=>({status:'unknown',source:'google-scholar',pdfUrl:safeHttpsUrl(resource.link),bestUrl:landingUrl,license:null,version:null}))
+      locations:resources.slice(0,12).map(resource=>({status:'unknown',source:'google-scholar',pdfUrl:isPdf(resource)?safeHttpsUrl(resource.link):null,bestUrl:safeHttpsUrl(resource.link),license:null,version:null}))
     }
   };
 }
@@ -253,6 +256,7 @@ function mergeCandidate(target, incoming) {
     abstractAvailable: target.abstractAvailable || incoming.abstractAvailable,
     abstractText: target.abstractText || incoming.abstractText || '',
     providers: [...target.providers, ...incoming.providers],
+    scholar:target.scholar?.clusterId?target.scholar:incoming.scholar||target.scholar,
     access
   };
 }
@@ -473,6 +477,14 @@ export class ScholarlyDiscoveryAdapter {
         resolutionCalls.push(...found.providerCalls);
       }catch(error){if(signal?.aborted)throw error;resolutionCalls.push({provider:'google-scholar',status:'failed',code:error.code||'SCHOLARLY_PROVIDER_FAILED'});}
     }
+    if(resolved.scholar?.clusterId&&this.googleScholarApiKeyLoader){
+      try {
+        const url=new URL('https://serpapi.com/search');url.searchParams.set('engine','google_scholar');url.searchParams.set('cluster',resolved.scholar.clusterId);url.searchParams.set('num','10');url.searchParams.set('hl','en');url.searchParams.set('api_key',String(await this.googleScholarApiKeyLoader()));
+        const found=await this.fetchJson('google-scholar',url,{signal});
+        for(const [index,item] of (found.data.organic_results||[]).entries()){const version=googleScholarCandidate(item,index+1);if(version&&sameWork(resolved,version))resolved=mergeCandidate(resolved,version);}
+        resolutionCalls.push({...found.audit,resultCount:found.data.organic_results?.length||0});
+      }catch(error){if(signal?.aborted)throw error;resolutionCalls.push({provider:'google-scholar',kind:'versions',status:'failed',code:error.code||'SCHOLARLY_PROVIDER_FAILED'});}
+    }
     return {...resolved,candidateHash:candidate.candidateHash,accessResolutionCalls:resolutionCalls};
   }
 
@@ -613,6 +625,7 @@ export class ScholarlyDiscoveryAdapter {
         abstractAvailable: candidate.abstractAvailable,
         ...(this.includeAbstractText ? { abstractText: boundedText(candidate.abstractText,1800) } : {}),
         providers: candidate.providers,
+        ...(candidate.scholar?{scholar:candidate.scholar}:{}),
         access: candidate.access,
         metadataOnly: true,
         fullTextRetrieved: false,

@@ -29,6 +29,7 @@ import {searchClaimIssues,withoutUnsupportedSearchClaims,searchExecutionNotice} 
 import {fetchPublicLiterature} from '../adapters/public-literature-fetch.mjs';
 import {createChatBudgetRuntime,isChatBudgetError} from './chat-budget-policy.mjs';
 import {loadProjectResearchState,createProjectResearchState,paperKey,sameResearchPaper,normalizedQuery,loadProjectDocumentText,sectionWindows} from './project-research-state.mjs';
+import {LITERATURE_QUERY_INSTRUCTIONS,queryPlansSchema,compileLiteratureQueries} from './literature-query-policy.mjs';
 
 const hash = (value) =>
   crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -61,6 +62,7 @@ export const chatPlanSchema = objectSchema("research_chat_plan_v2", {
   answer: string,
   researchNotes: string,
   queries: strings(3),
+  queryPlans:queryPlansSchema(3),
   fileIds: strings(8),
   projectMemoryUpdates: memoryUpdatesSchema,
   briefUpdates: intakeUpdatesSchema,
@@ -85,6 +87,7 @@ const researchSelectionSchema=objectSchema('research_chat_screening_v2',{
 const researchReviewSchema=objectSchema('research_chat_coverage_v1',{
   coverage:{type:'array',maxItems:8,items:{type:'object',additionalProperties:false,required:['dimension','status','note','sourceIds'],properties:{dimension:string,status:{type:'string',enum:['missing','abstract-only','supported','conflicting']},note:string,sourceIds:strings(12)}}},
   nextQueries:strings(6),
+  queryPlans:queryPlansSchema(6),
   followPaperIds:strings(3),
   readRequests:{type:'array',maxItems:6,items:{type:'object',additionalProperties:false,required:['documentId','sections','reason'],properties:{documentId:string,sections:{type:'array',maxItems:6,items:{type:'string',enum:['abstract','introduction','conclusion','methods','results','full']}},reason:string}}},
   decision:{type:'string',enum:['continue','sufficient','no-new-evidence']},
@@ -494,6 +497,7 @@ async function runChatWorkflow(
     executionPolicy:{lockedMode:intentPolicy.locked?responseMode:null,allowSearch:intentPolicy.allowSearch,defaultMode:responseMode},
     availableFunctions:CHAT_FUNCTIONS,
     projectBrief:intake.fields,
+    queryInstructions:LITERATURE_QUERY_INSTRUCTIONS,
     intakeGuidance:getIntakeGuidance(intake.fields),
     responseLanguage: lang,
     researcherMessage: job.message,
@@ -620,6 +624,7 @@ async function runChatWorkflow(
     4000,
   );
   const resolvedIntent=applySemanticChatIntent(intentPolicy,plan,job.message);
+  plan.queries=compileLiteratureQueries(plan.queryPlans,plan.queries||[]);
   responseMode=resolvedIntent.mode;
   retrievalScope=resolvedIntent.retrieval;
   const genuinelyMissing=(plan.missingInformation||[]).filter(field=>
@@ -1041,7 +1046,7 @@ async function runChatWorkflow(
           }
           const evidence=new Set(sourceList.filter(s=>s.kind==='full-text').map(s=>s.key)).size+research.state.newCandidates;
           noProgress=evidence===lastEvidence?noProgress+1:0;lastEvidence=evidence;
-          const pending=plan.researchAction==='retry-access'?[]:[...queries.filter(q=>!usedQueries.has(normalizedQuery(q))),...(review.nextQueries||[])].filter(q=>q.length>1&&!/\p{Script=Han}/u.test(q)&&!usedQueries.has(normalizedQuery(q)));
+          const pending=plan.researchAction==='retry-access'?[]:[...queries.filter(q=>!usedQueries.has(normalizedQuery(q))),...compileLiteratureQueries(review.queryPlans,review.nextQueries||[])].filter(q=>q.length>1&&!/\p{Script=Han}/u.test(q)&&!usedQueries.has(normalizedQuery(q)));
           const covered=research.state.coverage.length>0&&research.state.coverage.every(c=>c.status==='supported');
           stopReason=covered&&!extraReads&&!trailAdded?'coverage-sufficient':noProgress>=2?'no-new-evidence':round===7?'research-round-limit':!pending.length&&!extraReads&&!trailAdded?'evidence-gaps-remain':'continue';
           await researchProgress('reviewing',{round:round+1});

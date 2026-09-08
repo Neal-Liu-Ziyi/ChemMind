@@ -6,6 +6,13 @@ This document is the living implementation order for Auto R. Update it in the sa
 
 **Current release:** V3 — chat-first research with shared project memory.
 
+**Short concept queries and Scholar resources:** Initial and follow-up discovery use
+two or three core concepts instead of stacking all project constraints. Exact known
+paper titles remain intact. Scholar HTML resources/PDF-looking URLs and cluster-based
+alternate versions are preserved. A live `"benzoic acid" esterification` query returned
+the researcher's named microwave-flow paper and its Academia.edu PDF URL, but that
+host returned HTTP 403 to the automatic downloader; successful ingestion is not claimed.
+
 **Project research-state update:** New research tasks persist reusable query, paper,
 screening, acquisition, section-reading and coverage state across project conversations.
 The model chooses status/summary/extension/focus-change/refresh/access-retry actions using

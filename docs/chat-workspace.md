@@ -204,6 +204,15 @@ remain under Advanced; the chat does not claim to perform physical experiments.
 
 ## Project research state and adaptive reading
 
+Discovery queries now come from structured concept plans: normally two core concepts
+for a broad first pass, with a third added for a specific evidence gap. Complete
+chemical names are retained; the system does not truncate a query at an arbitrary
+word count. Full titles/DOIs remain valid for known-paper lookup. Both initial planning
+and later coverage-driven queries follow the same policy, and reversed duplicate
+concept plans are deduplicated within a batch. Scholar resources retain HTML landing
+links and PDF-looking URLs even when their format label is HTML. The exact Scholar
+cluster ID can resolve matching alternate versions without adding a text query.
+
 New tasks share a Project research notebook across conversations through persisted
 job progress/results. It tracks normalized completed queries, DOI/title identities,
 screening decisions and reasons, acquisition outcomes and retry-after times, sections
