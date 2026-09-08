@@ -12,6 +12,7 @@ import { initializeCandidateGeneratorRegistry } from "./repositories/candidate-g
 import { closeDatabase } from "./repositories/database.mjs";
 import { reconcileLiteratureStorage } from "./services/literature-service.mjs";
 import { startRecoverySchedulerLoop } from "./services/recovery-scheduler-service.mjs";
+import { startResearchChatLoop } from './services/research-chat-service.mjs';
 import { getAuthenticatedUser, handleAuthRequest, rejectUnauthenticated } from "./services/auth-service.mjs";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -121,9 +122,11 @@ server.listen(port, "127.0.0.1", () => {
   console.log(`Auto R Research Workbench is running at http://localhost:${port}`);
 });
 const stopRecoveryScheduler = startRecoverySchedulerLoop();
+const stopResearchChat = startResearchChatLoop();
 
 async function shutdown() {
   stopRecoveryScheduler();
+  stopResearchChat();
   server.close(async () => {
     await closeDatabase();
     process.exit(0);

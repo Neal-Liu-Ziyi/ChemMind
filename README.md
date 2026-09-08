@@ -1,5 +1,11 @@
 # Auto R Research Workbench
 
+The default interface is now chat: create a project with just a name, ask chemistry
+questions, attach papers/images/data, and run literature research in the background.
+The sidebar contains conversations for the selected project. Files and outputs
+open beside the chat; internal workflow controls are under Advanced.
+See [Chat workspace](docs/chat-workspace.md) for behavior, limits, and deployment.
+
 Auto R is an evidence-driven closed-loop prototype for chemical reaction research. The current version uses clearly labeled simulated public sandbox data to validate this workflow:
 
 1. Aggregate literature, successful experiments, failed experiments, and unknowns.

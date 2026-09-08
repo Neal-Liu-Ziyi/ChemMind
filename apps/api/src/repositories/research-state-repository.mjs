@@ -2753,7 +2753,7 @@ export async function createProject(projectInput) {
     timestamp: createdAt,
     type: "project-created",
     title: "Private research project created",
-    detail: "The objective, constraints, success criteria, safety boundaries, and stop conditions were recorded.",
+    detail: projectInput.objective ? "The project and initial research context were recorded." : "The project was created. Research context can be developed in conversation.",
     entityType: "project",
     entityId: id,
     actorType: "researcher",

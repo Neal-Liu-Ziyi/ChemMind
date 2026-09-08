@@ -1,6 +1,6 @@
 import { FormEvent, ReactNode, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, Navigate, NavLink, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Archive,
   BarChart3,
@@ -45,6 +45,8 @@ import { ConnectionsPage } from "./ConnectionsPage";
 import { AgentRuntimePage } from "./AgentRuntimePage";
 import { RetrievalEvaluationsPage } from "./RetrievalEvaluationsPage";
 import { ConversationPage } from "./ConversationPage";
+import { ResearchChatPage } from './ResearchChatPage';
+import { researchChatApi } from './research-chat-api';
 import { SourcesPage } from "./SourcesPage";
 import { LandscapePage } from "./LandscapePage";
 import { EvidencePage } from "./EvidencePage";
@@ -596,6 +598,12 @@ function CommandCenterPage({
 }
 
 export function App() {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [newProjectName,setNewProjectName] = useState('');
+  const [newProjectOpen,setNewProjectOpen] = useState(false);
+  const [advancedOpen,setAdvancedOpen] = useState(false);
+  const [mobileMenuOpen,setMobileMenuOpen] = useState(false);
   const auth = useAuth();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -610,7 +618,13 @@ export function App() {
   const projects = projectsQuery.data?.projects || [];
   const requestedProgramId = searchParams.get("programId") || "";
   const requestedProjectId = searchParams.get("projectId") || "";
-  const isResearchWorkspace = ["/workspace", "/conversation"].includes(location.pathname);
+  const requestedSessionId = searchParams.get('sessionId')||'';
+  const chatSessions=useQuery({queryKey:['chat-sessions',requestedProjectId],queryFn:()=>researchChatApi.sessions(requestedProjectId),enabled:Boolean(requestedProjectId),refetchInterval:5000});
+  const newConversation=useMutation({mutationFn:()=>researchChatApi.createSession(requestedProjectId),onSuccess:async(session)=>{
+    await queryClient.invalidateQueries({queryKey:['chat-sessions',requestedProjectId]});setMobileMenuOpen(false);
+    navigate({pathname:'/workspace',search:new URLSearchParams({projectId:requestedProjectId,programId:requestedProgramId,sessionId:session.id}).toString()});
+  }});
+  const isResearchWorkspace = ["/", "/workspace", "/conversation"].includes(location.pathname);
   const t = (english: string, chinese: string) => localized(interfaceLanguage, english, chinese);
 
   useEffect(() => {
@@ -664,6 +678,11 @@ export function App() {
   };
   const contextSearch = searchParams.toString();
   const routeTo = (pathname: string) => ({ pathname, search: contextSearch });
+  const quickCreate = useMutation({mutationFn:()=>api.createProject({name:newProjectName.trim(),programId:requestedProgramId,objective:'',constraints:[],successCriteria:[],budgetNotes:'',safetyConstraints:[],stopConditions:[]}),onSuccess:async(next)=>{
+    await queryClient.invalidateQueries({queryKey:['projects']});
+    setNewProjectName('');setNewProjectOpen(false);
+    navigate({pathname:'/workspace',search:new URLSearchParams({programId:next.project.programId,projectId:next.project.id}).toString()});
+  }});
   const navigation = [
     { path: "/", label: t("Command Center", "指挥中心"), icon: Database, end: true },
     { path: "/programs", label: t("Programs", "研究计划"), icon: Layers3 },
@@ -688,30 +707,34 @@ export function App() {
 
   return (
     <LocaleProvider interfaceLanguage={interfaceLanguage} conversationLanguage={conversationLanguage}>
-    <div className={`app-shell ${isResearchWorkspace ? "is-research-workspace-shell" : ""}`}>
+    <div className={`app-shell chat-first-shell ${isResearchWorkspace ? "is-chat-route" : ""}`}>
       <header className="topbar">
         <Link className="brand" to={routeTo("/")} aria-label={t("Auto R home", "Auto R 首页")}><span className="brand-mark"><img src={autoRMarkUrl} alt="" /></span><span><strong>AUTO R</strong><small>{t("Autonomous Chemistry Research", "自主化学研究")}</small></span></Link>
         <div className="context-controls">
-          <label><span>{t("Program", "计划")}</span><select value={requestedProgramId} onChange={(event) => changeProgram(event.target.value)}>{programs.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}</select></label>
-          <ChevronRight size={16} aria-hidden="true" />
+          {advancedOpen&&<><label><span>{t("Program", "计划")}</span><select value={requestedProgramId} onChange={(event) => changeProgram(event.target.value)}>{programs.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}</select></label><ChevronRight size={16} aria-hidden="true" /></>}
           <label><span>{t("Project", "项目")}</span><select value={requestedProjectId} disabled={!availableProjects.length} onChange={(event) => selectContext(requestedProgramId, event.target.value)}>{!availableProjects.length && <option value="">{t("No Projects", "无项目")}</option>}{availableProjects.map((item) => <option key={item.id} value={item.id}>{item.name}{item.status === "archived" ? ` · ${t("Archived", "已归档")}` : ""}</option>)}</select></label>
         </div>
-        <div className="topbar-actions"><button className="topbar-icon-button" type="button" aria-label={t("Open Settings", "打开设置")} title={t("Settings", "设置")} onClick={() => setSettingsOpen(true)}><SettingsIcon size={19} /></button><button className="topbar-icon-button" type="button" aria-label={t("Sign out", "退出登录")} title={t(`Sign out ${auth.username}`, `退出 ${auth.username}`)} onClick={() => void auth.logout()}><LogOut size={18} /></button></div>
+        <div className="topbar-actions"><button className="topbar-icon-button chat-mobile-menu" title={t('Projects','项目')} aria-label={t('Projects','项目')} onClick={()=>setMobileMenuOpen(!mobileMenuOpen)}><ListChecks size={18}/></button><button className="topbar-icon-button" title={t('New project','新建项目')} aria-label={t('New project','新建项目')} onClick={()=>setNewProjectOpen(true)}><FolderKanban size={18}/></button><button className="topbar-icon-button" type="button" aria-label={t("Open Settings", "打开设置")} title={t("Settings", "设置")} onClick={() => setSettingsOpen(true)}><SettingsIcon size={19} /></button><button className="topbar-icon-button" type="button" aria-label={t("Sign out", "退出登录")} title={t(`Sign out ${auth.username}`, `退出 ${auth.username}`)} onClick={() => void auth.logout()}><LogOut size={18} /></button></div>
       </header>
 
-      <aside className="sidebar" aria-label={t("V2 navigation", "V2 导航")}>
-        <nav>{navigation.map(({ path, label, icon: Icon, end, nested }) => <NavLink key={path} to={routeTo(path)} end={end} title={label} className={({ isActive }) => `${isActive ? "active" : ""}${nested ? " is-subnav" : ""}`.trim()}><Icon size={18} /><span>{label}</span></NavLink>)}</nav>
-        <div className="sidebar-state"><span className="status-dot online" /><div><strong>{t("Harness ready", "系统就绪")}</strong><small>{statusQuery.data?.agent.modelAdapter?.enabled ? t("Controlled model enabled", "受控模型已启用") : t("Model execution disabled", "模型执行已禁用")}</small></div></div>
+      <aside className={`sidebar ${mobileMenuOpen?'mobile-open':''}`} aria-label={t("V2 navigation", "V2 导航")}>
+        <button className="chat-new-project" type="button" disabled={!project||project.status!=='active'||project.mode==='public-sandbox'||newConversation.isPending} onClick={()=>newConversation.mutate()}><MessageSquareText size={18}/><span>{t('New conversation','新对话')}</span></button>
+        {newConversation.isError&&<p role="alert">{(newConversation.error as Error).message}</p>}
+        <div className="chat-project-list">{(chatSessions.data?.sessions||[]).map((session,index)=><Link key={session.id} title={session.title||t('Conversation','对话')} onClick={()=>setMobileMenuOpen(false)} className={session.id===(requestedSessionId||chatSessions.data?.sessions[0]?.id)?'active':''} to={{pathname:'/workspace',search:new URLSearchParams({programId:requestedProgramId,projectId:requestedProjectId,sessionId:session.id}).toString()}}><MessageSquareText size={16}/><span>{session.title||(session.includesLegacy?t('Previous conversation','历史对话'):t(`New conversation ${index+1}`,`新对话 ${index+1}`))}</span></Link>)}</div>
+        <button className="chat-advanced-toggle" type="button" aria-expanded={advancedOpen} onClick={()=>setAdvancedOpen(!advancedOpen)}><SettingsIcon size={16}/><span>{t('Advanced','高级设置')}</span></button>
+        {advancedOpen&&<nav>{navigation.map(({ path, label, icon: Icon, end, nested }) => <NavLink key={path} to={routeTo(path==='/'?'/dashboard':path==='/workspace'?'/workflow':path)} end={end} title={label} className={({ isActive }) => `${isActive ? "active" : ""}${nested ? " is-subnav" : ""}`.trim()}><Icon size={18} /><span>{label}</span></NavLink>)}</nav>}
       </aside>
 
       <main className="main-content">
         <Routes>
-          <Route index element={<CommandCenterPage project={project} brief={brief} providerModel={statusQuery.data?.modelProvider.model} providerConfigured={statusQuery.data?.modelProvider.status === "configured"} storageLabel={statusQuery.data?.storage.label} agentLabel={statusQuery.data?.agent.label || "Harness foundation ready"} runCount={commandRuns.length} pendingApprovalCount={pendingApprovalCount} latestRunStatus={commandRuns[0]?.status} />} />
+          <Route index element={project?<ResearchChatPage key={`${project.id}:${requestedSessionId}`} project={project}/>:<div className="chat-empty"><h1>Auto R</h1><button className="button button-primary" onClick={()=>setNewProjectOpen(true)}>{t('New project','新建项目')}</button></div>} />
+          <Route path="dashboard" element={<CommandCenterPage project={project} brief={brief} providerModel={statusQuery.data?.modelProvider.model} providerConfigured={statusQuery.data?.modelProvider.status === "configured"} storageLabel={statusQuery.data?.storage.label} agentLabel={statusQuery.data?.agent.label || "Harness foundation ready"} runCount={commandRuns.length} pendingApprovalCount={pendingApprovalCount} latestRunStatus={commandRuns[0]?.status} />} />
           <Route path="overview" element={<Navigate to={routeTo("/")} replace />} />
           <Route path="programs" element={<ManagementPage mode="programs" programs={programs} projects={projects} activeProgramId={requestedProgramId} activeProjectId={requestedProjectId} onSelect={selectContext} />} />
           <Route path="projects" element={<ManagementPage mode="projects" programs={programs} projects={projects} activeProgramId={requestedProgramId} activeProjectId={requestedProjectId} onSelect={selectContext} />} />
           <Route path="landscape" element={program ? <LandscapePage program={program} /> : <Navigate to={routeTo("/programs")} replace />} />
-          <Route path="workspace" element={<ProjectRequired project={project}>{project ? <ConversationPage project={project} /> : null}</ProjectRequired>} />
+          <Route path="workspace" element={<ProjectRequired project={project}>{project ? <ResearchChatPage key={`${project.id}:${requestedSessionId}`} project={project} /> : null}</ProjectRequired>} />
+          <Route path="workflow" element={<ProjectRequired project={project}>{project ? <ConversationPage project={project} /> : null}</ProjectRequired>} />
           <Route path="conversation" element={<Navigate to={routeTo("/workspace")} replace />} />
           <Route path="brief" element={<ProjectRequired project={project}><div className="route-page"><RouteHeading kicker={t("Research contract", "研究契约")} title={t("Research Brief", "研究简报")} subtitle={project?.name || ""} /><ResearchBriefEditor project={project!} /></div></ProjectRequired>} />
           <Route path="team" element={<ProjectRequired project={project}>{project ? <AgentRuntimePage project={project} brief={brief} view="team" /> : null}</ProjectRequired>} />
@@ -729,6 +752,7 @@ export function App() {
         </Routes>
       </main>
       {settingsOpen && <SettingsDialog status={statusQuery.data} textSize={textSize} onTextSize={setTextSize} interfaceLanguage={interfaceLanguage} onInterfaceLanguage={setInterfaceLanguage} conversationLanguage={conversationLanguage} onConversationLanguage={setConversationLanguage} onClose={() => setSettingsOpen(false)} />}
+      {newProjectOpen&&<div className="dialog-backdrop"><section className="confirmation-dialog" role="dialog" aria-modal="true" aria-label={t('New project','新建项目')}><form className="dialog-content" onSubmit={event=>{event.preventDefault();quickCreate.mutate();}}><h2>{t('New project','新建项目')}</h2><label className="field-group"><span>{t('Project name','项目名称')}</span><input autoFocus maxLength={120} value={newProjectName} onChange={event=>setNewProjectName(event.target.value)} required/></label>{quickCreate.isError&&<p role="alert">{(quickCreate.error as Error).message}</p>}<div className="approval-actions"><button type="button" className="button button-secondary" onClick={()=>setNewProjectOpen(false)}>{t('Cancel','取消')}</button><button className="button button-primary" disabled={!newProjectName.trim()||quickCreate.isPending}>{t('Create','创建')}</button></div></form></section></div>}
     </div>
     </LocaleProvider>
   );

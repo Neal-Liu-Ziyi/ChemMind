@@ -26,6 +26,7 @@
     "test:python-worker": "node --test apps/agent/test/python-worker-adapter.test.mjs packages/contracts/test/worker-contracts.test.mjs",
     "test:core": "node --test packages/research-core/test/*.test.mjs",
     "test:integration": "RUN_DATABASE_TESTS=1 node --test tests/postgres-integration.test.mjs",
+    "test:chat-integration": "RUN_CHAT_DATABASE_TESTS=1 node --test tests/research-chat-integration.test.mjs",
     "test:pgvector": "RUN_PGVECTOR_TESTS=1 node --test tests/pgvector-integration.test.mjs"
   },
   "engines": {

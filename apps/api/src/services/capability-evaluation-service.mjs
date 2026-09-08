@@ -63,6 +63,7 @@ function credentialReferenceConfigured(environmentName) {
 export function createConfiguredScholarlyDiscoveryAdapter(dependencies = {}) {
   return new ScholarlyDiscoveryAdapter({
     enabled: dependencies.enabled ?? onlineLiteratureFeatureEnabled(),
+    includeAbstractText: dependencies.includeAbstractText === true,
     fetchImplementation: dependencies.fetchImplementation,
     egressAuthorizer: dependencies.egressAuthorizer,
     resolver: dependencies.resolver,

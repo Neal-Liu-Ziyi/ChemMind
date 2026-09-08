@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from 'react-router-dom';
 import {
   Archive,
   CheckCircle2,
@@ -48,8 +49,8 @@ const initialProjectForm = {
   constraints: "",
   successCriteria: "",
   budgetNotes: "",
-  safetyConstraints: "Researcher approval before every proposed experiment",
-  stopConditions: "Stop when the success criteria are met or a safety boundary is reached"
+  safetyConstraints: "",
+  stopConditions: ""
 };
 
 function researchModeLabel(project: Project, t: (english: string, chinese: string) => string) {
@@ -163,6 +164,7 @@ export function ManagementPage({
   activeProjectId,
   onSelect
 }: ManagementPageProps) {
+  const navigate = useNavigate();
   const { t, term } = useTranslation();
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState("");
@@ -204,6 +206,7 @@ export function ManagementPage({
       setNotice(`${created.name} created and selected.`);
       setFilter("active");
       onSelect(created.programId, created.id);
+      navigate({pathname:'/workspace',search:new URLSearchParams({programId:created.programId,projectId:created.id}).toString()});
     },
     onError: (error) => setNotice(error instanceof ApiError ? error.message : "Project could not be created.")
   });
@@ -391,14 +394,6 @@ export function ManagementPage({
             <fieldset className="form-fieldset" disabled={!canCreateProject || createProject.isPending}>
               <label className="field-group"><span>{t("Program", "研究计划")}</span><select value={canCreateProject ? activeProgramId : ""} onChange={(event) => onSelect(event.target.value)} required><option value="" disabled>{t("Select active Program", "选择有效研究计划")}</option>{programs.filter((item) => item.status === "active").map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
               <label className="field-group"><span>{t("Name", "名称")}</span><input value={projectForm.name} onChange={(event) => setProjectForm({ ...projectForm, name: event.target.value })} required /></label>
-              <label className="field-group"><span>{t("Objective", "目标")}</span><textarea rows={3} value={projectForm.objective} onChange={(event) => setProjectForm({ ...projectForm, objective: event.target.value })} required /></label>
-              <div className="management-form-grid">
-                <label className="field-group"><span>{t("Constraints · one per line", "约束条件 · 每行一项")}</span><textarea rows={4} value={projectForm.constraints} onChange={(event) => setProjectForm({ ...projectForm, constraints: event.target.value })} required /></label>
-                <label className="field-group"><span>{t("Success criteria · one per line", "成功标准 · 每行一项")}</span><textarea rows={4} value={projectForm.successCriteria} onChange={(event) => setProjectForm({ ...projectForm, successCriteria: event.target.value })} required /></label>
-                <label className="field-group"><span>{t("Safety constraints · one per line", "安全约束 · 每行一项")}</span><textarea rows={4} value={projectForm.safetyConstraints} onChange={(event) => setProjectForm({ ...projectForm, safetyConstraints: event.target.value })} required /></label>
-                <label className="field-group"><span>{t("Stop conditions · one per line", "停止条件 · 每行一项")}</span><textarea rows={4} value={projectForm.stopConditions} onChange={(event) => setProjectForm({ ...projectForm, stopConditions: event.target.value })} required /></label>
-              </div>
-              <label className="field-group"><span>{t("Budget notes", "预算备注")}</span><input value={projectForm.budgetNotes} onChange={(event) => setProjectForm({ ...projectForm, budgetNotes: event.target.value })} /></label>
             </fieldset>
             <div className={`management-notice ${isError ? "is-error" : ""}`}>{notice}</div>
             <button className="button button-primary" type="submit" disabled={!canCreateProject || createProject.isPending}><CheckCircle2 size={16} /> {t("Create Project", "创建项目")}</button>

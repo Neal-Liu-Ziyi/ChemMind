@@ -1,0 +1,388 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import sharp from "sharp";
+import { validateProjectInput } from "@auto-r/contracts";
+import {
+  boundChatContext,
+  executeChatWorkflow,
+  validateChatRequest,
+  verifyChatAnswer,
+} from "../src/services/research-chat-service.mjs";
+import { validateChatFile } from "../src/services/research-chat-files-service.mjs";
+
+const job = {
+  id: "CHAT-1",
+  projectId: "PRJ-1",
+  sequence: 2,
+  attachmentIds: [],
+  message: "What changes the rate of a reaction?",
+  language: "en",
+  onlineAllowed: true,
+};
+
+test("a citation-label mismatch gets one automatic source-bound repair", async () => {
+  let generated = 0;
+  const result = await executeChatWorkflow(
+    { ...job, onlineAllowed: false },
+    setup({
+      searchLocal: async () => ({
+        results: [{ documentId: "LIT-1", pageNumber: 1 }],
+      }),
+      searchDense: async () => ({ candidates: [] }),
+      getChatState: async () => ({
+        ...emptyChat,
+        documents: [{ id: "LIT-1", title: "Rates", pageCount: 1 }],
+      }),
+      readSpan: async () => ({
+        sourceSpan: {
+          documentTitle: "Rates",
+          textContent: "A reported measurement",
+        },
+      }),
+      generate: async ({ outputSchema }) => {
+        generated++;
+        if (generated === 1)
+          return {
+            output: {
+              intent: "answer",
+              queries: ["reaction rate"],
+              fileIds: [],
+              answer: "",
+              researchNotes: "",
+            },
+          };
+        assert.deepEqual(
+          outputSchema.schema.properties.citationIds.items.enum,
+          ["S1"],
+        );
+        return {
+          output: {
+            answer:
+              generated === 2
+                ? "A measured rate [S99]"
+                : "A reported measurement [S1]",
+            citationIds: [],
+            nextQueries: [],
+            researchNotes: "",
+          },
+        };
+      },
+    }),
+  );
+  assert.equal(generated, 3);
+  assert.equal(result.citations[0].id, "S1");
+});
+const emptyChat = { jobs: [], files: [], documents: [], legacyMessages: [] };
+const setup = (extra = {}) => ({
+  loadState: async () => ({
+    project: { name: "Chemistry" },
+    hypotheses: [],
+    reactions: [],
+    experimentResults: [],
+  }),
+  getChatState: async () => emptyChat,
+  fileInputs: async () => ({ images: [], documents: [] }),
+  progress: async () => {},
+  ...extra,
+});
+
+test("a name-only project retains empty research fields rather than invented constraints", () => {
+  const input = validateProjectInput({ name: "New idea" });
+  assert.equal(input.objective, "");
+  assert.deepEqual(input.constraints, []);
+  assert.deepEqual(input.successCriteria, []);
+});
+
+test("ordinary chemistry questions answer without a Brief, PDF or external search", async () => {
+  let calls = 0;
+  const result = await executeChatWorkflow(
+    job,
+    setup({
+      generate: async () => {
+        calls++;
+        return {
+          output: {
+            intent: "answer",
+            answer:
+              "Temperature and activation energy affect the rate. Which reaction are you considering?",
+            queries: [],
+            fileIds: [],
+            researchNotes: "Interested in reaction rates.",
+          },
+        };
+      },
+      capabilityStatus: async () => assert.fail("No search for this answer"),
+    }),
+  );
+  assert.match(result.answer, /Temperature/);
+  assert.equal(calls, 1);
+  assert.equal(result.statistics.pages, 0);
+});
+
+test("follow-up images are loaded from the same project and sent as image content", async () => {
+  const image = { id: "FILE-1", filename: "scheme.png", kind: "image" };
+  const received = [];
+  const result = await executeChatWorkflow(
+    { ...job, message: "Explain the earlier scheme" },
+    setup({
+      getChatState: async () => ({ ...emptyChat, files: [image] }),
+      fileInputs: async (_id, files) => ({
+        images: files.map((f) => ({
+          id: f.id,
+          mediaType: "image/png",
+          data: "aGVsbG8=",
+        })),
+        documents: [],
+      }),
+      generate: async (input) => {
+        received.push(input.images);
+        return {
+          output:
+            received.length === 1
+              ? {
+                  intent: "answer",
+                  answer: "Reading",
+                  queries: [],
+                  fileIds: ["FILE-1"],
+                  researchNotes: "",
+                }
+              : {
+                  answer: "The scheme has an aromatic reactant.",
+                  citationIds: [],
+                  nextQueries: [],
+                  researchNotes: "",
+                },
+        };
+      },
+    }),
+  );
+  assert.equal(received[0].length, 0);
+  assert.equal(received[1][0].id, "FILE-1");
+  assert.match(result.answer, /scheme/);
+});
+
+test("project PDF queries use retrieved pages and validated citations with web disabled", async () => {
+  const phases = [];
+  let generated = 0;
+  const result = await executeChatWorkflow(
+    {
+      ...job,
+      onlineAllowed: false,
+      message: "Summarize this paper",
+      attachmentIds: ["FILE-1"],
+    },
+    setup({
+      progress: async (phase) => phases.push(phase),
+      getChatState: async () => ({
+        ...emptyChat,
+        files: [{ id: "FILE-1", documentId: "LIT-1", kind: "literature" }],
+        documents: [{ id: "LIT-1", title: "Rate study", pageCount: 2 }],
+      }),
+      searchLocal: async () => ({
+        results: [{ documentId: "LIT-1", pageNumber: 2 }],
+      }),
+      searchDense: async () => {
+        throw new Error("not deployed");
+      },
+      readSpan: async (_project, _document, page) => ({
+        sourceSpan: {
+          documentTitle: "Rate study",
+          textContent: `Measured rate at page ${page}`,
+        },
+      }),
+      capabilityStatus: async () => assert.fail("web disabled"),
+      generate: async () => ({
+        output:
+          ++generated === 1
+            ? {
+                intent: "answer",
+                answer: "",
+                queries: ["reaction rate"],
+                fileIds: ["FILE-1"],
+                researchNotes: "",
+              }
+            : {
+                answer: "The reported rates differ [S2].",
+                citationIds: ["S2"],
+                nextQueries: [],
+                researchNotes: "Rate measurements compared.",
+              },
+      }),
+    }),
+  );
+  assert.equal(result.citations[0].pageNumber, 2);
+  assert.equal(result.statistics.pages, 2);
+  assert.ok(phases.includes("reading"));
+});
+
+test("research searches several English strategies and stops once no additional query is proposed", async () => {
+  const requests = [];
+  let generated = 0;
+  const result = await executeChatWorkflow(
+    { ...job, message: "Research a catalyst" },
+    setup({
+      capabilityStatus: async () => ({
+        onlineLiterature: { providers: [{ id: "crossref", configured: true }] },
+      }),
+      scholarAdapter: {
+        search: async (request) => {
+          requests.push(request);
+          return {
+            candidates: [
+              {
+                candidateHash: "paper-1",
+                doi: "10.1/example",
+                title: "Catalyst comparison",
+                language: "en",
+                access: { status: "closed" },
+              },
+            ],
+          };
+        },
+      },
+      searchLocal: async () => ({ results: [] }),
+      searchDense: async () => ({ candidates: [] }),
+      generate: async () => ({
+        output:
+          ++generated === 1
+            ? {
+                intent: "research",
+                answer: "",
+                queries: [
+                  "catalyst precedent",
+                  "catalyst analog",
+                  "catalyst failure",
+                ],
+                fileIds: [],
+                researchNotes: "Catalyst study",
+              }
+            : generated === 2
+              ? { candidateIds: ["paper-1"] }
+              : {
+                  answer:
+                    "Only metadata was available [S1]; detailed conditions remain unverified.",
+                  researchNotes: "Full text is needed for conditions.",
+                  citationIds: ["S1"],
+                  nextQueries: [],
+                },
+      }),
+    }),
+  );
+  assert.equal(requests[0].queryVariants.length, 3);
+  assert.equal(result.statistics.candidates, 1);
+  assert.equal(result.statistics.pages, 0);
+});
+
+test("chat citation verification rejects model-invented sources", () => {
+  assert.throws(
+    () => verifyChatAnswer({ answer: "Proven [S99]", citationIds: [] }, []),
+    /citation/,
+  );
+  assert.throws(
+    () =>
+      validateChatRequest({
+        message: "hello",
+        attachmentIds: Array(9)
+          .fill(0)
+          .map((_, i) => `F${i}`),
+        requestKey: "x",
+      }),
+    /large/,
+  );
+});
+
+test("research delivers its completed report when additional rounds would exceed the budget", async () => {
+  let generated = 0;
+  const checkpoints = [];
+  const result = await executeChatWorkflow(
+    { ...job, message: "Systematically research this catalyst" },
+    setup({
+      checkpoint: async (report) => checkpoints.push(report),
+      capabilityStatus: async () => ({
+        onlineLiterature: { providers: [{ id: "crossref", configured: true }] },
+      }),
+      scholarAdapter: {
+        search: async () => ({
+          candidates: [
+            {
+              candidateHash: "p1",
+              doi: "10.1/example",
+              title: "Catalyst comparison",
+              language: "en",
+              access: { status: "closed" },
+            },
+          ],
+        }),
+      },
+      searchLocal: async () => ({ results: [] }),
+      searchDense: async () => ({ candidates: [] }),
+      generate: async () => ({
+        usage: { input_tokens: 20000, output_tokens: 200 },
+        output:
+          ++generated === 1
+            ? {
+                intent: "research",
+                answer: "",
+                queries: ["catalyst precedent"],
+                fileIds: [],
+                researchNotes: "",
+              }
+            : generated === 2
+              ? { candidateIds: [] }
+              : {
+                  answer:
+                    "Metadata comparison [S1]. Full-text verification remains necessary.",
+                  researchNotes: "Current findings",
+                  citationIds: ["S1"],
+                  nextQueries: ["another study"],
+                },
+      }),
+    }),
+  );
+  assert.equal(result.partial, true);
+  assert.equal(generated, 3);
+  assert.match(result.answer, /Metadata/);
+  assert.equal(checkpoints.length, 1);
+});
+
+test("long conversations keep the latest request and research notes while bounding old source text", () => {
+  const context = {
+    researcherMessage: "Current specific question",
+    previousResearchNotes: "Remember these constraints",
+    history: Array.from({ length: 50 }, () => ({
+      role: "assistant",
+      content: "x".repeat(8000),
+    })),
+    sources: Array.from({ length: 40 }, (_, i) => ({
+      id: `S${i + 1}`,
+      text: "y".repeat(10000),
+    })),
+  };
+  const bounded = boundChatContext(context);
+  assert.equal(bounded.researcherMessage, context.researcherMessage);
+  assert.equal(bounded.previousResearchNotes, context.previousResearchNotes);
+  assert.ok(bounded.history.map((m) => m.content).join("").length <= 18000);
+  assert.ok(bounded.sources.map((s) => s.text).join("").length <= 38000);
+});
+
+test("uploaded images are decoded and previewed; disguised files and unsupported inputs are rejected", async () => {
+  const image = await sharp({
+    create: { width: 12, height: 12, channels: 3, background: "#e23030" },
+  })
+    .png()
+    .toBuffer();
+  const result = await validateChatFile("scheme.png", "image/png", image);
+  assert.equal(result.kind, "image");
+  assert.ok(result.preview.length);
+  await assert.rejects(
+    validateChatFile("fake.png", "image/png", Buffer.from("not an image")),
+  );
+  await assert.rejects(
+    validateChatFile(
+      "page.html",
+      "text/html",
+      Buffer.from("<script>alert(1)</script>"),
+    ),
+    /Supported/,
+  );
+});

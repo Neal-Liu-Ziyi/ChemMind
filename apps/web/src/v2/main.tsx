@@ -6,6 +6,7 @@ import { App } from "./App";
 import { AppErrorBoundary } from "./AppErrorBoundary";
 import { AuthGate } from "./AuthGate";
 import "./styles.css";
+import './research-chat.css';
 
 const queryClient = new QueryClient({
   defaultOptions: {

@@ -283,12 +283,12 @@ export function validateProjectInput(input = {}) {
   return {
     programId: text(input.programId, "programId", { required: false, max: 120 }),
     name: text(input.name, "name", { max: 120 }),
-    objective: text(input.objective, "objective"),
-    constraints: list(input.constraints, "constraints", { required: true }),
-    successCriteria: list(input.successCriteria, "successCriteria", { required: true }),
+    objective: text(input.objective, "objective", { required: false }),
+    constraints: list(input.constraints, "constraints"),
+    successCriteria: list(input.successCriteria, "successCriteria"),
     budgetNotes: text(input.budgetNotes, "budgetNotes", { required: false, max: 1000 }),
-    safetyConstraints: list(input.safetyConstraints, "safetyConstraints", { required: true }),
-    stopConditions: list(input.stopConditions, "stopConditions", { required: true })
+    safetyConstraints: list(input.safetyConstraints, "safetyConstraints"),
+    stopConditions: list(input.stopConditions, "stopConditions")
   };
 }
 

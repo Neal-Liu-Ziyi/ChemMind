@@ -54,6 +54,9 @@ import {
   updateResearchOpportunity,
   updateResearchOpportunityStatus
 } from "../services/research-service.mjs";
+import { getChatState, submitChatMessage } from '../services/research-chat-service.mjs';
+import { archiveChatFile, controlChatJob, createChatSession, listChatSessions } from '../repositories/research-chat-repository.mjs';
+import { CHAT_FILE_MAX_BYTES, readChatFile, uploadChatFile } from '../services/research-chat-files-service.mjs';
 import { ContractValidationError } from "../../../../packages/contracts/src/research-contracts.mjs";
 import { AgentContractValidationError } from "@auto-r/contracts/agent";
 import { WorkerContractValidationError } from "@auto-r/contracts/worker";
@@ -324,6 +327,25 @@ export async function handleApiRequest(req, res, url) {
   const pathname = url.pathname;
   const selectedProjectId = () => url.searchParams.get("projectId") || undefined;
   try {
+    const chatMatch = pathname.match(/^\/api\/projects\/([^/]+)\/chat$/);
+    if (chatMatch && req.method === 'GET') return json(res,200,await getChatState(decodeURIComponent(chatMatch[1]),url.searchParams.get('sessionId')));
+    if (chatMatch && req.method === 'POST') return json(res,202,await submitChatMessage(decodeURIComponent(chatMatch[1]),await readBody(req)));
+    const chatSessions=pathname.match(/^\/api\/projects\/([^/]+)\/chat\/sessions$/);
+    if(chatSessions&&req.method==='GET')return json(res,200,{sessions:await listChatSessions(decodeURIComponent(chatSessions[1]))});
+    if(chatSessions&&req.method==='POST')return json(res,201,await createChatSession(decodeURIComponent(chatSessions[1])));
+    const chatFileUpload = pathname.match(/^\/api\/projects\/([^/]+)\/chat\/files$/);
+    if (chatFileUpload && req.method === 'POST') return json(res,201,await uploadChatFile(
+      decodeURIComponent(chatFileUpload[1]),url.searchParams.get('filename'),String(req.headers['content-type']||'').split(';')[0],await readBinaryBody(req,CHAT_FILE_MAX_BYTES)));
+    const chatFileMatch = pathname.match(/^\/api\/projects\/([^/]+)\/chat\/files\/([^/]+)\/(content|preview|archive)$/);
+    if (chatFileMatch && req.method === 'POST' && chatFileMatch[3] === 'archive') return json(res,200,await archiveChatFile(decodeURIComponent(chatFileMatch[1]),decodeURIComponent(chatFileMatch[2])));
+    if (chatFileMatch && req.method === 'GET' && chatFileMatch[3] !== 'archive') {
+      const file=await readChatFile(decodeURIComponent(chatFileMatch[1]),decodeURIComponent(chatFileMatch[2]),chatFileMatch[3]==='preview');
+      res.writeHead(200,{'Content-Type':file.mediaType,'Content-Length':file.contents.length,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff',
+        'Content-Disposition':`inline; filename="${file.filename.replace(/[^a-zA-Z0-9._-]/g,'_')}"`});
+      return res.end(file.contents);
+    }
+    const chatControl = pathname.match(/^\/api\/projects\/([^/]+)\/chat\/jobs\/([^/]+)\/(cancel|retry)$/);
+    if (chatControl && req.method==='POST') return json(res,200,await controlChatJob(decodeURIComponent(chatControl[1]),decodeURIComponent(chatControl[2]),chatControl[3]));
     if (req.method === "GET" && pathname === "/api/state") {
       return json(res, 200, await getResearchState(selectedProjectId()));
     }

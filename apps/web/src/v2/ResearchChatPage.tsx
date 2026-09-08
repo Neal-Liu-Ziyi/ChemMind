@@ -1,0 +1,902 @@
+import { useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Archive,
+  ArrowUp,
+  Bot,
+  Check,
+  Copy,
+  Download,
+  FileText,
+  FolderOpen,
+  Globe2,
+  Image as ImageIcon,
+  LoaderCircle,
+  Paperclip,
+  Plus,
+  RefreshCw,
+  Square,
+  X,
+} from "lucide-react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { Link, useSearchParams } from "react-router-dom";
+import {
+  researchChatApi,
+  type ChatCitation,
+  type ChatFile,
+  type ChatJob,
+} from "./research-chat-api";
+import { ChatFilePreview } from "./ChatFilePreview";
+import type { Project } from "./types";
+import { useLocale, useTranslation } from "./localization";
+
+function Markdown({
+  text,
+  citations = [],
+  onPreview,
+}: {
+  text: string;
+  citations?: ChatCitation[];
+  onPreview?: (source: ChatCitation) => void;
+}) {
+  const marked = text.replace(/\[(S\d+)\](?!\()/g, (_, id: string) =>
+    citations.some((c) => c.id === id) ? `[${id}](#source-${id})` : `[${id}]`,
+  );
+  return (
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm]}
+      components={{
+        a: ({ href, children }) => {
+          const citation = citations.find((c) => href === `#source-${c.id}`);
+          return citation ? (
+            <button
+              type="button"
+              className="chat-citation"
+              title={citation.title}
+              onClick={() => onPreview?.(citation)}
+            >
+              {children}
+            </button>
+          ) : (
+            <a href={href} target="_blank" rel="noreferrer">
+              {children}
+            </a>
+          );
+        },
+        img: ({ alt }) => <span>{alt}</span>,
+        table: ({ children }) => (
+          <div className="chat-table-scroll">
+            <table>{children}</table>
+          </div>
+        ),
+      }}
+    >
+      {marked}
+    </ReactMarkdown>
+  );
+}
+
+export function ResearchChatPage({ project }: { project: Project }) {
+  const { t } = useTranslation();
+  const { conversationLanguage } = useLocale();
+  const queryClient = useQueryClient();
+  const [params, setParams] = useSearchParams();
+  const sessionId = params.get("sessionId") || undefined;
+  const key = ["research-chat", project.id, sessionId];
+  const state = useQuery({
+    queryKey: key,
+    queryFn: () => researchChatApi.state(project.id, sessionId),
+    refetchInterval: 2000,
+  });
+  useEffect(() => {
+    if (!sessionId && state.data?.sessionId && state.data.jobs.length === 0)
+      setParams(
+        (previous) => {
+          const next = new URLSearchParams(previous);
+          next.set("sessionId", state.data.sessionId!);
+          return next;
+        },
+        { replace: true },
+      );
+  }, [sessionId, state.data?.sessionId, setParams, state.data?.jobs.length]);
+  const [message, setMessage] = useState("");
+  const [selected, setSelected] = useState<ChatFile[]>([]);
+  const [uploads, setUploads] = useState<
+    Array<{ id: string; name: string; file: File; error?: string }>
+  >([]);
+  const [online, setOnline] = useState(() => {
+    try {
+      return (
+        localStorage.getItem(`auto-r-chat-online:${project.id}`) !== "false"
+      );
+    } catch {
+      return true;
+    }
+  });
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const [pane, setPane] = useState<"files" | "results" | null>(null);
+  const [preview, setPreview] = useState<{
+    url: string;
+    title: string;
+    kind: string;
+    citation?: ChatCitation;
+  } | null>(null);
+  const [copied, setCopied] = useState("");
+  const [dragging, setDragging] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  const nearBottom = useRef(true);
+  const draftKey = useRef("");
+  const jobs = state.data?.jobs || [];
+  const files = state.data?.files || [];
+  const editable =
+    project.status === "active" && project.mode !== "public-sandbox";
+  const active = jobs.filter((j) => ["queued", "running"].includes(j.state));
+  const refresh = async () => {
+    await queryClient.invalidateQueries({ queryKey: key });
+  };
+  useEffect(() => {
+    if (nearBottom.current)
+      scroll.current?.scrollTo({
+        top: scroll.current.scrollHeight,
+        behavior: "smooth",
+      });
+  }, [jobs.length, jobs.at(-1)?.state, uploads.length]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(`auto-r-chat-online:${project.id}`, String(online));
+    } catch {}
+  }, [online, project.id]);
+  useEffect(() => {
+    if (!preview) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setPreview(null);
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [preview]);
+  const sourcePreview = (citation: ChatCitation) =>
+    setPreview({
+      url: citation.url,
+      title: citation.title,
+      kind: citation.kind === "full-text" ? "literature" : "citation",
+      citation,
+    });
+  const upload = async (file: File) => {
+    if (!editable) return;
+    const id = crypto.randomUUID();
+    setUploads((rows) => [...rows, { id, name: file.name, file }]);
+    try {
+      const attached = await researchChatApi.upload(project.id, file);
+      setSelected((rows) =>
+        rows.some((r) => r.id === attached.id) ? rows : [...rows, attached],
+      );
+      setUploads((rows) => rows.filter((r) => r.id !== id));
+      await refresh();
+    } catch (e) {
+      setUploads((rows) =>
+        rows.map((r) =>
+          r.id === id ? { ...r, error: (e as Error).message } : r,
+        ),
+      );
+    }
+  };
+  const uploadFiles = async (list: File[]) => {
+    for (const file of list.slice(0, 8)) await upload(file);
+  };
+  const send = async () => {
+    if (
+      sending ||
+      !editable ||
+      (!message.trim() && !selected.length) ||
+      uploads.some((u) => !u.error)
+    )
+      return;
+    setSending(true);
+    setError("");
+    draftKey.current ||= crypto.randomUUID();
+    nearBottom.current = true;
+    try {
+      await researchChatApi.send(project.id, {
+        message: message.trim(),
+        attachmentIds: selected.slice(0, 8).map((f) => f.id),
+        language: conversationLanguage,
+        onlineAllowed: online,
+        requestKey: draftKey.current,
+        sessionId: state.data?.sessionId,
+      });
+      setMessage("");
+      setSelected([]);
+      draftKey.current = "";
+      await refresh();
+      await queryClient.invalidateQueries({
+        queryKey: ["chat-sessions", project.id],
+      });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSending(false);
+    }
+  };
+  const control = async (job: ChatJob, action: "cancel" | "retry") => {
+    try {
+      await researchChatApi.control(project.id, job.id, action);
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+  const downloadReport = (job: ChatJob) => {
+    const citations = (job.result?.citations || [])
+      .map(
+        (c) =>
+          `- [${c.id}] ${c.title}${c.pageNumber ? ` · p.${c.pageNumber}` : ""} · ${c.kind}\n  ${new URL(c.url, location.origin).href}`,
+      )
+      .join("\n");
+    const blob = new Blob(
+      [
+        job.result?.answer || "",
+        citations ? `\n\n${t("Sources", "来源")}\n\n${citations}` : "",
+      ],
+      { type: "text/markdown;charset=utf-8" },
+    );
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${project.name}-research.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  const phase = (value: string) =>
+    ({
+      queued: t("Queued", "等待处理"),
+      understanding: t("Thinking", "正在思考"),
+      searching: t("Searching literature", "正在检索文献"),
+      selecting: t("Selecting relevant papers", "正在筛选相关论文"),
+      reading: t("Reading sources", "正在阅读材料"),
+      writing: t("Writing", "正在整理回答"),
+    })[value] || value;
+  return (
+    <div
+      className={`chat-workspace ${pane ? "has-panel" : ""}`}
+      onDragOver={(event) => {
+        event.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node))
+          setDragging(false);
+      }}
+      onDrop={(event) => {
+        event.preventDefault();
+        setDragging(false);
+        void uploadFiles([...event.dataTransfer.files]);
+      }}
+    >
+      <header className="chat-header">
+        <div>
+          <h1>{project.name}</h1>
+          {active.length > 0 && (
+            <span>
+              <LoaderCircle className="chat-spin" size={13} />
+              {phase(active[0].phase)}
+            </span>
+          )}
+        </div>
+        <div className="chat-header-actions">
+          <button
+            className={pane === "files" ? "is-active" : ""}
+            title={t("Project files", "项目文件")}
+            aria-label={t("Project files", "项目文件")}
+            onClick={() => setPane(pane === "files" ? null : "files")}
+          >
+            <FolderOpen size={18} />
+            <span>{t("Files", "文件")}</span>
+          </button>
+          <button
+            className={pane === "results" ? "is-active" : ""}
+            title={t("Research outputs", "研究成果")}
+            aria-label={t("Research outputs", "研究成果")}
+            onClick={() => setPane(pane === "results" ? null : "results")}
+          >
+            <FileText size={18} />
+            <span>{t("Outputs", "成果")}</span>
+          </button>
+        </div>
+      </header>
+      <div className="chat-main">
+        <div
+          className="chat-timeline"
+          ref={scroll}
+          onScroll={(event) => {
+            const el = event.currentTarget;
+            nearBottom.current =
+              el.scrollHeight - el.scrollTop - el.clientHeight < 100;
+          }}
+        >
+          {state.isPending && (
+            <div className="chat-empty">
+              <LoaderCircle className="chat-spin" />
+              {t("Loading conversation", "正在加载对话")}
+            </div>
+          )}
+          {state.isError && (
+            <div role="alert">
+              {(state.error as Error).message}
+              <button onClick={() => void state.refetch()}>
+                {t("Retry", "重试")}
+              </button>
+            </div>
+          )}
+          {!state.isPending &&
+            !jobs.length &&
+            !state.data?.legacyMessages.length && (
+              <div className="chat-empty">
+                <Bot size={34} />
+                <h2>
+                  {t("What would you like to investigate?", "今天想研究什么？")}
+                </h2>
+                <div className="chat-suggestions">
+                  {[
+                    t("Explore a reaction pathway", "讨论一个反应路径"),
+                    t("Review the project literature", "整理项目中的文献"),
+                    t("Analyze experiment results", "分析实验结果"),
+                  ].map((prompt) => (
+                    <button key={prompt} onClick={() => setMessage(prompt)}>
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          {!!state.data?.legacyMessages.length && (
+            <section
+              className="chat-legacy"
+              aria-label={t("Previous conversation", "此前的对话")}
+            >
+              {state.data.legacyMessages.map((m) => (
+                <article
+                  key={m.id}
+                  className={`chat-message ${m.role === "researcher" ? "from-user" : "from-assistant"}`}
+                >
+                  <Markdown text={m.content} />
+                </article>
+              ))}
+            </section>
+          )}
+          {jobs.map((job) => (
+            <div className="chat-turn" key={job.id}>
+              <article className="chat-message from-user">
+                <p>{job.message}</p>
+                {job.attachmentIds.length > 0 && (
+                  <div className="chat-file-chips">
+                    {job.attachmentIds.map((id) => {
+                      const f = files.find((f) => f.id === id);
+                      return f ? (
+                        <button
+                          key={id}
+                          onClick={() =>
+                            setPreview({
+                              url: f.previewUrl,
+                              title: f.filename,
+                              kind: f.kind,
+                            })
+                          }
+                        >
+                          {f.kind === "image" ? (
+                            <img src={f.previewUrl} alt={f.filename} />
+                          ) : (
+                            <FileText size={18} />
+                          )}
+                          <span>{f.filename}</span>
+                        </button>
+                      ) : null;
+                    })}
+                  </div>
+                )}
+              </article>
+              {job.result && job.state !== "cancelled" && (
+                <article className="chat-message from-assistant">
+                  <div className="chat-assistant-name">
+                    <Bot size={18} />
+                    Auto R
+                    {job.result.partial && (
+                      <span>{t("Current report", "当前阶段报告")}</span>
+                    )}
+                  </div>
+                  {!job.result.citations.length && (
+                    <small className="chat-answer-basis">
+                      {job.attachmentIds.length
+                        ? t("Based on the supplied materials", "基于提供的材料")
+                        : t(
+                            "General analysis · no literature cited",
+                            "一般分析 · 未引用文献",
+                          )}
+                    </small>
+                  )}
+                  {!!job.result.partial && (
+                    <p className="chat-answer-basis">
+                      {t(
+                        "The completed analysis is preserved. You can continue with a follow-up question.",
+                        "已保留完成的分析，可以继续追问。",
+                      )}
+                    </p>
+                  )}
+                  <div className="chat-markdown">
+                    <Markdown
+                      text={job.result.answer}
+                      citations={job.result.citations}
+                      onPreview={sourcePreview}
+                    />
+                  </div>
+                  {job.result.citations.length > 0 && (
+                    <details className="chat-sources">
+                      <summary>
+                        {t("Sources", "来源")} · {job.result.citations.length}
+                      </summary>
+                      {job.result.citations.map((source) => (
+                        <button
+                          key={source.id}
+                          onClick={() => sourcePreview(source)}
+                        >
+                          <span>{source.id}</span>
+                          <strong>{source.title}</strong>
+                          <small>
+                            {source.pageNumber
+                              ? `${t("Page", "第")}${source.pageNumber}${t("", "页")}`
+                              : t("Metadata", "元数据")}
+                          </small>
+                        </button>
+                      ))}
+                    </details>
+                  )}
+                  <div className="chat-message-tools">
+                    <button
+                      title={t("Copy answer", "复制回答")}
+                      aria-label={t("Copy answer", "复制回答")}
+                      onClick={() =>
+                        void navigator.clipboard
+                          .writeText(job.result!.answer)
+                          .then(() => setCopied(job.id))
+                      }
+                    >
+                      {copied === job.id ? (
+                        <Check size={15} />
+                      ) : (
+                        <Copy size={15} />
+                      )}
+                    </button>
+                    <button
+                      title={t("Download report", "下载报告")}
+                      aria-label={t("Download report", "下载报告")}
+                      onClick={() => downloadReport(job)}
+                    >
+                      <Download size={15} />
+                    </button>
+                  </div>
+                </article>
+              )}
+              {["queued", "running"].includes(job.state) && (
+                <div className="chat-progress" role="status">
+                  <LoaderCircle size={17} className="chat-spin" />
+                  <div>
+                    <strong>
+                      {job.cancelRequested
+                        ? t("Stopping", "正在停止")
+                        : phase(job.phase)}
+                    </strong>
+                    {job.progress.candidates || job.progress.pages ? (
+                      <small>
+                        {job.progress.candidates || 0}{" "}
+                        {t("candidates", "个文献候选")} ·{" "}
+                        {job.progress.pages || 0} {t("pages read", "页已读")}
+                      </small>
+                    ) : null}
+                  </div>
+                  <button
+                    aria-label={t("Stop task", "停止任务")}
+                    title={t("Stop task", "停止任务")}
+                    disabled={job.cancelRequested}
+                    onClick={() => void control(job, "cancel")}
+                  >
+                    <Square size={15} />
+                  </button>
+                </div>
+              )}
+              {["failed", "cancelled"].includes(job.state) && (
+                <div className="chat-task-error" role="status">
+                  <span>
+                    {job.state === "cancelled"
+                      ? t("Stopped", "已停止")
+                      : job.error}
+                  </span>
+                  <button
+                    title={t("Retry", "重试")}
+                    aria-label={t("Retry task", "重试任务")}
+                    onClick={() => void control(job, "retry")}
+                  >
+                    <RefreshCw size={15} />
+                    {t("Retry", "重试")}
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+        <div className="chat-composer-wrap">
+          {error && (
+            <div className="chat-inline-error" role="alert">
+              {error}
+              <button
+                aria-label={t("Dismiss", "关闭")}
+                onClick={() => setError("")}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
+          <form
+            className="research-chat-composer"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void send();
+            }}
+          >
+            {(selected.length > 0 || uploads.length > 0) && (
+              <div className="chat-pending-files">
+                {selected.map((f) => (
+                  <div key={f.id}>
+                    {f.kind === "image" ? (
+                      <img src={f.previewUrl} alt="" />
+                    ) : (
+                      <FileText size={20} />
+                    )}
+                    <span>{f.filename}</span>
+                    <button
+                      type="button"
+                      title={t("Remove attachment", "移除附件")}
+                      aria-label={t("Remove attachment", "移除附件")}
+                      onClick={() => {
+                        setSelected((list) =>
+                          list.filter((item) => item.id !== f.id),
+                        );
+                        draftKey.current = "";
+                      }}
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                ))}
+                {uploads.map((u) => (
+                  <div key={u.id}>
+                    {u.error ? (
+                      <button
+                        type="button"
+                        title={t("Retry upload", "重试上传")}
+                        onClick={() => {
+                          setUploads((rows) =>
+                            rows.filter((r) => r.id !== u.id),
+                          );
+                          void upload(u.file);
+                        }}
+                      >
+                        <RefreshCw size={15} />
+                      </button>
+                    ) : (
+                      <LoaderCircle className="chat-spin" size={16} />
+                    )}
+                    <span>{u.error || u.name}</span>
+                    <button
+                      type="button"
+                      title={t("Dismiss", "关闭")}
+                      onClick={() =>
+                        setUploads((rows) => rows.filter((r) => r.id !== u.id))
+                      }
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <textarea
+              aria-label={t("Research message", "研究消息")}
+              placeholder={t("Ask Auto R", "向 Auto R 提问")}
+              value={message}
+              disabled={!editable}
+              rows={3}
+              onChange={(event) => {
+                setMessage(event.target.value);
+                draftKey.current = "";
+              }}
+              onPaste={(event) => {
+                const pasted = [...event.clipboardData.files];
+                if (pasted.length) {
+                  event.preventDefault();
+                  void uploadFiles(pasted);
+                }
+              }}
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  !event.shiftKey &&
+                  !event.nativeEvent.isComposing
+                ) {
+                  event.preventDefault();
+                  void send();
+                }
+              }}
+            />
+            <div className="chat-composer-tools">
+              <input
+                ref={fileInput}
+                type="file"
+                hidden
+                multiple
+                accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.md,.csv,.tsv"
+                onChange={(event) => {
+                  void uploadFiles([...(event.target.files || [])]);
+                  event.target.value = "";
+                }}
+              />
+              <button
+                type="button"
+                className="chat-tool"
+                disabled={!editable}
+                aria-label={t("Attach files", "添加附件")}
+                title={t("Attach files", "添加附件")}
+                onClick={() => fileInput.current?.click()}
+              >
+                <Paperclip size={19} />
+              </button>
+              <label
+                className={`chat-online ${online ? "is-active" : ""}`}
+                title={t(
+                  "Search public English literature when needed",
+                  "需要时检索公开英文文献",
+                )}
+              >
+                <input
+                  type="checkbox"
+                  checked={online}
+                  onChange={(event) => {
+                    setOnline(event.target.checked);
+                    draftKey.current = "";
+                  }}
+                />
+                <Globe2 size={16} />
+                <span>{t("Web", "联网")}</span>
+              </label>
+              <button
+                className="chat-send"
+                type="submit"
+                aria-label={t("Send", "发送")}
+                title={t("Send", "发送")}
+                disabled={
+                  !editable ||
+                  sending ||
+                  (!message.trim() && !selected.length) ||
+                  uploads.some((u) => !u.error)
+                }
+              >
+                {sending ? (
+                  <LoaderCircle className="chat-spin" size={18} />
+                ) : (
+                  <ArrowUp size={20} />
+                )}
+              </button>
+            </div>
+          </form>
+          {!editable && (
+            <p className="chat-readonly">
+              {t(
+                "Create a project to start a conversation.",
+                "新建项目后即可开始对话。",
+              )}
+              <Link to="/projects">{t("Projects", "项目")}</Link>
+            </p>
+          )}
+        </div>
+      </div>
+      {pane && (
+        <aside className="chat-side-panel">
+          <header>
+            <h2>
+              {pane === "files"
+                ? t("Project files", "项目文件")
+                : t("Research outputs", "研究成果")}
+            </h2>
+            <button
+              aria-label={t("Close panel", "关闭面板")}
+              onClick={() => setPane(null)}
+            >
+              <X size={18} />
+            </button>
+          </header>
+          {pane === "files" ? (
+            <>
+              <button
+                className="chat-add-file"
+                disabled={!editable}
+                onClick={() => fileInput.current?.click()}
+              >
+                <Plus size={16} />
+                {t("Add files", "添加文件")}
+              </button>
+              {files
+                .filter((f) => !f.archived)
+                .map((f) => (
+                  <div className="chat-file-row" key={f.id}>
+                    <button
+                      className="chat-file-open"
+                      onClick={() =>
+                        setPreview({
+                          url: f.previewUrl,
+                          title: f.filename,
+                          kind: f.kind,
+                        })
+                      }
+                    >
+                      {f.kind === "image" ? (
+                        <img src={f.previewUrl} alt="" />
+                      ) : (
+                        <FileText size={21} />
+                      )}
+                      <span>
+                        <strong>{f.filename}</strong>
+                        <small>
+                          {(f.bytes / 1024).toFixed(0)} KB ·{" "}
+                          {f.status === "ready"
+                            ? t("Ready", "已就绪")
+                            : f.status}
+                        </small>
+                      </span>
+                    </button>
+                    <button
+                      aria-label={t(
+                        `Attach ${f.filename}`,
+                        `引用 ${f.filename}`,
+                      )}
+                      title={t("Attach to message", "添加到消息")}
+                      onClick={() =>
+                        setSelected((rows) =>
+                          rows.some((r) => r.id === f.id) ? rows : [...rows, f],
+                        )
+                      }
+                    >
+                      <Paperclip size={15} />
+                    </button>
+                    <button
+                      aria-label={t(
+                        `Archive ${f.filename}`,
+                        `归档 ${f.filename}`,
+                      )}
+                      title={t("Archive file", "归档文件")}
+                      onClick={() => {
+                        void researchChatApi
+                          .archive(project.id, f.id)
+                          .then(refresh)
+                          .catch((e) => setError(e.message));
+                      }}
+                    >
+                      <Archive size={15} />
+                    </button>
+                  </div>
+                ))}
+              {state.data?.documents
+                .filter((d) => !files.some((f) => f.documentId === d.id))
+                .map((d) => (
+                  <button
+                    className="chat-file-open library"
+                    key={d.id}
+                    onClick={() =>
+                      setPreview({
+                        url: d.url,
+                        title: d.title,
+                        kind: "literature",
+                      })
+                    }
+                  >
+                    <FileText size={21} />
+                    <span>
+                      <strong>{d.title}</strong>
+                      <small>
+                        {d.pageCount} {t("pages", "页")}
+                      </small>
+                    </span>
+                  </button>
+                ))}
+              {!files.length && !state.data?.documents.length && (
+                <p>{t("No files yet", "暂无文件")}</p>
+              )}
+            </>
+          ) : (
+            <>
+              {state.data?.researchNotes && (
+                <details open>
+                  <summary>{t("Research notes", "研究笔记")}</summary>
+                  <Markdown text={state.data.researchNotes} />
+                </details>
+              )}
+              {jobs
+                .filter(
+                  (j) =>
+                    j.result?.kind === "research" ||
+                    j.result?.kind === "analysis",
+                )
+                .reverse()
+                .map((j) => (
+                  <div className="chat-output" key={j.id}>
+                    <strong>{j.message.slice(0, 100)}</strong>
+                    <button
+                      onClick={() => downloadReport(j)}
+                      title={t("Download report", "下载报告")}
+                    >
+                      <Download size={16} />
+                    </button>
+                  </div>
+                ))}
+            </>
+          )}
+        </aside>
+      )}
+      {dragging && (
+        <div className="chat-drop-target">
+          <Paperclip size={30} />
+          {t("Drop files here", "拖放文件到这里")}
+        </div>
+      )}
+      {preview && (
+        <div className="chat-preview-backdrop" onClick={() => setPreview(null)}>
+          <section
+            className="chat-preview"
+            role="dialog"
+            aria-modal="true"
+            aria-label={preview.title}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <header>
+              <h2>{preview.title}</h2>
+              <a
+                href={preview.url}
+                target="_blank"
+                rel="noreferrer"
+                title={t("Open original", "打开原文件")}
+              >
+                <FolderOpen size={18} />
+              </a>
+              <button
+                aria-label={t("Close preview", "关闭预览")}
+                onClick={() => setPreview(null)}
+              >
+                <X size={20} />
+              </button>
+            </header>
+            {preview.kind === "image" ? (
+              <img
+                className="chat-preview-image"
+                src={preview.url}
+                alt={preview.title}
+              />
+            ) : preview.kind === "citation" ? (
+              <div className="chat-citation-detail">
+                <p>{preview.citation?.text}</p>
+                <a href={preview.url} target="_blank" rel="noreferrer">
+                  {t("Open article", "打开论文页面")}
+                </a>
+              </div>
+            ) : (
+              <ChatFilePreview
+                key={preview.url}
+                url={preview.url}
+                kind={preview.kind}
+              />
+            )}
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}

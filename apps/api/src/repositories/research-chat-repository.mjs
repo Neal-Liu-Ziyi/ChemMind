@@ -1,0 +1,306 @@
+import crypto from "node:crypto";
+import { query, withTransaction } from "./database.mjs";
+
+export function mapChatJob(row) {
+  return {
+    id: row.id,
+    sequence: Number(row.sequence),
+    projectId: row.project_id,
+    sessionId: row.session_id,
+    message: row.message,
+    attachmentIds: row.attachment_ids,
+    language: row.language,
+    onlineAllowed: row.online_allowed,
+    state: row.state,
+    phase: row.phase,
+    progress: row.progress,
+    result: row.result,
+    error: row.error_message,
+    cancelRequested: row.cancel_requested,
+    createdAt: row.created_at.toISOString(),
+    updatedAt: row.updated_at.toISOString(),
+  };
+}
+
+export function mapChatFile(row) {
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    filename: row.filename,
+    mediaType: row.media_type,
+    bytes: Number(row.byte_size),
+    kind: row.kind,
+    status: row.status,
+    archived: row.archived,
+    documentId: row.document_id,
+    createdAt: row.created_at.toISOString(),
+    url: `/api/projects/${encodeURIComponent(row.project_id)}/chat/files/${encodeURIComponent(row.id)}/content`,
+    previewUrl: `/api/projects/${encodeURIComponent(row.project_id)}/chat/files/${encodeURIComponent(row.id)}/preview`,
+  };
+}
+
+export async function assertChatProject(
+  projectId,
+  client = { query },
+  writable = false,
+) {
+  const result = await client.query(
+    "SELECT id, name, status, mode FROM projects WHERE id=$1",
+    [projectId],
+  );
+  const project = result.rows[0];
+  if (!project) throw new Error("Project not found");
+  if (
+    writable &&
+    (project.status !== "active" || project.mode === "public-sandbox")
+  )
+    throw new Error("Select an active research project");
+  return project;
+}
+
+export async function listChatJobs(projectId, sessionId = null) {
+  const result = await query(
+    "SELECT * FROM (SELECT * FROM research_chat_jobs WHERE project_id=$1 AND ($2::text IS NULL OR session_id=$2) ORDER BY sequence DESC LIMIT 200) recent ORDER BY sequence",
+    [projectId, sessionId],
+  );
+  return result.rows.map(mapChatJob);
+}
+
+export async function listChatSessions(projectId) {
+  const result = await query(
+    `SELECT s.*, COALESCE(NULLIF(s.title,''),(SELECT left(j.message,60) FROM research_chat_jobs j WHERE j.session_id=s.id ORDER BY j.sequence LIMIT 1),'') AS display_title,
+    COALESCE((SELECT MAX(j.updated_at) FROM research_chat_jobs j WHERE j.session_id=s.id),s.created_at) AS updated_at
+    FROM research_chat_sessions s WHERE s.project_id=$1 ORDER BY updated_at DESC`,
+    [projectId],
+  );
+  return result.rows.map((row) => ({
+    id: row.id,
+    projectId: row.project_id,
+    title: row.display_title,
+    includesLegacy: row.includes_legacy,
+    createdAt: row.created_at.toISOString(),
+    updatedAt: row.updated_at.toISOString(),
+  }));
+}
+
+export async function createChatSession(projectId) {
+  await assertChatProject(projectId, undefined, true);
+  const id = `RCS-${crypto.randomUUID()}`;
+  await query(
+    "INSERT INTO research_chat_sessions(id,project_id) VALUES($1,$2)",
+    [id, projectId],
+  );
+  return { id, projectId };
+}
+
+export async function enqueueChatJob(projectId, input) {
+  return withTransaction(async (client) => {
+    await assertChatProject(projectId, client, true);
+    const existing = await client.query(
+      "SELECT * FROM research_chat_jobs WHERE project_id=$1 AND request_key=$2",
+      [projectId, input.requestKey],
+    );
+    if (existing.rowCount) {
+      if (existing.rows[0].request_hash !== input.requestHash)
+        throw new Error("Message retry conflicts with the original request");
+      return mapChatJob(existing.rows[0]);
+    }
+    let sessionId = input.sessionId;
+    if (sessionId) {
+      const session = await client.query(
+        "SELECT id FROM research_chat_sessions WHERE project_id=$1 AND id=$2",
+        [projectId, sessionId],
+      );
+      if (!session.rowCount)
+        throw new Error("Conversation not found in this project");
+    } else {
+      const latest = await client.query(
+        "SELECT id FROM research_chat_sessions WHERE project_id=$1 ORDER BY created_at DESC LIMIT 1",
+        [projectId],
+      );
+      sessionId = latest.rows[0]?.id || `RCS-${projectId}`;
+      await client.query(
+        "INSERT INTO research_chat_sessions(id,project_id) VALUES($1,$2) ON CONFLICT(id) DO NOTHING",
+        [sessionId, projectId],
+      );
+    }
+    await client.query(
+      "UPDATE research_chat_sessions SET title=left($3,60) WHERE project_id=$1 AND id=$2 AND title=''",
+      [projectId, sessionId, input.message],
+    );
+    const files = await client.query(
+      "SELECT id,kind FROM research_chat_files WHERE project_id=$1 AND id=ANY($2::text[]) AND NOT archived",
+      [projectId, input.attachmentIds],
+    );
+    if (files.rowCount !== input.attachmentIds.length)
+      throw new Error("An attachment is unavailable in this project");
+    if (files.rows.filter((f) => f.kind === "image").length > 4)
+      throw new Error("Attach up to four images in one message");
+    const inserted = await client.query(
+      `INSERT INTO research_chat_jobs
+      (id,project_id,request_key,request_hash,message,attachment_ids,language,online_allowed,session_id)
+      VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9) ON CONFLICT(project_id,request_key) DO NOTHING RETURNING *`,
+      [
+        `CHAT-${crypto.randomUUID()}`,
+        projectId,
+        input.requestKey,
+        input.requestHash,
+        input.message,
+        JSON.stringify(input.attachmentIds),
+        input.language,
+        input.onlineAllowed,
+        sessionId,
+      ],
+    );
+    const row =
+      inserted.rows[0] ||
+      (
+        await client.query(
+          "SELECT * FROM research_chat_jobs WHERE project_id=$1 AND request_key=$2",
+          [projectId, input.requestKey],
+        )
+      ).rows[0];
+    if (row.request_hash !== input.requestHash)
+      throw new Error("Message retry conflicts with the original request");
+    return mapChatJob(row);
+  });
+}
+
+export async function claimChatJob() {
+  return withTransaction(async (client) => {
+    await client.query(`UPDATE research_chat_jobs SET state='cancelled',phase='cancelled',lease_token=NULL,lease_until=NULL
+      WHERE state='running' AND lease_until<NOW() AND cancel_requested`);
+    await client.query(`UPDATE research_chat_jobs SET state='failed', phase='failed', error_message='The task was interrupted repeatedly. Retry to continue.', lease_token=NULL, lease_until=NULL
+      WHERE state='running' AND lease_until<NOW() AND attempts>=3`);
+    const token = crypto.randomUUID();
+    const result = await client.query(
+      `WITH picked AS (
+      SELECT j.id FROM research_chat_jobs j JOIN projects p ON p.id=j.project_id
+      WHERE p.status='active' AND NOT j.cancel_requested AND (j.state='queued' OR (j.state='running' AND j.lease_until<NOW()))
+      ORDER BY j.sequence FOR UPDATE OF j SKIP LOCKED LIMIT 1)
+      UPDATE research_chat_jobs j SET state='running', phase='understanding', lease_token=$1,
+        lease_until=NOW()+INTERVAL '2 minutes', attempts=attempts+1, updated_at=NOW()
+      FROM picked WHERE j.id=picked.id RETURNING j.*`,
+      [token],
+    );
+    return result.rowCount
+      ? { ...mapChatJob(result.rows[0]), leaseToken: token }
+      : null;
+  });
+}
+
+export async function releaseChatJob(job) {
+  await query(
+    `UPDATE research_chat_jobs SET state=CASE WHEN cancel_requested THEN 'cancelled' ELSE 'queued' END,
+    phase='queued',lease_token=NULL,lease_until=NULL WHERE id=$1 AND lease_token=$2`,
+    [job.id, job.leaseToken],
+  );
+}
+
+export async function heartbeatChatJob(id, token) {
+  const result = await query(
+    `UPDATE research_chat_jobs SET lease_until=NOW()+INTERVAL '2 minutes'
+    WHERE id=$1 AND lease_token=$2 AND state='running' RETURNING cancel_requested`,
+    [id, token],
+  );
+  return result.rowCount > 0 && !result.rows[0].cancel_requested;
+}
+
+export async function updateChatProgress(job, phase, progress) {
+  const updated = await query(
+    `UPDATE research_chat_jobs SET phase=$3, progress=$4::jsonb, updated_at=NOW()
+    WHERE id=$1 AND lease_token=$2 AND state='running' AND NOT cancel_requested RETURNING id`,
+    [job.id, job.leaseToken, phase, JSON.stringify(progress)],
+  );
+  if (!updated.rowCount) throw new Error("Task cancelled or lease lost");
+}
+
+export async function finishChatJob(job, result, error = null) {
+  await query(
+    `UPDATE research_chat_jobs SET state=CASE WHEN cancel_requested THEN 'cancelled' WHEN $4::text IS NOT NULL THEN 'failed' ELSE 'completed' END,
+    phase=CASE WHEN cancel_requested THEN 'cancelled' WHEN $4::text IS NOT NULL THEN 'failed' ELSE 'completed' END,
+    result=CASE WHEN cancel_requested THEN NULL ELSE COALESCE($3::jsonb,result) END, error_message=$4,
+    updated_at=NOW(),lease_token=NULL,lease_until=NULL WHERE id=$1 AND lease_token=$2`,
+    [
+      job.id,
+      job.leaseToken,
+      result == null ? null : JSON.stringify(result),
+      error,
+    ],
+  );
+}
+
+export async function checkpointChatJob(job, result) {
+  await query(
+    `UPDATE research_chat_jobs SET result=$3::jsonb,updated_at=NOW() WHERE id=$1 AND lease_token=$2 AND state='running' AND NOT cancel_requested`,
+    [job.id, job.leaseToken, JSON.stringify(result)],
+  );
+}
+
+export async function controlChatJob(projectId, id, action) {
+  await assertChatProject(projectId, { query }, true);
+  const result =
+    action === "cancel"
+      ? await query(
+          `UPDATE research_chat_jobs SET cancel_requested=TRUE,
+    state=CASE WHEN state='queued' THEN 'cancelled' ELSE state END, updated_at=NOW()
+    WHERE project_id=$1 AND id=$2 AND state IN ('queued','running') RETURNING *`,
+          [projectId, id],
+        )
+      : await query(
+          `UPDATE research_chat_jobs SET state='queued',phase='queued',error_message=NULL,cancel_requested=FALSE,
+      attempts=0,lease_token=NULL,lease_until=NULL,updated_at=NOW() WHERE project_id=$1 AND id=$2 AND state IN ('failed','cancelled') RETURNING *`,
+          [projectId, id],
+        );
+  if (!result.rowCount)
+    throw new Error("This task is no longer available for that action");
+  return mapChatJob(result.rows[0]);
+}
+
+export async function listChatFiles(projectId, includeArchived = false) {
+  const result = await query(
+    "SELECT * FROM research_chat_files WHERE project_id=$1 AND ($2 OR NOT archived) ORDER BY created_at DESC",
+    [projectId, includeArchived],
+  );
+  return result.rows.map(mapChatFile);
+}
+
+export async function getChatFile(projectId, id) {
+  const result = await query(
+    "SELECT * FROM research_chat_files WHERE project_id=$1 AND id=$2",
+    [projectId, id],
+  );
+  if (!result.rowCount) throw new Error("File not found in this project");
+  return result.rows[0];
+}
+
+export async function insertChatFile(input) {
+  const result = await query(
+    `INSERT INTO research_chat_files(id,project_id,filename,media_type,byte_size,content_hash,storage_path,preview_path,document_id,kind,status)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT(project_id,content_hash) DO UPDATE SET archived=FALSE, status=EXCLUDED.status, document_id=EXCLUDED.document_id RETURNING *`,
+    [
+      input.id,
+      input.projectId,
+      input.filename,
+      input.mediaType,
+      input.bytes,
+      input.hash,
+      input.storagePath || null,
+      input.previewPath || null,
+      input.documentId || null,
+      input.kind,
+      input.status || "ready",
+    ],
+  );
+  return mapChatFile(result.rows[0]);
+}
+
+export async function archiveChatFile(projectId, id) {
+  await assertChatProject(projectId, { query }, true);
+  const result = await query(
+    "UPDATE research_chat_files SET archived=TRUE WHERE project_id=$1 AND id=$2 RETURNING id",
+    [projectId, id],
+  );
+  if (!result.rowCount) throw new Error("File not found in this project");
+  return { archived: true };
+}

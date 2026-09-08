@@ -18,6 +18,16 @@ export function estimateModelInputTokens({ context, outputSchema, tools = [], pr
   return Math.ceil(characters / 4) + Number(providerInputOverheadTokens || 0);
 }
 
+function modelImageInputs(images) {
+  if (!Array.isArray(images) || images.length > 4 || images.some((image) =>
+    !['image/png','image/jpeg','image/webp'].includes(image.mediaType)
+    || typeof image.data !== 'string' || image.data.length > 12_000_000
+    || !/^[A-Za-z0-9+/]+={0,2}$/.test(image.data))) {
+    throw new ModelAdapterError('Image input is invalid or exceeds the four-image limit', 'MODEL_IMAGE_INPUT_INVALID');
+  }
+  return images;
+}
+
 export class ModelAdapterError extends Error {
   constructor(message, code, details = {}) {
     super(message);
@@ -67,7 +77,7 @@ export class OpenAICompatibleResponsesAdapter {
     };
   }
 
-  async generate({ context, outputSchema, tools = [], maxOutputTokens = 2000, maxTotalTokens = null, reasoningEffort = "low", metadata = {}, signal = null }) {
+  async generate({ context, outputSchema, tools = [], maxOutputTokens = 2000, maxTotalTokens = null, reasoningEffort = "low", metadata = {}, signal = null, images = [] }) {
     if (!this.enabled) throw new ModelAdapterError("ModelAdapter is disabled by feature flag", "MODEL_ADAPTER_DISABLED");
     if (signal?.aborted) {
       const reason = signal.reason;
@@ -91,10 +101,11 @@ export class OpenAICompatibleResponsesAdapter {
     if (boundedTotalTokens != null && (!Number.isInteger(boundedTotalTokens) || boundedTotalTokens < boundedOutputTokens)) {
       throw new ModelAdapterError("Model total token budget is invalid", "MODEL_TOTAL_BUDGET_INVALID");
     }
+    const imageContent = modelImageInputs(images);
     const requestBody = {
       model: this.model,
       store: false,
-      input: [{ role: "user", content: [{ type: "input_text", text: JSON.stringify(context) }] }],
+      input: [{ role: "user", content: [{ type: "input_text", text: JSON.stringify(context) }, ...imageContent.map((image) => ({ type: 'input_image', image_url: `data:${image.mediaType};base64,${image.data}`, detail: 'high' }))] }],
       text: { format: { type: "json_schema", name: outputSchema.name, strict: true, schema: outputSchema.schema } },
       max_output_tokens: boundedOutputTokens,
       reasoning: { effort: reasoningEffort },
@@ -104,7 +115,7 @@ export class OpenAICompatibleResponsesAdapter {
       metadata: Object.fromEntries(Object.entries(metadata).slice(0, 16).map(([key, value]) => [String(key).slice(0, 64), String(value).slice(0, 512)]))
     };
     const requestHash = `sha256:${sha256(requestBody)}`;
-    const estimatedInputTokens = estimateModelInputTokens({ context, outputSchema, tools, providerInputOverheadTokens: this.inputTokenOverhead });
+    const estimatedInputTokens = estimateModelInputTokens({ context, outputSchema, tools, providerInputOverheadTokens: this.inputTokenOverhead }) + imageContent.length * 4096;
     if (boundedTotalTokens != null && estimatedInputTokens + boundedOutputTokens > boundedTotalTokens) {
       throw new ModelAdapterError("Compiled model context exceeds the Run token budget", "MODEL_CONTEXT_BUDGET_EXCEEDED", {
         estimatedInputTokens,
@@ -267,7 +278,8 @@ export class AnthropicMessagesAdapter {
     maxOutputTokens = 2000,
     maxTotalTokens = null,
     metadata = {},
-    signal = null
+    signal = null,
+    images = []
   }) {
     if (!this.enabled) throw new ModelAdapterError("Anthropic Adapter is disabled by feature flag", "MODEL_ADAPTER_DISABLED");
     if (signal?.aborted) {
@@ -288,12 +300,13 @@ export class AnthropicMessagesAdapter {
       throw new ModelAdapterError("Model output token budget is invalid", "MODEL_OUTPUT_BUDGET_INVALID");
     }
     const boundedTotalTokens = maxTotalTokens == null ? null : Number(maxTotalTokens);
+    const imageContent = modelImageInputs(images);
     const estimatedInputTokens = estimateModelInputTokens({
       context,
       outputSchema,
       tools: [],
       providerInputOverheadTokens: this.inputTokenOverhead
-    });
+    }) + imageContent.length * 4096;
     if (boundedTotalTokens != null && estimatedInputTokens + boundedOutputTokens > boundedTotalTokens) {
       throw new ModelAdapterError("Compiled model context exceeds the Run token budget", "MODEL_CONTEXT_BUDGET_EXCEEDED", {
         estimatedInputTokens,
@@ -308,7 +321,7 @@ export class AnthropicMessagesAdapter {
       max_tokens: boundedOutputTokens,
       messages: [{
         role: "user",
-        content: [{ type: "text", text: JSON.stringify(context) }]
+        content: [{ type: "text", text: JSON.stringify(context) }, ...imageContent.map((image) => ({ type: 'image', source: { type: 'base64', media_type: image.mediaType, data: image.data } }))]
       }],
       tools: [{
         name: outputToolName,

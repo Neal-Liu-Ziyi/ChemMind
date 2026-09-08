@@ -21,6 +21,19 @@ test("ModelAdapter is disabled by default and never calls a provider", async () 
   });
 });
 
+test('Responses image inputs use inline image blocks and do not leak base64 into result records',async()=>{
+  let body;
+  const adapter=new OpenAICompatibleResponsesAdapter({baseUrl:'https://provider.example/v1',model:'test',enabled:true,credentialLoader:async()=> 'test-key',fetchImplementation:async(_url,options)=>{
+    body=JSON.parse(options.body);return {ok:true,json:async()=>({output_text:JSON.stringify({answer:'Red diagram'}),usage:{input_tokens:100,output_tokens:10}})};
+  }});
+  const image={mediaType:'image/png',data:Buffer.from('validated image test').toString('base64')};
+  const result=await adapter.generate({context:{question:'Describe the diagram'},images:[image],outputSchema,maxTotalTokens:10000,maxOutputTokens:500});
+  assert.equal(body.input[0].content[1].type,'input_image');
+  assert.equal(body.input[0].content[1].image_url,`data:image/png;base64,${image.data}`);
+  assert.equal(JSON.stringify(result).includes(image.data),false);
+  await assert.rejects(adapter.generate({context:{},images:[{mediaType:'image/svg+xml',data:'bad'}],outputSchema}),error=>error.code==='MODEL_IMAGE_INPUT_INVALID');
+});
+
 test("Responses Adapter sends safe structured-output requests and returns hashes", async () => {
   let captured;
   const adapter = new OpenAICompatibleResponsesAdapter({

@@ -1,0 +1,145 @@
+export interface ChatFile {
+  id: string;
+  projectId: string;
+  filename: string;
+  mediaType: string;
+  bytes: number;
+  kind: "literature" | "image" | "data";
+  status: string;
+  archived: boolean;
+  documentId: string | null;
+  url: string;
+  previewUrl: string;
+  createdAt: string;
+}
+export interface ChatCitation {
+  id: string;
+  title: string;
+  kind: string;
+  url: string;
+  pageNumber?: number;
+  text?: string;
+  doi?: string;
+}
+export interface ChatJob {
+  id: string;
+  sequence: number;
+  projectId: string;
+  sessionId: string;
+  message: string;
+  attachmentIds: string[];
+  language: string;
+  onlineAllowed: boolean;
+  state: "queued" | "running" | "completed" | "failed" | "cancelled";
+  phase: string;
+  cancelRequested: boolean;
+  progress: {
+    round?: number;
+    candidates?: number;
+    pages?: number;
+    acquired?: number;
+    queries?: string[];
+  };
+  result?: {
+    partial?: boolean;
+    answer: string;
+    researchNotes: string;
+    kind: string;
+    citations: ChatCitation[];
+    warnings: string[];
+    statistics?: { candidates: number; pages: number };
+  };
+  error?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface ChatState {
+  sessionId: string | null;
+  sessions: ChatSession[];
+  jobs: ChatJob[];
+  files: ChatFile[];
+  researchNotes: string;
+  documents: Array<{
+    id: string;
+    title: string;
+    filename: string;
+    status: string;
+    pageCount: number;
+    doi: string;
+    url: string;
+  }>;
+  legacyMessages: Array<{ id: string; role: string; content: string }>;
+}
+export interface ChatSession {
+  id: string;
+  projectId: string;
+  title: string;
+  includesLegacy: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, init);
+  const body = await response.json();
+  if (!response.ok)
+    throw new Error(body.error || `Request failed (${response.status})`);
+  return body;
+}
+const base = (id: string) => `/api/projects/${encodeURIComponent(id)}/chat`;
+export const researchChatApi = {
+  state: (id: string, sessionId?: string) =>
+    request<ChatState>(
+      `${base(id)}${sessionId ? `?sessionId=${encodeURIComponent(sessionId)}` : ""}`,
+    ),
+  sessions: (id: string) =>
+    request<{ sessions: ChatSession[] }>(`${base(id)}/sessions`),
+  createSession: (id: string) =>
+    request<{ id: string; projectId: string }>(`${base(id)}/sessions`, {
+      method: "POST",
+    }),
+  send: (
+    id: string,
+    payload: {
+      message: string;
+      attachmentIds: string[];
+      language: string;
+      onlineAllowed: boolean;
+      requestKey: string;
+      sessionId?: string | null;
+    },
+  ) =>
+    request<ChatJob>(base(id), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  control: (id: string, jobId: string, action: "cancel" | "retry") =>
+    request<ChatJob>(
+      `${base(id)}/jobs/${encodeURIComponent(jobId)}/${action}`,
+      { method: "POST" },
+    ),
+  upload: (id: string, file: File) =>
+    request<ChatFile>(
+      `${base(id)}/files?${new URLSearchParams({ filename: file.name })}`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type":
+            file.type ||
+            {
+              ".md": "text/plain",
+              ".csv": "text/csv",
+              ".tsv": "text/plain",
+              ".txt": "text/plain",
+            }[file.name.slice(file.name.lastIndexOf(".")).toLowerCase()] ||
+            "application/octet-stream",
+        },
+        body: file,
+      },
+    ),
+  archive: (id: string, fileId: string) =>
+    request<{ archived: boolean }>(
+      `${base(id)}/files/${encodeURIComponent(fileId)}/archive`,
+      { method: "POST" },
+    ),
+};

@@ -26,6 +26,15 @@ function boundedText(value, max = 4000) {
   return String(value || "").normalize("NFC").replace(/\s+/g, " ").trim().slice(0, max);
 }
 
+function abstractFromIndex(index) {
+  if(!index||typeof index!=='object')return '';
+  const words=[];
+  for(const [word,positions] of Object.entries(index))for(const position of Array.isArray(positions)?positions:[]) {
+    if(Number.isInteger(position)&&position>=0&&position<4000)words[position]=word;
+  }
+  return boundedText(words.join(' '),6000);
+}
+
 function normalizeDoi(value) {
   const normalized = String(value || "").trim().toLowerCase().replace(/^https?:\/\/(?:dx[.])?doi[.]org\//i, "");
   return DOI_PATTERN.test(normalized) ? normalized : null;
@@ -111,6 +120,7 @@ function crossrefCandidate(item, rank, provider = "crossref") {
     landingUrl,
     citedByCount: Number.isFinite(Number(item["is-referenced-by-count"])) ? Number(item["is-referenced-by-count"]) : null,
     abstractAvailable: Boolean(item.abstract),
+    abstractText: boundedText(String(item.abstract||'').replace(/<[^>]*>/g,' '),6000),
     providers: [{ provider, rank, score: Number.isFinite(Number(item.score)) ? Number(item.score) : null }],
     access: preprint ? {
       status: "open",
@@ -146,6 +156,7 @@ function openAlexCandidate(item, rank) {
     landingUrl: safeHttpsUrl(item.primary_location?.landing_page_url) || (doi ? `https://doi.org/${doi}` : safeHttpsUrl(item.id)),
     citedByCount: Number.isFinite(Number(item.cited_by_count)) ? Number(item.cited_by_count) : null,
     abstractAvailable: Boolean(item.abstract_inverted_index),
+    abstractText: abstractFromIndex(item.abstract_inverted_index),
     providers: [{ provider: "openalex", rank, score: Number.isFinite(Number(item.relevance_score)) ? Number(item.relevance_score) : null }],
     access: {
       status: isOpen ? "open" : openAccess.is_oa === false ? "closed" : "unknown",
@@ -182,6 +193,7 @@ function googleScholarCandidate(item, rank) {
     landingUrl,
     citedByCount: Number.isFinite(citedByCount) ? citedByCount : null,
     abstractAvailable: Boolean(item.snippet),
+    abstractText: boundedText(item.snippet,2000),
     providers: [{ provider: "google-scholar", rank, score: null }],
     access: {
       status: "unknown",
@@ -248,6 +260,7 @@ function mergeCandidate(target, incoming) {
       ? null
       : Math.max(target.citedByCount ?? -1, incoming.citedByCount ?? -1),
     abstractAvailable: target.abstractAvailable || incoming.abstractAvailable,
+    abstractText: target.abstractText || incoming.abstractText || '',
     providers: [...target.providers, ...incoming.providers],
     access
   };
@@ -360,6 +373,7 @@ export class ScholarlyDiscoveryAdapter {
     openAlexCredentialLoader = null,
     googleScholarApiKeyLoader = null,
     unpaywallEmailLoader = null,
+    includeAbstractText = false,
     timeoutMs = DEFAULT_TIMEOUT_MS,
     maxResponseBytes = MAX_RESPONSE_BYTES,
     enabled = false,
@@ -373,6 +387,7 @@ export class ScholarlyDiscoveryAdapter {
     this.openAlexCredentialLoader = openAlexCredentialLoader;
     this.googleScholarApiKeyLoader = googleScholarApiKeyLoader;
     this.unpaywallEmailLoader = unpaywallEmailLoader;
+    this.includeAbstractText = includeAbstractText;
     this.timeoutMs = timeoutMs;
     this.maxResponseBytes = maxResponseBytes;
     this.enabled = enabled;
@@ -545,6 +560,7 @@ export class ScholarlyDiscoveryAdapter {
         landingUrl: candidate.landingUrl,
         citedByCount: candidate.citedByCount,
         abstractAvailable: candidate.abstractAvailable,
+        ...(this.includeAbstractText ? { abstractText: boundedText(candidate.abstractText,1800) } : {}),
         providers: candidate.providers,
         access: candidate.access,
         metadataOnly: true,
