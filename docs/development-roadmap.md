@@ -23,6 +23,21 @@ the reported short Chinese request into topic-specific research and a no-search
 explanation into ordinary Q&A. Those real-model routing checks used fixture literature
 responses and did not perform a live literature search or create project messages.
 
+**V3 full-text retrieval correction:** Publicly indexed repository copies are now
+eligible for chat reading without treating missing reuse-licence metadata as lack
+of read access. Provider/query merging preserves alternative locations, DOI and
+bounded title lookups refresh selected-paper links, and downloads handle validated
+redirects and legacy EPrints paths. Receipts keep access basis, actual source URL and
+known version/licence distinct. Abstract references are labelled explicitly. PDF
+chunking is unchanged in this correction.
+Local acceptance: 665 tests passed with six skips, plus isolated chat database
+integration and web build. The previously licence-blocked paper
+`10.18466/cbayarfbe.370364` was downloaded publicly, linked to the researcher's test
+Project, parsed into six searchable pages and read through the page API. UCL's
+example (`10.1021/acs.iecr.9b04089`) has a public accepted manuscript, but background
+requests encountered HTTP 429 during acceptance; its automatic ingestion is not
+claimed complete. Existing answer counters retain their historical values.
+
 Module 53 local validation: 619 tests passed with six environment skips; chat and legacy PostgreSQL integration suites and the web build passed. Real-model browser acceptance created a new Project, collected its objective and conditions in two brief replies, continued in another conversation, changed the temperature to 60 °C, verified the canonical draft and shared Brief page, and completed the requested literature research. Target-server rollout remains separate.
 
 **Next delivery gate:** V3.1 context-quality and memory-recall evaluation, followed by a V3 chemistry researcher pilot on the updated server. A Git push and a target-server rollout are separate actions; the V3 code is locally validated, and a target rollout needs dependency installation, migrations 118–120, web build, service restart and target smoke checks. Earlier server operation is not V3 acceptance evidence.

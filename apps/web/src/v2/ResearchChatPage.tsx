@@ -174,6 +174,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
   const lastAnswer=[...jobs].reverse().find(job=>job.result?.kind==='research'||job.result?.citations.length);
   const fileReport=useQuery({queryKey:['answer-literature',project.id,lastAnswer?.id],queryFn:()=>researchChatApi.literatureReport(project.id,lastAnswer!.id),enabled:pane==='files'&&!!lastAnswer,refetchInterval:pane==='files'?5000:false});
   const files = state.data?.files || [];
+  const previewDocument=preview?.citation?.doi?state.data?.documents.find(document=>document.doi?.toLowerCase()===preview.citation!.doi!.toLowerCase()):undefined;
   const intake=state.data?.intake;
   const guided=(intake?.mode==='offered'||intake?.mode==='guided')&&!jobs.some(j=>j.purpose==='research'&&['queued','running'].includes(j.state));
   const editable =
@@ -945,7 +946,9 @@ export function ResearchChatPage({ project }: { project: Project }) {
               />
             ) : preview.kind === "citation" ? (
               <div className="chat-citation-detail">
+                <p className="chat-answer-basis">{preview.citation?.kind==='abstract'?t('Abstract reference · this citation does not represent full-text reading','摘要引用 · 这条引用不代表已阅读全文'):t('Bibliographic record · full text was not used for this citation','文献信息引用 · 这条引用未使用全文')}</p>
                 <p>{preview.citation?.text}</p>
+                {previewDocument&&<p><button type="button" onClick={()=>setPreview({title:preview.title,kind:'literature',url:`/api/projects/${encodeURIComponent(project.id)}/literature/${encodeURIComponent(previewDocument.id)}/file`})}>{t('Read the full text now available in this project','查看项目中已获取的全文')}</button></p>}
                 <a href={preview.url} target="_blank" rel="noreferrer">
                   {t("Open article", "打开论文页面")}
                 </a>

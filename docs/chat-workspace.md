@@ -145,11 +145,29 @@ citations and acquisition receipts and explicitly report missing detailed reason
 Auto R answers general questions, interprets supported images, reads project
 papers, analyzes supplied data and conducts bounded literature research. Web
 search uses global English queries and existing configured scholarly providers.
-Relevant openly licensed PDFs are selected for reading; metadata, abstract text,
+Relevant public PDFs are selected for reading; metadata, abstract text,
 page excerpts, model hypotheses and user-supplied observations remain distinct.
 The Web checkbox controls search for the message. It does not disable the
 configured language-model provider. Files selected for analysis are sent to that
 provider as bounded text or images.
+
+V3 full-text acquisition preserves alternative PDF/landing locations when merging
+providers and query rounds, keeping each location's licence and version together.
+Selected papers get an exact DOI lookup for repository copies; failed links can
+trigger a bounded title lookup. Public PDFs indexed by scholarly services may be
+read without a Creative Commons label: the receipt records public access separately
+from reuse rights and never invents a licence. The governed acquisition adapter's
+default licence policy remains unchanged; the chat opts into public reading.
+Downloads omit credentials, validate HTTPS/network destinations on every redirect,
+limit redirects and streamed bytes, and verify PDF content. Repository landing pages
+must match the paper DOI/title before their PDF metadata is followed. Legacy EPrints
+file paths have a bounded canonical-path fallback without guessing reuse rights or
+version. Failed retrievals keep explicit reasons and located full-text links; old
+answers retain their original acquisition history. Abstract popups explicitly label
+the evidence level and can open a matching full text subsequently added to the project.
+The V3 public-reading path uses the system curl client (required on the API host),
+with curlrc disabled, no automatic redirects and bounded transfers. HTTP 429 enters
+a per-host cooldown for the current task; other hosts can still be tried.
 
 Research requests run in a PostgreSQL-backed queue, independently of the browser
 connection. Progress and answers survive reloads. Two workers may run at once,

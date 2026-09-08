@@ -35,7 +35,10 @@ export function acquisitionReason(code:string,t:(en:string,zh:string)=>string) {
     'downloaded-needs-parsing':['PDF saved; page extraction still needs processing','PDF已保存，页面提取仍需处理'],
     'acquisition-limit':['Reached the full-text acquisition limit','已达到本次全文获取上限'],
     'open-access-unconfirmed':['Open-access availability was not confirmed','未确认可获取的开放全文'],
-    'license-unconfirmed':['Open licence not confirmed','未确认开放许可'],
+    'full-text-not-found':['No public full-text link was found after checking alternative sources','补查备用来源后仍未找到公开全文链接'],
+    'access-denied':['The source requires access or blocked the download request','来源要求访问权限或拦截了下载请求'],
+    'rate-limited':['The source rate-limited downloads; retry after its cooldown','来源网站限制下载频率，需冷却后重试'],
+    'license-unconfirmed':['The earlier acquisition rule required a reuse licence label','旧获取规则因缺少再利用许可标签而停止'],
     'pdf-url-unavailable':['No usable full-text PDF address was found','未找到可用的全文PDF地址'],
     'redirect-unverified':['PDF redirected to an unverified address','PDF跳转目标未通过验证'],
     'file-too-large':['PDF exceeds the file-size limit','PDF超过文件大小上限'],
@@ -52,5 +55,5 @@ export function acquisitionReason(code:string,t:(en:string,zh:string)=>string) {
 export function LiteratureUsageBadge({report,documentId}:{report?:LiteratureReport;documentId:string}) {
   const {t}=useTranslation();if(!report?.job)return null;
   const item=report.documents.find(d=>d.documentId===documentId);if(!item)return null;
-  return <span className={`literature-answer-usage ${item.cited?'is-cited':''}`}>{item.cited?t('Cited in this answer','本回答已引用'):item.acquiredForAnswer?t('Acquired but not cited','已获取但未引用'):t('Not cited in this answer','本回答未引用')}{item.pages.length?` · ${t(`pages ${item.pages.join(', ')}`,`第 ${item.pages.join('、')} 页`)}`:''}</span>;
+  return <span className={`literature-answer-usage ${item.cited?'is-cited':''}`}>{item.cited?t('Cited in this answer','本回答已引用'):item.acquiredForAnswer?t('Acquired but not cited','已获取但未引用'):t('Not cited in this answer','本回答未引用')}{item.pages.length?` · ${t(`pages ${item.pages.join(', ')}`,`第 ${item.pages.join('、')} 页`)}`:item.cited?` · ${t('Abstract/metadata only','仅摘要／文献信息')}`:''}</span>;
 }

@@ -307,7 +307,7 @@ test('acquisition audit distinguishes acquired, reused, failed, unavailable and 
   }));
   assert.deepEqual(result.literatureAcquisition.map(r=>r.status),['acquired','reused','failed','skipped','skipped']);
   assert.equal(result.literatureAcquisition[2].reasonCode,'provider-unavailable');
-  assert.equal(result.literatureAcquisition[3].reasonCode,'open-access-unconfirmed');
+  assert.equal(result.literatureAcquisition[3].reasonCode,'full-text-not-found');
   assert.equal(result.literatureAcquisition[4].reasonCode,'not-selected');
   assert.equal(result.statistics.acquired,1);assert.equal(result.statistics.pages,2);
   assert.equal(progress.at(-1).acquired,1);assert.equal(progress.at(-1).pages,2);

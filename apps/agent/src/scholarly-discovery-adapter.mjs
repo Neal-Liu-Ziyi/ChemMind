@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { resolveAndAuthorizeNetworkEgress } from "./resource-security.mjs";
 import { scanForSensitiveData } from "./tool-proxy.mjs";
+import {mergeLiteratureAccess} from './literature-access.mjs';
 
 const MAX_RESPONSE_BYTES = 2_000_000;
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -130,7 +131,7 @@ function crossrefCandidate(item, rank, provider = "crossref") {
       license,
       version: "submittedVersion",
       source: "chemrxiv"
-    } : { status: "unknown", oaStatus: null, bestUrl: null, pdfUrl: null, license: null, version: null, source: null }
+    } : { status: "unknown", oaStatus: null, bestUrl: landingUrl, pdfUrl, license, version: null, source: 'crossref' }
   };
 }
 
@@ -165,7 +166,8 @@ function openAlexCandidate(item, rank) {
       pdfUrl: safeHttpsUrl(bestLocation?.pdf_url),
       license: boundedText(bestLocation?.license, 160) || null,
       version: boundedText(bestLocation?.version, 80) || null,
-      source: isOpen ? "openalex" : null
+      source: isOpen ? "openalex" : null,
+      locations:(item.locations||[]).filter(location=>location.is_oa===true).slice(0,12).map(location=>({status:'open',source:'openalex',pdfUrl:safeHttpsUrl(location.pdf_url),bestUrl:safeHttpsUrl(location.landing_page_url),license:boundedText(location.license,160)||null,version:boundedText(location.version,80)||null}))
     }
   };
 }
@@ -202,7 +204,8 @@ function googleScholarCandidate(item, rank) {
       pdfUrl,
       license: null,
       version: null,
-      source: "google-scholar"
+      source: "google-scholar",
+      locations:(item.resources||[]).filter(resource=>String(resource.file_format||'').toUpperCase()==='PDF').slice(0,12).map(resource=>({status:'unknown',source:'google-scholar',pdfUrl:safeHttpsUrl(resource.link),bestUrl:landingUrl,license:null,version:null}))
     }
   };
 }
@@ -227,26 +230,14 @@ function unpaywallAccess(record) {
     pdfUrl: safeHttpsUrl(location.url_for_pdf),
     license: boundedText(location.license, 160) || null,
     version: boundedText(location.version, 80) || null,
-    source: "unpaywall"
+    source: "unpaywall",
+    locations:(record.oa_locations||[]).slice(0,12).map(location=>({status:'open',source:'unpaywall',pdfUrl:safeHttpsUrl(location.url_for_pdf),bestUrl:safeHttpsUrl(location.url_for_landing_page||location.url),license:boundedText(location.license,160)||null,version:boundedText(location.version,80)||null}))
   };
 }
 
 function mergeCandidate(target, incoming) {
   if (!target) return incoming;
-  const preferredAccess = incoming.access.source === "unpaywall"
-    || (incoming.access.status === "open" && target.access.status !== "open")
-    ? incoming.access
-    : target.access;
-  const alternateAccess = preferredAccess === incoming.access ? target.access : incoming.access;
-  const access = {
-    ...alternateAccess,
-    ...preferredAccess,
-    bestUrl: preferredAccess.bestUrl || alternateAccess.bestUrl || null,
-    pdfUrl: preferredAccess.pdfUrl || alternateAccess.pdfUrl || null,
-    license: preferredAccess.license || alternateAccess.license || null,
-    version: preferredAccess.version || alternateAccess.version || null,
-    source: preferredAccess.source || alternateAccess.source || null
-  };
+  const access = mergeLiteratureAccess(target.access,incoming.access);
   return {
     ...target,
     doi: target.doi || incoming.doi,
@@ -264,6 +255,19 @@ function mergeCandidate(target, incoming) {
     providers: [...target.providers, ...incoming.providers],
     access
   };
+}
+
+function sameWork(left,right) {
+  if(left.doi&&right.doi)return left.doi===right.doi;
+  if(/\.(?:s|suppl)\d+$/i.test(left.doi||right.doi||''))return false;
+  const title=value=>String(value||'').normalize('NFKC').toLowerCase().replace(/\b(?:a|an|the)\b/g,'').replace(/[^\p{L}\p{N}]+/gu,'');
+  return title(left.title)===title(right.title);
+}
+function addCandidate(map,candidate) {
+  const matches=[...map.entries()].filter(([,existing])=>sameWork(existing,candidate));
+  const match=matches.length===1?matches[0]:null;
+  const key=match?.[0]||candidate.key;
+  map.set(key,mergeCandidate(match?.[1],candidate));
 }
 
 function candidateProviderPriority(candidate) {
@@ -441,6 +445,37 @@ export class ScholarlyDiscoveryAdapter {
     }
   }
 
+  async resolveFullText(candidate,{signal=null,refreshLinks=false}={}) {
+    if(!this.enabled)throw new ScholarlyDiscoveryError('Online discovery is disabled','SCHOLARLY_DISCOVERY_DISABLED');
+    const doi=normalizeDoi(candidate.doi);
+    let resolved=candidate;
+    const resolutionCalls=[];
+    if(doi&&!refreshLinks){
+      try {
+        const url=new URL(`https://api.openalex.org/works/https://doi.org/${doi}`);
+        const key=this.openAlexCredentialLoader?await this.openAlexCredentialLoader():null;
+        const response=await this.fetchJson('openalex',url,{headers:key?{authorization:`Bearer ${key}`}:{},signal});
+        if(normalizeDoi(response.data?.doi)!==doi)throw new ScholarlyDiscoveryError('DOI lookup returned another paper','SCHOLARLY_SOURCE_MISMATCH');
+        const record=openAlexCandidate(response.data,1);
+        if(record)resolved=mergeCandidate(resolved,record);
+        resolutionCalls.push({...response.audit,resultCount:record?1:0});
+      }catch(error){
+        if(signal?.aborted)throw error;
+        resolutionCalls.push({provider:'openalex',status:'failed',code:error.code||'SCHOLARLY_PROVIDER_FAILED'});
+      }
+    }
+    // A title lookup is useful when broad search found only a publisher abstract,
+    // or when a record has no DOI. Preserve matching Scholar repository links.
+    if((refreshLinks||!resolved.access?.pdfUrl&&!(resolved.access?.locations||[]).some(l=>l.pdfUrl))&&this.googleScholarApiKeyLoader){
+      try {
+        const found=await this.search({query:candidate.title.slice(0,350),providers:['google-scholar'],maxResults:5,queryPrivacy:'public',researcherConfirmed:true,resolveOpenAccess:false},{signal});
+        for(const match of found.candidates)if(sameWork(candidate,match))resolved=mergeCandidate(resolved,match);
+        resolutionCalls.push(...found.providerCalls);
+      }catch(error){if(signal?.aborted)throw error;resolutionCalls.push({provider:'google-scholar',status:'failed',code:error.code||'SCHOLARLY_PROVIDER_FAILED'});}
+    }
+    return {...resolved,candidateHash:candidate.candidateHash,accessResolutionCalls:resolutionCalls};
+  }
+
   async search(input, { signal = null } = {}) {
     if (!this.enabled) throw new ScholarlyDiscoveryError("Online literature discovery is disabled", "SCHOLARLY_DISCOVERY_DISABLED");
     const request = validateScholarlyDiscoveryRequest(input);
@@ -450,11 +485,8 @@ export class ScholarlyDiscoveryAdapter {
       for (let index = 0; index < variantResults.length; index += 1) {
         const variant = request.queryVariants[index];
         for (const candidate of variantResults[index].candidates) {
-          const key = candidate.doi ? `doi:${candidate.doi}` : `title:${hash(candidate.title.toLowerCase())}`;
-          const existing = merged.get(key);
           const providers = candidate.providers.map((item) => ({ ...item, queryPurpose: variant.purpose }));
-          if (!existing) merged.set(key, { ...candidate, providers, candidateHash: null });
-          else merged.set(key, { ...existing, authors: existing.authors.length ? existing.authors : candidate.authors, publicationDate: existing.publicationDate || candidate.publicationDate, venue: existing.venue || candidate.venue, landingUrl: existing.landingUrl || candidate.landingUrl, citedByCount: Math.max(existing.citedByCount ?? -1, candidate.citedByCount ?? -1) < 0 ? null : Math.max(existing.citedByCount ?? -1, candidate.citedByCount ?? -1), abstractAvailable: existing.abstractAvailable || candidate.abstractAvailable, providers: [...existing.providers, ...providers], access: existing.access.status === "open" ? existing.access : candidate.access });
+          addCandidate(merged,{...candidate,key:candidate.doi?`doi:${candidate.doi}`:`title:${hash(candidate.title.toLowerCase())}`,providers,candidateHash:null});
         }
       }
       const candidates = selectDiverseCandidates(merged.values(), request.maxResults, request.queryVariants.map((variant) => variant.query).join(" ")).map((candidate, index) => ({ ...candidate, rank: index + 1, candidateHash: hash({ ...candidate, rank: index + 1, candidateHash: undefined }) }));
@@ -482,14 +514,14 @@ export class ScholarlyDiscoveryAdapter {
           if (!Array.isArray(items)) throw new ScholarlyDiscoveryError(`${provider === "chemrxiv" ? "ChemRxiv" : "Crossref"} result envelope is invalid`, "SCHOLARLY_RESPONSE_INVALID", { provider });
           items.slice(0, request.maxResults).forEach((item, index) => {
             const candidate = crossrefCandidate(item, index + 1, provider);
-            if (candidate) map.set(candidate.key, mergeCandidate(map.get(candidate.key), candidate));
+            if (candidate) addCandidate(map,candidate);
           });
           calls.push({ ...response.audit, resultCount: items.length });
         } else if (provider === "openalex") {
           const url = new URL("https://api.openalex.org/works");
           url.searchParams.set("search", request.query);
           url.searchParams.set("per_page", String(request.maxResults));
-          url.searchParams.set("select", "id,doi,title,display_name,publication_date,language,type,authorships,primary_location,open_access,best_oa_location,cited_by_count,relevance_score,abstract_inverted_index");
+          url.searchParams.set("select", "id,doi,title,display_name,publication_date,language,type,authorships,primary_location,open_access,best_oa_location,locations,cited_by_count,relevance_score,abstract_inverted_index");
           const openAlexFilters = ["language:en"];
           if (request.informationCutoff) openAlexFilters.push(`from_publication_date:1000-01-01`, `to_publication_date:${request.informationCutoff.slice(0, 10)}`);
           url.searchParams.set("filter", openAlexFilters.join(","));
@@ -499,7 +531,7 @@ export class ScholarlyDiscoveryAdapter {
           if (!Array.isArray(items)) throw new ScholarlyDiscoveryError("OpenAlex result envelope is invalid", "SCHOLARLY_RESPONSE_INVALID", { provider });
           items.slice(0, request.maxResults).forEach((item, index) => {
             const candidate = openAlexCandidate(item, index + 1);
-            if (candidate) map.set(candidate.key, mergeCandidate(map.get(candidate.key), candidate));
+            if (candidate) addCandidate(map,candidate);
           });
           calls.push({ ...response.audit, resultCount: items.length });
         } else if (provider === "google-scholar") {
@@ -517,7 +549,7 @@ export class ScholarlyDiscoveryAdapter {
           if (!Array.isArray(items)) throw new ScholarlyDiscoveryError("Google Scholar SerpApi result envelope is invalid", "SCHOLARLY_RESPONSE_INVALID", { provider });
           items.slice(0, request.maxResults).forEach((item, index) => {
             const candidate = googleScholarCandidate(item, index + 1);
-            if (candidate) map.set(candidate.key, mergeCandidate(map.get(candidate.key), candidate));
+            if (candidate) addCandidate(map,candidate);
           });
           calls.push({ ...response.audit, resultCount: items.length });
         }

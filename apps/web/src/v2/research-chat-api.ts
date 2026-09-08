@@ -23,7 +23,7 @@ export interface ChatCitation {
   documentId?:string;
 }
 export interface CitationGroup {id:string;title:string;documentId:string|null;doi:string|null;pages:number[];citations:ChatCitation[]}
-export interface AcquisitionRecord {title:string;doi:string|null;url:string|null;documentId:string|null;status:string;reasonCode:string;events:Array<{round:number;status:string;reasonCode:string}>}
+export interface AcquisitionRecord {title:string;doi:string|null;url:string|null;fullTextUrl?:string|null;fullTextVersion?:string|null;documentId:string|null;status:string;reasonCode:string;events:Array<{round:number;status:string;reasonCode:string}>}
 export interface ResearchActivity {
   id:string;sequence:number;projectId:string;sessionId:string;message:string;state:ChatJob['state'];phase:string;purpose:string;kind:string;partial:boolean;cancelRequested:boolean;
   createdAt:string;startedAt:string|null;endedAt:string|null;elapsedMs:number;timingEstimated:boolean;attempt:number;modelCallCount:number;

@@ -26,6 +26,7 @@ import { intakeUpdatesSchema, INTAKE_INSTRUCTIONS, resolveChatIntent, applySeman
 import {decorateChatResult} from './chat-literature-report.mjs';
 import {recordChatModelActivity} from '../repositories/research-activity-repository.mjs';
 import {searchClaimIssues,withoutUnsupportedSearchClaims,searchExecutionNotice} from './chat-execution-policy.mjs';
+import {fetchPublicLiterature} from '../adapters/public-literature-fetch.mjs';
 
 const hash = (value) =>
   crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -654,11 +655,13 @@ export async function executeChatWorkflow(
   const acquired = new Set();
   const acquisitionReceipts = [];
   const discoveryAudits = [];
+  const fullTextResolver=dependencies.scholarAdapter||createConfiguredScholarlyDiscoveryAdapter({includeAbstractText:true});
+  const acquisitionAdapter=dependencies.acquisitionAdapter||new OpenAccessPdfAcquisitionAdapter({enabled:true,allowPublicReading:true,fetchImplementation:fetchPublicLiterature});
   const acquisitionLog=new Map();
   const recordAcquisition=(candidate,status,reasonCode,round,documentId=null)=>{
     const identity=candidate.doi||candidate.title,old=acquisitionLog.get(identity);
     const event={round,status,reasonCode};
-    const next={title:candidate.title,doi:candidate.doi||null,url:candidate.doi?`https://doi.org/${encodeURIComponent(candidate.doi)}`:candidate.landingUrl||null,candidateHash:candidate.candidateHash,status,reasonCode,documentId:documentId||old?.documentId||null,events:[...(old?.events||[]),event]};
+    const next={title:candidate.title,doi:candidate.doi||null,url:candidate.doi?`https://doi.org/${encodeURIComponent(candidate.doi)}`:candidate.landingUrl||null,fullTextUrl:candidate.access?.pdfUrl||old?.fullTextUrl||null,fullTextVersion:candidate.access?.version||old?.fullTextVersion||null,candidateHash:candidate.candidateHash,status,reasonCode,documentId:documentId||old?.documentId||null,events:[...(old?.events||[]),event]};
     acquisitionLog.set(identity,next);return next;
   };
   const researchProgress=(phase,details={})=>progress(phase,{candidates:metadata.size,acquired:acquired.size,pages:sourceList.filter(s=>s.kind==='full-text').length,literatureAcquisition:[...acquisitionLog.values()],...details});
@@ -843,14 +846,24 @@ export async function executeChatWorkflow(
           }
           if(acquired.size>=12){recordAcquisition(candidate,'skipped','acquisition-limit',round+1);continue;}
           signal?.throwIfAborted();
-          if (candidate.access?.status !== "open") {recordAcquisition(candidate,'skipped','open-access-unconfirmed',round+1);continue;}
           recordAcquisition(candidate,'acquiring','selected',round+1);
           await researchProgress('reading',{round:round+1});
+          let resolved=candidate;
           try {
-            const result = await (
-              dependencies.acquisitionAdapter ||
-              new OpenAccessPdfAcquisitionAdapter({ enabled: true })
-            ).acquire(candidate, { researcherConfirmed: true, signal });
+            if(fullTextResolver.resolveFullText){resolved=await fullTextResolver.resolveFullText(candidate,{signal});discoveryAudits.push({candidateHash:candidate.candidateHash,kind:'full-text-resolution',providerCalls:resolved.accessResolutionCalls||[]});}
+            if(!resolved.access?.pdfUrl&&!resolved.access?.bestUrl&&!(resolved.access?.locations||[]).some(l=>l.pdfUrl||l.bestUrl)&&resolved.access?.status!=='open'){
+              recordAcquisition(resolved,'skipped','full-text-not-found',round+1);continue;
+            }
+            let result;
+            try {result=await acquisitionAdapter.acquire(resolved,{researcherConfirmed:true,signal});}
+            catch(firstError){
+              if(signal?.aborted||!fullTextResolver.resolveFullText)throw firstError;
+              const before=JSON.stringify(resolved.access);
+              resolved=await fullTextResolver.resolveFullText(resolved,{signal,refreshLinks:true});
+              discoveryAudits.push({candidateHash:candidate.candidateHash,kind:'full-text-link-refresh',providerCalls:resolved.accessResolutionCalls||[]});
+              if(JSON.stringify(resolved.access)===before)throw firstError;
+              result=await acquisitionAdapter.acquire(resolved,{researcherConfirmed:true,signal});
+            }
             const doc = await (dependencies.ingest || ingestLiteratureDocument)(
               job.projectId,
               {
@@ -861,7 +874,7 @@ export async function executeChatWorkflow(
               result.bytes,
             );
             acquired.add(identity);
-            recordAcquisition(candidate,'acquired',doc.status==='ready'?'downloaded':'downloaded-needs-parsing',round+1,doc.id);
+            recordAcquisition({...resolved,access:{...resolved.access,pdfUrl:result.receipt.sourceUrl||resolved.access?.pdfUrl,version:result.receipt.version||resolved.access?.version}},'acquired',doc.status==='ready'?'downloaded':'downloaded-needs-parsing',round+1,doc.id);
             acquisitionReceipts.push({
               documentId: doc.id,
               candidateHash: candidate.candidateHash,
@@ -876,8 +889,8 @@ export async function executeChatWorkflow(
             });
           } catch (error) {
             if (signal?.aborted) throw error;
-            const reason={OPEN_ACCESS_LICENSE_REQUIRED:'license-unconfirmed',OPEN_ACCESS_PDF_UNAVAILABLE:'pdf-url-unavailable',OPEN_ACCESS_REDIRECT_BLOCKED:'redirect-unverified',OPEN_ACCESS_PDF_TOO_LARGE:'file-too-large',OPEN_ACCESS_PDF_INVALID:'invalid-pdf',OPEN_ACCESS_PROVIDER_REJECTED:'provider-rejected',OPEN_ACCESS_PROVIDER_FAILED:'provider-unavailable',CHEMRXIV_METADATA_REJECTED:'metadata-provider-rejected',CHEMRXIV_METADATA_BINDING_MISMATCH:'source-mismatch'}[error.code]||'acquisition-failed';
-            recordAcquisition(candidate,'failed',reason,round+1);
+            const reason={OPEN_ACCESS_LICENSE_REQUIRED:'license-unconfirmed',OPEN_ACCESS_PDF_UNAVAILABLE:'pdf-url-unavailable',OPEN_ACCESS_REDIRECT_BLOCKED:'redirect-unverified',OPEN_ACCESS_PDF_TOO_LARGE:'file-too-large',OPEN_ACCESS_PDF_INVALID:'invalid-pdf',OPEN_ACCESS_RATE_LIMITED:'rate-limited',OPEN_ACCESS_PROVIDER_REJECTED:error.details?.status===401||error.details?.status===403?'access-denied':'provider-rejected',OPEN_ACCESS_PROVIDER_FAILED:'provider-unavailable',OPEN_ACCESS_SOURCE_MISMATCH:'source-mismatch',CHEMRXIV_METADATA_REJECTED:'metadata-provider-rejected',CHEMRXIV_METADATA_BINDING_MISMATCH:'source-mismatch'}[error.code]||'acquisition-failed';
+            recordAcquisition(resolved,'failed',reason,round+1);
           }
         }
       }else{
