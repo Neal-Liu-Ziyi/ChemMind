@@ -73,6 +73,8 @@ V3 的历史记忆召回目前不使用新的 embedding index。文献 Dense 也
 
 ### 0.5 验收范围与下一阶段
 
+**V3 删除流程补充（Migration 122）：** 日常 Project/Program 删除使用独立回收站接口，一次确认，无需先归档或输入名称。删除自定义 Program 时，同一事务处理其尚未删除的子项目；恢复只还原同一批次及其原有状态，不恢复之前独立删除的项目。聊天与恢复队列任务停止，原 PDF、模型调用、记忆及科研引用保留；不会关闭 append-only 保护或执行旧级联彻底删除。默认 Chemistry Program 和公共演示项目保持受保护。列表筛选与恢复属于生命周期操作，不是自动删除研究证据。
+
 **V3 引导式简报补充（Migration 121）：** 新项目首先显示可跳过的引导卡。项目级 `research_project_intakes` 保存 offered/guided/paused/started 状态及有来源的字段；`research_project_intake_versions` 保留修订。聊天规划输出增量 `briefUpdates` 与最多两个追问，引导阶段不自动进行在线检索。问题或目标已明确即可选择开始文献调研，未确定条件不阻塞。
 
 聊天旁与“研究简报”页面读取同一份 outline。问题/目标及研究模式明确后，系统将已知内容投影到现有 `research_briefs` / `research_brief_versions`，身份为 Harness、状态为 draft、未获研究人员批准，同时同步 Project objective 和带字段来源的项目记忆。用户修正相关记忆也会更新 outline。任务取消、版本漂移或并发编辑不会覆盖较新状态。正式简报已批准、被其他页面修改或被活动 Run 使用时，投影暂停并提示，旧版本保持不变。Start research 只创建 V3 Chat Job，不批准或创建正式 Run。图片可作为讨论附件，但自动字段保存仍需可核对的文字或页面出处，不能把未核实结构当作事实。

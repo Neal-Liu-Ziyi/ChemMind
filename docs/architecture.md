@@ -66,6 +66,7 @@ Memory is context, not formal scientific Evidence. Matching a quote establishes 
 ## PostgreSQL Source Of Truth
 
 - `research_programs` stores Chemistry-first research directions that can contain multiple related projects.
+- Migration 122 adds recycle-bin timestamps, deletion-batch identity and prior lifecycle state to Programs/Projects. `recycle-bin-repository.mjs` coordinates reversible removal/restoration, list filtering and chat/recovery Job cancellation. Daily UI deletion preserves immutable ledgers and shared file/reference identity; it does not call permanent cascading deletion or disable triggers.
 - `projects` stores project objectives and frozen research boundaries, and belongs to one active or archived research program.
 - `research_chat_sessions` stores Project-bound conversation identity and the legacy-history association (migration 119).
 - `research_project_intakes` and `research_project_intake_versions` store project-level setup progress, typed/source-bound fields and revisions (121); `research_chat_jobs.chat_purpose` preserves explicit question/intake/research intent.

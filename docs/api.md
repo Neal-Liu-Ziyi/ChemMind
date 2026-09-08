@@ -14,7 +14,20 @@ The folder endpoint is local-macOS functionality. It does not accept arbitrary f
 
 ## Projects
 
-- `GET /api/projects`: list active and archived projects with research-record counts.
+V3's Delete buttons use the recoverable recycle-bin endpoints below. They do not
+call the legacy permanent DELETE operations documented later in this section.
+No prior archive or typed-name confirmation is required for moving to the recycle bin.
+
+- `GET /api/recycle-bin`: return deleted Programs and Projects with restoration context.
+- `POST /api/projects/:projectId/trash`: `{ "confirmed": true }` moves an active or archived Project to the recycle bin and stops pending/running chat and recovery Jobs.
+- `POST /api/programs/:programId/trash`: the same confirmation moves a custom Program and its non-deleted Projects atomically; default protected records are excluded.
+- `POST /api/projects/:projectId/trash/restore`: restore a Project, preserving existing files, history and references. Its Program must not be in the recycle bin.
+- `POST /api/programs/:programId/trash/restore`: restore the Program and only Projects included in its deletion batch; previously independently deleted children remain deleted.
+
+Normal Program/Project lists omit recycle-bin items. Retained source references stay
+valid; recycle-bin deletion does not erase original files or immutable model records.
+
+- `GET /api/projects`: list non-deleted active and archived projects with research-record counts.
 - `GET /api/programs`: list Chemistry-first research programs with Project, literature, Evidence, Landscape, and Opportunity totals.
 - `POST /api/programs`: create a private research program with a name and optional description. V1 validates the domain as `chemistry`.
 - `POST /api/programs/:programId/archive`: archive a custom Program after all of its active Projects have been archived. Existing Projects and records are unchanged.

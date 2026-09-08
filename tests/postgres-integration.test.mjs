@@ -1659,7 +1659,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentRunCreatedRoute.body.run.componentVersions.roleDefinitions["research-supervisor"], 2);
   assert.equal(
     agentRunCreatedRoute.body.run.componentVersions.databaseMigration,
-    "121_guided_project_intake.sql"
+    "122_project_program_recycle_bin.sql"
   );
   const retrievalInfrastructureTables = await database.query("SELECT to_regclass('agent_literature_page_embeddings') AS embeddings, to_regclass('agent_literature_dense_sets') AS dense_sets, to_regclass('agent_literature_index_parities') AS parities, to_regclass('agent_web_research_profiles') AS web_profiles, to_regclass('agent_web_research_searches') AS web_searches");
   assert.ok(Object.values(retrievalInfrastructureTables.rows[0]).every(Boolean));
@@ -8036,6 +8036,14 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   );
   const restored = await repository.restoreProject(created.project.id);
   assert.equal(restored.project.status, "active");
+  const recycle=await import('../apps/api/src/repositories/recycle-bin-repository.mjs');
+  const callsBefore=Number((await database.query('SELECT COUNT(*) AS n FROM agent_model_calls c JOIN agent_runs r ON r.id=c.run_id WHERE r.project_id=$1',[created.project.id])).rows[0].n);
+  assert.ok(callsBefore>0);
+  await recycle.moveToRecycleBin('project',created.project.id,{confirmed:true});
+  assert.equal((await repository.listProjects()).some(p=>p.id===created.project.id),false);
+  assert.equal(Number((await database.query('SELECT COUNT(*) AS n FROM agent_model_calls c JOIN agent_runs r ON r.id=c.run_id WHERE r.project_id=$1',[created.project.id])).rows[0].n),callsBefore);
+  await recycle.restoreFromRecycleBin('project',created.project.id);
+  assert.equal((await repository.listProjects()).find(p=>p.id===created.project.id).status,'active');
   await assert.rejects(
     repository.archiveProject(repository.PUBLIC_PROJECT_ID),
     /cannot be archived/

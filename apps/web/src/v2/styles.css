@@ -4477,6 +4477,15 @@ a {
 .management-notice.is-error {
   color: var(--danger);
 }
+.recycle-bin-panel { margin: 20px 0; }
+.recycle-bin-content { padding: 18px; margin-top: 12px; }
+.recycle-bin-content h2 { margin: 0; font-size: 18px; }
+.recycle-bin-content > p { color: var(--muted); line-height: 1.6; }
+.recycle-bin-content article { display: flex; gap: 16px; align-items: center; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.recycle-bin-content article > div { min-width: 0; }
+.recycle-bin-content strong { overflow-wrap: anywhere; }
+.recycle-bin-content small { display: block; margin-top: 4px; color: var(--muted); }
+.recycle-bin-content article .button { flex-shrink: 0; }
 
 .management-heading {
   align-items: center;

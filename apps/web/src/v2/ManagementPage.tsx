@@ -18,6 +18,7 @@ import type { Program, Project, ProjectPayload } from "./types";
 import { ProgramGraphLandscapePanel } from "./ProgramGraphLandscapePanel";
 import {ProgramExperiencePanel} from "./ProgramExperiencePanel";
 import { useTranslation } from "./localization";
+import {RecycleBinPanel} from './RecycleBinPanel';
 
 const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
 const lines = (value: string) => value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
@@ -87,12 +88,11 @@ function LifecycleDialog({ target, busy, error, onClose, onConfirm }: {
   busy: boolean;
   error: string;
   onClose: () => void;
-  onConfirm: (confirmationName: string) => void;
+  onConfirm: () => void;
 }) {
-  const [confirmationName, setConfirmationName] = useState("");
+  const {t}=useTranslation();
 
   useEffect(() => {
-    setConfirmationName("");
     if (!target) return;
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !busy) onClose();
@@ -103,8 +103,9 @@ function LifecycleDialog({ target, busy, error, onClose, onConfirm }: {
 
   if (!target) return null;
   const deleting = target.action === "delete";
-  const actionLabel = target.action[0].toUpperCase() + target.action.slice(1);
-  const entityLabel = target.entityType === "program" ? "Program" : "Project";
+  const actionLabel = target.action==='delete'?t('Delete','删除'):target.action==='archive'?t('Archive','归档'):t('Restore','恢复');
+  const entityLabel = target.entityType === "program" ? t('Program','研究计划') : t('Project','项目');
+  const countLabels:Record<string,string>={Projects:t('Projects','项目'),Literature:t('Papers','文献'),Evidence:t('Evidence','证据'),Hypotheses:t('Hypotheses','假设'),Experiments:t('Experiments','实验'),Landscape:t('Landscape records','研究全景'),Opportunities:t('Opportunities','研究机会')};
   const countEntries = Object.entries(target.counts || {}).filter(([, count]) => count > 0);
 
   return (
@@ -114,41 +115,35 @@ function LifecycleDialog({ target, busy, error, onClose, onConfirm }: {
       <section className="confirmation-dialog" role="dialog" aria-modal="true" aria-labelledby="lifecycle-dialog-title">
         <div className="dialog-heading">
           <div>
-            <span className="section-kicker">Lifecycle control</span>
+            <span className="section-kicker">{deleting?t('Move to recycle bin','移入回收站'):t('Manage research','管理研究')}</span>
             <h2 id="lifecycle-dialog-title">{actionLabel} {entityLabel}</h2>
           </div>
-          <button className="icon-button dialog-close" type="button" onClick={onClose} disabled={busy} title="Close dialog" aria-label="Close dialog"><X size={18} /></button>
+          <button className="icon-button dialog-close" type="button" onClick={onClose} disabled={busy} title={t('Close','关闭')} aria-label={t('Close','关闭')}><X size={18} /></button>
         </div>
         <div className="dialog-content">
           <strong>{target.name}</strong>
-          {target.action === "archive" && <p>The record becomes read-only. Existing research records are preserved.</p>}
-          {target.action === "restore" && <p>The record returns to active use under its existing Program boundary.</p>}
-          {deleting && <p>This permanently removes the archived local record. The server will reject deletion if retained provenance depends on it.</p>}
+          {target.action === "archive" && <p>{t('This item becomes read-only. Existing records are preserved.','归档后只读，已有研究记录保留。')}</p>}
+          {target.action === "restore" && <p>{t('Restore this item to active use.','恢复后可以继续使用。')}</p>}
+          {deleting && <p>{target.entityType==='program'?t('This program and its projects will move to the recycle bin. You can restore them together later.','此研究计划及其项目将一起移入回收站，之后可以一并恢复。'):t('This project will move to the recycle bin. Its conversations, files and research records can be restored.','此项目将移入回收站，聊天、文件和研究记录都可以恢复。')}</p>}
           {!!countEntries.length && deleting && (
             <div className="deletion-counts">
-              {countEntries.map(([label, count]) => <span key={label}><strong>{count}</strong>{label}</span>)}
+              {countEntries.map(([label, count]) => <span key={label}><strong>{count}</strong>{countLabels[label]||label}</span>)}
             </div>
-          )}
-          {deleting && (
-            <label className="field-group confirmation-field">
-              <span>Type the exact name to confirm</span>
-              <input value={confirmationName} onChange={(event) => setConfirmationName(event.target.value)} autoFocus disabled={busy} />
-            </label>
           )}
           {error && <div className="dialog-error"><TriangleAlert size={17} />{error}</div>}
         </div>
         <div className="dialog-actions">
-          <button className="button button-secondary" type="button" onClick={onClose} disabled={busy}>Cancel</button>
+          <button className="button button-secondary" type="button" onClick={onClose} disabled={busy}>{t('Cancel','取消')}</button>
           <button
             className={`button ${deleting ? "button-danger" : "button-primary"}`}
             type="button"
-            onClick={() => onConfirm(confirmationName)}
-            disabled={busy || (deleting && confirmationName !== target.name)}
+            onClick={onConfirm}
+            disabled={busy}
           >
             {target.action === "archive" && <Archive size={16} />}
             {target.action === "restore" && <RotateCcw size={16} />}
             {deleting && <Trash2 size={16} />}
-            {busy ? "Working" : `${actionLabel} ${entityLabel}`}
+            {busy ? t('Working…','处理中…') : `${actionLabel} ${entityLabel}`}
           </button>
         </div>
       </section>
@@ -183,7 +178,13 @@ export function ManagementPage({
     const [programPayload, projectPayload] = await Promise.all([api.programs(), api.projects()]);
     queryClient.setQueryData(["programs"], programPayload);
     queryClient.setQueryData(["projects"], projectPayload);
+    await queryClient.invalidateQueries({queryKey:['recycle-bin']});
     return { programs: programPayload.programs, projects: projectPayload.projects };
+  };
+  const refreshRestored = async () => {
+    const fresh=await refreshLists();
+    setNotice(t('Restored from the recycle bin.','已从回收站恢复。'));
+    return fresh;
   };
 
   const createProgram = useMutation({
@@ -212,24 +213,23 @@ export function ManagementPage({
   });
 
   const lifecycleMutation = useMutation({
-    mutationFn: async ({ target, confirmationName }: {
+    mutationFn: async ({ target }: {
       target: LifecycleTarget;
-      confirmationName: string;
     }) => {
       if (target.entityType === "program") {
         if (target.action === "archive") return api.archiveProgram(target.id);
         if (target.action === "restore") return api.restoreProgram(target.id);
-        return api.deleteProgram(target.id, confirmationName);
+        return api.trashItem('program',target.id);
       }
       if (target.action === "archive") return api.archiveProject(target.id);
       if (target.action === "restore") return api.restoreProject(target.id);
-      return api.deleteProject(target.id, confirmationName);
+      return api.trashItem('project',target.id);
     },
     onSuccess: async (_, { target }) => {
       const fresh = await refreshLists();
       setLifecycleTarget(null);
       setLifecycleError("");
-      setNotice(`${target.name} ${target.action === "delete" ? "deleted" : `${target.action}d`}.`);
+      setNotice(target.action==='delete'?t(`${target.name} moved to the recycle bin.`,`${target.name} 已移入回收站。`):t(`${target.name} updated.`,`${target.name} 已更新。`));
       setFilter(target.action === "restore" ? "active" : target.action === "archive" ? "archived" : filter);
 
       if (target.entityType === "program") {
@@ -295,6 +295,8 @@ export function ManagementPage({
           <div><span className="page-kicker">{t("Research portfolio", "研究组合")}</span><h1>{t("Programs", "研究计划")}</h1><p>{t("Chemistry research directions", "化学研究方向")}</p></div>
           <span className="count-label">{t(`${programs.length} total`, `共 ${programs.length} 个`)}</span>
         </header>
+        <RecycleBinPanel onRestored={refreshRestored}/>
+        {notice&&<p className="management-notice" role="status">{notice}</p>}
         <div className="management-grid">
           <section className="workspace-section management-list" aria-labelledby="program-list-title">
             <div className="section-heading compact-heading management-heading">
@@ -303,8 +305,6 @@ export function ManagementPage({
             </div>
             <div className="record-list">
               {filteredPrograms.map((item) => {
-                const deleteBlocked = item.projectCount > 0 || item.literatureCount > 0
-                  || item.landscapeCount > 0 || item.opportunityCount > 0;
                 const archiveBlocked = item.activeProjectCount > 0;
                 return (
                   <div className={`record-row ${item.id === activeProgramId ? "is-selected" : ""}`} key={item.id}>
@@ -322,9 +322,9 @@ export function ManagementPage({
                       ) : (
                         <>
                           <button className="record-action" type="button" title="Restore Program" aria-label={`Restore ${item.name}`} onClick={() => openLifecycle({ entityType: "program", action: "restore", id: item.id, name: item.name })}><RotateCcw size={16} /></button>
-                          <button className="record-action danger-action" type="button" disabled={deleteBlocked} title={deleteBlocked ? "Program must be empty before deletion" : "Delete Program"} aria-label={`Delete ${item.name}`} onClick={() => openLifecycle({ entityType: "program", action: "delete", id: item.id, name: item.name, counts: { Projects: item.projectCount, Literature: item.literatureCount, Landscape: item.landscapeCount, Opportunities: item.opportunityCount } })}><Trash2 size={16} /></button>
                         </>
                       )}
+                      {!item.protected&&<button className="record-action danger-action" type="button" title={t('Delete program','删除研究计划')} aria-label={t(`Delete ${item.name}`,`删除 ${item.name}`)} onClick={()=>openLifecycle({entityType:'program',action:'delete',id:item.id,name:item.name,counts:{Projects:item.projectCount,Literature:item.literatureCount,Landscape:item.landscapeCount,Opportunities:item.opportunityCount}})}><Trash2 size={16}/></button>}
                     </div>
                   </div>
                 );
@@ -344,7 +344,7 @@ export function ManagementPage({
         </div>
         <ProgramGraphLandscapePanel program={program} projects={projects} />
         <ProgramExperiencePanel program={program} projects={projects}/>
-        <LifecycleDialog target={lifecycleTarget} busy={lifecycleMutation.isPending} error={lifecycleError} onClose={() => setLifecycleTarget(null)} onConfirm={(confirmationName) => lifecycleMutation.mutate({ target: lifecycleTarget!, confirmationName })} />
+        <LifecycleDialog target={lifecycleTarget} busy={lifecycleMutation.isPending} error={lifecycleError} onClose={() => setLifecycleTarget(null)} onConfirm={() => lifecycleMutation.mutate({ target: lifecycleTarget! })} />
       </div>
     );
   }
@@ -355,6 +355,8 @@ export function ManagementPage({
         <div><span className="page-kicker">{program?.name || t("Research Program", "研究计划")}</span><h1>{t("Projects", "项目")}</h1><p>{t("Research workspaces and mission boundaries", "研究工作空间与任务边界")}</p></div>
         <span className="count-label">{t(`${programProjects.length} in Program`, `计划内 ${programProjects.length} 个`)}</span>
       </header>
+      <RecycleBinPanel onRestored={refreshRestored}/>
+      {notice&&<p className="management-notice" role="status">{notice}</p>}
       <div className="management-grid project-management-grid">
         <section className="workspace-section management-list" aria-labelledby="project-list-title">
           <div className="section-heading compact-heading management-heading">
@@ -378,9 +380,9 @@ export function ManagementPage({
                   ) : (
                     <>
                       <button className="record-action" type="button" disabled={program?.status !== "active"} title={program?.status !== "active" ? "Restore the Program first" : "Restore Project"} aria-label={`Restore ${item.name}`} onClick={() => openLifecycle({ entityType: "project", action: "restore", id: item.id, name: item.name, programId: item.programId })}><RotateCcw size={16} /></button>
-                      <button className="record-action danger-action" type="button" title="Delete Project" aria-label={`Delete ${item.name}`} onClick={() => openLifecycle({ entityType: "project", action: "delete", id: item.id, name: item.name, programId: item.programId, counts: { Evidence: item.evidenceCount, Hypotheses: item.hypothesisCount, Literature: item.literatureCount, Experiments: item.experimentCount } })}><Trash2 size={16} /></button>
                     </>
                   )}
+                  {item.id!==PUBLIC_PROJECT_ID&&<button className="record-action danger-action" type="button" title={t('Delete project','删除项目')} aria-label={t(`Delete ${item.name}`,`删除 ${item.name}`)} onClick={()=>openLifecycle({entityType:'project',action:'delete',id:item.id,name:item.name,programId:item.programId,counts:{Evidence:item.evidenceCount,Hypotheses:item.hypothesisCount,Literature:item.literatureCount,Experiments:item.experimentCount}})}><Trash2 size={16}/></button>}
                 </div>
               </div>
             ))}
@@ -400,7 +402,7 @@ export function ManagementPage({
           </form>
         </section>
       </div>
-      <LifecycleDialog target={lifecycleTarget} busy={lifecycleMutation.isPending} error={lifecycleError} onClose={() => setLifecycleTarget(null)} onConfirm={(confirmationName) => lifecycleMutation.mutate({ target: lifecycleTarget!, confirmationName })} />
+      <LifecycleDialog target={lifecycleTarget} busy={lifecycleMutation.isPending} error={lifecycleError} onClose={() => setLifecycleTarget(null)} onConfirm={() => lifecycleMutation.mutate({ target: lifecycleTarget! })} />
     </div>
   );
 }

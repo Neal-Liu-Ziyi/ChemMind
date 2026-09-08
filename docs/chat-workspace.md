@@ -46,6 +46,27 @@ the evolving outline is retained with a visible synchronization notice in that c
 The current source binding checks quotes from user text, supplied data or PDF pages;
 it does not establish scientific truth or automatically validate structures in images.
 
+## Delete and restore
+
+Programs and Projects now offer Delete directly in both active and archived lists.
+One confirmation moves the selected item to the recycle bin; typing its name and
+archiving it first are not required. Deleting a custom Program also moves its
+non-deleted Projects in one transaction. The default Chemistry Program and public
+simulation Project remain protected.
+
+The recycle bin is available near the top of both management pages. Restore returns
+items to their previous active/archived state; a Program restores only Projects
+included in that same deletion batch. A Project removed independently beforehand
+stays in the recycle bin. Restore the parent Program before restoring its children.
+Chat and queued recovery tasks are cancelled, and restoring does not restart them.
+
+Migration 122 records deletion metadata and prior lifecycle state. Normal selectors
+exclude recycled items. Original files, model-call ledgers, memory versions and
+scientific references are retained, so daily deletion does not invoke append-only
+cascade triggers or remove evidence used elsewhere. This is recoverable deletion,
+not disk erasure; no automatic recycle-bin purge is enabled. Legacy permanent DELETE
+API contracts remain separate and are no longer used by the V3 Delete buttons.
+
 The composer accepts PDF, PNG, JPEG, WebP, TXT, Markdown, CSV and TSV files through
 the attachment button, drag and drop, or pasted images. Originals are retained;
 image previews are decoded, normalized and resized before model use. PDFs reuse
@@ -122,6 +143,12 @@ Migration 120 stores append-by-version project notes and Program experience summ
 It does not rewrite prior research records or automatically merge their facts.
 
 ## API
+
+- `GET /api/recycle-bin`: list deleted Programs and Projects.
+- `POST /api/projects/:projectId/trash` and `POST /api/programs/:programId/trash`:
+  move an item to the recycle bin with `confirmed:true`.
+- `POST /api/projects/:projectId/trash/restore` and the equivalent Program path:
+  restore an item or its deletion batch.
 
 - `GET/POST /api/projects/:projectId/chat`: read a conversation or enqueue a message.
   GET accepts `sessionId` and optional `jobId` to include one older source message;

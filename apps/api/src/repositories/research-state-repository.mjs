@@ -851,6 +851,7 @@ export async function listProjects() {
     JOIN research_programs program ON program.id = p.program_id
     LEFT JOIN research_briefs brief ON brief.project_id = p.id
     LEFT JOIN research_workspaces w ON w.project_id = p.id
+    WHERE p.deleted_at IS NULL AND program.deleted_at IS NULL
     ORDER BY (p.id = $1) DESC, (p.status = 'active') DESC, p.updated_at DESC
   `, [PUBLIC_PROJECT_ID]);
   return result.rows.map((row) => ({
@@ -881,7 +882,8 @@ export async function listPrograms() {
       (SELECT COUNT(*)::integer FROM landscape_claims claim WHERE claim.program_id = program.id) AS landscape_count,
       (SELECT COUNT(*)::integer FROM research_opportunities opportunity WHERE opportunity.program_id = program.id) AS opportunity_count
     FROM research_programs program
-    LEFT JOIN projects project ON project.program_id = program.id
+    LEFT JOIN projects project ON project.program_id = program.id AND project.deleted_at IS NULL
+    WHERE program.deleted_at IS NULL
     GROUP BY program.id
     ORDER BY (program.id = $1) DESC, (program.status = 'active') DESC, program.updated_at DESC
   `, [DEFAULT_PROGRAM_ID]);
@@ -960,6 +962,7 @@ async function changeProgramStatus(programId, nextStatus) {
     );
     if (!result.rowCount) throw new Error("Research program not found");
     const program = result.rows[0];
+    if(program.deleted_at)throw new Error('请在回收站中恢复此研究计划。');
     if (program.id === DEFAULT_PROGRAM_ID) {
       throw new Error("The default Chemistry Research program is protected");
     }
@@ -4176,6 +4179,7 @@ async function changeProjectStatus(projectId, nextStatus) {
     if (project.id === PUBLIC_PROJECT_ID) {
       throw new Error("The public simulation sandbox cannot be archived");
     }
+    if(project.deleted_at)throw new Error('请在回收站中恢复此项目。');
     if (project.status === nextStatus) {
       throw new Error(`Project is already ${nextStatus}`);
     }

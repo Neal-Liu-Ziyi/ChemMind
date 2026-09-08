@@ -10,6 +10,8 @@ selectors remain visible; internal workflow controls are under Advanced.
 New projects offer skippable chat guidance that collects the question, objects,
 conditions, goals and optional hypotheses into a shared research-brief draft.
 Unknowns can remain open; Start literature research runs from the current brief.
+Projects and custom Programs can be deleted directly with one confirmation and
+restored from the recycle bin; no prior archive or typed name is required.
 See [V3 chat workspace](docs/chat-workspace.md) for behavior, limits, and deployment,
 [Development roadmap](docs/development-roadmap.md) for delivery status, and
 [Agent architecture](docs/agent架构.md) for the V3 design and retained V2 kernel.

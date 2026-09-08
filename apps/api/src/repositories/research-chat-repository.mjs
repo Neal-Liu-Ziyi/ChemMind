@@ -98,6 +98,8 @@ export async function createChatSession(projectId) {
 
 export async function enqueueChatJob(projectId, input) {
   return withTransaction(async (client) => {
+    // Serialize enqueue with recycle-bin moves so a deleted project cannot gain a late Job.
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended('auto-r:recycle-bin',0))");
     await assertChatProject(projectId, client, true);
     await ensureProjectIntake(client,projectId);
     const existing = await client.query(

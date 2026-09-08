@@ -57,6 +57,7 @@ import {
 import { getChatState, submitChatMessage } from '../services/research-chat-service.mjs';
 import { getProjectMemory, getMemoryHistory, reviseProjectMemory } from '../repositories/research-project-memory-repository.mjs';
 import { getProjectIntake,getProjectIntakeHistory,changeProjectIntake } from '../repositories/project-intake-repository.mjs';
+import { listRecycleBin,moveToRecycleBin,restoreFromRecycleBin } from '../repositories/recycle-bin-repository.mjs';
 import { archiveChatFile, controlChatJob, createChatSession, listChatSessions } from '../repositories/research-chat-repository.mjs';
 import { CHAT_FILE_MAX_BYTES, readChatFile, uploadChatFile } from '../services/research-chat-files-service.mjs';
 import { ContractValidationError } from "../../../../packages/contracts/src/research-contracts.mjs";
@@ -329,6 +330,9 @@ export async function handleApiRequest(req, res, url) {
   const pathname = url.pathname;
   const selectedProjectId = () => url.searchParams.get("projectId") || undefined;
   try {
+    if(pathname==='/api/recycle-bin'&&req.method==='GET')return json(res,200,await listRecycleBin());
+    const trashMatch=pathname.match(/^\/api\/(projects|programs)\/([^/]+)\/trash(\/restore)?$/);
+    if(trashMatch&&req.method==='POST')return json(res,200,trashMatch[3]?await restoreFromRecycleBin(trashMatch[1]==='projects'?'project':'program',decodeURIComponent(trashMatch[2])):await moveToRecycleBin(trashMatch[1]==='projects'?'project':'program',decodeURIComponent(trashMatch[2]),await readBody(req)));
     const chatMatch = pathname.match(/^\/api\/projects\/([^/]+)\/chat$/);
     const intakeMatch=pathname.match(/^\/api\/projects\/([^/]+)\/chat\/brief(\/history)?$/);
     if(intakeMatch&&req.method==='GET')return json(res,200,intakeMatch[2]?await getProjectIntakeHistory(decodeURIComponent(intakeMatch[1])):await getProjectIntake(decodeURIComponent(intakeMatch[1])));
