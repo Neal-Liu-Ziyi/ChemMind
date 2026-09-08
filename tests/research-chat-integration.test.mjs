@@ -360,5 +360,16 @@ test(
     assert.equal(skipDesign.guidance.ready,true);assert.equal(skipDesign.fields.constraints.basis,'unknown');assert.equal(skipDesign.fields.hypotheses.basis,'unknown');assert.equal(skipDesign.fields.successCriteria.value,'Isolated yield');
     const stageSession=await store.createChatSession(stageProject.id);assert.equal((await chat.getChatState(stageProject.id,stageSession.id)).intake.guidance.stageId,'review');
     await assert.rejects(intake.changeProjectIntake(stageProject.id,{action:'defer-stage',expectedVersion:stageReady.version,stageId:'design'}),/changed/);
+    const pausedStage=await intake.changeProjectIntake(stageProject.id,{action:'skip',expectedVersion:skipDesign.version});
+    assert.equal(pausedStage.mode,'paused');
+    const resumed=await chat.submitChatMessage(stageProject.id,{message:'我们继续完善简报',requestKey:'resume-short-brief',sessionId:stageSession.id,onlineAllowed:true});
+    const resumeLease=await store.claimChatJob();assert.equal(resumeLease.id,resumed.id);
+    const resumedResult=await chat.executeChatWorkflow(resumeLease,{
+      generate:async({context})=>{assert.equal(context.responseMode,'guided');return {output:{intent:'research',answer:'继续完善已有简报。',queries:['Suzuki ligand'],fileIds:[],researchNotes:'',briefUpdates:[],projectMemoryUpdates:[],nextBriefQuestions:[]}};},
+      searchLocal:async()=>assert.fail('Brief resume must not search literature'),searchDense:async()=>assert.fail('Brief resume must not search dense literature'),capabilityStatus:async()=>assert.fail('Brief resume must not start online discovery'),
+    });
+    assert.equal(resumedResult.kind,'intake');assert.equal(resumedResult.statistics.candidates,0);
+    await store.finishChatJob(resumeLease,resumedResult);
+    assert.equal((await chat.getChatState(stageProject.id,stageSession.id)).intake.mode,'guided');
   },
 );

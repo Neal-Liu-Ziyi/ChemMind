@@ -78,14 +78,31 @@ export function validateIntakeUpdates(updates,sources=[],currentFields={}) {
   }
   return accepted;
 }
+export function requestsBriefWork(message) {
+  const clauses=norm(message).split(/[，,。；;！!？?\n]+/).filter(Boolean);
+  return clauses.some(clause=>{
+    // Negation applies to its own clause: “不要检索，继续完善简报” still resumes
+    // setup, while “先不完善简报，直接开始调研” does not.
+    if(/(?:不要|别|先不|暂不|不用|无需|不必|不想|不需要)(?:再|先|继续|接着|去|来|着急|急着|帮我|我们|我|你|现在|\s)*(?:完善|补充|整理|填写|修改|更新|核对|补全|弄完|完成|处理)|\b(?:do not|don't|stop|skip|no need to)\s+(?:(?:please|the|our|research|project)\s+)*(?:continu\w*|resum\w*|complet\w*|finish\w*|fill\w*|updat\w*|edit\w*|refin\w*|revis\w*|improv\w*|review\w*|work\w*|brief)\b/i.test(clause))return false;
+    if(/简报(?:已经|已)(?:完善|完成|填好|整理好)/.test(clause))return false;
+    const verb='(?:继续|接着|完善|补充|整理|填写|修改|修订|更新|编辑|核对|梳理|补全|弄完|做完|完成|填)';
+    if(new RegExp(`${verb}.{0,24}(?:研究)?简报|(?:研究)?简报.{0,24}${verb}`).test(clause))return true;
+    if(/\b(?:continue|resume|complete|finish|fill(?:\s+in|\s+out)?|update|edit|refine|revise|improve|review|work\s+on)\b.{0,50}\b(?:(?:research|project)\s+)?brief\b/i.test(clause))return true;
+    return /\bguide me\b/i.test(clause);
+  });
+}
+
 export function chooseChatMode(job,intake) {
   if(job.purpose&&job.purpose!=='auto')return job.purpose;
   const text=String(job.message||'');
-  const negated=/(?:不要|暂不|不用|先不|尚未).{0,12}(?:检索|调研|搜索)|(?:do not|don't|not yet).{0,16}(?:search|research)/i.test(text);
-  const explicit=/(?:现在|请|帮我|直接|开始|继续|启动).{0,8}(?:开始|进行|开展|检索|查找|搜索|调研).{0,10}(?:文献|论文)|(?:现在|请|帮我|直接)?(?:开始|继续|启动)(?:文献调研|文献检索|研究)|^(?:检索|查找|搜索|调研).{0,8}(?:文献|论文)|(?:please\s+)?(?:start|conduct|perform|search|find)\s+(?:a\s+|for\s+)?(?:literature|research|search|papers)/i.test(text);
+  // User requests to work on the brief take priority over prior research state
+  // and search terms mentioned as part of the brief's scope.
+  if(requestsBriefWork(text))return 'intake';
+  const negation=/(?:不要|暂不|不用|先不|尚未).{0,12}(?:检索|调研|搜索)|(?:do not|don't|not yet).{0,16}(?:search|research)/i;
+  const researchCommand=/(?:现在|请|帮我|直接|开始|继续|启动).{0,8}(?:开始|进行|开展|检索|查找|搜索|调研).{0,10}(?:文献|论文)|(?:现在|请|帮我|直接)?(?:开始|继续|启动)(?:文献调研|文献检索|研究)|^(?:检索|查找|搜索|调研).{0,8}(?:文献|论文)|(?:please\s+)?(?:start|conduct|perform|search|find)\s+(?:a\s+|for\s+)?(?:literature|research|search|papers)/i;
+  const explicit=norm(text).split(/[，,。；;！!？?\n]+/).some(clause=>!negation.test(clause)&&researchCommand.test(clause));
   const setupConstraint=/(?:明确约束|检索(?:范围|要求)|研究目标|语言要求|search (?:scope|requirements)|research goals)\s*[:：]/i.test(text)&&!/(?:现在开始|请开始|直接开始|start now)/i.test(text);
-  if(explicit&&!negated&&!setupConstraint)return 'research';
-  if(/(?:完善|整理|补充).{0,10}研究简报|guide me|help.*research brief/i.test(job.message))return 'intake';
+  if(explicit&&!setupConstraint)return 'research';
   return ['offered','guided'].includes(intake?.mode)?'intake':'question';
 }
 export function intakeMemoryUpdate(field,entry,oldMemory) {

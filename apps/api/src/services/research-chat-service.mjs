@@ -537,6 +537,12 @@ export async function executeChatWorkflow(
     fileInputs.images,
     4000,
   );
+  // The planner may use history to suggest research, but cannot override the
+  // request's explicit brief-setup mode. It must return through the intake path.
+  if(responseMode==='intake'){
+    plan.intent='intake';
+    plan.queries=[];
+  }
   if(responseMode==='research'){
     plan.intent='research';
     if(!plan.queries?.some(q=>q.trim()&&!/\p{Script=Han}/u.test(q)))throw new Error('Research queries could not be prepared. Please retry.');

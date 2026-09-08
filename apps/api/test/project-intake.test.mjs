@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateIntakeUpdates,chooseChatMode,getIntakeGuidance,ensureGuidedFollowUp} from '../src/repositories/project-intake-policy.mjs';
+import {validateIntakeUpdates,chooseChatMode,getIntakeGuidance,ensureGuidedFollowUp,requestsBriefWork} from '../src/repositories/project-intake-policy.mjs';
 import {executeChatWorkflow} from '../src/services/research-chat-service.mjs';
 
 const source={id:'current-user',kind:'user',text:'Compare PPh3 and SPhos. Temperature is not known.'};
@@ -22,6 +22,34 @@ test('explicit free chat and research bypass guidance while a new project defaul
   assert.equal(chooseChatMode({purpose:'auto',message:'明确约束：\n- 用中文交流，检索全球英文论文，不按作者国籍或地区筛选。'},intake),'intake');
   assert.equal(chooseChatMode({purpose:'auto',message:'请检索全球英文论文'},intake),'research');
   assert.equal(chooseChatMode({purpose:'auto',message:'研究目标：找到相关的英文论文，暂时不要开始文献调研。'},intake),'intake');
+});
+test('natural requests to resume a brief work from every prior project mode',()=>{
+  const messages=['我们继续完善简报','接着填简报','先把简报弄完','帮我补充一下简报','回到研究简报继续完善','简报我们接着完善','我们继续完善简报，检索全球英文论文是后续的要求','不要搜索，我们继续完善简报','不用搜索我们继续完善简报','Let us continue refining the research brief','Please update the project brief','Resume the brief',"Don't search just continue refining the brief"];
+  for(const mode of ['offered','guided','paused','started'])for(const message of messages){
+    assert.equal(chooseChatMode({purpose:'auto',message},{mode}),'intake',`${mode}: ${message}`);
+  }
+  for(const message of ['先不完善简报，直接开始文献调研','不要继续填写简报，现在开始文献检索',"Don't update the brief; start literature research"]){
+    assert.equal(chooseChatMode({purpose:'auto',message},{mode:'paused'}),'research',message);
+  }
+  for(const message of ['Give me a brief explanation of ligand effects','请开始文献调研','简报已完善，现在开始文献调研']){
+    assert.equal(requestsBriefWork(message),false,message);
+  }
+  assert.equal(chooseChatMode({purpose:'research',message:'用现有简报开始文献调研'},{mode:'guided'}),'research');
+  assert.equal(chooseChatMode({purpose:'auto',message:'简报已完善，现在开始文献调研'},{mode:'paused'}),'research');
+});
+test('the reported paused-brief message cannot search even when the planner repeats earlier research intent',async()=>{
+  const phases=[];
+  const result=await executeChatWorkflow({id:'CHAT-RESUME',sequence:2,projectId:'P',sessionId:'S',purpose:'auto',message:'我们继续完善简报',language:'zh',attachmentIds:[],onlineAllowed:true},{
+    loadState:async()=>({project:{name:'Suzuki ligand comparison'}}),
+    getChatState:async()=>({jobs:[{id:'PREVIOUS',sequence:1,message:'请开始文献调研',attachmentIds:[],result:{answer:'Earlier literature report',kind:'research'}}],files:[],documents:[],legacyMessages:[],intake:{version:4,mode:'paused',fields:{question:{value:'Compare ligand effects',basis:'user-stated'},objects:{value:'4-bromoanisole and phenylboronic acid',basis:'user-stated'}}}}),
+    retrieveSharedContext:async()=>({projectMemory:[],relatedHistory:[],relatedFileIds:[],programExperiences:[]}),fileInputs:async()=>({images:[],documents:[]}),progress:async phase=>phases.push(phase),
+    generate:async({context})=>{assert.equal(context.responseMode,'guided');return {output:{intent:'research',answer:'继续整理已有研究问题。',queries:['Suzuki PPh3 SPhos'],fileIds:[],researchNotes:'',projectMemoryUpdates:[],briefUpdates:[],nextBriefQuestions:[]}};},
+    searchLocal:async()=>assert.fail('must not search local literature'),searchDense:async()=>assert.fail('must not search dense literature'),capabilityStatus:async()=>assert.fail('must not inspect online providers'),scholarAdapter:{search:async()=>assert.fail('must not search scholarly providers')},acquisitionAdapter:{acquire:async()=>assert.fail('must not acquire PDF')},
+  });
+  assert.equal(result.kind,'intake');assert.equal(result.briefPatch.mode,'intake');assert.equal(result.briefPatch.expectedVersion,4);
+  assert.equal(result.statistics.candidates,0);assert.equal(result.statistics.pages,0);
+  assert.match(result.answer,/固定的反应条件/);assert.match(result.answer,/参考文献、初步结果/);
+  assert.ok(!phases.includes('searching')&&!phases.includes('selecting'));
 });
 test('stage guidance advances through conditions and prior results before suggesting research',()=>{
   const known=value=>({value,basis:'user-stated'}),unknown={value:'',basis:'unknown'};

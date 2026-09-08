@@ -40,6 +40,11 @@ unknown, preserving provided values, and stores a new outline/memory version.
 “Continue setup” resumes the interview; “Start research directly” remains available
 once a question/goal is known. Describing language or search-scope constraints does
 not itself dispatch research. Explicit research commands still bypass setup.
+Natural requests such as “我们继续完善简报”, “接着填简报” and “先把简报弄完”
+resume setup even after it was paused or a prior research task completed. Brief-work
+intent takes priority over historical research context; planner-proposed search
+queries are cleared in guided mode and cannot dispatch online discovery. Negated
+brief work followed by an explicit research command still starts research.
 
 Setup state belongs to the Project, not the conversation. “Chat freely” pauses it;
 “Continue setup in chat” resumes it. Existing projects with messages or formal briefs
