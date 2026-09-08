@@ -44,7 +44,6 @@ import { ManagementPage } from "./ManagementPage";
 import { ConnectionsPage } from "./ConnectionsPage";
 import { AgentRuntimePage } from "./AgentRuntimePage";
 import { RetrievalEvaluationsPage } from "./RetrievalEvaluationsPage";
-import { ConversationPage } from "./ConversationPage";
 import { ResearchChatPage } from './ResearchChatPage';
 import { researchChatApi } from './research-chat-api';
 import { SourcesPage } from "./SourcesPage";
@@ -642,7 +641,7 @@ export function App() {
   }, [conversationLanguage]);
 
   useEffect(() => {
-    if (!programs.length) return;
+    if (!programsQuery.isSuccess || !projectsQuery.isSuccess || !programs.length) return;
     const currentProgram = programs.find((program) => program.id === requestedProgramId);
     if (currentProgram) {
       const currentProject = projects.find((project) => project.id === requestedProjectId && project.programId === currentProgram.id);
@@ -653,12 +652,13 @@ export function App() {
       setSearchParams({ programId: currentProgram.id, ...(nextProject ? { projectId: nextProject.id } : {}) }, { replace: true });
       return;
     }
-    const preferred = projects.find((project) => project.status === "active" && project.id !== PUBLIC_PROJECT_ID)
+    const preferred = projects.find((project) => project.id === requestedProjectId)
+      || projects.find((project) => project.status === "active" && project.id !== PUBLIC_PROJECT_ID)
       || projects.find((project) => project.status === "active")
       || projects[0];
     const programId = preferred?.programId || programs.find((program) => program.status === "active")?.id || programs[0].id;
     setSearchParams({ programId, ...(preferred ? { projectId: preferred.id } : {}) }, { replace: true });
-  }, [projects, programs, requestedProjectId, requestedProgramId, setSearchParams]);
+  }, [projects, programs, projectsQuery.isSuccess, programsQuery.isSuccess, requestedProjectId, requestedProgramId, setSearchParams]);
 
   const availableProjects = useMemo(() => projects.filter((project) => project.programId === requestedProgramId), [projects, requestedProgramId]);
   const program = programs.find((item) => item.id === requestedProgramId);
@@ -689,7 +689,6 @@ export function App() {
     { path: "/projects", label: t("Projects", "项目"), icon: FolderKanban },
     { path: "/landscape", label: t("Landscape", "研究全景"), icon: MapPinned },
     { path: "/connections", label: t("Connections", "项目关联"), icon: Network, nested: true },
-    { path: "/workspace", label: t("Research Workspace", "研究工作台"), icon: MessageSquareText },
     { path: "/brief", label: t("Research Brief", "研究简报"), icon: FileCheck2 },
     { path: "/team", label: t("Agent Team", "Agent 团队"), icon: UsersRound },
     { path: "/reviews", label: t("Review Queue", "审批队列"), icon: ShieldCheck },
@@ -711,8 +710,9 @@ export function App() {
       <header className="topbar">
         <Link className="brand" to={routeTo("/")} aria-label={t("Auto R home", "Auto R 首页")}><span className="brand-mark"><img src={autoRMarkUrl} alt="" /></span><span><strong>AUTO R</strong><small>{t("Autonomous Chemistry Research", "自主化学研究")}</small></span></Link>
         <div className="context-controls">
-          {advancedOpen&&<><label><span>{t("Program", "计划")}</span><select value={requestedProgramId} onChange={(event) => changeProgram(event.target.value)}>{programs.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}</select></label><ChevronRight size={16} aria-hidden="true" /></>}
-          <label><span>{t("Project", "项目")}</span><select value={requestedProjectId} disabled={!availableProjects.length} onChange={(event) => selectContext(requestedProgramId, event.target.value)}>{!availableProjects.length && <option value="">{t("No Projects", "无项目")}</option>}{availableProjects.map((item) => <option key={item.id} value={item.id}>{item.name}{item.status === "archived" ? ` · ${t("Archived", "已归档")}` : ""}</option>)}</select></label>
+          <label><span>{t("Program", "研究计划")}</span><select aria-label={t("Current program", "当前研究计划")} title={program?.name} value={requestedProgramId} onChange={(event) => changeProgram(event.target.value)}>{programs.map((item) => <option key={item.id} value={item.id}>{item.name}{item.status === "archived" ? ` · ${t("Archived", "已归档")}` : ""}</option>)}</select></label>
+          <ChevronRight size={16} aria-hidden="true" />
+          <label><span>{t("Project", "项目")}</span><select aria-label={t("Current project", "当前项目")} title={project?.name} value={requestedProjectId} disabled={!availableProjects.length} onChange={(event) => selectContext(requestedProgramId, event.target.value)}>{!availableProjects.length && <option value="">{t("No Projects", "无项目")}</option>}{availableProjects.map((item) => <option key={item.id} value={item.id}>{item.name}{item.status === "archived" ? ` · ${t("Archived", "已归档")}` : ""}</option>)}</select></label>
         </div>
         <div className="topbar-actions"><button className="topbar-icon-button chat-mobile-menu" title={t('Projects','项目')} aria-label={t('Projects','项目')} onClick={()=>setMobileMenuOpen(!mobileMenuOpen)}><ListChecks size={18}/></button><button className="topbar-icon-button" title={t('New project','新建项目')} aria-label={t('New project','新建项目')} onClick={()=>setNewProjectOpen(true)}><FolderKanban size={18}/></button><button className="topbar-icon-button" type="button" aria-label={t("Open Settings", "打开设置")} title={t("Settings", "设置")} onClick={() => setSettingsOpen(true)}><SettingsIcon size={19} /></button><button className="topbar-icon-button" type="button" aria-label={t("Sign out", "退出登录")} title={t(`Sign out ${auth.username}`, `退出 ${auth.username}`)} onClick={() => void auth.logout()}><LogOut size={18} /></button></div>
       </header>
@@ -722,7 +722,7 @@ export function App() {
         {newConversation.isError&&<p role="alert">{(newConversation.error as Error).message}</p>}
         <div className="chat-project-list">{(chatSessions.data?.sessions||[]).map((session,index)=><Link key={session.id} title={session.title||t('Conversation','对话')} onClick={()=>setMobileMenuOpen(false)} className={session.id===(requestedSessionId||chatSessions.data?.sessions[0]?.id)?'active':''} to={{pathname:'/workspace',search:new URLSearchParams({programId:requestedProgramId,projectId:requestedProjectId,sessionId:session.id}).toString()}}><MessageSquareText size={16}/><span>{session.title||(session.includesLegacy?t('Previous conversation','历史对话'):t(`New conversation ${index+1}`,`新对话 ${index+1}`))}</span></Link>)}</div>
         <button className="chat-advanced-toggle" type="button" aria-expanded={advancedOpen} onClick={()=>setAdvancedOpen(!advancedOpen)}><SettingsIcon size={16}/><span>{t('Advanced','高级设置')}</span></button>
-        {advancedOpen&&<nav>{navigation.map(({ path, label, icon: Icon, end, nested }) => <NavLink key={path} to={routeTo(path==='/'?'/dashboard':path==='/workspace'?'/workflow':path)} end={end} title={label} className={({ isActive }) => `${isActive ? "active" : ""}${nested ? " is-subnav" : ""}`.trim()}><Icon size={18} /><span>{label}</span></NavLink>)}</nav>}
+        {advancedOpen&&<nav>{navigation.map(({ path, label, icon: Icon, end, nested }) => <NavLink key={path} to={routeTo(path==='/'?'/dashboard':path)} end={end} title={label} className={({ isActive }) => `${isActive ? "active" : ""}${nested ? " is-subnav" : ""}`.trim()}><Icon size={18} /><span>{label}</span></NavLink>)}</nav>}
       </aside>
 
       <main className="main-content">
@@ -734,7 +734,7 @@ export function App() {
           <Route path="projects" element={<ManagementPage mode="projects" programs={programs} projects={projects} activeProgramId={requestedProgramId} activeProjectId={requestedProjectId} onSelect={selectContext} />} />
           <Route path="landscape" element={program ? <LandscapePage program={program} /> : <Navigate to={routeTo("/programs")} replace />} />
           <Route path="workspace" element={<ProjectRequired project={project}>{project ? <ResearchChatPage key={`${project.id}:${requestedSessionId}`} project={project} /> : null}</ProjectRequired>} />
-          <Route path="workflow" element={<ProjectRequired project={project}>{project ? <ConversationPage project={project} /> : null}</ProjectRequired>} />
+          <Route path="workflow" element={<Navigate to={routeTo("/workspace")} replace />} />
           <Route path="conversation" element={<Navigate to={routeTo("/workspace")} replace />} />
           <Route path="brief" element={<ProjectRequired project={project}><div className="route-page"><RouteHeading kicker={t("Research contract", "研究契约")} title={t("Research Brief", "研究简报")} subtitle={project?.name || ""} /><ResearchBriefEditor project={project!} /></div></ProjectRequired>} />
           <Route path="team" element={<ProjectRequired project={project}>{project ? <AgentRuntimePage project={project} brief={brief} view="team" /> : null}</ProjectRequired>} />

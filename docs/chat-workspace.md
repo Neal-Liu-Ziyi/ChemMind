@@ -2,10 +2,14 @@
 
 The default workspace is now a research conversation. Create a project with a
 name, then describe the research question in chat. No research brief is required
-for ordinary Q&A. The project selector changes projects; the sidebar shows only
+for ordinary Q&A. The header always shows the current Program and Project,
+including on small screens. Changing Program updates the available Projects and
+clears the previous conversation selection. The sidebar shows only
 conversations belonging to the selected project. New conversations share project
 files while keeping their message histories separate. Existing conversation
 messages remain visible without opening a disclosure panel.
+The former `/workflow` conversation route redirects to the main chat; Advanced
+no longer offers a second Research Workspace chat entry.
 
 The composer accepts PDF, PNG, JPEG, WebP, TXT, Markdown, CSV and TSV files through
 the attachment button, drag and drop, or pasted images. Originals are retained;

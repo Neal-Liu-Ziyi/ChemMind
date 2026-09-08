@@ -1,9 +1,10 @@
 .chat-first-shell {
+  --chat-topbar-height: 66px;
   grid-template-columns: 220px minmax(0, 1fr);
 }
 .chat-first-shell .sidebar {
   position: fixed;
-  top: 66px;
+  top: var(--chat-topbar-height);
   bottom: 0;
   left: 0;
   display: flex;
@@ -24,6 +25,13 @@
 }
 .chat-first-shell .sidebar nav a {
   color: #53615a;
+}
+.chat-first-shell .sidebar nav a:hover,
+.chat-first-shell .sidebar nav a:focus-visible,
+.chat-project-list a:hover,
+.chat-project-list a:focus-visible {
+  color: #144e3d;
+  background: #e3e9e6;
 }
 .chat-first-shell .sidebar nav a.active {
   color: var(--accent-dark);
@@ -85,7 +93,7 @@
 }
 .chat-first-shell.is-chat-route .main-content {
   margin: 0 0 0 220px;
-  padding: 66px 0 0;
+  padding: var(--chat-topbar-height) 0 0;
   box-sizing: border-box;
   min-width: 0;
   min-height: 0;
@@ -101,11 +109,18 @@
   top: 0;
   left: 0;
   right: 0;
-  height: 66px;
+  height: var(--chat-topbar-height);
   grid-template-columns: 220px minmax(0, 1fr) 166px;
 }
 .chat-first-shell .main-content {
   margin-left: 220px;
+  padding-top: calc(var(--chat-topbar-height) + 24px);
+}
+.chat-first-shell .context-controls > svg {
+  flex: none;
+}
+.chat-first-shell .context-controls select {
+  min-width: 0;
 }
 .chat-first-shell .topbar-actions {
   gap: 3px;
@@ -795,6 +810,7 @@
 }
 @media (max-width: 760px) {
   .chat-first-shell {
+    --chat-topbar-height: 130px;
     grid-template-columns: minmax(0, 1fr);
   }
   .chat-first-shell .sidebar {
@@ -808,21 +824,28 @@
     margin-left: 0;
   }
   .chat-first-shell .topbar {
-    display: flex;
-    height: 66px;
-    min-height: 66px;
-    padding: 10px 12px;
-    gap: 8px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 40px minmax(0, 1fr);
+    height: var(--chat-topbar-height);
+    min-height: var(--chat-topbar-height);
+    padding: 8px 12px;
+    gap: 4px 8px;
   }
   .chat-first-shell .topbar-actions {
+    position: static;
+    grid-column: 2;
+    grid-row: 1;
     width: auto;
-    flex-shrink: 0;
-  }
-  .chat-first-shell .brand strong {
-    display: none;
+    height: 36px;
+    border-left: 0;
   }
   .chat-first-shell .brand {
+    grid-column: 1;
+    grid-row: 1;
+    height: 40px;
     padding: 0;
+    border: 0;
   }
   .chat-mobile-menu {
     display: inline-flex;
@@ -830,7 +853,7 @@
   .chat-first-shell .sidebar.mobile-open {
     display: flex;
     z-index: 30;
-    top: 66px;
+    top: var(--chat-topbar-height);
     width: min(290px, 85%);
     box-shadow: 5px 0 20px #17251d20;
   }
@@ -844,19 +867,33 @@
     display: none;
   }
   .chat-first-shell .brand strong {
+    display: block;
     font-size: 14px;
   }
   .chat-first-shell .context-controls {
-    display: flex;
+    display: grid;
+    grid-column: 1 / -1;
+    grid-row: 2;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    padding: 0;
     min-width: 0;
-    flex: 1;
   }
-  .chat-first-shell .context-controls label {
+  .chat-first-shell .context-controls > svg {
+    display: none;
+  }
+  .chat-first-shell .context-controls label,
+  .chat-first-shell .context-controls label:first-child,
+  .chat-first-shell .context-controls label:last-child {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
     min-width: 0;
+    max-width: none;
     width: 100%;
   }
   .chat-first-shell .context-controls label > span {
-    display: none;
+    display: block;
   }
   .chat-first-shell .context-controls select {
     width: 100%;

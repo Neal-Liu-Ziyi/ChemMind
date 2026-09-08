@@ -4424,6 +4424,46 @@ a {
   gap: 12px;
 }
 
+.program-graph-panel > .management-form-grid {
+  padding: 18px;
+  align-items: start;
+  gap: 24px;
+}
+
+.program-graph-panel > .management-form-grid > .management-form {
+  padding: 0;
+}
+
+.program-project-selection,
+.program-project-options {
+  align-content: start;
+}
+
+.program-project-options {
+  display: grid;
+  gap: 8px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.program-project-options .researcher-confirmation {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface-subtle);
+}
+
+.program-project-description {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.program-project-description small {
+  color: var(--muted);
+}
+
 .management-form .button {
   justify-self: end;
 }
