@@ -86,8 +86,12 @@ provider as bounded text or images.
 
 Research requests run in a PostgreSQL-backed queue, independently of the browser
 connection. Progress and answers survive reloads. Two workers may run at once,
-so a question can be answered while another research task is running. Tasks can
-be stopped and retried; leases prevent stale workers from publishing answers.
+so a question in another conversation can run while a research task is active.
+While the current conversation has a queued/running reply, the composer's lower-right
+send arrow becomes a filled-square Stop generating button. It cancels active tasks
+in that conversation only, shows stopping feedback, then returns to Send. Draft text
+and attachments are preserved; Enter does not queue another message during generation.
+Failed/stopped tasks can be retried; leases prevent stale workers from publishing answers.
 The current task limits are 20 minutes, eight model calls, three search rounds,
 and up to twelve acquired PDFs. Limits are implementation defaults, not a claim
 of exhaustive literature coverage. Model requests and returned source labels

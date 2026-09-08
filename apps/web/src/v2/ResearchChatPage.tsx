@@ -119,6 +119,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
     }
   });
   const [sending, setSending] = useState(false);
+  const [stopping, setStopping] = useState(false);
   const [error, setError] = useState("");
   const [pane, setPane] = useState<"files" | "results" | "memory" | "brief" | null>(null);
   const [preview, setPreview] = useState<{
@@ -140,6 +141,8 @@ export function ResearchChatPage({ project }: { project: Project }) {
   const editable =
     project.status === "active" && project.mode !== "public-sandbox";
   const active = jobs.filter((j) => ["queued", "running"].includes(j.state));
+  const generating = active.length > 0;
+  const stopPending = stopping || (generating && active.every((job) => job.cancelRequested));
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: key });
   };
@@ -202,6 +205,8 @@ export function ResearchChatPage({ project }: { project: Project }) {
     const content=override?.message??message.trim();
     if (
       sending ||
+      generating ||
+      stopping ||
       !editable ||
       (!content && !selected.length) ||
       uploads.some((u) => !u.error)
@@ -213,7 +218,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
     const requestKey=override?crypto.randomUUID():draftKey.current;
     nearBottom.current = true;
     try {
-      await researchChatApi.send(project.id, {
+      const queuedJob = await researchChatApi.send(project.id, {
         message: content,
         purpose:override?.purpose||'auto',
         attachmentIds: override?[]:selected.slice(0, 8).map((f) => f.id),
@@ -222,6 +227,12 @@ export function ResearchChatPage({ project }: { project: Project }) {
         requestKey,
         sessionId: state.data?.sessionId,
       });
+      queryClient.setQueryData<typeof state.data>(key, (previous) => previous ? {
+        ...previous,
+        jobs: previous.jobs.some((job) => job.id === queuedJob.id)
+          ? previous.jobs.map((job) => job.id === queuedJob.id ? queuedJob : job)
+          : [...previous.jobs, queuedJob],
+      } : previous);
       if(!override){setMessage("");setSelected([]);draftKey.current = "";}
       await refresh();
       await queryClient.invalidateQueries({
@@ -245,6 +256,27 @@ export function ResearchChatPage({ project }: { project: Project }) {
       await refresh();
     } catch (e) {
       setError((e as Error).message);
+    }
+  };
+  const stopGeneration = async () => {
+    if (stopPending || !generating) return;
+    setStopping(true);
+    setError("");
+    try {
+      const targets = active.filter((job) => !job.cancelRequested);
+      const results = await Promise.allSettled(
+        targets.map((job) => researchChatApi.control(project.id, job.id, "cancel")),
+      );
+      const latest = await researchChatApi.state(project.id, state.data?.sessionId || sessionId, anchorJobId);
+      queryClient.setQueryData(key, latest);
+      const failed = results.find((result, index) => result.status === "rejected"
+        && latest.jobs.some((job) => job.id === targets[index].id
+          && ["queued", "running"].includes(job.state) && !job.cancelRequested));
+      if (failed?.status === "rejected") throw failed.reason;
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setStopping(false);
     }
   };
   const downloadReport = (job: ChatJob) => {
@@ -527,14 +559,6 @@ export function ResearchChatPage({ project }: { project: Project }) {
                       </small>
                     ) : null}
                   </div>
-                  <button
-                    aria-label={t("Stop task", "停止任务")}
-                    title={t("Stop task", "停止任务")}
-                    disabled={job.cancelRequested}
-                    onClick={() => void control(job, "cancel")}
-                  >
-                    <Square size={15} />
-                  </button>
                 </div>
               )}
               {["failed", "cancelled"].includes(job.state) && (
@@ -702,19 +726,23 @@ export function ResearchChatPage({ project }: { project: Project }) {
                 <span>{t("Web", "联网")}</span>
               </label>
               <button
-                className="chat-send"
-                type="submit"
-                aria-label={t("Send", "发送")}
-                title={t("Send", "发送")}
+                className={`chat-send ${generating ? "is-stop" : ""}`}
+                type={generating ? "button" : "submit"}
+                aria-label={generating ? (stopPending ? t("Stopping generation", "正在停止生成") : t("Stop generating", "停止生成")) : t("Send", "发送")}
+                title={generating ? (stopPending ? t("Stopping generation", "正在停止生成") : t("Stop generating", "停止生成")) : t("Send", "发送")}
+                aria-busy={stopPending || sending}
+                onClick={generating ? () => void stopGeneration() : undefined}
                 disabled={
-                  !editable ||
+                  generating ? stopPending : !editable ||
                   sending ||
                   (!message.trim() && !selected.length) ||
                   uploads.some((u) => !u.error)
                 }
               >
-                {sending ? (
+                {stopPending || sending ? (
                   <LoaderCircle className="chat-spin" size={18} />
+                ) : generating ? (
+                  <Square size={15} fill="currentColor" strokeWidth={0} aria-hidden="true" />
                 ) : (
                   <ArrowUp size={20} />
                 )}

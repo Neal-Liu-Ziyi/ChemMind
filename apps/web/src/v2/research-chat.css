@@ -492,13 +492,17 @@
   align-items: center;
   justify-content: center;
   border: 0;
-  border-radius: 6px;
+  border-radius: 50%;
   background: #117654;
   color: #fff;
-  height: 36px;
-  width: 36px;
+  height: 40px;
+  width: 40px;
+  flex-shrink: 0;
   margin-left: auto;
 }
+.chat-send.is-stop { background: #17251d; color: #fff; }
+.chat-send.is-stop:hover:not(:disabled) { background: #334c3e; }
+.chat-send:focus-visible { outline: 2px solid #087f63; outline-offset: 3px; }
 .chat-inline-error {
   display: flex;
   justify-content: space-between;
