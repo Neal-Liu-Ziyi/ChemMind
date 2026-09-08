@@ -10,6 +10,19 @@ This document is the living implementation order for Auto R. Update it in the sa
 
 **V3 guided intake:** Module 53 adds skippable first-project guidance, at most two focused follow-up questions, shared brief preview/edit/history, synchronization to project memory and an unapproved canonical Research Brief draft, and a real Start literature research action. Progress survives new conversations. Unknown conditions and hypotheses stay open; active/approved/externally edited formal briefs are preserved with a visible notice. See [Guided project setup](chat-workspace.md#guided-project-setup).
 
+**V3 semantic intent update:** The existing planning model now classifies ordinary
+language into brief setup, Q&A, analysis, task status or research using current
+Project context, with an explicit retrieval scope and a quote from the latest
+request. Guided mode is a fallback, not a command whitelist. Runtime search receipts
+drive visible status and constrain answer claims; unsuccessful online retrieval is
+distinct from project-only lookup. Regression cases cover natural research requests,
+negative instructions, local files, status queries and unsupported execution claims.
+Local acceptance: 652 tests passed with six environment skips; the isolated chat
+database integration and production web build passed. The configured model routed
+the reported short Chinese request into topic-specific research and a no-search
+explanation into ordinary Q&A. Those real-model routing checks used fixture literature
+responses and did not perform a live literature search or create project messages.
+
 Module 53 local validation: 619 tests passed with six environment skips; chat and legacy PostgreSQL integration suites and the web build passed. Real-model browser acceptance created a new Project, collected its objective and conditions in two brief replies, continued in another conversation, changed the temperature to 60 °C, verified the canonical draft and shared Brief page, and completed the requested literature research. Target-server rollout remains separate.
 
 **Next delivery gate:** V3.1 context-quality and memory-recall evaluation, followed by a V3 chemistry researcher pilot on the updated server. A Git push and a target-server rollout are separate actions; the V3 code is locally validated, and a target rollout needs dependency installation, migrations 118–120, web build, service restart and target smoke checks. Earlier server operation is not V3 acceptance evidence.

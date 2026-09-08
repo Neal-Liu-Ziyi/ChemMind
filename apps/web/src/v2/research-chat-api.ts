@@ -43,6 +43,11 @@ export interface LiteratureReport {
   acquisition:AcquisitionRecord[];historyAvailable:boolean;
   citationGroups?:CitationGroup[];citationSummary?:{papers:number;pageReferences:number;otherReferences:number};
 }
+export interface SearchExecution {
+  status:'not-requested'|'disabled'|'unavailable'|'failed'|'running'|'completed';
+  onlineAttempts:number;onlineCompleted:number;localAttempts:number;localCompleted:number;pagesRead:number;
+  queries:string[];providers:string[];
+}
 export interface ChatJob {
   id: string;
   sequence: number;
@@ -78,6 +83,7 @@ export interface ChatJob {
     memoryWrite?: {written:number;conflicts:number};
     intakeWrite?: {updated:boolean;conflict?:boolean;syncNotice?:string;changedFields?:string[];nextStage?:string};
     statistics?: { candidates: number; pages: number;acquired?:number;queries?:number };
+    searchExecution?: SearchExecution;
   };
   error?: string;
   createdAt: string;

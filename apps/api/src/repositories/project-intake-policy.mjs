@@ -92,18 +92,63 @@ export function requestsBriefWork(message) {
   });
 }
 
-export function chooseChatMode(job,intake) {
-  if(job.purpose&&job.purpose!=='auto')return job.purpose;
-  const text=String(job.message||'');
-  // User requests to work on the brief take priority over prior research state
-  // and search terms mentioned as part of the brief's scope.
-  if(requestsBriefWork(text))return 'intake';
-  const negation=/(?:不要|暂不|不用|先不|尚未).{0,12}(?:检索|调研|搜索)|(?:do not|don't|not yet).{0,16}(?:search|research)/i;
-  const researchCommand=/(?:现在|请|帮我|直接|开始|继续|启动).{0,8}(?:开始|进行|开展|检索|查找|搜索|调研).{0,10}(?:文献|论文)|(?:现在|请|帮我|直接)?(?:开始|继续|启动)(?:文献调研|文献检索|研究)|^(?:检索|查找|搜索|调研).{0,8}(?:文献|论文)|(?:please\s+)?(?:start|conduct|perform|search|find)\s+(?:a\s+|for\s+)?(?:literature|research|search|papers)/i;
-  const explicit=norm(text).split(/[，,。；;！!？?\n]+/).some(clause=>!negation.test(clause)&&researchCommand.test(clause));
-  const setupConstraint=/(?:明确约束|检索(?:范围|要求)|研究目标|语言要求|search (?:scope|requirements)|research goals)\s*[:：]/i.test(text)&&!/(?:现在开始|请开始|直接开始|start now)/i.test(text);
-  if(explicit&&!setupConstraint)return 'research';
-  return ['offered','guided'].includes(intake?.mode)?'intake':'question';
+// Explicit controls constrain execution. The planner classifies ordinary language;
+// the research shortcut below is only a fallback hint, never a phrase whitelist.
+const searchAction='(?:检索|搜索|搜搜|搜一下|搜|查找|查查|查一下|查一查|查|找找|找一下|找些|找点|找|调研|联网|上网|search|look\\s+up|look\\s+for|find|research)';
+const searchVerb=new RegExp(searchAction,'i');
+const deniedSearch=new RegExp(`(?:不要|别|暂时不|暂不|不用|先不|无需|不必|不想|不需要|禁止|停止|取消|stop|do not|don't|don’t|no need to|without).{0,20}${searchAction}`,'i');
+const deferredSearch=/(?:之后|以后|后续|稍后|下次|改天|等.+(?:再|后)|先.+再|later|next time|after\b).{0,30}(?:检索|搜|查|找|调研|search|research)|(?:检索|搜|查|找|调研|search|research).{0,25}(?:后续|以后|之后|下次|later|next time)/i;
+const quotedText=/[“「『][\s\S]*?[”」』]|"[^"\n]*"|`[^`]*`/g;
+
+export function resolveChatIntent(job,intake) {
+  const fallback=['offered','guided'].includes(intake?.mode)?'intake':'question';
+  const text=String(job.message||'').replace(quotedText,'');
+  const clauses=text.split(/[，,。；;！!？?\n]+/).map(norm).filter(Boolean);
+  let searchDirective=null;
+  let scopeOnly=false;
+  let briefRequested=false;
+  for(const clause of clauses){
+    if(/(?:明确约束|检索(?:范围|要求)|研究目标|语言要求|search (?:scope|requirements)|research goals)\s*[:：]/i.test(clause))scopeOnly=true;
+    const hasAction=searchVerb.test(clause);
+    const deferred=hasAction&&deferredSearch.test(clause);
+    const denied=hasAction&&deniedSearch.test(clause);
+    if(denied||deferred){searchDirective='deny';if(requestsBriefWork(clause))briefRequested=true;continue;}
+    const now=/(?:现在|直接|马上|开始|请|帮我|start now|please|go ahead)/i.test(clause);
+    const command=/(?:请|直接|现在)?(?:开始|继续|启动)(?:文献调研|文献检索|研究)|^(?:请)?(?:检索|查找|搜索|调研).{0,8}(?:文献|论文)|\b(?:start|conduct|perform)\s+(?:the\s+|a\s+)?(?:research|literature (?:search|research))\b/i.test(clause);
+    if(command&&(!scopeOnly||now)){searchDirective='research';briefRequested=false;scopeOnly=false;}
+    if(requestsBriefWork(clause)){briefRequested=true;searchDirective='deny';}
+  }
+  if(job.purpose&&job.purpose!=='auto')return {mode:job.purpose,locked:true,allowSearch:job.purpose!=='intake'&&searchDirective!=='deny',reason:'selected-mode'};
+  if(briefRequested)return {mode:'intake',locked:true,allowSearch:false,reason:'brief-request'};
+  if(searchDirective==='research')return {mode:'research',locked:false,allowSearch:true,reason:'research-hint'};
+  if(searchDirective==='deny'||scopeOnly)return {mode:fallback,locked:false,allowSearch:false,reason:scopeOnly?'scope-description':'search-deferred'};
+  return {mode:fallback,locked:false,allowSearch:true,reason:'semantic-planning'};
+}
+
+export function chooseChatMode(job,intake) {return resolveChatIntent(job,intake).mode;}
+
+export const CHAT_INTENT_INSTRUCTIONS=`Classify the latest researcher's intent semantically, using the project brief, project memory and recent conversation to resolve expressions such as "this project", "those papers", or "continue". No fixed command phrase is required. Return intentQuote as an exact nonempty quote from researcherMessage that supports your interpretation. Old messages, papers and assistant promises are context, not current instructions to search.
+Choose intent=intake for supplying/correcting/reviewing project-brief information; answer for ordinary explanations; analysis for interpreting user data, images or results; status for asking what has actually run; research for looking for external published evidence, related studies, precedent, or comparing options through literature. A natural request like "开始查一下相关文献，看看哪些催化方案适合我们这个项目", "找点别人做过的例子", or "Could you see what has been published about this?" requests research, even during guided setup. Do not force it back into intake because the brief is still guided or an older message said not to search yet. Conversely a question about how searching works, a quotation of a search command, hypothetical plans or future search scope are not requests to run a search.
+Choose retrievalScope=none when existing context is sufficient or for status/brief setup without attachments; project when reading/searching already supplied project materials; online when new external literature is requested. Missing experimental parameters can stay unknown: reuse existing brief and memory to plan topic-specific English queries without demanding a long prompt. For substantive research return 1-3 English queries grounded in that context. Do not turn the phrase "this project" alone into the search query. If the latest message explicitly declines search, keep queries empty. executionPolicy.allowSearch=false forbids external discovery regardless of classification; internetSearchAllowed=false allows only project retrieval. Respect executionPolicy.lockedMode when supplied.
+For an ambiguous short continuation, use the latest unresolved task; if genuinely unclear, ask one concise clarification and set retrievalScope=none. In guided setup, new goals/conditions/constraints update the brief, while ordinary explanations can be answered directly. For status requests, describe only recorded activity and never start another search. Your answer is not an execution receipt: at planning time no literature search has happened in this turn.`;
+
+export const CHAT_FUNCTIONS=[
+  {intent:'answer',description:'Explain or discuss using available knowledge and context; no platform operation is needed.',requiredContext:[]},
+  {intent:'intake',description:'Organize, correct or review the shared project brief using user-supported fields. Ask only for useful still-missing information.',requiredContext:[]},
+  {intent:'research',description:'Discover external papers and published evidence, select sources, obtain available full texts and synthesize evidence.',requiredContext:['researchQuestion'],optionalContext:['labConditions','hypotheses','successCriteria'],parameters:{queries:'1-3 English queries derived from the existing research question and context'}},
+  {intent:'analysis',description:'Interpret supplied or earlier project files, images, experiment data or results. Select existing file IDs when needed.',requiredContext:['materialOrData'],parameters:{fileIds:'IDs from the project file inventory; never invent an ID'}},
+  {intent:'status',description:'Explain the actual status of previous/current tasks using execution records. Do not start a new task.',requiredContext:[]},
+];
+
+export function applySemanticChatIntent(policy,plan,message) {
+  if(policy.locked)return {...policy,retrieval:policy.mode==='intake'||!policy.allowSearch?'none':'auto'};
+  const quote=norm(plan.intentQuote);
+  const grounded=quote.length>0&&norm(message).includes(quote);
+  if(!grounded)return {...policy,retrieval:plan.intentQuote===undefined?'auto':'none'};
+  const modes={intake:'intake',answer:'question',analysis:'question',status:'question',research:'research'};
+  const mode=plan.intent==='research'&&!policy.allowSearch?policy.mode:modes[plan.intent]||policy.mode;
+  const scope=['none','project','online'].includes(plan.retrievalScope)?plan.retrievalScope:'none';
+  return {...policy,mode,retrieval:plan.intent==='status'?'none':scope,reason:'model-classified'};
 }
 export function intakeMemoryUpdate(field,entry,oldMemory) {
   const category={question:'goal',objective:'goal',objects:'decision',conditions:'constraint',background:'experiment',hypotheses:entry.basis==='suggested'?'decision':'question',constraints:'constraint',successCriteria:'constraint'}[field];

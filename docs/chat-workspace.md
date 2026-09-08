@@ -46,6 +46,32 @@ intent takes priority over historical research context; planner-proposed search
 queries are cleared in guided mode and cannot dispatch online discovery. Negated
 brief work followed by an explicit research command still starts research.
 
+The initial model call now performs semantic intent classification as well as
+planning. It returns brief setup, ordinary answer, material/data analysis, task
+status or literature research, plus a none/project/online retrieval scope and an
+exact supporting quote from the latest message. Project brief, shared memory and
+recent conversation resolve references such as “this project” or “continue”. A
+guided project is a default context, not a rule that prevents a new research request.
+Explicit UI modes, deferred/no-search instructions and the Web toggle still constrain
+execution. No separate model request is added just for intent classification.
+The function catalog describes each supported action and its required context. The
+planner first fills those requirements from existing project information; missing
+research topics or analysis materials produce a focused clarification before execution.
+Optional experimental parameters do not become mandatory search parameters.
+
+This follows the client-tool round trip described in the [Claude tool-use overview](https://platform.claude.com/docs/en/agents-and-tools/tool-use/overview): model selection,
+application execution, then an answer grounded in the returned result. Auto R uses
+its provider-neutral structured planner and existing handlers; this change does not
+switch providers or introduce a general-purpose native tool-calling loop.
+
+Every new answer stores a workflow-owned search receipt: actual online attempts and
+successful rounds, project lookups, queries/providers and pages read. Planned queries
+do not count as completed searches. The receipt supplies the answer's visible search
+status and each model call's execution facts. Unsupported search/full-text claims
+receive one source-bound prose repair; repeated detectable claims are removed while
+the useful answer is retained. Search failures and local-only research are stated
+explicitly. Historical answers without receipts are not retroactively relabelled.
+
 Setup state belongs to the Project, not the conversation. “Chat freely” pauses it;
 “Continue setup in chat” resumes it. Existing projects with messages or formal briefs
 are not forced through onboarding on upgrade. Ordinary questions can still be answered,

@@ -1,10 +1,19 @@
 import {Link} from 'react-router-dom';
-import type {ChatJob,ChatCitation,LiteratureReport} from './research-chat-api';
+import type {ChatJob,ChatCitation,LiteratureReport,SearchExecution} from './research-chat-api';
 import {useTranslation} from './localization';
 
 export function LiteratureNumbers({counts}:{counts:{candidates?:number;acquired?:number;pages?:number}}) {
   const {t}=useTranslation();
   return <span className="literature-numbers" title={t('Counts refer to candidates, acquired PDFs and extracted pages; page text may be excerpted.','分别统计候选条目、已获取PDF和已提取页面；页面正文可能经过截取。')}>{t(`Found ${counts.candidates??'—'} candidates · Acquired ${counts.acquired??'—'} full texts · Read ${counts.pages??'—'} pages`,`发现 ${counts.candidates??'—'} 个候选 · 已获取 ${counts.acquired??'—'} 篇全文 · 已读取 ${counts.pages??'—'} 页`)}</span>;
+}
+export function SearchExecutionSummary({execution}:{execution:SearchExecution}) {
+  const {t}=useTranslation();
+  const label=execution.onlineCompleted?t('Online literature search completed','已执行在线文献检索')
+    : ['failed','unavailable'].includes(execution.status)?t('Online literature search unsuccessful','在线文献检索未成功')
+    : execution.localCompleted?t('Project literature searched · no online search','已检索项目文献 · 未进行在线检索')
+    : execution.pagesRead?t('Read project materials · no online search','已读取项目材料 · 未进行在线检索')
+    : t('No literature search performed in this reply','本轮未执行文献检索');
+  return <small className="chat-answer-basis">{label}</small>;
 }
 export function ChatCitations({job,projectId,programId,onPreview}:{job:ChatJob;projectId:string;programId:string;onPreview:(c:ChatCitation)=>void}) {
   const {t}=useTranslation();const result=job.result!;

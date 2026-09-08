@@ -33,7 +33,7 @@ import { ChatFilePreview } from "./ChatFilePreview";
 import {ChatActivityPanel, chatActivityPhaseLabel} from './ChatActivityPanel';
 import { ProjectMemoryPanel } from './ProjectMemoryPanel';
 import { ProjectBriefPanel } from './ProjectBriefPanel';
-import {ChatCitations,LiteratureNumbers,LiteratureUsageBadge} from './ChatLiteratureSummary';
+import {ChatCitations,LiteratureNumbers,LiteratureUsageBadge,SearchExecutionSummary} from './ChatLiteratureSummary';
 import {IntakeGuidanceCard,BriefSavedNotice} from './IntakeGuidanceCard';
 import type { Project } from "./types";
 import { useLocale, useTranslation } from "./localization";
@@ -501,7 +501,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                   </div>
                   {!job.result.citations.length && (
                     <small className="chat-answer-basis">
-                      {job.result.kind==='intake'?t('Research brief setup','正在完善研究简报'):job.result.memoryContext?.items || job.result.memoryContext?.history
+                      {job.result.kind==='intake'?t('Research brief setup','研究简报整理'):job.result.memoryContext?.items || job.result.memoryContext?.history
                         ? t('Using project memory and relevant history', '已参考项目记忆和相关历史')
                         : job.attachmentIds.length
                         ? t("Based on the supplied materials", "基于提供的材料")
@@ -511,6 +511,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                           )}
                     </small>
                   )}
+                  {job.result.searchExecution&&<SearchExecutionSummary execution={job.result.searchExecution}/>}
                   {!!job.result.partial && (
                     <p className="chat-answer-basis">
                       {t(
