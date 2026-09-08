@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
@@ -135,8 +135,39 @@ export function ResearchChatPage({ project }: { project: Project }) {
   const [copied, setCopied] = useState("");
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const messageInput = useRef<HTMLTextAreaElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
+  const resizeComposer = useCallback(() => {
+    const input = messageInput.current;
+    if (!input) return;
+    const previousScrollTop = input.scrollTop;
+    input.style.height = "auto";
+    input.style.height = `${input.scrollHeight}px`;
+    input.scrollTop =
+      document.activeElement === input && input.selectionStart === input.value.length
+        ? input.scrollHeight
+        : previousScrollTop;
+    if (nearBottom.current && scroll.current)
+      scroll.current.scrollTop = scroll.current.scrollHeight;
+  }, []);
+  useLayoutEffect(resizeComposer, [message, resizeComposer]);
+  useEffect(() => {
+    const input = messageInput.current;
+    if (!input) return;
+    let previousWidth = input.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (input.clientWidth === previousWidth) return;
+      previousWidth = input.clientWidth;
+      resizeComposer();
+    });
+    observer.observe(input);
+    window.addEventListener("resize", resizeComposer);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", resizeComposer);
+    };
+  }, [resizeComposer]);
   const draftKey = useRef("");
   const jobs = state.data?.jobs || [];
   const lastAnswer=[...jobs].reverse().find(job=>job.result?.kind==='research'||job.result?.citations.length);
@@ -650,11 +681,12 @@ export function ResearchChatPage({ project }: { project: Project }) {
               </div>
             )}
             <textarea
+              ref={messageInput}
               aria-label={t("Research message", "研究消息")}
               placeholder={t("Ask Auto R", "向 Auto R 提问")}
               value={message}
               disabled={!editable}
-              rows={3}
+              rows={1}
               onChange={(event) => {
                 setMessage(event.target.value);
                 draftKey.current = "";
