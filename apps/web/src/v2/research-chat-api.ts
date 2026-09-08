@@ -32,7 +32,7 @@ export interface ResearchActivity {
 export interface ActivityList {activities:ResearchActivity[];counts:Record<string,number>;legacyRunCount:number;nextCursor:string|null}
 export interface ActivityDetail {
   activity:ResearchActivity;historyAvailable:boolean;modelHistoryComplete:boolean;warnings:string[];
-  events:Array<{sequence:number;attempt:number;type:string;phase:string|null;createdAt:string;details:{round?:number;candidates?:number;acquired?:number;pages?:number;queries?:string[];model?:string;schema?:string;inputTokens?:number;outputTokens?:number;durationMs?:number;reasonCode?:string}}>;
+  events:Array<{sequence:number;attempt:number;type:string;phase:string|null;createdAt:string;details:{callId?:string;round?:number;candidates?:number;acquired?:number;pages?:number;queries?:string[];model?:string;schema?:string;inputTokens?:number;outputTokens?:number;durationMs?:number;reasonCode?:string}}>;
   modelCalls:Array<{callId:string;attempt?:number;model:string|null;schema:string|null;status:string;startedAt:string|null;endedAt:string|null;durationMs:number|null;inputTokens:number|null;outputTokens:number|null;reasonCode?:string|null}>;
   citationGroups:CitationGroup[];citationSummary:{papers:number;pageReferences:number;otherReferences:number};
 }

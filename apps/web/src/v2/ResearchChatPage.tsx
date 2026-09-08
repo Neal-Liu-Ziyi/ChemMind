@@ -30,6 +30,7 @@ import {
   type ChatJob,
 } from "./research-chat-api";
 import { ChatFilePreview } from "./ChatFilePreview";
+import {ChatActivityPanel, chatActivityPhaseLabel} from './ChatActivityPanel';
 import { ProjectMemoryPanel } from './ProjectMemoryPanel';
 import { ProjectBriefPanel } from './ProjectBriefPanel';
 import {ChatCitations,LiteratureNumbers,LiteratureUsageBadge} from './ChatLiteratureSummary';
@@ -345,17 +346,6 @@ export function ResearchChatPage({ project }: { project: Project }) {
     a.click();
     URL.revokeObjectURL(url);
   };
-  const phase = (value: string) =>
-    ({
-      queued: t("Queued", "等待处理"),
-      context:t('Preparing context','正在整理项目上下文'),
-      understanding: t("Thinking", "正在思考"),
-      searching: t("Searching literature", "正在检索文献"),
-      selecting: t("Selecting relevant papers", "正在筛选相关论文"),
-      reading: t("Reading sources", "正在阅读材料"),
-      writing: t("Writing", "正在整理回答"),
-      verifying:t('Checking citations','正在核对引用'),
-    })[value] || value;
   return (
     <div
       className={`chat-workspace ${pane ? "has-panel" : ""}`}
@@ -379,7 +369,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
           {active.length > 0 && (
             <span>
               <LoaderCircle className="chat-spin" size={13} />
-              {phase(active[0].phase)}
+              {chatActivityPhaseLabel(active[0].phase, t)}
             </span>
           )}
         </div>
@@ -499,6 +489,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                   </div>
                 )}
               </article>
+              <ChatActivityPanel job={job} programId={project.programId}/>
               {job.result && job.state !== "cancelled" && (
                 <article className="chat-message from-assistant">
                   <div className="chat-assistant-name">
@@ -567,22 +558,6 @@ export function ResearchChatPage({ project }: { project: Project }) {
                     </button>
                   </div>
                 </article>
-              )}
-              {["queued", "running"].includes(job.state) && (
-                <div className="chat-progress" role="status">
-                  <LoaderCircle size={17} className="chat-spin" />
-                  <div>
-                    <strong>
-                      {job.cancelRequested
-                        ? t("Stopping", "正在停止")
-                        : phase(job.phase)}
-                    </strong>
-                    {job.progress.candidates!=null || job.progress.pages!=null ? (
-                      <small><LiteratureNumbers counts={job.progress}/></small>
-                    ) : null}
-                    <Link className="activity-progress-link" to={{pathname:'/team',search:new URLSearchParams({projectId:project.id,programId:project.programId,jobId:job.id}).toString()}}>{t('View research activity','查看研究活动')}</Link>
-                  </div>
-                </div>
               )}
               {["failed", "cancelled"].includes(job.state) && (
                 <div className="chat-task-error" role="status">

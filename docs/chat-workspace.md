@@ -145,6 +145,17 @@ remain under Advanced; the chat does not claim to perform physical experiments.
 
 ## Research activity
 
+Each chat response now includes an inline, collapsible activity panel. It opens
+automatically during execution and collapses on completion unless the researcher
+has chosen its open/closed state. Recorded stages, actual search queries, model
+request outcomes, literature counts and elapsed time appear in a bounded scroll
+area. New events follow the bottom only while the researcher is already there;
+scrolling back keeps earlier steps in view. Closed historical panels load details
+on demand, and a link still opens the full Research activity page for that task.
+The panel uses persisted execution events, not generated reasoning text. Missing
+historical activity is labelled explicitly, and a detail-loading error does not
+interrupt the task or hide its answer.
+
 The former Agent Team entry now opens Research activity at the compatible `/v2/team`
 route. It lists all real chat/research/setup tasks in the current Project, including
 queued, running, completed, failed and stopped tasks, with paginated history. Links

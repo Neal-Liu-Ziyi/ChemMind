@@ -379,7 +379,6 @@
 }
 .chat-message-tools button,
 .chat-message-tools .chat-activity-link,
-.chat-progress button,
 .chat-inline-error button {
   width: 32px;
   height: 32px;
@@ -390,23 +389,37 @@
   border: 0;
   color: #728177;
 }
-.chat-progress {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: #597267;
-  font-size: 13px;
-  margin: 15px 0;
-}
-.chat-progress > div {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex: 1;
-}
-.chat-progress small {
-  font-size: 11px;
-}
+.chat-activity-panel { margin: 14px 0; color: #52685b; font-size: 13px; }
+.chat-workspace .chat-activity-toggle { display: flex; align-items: center; gap: 8px; max-width: 100%; padding: 7px 9px; border: 1px solid transparent; border-radius: 6px; background: transparent; color: #435e50; text-align: left; line-height: 1.5; }
+.chat-activity-heading { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.chat-activity-toggle > svg { flex-shrink: 0; }
+.chat-activity-toggle-label { margin-left: 10px; font-size: 11px; white-space: nowrap; color: #52685b; }
+.chat-workspace .chat-activity-toggle:hover, .chat-workspace .chat-activity-toggle:focus-visible { background: #e7f1eb; border-color: #bdd4c6; color: #175441; }
+.chat-workspace .chat-activity-toggle:focus-visible { outline: 2px solid #087f63; outline-offset: 2px; }
+.chat-activity-chevron { transition: transform .15s; }
+.chat-activity-panel.is-open .chat-activity-chevron { transform: rotate(180deg); }
+.chat-activity-counts { margin: 3px 9px 6px 33px; font-size: 11px; }
+.chat-activity-body { margin: 5px 9px 0 16px; border-left: 2px solid #dce7df; padding-left: 16px; }
+.chat-activity-scroll { max-height: min(280px, 34dvh); overflow-y: auto; overscroll-behavior-y: contain; scrollbar-width: thin; padding-right: 10px; }
+.chat-activity-scroll:focus-visible { outline: 2px solid #087f63; outline-offset: 2px; }
+.chat-activity-events { list-style: none; padding: 0; margin: 0; }
+.chat-activity-events > li { display: flex; align-items: flex-start; gap: 9px; padding: 7px 0; line-height: 1.6; }
+.chat-activity-events > li > svg { flex-shrink: 0; margin-top: 3px; }
+.chat-activity-events > li > div { min-width: 0; flex: 1; }
+.chat-activity-event-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 9px; }
+.chat-activity-event-heading > span { overflow-wrap: anywhere; }
+.chat-activity-event-heading small, .chat-activity-event-heading time { font-size: 11px; color: #63756a; white-space: nowrap; }
+.chat-activity-event-heading time { margin-left: auto; }
+.chat-activity-event-meta { display: block; margin-top: 2px; font-size: 11px; color: #63756a; overflow-wrap: anywhere; }
+.chat-activity-events .is-running { color: #126246; }
+.chat-activity-events .is-failed { color: #a63e30; }
+.chat-activity-queries { margin: 5px 0 0; padding-left: 17px; color: #53695c; font-size: 12px; overflow-wrap: anywhere; }
+.chat-activity-queries li { padding: 2px 0; }
+.chat-activity-notice { margin: 8px 0; font-size: 12px; line-height: 1.6; }
+.chat-workspace .chat-activity-notice button { padding: 3px 7px; background: #edf5f0; color: #175441; border: 1px solid #bdd4c6; border-radius: 4px; }
+.chat-activity-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 10px; font-size: 11px; }
+.chat-activity-footer > span, .chat-activity-footer > a { display: inline-flex; align-items: center; gap: 5px; }
+.chat-activity-footer a { color: #14684b; }
 .literature-numbers { line-height: 1.7; white-space: normal; }
 .chat-citation-group { padding: 12px 0; border-bottom: 1px solid #e0e7e2; }
 .chat-citation-group > strong { display: block; line-height: 1.5; overflow-wrap: anywhere; }
@@ -431,7 +444,6 @@
 .acquisition-list article p { margin: 6px 0; }
 .acquisition-list article a { color: var(--accent-dark); }
 .literature-answer-notice { margin: 12px 18px; }
-.activity-progress-link { font-size: 12px; color: #14684b; }
 .activity-overview { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 10px; margin-bottom: 18px; }
 .activity-overview > div { display: grid; gap: 5px; padding: 12px 16px; background: #fff; border: 1px solid var(--line); border-radius: 5px; }
 .activity-overview strong { font-size: 22px; }
