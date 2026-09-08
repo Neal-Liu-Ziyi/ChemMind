@@ -1,4 +1,6 @@
-# Auto R API
+# Auto R API — V3 Product
+
+V3 retains the existing `/api/` and `/v2/` route prefixes and historical protocol versions. Product naming does not rename the governed Run APIs. See [V3 chat workspace](chat-workspace.md) for the everyday research workflow.
 
 Responses are JSON except for Reaction and Modeling Dataset CSV exports and original PDF responses. Project-scoped candidate and experiment actions accept a `projectId` query parameter.
 
@@ -18,7 +20,7 @@ The folder endpoint is local-macOS functionality. It does not accept arbitrary f
 - `POST /api/programs/:programId/archive`: archive a custom Program after all of its active Projects have been archived. Existing Projects and records are unchanged.
 - `POST /api/programs/:programId/restore`: restore an archived custom Program to active use.
 - `DELETE /api/programs/:programId`: permanently delete an empty archived Program. The JSON body must contain the exact Program name as `confirmationName`.
-- `POST /api/projects`: create a private project with objective, constraints, success criteria, budget notes, safety boundaries, stop conditions, and an optional `programId`.
+- `POST /api/projects`: create a private project with required `name` and optional `programId`. Objective, constraints, success criteria, budget notes, safety boundaries and stop conditions may be supplied but are not required for V3 chat; missing research details are not invented.
 - `GET /api/state?projectId=...`: load the complete workbench state for one project.
 - `POST /api/projects/:projectId/archive`: make a private project read-only and remove it from the active project selector.
 - `POST /api/projects/:projectId/restore`: return an archived private project to active work.
@@ -30,7 +32,26 @@ The public simulation sandbox cannot be archived or deleted. A private project m
 
 Projects belong to one research Program. Program documents are visible across its Projects, but Evidence is never copied: each Project must link the source and create its own confirmed Evidence record.
 
-## V2 Research Brief
+## V3 Chat, Files And Shared Memory
+
+All endpoints bind the selected Project. Chat requests require authentication and an active research Project for writes; they do not require a Research Brief or formal Run.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /api/projects/:projectId/chat` | Read selected `sessionId` or the current default conversation, project files and session notes. Optional `jobId` includes one older source message beyond the recent 200 jobs, restricted to the same project/session. |
+| `POST /api/projects/:projectId/chat` | Queue `message`, `attachmentIds`, optional `sessionId`, `language`, `onlineAllowed`, and required idempotent `requestKey`. Returns a durable Chat Job. |
+| `GET/POST /api/projects/:projectId/chat/sessions` | List/create project-local conversations. |
+| `POST /api/projects/:projectId/chat/files?filename=...` | Upload supported binary file content; originals and project references are retained. |
+| `GET /api/projects/:projectId/chat/files/:fileId/content` or `/preview` | Read an authenticated project file or preview. |
+| `POST /api/projects/:projectId/chat/files/:fileId/archive` | Hide a file from new selection, preserving existing references. |
+| `POST /api/projects/:projectId/chat/jobs/:jobId/cancel` or `/retry` | Cancel or retry a task through its durable state and lease checks. |
+| `GET /api/projects/:projectId/chat/memory` | Return latest typed project notes and eligible same-Program experience summaries. |
+| `GET /api/projects/:projectId/chat/memory/:memoryId` | Read all versions of a project memory item. |
+| `POST /api/projects/:projectId/chat/memory/:memoryId` | `action=confirm`, `edit` or `retract`, with required `expectedVersion`. Edits accept content, category, evidenceType, status and reason; `status=resolved` marks a resolved question. |
+
+Model memory proposals are included in the answer workflow and published only in the final lease-checked transaction; there is no unscoped model-write endpoint. A correction creates a new version. Program chat experiences are derived from eligible exact note versions, not automatically activated governed Playbook entries. The detailed schemas and limits are in [V3 chat workspace](chat-workspace.md).
+
+## V2 Research Brief (Retained Governed Kernel)
 
 `GET /api/projects/:projectId/research-brief` returns the selected Project boundary, the current Brief or `null`, and every immutable Brief version in descending order.
 

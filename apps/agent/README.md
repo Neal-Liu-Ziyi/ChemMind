@@ -1,15 +1,36 @@
-# Agent Application
+# Agent Kernel and Adapters — Auto R V3
 
-This application owns versioned Agent Role Contracts, Prompt governance, Workflow Protocol definitions, and the provider-neutral Harness Runtime boundary.
+This package owns versioned Agent Role Contracts, Prompt governance, Workflow
+Protocols, provider-neutral Model/Tool/Worker adapters, governed Context/Memory
+assembly, retrieval planning, verification and the Harness Runtime.
 
-The current implementation creates a deterministic, researcher-reviewable Task Plan from an approved Research Brief and exposes guarded execution slices. The default path does not call a language model; an explicit feature flag enables one controlled model-assisted Retrieval Worker experiment. Both paths provision a per-Run Sandbox, issue short-lived Capability Tokens, invoke only the internal read-only `get-approved-brief-v1`, `search-literature-v1`, and `get-source-span-v1` Tools through Tool Proxy, compile replayable Context Manifests, run deterministic Verifier/Auditor and Citation checks, and emit Finding, Evidence, Hypothesis, and Reaction/Mechanism Drafts for separate researcher reviews. The replay-only Retrieval Evaluation Harness compares immutable deterministic and model results under versioned Cases without a new model call. Retrieval currently uses only the local lexical Program PDF index; no external Tool, scientific-record publication or laboratory control is enabled.
+V3's default research chat is coordinated by
+`apps/api/src/services/research-chat-service.mjs`. It reuses selected adapters
+from this package but does not create a governed Run, Step, Context Manifest or
+independent Role instance for every message. Its two durable queue consumers are
+not a two-agent collaboration topology.
 
-The V2.2 security foundation now defines a versioned Role Permission Matrix, path-enforced local Sandbox filesystem provider, input/scratch/output areas, quotas and file-type limits, symlink/traversal guards, a tested macOS `sandbox-exec` process provider, deny-by-default network egress plus resolved-address authorization, opaque Credential References, and short-lived non-transferable Capability Tokens whose raw values are never persisted. Tool/Server Registry and append-only Tool Invocation records preserve schemas, hashes, idempotency and policy decisions. Retrieval failures pass through a deterministic attribution-before-recovery Router with append-only Attribution/Recovery ledgers, changed-strategy checks, bounded attempts, no-progress blocking, unsafe stop and fresh recovery Sandboxes. Model Provider calls additionally require a transaction-locked Circuit permit with transient-only failure counting, exponential cooldown, concurrency backpressure, half-open probes and append-only Health Events. The provider-neutral ModelAdapter Contract and OpenAI-compatible Responses Adapter remain feature-flagged off by default; external network Tools, Vault resolution, Linux process isolation and automatic model execution remain fail closed.
+The V3 shared project-memory path is implemented in the API's
+`research-project-memory-repository.mjs` and `research-memory-policy.mjs`.
+Its typed notes and conditional Program summaries are distinct from this
+package's existing `memory-selector.mjs`, `context-compiler.mjs` and governed
+Program Playbook. Those systems retain their own contracts; V3 does not implicitly
+enable all Graph, structure or four-channel Agentic branches in chat.
 
-Accepted `retry-provider` decisions now create an immutable recovery-boundary Step Checkpoint and idempotent durable Recovery Job in the same database transaction. The Harness-owned Scheduler leases due Jobs, heartbeats, recovers expired leases, rechecks the Provider Circuit, propagates timeout/cancellation into Sandbox and ModelAdapter execution, and verifies the lease again before a Finding can be committed. Job, Checkpoint, Resolution and lifecycle events are project-scoped and non-secret; lease tokens never reach the UI. A dead-letter Job can be requeued once only with researcher confirmation and exact Run/Workflow/Recovery/Checkpoint validation, producing a fresh replacement Job without reusing old Tokens or leases. The background Worker remains disabled unless `AUTO_R_ENABLE_RECOVERY_SCHEDULER=true`.
+The retained governed kernel supports Brief/Run/Step state, Role-scoped
+capabilities, Tool/Skill discovery/authorization/loading, source-bound retrieval,
+Node/Python/OCR Worker boundaries, independent verification, versioned drafts,
+researcher-confirmed scientific records, recovery and replay. Each adapter's
+feature/profile/runtime/deployment prerequisites remain specific to that path.
+Historical default-off rollout descriptions should not be read as the current
+first-time setup configuration.
 
-The first V2.4 active discovery path is connected to the Retrieval Worker. Before Tool and Skill setup, the Harness persists typed Requests bound to the active Run/Step/Agent/Role and deterministically filters the Tool/Server and trusted Skill Registries by Project privacy, Role scopes and side effects, domain, trust, status, health, compatibility and latency. At most three Level 1 candidate summaries are recorded with append-only decisions/events and the Request IDs enter the Context Manifest. Discovery never returns full Tool Schemas, Skill instructions or credentials and does not authorize, issue a Token or invoke a Tool. The existing fixed Task Envelope and Tool Proxy remain the separate execution authority.
+Memory or model output is not itself formal scientific Evidence. Neither the
+chat coordinator nor this package executes a physical laboratory experiment or
+manufactures observed results.
 
-Policy-eligible Retrieval candidates now pass a second Authorization check against exact Run state, active Step, Task Envelope, Role Policy and current Registry metadata. Every requested candidate receives immutable Authorization and Level 2 Schema Load records. Only authorized internal read-only Schemas within the Request budget enter Context; public records expose hashes, version and token cost, not Schema bodies or credentials. Context Manifests retain Request/Authorization/Load lineage, and success or failure appends idempotent Release events. A loaded Schema still cannot invoke a Tool without the separate fixed Task, Capability Token and Tool Proxy path.
-
-The fixed Tool Proxy paths now enforce that final boundary: every invocation carries the exact Tool Request/Authorization/Load IDs, rechecks the unreleased Load and current Run/Step/Task/Role binding, and requires a Capability Token issued after Schema Load. Invocation rows retain the three binding IDs, concurrent idempotent calls return one persisted receipt, and late calls after Release are rejected before replay. Trusted Skills use a parallel non-executable lifecycle: Authorization rechecks the same Run/Step/Role/Task policy, then Level 2 loads only the registered instruction body within its own token budget; the body is Context-only, cannot grant permissions or invoke Tools, and is removed idempotently on success/failure. Skill version/hash/evaluation and Release lineage are retained in the Run audit. Discovery fingerprints bound repeated semantic requests to three rounds; a rejected request may expose bounded fallback eligibility but cannot silently switch capabilities. The next implementation slice is V2.5 scoped Memory.
+See [Agent architecture](../../docs/agent架构.md) for the V3 execution paths and
+retained V2 kernel specification, [Architecture](../../docs/architecture.md)
+for service/storage ownership, [V3 chat](../../docs/chat-workspace.md) for
+current behavior and limits, and [Roadmap](../../docs/development-roadmap.md)
+for implemented versus planned capabilities.

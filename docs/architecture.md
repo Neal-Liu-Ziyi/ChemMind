@@ -1,27 +1,52 @@
-# Auto R Architecture
+# Auto R V3 Architecture
+
+**Product release:** V3.0 · **Updated:** 2026-09-08. V3 introduces chat-first research and versioned shared project memory. The existing governed V2 kernel remains a separate execution path. `/v2/` URLs and existing protocol/package versions are retained for compatibility.
 
 Auto R is organized as a single repository with independently owned applications and shared packages. Directory boundaries are established now; process and deployment boundaries can remain simple until real usage requires them.
 
 ## Current Request Flow
 
-```text
-Browser -> apps/web -> apps/api/routes -> apps/api/services
-        -> apps/agent/HarnessRuntime -> SessionStore adapter
-        -> packages/contracts -> apps/api/repositories -> PostgreSQL
-        -> packages/research-core -> apps/api/repositories -> PostgreSQL
-        -> packages/chemistry -> apps/api/repositories -> PostgreSQL
-        -> packages/modeling -> apps/api/repositories -> PostgreSQL
+```mermaid
+flowchart TD
+    Web["React V3 chat / Program / Project"] --> Routes["API routes"]
+    Routes --> Queue["Durable research_chat_jobs"]
+    Queue --> Context["Shared project notes + session context + relevant history/files"]
+    Context --> Chat["research-chat-service: plan, read, synthesize"]
+    Chat --> Adapters["Model provider / literature / selected image and data inputs"]
+    Adapters --> Check["Answer schema, citations and memory source quotes"]
+    Check --> Commit["Lease-checked answer + memory transaction"]
+    Commit --> DB[(PostgreSQL)]
+    DB --> Context
+    Routes --> Advanced["Advanced governed research services"]
+    Advanced --> Kernel["Harness / Role / Run / Step / Context / Tool / Worker"]
+    Kernel --> Formal["Verified drafts and researcher-confirmed formal records"]
+    Formal --> DB
 ```
 
-The complete React + TypeScript V2 workbench is built under `/v2/`, and `/` redirects to it as the default product surface. The retired static V1 workbench is available only at `/v1/` for explicit rollback inspection. Both use the same REST API and PostgreSQL source of truth; V1 is not an independent authority.
+The React + TypeScript V3 product is served under the existing `/v2/` prefix. `/` redirects there; `/v2/` and `/v2/workspace` show the primary chat. `/v2/workflow` and `/v2/conversation` redirect to that chat. The dashboard and formal research controls are under Advanced. The retired V1 surface remains at `/v1/` for explicit rollback inspection and has no independent data authority.
+
+Chat orchestration is a server-side coordinator, not a new set of registered Agent Roles. A normal message does not create a Research Brief, Run, Step or Context Manifest. The two concurrent chat workers are queue consumers; model calls may perform planning/reading selection/synthesis without creating two collaborating Agent instances. Formal workflow handoff and full reuse of the older four-channel Agentic/Memory Manifest/Playbook path are not complete in chat.
+
+## V3 Context And Shared Memory
+
+`research-chat-service.mjs` assembles current message, response language, a compact formal Project state, session history/rolling notes, shared project notes, related earlier chat and selected attachments. `research-project-memory-repository.mjs` selects same-project notes/history/file matches and conditional same-Program experiences. `research-memory-policy.mjs` defines typed updates, source-quote checks, simulated-data classification and bounded relevance selection.
+
+- **Project notes:** goals, constraints, experiments, failures, open questions and decisions; each version carries evidence type, source quotes/URLs, reason, author, prior-version reference and optional source Job. Model output cannot self-confirm a reported observation.
+- **Conversation continuity:** messages remain session-scoped. The coordinator retrieves relevant other sessions and legacy messages without concatenating all conversations. Old source links can request one anchored Job beyond the most recent 200-message list.
+- **Selection limits:** up to 35 project notes / 14,000 serialized characters; up to 8 relevant historical turns; up to 4 related Program experiences. Recent session history is limited to 24 rounds / 18,000 content characters, rolling notes to 8,000 characters. Retraction markers keep selected inactive notes from being silently recreated.
+- **File and literature context:** file selection uses names, new data files' first 24,000 characters and conversation attachment references. Literature uses keyword retrieval plus eligible Dense Literature, at most 20 pages per round; model source excerpts have 3,000-character per-source and 38,000-character aggregate caps. The chat path does not invoke the older Graph/structure executor or dense Memory Manifest selection.
+- **Publication:** `finishChatJob` checks the live lease and cancellation state, locks the Project memory stream and commits the answer and memory updates together. `expectedVersion` and source-job ordering prevent stale/older jobs from replacing newer corrections. Manual edits create a successor version; deactivation preserves history.
+- **Program experience:** eligible literature-backed or researcher-confirmed experimental lessons carry generalized summary, applicability, non-applicability and counterexamples. Other projects receive summaries and literature references, not source-project raw chats/files. Superseded/retracted origins no longer contribute. These records do not activate or inherit evaluation from the governed V2 Program Playbook.
+
+Memory is context, not formal scientific Evidence. Matching a quote establishes source binding, not semantic entailment of the generated note. Current history matching uses PostgreSQL text search, literal words and Chinese bigrams; it does not use a new vector index. Context budgets still rely on character/token estimates, not validated semantic compression. Old conversations are retrieved on demand rather than bulk promoted at upgrade. See [V3 chat workspace](chat-workspace.md) for APIs and operational limits, and [Agent architecture](agent架构.md) for the Chinese architecture specification.
 
 ## Ownership Boundaries
 
 - `apps/web` owns browser rendering and user interaction. It does not read persistence directly.
 - `apps/api/src/routes` owns HTTP parsing and response status codes.
-- `apps/api/src/services` coordinates use cases and domain operations.
+- `apps/api/src/services` coordinates use cases and domain operations, including the V3 chat queue coordinator, file interpretation, memory proposal validation and existing adapter calls.
 - `apps/api/src/repositories` owns PostgreSQL access, migrations, and transaction boundaries.
-- `apps/agent` owns short versioned Role Contracts, Prompt linting, Workflow Protocol definitions, provider-neutral Model/Tool/Worker adapters, Context and Memory assembly, retrieval orchestration, independent Verification, and the governed Harness Runtime. External execution stays behind explicit evaluation, permission, Sandbox, budget, and researcher gates.
+- `apps/agent` owns the governed kernel's Role Contracts, Prompt linting, Workflow Protocols, Context/Memory assembly, retrieval orchestration and verification, plus shared provider-neutral Model/Tool/Worker adapters. The V3 chat coordinator reuses specific adapters; it does not implicitly execute every kernel Role or Manifest pipeline.
 - `packages/research-core` owns deterministic research-domain behavior, including Opportunity transitions, Project-origin snapshot construction, and Project relationship normalization, and has no HTTP or storage dependency.
 - `packages/chemistry` owns deterministic RDKit parsing, canonical structure encoding, molecular descriptors, and Morgan fingerprints. Chemistry safety checks remain planned.
 - `packages/modeling` owns immutable dataset construction, deterministic baseline feature reconstruction, readiness gates, transparent algorithms, metrics, and uncertainty calculations. It has no HTTP or storage dependency.
@@ -32,6 +57,11 @@ The complete React + TypeScript V2 workbench is built under `/v2/`, and `/` redi
 
 - `research_programs` stores Chemistry-first research directions that can contain multiple related projects.
 - `projects` stores project objectives and frozen research boundaries, and belongs to one active or archived research program.
+- `research_chat_sessions` stores Project-bound conversation identity and the legacy-history association (migration 119).
+- `research_chat_jobs` stores durable chat requests, results, citations, session notes, progress, leases and cancellation (118–119). Operational rows are mutable; they are not the immutable Agent Run ledger.
+- `research_chat_files` stores Project-bound file identity, original/preview references, PDF document links, archive state and bounded data search text (118/120). Originals remain in ignored managed file storage.
+- `research_project_memory_versions` stores successive typed shared notes with source references, prior version, provenance and lifecycle status (120). API updates append versions; this is separate from the governed `agent_memory_items` ledger and its triggers.
+- `research_program_chat_experiences` stores eligible conditional summaries tied to exact Project-memory versions; runtime excludes superseded, retracted and inactive origins (120).
 - `research_briefs` stores the current Project mission, research mode, scope, exclusions, success criteria, resource limits, safety/source/output boundaries, information cutoff, approval policy and current version.
 - `research_brief_versions` stores every immutable Research Brief revision, status, researcher confirmation and change reason.
 - `agent_role_definitions` stores immutable Prompt-governed Role versions and lint/hash metadata synchronized from `apps/agent`.
@@ -84,13 +114,13 @@ The complete React + TypeScript V2 workbench is built under `/v2/`, and `/` redi
 - Agent Role/Workflow versions, Artifact versions, Session Events, and Workflow Transition Events are append-only. Current Run, Step, Requirement, Artifact review, and Approval states are mutable only through bounded Harness/Researcher service operations. No REST endpoint accepts an arbitrary Run status.
 - Role Permission and Network Egress policy versions plus Security Events are append-only. Capability Token and Sandbox current status can change only through expiry, revocation, freeze and destroy service operations.
 
-## V2 Product And Model Provider Boundary
+## Shared Provider And Governed Kernel Boundaries
 
-The V2 React application reads typed REST responses only. It does not contain Agent prompts, database queries, provider credentials, or Workflow transition authority. All V1 workspaces now have native React parity; `/` and `/v2/` are the product surface, while `/v1/` is retained only for rollback inspection.
+The React application reads typed REST responses only. It does not contain provider credentials, database queries or Workflow transition authority. The V3 chat path uses `generateWithConversationSupervisorModel` for evaluated provider selection, Circuit handling and bounded generation, with `operation=research-chat`; that name does not mean it applies the legacy five-intent Conversation Supervisor or its Run Context Manifest contract.
 
 `MODELING_AI_BASE_URL`, `MODELING_AI_MODEL`, `MODELING_AI_KEYCHAIN_SERVICE`, and `MODELING_AI_KEYCHAIN_ACCOUNT` define the initial OpenAI-compatible Model Provider configuration on macOS. The secret is stored in the login Keychain; `MODELING_AI_API_KEY` is an optional process-environment fallback for other deployments. System status may report provider name, model, protocol and credential source type, but never the credential, Keychain identifiers or filesystem paths.
 
-A configured Provider is not authorization to execute it. The Role/Workflow Registry, HarnessRuntime, PostgreSQL SessionStore, ModelAdapter, Context Compiler, Memory, Hybrid/Graph/Agentic retrieval, independent Verifiers, Tool Proxy, ProcessSandbox, recovery, scientific loop, approvals and append-only ledgers are connected. Each production adapter remains default-off until its exact Profile passes held-out evaluation and receives the required Project or Program decision; model or Worker output remains a Candidate until the applicable researcher gate is satisfied.
+A configured Provider alone does not establish readiness. First-time setup enables several installed adapters, while applicable profile/evaluation and deployment checks still determine use. The governed path retains Role/Workflow, Context/Memory Manifest, Tool Proxy, Worker Sandbox, recovery and scientific-record contracts. Chat has its own request/output/source validation and budgets; ordinary Q&A is not blocked on Brief approval or Source Span availability when no literature claim is required. Model analysis, chat notes and Program summaries are not automatically promoted into formal research records.
 
 The resource-security layer enforces application path/quota policy and OS isolation for real Node and Python Worker Steps. Local Sandbox paths are rooted outside the repository and user Home; callers receive only opaque references. Inputs are read-only, scratch/output writes are extension and quota limited, and path resolution rejects absolute paths, traversal, backslashes, Unicode ambiguity, symlinks and escape targets. The OS profile blocks repository/Home/credential reads and network access. Network egress is denied unless an explicit HTTPS origin/path/method/data-class policy matches and resolved addresses are public. Tool execution also requires schema, DLP, idempotency, active Load, fresh Capability Token and exact Run/Step/Task/Role binding. Linux bwrap remains fail-closed until its minimal root filesystem is explicitly deployed and attested.
 

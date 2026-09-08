@@ -1,10 +1,15 @@
-# Auto R Research Workbench
+# Auto R V3 — Chemistry Research Workspace
+
+**Current product release: V3.0.** Chat-first research, attachments and shared project memory.
 
 The default interface is now chat: create a project with just a name, ask chemistry
 questions, attach papers/images/data, and run literature research in the background.
 The sidebar contains conversations for the selected project. Files and outputs
-open beside the chat; internal workflow controls are under Advanced.
-See [Chat workspace](docs/chat-workspace.md) for behavior, limits, and deployment.
+open beside the chat, together with versioned project memory. Program and Project
+selectors remain visible; internal workflow controls are under Advanced.
+See [V3 chat workspace](docs/chat-workspace.md) for behavior, limits, and deployment,
+[Development roadmap](docs/development-roadmap.md) for delivery status, and
+[Agent architecture](docs/agent架构.md) for the V3 design and retained V2 kernel.
 
 Auto R is an evidence-driven closed-loop prototype for chemical reaction research. The current version uses clearly labeled simulated public sandbox data to validate this workflow:
 
@@ -44,7 +49,7 @@ Start or restart the complete local workbench from the repository root:
 The script starts PostgreSQL 16 through Docker Compose, safely restarts only a previously confirmed Auto R process, runs database migrations, and starts the API and web workbench on the same local server.
 
 After startup, open `http://localhost:4173/`. The server redirects to the complete
-React V2 research workbench. The retired static V1 surface remains available only at
+React V3 research workspace, served under the compatible `/v2/` URL prefix. The retired static V1 surface remains available only at
 `http://localhost:4173/v1/` as an explicit rollback aid.
 
 The browser and API use port `4173`. PostgreSQL listens only on `127.0.0.1:54329`.
@@ -328,11 +333,19 @@ See `docs/worker-protocol.md`.
 
 ## Appearance And Local Data
 
-Use the gear button at the upper right to open `Settings`. Every default V2 route and its primary operational panels can switch immediately between English and Simplified Chinese through one shared terminology/status catalog. Project names, researcher/model messages, literature quotations, scientific record content, chemistry formulae, SMILES/SMARTS, DOI values, IDs, hashes, units, model/Profile/protocol names and proper names remain in their recorded form. Conversation language is a separate persisted choice: `Auto` follows the latest researcher message, while `中文` and `English` force one reply language. `Standard`, `Comfortable`, and `Large` text also apply immediately and are remembered by that browser; `Comfortable` is the default. Settings reports the Docker PostgreSQL volume, original Literature PDF folder and service log, runs non-destructive storage reconciliation, copies the PDF path and opens the PDF folder on macOS.
+Use the gear button at the upper right to open `Settings`. The V3 shell offers English and Simplified Chinese and a separate conversation-language preference: `Auto` follows the latest researcher message, while `中文` and `English` force one reply language. Online literature discovery remains global and English-only. Project names, recorded messages, paper titles, quotations, chemical notation and units retain their original form. Some retained Advanced panels still include technical English. `Standard`, `Comfortable`, and `Large` text apply immediately and are remembered by the browser; `Comfortable` is the default. Settings also reports storage/service status and provides local storage maintenance tools.
 
-## V2 Research Workspace And Command Center
+## V3 Research Chat And Project Memory
 
-The complete React + TypeScript V2 workbench is the default product surface at `/v2/`, and `/` redirects there. `/v2/` remains the Command Center; `/v2/workspace` is the primary Project Research Workspace and sits above Research Brief in navigation. It uses fixed, independently scrolling Research Conversation, Research Progress and Needs Your Attention panes. The former `/v2/conversation` deep link redirects to `/v2/workspace`; `/v2/overview` redirects compatibly to Command Center. Native routes also cover Programs, Projects, Connections, Landscape/Opportunities, Research Brief, Agent Team, Review Queue, Evaluations, Sources/Literature, Evidence, Hypotheses, Reactions, Modeling/Baseline ML, Experiment Decisions and Research Replay. They reuse the same REST API, PostgreSQL transactions, immutable provenance and researcher gates. The retired static V1 workbench is served only at `/v1/` for explicit rollback inspection.
+V3 uses the existing `/v2/` prefix for compatibility. `/` redirects there; `/v2/` and `/v2/workspace` open the primary chat. `/v2/conversation` and `/v2/workflow` redirect to that same chat. `/v2/dashboard` contains Command Center; `/v2/overview` redirects to the default chat. The sidebar shows only the current Project's conversations. The top bar always exposes Program → Project selection, including on small screens. Advanced contains the existing research-management routes; there is no second Research Workspace conversation entry.
+
+Create a Project with just its name, then ask a question or attach PDF, image or data files. Ordinary Q&A needs no Research Brief. Literature research uses configured discovery providers, eligible project literature retrieval and bounded reading; reports distinguish metadata, full-text excerpts, user data and hypotheses. Project memory records goals, constraints, experiments, failures, open questions and decisions across conversations, with source links and revision history. The Memory panel supports confirmation, correction, resolution and deactivation. Program-level reuse carries conditional summaries rather than another project's raw conversation.
+
+The chat coordinator and its shared notes are separate from the existing governed Agent Memory/Context Manifest/Playbook path. Chat does not automatically invoke every Graph/structure/Agentic channel, perform a physical experiment or promote a report to formal scientific Evidence. See [the V3 implementation guide](docs/chat-workspace.md) for current limits and [the roadmap](docs/development-roadmap.md) for local acceptance versus target-server rollout.
+
+### Retained V2 Research Kernel And Historical Workflow
+
+The following describes the Brief/Run-oriented kernel and its historical Workspace design, not prerequisites for ordinary V3 chat. Its versioned records remain available through Advanced; the former three-pane chat UI has been superseded. Automatic handoff from the new chat into every formal workflow action is not yet complete.
 
 Research Conversation is a persistent multi-turn Research Supervisor surface. Its exact Schema distinguishes greeting, insufficient information, research-ready, out-of-scope and active-workflow follow-up. Each message carries a validated `auto|zh|en` conversation-language preference. `Auto` resolves deterministically from the latest researcher message, and the resolved rule enters the Supervisor Context hash, model metadata and verification audit. The configured model may ask bounded clarification questions; only a verified `research-ready` output creates an editable Brief Candidate, never a formal Brief or Run. The exact Supervisor Profile and eight-Case held-out Set, including Chinese and English turns, active-context greeting and workflow follow-up, require researcher activation. Brief approval creates the exact Brief-bound Run and deterministic Task Plan; a later gate reviews the Plan and a separate public-safe scholarly query. Conversation messages, Supervisor turns, routing/model hashes, verification and state transitions are append-only and never store hidden reasoning or grant scientific authority. While a Conversation Brief Candidate is active, Research Workspace is the single editing source; the standalone Research Brief page shows that same boundary and links back instead of creating a competing draft. Before Run creation, a researcher may reclassify the Supervisor's suggested mode with an explicit reason; the selected mode, old mode and reason are recorded in the approval event and bind the Workflow.
 
@@ -513,7 +526,7 @@ See `docs/architecture.md` for ownership boundaries and the current request flow
 
 - Reaction names, conditions, and results in the sandbox are simulated and do not constitute real chemical findings.
 - PostgreSQL now stores private projects, lifecycle status, immutable Evidence content with guarded zero-reference mistake deletion, versioned hypotheses, structured reaction records, immutable experiment result receipts, immutable modeling dataset snapshots, immutable baseline model runs, Program literature, Landscape claims, Opportunity review history, immutable promotion snapshots, Project relationships, inherited record references, approved knowledge returns, provenance timestamps, and audit events.
-- The current V2 can call an evaluated external Model Provider, governed scholarly metadata/PDF adapters and deployed semantic retrieval through the Project Autopilot Policy. It cannot control laboratory instruments or equipment, infer a real result, bypass formal scientific promotion, or treat metadata/model output as Evidence without source and verification lineage.
+- V3 chat can call the configured evaluated Model Provider, scholarly metadata/PDF adapters and eligible literature retrieval. The retained governed kernel has its own Project Autopilot Policy and formal workflow contracts. Neither path controls laboratory equipment or creates a real observation from a model prediction. Chat notes and reports remain distinct from formal Evidence.
 - Unpublished data belongs in a private project, not in the public simulation sandbox.
 - Cross-project inheritance is explicit and reference-only; the platform does not merge Project ledgers or silently propagate later source changes. Hypothesis inheritance is pinned to the selected version.
 - The candidate generator is deterministic and requires at least two non-retired hypotheses; it is not an AI agent.

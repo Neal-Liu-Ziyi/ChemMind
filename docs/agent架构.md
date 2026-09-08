@@ -1,10 +1,85 @@
-# Auto R V2 Agent 架构
+# Auto R V3 Agent 架构
 
-**文档状态：** V2 架构与当前实现权威；V2.0–V2.19、完整 React 产品迁移、Structured Chemistry/PaddleOCR 和 Production End-to-End Research Closure 均已完成并通过真实服务纵向软件验收
+**文档状态：** V3.0 当前产品架构；聊天与项目共同记忆已实现并通过本地验收。原 V2 研究内核继续保留，其版本化协议不随产品名称重编号。
 
-**最后更新：** 2026-08-31
+**最后更新：** 2026-09-08
 
-**适用范围：** Agent Definition/Prompt Governance、Harness Runtime、Workflow Protocol、Session、Sandbox、Resource Security、Agent 角色和协作、Active Tool/Skill Discovery、Memory、Program Experience、RAG/Graph RAG/Agentic RAG、Context Engineering/Playbook/Management/Folding/Compression、Candidate Verification/Revision/Regeneration、Failure Attribution、Verified Completion、Entropy、Human Intervention、Runtime Operations、Episode Evaluation、权限、安全和恢复。
+## 0. V3：以研究对话和项目共同记忆为入口
+
+V3 面向研究人员的主流程是：创建一个有名称的 Project，在聊天中说明问题，上传文献、图片或实验数据，获得可追问的分析与报告。顶部始终显示并允许切换 Program → Project；左侧只显示当前项目的会话。文件、记忆和成果在对话旁打开。普通问答不要求先填写或批准 Brief，也不为每条消息创建正式 Run。
+
+产品名称为 **V3**，当前交付范围记为 **V3.0**。现有 `/v2/`、`/v2/workspace` 是兼容地址；`/v2/workflow` 与 `/v2/conversation` 转到同一个主聊天。Command Center 位于 `/v2/dashboard`。这些地址、数据库迁移编号、npm package 版本和历史 Role/Workflow/Schema 的 v1/v2/v3 字段属于各自契约，不因产品名称改变而批量替换。
+
+### 0.1 两条执行路径及其关系
+
+```mermaid
+flowchart TD
+    U["研究人员：当前 Program / Project"] --> C["V3 主聊天：问题、附件、历史会话"]
+    C --> J["PostgreSQL Chat Job：排队、进度、取消、重试"]
+    J --> X["上下文组装：项目笔记 + 当前会话 + 相关历史/文件 + 条件经验"]
+    X --> P["模型规划：直接回答或检索/分析"]
+    P --> R["需要时读取项目文献、图片、数据及英文在线来源"]
+    P --> A["回答与类型化记忆更新"]
+    R --> A
+    A --> V["输出、来源编号与记忆原文引用检查"]
+    V --> T["有效任务租约下：回答与项目记忆同事务提交"]
+    T --> C
+    U --> G["Advanced：原有正式研究内核"]
+    G --> B["Brief / Run / Step / Role / Context / Memory Manifest"]
+    B --> F["Tool / Worker / Verification / 正式记录与重放"]
+```
+
+主聊天由 `research-chat-service.mjs` 中的服务端协调器驱动。规划、读取、综合、记忆提取是这一流程的逻辑阶段；当前没有为每个聊天阶段创建独立 Agent 实例、注册新 Role Contract，或让模型自行启动通用工具。附件与检索动作由代码选择和执行，复用已有 ModelAdapter、Provider routing/Circuit、文献读取及在线发现/获取适配器。
+
+原内核继续负责版本化研究流程、正式 Evidence/Hypothesis/Reaction/Experiment 记录和相关验证。主聊天会读取有限的正式项目状态，但聊天报告和笔记不会自动写成正式科研记录。**普通问答与正式记录流程之间的自动 handoff 尚未完整打通**，不能把 V3 聊天成功等同于旧 Run 的 Verified Completion。
+
+### 0.2 记忆分层与存储
+
+| 层级 | V3 持久化内容 | 默认使用范围 |
+| --- | --- | --- |
+| Program | 共享 PDF 身份和页面；符合条件的可复用经验摘要 | 同 Program；经验保留适用条件、不适用条件与反例，不传递原始私有聊天 |
+| Project | 目标、约束、实验、失败经验、待解决问题和决策的版本化条目；关联文件与正式研究状态 | 当前项目的所有聊天会话 |
+| Conversation | 独立消息历史、答案/引用、附件关联、滚动 `researchNotes` | 当前会话；其他会话的相关旧消息按需检索 |
+| Chat Job | 请求、运行进度、阶段报告、取消/租约、模型调用摘要与记忆写入结果 | 一次用户消息的执行 |
+| 原 Agent Memory / Playbook | Agent-private、Run-shared、Project、Program、Preference 等原有记录和 Manifest | 现有 governed Run；没有隐式并入 V3 共同笔记 |
+
+迁移 118 创建 `research_chat_files` 与 `research_chat_jobs`；119 创建 `research_chat_sessions` 并将旧会话绑定到项目；120 创建 `research_project_memory_versions`、`research_program_chat_experiences` 和数据附件搜索文本。聊天记忆按版本新增记录，旧版本不被编辑接口覆盖。它不等同于原 Agent append-only Memory Ledger，也不声称具备后者完整的数据库防变更触发器和治理协议。
+
+每条共同记忆保留 `memoryId/version/category/evidenceType/status/content/sourceRefs`、前一版本、来源 Job、创建者、原因和时间。来源保留精确引用及消息、文件或文献页定位。界面支持确认、纠正、解决、停用和版本查看；原文链接可定位到最近 200 条列表之外的旧消息。
+
+信息类型分别为：用户陈述、用户确认、文献结论、模型假设、模拟数据。模型不能自授“用户确认”；用户陈述无需确认即可作为项目背景使用，确认用于明确事实状态。用户观测的 Program 经验只有确认后才能复用。混合消息按条目分类，不能因某条消息包含模拟数值就把其中的实际项目目标也标为模拟数据。
+
+### 0.3 每次模型请求如何组装上下文
+
+1. 加入当前问题、响应语言及固定研究指令；中文界面不改变全球英文文献检索范围。
+2. 先选当前项目笔记：有效目标/约束优先，其余按相关性、确认状态和时间排序；最多 35 条、约 14,000 个序列化字符。另提供少量停用条目的标记，防止从旧聊天重新记回。
+3. 加入当前会话最近最多 24 轮，近期内容优先，历史正文约 18,000 字符；保留最新滚动研究笔记，最多 8,000 字符。
+4. 从同项目其他会话和旧版聊天中召回相关消息，合计最多 8 条；查询使用 PostgreSQL 文本检索、词匹配和中文双字组合。附件按名称、新上传数据文件前 24,000 字符和旧消息引用检索，再由规划阶段选择读取。
+5. 加入有限正式项目状态和至多 4 条相关同 Program 经验；其他项目的原始消息、实验文件不进入共享经验上下文。
+6. 需要证据时使用项目文献关键词检索及当前合格的 Dense Literature；每轮最多读取 20 页。进入模型的来源单条正文最多约 3,000 字符，来源正文合计约 38,000 字符。图片和数据文件按所选附件及各自限额传入。
+7. 检查输出格式、引用编号与记忆原文引用；阶段报告可先保存，完成时在同一个数据库事务中提交回答和记忆更新。
+
+这些是实现上限，不是全文阅读量、准确 token 计数或穷尽检索保证。当前模型请求总预算为估算输入加输出 48,000 tokens；估算仍基于字符数，不是 tokenizer-aware 语义压缩。每次聊天任务最多 8 次模型调用、20 分钟、3 轮研究、12 份新获取 PDF；接近预算时保留已有报告供追问。旧聊天不会在升级时被模型批量重读或自动提升为事实。
+
+V3 的历史记忆召回目前不使用新的 embedding index。文献 Dense 也不等于记忆 Dense。旧 Graph、结构检索、四通道 Agentic executor、Memory Manifest 与 Context Compiler 虽然存在于原内核，但 **没有完整接入当前主聊天**。V3 当前复用的是其中的具体文献与模型适配器。
+
+### 0.4 修订、并发和 Program 复用
+
+- 每次模型回答可同时提出记忆更新，不为记忆单独追加一次模型请求。更新必须绑定当前提供的来源与原文片段；模型总结仍可能概括错误，原文匹配不等于语义蕴含验证。
+- 更新已有条目需要 `expectedVersion`。用户纠正创建新版本；并发或乱序完成的旧任务不能覆盖新版本。完成事务会检查任务状态、租约、取消标记，并对项目记忆串行化写入。冲突保留较新记录并返回说明。
+- 模型不能凭旧消息覆写研究人员修正，停用条目保留历史和停用标记。相同内容可去重；跨语言语义等价、复杂冲突归并仍需进一步评估。
+- Program 只接收实验/失败/决策中的经验摘要，并要求适用条件、不适用条件和反例。文献结论需要全文出处；用户报告的观察需研究人员确认。模型假设、模拟结果、目标和个人约束不会自动提升为经验。
+- 共享内容保留来源版本；来源更新或停用后，旧经验自动退出当前检索。一般化摘要由模型提出，未知反例必须明确标注未知。现有规则检查类型、范围和明显标识符；不等同于完整隐私/泛化审计，也不激活原 V2 Program Playbook。
+
+### 0.5 验收范围与下一阶段
+
+V3.0 已完成本地构建、615 项通过/6 项环境跳过的常规测试、聊天数据库集成和原研究流程集成。真实模型浏览器验收验证了三个会话之间的背景继承、自然语言纠错、人工第三版修正优先级及重启后持久化；PDF 翻页/引用、Program/Project 切换、菜单对比度和 390 px 导航布局另有实际检查。模拟结果只用于软件测试，没有真实实验执行或新科学发现声明。
+
+V3.1 的优先事项是长对话/跨会话召回评估、语义重复和冲突处理、精确上下文预算与可评估压缩、Program 负迁移评估，以及更新目标服务器后的化学研究人员试用。进一步连接 Graph/结构检索及正式研究流程 handoff 时，必须分别记录实现和验收。见 [development roadmap](development-roadmap.md) 与 [V3 聊天实现说明](chat-workspace.md)。
+
+## V2 兼容研究内核：历史设计与实现参考
+
+以下第 1–20 节保留原 Role、Workflow、Memory/Context Manifest、Tool/Worker、验证、恢复和科研记录架构及阶段编号。其三窗工作台、Brief-first 默认入口和历史部署状态不再描述 V3 主聊天；当前产品入口及兼容边界以第 0 节为准。
 
 **当前实现边界：** 已实现四个短版且可评估/回滚的 Role Contract、三研究模式版本化 Workflow、精确 Brief/Context/Memory/Source/Artifact/Approval 绑定，以及 PostgreSQL append-only Run/Step/Requirement/Candidate/Verification/Recovery/Completion/Episode ledger。V2.2 安全层已完成 Role Permission Matrix、应用层 Sandbox path/quota、macOS `sandbox-exec`、Linux `bubblewrap` namespace、default-deny egress 与 resolved-address 检查、hash-only short-lived Capability Token、Keychain Vault Credential Reference、七范围 revocation/checkpoint/resource cleanup、Tool Proxy checks、Security Event 和 React researcher control。
 

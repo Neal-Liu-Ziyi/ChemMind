@@ -1,4 +1,6 @@
-# Chat workspace
+# V3 Chat Workspace
+
+**Product release:** V3.0 · **Updated:** 2026-09-08. The existing `/v2/` URL prefix remains compatible; product and internal protocol versions are independent. See [Agent architecture](agent架构.md) and [Development roadmap](development-roadmap.md) for the execution boundaries and current delivery status.
 
 The default workspace is now a research conversation. Create a project with a
 name, then describe the research question in chat. No research brief is required
@@ -89,7 +91,8 @@ It does not rewrite prior research records or automatically merge their facts.
 ## API
 
 - `GET/POST /api/projects/:projectId/chat`: read a conversation or enqueue a message.
-  GET accepts `sessionId`; POST accepts `message`, `attachmentIds`, `sessionId`,
+  GET accepts `sessionId` and optional `jobId` to include one older source message;
+  POST accepts `message`, `attachmentIds`, `sessionId`,
   `language`, `onlineAllowed`, and a stable `requestKey` for retries.
 - `GET/POST /api/projects/:projectId/chat/sessions`: list or create conversations.
 - `GET /api/projects/:projectId/chat/memory`: project notes and scoped Program summaries.
@@ -103,7 +106,7 @@ It does not rewrite prior research records or automatically merge their facts.
 - `POST /api/projects/:projectId/chat/files/:fileId/archive`: hide from new selections.
 - `POST /api/projects/:projectId/chat/jobs/:jobId/cancel` or `/retry`: control a task.
 
-Migrations 118 and 119 add project files, durable chat jobs and conversations.
+Migrations 118–120 add project files, durable chat jobs, conversations and shared memory.
 All file and session lookups bind the project. Existing data and old workflow
 routes remain available. Restart the API after pulling changes to apply the
 migrations; install dependencies and rebuild the web application.
