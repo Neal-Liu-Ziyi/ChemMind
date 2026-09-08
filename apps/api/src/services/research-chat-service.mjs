@@ -24,6 +24,7 @@ import { memoryUpdatesSchema, MEMORY_INSTRUCTIONS, validateMemoryUpdates } from 
 import { getProjectIntake } from '../repositories/project-intake-repository.mjs';
 import { intakeUpdatesSchema, INTAKE_INSTRUCTIONS, chooseChatMode, validateIntakeUpdates } from '../repositories/project-intake-policy.mjs';
 import {decorateChatResult} from './chat-literature-report.mjs';
+import {recordChatModelActivity} from '../repositories/research-activity-repository.mjs';
 
 const hash = (value) =>
   crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -364,6 +365,9 @@ export async function executeChatWorkflow(
     ((phase, details) => store.updateChatProgress(job, phase, details));
   const generate =
     dependencies.generate || generateWithConversationSupervisorModel;
+  const modelActivity=dependencies.modelActivity||(job.leaseToken?(type,details)=>recordChatModelActivity(job,type,details):async()=>{});
+  let modelSequence=0;
+  await progress('context',{});
   const [state, chat] = await Promise.all([
     (dependencies.loadState || loadState)(job.projectId),
     (dependencies.getChatState || getChatState)(job.projectId, job.sessionId),
@@ -485,7 +489,11 @@ export async function executeChatWorkflow(
       throw new Error(
         "Research reached its model budget. Continue with a follow-up message.",
       );
-    const result = await generate({
+    const callId=`${job.activityAttempt||1}:${++modelSequence}`;
+    const startedAt=Date.now();
+    await modelActivity('model-started',{callId,schema:schema.name});
+    let result;
+    try {result = await generate({
       projectId: job.projectId,
       operation: "research-chat",
       context: boundChatContext(context),
@@ -497,6 +505,11 @@ export async function executeChatWorkflow(
       reasoningEffort: "low",
       metadata: { chatJobId: job.id },
     });
+    await modelActivity('model-completed',{callId,schema:schema.name,model:result.model||result.modelRef,inputTokens:result.usage?.input_tokens,outputTokens:result.usage?.output_tokens,durationMs:Date.now()-startedAt});
+    }catch(error){
+      await modelActivity('model-failed',{callId,schema:schema.name,durationMs:Date.now()-startedAt,reasonCode:signal?.aborted?'cancelled':/^[A-Z0-9_]{1,100}$/.test(error.code||'')?error.code:'MODEL_CALL_FAILED'}).catch(()=>{});
+      throw error;
+    }
     tokenCount +=
       Number(result.usage?.input_tokens || 0) +
       Number(result.usage?.output_tokens || 0);
@@ -506,6 +519,8 @@ export async function executeChatWorkflow(
       model: result.model || result.modelRef,
       routingDecisionId: result.routingDecisionId,
       usage: result.usage,
+      durationMs:Date.now()-startedAt,
+      schema:schema.name,
     });
     return result.output;
   };
@@ -594,6 +609,7 @@ export async function executeChatWorkflow(
   const researchProgress=(phase,details={})=>progress(phase,{candidates:metadata.size,acquired:acquired.size,pages:sourceList.filter(s=>s.kind==='full-text').length,literatureAcquisition:[...acquisitionLog.values()],...details});
   let finalOutput = null;
   let partial = false;
+  let stopReason='completed';
   const packaged = () => withMemory({
     ...verifyChatAnswer(finalOutput, sourceList),
     kind: plan.intent,
@@ -603,6 +619,7 @@ export async function executeChatWorkflow(
     literatureAcquisition:[...acquisitionLog.values()],
     warnings: [...new Set(warnings)],
     partial,
+    stopReason,
     statistics: {
       candidates: metadata.size,
       pages: sourceList.filter((s) => s.kind === "full-text").length,
@@ -615,6 +632,7 @@ export async function executeChatWorkflow(
       signal?.throwIfAborted();
       if (finalOutput && (tokenCount >= 55000 || calls.length >= 6)) {
         partial = true;
+        stopReason='budget-limit';
         warnings.push(
           lang === "zh"
             ? "已保留当前报告；补充研究接近预算，可在聊天中继续。"
@@ -875,6 +893,7 @@ export async function executeChatWorkflow(
         inputs.images,
         plan.intent === "research" ? 6000 : 3500,
       );
+      await researchProgress('verifying',{round:round+1});
       try {
         verifyChatAnswer(nextOutput, answerContext.sources);
       } catch (error) {
@@ -900,11 +919,14 @@ export async function executeChatWorkflow(
           : async () => {})
       )({ ...packaged(), partial: true });
       queries = finalOutput.nextQueries || [];
-      if (!queries.length || metadata.size >= 150) break;
+      if (!queries.length){stopReason='no-further-queries';break;}
+      if(metadata.size>=150){stopReason='candidate-limit';break;}
+      if(round===2)stopReason='round-limit';
     }
   } catch (error) {
     if (signal?.aborted || !finalOutput) throw error;
     partial = true;
+    stopReason=/budget/i.test(error.message)?'budget-limit':'additional-research-interrupted';
     warnings.push(
       lang === "zh"
         ? "补充研究中断，以下保留已完成并检查引用的报告。可以继续追问。"

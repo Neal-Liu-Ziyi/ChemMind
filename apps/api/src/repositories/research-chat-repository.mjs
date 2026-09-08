@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { query, withTransaction } from "./database.mjs";
 import { applyChatMemoryUpdates } from './research-project-memory-repository.mjs';
 import { applyProjectIntakeResult,ensureProjectIntake } from './project-intake-repository.mjs';
+import {appendActivity} from './research-activity-repository.mjs';
 
 export function mapChatJob(row) {
   return {
@@ -10,6 +11,7 @@ export function mapChatJob(row) {
     projectId: row.project_id,
     sessionId: row.session_id,
     purpose: row.chat_purpose || 'auto',
+    activityAttempt:row.activity_attempt||0,
     message: row.message,
     attachmentIds: row.attachment_ids,
     language: row.language,
@@ -169,16 +171,19 @@ export async function enqueueChatJob(projectId, input) {
       ).rows[0];
     if (row.request_hash !== input.requestHash)
       throw new Error("Message retry conflicts with the original request");
+    if(inserted.rowCount)await appendActivity(client,row.id,0,'queued','queued');
     return mapChatJob(row);
   });
 }
 
 export async function claimChatJob() {
   return withTransaction(async (client) => {
-    await client.query(`UPDATE research_chat_jobs SET state='cancelled',phase='cancelled',lease_token=NULL,lease_until=NULL
-      WHERE state='running' AND lease_until<NOW() AND cancel_requested`);
-    await client.query(`UPDATE research_chat_jobs SET state='failed', phase='failed', error_message='The task was interrupted repeatedly. Retry to continue.', lease_token=NULL, lease_until=NULL
-      WHERE state='running' AND lease_until<NOW() AND attempts>=3`);
+    const cancelled=await client.query(`UPDATE research_chat_jobs SET state='cancelled',phase='cancelled',execution_ended_at=NOW(),updated_at=NOW(),lease_token=NULL,lease_until=NULL
+      WHERE state='running' AND lease_until<NOW() AND cancel_requested RETURNING id,activity_attempt`);
+    for(const j of cancelled.rows)await appendActivity(client,j.id,j.activity_attempt,'cancelled','cancelled',{reasonCode:'user-stopped'});
+    const exhausted=await client.query(`UPDATE research_chat_jobs SET state='failed', phase='failed',execution_ended_at=NOW(),updated_at=NOW(), error_message='The task was interrupted repeatedly. Retry to continue.', lease_token=NULL,lease_until=NULL
+      WHERE state='running' AND lease_until<NOW() AND attempts>=3 RETURNING id,activity_attempt`);
+    for(const j of exhausted.rows)await appendActivity(client,j.id,j.activity_attempt,'failed','failed',{reasonCode:'retries-exhausted'});
     const token = crypto.randomUUID();
     const result = await client.query(
       `WITH picked AS (
@@ -186,10 +191,11 @@ export async function claimChatJob() {
       WHERE p.status='active' AND NOT j.cancel_requested AND (j.state='queued' OR (j.state='running' AND j.lease_until<NOW()))
       ORDER BY j.sequence FOR UPDATE OF j SKIP LOCKED LIMIT 1)
       UPDATE research_chat_jobs j SET state='running', phase='understanding', lease_token=$1,
-        lease_until=NOW()+INTERVAL '2 minutes', attempts=attempts+1, updated_at=NOW()
+        lease_until=NOW()+INTERVAL '2 minutes', attempts=attempts+1,activity_attempt=activity_attempt+1,execution_started_at=NOW(),execution_ended_at=NULL, updated_at=NOW()
       FROM picked WHERE j.id=picked.id RETURNING j.*`,
       [token],
     );
+    if(result.rowCount)await appendActivity(client,result.rows[0].id,result.rows[0].activity_attempt,'started','understanding');
     return result.rowCount
       ? { ...mapChatJob(result.rows[0]), leaseToken: token }
       : null;
@@ -197,11 +203,14 @@ export async function claimChatJob() {
 }
 
 export async function releaseChatJob(job) {
-  await query(
+  await withTransaction(async client=>{
+  const r=await client.query(
     `UPDATE research_chat_jobs SET state=CASE WHEN cancel_requested THEN 'cancelled' ELSE 'queued' END,
-    phase='queued',lease_token=NULL,lease_until=NULL WHERE id=$1 AND lease_token=$2`,
+    phase='queued',updated_at=NOW(),lease_token=NULL,lease_until=NULL WHERE id=$1 AND lease_token=$2 RETURNING state,activity_attempt`,
     [job.id, job.leaseToken],
   );
+  if(r.rowCount)await appendActivity(client,job.id,r.rows[0].activity_attempt,r.rows[0].state==='cancelled'?'cancelled':'requeued','queued',{reasonCode:'service-restarted'});
+  });
 }
 
 export async function heartbeatChatJob(id, token) {
@@ -214,12 +223,16 @@ export async function heartbeatChatJob(id, token) {
 }
 
 export async function updateChatProgress(job, phase, progress) {
-  const updated = await query(
+  return withTransaction(async client=>{
+  const current=(await client.query('SELECT phase,progress,activity_attempt FROM research_chat_jobs WHERE id=$1 AND lease_token=$2 FOR UPDATE',[job.id,job.leaseToken])).rows[0];
+  const updated = await client.query(
     `UPDATE research_chat_jobs SET phase=$3, progress=$4::jsonb, updated_at=NOW()
     WHERE id=$1 AND lease_token=$2 AND state='running' AND NOT cancel_requested RETURNING id`,
     [job.id, job.leaseToken, phase, JSON.stringify(progress)],
   );
   if (!updated.rowCount) throw new Error("Task cancelled or lease lost");
+  if(current&&(current.phase!==phase||current.progress.round!==progress.round||phase==='understanding'))await appendActivity(client,job.id,current.activity_attempt,'phase',phase,progress);
+  });
 }
 
 export async function finishChatJob(job, result, error = null) {
@@ -237,7 +250,7 @@ export async function finishChatJob(job, result, error = null) {
     `UPDATE research_chat_jobs SET state=CASE WHEN cancel_requested THEN 'cancelled' WHEN $4::text IS NOT NULL THEN 'failed' ELSE 'completed' END,
     phase=CASE WHEN cancel_requested THEN 'cancelled' WHEN $4::text IS NOT NULL THEN 'failed' ELSE 'completed' END,
     result=CASE WHEN cancel_requested THEN NULL ELSE COALESCE($3::jsonb,result) END, error_message=$4,
-    updated_at=NOW(),lease_token=NULL,lease_until=NULL WHERE id=$1 AND lease_token=$2`,
+    updated_at=NOW(),execution_ended_at=NOW(),lease_token=NULL,lease_until=NULL WHERE id=$1 AND lease_token=$2`,
     [
       job.id,
       job.leaseToken,
@@ -245,34 +258,44 @@ export async function finishChatJob(job, result, error = null) {
       error,
     ],
   );
+  const state=owned.rows[0].cancel_requested?'cancelled':error?'failed':'completed';
+  const reasonCode=state==='cancelled'?'user-stopped':error?/time limit/i.test(error)?'time-limit':/budget/i.test(error)?'budget-limit':'execution-failed':result?.stopReason|| (result?.partial?'partial-report':'completed');
+  await appendActivity(client,job.id,owned.rows[0].activity_attempt,state,state,{reasonCode,partial:result?.partial===true});
   });
 }
 
 export async function checkpointChatJob(job, result) {
-  await query(
-    `UPDATE research_chat_jobs SET result=$3::jsonb,updated_at=NOW() WHERE id=$1 AND lease_token=$2 AND state='running' AND NOT cancel_requested`,
+  return withTransaction(async client=>{
+  const saved=await client.query(
+    `UPDATE research_chat_jobs SET result=$3::jsonb,updated_at=NOW() WHERE id=$1 AND lease_token=$2 AND state='running' AND NOT cancel_requested RETURNING activity_attempt`,
     [job.id, job.leaseToken, JSON.stringify(result)],
   );
+  if(saved.rowCount)await appendActivity(client,job.id,saved.rows[0].activity_attempt,'checkpoint','writing',{...result.statistics,partial:true});
+  });
 }
 
 export async function controlChatJob(projectId, id, action) {
   await assertChatProject(projectId, { query }, true);
+  return withTransaction(async client=>{
   const result =
     action === "cancel"
-      ? await query(
+      ? await client.query(
           `UPDATE research_chat_jobs SET cancel_requested=TRUE,
     state=CASE WHEN state='queued' THEN 'cancelled' ELSE state END, updated_at=NOW()
     WHERE project_id=$1 AND id=$2 AND state IN ('queued','running') RETURNING *`,
           [projectId, id],
         )
-      : await query(
+      : await client.query(
           `UPDATE research_chat_jobs SET state='queued',phase='queued',error_message=NULL,cancel_requested=FALSE,
-      attempts=0,lease_token=NULL,lease_until=NULL,updated_at=NOW() WHERE project_id=$1 AND id=$2 AND state IN ('failed','cancelled') RETURNING *`,
+      attempts=0,lease_token=NULL,lease_until=NULL,execution_started_at=NULL,execution_ended_at=NULL,updated_at=NOW() WHERE project_id=$1 AND id=$2 AND state IN ('failed','cancelled') RETURNING *`,
           [projectId, id],
         );
   if (!result.rowCount)
     throw new Error("This task is no longer available for that action");
+  const row=result.rows[0];
+  await appendActivity(client,id,row.activity_attempt,action==='retry'?'requeued':row.state==='cancelled'?'cancelled':'stop-requested',row.phase,{reasonCode:action==='retry'?'user-retry':'user-stopped'});
   return mapChatJob(result.rows[0]);
+  });
 }
 
 export async function listChatFiles(projectId, includeArchived = false) {

@@ -119,6 +119,29 @@ downloaded with their source list. They are Agent outputs, not researcher-signed
 experimental records. Existing formal records, research runs and administration
 remain under Advanced; the chat does not claim to perform physical experiments.
 
+## Research activity
+
+The former Agent Team entry now opens Research activity at the compatible `/v2/team`
+route. It lists all real chat/research/setup tasks in the current Project, including
+queued, running, completed, failed and stopped tasks, with paginated history. Links
+from chat progress and answers select the exact activity. Each activity links back
+to its conversation and answer-specific literature report.
+
+Migration 123 records queue/start/phase/checkpoint/stop/retry/end events and model
+request start/completion/failure metadata. New tasks expose timestamps, attempts,
+actual queries, model names, token usage where returned, call durations, source
+counts and explicit end reasons. Model metadata contains no prompt, response body
+or credentials. Task execution duration is separate from the legacy fallback of
+creation-to-last-update elapsed time, which includes queue time. Old tasks show
+their stored results and call summaries; missing detailed phases/timestamps are
+not invented or inferred from call counts.
+
+The old multi-agent Run UI remains in an expandable Advanced details area. A chat
+task does not create a synthetic governed Run or Agent instance to populate it.
+Research activity is an observation layer and does not change the scientific-record
+or Agent authorization boundaries. Recycle-bin removal records cancellation; stale
+or cancelled workers cannot append new activity/model events.
+
 ## Shared project memory
 
 Every answer can now propose structured project notes alongside the response,
@@ -164,6 +187,11 @@ Migration 120 stores append-by-version project notes and Program experience summ
 It does not rewrite prior research records or automatically merge their facts.
 
 ## API
+
+- `GET /api/projects/:projectId/activities?before=...`: project task summaries,
+  aggregate state counts, a cursor for earlier tasks and the legacy Run count.
+- `GET /api/projects/:projectId/activities/:jobId`: recorded stages/model requests,
+  timing, stop reason, warning summary and grouped citations for the exact task.
 
 - `GET /api/recycle-bin`: list deleted Programs and Projects.
 - `POST /api/projects/:projectId/trash` and `POST /api/programs/:programId/trash`:

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
+  Activity,
   ArrowUp,
   Bot,
   NotebookPen,
@@ -306,11 +307,13 @@ export function ResearchChatPage({ project }: { project: Project }) {
   const phase = (value: string) =>
     ({
       queued: t("Queued", "等待处理"),
+      context:t('Preparing context','正在整理项目上下文'),
       understanding: t("Thinking", "正在思考"),
       searching: t("Searching literature", "正在检索文献"),
       selecting: t("Selecting relevant papers", "正在筛选相关论文"),
       reading: t("Reading sources", "正在阅读材料"),
       writing: t("Writing", "正在整理回答"),
+      verifying:t('Checking citations','正在核对引用'),
     })[value] || value;
   return (
     <div
@@ -502,6 +505,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                   {job.result.citations.length>0&&<ChatCitations job={job} projectId={project.id} programId={project.programId} onPreview={sourcePreview}/>}
                   {job.result.kind==='research'&&!job.result.citations.length&&<Link className="answer-literature-link" to={{pathname:'/sources',search:new URLSearchParams({projectId:project.id,programId:project.programId,answerId:job.id}).toString()}}>{t('View acquisition results','查看文献获取结果')}</Link>}
                   <div className="chat-message-tools">
+                    <Link className="chat-activity-link" title={t('View research activity','查看研究活动')} aria-label={t('View research activity','查看研究活动')} to={{pathname:'/team',search:new URLSearchParams({projectId:project.id,programId:project.programId,jobId:job.id}).toString()}}><Activity size={15}/></Link>
                     <button
                       title={t("Copy answer", "复制回答")}
                       aria-label={t("Copy answer", "复制回答")}
@@ -539,6 +543,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                     {job.progress.candidates!=null || job.progress.pages!=null ? (
                       <small><LiteratureNumbers counts={job.progress}/></small>
                     ) : null}
+                    <Link className="activity-progress-link" to={{pathname:'/team',search:new URLSearchParams({projectId:project.id,programId:project.programId,jobId:job.id}).toString()}}>{t('View research activity','查看研究活动')}</Link>
                   </div>
                 </div>
               )}

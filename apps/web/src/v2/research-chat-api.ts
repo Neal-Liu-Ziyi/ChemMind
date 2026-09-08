@@ -24,6 +24,18 @@ export interface ChatCitation {
 }
 export interface CitationGroup {id:string;title:string;documentId:string|null;doi:string|null;pages:number[];citations:ChatCitation[]}
 export interface AcquisitionRecord {title:string;doi:string|null;url:string|null;documentId:string|null;status:string;reasonCode:string;events:Array<{round:number;status:string;reasonCode:string}>}
+export interface ResearchActivity {
+  id:string;sequence:number;projectId:string;sessionId:string;message:string;state:ChatJob['state'];phase:string;purpose:string;kind:string;partial:boolean;cancelRequested:boolean;
+  createdAt:string;startedAt:string|null;endedAt:string|null;elapsedMs:number;timingEstimated:boolean;attempt:number;modelCallCount:number;
+  statistics:{candidates:number|null;acquired:number|null;pages:number|null;queries:number|null};stopReason:string|null;error:string|null;
+}
+export interface ActivityList {activities:ResearchActivity[];counts:Record<string,number>;legacyRunCount:number;nextCursor:string|null}
+export interface ActivityDetail {
+  activity:ResearchActivity;historyAvailable:boolean;modelHistoryComplete:boolean;warnings:string[];
+  events:Array<{sequence:number;attempt:number;type:string;phase:string|null;createdAt:string;details:{round?:number;candidates?:number;acquired?:number;pages?:number;queries?:string[];model?:string;schema?:string;inputTokens?:number;outputTokens?:number;durationMs?:number;reasonCode?:string}}>;
+  modelCalls:Array<{callId:string;attempt?:number;model:string|null;schema:string|null;status:string;startedAt:string|null;endedAt:string|null;durationMs:number|null;inputTokens:number|null;outputTokens:number|null;reasonCode?:string|null}>;
+  citationGroups:CitationGroup[];citationSummary:{papers:number;pageReferences:number;otherReferences:number};
+}
 export interface LiteratureReport {
   job:null|{id:string;sessionId:string;message:string;state:string;statistics:{candidates?:number;acquired?:number;pages?:number}};
   jobs:Array<{id:string;message:string;state:string;createdAt:string}>;
@@ -125,6 +137,8 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 const base = (id: string) => `/api/projects/${encodeURIComponent(id)}/chat`;
 export const researchChatApi = {
+  activities:(id:string,before?:string)=>request<ActivityList>(`/api/projects/${encodeURIComponent(id)}/activities${before?`?before=${encodeURIComponent(before)}`:''}`),
+  activity:(id:string,jobId:string)=>request<ActivityDetail>(`/api/projects/${encodeURIComponent(id)}/activities/${encodeURIComponent(jobId)}`),
   literatureReport:(id:string,jobId?:string)=>request<LiteratureReport>(`${base(id)}/literature-report${jobId?`?jobId=${encodeURIComponent(jobId)}`:''}`),
   brief: (id:string)=>request<ProjectIntake>(`${base(id)}/brief`),
   briefHistory: (id:string)=>request<{versions:Array<{version:number;fields:Record<string,BriefField>;reason:string;created_at:string}>}>(`${base(id)}/brief/history`),

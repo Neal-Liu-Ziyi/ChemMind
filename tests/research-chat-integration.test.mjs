@@ -326,5 +326,25 @@ test(
     assert.equal(report.historyAvailable,true);assert.equal(report.job.id,reportJob.id);
     assert.equal(report.acquisition[0].status,'failed');
     await assert.rejects(reportService.getChatLiteratureReport(c2.id,reportJob.id),/not found in this project/);
+    const activityStore=await import('../apps/api/src/repositories/research-activity-repository.mjs');
+    const activity=await import('../apps/api/src/services/research-activity-service.mjs');
+    const aJob=await chat.submitChatMessage(c1.id,{message:'Activity test',requestKey:'activity-test',purpose:'research'});
+    const aLease=await store.claimChatJob();assert.equal(aLease.id,aJob.id);
+    await store.updateChatProgress(aLease,'searching',{round:1,candidates:2,acquired:0,pages:0,queries:['public query']});
+    await store.updateChatProgress(aLease,'searching',{round:1,candidates:3,acquired:0,pages:0,queries:['public query']});
+    await assert.rejects(activityStore.recordChatModelActivity({...aLease,leaseToken:'wrong'},'model-started',{callId:'1:1'}),/lease lost/);
+    await activityStore.recordChatModelActivity(aLease,'model-started',{callId:'1:1',schema:'research_chat_plan_v1'});
+    await activityStore.recordChatModelActivity(aLease,'model-completed',{callId:'1:1',schema:'research_chat_plan_v1',model:'test-model',durationMs:12,inputTokens:20,outputTokens:10});
+    const runningDetail=await activity.researchActivityDetail(c1.id,aJob.id);assert.equal(runningDetail.activity.state,'running');assert.equal(runningDetail.activity.modelCallCount,1);assert.ok(runningDetail.activity.startedAt);assert.equal(runningDetail.events.filter(e=>e.phase==='searching').length,1);
+    await store.finishChatJob(aLease,{answer:'Finished',citations:[],kind:'research',statistics:{candidates:3,acquired:0,pages:0},stopReason:'no-further-queries'});
+    const completedDetail=await activity.researchActivityDetail(c1.id,aJob.id);assert.ok(completedDetail.activity.endedAt);assert.equal(completedDetail.activity.stopReason,'no-further-queries');assert.equal(completedDetail.modelCalls[0].status,'completed');
+    await assert.rejects(activity.researchActivityDetail(c2.id,aJob.id),/not found in this project/);
+    const aCancel=await chat.submitChatMessage(c1.id,{message:'Stop activity',requestKey:'activity-stop'});
+    const cancelLease=await store.claimChatJob();await store.controlChatJob(c1.id,aCancel.id,'cancel');await store.finishChatJob(cancelLease,null,'Task stopped');
+    const cancelledDetail=await activity.researchActivityDetail(c1.id,aCancel.id);assert.equal(cancelledDetail.activity.stopReason,'user-stopped');assert.ok(cancelledDetail.events.some(e=>e.type==='stop-requested'));assert.equal(cancelledDetail.events.at(-1).type,'cancelled');
+    await store.controlChatJob(c1.id,aCancel.id,'retry');const retriedLease=await store.claimChatJob();assert.equal(retriedLease.activityAttempt,2);await store.finishChatJob(retriedLease,{answer:'Retry complete',citations:[]});
+    assert.ok((await activity.researchActivityDetail(c1.id,aCancel.id)).events.some(e=>e.type==='requeued'));
+    const activityList=await activity.researchActivityList(c1.id,{limit:1});assert.equal(activityList.activities.length,1);assert.ok(activityList.nextCursor);
+    assert.equal((await activity.researchActivityList(c1.id,{before:activityList.nextCursor,limit:1})).activities.some(j=>j.id===activityList.activities[0].id),false);
   },
 );

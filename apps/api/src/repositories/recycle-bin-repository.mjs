@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { query, withTransaction } from './database.mjs';
+import {appendActivity} from './research-activity-repository.mjs';
 
 const makeId=prefix=>`${prefix}-${crypto.randomUUID()}`;
 const targets={project:'projects',program:'research_programs'};
@@ -27,8 +28,9 @@ async function projectEvent(client,p,type,payload) {
 }
 async function cancelQueuedWork(client,projectIds) {
   // Acquire Job rows before Project rows, matching final chat publication order.
-  await client.query(`UPDATE research_chat_jobs SET cancel_requested=TRUE,state='cancelled',phase='cancelled',
-    lease_token=NULL,lease_until=NULL,updated_at=NOW() WHERE project_id=ANY($1::text[]) AND state IN ('queued','running')`,[projectIds]);
+  const cancelled=await client.query(`UPDATE research_chat_jobs SET cancel_requested=TRUE,state='cancelled',phase='cancelled',
+    lease_token=NULL,lease_until=NULL,updated_at=NOW(),execution_ended_at=NOW() WHERE project_id=ANY($1::text[]) AND state IN ('queued','running') RETURNING id,activity_attempt`,[projectIds]);
+  for(const j of cancelled.rows)await appendActivity(client,j.id,j.activity_attempt,'cancelled','cancelled',{reasonCode:'project-deleted'});
   const jobs=await client.query(`SELECT j.* FROM agent_recovery_jobs j JOIN agent_runs r ON r.id=j.run_id
     WHERE r.project_id=ANY($1::text[]) AND j.status IN ('pending','leased','running') FOR UPDATE OF j`,[projectIds]);
   for(const job of jobs.rows){

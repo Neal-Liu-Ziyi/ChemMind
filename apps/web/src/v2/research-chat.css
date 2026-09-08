@@ -378,6 +378,7 @@
   margin-top: 8px;
 }
 .chat-message-tools button,
+.chat-message-tools .chat-activity-link,
 .chat-progress button,
 .chat-inline-error button {
   width: 32px;
@@ -430,6 +431,55 @@
 .acquisition-list article p { margin: 6px 0; }
 .acquisition-list article a { color: var(--accent-dark); }
 .literature-answer-notice { margin: 12px 18px; }
+.activity-progress-link { font-size: 12px; color: #14684b; }
+.activity-overview { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 10px; margin-bottom: 18px; }
+.activity-overview > div { display: grid; gap: 5px; padding: 12px 16px; background: #fff; border: 1px solid var(--line); border-radius: 5px; }
+.activity-overview strong { font-size: 22px; }
+.activity-overview span { color: var(--muted); font-size: 12px; }
+.activity-layout { display: grid; grid-template-columns: minmax(230px,0.7fr) minmax(0,2fr); gap: 18px; align-items: start; }
+.activity-task-list,.activity-detail { min-width: 0; }
+.activity-task-list > h2 { font-size: 15px; margin: 0; padding: 16px; border-bottom: 1px solid var(--line); }
+.activity-task-list { max-height: 75vh; overflow-y: auto; }
+.activity-task-list > button { width: 100%; display: grid; gap: 8px; padding: 14px; background: white; border: 0; border-bottom: 1px solid var(--line); text-align: left; color: var(--ink); cursor: pointer; }
+.activity-task-list > button:hover,.activity-task-list > button.is-selected { background: #e9f4ed; color: #164632; }
+.activity-task-list strong { font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.activity-task-list > button > strong { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.activity-request { margin-top: 10px; font-size: 13px; }
+.activity-request p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.activity-task-list span,.activity-task-list small { font-size: 11px; color: var(--muted); }
+.activity-empty { padding: 24px 18px; line-height: 1.6; }
+.activity-detail { padding: 20px; }
+.activity-detail-heading { display: flex; align-items: start; gap: 14px; justify-content: space-between; }
+.activity-detail-heading h2 { font-size: 17px; line-height: 1.6; margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.activity-detail-heading .record-status { flex-shrink: 0; }
+.activity-links { display: flex; flex-wrap: wrap; gap: 14px; margin: 12px 0 18px; }
+.activity-links a { display: inline-flex; align-items: center; gap: 5px; color: #14684b; font-size: 12px; }
+.activity-metrics { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.activity-metrics > div { display: grid; gap: 5px; padding: 12px; background: var(--surface-subtle); }
+.activity-metrics strong { font-size: 20px; }
+.activity-metrics span { font-size: 11px; color: var(--muted); }
+.activity-outcome { display: flex; align-items: center; gap: 6px; padding: 10px; background: #eef4ef; line-height: 1.6; }
+.activity-detail h3 { font-size: 15px; margin: 24px 0 12px; }
+.activity-legacy-note { padding: 12px; background: #f5f4ec; color: #625d42; font-size: 13px; line-height: 1.6; }
+.activity-timeline { list-style: none; padding: 0; margin: 0; max-height: 430px; overflow-y: auto; }
+.activity-timeline li { display: grid; grid-template-columns: 92px minmax(0,1fr); gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.activity-timeline time { color: var(--muted); font-size: 11px; }
+.activity-timeline li > div { display: grid; gap: 5px; }
+.activity-timeline strong { font-size: 13px; }
+.activity-timeline small { color: var(--muted); }
+.activity-timeline p { margin: 0; overflow-wrap: anywhere; font-size: 12px; }
+.activity-model-calls article { display: grid; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.activity-model-calls small { color: var(--muted); }
+.activity-sources { margin-top: 20px; }
+.activity-sources summary,.activity-detail details summary { cursor: pointer; }
+.activity-sources article { padding: 12px 0; font-size: 13px; line-height: 1.6; }
+.activity-sources article > div { display: flex; flex-wrap: wrap; gap: 10px; }
+.activity-sources a { color: #14684b; }
+.activity-advanced { margin-top: 20px; }
+.activity-advanced > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 16px; border: 1px solid var(--line); background: white; font-weight: 600; }
+.activity-advanced[open] > summary { margin-bottom: 20px; }
+@media(max-width:900px) { .activity-layout { grid-template-columns: minmax(0,1fr); } .activity-task-list { max-height: 280px; } }
+@media(max-width:480px) { .activity-overview { gap: 5px; } .activity-overview > div { padding: 8px; } .activity-overview strong { font-size: 18px; } .activity-detail { padding: 14px; } .activity-timeline li { grid-template-columns: 72px minmax(0,1fr); } }
 .chat-task-error {
   display: flex;
   gap: 10px;

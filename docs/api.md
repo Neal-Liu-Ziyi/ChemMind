@@ -54,6 +54,8 @@ All endpoints bind the selected Project. Chat requests require authentication an
 | `GET /api/projects/:projectId/chat` | Read selected `sessionId` or the current default conversation, project files and session notes. Optional `jobId` includes one older source message beyond the recent 200 jobs, restricted to the same project/session. |
 | `POST /api/projects/:projectId/chat` | Queue `message`, `attachmentIds`, optional `sessionId`, `language`, `onlineAllowed`, and required idempotent `requestKey`. Returns a durable Chat Job. |
 | `GET/POST /api/projects/:projectId/chat/sessions` | List/create project-local conversations. |
+| `GET /api/projects/:projectId/activities?before=...` | Paginated real Project task summaries and aggregate state counts; includes existing chat tasks without creating synthetic Runs. |
+| `GET /api/projects/:projectId/activities/:jobId` | Recorded task phases, model-request metadata, timing, stop reason and source links. Old missing event history is explicitly marked. |
 | `GET /api/projects/:projectId/chat/literature-report?jobId=...` | Selected-answer literature usage, paper-grouped citations, and recorded acquisition/skip/failure reasons; no cross-Project Job access. |
 | `GET/POST /api/projects/:projectId/chat/brief` | Shared guided setup outline. Mutations take `action=guide|skip|edit`, `expectedVersion`, and field/value/basis for edits. |
 | `GET /api/projects/:projectId/chat/brief/history` | Project outline revisions and source-bound fields. |

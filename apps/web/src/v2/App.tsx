@@ -43,6 +43,7 @@ import type {
 import { ManagementPage } from "./ManagementPage";
 import { ConnectionsPage } from "./ConnectionsPage";
 import { AgentRuntimePage } from "./AgentRuntimePage";
+import {ResearchActivityPage} from './ResearchActivityPage';
 import { RetrievalEvaluationsPage } from "./RetrievalEvaluationsPage";
 import { ResearchChatPage } from './ResearchChatPage';
 import { researchChatApi } from './research-chat-api';
@@ -592,8 +593,8 @@ function CommandCenterPage({
             <div className="command-body"><strong>{agentLabel}</strong><p>{t("Research conversation, live progress and researcher decisions share one governed workspace.", "研究对话、实时进度和研究人员决策集中在同一个受控工作台中。")}</p><ContextLink className="inline-command" to="/workspace">{t("Open Research Workspace", "打开研究工作台")} <ChevronRight size={15} /></ContextLink></div>
           </section>
           <section className="workspace-section command-summary">
-            <div className="section-heading compact-heading"><div><div className="section-kicker"><UsersRound size={15} /> {t("Workflow control", "工作流控制")}</div><h2>{t("Agent Team", "Agent 团队")}</h2></div></div>
-            <div className="command-body"><strong>{runCount ? t(`${runCount} durable Run${runCount === 1 ? "" : "s"}`, `${runCount} 个持久化 Run`) : t("No Runs", "暂无 Run")}</strong><p>{latestRunStatus ? t(`Latest state: ${formatAgentStatus(latestRunStatus)}.`, `最新状态：${formatAgentStatus(latestRunStatus)}。`) : t("Four governed Role Contracts are registered.", "已注册四个受控角色契约。")}</p><ContextLink className="inline-command" to="/team">{t("Open Agent Team", "打开 Agent 团队")} <ChevronRight size={15} /></ContextLink></div>
+            <div className="section-heading compact-heading"><div><div className="section-kicker"><UsersRound size={15} /> {t("Project execution", "项目执行情况")}</div><h2>{t("Research activity", "研究活动")}</h2></div></div>
+            <div className="command-body"><strong>{t('Conversations, research tasks and model requests','对话、研究任务与模型请求')}</strong><p>{t('Inspect real task stages, source counts, duration and end reasons. Existing multi-agent runs remain in Advanced details.','查看真实执行阶段、来源数量、耗时和结束原因。原有多 Agent Run 保留在高级详情中。')}</p><ContextLink className="inline-command" to="/team">{t("Open research activity", "打开研究活动")} <ChevronRight size={15} /></ContextLink></div>
           </section>
           <section className="workspace-section command-summary">
             <div className="section-heading compact-heading"><div><div className="section-kicker"><ShieldCheck size={15} /> {t("Researcher control", "研究人员控制")}</div><h2>{t("Review Queue", "审批队列")}</h2></div></div>
@@ -699,7 +700,7 @@ export function App() {
     { path: "/landscape", label: t("Landscape", "研究全景"), icon: MapPinned },
     { path: "/connections", label: t("Connections", "项目关联"), icon: Network, nested: true },
     { path: "/brief", label: t("Research Brief", "研究简报"), icon: FileCheck2 },
-    { path: "/team", label: t("Agent Team", "Agent 团队"), icon: UsersRound },
+    { path: "/team", label: t("Research activity", "研究活动"), icon: UsersRound },
     { path: "/reviews", label: t("Review Queue", "审批队列"), icon: ShieldCheck },
     { path: "/evaluations", label: t("Evaluations", "评估"), icon: BarChart3 },
     { path: "/sources", label: t("Literature & Sources", "文献与来源"), icon: Search },
@@ -746,7 +747,7 @@ export function App() {
           <Route path="workflow" element={<Navigate to={routeTo("/workspace")} replace />} />
           <Route path="conversation" element={<Navigate to={routeTo("/workspace")} replace />} />
           <Route path="brief" element={<ProjectRequired project={project}><div className="route-page"><RouteHeading kicker={t("Research contract", "研究契约")} title={t("Research Brief", "研究简报")} subtitle={project?.name || ""} /><ResearchBriefEditor project={project!} /></div></ProjectRequired>} />
-          <Route path="team" element={<ProjectRequired project={project}>{project ? <AgentRuntimePage project={project} brief={brief} view="team" /> : null}</ProjectRequired>} />
+          <Route path="team" element={<ProjectRequired project={project}>{project ? <ResearchActivityPage key={project.id} project={project} brief={brief} /> : null}</ProjectRequired>} />
           <Route path="reviews" element={<ProjectRequired project={project}>{project ? <AgentRuntimePage project={project} brief={brief} view="reviews" /> : null}</ProjectRequired>} />
           <Route path="evaluations" element={<ProjectRequired project={project}>{project ? <RetrievalEvaluationsPage project={project} /> : null}</ProjectRequired>} />
           <Route path="sources" element={<ProjectRequired project={project}>{project ? <SourcesPage project={project} brief={brief} /> : null}</ProjectRequired>} />
