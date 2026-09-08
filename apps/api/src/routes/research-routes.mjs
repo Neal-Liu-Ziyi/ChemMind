@@ -56,6 +56,7 @@ import {
 } from "../services/research-service.mjs";
 import { getChatState, submitChatMessage } from '../services/research-chat-service.mjs';
 import { getProjectMemory, getMemoryHistory, reviseProjectMemory } from '../repositories/research-project-memory-repository.mjs';
+import { getProjectIntake,getProjectIntakeHistory,changeProjectIntake } from '../repositories/project-intake-repository.mjs';
 import { archiveChatFile, controlChatJob, createChatSession, listChatSessions } from '../repositories/research-chat-repository.mjs';
 import { CHAT_FILE_MAX_BYTES, readChatFile, uploadChatFile } from '../services/research-chat-files-service.mjs';
 import { ContractValidationError } from "../../../../packages/contracts/src/research-contracts.mjs";
@@ -329,6 +330,9 @@ export async function handleApiRequest(req, res, url) {
   const selectedProjectId = () => url.searchParams.get("projectId") || undefined;
   try {
     const chatMatch = pathname.match(/^\/api\/projects\/([^/]+)\/chat$/);
+    const intakeMatch=pathname.match(/^\/api\/projects\/([^/]+)\/chat\/brief(\/history)?$/);
+    if(intakeMatch&&req.method==='GET')return json(res,200,intakeMatch[2]?await getProjectIntakeHistory(decodeURIComponent(intakeMatch[1])):await getProjectIntake(decodeURIComponent(intakeMatch[1])));
+    if(intakeMatch&&!intakeMatch[2]&&req.method==='POST')return json(res,200,await changeProjectIntake(decodeURIComponent(intakeMatch[1]),await readBody(req)));
     const memoryMatch = pathname.match(/^\/api\/projects\/([^/]+)\/chat\/memory(?:\/([^/]+))?$/);
     if(memoryMatch&&req.method==='GET')return json(res,200,memoryMatch[2]?await getMemoryHistory(decodeURIComponent(memoryMatch[1]),decodeURIComponent(memoryMatch[2])):await getProjectMemory(decodeURIComponent(memoryMatch[1])));
     if(memoryMatch?.[2]&&req.method==='POST')return json(res,200,await reviseProjectMemory(decodeURIComponent(memoryMatch[1]),decodeURIComponent(memoryMatch[2]),await readBody(req)));

@@ -67,7 +67,12 @@ export async function getResearchBrief(projectId) {
 }
 
 export async function saveResearchBrief(projectId, input) {
-  await withTransaction(async (client) => {
+  await withTransaction(client => saveResearchBriefInTransaction(client,projectId,input));
+  return getResearchBrief(projectId);
+}
+
+export async function saveResearchBriefInTransaction(client,projectId,input,{actor='researcher',expectedVersion=null,draftOnly=false}={}) {
+    const author=actor==='harness'?'harness':'researcher';
     const projectResult = await client.query(
       "SELECT id, cycle, status FROM projects WHERE id = $1 FOR UPDATE",
       [projectId]
@@ -85,6 +90,8 @@ export async function saveResearchBrief(projectId, input) {
       [projectId]
     );
     const current = currentResult.rows[0] || null;
+    if(expectedVersion!==null&&Number(current?.current_version||0)!==expectedVersion)return null;
+    if(draftOnly&&current?.status==='approved')return null;
     const briefId = current?.id || makeId("BRF");
     const version = current ? Number(current.current_version) + 1 : 1;
     const changedAt = new Date();
@@ -129,7 +136,7 @@ export async function saveResearchBrief(projectId, input) {
         ) VALUES (
           $1, $2, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9::jsonb, $10::jsonb,
           $11, $12::jsonb, $13::jsonb, $14::jsonb, $15, $16, $17, $18,
-          'researcher', $19, $19
+          '${author}', $19, $19
         )`,
         [briefId, projectId, version, ...values, changedAt]
       );
@@ -144,7 +151,7 @@ export async function saveResearchBrief(projectId, input) {
       ) VALUES (
         $1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10::jsonb,
         $11::jsonb, $12, $13::jsonb, $14::jsonb, $15::jsonb, $16, $17, $18,
-        $19, $20, 'researcher', $21
+        $19, $20, '${author}', $21
       )`,
       [
         makeId("BRV"),
@@ -162,7 +169,7 @@ export async function saveResearchBrief(projectId, input) {
       `INSERT INTO audit_events (
         id, project_id, cycle, occurred_at, type, title, detail,
         entity_type, entity_id, actor_type, payload
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'research-brief', $8, 'researcher', $9::jsonb)`,
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'research-brief', $8, '${author}', $9::jsonb)`,
       [
         makeId("EVT"),
         projectId,
@@ -182,6 +189,5 @@ export async function saveResearchBrief(projectId, input) {
       ]
     );
     await client.query("UPDATE projects SET updated_at = $2 WHERE id = $1", [projectId, changedAt]);
-  });
-  return getResearchBrief(projectId);
+    return {briefId,version};
 }

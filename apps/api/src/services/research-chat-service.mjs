@@ -21,6 +21,8 @@ import { generateWithConversationSupervisorModel } from "./model-adapter-service
 import { chatFileModelInputs } from "./research-chat-files-service.mjs";
 import { retrieveSharedChatContext } from '../repositories/research-project-memory-repository.mjs';
 import { memoryUpdatesSchema, MEMORY_INSTRUCTIONS, validateMemoryUpdates } from '../repositories/research-memory-policy.mjs';
+import { getProjectIntake } from '../repositories/project-intake-repository.mjs';
+import { intakeUpdatesSchema, INTAKE_INSTRUCTIONS, chooseChatMode, validateIntakeUpdates } from '../repositories/project-intake-policy.mjs';
 
 const hash = (value) =>
   crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -50,6 +52,8 @@ export const chatPlanSchema = objectSchema("research_chat_plan_v1", {
   queries: strings(3),
   fileIds: strings(8),
   projectMemoryUpdates: memoryUpdatesSchema,
+  briefUpdates: intakeUpdatesSchema,
+  nextBriefQuestions: strings(2),
 });
 export const chatAnswerSchema = objectSchema("research_chat_answer_v1", {
   answer: string,
@@ -57,6 +61,8 @@ export const chatAnswerSchema = objectSchema("research_chat_answer_v1", {
   citationIds: strings(40),
   nextQueries: strings(2),
   projectMemoryUpdates: memoryUpdatesSchema,
+  briefUpdates: intakeUpdatesSchema,
+  nextBriefQuestions: strings(2),
 });
 const selectionSchema = objectSchema("research_chat_reading_v1", {
   candidateIds: strings(12),
@@ -99,6 +105,8 @@ export function validateChatRequest(payload) {
   if (!scanForSensitiveData({ message }).safe)
     throw new Error("Remove passwords or API keys from the message");
   const sessionId = text(payload.sessionId, 120) || null;
+  const purpose=payload.purpose||'auto';
+  if(!['auto','question','intake','research'].includes(purpose))throw new Error('Unknown conversation mode');
   const input = {
     message:
       message ||
@@ -110,6 +118,7 @@ export function validateChatRequest(payload) {
     onlineAllowed: payload.onlineAllowed !== false,
     requestKey,
     sessionId,
+    purpose,
   };
   return { ...input, requestHash: hash(input) };
 }
@@ -126,14 +135,16 @@ export async function getChatState(projectId, sessionId = null, anchorJobId = nu
     : sessions[0];
   if (sessionId && !session)
     throw new Error("Conversation not found in this project");
-  const [jobs, files, legacy, library] = await Promise.all([
+  const [jobs, files, legacy, library,intake] = await Promise.all([
     store.listChatJobs(projectId, session?.id, anchorJobId),
     store.listChatFiles(projectId, true),
     getProjectConversation(projectId),
     getProjectLiterature(projectId),
+    getProjectIntake(projectId),
   ]);
   return {
     sessions,
+    intake,
     sessionId: session?.id || null,
     jobs,
     files: files.map((f) => ({
@@ -355,6 +366,8 @@ export async function executeChatWorkflow(
     (dependencies.getChatState || getChatState)(job.projectId, job.sessionId),
   ]);
   const prior = chat.jobs.filter((j) => j.sequence < job.sequence);
+  const intake=chat.intake||{version:0,mode:'paused',fields:{}};
+  const responseMode=chooseChatMode(job,intake);
   const shared = await (dependencies.retrieveSharedContext || retrieveSharedChatContext)(job, prior.slice(-24).map(j=>j.id));
   const history = prior.slice(-24).flatMap((j) => [
     {
@@ -403,16 +416,19 @@ export async function executeChatWorkflow(
     ...fileInputs.documents.map(d=>({id:d.id,kind:'file',text:d.text,title:d.filename,url:`/api/projects/${encodeURIComponent(job.projectId)}/chat/files/${encodeURIComponent(d.id)}/content`})),
   ];
   const memoryChanges = new Map();
+  const briefChanges=new Map();let briefQuestions=[];
   let rejectedMemoryUpdates = 0;
   const collectMemory = (output,sources=[]) => {
+    for(const update of validateIntakeUpdates(output.briefUpdates,[...memorySources,...sources],intake.fields))briefChanges.set(update.field,update);
+    briefQuestions=(output.nextBriefQuestions||[]).filter(q=>typeof q==='string').map(q=>text(q,240)).slice(0,2);
     const validation=validateMemoryUpdates(output.projectMemoryUpdates,{sources:[...memorySources,...sources],answer:output.answer,currentMemories:shared.projectMemory});
     rejectedMemoryUpdates+=validation.rejected.length;
-    for(const update of validation.accepted) {
+    for(const update of responseMode==='intake'?[]:validation.accepted) {
       update.sourceRefs=update.sourceRefs.map(ref=>ref.id==='current-answer'?{...ref,id:`${job.id}:assistant`,url:memorySources[0].url}:ref);
       memoryChanges.set(update.memoryId||`${update.category}:${update.content}`,update);
     }
   };
-  const withMemory = result => ({...result,projectMemoryUpdates:[...memoryChanges.values()],memoryContext:{items:shared.projectMemory.length,totalItems:shared.totalMemoryItems,history:shared.relatedHistory.length,programExperiences:shared.programExperiences.length,rejectedUpdates:rejectedMemoryUpdates}});
+  const withMemory = result => ({...result,projectMemoryUpdates:[...memoryChanges.values()],briefPatch:briefChanges.size||responseMode==='intake'||responseMode==='research'?{expectedVersion:intake.version,updates:[...briefChanges.values()],questions:briefQuestions,mode:responseMode}:null,memoryContext:{items:shared.projectMemory.length,totalItems:shared.totalMemoryItems,history:shared.relatedHistory.length,programExperiences:shared.programExperiences.length,rejectedUpdates:rejectedMemoryUpdates}});
   const appendSource = (source) => {
     if (sourceKeys.has(source.key)) return;
     sourceKeys.add(source.key);
@@ -425,7 +441,9 @@ export async function executeChatWorkflow(
         : "en"
       : job.language;
   const base = {
-    instructions: `${CHAT_INSTRUCTIONS}\n${MEMORY_INSTRUCTIONS}`,
+    instructions: `${CHAT_INSTRUCTIONS}\n${MEMORY_INSTRUCTIONS}\n${INTAKE_INSTRUCTIONS}\nDo not duplicate briefUpdates in projectMemoryUpdates; brief fields are synchronized to memory automatically.`,
+    responseMode:responseMode==='intake'?'guided':responseMode,
+    projectBrief:intake.fields,
     responseLanguage: lang,
     researcherMessage: job.message,
     previousResearchNotes: lastNotes,
@@ -492,12 +510,18 @@ export async function executeChatWorkflow(
   const plan = await call(
     {
       ...base,
-      task: "Answer directly if no retrieval is needed. For literature research, evidence lookup or detailed questions about files, return 1-3 English search queries with different purposes (direct precedent, related chemistry, contrary evidence). Select relevant fileIds from the file inventory, including earlier images when asked about them. intent=research only if asked to conduct systematic research. researchNotes preserves user-supplied goals, constraints and unresolved questions, without inventing missing facts. Do not say you searched yet.",
+      task: responseMode==='intake'
+        ? 'Help complete the shared research brief. Acknowledge the new facts briefly, update only supplied fields, ask at most two missing meaningful questions, and keep queries empty. Select any attached or relevant earlier files needed to understand the project. No long literature or chemistry analysis at this stage.'
+        : "Answer directly if no retrieval is needed. For literature research, evidence lookup or detailed questions about files, return 1-3 English search queries with different purposes (direct precedent, related chemistry, contrary evidence). Select relevant fileIds from the file inventory, including earlier images when asked about them. intent=research when responseMode=research or asked to conduct systematic research. researchNotes preserves user-supplied goals, constraints and unresolved questions, without inventing missing facts. Do not say you searched yet.",
     },
     chatPlanSchema,
     fileInputs.images,
     4000,
   );
+  if(responseMode==='research'){
+    plan.intent='research';
+    if(!plan.queries?.some(q=>q.trim()&&!/\p{Script=Han}/u.test(q)))throw new Error('Research queries could not be prepared. Please retry.');
+  }
   const files = availableFiles.filter(
     (f) =>
       job.attachmentIds.includes(f.id) || (plan.fileIds || []).includes(f.id),
@@ -508,6 +532,17 @@ export async function executeChatWorkflow(
   );
   memorySources.push(...inputs.documents.filter(d=>!memorySources.some(s=>s.id===d.id)).map(d=>({id:d.id,kind:'file',text:d.text,title:d.filename,url:`/api/projects/${encodeURIComponent(job.projectId)}/chat/files/${encodeURIComponent(d.id)}/content`})));
   collectMemory(plan);
+  if(responseMode==='intake') {
+    let reply=plan;
+    const selectedDocs=files.map(f=>f.documentId).filter(Boolean);
+    if(files.some(f=>!job.attachmentIds.includes(f.id))||selectedDocs.length){
+      const pages=selectedDocs.length?await readChatSources(job.projectId,[],chat.documents,selectedDocs,dependencies,signal):[];
+      pages.forEach(appendSource);
+      reply=await call({...base,attachedData:inputs.documents,sources:sourceList,memorySources:[...memorySources,...sourceList],task:'Read selected attachments to clarify the brief. Update only source-supported fields; label suggestions, simulated results and unknowns. Keep the reply brief with at most two focused questions. Do not search online or claim to have read more pages than provided.'},chatAnswerSchema,inputs.images,4500);
+      collectMemory(reply,sourceList);
+    }
+    return withMemory({...verifyChatAnswer({...reply,citationIds:reply.citationIds||[]},sourceList),kind:'intake',modelCalls:calls,statistics:{candidates:0,pages:sourceList.length},warnings});
+  }
   let queries = (plan.queries || [])
     .map((q) => text(q, 350))
     .filter((q) => q.length > 1 && !/\p{Script=Han}/u.test(q));

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { scanForSensitiveData } from '@auto-r/agent';
 import { query, withTransaction } from './database.mjs';
+import { syncIntakeFromMemory } from './project-intake-repository.mjs';
 import { clean, excerpt, memorySearchTerms, relevance, selectProjectMemories, MEMORY_CATEGORIES, MEMORY_TYPES } from './research-memory-policy.mjs';
 
 const id=prefix=>`${prefix}-${crypto.randomUUID()}`;
@@ -71,6 +72,7 @@ export async function applyChatMemoryUpdates(client,job,updates=[]) {
     const duplicate=current.find(m=>m.category===item.category&&m.content===item.content&&m.status===item.status);
     if(duplicate && (duplicate.evidenceType===item.evidenceType||duplicate.evidenceType==='user-confirmed'))continue;
     const next=await appendVersion(client,p,item,old,{jobId:job.id});
+    if(old?.sourceRefs.some(s=>s.kind==='project-brief-field')&&!item.sourceRefs.some(s=>s.kind==='project-brief-field'))await syncIntakeFromMemory(client,p.id,old,next);
     if(old)current.splice(current.indexOf(old),1);
     current.push(next);written++;
   }
@@ -96,9 +98,11 @@ export async function reviseProjectMemory(projectId,memoryId,input) {
       const status=input.action==='retract'?'retracted':input.status||'active';
       if(content.length<3||!MEMORY_CATEGORIES.includes(category)||!MEMORY_TYPES.includes(evidenceType)||!['active','resolved'].includes(status)&&status!=='retracted')throw new Error('Invalid memory edit');
       // Keep the original source in the previous version; a manual correction has its own provenance.
-      next={category,evidenceType,status,content,reuse:null,sourceRefs:[{kind:'researcher-correction',id:old.id,quote:content,url:null,title:'Researcher correction'}],reason:clean(input.reason,500)||'Researcher updated project memory'};
+      next={category,evidenceType,status,content,reuse:null,sourceRefs:[{kind:'researcher-correction',id:old.id,quote:content,url:null,title:'Researcher correction'},...old.sourceRefs.filter(s=>s.kind==='project-brief-field')],reason:clean(input.reason,500)||'Researcher updated project memory'};
     }
-    return appendVersion(client,p,next,old,{createdBy:'researcher'});
+    const saved=await appendVersion(client,p,next,old,{createdBy:'researcher'});
+    await syncIntakeFromMemory(client,projectId,old,saved);
+    return saved;
   });
 }
 

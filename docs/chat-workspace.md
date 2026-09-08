@@ -13,6 +13,39 @@ messages remain visible without opening a disclosure panel.
 The former `/workflow` conversation route redirects to the main chat; Advanced
 no longer offers a second Research Workspace chat entry.
 
+## Guided project setup
+
+A new project's first chat shows a skippable setup card. Researchers describe the
+question and desired outcome, then supply objects, conditions, prior work, constraints,
+success criteria and optional hypotheses conversationally. Guided replies acknowledge
+what changed and ask at most two useful unanswered questions; an explicit unknown
+does not require an invented value. Several fields can be supplied in one message.
+Model hypotheses and research-mode classification are labelled suggestions.
+
+Setup state belongs to the Project, not the conversation. “Chat freely” pauses it;
+“Continue setup in chat” resumes it. Existing projects with messages or formal briefs
+are not forced through onboarding on upgrade. Ordinary questions can still be answered,
+and an explicit research request or “Start literature research” starts a real durable
+research Job. A question or objective is enough to start; incomplete lab conditions
+do not block literature exploration. The Web toggle still controls external discovery.
+
+The chat Brief panel and the Research Brief route use the same project outline and
+field editing/history API. Migration 121 persists its state, fields, sources, revisions
+and chat purpose. Once an objective/question and classified mode are known, supplied
+fields are also projected transactionally into the existing `research_briefs` and
+`research_brief_versions` as an unapproved, harness-authored draft, and the Project
+objective is updated. Unknown success criteria, laboratory boundaries and approved
+sources are not fabricated. Operational draft resource defaults are system values,
+not user-supplied experimental conditions. No formal Run is created or approved by
+the Start research button.
+
+Linked project-memory entries synchronize with brief corrections in both directions.
+Version checks and the final Job lease prevent stale/cancelled turns from overwriting
+new input. Approved, externally revised or active-Run-bound formal briefs remain fixed;
+the evolving outline is retained with a visible synchronization notice in that case.
+The current source binding checks quotes from user text, supplied data or PDF pages;
+it does not establish scientific truth or automatically validate structures in images.
+
 The composer accepts PDF, PNG, JPEG, WebP, TXT, Markdown, CSV and TSV files through
 the attachment button, drag and drop, or pasted images. Originals are retained;
 image previews are decoded, normalized and resized before model use. PDFs reuse
@@ -95,6 +128,9 @@ It does not rewrite prior research records or automatically merge their facts.
   POST accepts `message`, `attachmentIds`, `sessionId`,
   `language`, `onlineAllowed`, and a stable `requestKey` for retries.
 - `GET/POST /api/projects/:projectId/chat/sessions`: list or create conversations.
+- `GET/POST /api/projects/:projectId/chat/brief`: read/update shared setup state;
+  updates use `action=guide|skip|edit`, `expectedVersion` and optional field/value/basis.
+- `GET /api/projects/:projectId/chat/brief/history`: read outline revisions.
 - `GET /api/projects/:projectId/chat/memory`: project notes and scoped Program summaries.
 - `GET /api/projects/:projectId/chat/memory/:memoryId`: version history.
 - `POST /api/projects/:projectId/chat/memory/:memoryId`: confirm, edit or retract,
@@ -106,7 +142,8 @@ It does not rewrite prior research records or automatically merge their facts.
 - `POST /api/projects/:projectId/chat/files/:fileId/archive`: hide from new selections.
 - `POST /api/projects/:projectId/chat/jobs/:jobId/cancel` or `/retry`: control a task.
 
-Migrations 118–120 add project files, durable chat jobs, conversations and shared memory.
+Migrations 118–121 add project files, durable chat jobs, conversations, shared memory
+and guided research-brief setup. Chat POST optionally accepts `purpose=auto|question|intake|research`.
 All file and session lookups bind the project. Existing data and old workflow
 routes remain available. Restart the API after pulling changes to apply the
 migrations; install dependencies and rebuild the web application.

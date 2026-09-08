@@ -559,6 +559,26 @@
   color: #6c7c70;
   font-size: 12px;
 }
+.chat-intake-card { width: min(820px,100%); margin: 0 auto 24px; padding: 18px 20px; border: 1px solid #cddfd4; border-radius: 8px; background: #f0f7f3; color: var(--ink); }
+.chat-intake-card p,.chat-intake-card li { line-height: 1.65; font-size: 14px; }
+.chat-intake-card ul { padding-left: 20px; }
+.chat-intake-card .brief-panel-actions button { padding: 7px 10px; border: 1px solid #bacdc0; border-radius: 5px; background: white; color: #175441; font-size: 12px; }
+.chat-intake-card .brief-panel-actions button:hover { background: #e0ece4; }
+.chat-empty.is-guided-empty { display: none; }
+.brief-panel-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.project-brief-panel > p { color: var(--muted); line-height: 1.6; }
+.brief-outline-fields > section { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.brief-field-heading { display: flex; align-items: center; gap: 8px; }
+.brief-field-heading strong { flex: 1; }
+.brief-field-heading small { color: #75531d; }
+.brief-field-heading button { border: 0; background: transparent; color: var(--accent-dark); cursor: pointer; padding: 4px; }
+.brief-outline-fields p { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+.brief-outline-fields .brief-unknown { color: #718078; font-size: 12px; }
+.brief-outline-fields form { display: grid; gap: 8px; margin-top: 10px; }
+.brief-outline-fields textarea,.brief-outline-fields select { width: 100%; min-width: 0; border: 1px solid var(--line-strong); background: white; color: var(--ink); border-radius: 4px; padding: 8px; }
+.brief-outline-fields blockquote { margin: 8px 0; padding-left: 10px; border-left: 2px solid #bacdc0; overflow-wrap: anywhere; }
+.brief-outline-fields blockquote a { display: block; }
+.guided-brief-route { padding: 20px; }
 .chat-side-panel {
   grid-column: 2;
   grid-row: 2;

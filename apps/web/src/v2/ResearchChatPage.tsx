@@ -30,6 +30,7 @@ import {
 } from "./research-chat-api";
 import { ChatFilePreview } from "./ChatFilePreview";
 import { ProjectMemoryPanel } from './ProjectMemoryPanel';
+import { ProjectBriefPanel } from './ProjectBriefPanel';
 import type { Project } from "./types";
 import { useLocale, useTranslation } from "./localization";
 
@@ -119,7 +120,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
   });
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
-  const [pane, setPane] = useState<"files" | "results" | "memory" | null>(null);
+  const [pane, setPane] = useState<"files" | "results" | "memory" | "brief" | null>(null);
   const [preview, setPreview] = useState<{
     url: string;
     title: string;
@@ -134,6 +135,8 @@ export function ResearchChatPage({ project }: { project: Project }) {
   const draftKey = useRef("");
   const jobs = state.data?.jobs || [];
   const files = state.data?.files || [];
+  const intake=state.data?.intake;
+  const guided=(intake?.mode==='offered'||intake?.mode==='guided')&&!jobs.some(j=>j.purpose==='research'&&['queued','running'].includes(j.state));
   const editable =
     project.status === "active" && project.mode !== "public-sandbox";
   const active = jobs.filter((j) => ["queued", "running"].includes(j.state));
@@ -195,30 +198,31 @@ export function ResearchChatPage({ project }: { project: Project }) {
   const uploadFiles = async (list: File[]) => {
     for (const file of list.slice(0, 8)) await upload(file);
   };
-  const send = async () => {
+  const send = async (override?:{message:string;purpose:'intake'|'research'|'question'}) => {
+    const content=override?.message??message.trim();
     if (
       sending ||
       !editable ||
-      (!message.trim() && !selected.length) ||
+      (!content && !selected.length) ||
       uploads.some((u) => !u.error)
     )
       return;
     setSending(true);
     setError("");
-    draftKey.current ||= crypto.randomUUID();
+    if(!override)draftKey.current ||= crypto.randomUUID();
+    const requestKey=override?crypto.randomUUID():draftKey.current;
     nearBottom.current = true;
     try {
       await researchChatApi.send(project.id, {
-        message: message.trim(),
-        attachmentIds: selected.slice(0, 8).map((f) => f.id),
+        message: content,
+        purpose:override?.purpose||'auto',
+        attachmentIds: override?[]:selected.slice(0, 8).map((f) => f.id),
         language: conversationLanguage,
         onlineAllowed: online,
-        requestKey: draftKey.current,
+        requestKey,
         sessionId: state.data?.sessionId,
       });
-      setMessage("");
-      setSelected([]);
-      draftKey.current = "";
+      if(!override){setMessage("");setSelected([]);draftKey.current = "";}
       await refresh();
       await queryClient.invalidateQueries({
         queryKey: ["chat-sessions", project.id],
@@ -229,6 +233,12 @@ export function ResearchChatPage({ project }: { project: Project }) {
       setSending(false);
     }
   };
+  const setGuidance=async(action:'guide'|'skip')=>{
+    if(!intake)return;
+    try {await researchChatApi.changeBrief(project.id,{action,expectedVersion:intake.version});await refresh();await queryClient.invalidateQueries({queryKey:['project-intake',project.id]});if(action==='guide')setPane('brief');}
+    catch(e){setError((e as Error).message);}
+  };
+  const startResearch=()=>void send({message:t('Start literature research using the current project brief and memory. Search global English literature when Web is enabled; otherwise use the project files. Distinguish direct precedent, related evidence and unresolved questions, with verifiable sources.','请根据当前项目简报和记忆开始文献调研。联网开启时检索全球英文文献，否则使用项目已有资料。区分直接先例、相关证据与待解决问题，提供可核对的来源。'),purpose:'research'});
   const control = async (job: ChatJob, action: "cancel" | "retry") => {
     try {
       await researchChatApi.control(project.id, job.id, action);
@@ -295,6 +305,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
           )}
         </div>
         <div className="chat-header-actions">
+          <button className={pane==='brief'?'is-active':''} title={t('Research brief','研究简报')} aria-label={t('Research brief','研究简报')} onClick={()=>setPane(pane==='brief'?null:'brief')}><FileText size={18}/><span>{t('Brief','简报')}</span></button>
           <button className={pane==='memory'?'is-active':''} title={t('Project memory','项目记忆')} aria-label={t('Project memory','项目记忆')} onClick={()=>setPane(pane==='memory'?null:'memory')}><NotebookPen size={18}/><span>{t('Memory','记忆')}</span></button>
           <button
             className={pane === "files" ? "is-active" : ""}
@@ -340,10 +351,16 @@ export function ResearchChatPage({ project }: { project: Project }) {
               </button>
             </div>
           )}
+          {editable&&guided&&<section className="chat-intake-card" aria-label={t('Project setup','项目引导')}>
+            <strong>{intake.mode==='offered'?t('Let’s outline your research','先一起明确你的课题'):t('Building your research brief','一起完善研究简报')}</strong>
+            <p>{intake.mode==='offered'?t('What would you like to investigate, and what outcome would help? Describe it below or attach a paper, structure image or existing results.','你最想解决什么研究问题？希望得到什么结果？直接在下方描述，也可以上传论文、结构图或已有数据。'):t('I will organize what you share and ask only for details that matter. Unknown conditions or hypotheses can stay open.','我会整理你提供的信息，只追问影响下一步的内容。暂时没有条件或假设也可以继续。')}</p>
+            {!!intake.questions.length&&<ul>{intake.questions.map(q=><li key={q}>{q}</li>)}</ul>}
+            <div className="brief-panel-actions">{intake.mode==='offered'&&<button type="button" onClick={()=>void setGuidance('guide')}>{t('Guide me','引导我完善项目')}</button>}<button type="button" onClick={()=>setPane('brief')}>{t('View brief','查看简报')}</button>{intake.canStart&&<button type="button" disabled={sending||!!active.length} onClick={startResearch}>{t('Start literature research','开始文献调研')}</button>}<button type="button" onClick={()=>void setGuidance('skip')}>{t('Chat freely','直接开始聊天')}</button></div>
+          </section>}
           {!state.isPending &&
             !jobs.length &&
             !state.data?.legacyMessages.length && (
-              <div className="chat-empty">
+              <div className={`chat-empty ${guided?'is-guided-empty':''}`}>
                 <Bot size={34} />
                 <h2>
                   {t("What would you like to investigate?", "今天想研究什么？")}
@@ -419,7 +436,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                   </div>
                   {!job.result.citations.length && (
                     <small className="chat-answer-basis">
-                      {job.result.memoryContext?.items || job.result.memoryContext?.history
+                      {job.result.kind==='intake'?t('Research brief setup','正在完善研究简报'):job.result.memoryContext?.items || job.result.memoryContext?.history
                         ? t('Using project memory and relevant history', '已参考项目记忆和相关历史')
                         : job.attachmentIds.length
                         ? t("Based on the supplied materials", "基于提供的材料")
@@ -445,6 +462,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                     />
                   </div>
                   {!!job.result.memoryWrite?.conflicts && <p className="chat-answer-basis">{t('Some notes changed while this answer was being prepared. The newer memory versions were kept.', '回答期间部分记忆已有更新，已保留较新的记忆版本。')}</p>}
+                  {!!job.result.intakeWrite?.conflict&&<p className="chat-answer-basis">{t('The brief changed while this reply was being prepared. The newer version was kept.','回复期间简报已有更新，已保留较新的版本。')}</p>}
                   {job.result.citations.length > 0 && (
                     <details className="chat-sources">
                       <summary>
@@ -718,7 +736,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
         <aside className="chat-side-panel">
           <header>
             <h2>
-              {pane === "memory" ? t('Project memory','项目记忆') : pane === "files"
+              {pane === "brief" ? t('Research brief','研究简报') : pane === "memory" ? t('Project memory','项目记忆') : pane === "files"
                 ? t("Project files", "项目文件")
                 : t("Research outputs", "研究成果")}
             </h2>
@@ -729,7 +747,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
               <X size={18} />
             </button>
           </header>
-          {pane === "memory" ? <ProjectMemoryPanel projectId={project.id} editable={editable}/> : pane === "files" ? (
+          {pane === "brief" ? <ProjectBriefPanel projectId={project.id} editable={editable} taskBusy={sending||!!active.length} onStart={startResearch} onGuide={()=>void setGuidance('guide')}/> : pane === "memory" ? <ProjectMemoryPanel projectId={project.id} editable={editable}/> : pane === "files" ? (
             <>
               <button
                 className="chat-add-file"

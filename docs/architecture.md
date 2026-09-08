@@ -29,6 +29,16 @@ Chat orchestration is a server-side coordinator, not a new set of registered Age
 
 ## V3 Context And Shared Memory
 
+Migration 121 adds a project-scoped conversational intake. `project-intake-policy.mjs`
+defines source-bound field patches and guided/question/research routing;
+`project-intake-repository.mjs` owns setup state, versions and atomic synchronization.
+The chat and Brief route render the same outline. Once sufficiently specified, it
+projects to the existing canonical Research Brief as a harness-authored draft and
+updates Project objective and linked shared notes. Manual memory corrections update
+the outline in the same transaction. Formal approval/active-Run/version conflicts
+preserve the outline with a notice rather than overwriting the frozen Brief. Guided
+messages do not search online; explicit research requests use the existing chat queue.
+
 `research-chat-service.mjs` assembles current message, response language, a compact formal Project state, session history/rolling notes, shared project notes, related earlier chat and selected attachments. `research-project-memory-repository.mjs` selects same-project notes/history/file matches and conditional same-Program experiences. `research-memory-policy.mjs` defines typed updates, source-quote checks, simulated-data classification and bounded relevance selection.
 
 - **Project notes:** goals, constraints, experiments, failures, open questions and decisions; each version carries evidence type, source quotes/URLs, reason, author, prior-version reference and optional source Job. Model output cannot self-confirm a reported observation.
@@ -58,6 +68,7 @@ Memory is context, not formal scientific Evidence. Matching a quote establishes 
 - `research_programs` stores Chemistry-first research directions that can contain multiple related projects.
 - `projects` stores project objectives and frozen research boundaries, and belongs to one active or archived research program.
 - `research_chat_sessions` stores Project-bound conversation identity and the legacy-history association (migration 119).
+- `research_project_intakes` and `research_project_intake_versions` store project-level setup progress, typed/source-bound fields and revisions (121); `research_chat_jobs.chat_purpose` preserves explicit question/intake/research intent.
 - `research_chat_jobs` stores durable chat requests, results, citations, session notes, progress, leases and cancellation (118–119). Operational rows are mutable; they are not the immutable Agent Run ledger.
 - `research_chat_files` stores Project-bound file identity, original/preview references, PDF document links, archive state and bounded data search text (118/120). Originals remain in ignored managed file storage.
 - `research_project_memory_versions` stores successive typed shared notes with source references, prior version, provenance and lifecycle status (120). API updates append versions; this is separate from the governed `agent_memory_items` ledger and its triggers.

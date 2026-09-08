@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { query, withTransaction } from "./database.mjs";
 import { applyChatMemoryUpdates } from './research-project-memory-repository.mjs';
+import { applyProjectIntakeResult,ensureProjectIntake } from './project-intake-repository.mjs';
 
 export function mapChatJob(row) {
   return {
@@ -8,6 +9,7 @@ export function mapChatJob(row) {
     sequence: Number(row.sequence),
     projectId: row.project_id,
     sessionId: row.session_id,
+    purpose: row.chat_purpose || 'auto',
     message: row.message,
     attachmentIds: row.attachment_ids,
     language: row.language,
@@ -97,6 +99,7 @@ export async function createChatSession(projectId) {
 export async function enqueueChatJob(projectId, input) {
   return withTransaction(async (client) => {
     await assertChatProject(projectId, client, true);
+    await ensureProjectIntake(client,projectId);
     const existing = await client.query(
       "SELECT * FROM research_chat_jobs WHERE project_id=$1 AND request_key=$2",
       [projectId, input.requestKey],
@@ -139,8 +142,8 @@ export async function enqueueChatJob(projectId, input) {
       throw new Error("Attach up to four images in one message");
     const inserted = await client.query(
       `INSERT INTO research_chat_jobs
-      (id,project_id,request_key,request_hash,message,attachment_ids,language,online_allowed,session_id)
-      VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9) ON CONFLICT(project_id,request_key) DO NOTHING RETURNING *`,
+      (id,project_id,request_key,request_hash,message,attachment_ids,language,online_allowed,session_id,chat_purpose)
+      VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10) ON CONFLICT(project_id,request_key) DO NOTHING RETURNING *`,
       [
         `CHAT-${crypto.randomUUID()}`,
         projectId,
@@ -151,6 +154,7 @@ export async function enqueueChatJob(projectId, input) {
         input.language,
         input.onlineAllowed,
         sessionId,
+        input.purpose || 'auto',
       ],
     );
     const row =
@@ -221,6 +225,8 @@ export async function finishChatJob(job, result, error = null) {
   const owned=await client.query("SELECT * FROM research_chat_jobs WHERE id=$1 AND lease_token=$2 AND state='running' AND lease_until>NOW() FOR UPDATE",[job.id,job.leaseToken]);
   if(!owned.rowCount)return;
   if(result&&!error&&!owned.rows[0].cancel_requested) {
+    const intakeReceipt=await applyProjectIntakeResult(client,job,result);
+    result={...result,intakeWrite:intakeReceipt};
     const receipt=await applyChatMemoryUpdates(client,job,result.projectMemoryUpdates||[]);
     result={...result,memoryWrite:receipt};
     if(receipt.conflicts)result.warnings=[...(result.warnings||[]),job.language==='en'?'Some memory updates overlapped a newer correction. The newer version was kept.':'部分记忆更新与较新的修正冲突，已保留较新的版本。'];

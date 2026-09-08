@@ -73,6 +73,10 @@ V3 的历史记忆召回目前不使用新的 embedding index。文献 Dense 也
 
 ### 0.5 验收范围与下一阶段
 
+**V3 引导式简报补充（Migration 121）：** 新项目首先显示可跳过的引导卡。项目级 `research_project_intakes` 保存 offered/guided/paused/started 状态及有来源的字段；`research_project_intake_versions` 保留修订。聊天规划输出增量 `briefUpdates` 与最多两个追问，引导阶段不自动进行在线检索。问题或目标已明确即可选择开始文献调研，未确定条件不阻塞。
+
+聊天旁与“研究简报”页面读取同一份 outline。问题/目标及研究模式明确后，系统将已知内容投影到现有 `research_briefs` / `research_brief_versions`，身份为 Harness、状态为 draft、未获研究人员批准，同时同步 Project objective 和带字段来源的项目记忆。用户修正相关记忆也会更新 outline。任务取消、版本漂移或并发编辑不会覆盖较新状态。正式简报已批准、被其他页面修改或被活动 Run 使用时，投影暂停并提示，旧版本保持不变。Start research 只创建 V3 Chat Job，不批准或创建正式 Run。图片可作为讨论附件，但自动字段保存仍需可核对的文字或页面出处，不能把未核实结构当作事实。
+
 V3.0 已完成本地构建、615 项通过/6 项环境跳过的常规测试、聊天数据库集成和原研究流程集成。真实模型浏览器验收验证了三个会话之间的背景继承、自然语言纠错、人工第三版修正优先级及重启后持久化；PDF 翻页/引用、Program/Project 切换、菜单对比度和 390 px 导航布局另有实际检查。模拟结果只用于软件测试，没有真实实验执行或新科学发现声明。
 
 V3.1 的优先事项是长对话/跨会话召回评估、语义重复和冲突处理、精确上下文预算与可评估压缩、Program 负迁移评估，以及更新目标服务器后的化学研究人员试用。进一步连接 Graph/结构检索及正式研究流程 handoff 时，必须分别记录实现和验收。见 [development roadmap](development-roadmap.md) 与 [V3 聊天实现说明](chat-workspace.md)。

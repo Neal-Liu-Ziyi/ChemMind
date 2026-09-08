@@ -1,0 +1,127 @@
+import { query, withTransaction } from './database.mjs';
+import { saveResearchBriefInTransaction } from './research-brief-repository.mjs';
+import { applyChatMemoryUpdates } from './research-project-memory-repository.mjs';
+import { INTAKE_FIELDS,intakeMemoryUpdate } from './project-intake-policy.mjs';
+import { scanForSensitiveData } from '@auto-r/agent';
+
+async function context(client,projectId,writable=false) {
+  const r=await client.query('SELECT p.id,p.name,p.program_id,p.status,p.mode,g.status AS program_status FROM projects p JOIN research_programs g ON g.id=p.program_id WHERE p.id=$1',[projectId]);
+  if(!r.rowCount)throw new Error('Project not found');
+  const p=r.rows[0];
+  if(writable&&(p.mode==='public-sandbox'||p.status!=='active'||p.program_status!=='active'))throw new Error('Select an active research project');
+  return p;
+}
+const lock=async(client,projectId)=>client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`chat-memory:${projectId}`]);
+async function load(client,projectId) {
+  const p=await context(client,projectId);
+  const r=await client.query('SELECT * FROM research_project_intakes WHERE project_id=$1',[projectId]);
+  if(r.rowCount)return {...r.rows[0],project:p};
+  const brief=(await client.query('SELECT * FROM research_briefs WHERE project_id=$1',[projectId])).rows[0];
+  const used=await client.query('SELECT EXISTS(SELECT 1 FROM research_chat_jobs WHERE project_id=$1) OR EXISTS(SELECT 1 FROM agent_conversation_messages WHERE project_id=$1) AS used',[projectId]);
+  const fields={};
+  if(brief){
+    for(const [field,value] of Object.entries({question:brief.objective,objective:brief.objective,objects:brief.scope?.join('\n'),constraints:brief.exclusions?.join('\n'),successCriteria:brief.success_criteria?.join('\n'),researchMode:brief.research_mode}))if(value)fields[field]={value,basis:'user-stated',sourceRefs:[{kind:'research-brief',id:brief.id,quote:value}],updatedAt:brief.updated_at.toISOString()};
+  }
+  return {project:p,project_id:projectId,version:0,mode:used.rows[0].used||brief||p.mode==='public-sandbox'?'paused':'offered',fields,questions:[],brief_version:brief?.current_version||null,last_job_sequence:0};
+}
+function present(row) {
+  return {projectId:row.project_id,version:row.version,mode:row.mode,fields:row.fields,questions:row.questions,briefVersion:row.brief_version,syncNotice:row.sync_notice||null,canStart:['question','objective'].some(f=>!!row.fields[f]?.value&&row.fields[f].basis!=='unknown'),updatedAt:row.updated_at?.toISOString()||null};
+}
+export async function getProjectIntake(projectId) {return present(await load({query},projectId));}
+export async function ensureProjectIntake(client,projectId) {
+  const row=await load(client,projectId);
+  await client.query(`INSERT INTO research_project_intakes(project_id,version,mode,fields,questions,brief_version) VALUES($1,$2,$3,$4::jsonb,$5::jsonb,$6) ON CONFLICT(project_id) DO NOTHING`,[projectId,row.version,row.mode,JSON.stringify(row.fields),JSON.stringify(row.questions),row.brief_version]);
+}
+export async function getProjectIntakeHistory(projectId) {
+  await context({query},projectId);
+  return {versions:(await query('SELECT version,mode,fields,reason,created_at FROM research_project_intake_versions WHERE project_id=$1 ORDER BY version DESC LIMIT 100',[projectId])).rows};
+}
+async function persist(client,row,reason,jobId=null) {
+  await client.query(`INSERT INTO research_project_intakes(project_id,version,mode,fields,questions,brief_version,sync_notice,last_job_sequence)
+    VALUES($1,$2,$3,$4::jsonb,$5::jsonb,$6,$7,$8) ON CONFLICT(project_id) DO UPDATE SET version=EXCLUDED.version,mode=EXCLUDED.mode,fields=EXCLUDED.fields,questions=EXCLUDED.questions,brief_version=EXCLUDED.brief_version,sync_notice=EXCLUDED.sync_notice,last_job_sequence=EXCLUDED.last_job_sequence,updated_at=NOW()`,[row.project_id,row.version,row.mode,JSON.stringify(row.fields),JSON.stringify(row.questions),row.brief_version,row.sync_notice||null,row.last_job_sequence]);
+  await client.query(`INSERT INTO research_project_intake_versions(project_id,version,mode,fields,questions,brief_version,reason,source_job_id) VALUES($1,$2,$3,$4::jsonb,$5::jsonb,$6,$7,$8)`,[row.project_id,row.version,row.mode,JSON.stringify(row.fields),JSON.stringify(row.questions),row.brief_version,reason,jobId]);
+}
+async function syncCanonical(client,row) {
+  const value=f=>row.fields[f]?.basis==='unknown'?'':row.fields[f]?.value||'';
+  // The partial outline is retained before a mode/objective can form a canonical draft.
+  if(!(value('question')||value('objective'))||!value('researchMode'))return;
+  const pending=(await client.query(`SELECT EXISTS(SELECT 1 FROM agent_runs WHERE project_id=$1 AND status NOT IN ('completed','failed','cancelled')) AS active`,[row.project_id])).rows[0].active;
+  if(pending){row.sync_notice='active-run';return;}
+  const scope=['question','objects','conditions','background','hypotheses'].flatMap(key=>value(key)?[`${key}${row.fields[key].basis==='suggested'?' (suggested)':''}: ${value(key)}`]:[]);
+  const saved=await saveResearchBriefInTransaction(client,row.project_id,{
+    title:row.project.name,researchMode:value('researchMode'),objective:value('objective')||value('question'),scope,
+    exclusions:value('constraints')?[value('constraints')]:[],successCriteria:value('successCriteria')?[value('successCriteria')]:[],
+    resourceLimits:{maxLiteratureSources:30,maxAgentSteps:8,maxToolCalls:120,maxRuntimeMinutes:20},budgetNotes:'System draft defaults; unspecified laboratory resources remain unknown.',
+    safetyBoundaries:[],approvedSources:[],requestedOutputs:['literature-review'],informationCutoff:new Date().toISOString(),approvalPolicy:'researcher-gated',status:'draft',researcherConfirmed:false,changeReason:'Updated from the shared chat research brief',
+  },{actor:'harness',expectedVersion:row.brief_version||0,draftOnly:true});
+  row.sync_notice=saved?null:'formal-brief-changed';
+  if(saved){
+    row.brief_version=saved.version;
+    await client.query('UPDATE projects SET objective=$2,updated_at=NOW() WHERE id=$1',[row.project_id,value('objective')||value('question')]);
+  }
+}
+async function syncMemory(client,row,keys,job=null) {
+  const memories=(await client.query('SELECT DISTINCT ON (memory_id) * FROM research_project_memory_versions WHERE project_id=$1 ORDER BY memory_id,version DESC',[row.project_id])).rows;
+  const updates=keys.flatMap(field=>{
+    const entry=row.fields[field];if(!entry)return [];
+    const old=memories.find(m=>m.source_refs.some(s=>s.kind==='project-brief-field'&&s.id===field));
+    const memory=intakeMemoryUpdate(field,entry,old?{memoryId:old.memory_id,version:old.version}:null);
+    if(!memory)return [];
+    if(!job&&entry.basis==='user-stated')memory.evidenceType='user-confirmed';
+    memory.sourceRefs=[...entry.sourceRefs,{kind:'project-brief-field',id:field,quote:entry.value}];
+    return [memory];
+  });
+  // Manual edits have no Chat Job foreign key; model completion uses its exact Job.
+  await applyChatMemoryUpdates(client,job||{id:null,projectId:row.project_id,sequence:Number.MAX_SAFE_INTEGER},updates);
+}
+export async function syncIntakeFromMemory(client,projectId,old,next) {
+  const field=old?.sourceRefs.find(s=>s.kind==='project-brief-field')?.id;
+  if(!field||!INTAKE_FIELDS.includes(field))return;
+  const row=await load(client,projectId);
+  if(!row.fields[field])return;
+  const value=next.status==='retracted'?'':next.content.replace(/^[^：:]{1,16}[：:]\s*/,'');
+  row.fields[field]={value,basis:next.status==='retracted'?'unknown':next.evidenceType==='hypothesis'?'suggested':'user-stated',sourceRefs:next.sourceRefs,updatedAt:new Date().toISOString()};
+  row.version++;await syncCanonical(client,row);await persist(client,row,'Updated from project memory correction',next.sourceJobId);
+}
+export async function applyProjectIntakeResult(client,job,result) {
+  if(!result.briefPatch)return {updated:false};
+  await lock(client,job.projectId);
+  const row=await load(client,job.projectId);
+  await context(client,job.projectId,true);
+  if(row.version!==result.briefPatch.expectedVersion||row.last_job_sequence>job.sequence)return {updated:false,conflict:true};
+  const changed=[];
+  for(const update of result.briefPatch.updates||[]){
+    if(!INTAKE_FIELDS.includes(update.field))continue;
+    const previous=row.fields[update.field];
+    if(previous?.value===update.value&&previous?.basis===update.basis)continue;
+    row.fields[update.field]={value:update.value,basis:update.basis,sourceRefs:update.sourceRefs,updatedAt:new Date().toISOString()};changed.push(update.field);
+  }
+  if(result.briefPatch.mode==='intake')row.mode='guided';
+  if(result.briefPatch.mode==='research')row.mode='started';
+  row.questions=(result.briefPatch.questions||[]).slice(0,2);
+  row.last_job_sequence=job.sequence;row.version++;
+  if(changed.length){await syncCanonical(client,row);await syncMemory(client,row,changed,job);}
+  await persist(client,row,'Updated from conversation',job.id);
+  return {updated:true,version:row.version,briefVersion:row.brief_version,syncNotice:row.sync_notice};
+}
+export async function changeProjectIntake(projectId,input) {
+  if(!scanForSensitiveData(input).safe)throw new Error('Remove credentials from the brief');
+  return withTransaction(async client=>{
+    await lock(client,projectId);await context(client,projectId,true);
+    const row=await load(client,projectId);
+    if(input.expectedVersion!==row.version)throw new Error('The brief changed. Refresh and review its latest version.');
+    if(input.action==='guide')row.mode='guided';
+    else if(input.action==='skip')row.mode='paused';
+    else if(input.action==='edit'){
+      if(!INTAKE_FIELDS.includes(input.field)||typeof input.value!=='string'||input.value.length>1800)throw new Error('Invalid brief field');
+      if(!['user-stated','suggested','unknown'].includes(input.basis))throw new Error('Invalid field status');
+      if(input.basis==='suggested'&&!['hypotheses','researchMode'].includes(input.field))throw new Error('Only hypotheses and research mode can be suggestions');
+      if(input.field==='researchMode'&&input.value&&!['reaction-optimization','reaction-discovery','mechanism'].includes(input.value))throw new Error('Invalid research mode');
+      row.fields[input.field]={value:input.value.trim(),basis:input.value.trim()?input.basis:'unknown',sourceRefs:[{kind:'researcher-correction',id:`intake:${row.version+1}`,quote:input.value}],updatedAt:new Date().toISOString()};
+      row.questions=[];
+      await syncCanonical(client,row);await syncMemory(client,row,[input.field]);
+    }else throw new Error('Unknown brief action');
+    row.version++;await persist(client,row,input.reason||'Researcher updated project setup');
+    return present(row);
+  });
+}

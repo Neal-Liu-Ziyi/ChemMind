@@ -46,6 +46,7 @@ import { AgentRuntimePage } from "./AgentRuntimePage";
 import { RetrievalEvaluationsPage } from "./RetrievalEvaluationsPage";
 import { ResearchChatPage } from './ResearchChatPage';
 import { researchChatApi } from './research-chat-api';
+import { ProjectBriefPanel } from './ProjectBriefPanel';
 import { SourcesPage } from "./SourcesPage";
 import { LandscapePage } from "./LandscapePage";
 import { EvidencePage } from "./EvidencePage";
@@ -243,6 +244,14 @@ function ToggleList<T extends string>({
 }
 
 function ResearchBriefEditor({ project }: { project: Project }) {
+  const intake=useQuery({queryKey:['project-intake',project.id],queryFn:()=>researchChatApi.brief(project.id),refetchInterval:5000});
+  const {t}=useTranslation();
+  if(intake.isPending)return <p>{t('Loading brief…','正在读取简报…')}</p>;
+  if(intake.data&&(intake.data.version>0||intake.data.mode==='offered'))return <section className="workspace-section guided-brief-route"><ProjectBriefPanel projectId={project.id} editable={project.status==='active'&&project.mode!=='public-sandbox'}/></section>;
+  return <LegacyResearchBriefEditor project={project}/>;
+}
+
+function LegacyResearchBriefEditor({ project }: { project: Project }) {
   const { t, term } = useTranslation();
   const queryClient = useQueryClient();
   const editable = project.status === "active" && project.id !== PUBLIC_PROJECT_ID;

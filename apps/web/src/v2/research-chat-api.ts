@@ -26,6 +26,7 @@ export interface ChatJob {
   sequence: number;
   projectId: string;
   sessionId: string;
+  purpose?: 'auto'|'question'|'intake'|'research';
   message: string;
   attachmentIds: string[];
   language: string;
@@ -49,6 +50,7 @@ export interface ChatJob {
     warnings: string[];
     memoryContext?: {items:number;history:number;programExperiences:number;rejectedUpdates:number};
     memoryWrite?: {written:number;conflicts:number};
+    intakeWrite?: {updated:boolean;conflict?:boolean;syncNotice?:string};
     statistics?: { candidates: number; pages: number };
   };
   error?: string;
@@ -56,6 +58,7 @@ export interface ChatJob {
   updatedAt: string;
 }
 export interface ChatState {
+  intake: ProjectIntake;
   sessionId: string | null;
   sessions: ChatSession[];
   jobs: ChatJob[];
@@ -71,6 +74,14 @@ export interface ChatState {
     url: string;
   }>;
   legacyMessages: Array<{ id: string; role: string; content: string }>;
+}
+export interface BriefField {
+  value:string; basis:'user-stated'|'source-backed'|'suggested'|'unknown';
+  sourceRefs:Array<{kind:string;id:string;quote:string;url?:string}>;
+}
+export interface ProjectIntake {
+  projectId:string;version:number;mode:'offered'|'guided'|'paused'|'started';
+  fields:Record<string,BriefField>;questions:string[];briefVersion:number|null;syncNotice:string|null;canStart:boolean;
 }
 export interface ChatSession {
   id: string;
@@ -100,6 +111,9 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 const base = (id: string) => `/api/projects/${encodeURIComponent(id)}/chat`;
 export const researchChatApi = {
+  brief: (id:string)=>request<ProjectIntake>(`${base(id)}/brief`),
+  briefHistory: (id:string)=>request<{versions:Array<{version:number;fields:Record<string,BriefField>;reason:string;created_at:string}>}>(`${base(id)}/brief/history`),
+  changeBrief: (id:string,payload:Record<string,unknown>)=>request<ProjectIntake>(`${base(id)}/brief`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),
   memory: (id:string)=>request<ProjectMemoryState>(`${base(id)}/memory`),
   memoryHistory: (id:string,memoryId:string)=>request<{versions:ProjectMemoryItem[]}>(`${base(id)}/memory/${encodeURIComponent(memoryId)}`),
   reviseMemory: (id:string,memoryId:string,payload:Record<string,unknown>)=>request<ProjectMemoryItem>(`${base(id)}/memory/${encodeURIComponent(memoryId)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),
@@ -122,6 +136,7 @@ export const researchChatApi = {
       onlineAllowed: boolean;
       requestKey: string;
       sessionId?: string | null;
+      purpose?: 'auto'|'question'|'intake'|'research';
     },
   ) =>
     request<ChatJob>(base(id), {
