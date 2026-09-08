@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateIntakeUpdates,chooseChatMode} from '../src/repositories/project-intake-policy.mjs';
+import {validateIntakeUpdates,chooseChatMode,getIntakeGuidance,ensureGuidedFollowUp} from '../src/repositories/project-intake-policy.mjs';
 import {executeChatWorkflow} from '../src/services/research-chat-service.mjs';
 
 const source={id:'current-user',kind:'user',text:'Compare PPh3 and SPhos. Temperature is not known.'};
@@ -19,6 +19,35 @@ test('explicit free chat and research bypass guidance while a new project defaul
   assert.equal(chooseChatMode({purpose:'auto',message:'请开始文献调研'},intake),'research');
   assert.equal(chooseChatMode({purpose:'auto',message:'暂时不要开始文献调研'},intake),'intake');
   assert.equal(chooseChatMode({purpose:'auto',message:'帮我完善研究简报'},{mode:'paused'}),'intake');
+  assert.equal(chooseChatMode({purpose:'auto',message:'明确约束：\n- 用中文交流，检索全球英文论文，不按作者国籍或地区筛选。'},intake),'intake');
+  assert.equal(chooseChatMode({purpose:'auto',message:'请检索全球英文论文'},intake),'research');
+  assert.equal(chooseChatMode({purpose:'auto',message:'研究目标：找到相关的英文论文，暂时不要开始文献调研。'},intake),'intake');
+});
+test('stage guidance advances through conditions and prior results before suggesting research',()=>{
+  const known=value=>({value,basis:'user-stated'}),unknown={value:'',basis:'unknown'};
+  assert.equal(getIntakeGuidance({}).stageId,'question');
+  const fields={objective:known('Compare isolated yield'),objects:known('Aryl bromide and boronic acid')};
+  const step=getIntakeGuidance(fields);
+  assert.equal(step.stageId,'conditions');assert.deepEqual(step.missingFields,['conditions','background']);assert.equal(step.questions.length,2);
+  fields.conditions=known('Pd catalyst; other quantities not yet fixed');
+  assert.deepEqual(getIntakeGuidance(fields).missingFields,['background']);
+  fields.background=known('No experiments or results yet');
+  assert.equal(getIntakeGuidance(fields).stageId,'design');
+  fields.hypotheses=unknown;fields.constraints=unknown;
+  assert.deepEqual(getIntakeGuidance(fields).missingFields,['successCriteria']);
+  fields.successCriteria=known('Isolated yield');
+  assert.equal(getIntakeGuidance(fields).ready,true);
+});
+test('summary-only guided replies are followed by concrete questions instead of an early research offer',()=>{
+  const fields={question:{value:'Compare ligands',basis:'user-stated'},objects:{value:'Aryl bromide coupling',basis:'user-stated'}};
+  const response=ensureGuidedFollowUp('研究问题已明确。\n\n你可以选择 Start literature research 后开始检索。',fields,'zh');
+  assert.match(response,/已有条件与研究基础/);assert.match(response,/固定的反应条件/);assert.match(response,/相关实验/);assert.doesNotMatch(response,/Start literature/);
+  const asking='你是否已有参考文献？';assert.equal(ensureGuidedFollowUp(asking,fields),asking);
+});
+test('explicitly deferred stages advance without repeated condition questions',()=>{
+  const fields={question:{value:'Compare ligands',basis:'user-stated'},objects:{value:'Aryl bromide coupling',basis:'user-stated'},conditions:{value:'',basis:'unknown'},background:{value:'No results yet',basis:'user-stated'}};
+  const response=ensureGuidedFollowUp('已记录暂时未知的条件。',fields);
+  assert.match(response,/假设、限制与评价标准/);assert.doesNotMatch(response,/固定的反应条件/);assert.doesNotMatch(response,/是否做过相关实验/);
 });
 test('guided turn updates the brief with no external search even if the model proposes queries',async()=>{
   const result=await executeChatWorkflow({id:'CHAT-I',sequence:1,projectId:'P',sessionId:'S',message:source.text,language:'en',attachmentIds:[],onlineAllowed:true}, {

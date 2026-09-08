@@ -76,7 +76,7 @@ export interface ChatJob {
     warnings: string[];
     memoryContext?: {items:number;history:number;programExperiences:number;rejectedUpdates:number};
     memoryWrite?: {written:number;conflicts:number};
-    intakeWrite?: {updated:boolean;conflict?:boolean;syncNotice?:string};
+    intakeWrite?: {updated:boolean;conflict?:boolean;syncNotice?:string;changedFields?:string[];nextStage?:string};
     statistics?: { candidates: number; pages: number;acquired?:number;queries?:number };
   };
   error?: string;
@@ -108,6 +108,7 @@ export interface BriefField {
 export interface ProjectIntake {
   projectId:string;version:number;mode:'offered'|'guided'|'paused'|'started';
   fields:Record<string,BriefField>;questions:string[];briefVersion:number|null;syncNotice:string|null;canStart:boolean;
+  guidance?:{stageId:string;step:number;title:[string,string];stages:Array<{id:string;title:[string,string];complete:boolean;hasUnknown:boolean;missingFields:string[]}>;missingFields:string[];questions:Array<[string,string]>;ready:boolean;addressedFields:string[]};
 }
 export interface ChatSession {
   id: string;

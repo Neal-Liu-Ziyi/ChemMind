@@ -22,6 +22,25 @@ what changed and ask at most two useful unanswered questions; an explicit unknow
 does not require an invented value. Several fields can be supplied in one message.
 Model hypotheses and research-mode classification are labelled suggestions.
 
+Guidance now explicitly progresses through research question/goal, objects,
+conditions plus prior work/results, and optional hypotheses/constraints/evaluation,
+then brief review. The card shows the current step and which sections are already
+organized. Supplied values and explicit “none yet” or “not yet known” answers count
+as addressed for initial setup; the assistant does not keep asking more detailed
+parameters from those same fields before proceeding. Bulk messages skip covered
+fields. A question can still be clarified over several messages, and users can
+revise an earlier value without resetting the whole outline.
+
+Default guided replies proactively ask concrete missing questions instead of
+simply stating that information is missing and recommending research. A summary-only
+reply receives a deterministic next-step question fallback. After actual persistence,
+the reply displays a save receipt naming the fields written to the draft and the
+next stage. “Not yet known — next” sets only the current stage's missing fields to
+unknown, preserving provided values, and stores a new outline/memory version.
+“Continue setup” resumes the interview; “Start research directly” remains available
+once a question/goal is known. Describing language or search-scope constraints does
+not itself dispatch research. Explicit research commands still bypass setup.
+
 Setup state belongs to the Project, not the conversation. “Chat freely” pauses it;
 “Continue setup in chat” resumes it. Existing projects with messages or formal briefs
 are not forced through onboarding on upgrade. Ordinary questions can still be answered,
@@ -208,7 +227,8 @@ It does not rewrite prior research records or automatically merge their facts.
   answer and return document usage, citation groups and recorded acquisition outcomes;
   defaults to the latest research answer and rejects another project's Job ID.
 - `GET/POST /api/projects/:projectId/chat/brief`: read/update shared setup state;
-  updates use `action=guide|skip|edit`, `expectedVersion` and optional field/value/basis.
+  updates use `action=guide|skip|defer-stage|edit`, `expectedVersion`, optional `stageId`
+  for stage deferral and field/value/basis for edits. GET includes derived step guidance.
 - `GET /api/projects/:projectId/chat/brief/history`: read outline revisions.
 - `GET /api/projects/:projectId/chat/memory`: project notes and scoped Program summaries.
 - `GET /api/projects/:projectId/chat/memory/:memoryId`: version history.

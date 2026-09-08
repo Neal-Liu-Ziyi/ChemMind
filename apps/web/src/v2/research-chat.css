@@ -642,6 +642,22 @@
 .chat-intake-card ul { padding-left: 20px; }
 .chat-intake-card .brief-panel-actions button { padding: 7px 10px; border: 1px solid #bacdc0; border-radius: 5px; background: white; color: #175441; font-size: 12px; }
 .chat-intake-card .brief-panel-actions button:hover { background: #e0ece4; }
+.staged-intake-card .intake-stage-title { display: block; font-size: 17px; margin-top: 15px; }
+.intake-stage-progress { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 10px; padding: 0; margin: 0; list-style: none; }
+.intake-stage-progress li { display: flex; align-items: flex-start; gap: 7px; font-size: 11px; color: #65736a; }
+.intake-stage-progress li > span { flex: none; width: 20px; height: 20px; border: 1px solid #b8c9be; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+.intake-stage-progress li > div { min-width: 0; line-height: 1.5; }
+.intake-stage-progress small { display: block; font-weight: 400; margin-top: 2px; }
+.intake-stage-progress .is-current { color: #104e37; font-weight: 700; }
+.intake-stage-progress .is-current > span,.intake-stage-progress .is-done > span { background: #117654; border-color: #117654; color: white; }
+.chat-intake-card .intake-primary { display: inline-flex; align-items: center; gap: 5px; background: #117654; color: white; border-color: #117654; }
+.chat-intake-card .intake-primary:hover:not(:disabled) { background: #0b5f41; }
+.chat-intake-card .intake-free-chat { background: transparent; border-color: transparent; }
+.intake-next-questions li { margin: 8px 0; }
+.brief-saved-notice { display: flex; gap: 7px; padding: 10px 12px; margin-top: 12px; background: #edf6f0; border-radius: 5px; color: #22533c; font-size: 12px; }
+.brief-saved-notice svg { flex: none; margin-top: 2px; }
+.brief-saved-notice strong,.brief-saved-notice span { display: block; line-height: 1.6; }
+@media(max-width:760px){.intake-stage-progress { grid-template-columns: repeat(2,minmax(0,1fr)); }.chat-intake-card { padding: 14px; }}
 .chat-empty.is-guided-empty { display: none; }
 .brief-panel-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
 .project-brief-panel > p { color: var(--muted); line-height: 1.6; }

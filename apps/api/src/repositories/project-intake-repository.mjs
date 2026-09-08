@@ -1,7 +1,7 @@
 import { query, withTransaction } from './database.mjs';
 import { saveResearchBriefInTransaction } from './research-brief-repository.mjs';
 import { applyChatMemoryUpdates } from './research-project-memory-repository.mjs';
-import { INTAKE_FIELDS,intakeMemoryUpdate } from './project-intake-policy.mjs';
+import { INTAKE_FIELDS,intakeMemoryUpdate,getIntakeGuidance } from './project-intake-policy.mjs';
 import { scanForSensitiveData } from '@auto-r/agent';
 
 async function context(client,projectId,writable=false) {
@@ -25,7 +25,7 @@ async function load(client,projectId) {
   return {project:p,project_id:projectId,version:0,mode:used.rows[0].used||brief||p.mode==='public-sandbox'?'paused':'offered',fields,questions:[],brief_version:brief?.current_version||null,last_job_sequence:0};
 }
 function present(row) {
-  return {projectId:row.project_id,version:row.version,mode:row.mode,fields:row.fields,questions:row.questions,briefVersion:row.brief_version,syncNotice:row.sync_notice||null,canStart:['question','objective'].some(f=>!!row.fields[f]?.value&&row.fields[f].basis!=='unknown'),updatedAt:row.updated_at?.toISOString()||null};
+  return {projectId:row.project_id,version:row.version,mode:row.mode,fields:row.fields,questions:row.questions,guidance:getIntakeGuidance(row.fields),briefVersion:row.brief_version,syncNotice:row.sync_notice||null,canStart:['question','objective'].some(f=>!!row.fields[f]?.value&&row.fields[f].basis!=='unknown'),updatedAt:row.updated_at?.toISOString()||null};
 }
 export async function getProjectIntake(projectId) {return present(await load({query},projectId));}
 export async function ensureProjectIntake(client,projectId) {
@@ -98,11 +98,12 @@ export async function applyProjectIntakeResult(client,job,result) {
   }
   if(result.briefPatch.mode==='intake')row.mode='guided';
   if(result.briefPatch.mode==='research')row.mode='started';
-  row.questions=(result.briefPatch.questions||[]).slice(0,2);
+  const english=job.language==='en'||job.language==='auto'&&!/\p{Script=Han}/u.test(job.message);
+  row.questions=getIntakeGuidance(row.fields).questions.map(q=>q[english?0:1]);
   row.last_job_sequence=job.sequence;row.version++;
   if(changed.length){await syncCanonical(client,row);await syncMemory(client,row,changed,job);}
   await persist(client,row,'Updated from conversation',job.id);
-  return {updated:true,version:row.version,briefVersion:row.brief_version,syncNotice:row.sync_notice};
+  return {updated:true,version:row.version,briefVersion:row.brief_version,syncNotice:row.sync_notice,changedFields:changed,nextStage:getIntakeGuidance(row.fields).stageId};
 }
 export async function changeProjectIntake(projectId,input) {
   if(!scanForSensitiveData(input).safe)throw new Error('Remove credentials from the brief');
@@ -112,6 +113,18 @@ export async function changeProjectIntake(projectId,input) {
     if(input.expectedVersion!==row.version)throw new Error('The brief changed. Refresh and review its latest version.');
     if(input.action==='guide')row.mode='guided';
     else if(input.action==='skip')row.mode='paused';
+    else if(input.action==='defer-stage'){
+      const guidance=getIntakeGuidance(row.fields);
+      if(guidance.ready)throw new Error('The initial brief is already organized');
+      if(input.stageId&&input.stageId!==guidance.stageId)throw new Error('The current stage changed. Refresh the brief.');
+      const changed=[];
+      for(const field of guidance.missingFields){
+        row.fields[field]={value:'',basis:'unknown',sourceRefs:[{kind:'researcher-correction',id:`intake:${row.version+1}`,quote:'Researcher chose to leave this stage undecided and continue.'}],updatedAt:new Date().toISOString()};
+        changed.push(field);
+      }
+      row.mode='guided';row.questions=[];
+      await syncCanonical(client,row);await syncMemory(client,row,changed);
+    }
     else if(input.action==='edit'){
       if(!INTAKE_FIELDS.includes(input.field)||typeof input.value!=='string'||input.value.length>1800)throw new Error('Invalid brief field');
       if(!['user-stated','suggested','unknown'].includes(input.basis))throw new Error('Invalid field status');

@@ -33,6 +33,7 @@ import { ChatFilePreview } from "./ChatFilePreview";
 import { ProjectMemoryPanel } from './ProjectMemoryPanel';
 import { ProjectBriefPanel } from './ProjectBriefPanel';
 import {ChatCitations,LiteratureNumbers,LiteratureUsageBadge} from './ChatLiteratureSummary';
+import {IntakeGuidanceCard,BriefSavedNotice} from './IntakeGuidanceCard';
 import type { Project } from "./types";
 import { useLocale, useTranslation } from "./localization";
 
@@ -122,6 +123,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
   });
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
+  const [guidanceBusy,setGuidanceBusy]=useState(false);
   const [error, setError] = useState("");
   const [pane, setPane] = useState<"files" | "results" | "memory" | "brief" | null>(null);
   const [preview, setPreview] = useState<{
@@ -248,10 +250,18 @@ export function ResearchChatPage({ project }: { project: Project }) {
       setSending(false);
     }
   };
-  const setGuidance=async(action:'guide'|'skip')=>{
-    if(!intake)return;
-    try {await researchChatApi.changeBrief(project.id,{action,expectedVersion:intake.version});await refresh();await queryClient.invalidateQueries({queryKey:['project-intake',project.id]});if(action==='guide')setPane('brief');}
+  const setGuidance=async(action:'guide'|'skip'|'defer-stage')=>{
+    if(!intake||guidanceBusy)return false;
+    setGuidanceBusy(true);
+    try {await researchChatApi.changeBrief(project.id,{action,expectedVersion:intake.version,...(action==='defer-stage'?{stageId:intake.guidance?.stageId}:{})});await refresh();await queryClient.invalidateQueries({queryKey:['project-intake',project.id]});await queryClient.invalidateQueries({queryKey:['project-chat-memory',project.id]});return true;}
     catch(e){setError((e as Error).message);}
+    finally{setGuidanceBusy(false);}
+    return false;
+  };
+  const continueGuidance=async()=>{
+    if(!await setGuidance('guide'))return;
+    if(message.trim()||selected.length){setPane('brief');return;}
+    await send({message:t('Please continue helping me complete the project brief. Ask only one or two questions from the current incomplete stage; keep already provided or explicitly unknown information.','请继续引导我完善项目简报。只询问当前步骤中尚未回答的一两个问题；已经提供或明确表示暂无、待确定的信息请保留。'),purpose:'intake'});
   };
   const startResearch=()=>void send({message:t('Start literature research using the current project brief and memory. Search global English literature when Web is enabled; otherwise use the project files. Distinguish direct precedent, related evidence and unresolved questions, with verifiable sources.','请根据当前项目简报和记忆开始文献调研。联网开启时检索全球英文文献，否则使用项目已有资料。区分直接先例、相关证据与待解决问题，提供可核对的来源。'),purpose:'research'});
   const control = async (job: ChatJob, action: "cancel" | "retry") => {
@@ -389,12 +399,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
               </button>
             </div>
           )}
-          {editable&&guided&&<section className="chat-intake-card" aria-label={t('Project setup','项目引导')}>
-            <strong>{intake.mode==='offered'?t('Let’s outline your research','先一起明确你的课题'):t('Building your research brief','一起完善研究简报')}</strong>
-            <p>{intake.mode==='offered'?t('What would you like to investigate, and what outcome would help? Describe it below or attach a paper, structure image or existing results.','你最想解决什么研究问题？希望得到什么结果？直接在下方描述，也可以上传论文、结构图或已有数据。'):t('I will organize what you share and ask only for details that matter. Unknown conditions or hypotheses can stay open.','我会整理你提供的信息，只追问影响下一步的内容。暂时没有条件或假设也可以继续。')}</p>
-            {!!intake.questions.length&&<ul>{intake.questions.map(q=><li key={q}>{q}</li>)}</ul>}
-            <div className="brief-panel-actions">{intake.mode==='offered'&&<button type="button" onClick={()=>void setGuidance('guide')}>{t('Guide me','引导我完善项目')}</button>}<button type="button" onClick={()=>setPane('brief')}>{t('View brief','查看简报')}</button>{intake.canStart&&<button type="button" disabled={sending||!!active.length} onClick={startResearch}>{t('Start literature research','开始文献调研')}</button>}<button type="button" onClick={()=>void setGuidance('skip')}>{t('Chat freely','直接开始聊天')}</button></div>
-          </section>}
+          {editable&&guided&&<IntakeGuidanceCard intake={intake} busy={guidanceBusy||sending||!!active.length} onContinue={()=>void continueGuidance()} onDefer={()=>void setGuidance('defer-stage')} onResearch={startResearch} onView={()=>setPane('brief')} onSkip={()=>void setGuidance('skip')}/>}
           {!state.isPending &&
             !jobs.length &&
             !state.data?.legacyMessages.length && (
@@ -501,6 +506,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                   </div>
                   {!!job.result.memoryWrite?.conflicts && <p className="chat-answer-basis">{t('Some notes changed while this answer was being prepared. The newer memory versions were kept.', '回答期间部分记忆已有更新，已保留较新的记忆版本。')}</p>}
                   {!!job.result.intakeWrite?.conflict&&<p className="chat-answer-basis">{t('The brief changed while this reply was being prepared. The newer version was kept.','回复期间简报已有更新，已保留较新的版本。')}</p>}
+                  <BriefSavedNotice receipt={job.result.intakeWrite}/>
                   {job.result.statistics&&(job.result.statistics.candidates>0||job.result.statistics.pages>0)&&<p className="chat-answer-basis"><LiteratureNumbers counts={job.result.statistics}/></p>}
                   {job.result.citations.length>0&&<ChatCitations job={job} projectId={project.id} programId={project.programId} onPreview={sourcePreview}/>}
                   {job.result.kind==='research'&&!job.result.citations.length&&<Link className="answer-literature-link" to={{pathname:'/sources',search:new URLSearchParams({projectId:project.id,programId:project.programId,answerId:job.id}).toString()}}>{t('View acquisition results','查看文献获取结果')}</Link>}

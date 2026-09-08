@@ -22,7 +22,7 @@ import { chatFileModelInputs } from "./research-chat-files-service.mjs";
 import { retrieveSharedChatContext } from '../repositories/research-project-memory-repository.mjs';
 import { memoryUpdatesSchema, MEMORY_INSTRUCTIONS, validateMemoryUpdates } from '../repositories/research-memory-policy.mjs';
 import { getProjectIntake } from '../repositories/project-intake-repository.mjs';
-import { intakeUpdatesSchema, INTAKE_INSTRUCTIONS, chooseChatMode, validateIntakeUpdates } from '../repositories/project-intake-policy.mjs';
+import { intakeUpdatesSchema, INTAKE_INSTRUCTIONS, chooseChatMode, validateIntakeUpdates,getIntakeGuidance,ensureGuidedFollowUp } from '../repositories/project-intake-policy.mjs';
 import {decorateChatResult} from './chat-literature-report.mjs';
 import {recordChatModelActivity} from '../repositories/research-activity-repository.mjs';
 
@@ -451,6 +451,7 @@ export async function executeChatWorkflow(
     instructions: `${CHAT_INSTRUCTIONS}\n${MEMORY_INSTRUCTIONS}\n${INTAKE_INSTRUCTIONS}\nDo not duplicate briefUpdates in projectMemoryUpdates; brief fields are synchronized to memory automatically.`,
     responseMode:responseMode==='intake'?'guided':responseMode,
     projectBrief:intake.fields,
+    intakeGuidance:getIntakeGuidance(intake.fields),
     responseLanguage: lang,
     researcherMessage: job.message,
     previousResearchNotes: lastNotes,
@@ -529,7 +530,7 @@ export async function executeChatWorkflow(
     {
       ...base,
       task: responseMode==='intake'
-        ? 'Help complete the shared research brief. Acknowledge the new facts briefly, update only supplied fields, ask at most two missing meaningful questions, and keep queries empty. Select any attached or relevant earlier files needed to understand the project. No long literature or chemistry analysis at this stage.'
+        ? 'Continue the staged brief interview by default. Read intakeGuidance and existing fields. Extract this message, briefly acknowledge the new information, then proactively ask one or two concrete questions from the next still-unaddressed stage. After the research question is organized, ask for objects (if missing), existing conditions and prior work/results; do not jump to a recommendation to start literature research. Already stated or explicitly unknown fields are addressed: do not repeatedly ask for finer parameters in them. Keep queries empty. Allow several messages to clarify a question. Select relevant files if needed. No long chemistry analysis or claims of a completed database write.'
         : "Answer directly if no retrieval is needed. For literature research, evidence lookup or detailed questions about files, return 1-3 English search queries with different purposes (direct precedent, related chemistry, contrary evidence). Select relevant fileIds from the file inventory, including earlier images when asked about them. intent=research when responseMode=research or asked to conduct systematic research. researchNotes preserves user-supplied goals, constraints and unresolved questions, without inventing missing facts. Do not say you searched yet.",
     },
     chatPlanSchema,
@@ -559,6 +560,8 @@ export async function executeChatWorkflow(
       reply=await call({...base,attachedData:inputs.documents,sources:sourceList,memorySources:[...memorySources,...sourceList],task:'Read selected attachments to clarify the brief. Update only source-supported fields; label suggestions, simulated results and unknowns. Keep the reply brief with at most two focused questions. Do not search online or claim to have read more pages than provided.'},chatAnswerSchema,inputs.images,4500);
       collectMemory(reply,sourceList);
     }
+    const updatedFields={...intake.fields,...Object.fromEntries([...briefChanges.values()].map(update=>[update.field,update]))};
+    reply={...reply,answer:ensureGuidedFollowUp(reply.answer,updatedFields,lang)};
     return withMemory({...verifyChatAnswer({...reply,citationIds:reply.citationIds||[]},sourceList),kind:'intake',modelCalls:calls,statistics:{candidates:0,pages:sourceList.length},warnings});
   }
   let queries = (plan.queries || [])

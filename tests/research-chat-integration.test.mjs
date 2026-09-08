@@ -346,5 +346,19 @@ test(
     assert.ok((await activity.researchActivityDetail(c1.id,aCancel.id)).events.some(e=>e.type==='requeued'));
     const activityList=await activity.researchActivityList(c1.id,{limit:1});assert.equal(activityList.activities.length,1);assert.ok(activityList.nextCursor);
     assert.equal((await activity.researchActivityList(c1.id,{before:activityList.nextCursor,limit:1})).activities.some(j=>j.id===activityList.activities[0].id),false);
+    const stageProject=(await research.createResearchProject({name:'Staged brief test'})).project;
+    const initialStage=await intake.getProjectIntake(stageProject.id);assert.equal(initialStage.guidance.stageId,'question');
+    const skipQuestion=await intake.changeProjectIntake(stageProject.id,{action:'defer-stage',expectedVersion:0,stageId:'question'});
+    assert.equal(skipQuestion.fields.question.basis,'unknown');assert.equal(skipQuestion.guidance.stageId,'objects');assert.equal(skipQuestion.canStart,false);
+    const stageJob=await chat.submitChatMessage(stageProject.id,{message:'Compare ligands for aryl bromide coupling, isolated yield. Conditions: Pd catalyst. No results yet.',purpose:'intake',requestKey:'stage-bulk'});
+    const stageLease=await store.claimChatJob();assert.equal(stageLease.id,stageJob.id);
+    await store.finishChatJob(stageLease,{answer:'Next, optional hypotheses and constraints.',citations:[],briefPatch:{expectedVersion:skipQuestion.version,mode:'intake',updates:[u('objective','Compare ligands'),u('objects','Aryl bromide coupling'),u('conditions','Pd catalyst'),u('background','No results yet'),u('successCriteria','Isolated yield')],questions:[]}});
+    const stageReady=await intake.getProjectIntake(stageProject.id);assert.equal(stageReady.guidance.stageId,'design');assert.deepEqual(stageReady.guidance.missingFields,['hypotheses','constraints']);
+    const receipt=(await store.listChatJobs(stageProject.id)).find(j=>j.id===stageJob.id).result.intakeWrite;
+    assert.deepEqual(receipt.changedFields,['objective','objects','conditions','background','successCriteria']);assert.equal(receipt.nextStage,'design');
+    const skipDesign=await intake.changeProjectIntake(stageProject.id,{action:'defer-stage',expectedVersion:stageReady.version,stageId:'design'});
+    assert.equal(skipDesign.guidance.ready,true);assert.equal(skipDesign.fields.constraints.basis,'unknown');assert.equal(skipDesign.fields.hypotheses.basis,'unknown');assert.equal(skipDesign.fields.successCriteria.value,'Isolated yield');
+    const stageSession=await store.createChatSession(stageProject.id);assert.equal((await chat.getChatState(stageProject.id,stageSession.id)).intake.guidance.stageId,'review');
+    await assert.rejects(intake.changeProjectIntake(stageProject.id,{action:'defer-stage',expectedVersion:stageReady.version,stageId:'design'}),/changed/);
   },
 );
