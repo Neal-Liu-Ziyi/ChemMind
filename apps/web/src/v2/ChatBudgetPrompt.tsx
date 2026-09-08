@@ -17,6 +17,7 @@ export function ChatBudgetPrompt({job,editable,onChange}:{job:ChatJob;editable:b
   return <section className="chat-budget-prompt" aria-label={t('Research budget decision','研究预算选择')}>
     <strong><Clock3 size={17}/>{t('Research paused · more budget needed','研究已暂停 · 需要增加额度')}</strong>
     <p>{request.resumeAvailable?t('Search results, downloaded files and completed model steps are saved. Increase the budget to continue from the paused step.','检索结果、已下载文件和完成的模型步骤已保存。增加额度后从暂停处继续。'):t('Downloaded files are preserved. This older task has no saved model checkpoint; continuing will rerun the analysis using available files.','已下载文件仍保留。这条旧任务没有模型断点；继续后将利用已有文件重新分析。')}</p>
+    {request.nextAction&&<p>{t('Next planned step: ','下一步计划：')}{({review:t('Assess evidence gaps and next actions','检查证据缺口和后续动作'),screen:t('Screen candidate abstracts against project needs','结合项目需求筛选候选摘要'),report:t('Produce the final report for this phase','生成本阶段的完整报告'),plan:t('Plan the next task using project context','结合项目上下文规划下一步')} as Record<string,string>)[request.nextAction]||request.nextAction}</p>}
     <p>{t('Current limits','当前额度')}：{t('per request','单次')} {amount(request.limits.perCallTokens)} / {t('total','任务累计')} {amount(request.limits.totalTokens)} tokens{request.usedTokens!=null?` · ${t('Used','已使用')} ${amount(request.usedTokens)}`:''}</p>
     {request.canIncrease?<>
       <label>{t('Choose the new budget','选择新的额度')}<select aria-label={t('New research budget','新的研究额度')} value={choice} disabled={busy||!editable} onChange={event=>setChoice(event.target.value)}>

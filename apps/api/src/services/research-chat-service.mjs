@@ -28,6 +28,7 @@ import {recordChatModelActivity} from '../repositories/research-activity-reposit
 import {searchClaimIssues,withoutUnsupportedSearchClaims,searchExecutionNotice} from './chat-execution-policy.mjs';
 import {fetchPublicLiterature} from '../adapters/public-literature-fetch.mjs';
 import {createChatBudgetRuntime,isChatBudgetError} from './chat-budget-policy.mjs';
+import {loadProjectResearchState,createProjectResearchState,paperKey,sameResearchPaper,normalizedQuery,loadProjectDocumentText,sectionWindows} from './project-research-state.mjs';
 
 const hash = (value) =>
   crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -55,6 +56,8 @@ export const chatPlanSchema = objectSchema("research_chat_plan_v2", {
   intentQuote: string,
   retrievalScope: {type:'string',enum:['none','project','online']},
   missingInformation:{type:'array',items:{type:'string',enum:['researchQuestion','materialOrData']},maxItems:2},
+  researchAction:{type:'string',enum:['extend','change-focus','refresh','retry-access','summarize','status']},
+  researchDimensions:strings(8),
   answer: string,
   researchNotes: string,
   queries: strings(3),
@@ -74,6 +77,18 @@ export const chatAnswerSchema = objectSchema("research_chat_answer_v1", {
 });
 const selectionSchema = objectSchema("research_chat_reading_v1", {
   candidateIds: strings(12),
+});
+const researchSelectionSchema=objectSchema('research_chat_screening_v2',{
+  candidateIds:strings(36),
+  decisions:{type:'array',maxItems:100,items:{type:'object',additionalProperties:false,required:['candidateId','relevance','reason','dimensions'],properties:{candidateId:string,relevance:{type:'string',enum:['direct','analogous','counter','methodology','unrelated','uncertain']},reason:string,dimensions:strings(8)}}},
+});
+const researchReviewSchema=objectSchema('research_chat_coverage_v1',{
+  coverage:{type:'array',maxItems:8,items:{type:'object',additionalProperties:false,required:['dimension','status','note','sourceIds'],properties:{dimension:string,status:{type:'string',enum:['missing','abstract-only','supported','conflicting']},note:string,sourceIds:strings(12)}}},
+  nextQueries:strings(6),
+  followPaperIds:strings(3),
+  readRequests:{type:'array',maxItems:6,items:{type:'object',additionalProperties:false,required:['documentId','sections','reason'],properties:{documentId:string,sections:{type:'array',maxItems:6,items:{type:'string',enum:['abstract','introduction','conclusion','methods','results','full']}},reason:string}}},
+  decision:{type:'string',enum:['continue','sufficient','no-new-evidence']},
+  reason:string,
 });
 
 const CHAT_INSTRUCTIONS = `You are Auto R, a helpful chemistry research collaborator. Answer the researcher's actual question first.
@@ -387,12 +402,13 @@ async function runChatWorkflow(
     memo('initial-chat',()=>(dependencies.getChatState || getChatState)(job.projectId, job.sessionId)),
   ]);
   const prior = chat.jobs.filter((j) => j.sequence < job.sequence);
+  const projectResearchHistory=await memo('project-research-history',()=>dependencies.researchHistory?dependencies.researchHistory():job.leaseToken?loadProjectResearchState(job.projectId,job.sequence):Promise.resolve({papers:[],queries:[],scopes:{}}));
   const intake=chat.intake||{version:0,mode:'paused',fields:{}};
   const intentPolicy=resolveChatIntent(job,intake);
   let responseMode=intentPolicy.mode;
   let retrievalScope='auto';
   const execution={status:job.onlineAllowed?'not-requested':'disabled',onlineAttempts:0,onlineCompleted:0,localAttempts:0,localCompleted:0,queries:[],providers:[]};
-  const executionFacts=()=>({...execution,queries:[...execution.queries],providers:[...execution.providers],pagesRead:sourceList.filter(s=>s.kind==='full-text').length});
+  const executionFacts=()=>({...execution,queries:[...execution.queries],providers:[...execution.providers],pagesRead:new Set(sourceList.filter(s=>s.kind==='full-text').map(s=>`${s.documentId}:${s.pageNumber}`)).size});
   const readSources=(projectId,queries,documents,selectedDocuments)=>readChatSources(projectId,queries,documents,selectedDocuments,{
     ...dependencies,
     searchLocal:async(...args)=>{execution.localAttempts++;const result=await memo(`local:${hash(args)}`,()=>(dependencies.searchLocal||searchProgramLiterature)(...args));execution.localCompleted++;return result;},
@@ -460,7 +476,7 @@ async function runChatWorkflow(
       memoryChanges.set(update.memoryId||`${update.category}:${update.content}`,update);
     }
   };
-  const withMemory = result => ({...result,searchExecution:executionFacts(),projectMemoryUpdates:[...memoryChanges.values()],briefPatch:briefChanges.size||responseMode==='intake'||responseMode==='research'?{expectedVersion:intake.version,updates:[...briefChanges.values()],questions:briefQuestions,mode:responseMode}:null,memoryContext:{items:shared.projectMemory.length,totalItems:shared.totalMemoryItems,history:shared.relatedHistory.length,programExperiences:shared.programExperiences.length,rejectedUpdates:rejectedMemoryUpdates}});
+  const withMemory = result => ({...result,budgetUsage:{tokens:budget.usedTokens,limits:budget.limits,exceeded:!!budget.snapshot.usageOverrun||budget.usedTokens>budget.limits.totalTokens},searchExecution:executionFacts(),projectMemoryUpdates:[...memoryChanges.values()],briefPatch:briefChanges.size||responseMode==='intake'||responseMode==='research'?{expectedVersion:intake.version,updates:[...briefChanges.values()],questions:briefQuestions,mode:responseMode}:null,memoryContext:{items:shared.projectMemory.length,totalItems:shared.totalMemoryItems,history:shared.relatedHistory.length,programExperiences:shared.programExperiences.length,rejectedUpdates:rejectedMemoryUpdates}});
   const appendSource = (source) => {
     if (sourceKeys.has(source.key)) return;
     sourceKeys.add(source.key);
@@ -486,6 +502,7 @@ async function runChatWorkflow(
     retractedProjectNotes: shared.retractedNotes || [],
     relatedProjectHistory: shared.relatedHistory,
     recentTaskExecution:prior.slice(-8).map(previous=>({message:previous.message,state:previous.state,kind:previous.result?.kind||null,execution:previous.result?.searchExecution||null,statistics:previous.result?.statistics||null,recordedSearchStatus:previous.result?.searchExecution?'recorded':'unknown'})),
+    projectResearchState:createProjectResearchState(projectResearchHistory,intake.fields).context(),
     programExperiences: shared.programExperiences,
     memorySources,
     history,
@@ -514,12 +531,12 @@ async function runChatWorkflow(
   let tokenCount = 0;
   const call = async (context, schema, images = [], maxOutputTokens = 2400) => {
     signal?.throwIfAborted();
+    budget.snapshot.nextAction=schema.name.includes('coverage')?'review':schema.name.includes('screening')||schema.name.includes('reading')?'screen':schema.name.includes('answer')?'report':'plan';
     const sequence=++modelSequence;
     const saved=budget.snapshot.calls[sequence];
     if(saved){
       if(saved.schema!==schema.name)throw new Error('Saved research step does not match the current workflow');
       const actual=Number(saved.result.usage?.input_tokens||0)+Number(saved.result.usage?.output_tokens||0);
-      if(actual>budget.limits.perCallTokens||budget.usedTokens+actual>budget.limits.totalTokens||budget.usedCalls>=budget.limits.modelCalls)throw budget.pause({details:{usage:saved.result.usage}});
       budget.account(saved.result);tokenCount+=actual;calls.push(saved.metadata);
       return structuredClone(saved.result.output);
     }
@@ -546,13 +563,15 @@ async function runChatWorkflow(
     await modelActivity('model-completed',{callId,schema:schema.name,model:result.model||result.modelRef,inputTokens:result.usage?.input_tokens,outputTokens:result.usage?.output_tokens,durationMs:Date.now()-startedAt});
     }catch(error){
       if(error.completedResult){
-        const result=error.completedResult;
+        result=error.completedResult;
         const metadata={requestHash:result.requestHash,responseHash:result.responseHash,model:result.model||result.modelRef,usage:result.usage,durationMs:Date.now()-startedAt,schema:schema.name};
-        budget.snapshot.calls[sequence]={schema:schema.name,result,metadata};budget.account(result);
         await modelActivity('model-completed',{callId,schema:schema.name,model:metadata.model,inputTokens:result.usage?.input_tokens,outputTokens:result.usage?.output_tokens,durationMs:metadata.durationMs,reasonCode:'budget-result-retained'});
-      }else await modelActivity('model-failed',{callId,schema:schema.name,durationMs:Date.now()-startedAt,inputTokens:error.details?.usage?.input_tokens,outputTokens:error.details?.usage?.output_tokens,reasonCode:signal?.aborted?'cancelled':/^[A-Z0-9_]{1,100}$/.test(error.code||'')?error.code:'MODEL_CALL_FAILED'}).catch(()=>{});
-      if(isChatBudgetError(error))throw budget.pause(error);
-      throw error;
+        warnings.push(lang==='zh'?'本次模型实际用量超过调用前的额度估算，已保留返回内容；只有继续执行新步骤时才需要增加额度。':'Actual model usage exceeded the request allowance; returned content was kept. More allowance is needed only for additional work.');
+      }else {
+        await modelActivity('model-failed',{callId,schema:schema.name,durationMs:Date.now()-startedAt,inputTokens:error.details?.usage?.input_tokens,outputTokens:error.details?.usage?.output_tokens,reasonCode:signal?.aborted?'cancelled':/^[A-Z0-9_]{1,100}$/.test(error.code||'')?error.code:'MODEL_CALL_FAILED'}).catch(()=>{});
+        if(isChatBudgetError(error))throw budget.pause(error);
+        throw error;
+      }
     }
     tokenCount +=
       Number(result.usage?.input_tokens || 0) +
@@ -569,7 +588,7 @@ async function runChatWorkflow(
     budget.snapshot.calls[sequence]={schema:schema.name,result:structuredClone(result),metadata:calls.at(-1)};
     budget.account(result);
     const actual=Number(result.usage?.input_tokens||0)+Number(result.usage?.output_tokens||0);
-    if(actual>budget.limits.perCallTokens||budget.usedTokens>budget.limits.totalTokens)throw budget.pause({code:'MODEL_TOKEN_BUDGET_EXCEEDED',details:{usage:result.usage}});
+    if(actual>budget.limits.perCallTokens||budget.usedTokens>budget.limits.totalTokens)budget.snapshot.usageOverrun=true;
     return result.output;
   };
   const groundExecutionClaims=async(output,sources=[],images=[])=>{
@@ -591,7 +610,7 @@ async function runChatWorkflow(
   const plan = await call(
     {
       ...base,
-      intentInstructions:`${CHAT_INTENT_INSTRUCTIONS}\nSelect from availableFunctions. Resolve requiredContext from the existing brief, memory, history and files first. Return missingInformation=[] when those requirements are present. Otherwise name only still-missing requiredContext fields, ask one concise question in answer and use retrievalScope=none. Optional laboratory conditions do not block literature research. Never invent missing experimental facts to fill a parameter.`,
+      intentInstructions:`${CHAT_INTENT_INSTRUCTIONS}\nSelect from availableFunctions. Resolve requiredContext from the existing brief, memory, history and files first. Return missingInformation=[] when those requirements are present. Otherwise name only still-missing requiredContext fields, ask one concise question in answer and use retrievalScope=none. Optional laboratory conditions do not block literature research. Never invent missing experimental facts to fill a parameter.\nUse projectResearchState for ALL research actions: status asks what has been done, summarize requests a report from current evidence without new search, extend fills evidence gaps, change-focus changes the research question, refresh explicitly rechecks prior searches, retry-access retries missing full texts. These are semantic actions, not keyword commands. For status use intent=status and retrievalScope=none. For summarize use intent=research and no new queries. For research generate up to eight problem-specific coverage dimensions (direct system, catalyst alternatives, comparative evidence, conditions/measurement and negative evidence where relevant). Avoid previously completed queries unless refresh is explicitly requested. Do not repeat excluded papers for the same scope; distinguish inaccessible from irrelevant.`,
       task: intentPolicy.locked&&responseMode==='intake'
         ? 'Continue the staged brief interview by default. Read intakeGuidance and existing fields. Extract this message, briefly acknowledge the new information, then proactively ask one or two concrete questions from the next still-unaddressed stage. After the research question is organized, ask for objects (if missing), existing conditions and prior work/results; do not jump to a recommendation to start literature research. Already stated or explicitly unknown fields are addressed: do not repeatedly ask for finer parameters in them. Keep queries empty. Allow several messages to clarify a question. Select relevant files if needed. No long chemistry analysis or claims of a completed database write.'
         : "First classify the latest request using intentInstructions and the supplied project/conversation context. The guided default is a hint, not an instruction to ignore a new request. Return intent, intentQuote and retrievalScope. Answer directly when no retrieval is needed. For research or evidence lookup, plan 1-3 English queries (direct precedent, related chemistry, contrary evidence) from the existing brief and memory. Select relevant fileIds, including earlier images when requested. If intent=intake, follow intakeGuidance, extract new information and ask at most two questions from the next unaddressed stage. Preserve user-supplied facts in researchNotes; do not invent missing parameters. Do not say you searched yet.",
@@ -616,8 +635,9 @@ async function runChatWorkflow(
   }
   if(responseMode==='research'){
     plan.intent='research';
-    if(!plan.queries?.some(q=>q.trim()&&!/\p{Script=Han}/u.test(q)))throw new Error('Research queries could not be prepared. Please retry.');
+    if(!['summarize','retry-access'].includes(plan.researchAction)&&!plan.queries?.some(q=>q.trim()&&!/\p{Script=Han}/u.test(q)))throw new Error('Research queries could not be prepared. Please retry.');
   }
+  const adaptive=plan.intent==='research'&&Array.isArray(plan.researchDimensions)&&budget.snapshot.version>=2;
   const files = availableFiles.filter(
     (f) =>
       job.attachmentIds.includes(f.id) || (plan.fileIds || []).includes(f.id),
@@ -647,7 +667,7 @@ async function runChatWorkflow(
     .filter((q) => q.length > 1 && !/\p{Script=Han}/u.test(q));
   if (!queries.length && retrievalScope!=='none' && intentPolicy.allowSearch && files.some((f) => f.kind === "literature"))
     queries = [job.message.slice(0, 180)];
-  if (!queries.length) {
+  if (!queries.length&&!adaptive) {
     const selectedDocuments=files.map(f=>f.documentId).filter(Boolean);
     if(selectedDocuments.length)(await readSources(job.projectId,[],chat.documents,selectedDocuments)).forEach(appendSource);
     const usingEarlierFiles = files.some(
@@ -678,9 +698,19 @@ async function runChatWorkflow(
     });
   }
   const docs = [...chat.documents];
+  const effectiveBrief={...intake.fields,...Object.fromEntries([...briefChanges.values()].map(change=>[change.field,change]))};
+  base.projectBrief=effectiveBrief;
   const selectedDocs = files.map((f) => f.documentId).filter(Boolean);
   const metadata = new Map();
-  const usedQueries = new Set();
+  const research=createProjectResearchState(projectResearchHistory,effectiveBrief,plan.researchAction||'extend');
+  const usedQueries = new Set(adaptive?[...research.queried]:[]);
+  const currentQueries=new Set();
+  const historicalKeys=new Set(projectResearchHistory.papers.map(paperKey));
+  const reusedScreeningKeys=new Set();
+  if(adaptive)for(const previous of projectResearchHistory.papers){
+    if(previous.scope===research.state.scope||!previous.scope)metadata.set(previous.doi||previous.title,{...previous,providers:previous.providers||[],authors:previous.authors||[],access:previous.access||{status:'unknown'},candidateHash:previous.candidateHash||hash({doi:previous.doi,title:previous.title})});
+    if(plan.researchAction!=='change-focus'&&previous.scope===research.state.scope&&docs.some(d=>d.id===previous.documentId))for(const source of previous.readSources||[])appendSource({...source,key:source.key||`${previous.documentId}:p${source.pageNumber}`});
+  }
   const acquired = new Set();
   const acquisitionReceipts = [];
   const discoveryAudits = [];
@@ -690,10 +720,30 @@ async function runChatWorkflow(
   const recordAcquisition=(candidate,status,reasonCode,round,documentId=null)=>{
     const identity=candidate.doi||candidate.title,old=acquisitionLog.get(identity);
     const event={round,status,reasonCode};
-    const next={title:candidate.title,doi:candidate.doi||null,url:candidate.doi?`https://doi.org/${encodeURIComponent(candidate.doi)}`:candidate.landingUrl||null,fullTextUrl:candidate.access?.pdfUrl||old?.fullTextUrl||null,fullTextVersion:candidate.access?.version||old?.fullTextVersion||null,candidateHash:candidate.candidateHash,status,reasonCode,documentId:documentId||old?.documentId||null,events:[...(old?.events||[]),event]};
-    acquisitionLog.set(identity,next);return next;
+    const screening=adaptive?research.state.papers.get(paperKey(candidate))?.screening:null;
+    const next={title:candidate.title,doi:candidate.doi||null,url:candidate.doi?`https://doi.org/${encodeURIComponent(candidate.doi)}`:candidate.landingUrl||null,fullTextUrl:candidate.access?.pdfUrl||old?.fullTextUrl||null,fullTextVersion:candidate.access?.version||old?.fullTextVersion||null,candidateHash:candidate.candidateHash,status,reasonCode,documentId:documentId||old?.documentId||null,events:[...(old?.events||[]),event],...(screening?{screeningReason:screening.reason,relevance:screening.relevance}:{} )};
+    acquisitionLog.set(identity,next);
+    if(adaptive){const previous=research.state.papers.get(paperKey(candidate))||{};research.state.papers.set(paperKey(candidate),{...previous,...candidate,...next,screening:previous.screening||candidate.screening,readSections:previous.readSections||[],readAttemptedSections:previous.readAttemptedSections||[],readSources:previous.readSources||[],scope:research.state.scope,updatedAt:new Date().toISOString(),retryAfter:reasonCode==='retry-deferred'?previous.retryAfter:['failed','skipped'].includes(status)&&['access-denied','provider-rejected','rate-limited','provider-unavailable','redirect-unverified'].includes(reasonCode)?new Date(Date.now()+(reasonCode==='rate-limited'?10*60000:24*3600000)).toISOString():null});}
+    return next;
   };
-  const researchProgress=(phase,details={})=>progress(phase,{candidates:metadata.size,acquired:acquired.size,pages:sourceList.filter(s=>s.kind==='full-text').length,literatureAcquisition:[...acquisitionLog.values()],...details});
+  const researchProgress=(phase,details={})=>progress(phase,{candidates:metadata.size,acquired:acquired.size,pages:new Set(sourceList.filter(s=>s.kind==='full-text').map(s=>`${s.documentId}:${s.pageNumber}`)).size,literatureAcquisition:[...acquisitionLog.values()],...(adaptive?{newCandidates:research.state.newCandidates,knownCandidates:metadata.size-research.state.newCandidates,researchState:research.snapshot(),coverage:research.state.coverage}:{}),...details});
+  const documentTexts=new Map();
+  const readLayered=async(documentId,sections,round)=>{
+    const doc=docs.find(d=>d.id===documentId);if(!doc)return 0;
+    const key=paperKey(doc),paper=research.state.papers.get(key)||{...doc,documentId,readSections:[],readSources:[]};
+    const missing=sections.filter(section=>!paper.readSections?.includes(section)&&!paper.readAttemptedSections?.includes(section));if(!missing.length)return 0;
+    const previousSourceCount=sourceList.length;
+    if(!documentTexts.has(documentId))documentTexts.set(documentId,await memo(`document-text:${documentId}`,()=>dependencies.documentText?dependencies.documentText(documentId):loadProjectDocumentText(job.projectId,documentId)));
+    const pages=documentTexts.get(documentId);
+    const windows=sectionWindows(pages,missing,currentQueries.size?[...currentQueries]:queries,12);
+    for(const window of windows){
+      const source={...window,key:`${documentId}:p${window.pageNumber}:${window.start}-${window.end}`,documentId,doi:doc.doi,title:doc.title,kind:'full-text',url:`/api/projects/${encodeURIComponent(job.projectId)}/literature/${encodeURIComponent(documentId)}/file#page=${window.pageNumber}`};
+      appendSource(source);paper.readSources=[...(paper.readSources||[]).filter(s=>s.key!==source.key),source].slice(-40);
+    }
+    paper.readSections=[...new Set([...(paper.readSections||[]),...windows.map(w=>w.section)])];paper.readAttemptedSections=[...new Set([...(paper.readAttemptedSections||[]),...missing])];
+    paper.documentId=documentId;paper.scope=research.state.scope;paper.updatedAt=new Date().toISOString();research.state.papers.set(key,paper);
+    await researchProgress('reading',{round});return sourceList.length-previousSourceCount;
+  };
   let finalOutput = null;
   let partial = false;
   let stopReason='completed';
@@ -707,30 +757,33 @@ async function runChatWorkflow(
     warnings: [...new Set(warnings)],
     partial,
     stopReason,
+    ...(adaptive?{researchState:research.snapshot(),coverage:research.state.coverage,budgetUsage:{tokens:budget.usedTokens,limits:budget.limits,exceeded:budget.usedTokens>budget.limits.totalTokens}}:{}),
     statistics: {
       candidates: metadata.size,
-      pages: sourceList.filter((s) => s.kind === "full-text").length,
+      pages: new Set(sourceList.filter(s=>s.kind==='full-text').map(s=>`${s.documentId}:${s.pageNumber}`)).size,
       acquired: acquired.size,
-      queries: usedQueries.size,
+      queries: currentQueries.size,
+      ...(adaptive?{newCandidates:research.state.newCandidates,knownCandidates:metadata.size-research.state.newCandidates}:{}),
     },
   });
   try {
-    for (let round = 0; round < (plan.intent === "research" ? 3 : 1); round++) {
+    let noProgress=0,lastEvidence=0;
+    for (let round = 0; round < (adaptive?8:plan.intent === "research" ? 3 : 1); round++) {
       signal?.throwIfAborted();
       if(finalOutput)budget.assertAvailable();
       const newQueries = queries
         .map((q) => text(q, 350))
-        .filter((q) => q.length > 1 && !usedQueries.has(q))
+        .filter((q) => q.length > 1 && !usedQueries.has(adaptive?normalizedQuery(q):q))
         .slice(0, 3);
-      if (!newQueries.length) break;
-      newQueries.forEach((q) => usedQueries.add(q));
-      await researchProgress("searching", {
+      if (!newQueries.length&&!adaptive) break;
+      newQueries.forEach((q) => {usedQueries.add(adaptive?normalizedQuery(q):q);currentQueries.add(q);});
+      await researchProgress(adaptive&&(!newQueries.length||['summarize','retry-access'].includes(plan.researchAction))?'preparing-research':'searching', {
         round: round + 1,
         queries: newQueries,
         candidates: metadata.size,
       });
       if (
-        base.internetSearchAllowed &&
+        base.internetSearchAllowed &&newQueries.length>0&&!['summarize','retry-access'].includes(plan.researchAction)&&
         newQueries.every((q) => !/[\p{Script=Han}]/u.test(q))
       ) {
         try {
@@ -763,7 +816,7 @@ async function runChatWorkflow(
                   "direct-prior-art",
                   "analog-expansion",
                   "negative-evidence",
-                ][i],
+                ][i%3],
                 query,
               })),
               maxResults: plan.intent === "research" ? 60 : 15,
@@ -776,6 +829,7 @@ async function runChatWorkflow(
           ));
           const successful=!found.providerCalls?.length||found.providerCalls.some(audit=>audit.status==='completed');
           if(successful)execution.onlineCompleted++;
+          if(adaptive&&successful)research.state.queries.push(...newQueries.map(query=>({query,scope:research.state.scope,status:'completed',updatedAt:new Date().toISOString(),jobId:job.id})));
           execution.status=execution.onlineCompleted?'completed':'failed';
           discoveryAudits.push({
             queryHash: found.queryHash,
@@ -784,7 +838,7 @@ async function runChatWorkflow(
           });
           for (const candidate of found.candidates || [])
             if (candidate.language === "en")
-              metadata.set(candidate.doi || candidate.title, candidate);
+              {if(adaptive){research.observe(candidate);const matches=[...metadata.entries()].filter(([,old])=>sameResearchPaper(old,candidate));if(matches.length===1&&matches[0][0]!==candidate.doi&&matches[0][0]!==candidate.title)metadata.delete(matches[0][0]);}metadata.set(candidate.doi || candidate.title, candidate);}
           for (const audit of found.providerCalls || [])
             if (audit.status === "failed")
               warnings.push(`${audit.provider}: search unavailable`);
@@ -796,7 +850,7 @@ async function runChatWorkflow(
           );
         }
       }
-      const candidates = [...metadata.values()];
+      const candidates = [...metadata.values()].filter(candidate=>plan.researchAction!=='retry-access'||['failed','skipped'].includes(research.state.papers.get(paperKey(candidate))?.status)&&research.state.papers.get(paperKey(candidate))?.reasonCode!=='not-selected');
       for(const candidate of candidates)if(!acquisitionLog.has(candidate.doi||candidate.title))recordAcquisition(candidate,'pending','awaiting-selection',round+1);
       for (const candidate of candidates)
         appendSource({
@@ -818,39 +872,55 @@ async function runChatWorkflow(
       if (
         plan.intent === "research" &&
         candidates.length &&
-        acquired.size < 12
+        acquired.size < 12&&plan.researchAction!=='summarize'
       ) {
         await researchProgress("selecting", {
           round: round + 1,
           candidates: metadata.size,
         });
-        const choices = await call(
+        const unscreened=adaptive?candidates.filter(candidate=>!research.canReuseScreening(research.state.papers.get(paperKey(candidate))||candidate)).sort((a,b)=>Number(historicalKeys.has(paperKey(a)))-Number(historicalKeys.has(paperKey(b)))):candidates;
+        const reusedSelection=adaptive?candidates.filter(candidate=>research.canReuseScreening(research.state.papers.get(paperKey(candidate))||candidate)&&(research.state.papers.get(paperKey(candidate))?.screening?.selected)):[];
+        const choices = unscreened.length?await call(
           {
             instructions: CHAT_INSTRUCTIONS,
             request: job.message,
             researchNotes: plan.researchNotes,
-            task: "Select up to 12 genuinely relevant papers for full-text reading. Use exact candidateIds. Prioritize the requested chemistry, direct precedent and contrary evidence. An unrelated open PDF is not useful.",
-            candidates: candidates.slice(0, 100).map((c) => ({
+            ...(adaptive?{projectBrief:effectiveBrief,projectMemory:shared.projectMemory,coverageDimensions:plan.researchDimensions,coverage:research.state.coverage}:{}),
+            task: adaptive?'Screen the supplied abstracts and titles against the research question, constraints and evidence gaps. Return a short reason and relevance category for each candidate, and rank up to 36 relevant IDs in preferred reading order, including reserves if primary downloads fail. Distinguish direct systems, analogous studies, methods and counter-evidence. Unknown full-text access is not scientific irrelevance. Do not invent facts missing from abstracts.':'Select up to 12 genuinely relevant papers for full-text reading. Use exact candidateIds. Prioritize the requested chemistry, direct precedent and contrary evidence. An unrelated open PDF is not useful.',
+            candidates: unscreened.slice(0, 100).map((c) => ({
               candidateId: c.candidateHash,
               title: c.title,
               doi: c.doi,
               access: c.access?.status,
+              ...(adaptive?{abstract:text(c.abstractText||'',1800),year:c.publicationDate,previousDecision:research.state.papers.get(paperKey(c))?.screening||null}:{}),
             })),
           },
-          selectionSchema,
+          adaptive?researchSelectionSchema:selectionSchema,
           [],
-          1600,
-        );
-        const evaluated=new Set(candidates.slice(0,100).map(c=>c.candidateHash));
+          adaptive?6000:1600,
+        ):{candidateIds:[],decisions:[]};
+        if(adaptive){
+          for(const candidate of unscreened.slice(0,100)){
+            const decision=(choices.decisions||[]).find(d=>d.candidateId===candidate.candidateHash);
+            const item=research.state.papers.get(paperKey(candidate))||candidate;
+            item.screening={selected:choices.candidateIds.includes(candidate.candidateHash),relevance:decision?.relevance||'uncertain',reason:text(decision?.reason||'No detailed decision provided',600),dimensions:decision?.dimensions||[]};
+            item.scope=research.state.scope;item.updatedAt=new Date().toISOString();research.state.papers.set(paperKey(candidate),item);research.state.screenedNew++;
+          }
+          for(const c of candidates)if(!unscreened.includes(c))reusedScreeningKeys.add(paperKey(c));research.state.screenedReused=reusedScreeningKeys.size;
+          choices.candidateIds=[...new Set([...reusedSelection.map(c=>c.candidateHash),...choices.candidateIds])];
+        }
+        const evaluated=new Set([...unscreened.slice(0,100),...(adaptive?candidates.filter(c=>research.canReuseScreening(research.state.papers.get(paperKey(c))||c)):[])].map(c=>c.candidateHash));
         for(const candidate of candidates){
           const prior=acquisitionLog.get(candidate.doi||candidate.title);
           if(['acquired','reused'].includes(prior?.status))continue;
           if(!evaluated.has(candidate.candidateHash))recordAcquisition(candidate,'skipped','selection-window-limit',round+1);
           else if(!choices.candidateIds.includes(candidate.candidateHash))recordAcquisition(candidate,'skipped','not-selected',round+1);
         }
-        for (const candidate of candidates.filter((c) =>
+        let attempted=0;
+        const readingQueue=candidates.filter((c) =>
           evaluated.has(c.candidateHash)&&choices.candidateIds.includes(c.candidateHash),
-        )) {
+        ).sort((a,b)=>choices.candidateIds.indexOf(a.candidateHash)-choices.candidateIds.indexOf(b.candidateHash));
+        for (const candidate of readingQueue) {
           const identity = candidate.doi || candidate.title;
           if (acquired.has(identity))continue;
           const existingDocument = docs.find(
@@ -862,6 +932,9 @@ async function runChatWorkflow(
             recordAcquisition(candidate,'reused','already-in-project',round+1,existingDocument.id);
             continue;
           }
+          if(adaptive&&!research.retryDue(research.state.papers.get(paperKey(candidate))||candidate)){recordAcquisition(candidate,'skipped','retry-deferred',round+1);continue;}
+          if(adaptive&&attempted>=24){recordAcquisition(candidate,'skipped','attempt-limit',round+1);continue;}
+          attempted++;
           if(acquired.size>=12){recordAcquisition(candidate,'skipped','acquisition-limit',round+1);continue;}
           signal?.throwIfAborted();
           recordAcquisition(candidate,'acquiring','selected',round+1);
@@ -919,31 +992,68 @@ async function runChatWorkflow(
           }
         }
       }else{
-        for(const candidate of candidates){
+        for(const candidate of plan.researchAction==='summarize'?[]:candidates){
           const previous=acquisitionLog.get(candidate.doi||candidate.title);
           if(previous.status==='pending')recordAcquisition(candidate,'skipped',plan.intent==='research'?'acquisition-limit':'metadata-only-task',round+1);
         }
       }
-      await researchProgress("reading", {
+      await researchProgress(plan.researchAction==='summarize'?'preparing-research':'reading', {
         round: round + 1,
         candidates: metadata.size,
         acquired: acquired.size,
       });
-      const pages = await readSources(
+      const pages = adaptive?[]:await readSources(
         job.projectId,
         newQueries,
         docs,
         selectedDocs,
       );
       pages.forEach(appendSource);
+      if(adaptive)for(const documentId of [...new Set(selectedDocs)])await readLayered(documentId,['abstract','introduction','conclusion'],round+1);
       const selectedSources = [
         ...sourceList.filter((s) => s.kind === "full-text"),
         ...sourceList.filter((s) => s.kind !== "full-text"),
       ].slice(0, 75);
+      let finishResearch=!adaptive;
+      if(adaptive){
+        if(plan.researchAction==='summarize'){stopReason='researcher-requested-summary';finishResearch=true;}
+        else{
+          await researchProgress('reviewing',{round:round+1});
+          const review=await call({...base,projectResearchState:research.context(),coverageDimensions:plan.researchDimensions,sources:selectedSources,citationSeeds:candidates.filter(c=>c.doi&&!research.state.trails.includes(paperKey(c))).slice(0,60).map(c=>({candidateId:c.candidateHash,title:c.title,doi:c.doi})),documents:docs.map(d=>({id:d.id,title:d.title,readSections:research.state.papers.get(paperKey(d))?.readSections||[],attemptedSections:research.state.papers.get(paperKey(d))?.readAttemptedSections||[]})),task:'Update a compact evidence/coverage notebook only; do NOT write the final report. Assess each planned dimension against source text. Use source IDs for every supported/conflicting claim; abstracts cannot establish detailed conditions/yields. Request methods/results when needed to verify experimental claims, or deeper reading for crucial/conflicting studies. Do not re-request sections already read or attempted; missing headings remain uncertain. Generate fresh English queries for uncovered dimensions, including alternate names. To inspect real references/citing works of a promising paper, select its exact candidateId in followPaperIds. Do not invent references. Return sufficient only when important dimensions have actual supporting evidence; otherwise continue or explicitly explain no-new-evidence. Avoid repeated queries and comparisons already recorded.'},researchReviewSchema,[],3500);
+          const allowed=new Map(sourceList.map(s=>[s.id,s]));
+          const coverage=(review.coverage||[]).filter(c=>plan.researchDimensions.includes(c.dimension)).map(c=>{
+            const sources=c.sourceIds.map(id=>allowed.get(id)).filter(Boolean);
+            const status=['supported','conflicting'].includes(c.status)&&!sources.some(s=>s.kind==='full-text')?sources.length?'abstract-only':'missing':c.status;
+            return {...c,status,note:text(c.note,800),sourceIds:undefined,sourceRefs:sources.map(s=>({key:s.key,title:s.title,documentId:s.documentId,pageNumber:s.pageNumber,kind:s.kind}))};
+          });
+          research.state.coverage=plan.researchDimensions.map(d=>coverage.find(c=>c.dimension===d)||{dimension:d,status:'missing',note:'',sourceRefs:[]});
+          research.state.notes.push({round:round+1,reason:text(review.reason,1000),coverage:research.state.coverage});
+          let extraReads=0;for(const request of review.readRequests||[])if(selectedDocs.includes(request.documentId))extraReads+=await readLayered(request.documentId,request.sections,round+1);
+          let trailAdded=0;
+          if(base.internetSearchAllowed&&plan.researchAction!=='retry-access'&&fullTextResolver.citationTrail)for(const id of (review.followPaperIds||[]).slice(0,3)){
+            const seed=candidates.find(c=>c.candidateHash===id);if(!seed||research.state.trails.includes(paperKey(seed)))continue;
+            try {
+              const found=await memo(`citation-trail:${seed.doi}`,()=>fullTextResolver.citationTrail(seed,{signal}));
+              research.state.trails.push(paperKey(seed));discoveryAudits.push({kind:'citation-trail',candidateHash:id,providerCalls:found.providerCalls});
+              execution.onlineAttempts++;if(found.providerCalls.some(c=>c.status==='completed')){execution.onlineCompleted++;execution.status='completed';}
+              for(const c of found.candidates)if(!metadata.has(c.doi||c.title)){metadata.set(c.doi||c.title,c);research.observe(c);trailAdded++;}
+            }catch(error){if(signal?.aborted||isChatBudgetError(error))throw error;warnings.push('Citation trail lookup unavailable for a selected paper.');}
+          }
+          const evidence=new Set(sourceList.filter(s=>s.kind==='full-text').map(s=>s.key)).size+research.state.newCandidates;
+          noProgress=evidence===lastEvidence?noProgress+1:0;lastEvidence=evidence;
+          const pending=plan.researchAction==='retry-access'?[]:[...queries.filter(q=>!usedQueries.has(normalizedQuery(q))),...(review.nextQueries||[])].filter(q=>q.length>1&&!/\p{Script=Han}/u.test(q)&&!usedQueries.has(normalizedQuery(q)));
+          const covered=research.state.coverage.length>0&&research.state.coverage.every(c=>c.status==='supported');
+          stopReason=covered&&!extraReads&&!trailAdded?'coverage-sufficient':noProgress>=2?'no-new-evidence':round===7?'research-round-limit':!pending.length&&!extraReads&&!trailAdded?'evidence-gaps-remain':'continue';
+          await researchProgress('reviewing',{round:round+1});
+          if(stopReason==='continue'){queries=[...new Set(pending)];continue;}
+          finishResearch=true;
+        }
+      }
+      if(!finishResearch)continue;
       await researchProgress("writing", {
         round: round + 1,
         candidates: metadata.size,
-        pages: sourceList.filter((s) => s.kind === "full-text").length,
+        pages: new Set(sourceList.filter(s=>s.kind==='full-text').map(s=>`${s.documentId}:${s.pageNumber}`)).size,
       });
       const fresh = await (dependencies.getChatState || getChatState)(
         job.projectId,
@@ -961,8 +1071,9 @@ async function runChatWorkflow(
           .filter((j) => j.sequence > job.sequence)
           .map((j) => j.message)
           .slice(-5),
-        sources: selectedSources,
-        memorySources: [...memorySources,...selectedSources],
+        sources: adaptive?[...sourceList.filter(s=>s.kind==='full-text'),...sourceList.filter(s=>s.kind!=='full-text')].slice(0,75):selectedSources,
+        memorySources: [...memorySources,...sourceList],
+        ...(adaptive?{coverage:research.state.coverage,evidenceNotes:research.state.notes.slice(-8),researchStopReason:stopReason,task:'Write the final report for this research phase from the evidence notebook and sources. Explain what is new versus previous project research, supporting and contrary evidence, and remaining coverage gaps. Clearly distinguish abstracts, section excerpts, full-text evidence and hypotheses. Do not claim exhaustive research or whole-paper reading. Do not propose tool calls or nextQueries; this phase has ended. Experimental details require methods/results evidence.'}:{}),
         searches: [...usedQueries],
         searchLimitations: warnings,
         previousDraft: finalOutput?.answer || null,
@@ -1019,6 +1130,7 @@ async function runChatWorkflow(
           ? (result) => store.checkpointChatJob(job, result)
           : async () => {})
       )({ ...packaged(), partial: true });
+      if(adaptive)break;
       queries = finalOutput.nextQueries || [];
       if (!queries.length){stopReason='no-further-queries';break;}
       if(metadata.size>=150){stopReason='candidate-limit';break;}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {activitySummary,activityStopReason} from '../src/services/research-activity-service.mjs';
+import {activitySummary,activityStopReason,cumulativeExecutionTime} from '../src/services/research-activity-service.mjs';
 import {appendActivity} from '../src/repositories/research-activity-repository.mjs';
 import {executeChatWorkflow} from '../src/services/research-chat-service.mjs';
 
@@ -17,6 +17,10 @@ test('activity payloads allow only observations and model metadata',async()=>{
   let stored;
   await appendActivity({query:async(_sql,args)=>{stored=JSON.parse(args[4]);}},'J',1,'model-completed',null,{model:'test-model',durationMs:200,requestBody:'private prompt',response:'private response',leaseToken:'secret-value'});
   assert.deepEqual(stored,{model:'test-model',durationMs:200});
+});
+test('execution timing totals all attempts but excludes budget-decision waiting',()=>{
+  const events=[{event_type:'started',created_at:'2026-09-08T10:00:00Z'},{event_type:'phase',phase:'awaiting-budget',created_at:'2026-09-08T10:02:30Z'},{event_type:'requeued',created_at:'2026-09-08T10:05:00Z'},{event_type:'started',created_at:'2026-09-08T10:05:01Z'},{event_type:'completed',created_at:'2026-09-08T10:05:01.040Z'}];
+  assert.equal(cumulativeExecutionTime(events,{state:'completed'}),150040);
 });
 test('real workflow emits model start/completion and a model failure emits a failure record',async()=>{
   const events=[];

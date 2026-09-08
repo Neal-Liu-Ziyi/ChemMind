@@ -4,6 +4,7 @@ import { applyChatMemoryUpdates } from './research-project-memory-repository.mjs
 import { applyProjectIntakeResult,ensureProjectIntake } from './project-intake-repository.mjs';
 import {appendActivity} from './research-activity-repository.mjs';
 import {DEFAULT_CHAT_BUDGET,validateChatBudget} from '../services/chat-budget-policy.mjs';
+import {publicResearchSummary} from '../services/project-research-state.mjs';
 
 export function legacyChatBudgetRequest(row) {
   if(row.state!=='failed'||!/token budget|model budget/i.test(row.error_message||''))return null;
@@ -11,6 +12,8 @@ export function legacyChatBudgetRequest(row) {
 }
 
 export function mapChatJob(row) {
+  const {researchState:progressState,...progress}=row.progress||{};
+  const {researchState:resultState,...result}=row.result||{};
   return {
     id: row.id,
     sequence: Number(row.sequence),
@@ -26,8 +29,8 @@ export function mapChatJob(row) {
     phase: legacyChatBudgetRequest(row)?'awaiting-budget':row.phase,
     budget:row.budget||DEFAULT_CHAT_BUDGET,
     budgetRequest:row.budget_request||legacyChatBudgetRequest(row),
-    progress: row.progress,
-    result: row.result,
+    progress:{...progress,researchSummary:publicResearchSummary(progressState)},
+    result:row.result?{...result,researchSummary:publicResearchSummary(resultState)}:row.result,
     error: row.error_message,
     cancelRequested: row.cancel_requested,
     createdAt: row.created_at.toISOString(),

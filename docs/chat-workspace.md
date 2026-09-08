@@ -184,14 +184,15 @@ model outputs and retrieval observations, and stops automatic execution. The res
 can increase only that task's budget (within supported ceilings) or finish with existing
 results. No approval means no additional model request. Resumption reuses saved planning,
 search, acquisition and page-read results. Validated provider output that exceeded the
-post-call accounting limit is retained privately and reused after approval instead of
-being paid for again. It may already have incurred provider charges before that limit
-was detected. Checkpoints are private to the worker and never returned in chat APIs.
+post-call accounting limit is used immediately, with the actual usage disclosed;
+already-generated answers do not require retroactive approval. Only a further paid
+step can pause for a budget increase. Checkpoints are private to the worker and never
+returned in chat APIs. Older saved continuations retain their legacy execution path.
 Old budget failures expose the same choice but have no model checkpoint to recover;
 existing downloaded files remain available when the work restarts. Duplicate/stale
 approvals, project mismatches and recycled projects cannot resume work.
 
-The task also has a 20-minute execution window, three search rounds,
+The task also has a 20-minute execution window, up to eight adaptive research batches,
 and up to twelve acquired PDFs. Limits are implementation defaults, not a claim
 of exhaustive literature coverage. Model requests and returned source labels
 are validated. Chemistry correctness still requires substantive review.
@@ -200,6 +201,44 @@ Research notes and reports are saved automatically. Reports can be copied or
 downloaded with their source list. They are Agent outputs, not researcher-signed
 experimental records. Existing formal records, research runs and administration
 remain under Advanced; the chat does not claim to perform physical experiments.
+
+## Project research state and adaptive reading
+
+New tasks share a Project research notebook across conversations through persisted
+job progress/results. It tracks normalized completed queries, DOI/title identities,
+screening decisions and reasons, acquisition outcomes and retry-after times, sections
+and excerpts already read, evidence coverage and short review notes. The loader merges
+the latest 50 task snapshots with a bound of 1,000 papers and 500 queries. Legacy tasks
+contribute known query/acquisition facts, but absent screening/section decisions remain
+unknown. Raw cached passages are omitted from public chat polling; the UI shows compact
+counts, screening reuse and coverage. Scope is tied to the research question, objects
+and constraints; corrections or explicit refresh/change-focus invalidate reused decisions.
+
+The planning model chooses extend, change-focus, refresh, retry-access, summarize or
+status semantically. Summary uses existing evidence without new searches, status answers
+from records, and retry-access handles failed sources without launching broad discovery.
+Normal extensions skip completed queries and reuse same-scope screening and readings.
+Unavailable sources remain distinct from irrelevant papers and carry a retry cooldown.
+
+Screening receives abstracts, titles, the brief and project memory, and returns relevance
+categories, short reasons and a ranked reading queue with reserves. Up to 24 acquisition
+attempts per batch can fill the existing 12-new-PDF allowance. Overview reading targets
+recognizable abstract/introduction/conclusion headings; evidence review requests methods,
+results or deeper excerpts only when needed. The section locator is a text-heading
+heuristic over at most 200 stored pages, not a full layout parser. Missing headings are
+labelled as query-centred excerpts, with original page and character offsets, rather than
+invented section labels. Whole-paper reading is not claimed. Cross-page tables and
+scanned/complex layouts still need stronger extraction work.
+
+Each batch updates coverage as missing, abstract-only, full-text-supported or conflicting.
+Reported supporting source IDs must exist; an abstract cannot be promoted to full-text
+support. This checks provenance level, not scientific entailment. The model may request
+new queries or actual OpenAlex reference/citing-work expansion (bounded per seed). Known
+trails are reused. Stop reasons distinguish coverage satisfied, evidence gaps with no next
+action, repeated lack of new information, a batch ceiling and an explicit summary request.
+Only after the research phase ends is a full report generated. Budget pauses during
+research preserve the evidence notebook rather than generating an early polished report.
+Execution timing sums attempts and excludes time waiting for a budget decision.
 
 ## Research activity
 

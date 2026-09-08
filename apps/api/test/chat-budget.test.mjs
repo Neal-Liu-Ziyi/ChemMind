@@ -14,7 +14,7 @@ test('budget validation permits explicit increases only within supported bounds'
   assert.deepEqual(validateChatBudget({perCallTokens:96000,totalTokens:200000,modelCalls:12}),{perCallTokens:96000,totalTokens:200000,modelCalls:12});
 });
 
-test('budget continuation reuses search, acquisition, source reads and a retained over-budget answer',async()=>{
+test('an already-generated over-budget final answer is delivered without asking for retroactive approval',async()=>{
   let generated=0,searched=0,acquired=0,ingested=0,read=0;
   const deps=makeDeps({
     scholarAdapter:{search:async()=>{searched++;return {candidates:[{candidateHash:'paper',doi:'10.1234/test',title:'Catalyst study',language:'en',abstractText:'An abstract',access:{status:'open',pdfUrl:'https://paper.example/source.pdf'}}]};}},
@@ -30,11 +30,8 @@ test('budget continuation reuses search, acquisition, source reads and a retaine
       throw Object.assign(new Error('Model Provider usage exceeded the Run token budget'),{code:'MODEL_TOKEN_BUDGET_EXCEEDED',details:{usage:result.usage},completedResult:result});
     },
   });
-  let stopped;
-  await assert.rejects(executeChatWorkflow(job,deps),error=>{stopped=error;return error.code==='CHAT_BUDGET_REQUIRED';});
-  assert.equal(stopped.budgetRequest.usedTokens,53200);assert.equal(stopped.budgetRequest.usedCalls,3);
-  assert.equal(stopped.resumeState.calls[3].result.output.answer,answer.answer);
-  const result=await executeChatWorkflow({...job,budget:stopped.budgetRequest.suggested,resumeState:JSON.parse(JSON.stringify(stopped.resumeState))},deps);
+  const result=await executeChatWorkflow(job,deps);
+  assert.ok(result.warnings.some(w=>w.includes('returned content was kept')));
   assert.equal(result.answer,answer.answer);assert.equal(result.statistics.acquired,1);assert.equal(result.statistics.pages,1);
   assert.deepEqual({generated,searched,acquired,ingested,read},{generated:3,searched:1,acquired:1,ingested:1,read:1});
 });

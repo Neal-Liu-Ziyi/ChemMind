@@ -32,6 +32,7 @@ import {
 import { ChatFilePreview } from "./ChatFilePreview";
 import {ChatActivityPanel, chatActivityPhaseLabel} from './ChatActivityPanel';
 import {ChatBudgetPrompt} from './ChatBudgetPrompt';
+import {ResearchStateSummary} from './ResearchStateSummary';
 import { ProjectMemoryPanel } from './ProjectMemoryPanel';
 import { ProjectBriefPanel } from './ProjectBriefPanel';
 import {ChatCitations,LiteratureNumbers,LiteratureUsageBadge,SearchExecutionSummary} from './ChatLiteratureSummary';
@@ -514,6 +515,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                     </small>
                   )}
                   {job.result.searchExecution&&<SearchExecutionSummary execution={job.result.searchExecution}/>}
+                  {job.result.budgetUsage?.exceeded&&<p className="chat-answer-basis">{t('The completed reply is shown. Actual model usage exceeded the estimate; no extra work was started.','已有回复已展示。模型实际用量超过原额度，未因此自动开始额外工作。')}</p>}
                   {!!job.result.partial && (
                     <p className="chat-answer-basis">
                       {t(
@@ -532,6 +534,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                   {!!job.result.memoryWrite?.conflicts && <p className="chat-answer-basis">{t('Some notes changed while this answer was being prepared. The newer memory versions were kept.', '回答期间部分记忆已有更新，已保留较新的记忆版本。')}</p>}
                   {!!job.result.intakeWrite?.conflict&&<p className="chat-answer-basis">{t('The brief changed while this reply was being prepared. The newer version was kept.','回复期间简报已有更新，已保留较新的版本。')}</p>}
                   <BriefSavedNotice receipt={job.result.intakeWrite}/>
+                  <ResearchStateSummary summary={job.result.researchSummary}/>
                   {job.result.statistics&&(job.result.statistics.candidates>0||job.result.statistics.pages>0)&&<p className="chat-answer-basis"><LiteratureNumbers counts={job.result.statistics}/></p>}
                   {job.result.citations.length>0&&<ChatCitations job={job} projectId={project.id} programId={project.programId} onPreview={sourcePreview}/>}
                   {job.result.kind==='research'&&!job.result.citations.length&&<Link className="answer-literature-link" to={{pathname:'/sources',search:new URLSearchParams({projectId:project.id,programId:project.programId,answerId:job.id}).toString()}}>{t('View acquisition results','查看文献获取结果')}</Link>}

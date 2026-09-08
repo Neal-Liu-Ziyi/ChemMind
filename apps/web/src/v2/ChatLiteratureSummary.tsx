@@ -30,6 +30,8 @@ export function acquisitionReason(code:string,t:(en:string,zh:string)=>string) {
   const reasons:Record<string,[string,string]>={
     'awaiting-selection':['Awaiting selection','等待筛选'],selected:['Selected for acquisition','已选中，正在获取'],
     'not-selected':['Not selected for full-text reading in this round','本轮未选入全文阅读'],
+    'retry-deferred':['The earlier access failure is still in cooldown; reuse its status for now','沿用先前的访问失败记录，冷却后再尝试'],
+    'attempt-limit':['The current batch reached its download-attempt limit','本批全文下载尝试已达上限'],
     'selection-window-limit':['Outside this round’s selection window','超出本轮筛选范围'],
     'already-in-project':['Reused the PDF already in this project','复用项目已有PDF'],downloaded:['PDF acquired successfully','PDF获取成功'],
     'downloaded-needs-parsing':['PDF saved; page extraction still needs processing','PDF已保存，页面提取仍需处理'],

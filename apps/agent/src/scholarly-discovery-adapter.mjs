@@ -476,6 +476,25 @@ export class ScholarlyDiscoveryAdapter {
     return {...resolved,candidateHash:candidate.candidateHash,accessResolutionCalls:resolutionCalls};
   }
 
+  async citationTrail(candidate,{signal=null}={}) {
+    if(!this.enabled)throw new ScholarlyDiscoveryError('Online discovery is disabled','SCHOLARLY_DISCOVERY_DISABLED');
+    const doi=normalizeDoi(candidate.doi);
+    if(!doi)return {candidates:[],providerCalls:[]};
+    const key=this.openAlexCredentialLoader?await this.openAlexCredentialLoader():null;
+    const headers=key?{authorization:`Bearer ${key}`}:{},calls=[],candidates=[];
+    const work=await this.fetchJson('openalex',new URL(`https://api.openalex.org/works/https://doi.org/${doi}`),{headers,signal});calls.push(work.audit);
+    if(normalizeDoi(work.data.doi)!==doi)throw new ScholarlyDiscoveryError('Citation seed does not match DOI','SCHOLARLY_SOURCE_MISMATCH');
+    const id=String(work.data.id||'').match(/\/W\d+$/)?.[0]?.slice(1);
+    for(const reference of (work.data.referenced_works||[]).slice(0,6)){
+      const ref=String(reference).match(/\/W\d+$/)?.[0]?.slice(1);if(!ref)continue;
+      try {const found=await this.fetchJson('openalex',new URL(`https://api.openalex.org/works/${ref}`),{headers,signal});calls.push(found.audit);const entry=openAlexCandidate(found.data,candidates.length+1);if(entry)candidates.push(entry);}catch(error){if(signal?.aborted)throw error;calls.push({provider:'openalex',status:'failed',code:error.code});}
+    }
+    if(id){
+      try {const url=new URL('https://api.openalex.org/works');url.searchParams.set('filter',`cites:${id},language:en`);url.searchParams.set('per_page','8');const found=await this.fetchJson('openalex',url,{headers,signal});calls.push(found.audit);for(const item of found.data.results||[]){const entry=openAlexCandidate(item,candidates.length+1);if(entry)candidates.push(entry);}}catch(error){if(signal?.aborted)throw error;calls.push({provider:'openalex',status:'failed',code:error.code});}
+    }
+    return {candidates:candidates.map(c=>({...c,candidateHash:hash(c)})),providerCalls:calls};
+  }
+
   async search(input, { signal = null } = {}) {
     if (!this.enabled) throw new ScholarlyDiscoveryError("Online literature discovery is disabled", "SCHOLARLY_DISCOVERY_DISABLED");
     const request = validateScholarlyDiscoveryRequest(input);

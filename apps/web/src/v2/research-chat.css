@@ -420,6 +420,10 @@
 .chat-activity-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding-top: 10px; font-size: 11px; }
 .chat-activity-footer > span, .chat-activity-footer > a { display: inline-flex; align-items: center; gap: 5px; }
 .chat-activity-footer a { color: #14684b; }
+.chat-research-state { margin: 12px 0; padding: 10px 12px; border: 1px solid #d3e2d8; border-radius: 6px; background: #f6f9f7; color: #40574a; font-size: 12px; line-height: 1.7; }
+.chat-research-state summary { cursor: pointer; }
+.chat-research-state ul { padding-left: 18px; }
+.chat-research-state p { margin: 5px 0; }
 .chat-budget-prompt { margin: 14px 0; padding: 18px 20px; border: 1px solid #c0d6c7; background: #f1f7f3; border-radius: 8px; color: #273b30; font-size: 13px; line-height: 1.7; }
 .chat-budget-prompt > strong { display: flex; align-items: center; gap: 8px; font-size: 15px; }
 .chat-budget-prompt p { margin: 10px 0; }

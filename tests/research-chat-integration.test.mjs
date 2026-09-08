@@ -391,5 +391,16 @@ test(
     await store.controlChatJob(stageProject.id,budgetJob.id,'cancel');assert.equal(await store.claimChatJob(),null);
     await assert.rejects(store.increaseChatBudget(stageProject.id,budgetJob.id,{requestId:'budget-request-2',budget:budgetRequest.suggested}),/no longer/);
     assert.equal((await db.query('SELECT resume_state FROM research_chat_jobs WHERE id=$1',[budgetJob.id])).rows[0].resume_state,null);
+    const researchStateService=await import('../apps/api/src/services/project-research-state.mjs');
+    const notebookJob=await chat.submitChatMessage(stageProject.id,{message:'Research state checkpoint',requestKey:'research-state-checkpoint',purpose:'research'});
+    const notebookLease=await store.claimChatJob();
+    const notebook={version:1,scope:'fixture-scope',papers:[{doi:'10.1234/notebook',title:'Previously screened paper',screening:{selected:true,reason:'Direct evidence'},readSections:['abstract'],readSources:[]}],queries:[{scope:'fixture-scope',query:'public example query',status:'completed'}],coverage:[{dimension:'direct evidence',status:'abstract-only',note:'Full text needed'}],notes:[]};
+    await store.updateChatProgress(notebookLease,'reviewing',{researchState:notebook,candidates:1,acquired:0,pages:0});
+    const savedNotebook=await researchStateService.loadProjectResearchState(stageProject.id,notebookJob.sequence+1);
+    assert.equal(savedNotebook.papers[0].screening.reason,'Direct evidence');
+    assert.equal((await researchStateService.loadProjectResearchState(c1.id,notebookJob.sequence+1)).papers.some(p=>p.doi==='10.1234/notebook'),false);
+    const publicNotebook=(await chat.getChatState(stageProject.id)).jobs.find(j=>j.id===notebookJob.id);
+    assert.equal(publicNotebook.progress.researchState,undefined);assert.equal(publicNotebook.progress.researchSummary.coverage[0].status,'abstract-only');
+    await store.finishChatJob(notebookLease,{answer:'Notebook test finished',citations:[],kind:'research',researchState:notebook});
   },
 );

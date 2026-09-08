@@ -6,6 +6,12 @@ import {legacyChatBudgetRequest} from '../repositories/research-chat-repository.
 
 const iso=value=>value?new Date(value).toISOString():null;
 const publicText=value=>scanForSensitiveData({text:value}).safe?String(value||'').slice(0,1000):'Details unavailable';
+export function cumulativeExecutionTime(events,row,now=Date.now()) {
+  let start=null,total=0;
+  for(const event of events){const time=new Date(event.created_at).getTime();if(event.event_type==='started'){if(start!=null)total+=Math.max(0,time-start);start=time;}else if(start!=null&&(['completed','failed','cancelled','requeued'].includes(event.event_type)||event.phase==='awaiting-budget')){total+=Math.max(0,time-start);start=null;}}
+  if(start!=null)total+=Math.max(0,(row.state==='running'?now:new Date(row.execution_ended_at||row.updated_at).getTime())-start);
+  return total;
+}
 export function activityStopReason(row) {
   if(row.state==='awaiting-budget'||legacyChatBudgetRequest(row))return 'budget-increase-required';
   if(['running','queued'].includes(row.state))return null;
@@ -44,6 +50,7 @@ export async function researchActivityDetail(projectId,jobId) {
   const citations=groupChatCitations(row.result?.citations||[],library.documents);
   const terminal=[...events].reverse().find(e=>['completed','failed','cancelled'].includes(e.event_type));
   const activity=activitySummary({...row,observed_model_calls:calls.length});
+  if(events.some(event=>event.event_type==='started')){activity.lastExecutionMs=activity.elapsedMs;activity.elapsedMs=cumulativeExecutionTime(events,row);activity.timingEstimated=false;activity.timingScope='all-attempts';}
   if(terminal?.details.reasonCode&&!['queued','running','awaiting-budget'].includes(activity.state))activity.stopReason=terminal.details.reasonCode;
   return {activity,historyAvailable:events.length>0,events:events.map(e=>({sequence:Number(e.sequence),attempt:e.attempt,type:e.event_type,phase:e.phase,details:e.details,createdAt:iso(e.created_at)})),
     modelCalls:calls.length?calls:legacyCalls,modelHistoryComplete:calls.length>0,

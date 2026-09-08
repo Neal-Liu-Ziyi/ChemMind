@@ -23,8 +23,10 @@ export interface ChatCitation {
   documentId?:string;
 }
 export interface CitationGroup {id:string;title:string;documentId:string|null;doi:string|null;pages:number[];citations:ChatCitation[]}
-export interface AcquisitionRecord {title:string;doi:string|null;url:string|null;fullTextUrl?:string|null;fullTextVersion?:string|null;documentId:string|null;status:string;reasonCode:string;events:Array<{round:number;status:string;reasonCode:string}>}
+export interface AcquisitionRecord {title:string;doi:string|null;url:string|null;fullTextUrl?:string|null;fullTextVersion?:string|null;screeningReason?:string;relevance?:string;documentId:string|null;status:string;reasonCode:string;events:Array<{round:number;status:string;reasonCode:string}>}
+export interface ProjectResearchSummary {scope:string;mode:string;newCandidates:number;knownCandidates:number;screenedNew:number;screenedReused:number;coverage:Array<{dimension:string;status:string;note:string}>;lastReview:string|null}
 export interface ResearchActivity {
+  timingScope?:'all-attempts';lastExecutionMs?:number;
   id:string;sequence:number;projectId:string;sessionId:string;message:string;state:ChatJob['state'];phase:string;purpose:string;kind:string;partial:boolean;cancelRequested:boolean;
   createdAt:string;startedAt:string|null;endedAt:string|null;elapsedMs:number;timingEstimated:boolean;attempt:number;modelCallCount:number;
   statistics:{candidates:number|null;acquired:number|null;pages:number|null;queries:number|null};stopReason:string|null;error:string|null;
@@ -60,10 +62,11 @@ export interface ChatJob {
   onlineAllowed: boolean;
   state: "queued" | "running" | "completed" | "failed" | "cancelled" | "awaiting-budget";
   budget?:{perCallTokens:number;totalTokens:number;modelCalls:number};
-  budgetRequest?:{id:string;reason:string;limits:{perCallTokens:number;totalTokens:number;modelCalls:number};usedTokens:number|null;usedCalls:number|null;requiredCallTokens:number;suggested:{perCallTokens:number;totalTokens:number;modelCalls:number};canIncrease:boolean;resumeAvailable:boolean}|null;
+  budgetRequest?:{id:string;reason:string;nextAction?:string|null;limits:{perCallTokens:number;totalTokens:number;modelCalls:number};usedTokens:number|null;usedCalls:number|null;requiredCallTokens:number;suggested:{perCallTokens:number;totalTokens:number;modelCalls:number};canIncrease:boolean;resumeAvailable:boolean}|null;
   phase: string;
   cancelRequested: boolean;
   progress: {
+    researchSummary?:ProjectResearchSummary;
     round?: number;
     candidates?: number;
     pages?: number;
@@ -72,6 +75,8 @@ export interface ChatJob {
     literatureAcquisition?:AcquisitionRecord[];
   };
   result?: {
+    researchSummary?:ProjectResearchSummary;
+    budgetUsage?:{tokens:number;limits:{totalTokens:number};exceeded:boolean};
     partial?: boolean;
     answer: string;
     researchNotes: string;

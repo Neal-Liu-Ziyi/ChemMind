@@ -146,7 +146,7 @@ export function applySemanticChatIntent(policy,plan,message) {
   const grounded=quote.length>0&&norm(message).includes(quote);
   if(!grounded)return {...policy,retrieval:plan.intentQuote===undefined?'auto':'none'};
   const modes={intake:'intake',answer:'question',analysis:'question',status:'question',research:'research'};
-  const mode=plan.intent==='research'&&!policy.allowSearch?policy.mode:modes[plan.intent]||policy.mode;
+  const mode=plan.intent==='research'&&!policy.allowSearch&&plan.researchAction!=='summarize'?policy.mode:modes[plan.intent]||policy.mode;
   const scope=['none','project','online'].includes(plan.retrievalScope)?plan.retrievalScope:'none';
   return {...policy,mode,retrieval:plan.intent==='status'?'none':scope,reason:'model-classified'};
 }

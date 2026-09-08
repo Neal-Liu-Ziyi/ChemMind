@@ -91,3 +91,13 @@ test('rate-limited hosts are not repeatedly requested while an alternate host re
   const result=await adapter.acquire(candidate,{researcherConfirmed:true});
   assert.deepEqual(calls,['discovery.ucl.ac.uk','other.example']);assert.equal(result.receipt.alternativeAttempts[0].code,'OPEN_ACCESS_RATE_LIMITED');
 });
+test('citation trails use actual work identifiers and retain only returned scholarly records',async()=>{
+  const urls=[];
+  const adapter=new ScholarlyDiscoveryAdapter({enabled:true,egressAuthorizer:async()=>{},fetchImplementation:async url=>{
+    urls.push(url.toString());
+    if(url.pathname.includes('/https://doi.org/'))return json({doi:`https://doi.org/${paper.doi}`,id:'https://openalex.org/W123',referenced_works:['https://openalex.org/W456','https://malicious.example/not-a-work']});
+    if(url.pathname.endsWith('/W456'))return json({doi:'https://doi.org/10.1234/reference',title:'Catalyst kinetics in ethanol',language:'en'});
+    assert.equal(url.searchParams.get('filter'),'cites:W123,language:en');return json({results:[{doi:'https://doi.org/10.1234/citing',title:'Later study of esterification',language:'en'}]});
+  }});
+  const result=await adapter.citationTrail(paper);assert.equal(urls.length,3);assert.equal(result.candidates.length,2);assert.equal(result.candidates[0].doi,'10.1234/reference');
+});

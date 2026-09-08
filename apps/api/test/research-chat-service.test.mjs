@@ -340,7 +340,7 @@ test("research pauses with its completed report preserved when additional rounds
       },
       searchLocal: async () => ({ results: [] }),
       searchDense: async () => ({ candidates: [] }),
-      generate: async () => ({
+      generate: async ({outputSchema}) => ({
         usage: { input_tokens: 20000, output_tokens: 200 },
         output:
           ++generated === 1
@@ -351,7 +351,7 @@ test("research pauses with its completed report preserved when additional rounds
                 fileIds: [],
                 researchNotes: "",
               }
-            : generated === 2
+            : outputSchema.name.includes('reading')
               ? { candidateIds: [] }
               : {
                   answer:

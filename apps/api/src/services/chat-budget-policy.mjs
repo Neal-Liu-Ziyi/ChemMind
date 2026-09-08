@@ -16,7 +16,7 @@ export const isChatBudgetError=error=>['CHAT_BUDGET_REQUIRED','MODEL_CONTEXT_BUD
 
 export function createChatBudgetRuntime(job) {
   const limits={...DEFAULT_CHAT_BUDGET,...job.budget};
-  const snapshot=structuredClone(job.resumeState||{version:1,observations:{},calls:{}});
+  const snapshot=structuredClone(job.resumeState||{version:2,observations:{},calls:{}});
   const positions=new Map();
   let usedTokens=0,usedCalls=0;
   let replaying=!!job.resumeState;
@@ -33,7 +33,7 @@ export function createChatBudgetRuntime(job) {
     const actual=Number(error?.details?.usage?.input_tokens||0)+Number(error?.details?.usage?.output_tokens||0);
     const requiredCall=Math.max(limits.perCallTokens+1,actual,Number(error?.details?.estimatedInputTokens||0)+Number(error?.details?.maxOutputTokens||0));
     const proposed={perCallTokens:Math.min(CHAT_BUDGET_CEILING.perCallTokens,Math.max(limits.perCallTokens*2,Math.ceil(requiredCall/1000)*1000)),totalTokens:Math.min(CHAT_BUDGET_CEILING.totalTokens,Math.max(limits.totalTokens*2,usedTokens+requiredCall*2)),modelCalls:Math.min(CHAT_BUDGET_CEILING.modelCalls,Math.max(limits.modelCalls+4,usedCalls+4))};
-    const request={id:crypto.randomUUID(),reason:error?.code||'CHAT_BUDGET_REQUIRED',limits,usedTokens,usedCalls,requiredCallTokens:requiredCall,suggested:proposed,canIncrease:proposed.perCallTokens>=requiredCall&&proposed.totalTokens>usedTokens&&proposed.modelCalls>usedCalls};
+    const request={id:crypto.randomUUID(),reason:error?.code||'CHAT_BUDGET_REQUIRED',nextAction:snapshot.nextAction||null,limits,usedTokens,usedCalls,requiredCallTokens:requiredCall,suggested:proposed,canIncrease:proposed.perCallTokens>=requiredCall&&proposed.totalTokens>usedTokens&&proposed.modelCalls>usedCalls};
     const stopped=Object.assign(new Error('Research is waiting for a budget increase'),{code:'CHAT_BUDGET_REQUIRED',budgetRequest:request,resumeState:snapshot});
     return stopped;
   };

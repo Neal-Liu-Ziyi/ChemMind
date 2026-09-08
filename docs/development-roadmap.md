@@ -2,9 +2,25 @@
 
 This document is the living implementation order for Auto R. Update it in the same commit as every milestone that changes a module status, dependency, or capability boundary.
 
-**Last updated:** 2026-09-08
+**Last updated:** 2026-09-09
 
 **Current release:** V3 — chat-first research with shared project memory.
+
+**Project research-state update:** New research tasks persist reusable query, paper,
+screening, acquisition, section-reading and coverage state across project conversations.
+The model chooses status/summary/extension/focus-change/refresh/access-retry actions using
+that state. Abstract screening includes the brief and reasons; reserves replace failed
+downloads. Batches review coverage and request targeted reading or real citation trails
+before a single final report. Post-call accounting overruns display completed output;
+only further paid work asks for more allowance. Heading-based section extraction remains
+heuristic, and provenance checks do not establish chemistry correctness.
+Validation: project-scoped database integration, production web build and UI
+expand/collapse checks passed. Tests cover cross-conversation query/screen/read reuse,
+changed scope, explicit refresh and access retry, ranked acquisition reserves,
+overview-to-method reading, single final reporting and budget continuation without
+repeating earlier work. A configured-model check correctly summarized existing
+software-fixture evidence with no search. The current project history loader also
+read the existing 287 candidate records and 11 queries without changing their evidence.
 
 **Current milestone:** V3.0 is implemented and locally validated: name-only Project creation, one primary chat, global English literature research, PDF/image/data attachments, explicit Program → Project navigation, project-scoped conversations, versioned shared memory, relevant history/file retrieval and conditional Program experience. The existing governed research kernel remains available under Advanced. V3 does not imply automatic formal-record promotion or laboratory execution.
 

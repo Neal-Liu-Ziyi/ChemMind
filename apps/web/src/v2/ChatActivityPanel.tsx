@@ -4,6 +4,7 @@ import {Link} from 'react-router-dom';
 import {Activity, BookOpen, Check, ChevronDown, Circle, Clock3, FileText, LoaderCircle, Search, Square, TriangleAlert} from 'lucide-react';
 import {researchChatApi, type ActivityDetail, type ChatJob} from './research-chat-api';
 import {LiteratureNumbers} from './ChatLiteratureSummary';
+import {ResearchStateSummary} from './ResearchStateSummary';
 import {useTranslation} from './localization';
 
 type Event = ActivityDetail['events'][number];
@@ -18,6 +19,8 @@ export const chatActivityPhaseLabel = (phase: string | null, t: (en: string, zh:
   reading: t('Acquiring and reading sources', '获取与阅读材料'),
   writing: t('Synthesizing the answer', '综合分析与整理回答'),
   verifying: t('Checking citations', '核对引用'),
+  reviewing:t('Reviewing evidence coverage and next steps','检查证据覆盖与下一步'),
+  'preparing-research':t('Reusing project research records','整理与复用项目调研记录'),
   'awaiting-budget':t('Waiting for a budget decision','等待预算选择'),
 })[phase || ''] || t('Processing the request', '处理当前请求');
 
@@ -48,7 +51,8 @@ export function ChatActivityPanel({job, programId}: {job: ChatJob; programId: st
     ? job.purpose === 'intake' || job.result?.kind === 'intake'
       ? t('Organizing brief information', '整理研究简报信息')
       : t('Understanding the question and planning next steps', '理解问题与规划后续步骤')
-    : schema?.includes('reading') ? t('Assessing paper relevance', '评估论文相关性')
+    : schema?.includes('reading')||schema?.includes('screening') ? t('Assessing paper relevance', '评估论文相关性')
+    : schema?.includes('coverage') ? t('Reviewing coverage and planning the next step','检查证据覆盖并规划下一步')
     : schema?.includes('answer') ? t('Preparing the answer from available materials', '结合已有材料整理回答')
     : t('Model request', '模型请求');
   const eventLabel = (event: Event) => ({
@@ -90,6 +94,7 @@ export function ChatActivityPanel({job, programId}: {job: ChatJob; programId: st
     {showStats &&
       <div className="chat-activity-counts"><LiteratureNumbers counts={stats}/>{reused>0&&<span> · {t(`Reused ${reused} project full texts`,`另复用 ${reused} 篇项目全文`)}</span>}</div>}
     {open && <div id={panelId} className="chat-activity-body">
+      <ResearchStateSummary summary={job.progress.researchSummary||job.result?.researchSummary}/>
       <div className="chat-activity-scroll" ref={list} tabIndex={0} aria-label={t('Execution steps', '执行步骤')} onScroll={event => {
         const element = event.currentTarget;
         followLatest.current = element.scrollHeight - element.scrollTop - element.clientHeight < 36;
@@ -127,7 +132,7 @@ export function ChatActivityPanel({job, programId}: {job: ChatJob; programId: st
         {data && !events.length && data.historyAvailable && <p className="chat-activity-notice">{t('Waiting for the first activity record…', '等待第一条活动记录…')}</p>}
       </div>
       <div className="chat-activity-footer">
-        {currentDetail && <span><Clock3 size={13}/>{data.activity.timingEstimated ? t('Elapsed including queue', '耗时（含排队）') : job.state === 'queued' ? t('Waiting', '已等待') : t('Elapsed', '耗时')} {duration(data.activity.elapsedMs)} · {t(`${data.activity.modelCallCount} model requests`, `${data.activity.modelCallCount} 次模型请求`)}</span>}
+        {currentDetail && <span><Clock3 size={13}/>{data.activity.timingScope==='all-attempts'?t('Total execution time','总执行耗时'):data.activity.timingEstimated ? t('Elapsed including queue', '耗时（含排队）') : job.state === 'queued' ? t('Waiting', '已等待') : t('Elapsed', '耗时')} {duration(data.activity.elapsedMs)} · {t(`${data.activity.modelCallCount} model requests`, `${data.activity.modelCallCount} 次模型请求`)}</span>}
         <Link to={{pathname: '/team', search: new URLSearchParams({projectId: job.projectId, programId, jobId: job.id}).toString()}}><Activity size={13}/>{t('Full activity details', '完整活动详情')}</Link>
       </div>
     </div>}
