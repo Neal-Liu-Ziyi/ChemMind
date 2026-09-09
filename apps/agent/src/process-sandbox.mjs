@@ -20,6 +20,13 @@ export function pythonFrameworkHelper(runtimePath) {
 function sandboxProfile(root, scratch, outputs, runtimePath, runtimeType, runtimeReadOnlyPaths = [], runtimeExecutables = [runtimePath]) {
   const runtimeDirectory = path.dirname(runtimePath);
   const runtimeLibraryDirectory = path.resolve(runtimeDirectory, "../lib");
+  const runtimeAncestors=[];
+  for(let parent=runtimeDirectory;parent!==path.dirname(parent);parent=path.dirname(parent))runtimeAncestors.push(`(literal "${quoteSandboxPath(parent)}")`);
+  const condaRoot=path.join(os.homedir(),'miniforge3','envs','autoresearch');
+  const usesConda=runtimePath.startsWith(`${condaRoot}/`)||runtimeReadOnlyPaths.some(p=>p===condaRoot||p.startsWith(`${condaRoot}/`));
+  const homeDeny=usesConda
+    ? `(require-all (subpath "${quoteSandboxPath(os.homedir())}") (require-not (subpath "${quoteSandboxPath(condaRoot)}")) ${runtimeAncestors.map(p=>`(require-not ${p})`).join(' ')})`
+    : `(subpath "${quoteSandboxPath(os.homedir())}")`;
   const pythonRuntimeReads = runtimeType === "python"
     ? '(subpath "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework") (subpath "/Library/Python")'
     : "";
@@ -34,9 +41,10 @@ function sandboxProfile(root, scratch, outputs, runtimePath, runtimeType, runtim
     "(allow file-read-metadata (literal \"/\") (literal \"/Library\") (literal \"/Library/Developer\") (literal \"/Library/Developer/CommandLineTools\") (subpath \"/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework\"))",
     "(allow file-read* (literal \"/var\") (literal \"/private\") (literal \"/opt\") (literal \"/Users\"))",
     "(allow file-read-metadata (subpath \"/private/var\"))",
+    `(allow file-read-metadata ${runtimeAncestors.join(' ')})`,
     `(allow file-read* (subpath \"${quoteSandboxPath(root)}\"))`,
     `(allow file-write* (subpath \"${quoteSandboxPath(scratch)}\") (subpath \"${quoteSandboxPath(outputs)}\"))`,
-    `(deny file-read* (subpath \"${quoteSandboxPath(process.cwd())}\") (subpath \"${quoteSandboxPath(os.homedir())}\") (literal \"${quoteSandboxPath(path.join(process.cwd(), ".env"))}\") (literal \"${quoteSandboxPath(path.join(process.cwd(), "OpenAI_apikey.txt"))}\") (literal \"${quoteSandboxPath(path.join(process.cwd(), "apikey.txt"))}\") (subpath \"${quoteSandboxPath(path.join(process.cwd(), ".git"))}\"))`,
+    `(deny file-read* (subpath \"${quoteSandboxPath(process.cwd())}\") ${homeDeny} (literal \"${quoteSandboxPath(path.join(process.cwd(), ".env"))}\") (literal \"${quoteSandboxPath(path.join(process.cwd(), "OpenAI_apikey.txt"))}\") (literal \"${quoteSandboxPath(path.join(process.cwd(), "apikey.txt"))}\") (subpath \"${quoteSandboxPath(path.join(process.cwd(), ".git"))}\"))`,
     "(deny network*)"
   ].join(" ");
 }
@@ -201,10 +209,12 @@ export class ProcessSandboxProvider {
     for (const configuredPath of configuredReadPaths) {
       if (!path.isAbsolute(configuredPath) || configuredPath.includes("\0")) throw new ResourceSecurityError("Process runtime read-only asset path is invalid", "PROCESS_RUNTIME_READ_PATH_INVALID");
       const resolved = await realpath(configuredPath).catch(() => null);
+      const condaRoot=path.join(homeRoot,'miniforge3','envs','autoresearch');
+      const scopedConda=process.platform==='darwin'&&resolved&&(resolved===condaRoot||resolved.startsWith(`${condaRoot}/`));
       const allowed = resolved && (process.platform === "darwin"
-        ? (resolved === "/Users/Shared/AutoR" || resolved.startsWith("/Users/Shared/AutoR/") || resolved === "/opt/homebrew" || resolved.startsWith("/opt/homebrew/"))
+        ? (scopedConda || resolved === "/Users/Shared/AutoR" || resolved.startsWith("/Users/Shared/AutoR/") || resolved === "/opt/homebrew" || resolved.startsWith("/opt/homebrew/"))
         : (resolved === "/opt/auto-r" || resolved.startsWith("/opt/auto-r/")));
-      if (!allowed || resolved === projectRoot || resolved.startsWith(`${projectRoot}${path.sep}`) || resolved === homeRoot || resolved.startsWith(`${homeRoot}${path.sep}`)) throw new ResourceSecurityError("Process runtime read-only asset path is outside approved roots", "PROCESS_RUNTIME_READ_PATH_FORBIDDEN");
+      if (!allowed || resolved === projectRoot || resolved.startsWith(`${projectRoot}${path.sep}`) || resolved === homeRoot || (!scopedConda&&resolved.startsWith(`${homeRoot}${path.sep}`))) throw new ResourceSecurityError("Process runtime read-only asset path is outside approved roots", "PROCESS_RUNTIME_READ_PATH_FORBIDDEN");
       runtimeReadOnlyPaths.push(resolved);
     }
     const moduleCandidate = validateTaskModule(sandbox, taskModule, runtimeType);

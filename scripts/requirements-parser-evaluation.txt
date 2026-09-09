@@ -1,5 +1,4 @@
-# Use /Users/Shared/AutoR/conda/envs/autoresearch; do not create parser venvs.
-# These parser versions require Python >=3.10. Upgrade the shared runtime deliberately.
+# Use /Users/example/miniforge3/envs/autoresearch (Python 3.11); do not create parser venvs.
 docling==2.126.0
 docling-ibm-models==4.0.2
 mineru[pipeline]==3.4.5

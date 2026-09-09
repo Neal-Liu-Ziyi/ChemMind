@@ -74,7 +74,10 @@ def required_text(value: Any, field: str) -> str:
 def safe_site_packages(value: str) -> str:
     path = str(Path(value).resolve())
     allowed = ("/Users/Shared/AutoR/", "/opt/homebrew/", "/opt/auto-r/")
-    if not any(path.startswith(prefix) for prefix in allowed):
+    runtime_prefix = Path(sys.prefix).resolve()
+    runtime_site = runtime_prefix / "lib" / ("python%d.%d" % sys.version_info[:2]) / "site-packages"
+    scoped_conda = runtime_prefix.name == "autoresearch" and runtime_prefix.parent.name == "envs" and runtime_prefix.parent.parent.name == "miniforge3" and path == str(runtime_site)
+    if not any(path.startswith(prefix) for prefix in allowed) and not scoped_conda:
         raise ValueError("OCR site-packages path is outside the approved local runtime roots")
     return path
 

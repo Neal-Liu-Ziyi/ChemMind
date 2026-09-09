@@ -14,6 +14,8 @@ CONDA_BIN="${AUTO_R_CONDA_BIN:-}"
 PYTHON_ENV_MODE="${AUTO_R_PYTHON_ENV_MODE:-$([[ "$(uname -s)" == "Linux" ]] && printf 'venv' || printf 'conda')}"
 if [[ "$PYTHON_ENV_MODE" == "venv" ]]; then
   PADDLE_ENV_PREFIX="$INSTALL_ROOT/venvs/autoresearch"
+elif [[ "$(uname -s)" == "Darwin" ]]; then
+  PADDLE_ENV_PREFIX="$HOME/miniforge3/envs/autoresearch"
 else
   PADDLE_ENV_PREFIX="$INSTALL_ROOT/conda/envs/autoresearch"
 fi
@@ -140,10 +142,11 @@ if [[ "$PYTHON_ENV_MODE" == "venv" ]]; then
   fi
   "$PADDLE_ENV_PREFIX/bin/python" -m pip install --upgrade pip setuptools wheel
 else
-  legacy_python_prefix="$INSTALL_ROOT/conda/envs/paddleocr"
-  if [[ ! -x "$PADDLE_ENV_PREFIX/bin/python" && -x "$legacy_python_prefix/bin/python" ]]; then
-    "$CONDA_BIN" rename --prefix "$legacy_python_prefix" "$PADDLE_ENV_PREFIX" --yes
-  fi
+  for legacy_python_prefix in "$INSTALL_ROOT/conda/envs/autoresearch" "$INSTALL_ROOT/conda/envs/paddleocr"; do
+    if [[ ! -x "$PADDLE_ENV_PREFIX/bin/python" && -x "$legacy_python_prefix/bin/python" ]]; then
+      "$CONDA_BIN" rename --prefix "$legacy_python_prefix" "$PADDLE_ENV_PREFIX" --yes
+    fi
+  done
   if [[ -x "$PADDLE_ENV_PREFIX/bin/python" ]]; then
     echo "Reusing shared Python environment: $PADDLE_ENV_PREFIX"
   else

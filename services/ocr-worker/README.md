@@ -18,7 +18,7 @@ Install the complete managed first-use environment only after host authorization
 ```
 
 This reuses the shared AutoResearch Conda prefix under
-`/Users/Shared/AutoR/conda/envs/autoresearch` (renamed from `paddleocr`) and retains models under
+`/Users/example/miniforge3/envs/autoresearch` (Python 3.11, migrated from the shared `paddleocr` environment) and retains models under
 `/Users/Shared/AutoR/paddleocr/models`. To reinstall only the legacy target-mode
 runtime, use:
 
