@@ -6,14 +6,26 @@ This document is the living implementation order for Auto R. Update it in the sa
 
 **Current release:** V3 — chat-first research with shared project memory.
 
+**Module 61-B source-mapped chunk slice:** Migration 129 now persists immutable
+parser-text representations and profile-bound chunks. Paragraph/sentence splitting
+uses actual token counts; table row groups retain headers, units and footnotes;
+figures/formulas preserve source objects and derived-state labels. Preview compares
+members against saved parser-text ranges and links to PDF regions. Exact alignment
+to PDF.js characters remains pending. New structure completion builds chunks, and
+existing snapshots have a prepare action. A real 4-page snapshot yielded 29 chunks,
+including four table row groups with isolated-yield footnotes; 251 member ranges
+were verified. Hybrid/vector indexes and chat dispatch are still pending. See
+[source-mapped chunks](literature-chunks.md).
+
 **Module 61 in progress — document structure slice:** Migration 128 and the local
 Docling worker now persist version-bound content blocks, table/formula annotations,
 caption/footnote/reference links and source-region image assets. New imports queue
 automatically when enabled; old files have an explicit parse action and a structure
 viewer. PDF.js pages and old citations remain unchanged. One real four-page paper
 completed through the background queue (109 blocks, 2 tables, 2 image objects,
-7 review issues). Automatic secondary-parser dispatch, exact text mappings,
-chunk/vector indexing and unified chat retrieval are still pending. See
+7 review issues). Source-mapped chunks now follow this structure slice; automatic
+secondary-parser dispatch, exact PDF text mappings, vector indexing and unified
+chat retrieval are still pending. See
 [main parser v1](document-structure-parser.md).
 
 **Shared Python runtime:** The user-designated environment has been migrated to
@@ -123,11 +135,12 @@ claimed complete. Existing answer counters retain their historical values.
 Module 53 local validation: 619 tests passed with six environment skips; chat and legacy PostgreSQL integration suites and the web build passed. Real-model browser acceptance created a new Project, collected its objective and conditions in two brief replies, continued in another conversation, changed the temperature to 60 °C, verified the canonical draft and shared Brief page, and completed the requested literature research. Target-server rollout remains separate.
 
 **Next delivery gate:** Complete the first source-to-retrieval vertical slice in
-module 61: validate representative parsed pages and establish versioned text
-representations, build structure-aware chunks with explicit source mappings, then
-connect lexical/dense retrieval and visible evidence receipts to imported-paper
-analysis. The document model is defined and the Docling structure layer is locally
-working; restarting parser selection from scratch is not the next step. Follow
+module 61: extend real-sample acceptance for the now-implemented versioned
+parser-text chunks, then select/evaluate embeddings and connect lexical/dense
+retrieval with visible evidence receipts to imported-paper analysis. Exact PDF text
+alignment and parser repairs remain explicit follow-ups. The document model,
+Docling structure layer and initial chunks are locally working; restarting parser
+selection from scratch is not the next step. Follow
 with shared Agentic retrieval dispatch (62); develop
 source-grounded graph construction and queries (63) after the evidence foundation
 works. Context/memory evaluation (50–51) remains necessary, and the researcher pilot
@@ -136,7 +149,7 @@ criteria; it does not implement RAG or approve an untested configuration.
 
 A Git push and a target-server rollout are separate actions. The current code is
 locally validated; a target rollout must install the locked dependencies, apply all
-pending migrations through 128, build the web app, configure the chosen browser
+pending migrations through 129, build the web app, configure the chosen browser
 runtime, restart services and run target smoke checks. Earlier server operation is
 not evidence of parity with this checkout. No target deployment is included in this
 roadmap-and-Git update.
@@ -146,7 +159,7 @@ roadmap-and-Git update.
 | Step | Status | Concrete acceptance target |
 | --- | --- | --- |
 | 61-A — Main structure parser | Locally validated, bounded scope | Migration 128, automatic new-import queue, explicit old-file parsing, immutable successful snapshots, blocks/links/region assets and issue viewer. One real 4-page paper completed; broad parser accuracy and semantic correctness are not established. |
-| 61-B — Source-mapped chunks | Next | Preserve a versioned text representation and exact mapping for each chunk member. Split along section/paragraph/sentence boundaries with tokenizer limits; retain caption, table headers, units and footnote references. Figures/formulas remain original-region objects with separately labelled derived text. Preview chunks next to their source; re-chunking must not change existing citations. |
+| 61-B — Source-mapped chunks | Initial slice locally validated; broader mapping pending | Migration 129, exact parser-text ranges/hashes, structural/token splitting, table context retention, source-object references and preview are implemented. Existing citations are unchanged. Exact original PDF text alignment and broader cross-page/multimodal quality evaluation remain pending. |
 | 61-C — Incremental hybrid indexes | Pending 61-B | Select embedding/runtime and ranking settings using a small judged dataset. Build lexical and vector indexes for eligible chunks; retry failed jobs without duplicate entries. New/changed documents update only their derivatives; archived/unlinked sources become ineligible. Show imported, structured, indexed and read as separate states. |
 | 61-D — Chat retrieval integration | Pending 61-B/C | Imported-only analysis actually calls the shared retrieval interface, preserves the no-network boundary, and combines targeted hits with neighboring/source-object context. Corpus overview checks paper coverage instead of treating top-k results as all papers. Persist channel/use receipts and exact source bindings; old PDF.js reading stays a documented fallback. |
 | 61-E — Targeted parser repair | Parallel follow-up after 61-B source contracts | Use representative failures to define OCR/MinerU/visual-review triggers, bounded retries, versioned comparisons and unresolved states. Never silently replace an ambiguous table, symbol or Scheme with the second parser's output. Completion of repair tooling does not establish that every figure has been understood. |
@@ -225,12 +238,14 @@ build passed. These are software checks, not proof of chemical correctness or br
 publisher accessibility. The RAG audit above is an observed integration gap, not a
 passed retrieval-quality evaluation.
 
-Latest structure-slice acceptance: 708 tests passed with ten environment-dependent
+Structure-slice acceptance: 708 tests passed with ten environment-dependent
 skips; isolated chat/database tests, structure-viewer browser checks and the web
 build passed. The live Project extraction persisted 109 blocks, 21 document links
 and verified readable region assets. There are still no claims here of completed
-chunk/vector indexing, exact text highlighting, automatic secondary-parser dispatch
-or full-corpus chemistry verification.
+vector indexing, exact PDF text highlighting, automatic secondary-parser dispatch
+or full-corpus chemistry verification. Chunk-slice validation additionally covers
+exact retained member ranges, table context, empty/merged cells, profile identities,
+atomic publication and source preview; full-corpus retrieval evaluation is pending.
 
 ### V3.1 RAG design decisions to settle before implementation
 
@@ -843,6 +858,7 @@ Program-shared sources must precede cross-project knowledge flow; Chemistry enco
 
 | Date | Change |
 | --- | --- |
+| 2026-09-09 | Implemented the first 61-B slice with Migration 129: immutable parser-text representations, chunk profile/set identity, exact UTF-16 member mappings, paragraph/sentence token splitting, table row-group context and atomic overflow preservation, source-object links and preview. Existing snapshots need no re-parse; newly completed structures build chunks automatically. Original PDF character alignment and hybrid/vector/chat retrieval are not claimed complete. |
 | 2026-09-09 | Updated the post-parser delivery gate: retain the validated 61-A structure slice, implement source-mapped structural chunks next (61-B), then incremental hybrid indexing (61-C) and actual imported-only chat retrieval (61-D). Targeted secondary parsing stays a bounded parallel follow-up (61-E). Added explicit source/footnote/number preservation and no-network end-to-end acceptance criteria; RAG and Graph integration remain incomplete. |
 | 2026-09-09 | Implemented the first Module 61 document-structure slice with Migration 128: offline Docling background parsing in the shared Python environment, immutable completed snapshots, typed content blocks, caption/footnote links, unresolved references, region assets and review issues. Added automatic new-import enqueue, explicit existing-document parsing, Project-scoped viewer/asset APIs and local end-to-end acceptance. Exact text mappings, automatic MinerU/OCR fallback, chunks/vector indexes and chat retrieval remain incomplete. |
 | 2026-09-09 | Migrated the existing autoresearch environment into Miniforge's standard envs directory and upgraded it to Python 3.11.16 at the user's request. Reinstalled compatible PaddlePaddle/PaddleOCR, Docling and MinerU together; direct OCR and parser sample runs succeeded. Updated setup/runtime paths and exact runtime asset access, regenerated Worker isolation attestation, and retained denial of unrelated Home/repository/network access. No additional environment was created. |

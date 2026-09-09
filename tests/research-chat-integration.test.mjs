@@ -140,6 +140,16 @@ test(
       await assert.rejects(structures.getDocumentStructure(p2.id,importedFolder.documentId,structureJob.id),/not available/);
       assert.equal((await structures.queueDocumentStructure(p1.id,importedFolder.documentId)).state,'completed');
       assert.equal(await structures.publishDocumentStructure(structureJob,model,'other','hash'),false);
+      const chunkStore=await import('../apps/api/src/repositories/literature-chunk-repository.mjs');
+      const prepared=await chunkStore.prepareLiteratureChunks(p1.id,importedFolder.documentId,structureJob.id);
+      const again=await chunkStore.prepareLiteratureChunks(p1.id,importedFolder.documentId,structureJob.id);assert.equal(again.id,prepared.id);
+      const preview=await chunkStore.getLiteratureChunks(p1.id,importedFolder.documentId,structureJob.id);assert.equal(preview.chunks.length,1);
+      const member=preview.chunks[0].members[0],rep=await chunkStore.getChunkSource(p1.id,importedFolder.documentId,structureJob.id,member.representationId);
+      assert.equal(rep.text_content.slice(member.startUtf16,member.endUtf16),member.exactText);
+      await assert.rejects(chunkStore.prepareLiteratureChunks(p2.id,importedFolder.documentId,structureJob.id),/not available/);
+      await assert.rejects(chunkStore.getChunkSource(p2.id,importedFolder.documentId,structureJob.id,member.representationId),/not available/);
+      await assert.rejects(db.query("UPDATE literature_text_representations SET text_content='changed' WHERE id=$1",[rep.id]));
+      await assert.rejects(db.query("UPDATE literature_chunks SET retrieval_text='changed' WHERE set_id=$1",[prepared.id]));
       const previousStructureFlag=process.env.AUTO_R_ENABLE_DOCUMENT_STRUCTURE;
       try{
         process.env.AUTO_R_ENABLE_DOCUMENT_STRUCTURE='true';

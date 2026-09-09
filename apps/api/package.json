@@ -12,6 +12,7 @@
     "@auto-r/chemistry": "*",
     "@auto-r/contracts": "*",
     "@auto-r/modeling": "*",
+    "js-tiktoken": "1.0.21",
     "pdfjs-dist": "^6.2.108",
     "pg": "^8.23.0",
     "playwright": "1.63.0",

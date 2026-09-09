@@ -61,6 +61,7 @@ import { listRecycleBin,moveToRecycleBin,restoreFromRecycleBin } from '../reposi
 import {getChatLiteratureReport} from '../services/chat-literature-report.mjs';
 import {listDocumentStructures,queueDocumentStructure,getDocumentStructure} from '../repositories/literature-structure-repository.mjs';
 import {documentParserSettings,readStructureAsset} from '../services/literature-structure-service.mjs';
+import {prepareLiteratureChunks,getLiteratureChunks,getChunkSource} from '../repositories/literature-chunk-repository.mjs';
 import {listLiteratureAcquisitions,recoverLiteratureAcquisitions,controlLiteratureAcquisition,importLiteratureAcquisition,exportLiteratureAcquisitions,importDownloadedLiterature} from '../services/literature-acquisition-service.mjs';
 import {researchActivityList,researchActivityDetail} from '../services/research-activity-service.mjs';
 import { archiveChatFile, controlChatJob, createChatSession, listChatSessions, increaseChatBudget,requestChatResearchFinish } from '../repositories/research-chat-repository.mjs';
@@ -335,6 +336,12 @@ export async function handleApiRequest(req, res, url) {
   const pathname = url.pathname;
   const selectedProjectId = () => url.searchParams.get("projectId") || undefined;
   try {
+    const chunksMatch=pathname.match(/^\/api\/projects\/([^/]+)\/literature\/([^/]+)\/structure\/([^/]+)\/chunks(?:\/sources\/([^/]+))?$/);
+    if(chunksMatch){
+      const [,p,d,e,r]=chunksMatch,projectId=decodeURIComponent(p),documentId=decodeURIComponent(d),extractionId=decodeURIComponent(e);
+      if(req.method==='GET')return json(res,200,r?await getChunkSource(projectId,documentId,extractionId,decodeURIComponent(r)):await getLiteratureChunks(projectId,documentId,extractionId));
+      if(req.method==='POST'&&!r)return json(res,200,await prepareLiteratureChunks(projectId,documentId,extractionId));
+    }
     const structureList=pathname.match(/^\/api\/projects\/([^/]+)\/document-structures$/);
     if(structureList&&req.method==='GET')return json(res,200,{enabled:documentParserSettings().enabled,documents:await listDocumentStructures(decodeURIComponent(structureList[1]))});
     const structureMatch=pathname.match(/^\/api\/projects\/([^/]+)\/literature\/([^/]+)\/structure(?:\/([^/]+))?(?:\/assets\/(asset-\d+\.png))?$/);

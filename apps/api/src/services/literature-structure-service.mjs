@@ -6,6 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {mkdir,readFile,writeFile,realpath,stat,unlink} from 'node:fs/promises';
 import {getLiteratureStorageRoot,getProjectLiteratureFile} from './literature-service.mjs';
 import {normalizeDocling,structureHash} from './literature-structure-policy.mjs';
+import {prepareLiteratureChunks} from '../repositories/literature-chunk-repository.mjs';
 import {claimDocumentStructure,publishDocumentStructure,failDocumentStructure,getDocumentStructure} from '../repositories/literature-structure-repository.mjs';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../../..');
@@ -52,7 +53,8 @@ export async function processNextDocumentStructure({parse=runParser,signal}={}){
     const model=JSON.parse(JSON.stringify(normalized).replaceAll('\\u0000',''));
     for(const block of model.blocks)block.contentHash=structureHash({...block,contentHash:undefined});
     const serialized=JSON.stringify(model);await writeFile(path.join(directory,'structure.json'),serialized);
-    await publishDocumentStructure(job,model,path.relative(outputRoot(),directory),structureHash(serialized));
+    const published=await publishDocumentStructure(job,model,path.relative(outputRoot(),directory),structureHash(serialized));
+    if(published)await prepareLiteratureChunks(job.requested_project_id,job.document_id,job.id).catch(error=>console.error('Chunk preparation failed; structure retained:',error.code||error.name));
   }catch(error){await failDocumentStructure(job,error.message);}
   finally{if(scratchSource)await unlink(scratchSource).catch(()=>{});}
   return true;

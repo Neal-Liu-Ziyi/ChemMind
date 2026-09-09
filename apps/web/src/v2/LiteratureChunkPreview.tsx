@@ -1,0 +1,37 @@
+import {useState} from 'react';
+import {useQuery,useQueryClient} from '@tanstack/react-query';
+import {useTranslation} from './localization';
+interface Member {representationId:string;blockId:string;annotationId:string|null;cellId:string|null;startUtf16:number;endUtf16:number;exactText:string;locators:Array<{pageNumber:number;bbox:number[]}>}
+interface Chunk {id:string;ordinal:number;kind:string;retrieval_text:string;token_count:number;eligible:boolean;members:Member[];context_members:Member[];issues:string[];source_objects:{locators:Array<{pageNumber:number}>;assets:Array<{filename:string}>}}
+async function request<T>(url:string,init?:RequestInit):Promise<T>{const res=await fetch(url,init);const data=await res.json();if(res.status===401)window.dispatchEvent(new Event('auto-r:auth-required'));if(!res.ok)throw new Error(data.error||'Request failed');return data;}
+export function LiteratureChunkPreview({projectId,documentId,extractionId,editable}:{projectId:string;documentId:string;extractionId:string;editable:boolean}){
+  const {t}=useTranslation(),client=useQueryClient();const [busy,setBusy]=useState(false),[error,setError]=useState(''),[member,setMember]=useState<Member|null>(null),[filter,setFilter]=useState('all');
+  const base=`/api/projects/${encodeURIComponent(projectId)}/literature/${encodeURIComponent(documentId)}/structure/${encodeURIComponent(extractionId)}`;
+  const key=['literature-chunks',projectId,documentId,extractionId];
+  const data=useQuery({queryKey:key,queryFn:()=>request<{sets:Array<{id:string;profile:{maxTokens:number;targetTokens:number;overlapTokens:number;tokenizer:string};summary:{chunks:number;eligible:number;overLimit:number}}>;chunks:Chunk[]}>(`${base}/chunks`)});
+  const source=useQuery({queryKey:['chunk-source',projectId,documentId,extractionId,member?.representationId],queryFn:()=>request<{text_content:string;provenance:{origin:string;mapping:string}}>(`${base}/chunks/sources/${encodeURIComponent(member!.representationId)}`),enabled:!!member});
+  const prepare=async()=>{setBusy(true);setError('');try{await request(`${base}/chunks`,{method:'POST'});await client.invalidateQueries({queryKey:key});}catch(cause){setError((cause as Error).message);}finally{setBusy(false);}};
+  const set=data.data?.sets?.[0];
+  const kinds:Record<string,string>={paragraph:'正文',list_item:'列表',caption:'图表注',footnote:'脚注',table:'表格',scheme:'反应式',figure:'图',equation:'公式',unclassified:'未分类'};
+  return <section className="literature-chunk-preview" aria-label={t('Source-mapped chunks','可追溯切片')}>
+    <h4>{t('Source-mapped chunks','可追溯切片')}</h4><p>{t('Preview the text and original sources that will feed retrieval. These chunks are not yet a vector index.','预览用于后续检索的文字和出处。生成切片不等于已建立向量索引。')}</p>
+    {(error||data.isError||source.isError)&&<p role="alert">{error||(data.error as Error)?.message||(source.error as Error)?.message}</p>}
+    {!set?<button disabled={!editable||busy||data.isPending} onClick={()=>void prepare()}>{busy?t('Preparing…','正在生成…'):t('Prepare source-mapped chunks','生成可追溯切片')}</button>:<>
+      <p>{t(`${set.summary.chunks} chunks · ${set.summary.eligible} within retrieval limits`,`${set.summary.chunks} 个切片 · ${set.summary.eligible} 个满足检索大小与定位要求`)}{set.summary.overLimit>0&&t(` · ${set.summary.overLimit} oversized objects retained`, ` · ${set.summary.overLimit} 个超长对象完整保留`)}</p>
+      <small>{t(`Trial profile: target ${set.profile.targetTokens}, limit ${set.profile.maxTokens} tokens; tokenizer ${set.profile.tokenizer}.`,`试行参数：目标 ${set.profile.targetTokens}、上限 ${set.profile.maxTokens} tokens；计数器 ${set.profile.tokenizer}。`)}</small>
+      <label>{t('Show','显示')} <select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">{t('All chunks','全部切片')}</option><option value="table">{t('Tables','表格')}</option><option value="issues">{t('Needs review','有待核对问题')}</option></select></label>
+      <div className="chunk-preview-list">{data.data!.chunks.filter(c=>filter==='all'||filter==='issues'&&c.issues.length||c.kind===filter).map(chunk=><details key={chunk.id}>
+        <summary>{chunk.ordinal+1}. {t(chunk.kind,kinds[chunk.kind]||chunk.kind)} · {chunk.token_count} tokens {!chunk.eligible&&t(' · withheld from retrieval',' · 暂不用于检索')}</summary>
+        {!!chunk.issues.length&&<p>{t('Source extraction has review flags; this is not verified evidence.','源解析存在待核对标记，不代表已核验的证据。')}{chunk.issues.includes('over-token-limit-preserved')&&t(' This object exceeds the token limit and was not truncated.',' 该对象超过 token 上限，未截断。')}</p>}
+        <pre className="chunk-retrieval-text">{chunk.retrieval_text}</pre>
+        <div className="chunk-source-actions">{[...chunk.context_members,...chunk.members].map((m,i)=><button key={`${m.representationId}:${i}`} onClick={()=>setMember(m)}>{t('Source','来源')} {i+1}{m.cellId?t(' · table cell',' · 单元格'):''} · {m.locators.map(l=>`p.${l.pageNumber}`).join(',')}</button>)}</div>
+        {(chunk.source_objects?.assets||[]).map(asset=><img key={asset.filename} loading="lazy" src={`${base}/assets/${asset.filename}`} alt={t('Original source region','原始来源区域')}/>)}
+        {[...new Set([...(chunk.source_objects?.locators||[]),...chunk.members.flatMap(m=>m.locators),...chunk.context_members.flatMap(m=>m.locators)].map(l=>l.pageNumber))].map(page=><a key={page} href={`/api/projects/${encodeURIComponent(projectId)}/literature/${encodeURIComponent(documentId)}/file#page=${page}`} target="_blank" rel="noreferrer">{t('Original PDF page','原 PDF 页')} {page} </a>)}
+      </details>)}</div>
+    </>}
+    {member&&<div className="chunk-source-preview" role="region" aria-label={t('Original source text','来源原文')}><button onClick={()=>setMember(null)}>{t('Close source','关闭原文')}</button><p>{t('Highlighted range matches this saved parser representation exactly. PDF positioning remains at source-region level, not an exact PDF text highlight.','高亮范围与这份已保存的解析文字精确对应。PDF 定位仍是来源区域，不代表 PDF 原始文字的精确高亮。')}</p>
+      {source.data&&<p className="document-block-text">{source.data.text_content.slice(0,member.startUtf16)}<mark>{source.data.text_content.slice(member.startUtf16,member.endUtf16)}</mark>{source.data.text_content.slice(member.endUtf16)}</p>}
+      {member.annotationId&&<small>{t('Derived transcription or table extraction · unreviewed','派生转写或表格识别结果 · 未核验')}</small>}
+    </div>}
+  </section>;
+}

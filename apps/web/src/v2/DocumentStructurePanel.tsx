@@ -1,6 +1,7 @@
 import {useState} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {useTranslation} from './localization';
+import {LiteratureChunkPreview} from './LiteratureChunkPreview';
 
 interface Issue {code:string;blockId:string|null;detail:string;suggestedAction:string}
 interface StructureRow {document_id:string;title:string;id:string|null;state:string|null;quality_state:string|null;summary:{pages?:number;blocks?:number;tables?:number;figures?:number;equations?:number};issues:Issue[];error_message:string|null}
@@ -27,6 +28,7 @@ export function DocumentStructurePanel({projectId,editable}:{projectId:string;ed
       {(!row.state||row.state==='failed')&&<button disabled={!editable||!list.data?.enabled||!!busy} onClick={()=>void enqueue(row)}>{row.state==='failed'?t('Retry parsing','重试解析'):t('Parse document structure','解析文献结构')}</button>}
       {row.state==='completed'&&<button onClick={()=>setSelected(selected?.id===row.id?null:row)}>{t('View blocks and issues','查看内容块与问题')}</button>}
       {selected?.id===row.id&&detail.data&&<div className="document-structure-detail">
+        <LiteratureChunkPreview key={row.id} projectId={projectId} documentId={row.document_id} extractionId={row.id!} editable={editable}/>
         <details><summary>{t('Issues and relationships','问题与关联')}</summary>{detail.data.issues.map((issue,i)=><p key={i}>{t(issue.detail,issueLabels[issue.code]||issue.detail)}</p>)}<p>{t('Resolved links','已解析关联')}：{detail.data.links.filter(link=>link.status==='resolved').length} · {t('Unresolved or ambiguous','未解析或有歧义')}：{detail.data.links.filter(link=>link.status!=='resolved').length}</p></details>
         {detail.data.blocks.filter(block=>block.kind!=='page_furniture').map(block=><details key={block.id}><summary>{t(block.kind,kinds[block.kind]||block.kind)} · {block.locators.map(l=>`p.${l.pageNumber}`).join(', ')} · {block.content.text?.slice(0,75)}</summary>
           {block.content.text&&<p className="document-block-text">{block.content.text}</p>}
