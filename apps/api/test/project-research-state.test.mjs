@@ -14,6 +14,23 @@ const makeDeps=(extra={})=>({loadState:async()=>({project:{name:'Fixture'}}),get
 const review=(sources,needsMethods=false)=>({coverage:['direct system','measurement'].map(dimension=>({dimension,status:needsMethods&&dimension==='measurement'?'missing':'supported',note:'Bound to the supplied passage.',sourceIds:sources.filter(s=>s.kind==='full-text'&&(dimension==='direct system'||s.section==='methods')).slice(0,1).map(s=>s.id)})),nextQueries:[],followPaperIds:[],readRequests:needsMethods?[{documentId:'D',sections:['methods','results'],reason:'Verify reported measurements'}]:[],decision:needsMethods?'continue':'sufficient',reason:needsMethods?'Methods still required.':'Dimensions checked.'});
 const finalAnswer=sources=>({answer:`Evidence from the retained passage [${sources.find(s=>s.kind==='full-text')?.id}].`,citationIds:sources.filter(s=>s.kind==='full-text').slice(0,1).map(s=>s.id),nextQueries:[],researchNotes:'',projectMemoryUpdates:[],briefUpdates:[],nextBriefQuestions:[]});
 
+test('imported-paper action reads project-library documents without chat attachments or external retrieval',async()=>{
+  let reads=0;
+  const result=await executeChatWorkflow({...job,sourceMode:'imported',onlineAllowed:true},makeDeps({
+    getChatState:async()=>({jobs:[],files:[],documents:[doc],legacyMessages:[],intake:{mode:'guided',version:1,fields}}),
+    scholarAdapter:{search:async()=>assert.fail('Imported analysis must not search'),resolveFullText:async()=>assert.fail('Imported analysis must not resolve downloads'),citationTrail:async()=>assert.fail('Imported analysis must not expand citations')},
+    acquisitionAdapter:{acquire:async()=>assert.fail('Imported analysis must not download')},
+    documentText:async()=>{reads++;return pages;},
+    generate:async({outputSchema,context})=>{
+      if(outputSchema.name.includes('plan'))return {output:{...plan('summarize'),queries:[]}};
+      if(outputSchema.name.includes('screening'))return {output:{candidateIds:context.candidates.map(c=>c.candidateId),decisions:context.candidates.map(c=>({candidateId:c.candidateId,relevance:'direct',reason:'Imported project material',dimensions:['direct system']}))}};
+      if(outputSchema.name.includes('coverage'))return {output:{...review(context.sources),nextQueries:['new online query'],followPaperIds:context.citationSeeds.map(c=>c.candidateId)}};
+      return {output:finalAnswer(context.sources)};
+    },
+  }));
+  assert.equal(reads,1);assert.equal(result.statistics.acquired,0);assert.ok(result.statistics.pages>0);assert.equal(result.searchExecution.onlineAttempts,0);assert.equal(result.citations[0].documentId,'D');
+});
+
 test('new metadata alone does not keep searching after two rounds without full-text evidence',async()=>{
   let searches=0;
   const result=await executeChatWorkflow(job,makeDeps({

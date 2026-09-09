@@ -204,6 +204,18 @@ remain under Advanced; the chat does not claim to perform physical experiments.
 
 ## Project research state and adaptive reading
 
+The chat header includes a **Functions** panel with five large, always-visible
+actions: analyze imported papers, search for additional literature, compile current
+results, downloads/imports, and complete the brief. Unavailable actions explain
+why they are disabled. File inspection stays in **Files**; acquisition and the
+download-folder inbox are under **Functions → Downloads and imports**.
+
+Analyze imported papers persists `source_mode=imported` on the job (migration 127)
+and forces network access off independently of the chat Web toggle. It includes
+readable project-library documents even if they have no chat attachment record.
+It reuses prior evidence, reads missing sections, and reports gaps without
+launching online discovery, full-text acquisition or citation trails.
+
 Search convergence now counts new full-text source windows, not growth in metadata
 candidates. Two rounds without new full-text evidence stop expansion; coverage
 completion, eight research rounds, and exhausted executable actions also end the

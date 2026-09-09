@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
+  PanelsTopLeft,
   Activity,
   ArrowUp,
   Bot,
@@ -36,7 +37,7 @@ import {ResearchStateSummary} from './ResearchStateSummary';
 import { ProjectMemoryPanel } from './ProjectMemoryPanel';
 import { ProjectBriefPanel } from './ProjectBriefPanel';
 import {ChatCitations,LiteratureNumbers,LiteratureUsageBadge,SearchExecutionSummary} from './ChatLiteratureSummary';
-import {LiteratureAcquisitionDesk} from './LiteratureAcquisitionDesk';
+import {ResearchFunctionsPanel} from './ResearchFunctionsPanel';
 import {IntakeGuidanceCard,BriefSavedNotice} from './IntakeGuidanceCard';
 import type { Project } from "./types";
 import { useLocale, useTranslation } from "./localization";
@@ -129,7 +130,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
   const [stopping, setStopping] = useState(false);
   const [guidanceBusy,setGuidanceBusy]=useState(false);
   const [error, setError] = useState("");
-  const [pane, setPane] = useState<"files" | "results" | "memory" | "brief" | null>(null);
+  const [pane, setPane] = useState<"functions" | "files" | "results" | "memory" | "brief" | null>(null);
   const [preview, setPreview] = useState<{
     url: string;
     title: string;
@@ -243,7 +244,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
   const uploadFiles = async (list: File[]) => {
     for (const file of list.slice(0, 8)) await upload(file);
   };
-  const send = async (override?:{message:string;purpose:'intake'|'research'|'question'}) => {
+  const send = async (override?:{message:string;purpose:'intake'|'research'|'question';onlineAllowed?:boolean;sourceMode?:'imported'}) => {
     const content=override?.message??message.trim();
     if (
       sending ||
@@ -265,7 +266,8 @@ export function ResearchChatPage({ project }: { project: Project }) {
         purpose:override?.purpose||'auto',
         attachmentIds: override?[]:selected.slice(0, 8).map((f) => f.id),
         language: conversationLanguage,
-        onlineAllowed: online,
+        onlineAllowed: override?.onlineAllowed??online,
+        ...(override?.sourceMode?{sourceMode:override.sourceMode}:{}),
         requestKey,
         sessionId: state.data?.sessionId,
       });
@@ -300,6 +302,13 @@ export function ResearchChatPage({ project }: { project: Project }) {
     await send({message:t('Please continue helping me complete the project brief. Ask only one or two questions from the current incomplete stage; keep already provided or explicitly unknown information.','请继续引导我完善项目简报。只询问当前步骤中尚未回答的一两个问题；已经提供或明确表示暂无、待确定的信息请保留。'),purpose:'intake'});
   };
   const startResearch=()=>void send({message:t('Start literature research using the current project brief and memory. Search global English literature when Web is enabled; otherwise use the project files. Distinguish direct precedent, related evidence and unresolved questions, with verifiable sources.','请根据当前项目简报和记忆开始文献调研。联网开启时检索全球英文文献，否则使用项目已有资料。区分直接先例、相关证据与待解决问题，提供可核对的来源。'),purpose:'research'});
+  const analyzeImported=()=>void send({message:t('Analyze the imported project papers. Identify relevant studies, extract supporting and contrary evidence, and list gaps with page citations. Do not search online or download new papers.','分析项目已导入的论文，判断相关性，提取支持和相反证据，列出缺口并标注页码。不要联网搜索或下载新论文。'),purpose:'research',sourceMode:'imported',onlineAllowed:false});
+  const summarizeRetained=async()=>{
+    const latest=[...jobs].reverse().find(job=>job.purpose==='research'||job.result?.kind==='research'||job.progress.candidates);
+    const pending=latest&&['awaiting-budget','cancelled','failed'].includes(latest.state)?latest:null;
+    if(pending){setSending(true);try{await researchChatApi.finish(project.id,pending.id,pending.budgetRequest?.id);await refresh();}catch(cause){setError((cause as Error).message);}finally{setSending(false);}return;}
+    await send({message:t('Summarize the retained research findings, citations and unresolved questions. Do not start new searches.','整理项目已有研究判断、引用和未解决问题，不要新增搜索。'),purpose:'research',onlineAllowed:false});
+  };
   const control = async (job: ChatJob, action: "cancel" | "retry") => {
     try {
       await researchChatApi.control(project.id, job.id, action);
@@ -398,6 +407,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
             <FileText size={18} />
             <span>{t("Outputs", "成果")}</span>
           </button>
+          <button className={`chat-functions-tab${pane==='functions'?' is-active':''}`} title={t('Project functions','项目功能')} aria-label={t('Project functions','项目功能')} onClick={()=>setPane(pane==='functions'?null:'functions')}><PanelsTopLeft size={18}/><span>{t('Functions','功能')}</span></button>
         </div>
       </header>
       <div className="chat-main">
@@ -779,7 +789,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
         <aside className="chat-side-panel">
           <header>
             <h2>
-              {pane === "brief" ? t('Research brief','研究简报') : pane === "memory" ? t('Project memory','项目记忆') : pane === "files"
+              {pane === 'functions'?t('Functions','功能'):pane === "brief" ? t('Research brief','研究简报') : pane === "memory" ? t('Project memory','项目记忆') : pane === "files"
                 ? t("Project files", "项目文件")
                 : t("Research outputs", "研究成果")}
             </h2>
@@ -790,9 +800,8 @@ export function ResearchChatPage({ project }: { project: Project }) {
               <X size={18} />
             </button>
           </header>
-          {pane === "brief" ? <ProjectBriefPanel projectId={project.id} editable={editable} taskBusy={sending||!!active.length} onStart={startResearch} onGuide={()=>void setGuidance('guide')}/> : pane === "memory" ? <ProjectMemoryPanel projectId={project.id} editable={editable}/> : pane === "files" ? (
+          {pane==='functions'?<ResearchFunctionsPanel key={project.id} projectId={project.id} editable={editable} busy={sending||!!active.length} loading={state.isPending} failed={state.isError} documentCount={state.data?.documents.length||0} readableCount={(state.data?.documents||[]).filter(doc=>doc.status==='ready'||doc.status==='ocr-required'&&doc.ocrSearchable).length} hasResults={jobs.some(job=>!!job.result||!!job.progress.candidates)} onAnalyze={analyzeImported} onSearch={()=>void send({message:t('Search for additional literature to fill the project evidence gaps, reusing previous work.','根据项目证据缺口补充搜索文献，复用已有检索和阅读记录。'),purpose:'research',onlineAllowed:true})} onSummarize={()=>void summarizeRetained()} onBrief={()=>setPane('brief')}/>:pane === "brief" ? <ProjectBriefPanel projectId={project.id} editable={editable} taskBusy={sending||!!active.length} onStart={startResearch} onGuide={()=>void setGuidance('guide')}/> : pane === "memory" ? <ProjectMemoryPanel projectId={project.id} editable={editable}/> : pane === "files" ? (
             <>
-              <LiteratureAcquisitionDesk key={`acquisition-${project.id}`} projectId={project.id} editable={editable} continueDisabled={sending||!!active.length} onContinue={()=>void send({message:t('Continue the research using newly imported full texts and existing project evidence. Reuse prior search and screening work.','请使用新导入的全文和项目已有证据继续调研，复用已有检索和筛选结果。'),purpose:'research'})}/>
               {lastAnswer&&<p className="chat-answer-basis">{t('Citation labels refer to the latest research answer in this conversation.','引用标记对应当前会话最近一份研究回答。')}<Link to={{pathname:'/sources',search:new URLSearchParams({projectId:project.id,programId:project.programId,answerId:lastAnswer.id}).toString()}}>{t('View all acquisition results','查看完整获取情况')}</Link></p>}
               <button
                 className="chat-add-file"

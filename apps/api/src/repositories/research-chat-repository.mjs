@@ -25,6 +25,7 @@ export function mapChatJob(row) {
     attachmentIds: row.attachment_ids,
     language: row.language,
     onlineAllowed: row.online_allowed,
+    sourceMode:row.source_mode||null,
     state: legacyChatBudgetRequest(row)?'awaiting-budget':row.state,
     phase: legacyChatBudgetRequest(row)?'awaiting-budget':row.phase,
     budget:row.budget||DEFAULT_CHAT_BUDGET,
@@ -157,8 +158,8 @@ export async function enqueueChatJob(projectId, input) {
       throw new Error("Attach up to four images in one message");
     const inserted = await client.query(
       `INSERT INTO research_chat_jobs
-      (id,project_id,request_key,request_hash,message,attachment_ids,language,online_allowed,session_id,chat_purpose)
-      VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10) ON CONFLICT(project_id,request_key) DO NOTHING RETURNING *`,
+      (id,project_id,request_key,request_hash,message,attachment_ids,language,online_allowed,session_id,chat_purpose,source_mode)
+      VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11) ON CONFLICT(project_id,request_key) DO NOTHING RETURNING *`,
       [
         `CHAT-${crypto.randomUUID()}`,
         projectId,
@@ -170,6 +171,7 @@ export async function enqueueChatJob(projectId, input) {
         input.onlineAllowed,
         sessionId,
         input.purpose || 'auto',
+        input.sourceMode||null,
       ],
     );
     const row =

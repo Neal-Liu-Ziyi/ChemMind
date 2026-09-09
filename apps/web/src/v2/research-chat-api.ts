@@ -60,6 +60,7 @@ export interface ChatJob {
   attachmentIds: string[];
   language: string;
   onlineAllowed: boolean;
+  sourceMode?:'imported'|null;
   state: "queued" | "running" | "completed" | "failed" | "cancelled" | "awaiting-budget";
   budget?:{perCallTokens:number;totalTokens:number;modelCalls:number};
   budgetRequest?:{id:string;reason:string;nextAction?:string|null;limits:{perCallTokens:number;totalTokens:number;modelCalls:number};usedTokens:number|null;usedCalls:number|null;requiredCallTokens:number;suggested:{perCallTokens:number;totalTokens:number;modelCalls:number};canIncrease:boolean;resumeAvailable:boolean}|null;
@@ -112,6 +113,7 @@ export interface ChatState {
     filename: string;
     status: string;
     pageCount: number;
+    ocrSearchable?:boolean;
     doi: string;
     url: string;
   }>;
@@ -181,6 +183,7 @@ export const researchChatApi = {
       attachmentIds: string[];
       language: string;
       onlineAllowed: boolean;
+      sourceMode?:'imported';
       requestKey: string;
       sessionId?: string | null;
       purpose?: 'auto'|'question'|'intake'|'research';

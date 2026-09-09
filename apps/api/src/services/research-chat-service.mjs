@@ -135,6 +135,7 @@ export function validateChatRequest(payload) {
     throw new Error("Remove passwords or API keys from the message");
   const sessionId = text(payload.sessionId, 120) || null;
   const purpose=payload.purpose||'auto';
+  if(payload.sourceMode!=null&&payload.sourceMode!=='imported')throw new Error('Unknown literature source mode');
   if(!['auto','question','intake','research'].includes(purpose))throw new Error('Unknown conversation mode');
   const input = {
     message:
@@ -144,7 +145,8 @@ export function validateChatRequest(payload) {
         : "请分析这些附件。"),
     attachmentIds,
     language,
-    onlineAllowed: payload.onlineAllowed !== false,
+    onlineAllowed: payload.sourceMode==='imported'?false:payload.onlineAllowed !== false,
+    ...(payload.sourceMode==='imported'?{sourceMode:'imported'}:{}),
     requestKey,
     sessionId,
     purpose,
@@ -189,6 +191,7 @@ export async function getChatState(projectId, sessionId = null, anchorJobId = nu
         title: d.title,
         filename: d.originalFilename,
         status: d.status,
+        ocrSearchable:d.ocrSearchable,
         pageCount: d.pageCount,
         doi: d.doi,
         url: `/api/projects/${encodeURIComponent(projectId)}/literature/${encodeURIComponent(d.id)}/file`,
@@ -636,6 +639,11 @@ async function runChatWorkflow(
     field==='researchQuestion'&&!intake.fields.question?.value&&!intake.fields.objective?.value&&responseMode==='research'||
     field==='materialOrData'&&plan.intent==='analysis'&&!availableFiles.length&&!fileInputs.documents.length);
   if(genuinelyMissing.length&&!intentPolicy.locked){responseMode='question';plan.intent='answer';retrievalScope='none';}
+  if(job.sourceMode==='imported'){
+    responseMode='research';retrievalScope='project';plan.intent='research';plan.researchAction='extend';plan.queries=[];
+    if(!plan.researchDimensions?.length)plan.researchDimensions=['project relevance','supporting and contrary evidence','methods and limitations'];
+    base.internetSearchAllowed=false;
+  }
   base.responseMode=responseMode==='intake'?'guided':responseMode;
   base.internetSearchAllowed=base.internetSearchAllowed&&retrievalScope!=='project'&&retrievalScope!=='none';
   if(plan.intent==='status'||retrievalScope==='none'||!intentPolicy.allowSearch)plan.queries=[];
@@ -645,7 +653,7 @@ async function runChatWorkflow(
   }
   if(responseMode==='research'){
     plan.intent='research';
-    if(!['summarize','retry-access'].includes(plan.researchAction)&&!plan.queries?.some(q=>q.trim()&&!/\p{Script=Han}/u.test(q)))throw new Error('Research queries could not be prepared. Please retry.');
+    if(job.sourceMode!=='imported'&&!['summarize','retry-access'].includes(plan.researchAction)&&!plan.queries?.some(q=>q.trim()&&!/\p{Script=Han}/u.test(q)))throw new Error('Research queries could not be prepared. Please retry.');
   }
   const adaptive=plan.intent==='research'&&Array.isArray(plan.researchDimensions)&&budget.snapshot.version>=2;
   const files = availableFiles.filter(
@@ -720,6 +728,13 @@ async function runChatWorkflow(
   if(adaptive)for(const previous of projectResearchHistory.papers){
     if(previous.scope===research.state.scope||!previous.scope)metadata.set(previous.doi||previous.title,{...previous,providers:previous.providers||[],authors:previous.authors||[],access:previous.access||{status:'unknown'},candidateHash:previous.candidateHash||hash({doi:previous.doi,title:previous.title})});
     if(plan.researchAction!=='change-focus'&&previous.scope===research.state.scope&&docs.some(d=>d.id===previous.documentId))for(const source of previous.readSources||[])appendSource({...source,key:source.key||`${previous.documentId}:p${source.pageNumber}`});
+  }
+  if(job.sourceMode==='imported'){
+    metadata.clear();
+    for(const doc of docs.filter(doc=>doc.status==='ready'||doc.status==='ocr-required'&&doc.ocrSearchable)){
+      const candidate={...doc,documentId:doc.id,candidateHash:hash({documentId:doc.id}),providers:[],authors:[],access:{status:'local'}};
+      metadata.set(doc.doi||doc.title,candidate);research.observe(candidate);selectedDocs.push(doc.id);
+    }
   }
   const acquired = new Set();
   const acquisitionReceipts = [];
@@ -935,7 +950,7 @@ async function runChatWorkflow(
           if (acquired.has(identity))continue;
           const existingDocument = docs.find(
             (d) =>
-              (d.id===candidate.documentId||sameResearchPaper(d,candidate)) && d.status === "ready",
+              (d.id===candidate.documentId||sameResearchPaper(d,candidate)) && (d.status === "ready"||d.status==='ocr-required'&&d.ocrSearchable),
           );
           if (existingDocument) {
             selectedDocs.push(existingDocument.id);
@@ -943,6 +958,7 @@ async function runChatWorkflow(
             if(job.leaseToken)await markAcquisitionDocument(job.projectId,candidate,existingDocument);
             continue;
           }
+          if(!base.internetSearchAllowed){recordAcquisition(candidate,'skipped','offline-no-acquisition',round+1);continue;}
           if(adaptive&&!research.retryDue(research.state.papers.get(paperKey(candidate))||candidate)){recordAcquisition(candidate,'skipped','retry-deferred',round+1);continue;}
           if(adaptive&&attempted>=24){recordAcquisition(candidate,'skipped','attempt-limit',round+1);continue;}
           attempted++;
@@ -1056,7 +1072,7 @@ async function runChatWorkflow(
           // titles must not keep a low-yield search alive indefinitely.
           const evidence=new Set(sourceList.filter(s=>s.kind==='full-text').map(s=>s.key)).size+(budget.replaying?research.state.newCandidates:0);
           noProgress=evidence===lastEvidence?noProgress+1:0;lastEvidence=evidence;
-          const pending=plan.researchAction==='retry-access'?[]:[...queries.filter(q=>!usedQueries.has(normalizedQuery(q))),...compileLiteratureQueries(review.queryPlans,review.nextQueries||[])].filter(q=>q.length>1&&!/\p{Script=Han}/u.test(q)&&!usedQueries.has(normalizedQuery(q)));
+          const pending=plan.researchAction==='retry-access'||job.sourceMode==='imported'?[]:[...queries.filter(q=>!usedQueries.has(normalizedQuery(q))),...compileLiteratureQueries(review.queryPlans,review.nextQueries||[])].filter(q=>q.length>1&&!/\p{Script=Han}/u.test(q)&&!usedQueries.has(normalizedQuery(q)));
           const covered=research.state.coverage.length>0&&research.state.coverage.every(c=>c.status==='supported');
           stopReason=covered&&!extraReads&&!trailAdded?'coverage-sufficient':noProgress>=2?'no-new-evidence':round===7?'research-round-limit':!pending.length&&!extraReads&&!trailAdded?'evidence-gaps-remain':'continue';
           await researchProgress('reviewing',{round:round+1});
