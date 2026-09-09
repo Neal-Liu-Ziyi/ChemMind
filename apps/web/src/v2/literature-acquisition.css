@@ -24,3 +24,15 @@
 .download-inbox-items {max-height:360px;overflow:auto;margin-top:10px;}
 .download-inbox-items article {padding:10px 0;border-top:1px solid #d9e3df;overflow-wrap:anywhere;}
 .download-inbox-items select {max-width:100%;display:block;margin:8px 0;}
+.document-structure-panel {padding:16px;font-size:13px;line-height:1.6;min-width:0;}
+.document-structure-list {max-height:650px;overflow:auto;}
+.document-structure-list article {border-top:1px solid #d5e2da;padding:12px 0;overflow-wrap:anywhere;}
+.document-structure-panel button,.chat-side-panel .document-structure-panel button {background:#edf6f0;border:1px solid #bdd8c9;border-radius:5px;padding:8px 10px;color:#145e45;font-size:13px;cursor:pointer;}
+.document-structure-panel button:disabled {opacity:.5;cursor:default;}
+.document-structure-detail {padding:8px;background:#f4f8f5;}
+.document-structure-detail details {padding:8px 0;border-top:1px solid #dde5df;}
+.document-structure-detail img {max-width:100%;height:auto;background:white;}
+.document-structure-detail pre {white-space:pre-wrap;overflow-wrap:anywhere;}
+.document-block-text {white-space:pre-wrap;}
+.document-table-scroll {overflow-x:auto;max-width:100%;}
+.document-table-scroll td {padding:5px;border:1px solid #ccd9d0;min-width:65px;}

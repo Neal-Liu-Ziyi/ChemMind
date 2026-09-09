@@ -59,6 +59,8 @@ import { getProjectMemory, getMemoryHistory, reviseProjectMemory } from '../repo
 import { getProjectIntake,getProjectIntakeHistory,changeProjectIntake } from '../repositories/project-intake-repository.mjs';
 import { listRecycleBin,moveToRecycleBin,restoreFromRecycleBin } from '../repositories/recycle-bin-repository.mjs';
 import {getChatLiteratureReport} from '../services/chat-literature-report.mjs';
+import {listDocumentStructures,queueDocumentStructure,getDocumentStructure} from '../repositories/literature-structure-repository.mjs';
+import {documentParserSettings,readStructureAsset} from '../services/literature-structure-service.mjs';
 import {listLiteratureAcquisitions,recoverLiteratureAcquisitions,controlLiteratureAcquisition,importLiteratureAcquisition,exportLiteratureAcquisitions,importDownloadedLiterature} from '../services/literature-acquisition-service.mjs';
 import {researchActivityList,researchActivityDetail} from '../services/research-activity-service.mjs';
 import { archiveChatFile, controlChatJob, createChatSession, listChatSessions, increaseChatBudget,requestChatResearchFinish } from '../repositories/research-chat-repository.mjs';
@@ -333,6 +335,17 @@ export async function handleApiRequest(req, res, url) {
   const pathname = url.pathname;
   const selectedProjectId = () => url.searchParams.get("projectId") || undefined;
   try {
+    const structureList=pathname.match(/^\/api\/projects\/([^/]+)\/document-structures$/);
+    if(structureList&&req.method==='GET')return json(res,200,{enabled:documentParserSettings().enabled,documents:await listDocumentStructures(decodeURIComponent(structureList[1]))});
+    const structureMatch=pathname.match(/^\/api\/projects\/([^/]+)\/literature\/([^/]+)\/structure(?:\/([^/]+))?(?:\/assets\/(asset-\d+\.png))?$/);
+    if(structureMatch){
+      const [,p,d,e,asset]=structureMatch,projectId=decodeURIComponent(p),documentId=decodeURIComponent(d);
+      if(!e&&req.method==='POST'){if(!documentParserSettings().enabled)throw new Error('Document structure processing is disabled');return json(res,202,await queueDocumentStructure(projectId,documentId));}
+      if(e&&req.method==='GET'){
+        if(asset){const bytes=await readStructureAsset(projectId,documentId,e,asset);res.writeHead(200,{'Content-Type':'image/png','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});return res.end(bytes);}
+        const {storage_path,...structure}=await getDocumentStructure(projectId,documentId,e);return json(res,200,structure);
+      }
+    }
     const acquisitionMatch=pathname.match(/^\/api\/projects\/([^/]+)\/literature-acquisitions(?:\/([^/]+))?(?:\/(browser|manual|upload))?$/);
     if(acquisitionMatch){
       const projectId=decodeURIComponent(acquisitionMatch[1]),id=acquisitionMatch[2]&&decodeURIComponent(acquisitionMatch[2]),action=acquisitionMatch[3];

@@ -124,6 +124,32 @@ test(
       const folderBytes=acquisitionPdf(folderPaper.title,folderPaper.doi);
       const importedFolder=await acquisition.importDownloadedLiterature(p1.id,'new-download.pdf',folderBytes);
       assert.equal(importedFolder.state,'imported');assert.equal(importedFolder.taskId,folderTask.id);
+      const structures=await import('../apps/api/src/repositories/literature-structure-repository.mjs');
+      const {normalizeDocling}=await import('../apps/api/src/services/literature-structure-policy.mjs');
+      const queuedStructure=await structures.queueDocumentStructure(p1.id,importedFolder.documentId);
+      assert.equal((await structures.queueDocumentStructure(p1.id,importedFolder.documentId)).id,queuedStructure.id);
+      await assert.rejects(structures.queueDocumentStructure(p2.id,importedFolder.documentId),/not available/);
+      const structureJob=await structures.claimDocumentStructure();assert.equal(structureJob.id,queuedStructure.id);
+      const model=normalizeDocling({pages:{'1':{size:{width:100,height:100}}},texts:[{self_ref:'#/texts/0',label:'text',text:'Original evidence',prov:[{page_no:1,bbox:{l:0,t:90,r:90,b:30,coord_origin:'BOTTOMLEFT'}}]}]}, {documentId:importedFolder.documentId,extractionId:structureJob.id,sourceHash:structureJob.source_sha256});
+      assert.equal(await structures.publishDocumentStructure({...structureJob,lease_token:'stale'},model,'fixture','hash'),false);
+      assert.equal(await structures.publishDocumentStructure(structureJob,model,'fixture','hash'),true);
+      const detail=await structures.getDocumentStructure(p1.id,importedFolder.documentId,structureJob.id);assert.equal(detail.blocks[0].content.text,'Original evidence');
+      await assert.rejects(db.query("UPDATE literature_content_blocks SET content='{}' WHERE extraction_id=$1",[structureJob.id]));
+      await assert.rejects(db.query("UPDATE literature_extractions SET state='queued' WHERE id=$1",[structureJob.id]));
+      assert.equal(detail.blocks[0].locators[0].pageNumber,1);
+      await assert.rejects(structures.getDocumentStructure(p2.id,importedFolder.documentId,structureJob.id),/not available/);
+      assert.equal((await structures.queueDocumentStructure(p1.id,importedFolder.documentId)).state,'completed');
+      assert.equal(await structures.publishDocumentStructure(structureJob,model,'other','hash'),false);
+      const previousStructureFlag=process.env.AUTO_R_ENABLE_DOCUMENT_STRUCTURE;
+      try{
+        process.env.AUTO_R_ENABLE_DOCUMENT_STRUCTURE='true';
+        const literature=await import('../apps/api/src/services/literature-service.mjs');
+        const autoPdf=acquisitionPdf('Automatic structure queue integration','10.1234/auto-structure');
+        const autoDoc=await literature.ingestLiteratureDocument(p1.id,{title:'Automatic structure queue integration',doi:'10.1234/auto-structure',originalFilename:'auto.pdf'},autoPdf);
+        const beforeReuse=(await structures.listDocumentStructures(p1.id)).find(row=>row.document_id===autoDoc.id);assert.equal(beforeReuse.state,'queued');
+        await literature.ingestLiteratureDocument(p1.id,{title:'Automatic structure queue integration',doi:'10.1234/auto-structure',originalFilename:'auto-again.pdf'},autoPdf);
+        assert.equal((await structures.listDocumentStructures(p1.id)).find(row=>row.document_id===autoDoc.id).id,beforeReuse.id);
+      }finally{if(previousStructureFlag===undefined)delete process.env.AUTO_R_ENABLE_DOCUMENT_STRUCTURE;else process.env.AUTO_R_ENABLE_DOCUMENT_STRUCTURE=previousStructureFlag;}
       const duplicateFolder=await acquisition.importDownloadedLiterature(p1.id,'new-download (1).pdf',folderBytes);
       assert.equal(duplicateFolder.documentId,importedFolder.documentId);assert.equal(duplicateFolder.reused,true);
       const unknownBytes=acquisitionPdf('A separate unknown downloaded study','10.9876/unknown');

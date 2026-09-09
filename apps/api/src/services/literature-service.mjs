@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import {queueDocumentStructure} from '../repositories/literature-structure-repository.mjs';
 import { access, mkdir, readdir, readFile, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -295,6 +296,7 @@ export async function ingestLiteratureDocument(projectId, rawMetadata, rawBytes)
     fileSize: bytes.length
   });
   if (reservation.reused) {
+    if(process.env.AUTO_R_ENABLE_DOCUMENT_STRUCTURE==='true'&&reservation.document.status!=='processing')await queueDocumentStructure(projectId,reservation.document.id).catch(error=>console.error('Structure queue:',error.code||error.name));
     return {
       ...reservation.document,
       reusedFromProgram: true,
@@ -306,7 +308,9 @@ export async function ingestLiteratureDocument(projectId, rawMetadata, rawBytes)
     await mkdir(path.dirname(absolutePath), { recursive: true });
     await writeFile(absolutePath, bytes, { flag: "wx" });
     const parsed = await extractPdfPages(bytes);
-    return completeLiteratureParsing(projectId, id, parsed);
+    const document=await completeLiteratureParsing(projectId,id,parsed);
+    if(process.env.AUTO_R_ENABLE_DOCUMENT_STRUCTURE==='true')await queueDocumentStructure(projectId,id).catch(error=>console.error('Structure queue:',error.code||error.name));
+    return document;
   } catch (error) {
     return completeLiteratureParsing(projectId, id, {
       pages: [],

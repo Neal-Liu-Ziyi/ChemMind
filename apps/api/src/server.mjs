@@ -14,6 +14,7 @@ import { reconcileLiteratureStorage } from "./services/literature-service.mjs";
 import { startRecoverySchedulerLoop } from "./services/recovery-scheduler-service.mjs";
 import { startResearchChatLoop } from './services/research-chat-service.mjs';
 import {startLiteratureAcquisitionLoop} from './services/literature-acquisition-service.mjs';
+import {startDocumentStructureLoop} from './services/literature-structure-service.mjs';
 import { getAuthenticatedUser, handleAuthRequest, rejectUnauthenticated } from "./services/auth-service.mjs";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -129,11 +130,13 @@ server.listen(port, "127.0.0.1", () => {
 const stopRecoveryScheduler = startRecoverySchedulerLoop();
 const stopResearchChat = startResearchChatLoop();
 const stopLiteratureAcquisition = startLiteratureAcquisitionLoop();
+const stopDocumentStructure=startDocumentStructureLoop();
 
 async function shutdown() {
   stopRecoveryScheduler();
   stopResearchChat();
   stopLiteratureAcquisition();
+  stopDocumentStructure();
   server.close(async () => {
     await closeDatabase();
     process.exit(0);

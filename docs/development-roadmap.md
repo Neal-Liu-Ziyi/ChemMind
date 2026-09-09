@@ -6,6 +6,16 @@ This document is the living implementation order for Auto R. Update it in the sa
 
 **Current release:** V3 — chat-first research with shared project memory.
 
+**Module 61 in progress — document structure slice:** Migration 128 and the local
+Docling worker now persist version-bound content blocks, table/formula annotations,
+caption/footnote/reference links and source-region image assets. New imports queue
+automatically when enabled; old files have an explicit parse action and a structure
+viewer. PDF.js pages and old citations remain unchanged. One real four-page paper
+completed through the background queue (109 blocks, 2 tables, 2 image objects,
+7 review issues). Automatic secondary-parser dispatch, exact text mappings,
+chunk/vector indexing and unified chat retrieval are still pending. See
+[main parser v1](document-structure-parser.md).
+
 **Shared Python runtime:** The user-designated environment has been migrated to
 the shared `autoresearch` environment and upgraded in place to Python 3.11.16.
 Project Python/OCR/parser work uses this single environment. OCR and both parser
@@ -122,7 +132,7 @@ criteria; it does not implement RAG or approve an untested configuration.
 
 A Git push and a target-server rollout are separate actions. The current code is
 locally validated; a target rollout must install the locked dependencies, apply all
-pending migrations through 127, build the web app, configure the chosen browser
+pending migrations through 128, build the web app, configure the chosen browser
 runtime, restart services and run target smoke checks. Earlier server operation is
 not evidence of parity with this checkout. No target deployment is included in this
 roadmap-and-Git update.
@@ -145,7 +155,7 @@ roadmap-and-Git update.
 | V3.1 / 50 — Context quality and recall | Planned | A bilingual held-out suite must measure recall across long and new conversations, user-correction precedence, source fidelity, simulated/observed separation and memory precision. Introduce tokenizer-aware budgets and evaluated semantic compression only after baseline comparison. Preserve original sources and explicit failure status. |
 | V3.1 / 51 — Program experience quality | Planned | Evaluate summary generalization, applicability/counterexample fidelity, outdated-experience exclusion and negative transfer on distinct Projects. Improve semantic duplicate/conflict detection. Current V3 summaries are not evaluated V2 Program Playbook items. |
 | V3.1 / 52 — Deployment and researcher pilot | Planned | Upgrade the intended host, verify memory persistence and project isolation there, then have chemistry researchers test real literature, their own observations and corrections. Separate software fixtures from research evidence; collect task completion, missing context, correction rate, retrieval coverage and practical latency. |
-| V3.1 / 61 — Automatic literature knowledge preparation and hybrid retrieval | Planned; design next | Backfill existing PDFs, then incrementally clean/OCR, segment sections/paragraphs, preserve page/offset provenance, and build lexical plus vector indexes. Expose imported/indexing/searchable/read states separately. Wire the default chat to fused/re-ranked retrieval with adjacent-context expansion. Verify recall, citation location, chemical terminology, contradictory evidence, stale-source exclusion and Project isolation against the current reader before activation. |
+| V3.1 / 61 — Automatic literature knowledge preparation and hybrid retrieval | In progress; structure slice locally validated | Migration 128 adds background Docling snapshots, typed blocks, native relationships, region assets and quality flags with a viewer. PDF.js remains the page baseline. Still required: robust cleaning/OCR and text mappings, chunking, hybrid indexes, automatic targeted fallback and default-chat retrieval integration. Structure completion is not index readiness or reading. |
 | V3.1 / 62 — Shared Agentic retrieval dispatch | Planned; depends on 61 | Connect chat task intent to the existing retrieval channel contracts through an explicit compatibility layer. Select channels, retrieve, inspect gaps, request targeted context and stop within budgets. Preserve cancellation, budget checkpoints and project-state reuse. Show actual channel calls, returned/used evidence and fallback reasons. Do not require every ordinary message to become a full Advanced Run. |
 | V3.1 / 63 — Evidence-grounded Project graph | Planned; depends on 61 and dispatch compatibility | Extract and resolve entities/relations from verifiable sources; retain reaction conditions, yield type, uncertainty, contradictory reports and source spans. Reuse the graph schema/query machinery, distinguish derived from reviewed claims, and evaluate relation queries against hybrid retrieval. PDF upload alone must not imply that a trustworthy graph exists. |
 
@@ -193,7 +203,8 @@ now specifies source/parse versioning, typed blocks, figures/tables/equations/Sc
 derived annotations, structural links, rebuildable chunks and persistent citation
 selectors. This is a design artifact, not a completed migration or RAG capability.
 Parser/model selection, chunk parameters, physical schema/API work and quality
-evaluation remain pending; module 61 stays Planned.
+evaluation remain pending. Module 61 is now In progress for the structure slice;
+the full indexing and retrieval gate has not passed.
 
 1. **Source and indexing contract:** keep original PDFs and extracted page records;
    derived clean text/chunks must map back to document version, physical page and
@@ -796,6 +807,7 @@ Program-shared sources must precede cross-project knowledge flow; Chemistry enco
 
 | Date | Change |
 | --- | --- |
+| 2026-09-09 | Implemented the first Module 61 document-structure slice with Migration 128: offline Docling background parsing in the shared Python environment, immutable completed snapshots, typed content blocks, caption/footnote links, unresolved references, region assets and review issues. Added automatic new-import enqueue, explicit existing-document parsing, Project-scoped viewer/asset APIs and local end-to-end acceptance. Exact text mappings, automatic MinerU/OCR fallback, chunks/vector indexes and chat retrieval remain incomplete. |
 | 2026-09-09 | Migrated the existing autoresearch environment into Miniforge's standard envs directory and upgraded it to Python 3.11.16 at the user's request. Reinstalled compatible PaddlePaddle/PaddleOCR, Docling and MinerU together; direct OCR and parser sample runs succeeded. Updated setup/runtime paths and exact runtime asset access, regenerated Worker isolation attestation, and retained denial of unrelated Home/repository/network access. No additional environment was created. |
 | 2026-09-09 | Renamed the user-designated Conda environment from `paddleocr` to `autoresearch`, updated local/default paths and setup reuse behavior, and recorded the single-environment rule. Preserved Python 3.9.23 and existing Paddle versions; dependency check, direct OCR on a sample page and Python Worker isolation passed. Retired task-created parser environments and restored temporary changes to personal `agent_dev`. The chosen new parser versions require a subsequent Python upgrade in `autoresearch`; full unified-runtime comparison remains pending. |
 | 2026-09-09 | Defined the literature source-model v0.1 design baseline: immutable source/parse bindings, logical content blocks separate from retrieval chunks, typed multimodal payloads, caption/note/reference links, raw-versus-derived annotations, UTF-16 text selectors and normalized page regions, version-bound citations and reading receipts. The provided Scheme is used as an illustration with unknown PDF page binding; no source facts or reaction conditions are invented. Added implementation order and acceptance cases without changing runtime or database schema. |

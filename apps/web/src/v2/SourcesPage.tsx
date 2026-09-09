@@ -10,6 +10,7 @@ import {useSearchParams} from 'react-router-dom';
 import {researchChatApi} from './research-chat-api';
 import {LiteratureAcquisitionPanel} from './LiteratureAcquisitionPanel';
 import {LiteratureAcquisitionDesk} from './LiteratureAcquisitionDesk';
+import {DocumentStructurePanel} from './DocumentStructurePanel';
 
 export function SourcesPage({ project, brief }: { project: Project; brief?: ResearchBrief | null }) {
   const { t, term } = useTranslation();
@@ -27,6 +28,7 @@ export function SourcesPage({ project, brief }: { project: Project; brief?: Rese
     {report.isError&&<p role="alert">{(report.error as Error).message}</p>}
     {report.data&&<LiteratureAcquisitionPanel report={report.data} onSelect={id=>setParams(previous=>{const next=new URLSearchParams(previous);next.set('answerId',id);return next;})}/>}
     <LiteratureAcquisitionDesk key={`acquisition-${project.id}`} projectId={project.id} editable={project.status==='active'&&project.mode!=='public-sandbox'}/>
+    <DocumentStructurePanel key={`structure-${project.id}`} projectId={project.id} editable={project.status==='active'&&project.mode!=='public-sandbox'}/>
     <LiteratureWorkspace key={project.id} project={project} documents={documents} loading={literatureQuery.isLoading} failed={literatureQuery.isError} onRefresh={refresh} answerReport={report.data} />
     <PaddleOcrPanel project={project} documents={documents} onRefresh={refresh} />
     <details className="workspace-section retrieval-infrastructure-disclosure"><summary><span><SlidersHorizontal size={16} /><strong>{t("Advanced Retrieval Infrastructure", "高级检索基础设施")}</strong><small>{t("One-time Profile, held-out evaluation, index parity and Web Provider deployment", "一次性的 Profile、held-out 评估、索引 parity 和 Web Provider 部署")}</small></span></summary><RetrievalInfrastructurePanel project={project} /></details>

@@ -2,6 +2,7 @@ import {useState} from 'react';
 import {BookOpen,Search,FileCheck2,FolderDown,ClipboardPen,ArrowLeft,ArrowUpRight} from 'lucide-react';
 import {useTranslation} from './localization';
 import {LiteratureAcquisitionDesk} from './LiteratureAcquisitionDesk';
+import {DocumentStructurePanel} from './DocumentStructurePanel';
 import './research-functions.css';
 
 export interface ResearchFunctionsProps {
@@ -18,7 +19,7 @@ export function ResearchFunctionsPanel(props:ResearchFunctionsProps) {
     {id:'downloads',title:t('Downloads and imports','下载与导入'),description:t('Manage acquisition, the download folder and PDF uploads.','管理全文获取、下载文件夹和 PDF 上传。'),icon:FolderDown,action:()=>setDownloads(true),reason:''},
     {id:'brief',title:t('Complete the research brief','完善研究简报'),description:t('Review the objective, constraints and evaluation criteria.','查看和补充研究目标、限制与评价标准。'),icon:ClipboardPen,action:props.onBrief,reason:''},
   ];
-  if(downloads)return <div className="research-functions-panel"><button className="research-functions-back" onClick={()=>setDownloads(false)}><ArrowLeft size={17}/>{t('Back to functions','返回功能')}</button><LiteratureAcquisitionDesk projectId={props.projectId} editable={props.editable}/></div>;
+  if(downloads)return <div className="research-functions-panel"><button className="research-functions-back" onClick={()=>setDownloads(false)}><ArrowLeft size={17}/>{t('Back to functions','返回功能')}</button><LiteratureAcquisitionDesk projectId={props.projectId} editable={props.editable}/><DocumentStructurePanel projectId={props.projectId} editable={props.editable}/></div>;
   return <div className="research-functions-panel">
     <p className="research-functions-intro">{t('Choose the next step for this project.','选择这个项目的下一步操作。')}</p>
     <p className="research-functions-count">{t(`${props.documentCount} project papers · ${props.readableCount} readable full texts`,`${props.documentCount} 篇项目文献 · ${props.readableCount} 篇可读全文`)}</p>
