@@ -12,6 +12,14 @@ const outputSchema = {
   schema: { type: "object", properties: { answer: { type: "string" } }, required: ["answer"], additionalProperties: false }
 };
 
+test('stable prompt prefix remains identical across batches and cache usage comes from provider',async()=>{
+ const requests=[];const adapter=new OpenAICompatibleResponsesAdapter({baseUrl:'https://provider.example/v1',model:'fixture',enabled:true,credentialLoader:async()=>'test-key',fetchImplementation:async(_url,options)=>{requests.push(JSON.parse(options.body));return {ok:true,json:async()=>({output_text:JSON.stringify({answer:'ok'}),usage:{input_tokens:2000,output_tokens:10,input_tokens_details:{cached_tokens:requests.length===1?0:1024}}})};}});
+ const results=[];for(const batch of ['first','second'])results.push(await adapter.generate({context:{stablePrefix:{rules:'Stable scientific instructions',project:'P1'},batch},promptCache:{key:'auto-r:test-project'},outputSchema,maxTotalTokens:6000,maxOutputTokens:200}));
+ assert.deepEqual(requests[0].input[0],requests[1].input[0]);assert.notDeepEqual(requests[0].input[1],requests[1].input[1]);
+ assert.equal(requests[0].prompt_cache_key,requests[1].prompt_cache_key);assert.equal(results[0].usage.input_tokens_details.cached_tokens,0);assert.equal(results[1].usage.input_tokens_details.cached_tokens,1024);
+ assert.equal(results[1].usage.input_tokens,2000);
+});
+
 test('chat can retain a validated over-budget response without exposing it in error serialization',async()=>{
   const adapter=new OpenAICompatibleResponsesAdapter({baseUrl:'https://provider.example/v1',model:'fixture',enabled:true,credentialLoader:async()=>'test-key',fetchImplementation:async()=>({ok:true,json:async()=>({output_text:JSON.stringify({answer:'Completed report'}),usage:{input_tokens:9000,output_tokens:100}})})});
   for(const retainOverBudgetResult of [false,true])await assert.rejects(adapter.generate({context:{},outputSchema,maxOutputTokens:100,maxTotalTokens:8000,retainOverBudgetResult}),error=>{

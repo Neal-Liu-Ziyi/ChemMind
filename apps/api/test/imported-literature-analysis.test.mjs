@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {executeChatWorkflow} from '../src/services/research-chat-service.mjs';
+import {chooseAnalysisChunks,tokenSize} from '../src/services/literature-analysis-policy.mjs';
+const job={id:'CHAT-chunks',projectId:'P1',sequence:3,sourceMode:'imported',language:'en',onlineAllowed:false,attachmentIds:[],message:'Compare catalyst recycling evidence.'};
+const docs=[{id:'D1',title:'Catalyst study',linkedToProject:true,lifecycleStatus:'active'}];
+const chunks=[{id:'C1',extraction_id:'E1',document_id:'D1',title:'Catalyst study',ordinal:0,rank:1,retrieval_text:'Catalyst activity decreased after the third cycle.',issues:[],members:[{exactText:'Catalyst activity decreased after the third cycle.',locators:[{pageNumber:3}]}],source_objects:{locators:[{pageNumber:3}],assets:[]}}];
+function setup(overrides={}){return {getChatState:async()=>({documents:docs,intake:{fields:{question:{text:'Catalyst reuse'}}},jobs:[{result:{answer:'old history '.repeat(100000)}}]}),progress:async()=>{},retrieveChunks:async()=>chunks,generate:async({context,outputSchema})=>{
+  assert.ok(tokenSize(context)<6000);assert.equal(JSON.stringify(context).includes('old history'),false);
+  const schema=outputSchema.name;
+  const output=schema.includes('plan')?{dimensions:['recycling'],queries:['catalyst recycling']}:schema.includes('evidence_batch')?{facts:context.sources.map(s=>({sourceId:s.id,dimension:'recycling',claim:'Activity declined on reuse.',quote:s.text,stance:'contrary',conditions:'third cycle'})),limitations:[]}:schema.includes('coverage')?{gaps:[],queries:[],sufficient:true}:{answer:'Activity declined [S1].',citationIds:['S1'],researchNotes:'Reuse needs checking.'};
+  return {output,usage:{input_tokens:1000,output_tokens:100,input_tokens_details:{cached_tokens:200}},model:'fixture'};
+},...overrides};}
+test('imported analysis uses light planning, bounded chunks and exact evidence, not historical bulk pages',async()=>{
+ const events=[];const result=await executeChatWorkflow(job,setup({modelActivity:async(type,details)=>events.push({type,...details})}));
+ assert.equal(result.statistics.pages,1);assert.equal(result.statistics.acquired,0);assert.equal(result.citations[0].pageNumber,3);
+ assert.equal(result.analysisNotebook.facts[0].chunkId,'C1');assert.equal(result.modelCalls.length,4);assert.equal(result.budgetUsage.tokens,4400);
+ assert.deepEqual(events.filter(e=>e.type==='model-completed').map(e=>e.cachedTokens),[200,200,200,200]);
+ assert.equal(result.searchExecution.onlineCompleted,0);
+});
+test('pause reuses completed batches and retrieval, preserving token accounting',async()=>{
+ let fail=true,retrievals=0,batches=0;const base=setup();
+ const deps=setup({retrieveChunks:async()=>{retrievals++;return chunks;},generate:async input=>{if(input.outputSchema.name.includes('evidence_batch'))batches++;if(input.outputSchema.name.includes('coverage')&&fail){fail=false;throw Object.assign(new Error('test pause'),{code:'MODEL_CONTEXT_BUDGET_EXCEEDED',details:{estimatedInputTokens:15000,maxOutputTokens:900}});}return base.generate(input);}});
+ let stopped;try{await executeChatWorkflow(job,deps);}catch(error){stopped=error;}
+ assert.equal(stopped.code,'CHAT_BUDGET_REQUIRED');assert.equal(stopped.budgetRequest.usedCalls,2);
+ const result=await executeChatWorkflow({...job,resumeState:stopped.resumeState},deps);
+ assert.equal(retrievals,1);assert.equal(batches,1);assert.equal(result.budgetUsage.tokens,4400);assert.equal(result.statistics.pages,1);
+});
+test('unsupported quotes cannot become scientific evidence or final citations',async()=>{
+ const base=setup();const result=await executeChatWorkflow(job,setup({generate:async input=>input.outputSchema.name.includes('evidence_batch')?{output:{facts:[{sourceId:'S1',dimension:'recycling',quote:'invented original quotation',claim:'perfect recycling',stance:'supporting'}],limitations:[]},usage:{input_tokens:50,output_tokens:50}}:base.generate(input)}));
+ assert.equal(result.analysisNotebook.rejectedClaims,1);assert.equal(result.citations.length,0);assert.match(result.answer,/No source-backed/);
+});
+test('chunk selection bounds tokens and includes other documents before taking more of one',()=>{
+ const rows=Array.from({length:20},(_,i)=>({...chunks[0],id:`C${i}`,document_id:i<19?'D1':'D2',ordinal:i,rank:i<19?10:1}));
+ const result=chooseAnalysisChunks(rows,{maxTokens:1000,maxChunks:4});assert.deepEqual(result.slice(0,2).map(r=>r.document_id),['D1','D2']);assert.equal(result.length,4);
+});
+test('legacy imported planning usage is retained and not purchased again',async()=>{
+ let plans=0;const base=setup();
+ const resumeState={observations:{},calls:{1:{schema:'research_chat_plan_v2',result:{output:{researchDimensions:['recycling'],queries:['recycling']},usage:{input_tokens:48866,output_tokens:984}}}}};
+ const result=await executeChatWorkflow({...job,resumeState},setup({generate:async input=>{if(input.outputSchema.name.includes('plan'))plans++;return base.generate(input);}}));
+ assert.equal(plans,0);assert.ok(result.budgetUsage.tokens>=49850);assert.equal(result.citations[0].chunkId,'C1');
+});

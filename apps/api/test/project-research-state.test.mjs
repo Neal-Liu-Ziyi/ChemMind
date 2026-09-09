@@ -20,12 +20,13 @@ test('imported-paper action reads project-library documents without chat attachm
     getChatState:async()=>({jobs:[],files:[],documents:[doc],legacyMessages:[],intake:{mode:'guided',version:1,fields}}),
     scholarAdapter:{search:async()=>assert.fail('Imported analysis must not search'),resolveFullText:async()=>assert.fail('Imported analysis must not resolve downloads'),citationTrail:async()=>assert.fail('Imported analysis must not expand citations')},
     acquisitionAdapter:{acquire:async()=>assert.fail('Imported analysis must not download')},
-    documentText:async()=>{reads++;return pages;},
+    documentText:async()=>assert.fail('Imported analysis uses chunks, not bulk page loading'),
+    retrieveChunks:async()=>{reads++;return [{id:'C1',document_id:'D',extraction_id:'E1',title:doc.title,ordinal:0,rank:1,retrieval_text:pages[2].textContent,members:[{exactText:pages[2].textContent,locators:[{pageNumber:3}]}],source_objects:{locators:[{pageNumber:3}]},issues:[]}];},
     generate:async({outputSchema,context})=>{
-      if(outputSchema.name.includes('plan'))return {output:{...plan('summarize'),queries:[]}};
-      if(outputSchema.name.includes('screening'))return {output:{candidateIds:context.candidates.map(c=>c.candidateId),decisions:context.candidates.map(c=>({candidateId:c.candidateId,relevance:'direct',reason:'Imported project material',dimensions:['direct system']}))}};
-      if(outputSchema.name.includes('coverage'))return {output:{...review(context.sources),nextQueries:['new online query'],followPaperIds:context.citationSeeds.map(c=>c.candidateId)}};
-      return {output:finalAnswer(context.sources)};
+      if(outputSchema.name.includes('plan'))return {output:{dimensions:['measurement'],queries:['isolated yield']}};
+      if(outputSchema.name.includes('evidence_batch'))return {output:{facts:[{sourceId:'S1',dimension:'measurement',claim:'Measurement controls described',quote:'Measure isolated yield with calibrated controls.',stance:'context',conditions:''}],limitations:[]}};
+      if(outputSchema.name.includes('coverage'))return {output:{gaps:[],queries:['new query'],sufficient:true}};
+      return {output:{answer:'Measurement controls described [S1].',citationIds:['S1'],researchNotes:''}};
     },
   }));
   assert.equal(reads,1);assert.equal(result.statistics.acquired,0);assert.ok(result.statistics.pages>0);assert.equal(result.searchExecution.onlineAttempts,0);assert.equal(result.citations[0].documentId,'D');

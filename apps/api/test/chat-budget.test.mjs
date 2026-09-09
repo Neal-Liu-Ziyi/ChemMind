@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {executeChatWorkflow} from '../src/services/research-chat-service.mjs';
-import {validateChatBudget,DEFAULT_CHAT_BUDGET} from '../src/services/chat-budget-policy.mjs';
+import {validateChatBudget,DEFAULT_CHAT_BUDGET,createChatBudgetRuntime} from '../src/services/chat-budget-policy.mjs';
 import {mapChatJob} from '../src/repositories/research-chat-repository.mjs';
 
 const job={id:'CHAT-BUDGET',projectId:'P',sessionId:'S',sequence:1,purpose:'research',message:'Start literature research',language:'en',onlineAllowed:true,attachmentIds:[]};
@@ -12,6 +12,11 @@ test('budget validation permits explicit increases only within supported bounds'
   assert.throws(()=>validateChatBudget(DEFAULT_CHAT_BUDGET),/larger/);
   for(const totalTokens of [-1,1.5,1000001,NaN])assert.throws(()=>validateChatBudget({...DEFAULT_CHAT_BUDGET,totalTokens}));
   assert.deepEqual(validateChatBudget({perCallTokens:96000,totalTokens:200000,modelCalls:12}),{perCallTokens:96000,totalTokens:200000,modelCalls:12});
+});
+test('a low remaining total does not automatically double the per-call allowance',()=>{
+ const budget=createChatBudgetRuntime(job);budget.account({usage:{input_tokens:79000,output_tokens:1000}});budget.snapshot.nextAction='report';
+ const request=budget.pause({details:{estimatedInputTokens:6000,maxOutputTokens:2000}}).budgetRequest;
+ assert.equal(request.requiredCallTokens,8000);assert.equal(request.suggested.perCallTokens,48000);assert.equal(request.suggested.totalTokens,89000);
 });
 
 test('an already-generated over-budget final answer is delivered without asking for retroactive approval',async()=>{

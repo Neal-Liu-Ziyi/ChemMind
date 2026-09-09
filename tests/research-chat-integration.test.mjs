@@ -90,6 +90,7 @@ test(
       assert.equal('lease_token' in first,false);
       assert.equal((await acquisition.queueLiteratureAcquisition(p1.id,{...paper,doi:'https://doi.org/10.1234/TEST-PAPER'},'access-denied')).id,first.id);
       await assert.rejects(acquisition.controlLiteratureAcquisition(p2.id,first.id,'manual'));
+      await db.query("UPDATE literature_acquisition_tasks SET retry_after=NOW()-INTERVAL '1 second' WHERE id=$1",[first.id]);
       await acquisition.processNextLiteratureAcquisition({acquire:async()=>({reason:'browser-login-or-challenge'})});
       let tasks=(await acquisition.listLiteratureAcquisitions(p1.id)).tasks;
       assert.equal(tasks[0].state,'manual-needed');assert.equal(tasks[0].events.length,4);
@@ -169,6 +170,9 @@ test(
       const prepared=await chunkStore.prepareLiteratureChunks(p1.id,importedFolder.documentId,structureJob.id);
       const again=await chunkStore.prepareLiteratureChunks(p1.id,importedFolder.documentId,structureJob.id);assert.equal(again.id,prepared.id);
       const preview=await chunkStore.getLiteratureChunks(p1.id,importedFolder.documentId,structureJob.id);assert.equal(preview.chunks.length,1);
+      const retrieved=await chunkStore.retrieveProjectChunks(p1.id,{queries:['Original evidence'],documentIds:[importedFolder.documentId]});assert.equal(retrieved[0].id,preview.chunks[0].id);assert.ok(retrieved[0].rank>0);
+      assert.equal((await chunkStore.retrieveProjectChunks(p2.id,{queries:['Original evidence'],documentIds:[importedFolder.documentId]})).length,0);
+      assert.equal((await chunkStore.retrieveProjectChunks(p1.id,{queries:['Original evidence'],documentIds:[importedFolder.documentId],excludeIds:[retrieved[0].id]})).length,0);
       assert.equal((await structures.cancelDocumentStructures(p1.id)).cancelled.length,0);
       assert.equal((await structures.getDocumentStructure(p1.id,importedFolder.documentId,structureJob.id)).state,'completed');
       assert.equal((await chunkStore.getLiteratureChunks(p1.id,importedFolder.documentId,structureJob.id)).chunks[0].id,preview.chunks[0].id);
@@ -573,6 +577,17 @@ test(
     const finishPaused=await store.claimChatJob();
     const retained=await chat.executeChatWorkflow(finishPaused,{generate:async()=>assert.fail('Exhausted budget cannot call model')});
     assert.match(retained.answer,/Candidate only/);await store.finishChatJob(finishPaused,retained);
+    const optimizeJob=await chat.submitChatMessage(stageProject.id,{message:'Analyze existing papers',requestKey:'optimize-existing',purpose:'research',sourceMode:'imported'});
+    const optimizeLease=await store.claimChatJob();
+    const optimizeSnapshot={version:2,observations:{},calls:{1:{schema:'research_chat_plan_v2',result:{output:{researchDimensions:['measurement'],queries:['yield']},usage:{input_tokens:2000,output_tokens:100}}}}};
+    await store.pauseChatForBudget(optimizeLease,{...budgetRequest,id:'optimize-request',usedTokens:2100,usedCalls:1},optimizeSnapshot);
+    assert.equal((await chat.getChatState(stageProject.id)).jobs.find(j=>j.id===optimizeJob.id).budgetRequest.canOptimize,true);
+    await assert.rejects(store.increaseChatBudget(c1.id,optimizeJob.id,{requestId:'optimize-request',optimize:true}),/not found/);
+    const optimized=await store.increaseChatBudget(stageProject.id,optimizeJob.id,{requestId:'optimize-request',optimize:true});
+    assert.equal(optimized.budget.totalTokens,85000);assert.equal(optimized.state,'queued');
+    await assert.rejects(store.increaseChatBudget(stageProject.id,optimizeJob.id,{requestId:'optimize-request',optimize:true}),/no longer/);
+    const optimizedLease=await store.claimChatJob();assert.equal(optimizedLease.resumeState.calls[1].result.usage.input_tokens,2000);
+    await store.finishChatJob(optimizedLease,{answer:'Fixture completed',kind:'research',citations:[]});
     const researchStateService=await import('../apps/api/src/services/project-research-state.mjs');
     const notebookJob=await chat.submitChatMessage(stageProject.id,{message:'Research state checkpoint',requestKey:'research-state-checkpoint',purpose:'research'});
     const notebookLease=await store.claimChatJob();

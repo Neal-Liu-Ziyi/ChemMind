@@ -77,7 +77,7 @@ export class OpenAICompatibleResponsesAdapter {
     };
   }
 
-  async generate({ context, outputSchema, tools = [], maxOutputTokens = 2000, maxTotalTokens = null, reasoningEffort = "low", metadata = {}, signal = null, images = [], retainOverBudgetResult=false }) {
+  async generate({ context, outputSchema, tools = [], maxOutputTokens = 2000, maxTotalTokens = null, reasoningEffort = "low", metadata = {}, signal = null, images = [], retainOverBudgetResult=false, promptCache=null }) {
     if (!this.enabled) throw new ModelAdapterError("ModelAdapter is disabled by feature flag", "MODEL_ADAPTER_DISABLED");
     if (signal?.aborted) {
       const reason = signal.reason;
@@ -102,10 +102,16 @@ export class OpenAICompatibleResponsesAdapter {
       throw new ModelAdapterError("Model total token budget is invalid", "MODEL_TOTAL_BUDGET_INVALID");
     }
     const imageContent = modelImageInputs(images);
+    const cacheKey=promptCache?.key;
+    if(cacheKey!=null&&(typeof cacheKey!=='string'||!/^[a-zA-Z0-9:_-]{1,64}$/.test(cacheKey)))throw new ModelAdapterError('Invalid prompt cache key','MODEL_CACHE_KEY_INVALID');
+    const {stablePrefix,...dynamic}=context;
+    const explicitCache=!!cacheKey&&!!stablePrefix&&process.env.AUTO_R_ENABLE_EXPLICIT_PROMPT_CACHE==='true';
     const requestBody = {
       model: this.model,
       store: false,
-      input: [{ role: "user", content: [{ type: "input_text", text: JSON.stringify(context) }, ...imageContent.map((image) => ({ type: 'input_image', image_url: `data:${image.mediaType};base64,${image.data}`, detail: 'high' }))] }],
+      input: [...(stablePrefix?[{role:'user',content:[{type:'input_text',text:JSON.stringify(stableValue(stablePrefix)),...(explicitCache?{prompt_cache_breakpoint:{mode:'explicit'}}:{})}]}]:[]),{ role: "user", content: [{ type: "input_text", text: JSON.stringify(stablePrefix?dynamic:context) }, ...imageContent.map((image) => ({ type: 'input_image', image_url: `data:${image.mediaType};base64,${image.data}`, detail: 'high' }))] }],
+      ...(cacheKey?{prompt_cache_key:cacheKey}:{}),
+      ...(explicitCache?{prompt_cache_options:{mode:'explicit'}}:{}),
       text: { format: { type: "json_schema", name: outputSchema.name, strict: true, schema: outputSchema.schema } },
       max_output_tokens: boundedOutputTokens,
       reasoning: { effort: reasoningEffort },

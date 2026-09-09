@@ -31,9 +31,12 @@ export function createChatBudgetRuntime(job) {
   };
   const pause=(error)=>{
     const actual=Number(error?.details?.usage?.input_tokens||0)+Number(error?.details?.usage?.output_tokens||0);
-    const requiredCall=Math.max(limits.perCallTokens+1,actual,Number(error?.details?.estimatedInputTokens||0)+Number(error?.details?.maxOutputTokens||0));
-    const proposed={perCallTokens:Math.min(CHAT_BUDGET_CEILING.perCallTokens,Math.max(limits.perCallTokens*2,Math.ceil(requiredCall/1000)*1000)),totalTokens:Math.min(CHAT_BUDGET_CEILING.totalTokens,Math.max(limits.totalTokens*2,usedTokens+requiredCall*2)),modelCalls:Math.min(CHAT_BUDGET_CEILING.modelCalls,Math.max(limits.modelCalls+4,usedCalls+4))};
-    const request={id:crypto.randomUUID(),reason:error?.code||'CHAT_BUDGET_REQUIRED',nextAction:snapshot.nextAction||null,limits,usedTokens,usedCalls,requiredCallTokens:requiredCall,suggested:proposed,canIncrease:proposed.perCallTokens>=requiredCall&&proposed.totalTokens>usedTokens&&proposed.modelCalls>usedCalls};
+    const estimate=Number(error?.details?.estimatedInputTokens||0)+Number(error?.details?.maxOutputTokens||0);
+    const requiredCall=Math.max(1,actual,estimate||Math.min(limits.perCallTokens,8000));
+    const reserve=snapshot.nextAction==='report'?0:Number(error?.details?.reserveTokens??12000);
+    const nextCall=Math.ceil(requiredCall*1.1/1000)*1000;
+    const proposed={perCallTokens:Math.min(CHAT_BUDGET_CEILING.perCallTokens,Math.max(limits.perCallTokens,nextCall)),totalTokens:Math.min(CHAT_BUDGET_CEILING.totalTokens,Math.max(limits.totalTokens,usedTokens+nextCall+reserve)),modelCalls:Math.min(CHAT_BUDGET_CEILING.modelCalls,Math.max(limits.modelCalls,usedCalls+(snapshot.nextAction==='report'?1:2)))};
+    const request={id:crypto.randomUUID(),reason:error?.code||'CHAT_BUDGET_REQUIRED',nextAction:snapshot.nextAction||null,limits,usedTokens,usedCalls,requiredCallTokens:requiredCall,suggested:proposed,canIncrease:Object.keys(proposed).some(key=>proposed[key]>limits[key])&&proposed.perCallTokens>=requiredCall&&proposed.totalTokens>usedTokens&&proposed.modelCalls>usedCalls};
     const stopped=Object.assign(new Error('Research is waiting for a budget increase'),{code:'CHAT_BUDGET_REQUIRED',budgetRequest:request,resumeState:snapshot});
     return stopped;
   };

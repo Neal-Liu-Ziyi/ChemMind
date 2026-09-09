@@ -51,6 +51,7 @@ export function ChatActivityPanel({job, programId}: {job: ChatJob; programId: st
     ? job.purpose === 'intake' || job.result?.kind === 'intake'
       ? t('Organizing brief information', '整理研究简报信息')
       : t('Understanding the question and planning next steps', '理解问题与规划后续步骤')
+    : schema?.includes('evidence_batch') ? t('Extracting evidence from selected chunks', '分批提取切片证据')
     : schema?.includes('reading')||schema?.includes('screening') ? t('Assessing paper relevance', '评估论文相关性')
     : schema?.includes('coverage') ? t('Reviewing coverage and planning the next step','检查证据覆盖并规划下一步')
     : schema?.includes('answer') ? t('Preparing the answer from available materials', '结合已有材料整理回答')

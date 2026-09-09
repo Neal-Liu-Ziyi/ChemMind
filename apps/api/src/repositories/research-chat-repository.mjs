@@ -13,7 +13,7 @@ export function legacyChatBudgetRequest(row) {
 
 export function mapChatJob(row) {
   const {researchState:progressState,...progress}=row.progress||{};
-  const {researchState:resultState,...result}=row.result||{};
+  const {researchState:resultState,analysisNotebook,...result}=row.result||{};
   return {
     id: row.id,
     sequence: Number(row.sequence),
@@ -29,15 +29,19 @@ export function mapChatJob(row) {
     state: legacyChatBudgetRequest(row)?'awaiting-budget':row.state,
     phase: legacyChatBudgetRequest(row)?'awaiting-budget':row.phase,
     budget:row.budget||DEFAULT_CHAT_BUDGET,
-    budgetRequest:row.budget_request||legacyChatBudgetRequest(row),
+    budgetRequest:row.budget_request?{...row.budget_request,canOptimize:canOptimizeImportedJob(row)}:legacyChatBudgetRequest(row),
     progress:{...progress,researchSummary:publicResearchSummary(progressState)},
-    result:row.result?{...result,researchSummary:publicResearchSummary(resultState)}:row.result,
+    result:row.result?{...result,researchSummary:publicResearchSummary(resultState),...(analysisNotebook?{analysisSummary:{version:analysisNotebook.version,facts:analysisNotebook.facts?.length||0,gaps:analysisNotebook.gaps||[],unreadPapers:analysisNotebook.unreadPapers?.length||0}}:{})}:row.result,
     error: row.error_message,
     cancelRequested: row.cancel_requested,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
   };
 }
+
+function canOptimizeImportedJob(row){return row.state==='awaiting-budget'&&row.source_mode==='imported'&&!row.resume_state?.workflow&&!row.resume_state?.optimizationRequested&&
+  (row.budget?.totalTokens||DEFAULT_CHAT_BUDGET.totalTokens)-(row.budget_request?.usedTokens??Infinity)>=18000&&
+  Object.values(row.resume_state?.calls||{}).some(c=>c.schema==='research_chat_plan_v2'&&c.result?.output?.researchDimensions?.length);}
 
 export function mapChatFile(row) {
   return {
@@ -305,6 +309,13 @@ export async function increaseChatBudget(projectId,id,payload) {
     if(!row)throw new Error('Task not found in this project');
     const request=row.budget_request||legacyChatBudgetRequest(row);
     if(!request||payload.requestId!==request.id||!['awaiting-budget','failed'].includes(row.state))throw new Error('This budget request is no longer awaiting a decision');
+    if(payload.optimize===true){
+      if(!canOptimizeImportedJob(row))throw new Error('This task cannot switch to the optimized workflow');
+      const updated=await client.query(`UPDATE research_chat_jobs SET budget_request=NULL,state='queued',phase='queued',attempts=0,error_message=NULL,cancel_requested=FALSE,
+        resume_state=jsonb_set(resume_state,'{optimizationRequested}','true'),execution_started_at=NULL,execution_ended_at=NULL,updated_at=NOW() WHERE id=$1 AND project_id=$2 RETURNING *`,[id,projectId]);
+      await appendActivity(client,id,row.activity_attempt,'requeued','queued',{reasonCode:'analysis-optimized',budgetBefore:row.budget,budgetAfter:row.budget});
+      return mapChatJob(updated.rows[0]);
+    }
     const next=validateChatBudget(payload.budget,row.budget||DEFAULT_CHAT_BUDGET);
     if(next.perCallTokens<request.requiredCallTokens||next.totalTokens<=(request.usedTokens||0))throw new Error('The selected budget is insufficient for the paused step');
     const updated=await client.query(`UPDATE research_chat_jobs SET budget=$3::jsonb,budget_request=NULL,state='queued',phase='queued',attempts=0,

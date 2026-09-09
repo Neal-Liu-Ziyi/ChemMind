@@ -2,9 +2,23 @@
 
 This document is the living implementation order for Auto R. Update it in the same commit as every milestone that changes a module status, dependency, or capability boundary.
 
-**Last updated:** 2026-09-09
+**Last updated:** 2026-09-10
 
 **Current release:** V3 — chat-first research with shared project memory.
+
+**Imported-paper analysis now uses chunks:** The semantic `sourceMode=imported`
+workflow uses a light plan, project-scoped keyword retrieval (migration 133),
+bounded evidence batches, an exact-quote-checked notebook, gap review and final
+synthesis. Limited budgets combine gap assessment with final synthesis. Completed
+calls and local reads replay from checkpoints; eligible legacy paused imported
+tasks can switch workflows without increasing limits or repurchasing their plan.
+Other chat planning now bounds older history and retains memory identity/version.
+Responses requests separate a deterministic stable prefix from changing input,
+use project/schema-scoped cache keys, and expose provider-reported cached input
+tokens separately. Explicit cache breakpoints are opt-in pending provider support;
+live cache hits are not verified. No client-side GPU KV store is created. See
+[staged literature analysis](literature-analysis.md). Vector/graph retrieval and
+automatic formula transcription remain pending.
 
 **One project literature list:** Sources now opens directly to Project papers and
 processing. Upload, download-folder settings and the acquisition queue are tools

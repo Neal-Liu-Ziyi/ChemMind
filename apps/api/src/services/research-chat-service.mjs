@@ -32,6 +32,7 @@ import {loadProjectResearchState,createProjectResearchState,paperKey,sameResearc
 import {queueLiteratureAcquisition,markAcquisitionDocument,listLiteratureAcquisitions} from './literature-acquisition-service.mjs';
 import {LITERATURE_QUERY_INSTRUCTIONS,queryPlansSchema,compileLiteratureQueries} from './literature-query-policy.mjs';
 import {finishRetainedResearch} from './chat-finish-service.mjs';
+import {runImportedLiteratureAnalysis} from './imported-literature-analysis.mjs';
 
 const hash = (value) =>
   crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -289,6 +290,17 @@ export function boundChatContext(context) {
   return bounded;
 }
 
+export function lightPlanningContext(context){
+  const recent=items=>(items||[]).slice(-3).map(item=>({...item,content:String(item.content||'').slice(0,700)}));
+  return {...context,
+    previousResearchNotes:String(context.previousResearchNotes||'').slice(0,1200),
+    history:recent(context.history),legacyHistory:recent(context.legacyHistory),
+    relatedProjectHistory:(context.relatedProjectHistory||[]).slice(0,2).map(({id,message,answer,url})=>({id,message:String(message||'').slice(0,400),answer:String(answer||'').slice(0,700),url})),
+    projectMemory:(context.projectMemory||[]).slice(0,8).map(({id,memoryId,version,category,status,evidenceType,content,sourceRefs})=>({id,memoryId,version,category,status,evidenceType,content:String(content||'').slice(0,700),sourceRefs:(sourceRefs||[]).slice(0,2).map(({id,url})=>({id,url}))})),
+    projectResearchState:context.projectResearchState?{...context.projectResearchState,queries:context.projectResearchState.queries?.slice(-12),papers:context.projectResearchState.papers?.slice(0,12).map(({key,title,doi,status})=>({key,title,doi,status}))}:undefined,
+  };
+}
+
 export function verifyChatAnswer(output, sources) {
   if (!text(output?.answer) || String(output.answer).length > 30000)
     throw new Error("The model returned an empty or oversized answer");
@@ -388,7 +400,7 @@ async function readChatSources(
 export async function executeChatWorkflow(job,dependencies={},signal=null) {
   if(job.progress?.finishRequested)return finishRetainedResearch(job,{...dependencies,verify:verifyChatAnswer},signal);
   const budget=createChatBudgetRuntime(job);
-  try {return await runChatWorkflow(job,dependencies,signal,budget);}
+  try {return job.sourceMode==='imported'?await runImportedLiteratureAnalysis(job,{...dependencies,getChatState:dependencies.getChatState||getChatState,verify:verifyChatAnswer},signal,budget):await runChatWorkflow(job,dependencies,signal,budget);}
   catch(error){if(isChatBudgetError(error))throw error.budgetRequest?error:budget.pause(error);throw error;}
 }
 
@@ -620,13 +632,13 @@ async function runChatWorkflow(
   };
   await progress("understanding", {});
   const plan = await call(
-    {
+    lightPlanningContext({
       ...base,
       intentInstructions:`${CHAT_INTENT_INSTRUCTIONS}\nSelect from availableFunctions. Resolve requiredContext from the existing brief, memory, history and files first. Return missingInformation=[] when those requirements are present. Otherwise name only still-missing requiredContext fields, ask one concise question in answer and use retrievalScope=none. Optional laboratory conditions do not block literature research. Never invent missing experimental facts to fill a parameter.\nUse projectResearchState for ALL research actions: status asks what has been done, summarize requests a report from current evidence without new search, extend fills evidence gaps, change-focus changes the research question, refresh explicitly rechecks prior searches, retry-access retries missing full texts. These are semantic actions, not keyword commands. For status use intent=status and retrievalScope=none. For summarize use intent=research and no new queries. For research generate up to eight problem-specific coverage dimensions (direct system, catalyst alternatives, comparative evidence, conditions/measurement and negative evidence where relevant). Avoid previously completed queries unless refresh is explicitly requested. Do not repeat excluded papers for the same scope; distinguish inaccessible from irrelevant.`,
       task: intentPolicy.locked&&responseMode==='intake'
         ? 'Continue the staged brief interview by default. Read intakeGuidance and existing fields. Extract this message, briefly acknowledge the new information, then proactively ask one or two concrete questions from the next still-unaddressed stage. After the research question is organized, ask for objects (if missing), existing conditions and prior work/results; do not jump to a recommendation to start literature research. Already stated or explicitly unknown fields are addressed: do not repeatedly ask for finer parameters in them. Keep queries empty. Allow several messages to clarify a question. Select relevant files if needed. No long chemistry analysis or claims of a completed database write.'
         : "First classify the latest request using intentInstructions and the supplied project/conversation context. The guided default is a hint, not an instruction to ignore a new request. Return intent, intentQuote and retrievalScope. Answer directly when no retrieval is needed. For research or evidence lookup, plan 1-3 English queries (direct precedent, related chemistry, contrary evidence) from the existing brief and memory. Select relevant fileIds, including earlier images when requested. If intent=intake, follow intakeGuidance, extract new information and ask at most two questions from the next unaddressed stage. Preserve user-supplied facts in researchNotes; do not invent missing parameters. Do not say you searched yet.",
-    },
+    }),
     chatPlanSchema,
     fileInputs.images,
     4000,
