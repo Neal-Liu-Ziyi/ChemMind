@@ -6,6 +6,22 @@ This document is the living implementation order for Auto R. Update it in the sa
 
 **Current release:** V3 — chat-first research with shared project memory.
 
+**2026-09-09 delivery update:** Three-tier full-text acquisition, browser-selected
+download-folder import, durable login, meaningful research closure, and a unified
+Functions panel are implemented and locally validated (migrations 125–127).
+Imported-paper analysis explicitly disables online discovery/downloads and includes
+readable Project-library documents without requiring chat attachments. Function
+buttons now share one visual style and keep disabled actions visible with reasons.
+These improvements make source acquisition and reading usable; they do **not**
+complete the automatic RAG indexing or unified retrieval integration below.
+
+**RAG integration audit — local snapshot, 2026-09-09:** The inspected chemistry
+Project had 26 active documents and 232 page records, but zero literature vectors,
+zero dense deployment records, zero Project graph nodes/edges/query audits, and zero
+independent Agentic retrieval plans. The embedding feature flag was enabled. These
+are observations for that Project, not a claim that every installation or Advanced
+Run has the same state. Extracted pages are not a count of pages read by a model.
+
 **Short concept queries and Scholar resources:** Initial and follow-up discovery use
 two or three core concepts instead of stacking all project constraints. Exact known
 paper titles remain intact. Scholar HTML resources/PDF-looking URLs and cluster-based
@@ -29,7 +45,14 @@ repeating earlier work. A configured-model check correctly summarized existing
 software-fixture evidence with no search. The current project history loader also
 read the existing 287 candidate records and 11 queries without changing their evidence.
 
-**Current milestone:** V3.0 is implemented and locally validated: name-only Project creation, one primary chat, global English literature research, PDF/image/data attachments, explicit Program → Project navigation, project-scoped conversations, versioned shared memory, relevant history/file retrieval and conditional Program experience. The existing governed research kernel remains available under Advanced. V3 does not imply automatic formal-record promotion or laboratory execution.
+**Current milestone:** V3.0 chat and source-workflow hardening is implemented and
+locally validated through modules 56–60: name-only Project creation, one primary
+chat, English literature discovery, three-tier acquisition and folder import,
+project-scoped conversations, shared memory, durable login, explicit research
+closure and unified Functions. The existing governed kernel remains under Advanced.
+The next unresolved milestone is automatic literature knowledge preparation and
+actual chat retrieval integration; neither formal-record promotion nor laboratory
+execution is implied by V3 completion.
 
 **V3 guided intake:** Module 53 adds skippable first-project guidance, at most two focused follow-up questions, shared brief preview/edit/history, synchronization to project memory and an unapproved canonical Research Brief draft, and a real Start literature research action. Progress survives new conversations. Unknown conditions and hypotheses stay open; active/approved/externally edited formal briefs are preserved with a visible notice. See [Guided project setup](chat-workspace.md#guided-project-setup).
 
@@ -41,6 +64,8 @@ approval resumes without repeating them. Provider accounting overruns preserve v
 results for later reuse. Legacy failures offer an increase plus restart with existing
 files; their missing checkpoints are not reconstructed. Model context ceilings and
 source-site access restrictions remain separate from researcher-selected task budgets.
+The original finish/cancel behavior was subsequently corrected by module 57: finishing
+now produces a retained-evidence report and is not an alias for cancelling the task.
 Local acceptance: 670 tests passed with six environment skips, isolated PostgreSQL
 chat integration passed, and the web build passed. A replay test confirms an over-budget
 answer resumes without a second search, download, page read or model call; UI fixtures
@@ -77,7 +102,20 @@ claimed complete. Existing answer counters retain their historical values.
 
 Module 53 local validation: 619 tests passed with six environment skips; chat and legacy PostgreSQL integration suites and the web build passed. Real-model browser acceptance created a new Project, collected its objective and conditions in two brief replies, continued in another conversation, changed the temperature to 60 °C, verified the canonical draft and shared Brief page, and completed the requested literature research. Target-server rollout remains separate.
 
-**Next delivery gate:** V3.1 context-quality and memory-recall evaluation, followed by a V3 chemistry researcher pilot on the updated server. A Git push and a target-server rollout are separate actions; the V3 code is locally validated, and a target rollout needs dependency installation, migrations 118–120, web build, service restart and target smoke checks. Earlier server operation is not V3 acceptance evidence.
+**Next delivery gate:** Agree the V3.1 literature RAG design and evaluation baseline,
+then connect incremental ingestion/indexing and hybrid retrieval to the default
+chat path (module 61). Follow with shared Agentic retrieval dispatch (62); develop
+source-grounded graph construction and queries (63) after the evidence foundation
+works. Context/memory evaluation (50–51) remains necessary, and the researcher pilot
+(52) follows validated integration. This roadmap update records scope and acceptance
+criteria; it does not implement RAG or approve an untested configuration.
+
+A Git push and a target-server rollout are separate actions. The current code is
+locally validated; a target rollout must install the locked dependencies, apply all
+pending migrations through 127, build the web app, configure the chosen browser
+runtime, restart services and run target smoke checks. Earlier server operation is
+not evidence of parity with this checkout. No target deployment is included in this
+roadmap-and-Git update.
 
 ### V3 Delivery Plan
 
@@ -89,9 +127,17 @@ Module 53 local validation: 619 tests passed with six environment skips; chat an
 | V3.0 / 53 — Guided project setup and living brief | Complete, locally validated | Migration 121; project-scoped offered/guided/paused/started states; source-bound incremental fields; explicit unknowns and labelled suggestions; shared chat/Brief page; draft and memory synchronization; version/cancel/active-Run protection; Start research dispatch. |
 | V3.0 / 54 — Simple deletion and recovery | Complete, locally validated | Migration 122; active/archived Projects and custom Programs can move to a recycle bin after one confirmation, without typing names. Program deletion handles child Projects atomically; restore preserves prior states and independent deletions. Chat/recovery Jobs stop, records/files remain recoverable, and model-call append-only constraints remain enabled. |
 | V3.0 / 55 — Unified research activity | Complete, locally validated | Migration 123; real Project chat tasks populate the former Team page with state counts, recorded phase/model events, timing, sources and stop reasons. Existing tasks use their stored summaries; unavailable stage times remain explicit. Governed multi-agent Runs remain expandable Advanced details. Database tests cover stop/retry/lease validity, pagination and Project isolation; browser checks cover existing task display. |
+| V3.0 / 56 — Three-tier full-text acquisition | Complete, locally validated | Migration 125; failed selected-paper acquisition enters a durable queue: automatic retrieval → isolated public browser → researcher download/import. Per-paper reasons, source links, exportable lists, identity checks, content deduplication, stale-worker protection and restart recovery. Login/challenge/access failures remain explicit; universal full-text access is not claimed. See [acquisition](literature-acquisition.md). |
+| V3.0 / 57 — Research convergence and useful closure | Complete, locally validated | Metadata growth no longer counts as new full-text evidence. Two rounds without new evidence, sufficient coverage, action exhaustion or the round limit close the phase. Reserve one model call and a bounded token allowance for closing. Finish compiles retained findings, excerpts, citations and gaps; insufficient/unknown allowance falls back to saved records without new model calls. Older stopped research can be recovered without repeating discovery. |
+| V3.0 / 58 — Download-folder inbox | Complete, locally validated | A researcher-authorized browser directory supplies completed PDFs to Project ingestion. Initial files are skipped unless explicitly included; stable-file checks, PDF completion checks, identity matching, hash deduplication, uncertain-match confirmation, per-Project browser state and pause/disconnect are implemented. Chrome/Edge secure-context support and an open acquisition panel are required. See [folder import](download-folder-inbox.md). |
+| V3.0 / 59 — Persistent researcher login | Complete, locally validated | Migration 126; hashed session tokens persist in PostgreSQL. One-year cookies renew during use, surviving service restart. Logout and credential changes invalidate sessions; transient backend failure does not clear login. New-process persistence and revocation are tested. See [persistent login](persistent-login.md). |
+| V3.0 / 60 — Unified Functions and imported-paper analysis | Complete, locally validated | Five large, consistently styled actions: analyze imported papers, additional search, compile results, downloads/imports, complete brief. Disabled actions explain why. Migration 127 persists imported-only source mode; the backend blocks discovery, new downloads and citation expansion while reading existing library sources. This is source-bound reading, not completed hybrid RAG integration. |
 | V3.1 / 50 — Context quality and recall | Planned | A bilingual held-out suite must measure recall across long and new conversations, user-correction precedence, source fidelity, simulated/observed separation and memory precision. Introduce tokenizer-aware budgets and evaluated semantic compression only after baseline comparison. Preserve original sources and explicit failure status. |
 | V3.1 / 51 — Program experience quality | Planned | Evaluate summary generalization, applicability/counterexample fidelity, outdated-experience exclusion and negative transfer on distinct Projects. Improve semantic duplicate/conflict detection. Current V3 summaries are not evaluated V2 Program Playbook items. |
 | V3.1 / 52 — Deployment and researcher pilot | Planned | Upgrade the intended host, verify memory persistence and project isolation there, then have chemistry researchers test real literature, their own observations and corrections. Separate software fixtures from research evidence; collect task completion, missing context, correction rate, retrieval coverage and practical latency. |
+| V3.1 / 61 — Automatic literature knowledge preparation and hybrid retrieval | Planned; design next | Backfill existing PDFs, then incrementally clean/OCR, segment sections/paragraphs, preserve page/offset provenance, and build lexical plus vector indexes. Expose imported/indexing/searchable/read states separately. Wire the default chat to fused/re-ranked retrieval with adjacent-context expansion. Verify recall, citation location, chemical terminology, contradictory evidence, stale-source exclusion and Project isolation against the current reader before activation. |
+| V3.1 / 62 — Shared Agentic retrieval dispatch | Planned; depends on 61 | Connect chat task intent to the existing retrieval channel contracts through an explicit compatibility layer. Select channels, retrieve, inspect gaps, request targeted context and stop within budgets. Preserve cancellation, budget checkpoints and project-state reuse. Show actual channel calls, returned/used evidence and fallback reasons. Do not require every ordinary message to become a full Advanced Run. |
+| V3.1 / 63 — Evidence-grounded Project graph | Planned; depends on 61 and dispatch compatibility | Extract and resolve entities/relations from verifiable sources; retain reaction conditions, yield type, uncertainty, contradictory reports and source spans. Reuse the graph schema/query machinery, distinguish derived from reviewed claims, and evaluate relation queries against hybrid retrieval. PDF upload alone must not imply that a trustworthy graph exists. |
 
 These new Order IDs extend the existing stable module registry. `V3.0` denotes this product release; `V2.0–V2.19` continue to identify the existing governed-kernel stages. Storage migrations, Role/Workflow/Tool/Schema versions, npm package versions and `/v2/` URLs are not automatically renamed to V3.
 
@@ -102,7 +148,59 @@ Current entry points and ownership are described in [Architecture](architecture.
 - **Default chat:** project context assembly → model planning → optional retrieval/file reading → source-bound answer and memory updates → durable publication. It reuses existing Model/PDF/discovery adapters but does not create a governed Run for every message.
 - **Advanced research kernel:** versioned Brief/Run/Step/Role contracts, Memory/Context Manifests, Tool/Worker execution, independent verification, formal record handling and replay. These contracts retain their own activation requirements.
 
-Current chat retrieval uses project literature keyword search plus eligible dense literature search, and separate lexical historical-memory retrieval. It does not automatically call the older Graph/structure/four-channel Agentic executor, scoped Agent Memory Manifest or Program Playbook. Unifying those interfaces requires its own compatibility and quality tests.
+The current retrieval boundary is path-dependent:
+
+- The adaptive research path, including **Analyze imported papers**, primarily
+  loads stored document pages and selects heading/query-based excerpts. It bypasses
+  the separate keyword/dense page-retrieval helper; section recognition is heuristic.
+- Other attachment/legacy reading paths can call Project/program lexical search
+  and attempt eligible dense literature retrieval. Missing dense configuration is
+  caught as a fallback, not proof that vectors were searched successfully.
+- Shared chat context retrieves Project memory and relevant historical messages/files,
+  primarily lexically. This is distinct from literature evidence retrieval.
+- The default chat does not call the existing Graph/structure/four-channel Agentic
+  executor, scoped Agent Memory Manifest or Program Playbook. These are Advanced
+  kernel capabilities with separate data and activation requirements.
+
+Thus, module presence and an enabled embedding flag are not end-to-end RAG readiness.
+Modules 61–63 must connect ingestion, usable indexes and actual chat dispatch, while
+reusing the existing source provenance and governance contracts rather than claiming
+the current direct reader already provides those guarantees.
+
+Latest local validation before this documentation update: the full suite passed
+704 tests with nine environment-dependent skips; the isolated chat/database suite
+passed, including persistent-login and acquisition checks. Browser fixtures verified
+folder stability/deduplication/reload/Project switching, Functions visibility and
+disabled reasons, imported-only request dispatch, and uniform button styling. Web
+build passed. These are software checks, not proof of chemical correctness or broad
+publisher accessibility. The RAG audit above is an observed integration gap, not a
+passed retrieval-quality evaluation.
+
+### V3.1 RAG design decisions to settle before implementation
+
+1. **Source and indexing contract:** keep original PDFs and extracted page records;
+   derived clean text/chunks must map back to document version, physical page and
+   original offsets. Define section/paragraph boundaries, cross-page passages,
+   controlled overlap and table/caption handling without corrupting chemical names,
+   quantities or symbols. Keep paper overviews for corpus-level screening and smaller
+   passages for targeted evidence retrieval.
+2. **Incremental preparation:** agree background jobs, idempotent content/version
+   keys, OCR failures, reprocessing, document archival/deletion and index invalidation.
+   Users see preparation state; ingestion must not silently claim indexing or reading.
+3. **Retrieval and model choices:** benchmark the existing lexical/page reader,
+   select an embedding model/runtime, compare lexical/dense/hybrid ranking and decide
+   whether reranking improves evidence recall enough to justify its latency. Chunk
+   sizes, overlaps, top-k and thresholds are evaluation choices, not settled constants.
+4. **Chat integration and receipts:** use one bounded retrieval interface with
+   explicit Project/source filters, query/channel receipts, retained source spans and
+   neighboring-context expansion. Broad literature analysis should inspect paper
+   coverage; a narrow question should retrieve targeted passages. Both use the same
+   underlying prepared library and preserve resumable work.
+5. **Graph and acceptance:** first establish reliable passage retrieval, then define
+   source-backed entities, relations and review state. Evaluate exact-system versus
+   analogous evidence, analytical versus isolated yields, negation, loss of activity,
+   contradictory studies, abstention and citation fidelity. No graph-derived claim
+   becomes a formal chemistry fact merely because extraction succeeded.
 
 Local V3 acceptance on 2026-09-08: `npm test` passed 615 tests with six environment-dependent skips; `npm run test:chat-integration`, the existing PostgreSQL integration suite, and the production web build passed. Real-model browser testing used three conversations to verify shared constraints, natural-language correction, manual v3 correction and latest-version precedence. UI checks covered PDF navigation/citations, attachment questions and Program/Project selection. These observations verify software behavior; they do not prove exhaustive literature coverage, semantic entailment, universal chemical correctness or target-server parity.
 
@@ -681,6 +779,13 @@ Program-shared sources must precede cross-project knowledge flow; Chemistry enco
 
 | Date | Change |
 | --- | --- |
+| 2026-09-09 | Re-scoped the next V3.1 gate around actual RAG integration (61–63). A local Project audit found 26 documents / 232 page records but no literature vectors, dense deployment, Project graph records or independent Agentic retrieval plans. Corrected the roadmap's blanket chat-retrieval description: adaptive reading bypasses the older hybrid helper, and the Advanced Graph/Agentic modules are not automatically used by chat. Detailed RAG design and evaluation choices remain pending; no RAG implementation or server rollout is included. |
+| 2026-09-09 | Completed module 60 and Migration 127: five large Functions actions, consistent button styling and visible disabled reasons. Imported-only analysis reads Project-library files without requiring attachments, persists its source mode, and blocks online discovery, downloads and citation expansion. Browser request/visibility checks and isolated database persistence checks passed. |
+| 2026-09-09 | Completed module 59 and Migration 126: persistent hashed login sessions, renewal during use, cross-process survival, logout revocation, credential-change invalidation and temporary-unavailability handling. Unit and independent-process database checks passed. |
+| 2026-09-09 | Completed module 58: researcher-selected browser download-folder inbox, initial-file exclusion, stable/complete PDF detection, automatic identity matching, duplicate suppression, uncertain-match assignment and explicit pause/disconnect. Browser tests cover incomplete downloads, one-time import, reload persistence and Project switching; local/remote use requires supported browser permissions and an open acquisition panel. |
+| 2026-09-09 | Completed module 57: search convergence uses full-text evidence rather than candidate growth; closing allowance is reserved. Finish compiles retained findings, excerpts, citations, gaps and literature links, with bounded synthesis only when allowance is known and sufficient. Old cancelled reports can be recovered without a new search. A reported 440-candidate task was restored from its saved records without new model calls. |
+| 2026-09-09 | Completed module 56 and Migration 125: durable automatic → public-browser → researcher acquisition, per-paper receipts, CSV/source links, identity-checked manual import, chat-upload matching and stale-result protection. Public-site failures remain visible; isolated browser PDF acquisition and database lifecycle checks passed. |
+| 2026-09-09 | Recorded shared Project research state, adaptive overview/method reading, evidence-coverage review, real citation trails and budget checkpoints. Natural-language actions use context and execution receipts. Short concept queries replace long constraint stacks; Scholar resources and alternate versions remain available to full-text resolution. These changes do not establish automatic semantic indexing. |
 | 2026-09-08 | Fixed the reported “我们继续完善简报” routing failure. Short-form Chinese and English brief-resumption requests now take priority over previous research context in offered/guided/paused/started states. Guided mode explicitly clears planner research intent/queries; tests force a research-shaped model output and verify zero literature searches and persisted return to guidance. Negated brief work plus an explicit research command remains distinct. |
 | 2026-09-08 | Refined Module 53 into explicit staged brief guidance: research question/goal → objects → existing conditions and prior work/results → hypotheses/constraints/evaluation → review. Completed sections and real save receipts are visible; explicit unknowns/none-yet answers stop repeat questioning. One-click stage deferral preserves known fields and carries progress across conversations. Default guided replies ask missing questions instead of prematurely directing users to research; explicit start and free-chat exits remain. Search-scope/locale constraints no longer match an immediate research command. |
 | 2026-09-08 | Unified the default Team route into Research activity. Added transactional job/phase/checkpoint/cancellation/retry events and bounded model-call observations, actual task/source totals, elapsed-time provenance and end reasons. Existing 60-candidate / 4-PDF / 20-page research now appears with its three recorded model calls instead of an empty Agent roster. Old Run views remain in Advanced details; no artificial Run/Agent records were added. |
