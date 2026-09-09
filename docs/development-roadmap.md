@@ -122,9 +122,13 @@ claimed complete. Existing answer counters retain their historical values.
 
 Module 53 local validation: 619 tests passed with six environment skips; chat and legacy PostgreSQL integration suites and the web build passed. Real-model browser acceptance created a new Project, collected its objective and conditions in two brief replies, continued in another conversation, changed the temperature to 60 °C, verified the canonical draft and shared Brief page, and completed the requested literature research. Target-server rollout remains separate.
 
-**Next delivery gate:** Agree the V3.1 literature RAG design and evaluation baseline,
-then connect incremental ingestion/indexing and hybrid retrieval to the default
-chat path (module 61). Follow with shared Agentic retrieval dispatch (62); develop
+**Next delivery gate:** Complete the first source-to-retrieval vertical slice in
+module 61: validate representative parsed pages and establish versioned text
+representations, build structure-aware chunks with explicit source mappings, then
+connect lexical/dense retrieval and visible evidence receipts to imported-paper
+analysis. The document model is defined and the Docling structure layer is locally
+working; restarting parser selection from scratch is not the next step. Follow
+with shared Agentic retrieval dispatch (62); develop
 source-grounded graph construction and queries (63) after the evidence foundation
 works. Context/memory evaluation (50–51) remains necessary, and the researcher pilot
 (52) follows validated integration. This roadmap update records scope and acceptance
@@ -136,6 +140,31 @@ pending migrations through 128, build the web app, configure the chosen browser
 runtime, restart services and run target smoke checks. Earlier server operation is
 not evidence of parity with this checkout. No target deployment is included in this
 roadmap-and-Git update.
+
+### Module 61 next implementation sequence
+
+| Step | Status | Concrete acceptance target |
+| --- | --- | --- |
+| 61-A — Main structure parser | Locally validated, bounded scope | Migration 128, automatic new-import queue, explicit old-file parsing, immutable successful snapshots, blocks/links/region assets and issue viewer. One real 4-page paper completed; broad parser accuracy and semantic correctness are not established. |
+| 61-B — Source-mapped chunks | Next | Preserve a versioned text representation and exact mapping for each chunk member. Split along section/paragraph/sentence boundaries with tokenizer limits; retain caption, table headers, units and footnote references. Figures/formulas remain original-region objects with separately labelled derived text. Preview chunks next to their source; re-chunking must not change existing citations. |
+| 61-C — Incremental hybrid indexes | Pending 61-B | Select embedding/runtime and ranking settings using a small judged dataset. Build lexical and vector indexes for eligible chunks; retry failed jobs without duplicate entries. New/changed documents update only their derivatives; archived/unlinked sources become ineligible. Show imported, structured, indexed and read as separate states. |
+| 61-D — Chat retrieval integration | Pending 61-B/C | Imported-only analysis actually calls the shared retrieval interface, preserves the no-network boundary, and combines targeted hits with neighboring/source-object context. Corpus overview checks paper coverage instead of treating top-k results as all papers. Persist channel/use receipts and exact source bindings; old PDF.js reading stays a documented fallback. |
+| 61-E — Targeted parser repair | Parallel follow-up after 61-B source contracts | Use representative failures to define OCR/MinerU/visual-review triggers, bounded retries, versioned comparisons and unresolved states. Never silently replace an ambiguous table, symbol or Scheme with the second parser's output. Completion of repair tooling does not establish that every figure has been understood. |
+
+The immediate 61-B sample should include the existing ionic-liquid table's isolated
+yield footnote, the levulinic-acid Scheme/double-column pages, and a formula-heavy
+page. Judge preservation of numbers/units, missing-caption disclosure, physical page
+mapping and cross-page continuity. A suspicious block can remain region-only and
+marked for review; it must not become a verified numerical claim. Initial chunk
+length/overlap and retrieval top-k are tunable evaluation parameters, not universal
+constants fixed by this roadmap.
+
+First end-to-end user acceptance: ask about activity loss after catalyst reuse using
+only the prepared Project literature. The system must retrieve actual supporting or
+contrary passages, retain the relevant experimental context, expose usable source
+locations, and state insufficient evidence when appropriate. No new online search
+is needed for this acceptance test. Graph extraction is deferred until this path is
+working; producing vectors alone does not complete the milestone.
 
 ### V3 Delivery Plan
 
@@ -187,7 +216,7 @@ Modules 61–63 must connect ingestion, usable indexes and actual chat dispatch,
 reusing the existing source provenance and governance contracts rather than claiming
 the current direct reader already provides those guarantees.
 
-Latest local validation before this documentation update: the full suite passed
+Historical local validation before the structure slice: the full suite passed
 704 tests with nine environment-dependent skips; the isolated chat/database suite
 passed, including persistent-login and acquisition checks. Browser fixtures verified
 folder stability/deduplication/reload/Project switching, Functions visibility and
@@ -195,6 +224,13 @@ disabled reasons, imported-only request dispatch, and uniform button styling. We
 build passed. These are software checks, not proof of chemical correctness or broad
 publisher accessibility. The RAG audit above is an observed integration gap, not a
 passed retrieval-quality evaluation.
+
+Latest structure-slice acceptance: 708 tests passed with ten environment-dependent
+skips; isolated chat/database tests, structure-viewer browser checks and the web
+build passed. The live Project extraction persisted 109 blocks, 21 document links
+and verified readable region assets. There are still no claims here of completed
+chunk/vector indexing, exact text highlighting, automatic secondary-parser dispatch
+or full-corpus chemistry verification.
 
 ### V3.1 RAG design decisions to settle before implementation
 
@@ -807,6 +843,7 @@ Program-shared sources must precede cross-project knowledge flow; Chemistry enco
 
 | Date | Change |
 | --- | --- |
+| 2026-09-09 | Updated the post-parser delivery gate: retain the validated 61-A structure slice, implement source-mapped structural chunks next (61-B), then incremental hybrid indexing (61-C) and actual imported-only chat retrieval (61-D). Targeted secondary parsing stays a bounded parallel follow-up (61-E). Added explicit source/footnote/number preservation and no-network end-to-end acceptance criteria; RAG and Graph integration remain incomplete. |
 | 2026-09-09 | Implemented the first Module 61 document-structure slice with Migration 128: offline Docling background parsing in the shared Python environment, immutable completed snapshots, typed content blocks, caption/footnote links, unresolved references, region assets and review issues. Added automatic new-import enqueue, explicit existing-document parsing, Project-scoped viewer/asset APIs and local end-to-end acceptance. Exact text mappings, automatic MinerU/OCR fallback, chunks/vector indexes and chat retrieval remain incomplete. |
 | 2026-09-09 | Migrated the existing autoresearch environment into Miniforge's standard envs directory and upgraded it to Python 3.11.16 at the user's request. Reinstalled compatible PaddlePaddle/PaddleOCR, Docling and MinerU together; direct OCR and parser sample runs succeeded. Updated setup/runtime paths and exact runtime asset access, regenerated Worker isolation attestation, and retained denial of unrelated Home/repository/network access. No additional environment was created. |
 | 2026-09-09 | Renamed the user-designated Conda environment from `paddleocr` to `autoresearch`, updated local/default paths and setup reuse behavior, and recorded the single-environment rule. Preserved Python 3.9.23 and existing Paddle versions; dependency check, direct OCR on a sample page and Python Worker isolation passed. Retired task-created parser environments and restored temporary changes to personal `agent_dev`. The chosen new parser versions require a subsequent Python upgrade in `autoresearch`; full unified-runtime comparison remains pending. |
