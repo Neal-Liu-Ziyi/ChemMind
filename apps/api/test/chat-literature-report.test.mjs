@@ -29,3 +29,9 @@ test('latest failed-task acquisition progress is not hidden by an earlier report
   const report=buildLiteratureReport(job,[]);
   assert.equal(report.historyAvailable,true);assert.equal(report.acquisition[0].status,'failed');assert.equal(report.job.statistics.candidates,2);
 });
+test('reused papers with missing or null event history expose empty histories without inventing attempts',()=>{
+ const records=[{title:'Imported one',status:'reused'},{title:'Imported two',status:'reused',events:null}];
+ const report=buildLiteratureReport({id:'J',state:'completed',result:{literatureAcquisition:records}},[]);
+ assert.deepEqual(report.acquisition.map(r=>r.events),[[],[]]);assert.equal(report.historyAvailable,true);
+ assert.equal(records[0].events,undefined);assert.equal(records[1].events,null);
+});

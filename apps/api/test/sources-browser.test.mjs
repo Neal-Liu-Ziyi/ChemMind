@@ -12,7 +12,7 @@ test('sources has one project list with import tools and scoped search/managemen
   await page.route('**/api/**',async route=>{const url=new URL(route.request().url());calls.push(url.pathname);
    if(url.pathname.endsWith('/document-structures'))return route.fulfill({json:{enabled:true,documents:[{document_id:doc.id,title:doc.title,original_filename:doc.originalFilename,page_count:9,extracted_page_count:9,id:'E1',state:'completed',summary:{blocks:100,tables:2,figures:3},issues:[],chunk_set_id:'C1',chunk_summary:{chunks:74}}]}});
    if(url.pathname.endsWith('/literature-acquisitions'))return route.fulfill({json:{tasks:[]}});
-   if(url.pathname.endsWith('/literature-report')){assert.equal(url.searchParams.get('jobId'),'answer-1');return route.fulfill({json:{jobs:[],documents:[],acquisition:[]}});}
+   if(url.pathname.endsWith('/literature-report')){assert.equal(url.searchParams.get('jobId'),'answer-1');return route.fulfill({json:{jobs:[{id:'answer-1',createdAt:'2026-09-10T00:00:00Z',message:'Analyze imported papers'}],job:{id:'answer-1',state:'completed',statistics:{mode:'imported',candidates:26,acquired:0,pages:30}},documents:[],historyAvailable:true,acquisition:[{title:'Imported paper without event history',documentId:'D1',status:'reused',reasonCode:'already-in-project'},{title:'Older paper with null events',documentId:'D2',status:'reused',reasonCode:'already-in-project',events:null}]}});}
    if(url.pathname.endsWith('/search'))return route.fulfill({json:{results:[{pageNumber:3,rank:1,context:'Catalyst recycling was examined.',quote:'Catalyst recycling was examined.'}]}});
    if(url.pathname.endsWith('/literature'))return route.fulfill({json:{documents:[doc]}});
    return route.fulfill({status:404,json:{error:'Unexpected fixture request'}});
@@ -40,9 +40,22 @@ test('sources has one project list with import tools and scoped search/managemen
   await page.getByText('更多工具',{exact:true}).click();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/v2/test-fixtures/sources.html?chat=1`);
   const reportResponse=page.waitForResponse(response=>response.url().includes('/literature-report'));
-  await page.locator('.chat-sources>summary').click();await page.getByRole('button',{name:'查看引用与检索记录',exact:true}).click();
+  await page.locator('.chat-sources>summary').click();
+  const historyButton=page.getByRole('button',{name:'查看引用与检索记录',exact:true});
+  const buttonBox=await historyButton.boundingBox();assert.ok(buttonBox.width>100&&buttonBox.height<50);
+  assert.equal(await historyButton.evaluate(el=>getComputedStyle(el).display),'inline-flex');await historyButton.click();
   await page.getByRole('dialog',{name:'回答引用与检索记录',exact:true}).waitFor();
   await reportResponse;
+  await page.getByText('文献获取与筛选明细 · 2',{exact:true}).waitFor({timeout:5000});
+  assert.equal(await page.locator('.chat-sources [role="dialog"]').count(),0);
+  await page.getByText('文献获取与筛选明细 · 2',{exact:true}).click();
+  await page.getByText('Imported paper without event history',{exact:true}).waitFor();
+  await page.getByText('Older paper with null events',{exact:true}).waitFor();
+  await page.getByRole('combobox',{name:'获取结果筛选',exact:true}).selectOption('success');
+  await page.getByRole('combobox',{name:'获取结果筛选',exact:true}).selectOption('failed');
+  assert.equal(await page.getByText('Imported paper without event history',{exact:true}).count(),0);
+  await page.getByRole('combobox',{name:'获取结果筛选',exact:true}).selectOption('all');
+  await page.screenshot({path:'/tmp/auto-r-acquisition-dialog-fixed.png'});
   assert.ok(calls.some(url=>url.endsWith('/literature-report')));
   await page.getByRole('button',{name:'关闭',exact:true}).click();assert.equal(await page.getByRole('dialog').count(),0);
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/v2/test-fixtures/sources.html?budget=1`);
