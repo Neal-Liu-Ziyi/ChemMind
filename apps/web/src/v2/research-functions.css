@@ -8,9 +8,6 @@
 .research-function-card strong {display:block;font-size:16px;line-height:1.5;font-weight:650;}
 .research-function-card small {display:block;margin-top:4px;font-size:12px;line-height:1.6;color:#61776b;}
 .research-functions-panel .research-function-card:hover:not(:disabled) {background:#edf6f0;border-color:#559b7d;}
-.research-functions-panel .research-function-card.is-primary {background:#137a5d;color:white;border-color:#137a5d;min-height:104px;}
-.research-functions-panel .research-function-card.is-primary small {color:#e0f3e9;}
-.research-functions-panel .research-function-card.is-primary:hover:not(:disabled) {background:#0c654c;}
 .research-functions-panel .research-function-card:disabled {background:#f1f4f2;border-color:#d8e0db;color:#748079;cursor:default;}
 .research-functions-panel .research-function-card:disabled small {color:#748079;}
 .research-function-reason {font-size:12px;color:#6f756f;margin:6px 4px 0;line-height:1.5;}
