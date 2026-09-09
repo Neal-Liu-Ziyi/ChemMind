@@ -7,7 +7,7 @@ import {mkdir,readFile,writeFile,realpath,stat,unlink} from 'node:fs/promises';
 import {getLiteratureStorageRoot,getProjectLiteratureFile} from './literature-service.mjs';
 import {normalizeDocling,structureHash} from './literature-structure-policy.mjs';
 import {prepareLiteratureChunks} from '../repositories/literature-chunk-repository.mjs';
-import {claimDocumentStructure,publishDocumentStructure,failDocumentStructure,getDocumentStructure} from '../repositories/literature-structure-repository.mjs';
+import {claimDocumentStructure,publishDocumentStructure,failDocumentStructure,getDocumentStructure,updateStructureProgress} from '../repositories/literature-structure-repository.mjs';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../../..');
 const outputRoot=()=>path.join(path.dirname(getLiteratureStorageRoot()),'structure');
@@ -19,11 +19,11 @@ async function runParser(job,source,out,signal){
   await new Promise((resolve,reject)=>{
     const child=spawn(executable,['-I','-B',path.join(root,'services/document-parser/worker.py'),source,out],{cwd:out,
       env:{PATH:path.dirname(executable)+':/usr/bin:/bin',HOME:out,TMPDIR:out,HF_HOME:settings.modelCache,HF_HUB_OFFLINE:'1',HF_HUB_DISABLE_TELEMETRY:'1',TRANSFORMERS_OFFLINE:'1',OMP_NUM_THREADS:'4',TOKENIZERS_PARALLELISM:'false'},signal,stdio:['ignore','pipe','pipe']});
-    let size=0,stderr='';const timer=setTimeout(()=>child.kill('SIGKILL'),15*60*1000);
-    child.stdout.on('data',chunk=>{size+=chunk.length;if(size>2*1024*1024)child.kill('SIGKILL');});
+    let size=0,stderr='',pending='';let updates=Promise.resolve();const timer=setTimeout(()=>child.kill('SIGKILL'),15*60*1000);
+    child.stdout.on('data',chunk=>{size+=chunk.length;if(size>2*1024*1024){child.kill('SIGKILL');return;}pending+=chunk.toString();const lines=pending.split('\n');pending=lines.pop();for(const line of lines)try{const event=JSON.parse(line);if(event.type==='progress')updates=updates.then(()=>updateStructureProgress(job,event.phase,event.completedPages??null,event.totalPages??null)).catch(()=>{});}catch{/* Library messages are not progress. */}});
     child.stderr.on('data',chunk=>{size+=chunk.length;stderr=(stderr+chunk.toString()).slice(-2000);if(size>2*1024*1024)child.kill('SIGKILL');});
     child.on('error',error=>{clearTimeout(timer);reject(error);});
-    child.on('close',code=>{clearTimeout(timer);code===0?resolve():reject(new Error(/offline|cached|huggingface|Connection/i.test(stderr)?'Parser models are not available in the configured local cache':`Document parser failed (${code}); check Python dependencies and parser profile`));});
+    child.on('close',async code=>{clearTimeout(timer);await updates;code===0?resolve():reject(new Error(/offline|cached|huggingface|Connection/i.test(stderr)?'Parser models are not available in the configured local cache':`Document parser failed (${code}); check Python dependencies and parser profile`));});
   });
   const file=path.join(out,'output.json');if((await stat(file)).size>64*1024*1024)throw new Error('Parser output exceeded 64 MB');
   return JSON.parse(await readFile(file,'utf8'));
@@ -32,6 +32,7 @@ export async function processNextDocumentStructure({parse=runParser,signal}={}){
   const job=await claimDocumentStructure();if(!job)return false;
   let scratchSource;
   try{
+    await updateStructureProgress(job,'preparing');
     const {contents}=await getProjectLiteratureFile(job.requested_project_id,job.document_id);
     if(crypto.createHash('sha256').update(contents).digest('hex')!==job.source_sha256)throw new Error('Stored source hash mismatch');
     const directory=path.join(outputRoot(),job.id,job.lease_token);await mkdir(directory,{recursive:true,mode:0o700});
@@ -53,9 +54,14 @@ export async function processNextDocumentStructure({parse=runParser,signal}={}){
     const model=JSON.parse(JSON.stringify(normalized).replaceAll('\\u0000',''));
     for(const block of model.blocks)block.contentHash=structureHash({...block,contentHash:undefined});
     const serialized=JSON.stringify(model);await writeFile(path.join(directory,'structure.json'),serialized);
+    await updateStructureProgress(job,'saving');
     const published=await publishDocumentStructure(job,model,path.relative(outputRoot(),directory),structureHash(serialized));
-    if(published)await prepareLiteratureChunks(job.requested_project_id,job.document_id,job.id).catch(error=>console.error('Chunk preparation failed; structure retained:',error.code||error.name));
-  }catch(error){await failDocumentStructure(job,error.message);}
+    if(published){
+      await updateStructureProgress(job,'chunking');
+      try{await prepareLiteratureChunks(job.requested_project_id,job.document_id,job.id);await updateStructureProgress(job,'completed');}
+      catch(error){await updateStructureProgress(job,'chunks-failed');console.error('Chunk preparation failed; structure retained:',error.code||error.name);}
+    }
+  }catch(error){await updateStructureProgress(job,'failed').catch(()=>{});await failDocumentStructure(job,error.message);}
   finally{if(scratchSource)await unlink(scratchSource).catch(()=>{});}
   return true;
 }

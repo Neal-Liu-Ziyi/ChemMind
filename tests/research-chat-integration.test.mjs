@@ -127,9 +127,18 @@ test(
       const structures=await import('../apps/api/src/repositories/literature-structure-repository.mjs');
       const {normalizeDocling}=await import('../apps/api/src/services/literature-structure-policy.mjs');
       const queuedStructure=await structures.queueDocumentStructure(p1.id,importedFolder.documentId);
+      await assert.rejects(structures.queueDocumentStructures(p1.id,[]),/between/);
+      await assert.rejects(structures.queueDocumentStructures(p2.id,[importedFolder.documentId]),/not available/);
+      const bulk=await structures.queueDocumentStructures(p1.id,[importedFolder.documentId,importedFolder.documentId]);assert.equal(bulk.results.length,1);assert.equal(bulk.results[0].id,queuedStructure.id);
       assert.equal((await structures.queueDocumentStructure(p1.id,importedFolder.documentId)).id,queuedStructure.id);
       await assert.rejects(structures.queueDocumentStructure(p2.id,importedFolder.documentId),/not available/);
       const structureJob=await structures.claimDocumentStructure();assert.equal(structureJob.id,queuedStructure.id);
+      await structures.updateStructureProgress({...structureJob,lease_token:'stale'},'parsing');
+      assert.equal((await structures.listDocumentStructures(p1.id)).find(r=>r.id===structureJob.id).progress_phase,null);
+      await structures.updateStructureProgress(structureJob,'extracting-regions',1,2);
+      const progressing=(await structures.listDocumentStructures(p1.id)).find(r=>r.id===structureJob.id);assert.equal(progressing.completed_pages,1);assert.equal(progressing.total_pages,2);assert.ok(progressing.original_filename);
+      await structures.updateStructureProgress(structureJob,'extracting-regions',3,2);
+      assert.equal((await structures.listDocumentStructures(p1.id)).find(r=>r.id===structureJob.id).completed_pages,1);
       const model=normalizeDocling({pages:{'1':{size:{width:100,height:100}}},texts:[{self_ref:'#/texts/0',label:'text',text:'Original evidence',prov:[{page_no:1,bbox:{l:0,t:90,r:90,b:30,coord_origin:'BOTTOMLEFT'}}]}]}, {documentId:importedFolder.documentId,extractionId:structureJob.id,sourceHash:structureJob.source_sha256});
       assert.equal(await structures.publishDocumentStructure({...structureJob,lease_token:'stale'},model,'fixture','hash'),false);
       assert.equal(await structures.publishDocumentStructure(structureJob,model,'fixture','hash'),true);

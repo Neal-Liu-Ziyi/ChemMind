@@ -6,6 +6,15 @@ This document is the living implementation order for Auto R. Update it in the sa
 
 **Current release:** V3 — chat-first research with shared project memory.
 
+**Literature processing usability:** The Project source list now combines file and
+source metadata, answer-specific citation badges, PDF access, parsing/chunk status,
+filtering, multiselect and batch dispatch. One click queues unprocessed papers;
+completed or already-running work is reused. Migration 130 records real worker
+phases and page-region export counts separately from immutable extraction outputs.
+Batch completion counts and failures are visible without inventing conversion
+percentages. Library management and OCR/retrieval settings remain available in
+collapsed secondary panels instead of duplicating the main document list.
+
 **Module 61-B source-mapped chunk slice:** Migration 129 now persists immutable
 parser-text representations and profile-bound chunks. Paragraph/sentence splitting
 uses actual token counts; table row groups retain headers, units and footnotes;
@@ -149,7 +158,7 @@ criteria; it does not implement RAG or approve an untested configuration.
 
 A Git push and a target-server rollout are separate actions. The current code is
 locally validated; a target rollout must install the locked dependencies, apply all
-pending migrations through 129, build the web app, configure the chosen browser
+pending migrations through 130, build the web app, configure the chosen browser
 runtime, restart services and run target smoke checks. Earlier server operation is
 not evidence of parity with this checkout. No target deployment is included in this
 roadmap-and-Git update.
@@ -858,6 +867,7 @@ Program-shared sources must precede cross-project knowledge flow; Chemistry enco
 
 | Date | Change |
 | --- | --- |
+| 2026-09-09 | Unified the document library metadata and structure-processing view; added status counts, search/filter, multiselect, parse-selected and parse-all-unprocessed actions. Migration 130 records actual worker stages and region-export page counts, with lease-bound progress and separate chunk outcome. Collapsed duplicate library management and OCR/retrieval configuration into secondary disclosures; no original document or capability was removed. |
 | 2026-09-09 | Implemented the first 61-B slice with Migration 129: immutable parser-text representations, chunk profile/set identity, exact UTF-16 member mappings, paragraph/sentence token splitting, table row-group context and atomic overflow preservation, source-object links and preview. Existing snapshots need no re-parse; newly completed structures build chunks automatically. Original PDF character alignment and hybrid/vector/chat retrieval are not claimed complete. |
 | 2026-09-09 | Updated the post-parser delivery gate: retain the validated 61-A structure slice, implement source-mapped structural chunks next (61-B), then incremental hybrid indexing (61-C) and actual imported-only chat retrieval (61-D). Targeted secondary parsing stays a bounded parallel follow-up (61-E). Added explicit source/footnote/number preservation and no-network end-to-end acceptance criteria; RAG and Graph integration remain incomplete. |
 | 2026-09-09 | Implemented the first Module 61 document-structure slice with Migration 128: offline Docling background parsing in the shared Python environment, immutable completed snapshots, typed content blocks, caption/footnote links, unresolved references, region assets and review issues. Added automatic new-import enqueue, explicit existing-document parsing, Project-scoped viewer/asset APIs and local end-to-end acceptance. Exact text mappings, automatic MinerU/OCR fallback, chunks/vector indexes and chat retrieval remain incomplete. |

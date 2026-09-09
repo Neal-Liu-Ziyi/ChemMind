@@ -6,6 +6,9 @@ import json
 from pathlib import Path
 import sys
 
+def progress(phase, completed_pages=None, total_pages=None):
+    print(json.dumps({"type": "progress", "phase": phase, "completedPages": completed_pages, "totalPages": total_pages}), flush=True)
+
 parser = argparse.ArgumentParser()
 parser.add_argument("source", type=Path)
 parser.add_argument("output", type=Path)
@@ -21,6 +24,7 @@ from docling.document_converter import DocumentConverter, PdfFormatOption
 import pypdfium2 as pdfium
 
 args.output.mkdir(parents=True, exist_ok=True)
+progress("parsing")
 options = PdfPipelineOptions()
 options.do_ocr = False
 options.do_table_structure = True
@@ -41,6 +45,7 @@ for page in document.get("pages", {}).values():
     page.pop("image", None)
 assets, geometry = [], []
 pdf = pdfium.PdfDocument(source)
+progress("extracting-regions", 0, len(pdf))
 try:
     for index in range(len(pdf)):
         page = pdf[index]
@@ -71,10 +76,12 @@ try:
                 assets.append({"sourceRef": item["self_ref"], "filename": filename, "pageNumber": index+1, "bbox": bbox,
                                "width": crop.width, "height": crop.height, "sha256": hashlib.sha256((args.output / filename).read_bytes()).hexdigest()})
         page.close()
+        progress("extracting-regions", index+1, len(pdf))
 finally:
     pdf.close()
 payload = {"document": document, "assets": assets, "pageGeometry": geometry,
            "sourceHash": hashlib.sha256(source.read_bytes()).hexdigest(),
            "producer": {"docling": importlib.metadata.version("docling"), "models": importlib.metadata.version("docling-ibm-models")}}
+progress("saving")
 (args.output / "output.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf8")
 print(json.dumps({"pages": len(geometry), "assets": len(assets)}))

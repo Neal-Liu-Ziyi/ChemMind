@@ -59,7 +59,7 @@ import { getProjectMemory, getMemoryHistory, reviseProjectMemory } from '../repo
 import { getProjectIntake,getProjectIntakeHistory,changeProjectIntake } from '../repositories/project-intake-repository.mjs';
 import { listRecycleBin,moveToRecycleBin,restoreFromRecycleBin } from '../repositories/recycle-bin-repository.mjs';
 import {getChatLiteratureReport} from '../services/chat-literature-report.mjs';
-import {listDocumentStructures,queueDocumentStructure,getDocumentStructure} from '../repositories/literature-structure-repository.mjs';
+import {listDocumentStructures,queueDocumentStructure,queueDocumentStructures,getDocumentStructure} from '../repositories/literature-structure-repository.mjs';
 import {documentParserSettings,readStructureAsset} from '../services/literature-structure-service.mjs';
 import {prepareLiteratureChunks,getLiteratureChunks,getChunkSource} from '../repositories/literature-chunk-repository.mjs';
 import {listLiteratureAcquisitions,recoverLiteratureAcquisitions,controlLiteratureAcquisition,importLiteratureAcquisition,exportLiteratureAcquisitions,importDownloadedLiterature} from '../services/literature-acquisition-service.mjs';
@@ -344,6 +344,10 @@ export async function handleApiRequest(req, res, url) {
     }
     const structureList=pathname.match(/^\/api\/projects\/([^/]+)\/document-structures$/);
     if(structureList&&req.method==='GET')return json(res,200,{enabled:documentParserSettings().enabled,documents:await listDocumentStructures(decodeURIComponent(structureList[1]))});
+    if(structureList&&req.method==='POST'){
+      if(!documentParserSettings().enabled)throw new Error('Document structure processing is disabled');
+      const input=await readBody(req);return json(res,202,await queueDocumentStructures(decodeURIComponent(structureList[1]),input.documentIds));
+    }
     const structureMatch=pathname.match(/^\/api\/projects\/([^/]+)\/literature\/([^/]+)\/structure(?:\/([^/]+))?(?:\/assets\/(asset-\d+\.png))?$/);
     if(structureMatch){
       const [,p,d,e,asset]=structureMatch,projectId=decodeURIComponent(p),documentId=decodeURIComponent(d);

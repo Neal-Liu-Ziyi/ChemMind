@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {useState} from 'react';
 import { FileSearch, SlidersHorizontal } from "lucide-react";
 import { api } from "./api";
 import type { Project, ResearchBrief } from "./types";
@@ -15,6 +16,7 @@ import {DocumentStructurePanel} from './DocumentStructurePanel';
 export function SourcesPage({ project, brief }: { project: Project; brief?: ResearchBrief | null }) {
   const { t, term } = useTranslation();
   const queryClient = useQueryClient();
+  const [libraryOpen,setLibraryOpen]=useState(false),[advancedOpen,setAdvancedOpen]=useState(false);
   const [params,setParams]=useSearchParams();
   const answerId=params.get('answerId')||undefined;
   const report=useQuery({queryKey:['answer-literature',project.id,answerId],queryFn:()=>researchChatApi.literatureReport(project.id,answerId),refetchInterval:5000});
@@ -28,9 +30,8 @@ export function SourcesPage({ project, brief }: { project: Project; brief?: Rese
     {report.isError&&<p role="alert">{(report.error as Error).message}</p>}
     {report.data&&<LiteratureAcquisitionPanel report={report.data} onSelect={id=>setParams(previous=>{const next=new URLSearchParams(previous);next.set('answerId',id);return next;})}/>}
     <LiteratureAcquisitionDesk key={`acquisition-${project.id}`} projectId={project.id} editable={project.status==='active'&&project.mode!=='public-sandbox'}/>
-    <DocumentStructurePanel key={`structure-${project.id}`} projectId={project.id} editable={project.status==='active'&&project.mode!=='public-sandbox'}/>
-    <LiteratureWorkspace key={project.id} project={project} documents={documents} loading={literatureQuery.isLoading} failed={literatureQuery.isError} onRefresh={refresh} answerReport={report.data} />
-    <PaddleOcrPanel project={project} documents={documents} onRefresh={refresh} />
-    <details className="workspace-section retrieval-infrastructure-disclosure"><summary><span><SlidersHorizontal size={16} /><strong>{t("Advanced Retrieval Infrastructure", "高级检索基础设施")}</strong><small>{t("One-time Profile, held-out evaluation, index parity and Web Provider deployment", "一次性的 Profile、held-out 评估、索引 parity 和 Web Provider 部署")}</small></span></summary><RetrievalInfrastructurePanel project={project} /></details>
+    <DocumentStructurePanel key={`structure-${project.id}`} projectId={project.id} editable={project.status==='active'&&project.mode!=='public-sandbox'} answerReport={report.data}/>
+    <details className="workspace-section retrieval-infrastructure-disclosure" open={libraryOpen} onToggle={e=>setLibraryOpen(e.currentTarget.open)}><summary><strong>{t('Library management','文献库管理')}</strong><small>{t('Upload, program sources, archive and project links','上传、研究计划来源、归档与项目关联')}</small></summary>{libraryOpen&&<LiteratureWorkspace key={project.id} project={project} documents={documents} loading={literatureQuery.isLoading} failed={literatureQuery.isError} onRefresh={refresh} answerReport={report.data}/>}</details>
+    <details className="workspace-section retrieval-infrastructure-disclosure" open={advancedOpen} onToggle={e=>setAdvancedOpen(e.currentTarget.open)}><summary><span><SlidersHorizontal size={16}/><strong>{t('Advanced settings','高级设置')}</strong><small>{t('OCR runtime and retrieval configuration','OCR 运行配置与检索配置')}</small></span></summary>{advancedOpen&&<><PaddleOcrPanel project={project} documents={documents} onRefresh={refresh}/><RetrievalInfrastructurePanel project={project}/></>}</details>
   </div>;
 }
