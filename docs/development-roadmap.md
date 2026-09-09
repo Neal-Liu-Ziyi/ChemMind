@@ -178,6 +178,13 @@ passed retrieval-quality evaluation.
 
 ### V3.1 RAG design decisions to settle before implementation
 
+**Source-model design baseline:** [Unified literature storage and citations v0.1](literature-document-model.md)
+now specifies source/parse versioning, typed blocks, figures/tables/equations/Schemes,
+derived annotations, structural links, rebuildable chunks and persistent citation
+selectors. This is a design artifact, not a completed migration or RAG capability.
+Parser/model selection, chunk parameters, physical schema/API work and quality
+evaluation remain pending; module 61 stays Planned.
+
 1. **Source and indexing contract:** keep original PDFs and extracted page records;
    derived clean text/chunks must map back to document version, physical page and
    original offsets. Define section/paragraph boundaries, cross-page passages,
@@ -779,6 +786,7 @@ Program-shared sources must precede cross-project knowledge flow; Chemistry enco
 
 | Date | Change |
 | --- | --- |
+| 2026-09-09 | Defined the literature source-model v0.1 design baseline: immutable source/parse bindings, logical content blocks separate from retrieval chunks, typed multimodal payloads, caption/note/reference links, raw-versus-derived annotations, UTF-16 text selectors and normalized page regions, version-bound citations and reading receipts. The provided Scheme is used as an illustration with unknown PDF page binding; no source facts or reaction conditions are invented. Added implementation order and acceptance cases without changing runtime or database schema. |
 | 2026-09-09 | Re-scoped the next V3.1 gate around actual RAG integration (61–63). A local Project audit found 26 documents / 232 page records but no literature vectors, dense deployment, Project graph records or independent Agentic retrieval plans. Corrected the roadmap's blanket chat-retrieval description: adaptive reading bypasses the older hybrid helper, and the Advanced Graph/Agentic modules are not automatically used by chat. Detailed RAG design and evaluation choices remain pending; no RAG implementation or server rollout is included. |
 | 2026-09-09 | Completed module 60 and Migration 127: five large Functions actions, consistent button styling and visible disabled reasons. Imported-only analysis reads Project-library files without requiring attachments, persists its source mode, and blocks online discovery, downloads and citation expansion. Browser request/visibility checks and isolated database persistence checks passed. |
 | 2026-09-09 | Completed module 59 and Migration 126: persistent hashed login sessions, renewal during use, cross-process survival, logout revocation, credential-change invalidation and temporary-unavailability handling. Unit and independent-process database checks passed. |

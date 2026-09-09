@@ -29,6 +29,13 @@ Chat orchestration is a server-side coordinator, not a new set of registered Age
 
 ## V3 Context And Shared Memory
 
+The planned multimodal literature source model is specified in
+[Literature storage and citation model v0.1](literature-document-model.md).
+It separates immutable files and extraction snapshots, typed content blocks,
+derived annotations, document links, retrieval chunks and version-bound citations.
+This is a design baseline for the next RAG integration milestone, not a description
+of tables or retrieval behavior already deployed.
+
 Migration 121 adds a project-scoped conversational intake. `project-intake-policy.mjs`
 defines source-bound field patches and guided/question/research routing;
 `project-intake-repository.mjs` owns setup state, versions and atomic synchronization.
