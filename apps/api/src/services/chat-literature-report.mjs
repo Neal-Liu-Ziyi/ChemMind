@@ -50,7 +50,7 @@ export function buildLiteratureReport(job,documents) {
     return {documentId:doc.id,cited:!!group,pages:group?.pages||[],acquiredForAnswer:knownDocumentIds.has(doc.id),status:group?'cited':knownDocumentIds.has(doc.id)?'acquired-not-cited':'not-cited',acquisitionStatus:record?.status||(receiptIds.has(doc.id)?'acquired':null),reasonCode:record?.reasonCode||null};
   });
   const counts=(useProgress?job.progress:result.statistics)||job.progress||{};
-  return {job:{id:job.id,sessionId:job.session_id||job.sessionId,message:job.message,state:job.state,statistics:{candidates:counts.candidates,acquired:counts.acquired,pages:counts.pages}},documents:rows,acquisition,historyAvailable:Array.isArray(result.literatureAcquisition)||Array.isArray(job.progress?.literatureAcquisition),citationGroups:grouped.groups,citationSummary:grouped.summary};
+  return {job:{id:job.id,sessionId:job.session_id||job.sessionId,message:job.message,state:job.state,statistics:{mode:job.source_mode==='imported'||job.progress?.analysisStage||result.analysisNotebook?'imported':counts.mode,candidates:counts.candidates,acquired:counts.acquired,pages:counts.pages}},documents:rows,acquisition,historyAvailable:Array.isArray(result.literatureAcquisition)||Array.isArray(job.progress?.literatureAcquisition),citationGroups:grouped.groups,citationSummary:grouped.summary};
 }
 export async function getChatLiteratureReport(projectId,jobId=null) {
   const library=await getProjectLiterature(projectId);

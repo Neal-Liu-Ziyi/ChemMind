@@ -1,10 +1,12 @@
 import {useState} from 'react';
 import {AnswerLiteratureDialog} from './AnswerLiteratureDialog';
+import {citationLabel} from './CitationMarkdown';
 import type {ChatJob,ChatCitation,LiteratureReport,SearchExecution} from './research-chat-api';
 import {useTranslation} from './localization';
 
-export function LiteratureNumbers({counts}:{counts:{candidates?:number;acquired?:number;pages?:number}}) {
+export function LiteratureNumbers({counts,imported=false}:{counts:{candidates?:number;acquired?:number;pages?:number;mode?:string;inspectedPapers?:number;chunks?:number};imported?:boolean}) {
   const {t}=useTranslation();
+  if(imported||counts.mode==='imported')return <span className="literature-numbers" title={t('These are existing project papers. Counts describe selected excerpts, not whole-paper reading.','统计项目已有文献与本轮分析片段，不代表全文通读。')}>{t(`Project papers ${counts.candidates??'—'}`,`项目文献 ${counts.candidates??'—'} 篇`)}{counts.inspectedPapers!=null&&t(` · Inspected ${counts.inspectedPapers} papers`, ` · 已分析 ${counts.inspectedPapers} 篇的片段`)}{counts.chunks!=null&&t(` · ${counts.chunks} chunks`,` · ${counts.chunks} 个切片`)}{t(` · Excerpts cover ${counts.pages??'—'} pages`,` · 涉及 ${counts.pages??'—'} 页`)}</span>;
   return <span className="literature-numbers" title={t('Counts refer to candidates, acquired PDFs and extracted pages; page text may be excerpted.','分别统计候选条目、已获取PDF和已提取页面；页面正文可能经过截取。')}>{t(`Found ${counts.candidates??'—'} candidates · Acquired ${counts.acquired??'—'} full texts · Read ${counts.pages??'—'} pages`,`发现 ${counts.candidates??'—'} 个候选 · 已获取 ${counts.acquired??'—'} 篇全文 · 已读取 ${counts.pages??'—'} 页`)}</span>;
 }
 export function SearchExecutionSummary({execution}:{execution:SearchExecution}) {
@@ -23,8 +25,8 @@ export function ChatCitations({job,projectId,programId,onPreview}:{job:ChatJob;p
   const title=summary?t(`Cited ${summary.papers} papers · ${summary.pageReferences} page references`,`引用 ${summary.papers} 篇文献 · ${summary.pageReferences} 处页面引用`)+(summary.otherReferences?t(` · ${summary.otherReferences} abstract/metadata references`,` · ${summary.otherReferences} 处摘要/元数据引用`):''):t(`${result.citations.length} source entries`,`${result.citations.length} 个来源条目`);
   return <details className="chat-sources grouped-citations"><summary>{title}</summary>
     <p className="citation-count-explanation">{t('Each paper appears once; page references open the cited excerpt. Abstract/metadata references are counted separately.','同一论文只计一篇，页码打开对应引用。摘要和元数据引用另行统计。')}</p>
-    {result.citationGroups?.map(group=><section key={group.id} className="chat-citation-group"><strong>{group.title}</strong><div className="citation-page-links">{group.citations.map(source=><button key={source.id} type="button" onClick={()=>onPreview(source)} title={`${group.title} · ${source.id}`}><span>{source.pageNumber?t(`Page ${source.pageNumber}`,`第 ${source.pageNumber} 页`):source.kind==='abstract'?t('Abstract','摘要'):t('Metadata','元数据')}</span><small>{source.id}</small></button>)}</div></section>)}
-    {!result.citationGroups&&result.citations.map(source=><button key={source.id} onClick={()=>onPreview(source)}>{source.title} · {source.id}</button>)}
+    {result.citationGroups?.map(group=><section key={group.id} className="chat-citation-group"><strong>{group.title}</strong><div className="citation-page-links">{group.citations.map(source=><button key={source.id} type="button" onClick={()=>onPreview(source)} title={group.title}><span>{citationLabel(source,result.citations,t)}</span></button>)}</div></section>)}
+    {!result.citationGroups&&result.citations.map(source=><button key={source.id} onClick={()=>onPreview(source)}>{source.title} · {citationLabel(source,result.citations,t)}</button>)}
     <button className="answer-literature-link" onClick={()=>setAnswerId(job.id)}>{t('View citations and retrieval record','查看引用与检索记录')}</button>
     {answerId&&<AnswerLiteratureDialog projectId={projectId} answerId={answerId} onSelect={setAnswerId} onClose={()=>setAnswerId(null)}/>}
   </details>;

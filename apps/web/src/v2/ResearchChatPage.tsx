@@ -21,8 +21,8 @@ import {
   Square,
   X,
 } from "lucide-react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import {CitationMarkdown} from './CitationMarkdown';
+import {CitationEvidencePreview} from './CitationEvidencePreview';
 import { Link, useSearchParams } from "react-router-dom";
 import {
   researchChatApi,
@@ -42,52 +42,7 @@ import {IntakeGuidanceCard,BriefSavedNotice} from './IntakeGuidanceCard';
 import type { Project } from "./types";
 import { useLocale, useTranslation } from "./localization";
 
-function Markdown({
-  text,
-  citations = [],
-  onPreview,
-}: {
-  text: string;
-  citations?: ChatCitation[];
-  onPreview?: (source: ChatCitation) => void;
-}) {
-  const marked = text.replace(/\[(S\d+)\](?!\()/g, (_, id: string) =>
-    citations.some((c) => c.id === id) ? `[${id}](#source-${id})` : `[${id}]`,
-  );
-  return (
-    <ReactMarkdown
-      remarkPlugins={[remarkGfm]}
-      components={{
-        a: ({ href, children }) => {
-          const citation = citations.find((c) => href === `#source-${c.id}`);
-          return citation ? (
-            <button
-              type="button"
-              className="chat-citation"
-              title={citation.title}
-              onClick={() => onPreview?.(citation)}
-            >
-              {children}
-            </button>
-          ) : (
-            <a href={href} target="_blank" rel="noreferrer">
-              {children}
-            </a>
-          );
-        },
-        img: ({ alt }) => <span>{alt}</span>,
-        table: ({ children }) => (
-          <div className="chat-table-scroll">
-            <table>{children}</table>
-          </div>
-        ),
-      }}
-    >
-      {marked}
-    </ReactMarkdown>
-  );
-}
-
+const Markdown = CitationMarkdown;
 export function ResearchChatPage({ project }: { project: Project }) {
   const { t } = useTranslation();
   const { conversationLanguage } = useLocale();
@@ -136,6 +91,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
     title: string;
     kind: string;
     citation?: ChatCitation;
+    jobId?:string;
   } | null>(null);
   const [copied, setCopied] = useState("");
   const [dragging, setDragging] = useState(false);
@@ -215,12 +171,13 @@ export function ResearchChatPage({ project }: { project: Project }) {
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
   }, [preview]);
-  const sourcePreview = (citation: ChatCitation) =>
+  const sourcePreview = (citation: ChatCitation,jobId?:string) =>
     setPreview({
       url: citation.url,
       title: citation.title,
       kind: citation.kind === "full-text" ? "literature" : "citation",
       citation,
+      jobId,
     });
   const upload = async (file: File) => {
     if (!editable) return;
@@ -546,15 +503,15 @@ export function ResearchChatPage({ project }: { project: Project }) {
                     <Markdown
                       text={job.result.answer}
                       citations={job.result.citations}
-                      onPreview={sourcePreview}
+                      onPreview={citation=>sourcePreview(citation,job.id)}
                     />
                   </div>
                   {!!job.result.memoryWrite?.conflicts && <p className="chat-answer-basis">{t('Some notes changed while this answer was being prepared. The newer memory versions were kept.', '回答期间部分记忆已有更新，已保留较新的记忆版本。')}</p>}
                   {!!job.result.intakeWrite?.conflict&&<p className="chat-answer-basis">{t('The brief changed while this reply was being prepared. The newer version was kept.','回复期间简报已有更新，已保留较新的版本。')}</p>}
                   <BriefSavedNotice receipt={job.result.intakeWrite}/>
                   <ResearchStateSummary summary={job.result.researchSummary}/>
-                  {job.result.statistics&&(job.result.statistics.candidates>0||job.result.statistics.pages>0)&&<p className="chat-answer-basis"><LiteratureNumbers counts={job.result.statistics}/></p>}
-                  {job.result.citations.length>0&&<ChatCitations job={job} projectId={project.id} programId={project.programId} onPreview={sourcePreview}/>}
+                  {job.result.statistics&&(job.result.statistics.candidates>0||job.result.statistics.pages>0)&&<p className="chat-answer-basis"><LiteratureNumbers counts={job.result.statistics} imported={job.sourceMode==='imported'}/></p>}
+                  {job.result.citations.length>0&&<ChatCitations job={job} projectId={project.id} programId={project.programId} onPreview={citation=>sourcePreview(citation,job.id)}/>}
                   {job.result.kind==='research'&&!job.result.citations.length&&<Link className="answer-literature-link" to={{pathname:'/sources',search:new URLSearchParams({projectId:project.id,programId:project.programId,answerId:job.id}).toString()}}>{t('View acquisition results','查看文献获取结果')}</Link>}
                   <div className="chat-message-tools">
                     <Link className="chat-activity-link" title={t('View research activity','查看研究活动')} aria-label={t('View research activity','查看研究活动')} to={{pathname:'/team',search:new URLSearchParams({projectId:project.id,programId:project.programId,jobId:job.id}).toString()}}><Activity size={15}/></Link>
@@ -963,7 +920,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                 <X size={20} />
               </button>
             </header>
-            {preview.kind === "image" ? (
+            {preview.citation&&preview.jobId?<CitationEvidencePreview key={`${preview.jobId}-${preview.citation.id}`} projectId={project.id} jobId={preview.jobId} citation={preview.citation}/>:preview.kind === "image" ? (
               <img
                 className="chat-preview-image"
                 src={preview.url}

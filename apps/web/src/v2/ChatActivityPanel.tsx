@@ -93,7 +93,7 @@ export function ChatActivityPanel({job, programId}: {job: ChatJob; programId: st
       <ChevronDown size={15} className="chat-activity-chevron" aria-hidden="true"/>
     </button>
     {showStats &&
-      <div className="chat-activity-counts"><LiteratureNumbers counts={stats}/>{reused>0&&<span> · {t(`Reused ${reused} project full texts`,`另复用 ${reused} 篇项目全文`)}</span>}</div>}
+      <div className="chat-activity-counts"><LiteratureNumbers counts={stats} imported={job.sourceMode==='imported'}/>{reused>0&&job.sourceMode!=='imported'&&<span> · {t(`Reused ${reused} project full texts`,`另复用 ${reused} 篇项目全文`)}</span>}</div>}
     {open && <div id={panelId} className="chat-activity-body">
       {active&&(job.purpose==='research'||!!stats.candidates)&&<p className="chat-answer-basis">{t('Research closes when evidence coverage is sufficient, two rounds add no full-text evidence, or the round limit is reached. Budget limits pause for your decision.','证据覆盖足够、连续两轮无新增全文证据或达到步数上限时会收尾；额度不足时暂停，由你选择继续或整理报告。')}</p>}
       <ResearchStateSummary summary={job.progress.researchSummary||job.result?.researchSummary}/>
@@ -126,7 +126,7 @@ export function ChatActivityPanel({job, programId}: {job: ChatJob; programId: st
                   {[event.attempt > 1 ? t(`Attempt ${event.attempt}`, `第 ${event.attempt} 次执行`) : '', event.details.round ? t(`Research round ${event.details.round}`, `第 ${event.details.round} 轮研究`) : '', call?.model || '', call?.durationMs != null ? duration(call.durationMs) : ''].filter(Boolean).join(' · ')}
                 </small>}
                 {event.phase === 'searching' && !!event.details.queries?.length && <ul className="chat-activity-queries">{event.details.queries.map((query, index) => <li key={index}>{query}</li>)}</ul>}
-                {(event.details.candidates != null || event.details.acquired != null || event.details.pages != null) && <small className="chat-activity-event-meta"><LiteratureNumbers counts={event.details}/></small>}
+                {(event.details.candidates != null || event.details.acquired != null || event.details.pages != null) && <small className="chat-activity-event-meta"><LiteratureNumbers counts={event.details} imported={job.sourceMode==='imported'}/></small>}
               </div>
             </li>;
           })}

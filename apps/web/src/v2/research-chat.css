@@ -937,6 +937,15 @@
   max-width: 100%;
   height: auto;
 }
+.chat-pdf-page {position:relative;display:inline-block;max-width:100%;line-height:0;}
+.chat-pdf-page canvas {display:block;}
+.chat-pdf-region {position:absolute;border:2px solid #b88b0d;background:#ffe36c44;pointer-events:none;box-sizing:border-box;}
+.citation-evidence-preview {padding:20px;overflow:auto;min-height:0;flex:1;font-size:15px;line-height:1.75;}
+.citation-evidence-preview article {padding:14px 0;border-bottom:1px solid #d4dfd8;}
+.citation-evidence-preview blockquote {margin:12px 0;padding:12px 16px;border-left:3px solid #bda342;background:#fff9da;white-space:pre-wrap;}
+.citation-evidence-preview button {padding:8px 12px;margin:8px 0;border:1px solid #b9cec5;border-radius:5px;background:#edf6f0;color:#145e45;cursor:pointer;}
+.citation-evidence-preview mark {background:#ffed9d;color:inherit;}
+.citation-evidence-preview .chat-file-preview-body {margin-top:12px;min-height:300px;}
 .chat-citation-detail {
   padding: 24px;
   overflow: auto;

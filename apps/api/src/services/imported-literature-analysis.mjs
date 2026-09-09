@@ -5,7 +5,7 @@ import {recordChatModelActivity} from '../repositories/research-activity-reposit
 import {updateChatProgress} from '../repositories/research-chat-repository.mjs';
 import {decorateChatResult} from './chat-literature-report.mjs';
 import {isChatBudgetError} from './chat-budget-policy.mjs';
-import {ANALYSIS_VERSION,ANALYSIS_RULES,analysisPlanSchema,evidenceBatchSchema,evidenceReviewSchema,evidenceAnswerSchema,conciseBrief,tokenSize,chooseAnalysisChunks,chunkSource,sourceForModel,validateEvidenceBatch} from './literature-analysis-policy.mjs';
+import {ANALYSIS_VERSION,ANALYSIS_RULES,analysisPlanSchema,evidenceBatchSchema,evidenceReviewSchema,evidenceAnswerSchema,conciseBrief,tokenSize,chooseAnalysisChunks,chunkSource,sourceForModel,validateEvidenceBatch,renderLiteratureReview,selectEvidenceFacts,compactEvidenceFact} from './literature-analysis-policy.mjs';
 
 export async function runImportedLiteratureAnalysis(job,dependencies,signal,budget){
   const generate=dependencies.generate||generateWithConversationSupervisorModel;
@@ -22,7 +22,7 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
   const brief=await memo('brief',()=>Promise.resolve(conciseBrief(chat.intake?.fields)));
   const stablePrefix={rules:ANALYSIS_RULES,project:job.projectId,brief,language:job.language==='en'?'en':'zh'};
   const calls=[],sources=[],facts=[],limitations=[];let rejected=0,localSearches=0;
-  const metrics=()=>({candidates:documents.length,acquired:0,pages:new Set(sources.flatMap(s=>s.pages.map(p=>`${s.documentId}:${p}`))).size});
+  const metrics=()=>({mode:'imported',inspectedPapers:new Set(sources.map(s=>s.documentId)).size,chunks:sources.length,candidates:documents.length,acquired:0,pages:new Set(sources.flatMap(s=>s.pages.map(p=>`${s.documentId}:${p}`))).size});
   const notebook=()=>({version:ANALYSIS_VERSION,scope:ANALYSIS_VERSION,papers:documents.map(d=>({documentId:d.id,title:d.title,doi:d.doi,readSources:sources.filter(s=>s.documentId===d.id).map(({members,...s})=>s)})),coverage:[],notes:facts.map(f=>({reason:`${f.claim} [${f.sourceId}]`,sourceId:f.sourceId,quote:f.quote}))});
   const reportProgress=phase=>progress(phase,{...metrics(),analysisStage:phase,evidenceCount:facts.length,researchState:notebook(),literatureAcquisition:documents.map(d=>({documentId:d.id,title:d.title,doi:d.doi,status:'reused',reasonCode:'already-in-project'}))});
   const call=async(label,schema,dynamic,maxOutputTokens,reserve=14000)=>{
@@ -59,13 +59,13 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
   for(const source of allSources){if(batch.length&&(tokenSize([...batch,source].map(sourceForModel))>4100||batch.length>=18)){batches.push(batch);batch=[];}batch.push(source);}if(batch.length)batches.push(batch);
   const readBatch=async(batch,label)=>{
     await reportProgress('reading');
-    const output=await call(label,evidenceBatchSchema,{task:'Extract only evidence relevant to the question and dimensions. Classify supporting, contrary or contextual evidence. Quote verbatim, include supplied conditions and distinguish exact-system from analogous studies. Omit unrelated chunks. State missing context as a limitation.',question:job.message.slice(0,1400),dimensions,sources:batch.map(sourceForModel)},2000);
+    const output=await call(label,evidenceBatchSchema,{task:'Extract only evidence relevant to the question and dimensions. Classify supporting, contrary or contextual evidence. Quote verbatim, include supplied conditions and distinguish exact-system from analogous studies. Use contrary only for a reported result opposing a specific claim; missing tests belong in limitations, not contrary evidence. Omit unrelated chunks. State missing context as a limitation.',question:job.message.slice(0,1400),dimensions,sources:batch.map(sourceForModel)},2000);
     sources.push(...batch);const checked=validateEvidenceBatch(output,batch,dimensions);facts.push(...checked.facts);rejected+=checked.rejected;limitations.push(...checked.limitations);
     await reportProgress('reviewing');
   };
   // Deterministic batches replay their saved outputs without another model request.
   for(let i=0;i<batches.length;i++)await readBatch(batches[i],`batch-${i}`);
-  const compactFacts=()=>{const selected=[];for(const {documentId,chunkId,extractionId,...fact} of facts){if(selected.length>=42)break;if(tokenSize([...selected,fact])<=3000)selected.push(fact);}return selected;};
+  const compactFacts=()=>selectEvidenceFacts(facts).map(compactEvidenceFact);
   let review={gaps:dimensions.filter(d=>!facts.some(f=>f.dimension===d)),queries:[],sufficient:false};
   const reviewEnabled=await memo('review-enabled',()=>Promise.resolve(facts.length>0&&budget.remainingTokens>=28000&&budget.usedCalls<budget.limits.modelCalls-1));
   if(reviewEnabled){
@@ -79,7 +79,7 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
   await reportProgress('writing');
   const allowedIds=new Set(compactFacts().map(f=>f.sourceId)),allowed=sources.filter(s=>allowedIds.has(s.id)).map(s=>{const fact=facts.find(f=>f.sourceId===s.id);return {...s,pageNumber:fact.pages[0],pages:fact.pages,url:s.url.replace(/#page=\d+$/,`#page=${fact.pages[0]}`)};});
   let output;
-  if(facts.length)output=await call('answer',evidenceAnswerSchema,{task:'Write the final analysis from the evidence notebook. Cite supplied [S#] identifiers. Discuss supporting and contrary evidence, conditions, applicability and unresolved questions. Source quotes are excerpts, not complete papers. Do not claim exhaustive coverage. Return no new search requests.',question:job.message.slice(0,1800),evidence:compactFacts(),gaps:review.gaps,limitations:limitations.slice(0,10),coverage:{projectPapers:documents.length,inspectedPapers:new Set(sources.map(s=>s.documentId)).size,chunks:sources.length}},2600,0);
+  if(facts.length){const assessment=await call('answer',evidenceAnswerSchema,{task:'Produce a literature-review record, not a project conclusion or catalyst recommendation. Judge relevance only for papers supported by supplied source IDs. Explain exact versus analogous systems. Phrase gaps as questions not yet checked in selected excerpts, never as claims that entire papers lack evidence. Suggest precise sections to read next. Keep each paper reason under 80 Chinese characters or 50 English words.',question:job.message.slice(0,1800),evidence:compactFacts(),documents:documents.filter(d=>allowed.some(s=>s.documentId===d.id)).map(d=>({id:d.id,title:d.title})),gaps:review.gaps,limitations:limitations.slice(0,10)},2600,0);output=renderLiteratureReview({output:assessment,documents,sources,facts:selectEvidenceFacts(facts),gaps:review.gaps,language:job.language});}
   else output={answer:job.language==='en'?'No source-backed findings were extracted. Some papers may still need structure parsing/chunking, or relevant passages were not retrieved. No scientific conclusion is inferred.':'本轮未提取到可核对的研究结论。部分文献可能尚未完成解析与切片，或相关段落未被检索到；不能据此判断文献中不存在相关证据。',citationIds:[],researchNotes:''};
   const verified=dependencies.verify(output,allowed);
   const missing=documents.filter(d=>!sources.some(s=>s.documentId===d.id)).map(d=>({id:d.id,title:d.title}));

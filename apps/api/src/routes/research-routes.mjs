@@ -65,6 +65,7 @@ import {prepareLiteratureChunks,getLiteratureChunks,getChunkSource} from '../rep
 import {listLiteratureAcquisitions,recoverLiteratureAcquisitions,controlLiteratureAcquisition,importLiteratureAcquisition,exportLiteratureAcquisitions,importDownloadedLiterature} from '../services/literature-acquisition-service.mjs';
 import {researchActivityList,researchActivityDetail} from '../services/research-activity-service.mjs';
 import { archiveChatFile, controlChatJob, createChatSession, listChatSessions, increaseChatBudget,requestChatResearchFinish } from '../repositories/research-chat-repository.mjs';
+import {getChatCitationEvidence} from '../services/chat-citation-service.mjs';
 import { CHAT_FILE_MAX_BYTES, readChatFile, uploadChatFile } from '../services/research-chat-files-service.mjs';
 import { ContractValidationError } from "../../../../packages/contracts/src/research-contracts.mjs";
 import { AgentContractValidationError } from "@auto-r/contracts/agent";
@@ -336,6 +337,8 @@ export async function handleApiRequest(req, res, url) {
   const pathname = url.pathname;
   const selectedProjectId = () => url.searchParams.get("projectId") || undefined;
   try {
+    const citationMatch=pathname.match(/^\/api\/projects\/([^/]+)\/chat\/jobs\/([^/]+)\/citations\/(S\d+)$/);
+    if(citationMatch&&req.method==='GET')return json(res,200,await getChatCitationEvidence(decodeURIComponent(citationMatch[1]),decodeURIComponent(citationMatch[2]),citationMatch[3]));
     const chunksMatch=pathname.match(/^\/api\/projects\/([^/]+)\/literature\/([^/]+)\/structure\/([^/]+)\/chunks(?:\/sources\/([^/]+))?$/);
     if(chunksMatch){
       const [,p,d,e,r]=chunksMatch,projectId=decodeURIComponent(p),documentId=decodeURIComponent(d),extractionId=decodeURIComponent(e);

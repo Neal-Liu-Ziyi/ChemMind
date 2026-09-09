@@ -6,6 +6,17 @@ This document is the living implementation order for Auto R. Update it in the sa
 
 **Current release:** V3 — chat-first research with shared project memory.
 
+**Literature review reports and visible citation evidence:** Imported analysis now
+reports its actual reading scope, per-paper relevance, quoted supporting/contrary
+observations, analogous context and follow-up reading gaps. A structured final
+response replaces the conclusion-first template; unassessed papers remain explicit.
+Imported-library statistics distinguish existing papers and inspected excerpts
+from online candidates/downloads. Citation chips and prose show paper numbers and
+pages rather than internal S identifiers. A project/answer-scoped endpoint exposes
+saved exact quotations, interpretations and context for old and new reports; the
+PDF view can mark available source regions, with no claim of exact glyph alignment.
+Verified the historical S13 citation resolves four saved quotes on page 1.
+
 **Model-independent token allowances and semantic paper routing:** New tasks retain
 the full per-request context limit but charge the cumulative allowance for input
 minus provider-reported cache reads plus output. Cache writes and unreported or

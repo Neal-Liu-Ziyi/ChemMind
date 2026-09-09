@@ -8,8 +8,16 @@ const schema=(name,properties)=>({name,schema:obj(properties)});
 export const analysisPlanSchema=schema('imported_plan_v1',{dimensions:array(str,6),queries:array(str,6)});
 export const evidenceBatchSchema=schema('imported_evidence_batch_v1',{facts:array(obj({sourceId:str,dimension:str,claim:str,quote:str,stance:{type:'string',enum:['supporting','contrary','context']},conditions:str}),18),limitations:array(str,6)});
 export const evidenceReviewSchema=schema('imported_coverage_v1',{gaps:array(str,6),queries:array(str,4),sufficient:{type:'boolean'}});
-export const evidenceAnswerSchema=schema('imported_answer_v1',{answer:str,citationIds:array(str,40),researchNotes:str});
+export const evidenceAnswerSchema=schema('imported_answer_review_v2',{paperAssessments:array(obj({documentId:str,relevance:{type:'string',enum:['direct','analogous','methodological','unrelated','undetermined']},reason:str,sourceIds:array(str,12)}),40),gaps:array(str,6),nextReads:array(str,6),researchNotes:str});
 export const tokenSize=value=>countChunkTokens(JSON.stringify(value));
+export function compactEvidenceFact(f){return {sourceId:f.sourceId,documentId:f.documentId,title:f.title,pages:f.pages,dimension:f.dimension,stance:f.stance,claim:f.claim.slice(0,240),quote:f.quote.slice(0,300),quoteTruncated:f.quote.length>300,conditions:(f.conditions||'').slice(0,160)};}
+export function selectEvidenceFacts(facts,maxTokens=3000){
+  const groups=new Map();for(const fact of facts){if(!groups.has(fact.documentId))groups.set(fact.documentId,[]);groups.get(fact.documentId).push(fact);}
+  const selected=[];const rows=[...groups.values()];
+  // Round robin over papers and preserve the full original facts for citations.
+  for(let offset=0;offset<Math.max(0,...rows.map(r=>r.length));offset++)for(const group of rows){const fact=group[offset];if(!fact||selected.length>=42)continue;if(tokenSize([...selected,fact].map(compactEvidenceFact))<=maxTokens)selected.push(fact);}
+  return selected;
+}
 export function conciseBrief(fields={}){
   const result={};let remaining=1600;
   for(const key of ['question','objects','constraints','objective','conditions','successCriteria','background','hypotheses']){
@@ -43,7 +51,30 @@ export function validateEvidenceBatch(output,sources,dimensions){
     if(!source||quote.length<8||quote.length>1200||!source.text.includes(quote)||!dimensions.includes(item.dimension)||!['supporting','contrary','context'].includes(item.stance)){rejected++;continue;}
     const located=source.members.filter(m=>String(m.exactText||'').includes(quote)).flatMap(m=>m.locators||[]);
     const pages=located.length?[...new Set(located.map(l=>l.pageNumber))]:source.pages;
-    facts.push({sourceId:source.id,documentId:source.documentId,chunkId:source.chunkId,extractionId:source.extractionId,title:source.title,pages,dimension:item.dimension,claim:String(item.claim).slice(0,600),quote,stance:item.stance,conditions:String(item.conditions||'').slice(0,400)});
+    facts.push({sourceId:source.id,documentId:source.documentId,chunkId:source.chunkId,extractionId:source.extractionId,title:source.title,pages,locators:located,dimension:item.dimension,claim:String(item.claim).slice(0,600),quote,stance:item.stance,conditions:String(item.conditions||'').slice(0,400)});
   }
   return {facts,rejected,limitations:(output.limitations||[]).slice(0,6).map(s=>String(s).slice(0,300))};
+}
+
+const prose=value=>String(value||'').replace(/\[S\d+\]/g,'').replace(/[\r\n]+/g,' ').replace(/[\\`*_{}\[\]<>|]/g,'\\$&').trim();
+export function renderLiteratureReview({output,documents,sources,facts,gaps=[],language='zh'}){
+  const zh=language!=='en',t=(en,cn)=>zh?cn:en;
+  const inspected=new Set(sources.map(s=>s.documentId)),allowed=new Map(sources.filter(s=>facts.some(f=>f.sourceId===s.id)).map(s=>[s.id,s]));
+  const pageCount=new Set(sources.flatMap(s=>s.pages.map(p=>`${s.documentId}:${p}`))).size;
+  const lines=[`### ${t('Reading scope','本次阅读范围')}`,t(`Project library: ${documents.length} papers. This analysis inspected ${sources.length} selected chunks across ${inspected.size} papers and ${pageCount} pages. This is not a full reading of every paper.`, `项目已有 ${documents.length} 篇文献；本轮分析了其中 ${inspected.size} 篇的 ${sources.length} 个选定切片，涉及 ${pageCount} 页。这不等于逐篇通读全文。`),t('The following is a literature review record. A gap in selected excerpts does not establish that a paper lacks the evidence, or decide which experimental approach works.','以下整理相关性、文献报告的信息和待核对问题。片段中未找到证据，不代表整篇论文没有相关内容，也不据此确定哪种实验方案有效。'),`### ${t('Paper relevance','逐篇相关性')}`];
+  const labels={direct:t('Direct-system evidence','直接体系'),analogous:t('Related-system evidence','类似体系'),methodological:t('Methods reference','方法参考'),unrelated:t('Unrelated to this question','与当前问题无关'),undetermined:t('Not yet determined','尚未判定')};
+  for(const doc of documents){
+    const assessment=(output.paperAssessments||[]).find(a=>a.documentId===doc.id&&a.sourceIds?.length&&a.sourceIds.every(id=>allowed.get(id)?.documentId===doc.id));
+    const refs=assessment?assessment.sourceIds:[];
+    const status=assessment?labels[assessment.relevance]||labels.undetermined:inspected.has(doc.id)?t('Excerpts inspected; relevance not established','已查看片段，尚未形成相关性判断'):t('Not included in this reading pass','尚未纳入本轮阅读');
+    lines.push(`- **${prose(doc.title)}**：${status}${assessment?`。${prose(assessment.reason).slice(0,220)}`:''} ${refs.map(id=>`[${id}]`).join(' ')}`);
+  }
+  for(const [stance,title] of [['supporting',t('Supporting observations reported in the excerpts','片段中的支持性信息')],['contrary',t('Contrary observations reported in the excerpts','片段中的相反证据')],['context',t('Analogous systems and methodological context','类比体系与方法背景')]]){
+    lines.push(`### ${title}`);const selected=facts.filter(f=>f.stance===stance);
+    if(!selected.length)lines.push(t('No verified quotation was extracted for this category in the selected excerpts; this is not evidence of absence.','本轮选定片段中尚未提取到这一类可对应原句的信息；不能据此认定文献中不存在。'));
+    for(const f of selected){lines.push(`**${prose(f.title)} · ${t('page','第')} ${f.pages.join('、')}${zh?' 页':''}**`,`${prose(f.claim).slice(0,450)} [${f.sourceId}]`,`${t('Original excerpt','原文摘录')}：${prose(f.quote).slice(0,350)}${f.quote.length>350?'…':''}`,f.conditions?`${t('Conditions and limits','条件与适用边界')}：${prose(f.conditions).slice(0,240)}`:'');}
+  }
+  lines.push(`### ${t('Evidence gaps to check','证据缺口与待核对事项')}`,...(output.gaps||gaps).slice(0,6).map(g=>`- ${t('To check','待核对')}：${prose(g).slice(0,300)}`));
+  if(output.nextReads?.length)lines.push(`### ${t('Suggested next reading','建议补读的位置')}`,...output.nextReads.slice(0,6).map(s=>`- ${prose(s).slice(0,300)}`));
+  return {answer:lines.filter(Boolean).join('\n\n'),citationIds:[...new Set(facts.map(f=>f.sourceId))],researchNotes:String(output.researchNotes||'').slice(0,3000)};
 }

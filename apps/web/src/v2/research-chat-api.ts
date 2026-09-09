@@ -29,7 +29,7 @@ export interface ResearchActivity {
   timingScope?:'all-attempts';lastExecutionMs?:number;
   id:string;sequence:number;projectId:string;sessionId:string;message:string;state:ChatJob['state'];phase:string;purpose:string;kind:string;partial:boolean;cancelRequested:boolean;
   createdAt:string;startedAt:string|null;endedAt:string|null;elapsedMs:number;timingEstimated:boolean;attempt:number;modelCallCount:number;
-  statistics:{candidates:number|null;acquired:number|null;pages:number|null;queries:number|null};stopReason:string|null;error:string|null;
+  statistics:{mode?:string;candidates:number|null;acquired:number|null;pages:number|null;queries:number|null};stopReason:string|null;error:string|null;
 }
 export interface ActivityList {activities:ResearchActivity[];counts:Record<string,number>;legacyRunCount:number;nextCursor:string|null}
 export interface ActivityDetail {

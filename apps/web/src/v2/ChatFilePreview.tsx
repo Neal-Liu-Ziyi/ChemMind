@@ -7,7 +7,7 @@ import type {
 import { ChevronLeft, ChevronRight, LoaderCircle } from "lucide-react";
 import { useTranslation } from "./localization";
 
-export function ChatFilePreview({ url, kind }: { url: string; kind: string }) {
+export function ChatFilePreview({ url, kind,regions=[] }: { url: string; kind: string;regions?:Array<{pageNumber:number;bbox:number[]}> }) {
   const { t } = useTranslation();
   const canvas = useRef<HTMLCanvasElement>(null);
   const container = useRef<HTMLDivElement>(null);
@@ -124,7 +124,7 @@ export function ChatFilePreview({ url, kind }: { url: string; kind: string }) {
             </button>
           </div>
           <div className="chat-pdf-canvas" ref={container}>
-            <canvas ref={canvas} />
+            <div className="chat-pdf-page"><canvas ref={canvas} />{regions.filter(r=>r.pageNumber===page&&r.bbox?.length===4&&r.bbox.every(n=>Number.isFinite(n)&&n>=0&&n<=1)&&r.bbox[2]>=r.bbox[0]&&r.bbox[3]>=r.bbox[1]).map((r,i)=><span className="chat-pdf-region" key={i} aria-label={t('Cited source region','引用原文区域')} style={{left:`${r.bbox[0]*100}%`,top:`${r.bbox[1]*100}%`,width:`${(r.bbox[2]-r.bbox[0])*100}%`,height:`${(r.bbox[3]-r.bbox[1])*100}%`}}/>)}</div>
           </div>
         </>
       )}

@@ -25,7 +25,7 @@ export function mapChatJob(row) {
     attachmentIds: row.attachment_ids,
     language: row.language,
     onlineAllowed: row.online_allowed,
-    sourceMode:row.source_mode||null,
+    sourceMode:row.source_mode||(analysisNotebook||progress.analysisStage?'imported':null),
     state: legacyChatBudgetRequest(row)?'awaiting-budget':row.state,
     phase: legacyChatBudgetRequest(row)?'awaiting-budget':row.phase,
     budget:row.budget||DEFAULT_CHAT_BUDGET,

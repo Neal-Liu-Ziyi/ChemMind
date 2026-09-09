@@ -1,0 +1,29 @@
+import {useState} from 'react';
+import {useQuery} from '@tanstack/react-query';
+import {ChatFilePreview} from './ChatFilePreview';
+import type {ChatCitation} from './research-chat-api';
+import {useTranslation} from './localization';
+interface Region {pageNumber:number;bbox:number[]}
+interface Quote {quote:string;claim:string;conditions?:string;stance:string;pages:number[];regions:Region[]}
+export function CitationEvidencePreview({projectId,jobId,citation}:{projectId:string;jobId:string;citation:ChatCitation}){
+  const {t}=useTranslation();const [page,setPage]=useState<number|null>(null),[showPdf,setShowPdf]=useState(false);
+  const result=useQuery({queryKey:['citation-evidence',projectId,jobId,citation.id],queryFn:async()=>{
+    const response=await fetch(`/api/projects/${encodeURIComponent(projectId)}/chat/jobs/${encodeURIComponent(jobId)}/citations/${encodeURIComponent(citation.id)}`);
+    if(response.status===401)window.dispatchEvent(new Event('auto-r:auth-required'));
+    const data=await response.json();if(!response.ok)throw new Error(data.error||'Citation unavailable');return data as {citation:ChatCitation;quotes:Quote[];context:string;precision:string;regions:Region[]};
+  }});
+  const data=result.data,firstPage=page||data?.quotes[0]?.pages[0]||citation.pageNumber||1;
+  const url=citation.url.replace(/#.*$/,'')+`#page=${firstPage}`;
+  const quoteTexts=data?.quotes.map(q=>q.quote)||[];
+  const highlighted=()=>{const text=data?.context||'',ranges:Array<[number,number]>=[];for(const quote of quoteTexts){const start=text.indexOf(quote);if(start>=0)ranges.push([start,start+quote.length]);}ranges.sort((a,b)=>a[0]-b[0]);let cursor=0;const spans=[];for(const [start,end] of ranges){if(start<cursor)continue;spans.push(<span key={`before-${start}`}>{text.slice(cursor,start)}</span>,<mark key={start}>{text.slice(start,end)}</mark>);cursor=end;}spans.push(<span key="rest">{text.slice(cursor)}</span>);return spans;};
+  return <div className="citation-evidence-preview">
+    {result.isPending&&<p role="status">{t('Loading source excerpts…','正在读取引用原句…')}</p>}
+    {result.isError&&<p role="alert">{result.error.message}</p>}
+    {data&&<><p>{t('Source excerpts supporting this citation','这条引用对应的原文与判断')}</p>
+      {!data.quotes.length&&<p>{t('This older answer saved an excerpt, but no exact supporting sentence. The saved context is shown below.','这份旧回答保存了引用片段，但没有记录精确支持句。下方展示保存的上下文。')}</p>}
+      {data.quotes.map((q,i)=><article key={i}><strong>{t('Original quotation','原文摘录')} · {t('page','第')} {q.pages.join('、')}{t('',' 页')}</strong><blockquote>{q.quote}</blockquote><p><strong>{t('Interpretation in this analysis','本次分析中的解释')}：</strong>{q.claim}</p>{q.conditions&&<p>{t('Conditions and limits','条件与边界')}：{q.conditions}</p>}<button onClick={()=>{setPage(q.pages[0]);setShowPdf(true);}}>{t('Locate on original page','定位到原页')} {q.pages.join('、')}</button></article>)}
+      <details open={!data.quotes.length||undefined}><summary>{t('Read surrounding context','查看前后文')}</summary><p className="document-block-text">{highlighted()}</p></details>
+    </>}
+    {citation.kind==='full-text'&&<><button onClick={()=>setShowPdf(!showPdf)}>{showPdf?t('Collapse original page','收起原页'):t('Show original page','查看原页')}</button>{showPdf&&<><p className="chat-answer-basis">{data?.regions.length?t('Yellow boxes mark source regions, not exact character highlights. The verbatim quotation is above.','黄色框标注原文区域，并非逐字高亮；具体引句见上方。'):t('No region was saved for this citation; compare the excerpt with the original page.','此引用没有保存可用的区域坐标，请结合摘录核对原页。')}</p><ChatFilePreview key={url} url={url} kind="literature" regions={data?.regions||[]}/></>}</>}
+  </div>;
+}

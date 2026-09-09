@@ -81,6 +81,9 @@ test(
     assert.equal(importedAction.sourceMode,'imported');assert.equal(importedAction.onlineAllowed,false);assert.equal(importedAction.budget.accounting,'uncached-input-output-v1');
     const importedLease=await store.claimChatJob();assert.equal(importedLease.sourceMode,'imported');
     await store.finishChatJob(importedLease,{answer:'No input files in this fixture.',kind:'research',citations:[]});
+    const citationService=await import('../apps/api/src/services/chat-citation-service.mjs');
+    await assert.rejects(citationService.getChatCitationEvidence(p2.id,importedLease.id,'S13'),/not found/);
+    await assert.rejects(citationService.getChatCitationEvidence(importedProject.id,importedLease.id,'S13'),/not found/);
     await t.test('three-tier acquisition persists, deduplicates, imports and rejects stale browser results',async()=>{
       const acquisition=await import('../apps/api/src/services/literature-acquisition-service.mjs');
       const {acquisitionPdf}=await import('./helpers/acquisition-pdf.mjs');

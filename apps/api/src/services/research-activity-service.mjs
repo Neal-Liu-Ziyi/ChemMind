@@ -33,7 +33,7 @@ export function activitySummary(row,now=Date.now()) {
     createdAt:iso(row.created_at),startedAt:iso(row.execution_started_at),endedAt:active?null:iso(row.execution_ended_at||row.updated_at),
     elapsedMs:Math.max(0,end-new Date(start).getTime()),timingEstimated:!row.execution_started_at,
     attempt:row.activity_attempt||0,modelCallCount:Number(row.observed_model_calls||row.result?.legacyModelCalls||row.result?.modelCalls?.length||0),
-    statistics:{candidates:stats.candidates??null,acquired:stats.acquired??null,pages:stats.pages??null,queries:Array.isArray(stats.queries)?stats.queries.length:stats.queries??null},
+    statistics:{mode:row.source_mode==='imported'||row.progress?.analysisStage||row.result?.analysisNotebook?'imported':stats.mode,candidates:stats.candidates??null,acquired:stats.acquired??null,pages:stats.pages??null,queries:Array.isArray(stats.queries)?stats.queries.length:stats.queries??null},
     stopReason:activityStopReason(row),error:row.error_message?publicText(row.error_message):null};
 }
 export async function researchActivityList(projectId,options={}) {
