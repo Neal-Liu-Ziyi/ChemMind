@@ -1,0 +1,8 @@
+# Use /Users/Shared/AutoR/conda/envs/autoresearch; do not create parser venvs.
+# These parser versions require Python >=3.10. Upgrade the shared runtime deliberately.
+docling==2.126.0
+docling-ibm-models==4.0.2
+mineru[pipeline]==3.4.5
+transformers==4.57.6
+six==1.17.0
+onnxruntime==1.29.0

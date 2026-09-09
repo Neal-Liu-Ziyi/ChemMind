@@ -1,4 +1,4 @@
-name: auto-r-paddleocr
+name: autoresearch
 channels:
   - conda-forge
 dependencies:

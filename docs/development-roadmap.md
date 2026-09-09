@@ -6,6 +6,15 @@ This document is the living implementation order for Auto R. Update it in the sa
 
 **Current release:** V3 — chat-first research with shared project memory.
 
+**Shared Python runtime:** The existing OCR Conda environment was renamed to
+`/Users/Shared/AutoR/conda/envs/autoresearch`; future Python/OCR/parser work uses this
+single environment. Project paths and setup defaults are updated, direct OCR smoke
+and Python Worker isolation passed. Python remains 3.9.23. Current Docling/MinerU
+candidate versions require Python >=3.10, so the next parser pilot step is a planned
+upgrade of this same environment with OCR revalidation, not another environment.
+See [Python runtime](python-runtime.md). Parser preflight artifacts are retained,
+but unified-runtime parser evaluation is not complete.
+
 **2026-09-09 delivery update:** Three-tier full-text acquisition, browser-selected
 download-folder import, durable login, meaningful research closure, and a unified
 Functions panel are implemented and locally validated (migrations 125–127).
@@ -786,6 +795,7 @@ Program-shared sources must precede cross-project knowledge flow; Chemistry enco
 
 | Date | Change |
 | --- | --- |
+| 2026-09-09 | Renamed the user-designated Conda environment from `paddleocr` to `autoresearch`, updated local/default paths and setup reuse behavior, and recorded the single-environment rule. Preserved Python 3.9.23 and existing Paddle versions; dependency check, direct OCR on a sample page and Python Worker isolation passed. Retired task-created parser environments and restored temporary changes to personal `agent_dev`. The chosen new parser versions require a subsequent Python upgrade in `autoresearch`; full unified-runtime comparison remains pending. |
 | 2026-09-09 | Defined the literature source-model v0.1 design baseline: immutable source/parse bindings, logical content blocks separate from retrieval chunks, typed multimodal payloads, caption/note/reference links, raw-versus-derived annotations, UTF-16 text selectors and normalized page regions, version-bound citations and reading receipts. The provided Scheme is used as an illustration with unknown PDF page binding; no source facts or reaction conditions are invented. Added implementation order and acceptance cases without changing runtime or database schema. |
 | 2026-09-09 | Re-scoped the next V3.1 gate around actual RAG integration (61–63). A local Project audit found 26 documents / 232 page records but no literature vectors, dense deployment, Project graph records or independent Agentic retrieval plans. Corrected the roadmap's blanket chat-retrieval description: adaptive reading bypasses the older hybrid helper, and the Advanced Graph/Agentic modules are not automatically used by chat. Detailed RAG design and evaluation choices remain pending; no RAG implementation or server rollout is included. |
 | 2026-09-09 | Completed module 60 and Migration 127: five large Functions actions, consistent button styling and visible disabled reasons. Imported-only analysis reads Project-library files without requiring attachments, persists its source mode, and blocks online discovery, downloads and citation expansion. Browser request/visibility checks and isolated database persistence checks passed. |

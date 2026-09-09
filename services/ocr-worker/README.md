@@ -17,14 +17,17 @@ Install the complete managed first-use environment only after host authorization
 ./setup-auto-r.sh
 ```
 
-This creates the exact PaddleOCR Conda prefix under
-`/Users/Shared/AutoR/conda/envs/paddleocr` and retains models under
+This reuses the shared AutoResearch Conda prefix under
+`/Users/Shared/AutoR/conda/envs/autoresearch` (renamed from `paddleocr`) and retains models under
 `/Users/Shared/AutoR/paddleocr/models`. To reinstall only the legacy target-mode
 runtime, use:
 
 ```sh
 ./install-paddleocr-worker.sh
 ```
+
+Python development, document parsing and OCR use the same existing `autoresearch`
+environment; do not create parser-specific environments. See [shared Python runtime](../../docs/python-runtime.md).
 
 The standalone installer writes only `/Users/Shared/AutoR/paddleocr`. Configure
 the four `AUTO_R_*PADDLE_OCR*` values shown in `.env.example`; keep execution

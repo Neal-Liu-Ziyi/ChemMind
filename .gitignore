@@ -32,6 +32,8 @@ googla_scholar_key.txt
 # Build and test output
 dist/
 *.tsbuildinfo
+__pycache__/
+*.pyc
 coverage/
 tmp/
 
