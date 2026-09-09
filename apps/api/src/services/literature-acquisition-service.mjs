@@ -37,6 +37,46 @@ export async function importMatchingAcquisition(projectId,filename,bytes) {
   return importLiteratureAcquisition(projectId,matching[0].id,filename,bytes);
 }
 
+// The browser sends only PDFs from the folder explicitly selected by the user.
+// Unknown identities remain in the browser inbox until the user assigns them.
+export async function importDownloadedLiterature(projectId,filename,bytes,{taskId=null,standalone=false}={}) {
+  await assertChatProject(projectId,undefined,true);
+  const safeName=String(filename||'').split(/[\\/]/).at(-1).replace(/[\u0000-\u001f]/g,'').slice(0,240);
+  if(!/\.pdf$/i.test(safeName))throw new Error('请选择 PDF 文件');
+  const text=await acquiredPdfIdentity(bytes);
+  const digest=crypto.createHash('sha256').update(bytes).digest('hex');
+  const existing=(await getProjectLiterature(projectId)).documents.find(doc=>doc.sha256===digest&&doc.lifecycleStatus==='active');
+  const tasks=(await listLiteratureAcquisitions(projectId)).tasks;
+  const importTask=async(task,confirmed=false)=>{
+    if(task.state==='ready'&&task.document_id)return {state:'imported',documentId:task.document_id,documentStatus:task.document_status,taskId:task.id,reused:true};
+    if(task.state==='importing')return {state:'waiting'};
+    try{
+      const document=await importLiteratureAcquisition(projectId,task.id,safeName,bytes,{confirmed});
+      return {state:document.status==='failed'?'failed':'imported',documentId:document.id,documentStatus:document.status,taskId:task.id};
+    }catch(error){
+      const current=(await listLiteratureAcquisitions(projectId)).tasks.find(item=>item.id===task.id);
+      if(current?.state==='ready'&&current.document_id)return {state:'imported',documentId:current.document_id,documentStatus:current.document_status,taskId:current.id,reused:true};
+      if(current?.state==='importing')return {state:'waiting'};
+      throw error;
+    }
+  };
+  if(taskId){
+    const task=tasks.find(item=>item.id===taskId);if(!task)throw new Error('Paper not found in this project');
+    return importTask(task,true);
+  }
+  const matches=tasks.filter(task=>identityMatches(task.candidate,text));
+  if(matches.length===1){
+    const task=matches[0];
+    return importTask(task);
+  }
+  if(existing&&existing.status!=='failed')return {state:'imported',documentId:existing.id,documentStatus:existing.status,reused:true};
+  if(standalone){
+    const document=await ingestLiteratureDocument(projectId,{originalFilename:safeName,title:safeName.replace(/\.pdf$/i,''),doi:''},bytes);
+    return {state:document.status==='failed'?'failed':'imported',documentId:document.id,documentStatus:document.status};
+  }
+  return {state:'needs-match',matchingTaskIds:matches.map(task=>task.id),preview:text.slice(0,450)};
+}
+
 export async function markAcquisitionDocument(projectId,paper,document) {
   await query(`UPDATE literature_acquisition_tasks SET state='ready',reason='imported',document_id=$3,document_status=$4,
     lease_token=NULL,lease_until=NULL,updated_at=NOW(),events=events||$5::jsonb WHERE project_id=$1 AND paper_key=$2 AND state<>'importing'`,

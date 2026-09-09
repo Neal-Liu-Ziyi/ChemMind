@@ -17,3 +17,10 @@
 .acquisition-upload-button input[type=file] {position:absolute;inset:0;width:100%;opacity:0;cursor:pointer;}
 .acquisition-upload label {font-size:13px;}
 .acquisition-task-list details p {margin:5px 0;}
+.download-folder-inbox {padding:14px;margin:14px 0;border:1px solid #bdd4c9;border-radius:8px;background:#f3f8f5;font-size:13px;line-height:1.6;}
+.download-folder-inbox>strong {display:flex;gap:6px;align-items:center;}
+.download-folder-inbox button {display:inline-flex;align-items:center;gap:5px;border:1px solid #b9cec5;background:white;color:#126750;padding:6px 9px;border-radius:5px;cursor:pointer;}
+.download-folder-inbox button:disabled {opacity:.5;cursor:default;}
+.download-inbox-items {max-height:360px;overflow:auto;margin-top:10px;}
+.download-inbox-items article {padding:10px 0;border-top:1px solid #d9e3df;overflow-wrap:anywhere;}
+.download-inbox-items select {max-width:100%;display:block;margin:8px 0;}

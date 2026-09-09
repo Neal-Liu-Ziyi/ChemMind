@@ -792,7 +792,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
           </header>
           {pane === "brief" ? <ProjectBriefPanel projectId={project.id} editable={editable} taskBusy={sending||!!active.length} onStart={startResearch} onGuide={()=>void setGuidance('guide')}/> : pane === "memory" ? <ProjectMemoryPanel projectId={project.id} editable={editable}/> : pane === "files" ? (
             <>
-              <LiteratureAcquisitionDesk key={`acquisition-${project.id}`} projectId={project.id} editable={editable&&!sending&&!active.length} onContinue={()=>void send({message:t('Continue the research using newly imported full texts and existing project evidence. Reuse prior search and screening work.','请使用新导入的全文和项目已有证据继续调研，复用已有检索和筛选结果。'),purpose:'research'})}/>
+              <LiteratureAcquisitionDesk key={`acquisition-${project.id}`} projectId={project.id} editable={editable} continueDisabled={sending||!!active.length} onContinue={()=>void send({message:t('Continue the research using newly imported full texts and existing project evidence. Reuse prior search and screening work.','请使用新导入的全文和项目已有证据继续调研，复用已有检索和筛选结果。'),purpose:'research'})}/>
               {lastAnswer&&<p className="chat-answer-basis">{t('Citation labels refer to the latest research answer in this conversation.','引用标记对应当前会话最近一份研究回答。')}<Link to={{pathname:'/sources',search:new URLSearchParams({projectId:project.id,programId:project.programId,answerId:lastAnswer.id}).toString()}}>{t('View all acquisition results','查看完整获取情况')}</Link></p>}
               <button
                 className="chat-add-file"

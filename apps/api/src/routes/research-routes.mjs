@@ -59,7 +59,7 @@ import { getProjectMemory, getMemoryHistory, reviseProjectMemory } from '../repo
 import { getProjectIntake,getProjectIntakeHistory,changeProjectIntake } from '../repositories/project-intake-repository.mjs';
 import { listRecycleBin,moveToRecycleBin,restoreFromRecycleBin } from '../repositories/recycle-bin-repository.mjs';
 import {getChatLiteratureReport} from '../services/chat-literature-report.mjs';
-import {listLiteratureAcquisitions,recoverLiteratureAcquisitions,controlLiteratureAcquisition,importLiteratureAcquisition,exportLiteratureAcquisitions} from '../services/literature-acquisition-service.mjs';
+import {listLiteratureAcquisitions,recoverLiteratureAcquisitions,controlLiteratureAcquisition,importLiteratureAcquisition,exportLiteratureAcquisitions,importDownloadedLiterature} from '../services/literature-acquisition-service.mjs';
 import {researchActivityList,researchActivityDetail} from '../services/research-activity-service.mjs';
 import { archiveChatFile, controlChatJob, createChatSession, listChatSessions, increaseChatBudget,requestChatResearchFinish } from '../repositories/research-chat-repository.mjs';
 import { CHAT_FILE_MAX_BYTES, readChatFile, uploadChatFile } from '../services/research-chat-files-service.mjs';
@@ -337,6 +337,7 @@ export async function handleApiRequest(req, res, url) {
     if(acquisitionMatch){
       const projectId=decodeURIComponent(acquisitionMatch[1]),id=acquisitionMatch[2]&&decodeURIComponent(acquisitionMatch[2]),action=acquisitionMatch[3];
       if(!id&&req.method==='GET')return json(res,200,await listLiteratureAcquisitions(projectId));
+      if(id==='download-inbox'&&req.method==='POST')return json(res,200,await importDownloadedLiterature(projectId,url.searchParams.get('filename'),await readBinaryBody(req,CHAT_FILE_MAX_BYTES),{taskId:url.searchParams.get('taskId'),standalone:url.searchParams.get('standalone')==='true'}));
       if(id==='recover'&&req.method==='POST')return json(res,200,await recoverLiteratureAcquisitions(projectId));
       if(id==='export'&&req.method==='GET'){
         const csv=await exportLiteratureAcquisitions(projectId);res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="literature-download-list.csv"','Cache-Control':'private, no-store'});return res.end(csv);

@@ -114,6 +114,20 @@ test(
       const uploaded=await files.uploadChatFile(p1.id,'download.pdf','application/pdf',acquisitionPdf(attachmentPaper.title,attachmentPaper.doi));
       assert.equal((await acquisition.listLiteratureAcquisitions(p1.id)).tasks.find(task=>task.id===attachmentTask.id).document_id,uploaded.documentId);
       await store.archiveChatFile(p1.id,uploaded.id);
+      const folderPaper={title:'Folder imported catalyst comparison',doi:'10.1234/folder'};
+      const folderTask=await acquisition.queueLiteratureAcquisition(p1.id,folderPaper,'access-denied');
+      const folderBytes=acquisitionPdf(folderPaper.title,folderPaper.doi);
+      const importedFolder=await acquisition.importDownloadedLiterature(p1.id,'new-download.pdf',folderBytes);
+      assert.equal(importedFolder.state,'imported');assert.equal(importedFolder.taskId,folderTask.id);
+      const duplicateFolder=await acquisition.importDownloadedLiterature(p1.id,'new-download (1).pdf',folderBytes);
+      assert.equal(duplicateFolder.documentId,importedFolder.documentId);assert.equal(duplicateFolder.reused,true);
+      const unknownBytes=acquisitionPdf('A separate unknown downloaded study','10.9876/unknown');
+      const before=(await db.query('SELECT COUNT(*)::int AS count FROM literature_documents')).rows[0].count;
+      assert.equal((await acquisition.importDownloadedLiterature(p1.id,'unknown.pdf',unknownBytes)).state,'needs-match');
+      assert.equal((await db.query('SELECT COUNT(*)::int AS count FROM literature_documents')).rows[0].count,before);
+      await assert.rejects(acquisition.importDownloadedLiterature(p2.id,'unknown.pdf',unknownBytes,{taskId:folderTask.id}),/not found/);
+      await assert.rejects(acquisition.importDownloadedLiterature(p1.id,'broken.pdf',Buffer.from('<html>Login</html>')),/PDF/);
+      assert.equal((await acquisition.importDownloadedLiterature(p1.id,'unknown.pdf',unknownBytes,{standalone:true})).state,'imported');
     });
     const png = await sharp({
       create: { width: 20, height: 20, channels: 3, background: "#ff2222" },

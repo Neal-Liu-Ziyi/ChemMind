@@ -3,6 +3,7 @@ import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {Download,Globe,Upload,Check,LoaderCircle} from 'lucide-react';
 import {useTranslation} from './localization';
 import './literature-acquisition.css';
+import {DownloadFolderInbox} from './DownloadFolderInbox';
 
 interface AcquisitionTask {
   id:string;state:string;reason:string;document_id:string|null;document_status:string|null;retry_after:string;
@@ -11,7 +12,7 @@ interface AcquisitionTask {
 }
 async function request<T>(url:string,init?:RequestInit):Promise<T>{const response=await fetch(url,init);const data=await response.json();if(!response.ok)throw new Error(data.error||'操作失败');return data;}
 
-export function LiteratureAcquisitionDesk({projectId,editable=true,onContinue}:{projectId:string;editable?:boolean;onContinue?:()=>void}) {
+export function LiteratureAcquisitionDesk({projectId,editable=true,onContinue,continueDisabled=false}:{projectId:string;editable?:boolean;onContinue?:()=>void;continueDisabled?:boolean}) {
   const {t}=useTranslation();const client=useQueryClient();const [busy,setBusy]=useState<string|null>(null),[error,setError]=useState(''),[filter,setFilter]=useState('pending');
   const [confirmed,setConfirmed]=useState<Record<string,boolean>>({});
   const base=`/api/projects/${encodeURIComponent(projectId)}/literature-acquisitions`;
@@ -49,10 +50,11 @@ export function LiteratureAcquisitionDesk({projectId,editable=true,onContinue}:{
   return <section className="workspace-section literature-acquisition-desk" aria-label={t('Full-text acquisition queue','全文获取队列')}>
     <header><div><h2>{t('Full-text acquisition','全文获取')}</h2><p>{t('Automatic retrieval → Browser retrieval → Researcher download and import','自动获取 → 浏览器获取 → 研究人员下载并导入')}</p></div><span>{t(`${pending.length} pending · ${ready.length} imported`,`${pending.length} 篇待处理 · ${ready.length} 篇已导入`)}</span></header>
     <p className="acquisition-explanation">{t('Selected papers move here when automatic retrieval fails. This queue continues independently. Imported files can support the next research request; previous answers and reading counts remain historical records.','已选论文自动获取失败后会转入本队列，独立继续处理。导入的全文可供后续调研使用；此前回答和已读页数保留当时的记录。')}</p>
+    <DownloadFolderInbox key={`folder-${projectId}`} projectId={projectId} editable={editable} tasks={tasks}/>
     <div className="acquisition-actions">
       <button disabled={!editable||!!busy} onClick={()=>void act('recover',()=>request(`${base}/recover`,{method:'POST'}))}>{t('Add previous failed papers','接续历史获取失败的论文')}</button>
       <a href={`${base}/export`} download><Download size={15}/>{t('Export download list','导出下载清单')}</a>
-      {onContinue&&ready.length>0&&<button disabled={!editable||!!busy} onClick={onContinue}>{t('Continue research with imported papers','使用已导入全文继续调研')}</button>}
+      {onContinue&&ready.length>0&&<button disabled={!editable||!!busy||continueDisabled} onClick={onContinue}>{t('Continue research with imported papers','使用已导入全文继续调研')}</button>}
     </div>
     {(error||result.isError)&&<p role="alert">{error||(result.error as Error).message}</p>}
     <label className="acquisition-filter">{t('Show','显示')} <select value={filter} onChange={e=>setFilter(e.target.value)}><option value="pending">{t('Pending','待处理')}</option><option value="ready">{t('Imported','已导入')}</option><option value="all">{t('All','全部')}</option></select></label>
