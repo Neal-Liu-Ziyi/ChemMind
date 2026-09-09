@@ -44,11 +44,14 @@
 .document-block-text {white-space:pre-wrap;}
 .document-table-scroll {overflow-x:auto;max-width:100%;}
 .document-table-scroll td {padding:5px;border:1px solid #ccd9d0;min-width:65px;}
-.literature-chunk-preview {margin:12px 0;padding:12px;background:white;border:1px solid #c7dacf;border-radius:6px;}
-.literature-chunk-preview h4 {margin:0;font-size:15px;}
+.literature-chunk-preview {margin:12px 0;padding:12px;background:white;border:1px solid #c7dacf;border-radius:6px;font-size:15px;line-height:1.7;}
+.literature-chunk-preview h4 {margin:0;font-size:17px;}
+.literature-chunk-preview small {font-size:14px;}
+.chunk-preview-list summary {font-size:16px;}
+.literature-chunk-preview .document-block-text {font-size:15px;}
 .literature-chunk-preview label {display:block;margin:8px 0;}
 .chunk-preview-list {max-height:600px;overflow:auto;}
-.chunk-retrieval-text {white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:#f5f8f6;padding:10px;}
+.chunk-retrieval-text {white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.7;background:#f5f8f6;padding:12px;}
 .chunk-source-actions {display:flex;flex-wrap:wrap;gap:5px;margin:8px 0;}
 .chunk-source-preview {border:1px solid #a8cbb8;padding:12px;margin-top:12px;max-height:450px;overflow:auto;}
 .chunk-source-preview mark {background:#fff0a8;color:#263b30;}

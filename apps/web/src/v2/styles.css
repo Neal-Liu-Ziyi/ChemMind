@@ -104,8 +104,9 @@ html[data-text-size="large"] {
 .literature-reference-notice { display: flex; align-items: center; gap: 9px; margin: 12px 0; padding: 9px 10px; color: #34584d; background: #f0f6f3; border-left: 2px solid #78a696; font-size: calc(10px + var(--text-increase)); line-height: 1.45; }
 .literature-reference-notice.is-warning { color: #755315; background: #fff8e8; border-left-color: #d8ad48; }
 .literature-search-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; margin-top: 14px; }
-.literature-search-form label { min-width: 0; display: grid; gap: 5px; color: var(--muted); font-size: calc(9px + var(--text-increase)); font-weight: 800; text-transform: uppercase; }
-.literature-search-form input { width: 100%; min-width: 0; }
+.literature-search-form label { min-width: 0; display: grid; gap: 8px; color: var(--muted); font-size: calc(13px + var(--text-increase)); font-weight: 600; }
+.literature-search-form input { width: 100%; min-width: 0; min-height: 44px; padding: 10px 12px; font-size: calc(15px + var(--text-increase)); line-height: 1.5; border: 1px solid var(--line-strong); border-radius: 6px; }
+.literature-search-form button { min-height: 44px; padding: 10px 16px; font-size: calc(14px + var(--text-increase)); }
 .literature-search-results { display: grid; gap: 0; margin-top: 14px; border-top: 1px solid var(--line); }
 .literature-search-results article { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 13px; padding: 13px 0; border-bottom: 1px solid var(--line); }
 .literature-search-results article > p { margin: 0; font-size: calc(10px + var(--text-increase)); line-height: 1.55; }
