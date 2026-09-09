@@ -1,4 +1,4 @@
-import { FormEvent, ReactNode, useEffect, useMemo, useState } from "react";
+import { FormEvent, ReactNode, useEffect, useMemo, useState, useId } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Archive, BookOpen, Check, ExternalLink, FilePlus2, FileSearch, Link2, Link2Off, RefreshCw, RotateCcw, Search, ShieldCheck, Trash2, TriangleAlert, Upload, X } from "lucide-react";
 import { api, ApiError } from "./api";
@@ -23,15 +23,16 @@ type DialogState =
   | { kind: "evidence"; document: LiteratureDocument; result: LiteratureSearchResult; search: string }
   | { kind: "confirm"; action: "unlink" | "archive" | "delete"; document: LiteratureDocument };
 
-function DialogShell({ title, kicker, children, onClose, wide = false }: { title: string; kicker: string; children: ReactNode; onClose: () => void; wide?: boolean }) {
+export function DialogShell({ title, kicker, children, onClose, wide = false }: { title: string; kicker: string; children: ReactNode; onClose: () => void; wide?: boolean }) {
   const { t } = useTranslation();
-  return <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className={`confirmation-dialog literature-dialog ${wide ? "is-wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby="literature-dialog-title"><header className="dialog-heading"><div><span className="page-kicker">{kicker}</span><h2 id="literature-dialog-title">{title}</h2></div><button className="icon-button dialog-close" type="button" aria-label={t("Close", "关闭")} onClick={onClose}><X size={17} /></button></header>{children}</section></div>;
+  const titleId=useId();
+  return <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}><section className={`confirmation-dialog literature-dialog ${wide ? "is-wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby={titleId}><header className="dialog-heading"><div><span className="page-kicker">{kicker}</span><h2 id={titleId}>{title}</h2></div><button className="icon-button dialog-close" type="button" aria-label={t("Close", "关闭")} onClick={onClose}><X size={17} /></button></header>{children}</section></div>;
 }
 
 export function LiteratureWorkspace({ project, documents, loading, failed, onRefresh,answerReport }: { project: Project; documents: LiteratureDocument[]; loading: boolean; failed: boolean; onRefresh: () => Promise<void>;answerReport?:LiteratureReport }) {
   const { t, term } = useTranslation();
   const queryClient = useQueryClient();
-  const editable = project.id !== PUBLIC_PROJECT_ID && project.status === "active";
+  const editable = project.id !== PUBLIC_PROJECT_ID && project.status === "active" && project.mode !== 'public-sandbox';
   const [filter, setFilter] = useState<LifecycleFilter>("active");
   const [sourceScope, setSourceScope] = useState<SourceScope>("project");
   const [selectedId, setSelectedId] = useState("");
@@ -134,7 +135,7 @@ function sourceReferenceNotice(project: Project, document: LiteratureDocument, t
   return document.lifecycleStatus === "archived" ? t("Archived Program source with no remaining Project or Evidence reference.", "已归档计划来源，不再有项目或证据引用。") : t("Unused Program source; exact-title confirmation is required for permanent deletion.", "未使用的计划来源；永久删除需要精确标题确认。");
 }
 
-function UploadDialog({ project, onClose, onUploaded }: { project: Project; onClose: () => void; onUploaded: (document: LiteratureDocument & { reusedFromProgram?: boolean }) => Promise<void> }) {
+export function UploadDialog({ project, onClose, onUploaded }: { project: Project; onClose: () => void; onUploaded: (document: LiteratureDocument & { reusedFromProgram?: boolean }) => Promise<void> }) {
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
   const [doi, setDoi] = useState("");
@@ -148,7 +149,7 @@ function PdfDialog({ project, document, pageNumber, onClose }: { project: Projec
   return <DialogShell title={document.title} kicker={`PDF page ${pageNumber}`} onClose={onClose} wide><div className="literature-pdf-frame"><iframe title={`${document.title} PDF`} src={source} /><a className="button button-secondary" href={source} target="_blank" rel="noreferrer"><ExternalLink size={14} /> Open in browser tab</a></div></DialogShell>;
 }
 
-function EvidenceDialog({ project, document, result, search, onClose, onSaved }: { project: Project; document: LiteratureDocument; result: LiteratureSearchResult; search: string; onClose: () => void; onSaved: () => Promise<void> }) {
+export function EvidenceDialog({ project, document, result, search, onClose, onSaved }: { project: Project; document: LiteratureDocument; result: LiteratureSearchResult; search: string; onClose: () => void; onSaved: () => Promise<void> }) {
   const now = localDateTime();
   const [title, setTitle] = useState(`${document.title} · p.${result.pageNumber}${search.trim() ? ` · ${search.trim()}` : ""}`.slice(0, 240));
   const [summary, setSummary] = useState("");
@@ -161,7 +162,7 @@ function EvidenceDialog({ project, document, result, search, onClose, onSaved }:
   return <DialogShell title="Create Evidence From PDF" kicker="Exact source span" onClose={onClose}><form className="dialog-content" onSubmit={(event) => { event.preventDefault(); save.mutate(); }}><div className="form-boundary"><ShieldCheck size={16} /><span><strong>{document.title} · PDF p.{result.pageNumber}</strong><small>The quotation remains source-derived and immutable.</small></span></div><label className="field-group"><span>Exact quotation</span><textarea rows={4} value={result.quote} readOnly /></label><label className="field-group"><span>Evidence title</span><input maxLength={240} value={title} onChange={(event) => setTitle(event.target.value)} required /></label><label className="field-group"><span>Researcher summary</span><textarea rows={4} maxLength={8000} value={summary} onChange={(event) => setSummary(event.target.value)} required /></label><div className="literature-evidence-grid"><label className="field-group"><span>Basis</span><select value={basis} onChange={(event) => setBasis(event.target.value as "reported" | "inferred")}><option value="reported">Reported</option><option value="inferred">Inferred</option></select></label><label className="field-group"><span>Confidence %</span><input type="number" min="0" max="100" value={confidence} onChange={(event) => setConfidence(Number(event.target.value))} /></label><label className="field-group"><span>Observed at</span><input type="datetime-local" value={observedAt} onChange={(event) => setObservedAt(event.target.value)} required /></label><label className="field-group"><span>Available to system</span><input type="datetime-local" value={availableAt} onChange={(event) => setAvailableAt(event.target.value)} required /></label></div><label className="researcher-confirmation"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /><span className="check-box" aria-hidden="true">{confirmed && <Check size={14} />}</span><span>I reviewed this exact page quotation, summary, basis and timestamps.</span></label>{save.isError && <div className="management-notice is-error" role="alert">{errorMessage(save.error)}</div>}<div className="approval-actions"><button className="button button-secondary" type="button" onClick={onClose}>Cancel</button><button className="button button-primary" type="submit" disabled={!confirmed || !summary.trim() || save.isPending}><FilePlus2 size={15} /> Append Evidence</button></div></form></DialogShell>;
 }
 
-function SourceConfirmDialog({ project, target, busy, error, onClose, onConfirm }: { project: Project; target: Extract<DialogState, { kind: "confirm" }>; busy: boolean; error: string; onClose: () => void; onConfirm: (confirmationTitle: string) => void }) {
+export function SourceConfirmDialog({ project, target, busy, error, onClose, onConfirm }: { project: Project; target: Extract<DialogState, { kind: "confirm" }>; busy: boolean; error: string; onClose: () => void; onConfirm: (confirmationTitle: string) => void }) {
   const protectedDelete = target.action === "delete" && (target.document.linkedProjectCount > 0 || target.document.evidenceReferenceCount > 0);
   const exactTitleRequired = target.action === "delete" && !protectedDelete;
   const [confirmationTitle, setConfirmationTitle] = useState("");

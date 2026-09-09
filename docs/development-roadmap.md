@@ -6,6 +6,15 @@ This document is the living implementation order for Auto R. Update it in the sa
 
 **Current release:** V3 — chat-first research with shared project memory.
 
+**One project literature list:** Sources now opens directly to Project papers and
+processing. Upload, download-folder settings and the acquisition queue are tools
+within this panel; folder monitoring stays mounted when settings are collapsed.
+Per-paper search, original-page links, evidence creation and protected management
+actions open from the same row. Program/archived sources and advanced settings
+remain accessible through More tools. Answer-specific retrieval records open from
+chat citations (legacy answer links still work); approved source settings remain
+in the Research Brief. No PDFs, snapshots, chunks or acquisition records are removed.
+
 **Parser cancellation and base-first processing:** Migration 132 adds persistent
 single-paper/project-wide cancellation, elapsed-time metadata and typed failures.
 Cancellation revokes the lease and terminates the process group; late outputs
@@ -34,8 +43,8 @@ filtering, multiselect and batch dispatch. One click queues unprocessed papers;
 completed or already-running work is reused. Migration 130 records real worker
 phases and page-region export counts separately from immutable extraction outputs.
 Batch completion counts and failures are visible without inventing conversion
-percentages. Library management and OCR/retrieval settings remain available in
-collapsed secondary panels instead of duplicating the main document list.
+percentages. Library management and OCR/retrieval settings remain available through
+secondary dialogs instead of duplicating the main document list.
 
 **Module 61-B source-mapped chunk slice:** Migration 129 now persists immutable
 parser-text representations and profile-bound chunks. Paragraph/sentence splitting

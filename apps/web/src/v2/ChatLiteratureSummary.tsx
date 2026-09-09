@@ -1,4 +1,5 @@
-import {Link} from 'react-router-dom';
+import {useState} from 'react';
+import {AnswerLiteratureDialog} from './AnswerLiteratureDialog';
 import type {ChatJob,ChatCitation,LiteratureReport,SearchExecution} from './research-chat-api';
 import {useTranslation} from './localization';
 
@@ -16,6 +17,7 @@ export function SearchExecutionSummary({execution}:{execution:SearchExecution}) 
   return <small className="chat-answer-basis">{label}</small>;
 }
 export function ChatCitations({job,projectId,programId,onPreview}:{job:ChatJob;projectId:string;programId:string;onPreview:(c:ChatCitation)=>void}) {
+  const [answerId,setAnswerId]=useState<string|null>(null);
   const {t}=useTranslation();const result=job.result!;
   const summary=result.citationSummary;
   const title=summary?t(`Cited ${summary.papers} papers · ${summary.pageReferences} page references`,`引用 ${summary.papers} 篇文献 · ${summary.pageReferences} 处页面引用`)+(summary.otherReferences?t(` · ${summary.otherReferences} abstract/metadata references`,` · ${summary.otherReferences} 处摘要/元数据引用`):''):t(`${result.citations.length} source entries`,`${result.citations.length} 个来源条目`);
@@ -23,7 +25,8 @@ export function ChatCitations({job,projectId,programId,onPreview}:{job:ChatJob;p
     <p className="citation-count-explanation">{t('Each paper appears once; page references open the cited excerpt. Abstract/metadata references are counted separately.','同一论文只计一篇，页码打开对应引用。摘要和元数据引用另行统计。')}</p>
     {result.citationGroups?.map(group=><section key={group.id} className="chat-citation-group"><strong>{group.title}</strong><div className="citation-page-links">{group.citations.map(source=><button key={source.id} type="button" onClick={()=>onPreview(source)} title={`${group.title} · ${source.id}`}><span>{source.pageNumber?t(`Page ${source.pageNumber}`,`第 ${source.pageNumber} 页`):source.kind==='abstract'?t('Abstract','摘要'):t('Metadata','元数据')}</span><small>{source.id}</small></button>)}</div></section>)}
     {!result.citationGroups&&result.citations.map(source=><button key={source.id} onClick={()=>onPreview(source)}>{source.title} · {source.id}</button>)}
-    <Link className="answer-literature-link" to={{pathname:'/sources',search:new URLSearchParams({projectId,programId,answerId:job.id}).toString()}}>{t('View literature for this answer','查看本回答文献及获取情况')}</Link>
+    <button className="answer-literature-link" onClick={()=>setAnswerId(job.id)}>{t('View citations and retrieval record','查看引用与检索记录')}</button>
+    {answerId&&<AnswerLiteratureDialog projectId={projectId} answerId={answerId} onSelect={setAnswerId} onClose={()=>setAnswerId(null)}/>}
   </details>;
 }
 export function acquisitionReason(code:string,t:(en:string,zh:string)=>string) {

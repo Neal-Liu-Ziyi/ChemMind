@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useState,type ReactNode} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {Download,Globe,Upload,Check,LoaderCircle} from 'lucide-react';
 import {useTranslation} from './localization';
@@ -12,9 +12,10 @@ interface AcquisitionTask {
 }
 async function request<T>(url:string,init?:RequestInit):Promise<T>{const response=await fetch(url,init);const data=await response.json();if(!response.ok)throw new Error(data.error||'操作失败');return data;}
 
-export function LiteratureAcquisitionDesk({projectId,editable=true,onContinue,continueDisabled=false}:{projectId:string;editable?:boolean;onContinue?:()=>void;continueDisabled?:boolean}) {
+export function LiteratureAcquisitionDesk({projectId,editable=true,onContinue,continueDisabled=false,compact=false,leadingActions}:{projectId:string;editable?:boolean;onContinue?:()=>void;continueDisabled?:boolean;compact?:boolean;leadingActions?:ReactNode}) {
   const {t}=useTranslation();const client=useQueryClient();const [busy,setBusy]=useState<string|null>(null),[error,setError]=useState(''),[filter,setFilter]=useState('pending');
   const [confirmed,setConfirmed]=useState<Record<string,boolean>>({});
+  const [folderOpen,setFolderOpen]=useState(false),[queueOpen,setQueueOpen]=useState(false),[folderAttention,setFolderAttention]=useState(0);
   const base=`/api/projects/${encodeURIComponent(projectId)}/literature-acquisitions`;
   const result=useQuery({queryKey:['literature-acquisitions',projectId],queryFn:()=>request<{tasks:AcquisitionTask[]}>(base),refetchInterval:3000});
   const tasks=result.data?.tasks||[],pending=tasks.filter(task=>task.state!=='ready'),ready=tasks.filter(task=>task.state==='ready');
@@ -44,13 +45,17 @@ export function LiteratureAcquisitionDesk({projectId,editable=true,onContinue,co
   };
   const act=async(id:string,work:()=>Promise<unknown>)=>{
     setBusy(id);setError('');try{await work();await Promise.all([
-      client.invalidateQueries({queryKey:['literature-acquisitions',projectId]}),client.invalidateQueries({queryKey:['project-literature',projectId]}),client.invalidateQueries({queryKey:['answer-literature',projectId]}),
+      client.invalidateQueries({queryKey:['literature-acquisitions',projectId]}),client.invalidateQueries({queryKey:['project-literature',projectId]}),client.invalidateQueries({queryKey:['document-structures',projectId]}),client.invalidateQueries({queryKey:['answer-literature',projectId]}),
     ]);}catch(cause){setError((cause as Error).message);}finally{setBusy(null);}
   };
-  return <section className="workspace-section literature-acquisition-desk" aria-label={t('Full-text acquisition queue','全文获取队列')}>
+  return <section className={compact?'literature-acquisition-desk literature-tools-compact':'workspace-section literature-acquisition-desk'} aria-label={t('Literature import tools','文献导入工具')}>
+    {compact&&<div className="acquisition-actions">{leadingActions}<button aria-expanded={folderOpen} onClick={()=>setFolderOpen(!folderOpen)}>{t('Download folder','下载文件夹')}{folderAttention>0&&` · ${folderAttention} ${t('need attention','项待处理')}`}</button><button aria-expanded={queueOpen} onClick={()=>setQueueOpen(!queueOpen)}>{t(`Papers to acquire (${pending.length})`,`待获取文献（${pending.length}）`)}</button></div>}
+    <div hidden={compact&&!queueOpen}>
     <header><div><h2>{t('Full-text acquisition','全文获取')}</h2><p>{t('Automatic retrieval → Browser retrieval → Researcher download and import','自动获取 → 浏览器获取 → 研究人员下载并导入')}</p></div><span>{t(`${pending.length} pending · ${ready.length} imported`,`${pending.length} 篇待处理 · ${ready.length} 篇已导入`)}</span></header>
     <p className="acquisition-explanation">{t('Selected papers move here when automatic retrieval fails. This queue continues independently. Imported files can support the next research request; previous answers and reading counts remain historical records.','已选论文自动获取失败后会转入本队列，独立继续处理。导入的全文可供后续调研使用；此前回答和已读页数保留当时的记录。')}</p>
-    <DownloadFolderInbox key={`folder-${projectId}`} projectId={projectId} editable={editable} tasks={tasks}/>
+    </div>
+    <div hidden={compact&&!folderOpen}><DownloadFolderInbox key={`folder-${projectId}`} projectId={projectId} editable={editable} tasks={tasks} onAttentionChange={setFolderAttention}/></div>
+    <div hidden={compact&&!queueOpen}>
     <div className="acquisition-actions">
       <button disabled={!editable||!!busy} onClick={()=>void act('recover',()=>request(`${base}/recover`,{method:'POST'}))}>{t('Add previous failed papers','接续历史获取失败的论文')}</button>
       <a href={`${base}/export`} download><Download size={15}/>{t('Export download list','导出下载清单')}</a>
@@ -82,5 +87,7 @@ export function LiteratureAcquisitionDesk({projectId,editable=true,onContinue,co
         <details><summary>{t('Acquisition history','获取过程')}</summary>{task.events.map((entry,index)=><p key={index}><time>{new Date(entry.at).toLocaleTimeString()}</time> · {reasons[entry.reason]||labels[entry.state]||t('Automatic acquisition failed','自动获取失败')}{entry.url&&/^https:\/\//i.test(entry.url)&&<> · <a href={entry.url} target="_blank" rel="noreferrer">{t('Visited page','访问页面')}</a></>}</p>)}</details>
       </article>;
     })}</div>
+    </div>
+    {compact&&!queueOpen&&result.isError&&<p role="alert">{(result.error as Error).message}</p>}
   </section>;
 }

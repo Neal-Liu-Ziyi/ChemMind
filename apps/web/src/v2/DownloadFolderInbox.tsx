@@ -37,11 +37,12 @@ async function folderFiles(handle:DirectoryHandle){
   return files;
 }
 
-export function DownloadFolderInbox({projectId,editable,tasks}:{projectId:string;editable:boolean;tasks:Task[]}) {
+export function DownloadFolderInbox({projectId,editable,tasks,onAttentionChange}:{projectId:string;editable:boolean;tasks:Task[];onAttentionChange?:(count:number)=>void}) {
   const {t}=useTranslation(),{username}=useAuth(),client=useQueryClient();
   const key=`${username}:${projectId}`;
   const [setting,setSetting]=useState<FolderSetting|null>(null),[items,setItems]=useState<InboxItem[]>([]),[error,setError]=useState(''),[permission,setPermission]=useState(false),[busy,setBusy]=useState(false);
   const settingRef=useRef<FolderSetting|null>(null),itemsRef=useRef<InboxItem[]>([]),observations=useRef(new Map<string,InboxObservation>()),active=useRef(false),mounted=useRef(true),abort=useRef<AbortController|null>(null);
+  useEffect(()=>{onAttentionChange?.(items.filter(item=>['needs-match','failed'].includes(item.state)).length+(error?1:0)+(setting&&!permission?1:0));},[items,error,setting,permission,onAttentionChange]);
   const picker=(window as unknown as {showDirectoryPicker?:(options:{mode:'read';id:string;startIn:'downloads'})=>Promise<DirectoryHandle>}).showDirectoryPicker;
   const updateItems=(next:InboxItem[])=>{itemsRef.current=next;if(mounted.current)setItems([...next]);};
   const save=async(next:FolderSetting|null)=>{settingRef.current=next;if(mounted.current)setSetting(next);await settingStore(key,next);};
@@ -50,7 +51,7 @@ export function DownloadFolderInbox({projectId,editable,tasks}:{projectId:string
     void settingStore(key).then(async saved=>{if(cancelled)return;settingRef.current=saved;setSetting(saved);if(saved)setPermission(await saved.handle.queryPermission({mode:'read'})==='granted');}).catch(()=>{if(!cancelled)setError(t('Could not restore the folder. Select it again.','无法恢复文件夹，请重新选择。'));});
     return ()=>{cancelled=true;mounted.current=false;abort.current?.abort();};
   },[key]);
-  const refresh=()=>Promise.all([client.invalidateQueries({queryKey:['literature-acquisitions',projectId]}),client.invalidateQueries({queryKey:['project-literature',projectId]}),client.invalidateQueries({queryKey:['answer-literature',projectId]})]);
+  const refresh=()=>Promise.all([client.invalidateQueries({queryKey:['literature-acquisitions',projectId]}),client.invalidateQueries({queryKey:['project-literature',projectId]}),client.invalidateQueries({queryKey:['document-structures',projectId]}),client.invalidateQueries({queryKey:['answer-literature',projectId]})]);
   const importFile=async(item:InboxItem,selection?:string)=>{
     updateItems(itemsRef.current.map(row=>row.signature===item.signature?{...row,state:'importing',message:undefined}:row));
     const controller=new AbortController();abort.current=controller;
@@ -106,7 +107,7 @@ export function DownloadFolderInbox({projectId,editable,tasks}:{projectId:string
   if(!picker)return <p className="acquisition-explanation">{t('Automatic folder import is available in Chrome or Edge on HTTPS or localhost. You can still upload PDFs below.','文件夹自动导入可在 Chrome 或 Edge 的 HTTPS／本地页面中使用。当前浏览器仍可使用下方 PDF 上传。')}</p>;
   return <section className="download-folder-inbox" aria-label={t('Download folder inbox','下载文件夹自动导入')}>
     <strong><FolderOpen size={16}/> {t('Save a PDF → import automatically','保存 PDF → 自动导入')}</strong>
-    <p>{t('Select a dedicated paper folder, then save browser downloads there. Keep this literature panel open; completed PDFs are matched and imported automatically. Existing files are skipped initially.','选择一个专门存论文的文件夹，以后下载时保存到这里。保持这个文献面板打开，下载完成的 PDF 会自动核对并导入。初次选择时跳过文件夹内原有文件。')}</p>
+    <p>{t('Save browser downloads in this folder and keep the literature page open. Import continues when these settings are collapsed. Existing files are skipped initially.','将浏览器下载保存到这个文件夹，并保持文献页面打开。收起文件夹设置后仍会自动导入。初次选择时跳过文件夹内原有文件。')}</p>
     <div className="acquisition-actions"><button disabled={!editable||busy||active.current} onClick={()=>void choose()}><FolderOpen size={15}/>{setting?t('Change folder','更换文件夹'):t('Choose download folder','选择下载文件夹')}</button>
       {setting&&<><span>{setting.handle.name} · {!permission?t('Folder permission needed','需要授权文件夹'):setting.enabled?t('Auto import on','自动导入已开启'):t('Paused','已暂停')}</span><button disabled={busy} onClick={()=>void toggle()}>{permission&&setting.enabled?<Pause size={15}/>:<Play size={15}/>} {permission&&setting.enabled?t('Pause','暂停'):t('Enable','开启')}</button><button disabled={busy||active.current} onClick={()=>void save(null).then(()=>{setPermission(false);updateItems([]);}).catch(cause=>setError(cause.message))}>{t('Disconnect folder','取消关联')}</button></>}
     </div>

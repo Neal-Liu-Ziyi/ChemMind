@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+import {createServer} from 'vite';
+import {fileURLToPath} from 'node:url';
+test('sources has one project list with import tools and scoped search/management',{skip:process.env.RUN_STRUCTURE_BROWSER_TESTS!=='1',timeout:45000},async()=>{
+ const server=await createServer({root:fileURLToPath(new URL('../../web',import.meta.url)),configFile:false,base:'/v2/',server:{host:'127.0.0.1',port:0}});await server.listen();let browser;
+ try{
+  browser=await chromium.launch({headless:true,...(process.platform==='darwin'?{channel:'chrome'}:{})});const page=await browser.newPage({viewport:{width:1250,height:1000}});const calls=[],errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  const doc={id:'D1',title:'Bamboo catalyst esterification paper',doi:'10.1234/paper',originalFilename:'paper.pdf',status:'ready',lifecycleStatus:'active',linkedToProject:true,fileAvailable:true,pageCount:9,extractedPageCount:9,linkedProjectCount:1,evidenceReferenceCount:0,projectEvidenceReferenceCount:0};
+  await page.route('**/api/**',async route=>{const url=new URL(route.request().url());calls.push(url.pathname);
+   if(url.pathname.endsWith('/document-structures'))return route.fulfill({json:{enabled:true,documents:[{document_id:doc.id,title:doc.title,original_filename:doc.originalFilename,page_count:9,extracted_page_count:9,id:'E1',state:'completed',summary:{blocks:100,tables:2,figures:3},issues:[],chunk_set_id:'C1',chunk_summary:{chunks:74}}]}});
+   if(url.pathname.endsWith('/literature-acquisitions'))return route.fulfill({json:{tasks:[]}});
+   if(url.pathname.endsWith('/literature-report')){assert.equal(url.searchParams.get('jobId'),'answer-1');return route.fulfill({json:{jobs:[],documents:[],acquisition:[]}});}
+   if(url.pathname.endsWith('/search'))return route.fulfill({json:{results:[{pageNumber:3,rank:1,context:'Catalyst recycling was examined.',quote:'Catalyst recycling was examined.'}]}});
+   if(url.pathname.endsWith('/literature'))return route.fulfill({json:{documents:[doc]}});
+   return route.fulfill({status:404,json:{error:'Unexpected fixture request'}});
+  });
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/v2/test-fixtures/sources.html`);
+  await page.getByRole('button',{name:'检索与管理',exact:true}).waitFor();
+  assert.equal(await page.getByRole('heading',{name:'项目文献与处理状态',exact:true}).count(),1);
+  assert.equal(await page.locator('.document-structure-list>article').count(),1);
+  assert.equal(await page.getByRole('heading',{name:'全文获取',exact:true}).count(),0);
+  assert.equal(await page.getByText('已批准的来源类型',{exact:true}).count(),0);
+  assert.equal(calls.some(url=>url.includes('literature-report')),false);
+  await page.getByRole('button',{name:'待获取文献（0）',exact:true}).click();
+  await page.getByRole('link',{name:'导出下载清单',exact:true}).waitFor();
+  await page.getByRole('button',{name:'待获取文献（0）',exact:true}).click();
+  await page.getByRole('button',{name:'上传 PDF',exact:true}).click();await page.getByRole('dialog').waitFor();await page.getByRole('button',{name:'关闭',exact:true}).click();
+  await page.getByRole('button',{name:'检索与管理',exact:true}).click();
+  await page.getByRole('searchbox').fill('recycling');await page.getByRole('button',{name:'检索',exact:true}).click();
+  await page.getByText('Catalyst recycling was examined.',{exact:true}).waitFor();
+  assert.match(await page.getByRole('link',{name:'查看原页',exact:true}).getAttribute('href'),/D1\/file#page=3/);
+  await page.getByRole('dialog').locator('summary').filter({hasText:'更多'}).click();await page.getByRole('button',{name:'从项目移除',exact:true}).click();
+  await page.getByRole('button',{name:'Confirm Unlink',exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:'Confirm Unlink',exact:true}).isDisabled(),true);
+  await page.getByRole('button',{name:'Cancel',exact:true}).click();await page.getByRole('button',{name:'关闭',exact:true}).click();
+  await page.screenshot({path:'/tmp/auto-r-sources-unified.png'});
+  await page.setViewportSize({width:390,height:850});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
+  await page.getByText('更多工具',{exact:true}).click();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/v2/test-fixtures/sources.html?chat=1`);
+  const reportResponse=page.waitForResponse(response=>response.url().includes('/literature-report'));
+  await page.locator('.chat-sources>summary').click();await page.getByRole('button',{name:'查看引用与检索记录',exact:true}).click();
+  await page.getByRole('dialog',{name:'回答引用与检索记录',exact:true}).waitFor();
+  await reportResponse;
+  assert.ok(calls.some(url=>url.endsWith('/literature-report')));
+  await page.getByRole('button',{name:'关闭',exact:true}).click();assert.equal(await page.getByRole('dialog').count(),0);
+  assert.deepEqual(errors,[]);
+ }finally{await browser?.close();await server.close();}
+});

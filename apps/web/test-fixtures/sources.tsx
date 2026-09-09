@@ -1,0 +1,13 @@
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {MemoryRouter} from 'react-router-dom';
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {LocaleProvider} from '../src/v2/localization';
+import {SourcesPage} from '../src/v2/SourcesPage';
+import type {Project} from '../src/v2/types';
+import {ChatCitations} from '../src/v2/ChatLiteratureSummary';
+import type {ChatJob} from '../src/v2/research-chat-api';
+import '../src/v2/styles.css';
+const project={id:'fixture',name:'苯甲酸乙酯合成条件优化',programId:'program-fixture',programName:'Chemistry',status:'active',mode:'research'} as Project;
+const chat=new URLSearchParams(window.location.search).has('chat');
+createRoot(document.getElementById('root')!).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><LocaleProvider interfaceLanguage="zh" conversationLanguage="zh"><MemoryRouter initialEntries={['/sources'+window.location.search]}>{chat?<ChatCitations projectId="fixture" programId="program-fixture" job={{id:'answer-1',result:{citations:[]}} as unknown as ChatJob} onPreview={()=>{}}/>:<SourcesPage project={project}/>}</MemoryRouter></LocaleProvider></QueryClientProvider>);
