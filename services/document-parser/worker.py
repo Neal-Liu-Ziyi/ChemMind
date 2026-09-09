@@ -5,19 +5,47 @@ import importlib.metadata
 import json
 from pathlib import Path
 import sys
+import os
+import subprocess
+import importlib.util
+
+spec = importlib.util.spec_from_file_location("device_policy", Path(__file__).with_name("device_policy.py"))
+device_policy = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(device_policy)
+runtime = {}
 
 def progress(phase, completed_pages=None, total_pages=None):
-    print(json.dumps({"type": "progress", "phase": phase, "completedPages": completed_pages, "totalPages": total_pages}), flush=True)
+    print(json.dumps({"type": "progress", "phase": phase, "completedPages": completed_pages, "totalPages": total_pages, "runtime": runtime}), flush=True)
 
 parser = argparse.ArgumentParser()
 parser.add_argument("source", type=Path)
 parser.add_argument("output", type=Path)
+parser.add_argument("--device", choices=["auto", "cpu", "cuda", "mps"], default="cpu")
 args = parser.parse_args()
 if Path(sys.prefix).name != "autoresearch" or sys.version_info[:2] != (3, 11):
     raise SystemExit("Use the shared autoresearch Python 3.11 runtime")
 for package, expected in [("docling", "2.126.0"), ("docling-ibm-models", "4.0.2")]:
     if importlib.metadata.version(package) != expected:
         raise SystemExit("Parser profile version mismatch: " + package)
+if args.device == "auto":
+    import torch
+    chosen, probes = device_policy.choose_device(torch)
+    args.output.mkdir(parents=True, exist_ok=True)
+    attempts = []
+    for device in ([chosen, "cpu"] if chosen != "cpu" else ["cpu"]):
+        runtime = {"policy": "cuda-mps-cpu-v1", "selectedDevice": device, "probeFailures": probes,
+                   "fallbackReason": attempts[-1]["reason"] if attempts else None}
+        progress("cpu-fallback" if attempts else "device-selection")
+        result = subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).resolve()), str(args.source.resolve()), str(args.output.resolve()), "--device", device], env={**os.environ, "AUTO_R_PARSER_RUNTIME": json.dumps(runtime)})
+        if result.returncode == 0:
+            raise SystemExit(0)
+        reason_file = args.output / ("failure-" + device + ".json")
+        failure = json.loads(reason_file.read_text()) if reason_file.exists() else {}
+        if device == "cpu" or not failure.get("retryOnCpu"):
+            raise SystemExit(result.returncode)
+        attempts.append({"device": device, "reason": failure["reason"]})
+    raise SystemExit(1)
+runtime = json.loads(os.environ.get("AUTO_R_PARSER_RUNTIME", "{}")) or {"policy": "explicit", "selectedDevice": args.device, "fallbackReason": None}
 from docling.datamodel.base_models import InputFormat
 from docling.datamodel.pipeline_options import PdfPipelineOptions, AcceleratorOptions, AcceleratorDevice
 from docling.document_converter import DocumentConverter, PdfFormatOption
@@ -31,12 +59,36 @@ options.do_table_structure = True
 options.do_formula_enrichment = True
 options.generate_picture_images = False
 options.enable_remote_services = False
-options.accelerator_options = AcceleratorOptions(num_threads=4, device=AcceleratorDevice.CPU)
+options.accelerator_options = AcceleratorOptions(num_threads=4, device=AcceleratorDevice(args.device))
 source = args.source.resolve()
-result = DocumentConverter(format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)}).convert(source, max_num_pages=200)
-if str(result.status) != "ConversionStatus.SUCCESS":
-    raise RuntimeError("Incomplete document conversion: " + str(result.status))
+try:
+    converter = DocumentConverter(format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)})
+    result = converter.convert(source, max_num_pages=200)
+    if str(result.status) != "ConversionStatus.SUCCESS":
+        messages = "; ".join(str(getattr(item, "error_message", item)) for item in result.errors)
+        raise RuntimeError("Incomplete document conversion: " + str(result.status) + " " + messages)
+except Exception as error:
+    reason = device_policy.gpu_failure_reason(error)
+    (args.output / ("failure-" + args.device + ".json")).write_text(json.dumps({"reason": reason or "document-parser-failed", "retryOnCpu": args.device != "cpu" and reason is not None}))
+    raise
 document = result.document.export_to_dict()
+# Report observed model devices, not merely the requested accelerator setting.
+stages = {}
+for pipeline in converter.initialized_pipelines.values():
+    for name, model in [("layout", getattr(pipeline, "layout_model", None)), ("table", getattr(pipeline, "table_model", None))]:
+        engine = getattr(model, "engine", None)
+        candidates = [model, getattr(model, "tf_predictor", None), engine, getattr(engine, "actual_engine", None)]
+        for candidate in candidates:
+            device = getattr(candidate, "device", None) or getattr(candidate, "_device", None)
+            if device is not None:
+                stages[name] = str(device)
+                break
+    for model in getattr(pipeline, "enrichment_pipe", []):
+        if "CodeFormula" in type(model).__name__:
+            engine = getattr(model, "engine", None)
+            actual = getattr(engine, "actual_engine", engine)
+            stages["formula"] = str(getattr(actual, "device", "unknown"))
+runtime["stageDevices"] = stages
 # Native geometry is retained; images are separate hashed assets, never base64 JSON.
 for collection in ["pictures", "tables"]:
     for item in document.get(collection, []):
@@ -81,7 +133,7 @@ finally:
     pdf.close()
 payload = {"document": document, "assets": assets, "pageGeometry": geometry,
            "sourceHash": hashlib.sha256(source.read_bytes()).hexdigest(),
-           "producer": {"docling": importlib.metadata.version("docling"), "models": importlib.metadata.version("docling-ibm-models")}}
+           "producer": {"docling": importlib.metadata.version("docling"), "models": importlib.metadata.version("docling-ibm-models")}, "runtime": runtime}
 progress("saving")
 (args.output / "output.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf8")
 print(json.dumps({"pages": len(geometry), "assets": len(assets)}))

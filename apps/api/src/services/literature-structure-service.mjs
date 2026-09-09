@@ -17,13 +17,15 @@ async function runParser(job,source,out,signal){
   const executable=await realpath(settings.python);
   if(path.basename(path.dirname(path.dirname(executable)))!=='autoresearch')throw new Error('Use the shared autoresearch Python runtime');
   await new Promise((resolve,reject)=>{
-    const child=spawn(executable,['-I','-B',path.join(root,'services/document-parser/worker.py'),source,out],{cwd:out,
-      env:{PATH:path.dirname(executable)+':/usr/bin:/bin',HOME:out,TMPDIR:out,HF_HOME:settings.modelCache,HF_HUB_OFFLINE:'1',HF_HUB_DISABLE_TELEMETRY:'1',TRANSFORMERS_OFFLINE:'1',OMP_NUM_THREADS:'4',TOKENIZERS_PARALLELISM:'false'},signal,stdio:['ignore','pipe','pipe']});
-    let size=0,stderr='',pending='';let updates=Promise.resolve();const timer=setTimeout(()=>child.kill('SIGKILL'),15*60*1000);
-    child.stdout.on('data',chunk=>{size+=chunk.length;if(size>2*1024*1024){child.kill('SIGKILL');return;}pending+=chunk.toString();const lines=pending.split('\n');pending=lines.pop();for(const line of lines)try{const event=JSON.parse(line);if(event.type==='progress')updates=updates.then(()=>updateStructureProgress(job,event.phase,event.completedPages??null,event.totalPages??null)).catch(()=>{});}catch{/* Library messages are not progress. */}});
-    child.stderr.on('data',chunk=>{size+=chunk.length;stderr=(stderr+chunk.toString()).slice(-2000);if(size>2*1024*1024)child.kill('SIGKILL');});
-    child.on('error',error=>{clearTimeout(timer);reject(error);});
-    child.on('close',async code=>{clearTimeout(timer);await updates;code===0?resolve():reject(new Error(/offline|cached|huggingface|Connection/i.test(stderr)?'Parser models are not available in the configured local cache':`Document parser failed (${code}); check Python dependencies and parser profile`));});
+    const child=spawn(executable,['-I','-B',path.join(root,'services/document-parser/worker.py'),source,out,'--device',job.profile.device||'cpu'],{cwd:out,
+      env:{PATH:path.dirname(executable)+':/usr/bin:/bin',HOME:out,TMPDIR:out,HF_HOME:settings.modelCache,HF_HUB_OFFLINE:'1',HF_HUB_DISABLE_TELEMETRY:'1',TRANSFORMERS_OFFLINE:'1',OMP_NUM_THREADS:'4',TOKENIZERS_PARALLELISM:'false'},signal,detached:process.platform!=='win32',stdio:['ignore','pipe','pipe']});
+    const killGroup=()=>{try{if(process.platform!=='win32')process.kill(-child.pid,'SIGKILL');else child.kill('SIGKILL');}catch{}};
+    signal?.addEventListener('abort',killGroup,{once:true});
+    let size=0,stderr='',pending='';let updates=Promise.resolve();const timer=setTimeout(killGroup,15*60*1000);
+    child.stdout.on('data',chunk=>{size+=chunk.length;if(size>2*1024*1024){killGroup();return;}pending+=chunk.toString();const lines=pending.split('\n');pending=lines.pop();for(const line of lines)try{const event=JSON.parse(line);if(event.type==='progress')updates=updates.then(()=>updateStructureProgress(job,event.phase,event.completedPages??null,event.totalPages??null,event.runtime||{})).catch(()=>{});}catch{/* Library messages are not progress. */}});
+    child.stderr.on('data',chunk=>{size+=chunk.length;stderr=(stderr+chunk.toString()).slice(-2000);if(size>2*1024*1024)killGroup();});
+    child.on('error',error=>{clearTimeout(timer);killGroup();signal?.removeEventListener('abort',killGroup);reject(error);});
+    child.on('close',async code=>{clearTimeout(timer);signal?.removeEventListener('abort',killGroup);await updates;code===0?resolve():reject(new Error(/offline|cached|huggingface|Connection/i.test(stderr)?'Parser models are not available in the configured local cache':`Document parser failed (${code}); check Python dependencies and parser profile`));});
   });
   const file=path.join(out,'output.json');if((await stat(file)).size>64*1024*1024)throw new Error('Parser output exceeded 64 MB');
   return JSON.parse(await readFile(file,'utf8'));
@@ -52,6 +54,7 @@ export async function processNextDocumentStructure({parse=runParser,signal}={}){
     // PostgreSQL JSONB cannot contain NUL. The untouched parser output remains on
     // disk; the persisted view removes only this unsupported code point.
     const model=JSON.parse(JSON.stringify(normalized).replaceAll('\\u0000',''));
+    model.summary.runtime=payload.runtime||{selectedDevice:job.profile.device||'cpu',stageDevices:{}};
     for(const block of model.blocks)block.contentHash=structureHash({...block,contentHash:undefined});
     const serialized=JSON.stringify(model);await writeFile(path.join(directory,'structure.json'),serialized);
     await updateStructureProgress(job,'saving');

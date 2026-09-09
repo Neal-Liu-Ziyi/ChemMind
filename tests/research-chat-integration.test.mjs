@@ -137,6 +137,11 @@ test(
       assert.equal((await structures.listDocumentStructures(p1.id)).find(r=>r.id===structureJob.id).progress_phase,null);
       await structures.updateStructureProgress(structureJob,'extracting-regions',1,2);
       const progressing=(await structures.listDocumentStructures(p1.id)).find(r=>r.id===structureJob.id);assert.equal(progressing.completed_pages,1);assert.equal(progressing.total_pages,2);assert.ok(progressing.original_filename);
+      await structures.updateStructureProgress(structureJob,'device-selection',null,null,{selectedDevice:'mps'});
+      assert.equal((await structures.listDocumentStructures(p1.id)).find(r=>r.id===structureJob.id).device_runtime.selectedDevice,'mps');
+      await structures.updateStructureProgress(structureJob,'cpu-fallback',null,null,{selectedDevice:'cpu',fallbackReason:'gpu-operation-unsupported'});
+      const runtime=(await structures.listDocumentStructures(p1.id)).find(r=>r.id===structureJob.id).device_runtime;assert.equal(runtime.selectedDevice,'cpu');assert.equal(runtime.fallbackReason,'gpu-operation-unsupported');
+      await structures.updateStructureProgress(structureJob,'extracting-regions',1,2);
       await structures.updateStructureProgress(structureJob,'extracting-regions',3,2);
       assert.equal((await structures.listDocumentStructures(p1.id)).find(r=>r.id===structureJob.id).completed_pages,1);
       const model=normalizeDocling({pages:{'1':{size:{width:100,height:100}}},texts:[{self_ref:'#/texts/0',label:'text',text:'Original evidence',prov:[{page_no:1,bbox:{l:0,t:90,r:90,b:30,coord_origin:'BOTTOMLEFT'}}]}]}, {documentId:importedFolder.documentId,extractionId:structureJob.id,sourceHash:structureJob.source_sha256});

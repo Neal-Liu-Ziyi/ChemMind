@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 export const structureHash=value=>crypto.createHash('sha256').update(typeof value==='string'?value:JSON.stringify(value)).digest('hex');
-export const STRUCTURE_PROFILE={adapter:'docling-blocks-v1',parser:'docling',parserVersion:'2.126.0',modelsVersion:'4.0.2',device:'cpu',ocr:false,formula:true,table:true,pictureDescription:false,remoteServices:false};
+export const STRUCTURE_PROFILE={adapter:'docling-blocks-v1',parser:'docling',parserVersion:'2.126.0',modelsVersion:'4.0.2',device:'auto',devicePolicy:'cuda-mps-cpu-v1',ocr:false,formula:true,table:true,pictureDescription:false,remoteServices:false};
 const kinds={title:'section',section_header:'section',text:'paragraph',paragraph:'paragraph',list_item:'list_item',caption:'caption',footnote:'footnote',picture:'figure',table:'table',formula:'equation',reference:'reference_entry',page_header:'page_furniture',page_footer:'page_furniture'};
 export function doclingLocator(prov,pages){
   const page=pages[String(prov.page_no)],box=prov.bbox;

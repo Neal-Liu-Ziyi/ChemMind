@@ -15,6 +15,10 @@ export async function queueDocumentStructure(projectId,documentId){
   return withTransaction(async client=>{
     const doc=await authorizeStructure(projectId,documentId,client,true);
     if(doc.status==='processing')throw new Error('PDF ingestion is still processing');
+    // Acceleration policy changes must not reparse already-completed documents.
+    const compatible=await client.query(`SELECT id,state FROM literature_extractions WHERE document_id=$1 AND source_sha256=$2 AND state='completed'
+      AND (profile-'device'-'devicePolicy')=($3::jsonb-'device'-'devicePolicy') ORDER BY created_at DESC LIMIT 1`,[documentId,doc.sha256,STRUCTURE_PROFILE]);
+    if(compatible.rows[0])return compatible.rows[0];
     const result=await client.query(`INSERT INTO literature_extractions(id,document_id,requested_project_id,source_sha256,profile,profile_hash,state)
       VALUES($1,$2,$3,$4,$5,$6,'queued') ON CONFLICT(document_id,source_sha256,profile_hash)
       DO UPDATE SET state=CASE WHEN literature_extractions.state='failed' THEN 'queued' ELSE literature_extractions.state END,
@@ -43,16 +47,20 @@ export async function queueDocumentStructures(projectId,documentIds){
   for(const id of ids)try{results.push({documentId:id,...await queueDocumentStructure(projectId,id)});}catch(error){results.push({documentId:id,state:'failed-to-queue',error:error.message});}
   return {results};
 }
-export async function updateStructureProgress(job,phase,completedPages=null,totalPages=null){
-  if(!['preparing','parsing','extracting-regions','saving','chunking','completed','chunks-failed','failed'].includes(phase))return;
+export async function updateStructureProgress(job,phase,completedPages=null,totalPages=null,runtime={}){
+  if(!['preparing','device-selection','cpu-fallback','parsing','extracting-regions','saving','chunking','completed','chunks-failed','failed'].includes(phase))return;
+  const safeRuntime={};
+  if(['cpu','cuda','mps'].includes(runtime.selectedDevice))safeRuntime.selectedDevice=runtime.selectedDevice;
+  if(['gpu-memory-exhausted','gpu-operation-unsupported','gpu-probe-failed'].includes(runtime.fallbackReason))safeRuntime.fallbackReason=runtime.fallbackReason;
+  if(runtime.stageDevices&&typeof runtime.stageDevices==='object')safeRuntime.stageDevices=Object.fromEntries(Object.entries(runtime.stageDevices).filter(([key,value])=>['layout','table','formula'].includes(key)&&typeof value==='string'&&/^(cpu|mps|cuda)(:\d+)?$/.test(value)));
   const valid=n=>Number.isInteger(n)&&n>=0&&n<=200;
   if(totalPages!==null&&!valid(totalPages))return;
   if(completedPages!==null&&(!valid(completedPages)||!valid(totalPages)||completedPages>totalPages))return;
-  await query(`INSERT INTO literature_extraction_progress(extraction_id,phase,completed_pages,total_pages)
-    SELECT id,$3,$4,$5 FROM literature_extractions WHERE id=$1 AND
+  await query(`INSERT INTO literature_extraction_progress(extraction_id,phase,completed_pages,total_pages,runtime)
+    SELECT id,$3,$4,$5,$6 FROM literature_extractions WHERE id=$1 AND
     ((state='running' AND lease_token=$2) OR (state='completed' AND $3 IN ('chunking','completed','chunks-failed')))
-    ON CONFLICT(extraction_id) DO UPDATE SET phase=EXCLUDED.phase,completed_pages=EXCLUDED.completed_pages,total_pages=EXCLUDED.total_pages,updated_at=NOW()`,
-  [job.id,job.lease_token,phase,completedPages,totalPages]);
+    ON CONFLICT(extraction_id) DO UPDATE SET phase=EXCLUDED.phase,completed_pages=EXCLUDED.completed_pages,total_pages=EXCLUDED.total_pages,runtime=literature_extraction_progress.runtime||EXCLUDED.runtime,updated_at=NOW()`,
+  [job.id,job.lease_token,phase,completedPages,totalPages,safeRuntime]);
 }
 export async function publishDocumentStructure(job,model,storagePath,outputHash){
   return withTransaction(async client=>{
@@ -77,7 +85,7 @@ export async function listDocumentStructures(projectId){
     (SELECT COUNT(*)::int FROM project_literature_links WHERE document_id=d.id) AS linked_project_count,
     (SELECT COUNT(*)::int FROM literature_evidence_spans WHERE document_id=d.id) AS evidence_count,
     e.id,e.state,e.quality_state,e.summary,e.issues,e.error_message,e.created_at,e.completed_at,
-    progress.phase AS progress_phase,progress.completed_pages,progress.total_pages,progress.updated_at AS progress_updated_at,
+    progress.phase AS progress_phase,progress.completed_pages,progress.total_pages,progress.updated_at AS progress_updated_at,progress.runtime AS device_runtime,
     chunks.id AS chunk_set_id,chunks.summary AS chunk_summary
     FROM literature_documents d JOIN project_literature_links l ON l.document_id=d.id AND l.project_id=$1 JOIN projects p ON p.id=l.project_id AND p.program_id=d.program_id
     LEFT JOIN LATERAL (SELECT * FROM literature_extractions WHERE document_id=d.id ORDER BY created_at DESC LIMIT 1) e ON TRUE
