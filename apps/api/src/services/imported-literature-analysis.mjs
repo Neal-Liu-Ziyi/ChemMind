@@ -16,7 +16,8 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
   for(const saved of Object.values(budget.snapshot.calls||{}))if(saved.result)budget.account(saved.result);
   budget.snapshot.workflow=ANALYSIS_VERSION;
   const chat=await dependencies.getChatState(job.projectId,job.sessionId);
-  const documents=(chat.documents||[]).filter(d=>d.linkedToProject!==false&&d.lifecycleStatus!=='archived');
+  const selectedIds=budget.snapshot.analysisRoute?.documentIds||[];
+  const documents=(chat.documents||[]).filter(d=>d.linkedToProject!==false&&d.lifecycleStatus!=='archived'&&(!selectedIds.length||selectedIds.includes(d.id)));
   const memo=(key,work)=>{signal?.throwIfAborted();return budget.memo(`analysis:${key}`,work);};
   const brief=await memo('brief',()=>Promise.resolve(conciseBrief(chat.intake?.fields)));
   const stablePrefix={rules:ANALYSIS_RULES,project:job.projectId,brief,language:job.language==='en'?'en':'zh'};
@@ -30,12 +31,12 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
     if(saved){calls.push(saved.metadata);return structuredClone(saved.result.output);}
     budget.markLive();budget.assertAvailable();
     const context={stablePrefix,...dynamic},estimate=tokenSize({context,schema})+maxOutputTokens+4500;
-    const maxTotalTokens=Math.min(14000,budget.limits.perCallTokens,budget.limits.totalTokens-budget.usedTokens-reserve);
+    const maxTotalTokens=Math.min(14000,budget.limits.perCallTokens,budget.remainingTokens-reserve);
     if(estimate>maxTotalTokens||budget.usedCalls>=budget.limits.modelCalls-(label==='answer'?0:1))throw budget.pause({code:'CHAT_BUDGET_REQUIRED',details:{estimatedInputTokens:estimate-maxOutputTokens,maxOutputTokens,reserveTokens:reserve}});
     const callId=`${job.activityAttempt||1}:${key}`,startedAt=Date.now();await activity('model-started',{callId,schema:schema.name});let result;
     try{result=await generate({projectId:job.projectId,operation:'research-chat',context,outputSchema:schema,maxOutputTokens,maxTotalTokens,reasoningEffort:'low',signal,retainOverBudgetResult:true,promptCache:{key:`auto-r:${crypto.createHash('sha256').update(job.projectId+schema.name+JSON.stringify(stablePrefix)).digest('hex').slice(0,48)}`},metadata:{chatJobId:job.id,analysisStage:label}});}
     catch(error){if(error.completedResult)result=error.completedResult;else{await activity('model-failed',{callId,schema:schema.name,reasonCode:error.code||'MODEL_CALL_FAILED',durationMs:Date.now()-startedAt});if(isChatBudgetError(error))throw budget.pause(error);throw error;}}
-    const usage=result.usage||{},cached=usage.input_tokens_details?.cached_tokens??null;
+    const usage=result.usage||{},cached=usage.input_tokens_details?.cached_tokens??usage.cache_read_input_tokens??null;
     const metadata={schema:schema.name,model:result.model||result.modelRef,usage,durationMs:Date.now()-startedAt,requestHash:result.requestHash,responseHash:result.responseHash};
     budget.snapshot.calls[key]={schema:schema.name,result:structuredClone(result),metadata};budget.account(result);calls.push(metadata);
     await activity('model-completed',{callId,schema:schema.name,model:metadata.model,inputTokens:usage.input_tokens,outputTokens:usage.output_tokens,cachedTokens:cached,durationMs:metadata.durationMs});
@@ -43,13 +44,13 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
   };
   await reportProgress('understanding');
   const legacyPlan=Object.values(budget.snapshot.calls||{}).find(c=>c.schema==='research_chat_plan_v2')?.result?.output;
-  const plan=legacyPlan?.researchDimensions?.length?{dimensions:legacyPlan.researchDimensions,queries:legacyPlan.queries||[]}:await call('plan',analysisPlanSchema,{task:'Make a small analysis plan, not a report. Return up to six evidence dimensions and short English keyword queries for local chunk retrieval. Do not request new papers.',question:job.message.slice(0,1800),papers:documents.slice(0,100).map(d=>({id:d.id,title:String(d.title).slice(0,160)}))},1000);
+  const plan=legacyPlan?{dimensions:legacyPlan.researchDimensions?.length?legacyPlan.researchDimensions:['project relevance','supporting and contrary evidence','methods and limitations'],queries:legacyPlan.queries||[]}:await call('plan',analysisPlanSchema,{task:'Make a small analysis plan, not a report. Return up to six evidence dimensions and short English keyword queries for local chunk retrieval. Do not request new papers.',question:job.message.slice(0,1800),papers:documents.slice(0,100).map(d=>({id:d.id,title:String(d.title).slice(0,160)}))},1000);
   const dimensions=[...new Set((plan.dimensions||[]).map(s=>String(s).slice(0,160)))].slice(0,6);
   if(!dimensions.length)dimensions.push('Relevant evidence and limitations');
   const queries=(plan.queries||[]).slice(0,6).map(q=>String(q).slice(0,160));
   const selection=await memo('initial-chunks',async()=>{
     const rows=await retrieve(job.projectId,{queries,documentIds:documents.map(d=>d.id)});
-    const allowance=Math.max(1000,Math.min(15000,Math.floor((budget.limits.totalTokens-budget.usedTokens-22000)*.3)));
+    const allowance=Math.max(1000,Math.min(15000,Math.floor((budget.remainingTokens-22000)*.3)));
     return chooseAnalysisChunks(rows,{maxTokens:allowance,maxChunks:42});
   });localSearches++;
   const allSources=selection.map((row,i)=>chunkSource(row,job.projectId,`S${i+1}`)).filter(Boolean);
@@ -66,11 +67,11 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
   for(let i=0;i<batches.length;i++)await readBatch(batches[i],`batch-${i}`);
   const compactFacts=()=>{const selected=[];for(const {documentId,chunkId,extractionId,...fact} of facts){if(selected.length>=42)break;if(tokenSize([...selected,fact])<=3000)selected.push(fact);}return selected;};
   let review={gaps:dimensions.filter(d=>!facts.some(f=>f.dimension===d)),queries:[],sufficient:false};
-  const reviewEnabled=await memo('review-enabled',()=>Promise.resolve(facts.length>0&&budget.limits.totalTokens-budget.usedTokens>=28000&&budget.usedCalls<budget.limits.modelCalls-1));
+  const reviewEnabled=await memo('review-enabled',()=>Promise.resolve(facts.length>0&&budget.remainingTokens>=28000&&budget.usedCalls<budget.limits.modelCalls-1));
   if(reviewEnabled){
     review=await call('review',evidenceReviewSchema,{task:'Check coverage using this evidence notebook only. Do not request the previous bulk context or write the final report. Return a few specific gaps and up to four short local search queries. Sufficient refers only to this limited selection.',question:job.message.slice(0,1400),dimensions,evidence:compactFacts(),limitations:limitations.slice(0,8)},900);
     const extra=await memo('gap-chunks',async()=>{
-      if(review.sufficient||!review.queries?.length||budget.usedCalls>=budget.limits.modelCalls-2||budget.limits.totalTokens-budget.usedTokens<22000)return [];
+      if(review.sufficient||!review.queries?.length||budget.usedCalls>=budget.limits.modelCalls-2||budget.remainingTokens<22000)return [];
       const rows=await retrieve(job.projectId,{queries:review.queries,documentIds:documents.map(d=>d.id),excludeIds:sources.map(s=>s.chunkId)});return chooseAnalysisChunks(rows,{maxTokens:2500,maxChunks:6});
     });
     if(extra.length){localSearches++;await readBatch(extra.map((row,i)=>chunkSource(row,job.projectId,`S${allSources.length+i+1}`)).filter(Boolean),'gap-batch');}
@@ -82,5 +83,5 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
   else output={answer:job.language==='en'?'No source-backed findings were extracted. Some papers may still need structure parsing/chunking, or relevant passages were not retrieved. No scientific conclusion is inferred.':'本轮未提取到可核对的研究结论。部分文献可能尚未完成解析与切片，或相关段落未被检索到；不能据此判断文献中不存在相关证据。',citationIds:[],researchNotes:''};
   const verified=dependencies.verify(output,allowed);
   const missing=documents.filter(d=>!sources.some(s=>s.documentId===d.id)).map(d=>({id:d.id,title:d.title}));
-  return decorateChatResult({...verified,kind:'research',partial:missing.length>0||!review.sufficient,stopReason:review.sufficient?'coverage-sufficient':'evidence-gaps-remain',researchState:notebook(),analysisNotebook:{version:ANALYSIS_VERSION,facts,limitations,gaps:review.gaps,unreadPapers:missing,rejectedClaims:rejected},modelCalls:calls,statistics:metrics(),literatureAcquisition:documents.map(d=>({documentId:d.id,title:d.title,doi:d.doi,status:'reused',reasonCode:'already-in-project'})),warnings:[job.language==='en'?'Analysis uses selected source chunks; full-paper reading and vector retrieval are not claimed.':'本轮按问题检索并分析选定切片，不代表逐篇全文阅读；当前使用关键词检索，尚非向量检索。',...(rejected?[job.language==='en'?`${rejected} claims without an exact supporting quote were excluded.`:`已排除 ${rejected} 条无法与原文摘录对应的提取结论。`]:[])],projectMemoryUpdates:[],budgetUsage:{tokens:budget.usedTokens,limits:budget.limits,exceeded:budget.usedTokens>budget.limits.totalTokens},searchExecution:{status:'disabled',onlineAttempts:0,onlineCompleted:0,localAttempts:localSearches,localCompleted:localSearches,queries,providers:['project-chunks-keyword'],pagesRead:metrics().pages}},documents);
+  return decorateChatResult({...verified,kind:'research',partial:missing.length>0||!review.sufficient,stopReason:review.sufficient?'coverage-sufficient':'evidence-gaps-remain',researchState:notebook(),analysisNotebook:{version:ANALYSIS_VERSION,facts,limitations,gaps:review.gaps,unreadPapers:missing,rejectedClaims:rejected},modelCalls:calls,statistics:metrics(),literatureAcquisition:documents.map(d=>({documentId:d.id,title:d.title,doi:d.doi,status:'reused',reasonCode:'already-in-project'})),warnings:[job.language==='en'?'Analysis uses selected source chunks; full-paper reading and vector retrieval are not claimed.':'本轮按问题检索并分析选定切片，不代表逐篇全文阅读；当前使用关键词检索，尚非向量检索。',...(rejected?[job.language==='en'?`${rejected} claims without an exact supporting quote were excluded.`:`已排除 ${rejected} 条无法与原文摘录对应的提取结论。`]:[])],projectMemoryUpdates:[],budgetUsage:{tokens:budget.usedTokens,...budget.accounting,limits:budget.limits,exceeded:budget.chargedTokens>budget.limits.totalTokens},searchExecution:{status:'disabled',onlineAttempts:0,onlineCompleted:0,localAttempts:localSearches,localCompleted:localSearches,queries,providers:['project-chunks-keyword'],pagesRead:metrics().pages}},documents);
 }

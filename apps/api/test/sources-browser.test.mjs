@@ -45,6 +45,11 @@ test('sources has one project list with import tools and scoped search/managemen
   await reportResponse;
   assert.ok(calls.some(url=>url.endsWith('/literature-report')));
   await page.getByRole('button',{name:'关闭',exact:true}).click();assert.equal(await page.getByRole('dialog').count(),0);
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/v2/test-fixtures/sources.html?budget=1`);
+  await page.getByText('累计新增 token 额度：85,000 · 已使用 84,000',{exact:true}).waitFor();
+  await page.getByText(/原始总量 150,000 · 缓存读取 66,000/).waitFor();
+  assert.equal(await page.getByText(/单次完整上下文上限：48,000/).count(),1);
+  await page.screenshot({path:'/tmp/auto-r-cache-budget.png'});
   assert.deepEqual(errors,[]);
  }finally{await browser?.close();await server.close();}
 });

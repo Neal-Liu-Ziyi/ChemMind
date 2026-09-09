@@ -62,8 +62,8 @@ export interface ChatJob {
   onlineAllowed: boolean;
   sourceMode?:'imported'|null;
   state: "queued" | "running" | "completed" | "failed" | "cancelled" | "awaiting-budget";
-  budget?:{perCallTokens:number;totalTokens:number;modelCalls:number};
-  budgetRequest?:{id:string;reason:string;nextAction?:string|null;limits:{perCallTokens:number;totalTokens:number;modelCalls:number};usedTokens:number|null;usedCalls:number|null;requiredCallTokens:number;suggested:{perCallTokens:number;totalTokens:number;modelCalls:number};canIncrease:boolean;resumeAvailable:boolean;canOptimize?:boolean}|null;
+  budget?:{perCallTokens:number;totalTokens:number;modelCalls:number;accounting?:string};
+  budgetRequest?:{id:string;reason:string;kind?:'context'|'usage'|'calls';rawTokens?:number;cachedTokens?:number|null;nextAction?:string|null;limits:{perCallTokens:number;totalTokens:number;modelCalls:number;accounting?:string};usedTokens:number|null;usedCalls:number|null;requiredCallTokens:number;suggested:{perCallTokens:number;totalTokens:number;modelCalls:number;accounting?:string};canIncrease:boolean;resumeAvailable:boolean;canOptimize?:boolean}|null;
   phase: string;
   cancelRequested: boolean;
   progress: {
@@ -78,7 +78,7 @@ export interface ChatJob {
   };
   result?: {
     researchSummary?:ProjectResearchSummary;
-    budgetUsage?:{tokens:number;limits:{totalTokens:number};exceeded:boolean};
+    budgetUsage?:{tokens:number;chargedTokens?:number;cachedTokens?:number|null;mode?:string;limits:{totalTokens:number};exceeded:boolean};
     partial?: boolean;
     stopReason?:string;
     closingMode?:string;

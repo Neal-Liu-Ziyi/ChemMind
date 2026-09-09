@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {executeChatWorkflow} from '../src/services/research-chat-service.mjs';
-import {validateChatBudget,DEFAULT_CHAT_BUDGET,createChatBudgetRuntime} from '../src/services/chat-budget-policy.mjs';
+import {validateChatBudget,DEFAULT_CHAT_BUDGET,createChatBudgetRuntime,tokenUsage,FRESH_TOKEN_ACCOUNTING} from '../src/services/chat-budget-policy.mjs';
 import {mapChatJob} from '../src/repositories/research-chat-repository.mjs';
 
 const job={id:'CHAT-BUDGET',projectId:'P',sessionId:'S',sequence:1,purpose:'research',message:'Start literature research',language:'en',onlineAllowed:true,attachmentIds:[]};
@@ -12,6 +12,18 @@ test('budget validation permits explicit increases only within supported bounds'
   assert.throws(()=>validateChatBudget(DEFAULT_CHAT_BUDGET),/larger/);
   for(const totalTokens of [-1,1.5,1000001,NaN])assert.throws(()=>validateChatBudget({...DEFAULT_CHAT_BUDGET,totalTokens}));
   assert.deepEqual(validateChatBudget({perCallTokens:96000,totalTokens:200000,modelCalls:12}),{perCallTokens:96000,totalTokens:200000,modelCalls:12});
+});
+test('reported cache reads do not consume the fresh-token allowance but remain in raw context totals',()=>{
+ const budget=createChatBudgetRuntime({...job,budget:{...DEFAULT_CHAT_BUDGET,accounting:FRESH_TOKEN_ACCOUNTING}});
+ for(let i=0;i<3;i++)budget.account({usage:{input_tokens:40000,output_tokens:1000,input_tokens_details:{cached_tokens:35000,cache_write_tokens:2000}}});
+ assert.equal(budget.usedTokens,123000);assert.equal(budget.chargedTokens,18000);assert.equal(budget.remainingTokens,67000);assert.doesNotThrow(()=>budget.assertAvailable());
+ assert.equal(budget.limits.perCallTokens,48000);assert.equal(budget.accounting.cachedTokens,105000);
+ const old=createChatBudgetRuntime(job);old.account({usage:{input_tokens:40000,output_tokens:1000,input_tokens_details:{cached_tokens:35000}}});assert.equal(old.chargedTokens,41000);
+});
+test('unknown/invalid cache counts never imply a discount; separately reported cache writes count as new input',()=>{
+ assert.equal(tokenUsage({input_tokens:1000,output_tokens:100}).fresh,1100);
+ assert.equal(tokenUsage({input_tokens:1000,output_tokens:100,input_tokens_details:{cached_tokens:1200}}).fresh,1100);
+ assert.deepEqual(tokenUsage({input_tokens:1000,output_tokens:100,cache_read_input_tokens:2000,cache_creation_input_tokens:500}),{input:3500,output:100,cached:2000,cacheKnown:true,total:3600,fresh:1600});
 });
 test('a low remaining total does not automatically double the per-call allowance',()=>{
  const budget=createChatBudgetRuntime(job);budget.account({usage:{input_tokens:79000,output_tokens:1000}});budget.snapshot.nextAction='report';

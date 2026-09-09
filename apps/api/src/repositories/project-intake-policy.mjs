@@ -136,7 +136,7 @@ export const CHAT_FUNCTIONS=[
   {intent:'answer',description:'Explain or discuss using available knowledge and context; no platform operation is needed.',requiredContext:[]},
   {intent:'intake',description:'Organize, correct or review the shared project brief using user-supported fields. Ask only for useful still-missing information.',requiredContext:[]},
   {intent:'research',description:'Discover external papers and published evidence, select sources, obtain available full texts and synthesize evidence.',requiredContext:['researchQuestion'],optionalContext:['labConditions','hypotheses','successCriteria'],parameters:{queries:'1-3 English queries derived from the existing research question and context'}},
-  {intent:'analysis',description:'Interpret supplied or earlier project files, images, experiment data or results. Select existing file IDs when needed.',requiredContext:['materialOrData'],parameters:{fileIds:'IDs from the project file inventory; never invent an ID'}},
+  {intent:'analysis',description:'Interpret supplied or earlier project files, papers, images, experiment data or results. For existing paper analysis set materialScope=papers and retrievalScope=project, with short local keyword queries and evidence dimensions even when online search is forbidden. Other data/images use materialScope=other. Status and summarizing prior answers use materialScope=none.',requiredContext:['materialOrData'],parameters:{fileIds:'IDs from the project file inventory; never invent an ID'}},
   {intent:'status',description:'Explain the actual status of previous/current tasks using execution records. Do not start a new task.',requiredContext:[]},
 ];
 

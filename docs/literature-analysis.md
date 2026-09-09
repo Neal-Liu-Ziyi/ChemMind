@@ -1,6 +1,6 @@
 # 已导入文献的分阶段分析
 
-2026-09-10：实现 `imported-chunks-v1`，按语义操作 `sourceMode=imported` 路由，覆盖界面“分析已导入文献”等调用，不依赖某一句话。
+2026-09-10：实现 `imported-chunks-v1`。界面 `sourceMode=imported` 和普通聊天中经过意图原文校验的 `materialScope=papers / retrievalScope=project` 均进入同一流程，不依赖某一句话。普通聊天复用已经完成的语义规划，不重复付费规划；指定 PDF 附件时只分析所选文献，混合数据或图片仍使用原分析流程。任务断点保留路由结果，恢复时不重复分类。
 
 ## 数据流
 
@@ -20,11 +20,15 @@
 
 已完成模型结果和检索观察保存在任务断点，恢复时复用并累计原消耗。此复用是同任务恢复，不是任意不同问题间复用研究结论。旧暂停任务若属于已导入文献分析、已有规划且预算足够，可选择“按新流程继续 · 不增加额度”；不提高单次/累计额度，不保证所有语料均可在剩余额度内完成。已终止任务不自动恢复。
 
+新任务记录 `budget.accounting=uncached-input-output-v1`：完整输入和输出仍用于单次上下文检查，累计新增额度只扣 `input - reported cache reads + output`。缓存写入包含在新输入内；缓存读取计数缺失或异常则不扣减。原始总量、已报告缓存读取和扣除的新增额度分别展示。服务端预检不预测下一次缓存命中，按可能未命中的输入预留；实际回执才释放未使用额度。调用次数限制仍有效。
+
+不配置美元费率，不将新增 token 换算成费用，也不宣称缓存读取免费。本地模型无缓存回执时照常计入输入。旧任务不追溯改变统计方式；恢复和结束报告使用任务保存的同一口径。
+
 ## KV 与前缀缓存
 
 模型计算在提供方，客户端不能直接管理其 GPU KV cache。固定前缀确定性序列化，结构化输出 schema 稳定，cache key 绑定项目/阶段配置；变化批次和问题放后面。前缀不含时间戳或增长的历史，不填充无用文字凑缓存长度。
 
-显式断点由 `AUTO_R_ENABLE_EXPLICIT_PROMPT_CACHE=true` 选择启用，默认关闭，须先验证当前 Responses 提供方兼容性。不开扩展仍分离固定前缀并传递 `prompt_cache_key`。`input_tokens_details.cached_tokens` 原样进入活动记录；缺失显示“未报告”。缓存 tokens 仍计入总输入及上下文预算。
+显式断点由 `AUTO_R_ENABLE_EXPLICIT_PROMPT_CACHE=true` 选择启用，默认关闭，须先验证当前 Responses 提供方兼容性。不开扩展仍分离固定前缀并传递 `prompt_cache_key`。`input_tokens_details.cached_tokens` 原样进入活动记录；缺失显示“未报告”。缓存 tokens 仍计入原始总输入及单次上下文检查，但不扣新任务的累计新增额度。
 
 依据：[OpenAI Prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching)。缓存键不保证命中；最小长度、断点和保留行为由模型/提供方决定。本次真实项目探针被自动审批拒绝，实际缓存命中尚未验证。本地请求结构及模拟 usage 测试不构成真实费用节省证明。
 

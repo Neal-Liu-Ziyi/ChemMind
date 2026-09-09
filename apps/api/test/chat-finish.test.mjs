@@ -38,3 +38,10 @@ test('a restarted finalization does not spend the report allowance twice',async(
   const current=structuredClone(job);current.progress.finalizationStarted=true;current.resumeState.finishInput.budgetRequest={usedTokens:20000,usedCalls:3};
   const result=await executeChatWorkflow(current,noExtraWork);assert.equal(result.closingMode,'retained-records');
 });
+test('closing a cache-aware task uses fresh-token balance while retaining raw usage',async()=>{
+ const current=structuredClone(job);current.budget={perCallTokens:48000,totalTokens:50000,modelCalls:8,accounting:'uncached-input-output-v1'};
+ const usage={input_tokens:40000,output_tokens:1000,input_tokens_details:{cached_tokens:35000}};
+ current.resumeState.calls={1:{result:{usage}},2:{result:{usage}}};current.resumeState.finishInput.budgetRequest={usedTokens:12000,rawTokens:82000,usedCalls:2};
+ const result=await executeChatWorkflow(current,{...noExtraWork,generate:async request=>{assert.equal(request.maxTotalTokens,38000);return {output:{answer:'Activity declined [S1].',citationIds:['S1']},usage:{input_tokens:1000,output_tokens:200,input_tokens_details:{cached_tokens:500}}};}});
+ assert.equal(result.budgetUsage.tokens,83200);assert.equal(result.budgetUsage.chargedTokens,12700);assert.equal(result.budgetUsage.exceeded,false);
+});

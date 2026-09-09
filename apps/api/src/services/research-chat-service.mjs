@@ -59,6 +59,7 @@ export const chatPlanSchema = objectSchema("research_chat_plan_v2", {
   },
   intentQuote: string,
   retrievalScope: {type:'string',enum:['none','project','online']},
+  materialScope:{type:'string',enum:['papers','other','none'],description:'papers only when the user requests reading or analysing existing project papers; other for data/images; none for status or summarizing previous answers.'},
   missingInformation:{type:'array',items:{type:'string',enum:['researchQuestion','materialOrData']},maxItems:2},
   researchAction:{type:'string',enum:['extend','change-focus','refresh','retry-access','summarize','status']},
   researchDimensions:strings(8),
@@ -400,7 +401,7 @@ async function readChatSources(
 export async function executeChatWorkflow(job,dependencies={},signal=null) {
   if(job.progress?.finishRequested)return finishRetainedResearch(job,{...dependencies,verify:verifyChatAnswer},signal);
   const budget=createChatBudgetRuntime(job);
-  try {return job.sourceMode==='imported'?await runImportedLiteratureAnalysis(job,{...dependencies,getChatState:dependencies.getChatState||getChatState,verify:verifyChatAnswer},signal,budget):await runChatWorkflow(job,dependencies,signal,budget);}
+  try {return job.sourceMode==='imported'||budget.snapshot.analysisRoute?await runImportedLiteratureAnalysis(job,{...dependencies,getChatState:dependencies.getChatState||getChatState,verify:verifyChatAnswer},signal,budget):await runChatWorkflow(job,dependencies,signal,budget);}
   catch(error){if(isChatBudgetError(error))throw error.budgetRequest?error:budget.pause(error);throw error;}
 }
 
@@ -497,7 +498,7 @@ async function runChatWorkflow(
       memoryChanges.set(update.memoryId||`${update.category}:${update.content}`,update);
     }
   };
-  const withMemory = result => ({...result,budgetUsage:{tokens:budget.usedTokens,limits:budget.limits,exceeded:!!budget.snapshot.usageOverrun||budget.usedTokens>budget.limits.totalTokens},searchExecution:executionFacts(),projectMemoryUpdates:[...memoryChanges.values()],briefPatch:briefChanges.size||responseMode==='intake'||responseMode==='research'?{expectedVersion:intake.version,updates:[...briefChanges.values()],questions:briefQuestions,mode:responseMode}:null,memoryContext:{items:shared.projectMemory.length,totalItems:shared.totalMemoryItems,history:shared.relatedHistory.length,programExperiences:shared.programExperiences.length,rejectedUpdates:rejectedMemoryUpdates}});
+  const withMemory = result => ({...result,budgetUsage:{tokens:budget.usedTokens,...budget.accounting,limits:budget.limits,exceeded:!!budget.snapshot.usageOverrun||budget.chargedTokens>budget.limits.totalTokens},searchExecution:executionFacts(),projectMemoryUpdates:[...memoryChanges.values()],briefPatch:briefChanges.size||responseMode==='intake'||responseMode==='research'?{expectedVersion:intake.version,updates:[...briefChanges.values()],questions:briefQuestions,mode:responseMode}:null,memoryContext:{items:shared.projectMemory.length,totalItems:shared.totalMemoryItems,history:shared.relatedHistory.length,programExperiences:shared.programExperiences.length,rejectedUpdates:rejectedMemoryUpdates}});
   const appendSource = (source) => {
     if (sourceKeys.has(source.key)) return;
     sourceKeys.add(source.key);
@@ -565,8 +566,8 @@ async function runChatWorkflow(
     budget.markLive();
     budget.assertAvailable();
     const reportReserve=['screen','review'].includes(budget.snapshot.nextAction)?Math.min(12000,Math.floor(budget.limits.totalTokens*.15)):0;
-    if(reportReserve&&(budget.usedCalls>=budget.limits.modelCalls-1||budget.limits.totalTokens-budget.usedTokens<reportReserve+maxOutputTokens))throw budget.pause({code:'CHAT_REPORT_RESERVE_REQUIRED'});
-    if(budget.limits.totalTokens-budget.usedTokens<maxOutputTokens)throw budget.pause({details:{estimatedInputTokens:0,maxOutputTokens}});
+    if(reportReserve&&(budget.usedCalls>=budget.limits.modelCalls-1||budget.remainingTokens<reportReserve+maxOutputTokens))throw budget.pause({code:'CHAT_REPORT_RESERVE_REQUIRED'});
+    if(budget.remainingTokens<maxOutputTokens)throw budget.pause({details:{estimatedInputTokens:0,maxOutputTokens}});
     const callId=`${job.activityAttempt||1}:${sequence}`;
     const startedAt=Date.now();
     await modelActivity('model-started',{callId,schema:schema.name});
@@ -579,17 +580,17 @@ async function runChatWorkflow(
       images,
       signal,
       maxOutputTokens,
-      maxTotalTokens: Math.min(budget.limits.perCallTokens,budget.limits.totalTokens-budget.usedTokens-reportReserve),
+      maxTotalTokens: Math.min(budget.limits.perCallTokens,budget.remainingTokens-reportReserve),
       retainOverBudgetResult:true,
       reasoningEffort: "low",
       metadata: { chatJobId: job.id },
     });
-    await modelActivity('model-completed',{callId,schema:schema.name,model:result.model||result.modelRef,inputTokens:result.usage?.input_tokens,outputTokens:result.usage?.output_tokens,durationMs:Date.now()-startedAt});
+    await modelActivity('model-completed',{callId,schema:schema.name,model:result.model||result.modelRef,inputTokens:result.usage?.input_tokens,outputTokens:result.usage?.output_tokens,cachedTokens:result.usage?.input_tokens_details?.cached_tokens??result.usage?.cache_read_input_tokens,durationMs:Date.now()-startedAt});
     }catch(error){
       if(error.completedResult){
         result=error.completedResult;
         const metadata={requestHash:result.requestHash,responseHash:result.responseHash,model:result.model||result.modelRef,usage:result.usage,durationMs:Date.now()-startedAt,schema:schema.name};
-        await modelActivity('model-completed',{callId,schema:schema.name,model:metadata.model,inputTokens:result.usage?.input_tokens,outputTokens:result.usage?.output_tokens,durationMs:metadata.durationMs,reasonCode:'budget-result-retained'});
+        await modelActivity('model-completed',{callId,schema:schema.name,model:metadata.model,inputTokens:result.usage?.input_tokens,outputTokens:result.usage?.output_tokens,cachedTokens:result.usage?.input_tokens_details?.cached_tokens??result.usage?.cache_read_input_tokens,durationMs:metadata.durationMs,reasonCode:'budget-result-retained'});
         warnings.push(lang==='zh'?'本次模型实际用量超过调用前的额度估算，已保留返回内容；只有继续执行新步骤时才需要增加额度。':'Actual model usage exceeded the request allowance; returned content was kept. More allowance is needed only for additional work.');
       }else {
         await modelActivity('model-failed',{callId,schema:schema.name,durationMs:Date.now()-startedAt,inputTokens:error.details?.usage?.input_tokens,outputTokens:error.details?.usage?.output_tokens,reasonCode:signal?.aborted?'cancelled':/^[A-Z0-9_]{1,100}$/.test(error.code||'')?error.code:'MODEL_CALL_FAILED'}).catch(()=>{});
@@ -612,7 +613,7 @@ async function runChatWorkflow(
     budget.snapshot.calls[sequence]={schema:schema.name,result:structuredClone(result),metadata:calls.at(-1)};
     budget.account(result);
     const actual=Number(result.usage?.input_tokens||0)+Number(result.usage?.output_tokens||0);
-    if(actual>budget.limits.perCallTokens||budget.usedTokens>budget.limits.totalTokens)budget.snapshot.usageOverrun=true;
+    if(actual>budget.limits.perCallTokens||budget.chargedTokens>budget.limits.totalTokens)budget.snapshot.usageOverrun=true;
     return result.output;
   };
   const groundExecutionClaims=async(output,sources=[],images=[])=>{
@@ -647,6 +648,15 @@ async function runChatWorkflow(
   plan.queries=compileLiteratureQueries(plan.queryPlans,plan.queries||[]);
   responseMode=resolvedIntent.mode;
   retrievalScope=resolvedIntent.retrieval;
+  const paperRequest=!intentPolicy.locked&&plan.materialScope==='papers'&&retrievalScope==='project'&&['analysis','research'].includes(plan.intent);
+  if(paperRequest){
+    const selectedFiles=availableFiles.filter(f=>job.attachmentIds.includes(f.id)||(plan.fileIds||[]).includes(f.id));
+    if(!selectedFiles.some(f=>f.kind!=='literature'||!f.documentId)){
+      budget.snapshot.analysisRoute={documentIds:selectedFiles.map(f=>f.documentId).filter(Boolean)};
+      const transferred=createChatBudgetRuntime({...job,resumeState:budget.snapshot});
+      return runImportedLiteratureAnalysis(job,{...dependencies,getChatState:dependencies.getChatState||getChatState,verify:verifyChatAnswer},signal,transferred);
+    }
+  }
   const genuinelyMissing=(plan.missingInformation||[]).filter(field=>
     field==='researchQuestion'&&!intake.fields.question?.value&&!intake.fields.objective?.value&&responseMode==='research'||
     field==='materialOrData'&&plan.intent==='analysis'&&!availableFiles.length&&!fileInputs.documents.length);
@@ -794,7 +804,7 @@ async function runChatWorkflow(
     warnings: [...new Set(warnings)],
     partial,
     stopReason,
-    ...(adaptive?{researchState:research.snapshot(),coverage:research.state.coverage,budgetUsage:{tokens:budget.usedTokens,limits:budget.limits,exceeded:budget.usedTokens>budget.limits.totalTokens}}:{}),
+    ...(adaptive?{researchState:research.snapshot(),coverage:research.state.coverage,budgetUsage:{tokens:budget.usedTokens,...budget.accounting,limits:budget.limits,exceeded:budget.chargedTokens>budget.limits.totalTokens}}:{}),
     statistics: {
       candidates: metadata.size,
       pages: new Set(sourceList.filter(s=>s.kind==='full-text').map(s=>`${s.documentId}:${s.pageNumber}`)).size,

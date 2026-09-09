@@ -40,3 +40,25 @@ test('legacy imported planning usage is retained and not purchased again',async(
  const result=await executeChatWorkflow({...job,resumeState},setup({generate:async input=>{if(input.outputSchema.name.includes('plan'))plans++;return base.generate(input);}}));
  assert.equal(plans,0);assert.ok(result.budgetUsage.tokens>=49850);assert.equal(result.citations[0].chunkId,'C1');
 });
+test('ordinary chat semantically routes existing-paper analysis into chunks without paying for another plan',async()=>{
+ const base=setup();let planCalls=0,chunkReads=0;
+ const result=await executeChatWorkflow({...job,sourceMode:undefined,message:'Review the papers already in this project.'},{...base,
+  loadState:async()=>({project:{name:'Fixture'}}),getChatState:async()=>({documents:docs,jobs:[],files:[],legacyMessages:[],intake:{fields:{question:{value:'Catalyst reuse'}},mode:'paused'}}),
+  retrieveSharedContext:async()=>({projectMemory:[],relatedHistory:[],relatedFileIds:[],programExperiences:[]}),fileInputs:async()=>({images:[],documents:[]}),
+  retrieveChunks:async()=>{chunkReads++;return chunks;},generate:async input=>{
+    if(input.outputSchema.name==='research_chat_plan_v2'){planCalls++;return {output:{intent:'analysis',intentQuote:'Review the papers already in this project.',materialScope:'papers',retrievalScope:'project',researchAction:'extend',researchDimensions:['recycling'],queries:['recycling'],fileIds:[],missingInformation:[],answer:'',researchNotes:''},usage:{input_tokens:800,output_tokens:100}};}
+    assert.notEqual(input.outputSchema.name,'imported_plan_v1');return base.generate(input);
+  }});
+ assert.equal(planCalls,1);assert.equal(chunkReads,1);assert.equal(result.citations[0].chunkId,'C1');assert.equal(result.budgetUsage.tokens,4200);
+});
+test('ordinary-chat handoff resumes directly without reclassifying or recharging the routing plan',async()=>{
+ let routes=0,fail=true;const base=setup();
+ const current={...job,sourceMode:undefined,message:'Analyse the project papers.'};
+ const deps={...base,loadState:async()=>({project:{name:'Fixture'}}),getChatState:async()=>({documents:docs,jobs:[],files:[],legacyMessages:[],intake:{fields:{},mode:'paused'}}),fileInputs:async()=>({images:[],documents:[]}),retrieveSharedContext:async()=>({projectMemory:[],relatedHistory:[],relatedFileIds:[],programExperiences:[]}),generate:async input=>{
+  if(input.outputSchema.name==='research_chat_plan_v2'){routes++;return {output:{intent:'analysis',intentQuote:current.message,materialScope:'papers',retrievalScope:'project',researchDimensions:['recycling'],queries:['recycling'],fileIds:[]},usage:{input_tokens:800,output_tokens:100}};}
+  if(fail&&input.outputSchema.name.includes('coverage')){fail=false;throw Object.assign(new Error('pause'),{code:'MODEL_CONTEXT_BUDGET_EXCEEDED'});}return base.generate(input);
+ }};
+ let stopped;try{await executeChatWorkflow(current,deps);}catch(error){stopped=error;}
+ assert.ok(stopped.resumeState.analysisRoute);
+ const result=await executeChatWorkflow({...current,resumeState:stopped.resumeState},deps);assert.equal(routes,1);assert.equal(result.budgetUsage.tokens,4200);
+});

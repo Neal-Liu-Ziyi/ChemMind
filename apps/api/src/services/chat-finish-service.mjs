@@ -1,7 +1,7 @@
 import {generateWithConversationSupervisorModel} from './model-adapter-service.mjs';
 import {recordChatModelActivity} from '../repositories/research-activity-repository.mjs';
 import {updateChatProgress,checkpointChatJob} from '../repositories/research-chat-repository.mjs';
-import {DEFAULT_CHAT_BUDGET} from './chat-budget-policy.mjs';
+import {DEFAULT_CHAT_BUDGET,FRESH_TOKEN_ACCOUNTING,tokenUsage} from './chat-budget-policy.mjs';
 import {scanForSensitiveData} from '@auto-r/agent';
 
 const plain=value=>String(value||'').replace(/\[(S\d+)\]/g,'($1)').slice(0,1800);
@@ -23,9 +23,11 @@ export function retainedResearchEvidence(job) {
   const papers=new Map();
   for(const paper of [...acquisition,...(state.papers||[])]){const key=paper.doi||paper.title;if(!key)continue;papers.set(key,{...papers.get(key),...paper});}
   const calls=Object.values(job.resumeState?.calls||{});
-  const usedTokens=Math.max(Number(saved.budgetRequest?.usedTokens||0),Number(previous.budgetUsage?.tokens||0),calls.reduce((sum,c)=>sum+Number(c.result?.usage?.input_tokens||0)+Number(c.result?.usage?.output_tokens||0),0));
+  const usedTokens=Math.max(Number(saved.budgetRequest?.rawTokens??saved.budgetRequest?.usedTokens??0),Number(previous.budgetUsage?.tokens||0),calls.reduce((sum,c)=>sum+tokenUsage(c.result?.usage).total,0));
   const usedCalls=Math.max(Number(saved.budgetRequest?.usedCalls||0),calls.length,(previous.modelCalls||[]).length);
-  return {state,acquisition,sources:list,papers:[...papers.values()],previous,progress,usedTokens,usedCalls,
+  const freshMode=job.budget?.accounting===FRESH_TOKEN_ACCOUNTING;
+  const chargedTokens=freshMode?Math.max(Number(saved.budgetRequest?.usedTokens||0),Number(previous.budgetUsage?.chargedTokens??previous.budgetUsage?.tokens??0),calls.reduce((sum,c)=>sum+tokenUsage(c.result?.usage).fresh,0)):usedTokens;
+  return {state,acquisition,sources:list,papers:[...papers.values()],previous,progress,usedTokens,usedCalls,chargedTokens,
     usageKnown:!!saved.budgetRequest?.usedTokens||!!previous.budgetUsage||calls.length>0,
     statistics:{candidates:progress.candidates??previous.statistics?.candidates??papers.size,acquired:progress.acquired??previous.statistics?.acquired??0,pages:progress.pages??previous.statistics?.pages??new Set(list.filter(s=>s.kind==='full-text').map(s=>`${s.documentId}:${s.pageNumber}`)).size}};
 }
@@ -54,7 +56,7 @@ export function retainedResearchReport(job,evidence) {
 export async function finishRetainedResearch(job,{generate=generateWithConversationSupervisorModel,progress,modelActivity,checkpoint,verify}={},signal) {
   const evidence=retainedResearchEvidence(job),zh=job.language!=='en';
   const limits={...DEFAULT_CHAT_BUDGET,...job.budget};
-  const remaining=Math.max(0,limits.totalTokens-evidence.usedTokens);
+  const remaining=Math.max(0,limits.totalTokens-evidence.chargedTokens);
   const savedProgress={...evidence.progress,finishRequested:true,finalizationStarted:true};
   const update=progress||(job.leaseToken?((phase,value)=>updateChatProgress(job,phase,value)):async()=>{});
   const activity=modelActivity||(job.leaseToken?((type,value)=>recordChatModelActivity(job,type,value)):async()=>{});
@@ -79,7 +81,7 @@ export async function finishRetainedResearch(job,{generate=generateWithConversat
     try {
       const generated=await generate({projectId:job.projectId,operation:'research-chat',context,outputSchema:schema,images:[],signal,maxOutputTokens:outputTokens,maxTotalTokens:callLimit,retainOverBudgetResult:true,reasoningEffort:'low',metadata:{chatJobId:job.id}}).catch(error=>{if(error.completedResult)return error.completedResult;throw error;});
       usage=generated.usage||{};
-      await activity('model-completed',{callId,schema:schema.name,model:generated.model||generated.modelRef,inputTokens:usage.input_tokens,outputTokens:usage.output_tokens,durationMs:Date.now()-startedAt});
+      await activity('model-completed',{callId,schema:schema.name,model:generated.model||generated.modelRef,inputTokens:usage.input_tokens,outputTokens:usage.output_tokens,cachedTokens:usage.input_tokens_details?.cached_tokens??usage.cache_read_input_tokens,durationMs:Date.now()-startedAt});
       if(verify){const allowed=new Set(context.sources.map(source=>source.id));result=verify(generated.output,evidence.sources.filter(source=>allowed.has(source.id)));mode='synthesized';}
     }catch(error){if(signal?.aborted)throw error;usage=usage||error.details?.usage||null;await activity('model-failed',{callId,schema:schema.name,reasonCode:'closing-report-fallback',durationMs:Date.now()-startedAt});}
   }
@@ -88,8 +90,9 @@ export async function finishRetainedResearch(job,{generate=generateWithConversat
   const warnings=[zh?'已按你的选择结束本轮；保留文献、阅读记录和未解决问题。':'This round ended at your request; papers, reading records and unresolved questions were retained.'];
   if(mode==='retained-records')warnings.push(zh?'未新增模型分析，已直接汇编现有阅读摘录、研究判断和文献清单。':'No new model analysis was performed; saved excerpts, research notes and the literature list were compiled directly.');
   if(!scanForSensitiveData(result).safe)throw new Error('Retained report contains sensitive content');
-  const total=evidence.usedTokens+Number(usage?.input_tokens||0)+Number(usage?.output_tokens||0);
-  const finished={...result,kind:'research',partial:true,stopReason:'researcher-finished',closingMode:mode,warnings,statistics:evidence.statistics,researchState:evidence.state,literatureAcquisition:evidence.acquisition,projectMemoryUpdates:[],budgetUsage:{tokens:total,limits,exceeded:total>limits.totalTokens},searchExecution:evidence.previous.searchExecution||null};
+  const total=evidence.usedTokens+tokenUsage(usage||{}).total;
+  const chargedTokens=evidence.chargedTokens+(limits.accounting===FRESH_TOKEN_ACCOUNTING?tokenUsage(usage||{}).fresh:tokenUsage(usage||{}).total);
+  const finished={...result,kind:'research',partial:true,stopReason:'researcher-finished',closingMode:mode,warnings,statistics:evidence.statistics,researchState:evidence.state,literatureAcquisition:evidence.acquisition,projectMemoryUpdates:[],budgetUsage:{tokens:total,chargedTokens,mode:limits.accounting||'all-input-output-v1',limits,exceeded:chargedTokens>limits.totalTokens},searchExecution:evidence.previous.searchExecution||null};
   await (checkpoint||(job.leaseToken?(value=>checkpointChatJob(job,value)):async()=>{}))(finished);
   return finished;
 }

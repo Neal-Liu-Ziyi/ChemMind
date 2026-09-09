@@ -6,6 +6,16 @@ This document is the living implementation order for Auto R. Update it in the sa
 
 **Current release:** V3 — chat-first research with shared project memory.
 
+**Model-independent token allowances and semantic paper routing:** New tasks retain
+the full per-request context limit but charge the cumulative allowance for input
+minus provider-reported cache reads plus output. Cache writes and unreported or
+invalid cache counts receive no discount; raw usage stays visible. This measures
+workload, not money, and requires no price table for hosted or local models.
+Existing tasks retain their historical accounting mode. Ordinary chat requests
+classified as existing-paper analysis now enter the same chunk workflow as the
+action button, reusing the semantic plan and persisting the handoff for resume.
+Data/image analysis, status and prior-answer summaries remain separate.
+
 **Imported-paper analysis now uses chunks:** The semantic `sourceMode=imported`
 workflow uses a light plan, project-scoped keyword retrieval (migration 133),
 bounded evidence batches, an exact-quote-checked notebook, gap review and final

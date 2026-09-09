@@ -78,7 +78,7 @@ test(
     ).project;
     const importedProject=(await research.createResearchProject({name:'Imported analysis action fixture'})).project;
     const importedAction=await chat.submitChatMessage(importedProject.id,{message:'Analyze imported literature',requestKey:'imported-action',purpose:'research',sourceMode:'imported',onlineAllowed:true});
-    assert.equal(importedAction.sourceMode,'imported');assert.equal(importedAction.onlineAllowed,false);
+    assert.equal(importedAction.sourceMode,'imported');assert.equal(importedAction.onlineAllowed,false);assert.equal(importedAction.budget.accounting,'uncached-input-output-v1');
     const importedLease=await store.claimChatJob();assert.equal(importedLease.sourceMode,'imported');
     await store.finishChatJob(importedLease,{answer:'No input files in this fixture.',kind:'research',citations:[]});
     await t.test('three-tier acquisition persists, deduplicates, imports and rejects stale browser results',async()=>{
