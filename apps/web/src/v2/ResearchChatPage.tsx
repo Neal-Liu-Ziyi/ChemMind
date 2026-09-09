@@ -525,6 +525,12 @@ export function ResearchChatPage({ project }: { project: Project }) {
                       )}
                     </p>
                   )}
+                  {job.result.stopReason&&['no-new-evidence','research-round-limit','evidence-gaps-remain','researcher-finished'].includes(job.result.stopReason)&&<p className="chat-answer-basis">{({
+                    'no-new-evidence':t('Search stopped after two rounds without new full-text evidence.','连续两轮未增加全文证据，已停止扩展搜索并整理结果。'),
+                    'research-round-limit':t('The search round limit was reached; current results are preserved.','已达到本轮搜索步数上限，已整理当前结果。'),
+                    'evidence-gaps-remain':t('Available actions are complete; evidence gaps remain.','当前检索与阅读已完成，但证据仍有缺口。'),
+                    'researcher-finished':t('This round ended at your request. Findings and literature records are retained.','已按你的选择结束本轮，保留研究判断和文献记录。'),
+                  } as Record<string,string>)[job.result.stopReason]}</p>}
                   <div className="chat-markdown">
                     <Markdown
                       text={job.result.answer}
@@ -567,6 +573,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                 </article>
               )}
               {job.state==='awaiting-budget'&&job.budgetRequest&&<ChatBudgetPrompt key={job.budgetRequest.id} job={job} editable={editable} onChange={refresh}/>}
+              {job.progress.finishRequested&&['queued','running'].includes(job.state)&&<p role="status" className="chat-answer-basis">{t('Compiling the retained evidence and literature list. No further search is being started.','正在整理已有证据和文献清单，不再扩展搜索。')}</p>}
               {["failed", "cancelled"].includes(job.state) && (
                 <div className="chat-task-error" role="status">
                   <span>
@@ -574,6 +581,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                       ? t("Stopped", "已停止")
                       : job.error}
                   </span>
+                  {(job.purpose==='research'||!!job.progress.candidates)&&<button disabled={!editable||sending||!!active.length} onClick={()=>void researchChatApi.finish(project.id,job.id).then(refresh).catch(e=>setError((e as Error).message))}>{t('Compile retained results','整理已保留结果')}</button>}
                   <button
                     title={t("Retry", "重试")}
                     aria-label={t("Retry task", "重试任务")}

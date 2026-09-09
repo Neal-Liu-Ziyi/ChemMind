@@ -14,6 +14,32 @@ const makeDeps=(extra={})=>({loadState:async()=>({project:{name:'Fixture'}}),get
 const review=(sources,needsMethods=false)=>({coverage:['direct system','measurement'].map(dimension=>({dimension,status:needsMethods&&dimension==='measurement'?'missing':'supported',note:'Bound to the supplied passage.',sourceIds:sources.filter(s=>s.kind==='full-text'&&(dimension==='direct system'||s.section==='methods')).slice(0,1).map(s=>s.id)})),nextQueries:[],followPaperIds:[],readRequests:needsMethods?[{documentId:'D',sections:['methods','results'],reason:'Verify reported measurements'}]:[],decision:needsMethods?'continue':'sufficient',reason:needsMethods?'Methods still required.':'Dimensions checked.'});
 const finalAnswer=sources=>({answer:`Evidence from the retained passage [${sources.find(s=>s.kind==='full-text')?.id}].`,citationIds:sources.filter(s=>s.kind==='full-text').slice(0,1).map(s=>s.id),nextQueries:[],researchNotes:'',projectMemoryUpdates:[],briefUpdates:[],nextBriefQuestions:[]});
 
+test('new metadata alone does not keep searching after two rounds without full-text evidence',async()=>{
+  let searches=0;
+  const result=await executeChatWorkflow(job,makeDeps({
+    scholarAdapter:{search:async()=>({candidates:[{...candidate,candidateHash:`p${++searches}`,doi:`10.1234/new${searches}`,title:`New candidate ${searches}`}],providerCalls:[{status:'completed',provider:'crossref'}]})},
+    acquisitionAdapter:{acquire:async()=>{throw new Error('no public PDF');}},
+    generate:async({outputSchema,context})=>{
+      if(outputSchema.name.includes('plan'))return {output:plan('extend')};
+      if(outputSchema.name.includes('screening'))return {output:{candidateIds:context.candidates.map(c=>c.candidateId),decisions:context.candidates.map(c=>({candidateId:c.candidateId,relevance:'direct',reason:'Potential evidence',dimensions:['direct system']}))}};
+      if(outputSchema.name.includes('coverage'))return {output:{coverage:[],nextQueries:[`different catalyst query ${searches}`],followPaperIds:[],readRequests:[],decision:'continue',reason:'Only new metadata, no full-text evidence.'}};
+      return {output:{answer:'Full-text evidence remains unavailable; the candidate records are retained.',citationIds:[],nextQueries:[],researchNotes:'',projectMemoryUpdates:[],briefUpdates:[],nextBriefQuestions:[]}};
+    },
+  }));
+  assert.equal(searches,2);assert.equal(result.stopReason,'no-new-evidence');assert.equal(result.partial,true);assert.equal(result.statistics.pages,0);
+});
+
+test('research pauses before spending the allowance reserved for a closing report',async()=>{
+  const schemas=[];
+  await assert.rejects(executeChatWorkflow(job,makeDeps({generate:async({outputSchema,context})=>{
+    schemas.push(outputSchema.name);
+    if(outputSchema.name.includes('plan'))return {output:plan('extend'),usage:{input_tokens:19000,output_tokens:1000}};
+    if(outputSchema.name.includes('screening'))return {output:{candidateIds:['p1'],decisions:[{candidateId:'p1',relevance:'direct',reason:'Same system',dimensions:['direct system']}]},usage:{input_tokens:48000,output_tokens:2000}};
+    assert.fail('Reserve should stop the next model call');
+  }})),error=>error.code==='CHAT_BUDGET_REQUIRED'&&error.budgetRequest.reason==='CHAT_REPORT_RESERVE_REQUIRED'&&error.budgetRequest.usedTokens===70000);
+  assert.equal(schemas.length,2);
+});
+
 test('research reads overview then methods, reviews coverage and writes only one final report',async()=>{
   const calls=[];let reviewCount=0,reads=0;const checkpoints=[];
   const result=await executeChatWorkflow(job,makeDeps({documentText:async()=>{reads++;return pages;},checkpoint:async r=>checkpoints.push(r),generate:async({outputSchema,context})=>{

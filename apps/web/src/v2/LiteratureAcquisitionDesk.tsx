@@ -22,6 +22,7 @@ export function LiteratureAcquisitionDesk({projectId,editable=true,onContinue}:{
     'manual-needed':t('Researcher download needed','需要研究人员下载'),'importing':t('Importing','正在核对并导入'),'ready':t('Imported','已导入'),
   };
   const reasons:Record<string,string>={
+    'research-round-ended':t('Research round ended; available for researcher download','本轮已结束，保留人工下载入口'),
     'full-text-not-found':t('No full-text link found automatically','自动获取未找到全文入口'),
     'access-denied':t('Automatic request was denied','自动下载请求被网站拒绝'),
     'browser-access-denied':t('Website denied browser access','网站拒绝浏览器访问'),

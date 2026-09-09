@@ -364,7 +364,8 @@ test("research pauses with its completed report preserved when additional rounds
     }),
   ),error=>{paused=error;return error.code==='CHAT_BUDGET_REQUIRED';});
   assert.equal(paused.resumeState.partialResult.partial, true);
-  assert.equal(generated, 4);
+  assert.equal(generated, 3);
+  assert.equal(paused.budgetRequest.reason, 'CHAT_REPORT_RESERVE_REQUIRED');
   assert.match(paused.resumeState.partialResult.answer, /Metadata/);
   assert.equal(checkpoints.length, 1);
 });

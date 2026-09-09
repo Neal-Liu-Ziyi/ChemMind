@@ -31,6 +31,7 @@ import {createChatBudgetRuntime,isChatBudgetError} from './chat-budget-policy.mj
 import {loadProjectResearchState,createProjectResearchState,paperKey,sameResearchPaper,normalizedQuery,loadProjectDocumentText,sectionWindows} from './project-research-state.mjs';
 import {queueLiteratureAcquisition,markAcquisitionDocument,listLiteratureAcquisitions} from './literature-acquisition-service.mjs';
 import {LITERATURE_QUERY_INSTRUCTIONS,queryPlansSchema,compileLiteratureQueries} from './literature-query-policy.mjs';
+import {finishRetainedResearch} from './chat-finish-service.mjs';
 
 const hash = (value) =>
   crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -382,6 +383,7 @@ async function readChatSources(
 }
 
 export async function executeChatWorkflow(job,dependencies={},signal=null) {
+  if(job.progress?.finishRequested)return finishRetainedResearch(job,{...dependencies,verify:verifyChatAnswer},signal);
   const budget=createChatBudgetRuntime(job);
   try {return await runChatWorkflow(job,dependencies,signal,budget);}
   catch(error){if(isChatBudgetError(error))throw error.budgetRequest?error:budget.pause(error);throw error;}
@@ -547,6 +549,8 @@ async function runChatWorkflow(
     }
     budget.markLive();
     budget.assertAvailable();
+    const reportReserve=['screen','review'].includes(budget.snapshot.nextAction)?Math.min(12000,Math.floor(budget.limits.totalTokens*.15)):0;
+    if(reportReserve&&(budget.usedCalls>=budget.limits.modelCalls-1||budget.limits.totalTokens-budget.usedTokens<reportReserve+maxOutputTokens))throw budget.pause({code:'CHAT_REPORT_RESERVE_REQUIRED'});
     if(budget.limits.totalTokens-budget.usedTokens<maxOutputTokens)throw budget.pause({details:{estimatedInputTokens:0,maxOutputTokens}});
     const callId=`${job.activityAttempt||1}:${sequence}`;
     const startedAt=Date.now();
@@ -560,7 +564,7 @@ async function runChatWorkflow(
       images,
       signal,
       maxOutputTokens,
-      maxTotalTokens: Math.min(budget.limits.perCallTokens,budget.limits.totalTokens-budget.usedTokens),
+      maxTotalTokens: Math.min(budget.limits.perCallTokens,budget.limits.totalTokens-budget.usedTokens-reportReserve),
       retainOverBudgetResult:true,
       reasoningEffort: "low",
       metadata: { chatJobId: job.id },
@@ -773,7 +777,7 @@ async function runChatWorkflow(
     },
   });
   try {
-    let noProgress=0,lastEvidence=0;
+    let noProgress=0,lastEvidence=budget.replaying?0:new Set(sourceList.filter(s=>s.kind==='full-text').map(s=>s.key)).size;
     for (let round = 0; round < (adaptive?8:plan.intent === "research" ? 3 : 1); round++) {
       signal?.throwIfAborted();
       if(finalOutput)budget.assertAvailable();
@@ -1048,7 +1052,9 @@ async function runChatWorkflow(
               for(const c of found.candidates)if(!metadata.has(c.doi||c.title)){metadata.set(c.doi||c.title,c);research.observe(c);trailAdded++;}
             }catch(error){if(signal?.aborted||isChatBudgetError(error))throw error;warnings.push('Citation trail lookup unavailable for a selected paper.');}
           }
-          const evidence=new Set(sourceList.filter(s=>s.kind==='full-text').map(s=>s.key)).size+research.state.newCandidates;
+          // Metadata growth is not new scientific evidence. A stream of new
+          // titles must not keep a low-yield search alive indefinitely.
+          const evidence=new Set(sourceList.filter(s=>s.kind==='full-text').map(s=>s.key)).size+(budget.replaying?research.state.newCandidates:0);
           noProgress=evidence===lastEvidence?noProgress+1:0;lastEvidence=evidence;
           const pending=plan.researchAction==='retry-access'?[]:[...queries.filter(q=>!usedQueries.has(normalizedQuery(q))),...compileLiteratureQueries(review.queryPlans,review.nextQueries||[])].filter(q=>q.length>1&&!/\p{Script=Han}/u.test(q)&&!usedQueries.has(normalizedQuery(q)));
           const covered=research.state.coverage.length>0&&research.state.coverage.every(c=>c.status==='supported');
@@ -1059,6 +1065,11 @@ async function runChatWorkflow(
         }
       }
       if(!finishResearch)continue;
+      if(adaptive&&['no-new-evidence','research-round-limit','evidence-gaps-remain'].includes(stopReason)){
+        partial=true;
+        warnings.push(lang==='zh'?({ 'no-new-evidence':'连续两轮未增加可阅读的全文证据，已停止扩展搜索并整理当前结果。','research-round-limit':'已达到本轮搜索步数上限，先整理当前结果。','evidence-gaps-remain':'当前可执行的检索和阅读已完成，但证据仍有缺口，先整理当前结果。' })[stopReason]
+          :`Research stopped (${stopReason}); the report below preserves available evidence and remaining gaps.`);
+      }
       await researchProgress("writing", {
         round: round + 1,
         candidates: metadata.size,

@@ -430,6 +430,27 @@ test(
     await store.controlChatJob(stageProject.id,budgetJob.id,'cancel');assert.equal(await store.claimChatJob(),null);
     await assert.rejects(store.increaseChatBudget(stageProject.id,budgetJob.id,{requestId:'budget-request-2',budget:budgetRequest.suggested}),/no longer/);
     assert.equal((await db.query('SELECT resume_state FROM research_chat_jobs WHERE id=$1',[budgetJob.id])).rows[0].resume_state,null);
+    // Recover the old "keep results" cancellation without starting discovery.
+    await assert.rejects(store.requestChatResearchFinish(c1.id,budgetJob.id),/not found/);
+    const closing=await store.requestChatResearchFinish(stageProject.id,budgetJob.id);
+    assert.equal(closing.state,'queued');assert.equal(closing.progress.finishRequested,true);
+    assert.equal((await store.requestChatResearchFinish(stageProject.id,budgetJob.id)).id,budgetJob.id);
+    const closingLease=await store.claimChatJob();
+    const closingResult=await chat.executeChatWorkflow(closingLease,{generate:async()=>assert.fail('Old unknown budget cannot launch a model request')});
+    assert.equal(closingResult.stopReason,'researcher-finished');assert.match(closingResult.answer,/Saved intermediate report/);
+    await store.finishChatJob(closingLease,closingResult);
+    const closed=(await chat.getChatState(stageProject.id)).jobs.find(j=>j.id===budgetJob.id);
+    assert.equal(closed.state,'completed');assert.equal(closed.result.statistics.pages,15);assert.equal(closed.result.partial,true);
+    const pausedFinishJob=await chat.submitChatMessage(stageProject.id,{message:'Finish paused research',requestKey:'finish-paused',purpose:'research'});
+    const pausedFinishLease=await store.claimChatJob();
+    await store.updateChatProgress(pausedFinishLease,'reading',{candidates:10,pages:0,acquired:0,literatureAcquisition:[{title:'Candidate only',doi:'10.1234/candidate',status:'failed',reasonCode:'access-denied',events:[]}]});
+    await store.pauseChatForBudget(pausedFinishLease,{...budgetRequest,id:'finish-pause',usedTokens:85000,usedCalls:8},{version:2,calls:{},observations:{}});
+    await assert.rejects(store.requestChatResearchFinish(stageProject.id,pausedFinishJob.id,{requestId:'stale'}),/no longer/);
+    await store.requestChatResearchFinish(stageProject.id,pausedFinishJob.id,{requestId:'finish-pause'});
+    await assert.rejects(store.increaseChatBudget(stageProject.id,pausedFinishJob.id,{requestId:'finish-pause',budget:budgetRequest.suggested}),/no longer/);
+    const finishPaused=await store.claimChatJob();
+    const retained=await chat.executeChatWorkflow(finishPaused,{generate:async()=>assert.fail('Exhausted budget cannot call model')});
+    assert.match(retained.answer,/Candidate only/);await store.finishChatJob(finishPaused,retained);
     const researchStateService=await import('../apps/api/src/services/project-research-state.mjs');
     const notebookJob=await chat.submitChatMessage(stageProject.id,{message:'Research state checkpoint',requestKey:'research-state-checkpoint',purpose:'research'});
     const notebookLease=await store.claimChatJob();

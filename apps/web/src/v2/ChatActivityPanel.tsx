@@ -94,6 +94,7 @@ export function ChatActivityPanel({job, programId}: {job: ChatJob; programId: st
     {showStats &&
       <div className="chat-activity-counts"><LiteratureNumbers counts={stats}/>{reused>0&&<span> · {t(`Reused ${reused} project full texts`,`另复用 ${reused} 篇项目全文`)}</span>}</div>}
     {open && <div id={panelId} className="chat-activity-body">
+      {active&&(job.purpose==='research'||!!stats.candidates)&&<p className="chat-answer-basis">{t('Research closes when evidence coverage is sufficient, two rounds add no full-text evidence, or the round limit is reached. Budget limits pause for your decision.','证据覆盖足够、连续两轮无新增全文证据或达到步数上限时会收尾；额度不足时暂停，由你选择继续或整理报告。')}</p>}
       <ResearchStateSummary summary={job.progress.researchSummary||job.result?.researchSummary}/>
       <div className="chat-activity-scroll" ref={list} tabIndex={0} aria-label={t('Execution steps', '执行步骤')} onScroll={event => {
         const element = event.currentTarget;

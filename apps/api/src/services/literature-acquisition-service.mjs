@@ -110,7 +110,8 @@ export async function processNextLiteratureAcquisition({acquire=acquireWithBrows
   const task=result.rows[0];if(!task)return false;
   try {
     const obtained=await acquire(task.candidate,{signal,onEvent:async(reason,url)=>{
-      await query(`UPDATE literature_acquisition_tasks SET events=events||$3::jsonb,updated_at=NOW() WHERE id=$1 AND lease_token=$2`,[task.id,token,JSON.stringify([event('browser-running',reason,url)])]);
+      const active=await query(`UPDATE literature_acquisition_tasks SET events=events||$3::jsonb,updated_at=NOW() WHERE id=$1 AND lease_token=$2`,[task.id,token,JSON.stringify([event('browser-running',reason,url)])]);
+      if(!active.rowCount)throw new Error('Acquisition task superseded or stopped');
     }});
     if(obtained.bytes)await completeImport(task,obtained.bytes,'browser-paper.pdf',{ingest});
     else await failAcquisition(task,obtained.reason||'browser-no-full-text');

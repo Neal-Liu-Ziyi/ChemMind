@@ -204,6 +204,25 @@ remain under Advanced; the chat does not claim to perform physical experiments.
 
 ## Project research state and adaptive reading
 
+Search convergence now counts new full-text source windows, not growth in metadata
+candidates. Two rounds without new full-text evidence stop expansion; coverage
+completion, eight research rounds, and exhausted executable actions also end the
+phase. Stop reasons are visible beside the report. Before new screening/coverage
+calls, the workflow preserves one model call and up to 12,000 tokens (15% of the
+total allowance when smaller) for closing work. If expansion would consume that
+reserve, it pauses for the researcher's decision.
+
+The budget dialog's **Finish and compile report** action has its own durable job
+path, distinct from cancellation. It does not replay discovery, screening or
+downloads. When remaining recorded budget permits, one compact synthesis uses
+retained excerpts. Otherwise a deterministic report includes saved findings,
+reading excerpts, unresolved questions, document links and the full acquisition
+record link. It never requests a budget increase during closing. Stopped/failed
+research also exposes **Compile retained results** for older jobs whose cancel
+action left no report. Unknown historical model usage prevents an extra model
+call. A restarted closing attempt falls back to records instead of spending the
+same allowance twice. This is a phase report, not a claim of exhaustive research.
+
 Failed selected-paper downloads now continue through a durable three-tier acquisition
 queue: automatic retrieval, isolated public browser retrieval, then a researcher
 download list and identity-checked upload. The queue is available on Sources and in

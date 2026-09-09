@@ -312,6 +312,26 @@ export async function increaseChatBudget(projectId,id,payload) {
   });
 }
 
+export async function requestChatResearchFinish(projectId,id,payload={}) {
+  return withTransaction(async client=>{
+    await assertChatProject(projectId,client,true);
+    const row=(await client.query('SELECT * FROM research_chat_jobs WHERE project_id=$1 AND id=$2 FOR UPDATE',[projectId,id])).rows[0];
+    if(!row)throw new Error('Task not found in this project');
+    if(row.progress?.finishRequested&&['queued','running','completed'].includes(row.state))return mapChatJob(row);
+    if(!['awaiting-budget','cancelled','failed'].includes(row.state))throw new Error('Only paused or stopped research can be closed');
+    const request=row.budget_request||legacyChatBudgetRequest(row);
+    if(payload.requestId&&request?.id!==payload.requestId)throw new Error('This budget request is no longer awaiting a decision');
+    const resume={...(row.resume_state||{}),finishInput:{progress:row.progress||{},result:row.result,budgetRequest:request}};
+    const updated=await client.query(`UPDATE research_chat_jobs SET state='queued',phase='writing',cancel_requested=FALSE,error_message=NULL,budget_request=NULL,
+      lease_token=NULL,lease_until=NULL,attempts=0,execution_started_at=NULL,execution_ended_at=NULL,updated_at=NOW(),
+      progress=progress||'{"finishRequested":true}'::jsonb,resume_state=$3::jsonb WHERE project_id=$1 AND id=$2 RETURNING *`,[projectId,id,JSON.stringify(resume)]);
+    await client.query(`UPDATE literature_acquisition_tasks SET state='manual-needed',reason='research-round-ended',lease_token=NULL,lease_until=NULL,updated_at=NOW()
+      WHERE project_id=$1 AND source_job_id=$2 AND state IN ('browser-queued','browser-running')`,[projectId,id]);
+    await appendActivity(client,id,row.activity_attempt,'requeued','writing',{reasonCode:'finish-retained-research'});
+    return mapChatJob(updated.rows[0]);
+  });
+}
+
 export async function controlChatJob(projectId, id, action) {
   if(!['cancel','retry'].includes(action))throw new Error('Unknown task action');
   await assertChatProject(projectId, { query }, true);

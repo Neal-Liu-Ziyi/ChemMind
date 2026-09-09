@@ -66,6 +66,7 @@ export interface ChatJob {
   phase: string;
   cancelRequested: boolean;
   progress: {
+    finishRequested?:boolean;
     researchSummary?:ProjectResearchSummary;
     round?: number;
     candidates?: number;
@@ -78,6 +79,8 @@ export interface ChatJob {
     researchSummary?:ProjectResearchSummary;
     budgetUsage?:{tokens:number;limits:{totalTokens:number};exceeded:boolean};
     partial?: boolean;
+    stopReason?:string;
+    closingMode?:string;
     answer: string;
     researchNotes: string;
     kind: string;
@@ -151,6 +154,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 const base = (id: string) => `/api/projects/${encodeURIComponent(id)}/chat`;
 export const researchChatApi = {
+  finish:(id:string,jobId:string,requestId?:string)=>request<ChatJob>(`${base(id)}/jobs/${encodeURIComponent(jobId)}/finish`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requestId})}),
   activities:(id:string,before?:string)=>request<ActivityList>(`/api/projects/${encodeURIComponent(id)}/activities${before?`?before=${encodeURIComponent(before)}`:''}`),
   activity:(id:string,jobId:string)=>request<ActivityDetail>(`/api/projects/${encodeURIComponent(id)}/activities/${encodeURIComponent(jobId)}`),
   literatureReport:(id:string,jobId?:string)=>request<LiteratureReport>(`${base(id)}/literature-report${jobId?`?jobId=${encodeURIComponent(jobId)}`:''}`),
