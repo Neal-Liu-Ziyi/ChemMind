@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import {importMatchingAcquisition} from './literature-acquisition-service.mjs';
 import path from "node:path";
 import { mkdir, readFile, writeFile, realpath } from "node:fs/promises";
 import sharp from "sharp";
@@ -90,7 +91,7 @@ export async function uploadChatFile(projectId, filename, mediaType, bytes) {
     searchText: validated.kind==='data'?bytes.toString('utf8').slice(0,24000):'',
   };
   if (validated.kind === "literature") {
-    const document = await ingestLiteratureDocument(
+    const document = await importMatchingAcquisition(projectId,safeName,bytes) || await ingestLiteratureDocument(
       projectId,
       {
         originalFilename: safeName,

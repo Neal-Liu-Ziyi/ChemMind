@@ -29,6 +29,7 @@ import {searchClaimIssues,withoutUnsupportedSearchClaims,searchExecutionNotice} 
 import {fetchPublicLiterature} from '../adapters/public-literature-fetch.mjs';
 import {createChatBudgetRuntime,isChatBudgetError} from './chat-budget-policy.mjs';
 import {loadProjectResearchState,createProjectResearchState,paperKey,sameResearchPaper,normalizedQuery,loadProjectDocumentText,sectionWindows} from './project-research-state.mjs';
+import {queueLiteratureAcquisition,markAcquisitionDocument,listLiteratureAcquisitions} from './literature-acquisition-service.mjs';
 import {LITERATURE_QUERY_INSTRUCTIONS,queryPlansSchema,compileLiteratureQueries} from './literature-query-policy.mjs';
 
 const hash = (value) =>
@@ -728,7 +729,7 @@ async function runChatWorkflow(
     const screening=adaptive?research.state.papers.get(paperKey(candidate))?.screening:null;
     const next={title:candidate.title,doi:candidate.doi||null,url:candidate.doi?`https://doi.org/${encodeURIComponent(candidate.doi)}`:candidate.landingUrl||null,fullTextUrl:candidate.access?.pdfUrl||old?.fullTextUrl||null,fullTextVersion:candidate.access?.version||old?.fullTextVersion||null,candidateHash:candidate.candidateHash,status,reasonCode,documentId:documentId||old?.documentId||null,events:[...(old?.events||[]),event],...(screening?{screeningReason:screening.reason,relevance:screening.relevance}:{} )};
     acquisitionLog.set(identity,next);
-    if(adaptive){const previous=research.state.papers.get(paperKey(candidate))||{};research.state.papers.set(paperKey(candidate),{...previous,...candidate,...next,screening:previous.screening||candidate.screening,readSections:previous.readSections||[],readAttemptedSections:previous.readAttemptedSections||[],readSources:previous.readSources||[],scope:research.state.scope,updatedAt:new Date().toISOString(),retryAfter:reasonCode==='retry-deferred'?previous.retryAfter:['failed','skipped'].includes(status)&&['access-denied','provider-rejected','rate-limited','provider-unavailable','redirect-unverified'].includes(reasonCode)?new Date(Date.now()+(reasonCode==='rate-limited'?10*60000:24*3600000)).toISOString():null});}
+    if(adaptive){const previous=research.state.papers.get(paperKey(candidate))||{};research.state.papers.set(paperKey(candidate),{...previous,...candidate,...next,screening:previous.screening||candidate.screening,readSections:previous.readSections||[],readAttemptedSections:previous.readAttemptedSections||[],readSources:previous.readSources||[],scope:research.state.scope,updatedAt:new Date().toISOString(),retryAfter:['pending','skipped','acquiring'].includes(status)?previous.retryAfter:status==='failed'&&['access-denied','provider-rejected','rate-limited','provider-unavailable','redirect-unverified'].includes(reasonCode)?new Date(Date.now()+(reasonCode==='rate-limited'?10*60000:24*3600000)).toISOString():null});}
     return next;
   };
   const researchProgress=(phase,details={})=>progress(phase,{candidates:metadata.size,acquired:acquired.size,pages:new Set(sourceList.filter(s=>s.kind==='full-text').map(s=>`${s.documentId}:${s.pageNumber}`)).size,literatureAcquisition:[...acquisitionLog.values()],...(adaptive?{newCandidates:research.state.newCandidates,knownCandidates:metadata.size-research.state.newCandidates,researchState:research.snapshot(),coverage:research.state.coverage}:{}),...details});
@@ -930,11 +931,12 @@ async function runChatWorkflow(
           if (acquired.has(identity))continue;
           const existingDocument = docs.find(
             (d) =>
-              candidate.doi && d.doi === candidate.doi && d.status === "ready",
+              (d.id===candidate.documentId||sameResearchPaper(d,candidate)) && d.status === "ready",
           );
           if (existingDocument) {
             selectedDocs.push(existingDocument.id);
             recordAcquisition(candidate,'reused','already-in-project',round+1,existingDocument.id);
+            if(job.leaseToken)await markAcquisitionDocument(job.projectId,candidate,existingDocument);
             continue;
           }
           if(adaptive&&!research.retryDue(research.state.papers.get(paperKey(candidate))||candidate)){recordAcquisition(candidate,'skipped','retry-deferred',round+1);continue;}
@@ -973,11 +975,12 @@ async function runChatWorkflow(
             return {resolved,doc,receipt:result.receipt,audits:discoveryAudits.filter(a=>a.candidateHash===candidate.candidateHash)};
             });
             resolved=obtained.resolved;
-            if(obtained.missing){recordAcquisition(resolved,'skipped','full-text-not-found',round+1);continue;}
+            if(obtained.missing){recordAcquisition(resolved,'skipped','full-text-not-found',round+1);if(job.leaseToken)await queueLiteratureAcquisition(job.projectId,resolved,'full-text-not-found',job.id);continue;}
             const {doc,receipt}=obtained;
             for(const audit of obtained.audits||[])if(!discoveryAudits.some(a=>a.kind===audit.kind&&a.candidateHash===audit.candidateHash))discoveryAudits.push(audit);
             acquired.add(identity);
             recordAcquisition({...resolved,access:{...resolved.access,pdfUrl:receipt.sourceUrl||resolved.access?.pdfUrl,version:receipt.version||resolved.access?.version}},'acquired',doc.status==='ready'?'downloaded':'downloaded-needs-parsing',round+1,doc.id);
+            if(job.leaseToken&&doc.status!=='failed')await markAcquisitionDocument(job.projectId,resolved,doc);
             acquisitionReceipts.push({
               documentId: doc.id,
               candidateHash: candidate.candidateHash,
@@ -994,6 +997,7 @@ async function runChatWorkflow(
             if (signal?.aborted) throw error;
             const reason={OPEN_ACCESS_LICENSE_REQUIRED:'license-unconfirmed',OPEN_ACCESS_PDF_UNAVAILABLE:'pdf-url-unavailable',OPEN_ACCESS_REDIRECT_BLOCKED:'redirect-unverified',OPEN_ACCESS_PDF_TOO_LARGE:'file-too-large',OPEN_ACCESS_PDF_INVALID:'invalid-pdf',OPEN_ACCESS_RATE_LIMITED:'rate-limited',OPEN_ACCESS_PROVIDER_REJECTED:error.details?.status===401||error.details?.status===403?'access-denied':'provider-rejected',OPEN_ACCESS_PROVIDER_FAILED:'provider-unavailable',OPEN_ACCESS_SOURCE_MISMATCH:'source-mismatch',CHEMRXIV_METADATA_REJECTED:'metadata-provider-rejected',CHEMRXIV_METADATA_BINDING_MISMATCH:'source-mismatch'}[error.code]||'acquisition-failed';
             recordAcquisition(resolved,'failed',reason,round+1);
+            if(job.leaseToken)await queueLiteratureAcquisition(job.projectId,resolved,reason,job.id);
           }
         }
       }else{
@@ -1064,6 +1068,12 @@ async function runChatWorkflow(
         job.projectId,
         job.sessionId,
       );
+      if(job.leaseToken){
+        const followups=(await listLiteratureAcquisitions(job.projectId)).tasks.filter(task=>task.source_job_id===job.id&&(!task.document_id||!sourceList.some(source=>source.documentId===task.document_id)));
+        if(followups.length){partial=true;warnings.push(lang==='zh'
+          ?`还有 ${followups.length} 篇论文处于浏览器获取、人工下载或导入后待阅读阶段。本报告仅基于本次已核对的材料，尚未完成这些全文的阅读；可在“全文获取”队列继续处理。`
+          :`${followups.length} papers remain in browser acquisition, researcher download or imported-but-unread stages. This interim report uses only verified material from this run; continue from the full-text acquisition queue.`);}
+      }
       const answerContext = boundChatContext({
         ...base,
         attachedData: inputs.documents,

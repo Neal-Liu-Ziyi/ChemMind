@@ -44,6 +44,45 @@ test(
     const p2 = (
       await research.createResearchProject({ name: "Chat integration two" })
     ).project;
+    await t.test('three-tier acquisition persists, deduplicates, imports and rejects stale browser results',async()=>{
+      const acquisition=await import('../apps/api/src/services/literature-acquisition-service.mjs');
+      const {acquisitionPdf}=await import('./helpers/acquisition-pdf.mjs');
+      const paper={title:'Public catalyst comparison study',doi:'10.1234/test-paper',landingUrl:'https://papers.example/article'};
+      const first=await acquisition.queueLiteratureAcquisition(p1.id,paper,'access-denied');
+      assert.equal(first.state,'browser-queued');
+      assert.equal('lease_token' in first,false);
+      assert.equal((await acquisition.queueLiteratureAcquisition(p1.id,{...paper,doi:'https://doi.org/10.1234/TEST-PAPER'},'access-denied')).id,first.id);
+      await assert.rejects(acquisition.controlLiteratureAcquisition(p2.id,first.id,'manual'));
+      await acquisition.processNextLiteratureAcquisition({acquire:async()=>({reason:'browser-login-or-challenge'})});
+      let tasks=(await acquisition.listLiteratureAcquisitions(p1.id)).tasks;
+      assert.equal(tasks[0].state,'manual-needed');assert.equal(tasks[0].events.length,4);
+      await assert.rejects(acquisition.importLiteratureAcquisition(p1.id,first.id,'wrong.pdf',acquisitionPdf('Other unrelated article','10.7777/different')),{code:'PAPER_IDENTITY_UNCONFIRMED'});
+      assert.equal((await acquisition.listLiteratureAcquisitions(p1.id)).tasks[0].reason,'source-mismatch');
+      // A researcher's upload wins over a browser request still in flight.
+      await acquisition.controlLiteratureAcquisition(p1.id,first.id,'browser');
+      let imported;
+      await acquisition.processNextLiteratureAcquisition({acquire:async()=>{
+        imported=await acquisition.importLiteratureAcquisition(p1.id,first.id,'correct.pdf',acquisitionPdf());
+        return {reason:'browser-access-denied'};
+      }});
+      tasks=(await acquisition.listLiteratureAcquisitions(p1.id)).tasks;
+      assert.equal(tasks[0].state,'ready');assert.equal(tasks[0].document_id,imported.id);
+      await assert.rejects(acquisition.controlLiteratureAcquisition(p1.id,first.id,'browser'));
+      const history=await (await import('../apps/api/src/services/project-research-state.mjs')).loadProjectResearchState(p1.id,999999);
+      assert.equal(history.papers[0].documentId,imported.id);
+      const cooldown=await acquisition.queueLiteratureAcquisition(p1.id,{...paper,doi:'10.1234/cooldown'},'rate-limited');
+      await assert.rejects(acquisition.controlLiteratureAcquisition(p1.id,cooldown.id,'browser'));
+      assert.equal(await acquisition.processNextLiteratureAcquisition({acquire:async()=>assert.fail('cooldown must not execute')}),false);
+      const interrupted=await acquisition.queueLiteratureAcquisition(p1.id,{...paper,doi:'10.1234/interrupted'},'access-denied');
+      await db.query("UPDATE literature_acquisition_tasks SET state='browser-running',lease_token='dead',lease_until=NOW()-INTERVAL '1 minute' WHERE id=$1",[interrupted.id]);
+      assert.equal(await acquisition.processNextLiteratureAcquisition({acquire:async()=>({reason:'browser-no-full-text'})}),true);
+      assert.equal((await acquisition.listLiteratureAcquisitions(p1.id)).tasks.find(task=>task.id===interrupted.id).state,'manual-needed');
+      const attachmentPaper={title:'A new public study of catalytic reaction kinetics',doi:'10.1234/attachment'};
+      const attachmentTask=await acquisition.queueLiteratureAcquisition(p1.id,attachmentPaper,'access-denied');
+      const uploaded=await files.uploadChatFile(p1.id,'download.pdf','application/pdf',acquisitionPdf(attachmentPaper.title,attachmentPaper.doi));
+      assert.equal((await acquisition.listLiteratureAcquisitions(p1.id)).tasks.find(task=>task.id===attachmentTask.id).document_id,uploaded.documentId);
+      await store.archiveChatFile(p1.id,uploaded.id);
+    });
     const png = await sharp({
       create: { width: 20, height: 20, channels: 3, background: "#ff2222" },
     })

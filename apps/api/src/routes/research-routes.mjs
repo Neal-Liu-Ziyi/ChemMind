@@ -59,6 +59,7 @@ import { getProjectMemory, getMemoryHistory, reviseProjectMemory } from '../repo
 import { getProjectIntake,getProjectIntakeHistory,changeProjectIntake } from '../repositories/project-intake-repository.mjs';
 import { listRecycleBin,moveToRecycleBin,restoreFromRecycleBin } from '../repositories/recycle-bin-repository.mjs';
 import {getChatLiteratureReport} from '../services/chat-literature-report.mjs';
+import {listLiteratureAcquisitions,recoverLiteratureAcquisitions,controlLiteratureAcquisition,importLiteratureAcquisition,exportLiteratureAcquisitions} from '../services/literature-acquisition-service.mjs';
 import {researchActivityList,researchActivityDetail} from '../services/research-activity-service.mjs';
 import { archiveChatFile, controlChatJob, createChatSession, listChatSessions, increaseChatBudget } from '../repositories/research-chat-repository.mjs';
 import { CHAT_FILE_MAX_BYTES, readChatFile, uploadChatFile } from '../services/research-chat-files-service.mjs';
@@ -332,6 +333,17 @@ export async function handleApiRequest(req, res, url) {
   const pathname = url.pathname;
   const selectedProjectId = () => url.searchParams.get("projectId") || undefined;
   try {
+    const acquisitionMatch=pathname.match(/^\/api\/projects\/([^/]+)\/literature-acquisitions(?:\/([^/]+))?(?:\/(browser|manual|upload))?$/);
+    if(acquisitionMatch){
+      const projectId=decodeURIComponent(acquisitionMatch[1]),id=acquisitionMatch[2]&&decodeURIComponent(acquisitionMatch[2]),action=acquisitionMatch[3];
+      if(!id&&req.method==='GET')return json(res,200,await listLiteratureAcquisitions(projectId));
+      if(id==='recover'&&req.method==='POST')return json(res,200,await recoverLiteratureAcquisitions(projectId));
+      if(id==='export'&&req.method==='GET'){
+        const csv=await exportLiteratureAcquisitions(projectId);res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="literature-download-list.csv"','Cache-Control':'private, no-store'});return res.end(csv);
+      }
+      if(id&&action==='upload'&&req.method==='POST')return json(res,201,await importLiteratureAcquisition(projectId,id,url.searchParams.get('filename'),await readBinaryBody(req,CHAT_FILE_MAX_BYTES),{confirmed:url.searchParams.get('confirmed')==='true'}));
+      if(id&&['browser','manual'].includes(action)&&req.method==='POST')return json(res,200,await controlLiteratureAcquisition(projectId,id,action));
+    }
     if(pathname==='/api/recycle-bin'&&req.method==='GET')return json(res,200,await listRecycleBin());
     const trashMatch=pathname.match(/^\/api\/(projects|programs)\/([^/]+)\/trash(\/restore)?$/);
     if(trashMatch&&req.method==='POST')return json(res,200,trashMatch[3]?await restoreFromRecycleBin(trashMatch[1]==='projects'?'project':'program',decodeURIComponent(trashMatch[2])):await moveToRecycleBin(trashMatch[1]==='projects'?'project':'program',decodeURIComponent(trashMatch[2]),await readBody(req)));

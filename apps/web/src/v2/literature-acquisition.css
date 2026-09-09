@@ -1,0 +1,19 @@
+.literature-acquisition-desk {padding:18px;min-width:0;}
+.literature-acquisition-desk>header,.acquisition-task-heading {display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;}
+.literature-acquisition-desk h2 {margin:0;font-size:18px;}
+.literature-acquisition-desk header p,.acquisition-explanation {color:#53685f;font-size:13px;line-height:1.6;}
+.acquisition-actions {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0;}
+.acquisition-actions button,.acquisition-upload-button {border:1px solid #b9cec5;background:#f5f9f7;border-radius:6px;padding:7px 10px;color:#126750;font-size:13px;cursor:pointer;}
+.acquisition-actions button:disabled {opacity:.5;cursor:default;}
+.acquisition-actions a {display:inline-flex;align-items:center;gap:5px;font-size:13px;overflow-wrap:anywhere;}
+.acquisition-filter {font-size:13px;}
+.acquisition-task-list {max-height:650px;overflow:auto;margin-top:14px;}
+.acquisition-task-list article {padding:16px 0;border-top:1px solid #d9e3df;overflow-wrap:anywhere;}
+.acquisition-task-heading strong {flex:1;min-width:180px;font-size:14px;line-height:1.5;}
+.acquisition-task-heading span {display:inline-flex;align-items:center;gap:4px;background:#edf5f1;border-radius:5px;padding:4px 7px;font-size:12px;}
+.acquisition-task-list p,.acquisition-task-list summary {font-size:13px;line-height:1.6;}
+.acquisition-task-list small {color:#61736b;}
+.acquisition-upload-button {display:inline-flex;align-items:center;gap:5px;position:relative;}
+.acquisition-upload-button input[type=file] {position:absolute;inset:0;width:100%;opacity:0;cursor:pointer;}
+.acquisition-upload label {font-size:13px;}
+.acquisition-task-list details p {margin:5px 0;}

@@ -9,6 +9,7 @@ import { useTranslation } from "./localization";
 import {useSearchParams} from 'react-router-dom';
 import {researchChatApi} from './research-chat-api';
 import {LiteratureAcquisitionPanel} from './LiteratureAcquisitionPanel';
+import {LiteratureAcquisitionDesk} from './LiteratureAcquisitionDesk';
 
 export function SourcesPage({ project, brief }: { project: Project; brief?: ResearchBrief | null }) {
   const { t, term } = useTranslation();
@@ -25,6 +26,7 @@ export function SourcesPage({ project, brief }: { project: Project; brief?: Rese
     <section className="workspace-section route-content-panel"><div className="section-heading compact-heading"><div><div className="section-kicker"><FileSearch size={15} /> {t("Research Brief scope", "研究简报范围")}</div><h2>{t("Approved source classes", "已批准的来源类型")}</h2></div></div><div className="source-list large-source-list">{brief?.approvedSources?.length ? brief.approvedSources.map((source) => <span key={source}>{term(source)}</span>) : <small>{t("No source scope approved.", "尚未批准来源范围。")}</small>}</div></section>
     {report.isError&&<p role="alert">{(report.error as Error).message}</p>}
     {report.data&&<LiteratureAcquisitionPanel report={report.data} onSelect={id=>setParams(previous=>{const next=new URLSearchParams(previous);next.set('answerId',id);return next;})}/>}
+    <LiteratureAcquisitionDesk key={`acquisition-${project.id}`} projectId={project.id} editable={project.status==='active'&&project.mode!=='public-sandbox'}/>
     <LiteratureWorkspace key={project.id} project={project} documents={documents} loading={literatureQuery.isLoading} failed={literatureQuery.isError} onRefresh={refresh} answerReport={report.data} />
     <PaddleOcrPanel project={project} documents={documents} onRefresh={refresh} />
     <details className="workspace-section retrieval-infrastructure-disclosure"><summary><span><SlidersHorizontal size={16} /><strong>{t("Advanced Retrieval Infrastructure", "高级检索基础设施")}</strong><small>{t("One-time Profile, held-out evaluation, index parity and Web Provider deployment", "一次性的 Profile、held-out 评估、索引 parity 和 Web Provider 部署")}</small></span></summary><RetrievalInfrastructurePanel project={project} /></details>

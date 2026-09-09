@@ -16,7 +16,18 @@ export function publicResearchSummary(state) {
 export async function loadProjectResearchState(projectId,beforeSequence) {
   const result=await query(`SELECT id,updated_at,progress,result FROM research_chat_jobs WHERE project_id=$1 AND sequence<$2
     AND (result->>'kind'='research' OR progress ? 'researchState' OR progress ? 'literatureAcquisition') ORDER BY sequence DESC LIMIT 50`,[projectId,beforeSequence]);
-  return mergeResearchHistory(result.rows);
+  const history=mergeResearchHistory(result.rows);
+  const acquisitions=await query(`SELECT a.candidate,a.document_id,a.state,a.reason,a.updated_at,d.status AS document_status
+    FROM literature_acquisition_tasks a LEFT JOIN literature_documents d ON d.id=a.document_id AND d.lifecycle_status='active'
+    AND EXISTS(SELECT 1 FROM project_literature_links l WHERE l.document_id=d.id AND l.project_id=a.project_id)
+    WHERE a.project_id=$1`,[projectId]);
+  for(const item of acquisitions.rows){
+    const previous=history.papers.find(p=>sameResearchPaper(p,item.candidate));
+    const documentId=item.state==='ready'&&item.document_status!=='failed'&&item.document_status?item.document_id:null;
+    const overlay={...previous,...item.candidate,acquisitionStage:item.state,...(documentId?{documentId,status:'acquired',reasonCode:'imported',retryAfter:null}:{}),updatedAt:item.updated_at};
+    if(previous)Object.assign(previous,overlay);else history.papers.push(overlay);
+  }
+  return history;
 }
 export function mergeResearchHistory(rows) {
   const papers=new Map(),queries=new Map(),scopes=new Map();
@@ -46,7 +57,7 @@ export function createProjectResearchState(history,fields,mode='extend',now=new 
     state,queried,
     observe(candidate){const key=paperKey(candidate);const matches=[...papers.entries()].filter(([,p])=>sameResearchPaper(p,candidate));const previous=papers.get(key)||(matches.length===1?matches[0][1]:undefined);if(matches.length===1&&matches[0][0]!==key)papers.delete(matches[0][0]);if(!observed.has(key)){if(previous)state.seenCandidates++;else state.newCandidates++;observed.add(key);}const item={...previous,...candidate,key,scope:previous?.scope||null,updatedAt:previous?.updatedAt||now,readSections:previous?.readSections||[],readSources:previous?.readSources||[],screening:previous?.screening||null};papers.set(key,item);return item;},
     canReuseScreening(paper){return !['refresh','change-focus'].includes(mode)&&paper.scope===scope&&!!paper.screening;},
-    retryDue(paper){return mode==='retry-access'||mode==='refresh'||!paper.retryAfter||Date.parse(paper.retryAfter)<=Date.parse(now);},
+    retryDue(paper){if(['browser-queued','browser-running','importing','manual-needed'].includes(paper.acquisitionStage)&&!['retry-access','refresh'].includes(mode))return false;return mode==='retry-access'||mode==='refresh'||!paper.retryAfter||Date.parse(paper.retryAfter)<=Date.parse(now);},
     snapshot(){return {...state,papers:[...papers.values()].slice(-1000),queries:state.queries.slice(-500),notes:state.notes.slice(-40)};},
     context(){return {scope,mode,queries:state.queries.slice(-60),coverage:state.coverage,notes:state.notes.slice(-4),papers:[...papers.values()].slice(0,80).map(({key,title,doi,status,reasonCode,readSections,screening})=>({key,title,doi,status,reasonCode,readSections,screening:screening?{...screening,reason:screening.reason?.slice(0,200)}:null}))};},
   };

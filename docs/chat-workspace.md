@@ -204,6 +204,12 @@ remain under Advanced; the chat does not claim to perform physical experiments.
 
 ## Project research state and adaptive reading
 
+Failed selected-paper downloads now continue through a durable three-tier acquisition
+queue: automatic retrieval, isolated public browser retrieval, then a researcher
+download list and identity-checked upload. The queue is available on Sources and in
+the chat files panel. See [three-tier acquisition](literature-acquisition.md) for
+runtime setup, manual import, resume behavior and access limitations.
+
 Discovery queries now come from structured concept plans: normally two core concepts
 for a broad first pass, with a third added for a specific evidence gap. Complete
 chemical names are retained; the system does not truncate a query at an arbitrary
