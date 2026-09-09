@@ -5,6 +5,8 @@ import sharp from "sharp";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import crypto from 'node:crypto';
+import {spawn} from 'node:child_process';
 
 test(
   "chat project, file scope, durable jobs, cancellation and source preview survive reload",
@@ -32,6 +34,36 @@ test(
     const repository =
       await import("../apps/api/src/repositories/research-state-repository.mjs");
     await repository.initializeResearchRepository();
+    await t.test('persistent login survives a new process and logout remains effective',async()=>{
+      const oldUsername=process.env.AUTO_R_LOGIN_USERNAME,oldHash=process.env.AUTO_R_LOGIN_PASSWORD_HASH;
+      const username='persistent-login-test',password=crypto.randomBytes(24).toString('hex');
+      process.env.AUTO_R_LOGIN_USERNAME=username;
+      process.env.AUTO_R_LOGIN_PASSWORD_HASH=crypto.scryptSync(password,'auto-r-local-login-v1',32).toString('hex');
+      try {
+        const {createAuthService}=await import('../apps/api/src/services/auth-service.mjs');
+        const service=createAuthService();let headers;
+        const req={method:'POST',headers:{},socket:{},async *[Symbol.asyncIterator](){yield Buffer.from(JSON.stringify({username,password}));}};
+        await service.handleAuthRequest(req,{writeHead:(status,next)=>{assert.equal(status,200);headers=next;},end:()=>{}},new URL('http://localhost/api/auth/login'));
+        const cookie=headers['Set-Cookie'].split(';')[0];
+        const checkInNewProcess=()=>new Promise((resolve,reject)=>{
+          const script=`import {getAuthenticatedUser} from './apps/api/src/services/auth-service.mjs';import {closeDatabase} from './apps/api/src/repositories/database.mjs';let input='';for await(const part of process.stdin)input+=part;try{console.log(JSON.stringify(await getAuthenticatedUser({headers:{cookie:JSON.parse(input).cookie},socket:{}})));}finally{await closeDatabase();}`;
+          const child=spawn(process.execPath,['--input-type=module','-e',script],{stdio:['pipe','pipe','pipe'],env:process.env});
+          let output='',error='';const timeout=setTimeout(()=>{child.kill();reject(new Error('Authentication process timed out'));},10000);
+          child.stdout.on('data',data=>output+=data);child.stderr.on('data',data=>error+=data);
+          child.on('error',reject);child.on('close',code=>{clearTimeout(timeout);if(code!==0)reject(new Error(error));else{try{resolve(JSON.parse(output));}catch(cause){reject(cause);}}});
+          child.stdin.end(JSON.stringify({cookie}));
+        });
+        assert.deepEqual(await checkInNewProcess(),{username});
+        const rows=(await db.query('SELECT token_hash,username FROM login_sessions')).rows;
+        assert.equal(rows.length,1);assert.equal(rows[0].username,username);assert.match(rows[0].token_hash,/^[a-f0-9]{64}$/);assert.ok(!cookie.includes(rows[0].token_hash));
+        await service.handleAuthRequest({...req,headers:{cookie}},{writeHead:()=>{},end:()=>{}},new URL('http://localhost/api/auth/logout'));
+        assert.equal(await checkInNewProcess(),null);
+        assert.equal((await db.query('SELECT COUNT(*)::int AS count FROM login_sessions')).rows[0].count,0);
+      }finally{
+        if(oldUsername===undefined)delete process.env.AUTO_R_LOGIN_USERNAME;else process.env.AUTO_R_LOGIN_USERNAME=oldUsername;
+        if(oldHash===undefined)delete process.env.AUTO_R_LOGIN_PASSWORD_HASH;else process.env.AUTO_R_LOGIN_PASSWORD_HASH=oldHash;
+      }
+    });
     const store =
       await import("../apps/api/src/repositories/research-chat-repository.mjs");
     const chat =

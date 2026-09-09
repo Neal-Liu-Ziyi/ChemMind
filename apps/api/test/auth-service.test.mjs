@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getAuthenticatedUser, handleAuthRequest, rejectUnauthenticated, resetAuthSessionsForTest } from "../src/services/auth-service.mjs";
+import crypto from 'node:crypto';
+import { createAuthService, rejectUnauthenticated,SESSION_TTL_MS } from "../src/services/auth-service.mjs";
+
+let service,store,time;
+function memoryStore(){const records=new Map();return {records,async create(value){records.set(value.tokenHash,structuredClone(value));},async find(key){return records.get(key)||null;},async remove(key){records.delete(key);},async renew(key,fingerprint,now,expiresAt,renewAfter){const current=records.get(key);if(!current||current.expiresAt<=now||current.credentialFingerprint!==fingerprint)return false;Object.assign(current,{expiresAt,renewAfter});return true;}};}
 
 function request(method, path, body = null, cookie = "", extraHeaders = {}) {
   const payload = body == null ? Buffer.alloc(0) : Buffer.from(JSON.stringify(body));
@@ -22,11 +26,11 @@ async function call(method, path, body = null, cookie = "", extraHeaders = {}) {
     end(value = "") { output = String(value); }
   };
   const req = request(method, path, body, cookie, extraHeaders);
-  await handleAuthRequest(req, res, new URL(path, "http://localhost"));
+  await service.handleAuthRequest(req, res, new URL(path, "http://localhost"));
   return { statusCode, headers, body: JSON.parse(output), req };
 }
 
-test.beforeEach(() => resetAuthSessionsForTest());
+test.beforeEach(() => {store=memoryStore();time=Date.now();service=createAuthService({store,clock:()=>time});});
 
 test("local researcher login creates an HttpOnly strict session without returning a password", async () => {
   const response = await call("POST", "/api/auth/login", { username: "researcher1", password: "REDACTED-LEGACY-TEST" });
@@ -36,7 +40,9 @@ test("local researcher login creates an HttpOnly strict session without returnin
   assert.match(response.headers["Set-Cookie"], /^auto_r_session=/);
   assert.match(response.headers["Set-Cookie"], /HttpOnly/);
   assert.match(response.headers["Set-Cookie"], /SameSite=Strict/);
-  assert.equal(getAuthenticatedUser(request("GET", "/api/state", null, response.headers["Set-Cookie"].split(";")[0])).username, "researcher1");
+  assert.equal((await service.getAuthenticatedUser(request("GET", "/api/state", null, response.headers["Set-Cookie"].split(";")[0]))).username, "researcher1");
+  assert.match(response.headers['Set-Cookie'],/Max-Age=31536000/);
+  assert.ok(!JSON.stringify([...store.records.values()]).includes(response.headers['Set-Cookie'].split(';')[0].split('=')[1]));
 });
 
 test("HTTPS reverse proxy login marks the session Cookie Secure", async () => {
@@ -65,7 +71,51 @@ test("logout invalidates the exact session and clears its cookie", async () => {
   const logout = await call("POST", "/api/auth/logout", null, cookie);
   assert.equal(logout.statusCode, 200);
   assert.match(logout.headers["Set-Cookie"], /Max-Age=0/);
-  assert.equal(getAuthenticatedUser(request("GET", "/api/state", null, cookie)), null);
+  assert.equal(await service.getAuthenticatedUser(request("GET", "/api/state", null, cookie)), null);
+});
+
+test('a fresh authentication service retains login beyond eight hours and renews the browser cookie',async()=>{
+  const login=await call('POST','/api/auth/login',{username:'researcher1',password:'REDACTED-LEGACY-TEST'});
+  const cookie=login.headers['Set-Cookie'].split(';')[0];
+  const originalExpiry=[...store.records.values()][0].expiresAt;
+  time+=2*24*60*60*1000;
+  service=createAuthService({store,clock:()=>time});
+  const result=await call('GET','/api/auth/session',null,cookie);
+  assert.equal(result.body.authenticated,true);assert.match(result.headers['Set-Cookie'],/Max-Age=31536000/);
+  assert.ok([...store.records.values()][0].expiresAt>originalExpiry);
+  const repeat=await call('GET','/api/auth/session',null,cookie);
+  assert.equal(repeat.headers['Set-Cookie'],undefined);
+});
+
+test('protected API activity renews login and keeps Secure and HttpOnly attributes',async()=>{
+  const login=await call('POST','/api/auth/login',{username:'researcher1',password:'REDACTED-LEGACY-TEST'});
+  const cookie=login.headers['Set-Cookie'].split(';')[0];time+=2*24*60*60*1000;
+  const headers={};const res={setHeader:(key,value)=>headers[key]=value};
+  assert.ok(await service.getAuthenticatedUser(request('GET','/api/state',null,cookie,{'x-forwarded-proto':'https'}),time,res));
+  assert.match(headers['Set-Cookie'],/HttpOnly/);assert.match(headers['Set-Cookie'],/; Secure$/);
+});
+
+test('password changes revoke a previously valid persistent session',async()=>{
+  const login=await call('POST','/api/auth/login',{username:'researcher1',password:'REDACTED-LEGACY-TEST'});
+  const cookie=login.headers['Set-Cookie'].split(';')[0],previous=process.env.AUTO_R_LOGIN_PASSWORD_HASH;
+  try{process.env.AUTO_R_LOGIN_PASSWORD_HASH=crypto.randomBytes(32).toString('hex');assert.equal(await service.getAuthenticatedUser(request('GET','/api/state',null,cookie)),null);}
+  finally{if(previous===undefined)delete process.env.AUTO_R_LOGIN_PASSWORD_HASH;else process.env.AUTO_R_LOGIN_PASSWORD_HASH=previous;}
+  assert.equal(store.records.size,0);
+});
+
+test('long-unused sessions expire and malformed cookies do not crash authentication',async()=>{
+  const login=await call('POST','/api/auth/login',{username:'researcher1',password:'REDACTED-LEGACY-TEST'});
+  time+=SESSION_TTL_MS+1;
+  assert.equal(await service.getAuthenticatedUser(request('GET','/api/state',null,login.headers['Set-Cookie'].split(';')[0])),null);
+  assert.equal(await service.getAuthenticatedUser(request('GET','/api/state',null,'auto_r_session=%bad%cookie')),null);
+});
+
+test('concurrent logout prevents renewal from recreating the session',async()=>{
+  const login=await call('POST','/api/auth/login',{username:'researcher1',password:'REDACTED-LEGACY-TEST'});
+  time+=2*24*60*60*1000;
+  const renew=store.renew.bind(store);store.renew=async(...args)=>{store.records.clear();return renew(...args);};
+  const result=await call('GET','/api/auth/session',null,login.headers['Set-Cookie'].split(';')[0]);
+  assert.equal(result.body.authenticated,false);assert.equal(result.headers['Set-Cookie'],undefined);assert.equal(store.records.size,0);
 });
 
 test("protected API rejection is JSON and cache-disabled", () => {

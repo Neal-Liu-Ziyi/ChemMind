@@ -105,12 +105,16 @@ try {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
-  if (url.pathname.startsWith("/api/auth/")) {
-    return handleAuthRequest(req, res, url);
-  }
-  if (url.pathname.startsWith("/api/")) {
-    if (!getAuthenticatedUser(req)) return rejectUnauthenticated(res);
-    return handleApiRequest(req, res, url);
+  try {
+    if (url.pathname.startsWith("/api/auth/")) return await handleAuthRequest(req, res, url);
+    if (url.pathname.startsWith("/api/")) {
+      if (!await getAuthenticatedUser(req,Date.now(),res)) return rejectUnauthenticated(res);
+      return handleApiRequest(req, res, url);
+    }
+  }catch(error){
+    console.error('Authentication service unavailable:',error.code||error.name);
+    res.writeHead(503,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
+    return res.end(JSON.stringify({error:'服务暂时无法连接，请稍后重试。登录信息仍保留。',code:'AUTHENTICATION_UNAVAILABLE'}));
   }
   if (url.pathname === "/" || url.pathname === "/index.html") {
     res.writeHead(302, { Location: `/v2/${url.search}` });

@@ -1,11 +1,12 @@
 import crypto from "node:crypto";
+import {loginSessionStore} from '../repositories/login-session-repository.mjs';
 
 const SESSION_COOKIE = "auto_r_session";
-const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+export const SESSION_TTL_MS = 365 * 24 * 60 * 60 * 1000;
+const SESSION_RENEW_MS = 24 * 60 * 60 * 1000;
 const PASSWORD_SALT = "auto-r-local-login-v1";
 const DEFAULT_USERNAME = "researcher1";
 const DEFAULT_PASSWORD_HASH = "REDACTED-LEGACY-LOGIN";
-const sessions = new Map();
 
 function hashPassword(password) {
   return crypto.scryptSync(String(password), PASSWORD_SALT, 32).toString("hex");
@@ -31,7 +32,7 @@ function parseCookies(header = "") {
   return Object.fromEntries(String(header).split(";").map((entry) => {
     const separator = entry.indexOf("=");
     if (separator < 0) return ["", ""];
-    return [entry.slice(0, separator).trim(), decodeURIComponent(entry.slice(separator + 1).trim())];
+    try{return [entry.slice(0, separator).trim(), decodeURIComponent(entry.slice(separator + 1).trim())];}catch{return ['', ''];}
   }).filter(([name]) => name));
 }
 
@@ -66,25 +67,35 @@ function clearSessionCookie(req) {
   return `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure ? "; Secure" : ""}`;
 }
 
-function removeExpiredSessions(now = Date.now()) {
-  for (const [tokenHash, session] of sessions) {
-    if (session.expiresAt <= now) sessions.delete(tokenHash);
-  }
-}
-
-export function getAuthenticatedUser(req, now = Date.now()) {
-  removeExpiredSessions(now);
+export function createAuthService({store=loginSessionStore,clock=()=>Date.now()}={}) {
+async function authenticate(req,now,renew=false) {
   const token = parseCookies(req.headers.cookie)[SESSION_COOKIE];
-  if (!token) return null;
-  const session = sessions.get(hashToken(token));
-  if (!session || session.expiresAt <= now) return null;
-  return { username: session.username };
+  if (!token||! /^[A-Za-z0-9_-]{43}$/.test(token)) return null;
+  const tokenHash=hashToken(token),session=await store.find(tokenHash);
+  if (!session) return null;
+  const credential=configuredCredential();
+  const fingerprint=hashToken(`${credential.username}:${credential.passwordHash}`);
+  if(session.expiresAt<=now||session.username!==credential.username||!constantEqual(session.credentialFingerprint,fingerprint)){
+    await store.remove(tokenHash);return null;
+  }
+  let cookie=null;
+  if(renew&&session.renewAfter<=now){
+    if(!await store.renew(tokenHash,fingerprint,now,now+SESSION_TTL_MS,now+SESSION_RENEW_MS))return null;
+    cookie=sessionCookie(token,req);
+  }
+  return {user:{username:session.username},cookie};
 }
 
-export async function handleAuthRequest(req, res, url) {
+async function getAuthenticatedUser(req,now=clock(),res=null) {
+  const authenticated=await authenticate(req,now,!!res);
+  if(authenticated?.cookie)res.setHeader('Set-Cookie',authenticated.cookie);
+  return authenticated?.user||null;
+}
+
+async function handleAuthRequest(req, res, url) {
   if (req.method === "GET" && url.pathname === "/api/auth/session") {
-    const user = getAuthenticatedUser(req);
-    return json(res, 200, { authenticated: Boolean(user), user });
+    const authenticated=await authenticate(req,clock(),true);
+    return json(res,200,{authenticated:!!authenticated,user:authenticated?.user||null},authenticated?.cookie?{'Set-Cookie':authenticated.cookie}:{});
   }
 
   if (req.method === "POST" && url.pathname === "/api/auth/login") {
@@ -106,23 +117,24 @@ export async function handleAuthRequest(req, res, url) {
       return json(res, 401, { error: "用户名或密码不正确。" });
     }
     const token = crypto.randomBytes(32).toString("base64url");
-    sessions.set(hashToken(token), { username: credential.username, expiresAt: Date.now() + SESSION_TTL_MS });
+    const now=clock();
+    await store.create({tokenHash:hashToken(token),username:credential.username,credentialFingerprint:hashToken(`${credential.username}:${credential.passwordHash}`),expiresAt:now+SESSION_TTL_MS,renewAfter:now+SESSION_RENEW_MS},now);
     return json(res, 200, { authenticated: true, user: { username: credential.username } }, { "Set-Cookie": sessionCookie(token, req) });
   }
 
   if (req.method === "POST" && url.pathname === "/api/auth/logout") {
     const token = parseCookies(req.headers.cookie)[SESSION_COOKIE];
-    if (token) sessions.delete(hashToken(token));
+    if (token) await store.remove(hashToken(token));
     return json(res, 200, { authenticated: false, user: null }, { "Set-Cookie": clearSessionCookie(req) });
   }
 
   return json(res, 404, { error: "Authentication endpoint not found" });
 }
+return {getAuthenticatedUser,handleAuthRequest};
+}
+
+export const {getAuthenticatedUser,handleAuthRequest}=createAuthService();
 
 export function rejectUnauthenticated(res) {
   return json(res, 401, { error: "请先登录后继续。", code: "AUTHENTICATION_REQUIRED" });
-}
-
-export function resetAuthSessionsForTest() {
-  sessions.clear();
 }
