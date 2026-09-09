@@ -132,7 +132,7 @@ test(
       const bulk=await structures.queueDocumentStructures(p1.id,[importedFolder.documentId,importedFolder.documentId]);assert.equal(bulk.results.length,1);assert.equal(bulk.results[0].id,queuedStructure.id);
       assert.equal((await structures.queueDocumentStructure(p1.id,importedFolder.documentId)).id,queuedStructure.id);
       await assert.rejects(structures.queueDocumentStructure(p2.id,importedFolder.documentId),/not available/);
-      const structureJob=await structures.claimDocumentStructure();assert.equal(structureJob.id,queuedStructure.id);
+      let structureJob=await structures.claimDocumentStructure();assert.equal(structureJob.id,queuedStructure.id);
       await structures.updateStructureProgress({...structureJob,lease_token:'stale'},'parsing');
       assert.equal((await structures.listDocumentStructures(p1.id)).find(r=>r.id===structureJob.id).progress_phase,null);
       await structures.updateStructureProgress(structureJob,'extracting-regions',1,2);
@@ -146,6 +146,17 @@ test(
       assert.equal((await structures.listDocumentStructures(p1.id)).find(r=>r.id===structureJob.id).completed_pages,1);
       const model=normalizeDocling({pages:{'1':{size:{width:100,height:100}}},texts:[{self_ref:'#/texts/0',label:'text',text:'Original evidence',prov:[{page_no:1,bbox:{l:0,t:90,r:90,b:30,coord_origin:'BOTTOMLEFT'}}]}]}, {documentId:importedFolder.documentId,extractionId:structureJob.id,sourceHash:structureJob.source_sha256});
       assert.equal(await structures.publishDocumentStructure({...structureJob,lease_token:'stale'},model,'fixture','hash'),false);
+      await assert.rejects(structures.cancelDocumentStructures(p2.id,[importedFolder.documentId]),/not available/);
+      assert.equal(await structures.structureLeaseActive(structureJob),true);
+      assert.equal((await structures.cancelDocumentStructures(p1.id,[importedFolder.documentId])).cancelled.length,1);
+      assert.equal(await structures.structureLeaseActive(structureJob),false);
+      assert.equal(await structures.publishDocumentStructure(structureJob,model,'fixture','hash'),false);
+      await structures.failDocumentStructure(structureJob,'late failure');
+      assert.equal((await structures.getDocumentStructure(p1.id,importedFolder.documentId,structureJob.id)).state,'cancelled');
+      assert.equal((await structures.queueDocumentStructure(p1.id,importedFolder.documentId)).id,structureJob.id);
+      const oldJob=structureJob;structureJob=await structures.claimDocumentStructure();
+      assert.notEqual(structureJob.lease_token,oldJob.lease_token);
+      assert.equal(await structures.publishDocumentStructure(oldJob,model,'fixture','hash'),false);
       assert.equal(await structures.publishDocumentStructure(structureJob,model,'fixture','hash'),true);
       const detail=await structures.getDocumentStructure(p1.id,importedFolder.documentId,structureJob.id);assert.equal(detail.blocks[0].content.text,'Original evidence');
       await assert.rejects(db.query("UPDATE literature_content_blocks SET content='{}' WHERE extraction_id=$1",[structureJob.id]));
@@ -158,6 +169,9 @@ test(
       const prepared=await chunkStore.prepareLiteratureChunks(p1.id,importedFolder.documentId,structureJob.id);
       const again=await chunkStore.prepareLiteratureChunks(p1.id,importedFolder.documentId,structureJob.id);assert.equal(again.id,prepared.id);
       const preview=await chunkStore.getLiteratureChunks(p1.id,importedFolder.documentId,structureJob.id);assert.equal(preview.chunks.length,1);
+      assert.equal((await structures.cancelDocumentStructures(p1.id)).cancelled.length,0);
+      assert.equal((await structures.getDocumentStructure(p1.id,importedFolder.documentId,structureJob.id)).state,'completed');
+      assert.equal((await chunkStore.getLiteratureChunks(p1.id,importedFolder.documentId,structureJob.id)).chunks[0].id,preview.chunks[0].id);
       const member=preview.chunks[0].members[0],rep=await chunkStore.getChunkSource(p1.id,importedFolder.documentId,structureJob.id,member.representationId);
       assert.equal(rep.text_content.slice(member.startUtf16,member.endUtf16),member.exactText);
       await assert.rejects(chunkStore.prepareLiteratureChunks(p2.id,importedFolder.documentId,structureJob.id),/not available/);
@@ -173,6 +187,13 @@ test(
         const beforeReuse=(await structures.listDocumentStructures(p1.id)).find(row=>row.document_id===autoDoc.id);assert.equal(beforeReuse.state,'queued');
         await literature.ingestLiteratureDocument(p1.id,{title:'Automatic structure queue integration',doi:'10.1234/auto-structure',originalFilename:'auto-again.pdf'},autoPdf);
         assert.equal((await structures.listDocumentStructures(p1.id)).find(row=>row.document_id===autoDoc.id).id,beforeReuse.id);
+        const worker=await import('../apps/api/src/services/literature-structure-service.mjs');
+        let ready;const started=new Promise(resolve=>{ready=resolve;});
+        const processing=worker.processNextDocumentStructure({parse:async(_job,_source,_out,signal)=>new Promise((resolve,reject)=>{signal.addEventListener('abort',()=>reject(signal.reason),{once:true});ready();})});
+        await started;
+        const stopped=await structures.cancelDocumentStructures(p1.id);worker.abortDocumentParsers(stopped.cancelled.map(row=>row.id));
+        await processing;
+        assert.equal((await structures.listDocumentStructures(p1.id)).find(row=>row.document_id===autoDoc.id).state,'cancelled');
       }finally{if(previousStructureFlag===undefined)delete process.env.AUTO_R_ENABLE_DOCUMENT_STRUCTURE;else process.env.AUTO_R_ENABLE_DOCUMENT_STRUCTURE=previousStructureFlag;}
       const duplicateFolder=await acquisition.importDownloadedLiterature(p1.id,'new-download (1).pdf',folderBytes);
       assert.equal(duplicateFolder.documentId,importedFolder.documentId);assert.equal(duplicateFolder.reused,true);

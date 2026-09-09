@@ -17,26 +17,40 @@ export async function queueDocumentStructure(projectId,documentId){
     if(doc.status==='processing')throw new Error('PDF ingestion is still processing');
     // Acceleration policy changes must not reparse already-completed documents.
     const compatible=await client.query(`SELECT id,state FROM literature_extractions WHERE document_id=$1 AND source_sha256=$2 AND state='completed'
-      AND (profile-'device'-'devicePolicy')=($3::jsonb-'device'-'devicePolicy') ORDER BY created_at DESC LIMIT 1`,[documentId,doc.sha256,STRUCTURE_PROFILE]);
+      AND (profile-'device'-'devicePolicy'-'formula')=($3::jsonb-'device'-'devicePolicy'-'formula')
+      AND ($3::jsonb->>'formula'='false' OR profile->>'formula'='true') ORDER BY created_at DESC LIMIT 1`,[documentId,doc.sha256,STRUCTURE_PROFILE]);
     if(compatible.rows[0])return compatible.rows[0];
     const result=await client.query(`INSERT INTO literature_extractions(id,document_id,requested_project_id,source_sha256,profile,profile_hash,state)
       VALUES($1,$2,$3,$4,$5,$6,'queued') ON CONFLICT(document_id,source_sha256,profile_hash)
-      DO UPDATE SET state=CASE WHEN literature_extractions.state='failed' THEN 'queued' ELSE literature_extractions.state END,
-      error_message=CASE WHEN literature_extractions.state='failed' THEN NULL ELSE literature_extractions.error_message END
-      WHERE literature_extractions.state='failed' RETURNING id,state`,
+      DO UPDATE SET state='queued',requested_project_id=EXCLUDED.requested_project_id,error_message=NULL,failure_code=NULL,started_at=NULL
+      WHERE literature_extractions.state IN ('failed','cancelled') RETURNING id,state`,
     [`EXT-${crypto.randomUUID()}`,documentId,projectId,doc.sha256,STRUCTURE_PROFILE,structureHash(STRUCTURE_PROFILE)]);
     return result.rows[0]||(await client.query('SELECT id,state FROM literature_extractions WHERE document_id=$1 AND source_sha256=$2 AND profile_hash=$3',[documentId,doc.sha256,structureHash(STRUCTURE_PROFILE)])).rows[0];
   });
 }
 export async function claimDocumentStructure(){
   const token=crypto.randomUUID();
-  const result=await query(`UPDATE literature_extractions SET state='running',lease_token=$1,lease_until=NOW()+INTERVAL '20 minutes',error_message=NULL
+  const result=await query(`UPDATE literature_extractions SET state='running',lease_token=$1,lease_until=NOW()+INTERVAL '20 minutes',error_message=NULL,failure_code=NULL,started_at=NOW()
     WHERE id=(SELECT e.id FROM literature_extractions e JOIN literature_documents d ON d.id=e.document_id
     JOIN projects p ON p.id=e.requested_project_id
     JOIN project_literature_links l ON l.project_id=p.id AND l.document_id=d.id
     WHERE d.lifecycle_status='active' AND p.status='active' AND p.mode<>'public-sandbox'
     AND (e.state='queued' OR (e.state='running' AND e.lease_until<NOW())) ORDER BY e.created_at FOR UPDATE OF e SKIP LOCKED LIMIT 1)
     RETURNING *`,[token]);return result.rows[0]||null;
+}
+export async function cancelDocumentStructures(projectId,documentIds=null){
+  if(documentIds!==null&&(!Array.isArray(documentIds)||!documentIds.length||documentIds.length>200||documentIds.some(id=>typeof id!=='string')))throw new Error('Select between 1 and 200 documents');
+  return withTransaction(async client=>{
+    const project=(await client.query("SELECT status,mode FROM projects WHERE id=$1",[projectId])).rows[0];
+    if(!project||project.status!=='active'||project.mode==='public-sandbox')throw new Error('Select an active research project');
+    if(documentIds)for(const id of documentIds)await authorizeStructure(projectId,id,client,true);
+    const result=await client.query(`UPDATE literature_extractions SET state='cancelled',lease_token=NULL,lease_until=NULL,error_message=NULL,failure_code='user-cancelled'
+      WHERE requested_project_id=$1 AND state IN ('queued','running') AND ($2::text[] IS NULL OR document_id=ANY($2)) RETURNING id,document_id`,[projectId,documentIds]);
+    return {cancelled:result.rows};
+  });
+}
+export async function structureLeaseActive(job){
+  return (await query("SELECT id FROM literature_extractions WHERE id=$1 AND state='running' AND lease_token=$2 AND lease_until>NOW()",[job.id,job.lease_token])).rowCount===1;
 }
 export async function queueDocumentStructures(projectId,documentIds){
   if(!Array.isArray(documentIds)||!documentIds.length||documentIds.length>200||documentIds.some(id=>typeof id!=='string'))throw new Error('Select between 1 and 200 documents');
@@ -59,7 +73,7 @@ export async function updateStructureProgress(job,phase,completedPages=null,tota
   await query(`INSERT INTO literature_extraction_progress(extraction_id,phase,completed_pages,total_pages,runtime)
     SELECT id,$3,$4,$5,$6 FROM literature_extractions WHERE id=$1 AND
     ((state='running' AND lease_token=$2) OR (state='completed' AND $3 IN ('chunking','completed','chunks-failed')))
-    ON CONFLICT(extraction_id) DO UPDATE SET phase=EXCLUDED.phase,completed_pages=EXCLUDED.completed_pages,total_pages=EXCLUDED.total_pages,runtime=literature_extraction_progress.runtime||EXCLUDED.runtime,updated_at=NOW()`,
+    ON CONFLICT(extraction_id) DO UPDATE SET phase=EXCLUDED.phase,completed_pages=EXCLUDED.completed_pages,total_pages=EXCLUDED.total_pages,runtime=CASE WHEN EXCLUDED.phase='preparing' THEN EXCLUDED.runtime ELSE literature_extraction_progress.runtime||EXCLUDED.runtime END,updated_at=NOW()`,
   [job.id,job.lease_token,phase,completedPages,totalPages,safeRuntime]);
 }
 export async function publishDocumentStructure(job,model,storagePath,outputHash){
@@ -77,14 +91,14 @@ export async function publishDocumentStructure(job,model,storagePath,outputHash)
     return true;
   });
 }
-export async function failDocumentStructure(job,error){
-  await query(`UPDATE literature_extractions SET state='failed',error_message=$3,lease_token=NULL,lease_until=NULL WHERE id=$1 AND lease_token=$2`,[job.id,job.lease_token,String(error).slice(0,800)]);
+export async function failDocumentStructure(job,error,code='parser-failed'){
+  await query(`UPDATE literature_extractions SET state='failed',error_message=$3,failure_code=$4,lease_token=NULL,lease_until=NULL WHERE id=$1 AND lease_token=$2 AND state='running'`,[job.id,job.lease_token,String(error).slice(0,800),code]);
 }
 export async function listDocumentStructures(projectId){
   const result=await query(`SELECT d.id AS document_id,d.title,d.doi,d.original_filename,d.page_count,d.extracted_page_count,d.status AS file_status,
     (SELECT COUNT(*)::int FROM project_literature_links WHERE document_id=d.id) AS linked_project_count,
     (SELECT COUNT(*)::int FROM literature_evidence_spans WHERE document_id=d.id) AS evidence_count,
-    e.id,e.state,e.quality_state,e.summary,e.issues,e.error_message,e.created_at,e.completed_at,
+    e.id,e.state,e.quality_state,e.summary,e.issues,e.error_message,e.failure_code,e.started_at,e.created_at,e.completed_at,
     progress.phase AS progress_phase,progress.completed_pages,progress.total_pages,progress.updated_at AS progress_updated_at,progress.runtime AS device_runtime,
     chunks.id AS chunk_set_id,chunks.summary AS chunk_summary
     FROM literature_documents d JOIN project_literature_links l ON l.document_id=d.id AND l.project_id=$1 JOIN projects p ON p.id=l.project_id AND p.program_id=d.program_id

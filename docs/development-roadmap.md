@@ -6,13 +6,27 @@ This document is the living implementation order for Auto R. Update it in the sa
 
 **Current release:** V3 — chat-first research with shared project memory.
 
-**Parser acceleration selection:** New parsing jobs detect usable CUDA, then Apple
-MPS, then CPU. Device-related GPU errors retry once in a fresh CPU process within
-the original overall time limit; runtime receipts show actual known stage devices
-and fallback reasons (migration 131). The current model configuration rejects MPS
-for formula recognition: the local real-paper test detected MPS, fell back to CPU,
-and completed. This validates fallback, not an Apple-GPU speedup. CUDA hardware was
-not available for live validation; its selection branch is covered by policy tests.
+**Parser cancellation and base-first processing:** Migration 132 adds persistent
+single-paper/project-wide cancellation, elapsed-time metadata and typed failures.
+Cancellation revokes the lease and terminates the process group; late outputs
+cannot publish. Completed structures/chunks are retained and reused; unfinished
+papers restart on retry (no within-paper checkpoint yet). The earlier 9-page
+bamboo paper hit the 15-minute limit but displayed a misleading null exit code.
+Timeouts now have explicit messages. New jobs defer expensive formula transcription
+while retaining formula regions and review flags. The same 9-page paper completed
+locally with Apple MPS layout and CPU tables, retaining 13 source-region assets.
+The deployed background retry took 9.9 seconds to save the structure (455 blocks,
+2 tables, 10 image objects, 1 equation) and subsequently saved 74 chunks. Its 24
+structure review issues remain visible; this is not an accuracy certification.
+Formula transcription is not claimed as complete; automatic supplementary formula
+processing remains pending. Earlier completed formula-enriched snapshots are reused.
+
+**Parser acceleration selection:** Jobs detect CUDA, then Apple MPS, then CPU.
+Device-related GPU errors retry once in a fresh CPU process within the original
+overall time limit; runtime receipts show actual known stage devices and fallback
+reasons (migration 131). The pinned formula model rejects MPS, while tables use
+CPU on this Mac. CUDA hardware was unavailable for live validation; its selection
+branch is covered by policy tests.
 
 **Literature processing usability:** The Project source list now combines file and
 source metadata, answer-specific citation badges, PDF access, parsing/chunk status,

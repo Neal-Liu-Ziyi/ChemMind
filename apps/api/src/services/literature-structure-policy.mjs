@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 export const structureHash=value=>crypto.createHash('sha256').update(typeof value==='string'?value:JSON.stringify(value)).digest('hex');
-export const STRUCTURE_PROFILE={adapter:'docling-blocks-v1',parser:'docling',parserVersion:'2.126.0',modelsVersion:'4.0.2',device:'auto',devicePolicy:'cuda-mps-cpu-v1',ocr:false,formula:true,table:true,pictureDescription:false,remoteServices:false};
+export const STRUCTURE_PROFILE={adapter:'docling-blocks-v1',parser:'docling',parserVersion:'2.126.0',modelsVersion:'4.0.2',device:'auto',devicePolicy:'cuda-mps-cpu-v1',ocr:false,formula:false,table:true,pictureDescription:false,remoteServices:false};
 const kinds={title:'section',section_header:'section',text:'paragraph',paragraph:'paragraph',list_item:'list_item',caption:'caption',footnote:'footnote',picture:'figure',table:'table',formula:'equation',reference:'reference_entry',page_header:'page_furniture',page_footer:'page_furniture'};
 export function doclingLocator(prov,pages){
   const page=pages[String(prov.page_no)],box=prov.bbox;
@@ -13,7 +13,7 @@ export function doclingLocator(prov,pages){
   if(raw.some(n=>!Number.isFinite(n)||n<-.02||n>1.02)||raw[0]>raw[2]||raw[1]>raw[3])throw new Error('Invalid source region');
   return {pageNumber:prov.page_no,coordinateFrame:'display-top-left-normalized-v1',bbox:raw.map(n=>Math.min(1,Math.max(0,n))),evidenceKind:'region',native:prov};
 }
-export function normalizeDocling(document,{extractionId,documentId,sourceHash,assets=[],pageGeometry=[]}){
+export function normalizeDocling(document,{extractionId,documentId,sourceHash,assets=[],pageGeometry=[],formulaEnrichment=true}){
   const items=[...(document.texts||[]),...(document.pictures||[]),...(document.tables||[]),...(document.groups||[])];
   if(items.length>20000)throw new Error('Too many document objects');
   const byRef=new Map(items.map(item=>[item.self_ref,item]));
@@ -40,7 +40,10 @@ export function normalizeDocling(document,{extractionId,documentId,sourceHash,as
     const text=String(item.orig??item.text??'');
     const clean=text.replaceAll('\u0000','');
     const annotations=[];
-    if(kind==='equation')annotations.push({id:`${id}-A-formula`,kind:'latex-transcription',origin:'model',reviewStatus:'unreviewed',payload:{latex:String(item.text||'')},sourceRefs:[item.self_ref]});
+    if(kind==='equation'){
+      if(formulaEnrichment)annotations.push({id:`${id}-A-formula`,kind:'latex-transcription',origin:'model',reviewStatus:'unreviewed',payload:{latex:String(item.text||'')},sourceRefs:[item.self_ref]});
+      else issue('formula-transcription-deferred',id,'Formula region retained; model transcription deferred. Consult the original image.');
+    }
     if(kind==='table'){
       const cells=item.data?.table_cells||[];
       annotations.push({id:`${id}-A-table`,kind:'table-structure',origin:'parser',reviewStatus:'unreviewed',payload:{...item.data,table_cells:cells.map((cell,i)=>{

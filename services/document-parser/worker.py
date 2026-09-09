@@ -21,6 +21,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("source", type=Path)
 parser.add_argument("output", type=Path)
 parser.add_argument("--device", choices=["auto", "cpu", "cuda", "mps"], default="cpu")
+parser.add_argument("--defer-formulas", action="store_true")
 args = parser.parse_args()
 if Path(sys.prefix).name != "autoresearch" or sys.version_info[:2] != (3, 11):
     raise SystemExit("Use the shared autoresearch Python 3.11 runtime")
@@ -36,7 +37,7 @@ if args.device == "auto":
         runtime = {"policy": "cuda-mps-cpu-v1", "selectedDevice": device, "probeFailures": probes,
                    "fallbackReason": attempts[-1]["reason"] if attempts else None}
         progress("cpu-fallback" if attempts else "device-selection")
-        result = subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).resolve()), str(args.source.resolve()), str(args.output.resolve()), "--device", device], env={**os.environ, "AUTO_R_PARSER_RUNTIME": json.dumps(runtime)})
+        result = subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).resolve()), str(args.source.resolve()), str(args.output.resolve()), "--device", device, *(["--defer-formulas"] if args.defer_formulas else [])], env={**os.environ, "AUTO_R_PARSER_RUNTIME": json.dumps(runtime)})
         if result.returncode == 0:
             raise SystemExit(0)
         reason_file = args.output / ("failure-" + device + ".json")
@@ -56,7 +57,7 @@ progress("parsing")
 options = PdfPipelineOptions()
 options.do_ocr = False
 options.do_table_structure = True
-options.do_formula_enrichment = True
+options.do_formula_enrichment = not args.defer_formulas
 options.generate_picture_images = False
 options.enable_remote_services = False
 options.accelerator_options = AcceleratorOptions(num_threads=4, device=AcceleratorDevice(args.device))
@@ -88,6 +89,8 @@ for pipeline in converter.initialized_pipelines.values():
             engine = getattr(model, "engine", None)
             actual = getattr(engine, "actual_engine", engine)
             stages["formula"] = str(getattr(actual, "device", "unknown"))
+if args.defer_formulas:
+    stages.pop("formula", None)
 runtime["stageDevices"] = stages
 # Native geometry is retained; images are separate hashed assets, never base64 JSON.
 for collection in ["pictures", "tables"]:
@@ -133,7 +136,7 @@ finally:
     pdf.close()
 payload = {"document": document, "assets": assets, "pageGeometry": geometry,
            "sourceHash": hashlib.sha256(source.read_bytes()).hexdigest(),
-           "producer": {"docling": importlib.metadata.version("docling"), "models": importlib.metadata.version("docling-ibm-models")}, "runtime": runtime}
+           "producer": {"docling": importlib.metadata.version("docling"), "models": importlib.metadata.version("docling-ibm-models"), "formulaEnrichment": not args.defer_formulas}, "runtime": runtime}
 progress("saving")
 (args.output / "output.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf8")
 print(json.dumps({"pages": len(geometry), "assets": len(assets)}))

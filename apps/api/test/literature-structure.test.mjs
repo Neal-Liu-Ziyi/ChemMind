@@ -35,3 +35,12 @@ test('cyclic parents and duplicate references are rejected; extraction IDs remai
   const duplicate=fixture();duplicate.texts.push(duplicate.texts[0]);assert.throws(()=>normalizeDocling(duplicate,options),/duplicate/);
   const a=normalizeDocling(fixture(),options),b=normalizeDocling(fixture(),{...options,extractionId:'EXT-next'});assert.notEqual(a.blocks[0].id,b.blocks[0].id);
 });
+test('deferred formulas keep source regions without inventing a LaTeX transcription',()=>{
+  const input=fixture();input.texts.push({self_ref:'#/texts/4',label:'formula',orig:'raw x2',text:'raw x2',prov:[prov()]});
+  const asset={sourceRef:'#/texts/4',filename:'asset-1.png',pageNumber:2};
+  const result=normalizeDocling(input,{...options,formulaEnrichment:false,assets:[asset]});
+  const formula=result.blocks.find(b=>b.kind==='equation');
+  assert.deepEqual(formula.annotations,[]);assert.deepEqual(formula.content.assets,[asset]);
+  assert.equal(formula.locators[0].pageNumber,2);
+  assert.ok(result.issues.some(i=>i.code==='formula-transcription-deferred'&&i.blockId===formula.id));
+});
