@@ -1,15 +1,15 @@
 import crypto from 'node:crypto';
 import {generateWithConversationSupervisorModel} from './model-adapter-service.mjs';
-import {retrieveProjectChunks} from '../repositories/literature-chunk-repository.mjs';
 import {recordChatModelActivity} from '../repositories/research-activity-repository.mjs';
 import {updateChatProgress,checkpointChatExecution} from '../repositories/research-chat-repository.mjs';
 import {literatureBatchConcurrency} from './provider-concurrency-service.mjs';
 import {setTimeout as waitForRetry} from 'node:timers/promises';
-import {decorateChatResult} from './chat-literature-report.mjs';
+import {decorateChatResult as decorateLiteratureResult} from './chat-literature-report.mjs';
 import {isChatBudgetError} from './chat-budget-policy.mjs';
 import {ANALYSIS_VERSION,ANALYSIS_RULES,analysisPlanSchema,evidenceBatchSchema,evidenceAnswerSchema,conciseBrief,tokenSize,chooseAnalysisChunks,chunkSource,sourceForModel,validateEvidenceBatch,renderLiteratureReview,selectEvidenceFacts,compactEvidenceFact,validatePaperReviews,paperAnalysisStates} from './literature-analysis-policy.mjs';
 import {validLocalQueries,classifyResearchChunk} from './literature-retrieval-policy.mjs';
 import {buildChatContextMemory,loadChatContextMemory} from './chat-context-memory.mjs';
+import {retrieveProjectEvidenceChunks,withChunkRetrievalTrace} from './chunk-retrieval-service.mjs';
 
 export async function runImportedLiteratureAnalysis(job,dependencies,signal,budget){
   if(Object.keys(budget.snapshot.inFlight||{}).some(key=>!budget.snapshot.calls[key]))throw new Error('上次部分模型请求的结果尚未确认；已完成批次已保留，请重试未完成部分。');
@@ -17,7 +17,7 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
   const generate=dependencies.generate||generateWithConversationSupervisorModel;
   const progress=dependencies.progress||((phase,details)=>updateChatProgress(job,phase,details));
   const activity=dependencies.modelActivity||(job.leaseToken?((type,details)=>recordChatModelActivity(job,type,details)):async()=>{});
-  const retrieve=dependencies.retrieveChunks||retrieveProjectChunks;
+  const retrieve=dependencies.retrieveChunks||((projectId,request)=>retrieveProjectEvidenceChunks(projectId,{...request,signal}));
   // Account every retained result once, including a previous legacy planning call.
   for(const saved of Object.values(budget.snapshot.calls||{}))if(saved.result)budget.account(saved.result);
   budget.snapshot.workflow=ANALYSIS_VERSION;
@@ -106,7 +106,7 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
   const selectionState=await memo('quality-selection-v2',async()=>{
     const retrieved=normalizeRetrieval(await retrieve(job.projectId,{queries,documentIds:documents.map(d=>d.id),includeDiagnostics:true}));
     const allowance=Math.max(1000,Math.min(15000,Math.floor((budget.remainingTokens-22000)*.3)));
-    return {rows:chooseAnalysisChunks(retrieved.rows,{maxTokens:allowance,maxChunks:42}),diagnostics:retrieved.documents};
+    return {rows:chooseAnalysisChunks(retrieved.rows,{maxTokens:allowance,maxChunks:42}),diagnostics:retrieved.documents,retrievalTrace:retrieved.retrievalTrace};
   });localSearches++;
   retrievalDiagnostics=selectionState.diagnostics;const selection=selectionState.rows;selectedDocumentIds=[...new Set(selection.map(r=>r.document_id))];
   const allSources=selection.map((row,i)=>chunkSource(row,job.projectId,`S${i+1}`)).filter(Boolean);
@@ -157,7 +157,7 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
     if(budget.usedCalls>=budget.limits.modelCalls-1||budget.remainingTokens<28000||!needing.length&&(review.sufficient||!review.gaps.length||!facts.length))return {rows:[],diagnostics:[]};
     const followQueries=validLocalQueries(review.queries);const requestQueries=followQueries.length?followQueries:[...queries.slice(0,5),'experimental methods results'];
     const retrieved=normalizeRetrieval(await retrieve(job.projectId,{queries:requestQueries,documentIds:needing.length?needing:documents.map(d=>d.id),excludeIds:sources.map(s=>s.chunkId),includeDiagnostics:true,preferSections:true}));
-    return {rows:chooseAnalysisChunks(retrieved.rows.filter(row=>!sources.some(s=>s.chunkId===row.id)),{maxTokens:2500,maxChunks:6}),diagnostics:retrieved.documents,queries:requestQueries};
+    return {rows:chooseAnalysisChunks(retrieved.rows.filter(row=>!sources.some(s=>s.chunkId===row.id)),{maxTokens:2500,maxChunks:6}),diagnostics:retrieved.documents,queries:requestQueries,retrievalTrace:retrieved.retrievalTrace};
   });
   if(extraState.queries){localSearches++;queries=[...new Set([...queries,...extraState.queries])];retrievalDiagnostics=retrievalDiagnostics.map(d=>{const next=extraState.diagnostics.find(n=>n.documentId===d.documentId);return next?{...d,usable:Math.max(d.usable,next.usable),followupAttempted:true,followup:next}:d;});}
   if(extraState.rows.length){totalBatches++;await readBatch(extraState.rows.map((row,i)=>chunkSource(row,job.projectId,`S${allSources.length+i+1}`)).filter(Boolean),'quality-followup-batch');}
@@ -178,5 +178,6 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
   else {output=renderLiteratureReview({output:{},documents,sources,facts:[],gaps:review.gaps,language:job.language,paperStates:states});output.answer=(job.language==='en'?'No source-backed findings were extracted.':'本轮未提取到可核对的研究结论。')+'\n\n'+output.answer;}
   const verified=dependencies.verify(output,allowed);
   const missing=documents.filter(d=>!sources.some(s=>s.documentId===d.id)).map(d=>({id:d.id,title:d.title}));
+  const decorateChatResult=(value,docs)=>withChunkRetrievalTrace(decorateLiteratureResult(value,docs),[selectionState.retrievalTrace,extraState.retrievalTrace]);
   return decorateChatResult({...verified,kind:'research',partial:states.some(p=>p.status!=='reviewed')||!review.sufficient,stopReason:review.sufficient?'coverage-sufficient':'evidence-gaps-remain',researchState:notebook(),analysisNotebook:{version:ANALYSIS_VERSION,retrievalProfile:'body-selection-v2',paperStates:states,paperReviews,retrievalDiagnostics,facts,limitations,gaps:review.gaps,unreadPapers:missing,rejectedClaims:rejected},modelCalls:calls,statistics:metrics(),literatureAcquisition:documents.map(d=>({documentId:d.id,title:d.title,doi:d.doi,status:'reused',reasonCode:'already-in-project'})),warnings:[job.language==='en'?'Analysis uses selected source chunks; full-paper reading and vector retrieval are not claimed.':'本轮按问题检索并分析选定切片，不代表逐篇全文阅读；当前使用关键词检索，尚非向量检索。',...(rejected?[job.language==='en'?`${rejected} claims without an exact supporting quote were excluded.`:`已排除 ${rejected} 条无法与原文摘录对应的提取结论。`]:[])],projectMemoryUpdates:[],budgetUsage:{tokens:budget.usedTokens,...budget.accounting,limits:budget.limits,exceeded:budget.chargedTokens>budget.limits.totalTokens},searchExecution:{status:'disabled',onlineAttempts:0,onlineCompleted:0,localAttempts:localSearches,localCompleted:localSearches,queries,providers:['project-chunks-keyword'],pagesRead:metrics().pages}},documents);
 }

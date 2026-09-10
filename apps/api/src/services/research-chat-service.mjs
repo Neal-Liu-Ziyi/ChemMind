@@ -35,6 +35,7 @@ import {finishRetainedResearch} from './chat-finish-service.mjs';
 import {buildChatContextMemory,loadChatContextMemory} from './chat-context-memory.mjs';
 import {paperQuestionMode} from './paper-query-policy.mjs';
 import {runPaperCatalogQuery} from './paper-catalog-query.mjs';
+import {withChunkRetrievalTrace} from './chunk-retrieval-service.mjs';
 import {getResearchProgress} from '../repositories/research-progress-repository.mjs';
 import {researchProgressPlanningContext} from './research-progress-policy.mjs';
 import {runImportedLiteratureAnalysis} from './imported-literature-analysis.mjs';
@@ -440,8 +441,9 @@ export async function executeChatWorkflow(job,dependencies={},signal=null) {
   const budget=createChatBudgetRuntime(job);
   try {
     const paperMode=paperQuestionMode(job.message);
-    if((job.sourceMode==='imported'||job.onlineAllowed===false)&&paperMode!=='deep'&&!job.attachmentIds?.length&&!budget.snapshot.workflow?.startsWith('imported-chunks'))return await runPaperCatalogQuery(job,dependencies,signal,budget,paperMode);
-    const result=job.sourceMode==='imported'||budget.snapshot.analysisRoute?await runImportedLiteratureAnalysis(job,{...dependencies,getChatState:dependencies.getChatState||getChatState,verify:verifyChatAnswer},signal,budget):await runChatWorkflow(job,dependencies,signal,budget);
+    if((job.sourceMode==='imported'||job.onlineAllowed===false)&&paperMode!=='deep'&&!job.attachmentIds?.length&&!budget.snapshot.workflow?.startsWith('imported-chunks')){const result=await runPaperCatalogQuery(job,dependencies,signal,budget,paperMode);return withChunkRetrievalTrace(result,[result.knowledgeCards?.retrievalDiagnostics?.dense]);}
+    let result=job.sourceMode==='imported'||budget.snapshot.analysisRoute?await runImportedLiteratureAnalysis(job,{...dependencies,getChatState:dependencies.getChatState||getChatState,verify:verifyChatAnswer},signal,budget):await runChatWorkflow(job,dependencies,signal,budget);
+    result=withChunkRetrievalTrace(result,[result.knowledgeCards?.retrievalDiagnostics?.dense,...Object.values(budget.snapshot.observations||{}).map(v=>v.value?.retrievalTrace)]);
     if(result.reactionCandidateDrafts){
       result.reactionCandidates=await prepareReactionCandidates(result.reactionCandidateDrafts,result.citations);
       delete result.reactionCandidateDrafts;

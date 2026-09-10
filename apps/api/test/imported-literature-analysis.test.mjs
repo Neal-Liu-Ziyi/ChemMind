@@ -52,11 +52,12 @@ test('ordinary chat semantically routes existing-paper analysis into chunks with
  const result=await executeChatWorkflow({...job,sourceMode:undefined,message:'Review the papers already in this project.'},{...base,
   loadState:async()=>({project:{name:'Fixture'}}),getChatState:async()=>({documents:docs,jobs:[],files:[],legacyMessages:[],intake:{fields:{question:{value:'Catalyst reuse'}},mode:'paused'}}),
   retrieveSharedContext:async()=>({projectMemory:[],relatedHistory:[],relatedFileIds:[],programExperiences:[]}),fileInputs:async()=>({images:[],documents:[]}),
-  retrieveChunks:async()=>{chunkReads++;return chunks;},generate:async input=>{
+  retrieveChunks:async()=>{chunkReads++;return {rows:chunks,documents:[{documentId:'D1',usable:1,reason:'keyword-match'}],retrievalTrace:{channel:'chunk-dense',used:true,indexed:1,eligible:1}};},generate:async input=>{
     if(input.outputSchema.name==='research_chat_plan_v2'){planCalls++;return {output:{intent:'analysis',intentQuote:'Review the papers already in this project.',materialScope:'papers',retrievalScope:'project',researchAction:'extend',researchDimensions:['recycling'],queries:['recycling'],fileIds:[],missingInformation:[],answer:'',researchNotes:''},usage:{input_tokens:800,output_tokens:100}};}
     assert.notEqual(input.outputSchema.name,'imported_plan_v1');return base.generate(input);
   }});
  assert.equal(planCalls,1);assert.equal(chunkReads,1);assert.equal(result.citations[0].chunkId,'C1');assert.equal(result.budgetUsage.tokens,3100);
+ assert.ok(result.searchExecution.providers.includes('chunk-dense'));assert.equal(result.chunkRetrieval[0].used,true);assert.doesNotMatch(result.warnings.join(' '),/vector retrieval are not claimed/);
 });
 test('ordinary-chat handoff resumes directly without reclassifying or recharging the routing plan',async()=>{
  let routes=0,fail=true;const base=setup();

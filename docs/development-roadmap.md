@@ -29,12 +29,12 @@ deployed, research-workspace connected, and real-corpus/research-cycle acceptanc
 passed. Existing governed hypothesis, experiment-design and result services should
 be reused through compatible interfaces rather than duplicated in chat memory.
 
-**Test-project baseline, 2026-09-10:** 26 papers have structures, source-mapped
-chunks and source cards. Current literature chat uses keyword/entity-alias recall
-and source-grounded relationship checks. The project has zero literature page
-embeddings, no active Dense deployment, zero graph nodes and zero Agentic
-retrieval plans. An embedding model configuration is not an index; reaction
-records in cards are not an integrated Graph RAG service.
+**Current local test project, 2026-09-10:** 26 papers have structures, source-mapped
+chunks and source cards. Migration 141 adds 1,568 current chunk vectors using the
+installed local Qwen3 embedding model at 1,024 dimensions. Default literature chat
+now queries these vectors and retains keyword/entity and relationship checks.
+The separate Advanced page-Dense deployment, Graph and Agentic retrieval ledgers
+are not activated by this chunk integration and retain their own readiness gates.
 
 **Target retrieval path:** question and permitted scope → requirements/entity
 analysis → query embedding in parallel with keyword and entity recall → candidate
@@ -53,7 +53,7 @@ that two chemicals participate in the same experiment or substrate-table entry.
 | --- | --- | --- |
 | [ ] **V3-T01 Real-corpus evaluation baseline** (61-B, 50) | P0: automatic workspace checks and internal reference-evaluation tools implemented; independently validated held-out coverage pending | Maintain developer-owned reference cases covering exact systems, related substrates, reuse/deactivation, measurement definitions, cited prior work and cross-page tables. Reference curation is internal quality work, never a prerequisite or annotation assignment for experimental researchers. Compare Recall@K, Precision@K, relation decisions, citation accuracy, latency and tokens on the same independently validated set. |
 | [ ] **V3-T02 Query routing and failure recovery** (60, 61-D) | P0: controlled multi-turn, scope, cancellation/retry and fresh-process recovery acceptance passed; real-provider semantic acceptance pending | Paraphrases, references to prior turns, corrections and local/online choices reach the correct path. Planning cannot cite historical S IDs before binding current sources. Empty recall produces diagnostics and bounded recovery, not a complete-success claim. Timeouts/cancellation/retries preserve evidence; internal batch targets must not masquerade as exhausted task allowance. |
-| [ ] **V3-T03 Chunk-level Dense RAG** (61-C) | P1: legacy page-level module exists; current project not deployed | Evaluate the embedding model, dimensions, backend and query settings; embed eligible existing chunks and query with the same model/version. Real chat must return semantic hits with usable source links. Verify incremental import/update, archive/unlink exclusion, resumable builds and deduplication. Configuration or vector counts alone do not establish completion. |
+| [x] **V3-T03 Chunk-level Dense RAG** (61-C) | Locally implemented, indexed and connected to chat; broader quality acceptance remains T01/T13 | Evaluate the embedding model, dimensions, backend and query settings; embed eligible existing chunks and query with the same model/version. Real chat must return semantic hits with usable source links. Verify incremental import/update, archive/unlink exclusion, resumable builds and deduplication. Configuration or vector counts alone do not establish completion. |
 | [ ] **V3-T04 Unified vector, entity and keyword recall** (61-D) | P1: current keyword/entity paths are separate from legacy retrieval modules | Connect all three channels to one chat retrieval interface. Adapt existing RRF/fusion contracts, deduplicate source identities and retain channel ranks and evidence. Enforce consistent project, lifecycle, file and chunk-version filters. Disclose unavailable channels. Preserve chemical identity/role and same-experiment checks after semantic recall; similarity must never substitute for reaction-pair verification. |
 | [ ] **V3-T05 Reranking and evidence context assembly** (61-C/D) | P1: no model reranker in the current path | Compare fusion alone with reranking on the held-out set, including latency, to choose candidate Top-N and final Top-K. Preserve neighboring paragraphs, experiment entries, table headers, footnotes and provenance. Avoid duplicate evidence and loss of contrary findings during ranking or context reduction. |
 | [ ] **V3-T06 Semantic cards and chemical relationships** (61, prerequisite for 63) | P1: source cards and a few explicit relations exist | Extend names, aliases, salts/isomers and role identification. Extract study systems, catalysts, conditions, measurement basis and actual results, distinguishing this-study experiments from cited work. Resolve compound numbers, table rows, cross-unit headers/footnotes and structure references. Add manual correction, retraction and version invalidation; unresolved co-occurrence stays unconfirmed. |
@@ -629,7 +629,7 @@ working; producing vectors alone does not complete the milestone.
 | V3.1 / 50 — Context quality and recall | In progress: extractive continuity implemented; quality evaluation pending | Token-aware recent messages, source-linked extracts and protected corrections are present. A bilingual held-out suite must measure recall across long/new conversations, correction precedence, source fidelity and memory precision. Evaluate semantic compression against this baseline; preserve original sources and explicit failure status. See V3-T10. |
 | V3.1 / 51 — Program experience quality | Planned | Evaluate summary generalization, applicability/counterexample fidelity, outdated-experience exclusion and negative transfer on distinct Projects. Improve semantic duplicate/conflict detection. Current V3 summaries are not evaluated V2 Program Playbook items. |
 | V3.1 / 52 — Deployment and researcher pilot | Planned | Upgrade the intended host, verify memory persistence and project isolation there, then have chemistry researchers test real literature, their own observations and corrections. Separate software fixtures from research evidence; collect task completion, missing context, correction rate, retrieval coverage and practical latency. |
-| V3.1 / 61 — Automatic literature knowledge preparation and hybrid retrieval | In progress: parsing/chunks/cards and keyword/entity chat locally working; Dense integration pending | Migrations 128–136 add structures, source-mapped chunks, enrichment and reusable cards; direct statements and uncertain relations stay distinct. Still required: evaluated chunk vectors, unified fusion/reranking, broader mappings and targeted parser repairs. Structure completion is not index readiness or reading. See V3-T01–T07/T11. |
+| V3.1 / 61 — Automatic literature knowledge preparation and hybrid retrieval | In progress: chunk vectors locally indexed and connected; evaluated fusion/reranking pending | Migrations 128–141 add structures, source-mapped chunks, reusable cards and local chunk vectors. Current-project lifecycle filters and source checks are retained. Still required: broader retrieval-quality evaluation, unified fusion/reranking, broader mappings and targeted parser repairs. See V3-T01–T07/T11. |
 | V3.1 / 62 — Shared Agentic retrieval dispatch | Planned; depends on 61 | Connect chat task intent to the existing retrieval channel contracts through an explicit compatibility layer. Select channels, retrieve, inspect gaps, request targeted context and stop within budgets. Preserve cancellation, budget checkpoints and project-state reuse. Show actual channel calls, returned/used evidence and fallback reasons. Do not require every ordinary message to become a full Advanced Run. |
 | V3.1 / 63 — Evidence-grounded Project graph | Planned; depends on 61 and dispatch compatibility | Extract and resolve entities/relations from verifiable sources; retain reaction conditions, yield type, uncertainty, contradictory reports and source spans. Reuse the graph schema/query machinery, distinguish derived from reviewed claims, and evaluate relation queries against hybrid retrieval. PDF upload alone must not imply that a trustworthy graph exists. |
 
@@ -644,9 +644,10 @@ Current entry points and ownership are described in [Architecture](architecture.
 
 The current retrieval boundary is path-dependent:
 
-- The adaptive research path, including **Analyze imported papers**, primarily
-  loads stored document pages and selects heading/query-based excerpts. It bypasses
-  the separate keyword/dense page-retrieval helper; section recognition is heuristic.
+- The imported-paper analysis path queries current source chunks with keyword
+  retrieval and eligible local chunk vectors. Topic lookup adds semantic candidates
+  while retaining exact keyword evidence. Pair lookup keeps independent entity and
+  same-experiment validation. Section recognition is still heuristic.
 - Other attachment/legacy reading paths can call Project/program lexical search
   and attempt eligible dense literature retrieval. Missing dense configuration is
   caught as a fallback, not proof that vectors were searched successfully.

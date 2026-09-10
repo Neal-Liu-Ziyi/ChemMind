@@ -4,6 +4,7 @@ import {REACTION_PAIR_VERSION,entityPlanSchema,reactionPairSchema,selectReaction
 import {readCardAssessments,saveCardAssessment} from '../repositories/literature-card-repository.mjs';
 import {decorateChatResult} from './chat-literature-report.mjs';
 import {scanForSensitiveData} from '@auto-r/agent';
+import {optionalChunkDense} from './chunk-retrieval-service.mjs';
 const clean=s=>String(s||'').replace(/\[S\d+\]/g,'').replace(/[\r\n]+/g,' ').replace(/[\\`*_{}\[\]<>|]/g,'\\$&').trim();
 const hash=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export async function runReactionCatalogQuery({job,deps,signal,budget,library,call,progress,resolvedPlan}){
@@ -15,7 +16,7 @@ export async function runReactionCatalogQuery({job,deps,signal,budget,library,ca
     if(!normalized.valid)throw Object.assign(new Error('未能识别独立的查询实体，请明确需要配对的反应物；尚未执行论文筛选。'),{code:'PAPER_ENTITY_PLAN_INVALID'});
     return {...normalized,method:'structured-entity-plan'};
   });
-  const selection=await budget.memo('reaction-selection-v2',()=>Promise.resolve(selectReactionEvidence(library.cards,plan)));
+  const selection=await budget.memo('reaction-selection-v2',async()=>{const selected=selectReactionEvidence(library.cards,plan);if(!job.leaseToken&&!deps.rankDenseChunks)return selected;const dense=await optionalChunkDense(job.projectId,{queryText:job.message,documentIds:library.cards.map(c=>c.documentId),maxResults:48,signal},deps.rankDenseChunks);const ranks=new Map();for(const row of dense.rows)if(!ranks.has(row.document_id))ranks.set(row.document_id,ranks.size);selected.sources.sort((a,b)=>(ranks.get(a.documentId)??Infinity)-(ranks.get(b.documentId)??Infinity));selected.sources=selected.sources.map((s,i)=>({...s,id:`S${i+1}`}));return {...selected,diagnostics:{...selected.diagnostics,dense:{...dense.trace,used:dense.rows.length>0}}};});
   if(selection.sources.some(s=>!library.cards.some(c=>c.setId===s.setId)))throw new Error('文献版本已改变，请重新发起查询，避免复用过期关系证据。');
   const zh=job.language!=='en',t=(en,cn)=>zh?cn:en;
   const queryHash=hash({version:REACTION_PAIR_VERSION,entities:plan.entities,question:plan.method==='local-alias-dictionary'?null:job.message.trim().toLowerCase()});

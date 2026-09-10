@@ -8,6 +8,7 @@ import {decorateChatResult} from './chat-literature-report.mjs';
 import {checkpointChatExecution,updateChatProgress} from '../repositories/research-chat-repository.mjs';
 import {recordChatModelActivity} from '../repositories/research-activity-repository.mjs';
 import {runReactionCatalogQuery} from './reaction-catalog-query.mjs';
+import {optionalChunkDense,denseTopicSelection} from './chunk-retrieval-service.mjs';
 const clean=s=>String(s||'').replace(/[\r\n]+/g,' ').replace(/\[S\d+\]/g,'').trim();
 export async function runPaperCatalogQuery(job,deps,signal,budget,mode){
   if(Object.keys(budget.snapshot.inFlight||{}).some(key=>!budget.snapshot.calls[key]))throw new Error('上次部分模型请求结果尚未确认；请通过重试入口继续，已完成结果保留。');
@@ -47,7 +48,7 @@ export async function runPaperCatalogQuery(job,deps,signal,budget,mode){
     if(plan.kind!=='topic'||!Array.isArray(plan.terms)||!plan.terms.some(t=>typeof t==='string'&&t.trim()))throw Object.assign(new Error('查询意图或检索词尚未明确，未开始文献筛选。'),{code:'PAPER_LOOKUP_PLAN_INVALID'});
     plan={terms:plan.terms.filter(t=>typeof t==='string'&&t.trim()).slice(0,4).map(t=>t.trim().slice(0,100))};
   }
-  const selected=await budget.memo('catalog-selection-v2',()=>Promise.resolve(selectCardEvidence(library.cards,plan.terms,mode==='lookup'?'topic':'overview')));
+  const selected=await budget.memo('catalog-selection-v2',async()=>{const lexical=selectCardEvidence(library.cards,plan.terms,mode==='lookup'?'topic':'overview');if(mode!=='lookup'||!job.leaseToken&&!deps.rankDenseChunks)return lexical;const dense=await optionalChunkDense(job.projectId,{queryText:job.message,documentIds:library.cards.map(c=>c.documentId),maxResults:48,signal},deps.rankDenseChunks);return denseTopicSelection(library.cards,dense,lexical);});
   if(selected.sources.some(s=>!library.cards.some(c=>c.setId===s.setId)))throw new Error('文献版本已改变，请重新发起查询，避免复用过期证据。');
   const queryHash=crypto.createHash('sha256').update(JSON.stringify({version:2,mode,question:job.message.trim().toLowerCase(),terms:plan.terms})).digest('hex');
   const saved=deps.readCardAssessments?await deps.readCardAssessments(selected.sources.map(s=>s.setId),queryHash):job.leaseToken?await readCardAssessments(selected.sources.map(s=>s.setId),queryHash):[];

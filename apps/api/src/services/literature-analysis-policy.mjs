@@ -33,8 +33,9 @@ export function conciseBrief(fields={}){
 export function chooseAnalysisChunks(rows,{maxTokens=15000,maxChunks=42}={}){
   const unique=[...new Map(rows.filter(row=>classifyResearchChunk(row).role==='research').map(row=>[row.id,row])).values()];
   const groups=new Map();for(const row of unique){if(!groups.has(row.document_id))groups.set(row.document_id,[]);groups.get(row.document_id).push(row);}
-  for(const group of groups.values())group.sort((a,b)=>(b.rank||0)-(a.rank||0)||a.ordinal-b.ordinal);
-  const ordered=[...groups.values()].sort((a,b)=>(b[0].rank||0)-(a[0].rank||0)||a[0].document_id.localeCompare(b[0].document_id));
+  const compare=(a,b)=>(a.denseRank??Infinity)-(b.denseRank??Infinity)||(b.rank||0)-(a.rank||0)||a.ordinal-b.ordinal;
+  for(const group of groups.values())group.sort(compare);
+  const ordered=[...groups.values()].sort((a,b)=>compare(a[0],b[0])||a[0].document_id.localeCompare(b[0].document_id));
   const cost=row=>countChunkTokens(row.retrieval_text)+120;
   const minimum=ordered.map(group=>Math.min(...group.map(cost)));
   let used=0;const selected=[],ids=new Set();

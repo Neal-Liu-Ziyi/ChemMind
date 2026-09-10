@@ -406,6 +406,36 @@ Follow-ups: broad compound identity coverage (salts/isomers/structures), named
 compound-number mapping in tables and Schemes, cross-table header/footnote context,
 manual relation corrections, held-out recall/precision evaluation and optional
 embedding/reranking. Sparse extraction must not be mistaken for chemical absence.
+## Current chunk-vector retrieval
+
+Migration 141 stores vectors keyed by chunk identity, complete input hash and a
+profile hash binding model name/digest, dimensions, input format and query
+instruction. Documents embed their title, section and full chunk text. Oversized
+or unlocated source chunks remain excluded, never silently truncated. The local
+Ollama adapter uses `truncate: false` and validates normalized vector dimensions.
+For Qwen3, query instructions follow the [official model-card format](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B).
+
+The configured `AUTO_R_ENABLE_OLLAMA_EMBEDDINGS` flag enables background preparation
+for active research projects. A leased worker persists batches (default 8, optional
+`CHUNK_EMBEDDING_BATCH_SIZE=1..32`), reuses completed vectors, retries failures and
+rescans projects after thirty seconds. Profile changes select a new vector cache.
+The current backend uses normalized cosine ranking over PostgreSQL array storage;
+ANN/pgvector scaling and tuned multi-channel ranking are separate work.
+
+Every query filters current document links, program ownership, lifecycle, extraction,
+chunk set, explicit document selection and excluded chunk IDs. Input hashes match
+current text, and model digest/lifecycle are checked again after query embedding.
+Archived, unlinked and superseded source chunks cannot contribute vector results.
+The Advanced page-level Dense and governed memory deployments retain their separate
+profiles, evaluations and activation contracts.
+
+`scripts/build-chunk-index.mjs PROJECT_ID` builds/resumes the configured local index.
+`scripts/evaluate-chunk-retrieval.mjs PROJECT_ID` checks the development seeds and
+actual chat dispatcher against local vectors, with remote answer generation disabled.
+The 26-paper project has 1,568 eligible vectors; 262 other chunks were excluded by
+eligibility/source-role rules. Five development queries retained their known positive
+quotes in Top-5. This does not constitute held-out accuracy or semantic entailment.
+
 ## Offline retrieval evaluation
 
 Run `node --env-file-if-exists=.env scripts/evaluate-paper-retrieval.mjs PROJECT_ID`

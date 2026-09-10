@@ -468,6 +468,19 @@ logout/renewal not recreating a revoked session.
 
 ## Paper lookup routing and recovery
 
+Default literature chat now uses the local chunk-vector path when configured and
+indexed. Topic lookup interleaves existing keyword evidence with semantic candidates;
+chemical-pair lookup retains entity/role and same-experiment checks. Imported-paper
+analysis prioritizes vector-ranked chunks while retaining lexical coverage. These
+are explicit initial ordering policies, not a tuned RRF fusion or learned reranker.
+Unavailable vectors fall back to the existing reader and record a reason.
+
+Answers expose `chunkRetrieval` traces and add `chunk-dense` to actual executed
+providers only when results were returned. Local embedding calls/tokens are reported
+separately from language-model generation. The Evaluations page shows model,
+dimensions, indexed/eligible counts and background build state. Index readiness
+does not establish chemical correctness or whole-library retrieval accuracy.
+
 The sidebar **Evaluations → Literature quality checks** now opens automatic
 project-scoped checks rather than an annotation form. Active projects run a local
 check on first opening or a changed literature fingerprint; while open the page
@@ -494,7 +507,7 @@ context splits before a model request; a single unfit source remains pending.
 Timeouts or allowance exhaustion preserve earlier source-checked findings and
 label the remaining candidates unreviewed. Reading counts include only cached or
 completed review work. An empty retrieval is incomplete, not proof of absence.
-These changes do not activate Dense, Graph or the separate Agentic executor.
+The Advanced page-Dense, Graph and Agentic deployments retain their separate readiness checks.
 
 Imported-paper follow-ups also carry the latest four bounded conversation entries
 and up to twelve current-project previously cited paper identities. Old citation

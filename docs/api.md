@@ -409,6 +409,8 @@ At startup and on demand, storage reconciliation compares the managed PDF layout
 
 - `GET /api/projects/:projectId/paper-quality`: current corpus fingerprint,
   preparation counts, matching saved check and up to twenty history entries.
+  `denseIndex` reports the configured local model, dimensions and background
+  chunk-vector index counts/status separately from quality-check results.
 - `POST /api/projects/:projectId/paper-quality`: check current inputs with
   `{inputHash}` and persist a report. A changed fingerprint rejects stale work.
   Identical concurrent inputs return the same record. Inactive projects/programs
@@ -418,6 +420,14 @@ Migration 140 stores reports separately from scientific records. Checks cover
 source-card readiness, required source fields and applicable developer regression
 cases, with zero model calls. No annotation or reviewer sign-off is required.
 Overall retrieval accuracy and chemical correctness remain null/unvalidated.
+
+Default chat literature results may include `chunkRetrieval` traces, including
+actual local embedding usage, model digest/profile, eligible vector coverage and
+fallback reason. `searchExecution.providers` includes `chunk-dense` only when that
+channel returned candidates. Migration 141 stores version-bound chunk vectors and
+leased incremental index state. Local embedding usage is separate from generation
+model usage; whole-library quality and scientific correctness are not inferred
+from vector availability. Legacy page-level Dense APIs retain their contracts.
 
 ### Research progress planning state
 
