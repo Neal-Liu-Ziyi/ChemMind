@@ -22,7 +22,7 @@ function isEligible(candidate) {
   return candidate?.authorized !== false && candidate?.lifecycleEligible !== false && candidate?.cutoffEligible !== false;
 }
 
-export function fuseRetrievalCandidates({ lexical = [], dense = [], graph = [], structure = [], entity = [], weights = { lexical: 1, dense: 1, graph: 1, structure: 1 }, rankConstant = 60, maxResults = 20 }) {
+export function fuseRetrievalCandidates({ lexical = [], dense = [], graph = [], structure = [], entity = [], weights = { lexical: 1, dense: 1, graph: 1, structure: 1 }, rankConstant = 60, maxResults = 20, compareTies = (a,b)=>a.id.localeCompare(b.id) }) {
   if (!Number.isInteger(rankConstant) || rankConstant < 1 || rankConstant > 1000) throw new Error("Rank fusion constant is invalid");
   if (!Number.isInteger(maxResults) || maxResults < 1 || maxResults > 200) throw new Error("Rank fusion maxResults is invalid");
   const channels = { lexical, dense, graph, structure, entity };
@@ -45,7 +45,7 @@ export function fuseRetrievalCandidates({ lexical = [], dense = [], graph = [], 
     }
   }
   const fused = [...aggregate.values()]
-    .sort((left, right) => right.score - left.score || right.channels.length - left.channels.length || left.id.localeCompare(right.id))
+    .sort((left, right) => right.score - left.score || right.channels.length - left.channels.length || compareTies(left,right))
     .slice(0, maxResults)
     .map((candidate, index) => ({
       memoryId: candidate.id,

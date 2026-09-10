@@ -2,7 +2,8 @@ import {tokenSize} from './literature-analysis-policy.mjs';
 import {classifyResearchChunk} from './literature-retrieval-policy.mjs';
 import {CHEMICAL_ENTITIES,CHEMICAL_ENTITY_VERSION,entityMentions,normalizeEntityPlan} from './chemical-entity-policy.mjs';
 import {selectReactionEvidence,explicitReactionMatch} from './reaction-pair-policy.mjs';
-export const KNOWLEDGE_CARD_VERSION='source-card-v2';
+import {sourcePages} from './evidence-context-policy.mjs';
+export const KNOWLEDGE_CARD_VERSION='source-card-v3';
 export function paperQuestionMode(message){
   const s=String(message);
   if(/不含|排除|除外|不是|except|excluding|not involving/i.test(s))return 'deep';
@@ -14,7 +15,7 @@ export function paperQuestionMode(message){
   return 'deep';
 }
 export function buildKnowledgeCard(document,extractionId,setId,chunks){
-  const excerpts=chunks.filter(c=>c.eligible&&c.retrieval_text&&classifyResearchChunk(c).role==='research').map(c=>({chunkId:c.id,ordinal:c.ordinal,kind:c.kind,section:c.section_path||[],text:c.retrieval_text,pages:[...new Set((c.source_objects?.locators||[]).map(l=>l.pageNumber))],members:c.members||[],contextMembers:c.context_members||[]}));
+  const excerpts=chunks.filter(c=>c.eligible&&c.retrieval_text&&classifyResearchChunk(c).role==='research').map(c=>({chunkId:c.id,ordinal:c.ordinal,kind:c.kind,section:c.section_path||[],text:c.retrieval_text,pages:sourcePages(c),segments:c.segments||[],members:c.members||[],contextMembers:c.context_members||[]}));
   const lead=excerpts.find(e=>e.section.some(s=>/abstract|摘要/i.test(s)))||excerpts[0];
   const entityIndex=CHEMICAL_ENTITIES.map(entity=>({...entity,mentions:excerpts.flatMap(e=>entityMentions(e.text,entity).map(m=>({...m,chunkId:e.chunkId,pages:e.pages})))})).filter(e=>e.mentions.length);
   const relationships=[];
@@ -56,5 +57,6 @@ export const paperLookupPlan={name:'paper_query_plan_v1',schema:{type:'object',a
 export const paperLookupRoutingPlan={name:'paper_lookup_routing_v1',schema:{type:'object',additionalProperties:false,required:['kind','terms','entities'],properties:{kind:{type:'string',enum:['reaction-pair','topic']},terms:{type:'array',minItems:1,maxItems:4,items:{type:'string',maxLength:100}},entities:{type:'array',maxItems:4,items:{type:'object',additionalProperties:false,required:['name','role'],properties:{name:{type:'string',maxLength:100},role:{type:'string',enum:['acid','alcohol','product','catalyst','other']}}}}}}};
 export const paperMatchSchema={name:'paper_card_matches_v1',schema:{type:'object',additionalProperties:false,required:['matches'],properties:{matches:{type:'array',maxItems:26,items:{type:'object',additionalProperties:false,required:['sourceId','status','quote','explanation'],properties:{sourceId:str,status:{type:'string',enum:['confirmed','not-direct','needs-review']},quote:{type:'string',maxLength:350},explanation:{type:'string',maxLength:180}}}}}}};
 export function validateCardMatches(output,sources){
-  return sources.map(s=>{const rows=(output.matches||[]).filter(m=>m.sourceId===s.id),m=rows.length===1?rows[0]:null;return m&&['confirmed','not-direct','needs-review'].includes(m.status)&&m.quote?.length>=8&&s.text.includes(m.quote)?{...m,source:s}:{status:'needs-review',explanation:'未得到唯一且可核对的判断',quote:'',source:s};});
+  return sources.map(s=>{const rows=(output.matches||[]).filter(m=>m.sourceId===s.id),m=rows.length===1?rows[0]:null;const units=m?.quote?.length>=8?(s.evidenceUnits||[s]).filter(u=>u.text.includes(m.quote)):[];
+    return m&&['confirmed','not-direct','needs-review'].includes(m.status)&&units.length===1?{...m,source:{...s,chunkId:units[0].chunkId||s.chunkId,pages:units[0].pages,text:units[0].text}}:{status:'needs-review',explanation:'未得到唯一且可核对的判断',quote:'',source:s};});
 }

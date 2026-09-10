@@ -59,7 +59,7 @@ test('different table rows are not paired; a single row can support a substrate 
 test('cards persist source-backed acid/alcohol relationships, not just a summary',()=>{
  const text='In this study, esterification of benzoic acid with ethanol was investigated.';
  const c=buildKnowledgeCard({id:'D',title:'Experiment'},'E','SET',[{id:'C',ordinal:1,kind:'paragraph',eligible:true,retrieval_text:text,source_objects:{locators:[{pageNumber:2}]}}]);
- assert.equal(c.version,'source-card-v2');assert.equal(c.relationships.length,1);assert.equal(c.relationships[0].acid.id,'benzoic-acid');assert.equal(c.relationships[0].alcohol.id,'ethanol');assert.equal(c.relationships[0].evidence[0].quote,text);
+ assert.equal(c.version,'source-card-v3');assert.equal(c.relationships.length,1);assert.equal(c.relationships[0].acid.id,'benzoic-acid');assert.equal(c.relationships[0].alcohol.id,'ethanol');assert.equal(c.relationships[0].evidence[0].quote,text);
 });
 test('empty retrieval is an incomplete diagnostic result and does not pay for query translation for known entities',async()=>{
  const job={id:'empty',projectId:'P',message:'哪些论文直接研究苯甲酸与乙醇'};

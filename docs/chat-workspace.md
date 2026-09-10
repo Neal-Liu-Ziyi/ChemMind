@@ -484,17 +484,32 @@ existing RRF calculation is reused with equal weights and rank constant 60. A so
 gets at most one vote per channel; original/effective ranks, scores and source IDs
 are retained. Missing entities make that channel inapplicable, not failed.
 
-Topic lookup ranks documents by fused chunks while retaining an exact keyword
-passage when it is also in the authorized candidate pool. Chemical-pair lookup
+Topic lookup applies exact query-term coverage ordering to the first 100 fused
+chunks, with fusion rank as its fallback. Ties use document/source position rather
+than regenerated chunk hashes. This is a bounded rule-based ranking policy, not a
+learned reranker. An exact keyword passage is retained when it is in the authorized
+candidate pool. Up to three separately identified units per paper can include an
+adjacent paragraph, intact table context or a contrary passage. Selection remains
+within 1,400 estimated tokens per paper and 5,500 total, with at most twelve papers;
+these limits remain provisional pending held-out evaluation. Chemical-pair lookup
 expands current candidate documents for independent entity/role and same-experiment
 verification. Whole-library analysis keeps its explicit body-coverage fallback
 outside RRF votes. Failed, malformed or timed-out channels leave healthy channels
 available, and cancellation propagates. Source scope is rechecked after channel
 completion and cached selections are revalidated before model review.
 
+The topic reviewer must quote one source unit. A unique quote match determines
+the cited chunk, and saved source segments determine its page where available.
+Cross-unit quote concatenation or ambiguous quote ownership remains unconfirmed.
+Cached confirmations retain this binding. Reading counts cover the supplied units,
+and batch cache keys use ordered value tuples so database JSON key ordering cannot
+cause already completed reviews to repeat after a restart.
+
 Replies expose **Retrieval channels and fusion**, including valid candidate counts,
 unavailable channels and filtered entries. This is rank fusion, not the learned
-reranker planned for T05. The Advanced Run dispatcher retains its own contracts.
+reranker still pending in T05. Topic selection diagnostics separately record its
+rule-based ranking policy and context-unit limits. The Advanced Run dispatcher
+retains its own contracts.
 
 Answers expose `chunkRetrieval` traces and add `chunk-dense` to actual executed
 providers only when results were returned. Local embedding calls/tokens are reported

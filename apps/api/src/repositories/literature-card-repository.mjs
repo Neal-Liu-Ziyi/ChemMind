@@ -9,10 +9,10 @@ export async function getProjectKnowledgeCards(projectId,documentIds=[]){
   const cards=[],pending=[];
   for(const row of rows){
     if(!row.set_id){pending.push({documentId:row.id,title:row.title});continue;}
-    if(row.card?.version===KNOWLEDGE_CARD_VERSION){cards.push(row.card);continue;}
+    if(row.card?.version===KNOWLEDGE_CARD_VERSION&&row.card.excerpts?.every(e=>Number.isInteger(e.ordinal)&&Array.isArray(e.segments))){cards.push(row.card);continue;}
     const chunks=(await query('SELECT * FROM literature_chunks WHERE set_id=$1 ORDER BY ordinal',[row.set_id])).rows;
     const card=buildKnowledgeCard(row,row.extraction_id,row.set_id,chunks);
-    await query('INSERT INTO literature_knowledge_cards(chunk_set_id,document_id,extraction_id,version,card) VALUES($1,$2,$3,$4,$5) ON CONFLICT(chunk_set_id) DO UPDATE SET version=EXCLUDED.version,card=EXCLUDED.card WHERE literature_knowledge_cards.version<>EXCLUDED.version',[row.set_id,row.id,row.extraction_id,card.version,card]);cards.push(card);
+    await query('INSERT INTO literature_knowledge_cards(chunk_set_id,document_id,extraction_id,version,card) VALUES($1,$2,$3,$4,$5) ON CONFLICT(chunk_set_id) DO UPDATE SET version=EXCLUDED.version,card=EXCLUDED.card WHERE literature_knowledge_cards.version<>EXCLUDED.version OR literature_knowledge_cards.card IS DISTINCT FROM EXCLUDED.card',[row.set_id,row.id,row.extraction_id,card.version,card]);cards.push(card);
   }
   return {cards,pending};
 }

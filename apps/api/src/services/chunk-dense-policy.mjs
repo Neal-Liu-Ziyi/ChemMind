@@ -1,5 +1,6 @@
 import {literatureDenseHash,normalizeEmbeddingVector} from '@auto-r/agent';
 import {classifyResearchChunk} from './literature-retrieval-policy.mjs';
+import {compareSourceOrder} from './evidence-context-policy.mjs';
 export const CHUNK_DENSE_VERSION='chunk-dense-v1';
 export const QUERY_INSTRUCTION='Given a chemistry research question, retrieve relevant scientific passages that answer the question.';
 export function chunkDenseSettings(){
@@ -19,5 +20,5 @@ export function chunkEmbeddingInput(row,profile){
 }
 export function rankChunkVectors(rows,query,dimensions,maxResults){
  const q=normalizeEmbeddingVector(query,dimensions).vector;
- return rows.map(row=>{const vector=normalizeEmbeddingVector(row.vector,dimensions).vector;return {...row,denseScore:q.reduce((sum,x,i)=>sum+x*vector[i],0)};}).sort((a,b)=>b.denseScore-a.denseScore||a.id.localeCompare(b.id)).slice(0,maxResults).map((r,i)=>({...r,denseRank:i+1,retrievalChannel:'chunk-dense'}));
+ return rows.map(row=>{const vector=normalizeEmbeddingVector(row.vector,dimensions).vector;return {...row,denseScore:q.reduce((sum,x,i)=>sum+x*vector[i],0)};}).sort((a,b)=>b.denseScore-a.denseScore||compareSourceOrder(a,b)).slice(0,maxResults).map((r,i)=>({...r,denseRank:i+1,retrievalChannel:'chunk-dense'}));
 }

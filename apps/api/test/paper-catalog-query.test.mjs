@@ -29,6 +29,24 @@ test('topic lookup uses source relevance rather than same-experiment participant
  const result=await runPaperCatalogQuery({...job,message:'哪些论文讨论催化剂失活？'},{getKnowledgeCards:async()=>({cards:[topic],pending:[]}),generate:async request=>{calls.push(request.outputSchema.name);return {output:request.outputSchema.name.includes('routing')?{kind:'topic',terms:['deactivation','leaching'],entities:[]}:{matches:[{sourceId:'S1',status:'confirmed',quote:topic.excerpts[0].text,explanation:'讨论失活及浸出。'}]},usage:{input_tokens:20,output_tokens:20}};}},null,createChatBudgetRuntime(job),'lookup');
  assert.deepEqual(calls,['paper_lookup_routing_v1','paper_card_matches_v1']);assert.equal(result.knowledgeCards.queryType,'topic');assert.equal(result.citations[0].pageNumber,2);assert.doesNotMatch(result.answer,/同一实验/);
 });
+test('topic review cites a neighboring unit and reuses its exact chunk and page on a new question run',async()=>{
+ const rows=[{id:'C1',ordinal:0,document_id:'D1',title:'Paper',chunk_set_id:'SET1',extraction_id:'E1',kind:'paragraph',eligible:true,section_path:['Results'],retrieval_text:'Catalyst deactivation was measured.',source_objects:{locators:[{pageNumber:2}]},hybridRank:1},
+ {id:'C2',ordinal:1,document_id:'D1',title:'Paper',chunk_set_id:'SET1',extraction_id:'E1',kind:'paragraph',eligible:true,section_path:['Results'],retrieval_text:'Leaching was not detected in the control.',source_objects:{locators:[{pageNumber:2}]}}];
+ const topic={...card,excerpts:rows.map(r=>({chunkId:r.id,ordinal:r.ordinal,text:r.retrieval_text,pages:[2],section:r.section_path}))};
+ const cache=[];let reviews=0;
+ const deps={getKnowledgeCards:async()=>({cards:[topic],pending:[]}),retrieveHybridChunks:async()=>({rows:[rows[0]],contextRows:rows,retrievalTrace:{}}),readCardAssessments:async()=>cache,saveCardAssessment:async(set,hash,result)=>cache.push({chunk_set_id:set,result}),generate:async request=>{
+  if(request.outputSchema.name.includes('routing'))return {output:{kind:'topic',terms:['deactivation'],entities:[]}};
+  reviews++;assert.deepEqual(request.context.sources[0].evidenceUnits.map(u=>u.chunkId),['C1','C2']);
+  return {output:{matches:[{sourceId:'S1',status:'confirmed',quote:rows[1].retrieval_text,explanation:'Control result'}]}};
+ }};
+ const question={...job,message:'哪些论文讨论催化剂失活？'};
+ const first=await runPaperCatalogQuery(question,deps,null,createChatBudgetRuntime(question),'lookup');
+ assert.equal(first.citations[0].chunkId,'C2');assert.equal(first.citations[0].pageNumber,2);assert.equal(first.statistics.chunks,2);
+ const next=await runPaperCatalogQuery(question,deps,null,createChatBudgetRuntime(question),'lookup');
+ assert.equal(reviews,1);assert.equal(next.citations[0].chunkId,'C2');assert.match(next.answer,/Leaching was not detected/);
+ rows[1].retrieval_text+=' However, a later control detected leaching.';topic.excerpts[1].text=rows[1].retrieval_text;
+ await runPaperCatalogQuery(question,deps,null,createChatBudgetRuntime(question),'lookup');assert.equal(reviews,2,'Changed evidence context must not reuse an earlier confirmation');
+});
 test('empty topic recall is incomplete and does not launch a source review',async()=>{
  let calls=0;const result=await runPaperCatalogQuery({...job,message:'哪些论文讨论失活？'},{getKnowledgeCards:async()=>({cards:[card],pending:[]}),generate:async()=>{calls++;return {output:{kind:'topic',terms:['deactivation'],entities:[]}};}},null,createChatBudgetRuntime(job),'lookup');
  assert.equal(calls,1);assert.equal(result.partial,true);assert.equal(result.statistics.inspectedPapers,0);assert.equal(result.stopReason,'keyword-retrieval-incomplete');

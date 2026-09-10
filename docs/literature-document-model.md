@@ -344,12 +344,25 @@ Worker 使用最小环境、Docling 禁用远程文档服务、Hugging Face/Tran
 
 ## Knowledge cards and reaction pairing
 
-`source-card-v2` is generated alongside source-mapped chunks and stored under their
+`source-card-v3` is generated alongside source-mapped chunks and stored under their
 immutable chunk-set ID. It contains extractive lead text, source units, a chemical
 entity index, and explicit acid/alcohol reaction statements with roles, origin and
-verbatim evidence. Existing v1 cards upgrade locally without re-parsing or model
+verbatim evidence, numeric chunk order and source segments. The earlier chunk-build
+path omitted `ordinal` when constructing cards, causing equivalent passages to be
+selected by chunk hashes rather than document order. Existing v1/v2 cards upgrade
+locally from saved chunks without re-parsing or model
 calls. All extracted relations remain unreviewed; the card is not an exhaustive
 interpretation of every experiment or substrate in the full paper.
+
+T05 uses document identity, physical source position, ordinal and text for tied
+retrieval scores, keeping regenerated set IDs out of tie ordering. Topic context
+assembly preserves separate units and source mappings; table headers and footnotes
+stay in their original table unit. Adjacency never confirms an experimental relation.
+`scripts/evaluate-evidence-context.mjs PROJECT_ID` compares stable fusion alone,
+fusion with context, and query-term coverage with context against the same captured
+channels. Five existing development queries recovered their known top-five evidence
+in the last configuration; the calibration paper ranked first. These partial labels
+do not establish full recall, precision or learned-reranker quality.
 
 Specific queries now have two distinct stages. First, independently named chemical
 entities and aliases retrieve candidates across sentences/source units. Known
