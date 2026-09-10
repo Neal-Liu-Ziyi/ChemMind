@@ -19,6 +19,12 @@ test('imported analysis uses light planning, bounded chunks and exact evidence, 
  assert.deepEqual(events.filter(e=>e.type==='model-completed').map(e=>e.cachedTokens),[200,200,200]);
  assert.equal(result.searchExecution.onlineCompleted,0);
 });
+test('imported follow-ups carry recent referents and corrections without importing historical citation authority',async()=>{
+ const base=setup();let plans=0;
+ const follow={...job,message:'刚才那几篇，改查乙醇，不是甲醇；仍然只读本地论文。'};
+ const result=await executeChatWorkflow(follow,setup({getChatState:async()=>({documents:docs,intake:{fields:{}},jobs:[{id:'prior',sequence:1,state:'completed',message:'比较苯甲酸与甲醇的反应。',result:{answer:'Catalyst study [S99]',citations:[{id:'S99',documentId:'D1',title:'Catalyst study'},{id:'S98',documentId:'foreign',title:'Other project'}]}}]}),generate:async input=>{const context=input.context.stablePrefix.followUpContext;assert.match(context.recentMessages[0].text,/甲醇/);assert.doesNotMatch(JSON.stringify(context),/\[S99\]|Other project/);assert.deepEqual(context.previouslyCitedPapers.map(c=>c.documentId),['D1']);assert.match(context.authority,/Current user corrections/);assert.equal(input.context.question,follow.message);if(input.outputSchema.name.includes('plan')){plans++;return {output:{dimensions:['recycling'],queries:['benzoic acid ethanol']},usage:{input_tokens:100,output_tokens:20}};}return base.generate(input);},retrieveChunks:async(projectId,request)=>{assert.equal(projectId,job.projectId);assert.ok(request.queries.some(q=>q.includes('ethanol')));assert.ok(!request.queries.some(q=>q.includes('methanol')));return chunks;},searchLocal:async()=>assert.fail('No legacy discovery'),scholarAdapter:{search:async()=>assert.fail('No online search')}}));
+ assert.equal(plans,1);assert.equal(result.searchExecution.onlineCompleted,0);assert.equal(result.citations[0].documentId,'D1');
+});
 test('pause reuses completed batches and retrieval, preserving token accounting',async()=>{
  let fail=true,retrievals=0,batches=0;const base=setup();
  const deps=setup({retrieveChunks:async()=>{retrievals++;return chunks;},generate:async input=>{if(input.outputSchema.name.includes('evidence_batch'))batches++;if(input.outputSchema.name.includes('answer_review')&&fail){fail=false;throw Object.assign(new Error('test pause'),{code:'MODEL_CONTEXT_BUDGET_EXCEEDED',details:{estimatedInputTokens:15000,maxOutputTokens:900}});}return base.generate(input);}});

@@ -482,6 +482,18 @@ label the remaining candidates unreviewed. Reading counts include only cached or
 completed review work. An empty retrieval is incomplete, not proof of absence.
 These changes do not activate Dense, Graph or the separate Agentic executor.
 
+Imported-paper follow-ups also carry the latest four bounded conversation entries
+and up to twelve current-project previously cited paper identities. Old citation
+labels are removed from this navigation context, and current user corrections
+take precedence. Historical assistant text cannot become source evidence.
+
+Controlled acceptance covers paraphrases/source choices, follow-up corrections,
+fresh citation binding, internal context splitting, timeout preservation and
+failure/cancellation followed by retry in a new process. The latter is included
+in `npm run test:chat-integration` and checks that completed model batches are not
+called again. These tests use deterministic provider responses, not a guarantee
+of real-model semantic accuracy on unseen user conversations.
+
 ## Reaction candidate cards
 
 Ordinary product-SMILES, substrate-recommendation and reaction-proposal requests

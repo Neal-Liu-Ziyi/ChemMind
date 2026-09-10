@@ -427,3 +427,23 @@ reranking comparison. Latency and estimated context tokens are recorded, with
 zero model calls in the default offline runner. Fixed query terms exclude query
 translation quality. Current real-corpus seeds are not a reviewed held-out set;
 PPT acceptance material must not be used to tune this baseline.
+
+### Annotation and frozen suites
+
+Generate a private standalone annotation page with
+`node --env-file-if-exists=.env scripts/prepare-paper-evaluation.mjs PROJECT_ID review`.
+It displays the existing corpus excerpts and local original-PDF links, preserves
+browser drafts, validates source text/pages, and exports annotations. New query
+families can be added separately; development-used seeds remain development cases.
+An explicit per-case reviewer sign-off requires judgments for every document.
+
+After review, run
+`node --env-file-if-exists=.env scripts/prepare-paper-evaluation.mjs PROJECT_ID freeze REVIEWED_SUITE_JSON`.
+This validates corpus fingerprint, document coverage, source quotes/pages and
+review metadata without running retrieval, then writes a sealed JSON suite.
+Pass that file to the evaluation runner. Exact duplicate questions and declared
+query families cannot cross splits. A changed seal fails before evaluation.
+The seal checks integrity, not reviewer identity or past data exposure. A complete
+reviewed and sealed held-out set is required for held-out acceptance eligibility.
+Adapters receive sanitized query-only cases, with no answer annotations or split
+metadata; custom adapters have unknown model usage unless measured separately.

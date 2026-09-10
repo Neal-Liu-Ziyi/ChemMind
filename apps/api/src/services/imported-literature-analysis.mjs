@@ -28,7 +28,10 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
   const documents=(chat.documents||[]).filter(d=>d.linkedToProject!==false&&d.lifecycleStatus!=='archived'&&(!selectedIds.length||selectedIds.includes(d.id)));
   const memo=(key,work)=>{signal?.throwIfAborted();return budget.memo(`analysis:${key}`,work);};
   const brief=await memo('brief',()=>Promise.resolve({...conciseBrief(chat.intake?.fields),...Object.fromEntries(['question','objective','objects','constraints','successCriteria'].filter(key=>chat.intake?.fields?.[key]!=null).map(key=>[key,chat.intake.fields[key]]))}));
-  const stablePrefix={rules:ANALYSIS_RULES,project:job.projectId,brief,userConstraints:conversationMemory.context.protectedStatements,language:job.language==='en'?'en':'zh'};
+  const recentContext=conversationMemory.context.recentMessages.slice(-4).map(m=>({role:m.role,text:String(m.content).slice(0,700).replace(/\[S\d+\]/g,'[historical citation omitted]'),truncated:String(m.content).length>700}));
+  const priorPaperRefs=[...prior].reverse().find(j=>j.state==='completed'&&j.result?.citations?.length)?.result.citations||[];
+  const followUpContext={authority:'Navigation only. Current user corrections supersede old topics. Historical assistant statements are not evidence; never reuse historical citation labels.',recentMessages:recentContext,previouslyCitedPapers:[...new Map(priorPaperRefs.filter(c=>documents.some(d=>d.id===c.documentId)).map(c=>[c.documentId,{documentId:c.documentId,title:String(c.title||'').slice(0,200)}])).values()].slice(0,12)};
+  const stablePrefix={rules:ANALYSIS_RULES,project:job.projectId,brief,userConstraints:conversationMemory.context.protectedStatements,followUpContext,language:job.language==='en'?'en':'zh'};
   const calls=[],sources=[],facts=[],limitations=[],paperReviews=[],workflowLimitations=[];let rejected=0,localSearches=0,queries=[],retrievalDiagnostics=[],selectedDocumentIds=[];
   const completedBatches=new Map();let activeBatches=0,totalBatches=0,concurrency=dependencies.batchConcurrency??literatureBatchConcurrency(),checkpointQueue=Promise.resolve(),progressQueue=Promise.resolve();
   concurrency=Math.max(1,Math.min(16,concurrency));

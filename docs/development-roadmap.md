@@ -51,8 +51,8 @@ that two chemicals participate in the same experiment or substrate-table entry.
 
 | TODO | Priority / current state | Acceptance criteria |
 | --- | --- | --- |
-| [ ] **V3-T01 Real-corpus evaluation baseline** (61-B, 50) | P0: comparable offline evaluator and five real-corpus development queries available; complete reviewed held-out labels pending | Build an annotated set from the 26-paper library covering exact systems, related substrates, reuse/deactivation, measurement definitions, cited prior work and cross-page tables. Label expected papers, quotes/pages and false matches. Compare Recall@K, Precision@K, relation decisions, citation accuracy, latency and tokens on the same held-out set. |
-| [ ] **V3-T02 Query routing and failure recovery** (60, 61-D) | P0: topic/pair lookup split, bounded topic review, context splitting and partial recovery implemented; broader acceptance pending | Paraphrases, references to prior turns, corrections and local/online choices reach the correct path. Planning cannot cite historical S IDs before binding current sources. Empty recall produces diagnostics and bounded recovery, not a complete-success claim. Timeouts/cancellation/retries preserve evidence; internal batch targets must not masquerade as exhausted task allowance. |
+| [ ] **V3-T01 Real-corpus evaluation baseline** (61-B, 50) | P0: annotation/review export, freeze validation, split isolation and answer-blind retrieval implemented; complete reviewed real held-out labels pending | Build an annotated set from the 26-paper library covering exact systems, related substrates, reuse/deactivation, measurement definitions, cited prior work and cross-page tables. Label expected papers, quotes/pages and false matches. Compare Recall@K, Precision@K, relation decisions, citation accuracy, latency and tokens on the same held-out set. |
+| [ ] **V3-T02 Query routing and failure recovery** (60, 61-D) | P0: controlled multi-turn, scope, cancellation/retry and fresh-process recovery acceptance passed; real-provider semantic acceptance pending | Paraphrases, references to prior turns, corrections and local/online choices reach the correct path. Planning cannot cite historical S IDs before binding current sources. Empty recall produces diagnostics and bounded recovery, not a complete-success claim. Timeouts/cancellation/retries preserve evidence; internal batch targets must not masquerade as exhausted task allowance. |
 | [ ] **V3-T03 Chunk-level Dense RAG** (61-C) | P1: legacy page-level module exists; current project not deployed | Evaluate the embedding model, dimensions, backend and query settings; embed eligible existing chunks and query with the same model/version. Real chat must return semantic hits with usable source links. Verify incremental import/update, archive/unlink exclusion, resumable builds and deduplication. Configuration or vector counts alone do not establish completion. |
 | [ ] **V3-T04 Unified vector, entity and keyword recall** (61-D) | P1: current keyword/entity paths are separate from legacy retrieval modules | Connect all three channels to one chat retrieval interface. Adapt existing RRF/fusion contracts, deduplicate source identities and retain channel ranks and evidence. Enforce consistent project, lifecycle, file and chunk-version filters. Disclose unavailable channels. Preserve chemical identity/role and same-experiment checks after semantic recall; similarity must never substitute for reaction-pair verification. |
 | [ ] **V3-T05 Reranking and evidence context assembly** (61-C/D) | P1: no model reranker in the current path | Compare fusion alone with reranking on the held-out set, including latency, to choose candidate Top-N and final Top-K. Preserve neighboring paragraphs, experiment entries, table headers, footnotes and provenance. Avoid duplicate evidence and loss of contrary findings during ranking or context reduction. |
@@ -204,6 +204,26 @@ later review fails. Empty keyword retrieval is explicitly incomplete; unread
 pending candidates are excluded from reading counts. Context-dependent references
 stay in the conversation-aware workflow. Existing explicit pair verification is
 retained. Dense deployment and unified hybrid ranking remain T03–T05 work.
+
+**T01/T02 completion work:** Retrieval adapters now receive only query inputs,
+never annotations, reviewer identities or split labels. Query families and
+normalized duplicate questions cannot cross development/held-out boundaries;
+known development cases cannot be relabelled held-out. An offline annotation
+page provides per-document relevance, exact quote/page, rationale, reviewer
+sign-off, draft recovery and JSON export. Freeze validation checks the complete
+current corpus, and sealed content detects subsequent edits. The supplied five
+queries remain development cases. Reviewer names and exposure declarations are
+file attestations, not authenticated identities or proof of historical blindness.
+
+Imported-paper planning now carries bounded recent referents and current-project
+prior-paper identities, with latest-correction precedence and historical citation
+labels removed. A fresh-process database test covers failure/cancellation after
+one completed review batch, then retry in another process; only the remaining
+batch calls the deterministic test provider. It runs in the normal chat integration
+command. Scope-choice browser checks, current-source citation guards, context
+splitting and timeout-preservation tests pass. These are software acceptance
+results; full human-reviewed benchmark labels and real-provider semantic tests
+remain outstanding. T01/T02 stay unchecked and T03 is not declared connected.
 
 **Two-stage chemical pairing:** `source-card-v2` adds canonical known entities,
 alias mentions and explicit acid/alcohol reaction records, with original quotes,
