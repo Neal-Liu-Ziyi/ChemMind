@@ -653,6 +653,17 @@ test(
     const publicNotebook=(await chat.getChatState(stageProject.id)).jobs.find(j=>j.id===notebookJob.id);
     assert.equal(publicNotebook.progress.researchState,undefined);assert.equal(publicNotebook.progress.researchSummary.coverage[0].status,'abstract-only');
     await store.finishChatJob(notebookLease,{answer:'Notebook test finished',citations:[],kind:'research',researchState:notebook});
+    await t.test('automatic quality checks persist per project, deduplicate and enforce lifecycle boundaries',async()=>{
+      const quality=await import('../apps/api/src/repositories/paper-quality-repository.mjs');
+      const project=(await research.createResearchProject({name:'Automatic quality fixture'})).project;
+      const before=await quality.getPaperQuality(project.id);assert.equal(before.editable,true);assert.equal(before.current,null);
+      await assert.rejects(quality.runPaperQuality(project.id,'old-hash'),/已更新/);
+      const results=await Promise.all([quality.runPaperQuality(project.id,before.inputHash),quality.runPaperQuality(project.id,before.inputHash)]);assert.equal(results[0].id,results[1].id);assert.equal(results[0].report.status,'empty');
+      const after=await quality.getPaperQuality(project.id);assert.equal(after.history.length,1);assert.equal(after.current.report.overallRetrievalAccuracy,null);
+      assert.equal((await quality.getPaperQuality(p2.id)).current,null);
+      await assert.rejects(db.query("UPDATE paper_quality_checks SET report='{}' WHERE project_id=$1",[project.id]));
+      await research.archiveResearchProject(project.id,{researcherConfirmed:true});assert.equal((await quality.getPaperQuality(project.id)).editable,false);await assert.rejects(quality.runPaperQuality(project.id,before.inputHash),/active research project/);
+    });
     await t.test('research progress preserves versioned drafts, rejects false observation and marks changed context for review',async()=>{
       const progress=await import('../apps/api/src/repositories/research-progress-repository.mjs');
       const {emptyResearchProgress}=await import('../apps/api/src/services/research-progress-policy.mjs');

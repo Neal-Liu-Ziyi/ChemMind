@@ -405,6 +405,20 @@ At startup and on demand, storage reconciliation compares the managed PDF layout
 
 ## Existing Research Loop
 
+### Automatic literature quality checks
+
+- `GET /api/projects/:projectId/paper-quality`: current corpus fingerprint,
+  preparation counts, matching saved check and up to twenty history entries.
+- `POST /api/projects/:projectId/paper-quality`: check current inputs with
+  `{inputHash}` and persist a report. A changed fingerprint rejects stale work.
+  Identical concurrent inputs return the same record. Inactive projects/programs
+  and public-sandbox projects cannot write checks.
+
+Migration 140 stores reports separately from scientific records. Checks cover
+source-card readiness, required source fields and applicable developer regression
+cases, with zero model calls. No annotation or reviewer sign-off is required.
+Overall retrieval accuracy and chemical correctness remain null/unvalidated.
+
 ### Research progress planning state
 
 - `GET /api/projects/:projectId/research-progress`: current planning revision,

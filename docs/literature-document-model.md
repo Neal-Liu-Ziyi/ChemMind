@@ -430,6 +430,13 @@ PPT acceptance material must not be used to tune this baseline.
 
 ### Annotation and frozen suites
 
+These are internal developer/evaluator tools. Experimental researchers do not
+need to annotate their paper library to use Auto R or unlock research features.
+The product's Evaluations page instead runs automatic preparation/source-field
+checks and known development regressions, with explicit coverage limits. Reference
+curation may use trusted datasets and targeted internal review; it is not assigned
+to every project user.
+
 Generate a private standalone annotation page with
 `node --env-file-if-exists=.env scripts/prepare-paper-evaluation.mjs PROJECT_ID review`.
 It displays the existing corpus excerpts and local original-PDF links, preserves

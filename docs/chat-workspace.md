@@ -468,6 +468,20 @@ logout/renewal not recreating a revoked session.
 
 ## Paper lookup routing and recovery
 
+The sidebar **Evaluations → Literature quality checks** now opens automatic
+project-scoped checks rather than an annotation form. Active projects run a local
+check on first opening or a changed literature fingerprint; while open the page
+polls every fifteen seconds. Unchanged inputs reuse an immutable stored report.
+The view shows preparation counts, missing/duplicate source fields, applicable
+development regression cases and history. It makes no model call and does not
+ask researchers to label papers. The legacy workflow evaluations remain in the
+**Research workflow evaluations** tab.
+
+Source-field checks and known cases do not establish whole-library retrieval
+accuracy, correct extraction or chemical truth. Those broader measures remain
+unvalidated. Independent reference curation is internal development QA; optional
+researcher corrections during normal use are not a corpus-annotation obligation.
+
 Short explicit chemical-pair queries retain entity-alias recall and independent
 same-experiment checks. Other paper-identification questions first distinguish a
 reaction-pair request from a topic request. Measurements, deactivation, reuse and

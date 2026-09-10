@@ -51,7 +51,7 @@ that two chemicals participate in the same experiment or substrate-table entry.
 
 | TODO | Priority / current state | Acceptance criteria |
 | --- | --- | --- |
-| [ ] **V3-T01 Real-corpus evaluation baseline** (61-B, 50) | P0: annotation/review export, freeze validation, split isolation and answer-blind retrieval implemented; complete reviewed real held-out labels pending | Build an annotated set from the 26-paper library covering exact systems, related substrates, reuse/deactivation, measurement definitions, cited prior work and cross-page tables. Label expected papers, quotes/pages and false matches. Compare Recall@K, Precision@K, relation decisions, citation accuracy, latency and tokens on the same held-out set. |
+| [ ] **V3-T01 Real-corpus evaluation baseline** (61-B, 50) | P0: automatic workspace checks and internal reference-evaluation tools implemented; independently validated held-out coverage pending | Maintain developer-owned reference cases covering exact systems, related substrates, reuse/deactivation, measurement definitions, cited prior work and cross-page tables. Reference curation is internal quality work, never a prerequisite or annotation assignment for experimental researchers. Compare Recall@K, Precision@K, relation decisions, citation accuracy, latency and tokens on the same independently validated set. |
 | [ ] **V3-T02 Query routing and failure recovery** (60, 61-D) | P0: controlled multi-turn, scope, cancellation/retry and fresh-process recovery acceptance passed; real-provider semantic acceptance pending | Paraphrases, references to prior turns, corrections and local/online choices reach the correct path. Planning cannot cite historical S IDs before binding current sources. Empty recall produces diagnostics and bounded recovery, not a complete-success claim. Timeouts/cancellation/retries preserve evidence; internal batch targets must not masquerade as exhausted task allowance. |
 | [ ] **V3-T03 Chunk-level Dense RAG** (61-C) | P1: legacy page-level module exists; current project not deployed | Evaluate the embedding model, dimensions, backend and query settings; embed eligible existing chunks and query with the same model/version. Real chat must return semantic hits with usable source links. Verify incremental import/update, archive/unlink exclusion, resumable builds and deduplication. Configuration or vector counts alone do not establish completion. |
 | [ ] **V3-T04 Unified vector, entity and keyword recall** (61-D) | P1: current keyword/entity paths are separate from legacy retrieval modules | Connect all three channels to one chat retrieval interface. Adapt existing RRF/fusion contracts, deduplicate source identities and retain channel ranks and evidence. Enforce consistent project, lifecycle, file and chunk-version filters. Disclose unavailable channels. Preserve chemical identity/role and same-experiment checks after semantic recall; similarity must never substitute for reaction-pair verification. |
@@ -224,6 +224,23 @@ command. Scope-choice browser checks, current-source citation guards, context
 splitting and timeout-preservation tests pass. These are software acceptance
 results; full human-reviewed benchmark labels and real-provider semantic tests
 remain outstanding. T01/T02 stay unchecked and T03 is not declared connected.
+
+**Researcher-facing evaluation boundary (migration 140):** Experimental researchers
+are not required to label the corpus. The main Evaluations page now defaults to
+automatic literature quality checks: source-card preparation, source-field
+completeness and applicable known development regressions. Checks run on opening
+the page and when its polling detects changed inputs, without model calls. Reports
+persist per project and input fingerprint, deduplicate concurrent requests and
+retain history. Whole-corpus retrieval accuracy and chemical correctness remain
+explicitly unvalidated. Standalone annotation/sealing tools are for internal QA,
+not the product workflow. Existing research-workflow evaluations remain available
+in a separate tab. No annotation task blocks ordinary research or later development.
+Local acceptance: the live 26-paper project completed source-field checks for
+1,568 excerpts and five applicable development cases with zero model calls.
+Project isolation, concurrent deduplication, immutable updates, archive-write
+rejection, browser automatic loading, reload reuse, narrow layout and the full
+database regression passed. These checks do not validate semantic extraction or
+general chemical/retrieval accuracy.
 
 **Two-stage chemical pairing:** `source-card-v2` adds canonical known entities,
 alias mentions and explicit acid/alcohol reaction records, with original quotes,

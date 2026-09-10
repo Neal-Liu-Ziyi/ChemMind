@@ -44,7 +44,7 @@ import { ManagementPage } from "./ManagementPage";
 import { ConnectionsPage } from "./ConnectionsPage";
 import { AgentRuntimePage } from "./AgentRuntimePage";
 import {ResearchActivityPage} from './ResearchActivityPage';
-import { RetrievalEvaluationsPage } from "./RetrievalEvaluationsPage";
+import { EvaluationsPage } from "./PaperQualityPage";
 import { ResearchChatPage } from './ResearchChatPage';
 import { researchChatApi } from './research-chat-api';
 import { ProjectBriefPanel } from './ProjectBriefPanel';
@@ -749,7 +749,7 @@ export function App() {
           <Route path="brief" element={<ProjectRequired project={project}><div className="route-page"><RouteHeading kicker={t("Research contract", "研究契约")} title={t("Research Brief", "研究简报")} subtitle={project?.name || ""} /><ResearchBriefEditor project={project!} /></div></ProjectRequired>} />
           <Route path="team" element={<ProjectRequired project={project}>{project ? <ResearchActivityPage key={project.id} project={project} brief={brief} /> : null}</ProjectRequired>} />
           <Route path="reviews" element={<ProjectRequired project={project}>{project ? <AgentRuntimePage project={project} brief={brief} view="reviews" /> : null}</ProjectRequired>} />
-          <Route path="evaluations" element={<ProjectRequired project={project}>{project ? <RetrievalEvaluationsPage project={project} /> : null}</ProjectRequired>} />
+          <Route path="evaluations" element={<ProjectRequired project={project}>{project ? <EvaluationsPage project={project} /> : null}</ProjectRequired>} />
           <Route path="sources" element={<ProjectRequired project={project}>{project ? <SourcesPage project={project} brief={brief} /> : null}</ProjectRequired>} />
           <Route path="evidence" element={<ProjectRequired project={project}>{project ? <EvidencePage project={project} /> : null}</ProjectRequired>} />
           <Route path="hypotheses" element={<ProjectRequired project={project}>{project ? <HypothesesPage project={project} /> : null}</ProjectRequired>} />
