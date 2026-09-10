@@ -31,6 +31,7 @@ test('fusion rank never turns wash-role co-occurrence into a confirmed experimen
 test('saved source selections are revalidated against current versions before model review',async()=>{
  const source={documentId:'D1',setId:'set-D1',chunkId:'C1',text:rows[0].retrieval_text,pages:[2]};
  await assertCurrentHybridSources('P',[source],async()=>rows);
+ await assertCurrentHybridSources('P',[{...source,pages:[1,2]}],async()=>[{...rows[0],context_members:[{locators:[{pageNumber:1}]}]}]);
  await assert.rejects(assertCurrentHybridSources('P',[source],async()=>[{...rows[0],chunk_set_id:'new-version'}]),{code:'PAPER_SOURCE_CHANGED'});
  await assert.rejects(assertCurrentHybridSources('P',[{...source,pages:[]}],async()=>rows),{code:'PAPER_SOURCE_CHANGED'});
 });

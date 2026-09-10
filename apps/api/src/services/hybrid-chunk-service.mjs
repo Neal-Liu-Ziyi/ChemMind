@@ -33,7 +33,7 @@ export async function assertCurrentHybridSources(projectId,sources,reader=curren
  const documentIds=[...new Set(sources.map(s=>s.documentId))],rows=canonicalHybridRows(await reader(projectId,{documentIds}),{documentIds});
  for(const s of sources)for(const unit of s.evidenceUnits||[s]){
   const row=rows.find(r=>r.id===(unit.chunkId||s.chunkId)&&r.document_id===s.documentId&&(r.chunk_set_id||r.set_id)===s.setId);
-  const pages=row?.source_objects.locators.map(l=>l.pageNumber)||[];
+  const pages=row?[...(row.source_objects?.locators||[]),...(row.members||[]).flatMap(m=>m.locators||[]),...(row.context_members||[]).flatMap(m=>m.locators||[])].map(l=>l.pageNumber):[];
   if(!row||typeof unit.text!=='string'||!unit.text.trim()||!row.retrieval_text.includes(unit.text)||!Array.isArray(unit.pages)||!unit.pages.length||!unit.pages.every(p=>Number.isInteger(p)&&p>0&&pages.includes(p)))throw Object.assign(new Error('文献或切片版本已改变，请重新发起查询；此前结果保留。'),{code:'PAPER_SOURCE_CHANGED'});
  }
 }
