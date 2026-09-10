@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {useTranslation} from './localization';
 import './research-progress.css';
@@ -9,15 +9,27 @@ type Action={id:string;kind:string;status:string;questionIds:string[];rationale:
 type Plan={stageQuestion:string;status:string;baseline:{description:string;basis:string;sourceIds:string[]};questions:Question[];hypotheses:Hypothesis[];nextAction:Action|null;decisionNote:string};
 type Progress={version:number;state:Plan;requiresReview:boolean;effectiveStatus:string;updatedAt:string|null;automation?:{enabled:boolean;pending?:boolean;retrying?:boolean;updatedAt?:string;proposal?:Plan;overrides?:string[]};context:{contextHash:string;brief:{version:number;fields:Record<string,{value?:string;basis?:string}>};formalRecords:{evidence:number;hypotheses:number;experimentResults:number};sourceOptions:Source[]}};
 async function request<T>(url:string,init?:RequestInit):Promise<T>{const r=await fetch(url,init);if(r.status===401)window.dispatchEvent(new Event('auto-r:auth-required'));const body=await r.json();if(!r.ok)throw new Error(body.error||'Request failed');return body;}
-export function ResearchProgressPanel({projectId,editable}:{projectId:string;editable:boolean}){
-  const {t}=useTranslation(),client=useQueryClient(),[draft,setDraft]=useState<Plan|null>(null),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[showHistory,setShowHistory]=useState(false);
-  const [draftBase,setDraftBase]=useState<{version:number;contextHash:string}|null>(null);
+const draftKey=(id:string)=>`auto-r:progress-draft:${id}`;
+function retainedDraft(id:string){try{return JSON.parse(sessionStorage.getItem(draftKey(id))||'null');}catch{return null;}}
+export function ResearchProgressPanel(props:{projectId:string;editable:boolean}){return <ResearchProgressEditor key={props.projectId} {...props}/>;}
+function ResearchProgressEditor({projectId,editable}:{projectId:string;editable:boolean}){
+  const {t}=useTranslation(),client=useQueryClient(),[draft,setDraft]=useState<Plan|null>(()=>retainedDraft(projectId)?.state||null),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[showHistory,setShowHistory]=useState(false);
+  const [draftBase,setDraftBase]=useState<{version:number;contextHash:string}|null>(()=>retainedDraft(projectId)?.base||null);
+  const inFlight=useRef(false),attempt=useRef<{fingerprint:string;requestId:string}|null>(null);
   const base=`/api/projects/${encodeURIComponent(projectId)}/research-progress`,key=['research-progress',projectId];
   const data=useQuery({queryKey:key,queryFn:()=>request<Progress>(base),refetchInterval:5000});
   const history=useQuery({queryKey:['research-progress-history',projectId],queryFn:()=>request<{versions:Array<{version:number;change_reason:string;created_at:string}>}>(base+'/history'),enabled:showHistory});
   const p=draft||data.data?.state;
-  const change=(patch:Partial<Plan>)=>{if(p){if(!draftBase&&data.data)setDraftBase({version:data.data.version,contextHash:data.data.context.contextHash});setDraft({...p,...patch});}setNotice('');};
-  const save=async()=>{if(!p||!data.data)return;setBusy(true);setError('');try{const updated=await request<Progress>(base,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedVersion:draftBase?.version??data.data.version,contextHash:draftBase?.contextHash??data.data.context.contextHash,requestId:crypto.randomUUID(),reason,state:p})});client.setQueryData(key,updated);setDraft(null);setDraftBase(null);setReason('');setNotice(t('Research plan saved. No experiment was executed.','研究计划已保存，未执行实验。'));await client.invalidateQueries({queryKey:['research-progress-history',projectId]});}catch(e){setError((e as Error).message);}finally{setBusy(false);}};
+  const change=(patch:Partial<Plan>)=>{if(p){const anchor=draftBase||(data.data?{version:data.data.version,contextHash:data.data.context.contextHash}:null);setDraftBase(anchor);const state={...p,...patch};setDraft(state);try{sessionStorage.setItem(draftKey(projectId),JSON.stringify({state,base:anchor}));}catch{}}setNotice('');setError('');};
+  const save=async()=>{if(!p||!data.data||!editable||inFlight.current)return;inFlight.current=true;setBusy(true);setError('');try{
+    const payload={expectedVersion:draftBase?.version??data.data.version,contextHash:draftBase?.contextHash??data.data.context.contextHash,reason:reason.trim()||'Researcher correction saved automatically',state:p};
+    const fingerprint=JSON.stringify(payload);if(attempt.current?.fingerprint!==fingerprint)attempt.current={fingerprint,requestId:crypto.randomUUID()};
+    const updated=await request<Progress>(base,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,requestId:attempt.current.requestId})});client.setQueryData(key,updated);setDraft(null);setDraftBase(null);try{sessionStorage.removeItem(draftKey(projectId));}catch{}setReason('');setNotice(t('Changes saved; the next-step suggestion has been updated.','修改已保存，下一步建议已同步更新。'));await client.invalidateQueries({queryKey:['research-progress-history',projectId]});
+  }catch(e){setError((e as Error).message);}finally{inFlight.current=false;setBusy(false);}};
+  const complete=!!draft?.stageQuestion.trim()&&draft.questions.every(q=>q.text.trim()&&(q.status==='open'||q.resolution.trim())&&(q.status!=='resolved'||q.sourceIds.length))&&draft.hypotheses.every(h=>h.statement.trim())&&(!draft.nextAction||(draft.nextAction.rationale.trim()&&draft.nextAction.questionIds.length&&draft.nextAction.questionIds.every(id=>draft.questions.some(q=>q.id===id&&q.status==='open'))&&(draft.nextAction.status!=='ready'||draft.nextAction.requiredInputs.trim()&&draft.nextAction.decisionRule.trim())))&&(!['stopped','blocked'].includes(draft.status)||draft.decisionNote.trim());
+  const conflict=!!draftBase&&!!data.data&&(draftBase.version!==data.data.version||draftBase.contextHash!==data.data.context.contextHash);
+  const saveLatest=useRef(save);saveLatest.current=save;
+  useEffect(()=>{if(!draft||!complete||!editable||busy||error||conflict)return;const timer=setTimeout(()=>void saveLatest.current(),1200);return()=>clearTimeout(timer);},[draft,complete,editable,busy,error,conflict,reason]);
   const sources=(ids:string[],onChange:(next:string[])=>void)=><details><summary>{t('Linked records','关联依据')}（{ids.length}）</summary><fieldset><legend>{t('Linked records','关联依据')}</legend>{data.data?.context.sourceOptions.length?data.data.context.sourceOptions.map(s=><label key={s.id} style={{display:'block'}}><input type="checkbox" disabled={!editable||busy} checked={ids.includes(s.id)} onChange={e=>onChange(e.target.checked?[...ids,s.id]:ids.filter(id=>id!==s.id))}/>{s.label} · {({observed:t('Observed','实际观察'),literature:t('Literature','文献报告'),hypothesis:t('Hypothesis','假设'),unreviewed:t('Unreviewed','待核对')} as Record<string,string>)[s.basis]||s.basis}{s.url&&<> <a href={s.url} target="_blank" rel="noreferrer">{t('Source','原文')}</a></>}</label>):<p>{t('No eligible source records yet. Unknown baselines remain unknown.','暂无可关联的来源记录；未知基线保持未知。')}</p>}</fieldset></details>;
   if(data.isPending)return <p>{t('Loading research state…','正在读取研究状态…')}</p>;
   if(data.isError||!p||!data.data)return <p role="alert">{(data.error as Error)?.message||t('Research state unavailable','研究状态不可用')}</p>;
@@ -31,6 +43,7 @@ export function ResearchProgressPanel({projectId,editable}:{projectId:string;edi
     {data.data.automation?.pending&&<p role="status">{data.data.automation.retrying?t('Automatic update delayed; retained work will retry.','自动整理暂时延迟，任务已保留并会重试。'):t('New records are waiting for automatic processing.','新记录正在等待自动整理。')}</p>}
     {automatic&&<section aria-label={t('Automatic research assessment','自动研究进展')}>
       <h4>{t('Automatically proposed next step','自动建议的下一步')}</h4>
+      <p>{t('Current objective','当前目标')}：{automatic.stageQuestion}</p>
       <p>{automatic.decisionNote}</p>
       <p><strong>{automatic.nextAction&&actionKinds[automatic.nextAction.kind]}</strong> · {labels[automatic.status]}</p>
       <p>{automatic.nextAction?.rationale}</p>
@@ -45,6 +58,7 @@ export function ResearchProgressPanel({projectId,editable}:{projectId:string;edi
     <p>{t('Formal records','正式记录')}：{counts.evidence} {t('evidence','条证据')} · {counts.hypotheses} {t('hypotheses','个假设')} · {counts.experimentResults} {t('experiment results','份实验结果')}</p>
     {data.data.requiresReview&&<p role="alert">{t('The brief or scientific records changed. Review this plan against the latest context before saving a new version.','简报或科学记录已变化，请核对最新上下文后再保存新版本。')}</p>}
     {(error||notice)&&<p role={error?'alert':'status'}>{error||notice}</p>}
+    <p role="status">{busy?t('Saving changes…','正在保存修改…'):draft?(conflict?t('A newer version is available. Your draft is retained; automatic saving is paused.','已有新版本，草稿已保留，自动保存已暂停。'):error?t('Changes are not saved. Correct the issue or retry saving.','修改尚未保存，请修正问题或重试保存。'):complete?t('Changes will save automatically after you stop typing.','停止输入后将自动保存修改。'):t('Draft retained. Complete the required fields to save automatically.','草稿已保留，补齐必要内容后会自动保存。')):t('Manual changes save automatically and update the next-step suggestion.','人工调整会自动保存，并同步更新下一步建议。')}</p>
     <fieldset disabled={!editable||busy}>
       <label>{t('Current stage question','当前阶段要解决的问题')}<textarea aria-label={t('Current stage question','当前阶段要解决的问题')} value={p.stageQuestion} onChange={e=>change({stageQuestion:e.target.value})}/></label>
       <label>{t('Status','状态')}<select aria-label={t('Research status','研究状态选择')} value={p.status} onChange={e=>change({status:e.target.value})}>{Object.entries(labels).filter(([k])=>k!=='needs-review').map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
@@ -64,10 +78,10 @@ export function ResearchProgressPanel({projectId,editable}:{projectId:string;edi
         {(['rationale','requiredInputs','decisionRule'] as const).map(k=><label key={k}>{({rationale:t('Why now','为什么现在做'),requiredInputs:t('Required inputs','所需输入'),decisionRule:t('How results change the decision','什么结果会改变判断')})[k]}<textarea aria-label={({rationale:t('Why now','为什么现在做'),requiredInputs:t('Required inputs','所需输入'),decisionRule:t('How results change the decision','什么结果会改变判断')})[k]} value={p.nextAction![k]} onChange={e=>change({nextAction:{...p.nextAction!,[k]:e.target.value}})}/></label>)}
       </>:<button type="button" onClick={()=>change({nextAction:{id:crypto.randomUUID(),kind:'ask-researcher',status:'proposed',questionIds:p.questions.filter(q=>q.status==='open').map(q=>q.id),rationale:'',requiredInputs:'',decisionRule:'',sourceIds:[]}})}>{t('Draft next action','起草下一步')}</button>}
       <label>{t('What changed / why waiting','本轮变化／等待原因')}<textarea aria-label={t('What changed / why waiting','本轮变化／等待原因')} value={p.decisionNote} onChange={e=>change({decisionNote:e.target.value})}/></label>
-      <label>{t('Reason for this revision','本次保存原因')}<input value={reason} onChange={e=>setReason(e.target.value)}/></label>
-      <button type="button" disabled={!reason.trim()} onClick={()=>void save()}>{busy?t('Saving…','正在保存…'):t('Save research plan','保存研究计划')}</button>
+      <label>{t('Reason for this revision (optional)','本次保存原因（可选）')}<input value={reason} onChange={e=>setReason(e.target.value)}/></label>
+      <button type="button" disabled={!!draft&&(!complete||conflict)} onClick={()=>void save()}>{busy?t('Saving…','正在保存…'):t('Save research plan','保存研究计划')}</button>
     </fieldset>
-    <button type="button" disabled={busy} onClick={()=>{setDraft(null);setDraftBase(null);setError('');void client.invalidateQueries({queryKey:key});}}>{t('Discard unsaved changes and reload','放弃未保存修改并刷新')}</button>
+    <button type="button" disabled={busy} onClick={()=>{setDraft(null);setDraftBase(null);setError('');try{sessionStorage.removeItem(draftKey(projectId));}catch{}void client.invalidateQueries({queryKey:key});}}>{t('Discard unsaved changes and reload','放弃未保存修改并刷新')}</button>
     <button type="button" onClick={()=>setShowHistory(!showHistory)}>{t('Version history','版本历史')}</button>{showHistory&&history.data?.versions.map(v=><p key={v.version}>v{v.version} · {v.change_reason} · {new Date(v.created_at).toLocaleString()}</p>)}
   </section>;
 }

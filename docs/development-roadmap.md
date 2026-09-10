@@ -161,6 +161,19 @@ Python runtime, and the browser edit/polling check and production build passed.
 The running project automatically reached version 2 with its two manual working
 hypotheses retained and no formal experiment results created.
 
+**Correction-to-plan feedback (migration 139):** Complete manual edits save after
+a short debounce and atomically refresh the automatic recommendation. Corrected
+goals, open questions, competing predictions, explicit actions and wait/stop
+decisions take precedence over generic source-availability suggestions. Incomplete
+or conflicting edits remain recoverable session drafts; duplicate retries and
+JSONB key-order changes do not create extra revisions. This advances T14/T15/T19
+without claiming evaluated semantic result interpretation or autonomous execution.
+Local acceptance: focused policy tests, chat/database integration, the full
+PostgreSQL suite with the shared Python runtime, browser autosave/draft recovery
+and the production build passed. The live project reached version 3: automatic
+and manual proposals both select measurement checking while awaiting data; two
+working hypotheses remain and no formal scientific results were created.
+
 **Two-stage chemical pairing:** `source-card-v2` adds canonical known entities,
 alias mentions and explicit acid/alcohol reaction records, with original quotes,
 roles, pages and this-study origin. `reaction-pairs-v2` separates broad entity

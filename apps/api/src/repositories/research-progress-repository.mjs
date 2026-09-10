@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import {query,withTransaction} from './database.mjs';
 import {scanForSensitiveData} from '@auto-r/agent';
 import {RESEARCH_PROGRESS_CONTRACT,progressHash,validateResearchProgress,presentResearchProgress,researchProgressSourceIds} from '../services/research-progress-policy.mjs';
-import {deriveResearchProgress,manualProgressOverrides,mergeAutomaticProgress} from '../services/research-progress-automation.mjs';
+import {deriveResearchProgress,manualProgressOverrides,mergeAutomaticProgress,researchProgressInputHash} from '../services/research-progress-automation.mjs';
 async function context(client,projectId,writable=false,sourceIds=[]){
   const p=(await client.query('SELECT p.id,p.name,p.status,p.mode,g.status AS program_status FROM projects p JOIN research_programs g ON g.id=p.program_id WHERE p.id=$1',[projectId])).rows[0];
   if(!p)throw new Error('Project not found');if(writable&&(p.status!=='active'||p.program_status!=='active'||p.mode==='public-sandbox'))throw new Error('Select an active research project');
@@ -39,6 +39,12 @@ export async function saveResearchProgress(projectId,input){
     if(c.contextHash!==input.contextHash)throw new Error('Brief or scientific records changed; review current context before saving');
     const state=validateResearchProgress(input.state,c.sourceOptions);
     const automation={...current?.automation,overrides:manualProgressOverrides(current,state)};
+    const corrected={state,automation};
+    automation.proposal=validateResearchProgress(deriveResearchProgress(c,corrected),c.sourceOptions);
+    automation.contextHash=c.contextHash;
+    automation.inputHash=researchProgressInputHash(c,corrected);
+    automation.updatedAt=new Date().toISOString();
+    automation.trigger='researcher-correction';
     const row=(await client.query('INSERT INTO research_progress_versions(project_id,version,contract_version,context_hash,state,change_reason,actor,request_id,request_hash,automation) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *',[projectId,input.expectedVersion+1,RESEARCH_PROGRESS_CONTRACT,c.contextHash,state,input.reason.trim(),'researcher',input.requestId,requestHash,automation])).rows[0];
     return presentResearchProgress(row,c);
   });
@@ -56,10 +62,11 @@ export async function refreshNextResearchProgress(){
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`research-progress:${projectId}`]);
       const current=(await client.query('SELECT * FROM research_progress_versions WHERE project_id=$1 ORDER BY version DESC LIMIT 1',[projectId])).rows[0];
       const c=await context(client,projectId,true,researchProgressSourceIds(current?.state));
-      if(current?.automation?.contextHash!==c.contextHash){
-        const proposal=validateResearchProgress(deriveResearchProgress(c),c.sourceOptions);
+      const inputHash=researchProgressInputHash(c,current);
+      if(current?.automation?.inputHash!==inputHash){
+        const proposal=validateResearchProgress(deriveResearchProgress(c,current),c.sourceOptions);
         const {state,overrides}=mergeAutomaticProgress(current,proposal);
-        const automation={contextHash:c.contextHash,proposal,overrides,trigger:pending.reason,updatedAt:new Date().toISOString()};
+        const automation={contextHash:c.contextHash,inputHash,proposal,overrides,trigger:pending.reason,updatedAt:new Date().toISOString()};
         const requestId=`auto-${crypto.randomUUID()}`;
         // Preserve stale human references visibly; only the new automatic proposal is validated.
         await client.query('INSERT INTO research_progress_versions(project_id,version,contract_version,context_hash,state,change_reason,actor,request_id,request_hash,automation) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',[projectId,(current?.version||0)+1,RESEARCH_PROGRESS_CONTRACT,current&&overrides.length?current.context_hash:c.contextHash,state,`自动整理研究进展：${pending.reason}`,'automation',requestId,progressHash(automation),automation]);

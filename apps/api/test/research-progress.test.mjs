@@ -31,6 +31,21 @@ test('initial research cycle stays a plan and cannot turn literature or simulati
  for(const sourceIds of [[],['literature:L1']])assert.throws(()=>validateResearchProgress({...plan,baseline:{description:'80%',basis:'observed',sourceIds}},options),/observed baseline/);
  assert.equal(validateResearchProgress({...plan,baseline:{description:'Synthetic software fixture',basis:'simulated',sourceIds:[]}},options).baseline.basis,'simulated');
 });
+test('manual goals, measurement waits, predictions and stop decisions control automatic proposals',()=>{
+ const context={brief:{fields:{question:{value:'Old project goal'}}},formalRecords:{experimentResults:0,hypotheses:0},sourceOptions:[{id:'literature:L1',basis:'literature'}]};
+ const state=fixturePlan();state.stageQuestion='Corrected stage objective';
+ const proposal=validateResearchProgress(deriveResearchProgress(context,{state,automation:{}}),context.sourceOptions);
+ assert.equal(proposal.stageQuestion,state.stageQuestion);assert.equal(proposal.nextAction.kind,'measurement-check');assert.equal(proposal.status,'awaiting-data');assert.deepEqual(proposal.nextAction.questionIds,['Q-baseline']);
+ const statusOnly=deriveResearchProgress(context,{state,automation:{overrides:['status']}});assert.equal(statusOnly.status,'awaiting-data');assert.equal(statusOnly.nextAction.status,'awaiting-input');
+ const stopped=deriveResearchProgress(context,{state:{...state,status:'stopped',decisionNote:'Stop until equipment is repaired'},automation:{}});
+ assert.equal(stopped.nextAction,null);assert.equal(stopped.status,'stopped');
+ const inferred=deriveResearchProgress(context,{state,automation:{overrides:['questions','hypotheses','stageQuestion']}});
+ assert.match(inferred.nextAction.rationale,/measurement basis/);assert.match(inferred.nextAction.decisionRule,/Compare reviewed reaction/);
+ const resolved={...state,questions:[{...state.questions[0],status:'resolved',sourceIds:['literature:L1'],resolution:'Reviewed source'}],nextAction:null};
+ assert.equal(deriveResearchProgress(context,{state:resolved,automation:{}}).nextAction,null);
+ const lost={...state,nextAction:{...state.nextAction,status:'ready',sourceIds:['unavailable']}};
+ assert.equal(deriveResearchProgress(context,{state:lost,automation:{}}).status,'blocked');
+});
 test('resolution requires current-project evidence and rationale; next actions target open questions',()=>{
  const p=fixturePlan();p.questions[0].status='resolved';assert.throws(()=>validateResearchProgress(p,options),/Resolving/);
  p.questions[0].resolution='Reviewed measurement';p.questions[0].sourceIds=['foreign'];assert.throws(()=>validateResearchProgress(p,options),/unavailable/);

@@ -500,6 +500,24 @@ plans update unmodified fields, keeping question/action dependencies together.
 Automatic recommendations also enter the bounded chat planning context. Semantic
 result-to-hypothesis reasoning and permitted action execution remain future work.
 
+Manual edits now save automatically after 1.2 seconds without further input, once
+required fields are complete. The revision reason is optional in the UI and gets
+a researcher-correction default. Incomplete edits remain session-local drafts,
+including across reload; conflicting newer versions or save failures pause
+autosaving and retain the draft. The explicit save button remains available.
+Retrying the same save reuses its request identity.
+
+Saving a correction recomputes the automatic proposal in the same transaction.
+The proposal respects the corrected stage objective, open questions, competing
+predictions, chosen action, waiting requirements, cleared actions and stop/block
+decisions. It does not replace an explicit measurement wait with generic reading
+just because literature exists. Missing source references block a previously
+ready action; resolved or paused questions are not silently restarted. Source
+events still recompute recommendations in the background. Migration 139 refreshes
+existing projects with this policy; canonical input hashing prevents duplicate
+versions caused by JSONB key ordering. This remains planning support, not semantic
+acceptance of a hypothesis or automatic scientific-record promotion.
+
 Each save appends a revision under optimistic version and context checks. Reusing
 an identical request is idempotent; stale edits cannot overwrite newer revisions.
 Brief or formal-record changes mark the plan as needing review. Source access and

@@ -1,7 +1,9 @@
 import {emptyResearchProgress,progressHash} from './research-progress-policy.mjs';
+const canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):value;
+const semanticHash=value=>progressHash(canonical(value));
 
 // Source availability drives a planning proposal, never scientific acceptance.
-export function deriveResearchProgress(context){
+export function deriveResearchProgress(context,current=null){
   const sources=context.sourceOptions;
   const results=sources.filter(s=>s.kind==='experiment-result').slice(0,20);
   const literature=sources.filter(s=>s.basis==='literature').slice(0,20);
@@ -15,13 +17,62 @@ export function deriveResearchProgress(context){
   state.hypotheses=sources.filter(s=>s.kind==='formal-hypothesis').slice(0,12).map((s,i)=>({id:`auto-hypothesis-${i}`,statement:(s.statement||s.label).slice(0,1500),status:s.status==='weakened'?'challenged':'active',prediction:'结合关联记录检验该解释；已有正式状态不等于本轮已完成验证。',questionIds:['auto-review'],sourceIds:[s.id]}));
   state.nextAction={id:'auto-action',kind:results.length?'analyze-data':literature.length?'read-source':'ask-researcher',status:refs.length?'proposed':'awaiting-input',questionIds:['auto-review'],rationale:results.length?'核查已入库结果与现有解释之间的关系，再更新研究判断。':literature.length?'已有可追溯证据；先对照原句与页码核查其对研究问题的适用性。':'当前缺少可用于推进判断的已核查材料。',requiredInputs:results.length?'结果原始数据、测量方法、对照与误差记录。':literature.length?'关联原文、页码、实验条件及当前研究约束。':'补充研究问题所需的本地文献分析或正式测量记录。',decisionRule:'仅在证据与当前问题建立可核查的关系后更新判断；材料不足时保留未知，不自动执行实验。',sourceIds:refs};
   state.decisionNote=`已自动整理 ${context.formalRecords.experimentResults} 份正式结果、${context.formalRecords.hypotheses} 个正式假设，以及当前可用的文献依据。此处是下一步建议，尚未据此确认科学结论。`;
+  if(current){
+    const overrides=current.automation?.overrides||progressFields;
+    const manual=current.state;
+    const available=new Set(sources.map(s=>s.id));
+    const cleanRefs=ids=>ids.filter(id=>available.has(id));
+    if(overrides.includes('stageQuestion'))state.stageQuestion=manual.stageQuestion;
+    if(overrides.includes('baseline')){
+      state.baseline={...manual.baseline,sourceIds:cleanRefs(manual.baseline.sourceIds)};
+      if(['observed','literature'].includes(state.baseline.basis)&&!state.baseline.sourceIds.some(id=>sources.some(s=>s.id===id&&s.basis===state.baseline.basis)))state.baseline={description:'原基线的关联来源已不可用，需要重新核查。',basis:'unknown',sourceIds:[]};
+    }
+    if(overrides.includes('questions'))state.questions=manual.questions.map(q=>{
+      const sourceIds=cleanRefs(q.sourceIds);
+      return {...q,sourceIds,...(q.status==='resolved'&&!sourceIds.length?{status:'open',resolution:'原解决依据已不可用，需要重新核查。'}:{})};
+    });
+    const questionIds=new Set(state.questions.map(q=>q.id));
+    const open=state.questions.filter(q=>q.status==='open').sort((a,b)=>(a.priority==='high'?0:1)-(b.priority==='high'?0:1));
+    if(overrides.includes('hypotheses'))state.hypotheses=manual.hypotheses.map(h=>({...h,sourceIds:cleanRefs(h.sourceIds),questionIds:h.questionIds.filter(id=>questionIds.has(id))}));
+    else state.hypotheses=state.hypotheses.map(h=>({...h,questionIds:open.slice(0,10).map(q=>q.id)}));
+    if(overrides.includes('status')&&['stopped','blocked'].includes(manual.status)){
+      state.status=manual.status;state.nextAction=null;state.decisionNote=manual.decisionNote;
+    }else if(!open.length){
+      state.status='awaiting-decision';state.nextAction=null;state.decisionNote='目前没有待解决的开放问题，请明确新的阶段目标或决定结束本阶段；不会重复建议已解决或暂停的问题。';
+    }else{
+      const explicit=overrides.includes('nextAction')?manual.nextAction:null;
+      if(explicit){
+        state.nextAction={...explicit,sourceIds:cleanRefs(explicit.sourceIds),questionIds:explicit.questionIds.filter(id=>open.some(q=>q.id===id))};
+        if(!state.nextAction.questionIds.length){state.nextAction=null;state.status='awaiting-decision';state.decisionNote='人工指定的行动已无开放目标问题，需重新选择下一步；原行动不会自动重新启用。';}
+        else if(state.nextAction.sourceIds.length!==explicit.sourceIds.length){state.nextAction.status='blocked';state.status='blocked';state.decisionNote='人工行动关联的依据已不可用，需核查后再继续。';}
+        else state.status=explicit.status==='ready'?'ready':explicit.status==='awaiting-input'?'awaiting-data':explicit.status==='blocked'?'blocked':'awaiting-decision';
+      }else if(overrides.includes('nextAction')&&!manual.nextAction){
+        state.nextAction=null;state.status='awaiting-decision';state.decisionNote='你已清除下一步行动；系统保留该调整，等待新的行动选择。';
+      }else{
+        state.nextAction.questionIds=open.slice(0,10).map(q=>q.id);
+        state.nextAction.rationale=`针对“${open[0].text.slice(0,600)}”：${state.nextAction.rationale}`;
+        const predictions=state.hypotheses.filter(h=>h.status!=='retired'&&h.questionIds.some(id=>state.nextAction.questionIds.includes(id))&&h.prediction).map(h=>h.prediction.slice(0,450)).slice(0,3);
+        if(predictions.length)state.nextAction.decisionRule=`对照当前竞争解释的区分性观察：${predictions.join('；')}。材料不足时保留未知。`;
+      }
+    }
+    if(overrides.includes('status')&&['planning','awaiting-data','awaiting-decision'].includes(manual.status)&&state.status!=='blocked'){
+      state.status=manual.status;
+      if(state.nextAction&&manual.status==='awaiting-data')state.nextAction.status='awaiting-input';
+      else if(state.nextAction?.status==='ready'&&manual.status!=='ready')state.nextAction.status='proposed';
+    }
+  }
   return state;
+}
+
+export function researchProgressInputHash(context,current){
+  const overrides=current?.automation?.overrides||(current?progressFields:[]);
+  return semanticHash({policy:2,contextHash:context.contextHash,manual:Object.fromEntries(overrides.map(key=>[key,current.state[key]]))});
 }
 
 export const progressFields=Object.keys(emptyResearchProgress());
 export function manualProgressOverrides(current,input){
   const locked=new Set(current?.automation?.overrides|| (current?progressFields:[]));
-  for(const key of progressFields)if(!current||progressHash(input[key])!==progressHash(current.state[key]))locked.add(key);
+  for(const key of progressFields)if(!current||semanticHash(input[key])!==semanticHash(current.state[key]))locked.add(key);
   return [...locked];
 }
 export function mergeAutomaticProgress(current,proposal){

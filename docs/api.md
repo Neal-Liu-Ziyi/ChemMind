@@ -422,6 +422,13 @@ and protect changed fields. Existing manual revisions are preserved. Database
 events enqueue work independently of GET; the worker retries durable failures,
 coalesces unchanged context, and excludes inactive/public-sandbox projects.
 
+Manual POST now recalculates `automation.proposal` atomically with the saved
+correction and marks its trigger `researcher-correction`. The source context plus
+canonicalized protected fields identify proposal inputs, so replayed events do
+not create redundant revisions. The UI debounces complete edits, supplies a
+default reason and retains drafts when saves fail or version/context checks fail.
+The server still requires `reason` and validates every full planning revision.
+
 ### Existing experiment operations
 
 - `POST /api/candidates/generate?projectId=...`
