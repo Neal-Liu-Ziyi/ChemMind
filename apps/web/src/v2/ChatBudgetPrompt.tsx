@@ -31,7 +31,7 @@ export function ChatBudgetPrompt({job,editable,onChange}:{job:ChatJob;editable:b
         <option value="larger">{t('Larger allowance','更大额度')} · {amount(Math.min(1000000,request.suggested.totalTokens*2))} tokens</option>
       </select></label>
       <small>{t(`Full context limit ${amount(selected.perCallTokens)} tokens per request; ${selected.modelCalls} calls per task. These limits do not estimate model prices.`,`每次完整上下文上限 ${amount(selected.perCallTokens)} tokens；任务最多 ${selected.modelCalls} 次调用。这些额度不估算模型价格。`)}</small>
-    </>:<p>{t('The required allowance exceeds the supported limit. Keep the available results and continue with a narrower question.','所需额度已超过支持的上限。可以保留已有结果，再用更小范围的问题继续。')}</p>}
+    </>:<p>{t('No valid allowance increase is available for this pause. Keep the completed results; the limiting step may need a smaller input or a different execution plan.','此次暂停没有可用的额度增加方案。可先整理已完成结果；受限步骤可能需要拆小输入或调整执行计划。')}</p>}
     {error&&<p role="alert">{error}</p>}
     <div className="chat-budget-actions">{request.canOptimize&&<button type="button" disabled={busy||!editable} onClick={()=>void act('optimize')}>{t('Continue with optimized workflow · same limits','按新流程继续 · 不增加额度')}</button>}<button type="button" disabled={busy||!editable||!request.canIncrease} onClick={()=>void act(true)}>{busy&&<LoaderCircle className="chat-spin" size={15}/>} {t('Increase budget and continue','增加额度并继续')}</button><button type="button" disabled={busy||!editable} onClick={()=>void act(false)}>{t('Finish and compile report','结束搜索并整理报告')}</button></div>
   </section>;

@@ -71,3 +71,9 @@ test('planning excludes bulk source fields while keeping intent and constraints'
  assert.ok(evidenceBatchSchema.schema.properties.facts.items.properties.quote.maxLength);
  assert.equal(evidenceAnswerSchema.schema.properties.researchNotes.maxLength,180);
 });
+test('large shared context splits batches at the working target without a false quota increase',async()=>{
+ const f=fixture(4);const ordinaryState=f.deps.getChatState;
+ f.deps.getChatState=async()=>({...await ordinaryState(),intake:{fields:{constraints:{value:'Retain these explicit conditions. '.repeat(1400)}}}});
+ const result=await executeChatWorkflow(job,f.deps);
+ assert.ok(f.started.length>5);assert.equal(result.budgetUsage.exceeded,false);assert.ok(result.statistics.inspectedPapers>0);
+});

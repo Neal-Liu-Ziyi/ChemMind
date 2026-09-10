@@ -44,7 +44,7 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
     const key=`${ANALYSIS_VERSION}:${label}`,saved=budget.snapshot.calls[key];
     if(saved){calls.push(saved.metadata);return structuredClone(saved.result.output);}
     const context={stablePrefix,...dynamic},estimate=tokenSize({context,schema})+maxOutputTokens+4500;
-    if(estimate>Math.min(14000,budget.limits.perCallTokens))throw budget.pause({code:'MODEL_CONTEXT_BUDGET_EXCEEDED',details:{estimatedInputTokens:estimate-maxOutputTokens,maxOutputTokens}});
+    if(estimate>budget.limits.perCallTokens)throw budget.pause({code:'MODEL_CONTEXT_BUDGET_EXCEEDED',details:{estimatedInputTokens:estimate-maxOutputTokens,maxOutputTokens}});
     if(!budget.reserve(key,estimate,{keepTokens:reserve,keepCalls:isReport?0:1})){if(defer)return null;throw budget.pause({details:{estimatedInputTokens:estimate-maxOutputTokens,maxOutputTokens,reserveTokens:reserve}});}
     budget.markLive();let launched=false,settled=false;
     const callId=`${job.activityAttempt||1}:${key}`,startedAt=Date.now();
@@ -108,13 +108,21 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
   retrievalDiagnostics=selectionState.diagnostics;const selection=selectionState.rows;selectedDocumentIds=[...new Set(selection.map(r=>r.document_id))];
   const allSources=selection.map((row,i)=>chunkSource(row,job.projectId,`S${i+1}`)).filter(Boolean);
   if(allSources.some(s=>!documents.some(d=>d.id===s.documentId)))throw new Error('A retained paper is no longer available in this project');
-  const batches=[];let batch=[];
-  for(const source of allSources){if(batch.length&&(tokenSize([...batch,source].map(sourceForModel))>4100||new Set([...batch,source].map(s=>s.documentId)).size>6||batch.length>=12)){batches.push(batch);batch=[];}batch.push(source);}if(batch.length)batches.push(batch);
+  const batchTask='Return a paperReviews entry for EVERY documentId before optional second facts. Reuse exact fact quotes in reviews. Use undetermined for insufficient excerpts. Extract at most two short observations per paper. Prefer measured results and limitations to background. Supporting/contrary evidence must name its proposition and origin (study result, cited work, background). Report source findings, not new experimental advice. nextSections names reading locations only. Preserve chemicals and conditions; finish sentences.';
+  const batchInput=batch=>({task:batchTask,question:job.message.slice(0,1400),dimensions,sources:batch.map(sourceForModel)});
+  const outputAllowance=batch=>Math.min(2800,500+new Set(batch.map(s=>s.documentId)).size*360);
+  const legacyLayout=Object.keys(budget.snapshot.calls).some(k=>k.includes(':quality-batch-'))&&!budget.snapshot.observations?.['analysis:batch-layout-v3:0'];
+  const batches=await memo('batch-layout-v3',async()=>{
+    const groups=[];let group=[];
+    for(const source of allSources){const next=[...group,source],estimate=tokenSize({context:{stablePrefix,...batchInput(next)},schema:evidenceBatchSchema})+outputAllowance(next)+4500;
+      if(group.length&&(tokenSize(next.map(sourceForModel))>4100||new Set(next.map(s=>s.documentId)).size>6||next.length>12||!legacyLayout&&estimate>Math.min(14000,budget.limits.perCallTokens))){groups.push(group);group=[];}group.push(source);
+    }if(group.length)groups.push(group);return groups;
+  });
   totalBatches=batches.length;
   const readBatch=async(batch,label,order=batches.length,defer=false)=>{
     activeBatches++;await reportProgress('reading');
     try{
-      const output=await call(label,evidenceBatchSchema,{task:'Return paperReviews for EVERY documentId before adding optional second facts. If its quote appears in facts, leave the review quote empty for reuse. Use undetermined when evidence is insufficient. Extract at most two short observations per paper, prioritizing measured results and stability limitations over generic introduction text. Each supporting/contrary fact must name the SAME explicit proposition being supported or challenged (e.g. activity is maintained during reuse). Deactivation can challenge stability, not automatically support a catalyst choice. Identify whether this is the authors study result, cited earlier work, or background. A claim reports source findings only, with no new experimental recommendation. Relevance explains the relationship to the question, not an experimental plan. nextSections names only existing or sought reading locations, never experiments to perform. Do not confuse voltage with pressure or substitute alcohols/products. Finish every sentence; prefer fewer complete facts to omitted paper reviews.',question:job.message.slice(0,1400),dimensions,sources:batch.map(sourceForModel)},Math.min(2800,500+new Set(batch.map(s=>s.documentId)).size*360),14000,defer);
+      const output=await call(label,evidenceBatchSchema,batchInput(batch),outputAllowance(batch),14000,defer);
       if(!output)return false;
       const checked=validateEvidenceBatch(output,batch,dimensions);
       completedBatches.set(order,{batch,checked,reviews:validatePaperReviews(output,batch,checked.facts)});rebuild();return true;
@@ -132,7 +140,7 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
       if(result.status==='rejected')failed||=result.reason;
     }
     if(failed){
-      if(isChatBudgetError(failed))throw budget.pause({code:failed.budgetRequest?.reason||failed.code,details:{estimatedInputTokens:failed.budgetRequest?.requiredCallTokens||0}});
+      if(isChatBudgetError(failed))throw failed.budgetRequest?failed:budget.pause(failed);
       throw failed;
     }
     if(!advanced){addLimitation('本轮剩余额度或调用次数用于保留报告，未完成的文献已单独标记。');break;}

@@ -201,7 +201,8 @@ export function ResearchChatPage({ project }: { project: Project }) {
   const uploadFiles = async (list: File[]) => {
     for (const file of list.slice(0, 8)) await upload(file);
   };
-  const send = async (override?:{message:string;purpose:'intake'|'research'|'question';onlineAllowed?:boolean;sourceMode?:'imported'}) => {
+  const [scopePrompt,setScopePrompt]=useState(false);
+  const send = async (override?:{message:string;purpose:'intake'|'research'|'question';onlineAllowed?:boolean;sourceMode?:'imported'},chosenScope?:'local'|'online') => {
     const content=override?.message??message.trim();
     if (
       sending ||
@@ -212,6 +213,15 @@ export function ResearchChatPage({ project }: { project: Project }) {
       uploads.some((u) => !u.error)
     )
       return;
+    const literatureRequest=/论文|文献|检索|研究资料|papers?|literature|studies|articles?/i.test(content);
+    const forbidOnline=/(?:不要|禁止|不允许|不需要|无需).{0,8}(?:联网|在线|网上)|do not.*(?:web|online)/i.test(content);
+    const explicitOnline=!forbidOnline&&/联网|在线搜索|网上|新论文|online|web search|new papers/i.test(content);
+    const explicitLocal=forbidOnline||!explicitOnline&&/本地|已导入|已有文献|已有论文|项目文献|已上传|imported|existing.*papers|local.*papers/i.test(content);
+    const scopeKey=`auto-r-paper-scope:${project.id}:${state.data?.sessionId||'new'}`;
+    let remembered:string|null=null;try{remembered=localStorage.getItem(scopeKey);}catch{}
+    const scope=chosenScope||(explicitLocal?'local':explicitOnline?'online':remembered);
+    if(!override&&literatureRequest&&!scope&&!selected.some(f=>f.kind!=='literature')){setScopePrompt(true);return;}
+    if(chosenScope){try{localStorage.setItem(scopeKey,chosenScope);}catch{}setOnline(chosenScope==='online');setScopePrompt(false);}
     setSending(true);
     setError("");
     if(!override)draftKey.current ||= crypto.randomUUID();
@@ -223,8 +233,8 @@ export function ResearchChatPage({ project }: { project: Project }) {
         purpose:override?.purpose||'auto',
         attachmentIds: override?[]:selected.slice(0, 8).map((f) => f.id),
         language: conversationLanguage,
-        onlineAllowed: override?.onlineAllowed??online,
-        ...(override?.sourceMode?{sourceMode:override.sourceMode}:{}),
+        onlineAllowed: override?.onlineAllowed??(scope==='local'?false:scope==='online'?true:online),
+        ...(override?.sourceMode?{sourceMode:override.sourceMode}:!override&&literatureRequest&&scope==='local'&&!selected.length?{sourceMode:'imported' as const}:{}),
         requestKey,
         sessionId: state.data?.sessionId,
       });
@@ -584,6 +594,13 @@ export function ResearchChatPage({ project }: { project: Project }) {
               void send();
             }}
           >
+            {scopePrompt&&<div role="dialog" aria-modal="true" aria-label={t('Choose literature scope','选择文献范围')} className="chat-budget-prompt">
+              <p>{t('Where should this literature request look?','这次希望从哪里查找文献？')}</p>
+              <button type="button" onClick={()=>void send(undefined,'local')}>{t('Only project papers','仅项目已有论文')}</button>
+              <button type="button" onClick={()=>void send(undefined,'online')}>{t('Allow online search','允许联网补充')}</button>
+              <button type="button" onClick={()=>setScopePrompt(false)}>{t('Cancel','取消')}</button>
+              <small>{t('This choice is remembered for this conversation. An explicit scope in a later message takes priority.','选择会用于本对话后续请求；消息中明确指定的范围优先。')}</small>
+            </div>}
             {(selected.length > 0 || uploads.length > 0) && (
               <div className="chat-pending-files">
                 {selected.map((f) => (
@@ -704,6 +721,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                   checked={online}
                   onChange={(event) => {
                     setOnline(event.target.checked);
+                    try{localStorage.setItem(`auto-r-paper-scope:${project.id}:${state.data?.sessionId||'new'}`,event.target.checked?'online':'local');}catch{}
                     draftKey.current = "";
                   }}
                 />

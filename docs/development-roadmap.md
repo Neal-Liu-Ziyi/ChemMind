@@ -6,6 +6,50 @@ This document is the living implementation order for Auto R. Update it in the sa
 
 **Current release:** V3 — chat-first research with shared project memory.
 
+**Two-stage chemical pairing:** `source-card-v2` adds canonical known entities,
+alias mentions and explicit acid/alcohol reaction records, with original quotes,
+roles, pages and this-study origin. `reaction-pairs-v2` separates broad entity
+recall from same-experiment/substrate-entry verification. Simple known pairs no
+longer pay for a query-translation model call. Cross-sentence/source-unit recall
+is allowed, while table-row, provenance, role, negation and source-quote checks
+prevent mere co-occurrence from becoming a confirmed experiment. Old co-occurrence
+caches cannot bypass the new checks. Empty recall reports incomplete retrieval;
+supplemental model failures preserve explicit matches. The paper detail now shows
+entities and stored reaction statements. The current 26-paper offline check found
+four candidates and two direct textual records, with two still pending review.
+Full compound-number/Scheme identity resolution, manual semantic review and held-out
+chemical-pair precision/recall evaluation remain open. See literature-knowledge-cards.md.
+
+**Question-specific paper lookup and reusable knowledge cards (migration 136):**
+New chunk sets also create version-bound source cards containing extractive topic
+text, section/chunk references and original excerpts. Existing project libraries
+can backfill these cards without parsing or model calls; the current 26-paper
+library has 26 cards. They are reusable source/navigation records, not validated
+whole-paper semantic summaries. Quote-checked query confirmations are cached by
+question and chunk-set version, and revoked/changed sources cannot reuse them.
+
+Known paper-identification questions use a short terms plan and a bounded source
+confirmation pass; library overviews use brief card summaries; detailed analysis
+keeps the staged evidence workflow. Lookup replies list confirmed papers and
+pending candidates, without expanding unrelated project goals or dumping unread
+library rows. Keyword matching is still the retrieval baseline; embeddings,
+multi-channel ranking and a judged semantic-card evaluation remain pending.
+
+The 14,000-token internal working target now splits new evidence batches before
+dispatch; only the configured hard context limit can cause a context-budget pause.
+Saved layouts preserve continuation, and original budget-error details are not
+reclassified by a second pause. An unavailable increase no longer falsely claims
+that the provider maximum was exceeded.
+
+The composer asks local-library versus online scope before dispatching ambiguous
+literature requests. Scope is remembered per conversation; explicit instructions
+and later checkbox changes override it. Local scope disables online execution.
+Browser tests verify the pre-dispatch choice and explicit override. Isolated
+database and unit tests cover cards, source quoting, cache reuse and large-context
+batch splitting. Live-model acceptance remains pending authorization for the
+configured model destination; offline retrieval already finds direct-system
+original statements in the imported corpus.
+
 **Literature reliability follow-up:** Local provider backpressure now queues
 instead of masquerading as a failed/open circuit. Gap checking is combined with
 the final assessment, bounded to 45 seconds; transport failure returns retained

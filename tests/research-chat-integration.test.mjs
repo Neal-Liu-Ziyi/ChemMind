@@ -181,6 +181,14 @@ test(
       const chunkStore=await import('../apps/api/src/repositories/literature-chunk-repository.mjs');
       const prepared=await chunkStore.prepareLiteratureChunks(p1.id,importedFolder.documentId,structureJob.id);
       const again=await chunkStore.prepareLiteratureChunks(p1.id,importedFolder.documentId,structureJob.id);assert.equal(again.id,prepared.id);
+      const cardStore=await import('../apps/api/src/repositories/literature-card-repository.mjs');
+      const cards=await cardStore.getProjectKnowledgeCards(p1.id,[importedFolder.documentId]);assert.equal(cards.cards.length,1);assert.equal(cards.cards[0].setId,prepared.id);
+      assert.equal(cards.cards[0].version,'source-card-v2');assert.ok(Array.isArray(cards.cards[0].entityIndex));
+      await db.query("UPDATE literature_knowledge_cards SET version='source-card-v1',card=card||'{\"version\":\"source-card-v1\"}'::jsonb WHERE chunk_set_id=$1",[prepared.id]);
+      assert.equal((await cardStore.getProjectKnowledgeCards(p1.id,[importedFolder.documentId])).cards[0].version,'source-card-v2');
+      assert.equal((await cardStore.getProjectKnowledgeCards(p2.id,[importedFolder.documentId])).cards.length,0);
+      await cardStore.saveCardAssessment(prepared.id,'fixture-query',{status:'confirmed',quote:'Original evidence',chunkId:cards.cards[0].excerpts[0].chunkId});
+      assert.equal((await cardStore.readCardAssessments([prepared.id],'fixture-query'))[0].result.quote,'Original evidence');
       const preview=await chunkStore.getLiteratureChunks(p1.id,importedFolder.documentId,structureJob.id);assert.equal(preview.chunks.length,1);
       const retrieved=await chunkStore.retrieveProjectChunks(p1.id,{queries:['Original evidence'],documentIds:[importedFolder.documentId]});assert.equal(retrieved[0].id,preview.chunks[0].id);assert.ok(retrieved[0].rank>0);
       assert.equal((await chunkStore.retrieveProjectChunks(p2.id,{queries:['Original evidence'],documentIds:[importedFolder.documentId]})).length,0);

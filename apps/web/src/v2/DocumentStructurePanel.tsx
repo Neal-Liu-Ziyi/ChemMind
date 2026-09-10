@@ -2,6 +2,7 @@ import {useState,type ReactNode} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {useTranslation} from './localization';
 import {LiteratureChunkPreview} from './LiteratureChunkPreview';
+import {LiteratureKnowledgeCard} from './LiteratureKnowledgeCard';
 import {LiteratureUsageBadge} from './ChatLiteratureSummary';
 import type {LiteratureReport} from './research-chat-api';
 
@@ -88,6 +89,7 @@ export function DocumentStructurePanel({projectId,editable,answerReport,tools,re
       {(!row.state||['failed','cancelled'].includes(row.state))&&<button disabled={!editable||!list.data?.enabled||!!busy} onClick={()=>void enqueue(row)}>{row.state?t('Retry parsing','重试解析'):t('Parse document structure','解析文献结构')}</button>}
       {row.state==='completed'&&<button onClick={()=>setSelected(selected?.id===row.id?null:row)}>{t('View blocks and issues','查看内容块与问题')}</button>}
       {selected?.id===row.id&&detail.data&&<div className="document-structure-detail">
+        <LiteratureKnowledgeCard projectId={projectId} documentId={row.document_id}/>
         {detail.data.metadata&&<details><summary>{t('Authors and affiliations · extracted, unreviewed','作者与单位 · 提取结果待核对')}</summary>{detail.data.metadata.authors.map((a,i)=><p key={`author-${i}`}>{a.text}</p>)}{detail.data.metadata.affiliations.map((a,i)=><p key={`affiliation-${i}`}>{a.text}</p>)}</details>}
         <LiteratureChunkPreview key={row.id} projectId={projectId} documentId={row.document_id} extractionId={row.id!} editable={editable}/>
         <details><summary>{t('Issues and relationships','问题与关联')}</summary>{detail.data.issues.map((issue,i)=><p key={i}>{t(issue.detail,issueLabels[issue.code]||issue.detail)}</p>)}<p>{t('Resolved links','已解析关联')}：{detail.data.links.filter(link=>link.status==='resolved').length} · {t('Unresolved or ambiguous','未解析或有歧义')}：{detail.data.links.filter(link=>link.status!=='resolved').length}</p></details>

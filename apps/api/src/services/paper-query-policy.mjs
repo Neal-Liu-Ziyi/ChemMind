@@ -1,0 +1,59 @@
+import {tokenSize} from './literature-analysis-policy.mjs';
+import {classifyResearchChunk} from './literature-retrieval-policy.mjs';
+import {CHEMICAL_ENTITIES,CHEMICAL_ENTITY_VERSION,entityMentions,normalizeEntityPlan} from './chemical-entity-policy.mjs';
+import {selectReactionEvidence,explicitReactionMatch} from './reaction-pair-policy.mjs';
+export const KNOWLEDGE_CARD_VERSION='source-card-v2';
+export function paperQuestionMode(message){
+  const s=String(message);
+  if(/不含|排除|除外|不是|except|excluding|not involving/i.test(s))return 'deep';
+  if(/读过|已读|解析状态|切片状态|already read|processing status/i.test(s))return 'deep';
+  if(/这种|上述|该反应|this reaction|that system/i.test(s))return 'deep';
+  if(/深入|详细分析|系统评估|deep|in.depth/i.test(s))return 'deep';
+  if(/论文|文献|papers?|studies|articles?/i.test(s)&&/哪些|哪篇|哪几|找出|查找|which|identify|find/i.test(s))return 'lookup';
+  if(/论文|文献|papers?|studies|articles?/i.test(s)&&/总结|整理|概览|概况|overview|summari[sz]|organize/i.test(s))return 'overview';
+  return 'deep';
+}
+export function buildKnowledgeCard(document,extractionId,setId,chunks){
+  const excerpts=chunks.filter(c=>c.eligible&&c.retrieval_text&&classifyResearchChunk(c).role==='research').map(c=>({chunkId:c.id,ordinal:c.ordinal,kind:c.kind,section:c.section_path||[],text:c.retrieval_text,pages:[...new Set((c.source_objects?.locators||[]).map(l=>l.pageNumber))],members:c.members||[],contextMembers:c.context_members||[]}));
+  const lead=excerpts.find(e=>e.section.some(s=>/abstract|摘要/i.test(s)))||excerpts[0];
+  const entityIndex=CHEMICAL_ENTITIES.map(entity=>({...entity,mentions:excerpts.flatMap(e=>entityMentions(e.text,entity).map(m=>({...m,chunkId:e.chunkId,pages:e.pages})))})).filter(e=>e.mentions.length);
+  const relationships=[];
+  for(const acid of entityIndex.filter(e=>e.role==='acid'))for(const alcohol of entityIndex.filter(e=>e.role==='alcohol')){
+    const plan=normalizeEntityPlan({entities:[acid,alcohol]});
+    for(const e of excerpts){if(!entityMentions(e.text,acid).length||!entityMentions(e.text,alcohol).length)continue;
+      const source={id:'card-source',documentId:document.id,title:document.title,setId,extractionId,evidenceUnits:[{...e,unitId:e.chunkId,fullText:e.text}]};
+      const match=explicitReactionMatch(source,plan);if(match?.status==='confirmed')relationships.push({acid:{id:acid.id,name:acid.name},alcohol:{id:alcohol.id,name:alcohol.name},origin:match.origin,relationStatus:match.relationStatus,evidence:match.evidence,participants:match.participants,extractionMethod:'explicit-reaction-statement',reviewStatus:'unreviewed'});
+    }
+  }
+  return {version:KNOWLEDGE_CARD_VERSION,entityVersion:CHEMICAL_ENTITY_VERSION,documentId:document.id,title:document.title,extractionId,setId,summaryKind:'extractive',summary:lead?{text:lead.text,chunkId:lead.chunkId,pages:lead.pages}:null,excerpts,entityIndex,relationships,scope:'source-backed entities and explicit reaction statements; not an exhaustive or researcher-validated full-paper interpretation'};
+}
+export function selectCardEvidence(cards,terms,mode='lookup',maxTokens=5500){
+  if(mode==='lookup')return selectReactionEvidence(cards,terms,maxTokens);
+  const normalized=terms.map(s=>String(s).toLowerCase()).filter(Boolean);
+  const score=text=>normalized.reduce((n,t)=>n+Number(text.toLowerCase().replace(/\s+/g,' ').includes(t)),0);
+  const references=text=>(text.match(/\b(?:19|20)\d{2}\s*,\s*\d+\s*,\s*\d+\s*[-–]\s*\d+/g)||[]).length>=2&&(text.match(/;/g)||[]).length>=4&&!/\b(our results|in this study|we measured)\b/i.test(text);
+  const ranked=cards.map(card=>{
+    const excerpts=card.excerpts.filter(e=>!references(e.text)).map(e=>({...e,score:score(e.text)})).sort((a,b)=>b.score-a.score);
+    return {card,excerpts,score:excerpts[0]?.score||0};
+  }).filter(r=>mode==='overview'||r.score>=Math.min(2,normalized.length)&&normalized.length).sort((a,b)=>b.score-a.score||a.card.documentId.localeCompare(b.card.documentId));
+  let tokens=0;const sources=[];
+  for(const r of ranked){
+    const e=(mode==='overview'&&r.excerpts.find(e=>e.chunkId===r.card.summary?.chunkId))||r.excerpts[0];if(!e)continue;
+    // A complete source representation is retained on disk; send a sentence
+    // window around matched terms, rather than blindly taking the first page.
+    const sentences=e.text.split(/(?<=[.!?。])\s+|\n\n/);
+    const hit=mode==='overview'?0:sentences.map((_,i)=>({i,score:score(sentences.slice(Math.max(0,i-1),i+3).join(' '))})).sort((a,b)=>b.score-a.score||a.i-b.i)[0]?.i||0;
+    const first=sentences[Math.max(0,hit-1)],last=sentences[Math.min(sentences.length-1,mode==='overview'?hit:hit+2)];
+    const start=e.text.indexOf(first),end=e.text.indexOf(last,start)+last.length;
+    const excerpt=e.text.slice(start,end);
+    const source={id:`S${sources.length+1}`,documentId:r.card.documentId,title:r.card.title,setId:r.card.setId,chunkId:e.chunkId,pages:e.pages,text:excerpt,score:r.score};
+    const cost=tokenSize(source);if(tokens+cost>maxTokens)continue;tokens+=cost;sources.push(source);if(mode==='lookup'&&sources.length>=12)break;
+  }
+  return {sources,candidates:ranked.length,omitted:ranked.length-sources.length};
+}
+const str={type:'string'};
+export const paperLookupPlan={name:'paper_query_plan_v1',schema:{type:'object',additionalProperties:false,required:['terms'],properties:{terms:{type:'array',minItems:1,maxItems:4,items:str}}}};
+export const paperMatchSchema={name:'paper_card_matches_v1',schema:{type:'object',additionalProperties:false,required:['matches'],properties:{matches:{type:'array',maxItems:26,items:{type:'object',additionalProperties:false,required:['sourceId','status','quote','explanation'],properties:{sourceId:str,status:{type:'string',enum:['confirmed','not-direct','needs-review']},quote:{type:'string',maxLength:350},explanation:{type:'string',maxLength:180}}}}}}};
+export function validateCardMatches(output,sources){
+  return sources.map(s=>{const m=(output.matches||[]).find(m=>m.sourceId===s.id);return m&&['confirmed','not-direct','needs-review'].includes(m.status)&&m.quote?.length>=8&&s.text.includes(m.quote)?{...m,source:s}:{status:'needs-review',explanation:'未得到可核对的判断',quote:'',source:s};});
+}

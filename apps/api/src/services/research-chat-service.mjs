@@ -33,6 +33,8 @@ import {queueLiteratureAcquisition,markAcquisitionDocument,listLiteratureAcquisi
 import {LITERATURE_QUERY_INSTRUCTIONS,queryPlansSchema,compileLiteratureQueries} from './literature-query-policy.mjs';
 import {finishRetainedResearch} from './chat-finish-service.mjs';
 import {buildChatContextMemory,loadChatContextMemory} from './chat-context-memory.mjs';
+import {paperQuestionMode} from './paper-query-policy.mjs';
+import {runPaperCatalogQuery} from './paper-catalog-query.mjs';
 import {runImportedLiteratureAnalysis} from './imported-literature-analysis.mjs';
 import {conciseBrief,tokenSize} from './literature-analysis-policy.mjs';
 
@@ -428,6 +430,8 @@ export async function executeChatWorkflow(job,dependencies={},signal=null) {
   if(job.progress?.finishRequested)return finishRetainedResearch(job,{...dependencies,verify:verifyChatAnswer},signal);
   const budget=createChatBudgetRuntime(job);
   try {
+    const paperMode=paperQuestionMode(job.message);
+    if((job.sourceMode==='imported'||job.onlineAllowed===false)&&paperMode!=='deep'&&!job.attachmentIds?.length&&!budget.snapshot.workflow?.startsWith('imported-chunks'))return await runPaperCatalogQuery(job,dependencies,signal,budget,paperMode);
     const result=job.sourceMode==='imported'||budget.snapshot.analysisRoute?await runImportedLiteratureAnalysis(job,{...dependencies,getChatState:dependencies.getChatState||getChatState,verify:verifyChatAnswer},signal,budget):await runChatWorkflow(job,dependencies,signal,budget);
     const memory=budget.snapshot.observations?.['conversation-context-v1:0']?.value;
     return memory?{...result,contextManagement:{...memory.metrics,version:memory.version,recentMessages:memory.context.recentMessages.length,protectedStatements:memory.context.protectedStatements.length,summaryEntries:memory.context.olderSummary.length}}:result;
@@ -684,6 +688,8 @@ async function runChatWorkflow(
   if(paperRequest){
     const selectedFiles=availableFiles.filter(f=>job.attachmentIds.includes(f.id)||(plan.fileIds||[]).includes(f.id));
     if(!selectedFiles.some(f=>f.kind!=='literature'||!f.documentId)){
+      const questionMode=paperQuestionMode(job.message);
+      if(questionMode!=='deep'&&!selectedFiles.length){const transferred=createChatBudgetRuntime({...job,resumeState:budget.snapshot});return runPaperCatalogQuery(job,dependencies,signal,transferred,questionMode);}
       budget.snapshot.analysisRoute={documentIds:selectedFiles.map(f=>f.documentId).filter(Boolean)};
       const transferred=createChatBudgetRuntime({...job,resumeState:budget.snapshot});
       return runImportedLiteratureAnalysis(job,{...dependencies,getChatState:dependencies.getChatState||getChatState,verify:verifyChatAnswer},signal,transferred);

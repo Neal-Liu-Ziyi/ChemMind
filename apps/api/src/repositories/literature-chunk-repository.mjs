@@ -3,6 +3,7 @@ import {authorizeStructure,getDocumentStructure} from './literature-structure-re
 import {buildLiteratureChunks,CHUNK_PROFILE} from '../services/literature-chunk-policy.mjs';
 import {structureHash} from '../services/literature-structure-policy.mjs';
 import {localQueryTerms,classifyResearchChunk,prioritizeResearchChunks} from '../services/literature-retrieval-policy.mjs';
+import {buildKnowledgeCard} from '../services/paper-query-policy.mjs';
 
 export async function retrieveProjectChunks(projectId,{queries=[],documentIds=[],excludeIds=[],includeDiagnostics=false,preferSections=false}={}){
   if(!Array.isArray(documentIds)||documentIds.length>200||documentIds.some(id=>typeof id!=='string'))throw new Error('Invalid document selection');
@@ -45,6 +46,8 @@ export async function prepareLiteratureChunks(projectId,documentId,extractionId)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(id) DO NOTHING`,[rep.id,extractionId,rep.blockId,rep.annotationId,rep.cellId,rep.kind,rep.text,rep.textHash,JSON.stringify(rep.locators),rep.provenance]);
     for(const c of model.chunks)await client.query(`INSERT INTO literature_chunks(id,set_id,ordinal,kind,section_path,retrieval_text,text_hash,token_count,members,context_members,segments,source_objects,issues,eligible)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,[c.id,model.id,c.ordinal,c.kind,JSON.stringify(c.sectionPath),c.retrievalText,c.textHash,c.tokenCount,JSON.stringify(c.members),JSON.stringify(c.contextMembers),JSON.stringify(c.segments),{blockIds:c.sourceBlockIds,locators:c.locators,assets:c.assets},JSON.stringify(c.issues),c.eligible]);
+    const card=buildKnowledgeCard(doc,extractionId,model.id,model.chunks.map(c=>({id:c.id,kind:c.kind,eligible:c.eligible,retrieval_text:c.retrievalText,section_path:c.sectionPath,members:c.members,context_members:c.contextMembers,source_objects:{locators:c.locators}})));
+    await client.query('INSERT INTO literature_knowledge_cards(chunk_set_id,document_id,extraction_id,version,card) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING',[model.id,documentId,extractionId,card.version,card]);
     return inserted.rows[0];
   });
 }
