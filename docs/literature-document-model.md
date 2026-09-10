@@ -433,6 +433,32 @@ global optimality or held-out accuracy. No PPT or remote answer generation is us
 
 ## Current chunk-vector retrieval
 
+Figure-contained labels are grouped by the versioned `contained-figure-labels-v1`
+policy before paragraph merging. Short text blocks must fit a unique figure/scheme
+region on every source page, allowing a small crop-edge tolerance. Captions,
+tables/equations, long prose, invalid geometry and page-sized image regions are
+not reassigned by this rule. Overlapping owners remain unresolved and are withheld
+from retrieval. Numeric content outside figures is not discarded.
+
+Exact label representations and locations remain in
+`source_objects.visualTextMembers`, beside the original image, rather than in
+`retrieval_text` or standalone paragraph chunks. This does not read curve values
+or validate the figure's scientific meaning. Missing figure detection and mixed
+body/figure parser blocks still require broader parser repair.
+
+New imports use the policy automatically. A bounded background maintenance pass
+upgrades older chunk profiles from saved successful extractions in active projects;
+new sets and knowledge cards are published atomically, and failed documents retry
+with backoff. Old sets remain available for historical source access. Current
+retrieval selects the new set, and the existing local index loop prepares its
+vectors. No PDF reparse or external model call is required for the regrouping.
+The 2026-09-11 local upgrade retained all previously used source-text ranges across
+26 papers and completed 1,490 current vectors. The hybrid development replay still
+found ranking/context gaps: the external-calibration paper was eighth, and pair
+queries covered only one of two annotated exact quotations despite retrieving both
+known papers. All annotated passages remain available. Cleanup is not evidence of
+improved overall retrieval accuracy; T05 evaluation remains open.
+
 Migration 141 stores vectors keyed by chunk identity, complete input hash and a
 profile hash binding model name/digest, dimensions, input format and query
 instruction. Documents embed their title, section and full chunk text. Oversized
@@ -457,7 +483,7 @@ profiles, evaluations and activation contracts.
 `scripts/build-chunk-index.mjs PROJECT_ID` builds/resumes the configured local index.
 `scripts/evaluate-chunk-retrieval.mjs PROJECT_ID` checks the development seeds and
 actual chat dispatcher against local vectors, with remote answer generation disabled.
-The 26-paper project has 1,568 eligible vectors; 262 other chunks were excluded by
+Before figure-label regrouping, the 26-paper project had 1,568 eligible vectors; 262 other chunks were excluded by
 eligibility/source-role rules. Five development queries retained their known positive
 quotes in Top-5. This does not constitute held-out accuracy or semantic entailment.
 

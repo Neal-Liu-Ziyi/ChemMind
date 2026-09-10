@@ -474,6 +474,9 @@ buttons, with the used range highlighted. Loading and failures appear in the sam
 place. The duplicated raw-block list and verbose parser issue/link diagnostics are
 not displayed here; underlying records remain available for source mapping and
 reprocessing. Chunk-level quality flags and original PDF links remain visible.
+Figure-contained ticks and labels are displayed in a collapsed disclosure under
+their source image. They retain source mappings but are not separate body evidence
+or embedding inputs. Ambiguous figure ownership is explicitly withheld.
 
 Literature queries now share one keyword/dense/entity retrieval interface. Channels
 run in parallel under the same document selection and current-source checks. The

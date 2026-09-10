@@ -1,7 +1,8 @@
 import {getEncoding} from 'js-tiktoken';
 import {structureHash} from './literature-structure-policy.mjs';
+import {FIGURE_TEXT_POLICY,groupFigureLabels} from './figure-text-policy.mjs';
 
-export const CHUNK_PROFILE={version:'structure-chunks-v1',tokenizer:'cl100k_base',tokenizerPackage:'js-tiktoken',tokenizerVersion:'1.0.21',maxTokens:800,targetTokens:500,overlapTokens:60,textPolicy:'exact-parser-representation-v1'};
+export const CHUNK_PROFILE={version:'structure-chunks-v1',tokenizer:'cl100k_base',tokenizerPackage:'js-tiktoken',tokenizerVersion:'1.0.21',maxTokens:800,targetTokens:500,overlapTokens:60,textPolicy:'exact-parser-representation-v1',visualTextPolicy:FIGURE_TEXT_POLICY};
 const tokenizer=getEncoding(CHUNK_PROFILE.tokenizer);
 export const countChunkTokens=text=>tokenizer.encode(text,[],[]).length;
 const safeBoundary=(text,index)=>index>0&&index<text.length&&/[\uDC00-\uDFFF]/.test(text[index])?index-1:index;
@@ -35,6 +36,7 @@ export function buildLiteratureChunks(extraction,{profile=CHUNK_PROFILE}={}){
   const extractionId=extraction.id,documentId=extraction.documentId||extraction.document_id;
   const setId=`CHS-${structureHash([extractionId,profile]).slice(0,32)}`;
   const blocks=extraction.blocks.map(b=>({...b,sourceRef:b.sourceRef||b.source_ref,sectionPath:b.sectionPath||b.section_path||[]})).sort((a,b)=>a.ordinal-b.ordinal);
+  const visualLabels=groupFigureLabels(blocks);
   const reps=[],byBlock=new Map(),chunks=[];
   const addRep=(block,text,kind,annotationId=null,cell=null)=>{
     if(!text&&kind!=='table-cell')return null;
@@ -44,6 +46,8 @@ export function buildLiteratureChunks(extraction,{profile=CHUNK_PROFILE}={}){
   };
   for(const block of blocks){const rep=addRep(block,String(block.content.text||''),'block-text');if(rep)byBlock.set(block.id,rep);}
   const member=(rep,start=0,end=rep.text.length)=>({representationId:rep.id,blockId:rep.blockId,annotationId:rep.annotationId,cellId:rep.cellId,startUtf16:start,endUtf16:end,textHash:rep.textHash,exactText:rep.text.slice(start,end),locators:rep.locators,...(rep.cellId?{row:rep.provenance.row,column:rep.provenance.column}:{})});
+  const labelsByFigure=new Map();
+  for(const [blockId,figureId] of visualLabels.owners){const rep=byBlock.get(blockId);if(rep){if(!labelsByFigure.has(figureId))labelsByFigure.set(figureId,[]);labelsByFigure.get(figureId).push(member(rep));}}
   const incoming=(block,relations)=>(extraction.links||[]).filter(l=>(l.toBlockId||l.to_block_id)===block.id&&relations.includes(l.relation)&&l.status==='resolved').map(l=>byBlock.get(l.fromBlockId||l.from_block_id)).filter(Boolean);
   const contextFor=block=>incoming(block,['caption_of','note_for']).map(rep=>member(rep));
   const assemble=(members,context,section)=>{
@@ -56,16 +60,19 @@ export function buildLiteratureChunks(extraction,{profile=CHUNK_PROFILE}={}){
   const emit=(kind,members,context,block,extra=[])=>{
     if(chunks.length>=10000)throw new Error('Chunk count exceeds limit');
     const built=assemble(members,context,block.sectionPath);
-    const sourceIds=new Set([block.id,...members.map(m=>m.blockId),...context.map(m=>m.blockId)]);
+    const visualMembers=labelsByFigure.get(block.id)||[];
+    const sourceIds=new Set([block.id,...members.map(m=>m.blockId),...context.map(m=>m.blockId),...visualMembers.map(m=>m.blockId)]);
     const sourceIssues=(extraction.issues||[]).filter(i=>sourceIds.has(i.blockId)||!i.blockId).map(i=>i.code);
     const missingLocation=!block.locators.length||[...members,...context].some(m=>!m.locators.length);
     const issues=[...new Set([...extra,...sourceIssues,...(built.tokens>profile.maxTokens?['over-token-limit-preserved']:[]),...(missingLocation?['missing-source-region']:[])])];
-    chunks.push({id:`${setId}-${chunks.length}`,setId,ordinal:chunks.length,kind,sectionPath:block.sectionPath,retrievalText:built.text,textHash:structureHash(built.text),tokenCount:built.tokens,members,contextMembers:context,segments:built.segments,issues,sourceBlockIds:[...sourceIds],locators:block.locators,assets:block.content.assets||[],eligible:!!built.text&&built.tokens<=profile.maxTokens&&!missingLocation&&!issues.includes('invalid-location')});
+    chunks.push({id:`${setId}-${chunks.length}`,setId,ordinal:chunks.length,kind,sectionPath:block.sectionPath,retrievalText:built.text,textHash:structureHash(built.text),tokenCount:built.tokens,members,contextMembers:context,visualMembers,segments:built.segments,issues,sourceBlockIds:[...sourceIds],locators:block.locators,assets:block.content.assets||[],eligible:!!built.text&&built.tokens<=profile.maxTokens&&!missingLocation&&!issues.includes('invalid-location')&&!issues.includes('visual-text-owner-ambiguous')});
   };
   let pending=null;
   const flush=()=>{if(pending){emit(pending.kind,pending.members,[],pending.block);pending=null;}};
   for(const block of blocks){
     const rep=byBlock.get(block.id);
+    if(visualLabels.owners.has(block.id)){flush();continue;}
+    if(visualLabels.ambiguous.has(block.id)){flush();emit(block.kind,rep?[member(rep)]:[],[],block,['visual-text-owner-ambiguous']);continue;}
     if(['page_furniture','reference_entry','section'].includes(block.kind)){flush();continue;}
     if(['paragraph','list_item'].includes(block.kind)&&rep){
       const headerTokens=countChunkTokens(block.sectionPath.join(' > '))+4;
@@ -106,6 +113,6 @@ export function buildLiteratureChunks(extraction,{profile=CHUNK_PROFILE}={}){
     if(rep){const context=[];for(const range of splitTextRanges(rep.text,Math.max(16,profile.maxTokens-countChunkTokens(block.sectionPath.join(' > '))-4)))emit(block.kind,[member(rep,range.start,range.end)],context,block);}
   }
   flush();
-  for(const chunk of chunks)for(const m of [...chunk.members,...chunk.contextMembers]){const rep=reps.find(r=>r.id===m.representationId);if(!rep||rep.text.slice(m.startUtf16,m.endUtf16)!==m.exactText)throw new Error('Chunk source mapping mismatch');}
-  return {id:setId,extractionId,documentId,profile,profileHash:structureHash(profile),sourceHash:extraction.output_hash||extraction.outputHash,representations:reps,chunks,summary:{chunks:chunks.length,eligible:chunks.filter(c=>c.eligible).length,representations:reps.length,overLimit:chunks.filter(c=>c.tokenCount>profile.maxTokens).length,issues:chunks.filter(c=>c.issues.length).length}};
+  for(const chunk of chunks)for(const m of [...chunk.members,...chunk.contextMembers,...chunk.visualMembers]){const rep=reps.find(r=>r.id===m.representationId);if(!rep||rep.text.slice(m.startUtf16,m.endUtf16)!==m.exactText)throw new Error('Chunk source mapping mismatch');}
+  return {id:setId,extractionId,documentId,profile,profileHash:structureHash(profile),sourceHash:extraction.output_hash||extraction.outputHash,representations:reps,chunks,summary:{chunks:chunks.length,eligible:chunks.filter(c=>c.eligible).length,representations:reps.length,figureLabels:visualLabels.owners.size,ambiguousFigureLabels:visualLabels.ambiguous.size,overLimit:chunks.filter(c=>c.tokenCount>profile.maxTokens).length,issues:chunks.filter(c=>c.issues.length).length}};
 }
