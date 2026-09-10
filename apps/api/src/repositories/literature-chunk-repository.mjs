@@ -2,21 +2,28 @@ import {query,withTransaction} from './database.mjs';
 import {authorizeStructure,getDocumentStructure} from './literature-structure-repository.mjs';
 import {buildLiteratureChunks,CHUNK_PROFILE} from '../services/literature-chunk-policy.mjs';
 import {structureHash} from '../services/literature-structure-policy.mjs';
+import {localQueryTerms,classifyResearchChunk,prioritizeResearchChunks} from '../services/literature-retrieval-policy.mjs';
 
-export async function retrieveProjectChunks(projectId,{queries=[],documentIds=[],excludeIds=[]}={}){
+export async function retrieveProjectChunks(projectId,{queries=[],documentIds=[],excludeIds=[],includeDiagnostics=false,preferSections=false}={}){
   if(!Array.isArray(documentIds)||documentIds.length>200||documentIds.some(id=>typeof id!=='string'))throw new Error('Invalid document selection');
-  const terms=[...new Set(queries.slice(0,8).flatMap(q=>String(q).match(/[\p{L}\p{N}][\p{L}\p{N}-]{1,50}/gu)||[]))].slice(0,48);
+  const terms=localQueryTerms(queries);
+  if(!terms.length)throw Object.assign(new Error('Local literature retrieval requires meaningful keywords'),{code:'LOCAL_QUERY_REQUIRED'});
   const search=terms.map(term=>'"'+term+'"').join(' OR ');
-  const result=await query(`SELECT d.id AS document_id,d.title,d.doi,e.id AS extraction_id,c.* FROM literature_documents d
+  const result=await query(`SELECT d.id AS document_id,d.title,d.doi,e.id AS extraction_id,s.id AS chunk_set_id,c.* FROM literature_documents d
     JOIN project_literature_links l ON l.document_id=d.id AND l.project_id=$1
     JOIN projects p ON p.id=l.project_id AND p.program_id=d.program_id
-    JOIN LATERAL (SELECT id FROM literature_extractions WHERE document_id=d.id AND state='completed' AND source_sha256=d.sha256 ORDER BY created_at DESC LIMIT 1) e ON TRUE
-    JOIN LATERAL (SELECT id FROM literature_chunk_sets WHERE extraction_id=e.id ORDER BY created_at DESC LIMIT 1) s ON TRUE
-    JOIN LATERAL (SELECT c.*,ts_rank_cd(to_tsvector('english',c.retrieval_text),websearch_to_tsquery('english',$2)) AS rank
+    LEFT JOIN LATERAL (SELECT id FROM literature_extractions WHERE document_id=d.id AND state='completed' AND source_sha256=d.sha256 ORDER BY created_at DESC LIMIT 1) e ON TRUE
+    LEFT JOIN LATERAL (SELECT id FROM literature_chunk_sets WHERE extraction_id=e.id ORDER BY created_at DESC LIMIT 1) s ON TRUE
+    LEFT JOIN LATERAL (SELECT c.*,ts_rank_cd(to_tsvector('english',c.retrieval_text),websearch_to_tsquery('english',$2)) AS rank
       FROM literature_chunks c WHERE c.set_id=s.id AND c.eligible AND NOT(c.id=ANY($4::text[]))
-      ORDER BY rank DESC,CASE WHEN c.kind='paragraph' THEN 0 WHEN c.kind='table' THEN 1 ELSE 2 END,c.ordinal LIMIT 6) c ON TRUE
+      ORDER BY rank DESC,CHAR_LENGTH(c.retrieval_text) DESC,c.ordinal LIMIT 128) c ON TRUE
     WHERE d.lifecycle_status='active' AND d.id=ANY($3::text[]) ORDER BY c.rank DESC,d.id,c.ordinal`,[projectId,search,documentIds,excludeIds]);
-  return result.rows;
+  const groups=new Map();for(const row of result.rows){if(!groups.has(row.document_id))groups.set(row.document_id,[]);groups.get(row.document_id).push(row);}
+  const rows=[],documents=[];
+  for(const [documentId,group] of groups){const candidates=group.filter(r=>r.id),ranked=prioritizeResearchChunks(candidates,{preferSections}),first=group[0];
+    rows.push(...ranked.slice(0,6));documents.push({documentId,hasStructure:!!first.extraction_id,hasChunks:!!first.chunk_set_id,candidates:candidates.length,usable:ranked.length,filtered:candidates.filter(r=>classifyResearchChunk(r).role!=='research').length,reason:!first.extraction_id?'needs-structure':!first.chunk_set_id?'needs-chunks':!ranked.length?'no-usable-excerpts':ranked[0].rank>0?'keyword-match':'body-fallback'});
+  }
+  return includeDiagnostics?{rows,documents}:rows;
 }
 
 export async function prepareLiteratureChunks(projectId,documentId,extractionId){

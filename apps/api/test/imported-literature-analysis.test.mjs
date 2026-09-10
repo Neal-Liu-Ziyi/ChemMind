@@ -8,7 +8,7 @@ const chunks=[{id:'C1',extraction_id:'E1',document_id:'D1',title:'Catalyst study
 function setup(overrides={}){return {getChatState:async()=>({documents:docs,intake:{fields:{question:{text:'Catalyst reuse'}}},jobs:[{result:{answer:'old history '.repeat(100000)}}]}),progress:async()=>{},retrieveChunks:async()=>chunks,generate:async({context,outputSchema})=>{
   assert.ok(tokenSize(context)<6000);assert.equal(JSON.stringify(context).includes('old history'),false);
   const schema=outputSchema.name;
-  const output=schema.includes('plan')?{dimensions:['recycling'],queries:['catalyst recycling']}:schema.includes('evidence_batch')?{facts:context.sources.map(s=>({sourceId:s.id,dimension:'recycling',claim:'Activity declined on reuse.',quote:s.text,stance:'contrary',conditions:'third cycle'})),limitations:[]}:schema.includes('coverage')?{gaps:[],queries:[],sufficient:true}:{answer:'Activity declined [S1].',citationIds:['S1'],researchNotes:'Reuse needs checking.'};
+  const output=schema.includes('plan')?{dimensions:['recycling'],queries:['catalyst recycling']}:schema.includes('evidence_batch')?{facts:context.sources.map(s=>({sourceId:s.id,dimension:'recycling',claim:'Activity declined on reuse.',quote:s.text,stance:'contrary',conditions:'third cycle'})),paperReviews:context.sources.map(s=>({documentId:s.documentId,sourceId:s.id,quote:s.text,relevance:'analogous',reason:'A related catalyst reuse observation.',nextSections:[]})),limitations:[]}:schema.includes('coverage')?{gaps:[],queries:[],sufficient:true}:{answer:'Activity declined [S1].',citationIds:['S1'],researchNotes:'Reuse needs checking.'};
   return {output,usage:{input_tokens:1000,output_tokens:100,input_tokens_details:{cached_tokens:200}},model:'fixture'};
 },...overrides};}
 test('imported analysis uses light planning, bounded chunks and exact evidence, not historical bulk pages',async()=>{
@@ -61,4 +61,22 @@ test('ordinary-chat handoff resumes directly without reclassifying or recharging
  let stopped;try{await executeChatWorkflow(current,deps);}catch(error){stopped=error;}
  assert.ok(stopped.resumeState.analysisRoute);
  const result=await executeChatWorkflow({...current,resumeState:stopped.resumeState},deps);assert.equal(routes,1);assert.equal(result.budgetUsage.tokens,4200);
+});
+test('an empty retained plan gets local query repair before any retrieval',async()=>{
+ const base=setup();let repairs=0;
+ const resumeState={observations:{},calls:{1:{schema:'research_chat_plan_v2',result:{output:{researchDimensions:['recycling'],queries:[]},usage:{input_tokens:800,output_tokens:100}}}}};
+ const result=await executeChatWorkflow({...job,resumeState},setup({retrieveChunks:async(_project,input)=>{assert.deepEqual(input.queries,['catalyst recycling']);return chunks;},generate:async input=>{if(input.outputSchema.name.includes('plan'))repairs++;return base.generate(input);}}));
+ assert.equal(repairs,1);assert.ok(result.searchExecution.queries.length);assert.equal(result.analysisNotebook.paperStates[0].status,'reviewed');
+});
+test('query repair cannot silently fall through to document order',async()=>{
+ let reads=0;await assert.rejects(executeChatWorkflow(job,setup({retrieveChunks:async()=>{reads++;return chunks;},generate:async()=>({output:{dimensions:['recycling'],queries:[]},usage:{input_tokens:10,output_tokens:10}})})),{code:'LOCAL_QUERY_REQUIRED'});assert.equal(reads,0);
+});
+test('metadata-only first results trigger a body follow-up and retain per-paper explanations',async()=>{
+ let retrievals=0;const sent=[];const base=setup();
+ const result=await executeChatWorkflow(job,setup({retrieveChunks:async(_project,input)=>{retrievals++;if(retrievals===1)return [{...chunks[0],id:'header',retrieval_text:'Contents lists available at ScienceDirect'}];assert.equal(input.preferSections,true);assert.ok(input.queries.length);return chunks;},generate:async input=>{if(input.outputSchema.name.includes('evidence_batch'))sent.push(...input.context.sources.map(s=>s.text));return base.generate(input);}}));
+ assert.equal(retrievals,2);assert.deepEqual(sent,[chunks[0].retrieval_text]);assert.equal(result.analysisNotebook.paperStates[0].status,'reviewed');assert.equal(result.analysisNotebook.paperStates[0].filteredChunks,1);
+});
+test('unrelated is an explicit quoted assessment, not the absence of scientific facts',async()=>{
+ const base=setup();const result=await executeChatWorkflow(job,setup({generate:async input=>input.outputSchema.name.includes('evidence_batch')?{output:{facts:[],paperReviews:[{documentId:'D1',sourceId:'S1',quote:chunks[0].retrieval_text,relevance:'unrelated',reason:'This excerpt addresses a different question.',nextSections:[]}],limitations:[]},usage:{input_tokens:100,output_tokens:100}}:base.generate(input)}));
+ assert.equal(result.analysisNotebook.paperStates[0].review.relevance,'unrelated');assert.match(result.answer,/different question/);assert.equal(result.citations[0].documentId,'D1');
 });

@@ -20,7 +20,7 @@ export function CitationEvidencePreview({projectId,jobId,citation}:{projectId:st
     {result.isPending&&<p role="status">{t('Loading source excerpts…','正在读取引用原句…')}</p>}
     {result.isError&&<p role="alert">{result.error.message}</p>}
     {data&&<><p>{t('Source excerpts supporting this citation','这条引用对应的原文与判断')}</p>
-      {!data.quotes.length&&<p>{t('This older answer saved an excerpt, but no exact supporting sentence. The saved context is shown below.','这份旧回答保存了引用片段，但没有记录精确支持句。下方展示保存的上下文。')}</p>}
+      {!data.quotes.length&&<p>{t('This citation saved an excerpt, but no verifiable exact supporting sentence. The saved context is shown below.','这条引用保存了片段，但没有记录可核对的精确支持句。下方展示保存的上下文。')}</p>}
       {data.quotes.map((q,i)=><article key={i}><strong>{t('Original quotation','原文摘录')} · {t('page','第')} {q.pages.join('、')}{t('',' 页')}</strong><blockquote>{q.quote}</blockquote><p><strong>{t('Interpretation in this analysis','本次分析中的解释')}：</strong>{q.claim}</p>{q.conditions&&<p>{t('Conditions and limits','条件与边界')}：{q.conditions}</p>}<button onClick={()=>{setPage(q.pages[0]);setShowPdf(true);}}>{t('Locate on original page','定位到原页')} {q.pages.join('、')}</button></article>)}
       <details open={!data.quotes.length||undefined}><summary>{t('Read surrounding context','查看前后文')}</summary><p className="document-block-text">{highlighted()}</p></details>
     </>}

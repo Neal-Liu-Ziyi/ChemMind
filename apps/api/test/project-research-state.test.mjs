@@ -24,7 +24,7 @@ test('imported-paper action reads project-library documents without chat attachm
     retrieveChunks:async()=>{reads++;return [{id:'C1',document_id:'D',extraction_id:'E1',title:doc.title,ordinal:0,rank:1,retrieval_text:pages[2].textContent,members:[{exactText:pages[2].textContent,locators:[{pageNumber:3}]}],source_objects:{locators:[{pageNumber:3}]},issues:[]}];},
     generate:async({outputSchema,context})=>{
       if(outputSchema.name.includes('plan'))return {output:{dimensions:['measurement'],queries:['isolated yield']}};
-      if(outputSchema.name.includes('evidence_batch'))return {output:{facts:[{sourceId:'S1',dimension:'measurement',claim:'Measurement controls described',quote:'Measure isolated yield with calibrated controls.',stance:'context',conditions:''}],limitations:[]}};
+      if(outputSchema.name.includes('evidence_batch'))return {output:{facts:[{sourceId:'S1',dimension:'measurement',claim:'Measurement controls described',quote:'Measure isolated yield with calibrated controls.',stance:'context',conditions:''}],paperReviews:[{documentId:'D',sourceId:'S1',quote:'Measure isolated yield with calibrated controls.',relevance:'methodological',reason:'Measurement controls.',nextSections:[]}],limitations:[]}};
       if(outputSchema.name.includes('coverage'))return {output:{gaps:[],queries:['new query'],sufficient:true}};
       return {output:{answer:'Measurement controls described [S1].',citationIds:['S1'],researchNotes:''}};
     },

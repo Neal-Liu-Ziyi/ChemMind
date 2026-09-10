@@ -6,6 +6,19 @@ This document is the living implementation order for Auto R. Update it in the sa
 
 **Current release:** V3 — chat-first research with shared project memory.
 
+**Usable-body retrieval and per-paper review:** Empty or generic local query plans
+now receive one bounded repair; the repository refuses an empty keyword search.
+Candidate selection checks up to 128 ranked chunks per paper before excluding
+recognizable publishing metadata, title-only chunks and author/affiliation lines.
+Full source chunks remain unchanged. Selection reserves a complete usable excerpt
+for later papers before adding more content from earlier ones. Every evidence
+batch requests a quoted per-paper relevance decision, including no-evidence cases.
+Insufficient or missing decisions trigger one bounded methods/results follow-up;
+missing parsing/chunks, no usable excerpts and budget omissions remain explicit.
+The 26-paper local corpus yielded 26 usable selected excerpts within the 15,000
+token selection allowance in an offline retrieval check. This is not a new model
+analysis or an assertion that all papers are relevant. See literature-analysis.md.
+
 **Literature review reports and visible citation evidence:** Imported analysis now
 reports its actual reading scope, per-paper relevance, quoted supporting/contrary
 observations, analogous context and follow-up reading gaps. A structured final
