@@ -7,6 +7,7 @@ const card={documentId:'D1',title:'Direct system paper',setId:'SET1',extractionI
 const job={id:'lookup',projectId:'P',message:'哪些论文直接研究苯甲酸与乙醇',language:'zh'};
 test('specific queries, overview and deep analysis route separately; status stays outside lookup',()=>{
  assert.equal(paperQuestionMode(job.message),'lookup');assert.equal(paperQuestionMode('总结已有文献'),'overview');assert.equal(paperQuestionMode('深入分析催化剂失活证据'),'deep');assert.equal(paperQuestionMode('哪些论文已读'),'deep');
+ assert.equal(paperQuestionMode('刚才那些论文哪些用乙醇？'),'deep');assert.equal(paperQuestionMode('Which of those papers used ethanol?'),'deep');
 });
 test('selected quote windows remain exact substrings and single-entity distractors are excluded',()=>{
  const text='Introduction.\n\nWe studied benzoic acid with ethanol.\n\nResults followed.';
@@ -22,4 +23,25 @@ test('lookup answers the question without re-running library batches and reuses 
 test('invented quotes cannot confirm a match or enter the confirmation cache',async()=>{
  const result=await runPaperCatalogQuery(job,{getKnowledgeCards:async()=>({cards:[card],pending:[]}),saveCardAssessment:async()=>assert.fail('bad quote cached'),generate:async r=>({output:r.outputSchema.name.includes('plan')?{terms:['benzoic acid','ethanol']}:{matches:[{sourceId:'S1',status:'confirmed',quote:'This quote is invented.',explanation:'match'}]},usage:{input_tokens:10,output_tokens:10}})},null,createChatBudgetRuntime(job),'lookup');
  assert.equal(result.citations.length,0);assert.match(result.answer,/尚待核查/);assert.equal(result.partial,true);
+});
+test('topic lookup uses source relevance rather than same-experiment participant verification',async()=>{
+ const topic={...card,excerpts:[{...card.excerpts[0],text:'Catalyst deactivation was attributed to leaching.'}]};const calls=[];
+ const result=await runPaperCatalogQuery({...job,message:'哪些论文讨论催化剂失活？'},{getKnowledgeCards:async()=>({cards:[topic],pending:[]}),generate:async request=>{calls.push(request.outputSchema.name);return {output:request.outputSchema.name.includes('routing')?{kind:'topic',terms:['deactivation','leaching'],entities:[]}:{matches:[{sourceId:'S1',status:'confirmed',quote:topic.excerpts[0].text,explanation:'讨论失活及浸出。'}]},usage:{input_tokens:20,output_tokens:20}};}},null,createChatBudgetRuntime(job),'lookup');
+ assert.deepEqual(calls,['paper_lookup_routing_v1','paper_card_matches_v1']);assert.equal(result.knowledgeCards.queryType,'topic');assert.equal(result.citations[0].pageNumber,2);assert.doesNotMatch(result.answer,/同一实验/);
+});
+test('empty topic recall is incomplete and does not launch a source review',async()=>{
+ let calls=0;const result=await runPaperCatalogQuery({...job,message:'哪些论文讨论失活？'},{getKnowledgeCards:async()=>({cards:[card],pending:[]}),generate:async()=>{calls++;return {output:{kind:'topic',terms:['deactivation'],entities:[]}};}},null,createChatBudgetRuntime(job),'lookup');
+ assert.equal(calls,1);assert.equal(result.partial,true);assert.equal(result.statistics.inspectedPapers,0);assert.equal(result.stopReason,'keyword-retrieval-incomplete');
+});
+test('later topic review timeout retains confirmed results and does not inflate reading counts',async()=>{
+ const cards=Array.from({length:6},(_,i)=>({...card,documentId:`D${i}`,setId:`SET${i}`,excerpts:[{...card.excerpts[0],chunkId:`C${i}`,text:'Catalyst deactivation was measured.'}]}));let reviews=0;
+ const result=await runPaperCatalogQuery({...job,message:'哪些论文讨论失活？'},{getKnowledgeCards:async()=>({cards,pending:[]}),generate:async request=>{if(request.outputSchema.name.includes('routing'))return {output:{kind:'topic',terms:['deactivation'],entities:[]}};if(++reviews>1)throw Object.assign(new Error('timeout'),{code:'MODEL_PROVIDER_REQUEST_FAILED'});return {output:{matches:request.context.sources.map(s=>({sourceId:s.id,status:'confirmed',quote:s.text,explanation:'讨论失活。'}))},usage:{input_tokens:10,output_tokens:10}};}},null,createChatBudgetRuntime(job),'lookup');
+ assert.equal(result.partial,true);assert.equal(result.citations.length,4);assert.equal(result.statistics.inspectedPapers,4);assert.equal(result.stopReason,'catalog-review-incomplete');
+});
+test('an oversized topic review is split before model execution without increasing total allowance',async()=>{
+ const long='Catalyst deactivation '+ 'was observed '.repeat(120)+'.';
+ const cards=Array.from({length:4},(_,i)=>({...card,documentId:`D${i}`,setId:`SET${i}`,excerpts:[{...card.excerpts[0],chunkId:`C${i}`,text:long}]}));
+ const smallJob={...job,message:'哪些论文讨论失活？',budget:{perCallTokens:7000,totalTokens:85000,modelCalls:8}},sizes=[];
+ const result=await runPaperCatalogQuery(smallJob,{getKnowledgeCards:async()=>({cards,pending:[]}),generate:async r=>{if(r.outputSchema.name.includes('routing'))return {output:{kind:'topic',terms:['deactivation'],entities:[]}};sizes.push(r.context.sources.length);assert.ok(r.maxTotalTokens<=7000);return {output:{matches:r.context.sources.map(s=>({sourceId:s.id,status:'confirmed',quote:'Catalyst deactivation',explanation:'讨论失活。'}))},usage:{input_tokens:30,output_tokens:30}};}},null,createChatBudgetRuntime(smallJob),'lookup');
+ assert.ok(sizes.length>1);assert.ok(Math.max(...sizes)<4);assert.equal(result.partial,false);assert.equal(result.citations.length,4);assert.equal(result.budgetUsage.limits.totalTokens,85000);
 });

@@ -1,0 +1,8 @@
+{
+  "version": "paper-topic-seed-v1",
+  "cases": [
+    {"id":"TOPIC-CALIBRATION","question":"哪些论文介绍了外标定量方法？","mode":"topic","terms":["external calibration"],"split":"development","reviewStatus":"proposed","judgmentCoverage":"partial","annotations":[{"title":"Sulfonated carbon aerogel derived from coir fiber as high performance solid acid catalyst for esterification","page":2,"quote":"The acetic acid, ethanol, and ethyl acetate concentrations were determined using an external calibration.","relevance":"relevant"}]},
+    {"id":"TOPIC-DEACTIVATION","question":"哪些论文讨论催化剂失活及磺酸基浸出？","mode":"topic","terms":["deactivation","leaching","sulfonic groups"],"split":"development","reviewStatus":"proposed","judgmentCoverage":"partial","annotations":[{"title":"Simultaneously carbonized and sulfonated sugarcane bagasse as solid acid catalyst for the esterification of oleic acid with methanol","page":9,"quote":"Deactivation of the catalyst is primarily caused by leaching out of polar sulfonic groups to gain better stability through hydrogen bonding with polar solvents such as alcohol or water [25].","relevance":"relevant"}]},
+    {"id":"TOPIC-COUNTER","question":"哪些文献讨论失活与吸附有关，而非浸出？","mode":"topic","terms":["deactivation","adsorption","leaching"],"split":"development","reviewStatus":"proposed","judgmentCoverage":"partial","annotations":[{"title":"Levulinic acid esterification with ethanol to ethyl levulinate production over solid acid catalysts","page":6,"quote":"When this washing/reactivation procedure was not followed the authors observed a decreased on activity between the reaction cycles and concluded that deactivation had occurred because of the strong adsorption and not due to leaching.","relevance":"relevant"}]}
+  ]
+}

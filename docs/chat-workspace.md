@@ -466,6 +466,22 @@ Validation covers login/cookie attributes, reuse across instances and processes,
 daily renewal, inactivity expiry, logout, credential changes, and concurrent
 logout/renewal not recreating a revoked session.
 
+## Paper lookup routing and recovery
+
+Short explicit chemical-pair queries retain entity-alias recall and independent
+same-experiment checks. Other paper-identification questions first distinguish a
+reaction-pair request from a topic request. Measurements, deactivation, reuse and
+method questions use topic-relevant keyword excerpts and are not forced into the
+reaction-participant schema. References such as “those papers” stay in the
+conversation-aware path instead of losing their antecedents in a local lookup.
+
+Topic and overview review runs in batches of at most four sources. Oversized
+context splits before a model request; a single unfit source remains pending.
+Timeouts or allowance exhaustion preserve earlier source-checked findings and
+label the remaining candidates unreviewed. Reading counts include only cached or
+completed review work. An empty retrieval is incomplete, not proof of absence.
+These changes do not activate Dense, Graph or the separate Agentic executor.
+
 ## Reaction candidate cards
 
 Ordinary product-SMILES, substrate-recommendation and reaction-proposal requests

@@ -7,7 +7,7 @@ export function paperQuestionMode(message){
   const s=String(message);
   if(/不含|排除|除外|不是|except|excluding|not involving/i.test(s))return 'deep';
   if(/读过|已读|解析状态|切片状态|already read|processing status/i.test(s))return 'deep';
-  if(/这种|上述|该反应|this reaction|that system/i.test(s))return 'deep';
+  if(/这种|上述|该反应|这些|那些|它们|刚才|前面|上次|上面|那几|this reaction|that system|these papers|those papers|previous answer|earlier papers|\bthem\b/i.test(s))return 'deep';
   if(/深入|详细分析|系统评估|deep|in.depth/i.test(s))return 'deep';
   if(/论文|文献|papers?|studies|articles?/i.test(s)&&/哪些|哪篇|哪几|找出|查找|which|identify|find/i.test(s))return 'lookup';
   if(/论文|文献|papers?|studies|articles?/i.test(s)&&/总结|整理|概览|概况|overview|summari[sz]|organize/i.test(s))return 'overview';
@@ -35,7 +35,7 @@ export function selectCardEvidence(cards,terms,mode='lookup',maxTokens=5500){
   const ranked=cards.map(card=>{
     const excerpts=card.excerpts.filter(e=>!references(e.text)).map(e=>({...e,score:score(e.text)})).sort((a,b)=>b.score-a.score);
     return {card,excerpts,score:excerpts[0]?.score||0};
-  }).filter(r=>mode==='overview'||r.score>=Math.min(2,normalized.length)&&normalized.length).sort((a,b)=>b.score-a.score||a.card.documentId.localeCompare(b.card.documentId));
+  }).filter(r=>mode==='overview'||r.score>0&&normalized.length).sort((a,b)=>b.score-a.score||a.card.documentId.localeCompare(b.card.documentId));
   let tokens=0;const sources=[];
   for(const r of ranked){
     const e=(mode==='overview'&&r.excerpts.find(e=>e.chunkId===r.card.summary?.chunkId))||r.excerpts[0];if(!e)continue;
@@ -47,13 +47,14 @@ export function selectCardEvidence(cards,terms,mode='lookup',maxTokens=5500){
     const start=e.text.indexOf(first),end=e.text.indexOf(last,start)+last.length;
     const excerpt=e.text.slice(start,end);
     const source={id:`S${sources.length+1}`,documentId:r.card.documentId,title:r.card.title,setId:r.card.setId,chunkId:e.chunkId,pages:e.pages,text:excerpt,score:r.score};
-    const cost=tokenSize(source);if(tokens+cost>maxTokens)continue;tokens+=cost;sources.push(source);if(mode==='lookup'&&sources.length>=12)break;
+    const cost=tokenSize(source);if(tokens+cost>maxTokens)continue;tokens+=cost;sources.push(source);if(mode!=='overview'&&sources.length>=12)break;
   }
-  return {sources,candidates:ranked.length,omitted:ranked.length-sources.length};
+  return {sources,candidates:ranked.length,omitted:ranked.length-sources.length,diagnostics:{reason:sources.length?'candidates-found':ranked.length?'source-budget':'no-keyword-candidates',selectedSourceTokens:tokens}};
 }
 const str={type:'string'};
 export const paperLookupPlan={name:'paper_query_plan_v1',schema:{type:'object',additionalProperties:false,required:['terms'],properties:{terms:{type:'array',minItems:1,maxItems:4,items:str}}}};
+export const paperLookupRoutingPlan={name:'paper_lookup_routing_v1',schema:{type:'object',additionalProperties:false,required:['kind','terms','entities'],properties:{kind:{type:'string',enum:['reaction-pair','topic']},terms:{type:'array',minItems:1,maxItems:4,items:{type:'string',maxLength:100}},entities:{type:'array',maxItems:4,items:{type:'object',additionalProperties:false,required:['name','role'],properties:{name:{type:'string',maxLength:100},role:{type:'string',enum:['acid','alcohol','product','catalyst','other']}}}}}}};
 export const paperMatchSchema={name:'paper_card_matches_v1',schema:{type:'object',additionalProperties:false,required:['matches'],properties:{matches:{type:'array',maxItems:26,items:{type:'object',additionalProperties:false,required:['sourceId','status','quote','explanation'],properties:{sourceId:str,status:{type:'string',enum:['confirmed','not-direct','needs-review']},quote:{type:'string',maxLength:350},explanation:{type:'string',maxLength:180}}}}}}};
 export function validateCardMatches(output,sources){
-  return sources.map(s=>{const m=(output.matches||[]).find(m=>m.sourceId===s.id);return m&&['confirmed','not-direct','needs-review'].includes(m.status)&&m.quote?.length>=8&&s.text.includes(m.quote)?{...m,source:s}:{status:'needs-review',explanation:'未得到可核对的判断',quote:'',source:s};});
+  return sources.map(s=>{const rows=(output.matches||[]).filter(m=>m.sourceId===s.id),m=rows.length===1?rows[0]:null;return m&&['confirmed','not-direct','needs-review'].includes(m.status)&&m.quote?.length>=8&&s.text.includes(m.quote)?{...m,source:s}:{status:'needs-review',explanation:'未得到唯一且可核对的判断',quote:'',source:s};});
 }

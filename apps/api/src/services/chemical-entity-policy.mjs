@@ -57,6 +57,6 @@ export function localEntityPlan(question){
   if(entities.length<2||entities.length>4)return null;
   // Only short, explicit identity queries bypass the model. Complex conditions
   // and unresolved object references still need query understanding.
-  if(question.length>140||/温度|收率|催化剂|溶剂|除外|除了|不是|不含|大于|小于|yield|temperature|catalyst|solvent|except|without|not /i.test(question))return null;
+  if(question.length>140||/温度|收率|催化剂|溶剂|除外|除了|不是|不含|大于|小于|失活|浸出|循环|复用|测量|检测|定量|方法|机理|yield|temperature|catalyst|solvent|except|without|not |deactivat|leach|reus|recycl|measur|quantif|method|mechanis/i.test(question))return null;
   return normalizeEntityPlan({entities},question);
 }

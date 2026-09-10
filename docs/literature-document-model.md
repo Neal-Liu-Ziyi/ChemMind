@@ -406,3 +406,24 @@ Follow-ups: broad compound identity coverage (salts/isomers/structures), named
 compound-number mapping in tables and Schemes, cross-table header/footnote context,
 manual relation corrections, held-out recall/precision evaluation and optional
 embedding/reranking. Sparse extraction must not be mistaken for chemical absence.
+## Offline retrieval evaluation
+
+Run `node --env-file-if-exists=.env scripts/evaluate-paper-retrieval.mjs PROJECT_ID`
+to evaluate the current keyword/entity selectors on development seeds from the
+existing paper library. An optional second positional argument supplies a JSON
+suite with reviewed annotations. Reports are private generated artifacts under
+`runtime/evaluations/`, not scientific records or imported literature.
+
+Each case specifies a query, `pair` or `topic` mode, fixed English terms for topic
+recall, a development/held-out split, review status and source-title/document,
+exact-quote, page and relevance annotations. Complete reviewed judgments require
+a reviewer, labels for every corpus document and the current corpus fingerprint.
+Otherwise full Recall@K and Precision@K remain null; reports expose known-positive
+recall, known-evidence recall, judged precision and unjudged counts. Missing or
+changed references and false relation confirmations are explicit failures.
+
+The same evaluator accepts another retrieval adapter for later Dense/fusion/
+reranking comparison. Latency and estimated context tokens are recorded, with
+zero model calls in the default offline runner. Fixed query terms exclude query
+translation quality. Current real-corpus seeds are not a reviewed held-out set;
+PPT acceptance material must not be used to tune this baseline.
