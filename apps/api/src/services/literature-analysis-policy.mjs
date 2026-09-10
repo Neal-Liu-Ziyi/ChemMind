@@ -33,7 +33,7 @@ export function conciseBrief(fields={}){
 export function chooseAnalysisChunks(rows,{maxTokens=15000,maxChunks=42}={}){
   const unique=[...new Map(rows.filter(row=>classifyResearchChunk(row).role==='research').map(row=>[row.id,row])).values()];
   const groups=new Map();for(const row of unique){if(!groups.has(row.document_id))groups.set(row.document_id,[]);groups.get(row.document_id).push(row);}
-  const compare=(a,b)=>(a.denseRank??Infinity)-(b.denseRank??Infinity)||(b.rank||0)-(a.rank||0)||a.ordinal-b.ordinal;
+  const compare=(a,b)=>(a.hybridRank??Infinity)-(b.hybridRank??Infinity)||(a.denseRank??Infinity)-(b.denseRank??Infinity)||(b.rank||0)-(a.rank||0)||a.ordinal-b.ordinal;
   for(const group of groups.values())group.sort(compare);
   const ordered=[...groups.values()].sort((a,b)=>compare(a[0],b[0])||a[0].document_id.localeCompare(b[0].document_id));
   const cost=row=>countChunkTokens(row.retrieval_text)+120;
@@ -54,7 +54,7 @@ export function chunkSource(row,projectId,id){
   const locators=[...(row.source_objects?.locators||[]),...(row.members||[]).flatMap(m=>m.locators||[]),...(row.context_members||[]).flatMap(m=>m.locators||[])];
   const pages=[...new Set(locators.map(l=>l.pageNumber).filter(n=>Number.isInteger(n)&&n>0))].sort((a,b)=>a-b);
   if(!pages.length)return null;
-  return {id,key:row.id,chunkId:row.id,extractionId:row.extraction_id,documentId:row.document_id,title:row.title,doi:row.doi,kind:'full-text',pageNumber:pages[0],pages,text:row.retrieval_text,issues:row.issues||[],members:[...(row.context_members||[]),...(row.members||[])],url:`/api/projects/${encodeURIComponent(projectId)}/literature/${encodeURIComponent(row.document_id)}/file#page=${pages[0]}`};
+  return {id,key:row.id,chunkId:row.id,extractionId:row.extraction_id,documentId:row.document_id,title:row.title,doi:row.doi,kind:'full-text',pageNumber:pages[0],pages,text:row.retrieval_text,...(row.retrievalChannel?{retrievalChannel:row.retrievalChannel,retrievalRanks:row.retrievalRanks}:{}),issues:row.issues||[],members:[...(row.context_members||[]),...(row.members||[])],url:`/api/projects/${encodeURIComponent(projectId)}/literature/${encodeURIComponent(row.document_id)}/file#page=${pages[0]}`};
 }
 export const sourceForModel=({id,documentId,title,pages,text,issues})=>({id,documentId,title,pages,text,issues});
 export function validatePaperReviews(output,sources,validatedFacts=[]){

@@ -5,8 +5,9 @@ import {structureHash} from '../services/literature-structure-policy.mjs';
 import {localQueryTerms,classifyResearchChunk,prioritizeResearchChunks} from '../services/literature-retrieval-policy.mjs';
 import {buildKnowledgeCard} from '../services/paper-query-policy.mjs';
 
-export async function retrieveProjectChunks(projectId,{queries=[],documentIds=[],excludeIds=[],includeDiagnostics=false,preferSections=false}={}){
+export async function retrieveProjectChunks(projectId,{queries=[],documentIds=[],excludeIds=[],includeDiagnostics=false,preferSections=false,perDocumentLimit=6}={}){
   if(!Array.isArray(documentIds)||documentIds.length>200||documentIds.some(id=>typeof id!=='string'))throw new Error('Invalid document selection');
+  if(!Number.isInteger(perDocumentLimit)||perDocumentLimit<1||perDocumentLimit>128)throw new Error('Invalid per-document candidate limit');
   const terms=localQueryTerms(queries);
   if(!terms.length)throw Object.assign(new Error('Local literature retrieval requires meaningful keywords'),{code:'LOCAL_QUERY_REQUIRED'});
   const search=terms.map(term=>'"'+term+'"').join(' OR ');
@@ -22,7 +23,7 @@ export async function retrieveProjectChunks(projectId,{queries=[],documentIds=[]
   const groups=new Map();for(const row of result.rows){if(!groups.has(row.document_id))groups.set(row.document_id,[]);groups.get(row.document_id).push(row);}
   const rows=[],documents=[];
   for(const [documentId,group] of groups){const candidates=group.filter(r=>r.id),ranked=prioritizeResearchChunks(candidates,{preferSections}),first=group[0];
-    rows.push(...ranked.slice(0,6));documents.push({documentId,hasStructure:!!first.extraction_id,hasChunks:!!first.chunk_set_id,candidates:candidates.length,usable:ranked.length,filtered:candidates.filter(r=>classifyResearchChunk(r).role!=='research').length,reason:!first.extraction_id?'needs-structure':!first.chunk_set_id?'needs-chunks':!ranked.length?'no-usable-excerpts':ranked[0].rank>0?'keyword-match':'body-fallback'});
+    rows.push(...ranked.slice(0,perDocumentLimit));documents.push({documentId,hasStructure:!!first.extraction_id,hasChunks:!!first.chunk_set_id,candidates:candidates.length,usable:ranked.length,filtered:candidates.filter(r=>classifyResearchChunk(r).role!=='research').length,reason:!first.extraction_id?'needs-structure':!first.chunk_set_id?'needs-chunks':!ranked.length?'no-usable-excerpts':ranked[0].rank>0?'keyword-match':'body-fallback'});
   }
   return includeDiagnostics?{rows,documents}:rows;
 }

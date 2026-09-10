@@ -406,6 +406,31 @@ Follow-ups: broad compound identity coverage (salts/isomers/structures), named
 compound-number mapping in tables and Schemes, cross-table header/footnote context,
 manual relation corrections, held-out recall/precision evaluation and optional
 embedding/reranking. Sparse extraction must not be mistaken for chemical absence.
+## Unified keyword, dense and entity recall
+
+`retrieveHybridChunks` is the shared current-chat retrieval entry. It obtains an
+authorized current chunk snapshot, runs PostgreSQL keyword recall, local vector
+recall and independent entity-alias recall in parallel, then checks every returned
+identity/text/version against a fresh authorized snapshot. Each channel has a
+bounded deadline. Scope-read failures remain blocking; a failed retrieval channel
+does not remove the other channels' valid candidates.
+
+The pure existing rank-fusion helper now also accepts an entity channel. The chat
+adapter removes within-channel duplicates before applying equal-weight RRF with
+constant 60. Candidate provenance records original/effective ranks, raw scores,
+chunk/document/set IDs, fusion scores and the authorized scope hash. Background
+body-coverage passages have no fabricated keyword or RRF vote. Cached current-chat
+source selections are rechecked before model review; a changed source requests a
+fresh query while retaining previous work.
+
+`scripts/evaluate-hybrid-retrieval.mjs PROJECT_ID` compares the compatibility
+interleave baseline and three preset RRF policies. RRF variants reuse identical
+captured channel pools; the compatibility baseline retains its source-card selector.
+In the five current development cases, equal-weight RRF at 60 preserved known
+positive papers and quotes in Top-5. Keyword weight 2 and constant 10 each missed
+one known deactivation case. This supports the initial default, not a claim of
+global optimality or held-out accuracy. No PPT or remote answer generation is used.
+
 ## Current chunk-vector retrieval
 
 Migration 141 stores vectors keyed by chunk identity, complete input hash and a

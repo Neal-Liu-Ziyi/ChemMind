@@ -468,12 +468,23 @@ logout/renewal not recreating a revoked session.
 
 ## Paper lookup routing and recovery
 
-Default literature chat now uses the local chunk-vector path when configured and
-indexed. Topic lookup interleaves existing keyword evidence with semantic candidates;
-chemical-pair lookup retains entity/role and same-experiment checks. Imported-paper
-analysis prioritizes vector-ranked chunks while retaining lexical coverage. These
-are explicit initial ordering policies, not a tuned RRF fusion or learned reranker.
-Unavailable vectors fall back to the existing reader and record a reason.
+Literature queries now share one keyword/dense/entity retrieval interface. Channels
+run in parallel under the same document selection and current-source checks. The
+existing RRF calculation is reused with equal weights and rank constant 60. A source
+gets at most one vote per channel; original/effective ranks, scores and source IDs
+are retained. Missing entities make that channel inapplicable, not failed.
+
+Topic lookup ranks documents by fused chunks while retaining an exact keyword
+passage when it is also in the authorized candidate pool. Chemical-pair lookup
+expands current candidate documents for independent entity/role and same-experiment
+verification. Whole-library analysis keeps its explicit body-coverage fallback
+outside RRF votes. Failed, malformed or timed-out channels leave healthy channels
+available, and cancellation propagates. Source scope is rechecked after channel
+completion and cached selections are revalidated before model review.
+
+Replies expose **Retrieval channels and fusion**, including valid candidate counts,
+unavailable channels and filtered entries. This is rank fusion, not the learned
+reranker planned for T05. The Advanced Run dispatcher retains its own contracts.
 
 Answers expose `chunkRetrieval` traces and add `chunk-dense` to actual executed
 providers only when results were returned. Local embedding calls/tokens are reported

@@ -10,6 +10,7 @@ import {ANALYSIS_VERSION,ANALYSIS_RULES,analysisPlanSchema,evidenceBatchSchema,e
 import {validLocalQueries,classifyResearchChunk} from './literature-retrieval-policy.mjs';
 import {buildChatContextMemory,loadChatContextMemory} from './chat-context-memory.mjs';
 import {retrieveProjectEvidenceChunks,withChunkRetrievalTrace} from './chunk-retrieval-service.mjs';
+import {assertCurrentHybridSources} from './hybrid-chunk-service.mjs';
 
 export async function runImportedLiteratureAnalysis(job,dependencies,signal,budget){
   if(Object.keys(budget.snapshot.inFlight||{}).some(key=>!budget.snapshot.calls[key]))throw new Error('上次部分模型请求的结果尚未确认；已完成批次已保留，请重试未完成部分。');
@@ -110,6 +111,7 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
   });localSearches++;
   retrievalDiagnostics=selectionState.diagnostics;const selection=selectionState.rows;selectedDocumentIds=[...new Set(selection.map(r=>r.document_id))];
   const allSources=selection.map((row,i)=>chunkSource(row,job.projectId,`S${i+1}`)).filter(Boolean);
+  if(job.leaseToken)await assertCurrentHybridSources(job.projectId,allSources.map(s=>({...s,setId:selection.find(r=>r.id===s.chunkId)?.chunk_set_id})),dependencies.hybridCurrentRows);
   if(allSources.some(s=>!documents.some(d=>d.id===s.documentId)))throw new Error('A retained paper is no longer available in this project');
   const batchTask='Return a paperReviews entry for EVERY documentId before optional second facts. Reuse exact fact quotes in reviews. Use undetermined for insufficient excerpts. Extract at most two short observations per paper. Prefer measured results and limitations to background. Supporting/contrary evidence must name its proposition and origin (study result, cited work, background). Report source findings, not new experimental advice. nextSections names reading locations only. Preserve chemicals and conditions; finish sentences.';
   const batchInput=batch=>({task:batchTask,question:job.message.slice(0,1400),dimensions,sources:batch.map(sourceForModel)});
@@ -160,7 +162,7 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
     return {rows:chooseAnalysisChunks(retrieved.rows.filter(row=>!sources.some(s=>s.chunkId===row.id)),{maxTokens:2500,maxChunks:6}),diagnostics:retrieved.documents,queries:requestQueries,retrievalTrace:retrieved.retrievalTrace};
   });
   if(extraState.queries){localSearches++;queries=[...new Set([...queries,...extraState.queries])];retrievalDiagnostics=retrievalDiagnostics.map(d=>{const next=extraState.diagnostics.find(n=>n.documentId===d.documentId);return next?{...d,usable:Math.max(d.usable,next.usable),followupAttempted:true,followup:next}:d;});}
-  if(extraState.rows.length){totalBatches++;await readBatch(extraState.rows.map((row,i)=>chunkSource(row,job.projectId,`S${allSources.length+i+1}`)).filter(Boolean),'quality-followup-batch');}
+  if(extraState.rows.length){const extraSources=extraState.rows.map((row,i)=>chunkSource(row,job.projectId,`S${allSources.length+i+1}`)).filter(Boolean);if(job.leaseToken)await assertCurrentHybridSources(job.projectId,extraSources.map(s=>({...s,setId:extraState.rows.find(r=>r.id===s.chunkId)?.chunk_set_id})),dependencies.hybridCurrentRows);totalBatches++;await readBatch(extraSources,'quality-followup-batch');}
   await reportProgress('writing');
   const states=paperStates();const allowedIds=new Set([...compactFacts().map(f=>f.sourceId),...states.flatMap(p=>p.review?[p.review.sourceId]:[])]),allowed=sources.filter(s=>allowedIds.has(s.id)).map(s=>{const fact=facts.find(f=>f.sourceId===s.id)||paperReviews.find(f=>f.sourceId===s.id);return {...s,pageNumber:fact.pages[0],pages:fact.pages,url:s.url.replace(/#page=\d+$/,`#page=${fact.pages[0]}`)};});
   let output;

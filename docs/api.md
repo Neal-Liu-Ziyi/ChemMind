@@ -429,6 +429,13 @@ leased incremental index state. Local embedding usage is separate from generatio
 model usage; whole-library quality and scientific correctness are not inferred
 from vector availability. Legacy page-level Dense APIs retain their contracts.
 
+Current chat `chunkRetrieval[].fusion` records the shared keyword/dense/entity
+channels, status/counts, filtered/duplicate entries, timing, RRF parameters and
+candidate channel ranks. Source identity and current eligibility are checked
+uniformly before and after retrieval. Entity co-occurrence is still a candidate
+signal; same-experiment verification follows independently. No new public write
+or scientific-promotion endpoint is introduced by fusion.
+
 ### Research progress planning state
 
 - `GET /api/projects/:projectId/research-progress`: current planning revision,

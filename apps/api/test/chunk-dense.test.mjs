@@ -4,7 +4,7 @@ import {chunkDenseProfile,chunkEmbeddingInput} from '../src/services/chunk-dense
 import {runChunkIndexTick,rankProjectChunks,chunkDenseAdapter} from '../src/services/chunk-dense-service.mjs';
 import {retrieveProjectEvidenceChunks,denseTopicSelection} from '../src/services/chunk-retrieval-service.mjs';
 const config={enabled:true,model:'qwen3-embedding:test',dimensions:2,batchSize:1};
-const rows=[0,1].map(i=>({id:`C${i}`,document_id:`D${i}`,title:'Catalyst study',eligible:true,kind:'paragraph',retrieval_text:`Experimental observations of catalyst ${i} during reaction.`,section_path:['Results'],source_objects:{locators:[{pageNumber:2}]}}));
+const rows=[0,1].map(i=>({id:`C${i}`,document_id:`D${i}`,chunk_set_id:'set',title:'Catalyst study',eligible:true,kind:'paragraph',retrieval_text:`Experimental observations of catalyst ${i} during reaction.`,section_path:['Results'],source_objects:{locators:[{pageNumber:2}]}}));
 const profile=chunkDenseProfile(config,'a'.repeat(64));
 test('local embedding transport refuses redirects',async()=>{const original=globalThis.fetch;try{globalThis.fetch=async(url,options)=>{assert.equal(options.redirect,'error');return {};};await chunkDenseAdapter({...config,baseUrl:'http://127.0.0.1:11434'}).fetchImplementation('http://127.0.0.1:11434/api/tags',{method:'GET'});}finally{globalThis.fetch=original;}});
 test('chunk index resumes stored batches after a failure and never truncates oversized sources',async()=>{
@@ -21,8 +21,8 @@ test('query uses matching profile, excludes changed chunks and rechecks lifecycl
  await assert.rejects(rankProjectChunks('P',{queryText:'q'},{settings:()=>config,rows:async()=>rows,vectors:async()=>[{chunk_id:'C0',input_hash:'old',vector:[1,0]}],adapter:{inspectModel:async()=>({digest:profile.modelDigest})}}),{code:'CHUNK_DENSE_NOT_READY'});
 });
 test('unavailable vectors fall back without losing lexical evidence; cancellation propagates',async()=>{
- const lexical={rows,documents:[]};const result=await retrieveProjectEvidenceChunks('P',{queries:['findings'],documentIds:['D0'],includeDiagnostics:true},{lexical:async()=>lexical,dense:async()=>{throw Object.assign(new Error('Offline'),{code:'EMBEDDING_PROVIDER_REQUEST_FAILED'});}});
- assert.equal(result.rows.length,2);assert.equal(result.retrievalTrace.used,false);assert.equal(result.retrievalTrace.fallbackReason,'EMBEDDING_PROVIDER_REQUEST_FAILED');
+ const lexical={rows,documents:[]};const result=await retrieveProjectEvidenceChunks('P',{queries:['findings'],documentIds:['D0'],includeDiagnostics:true},{currentRows:async()=>rows,lexical:async()=>lexical,dense:async()=>{throw Object.assign(new Error('Offline'),{code:'EMBEDDING_PROVIDER_REQUEST_FAILED'});}});
+ assert.equal(result.rows.length,1);assert.equal(result.retrievalTrace.used,false);assert.equal(result.retrievalTrace.fallbackReason,'EMBEDDING_PROVIDER_REQUEST_FAILED');
  const controller=new AbortController();controller.abort();await assert.rejects(retrieveProjectEvidenceChunks('P',{queries:['findings'],signal:controller.signal},{lexical:async()=>lexical,dense:async()=>{throw controller.signal.reason;}}));
 });
 test('semantic topic additions retain exact source text and keep the leading keyword hit',()=>{
