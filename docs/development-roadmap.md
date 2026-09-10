@@ -6,13 +6,28 @@ This document is the living implementation order for Auto R. Update it in the sa
 
 **Current release:** V3 — chat-first research with shared project memory.
 
-## V3 TODO: current-chat integration and acceptance
+## V3 TODO: research progression, evidence infrastructure and acceptance
+
+**Product goal:** Auto R should advance a research objective by maintaining
+evidence, competing hypotheses and unresolved questions, choosing useful next
+actions, and updating the plan from their results. Chat is the interaction surface;
+RAG supplies evidence. A better answer or a completed retrieval job alone does not
+establish research progress. This is the target behavior, not a claim that the
+current chat already implements the full research loop.
+
+**Target research loop:** objective, constraints and baseline → evidence and
+existing data → hypotheses and decision-relevant unknowns → next-action selection
+→ retrieval, computation or researcher-performed experiment → result validation
+and analysis → updated hypotheses, decisions and next action, or an explicit
+waiting/stopping state. The evidence-retrieval path below serves this larger loop.
 
 This section defines the current implementation order and acceptance criteria.
 Historical **Complete / locally validated** labels below describe a module or its
 tests at that time; they do not establish deployment or use by the current chat.
 Track four separate states for every capability: code implemented, project
-deployed, chat connected, and real-corpus acceptance passed.
+deployed, research-workspace connected, and real-corpus/research-cycle acceptance
+passed. Existing governed hypothesis, experiment-design and result services should
+be reused through compatible interfaces rather than duplicated in chat memory.
 
 **Test-project baseline, 2026-09-10:** 26 papers have structures, source-mapped
 chunks and source cards. Current literature chat uses keyword/entity-alias recall
@@ -43,19 +58,57 @@ that two chemicals participate in the same experiment or substrate-table entry.
 | [ ] **V3-T05 Reranking and evidence context assembly** (61-C/D) | P1: no model reranker in the current path | Compare fusion alone with reranking on the held-out set, including latency, to choose candidate Top-N and final Top-K. Preserve neighboring paragraphs, experiment entries, table headers, footnotes and provenance. Avoid duplicate evidence and loss of contrary findings during ranking or context reduction. |
 | [ ] **V3-T06 Semantic cards and chemical relationships** (61, prerequisite for 63) | P1: source cards and a few explicit relations exist | Extend names, aliases, salts/isomers and role identification. Extract study systems, catalysts, conditions, measurement basis and actual results, distinguishing this-study experiments from cited work. Resolve compound numbers, table rows, cross-unit headers/footnotes and structure references. Add manual correction, retraction and version invalidation; unresolved co-occurrence stays unconfirmed. |
 | [ ] **V3-T07 Targeted parser repair and multimodal evidence** (61-E) | P1/P2: base parsing, decoration cleanup and region formula transcription exist | Use observed failures to trigger local OCR, a second parser or figure/table review. Compare versions while preserving original PDFs. Evaluate cross-page tables, temperatures/units, yield footnotes, formula variables and Schemes; review author/affiliation and decoration misclassifications. A crop or transcription is not validated scientific content. |
-| [ ] **V3-T08 Full Agentic RAG in chat** (62) | P2: independent orchestration module exists; current entry point not connected | Bridge current chat jobs and evidence to existing channel contracts. Select tools by question, assess gaps, read targeted context and stop within bounds; keep simple pair queries short. Enforce source scope, allowance, cancellation and checkpoints at every step. Activity records must show actual channels, rounds and stopping reasons. |
+| [ ] **V3-T08 Full Agentic RAG in chat** (62) | P2: independent orchestration module exists; current entry point not connected | Bridge current chat jobs and evidence to existing channel contracts. Select tools by question, assess gaps, read targeted context and stop within bounds; keep simple pair queries short. Enforce source scope, allowance, cancellation and checkpoints at every step. Activity records must show actual channels, rounds and stopping reasons. This is the evidence-acquisition subworkflow used by T15, not a replacement for hypothesis management or experiment feedback. |
 | [ ] **V3-T09 Graph RAG construction and use** (63) | P2: graph module exists; current project has no graph nodes | After relation evaluation passes, project documents, source units, chemicals, distinct experiments and results into source-backed nodes/edges. Distinguish verified, automatically extracted and disputed information. Connect project-local and necessary multi-hop queries to original quotes/tables; verify updates, retractions, versioning and access isolation. |
 | [ ] **V3-T10 Context and memory quality** (50–51) | P2: extractive continuity and source lookup are connected | Test long/cross-session constraint recall, correction precedence, unfinished tasks, provenance and erroneous-memory propagation. Compare incremental semantic summaries, contradiction handling and optional provider compaction against the baseline. Separate stable instructions, recent turns, summaries and evidence; memory is not literature evidence, and caching is not compression. |
 | [ ] **V3-T11 Runtime and allowance visibility** (55, 61-D) | P1: deliver alongside channel integration | Distinguish import, parsing, chunking, vector indexing, relation checks and current-turn reading. Show enabled/used/unavailable channels, candidates, selected evidence and fallback reasons. Separate context limits, cumulative allowance, cached tokens, current-attempt time and total time. Do not imply chat integration from a module's Complete label. |
 | [x] **V3-T12 Documentation consolidation** | Completed in this documentation change | Merge login/context into chat-workspace.md, folder import into literature-acquisition.md, and parser/chunk/analysis/card notes into literature-document-model.md. Preserve unique configuration, contracts and recovery details; update references and remove seven superseded files. Update these primary documents for small changes instead of creating another feature-specific md by default. |
-| [ ] **V3-T13 Real deployment and researcher acceptance** (52) | Final delivery gate | Validate indexes, inference runtime, restart recovery, source isolation and end-to-end answers on the actual target host. Real queries must demonstrate channel use. Retain accuracy, completion, correction, latency and usage comparisons. Unit tests, a Git push or a development-server run do not replace this acceptance. |
+| [ ] **V3-T13 Real deployment and researcher acceptance** (52) | Final delivery gate for both tracks | Validate indexes, inference runtime, restart recovery, source isolation and the complete research loop on the actual target host. Demonstrate actual channel use and a researcher-reviewed hypothesis → action → externally obtained result → justified plan update. Compare decision usefulness, completion, correction, latency and usage. Unit tests, a Git push or a polished answer do not replace research-cycle acceptance. |
 
-**Implementation order:** T01/T02 establish the baseline and stable routing →
-T03/T04/T05 connect vector and hybrid retrieval → T06/T07 improve scientific
-evidence with continuous evaluation → T08 integrates Agentic dispatch → T09
-integrates Graph. T10/T11 continue throughout; T12 is complete, and T13 is the
-shared delivery gate. Reuse existing modules and complete their data preparation,
-current-chat connections and acceptance rather than rebuilding namesake modules.
+### Research-progression track
+
+These six additions are first-class V3 work, not optional improvements after all
+RAG variants are complete. The existing research notebook mainly tracks sources,
+queries and reading coverage. Formal hypotheses, experiment proposals and result
+records have separate foundations, but their connection to the primary workspace
+and subsequent research cycles is not complete.
+
+| TODO | Priority / current state | Acceptance criteria |
+| --- | --- | --- |
+| [ ] **V3-T14 Authoritative research state and continuity** | P0: Brief, memory and formal record foundations exist; unified progression state missing | Maintain versioned stage objectives, baseline/success criteria, constraints, established observations, literature claims, competing hypotheses, unresolved questions, pending decisions and suspended/rejected routes with reasons. Link to existing source and experiment identities rather than copying them into a summary. Expose ready/running/awaiting-data/awaiting-decision/blocked/stopped states. User corrections or new evidence invalidate affected decisions; restarting or compacting chat must not lose the current research position. Confidence and uncertainty need an explicit basis, not an uncalibrated model score. |
+| [ ] **V3-T15 Next-action selection and bounded research execution** | P0: retrieval planning exists; research-wide action selection not connected | Choose among source reading, existing-data analysis, measurement/data-quality checks, computation/modeling, an experiment proposal, a focused question, waiting or stopping. Every proposed action identifies its target unknown/hypothesis, why it matters now, required inputs, expected discriminating outcomes, resource/time limits and completion criteria. Reuse completed work and avoid repeated low-value actions. Execute permitted digital work within established scope/allowance; preserve researcher control over consequential actions. This coordinator selects research actions; Agentic RAG is one subordinate evidence-acquisition workflow. |
+| [ ] **V3-T16 Evidence → competing hypotheses → experiment proposals** | P0: governed hypothesis/design services exist; primary-workspace handoff incomplete | Turn source-backed findings into reviewable Evidence/Hypothesis/Reaction drafts using existing contracts. For each active hypothesis, retain supporting/limiting evidence, alternatives, missing observations and predictions that could distinguish explanations. Generate an experiment proposal linked to those questions, with controls, measurements, decision criteria and unresolved prerequisites. Missing evidence must not become a fabricated fact. Researchers can inspect, revise and confirm the appropriate records without rebuilding the same content in Advanced; model-generated prose does not silently become a formal scientific record or an executed experiment. |
+| [ ] **V3-T17 Experiment feedback and next-cycle replanning** | P1: structured result submission exists; full workspace feedback loop incomplete | Bind imported raw files to experiment/sample identities, conditions, units, analysis methods and measurement definitions. Separate reaction failure from measurement failure, non-detection from zero, and conversion/analytical yield/isolated yield. Preserve repeats and uncertainty. After a reviewed result, update the evidence/hypothesis state and propose a justified next action, or explain why no change is warranted. Corrections, duplicate uploads and changed analysis versions must not create duplicate experiments or stale model inputs. Real observations, literature results and simulations remain distinct throughout. |
+| [ ] **V3-T18 Research-mode-specific planning strategies** | P1: research modes and design fields exist; strategy integration/evaluation pending | Share the state/evidence lifecycle while giving optimization, discovery and mechanism studies different goals, observables, action policies and stopping criteria. Optimization balances improvement, exploration, replication and resources; discovery checks precedent, feasibility, controls and reproducibility; mechanism work compares competing explanations using discriminating observations. Review the existing fixed one-variable design constraint rather than applying it universally. Select single-factor, factorial or adaptive/model-guided designs only when justified by the question, available data and resources; do not impose one algorithm on every project. |
+| [ ] **V3-T19 Research-progress interface and outcome evaluation** | P0 acceptance design; P1 integrated delivery | Show the current research question, what was learned, which explanations changed, key remaining unknowns, the next action and what is awaited. Keep activity logs as provenance, not the main measure of progress. Evaluate whether actions are justified and executable, avoid redundant work, respond correctly to new/contrary results and stop or wait appropriately. Retain the evidence-to-decision chain and compare against a researcher-reviewed baseline; paper counts, answer length, token savings or tool-call counts alone are not research success. |
+
+**Implementation order: two connected tracks.**
+
+- **Evidence track:** T01/T02 establish the evaluation baseline and stable routing;
+  T03/T04/T05 connect vector and hybrid retrieval; T06/T07 improve scientific
+  extraction and source quality. T08 integrates the shared Agentic retrieval
+  workflow; T09 adds Graph after relation quality is established.
+- **Research-progression track:** start T14/T15 and define T19 acceptance alongside
+  the evidence baseline. Connect T16 to existing hypothesis/design services, then
+  T17 to existing result records and replanning. Develop T18's mode-specific
+  policies against those same interfaces and evaluation cases. Do not wait for
+  complete Graph RAG or every parser capability before testing the minimal loop.
+- T10 supports continuity across both tracks; T11 reports actual execution and
+  allowance use. T12 is complete. T13 requires real acceptance of both evidence
+  retrieval and research progression. Reuse existing modules and complete their
+  data preparation, workspace handoffs and verification.
+
+**First research-cycle acceptance:** select one real project question and a
+reviewed evidence set. Form explicit competing hypotheses, propose the next action
+and its expected decision consequences, then replay a historical experiment result
+or import a newly obtained result. Validate its measurement basis and provenance;
+require a justified hypothesis/plan update or a justified no-change decision.
+The record must show what was learned, what remains uncertain and what happens
+next. Historical replay is a software/decision-support evaluation, not evidence
+that Auto R performed a new experiment; synthetic fixtures remain labelled tests.
+Pass restart recovery and scope checks, and demonstrate that the loop does not
+merely request more literature or print another report when data or a decision is
+actually needed.
 
 **Documentation boundary:** docs/ contains engineering documentation, not the
 project's paper corpus or automatically vectorized input. Primary entry points are
@@ -386,7 +439,7 @@ claimed complete. Existing answer counters retain their historical values.
 
 Module 53 local validation: 619 tests passed with six environment skips; chat and legacy PostgreSQL integration suites and the web build passed. Real-model browser acceptance created a new Project, collected its objective and conditions in two brief replies, continued in another conversation, changed the temperature to 60 °C, verified the canonical draft and shared Brief page, and completed the requested literature research. Target-server rollout remains separate.
 
-**Next delivery gate:** Complete the first source-to-retrieval vertical slice in
+**Evidence-track delivery gate:** Complete the first source-to-retrieval vertical slice in
 module 61: extend real-sample acceptance for the now-implemented versioned
 parser-text chunks, then select/evaluate embeddings and connect lexical/dense
 retrieval with visible evidence receipts to imported-paper analysis. Exact PDF text
@@ -398,6 +451,13 @@ source-grounded graph construction and queries (63) after the evidence foundatio
 works. Context/memory evaluation (50–51) remains necessary, and the researcher pilot
 (52) follows validated integration. This roadmap update records scope and acceptance
 criteria; it does not implement RAG or approve an untested configuration.
+
+**Parallel research-track delivery gate:** use V3-T14–T19 to connect one reviewed
+evidence/hypothesis set to an action proposal, a historical or newly obtained
+experiment result, and a justified next-cycle decision. Reuse existing governed
+design/result services through the primary workspace. This minimal research loop
+does not depend on completing Graph RAG; see the first research-cycle acceptance
+at the top of this document.
 
 A Git push and a target-server rollout are separate actions. The current code is
 locally validated; a target rollout must install the locked dependencies, apply all
