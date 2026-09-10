@@ -7,6 +7,8 @@ import {ResearchChatPage} from '../src/v2/ResearchChatPage';
 import '../src/v2/research-chat.css';
 const empty=new URLSearchParams(location.search).has('empty');
 const data={sessionId:'fixture-session',sessions:[{id:'fixture-session'}],jobs:[] as any[],files:[],documents:empty?[]:[{id:'D',title:'Imported catalyst study',doi:'10.1234/study',status:'ready',pageCount:3}],legacyMessages:[],intake:{mode:'started',version:1,fields:{}},researchNotes:''};
+const reactionCards=sessionStorage.getItem('reaction-card-fixture');
+if(reactionCards)data.jobs.push({id:'CHAT-reaction-fixture',projectId:'fixture',state:'completed',phase:'completed',sequence:1,message:'Show candidate structures',progress:{},attachmentIds:[],result:{answer:'Synthetic reaction candidate fixture.',kind:'answer',researchNotes:'',citations:[],warnings:[],modelCalls:[],reactionCandidates:JSON.parse(reactionCards)},createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()});
 let progress=JSON.parse(sessionStorage.getItem('progress-state')||'null')||{version:0,state:{stageQuestion:'',status:'planning',baseline:{description:'',basis:'unknown',sourceIds:[]},questions:[],hypotheses:[],nextAction:null,decisionNote:''},requiresReview:false,effectiveStatus:'planning',context:{contextHash:'fixture-context',brief:{version:1,fields:{question:{value:'Separate conversion and work-up loss.'}}},formalRecords:{evidence:0,hypotheses:0,experimentResults:0},sourceOptions:[]}};
 window.fetch=async(input,options)=>{
   const url=String(input);

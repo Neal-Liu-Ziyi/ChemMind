@@ -1,0 +1,7 @@
+.reaction-candidates{margin:1.2rem 0;min-width:0}
+.reaction-candidate{padding:1rem;margin:.8rem 0;border:1px solid #c8dcd2;border-radius:10px;background:#fbfdfb;overflow-wrap:anywhere}
+.reaction-candidate h3{margin:0 0 .5rem;font-size:1.05rem}.reaction-candidate h4{margin:1rem 0 .4rem;font-size:.95rem}
+.reaction-candidate-basis{color:#805321;font-size:.9rem}.reaction-candidate-structures{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:.7rem}
+.reaction-candidate-molecule{display:flex;flex-direction:column;align-items:flex-start;gap:.35rem;min-width:0;padding:.7rem;border:1px solid #e1e9e4;border-radius:6px;background:white}
+.reaction-candidate-molecule img{max-width:100%;width:280px;height:auto}.reaction-candidate-molecule code{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-all}.reaction-candidate-molecule small{color:#586b62}
+.reaction-candidate-actions{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:1rem}.reaction-candidate-actions button{padding:.45rem .65rem;border:1px solid #c8dcd2;border-radius:6px;background:white;color:#285b47;cursor:pointer}.reaction-candidate-actions button:disabled{opacity:.45;cursor:default}

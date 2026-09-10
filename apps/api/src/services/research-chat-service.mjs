@@ -39,6 +39,7 @@ import {getResearchProgress} from '../repositories/research-progress-repository.
 import {researchProgressPlanningContext} from './research-progress-policy.mjs';
 import {runImportedLiteratureAnalysis} from './imported-literature-analysis.mjs';
 import {conciseBrief,tokenSize} from './literature-analysis-policy.mjs';
+import {reactionCandidatesSchema,REACTION_CANDIDATE_INSTRUCTIONS,prepareReactionCandidates,recentReactionCandidateContext} from './reaction-candidate-service.mjs';
 
 const hash = (value) =>
   crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -77,6 +78,7 @@ export const chatPlanSchema = objectSchema("research_chat_plan_v2", {
   projectMemoryUpdates: memoryUpdatesSchema,
   briefUpdates: intakeUpdatesSchema,
   nextBriefQuestions: strings(2),
+  reactionCandidates:reactionCandidatesSchema,
 });
 export const chatAnswerSchema = objectSchema("research_chat_answer_v1", {
   answer: string,
@@ -86,6 +88,7 @@ export const chatAnswerSchema = objectSchema("research_chat_answer_v1", {
   projectMemoryUpdates: memoryUpdatesSchema,
   briefUpdates: intakeUpdatesSchema,
   nextBriefQuestions: strings(2),
+  reactionCandidates:reactionCandidatesSchema,
 });
 const selectionSchema = objectSchema("research_chat_reading_v1", {
   candidateIds: strings(12),
@@ -104,7 +107,7 @@ const researchReviewSchema=objectSchema('research_chat_coverage_v1',{
   reason:string,
 });
 
-const CHAT_INSTRUCTIONS = `You are Auto R, a helpful chemistry research collaborator. Answer the researcher's actual question first.
+const CHAT_INSTRUCTIONS = `${REACTION_CANDIDATE_INSTRUCTIONS}\nYou are Auto R, a helpful chemistry research collaborator. Answer the researcher's actual question first.
 Discuss plausible mechanisms, competing hypotheses, feasibility and experimental design with clearly stated assumptions. Missing details are not a reason to withhold all useful analysis. Ask at most two focused questions only when they change the next decision; do not require a project form or a complete experiment to answer a question.
 Check atom accounting and ring identity when discussing cyclizations. Do not claim a reaction is impossible merely because it is not a named reaction you recognize. Separate established general principles from speculative substrate-specific pathways. For an underspecified feasibility question, discuss conceptual controls rather than inventing numerical experimental conditions.
 Distinguish reported literature, your hypotheses, user observations and simulated data. Never invent citations, measurements, experimental execution or precise structures hidden in an unclear image. An uncertain image feature should be stated locally while the rest of the image is discussed.
@@ -316,6 +319,7 @@ export function lightPlanningContext(context){
     projectResearchState:context.projectResearchState?{scope:context.projectResearchState.scope,mode:context.projectResearchState.mode,queries:context.projectResearchState.queries?.slice(-6),papers:context.projectResearchState.papers?.slice(0,12).map(({key,title,doi,status})=>({key,title,doi,status})),coverage:context.projectResearchState.coverage?.slice(0,6).map(({dimension,status,note})=>({dimension,status,note:String(note||'').slice(0,200)}))}:undefined,
     projectState:context.projectState?{project:context.projectState.project,evidenceCount:context.projectState.evidence?.length||0,experimentCount:context.projectState.experiments?.length||0}:undefined,
     researchProgress:context.researchProgress,
+    recentReactionCandidates:context.recentReactionCandidates,
     memorySources:(context.memorySources||[]).slice(0,8).map(({id,sourceId,kind})=>({id,sourceId,kind})),
     files:context.files?.slice(0,60),attachedFiles:context.attachedFiles,
     attachedData:context.attachedData?.slice(0,4).map(({id,filename,text})=>({id,filename,text:String(text||'').slice(0,1500)})),
@@ -342,11 +346,13 @@ export function verifyChatAnswer(output, sources) {
   const inlineIds = [...String(output.answer).matchAll(/\[(S\d+)\]/g)].map(
     (m) => m[1],
   );
-  const cited = [...new Set([...(output.citationIds || []), ...inlineIds])];
+  const candidateSources=(Array.isArray(output.reactionCandidates)?output.reactionCandidates:[]).slice(0,3).flatMap(c=>Array.isArray(c?.evidence)?c.evidence.slice(0,5).map(e=>e?.sourceId).filter(id=>byId.has(id)):[]);
+  const cited = [...new Set([...(output.citationIds || []), ...inlineIds,...candidateSources])];
   if (cited.some((id) => !byId.has(id)))
     throw Object.assign(new Error("An answer citation did not match the retrieved sources"),{code:'CHAT_CITATION_BINDING_REQUIRED',details:{missingSourceIds:cited.filter(id=>!byId.has(id))}});
   return {
     answer: output.answer,
+    ...(Array.isArray(output.reactionCandidates)&&output.reactionCandidates.length?{reactionCandidateDrafts:output.reactionCandidates.slice(0,3)}:{}),
     researchNotes: text(output.researchNotes, 8000),
     citations: cited.map((id) => byId.get(id)),
     nextQueries: (output.nextQueries || [])
@@ -436,6 +442,10 @@ export async function executeChatWorkflow(job,dependencies={},signal=null) {
     const paperMode=paperQuestionMode(job.message);
     if((job.sourceMode==='imported'||job.onlineAllowed===false)&&paperMode!=='deep'&&!job.attachmentIds?.length&&!budget.snapshot.workflow?.startsWith('imported-chunks'))return await runPaperCatalogQuery(job,dependencies,signal,budget,paperMode);
     const result=job.sourceMode==='imported'||budget.snapshot.analysisRoute?await runImportedLiteratureAnalysis(job,{...dependencies,getChatState:dependencies.getChatState||getChatState,verify:verifyChatAnswer},signal,budget):await runChatWorkflow(job,dependencies,signal,budget);
+    if(result.reactionCandidateDrafts){
+      result.reactionCandidates=await prepareReactionCandidates(result.reactionCandidateDrafts,result.citations);
+      delete result.reactionCandidateDrafts;
+    }
     const memory=budget.snapshot.observations?.['conversation-context-v1:0']?.value;
     return memory?{...result,contextManagement:{...memory.metrics,version:memory.version,recentMessages:memory.context.recentMessages.length,protectedStatements:memory.context.protectedStatements.length,summaryEntries:memory.context.olderSummary.length}}:result;
   }
@@ -556,6 +566,7 @@ async function runChatWorkflow(
     availableFunctions:CHAT_FUNCTIONS,
     projectBrief:intake.fields,
     researchProgress:savedResearchPlan,
+    recentReactionCandidates:recentReactionCandidateContext(prior),
     queryInstructions:LITERATURE_QUERY_INSTRUCTIONS,
     intakeGuidance:getIntakeGuidance(intake.fields),
     responseLanguage: lang,

@@ -88,6 +88,7 @@ export interface ChatJob {
     researchNotes: string;
     kind: string;
     citations: ChatCitation[];
+    reactionCandidates?:import('./ReactionCandidateCards').ReactionCandidate[];
     citationGroups?:CitationGroup[];
     citationSummary?:{papers:number;pageReferences:number;otherReferences:number};
     literatureAcquisition?:AcquisitionRecord[];

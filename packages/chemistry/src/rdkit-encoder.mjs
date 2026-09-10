@@ -60,6 +60,12 @@ export async function getChemistryToolkitInfo() {
   };
 }
 
+export async function depictMolecule(smiles){
+  const rdkit=await loadRDKit();let molecule;
+  try{molecule=rdkit.get_mol(smiles);if(!molecule?.is_valid())return null;const svg=molecule.get_svg(280,180);return svg.slice(svg.indexOf('<svg'));}
+  finally{molecule?.delete();}
+}
+
 export async function encodeMolecule(rawSmiles) {
   const normalizedInput = String(rawSmiles ?? "").trim();
   if (!normalizedInput) {

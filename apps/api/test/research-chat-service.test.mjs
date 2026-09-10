@@ -87,6 +87,12 @@ const setup = (extra = {}) => ({
   ...extra,
 });
 
+test('ordinary product requests return persisted-shape validated candidates without an extra model call',async()=>{
+ let calls=0;
+ const result=await executeChatWorkflow({...job,message:'Suggest a candidate product SMILES for this explicit example.'},setup({generate:async()=>{calls++;return {output:{intent:'answer',answer:'Here is an unverified candidate.',queries:[],fileIds:[],researchNotes:'',reactionCandidates:[{title:'Software fixture',reactants:[{name:'Example',smiles:'CCO'}],product:{name:'Candidate',smiles:'CC=O'},basis:'hypothesis',rationale:'For testing only.',evidence:[],uncertainties:['Not an observed reaction'],validationPlan:['Check analytical data'],missingInformation:[]}]}};}}));
+ assert.equal(calls,1);assert.equal(result.reactionCandidates[0].product.status,'validated');assert.equal(result.reactionCandidates[0].reactionVerified,false);assert.equal(result.reactionCandidateDrafts,undefined);
+});
+
 test("a name-only project retains empty research fields rather than invented constraints", () => {
   const input = validateProjectInput({ name: "New idea" });
   assert.equal(input.objective, "");

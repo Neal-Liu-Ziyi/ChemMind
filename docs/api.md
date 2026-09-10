@@ -331,6 +331,15 @@ Creating and revising require `title`, `statement`, `status`, `confidence`, and 
 
 ## Reaction Dataset
 
+Ordinary chat results may include `reactionCandidates` (up to three cards). Each
+card includes raw/canonical molecular SMILES, structure validation status, local
+SVG depictions, rationale, exact source excerpts, uncertainty, missing information
+and proposed checks. `authority` is `planning-draft` and `reactionVerified` is
+always `false`. Candidate-only source references are bound to available chat
+sources; missing quotes cannot receive a literature-linked label. These records
+use existing chat persistence and do not call the formal Reaction creation route.
+The current chat path does not call the specialist forward-prediction adapter.
+
 - `POST /api/projects/:projectId/reactions`: append a structured reaction and its components, then derive an RDKit encoding in the same PostgreSQL transaction.
 - `PATCH /api/projects/:projectId/reactions/:reactionId`: save corrected Reaction input as the next immutable revision and append a field-level change summary to Research Replay.
 - `POST /api/projects/:projectId/reactions/encode`: append deterministic encodings for existing unvalidated Reaction records without changing their source SMILES.

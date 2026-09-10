@@ -272,12 +272,19 @@ test(
       { answer: "Wrong worker" },
     );
     assert.equal((await chat.getChatState(p1.id)).jobs[0].state, "running");
+    const {prepareReactionCandidates}=await import('../apps/api/src/services/reaction-candidate-service.mjs');
+    const reactionCandidates=await prepareReactionCandidates([{title:'Persisted software fixture',reactants:[{name:'Input',smiles:'CCO'}],product:{name:'Candidate',smiles:'CC=O'},basis:'hypothesis',rationale:'Software test only',evidence:[],uncertainties:[],validationPlan:[],missingInformation:[]}]);
+    const reactionCount=(await db.query('SELECT COUNT(*)::int AS n FROM reaction_records WHERE project_id=$1',[p1.id])).rows[0].n;
     await store.finishChatJob(claimed, {
       answer: "Red image",
       researchNotes: "Uploaded a red diagram.",
       citations: [],
       kind: "answer",
+      reactionCandidates,
     });
+    const persistedCandidate=(await chat.getChatState(p1.id)).jobs.find(j=>j.id===claimed.id).result.reactionCandidates[0];
+    assert.equal(persistedCandidate.product.canonicalSmiles,'CC=O');assert.match(persistedCandidate.reactionSvg,/<svg/);assert.equal(persistedCandidate.reactionVerified,false);
+    assert.equal((await db.query('SELECT COUNT(*)::int AS n FROM reaction_records WHERE project_id=$1',[p1.id])).rows[0].n,reactionCount);
     assert.equal(
       (await chat.getChatState(p1.id)).researchNotes,
       "Uploaded a red diagram.",

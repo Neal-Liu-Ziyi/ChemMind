@@ -174,6 +174,19 @@ and the production build passed. The live project reached version 3: automatic
 and manual proposals both select measurement checking while awaiting data; two
 working hypotheses remain and no formal scientific results were created.
 
+**Reaction candidate cards (initial T16 workspace handoff):** Ordinary chat now
+accepts structured candidate substrates/products in the existing model response.
+Local RDKit canonicalizes and depicts valid structures; missing/invalid SMILES
+remain explicit. Cards show rationale, exact source excerpts, uncertainty and
+verification observations, with product-SMILES copying and SVG/JSON export.
+They persist as chat planning drafts and support bounded follow-up context;
+no formal Reaction or experiment result is created. Exact quote matching provides
+source linkage, not chemical entailment. Specialist forward-model integration,
+atom mapping/conservation checks, chemical-quality evaluation and promotion into
+the existing experiment-design workflow remain pending. Local structure, chat,
+database persistence, SVG rendering/export, mobile browser and production-build
+checks passed; actual novel-reaction prediction accuracy has not been validated.
+
 **Two-stage chemical pairing:** `source-card-v2` adds canonical known entities,
 alias mentions and explicit acid/alcohol reaction records, with original quotes,
 roles, pages and this-study origin. `reaction-pairs-v2` separates broad entity

@@ -466,6 +466,27 @@ Validation covers login/cookie attributes, reuse across instances and processes,
 daily renewal, inactivity expiry, logout, credential changes, and concurrent
 logout/renewal not recreating a revoked session.
 
+## Reaction candidate cards
+
+Ordinary product-SMILES, substrate-recommendation and reaction-proposal requests
+can return up to three structured candidate cards in the existing answer call.
+Cards contain up to four proposed substrates, one product, rationale, source
+excerpts, alternatives, missing information and proposed verification observations.
+Local RDKit validates concrete SMILES, provides canonical forms and draws molecular
+structures. Missing or invalid structures remain explicit. The UI supports copying
+product SMILES, exporting a labelled reaction SVG and exporting the candidate with
+its source metadata as JSON. Cards persist in chat results; the latest completed
+set supplies a bounded structure-only planning context for follow-up corrections.
+
+Cards are planning hypotheses, never observed reactions or formal experiment
+records. `literature-linked` means an exact excerpt was found in a supplied source;
+it does not assert that the excerpt proves this reaction or product. Missing or
+mismatched excerpts downgrade the card to a hypothesis. RDKit parsing does not
+verify atom conservation, atom mapping, selectivity, feasibility or a mechanism.
+The exported diagram retains this boundary. The specialist chemistry-model
+prediction service is not invoked by this first chat integration. Proposal
+promotion, experiment-design handoff and chemical-quality evaluation remain open.
+
 ## Research progression: phase-one foundation
 
 Open **Research progress** in the chat header to maintain a versioned planning

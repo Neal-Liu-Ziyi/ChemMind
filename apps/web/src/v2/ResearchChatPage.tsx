@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import {CitationMarkdown} from './CitationMarkdown';
+import {ReactionCandidateCards} from './ReactionCandidateCards';
 import {CitationEvidencePreview} from './CitationEvidencePreview';
 import { Link, useSearchParams } from "react-router-dom";
 import {
@@ -521,6 +522,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                     />
                   </div>
                   {!!job.result.memoryWrite?.conflicts && <p className="chat-answer-basis">{t('Some notes changed while this answer was being prepared. The newer memory versions were kept.', '回答期间部分记忆已有更新，已保留较新的记忆版本。')}</p>}
+                  {!!job.result.reactionCandidates?.length&&<ReactionCandidateCards cards={job.result.reactionCandidates} citations={job.result.citations} onPreview={citation=>sourcePreview(citation,job.id)}/>}
                   {!!job.result.intakeWrite?.conflict&&<p className="chat-answer-basis">{t('The brief changed while this reply was being prepared. The newer version was kept.','回复期间简报已有更新，已保留较新的版本。')}</p>}
                   <BriefSavedNotice receipt={job.result.intakeWrite}/>
                   <ResearchStateSummary summary={job.result.researchSummary}/>
