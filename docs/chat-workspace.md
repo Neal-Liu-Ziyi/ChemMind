@@ -468,6 +468,13 @@ logout/renewal not recreating a revoked session.
 
 ## Paper lookup routing and recovery
 
+The paper content view shows knowledge cards and source-mapped chunks. Selecting
+a chunk's source opens its saved parser text directly below that chunk's source
+buttons, with the used range highlighted. Loading and failures appear in the same
+place. The duplicated raw-block list and verbose parser issue/link diagnostics are
+not displayed here; underlying records remain available for source mapping and
+reprocessing. Chunk-level quality flags and original PDF links remain visible.
+
 Literature queries now share one keyword/dense/entity retrieval interface. Channels
 run in parallel under the same document selection and current-source checks. The
 existing RRF calculation is reused with equal weights and rank constant 60. A source

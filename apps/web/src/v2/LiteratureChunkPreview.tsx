@@ -6,7 +6,7 @@ interface FormulaResult {latex:string;context:Array<{blockId:string;text:string;
 interface Chunk {id:string;ordinal:number;kind:string;retrieval_text:string;token_count:number;eligible:boolean;members:Member[];context_members:Member[];issues:string[];source_objects:{blockIds?:string[];locators:Array<{pageNumber:number}>;assets:Array<{filename:string}>}}
 async function request<T>(url:string,init?:RequestInit):Promise<T>{const res=await fetch(url,init);const data=await res.json();if(res.status===401)window.dispatchEvent(new Event('auto-r:auth-required'));if(!res.ok)throw new Error(data.error||'Request failed');return data;}
 export function LiteratureChunkPreview({projectId,documentId,extractionId,editable}:{projectId:string;documentId:string;extractionId:string;editable:boolean}){
-  const {t}=useTranslation(),client=useQueryClient();const [busy,setBusy]=useState(false),[error,setError]=useState(''),[member,setMember]=useState<Member|null>(null),[filter,setFilter]=useState('all');
+  const {t}=useTranslation(),client=useQueryClient();const [busy,setBusy]=useState(false),[error,setError]=useState(''),[member,setMember]=useState<(Member&{chunkId:string})|null>(null),[filter,setFilter]=useState('all');
   const [formulas,setFormulas]=useState<Record<string,FormulaResult>>({}),[formulaBusy,setFormulaBusy]=useState('');
   const base=`/api/projects/${encodeURIComponent(projectId)}/literature/${encodeURIComponent(documentId)}/structure/${encodeURIComponent(extractionId)}`;
   const key=['literature-chunks',projectId,documentId,extractionId];
@@ -18,7 +18,7 @@ export function LiteratureChunkPreview({projectId,documentId,extractionId,editab
   const kinds:Record<string,string>={paragraph:'正文',list_item:'列表',caption:'图表注',footnote:'脚注',table:'表格',scheme:'反应式',figure:'图',equation:'公式',unclassified:'未分类'};
   return <section className="literature-chunk-preview" aria-label={t('Source-mapped chunks','可追溯切片')}>
     <h4>{t('Source-mapped chunks','可追溯切片')}</h4><p>{t('Preview the text and original sources that will feed retrieval. These chunks are not yet a vector index.','预览用于后续检索的文字和出处。生成切片不等于已建立向量索引。')}</p>
-    {(error||data.isError||source.isError)&&<p role="alert">{error||(data.error as Error)?.message||(source.error as Error)?.message}</p>}
+    {(error||data.isError)&&<p role="alert">{error||(data.error as Error)?.message}</p>}
     {!set?<button disabled={!editable||busy||data.isPending} onClick={()=>void prepare()}>{busy?t('Preparing…','正在生成…'):t('Prepare source-mapped chunks','生成可追溯切片')}</button>:<>
       <p>{t(`${set.summary.chunks} chunks · ${set.summary.eligible} within retrieval limits`,`${set.summary.chunks} 个切片 · ${set.summary.eligible} 个满足检索大小与定位要求`)}{set.summary.overLimit>0&&t(` · ${set.summary.overLimit} oversized objects retained`, ` · ${set.summary.overLimit} 个超长对象完整保留`)}</p>
       <small>{t(`Trial profile: target ${set.profile.targetTokens}, limit ${set.profile.maxTokens} tokens; tokenizer ${set.profile.tokenizer}.`,`试行参数：目标 ${set.profile.targetTokens}、上限 ${set.profile.maxTokens} tokens；计数器 ${set.profile.tokenizer}。`)}</small>
@@ -30,14 +30,16 @@ export function LiteratureChunkPreview({projectId,documentId,extractionId,editab
         {formulas[chunk.id]?.variableDefinitions?.map((definition,i)=><p key={`definition-${i}`}><strong>{definition.symbols.join(', ')}</strong>：{definition.quote}</p>)}
         {!!formulas[chunk.id]?.unresolvedSymbols?.length&&<p>{t('Definitions still to check','定义仍需核对')}：{formulas[chunk.id].unresolvedSymbols!.join(', ')}</p>}
         {chunk.kind==='equation'&&<div><button disabled={!editable||!!formulaBusy} onClick={()=>void formula(chunk)}>{formulaBusy===chunk.id?t('Recognizing locally…','正在本地识别…'):t('Recognize / view LaTeX','识别／查看 LaTeX')}</button><small>{t('Only this region is processed. Saved results are reused.','只处理此公式区域；已有结果直接复用。')}</small>{formulas[chunk.id]&&<><pre>{formulas[chunk.id].latex}</pre><p>{t('Transcription unreviewed. Check the original image and variable definitions in nearby text.','转写尚未核验，请对照原图及以下原文中的变量定义。')}</p>{formulas[chunk.id].context.map(c=><p key={c.blockId}>{c.text}（{c.locators.map(l=>`p.${l.pageNumber}`).join(', ')}）</p>)}</>}</div>}
-        <div className="chunk-source-actions">{[...chunk.context_members,...chunk.members].map((m,i)=><button key={`${m.representationId}:${i}`} onClick={()=>setMember(m)}>{t('Source','来源')} {i+1}{m.cellId?t(' · table cell',' · 单元格'):''} · {m.locators.map(l=>`p.${l.pageNumber}`).join(',')}</button>)}</div>
+        <div className="chunk-source-actions">{[...chunk.context_members,...chunk.members].map((m,i)=><button key={`${m.representationId}:${i}`} aria-expanded={member?.chunkId===chunk.id&&member.representationId===m.representationId&&member.startUtf16===m.startUtf16&&member.endUtf16===m.endUtf16} onClick={()=>setMember({...m,chunkId:chunk.id})}>{t('Source','来源')} {i+1}{m.cellId?t(' · table cell',' · 单元格'):''} · {m.locators.map(l=>`p.${l.pageNumber}`).join(',')}</button>)}</div>
+        {member?.chunkId===chunk.id&&<div className="chunk-source-preview" role="region" aria-label={t('Original source text','来源原文')}><button onClick={()=>setMember(null)}>{t('Close source','关闭原文')}</button><p>{t('Highlighted text is the part of this saved source used by the chunk. Open the PDF to check the original page.','黄色标出当前切片使用的来源文字；查看原始版面请打开 PDF 对应页。')}</p>
+          {source.isPending&&<p role="status">{t('Loading source…','正在加载原文…')}</p>}
+          {source.isError&&<p role="alert">{(source.error as Error).message}</p>}
+          {source.data&&<p className="document-block-text">{source.data.text_content.slice(0,member.startUtf16)}<mark>{source.data.text_content.slice(member.startUtf16,member.endUtf16)}</mark>{source.data.text_content.slice(member.endUtf16)}</p>}
+          {member.annotationId&&<small>{t('Derived transcription or table extraction · unreviewed','派生转写或表格识别结果 · 未核验')}</small>}
+        </div>}
         {(chunk.source_objects?.assets||[]).map(asset=><img key={asset.filename} loading="lazy" src={`${base}/assets/${asset.filename}`} alt={t('Original source region','原始来源区域')}/>)}
         {[...new Set([...(chunk.source_objects?.locators||[]),...chunk.members.flatMap(m=>m.locators),...chunk.context_members.flatMap(m=>m.locators)].map(l=>l.pageNumber))].map(page=><a key={page} href={`/api/projects/${encodeURIComponent(projectId)}/literature/${encodeURIComponent(documentId)}/file#page=${page}`} target="_blank" rel="noreferrer">{t('Original PDF page','原 PDF 页')} {page} </a>)}
       </details>)}</div>
     </>}
-    {member&&<div className="chunk-source-preview" role="region" aria-label={t('Original source text','来源原文')}><button onClick={()=>setMember(null)}>{t('Close source','关闭原文')}</button><p>{t('Highlighted range matches this saved parser representation exactly. PDF positioning remains at source-region level, not an exact PDF text highlight.','高亮范围与这份已保存的解析文字精确对应。PDF 定位仍是来源区域，不代表 PDF 原始文字的精确高亮。')}</p>
-      {source.data&&<p className="document-block-text">{source.data.text_content.slice(0,member.startUtf16)}<mark>{source.data.text_content.slice(member.startUtf16,member.endUtf16)}</mark>{source.data.text_content.slice(member.endUtf16)}</p>}
-      {member.annotationId&&<small>{t('Derived transcription or table extraction · unreviewed','派生转写或表格识别结果 · 未核验')}</small>}
-    </div>}
   </section>;
 }
