@@ -1,8 +1,8 @@
 # 文献统一存储与引用模型 v0.1
 
-日期：2026-09-09。状态：本轮讨论形成的设计基线，待实现、迁移和验收；不是当前运行能力说明。
+设计基线日期：2026-09-09；实现说明归并更新：2026-09-10。本文集中保存文献数据模型和处理流程。前半部分的完整设计仍有待实现项；后面的实现章节说明已交付范围，当前待办以 development-roadmap.md 为准。
 
-实现进展：迁移 128 已接入首版 Extraction、Block、BlockLink 和区域 Asset，使用 Docling 后台提取，原 PDF.js 页数据保持不变。完整设计尚未全部实现，特别是文字映射、持久 Citation、切片/索引及自动补充解析；具体边界见[主解析接入 v1](document-structure-parser.md)。
+实现进展：迁移 128–136 已接入解析快照、Block/BlockLink、区域 Asset、来源映射切片、知识卡及实体反应配对。原 PDF.js 页入口保留。完整设计中的精确文字映射、持久 Citation、向量／混合索引和自动补充解析仍未全部实现。具体行为见[解析运行](#structure-parser-runtime)、[切片](#source-mapped-chunks)、[分阶段分析](#staged-literature-analysis)和[知识卡与反应配对](#knowledge-cards-and-reaction-pairing)。
 
 目标：正文、图、表、公式、化学反应式可以分别检索、关联阅读，并准确返回原始文件。调整切片或更换模型不改变既有引用的证据依据。本设计不决定解析器、嵌入模型、最终 token 参数，也不创建数据库表。
 
@@ -165,3 +165,244 @@ Citation 持久化字段：`citation_id, document_id, extraction_id, target_bloc
 验收至少覆盖：双栏阅读顺序、跨页段落、跨页表与合并单元格、共享图注/子图、公式及符号定义、化学连字符/电荷/上下标、解析重跑后的旧引用、清理前后定位、多项目共享文献隔离、图注命中但原图未读，以及拒绝凭空填补图中未给出的反应条件。
 
 已定：对象分层、内容块类型、派生表示隔离、版本/坐标/文字范围约定、引用关系和兼容方向。下一轮待定：解析/OCR工具评测、表格/化学图识别器、切片参数、嵌入与排序模型、物理迁移/API 方案及验收数据集。
+
+
+## Structure parser runtime
+
+状态：已实现并做本地端到端验证，属于文献结构准备阶段；不代表已完成向量 RAG、科学图谱或通用多模态理解。
+
+### 用户入口
+
+“文献与来源”和“功能 → 下载与导入”中新增“文献结构解析”。新导入 PDF 在开关启用时自动排队；旧文献可逐篇点击“解析文献结构”，不会在升级时一次性重跑所有旧文件。
+
+状态为等待、解析中、失败或“结构已提取 · 尚未核验”。完成后可以查看内容块、图表区域、表格文字、原 PDF 页链接及问题清单。结构提取和模型阅读分别统计，原页引用及原有聊天读取流程不变。
+
+迁移 132 增加“已终止”、单篇终止和一键终止项目待处理任务。终止只取消排队/运行任务并结束解析进程组；已完成结构、切片和引用保持不变，重试会复用完成版本。未完成单篇尚无断点续解析，重试从该篇开始。运行中显示已用时和每篇 15 分钟上限；超时、系统信号和输出超限分别报告，不再把空退出码误报为依赖问题。
+
+主页面现在统一为“项目文献与处理状态”：同一行显示文件名、DOI、物理页/文本页数、项目链接数、证据数、所选回答的引用标记、打开 PDF、解析及切片状态。可按标题/DOI/文件名搜索、按状态筛选、多选、全选当前可处理文献，并一键解析全部未处理文献。已解析/排队/处理中项目不重复派发；失败项可单独或多选重试。
+
+批量接口每请求最多 200 个唯一目标，先校验全部文献的项目访问权限，再返回逐篇排队结果。列表的批次进度表示本次所选任务中已结束的篇数（含失败），失败数单列；它不是论文解析准确率。
+
+迁移 130 将实时进度独立保存，避免改写完成的解析快照。后台阶段为准备 PDF、版面/正文/表格识别、保存原图区域、保存结构、生成切片。Docling 转换阶段没有可靠的逐页百分比，显示不定进度；转换完成后的原区域提取会报告实际 `n/N` 页，不称为整篇解析百分比。失效工作进程不能更新运行中的任务进度。
+
+Sources 主页面只显示“项目文献与处理状态”。顶部整合上传 PDF、下载文件夹、待获取文献数量；后两项按需展开，文件夹组件收起后仍保持监听，切换到其他页面会停止本页面监听。单篇“检索与管理”可检索原文、打开原页、创建证据，从更多菜单访问受保护的移除和归档操作。研究计划/已归档文献与高级设置从顶部更多工具打开。某次回答的获取及引用记录从聊天回答独立打开，旧 `answerId` 链接保留弹窗入口；来源范围在研究简报里设置。原功能及数据不删除。
+
+### 实现范围
+
+- 迁移 128 保存 `literature_extractions`、`literature_content_blocks`、`literature_block_links`。
+- 原文件 SHA-256、固定解析配置和模型包版本绑定一个解析版本；重复请求复用，失败可重试，完成快照/块/链接禁止修改。新配置产生新解析版本，旧引用不迁移到新快照。
+- 当前解析器是 Docling 2.126.0 / docling-ibm-models 4.0.2，运行于统一 `autoresearch` Python 3.11 环境。保留完整结构化 JSON，不依赖 Markdown 导出保留脚注。
+- 新任务使用 `cuda-mps-cpu-v1` 自动设备策略：检测 CUDA、Apple MPS 的可用性并执行小运算探测，优先 CUDA，其次 MPS，最后 CPU。已完成的 CPU 解析可复用，不因设备策略变化强制重跑。
+- 正文、章节、图、表、公式、图注、脚注与页眉页脚分开。图注和脚注使用原生关联，正文交叉引用仅在目标唯一时关联，歧义或未找到的目标明确记录。
+- 表格结构和公式 LaTeX 标注为派生、未核验；不会把估计数值、化学识别或图片描述写成作者原文。
+- 新任务先提取正文、图表和公式原图，`formula:false` 暂停耗时的公式模型转写。公式保留原页区域并标记 `formula-transcription-deferred`，不把原始乱码当作 LaTeX。自动补充公式转写尚未接入。旧的完整公式解析快照仍可复用，不强制重跑。
+- 图、表和公式区域裁剪为单独 PNG，校验哈希；保存物理页、区域、原生坐标和页面几何。支持块的多个页定位器，单元格的唯一页区域可归一化。
+- 内容目前使用**区域定位**，不伪造 PDF.js 原页文字的精确字符偏移。解析器正文及原始 PDF.js 文字并存。旋转页的定位适配尚未验收，会记录位置问题而非声称精确裁剪成功。
+- 质量检查目前是有限规则：图无图注、位置缺失/异常、原区域图像缺失、空表格、低文字页、控制字符及典型温度符号异常。这些不是全面化学正确性验证。
+- 发现问题时建议 OCR、MinerU 或视觉复核。本版**不自动调用第二解析器**，也不自动批准提取结果；MinerU 仍是已安装并实测的候选补充工具。
+
+### 运行配置
+
+`AUTO_R_ENABLE_DOCUMENT_STRUCTURE=true` 启用一个后台处理槽位；`AUTO_R_PYTHON_EXECUTABLE` 使用现有 autoresearch 解释器。`AUTO_R_DOCLING_MODEL_CACHE` 指向预先下载的本地 Hugging Face 模型缓存（建议 `/Users/Shared/AutoR/docling/cache`）。
+
+Worker 使用最小环境、Docling 禁用远程文档服务、Hugging Face/Transformers 离线模式。不会在导入时下载模型或发送论文到外部解析服务。它是有超时和输出限制的本地子进程，**不是 Advanced ProcessSandbox 的受控 Worker 执行回执**；不混用二者的安全证明。
+
+每篇最多 200 页、15 分钟；输出 JSON 上限 64 MB，完成后校验图像资产合计不超过 128 MB。解析任务租约为 20 分钟，服务中断标为失败可重试，失联租约到期后恢复。新旧版本和不同尝试的输出目录分离，晚到结果不能覆盖新任务。
+
+自动设备策略在独立子进程运行所选设备；GPU 内存不足或不支持的模型/算子会在干净 CPU 子进程重试一次，总超时仍是 15 分钟。损坏 PDF、缺少模型等非设备错误不通过 GPU 回退掩盖。取消/超时会结束整个解析进程组，避免子进程继续占用 GPU。
+
+迁移 131 在进度中保存选择的设备、可观测到的模型阶段设备和 CPU 回退原因；完成结果也保留该回执。当前固定 Docling 版本的表格模型会将 MPS 改为 CPU，公式模型明确不支持 MPS。原含公式转写配置在一篇 9 页竹炭催化论文上回退 CPU 并触发 15 分钟超时；暂缓公式转写后的同篇对照成功完成，回执为版面 MPS、表格 CPU，保留 13 个原图区域。不能声称所有识别阶段均使用 GPU，也不能据一次试验承诺所有论文的耗时。CUDA 分支有策略测试，但本机无 NVIDIA 设备，CUDA 实机性能尚未验证。
+
+派生文件存放在配置上传根目录的 `structure/<extraction>/<attempt>/` 下。临时源文件副本在任务结束时删除；原始 PDF 保留在原文献库。成功或失败尝试的其余派生文件暂保留以便排错，自动回收策略尚未实现，不应手动删除被引用的版本。
+
+### 验证与后续
+
+已验证跨页块、父子/图注/脚注关系、未解析引用、坐标转换、错误坐标拒绝、派生公式状态、表格原始值保留、项目隔离、去重、过期租约、完成快照不可变，以及查看器的表格/问题/原页链接和窄屏布局。
+
+本地真实论文 `10.1016/j.cclet.2011.09.016` 经后台完整解析：4 页、109 块、2 表、2 图像对象、7 条待核对问题。它验证从现有文件到后台解析、结构保存及区域资产读取的路径，不能代表其他版式均正确。
+
+2026-09-09：`10.1016/j.enconman.2016.02.027` 的新后台重试从领取到结构保存耗时约 9.9 秒，输出 9 页、455 块、2 表、10 图像对象、1 公式，并生成 74 个切片。24 项结构待核对问题保留，公式仅保留原图；该耗时不代表含公式转写的相同工作量或其他论文的性能。验证还包括数据库取消/过期结果拒绝/重试/完成切片保留，以及隔离浏览器里的单篇与整批终止。
+
+迁移 129 已接入[可追溯切片](literature-document-model.md#source-mapped-chunks)：新的结构完成后自动生成，旧解析可从预览入口生成，精确对应保存的解析文字。尚待实现：原 PDF 文字对齐与清理字符映射、跨页表格语义合并、可靠的多子图/Scheme 识别、质量触发的补充解析、精确 PDF 引用高亮与阅读回执、混合索引，以及聊天统一检索。参见[设计基线](literature-document-model.md)。
+
+## Source-mapped chunks
+
+已接入来源映射、切片保存和预览；“分析已导入文献”已通过关键词检索使用这些切片，见[分阶段分析](literature-document-model.md#staged-literature-analysis)。尚未建立向量索引，其他聊天检索入口仍保留原有流程。
+
+### 使用方式
+
+“文献与来源”或“功能 → 下载与导入 → 文献结构解析”，展开已完成解析的论文，在“可追溯切片”查看或生成片段。新的后台结构解析成功后自动生成切片；已有解析可点击生成，不重新运行 Docling。
+
+预览显示切片文本、类型、token 数、来源入口、原页链接和原始图像。点击来源，显示对应解析文字及所选范围的高亮。当前映射**精确到已保存的解析文字**；定位回 PDF 使用块/单元格的区域与物理页号，不声称已完成 PDF.js 原文字层的字符对齐或 PDF 精确高亮。
+
+### 数据与身份
+
+迁移 129 新增：
+
+- `literature_text_representations`：不可修改的块文字、表格单元格或公式转写；绑定解析版本、块/Annotation/Cell ID、文本哈希、原页位置和产生方式。
+- `literature_chunk_sets`：绑定解析快照、输出哈希、完整切片配置和配置哈希的一次构建；并发请求复用，事务内原子发布。
+- `literature_chunks`：检索文本、成员和上下文成员、文本拼接分段、token 数、问题标记和后续检索资格。
+
+每个成员包含 `representationId / blockId / annotationId / cellId / startUtf16 / endUtf16 / textHash / exactText / locators`。构建时验证 `source.slice(start, end) === exactText`；中文和代理对字符不会因拆分而丢失。拼接的章节前缀和表格行列提示分别标记，不能视作作者的连续原话。
+
+重新切片产生新 set/chunk ID，确定解析快照中的 source representation ID 保持稳定。API 每次读取重新检查当前 Project 对原文献的有效关联；跨项目无法通过 ID 读取原文或切片。历史 PDF.js 页引用不变。
+
+### 首版规则
+
+- 正文以段落和章节边界为先，同一章节的短段落可以合并。目标 500 tokens、上限 800 tokens；超长段落优先在句界拆分，再退到空白或 Unicode 安全边界。只有完整尾句且不超过 60 tokens 时才重叠。
+- 使用本地 `js-tiktoken 1.0.21 / cl100k_base` 计算实际 token 数，包含章节前缀和补充上下文。这是评测试行配置，不意味着未来嵌入模型必须使用同一个 tokenizer；更换时应产生新 profile。
+- 页眉页脚和已识别参考文献条目不进入正文证据切片。来源解析未识别出的文献条目仍需要后续质量检查，不能假装已完整过滤。
+- 表格按完整行分组，重复携带已关联表题、脚注及表头。成员保留行列和 Cell ID，合并单元格向后续覆盖行补带来源。空白保留为空；`<1`、`n.d.` 不转换为 0。
+- 整行加上下文超过上限时保留完整对象，标记超长、暂不用于检索；不静默截断表头、脚注或化学条件。表头缺少角色信息时首行作为保守上下文，后续仍需解析质量核验。
+- 图、Scheme 和公式保留对象、原图与图注关系。LaTeX 是未核验派生表示；没有图注或可检索文字的图像保持可查看，但不假装可被文本检索命中。不会自动生成图片描述。
+
+`eligible` 只表示存在文字、长度符合 profile 且有来源区域，**不表示科学信息已核验**。源解析问题仍随切片保留，后续检索应显式处理这些质量状态。
+
+### 首轮验证与后续
+
+测试覆盖长段落全文字符保留、中英文/符号、章节隔离、来源区间、表头/脚注重复、超长原子对象不截断、图片/公式身份、重复构建、不可变性和跨项目拒绝。浏览器检查包括生成入口、来源高亮、原页链接和窄屏预览。
+
+现有离子液体论文 `10.1016/j.cclet.2011.09.016` 从已保存的 4 页结构生成 29 个切片、232 个文字表示，逐一验证了 251 个来源成员范围。两张表产生 4 个行组切片，均保留分离收率脚注。27 个切片满足长度和定位条件，2 个图像对象缺少可检索文字。解析质量问题保持未核验，未自动修正温度符号等识别错误。
+
+下一步：补充跨页表格和双栏真实样本验收，处理解析失败的回溯与精确 PDF 文字映射；再评测嵌入模型、关键词/向量融合和重排序，接入聊天的真实检索回执。切片不等于已建索引，索引不等于模型已读。
+
+## Staged literature analysis
+
+2026-09-10：实现 `imported-chunks-v1`。界面 `sourceMode=imported` 和普通聊天中经过意图原文校验的 `materialScope=papers / retrievalScope=project` 均进入同一流程，不依赖某一句话。普通聊天复用已经完成的语义规划，不重复付费规划；指定 PDF 附件时只分析所选文献，混合数据或图片仍使用原分析流程。任务断点保留路由结果，恢复时不重复分类。
+
+### 数据流
+
+`body-selection-v2` 修复了空查询按文档顺序读取的问题：复用的规划若没有有效本地检索词，会进行一次限额内的关键词补全。禁止联网不影响本地查询。补全后仍无有效词则停止并明确报错，检索接口也独立拒绝空查询，不伪装成已完成检索。
+
+每篇先检查最多 128 个按关键词与文本量排序的候选，再挑选正文候选；可明确识别的出版网址、期刊页眉、日期、关键词表、作者/单位、单独题名等不进入证据分析。含正文的混合块、短实验结果和表格保留，不按字数一刀切。此规则是保守的启发式筛选，不是完整的版面分类；原 PDF、解析块和切片均未修改，预览中的装饰图隐藏仍是另一项工作。
+
+有限额度内先给每篇预留一个完整正文片段，再增加额外片段。每批要求逐篇给出相关性、原因、可核对原句与建议补读章节；“未提取科学事实”不能被当作“不相关”。不相关的判断须有原句支撑。记录区分：已形成判断、片段不足、模型未返回可核对判断、需解析、需切片、未检索到正文，以及本轮额度/范围内未读。
+
+对片段不足或判断缺失者，额度允许时最多追加一批方法/结果导向的本地检索，并排除已经分析过的 chunk ID。即使本轮没有提取到科学事实也可补读。额度不足时保留报告并列出未完成文献；不会循环重读同一批，也不会自动提高额度。检索诊断和逐篇状态保存在任务记录中，新的阶段键隔离旧的页眉批次缓存，已付费调用仍累计记账。
+
+报告使用结构化的逐篇相关性、缺口和补读建议响应，再结合已校验原句生成“本次阅读范围 → 逐篇相关性 → 支持／相反信息 → 类比背景 → 待核对事项”。不以“结论”开头，不把片段未检索到的内容解释为整篇文献不存在。未形成判断和未纳入阅读的论文分别标记。已有回答的原始正文不回写，新的报告使用此结构。
+
+2026-09-10 输出质量修复：任务执行使用完整私有证据状态，网页仍使用精简 DTO；取消和再次整理保留证据断点，进度更新不因缺少该字段而抹掉原文。真实数据库回归覆盖领取任务、取消整理、再次领取、无模型汇编及引用页码恢复。
+
+每批最多 6 篇，优先完成每篇判断再增加第二条事实。新版证据记录要求写出对应命题及证据性质（本研究结果／转述前人／背景／待核对）；旧记录没有命题时不把旧 stance 自动解释为支持或反对。最终报告显示已判定／待判定／未读数量，逐篇段落不再重复实验建议，补读建议改为结构化的文献 ID、章节、核查目标并显示题名；展示时不按固定字符数切断句子。纯参考文献条目块保守排除，混合正文保留。以上不保证模型判断本身正确，也没有重新生成历史答案。
+
+汇总笔记按论文轮流选取证据，而非按保存顺序截取前 3,000 tokens。模型输入使用限长摘要和明确标记的短引预览，原始完整引句仍保留供引用展示；避免单篇的多条记录挤掉后面论文的证据。
+
+引用的内部 S 编号仍作为数据绑定键；正文和引用按钮显示“文献序号＋物理页码”，悬停可见题名。点击先加载该项目、该回答保存的引句和分析解释，可展开前后文或原 PDF。旧记录有证据 notebook 时也可取回原句；没有引句时明确只展示已保存的上下文。PDF 黄色框仅标注原文段落/单元格区域，不声称逐字定位。上下文中的高亮对应保存的原文字符串。
+
+1. 规划仅带当前问题、精简简报和文献目录，不发送历史全文、长回答和全部研究状态。简报保留约束、对象及依据标签；截短明确标记。
+2. PostgreSQL 关键词检索限定当前项目有效关联、文件哈希对应的完成解析与最新切片集。英文词形检索配合每篇候选上限和篇间均衡；零匹配候选只用于初筛，不视为相关性证据。尚未接入向量检索。
+3. 本地 tokenizer 控制批次大小，保留完整切片、表头、页码与出处。模型提取支持、相反及背景证据；每条结果须引用本批 source ID，短引必须逐字出现在原切片中。
+4. 原文、chunk/extraction ID、页码和提取结论构成证据记录。缺口检查与最终整理合并为一次模型请求，只带有限证据记录。先按缺失判断或证据维度决定是否补查一批，不再单独调用模型进行覆盖检查。最终整理限时 45 秒；提供方超时或不可用时直接汇编已完成判断和可核对证据，并注明缺口检查未完成。用户取消仍然停止，已发出但结果未知的请求继续预留用量，不自动重发。
+5. 最终引用限于实际提取且进入报告上下文的来源；阅读统计仅计本次分析切片所涉及的页码，不复用历史 225 页计数，不代表逐篇完整阅读。
+
+原文对齐不等于自动证明科学结论正确。纯图片仍无法被文本检索；装饰图分类、向量/图检索、跨页引用精确高亮仍待实现。
+
+### 预算与恢复
+
+“整理已保留结果”直接在本地汇编阅读记录、已有判断和文献清单，即使还有模型额度也不再发起整理请求。
+
+#### 并发与限流
+
+`AUTO_R_LITERATURE_BATCH_CONCURRENCY` 控制初始文献批次上限，默认 4，可设 1–16；不是固定两批。`AUTO_R_CHAT_PROVIDER_CONCURRENCY` 默认 4，限制同一 API 进程中聊天/监督模型对同一提供方的在途请求。`AUTO_R_PROVIDER_CONCURRENCY_LIMITS` 可用 profile ID 设置覆盖值，例如本地模型设 1、远程提供方设 8。多 API 实例不共享这个内存限流器。
+
+实际模型请求还受数据库中共享的 Provider Circuit 容量限制（初始策略为 2）。本地批次上限不覆盖该限制：遇到容量已满或半开探测占用时，等待空位，支持取消，最长等待 5 分钟。排队不新增模型调用或 token 用量；超时保留已完成批次供重试。真正的熔断与容量排队分别处理，避免把正常背压报告成整轮模型故障。
+
+每次派发前同步预留完整请求估算和调用名额，并保留最终报告额度。按可能未命中缓存估算，拿到真实 usage 后结算；预留不足的批次等本组完成再判断。各批独立执行，完成结果按原始批次顺序合并，不能由响应快慢改变引用与证据顺序。页面显示批次完成数、在处理批次及配置上限。
+
+提供方明确拒绝的 HTTP 429 最多重试两次，遵守 Retry-After，并降低并发；单次冷却超过一分钟时停止本任务内重试，保留已有结果。其他未知执行结果不自动重发。每次模型完成后以当前租约保存执行断点，失败任务保留成功批次。服务意外中断留下在途记录时需明确重试，未知用量按原预留量暂占额度，防止把未确认请求当作零消耗。
+
+字段长度在输出 schema 中约束，相关性判断可引用同一批已经核验的事实原句，避免再次生成相同长引文。最终一步只生成短缺口和补读建议，全文与已经完成的逐篇解释由系统复用。
+
+普通聊天的规划仅带当前请求、精简简报、有限目录和近期上下文。按 token 大小优先去掉旧历史和重复目录，保留当前用户要求及简报。当前项目离线测得规划正文 4,842 tokens，加 schema 及历史提供方开销约 10,033；这是离线估算，不是新一轮实测费用或延迟。
+
+请求前用本地 tokenizer 估算上下文和 schema，再加输出预算与服务端额外输入余量；实际返回用量是最终记账依据。报告预留额度、批次数和模型调用上限同时受控。
+
+额度建议按下一次请求估算、报告预留和约 10% 请求余量计算，不再默认把单次及累计额度全部翻倍；仅累计额度不足时不会强行提高单次上限。
+
+已完成模型结果和检索观察保存在任务断点，恢复时复用并累计原消耗。此复用是同任务恢复，不是任意不同问题间复用研究结论。旧暂停任务若属于已导入文献分析、已有规划且预算足够，可选择“按新流程继续 · 不增加额度”；不提高单次/累计额度，不保证所有语料均可在剩余额度内完成。已终止任务不自动恢复。
+
+新任务记录 `budget.accounting=uncached-input-output-v1`：完整输入和输出仍用于单次上下文检查，累计新增额度只扣 `input - reported cache reads + output`。缓存写入包含在新输入内；缓存读取计数缺失或异常则不扣减。原始总量、已报告缓存读取和扣除的新增额度分别展示。服务端预检不预测下一次缓存命中，按可能未命中的输入预留；实际回执才释放未使用额度。调用次数限制仍有效。
+
+不配置美元费率，不将新增 token 换算成费用，也不宣称缓存读取免费。本地模型无缓存回执时照常计入输入。旧任务不追溯改变统计方式；恢复和结束报告使用任务保存的同一口径。
+
+### KV 与前缀缓存
+
+模型计算在提供方，客户端不能直接管理其 GPU KV cache。固定前缀确定性序列化，结构化输出 schema 稳定，cache key 绑定项目/阶段配置；变化批次和问题放后面。前缀不含时间戳或增长的历史，不填充无用文字凑缓存长度。
+
+显式断点由 `AUTO_R_ENABLE_EXPLICIT_PROMPT_CACHE=true` 选择启用，默认关闭，须先验证当前 Responses 提供方兼容性。不开扩展仍分离固定前缀并传递 `prompt_cache_key`。`input_tokens_details.cached_tokens` 原样进入活动记录；缺失显示“未报告”。缓存 tokens 仍计入原始总输入及单次上下文检查，但不扣新任务的累计新增额度。
+
+依据：[OpenAI Prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching)。缓存键不保证命中；最小长度、断点和保留行为由模型/提供方决定。本次真实项目探针被自动审批拒绝，实际缓存命中尚未验证。本地请求结构及模拟 usage 测试不构成真实费用节省证明。
+
+### 验证边界
+
+使用真实项目切片做本地离线演练，模型输出为占位，不回写原任务。最终规划上下文 3,029 tokens，加 schema 与历史观察的服务端开销估计输入 7,477；旧规划实际输入 48,866。演练选取 25 篇文献的 30 页相关片段，分为四批，另有一篇没有进入本次选择；不能声称覆盖全部研究。此比较不是新模型调用的实测计费，完整任务费用和缓存命中仍未实测。
+
+测试覆盖项目隔离、排除已读切片、篇间均衡、原文对齐、旧规划复用、预算不增加的切换、稳定前缀与缓存用量。报告质量、真实缓存命中率、向量召回效果仍需后续真实评估。
+
+正文修复离线验收：现有 26 篇文献均有正文候选，15,000-token 选取额度内覆盖了 26 篇、26 个完整片段；此次选择没有仅含出版信息的条目，也没有不足 180 字符的条目。示例包括竹炭催化论文第 6 页的用量实验和失活论文第 8 页的循环后酸位变化。没有因此新增模型分析或重写旧报告。
+
+## Knowledge cards and reaction pairing
+
+`source-card-v2` is generated alongside source-mapped chunks and stored under their
+immutable chunk-set ID. It contains extractive lead text, source units, a chemical
+entity index, and explicit acid/alcohol reaction statements with roles, origin and
+verbatim evidence. Existing v1 cards upgrade locally without re-parsing or model
+calls. All extracted relations remain unreviewed; the card is not an exhaustive
+interpretation of every experiment or substrate in the full paper.
+
+Specific queries now have two distinct stages. First, independently named chemical
+entities and aliases retrieve candidates across sentences/source units. Known
+simple pairs use a small explicit Chinese/English alias dictionary without a model
+planning call. Compound words are kept intact; a concatenated legacy query such
+as `benzoic acid ethanol` resolves to independent known names. Token boundaries
+prevent ethanol matching methanol, and PDF whitespace/hyphenated line breaks are
+handled while the original quotes remain unchanged. Unknown identities require a
+structured entity plan; proposed aliases are not automatically validated identities.
+
+Second, `reaction-pairs-v2` checks origin, requested roles and the relation between
+participants. Narrow, explicit statements of a paper's own esterification of an
+acid with an alcohol can be recognized locally. Other candidates receive bounded
+structured review: participants, roles, source-unit IDs, exact evidence quotes,
+this-study/cited/background origin and same-experiment/substrate-entry status.
+Co-occurrence, distant unlinked passages, different table rows, washing/solvent use,
+negation and cited work do not confirm a direct pair. Cross-page evidence retains
+separate citations rather than fabricating one joined original quote. The model's
+semantic decision remains unreviewed even when its quoted source is verified.
+
+Selection covers up to twelve candidate papers and 7,000 source tokens, with at
+most four complementary source units per paper. Confirmation uses batches of four
+papers and a 45-second request deadline. If supplemental review fails, explicit
+matches remain visible and other candidates remain pending. Zero-candidate retrieval
+is reported as incomplete with diagnostic entity/alias information, not a successful
+proof that the library contains no relevant paper.
+
+Paper overviews summarize selected lead excerpts. Deep analyses continue through
+the staged evidence workflow and can use broader project constraints. Fast routing
+recognizes common Chinese/English identification and overview requests; ambiguous
+references and status questions retain the existing contextual planning path.
+
+Confirmation reuse requires the new validation version, entity/role specification,
+source version and complete source-unit fingerprint. Simple known identity pairs
+can reuse a result across wording variations. Other questions retain a question
+hash. Old v1 co-occurrence confirmations cannot qualify. A changed file, new chunk
+set, removed project link or archived document invalidates eligibility. The paper
+detail exposes the card's entities and explicit reaction statements with page links.
+
+The UI asks for local-only or online scope when a literature request lacks an
+explicit scope and no choice has been made in this conversation. Local scope sets
+`sourceMode=imported` and disables online execution. This controls literature
+retrieval; the configured inference provider is a separate setting.
+
+Local acceptance on the existing 26-paper library: four pair candidates retrieved,
+two explicit this-study statements found (ionic-liquid paper p.2 and Green Catalysts
+paper p.1), and two other candidates pending deeper review. The corpus produced two
+source-backed acid/alcohol records. This is offline validation; full model-based
+review of the remaining candidates was not run. Tests also exercise aliases,
+cross-sentence/cross-page provenance, different table rows, cited work, negation,
+source/version reuse and unavailable supplemental model review.
+
+Follow-ups: broad compound identity coverage (salts/isomers/structures), named
+compound-number mapping in tables and Schemes, cross-table header/footnote context,
+manual relation corrections, held-out recall/precision evaluation and optional
+embedding/reranking. Sparse extraction must not be mistaken for chemical absence.
