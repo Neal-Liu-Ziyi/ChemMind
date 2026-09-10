@@ -39,6 +39,13 @@ export function mapChatJob(row) {
   };
 }
 
+// Public DTOs deliberately omit source text. Workers must receive the private
+// evidence snapshot, including after a cancelled finalization is requested again.
+export function mapClaimedChatJob(row){
+  return {...mapChatJob(row),progress:row.progress||{},result:row.result,
+    leaseToken:row.lease_token,resumeState:row.resume_state};
+}
+
 function canOptimizeImportedJob(row){return row.state==='awaiting-budget'&&row.source_mode==='imported'&&!row.resume_state?.workflow&&!row.resume_state?.optimizationRequested&&
   (row.budget?.totalTokens||DEFAULT_CHAT_BUDGET.totalTokens)-(row.budget_request?.usedTokens??Infinity)>=18000&&
   Object.values(row.resume_state?.calls||{}).some(c=>c.schema==='research_chat_plan_v2'&&c.result?.output?.researchDimensions?.length);}
@@ -215,7 +222,7 @@ export async function claimChatJob() {
     );
     if(result.rowCount)await appendActivity(client,result.rows[0].id,result.rows[0].activity_attempt,'started','understanding');
     return result.rowCount
-      ? { ...mapChatJob(result.rows[0]), leaseToken: token, resumeState:result.rows[0].resume_state }
+      ? mapClaimedChatJob(result.rows[0])
       : null;
   });
 }
@@ -246,7 +253,7 @@ export async function updateChatProgress(job, phase, progress) {
   const updated = await client.query(
     `UPDATE research_chat_jobs SET phase=$3, progress=$4::jsonb, updated_at=NOW()
     WHERE id=$1 AND lease_token=$2 AND state='running' AND NOT cancel_requested RETURNING id`,
-    [job.id, job.leaseToken, phase, JSON.stringify(progress)],
+    [job.id, job.leaseToken, phase, JSON.stringify({...progress,...(progress.researchState===undefined&&current?.progress?.researchState?{researchState:current.progress.researchState}:{})})],
   );
   if (!updated.rowCount) throw new Error("Task cancelled or lease lost");
   if(current&&(current.phase!==phase||current.progress.round!==progress.round||phase==='understanding'))await appendActivity(client,job.id,current.activity_attempt,'phase',phase,progress);
@@ -267,8 +274,8 @@ export async function finishChatJob(job, result, error = null) {
   await client.query(
     `UPDATE research_chat_jobs SET state=CASE WHEN cancel_requested THEN 'cancelled' WHEN $4::text IS NOT NULL THEN 'failed' ELSE 'completed' END,
     phase=CASE WHEN cancel_requested THEN 'cancelled' WHEN $4::text IS NOT NULL THEN 'failed' ELSE 'completed' END,
-    result=CASE WHEN cancel_requested THEN NULL ELSE COALESCE($3::jsonb,result) END, error_message=$4,
-    updated_at=NOW(),execution_ended_at=NOW(),lease_token=NULL,lease_until=NULL,budget_request=NULL,resume_state=CASE WHEN $4::text IS NOT NULL AND NOT cancel_requested THEN resume_state ELSE NULL END WHERE id=$1 AND lease_token=$2`,
+    result=CASE WHEN cancel_requested THEN result ELSE COALESCE($3::jsonb,result) END, error_message=$4,
+    updated_at=NOW(),execution_ended_at=NOW(),lease_token=NULL,lease_until=NULL,budget_request=NULL,resume_state=CASE WHEN $4::text IS NOT NULL OR cancel_requested THEN resume_state ELSE NULL END WHERE id=$1 AND lease_token=$2`,
     [
       job.id,
       job.leaseToken,
@@ -371,7 +378,7 @@ export async function controlChatJob(projectId, id, action) {
     action === "cancel"
       ? await client.query(
           `UPDATE research_chat_jobs SET cancel_requested=TRUE,
-    state=CASE WHEN state IN ('queued','awaiting-budget','failed') THEN 'cancelled' ELSE state END, error_message=NULL,budget_request=NULL,resume_state=NULL,updated_at=NOW()
+    state=CASE WHEN state IN ('queued','awaiting-budget','failed') THEN 'cancelled' ELSE state END, error_message=NULL,budget_request=NULL,updated_at=NOW()
     WHERE project_id=$1 AND id=$2 AND state IN ('queued','running','awaiting-budget','failed') RETURNING *`,
           [projectId, id],
         )

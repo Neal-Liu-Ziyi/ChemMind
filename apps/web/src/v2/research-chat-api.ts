@@ -79,7 +79,7 @@ export interface ChatJob {
   };
   result?: {
     researchSummary?:ProjectResearchSummary;
-    budgetUsage?:{tokens:number;chargedTokens?:number;cachedTokens?:number|null;uncertainTokens?:number;mode?:string;limits:{totalTokens:number};exceeded:boolean};
+    budgetUsage?:{tokens:number;chargedTokens?:number;usageKnown?:boolean;cachedTokens?:number|null;uncertainTokens?:number;mode?:string;limits:{totalTokens:number};exceeded:boolean};
     partial?: boolean;
     stopReason?:string;
     closingMode?:string;

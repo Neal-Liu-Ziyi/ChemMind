@@ -12,14 +12,14 @@ test('finishing exhausted research returns findings, verifiable excerpts and lit
   assert.match(result.answer,/Measured activity decreased/);assert.match(result.answer,/Literature list/);assert.match(result.answer,/Unresolved questions/);
   assert.equal(result.citations[0].documentId,'D');assert.equal(result.citations[0].pageNumber,2);assert.equal(result.statistics.pages,41);
 });
-test('remaining allowance can synthesize once without revisiting the search plan',async()=>{
+test('finishing with remaining allowance compiles immediately without another model request',async()=>{
   let calls=0;
   const current=structuredClone(job);current.resumeState.finishInput.budgetRequest={usedTokens:20000,usedCalls:3};
   const result=await executeChatWorkflow(current,{...noExtraWork,generate:async request=>{
     calls++;assert.equal(request.context.sources[0].id,'S1');assert.ok(request.maxTotalTokens<=65000);
     return {output:{answer:'The retained result reports declining activity [S1].',citationIds:['S1']},usage:{input_tokens:1000,output_tokens:200}};
   }});
-  assert.equal(calls,1);assert.equal(result.closingMode,'synthesized');assert.equal(result.budgetUsage.tokens,21200);assert.match(result.answer,/Literature list/);
+  assert.equal(calls,0);assert.equal(result.closingMode,'retained-records');assert.equal(result.budgetUsage.tokens,20000);assert.match(result.answer,/Literature list/);
   assert.equal(result.citations[0].documentId,'D');assert.match(result.citations[0].url,/\/literature\/D\/file#page=2/);
 });
 test('invalid citations or provider failure fall back to retained evidence and never ask for more budget',async()=>{
@@ -31,7 +31,7 @@ test('invalid citations or provider failure fall back to retained evidence and n
 });
 test('older cancelled jobs still get a literature list without inventing missing reading records',async()=>{
   const old={...job,resumeState:null,progress:{finishRequested:true,candidates:440,acquired:2,pages:41,literatureAcquisition:[{title:'Known paper',doi:'10.1234/paper',documentId:'D'}]}};
-  const result=await executeChatWorkflow(old,noExtraWork);assert.match(result.answer,/No verifiable reading excerpts/);assert.match(result.answer,/Known paper/);assert.equal(result.citations.length,0);
+  const result=await executeChatWorkflow(old,noExtraWork);assert.match(result.answer,/source excerpts were not restored/);assert.match(result.answer,/Known paper/);assert.equal(result.citations.length,0);
   assert.equal(retainedResearchEvidence(old).usageKnown,false);
 });
 test('a restarted finalization does not spend the report allowance twice',async()=>{
@@ -43,5 +43,5 @@ test('closing a cache-aware task uses fresh-token balance while retaining raw us
  const usage={input_tokens:40000,output_tokens:1000,input_tokens_details:{cached_tokens:35000}};
  current.resumeState.calls={1:{result:{usage}},2:{result:{usage}}};current.resumeState.finishInput.budgetRequest={usedTokens:12000,rawTokens:82000,usedCalls:2};
  const result=await executeChatWorkflow(current,{...noExtraWork,generate:async request=>{assert.equal(request.maxTotalTokens,38000);return {output:{answer:'Activity declined [S1].',citationIds:['S1']},usage:{input_tokens:1000,output_tokens:200,input_tokens_details:{cached_tokens:500}}};}});
- assert.equal(result.budgetUsage.tokens,83200);assert.equal(result.budgetUsage.chargedTokens,12700);assert.equal(result.budgetUsage.exceeded,false);
+ assert.equal(result.budgetUsage.tokens,82000);assert.equal(result.budgetUsage.chargedTokens,12000);assert.equal(result.budgetUsage.exceeded,false);
 });

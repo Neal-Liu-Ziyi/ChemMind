@@ -7,7 +7,7 @@ import {literatureBatchConcurrency} from './provider-concurrency-service.mjs';
 import {setTimeout as waitForRetry} from 'node:timers/promises';
 import {decorateChatResult} from './chat-literature-report.mjs';
 import {isChatBudgetError} from './chat-budget-policy.mjs';
-import {ANALYSIS_VERSION,ANALYSIS_RULES,analysisPlanSchema,evidenceBatchSchema,evidenceReviewSchema,evidenceAnswerSchema,conciseBrief,tokenSize,chooseAnalysisChunks,chunkSource,sourceForModel,validateEvidenceBatch,renderLiteratureReview,selectEvidenceFacts,compactEvidenceFact,validatePaperReviews,paperAnalysisStates} from './literature-analysis-policy.mjs';
+import {ANALYSIS_VERSION,ANALYSIS_RULES,analysisPlanSchema,evidenceBatchSchema,evidenceAnswerSchema,conciseBrief,tokenSize,chooseAnalysisChunks,chunkSource,sourceForModel,validateEvidenceBatch,renderLiteratureReview,selectEvidenceFacts,compactEvidenceFact,validatePaperReviews,paperAnalysisStates} from './literature-analysis-policy.mjs';
 import {validLocalQueries,classifyResearchChunk} from './literature-retrieval-policy.mjs';
 
 export async function runImportedLiteratureAnalysis(job,dependencies,signal,budget){
@@ -34,9 +34,9 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
   const addLimitation=text=>{workflowLimitations.push(text);rebuild();};
   const paperStates=()=>paperAnalysisStates(documents,sources,facts,paperReviews,retrievalDiagnostics,selectedDocumentIds);
   const metrics=()=>({mode:'imported',inspectedPapers:new Set(sources.map(s=>s.documentId)).size,chunks:sources.length,candidates:documents.length,acquired:0,pages:new Set(sources.flatMap(s=>s.pages.map(p=>`${s.documentId}:${p}`))).size});
-  const notebook=()=>{const states=new Map(paperStates().map(s=>[s.documentId,s]));return {version:ANALYSIS_VERSION,scope:ANALYSIS_VERSION,papers:documents.map(d=>({documentId:d.id,title:d.title,doi:d.doi,analysisState:states.get(d.id),readSources:sources.filter(s=>s.documentId===d.id).map(({members,...s})=>s)})),coverage:[],notes:facts.map(f=>({reason:`${f.claim} [${f.sourceId}]`,sourceId:f.sourceId,quote:f.quote}))};};
+  const notebook=()=>{const states=new Map(paperStates().map(s=>[s.documentId,s]));return {version:ANALYSIS_VERSION,scope:ANALYSIS_VERSION,papers:documents.map(d=>({documentId:d.id,title:d.title,doi:d.doi,analysisState:states.get(d.id),readSources:sources.filter(s=>s.documentId===d.id).map(({members,...s})=>s)})),facts:structuredClone(facts),coverage:[],notes:facts.map(f=>({reason:`${f.claim} [${f.sourceId}]`,sourceId:f.sourceId,quote:f.quote}))};};
   const reportProgress=phase=>{const value={...metrics(),queries,activeBatches,batchConcurrency:concurrency,totalBatches,completedBatches:completedBatches.size,analysisStage:phase,evidenceCount:facts.length,researchState:notebook(),literatureAcquisition:documents.map(d=>({documentId:d.id,title:d.title,doi:d.doi,status:'reused',reasonCode:'already-in-project'}))};progressQueue=progressQueue.then(()=>progress(phase,value));return progressQueue;};
-  const call=async(label,schema,dynamic,maxOutputTokens,reserve=14000,defer=false)=>{
+  const call=async(label,schema,dynamic,maxOutputTokens,reserve=14000,defer=false,timeoutMs=0)=>{
     const isReport=schema.name.includes('answer');signal?.throwIfAborted();budget.snapshot.nextAction=schema.name.includes('plan')?'plan':isReport?'report':schema.name.includes('coverage')?'review':'screen';
     const key=`${ANALYSIS_VERSION}:${label}`,saved=budget.snapshot.calls[key];
     if(saved){calls.push(saved.metadata);return structuredClone(saved.result.output);}
@@ -49,10 +49,11 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
     try{
       await saveExecution();
       let result;
+      const requestSignal=timeoutMs?AbortSignal.any([...(signal?[signal]:[]),AbortSignal.timeout(timeoutMs)]):signal;
       for(let retry=0;retry<3;retry++){
         const attemptId=retry?`${callId}:retry-${retry}`:callId;
         await activity('model-started',{callId:attemptId,schema:schema.name});
-        try{launched=true;result=await generate({projectId:job.projectId,operation:'research-chat',context,outputSchema:schema,maxOutputTokens,maxTotalTokens:estimate,reasoningEffort:'low',signal,retainOverBudgetResult:true,promptCache:{key:`auto-r:${crypto.createHash('sha256').update(job.projectId+schema.name+JSON.stringify(stablePrefix)).digest('hex').slice(0,48)}`},metadata:{chatJobId:job.id,analysisStage:label}});}
+        try{launched=true;result=await generate({projectId:job.projectId,operation:'research-chat',context,outputSchema:schema,maxOutputTokens,maxTotalTokens:estimate,reasoningEffort:'low',signal:requestSignal,retainOverBudgetResult:true,promptCache:{key:`auto-r:${crypto.createHash('sha256').update(job.projectId+schema.name+JSON.stringify(stablePrefix)).digest('hex').slice(0,48)}`},metadata:{chatJobId:job.id,analysisStage:label}});}
         catch(error){
           if(error.completedResult)result=error.completedResult;
           else{
@@ -61,7 +62,7 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
               concurrency=Math.max(1,Math.floor(concurrency/2));
               const delay=Number.isFinite(error.details.retryAfterMs)?Math.max(0,error.details.retryAfterMs):2000;
               if(delay>60000)throw error;
-              if(dependencies.waitForRetry)await dependencies.waitForRetry(delay,signal);else await waitForRetry(delay,undefined,{signal});
+              if(dependencies.waitForRetry)await dependencies.waitForRetry(delay,requestSignal);else await waitForRetry(delay,undefined,{signal:requestSignal});
               continue;
             }
             throw error;
@@ -105,12 +106,12 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
   const allSources=selection.map((row,i)=>chunkSource(row,job.projectId,`S${i+1}`)).filter(Boolean);
   if(allSources.some(s=>!documents.some(d=>d.id===s.documentId)))throw new Error('A retained paper is no longer available in this project');
   const batches=[];let batch=[];
-  for(const source of allSources){if(batch.length&&(tokenSize([...batch,source].map(sourceForModel))>4100||new Set([...batch,source].map(s=>s.documentId)).size>8||batch.length>=12)){batches.push(batch);batch=[];}batch.push(source);}if(batch.length)batches.push(batch);
+  for(const source of allSources){if(batch.length&&(tokenSize([...batch,source].map(sourceForModel))>4100||new Set([...batch,source].map(s=>s.documentId)).size>6||batch.length>=12)){batches.push(batch);batch=[];}batch.push(source);}if(batch.length)batches.push(batch);
   totalBatches=batches.length;
   const readBatch=async(batch,label,order=batches.length,defer=false)=>{
     activeBatches++;await reportProgress('reading');
     try{
-      const output=await call(label,evidenceBatchSchema,{task:'For EVERY documentId return one concise paperReviews entry. If its source/quote already appears in facts, leave the review quote empty; the system will reuse that validated original. Otherwise provide a short exact quote. Use undetermined for insufficient excerpts, never unrelated because data is missing. Extract at most two short facts per paper; do not repeat the same explanation across facts, reviews and limitations. Keep conditions factual and concise. The system retains complete source text.',question:job.message.slice(0,1400),dimensions,sources:batch.map(sourceForModel)},Math.min(2600,700+new Set(batch.map(s=>s.documentId)).size*240),14000,defer);
+      const output=await call(label,evidenceBatchSchema,{task:'Return paperReviews for EVERY documentId before adding optional second facts. If its quote appears in facts, leave the review quote empty for reuse. Use undetermined when evidence is insufficient. Extract at most two short observations per paper, prioritizing measured results and stability limitations over generic introduction text. Each supporting/contrary fact must name the SAME explicit proposition being supported or challenged (e.g. activity is maintained during reuse). Deactivation can challenge stability, not automatically support a catalyst choice. Identify whether this is the authors study result, cited earlier work, or background. A claim reports source findings only, with no new experimental recommendation. Relevance explains the relationship to the question, not an experimental plan. nextSections names only existing or sought reading locations, never experiments to perform. Do not confuse voltage with pressure or substitute alcohols/products. Finish every sentence; prefer fewer complete facts to omitted paper reviews.',question:job.message.slice(0,1400),dimensions,sources:batch.map(sourceForModel)},Math.min(2800,500+new Set(batch.map(s=>s.documentId)).size*360),14000,defer);
       if(!output)return false;
       const checked=validateEvidenceBatch(output,batch,dimensions);
       completedBatches.set(order,{batch,checked,reviews:validatePaperReviews(output,batch,checked.facts)});rebuild();return true;
@@ -134,14 +135,12 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
     if(!advanced){addLimitation('本轮剩余额度或调用次数用于保留报告，未完成的文献已单独标记。');break;}
   }
   const compactFacts=()=>selectEvidenceFacts(facts).map(compactEvidenceFact);
-  let review={gaps:dimensions.filter(d=>!facts.some(f=>f.dimension===d)),queries:[],sufficient:false};
-  const reviewEnabled=await memo('quality-review-enabled',()=>Promise.resolve(facts.length>0&&budget.remainingTokens>=28000&&budget.usedCalls<budget.limits.modelCalls-1));
-  if(reviewEnabled){
-    review=await call('quality-review',evidenceReviewSchema,{task:'Check coverage using this evidence notebook only. Do not request the previous bulk context or write the final report. Return a few specific gaps and up to four short local search queries. Sufficient refers only to this limited selection.',question:job.message.slice(0,1400),dimensions,evidence:compactFacts(),limitations:limitations.slice(0,8)},900);
-  }else if(facts.length)addLimitation('A separate model coverage pass was omitted to preserve the final report allowance. The final synthesis must assess remaining gaps from the retained evidence.');
+  // Reuse legacy coverage results, but combine new gap review with the final
+  // assessment instead of making another serial model request.
+  const review=budget.snapshot.calls[`${ANALYSIS_VERSION}:quality-review`]?.result?.output||{gaps:dimensions.filter(d=>!facts.some(f=>f.dimension===d)),queries:[],sufficient:false};
   const extraState=await memo('quality-followup-v2',async()=>{
     const needing=paperStates().filter(p=>['needs-more','review-omitted','no-body-excerpts'].includes(p.status)).map(p=>p.documentId);
-    if(budget.usedCalls>=budget.limits.modelCalls-1||budget.remainingTokens<28000||!needing.length&&(review.sufficient||!facts.length))return {rows:[],diagnostics:[]};
+    if(budget.usedCalls>=budget.limits.modelCalls-1||budget.remainingTokens<28000||!needing.length&&(review.sufficient||!review.gaps.length||!facts.length))return {rows:[],diagnostics:[]};
     const followQueries=validLocalQueries(review.queries);const requestQueries=followQueries.length?followQueries:[...queries.slice(0,5),'experimental methods results'];
     const retrieved=normalizeRetrieval(await retrieve(job.projectId,{queries:requestQueries,documentIds:needing.length?needing:documents.map(d=>d.id),excludeIds:sources.map(s=>s.chunkId),includeDiagnostics:true,preferSections:true}));
     return {rows:chooseAnalysisChunks(retrieved.rows.filter(row=>!sources.some(s=>s.chunkId===row.id)),{maxTokens:2500,maxChunks:6}),diagnostics:retrieved.documents,queries:requestQueries};
@@ -151,7 +150,17 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
   await reportProgress('writing');
   const states=paperStates();const allowedIds=new Set([...compactFacts().map(f=>f.sourceId),...states.flatMap(p=>p.review?[p.review.sourceId]:[])]),allowed=sources.filter(s=>allowedIds.has(s.id)).map(s=>{const fact=facts.find(f=>f.sourceId===s.id)||paperReviews.find(f=>f.sourceId===s.id);return {...s,pageNumber:fact.pages[0],pages:fact.pages,url:s.url.replace(/#page=\d+$/,`#page=${fact.pages[0]}`)};});
   let output;
-  if(facts.length){const assessment=await call('quality-answer',evidenceAnswerSchema,{task:'Return remaining coverage questions and precise next sections to read, not a project conclusion or catalyst recommendation. Per-paper screening, facts and quotations are already retained and will be rendered without repetition. Describe only what still needs checking in selected excerpts, never claim entire papers lack evidence.',question:job.message.slice(0,1800),evidence:compactFacts(),documents:documents.filter(d=>allowed.some(s=>s.documentId===d.id)).map(d=>({id:d.id,title:d.title})),gaps:review.gaps,limitations:limitations.slice(0,8)},1800,0);output=renderLiteratureReview({output:assessment,documents,sources,facts:selectEvidenceFacts(facts),gaps:review.gaps,language:job.language,paperStates:states});}
+  if(facts.length){
+    let assessment={};
+    try{assessment=await call('quality-answer',evidenceAnswerSchema,{task:'Check evidence coverage and return remaining questions and precise next sections to read. Do not write a project conclusion or catalyst recommendation. Per-paper screening, facts and quotations are already retained and will be rendered without repetition. Describe only what still needs checking in selected excerpts, never claim entire papers lack evidence.',question:job.message.slice(0,1800),evidence:compactFacts(),documents:documents.filter(d=>allowed.some(s=>s.documentId===d.id)).map(d=>({id:d.id,title:d.title})),gaps:review.gaps,limitations:limitations.slice(0,8)},1800,0,false,dependencies.summaryTimeoutMs??45000);}
+    catch(error){
+      const unavailable=['MODEL_PROVIDER_REQUEST_FAILED','MODEL_REQUEST_ABORTED','MODEL_PROVIDER_CIRCUIT_OPEN','MODEL_PROVIDER_CAPACITY_TIMEOUT','MODEL_PROVIDER_WAIT_CANCELLED'].includes(error.code)||error.name==='AbortError'||error.code==='MODEL_PROVIDER_REJECTED'&&(error.details?.status===429||error.details?.status>=500);
+      if(signal?.aborted||!unavailable)throw error;
+      const notice=job.language==='en'?'Final gap assessment was unavailable; saved paper assessments and verified evidence are shown below. Gap review remains incomplete.':'最后的缺口检查未完成；以下直接整理已保存的逐篇判断和可核对证据，缺口仍需检查。';
+      review.sufficient=false;addLimitation(notice);assessment={gaps:[...review.gaps.slice(0,5),notice]};
+    }
+    output=renderLiteratureReview({output:assessment,documents,sources,facts:selectEvidenceFacts(facts),gaps:review.gaps,language:job.language,paperStates:states});
+  }
   else {output=renderLiteratureReview({output:{},documents,sources,facts:[],gaps:review.gaps,language:job.language,paperStates:states});output.answer=(job.language==='en'?'No source-backed findings were extracted.':'本轮未提取到可核对的研究结论。')+'\n\n'+output.answer;}
   const verified=dependencies.verify(output,allowed);
   const missing=documents.filter(d=>!sources.some(s=>s.documentId===d.id)).map(d=>({id:d.id,title:d.title}));

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {setTimeout as delay} from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import {executeChatWorkflow} from '../src/services/research-chat-service.mjs';
 import {chooseAnalysisChunks,tokenSize} from '../src/services/literature-analysis-policy.mjs';
@@ -14,17 +15,17 @@ function setup(overrides={}){return {getChatState:async()=>({documents:docs,inta
 test('imported analysis uses light planning, bounded chunks and exact evidence, not historical bulk pages',async()=>{
  const events=[];const result=await executeChatWorkflow(job,setup({modelActivity:async(type,details)=>events.push({type,...details})}));
  assert.equal(result.statistics.pages,1);assert.equal(result.statistics.acquired,0);assert.equal(result.citations[0].pageNumber,3);
- assert.equal(result.analysisNotebook.facts[0].chunkId,'C1');assert.equal(result.modelCalls.length,4);assert.equal(result.budgetUsage.tokens,4400);
- assert.deepEqual(events.filter(e=>e.type==='model-completed').map(e=>e.cachedTokens),[200,200,200,200]);
+ assert.equal(result.analysisNotebook.facts[0].chunkId,'C1');assert.equal(result.modelCalls.length,3);assert.equal(result.budgetUsage.tokens,3300);
+ assert.deepEqual(events.filter(e=>e.type==='model-completed').map(e=>e.cachedTokens),[200,200,200]);
  assert.equal(result.searchExecution.onlineCompleted,0);
 });
 test('pause reuses completed batches and retrieval, preserving token accounting',async()=>{
  let fail=true,retrievals=0,batches=0;const base=setup();
- const deps=setup({retrieveChunks:async()=>{retrievals++;return chunks;},generate:async input=>{if(input.outputSchema.name.includes('evidence_batch'))batches++;if(input.outputSchema.name.includes('coverage')&&fail){fail=false;throw Object.assign(new Error('test pause'),{code:'MODEL_CONTEXT_BUDGET_EXCEEDED',details:{estimatedInputTokens:15000,maxOutputTokens:900}});}return base.generate(input);}});
+ const deps=setup({retrieveChunks:async()=>{retrievals++;return chunks;},generate:async input=>{if(input.outputSchema.name.includes('evidence_batch'))batches++;if(input.outputSchema.name.includes('answer_review')&&fail){fail=false;throw Object.assign(new Error('test pause'),{code:'MODEL_CONTEXT_BUDGET_EXCEEDED',details:{estimatedInputTokens:15000,maxOutputTokens:900}});}return base.generate(input);}});
  let stopped;try{await executeChatWorkflow(job,deps);}catch(error){stopped=error;}
  assert.equal(stopped.code,'CHAT_BUDGET_REQUIRED');assert.equal(stopped.budgetRequest.usedCalls,2);
  const result=await executeChatWorkflow({...job,resumeState:stopped.resumeState},deps);
- assert.equal(retrievals,1);assert.equal(batches,1);assert.equal(result.budgetUsage.tokens,4400);assert.equal(result.statistics.pages,1);
+ assert.equal(retrievals,1);assert.equal(batches,1);assert.equal(result.budgetUsage.tokens,3300);assert.equal(result.statistics.pages,1);
 });
 test('unsupported quotes cannot become scientific evidence or final citations',async()=>{
  const base=setup();const result=await executeChatWorkflow(job,setup({generate:async input=>input.outputSchema.name.includes('evidence_batch')?{output:{facts:[{sourceId:'S1',dimension:'recycling',quote:'invented original quotation',claim:'perfect recycling',stance:'supporting'}],limitations:[]},usage:{input_tokens:50,output_tokens:50}}:base.generate(input)}));
@@ -49,18 +50,18 @@ test('ordinary chat semantically routes existing-paper analysis into chunks with
     if(input.outputSchema.name==='research_chat_plan_v2'){planCalls++;return {output:{intent:'analysis',intentQuote:'Review the papers already in this project.',materialScope:'papers',retrievalScope:'project',researchAction:'extend',researchDimensions:['recycling'],queries:['recycling'],fileIds:[],missingInformation:[],answer:'',researchNotes:''},usage:{input_tokens:800,output_tokens:100}};}
     assert.notEqual(input.outputSchema.name,'imported_plan_v1');return base.generate(input);
   }});
- assert.equal(planCalls,1);assert.equal(chunkReads,1);assert.equal(result.citations[0].chunkId,'C1');assert.equal(result.budgetUsage.tokens,4200);
+ assert.equal(planCalls,1);assert.equal(chunkReads,1);assert.equal(result.citations[0].chunkId,'C1');assert.equal(result.budgetUsage.tokens,3100);
 });
 test('ordinary-chat handoff resumes directly without reclassifying or recharging the routing plan',async()=>{
  let routes=0,fail=true;const base=setup();
  const current={...job,sourceMode:undefined,message:'Analyse the project papers.'};
  const deps={...base,loadState:async()=>({project:{name:'Fixture'}}),getChatState:async()=>({documents:docs,jobs:[],files:[],legacyMessages:[],intake:{fields:{},mode:'paused'}}),fileInputs:async()=>({images:[],documents:[]}),retrieveSharedContext:async()=>({projectMemory:[],relatedHistory:[],relatedFileIds:[],programExperiences:[]}),generate:async input=>{
   if(input.outputSchema.name==='research_chat_plan_v2'){routes++;return {output:{intent:'analysis',intentQuote:current.message,materialScope:'papers',retrievalScope:'project',researchDimensions:['recycling'],queries:['recycling'],fileIds:[]},usage:{input_tokens:800,output_tokens:100}};}
-  if(fail&&input.outputSchema.name.includes('coverage')){fail=false;throw Object.assign(new Error('pause'),{code:'MODEL_CONTEXT_BUDGET_EXCEEDED'});}return base.generate(input);
+  if(fail&&input.outputSchema.name.includes('answer_review')){fail=false;throw Object.assign(new Error('pause'),{code:'MODEL_CONTEXT_BUDGET_EXCEEDED'});}return base.generate(input);
  }};
  let stopped;try{await executeChatWorkflow(current,deps);}catch(error){stopped=error;}
  assert.ok(stopped.resumeState.analysisRoute);
- const result=await executeChatWorkflow({...current,resumeState:stopped.resumeState},deps);assert.equal(routes,1);assert.equal(result.budgetUsage.tokens,4200);
+ const result=await executeChatWorkflow({...current,resumeState:stopped.resumeState},deps);assert.equal(routes,1);assert.equal(result.budgetUsage.tokens,3100);
 });
 test('an empty retained plan gets local query repair before any retrieval',async()=>{
  const base=setup();let repairs=0;
@@ -79,4 +80,36 @@ test('metadata-only first results trigger a body follow-up and retain per-paper 
 test('unrelated is an explicit quoted assessment, not the absence of scientific facts',async()=>{
  const base=setup();const result=await executeChatWorkflow(job,setup({generate:async input=>input.outputSchema.name.includes('evidence_batch')?{output:{facts:[],paperReviews:[{documentId:'D1',sourceId:'S1',quote:chunks[0].retrieval_text,relevance:'unrelated',reason:'This excerpt addresses a different question.',nextSections:[]}],limitations:[]},usage:{input_tokens:100,output_tokens:100}}:base.generate(input)}));
  assert.equal(result.analysisNotebook.paperStates[0].review.relevance,'unrelated');assert.match(result.answer,/different question/);assert.equal(result.citations[0].documentId,'D1');
+});
+
+test('final assessment timeout returns retained evidence and accounts for uncertain usage without retrying',async()=>{
+ const base=setup();let attempts=0;const snapshots=[];
+ const result=await executeChatWorkflow(job,setup({checkpointExecution:async s=>snapshots.push(s),generate:async input=>{
+  assert.equal(input.outputSchema.name.includes('coverage'),false);
+  if(input.outputSchema.name.includes('answer_review')){attempts++;throw Object.assign(new Error('The operation was aborted due to timeout'),{code:'MODEL_PROVIDER_REQUEST_FAILED',details:{modelExecutionStarted:true}});}
+  return base.generate(input);
+ }}));
+ assert.equal(attempts,1);assert.equal(result.partial,true);assert.match(result.answer,/Final gap assessment was unavailable/);
+ assert.match(result.answer,/Activity declined on reuse/);assert.equal(result.citations[0].pageNumber,3);
+ assert.ok(result.budgetUsage.uncertainTokens>0);assert.ok(Object.keys(snapshots.at(-1).calls).some(k=>k.includes('quality-batch')));
+});
+
+test('final assessment gets a bounded deadline; a user cancellation still stops work',async()=>{
+ const base=setup();const controller=new AbortController();
+ await assert.rejects(executeChatWorkflow(job,setup({generate:async input=>{
+  if(input.outputSchema.name.includes('answer_review')){assert.notEqual(input.signal,controller.signal);controller.abort(new Error('User stopped'));throw Object.assign(new Error('stopped'),{code:'MODEL_REQUEST_ABORTED'});}
+  return base.generate(input);
+ }}),controller.signal),/stopped/i);
+});
+
+test('the summary deadline aborts a stalled provider and returns the completed paper analysis',async()=>{
+ const base=setup();let aborted=false;
+ const result=await executeChatWorkflow(job,setup({summaryTimeoutMs:10,generate:async input=>{
+  if(input.outputSchema.name.includes('answer_review')){
+   try{await delay(1000,undefined,{signal:input.signal});assert.fail('deadline must interrupt the provider');}
+   catch(error){aborted=input.signal.aborted;throw error;}
+  }
+  return base.generate(input);
+ }}));
+ assert.equal(aborted,true);assert.match(result.answer,/Activity declined on reuse/);assert.equal(result.partial,true);
 });

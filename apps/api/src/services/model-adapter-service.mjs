@@ -383,12 +383,19 @@ export async function generateWithConversationSupervisorModel({ projectId, threa
   const adapter = dependencies.adapter || configuredAdapterForProfile(profile);
   if (!adapter || typeof adapter.generate !== "function") throw new ModelAdapterError("Conversation Supervisor Profile has no configured Adapter", "CONVERSATION_SUPERVISOR_ADAPTER_UNAVAILABLE", { routingDecisionId: routing.id, modelExecutionStarted: false });
   const binding = providerBinding({ profile });
-  const {acquireProviderSlot,noteProviderRateLimit}=await import('./provider-concurrency-service.mjs');
-  const releaseSlot=await acquireProviderSlot(profile.profileId,signal);
+  const {acquireProviderSlot,noteProviderRateLimit,acquireAvailableProviderPermit}=await import('./provider-concurrency-service.mjs');
+  const releaseSlot=await acquireProviderSlot(profile.profileId,signal).catch(error=>{
+    if(signal?.aborted)throw new ModelAdapterError('Model request cancelled while waiting for capacity','MODEL_PROVIDER_WAIT_CANCELLED',{modelExecutionStarted:false});
+    throw error;
+  });
   let permit;
   try {
-    permit = await (dependencies.acquireProviderRequest || acquireProviderRequest)(binding);
-    if (!permit.allowed) throw new ModelAdapterError("Model Provider Circuit blocked Conversation Supervisor", "MODEL_PROVIDER_CIRCUIT_OPEN", { retryAt: permit.retryAt, routingDecisionId: routing.id, modelExecutionStarted: false });
+    permit = await acquireAvailableProviderPermit(binding,{
+      acquire:dependencies.acquireProviderRequest||acquireProviderRequest,
+      signal,wait:dependencies.waitForProviderCapacity
+    });
+    if (!permit.allowed) throw new ModelAdapterError("Model service is temporarily unavailable; completed work is saved. Retry after recovery.", "MODEL_PROVIDER_CIRCUIT_OPEN", { reasonCode:permit.reasonCode, retryAt: permit.retryAt, routingDecisionId: routing.id, modelExecutionStarted: false });
+    if(signal?.aborted)throw new ModelAdapterError('Model request cancelled before execution','MODEL_PROVIDER_WAIT_CANCELLED',{modelExecutionStarted:false});
     const result = await adapter.generate({ context, outputSchema, tools: [], maxOutputTokens, maxTotalTokens, reasoningEffort, images, signal, retainOverBudgetResult, promptCache, metadata: { ...metadata, operation, providerProfileId: profile.profileId } });
     await (dependencies.completeProviderRequest || completeProviderRequest)(binding, permit, { outcome: "success", reasonCode: "CONVERSATION_SUPERVISOR_REQUEST_SUCCEEDED", statusCode: 200, details: { requestHash: result.requestHash, responseHash: result.responseHash } });
     return { ...result, routingDecisionId: routing.id, providerProfileId: profile.profileId, providerProfileVersion: profile.version, providerProfileHash: profile.profileHash, modelRef: profile.modelRef };

@@ -558,7 +558,7 @@ test(
     await store.pauseChatForBudget(approvedLease,{...budgetRequest,id:'budget-request-2'},budgetSnapshot);
     await store.controlChatJob(stageProject.id,budgetJob.id,'cancel');assert.equal(await store.claimChatJob(),null);
     await assert.rejects(store.increaseChatBudget(stageProject.id,budgetJob.id,{requestId:'budget-request-2',budget:budgetRequest.suggested}),/no longer/);
-    assert.equal((await db.query('SELECT resume_state FROM research_chat_jobs WHERE id=$1',[budgetJob.id])).rows[0].resume_state,null);
+    assert.ok((await db.query('SELECT resume_state FROM research_chat_jobs WHERE id=$1',[budgetJob.id])).rows[0].resume_state);
     // Recover the old "keep results" cancellation without starting discovery.
     await assert.rejects(store.requestChatResearchFinish(c1.id,budgetJob.id),/not found/);
     const closing=await store.requestChatResearchFinish(stageProject.id,budgetJob.id);
@@ -570,6 +570,26 @@ test(
     await store.finishChatJob(closingLease,closingResult);
     const closed=(await chat.getChatState(stageProject.id)).jobs.find(j=>j.id===budgetJob.id);
     assert.equal(closed.state,'completed');assert.equal(closed.result.statistics.pages,15);assert.equal(closed.result.partial,true);
+    // Exercise the actual public/private mapping boundary, including an
+    // interrupted finalization, rather than calling the renderer on raw DB rows.
+    const recoveryJob=await chat.submitChatMessage(stageProject.id,{message:'Summarize retained papers',requestKey:'private-evidence-recovery',purpose:'research',sourceMode:'imported'});
+    const recoveryLease=await store.claimChatJob();
+    const quote='The catalyst activity declined after three reuse cycles.';
+    const recoveryState={scope:'imported-chunks-v1',papers:[{documentId:'D-recovery',title:'Retained stability study',readSources:[{id:'S9',key:'chunk-recovery',documentId:'D-recovery',title:'Retained stability study',pageNumber:3,pages:[3],text:quote}],analysisState:{documentId:'D-recovery',status:'reviewed',review:{sourceId:'S9',relevance:'analogous',reason:'Related stability result.',quote,pages:[3]}}}],notes:[{sourceId:'S9',reason:'Activity declined on reuse. [S9]',quote}],coverage:[]};
+    await store.updateChatProgress(recoveryLease,'reading',{mode:'imported',candidates:1,pages:1,chunks:1,inspectedPapers:1,researchState:recoveryState});
+    await store.finishChatJob(recoveryLease,null,'Synthetic timeout');
+    await store.requestChatResearchFinish(stageProject.id,recoveryJob.id);
+    const firstFinish=await store.claimChatJob();assert.equal(firstFinish.progress.researchState.papers[0].readSources[0].text,quote);
+    await store.updateChatProgress(firstFinish,'writing',{...store.mapChatJob((await db.query('SELECT * FROM research_chat_jobs WHERE id=$1',[firstFinish.id])).rows[0]).progress,finalizationStarted:true});
+    await store.controlChatJob(stageProject.id,firstFinish.id,'cancel');await store.finishChatJob(firstFinish,null,'Task stopped');
+    await store.requestChatResearchFinish(stageProject.id,recoveryJob.id);
+    const secondFinish=await store.claimChatJob();
+    const recovered=await chat.executeChatWorkflow(secondFinish,{generate:async()=>assert.fail('Local recovery must not call a model')});
+    assert.match(recovered.answer,/Activity declined on reuse/);assert.equal(recovered.citations[0].pageNumber,3);assert.equal(recovered.citations[0].id,'S1');
+    assert.equal(recovered.analysisNotebook.facts[0].sourceId,'S1');
+    await store.finishChatJob(secondFinish,recovered);
+    const publicRecovery=(await chat.getChatState(stageProject.id)).jobs.find(j=>j.id===recoveryJob.id);
+    assert.equal(publicRecovery.result.researchState,undefined);assert.equal(publicRecovery.progress.researchState,undefined);assert.equal(publicRecovery.result.citations.length,1);
     const pausedFinishJob=await chat.submitChatMessage(stageProject.id,{message:'Finish paused research',requestKey:'finish-paused',purpose:'research'});
     const pausedFinishLease=await store.claimChatJob();
     await store.updateChatProgress(pausedFinishLease,'reading',{candidates:10,pages:0,acquired:0,literatureAcquisition:[{title:'Candidate only',doi:'10.1234/candidate',status:'failed',reasonCode:'access-denied',events:[]}]});

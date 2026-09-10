@@ -9,6 +9,9 @@ export function classifyResearchChunk(row){
   const text=String(row.retrieval_text||'').trim(),flat=normalize(text);
   if(!text)return {role:'unusable',reason:'empty'};
   if(['section','page_furniture','reference_entry'].includes(row.kind))return {role:'metadata',reason:'non-body-object'};
+  const paragraphs=text.split(/\n\s*\n/).map(p=>p.trim()).filter(Boolean);
+  const reference=p=>/^(?:\[\d+\]\s*)?[A-Z][\p{L}'-]+,\s*[A-Z]\./u.test(p)&&/\b(?:19|20)\d{2}[a-z]?\b/.test(p)&&/\b\d+\s*[,;:]\s*\d+\s*[-–]\s*\d+/.test(p);
+  if(paragraphs.length>=2&&paragraphs.every(reference))return {role:'metadata',reason:'reference-list'};
   if(flat===normalize(row.title)&&row.title)return {role:'metadata',reason:'paper-title'};
   if(/^(abstract|introduction|conclusions?|results(?: and discussion)?|discussion|materials? and methods?|experimental(?: section)?|acknowledg(e)?ments?|references|highlights|graphical abstract|摘要|引言|结论|参考文献)$/.test(flat))return {role:'metadata',reason:'section-heading'};
   const statement=/\b(was|were|show(?:ed|s)?|found|observed|investigated|studied|measured|reported|obtained|performed|increased|decreased|prepared|synthesi[sz]ed|calculated|determined|achieved|reused|reacted|exhibited)\b|结果表明|测定|实验结果|提高了|降低了/i.test(text);

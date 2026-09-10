@@ -42,11 +42,11 @@ test('failed parallel work waits for peers and retains successes for retry',asyn
  let fail=true;const f=fixture(4,{batch:async input=>{if(input.context.sources[0].id==='S1'&&fail)throw Object.assign(new Error('Rejected fixture'),{code:'MODEL_PROVIDER_REJECTED',details:{status:400,modelExecutionStarted:false}});await delay(8);}});
  await assert.rejects(executeChatWorkflow(job,f.deps),/Rejected fixture/);
  assert.equal(f.started.length,4);const saved=f.snapshots.at(-1);assert.equal(Object.keys(saved.calls).filter(k=>k.includes('quality-batch')).length,3);
- fail=false;await executeChatWorkflow({...job,resumeState:saved},f.deps);assert.equal(f.started.length,5);
+ fail=false;await executeChatWorkflow({...job,resumeState:saved},f.deps);assert.equal(f.started.length,6);
 });
 test('only explicitly rejected 429 calls retry; the requested cooldown is respected',async()=>{
  let rejected=false;const waits=[];const f=fixture(4,{batch:async input=>{if(input.context.sources[0].id==='S1'&&!rejected){rejected=true;throw Object.assign(new Error('rate limited'),{code:'MODEL_PROVIDER_REJECTED',details:{status:429,modelExecutionStarted:false,retryAfterMs:12}});}},deps:{waitForRetry:async ms=>waits.push(ms)}});
- const result=await executeChatWorkflow(job,f.deps);assert.deepEqual(waits,[12]);assert.equal(f.started.length,5);assert.equal(result.statistics.inspectedPapers,26);
+ const result=await executeChatWorkflow(job,f.deps);assert.deepEqual(waits,[12]);assert.equal(f.started.length,6);assert.equal(result.statistics.inspectedPapers,26);
 });
 test('unknown in-flight outcomes never automatically replay',async()=>{
  const f=fixture(4,{batch:async input=>{if(input.context.sources[0].id==='S1')throw Object.assign(new Error('network interrupted'),{code:'MODEL_PROVIDER_REQUEST_FAILED',details:{modelExecutionStarted:true}});await delay(5);}});

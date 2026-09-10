@@ -1,3 +1,23 @@
+import {setTimeout as delay} from 'node:timers/promises';
+
+// The persisted circuit is shared with other workers. Local slots alone cannot
+// guarantee capacity there; a busy permit is a queue condition, not a model call.
+export async function acquireAvailableProviderPermit(binding,{
+  acquire,signal,wait=ms=>delay(ms,undefined,{signal}),now=Date.now,timeoutMs=300000
+}){
+  const deadline=now()+timeoutMs;
+  const waitingError=(message,code)=>Object.assign(new Error(message),{code,details:{modelExecutionStarted:false,reasonCode:'PROVIDER_BACKPRESSURE'}});
+  for(;;){
+    if(signal?.aborted)throw waitingError('Model request cancelled while waiting for capacity','MODEL_PROVIDER_WAIT_CANCELLED');
+    const permit=await acquire(binding);
+    if(permit.allowed||!['PROVIDER_BACKPRESSURE','PROVIDER_HALF_OPEN_BUSY'].includes(permit.reasonCode))return permit;
+    const remaining=deadline-now();
+    if(remaining<=0)throw waitingError('Model service capacity is still busy; completed work is saved. Retry to continue.','MODEL_PROVIDER_CAPACITY_TIMEOUT');
+    try{await wait(Math.min(1000,remaining));}
+    catch(error){if(signal?.aborted)throw waitingError('Model request cancelled while waiting for capacity','MODEL_PROVIDER_WAIT_CANCELLED');throw error;}
+  }
+}
+
 const pools=new Map();
 const limit=value=>Math.max(1,Math.min(16,Number.isInteger(Number(value))?Number(value):4));
 export const literatureBatchConcurrency=()=>limit(process.env.AUTO_R_LITERATURE_BATCH_CONCURRENCY||4);
