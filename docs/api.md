@@ -396,6 +396,26 @@ At startup and on demand, storage reconciliation compares the managed PDF layout
 
 ## Existing Research Loop
 
+### Research progress planning state
+
+- `GET /api/projects/:projectId/research-progress`: current planning revision,
+  current brief/source context, formal-record counts and stale-context indicators.
+  Version 0 is an unsaved empty planning state; reading does not create a revision.
+- `GET /api/projects/:projectId/research-progress/history`: up to 50 prior revisions.
+- `POST /api/projects/:projectId/research-progress`: append a planning revision with
+  `expectedVersion`, `contextHash`, `requestId`, `reason` and `state`.
+
+`state` contains a stage question, research status, baseline with explicit basis
+and source IDs, research questions, working hypothesis drafts, a proposed next
+action and a decision note. Source IDs must resolve within the same project.
+Observed baselines require observed records; resolving questions requires linked
+evidence and a rationale. Ready actions require an open target question, inputs
+and a decision rule. There is no action-execution or formal scientific publication
+side effect. Migration 137 keeps revisions immutable; identical request replay is
+idempotent and stale version/context updates are rejected.
+
+### Existing experiment operations
+
 - `POST /api/candidates/generate?projectId=...`
 - `POST /api/candidates/:candidateId/approve?projectId=...`
 - `POST /api/candidates/:candidateId/reject?projectId=...`

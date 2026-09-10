@@ -1,0 +1,8 @@
+.research-progress-panel { padding: 16px; overflow-wrap: anywhere; }
+.research-progress-panel fieldset { min-width: 0; margin: 12px 0; border: 1px solid var(--border, #d7dfdc); padding: 12px; }
+.research-progress-panel label { display: block; margin: 10px 0; }
+.research-progress-panel textarea,
+.research-progress-panel input:not([type="checkbox"]),
+.research-progress-panel select { display: block; width: 100%; max-width: 100%; box-sizing: border-box; padding: 8px; font: inherit; }
+.research-progress-panel textarea { min-height: 80px; resize: vertical; }
+.research-progress-panel button { margin: 6px 4px 6px 0; padding: 8px 12px; }

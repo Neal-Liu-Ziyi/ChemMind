@@ -337,6 +337,13 @@ export async function handleApiRequest(req, res, url) {
   const pathname = url.pathname;
   const selectedProjectId = () => url.searchParams.get("projectId") || undefined;
   try {
+    const researchProgressMatch=pathname.match(/^\/api\/projects\/([^/]+)\/research-progress(?:\/(history))?$/);
+    if(researchProgressMatch){
+      const projectId=decodeURIComponent(researchProgressMatch[1]);
+      const {getResearchProgress,getResearchProgressHistory,saveResearchProgress}=await import('../repositories/research-progress-repository.mjs');
+      if(req.method==='GET')return json(res,200,researchProgressMatch[2]?await getResearchProgressHistory(projectId):await getResearchProgress(projectId));
+      if(req.method==='POST'&&!researchProgressMatch[2])return json(res,200,await saveResearchProgress(projectId,await readBody(req)));
+    }
     const citationMatch=pathname.match(/^\/api\/projects\/([^/]+)\/chat\/jobs\/([^/]+)\/citations\/(S\d+)$/);
     if(citationMatch&&req.method==='GET')return json(res,200,await getChatCitationEvidence(decodeURIComponent(citationMatch[1]),decodeURIComponent(citationMatch[2]),citationMatch[3]));
     const chunksMatch=pathname.match(/^\/api\/projects\/([^/]+)\/literature\/([^/]+)\/structure\/([^/]+)\/chunks(?:\/sources\/([^/]+))?$/);

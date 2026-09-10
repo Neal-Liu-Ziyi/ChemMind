@@ -465,3 +465,40 @@ user as logged out or clearing cookies; the login check offers a reconnect actio
 Validation covers login/cookie attributes, reuse across instances and processes,
 daily renewal, inactivity expiry, logout, credential changes, and concurrent
 logout/renewal not recreating a revoked session.
+
+## Research progression: phase-one foundation
+
+Open **Research progress** in the chat header to maintain a versioned planning
+state: stage question, baseline, key unknowns, competing working hypotheses and a
+next-action proposal. The project brief and existing formal-record counts are
+shown separately. These working hypotheses and actions are planning drafts; saving
+does not publish formal scientific records, invoke the experiment designer, run
+tools or perform a physical experiment.
+
+Baseline basis is explicit: unknown, literature, observed or simulated. Observed
+requires an existing observed evidence/result reference; a literature quote cannot
+be relabelled as an observation. Resolving a question requires an explanation and
+source reference. A ready action needs an open target question, rationale, required
+inputs and a rule describing how results would affect the decision. There is no
+automatic next-action execution or result-to-hypothesis update in this first slice.
+
+Each save appends a revision under optimistic version and context checks. Reusing
+an identical request is idempotent; stale edits cannot overwrite newer revisions.
+Brief or formal-record changes mark the plan as needing review. Source access and
+lifecycle are checked again, including references outside the recent chat window.
+The state survives service restart and ordinary chat receives only a bounded,
+planning-labelled view. A chat summary is not the authoritative record.
+
+The acceptance seed is `tests/fixtures/research-foundation-baseline.json`. It
+contains two real-source positive checks, labelled synthetic contrasts and the
+minimum research-cycle scenario. It awaits researcher review and is not an
+exhaustive held-out benchmark. Run the local positive-source check with:
+
+```sh
+node --env-file-if-exists=.env scripts/evaluate-research-foundation.mjs PROJECT_ID
+```
+
+Reports go to ignored `runtime/evaluations/`; no external model call or formal
+scientific write is made by that evaluator. Policy, database and browser tests
+cover the planning contract and recovery. Full feedback/replanning and mode-specific
+research strategies remain V3-T15–T19 integration work.

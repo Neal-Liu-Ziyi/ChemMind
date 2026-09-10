@@ -35,6 +35,8 @@ import {finishRetainedResearch} from './chat-finish-service.mjs';
 import {buildChatContextMemory,loadChatContextMemory} from './chat-context-memory.mjs';
 import {paperQuestionMode} from './paper-query-policy.mjs';
 import {runPaperCatalogQuery} from './paper-catalog-query.mjs';
+import {getResearchProgress} from '../repositories/research-progress-repository.mjs';
+import {researchProgressPlanningContext} from './research-progress-policy.mjs';
 import {runImportedLiteratureAnalysis} from './imported-literature-analysis.mjs';
 import {conciseBrief,tokenSize} from './literature-analysis-policy.mjs';
 
@@ -313,6 +315,7 @@ export function lightPlanningContext(context){
     recentTaskExecution:(context.recentTaskExecution||[]).slice(-2).map(({message,state,kind,recordedSearchStatus})=>({message:String(message||'').slice(0,250),state,kind,recordedSearchStatus})),
     projectResearchState:context.projectResearchState?{scope:context.projectResearchState.scope,mode:context.projectResearchState.mode,queries:context.projectResearchState.queries?.slice(-6),papers:context.projectResearchState.papers?.slice(0,12).map(({key,title,doi,status})=>({key,title,doi,status})),coverage:context.projectResearchState.coverage?.slice(0,6).map(({dimension,status,note})=>({dimension,status,note:String(note||'').slice(0,200)}))}:undefined,
     projectState:context.projectState?{project:context.projectState.project,evidenceCount:context.projectState.evidence?.length||0,experimentCount:context.projectState.experiments?.length||0}:undefined,
+    researchProgress:context.researchProgress,
     memorySources:(context.memorySources||[]).slice(0,8).map(({id,sourceId,kind})=>({id,sourceId,kind})),
     files:context.files?.slice(0,60),attachedFiles:context.attachedFiles,
     attachedData:context.attachedData?.slice(0,4).map(({id,filename,text})=>({id,filename,text:String(text||'').slice(0,1500)})),
@@ -341,7 +344,7 @@ export function verifyChatAnswer(output, sources) {
   );
   const cited = [...new Set([...(output.citationIds || []), ...inlineIds])];
   if (cited.some((id) => !byId.has(id)))
-    throw new Error("An answer citation did not match the retrieved sources");
+    throw Object.assign(new Error("An answer citation did not match the retrieved sources"),{code:'CHAT_CITATION_BINDING_REQUIRED',details:{missingSourceIds:cited.filter(id=>!byId.has(id))}});
   return {
     answer: output.answer,
     researchNotes: text(output.researchNotes, 8000),
@@ -458,6 +461,7 @@ async function runChatWorkflow(
     memo('initial-chat',()=>(dependencies.getChatState || getChatState)(job.projectId, job.sessionId)),
   ]);
   const prior = chat.jobs.filter((j) => j.sequence < job.sequence);
+  const savedResearchPlan=await memo('research-progress-context',async()=>researchProgressPlanningContext(dependencies.getResearchProgress?await dependencies.getResearchProgress(job.projectId):job.leaseToken?await getResearchProgress(job.projectId):null));
   const conversationMemory=await memo('conversation-context-v1',()=>dependencies.contextMemory?dependencies.contextMemory(job,prior):job.leaseToken?loadChatContextMemory(job,prior):Promise.resolve(buildChatContextMemory(prior,job.message)));
   const projectResearchHistory=await memo('project-research-history',()=>dependencies.researchHistory?dependencies.researchHistory():job.leaseToken?loadProjectResearchState(job.projectId,job.sequence):Promise.resolve({papers:[],queries:[],scopes:{}}));
   const intake=chat.intake||{version:0,mode:'paused',fields:{}};
@@ -551,6 +555,7 @@ async function runChatWorkflow(
     executionPolicy:{lockedMode:intentPolicy.locked?responseMode:null,allowSearch:intentPolicy.allowSearch,defaultMode:responseMode},
     availableFunctions:CHAT_FUNCTIONS,
     projectBrief:intake.fields,
+    researchProgress:savedResearchPlan,
     queryInstructions:LITERATURE_QUERY_INSTRUCTIONS,
     intakeGuidance:getIntakeGuidance(intake.fields),
     responseLanguage: lang,
@@ -648,6 +653,8 @@ async function runChatWorkflow(
     });
     budget.snapshot.calls[sequence]={schema:schema.name,result:structuredClone(result),metadata:calls.at(-1)};
     budget.account(result);
+    if(dependencies.checkpointExecution)await dependencies.checkpointExecution(structuredClone(budget.snapshot));
+    else if(job.leaseToken)await store.checkpointChatExecution(job,budget.snapshot);
     const actual=Number(result.usage?.input_tokens||0)+Number(result.usage?.output_tokens||0);
     if(actual>budget.limits.perCallTokens||budget.chargedTokens>budget.limits.totalTokens)budget.snapshot.usageOverrun=true;
     return result.output;

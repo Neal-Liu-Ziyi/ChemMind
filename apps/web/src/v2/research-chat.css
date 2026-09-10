@@ -973,6 +973,9 @@
   }
   .chat-side-panel {
     position: absolute;
+    grid-column: auto;
+    grid-row: auto;
+    box-sizing: border-box;
     right: 0;
     top: 60px;
     bottom: 0;

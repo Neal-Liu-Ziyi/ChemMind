@@ -7,8 +7,14 @@ import {ResearchChatPage} from '../src/v2/ResearchChatPage';
 import '../src/v2/research-chat.css';
 const empty=new URLSearchParams(location.search).has('empty');
 const data={sessionId:'fixture-session',sessions:[{id:'fixture-session'}],jobs:[] as any[],files:[],documents:empty?[]:[{id:'D',title:'Imported catalyst study',doi:'10.1234/study',status:'ready',pageCount:3}],legacyMessages:[],intake:{mode:'started',version:1,fields:{}},researchNotes:''};
+let progress=JSON.parse(sessionStorage.getItem('progress-state')||'null')||{version:0,state:{stageQuestion:'',status:'planning',baseline:{description:'',basis:'unknown',sourceIds:[]},questions:[],hypotheses:[],nextAction:null,decisionNote:''},requiresReview:false,effectiveStatus:'planning',context:{contextHash:'fixture-context',brief:{version:1,fields:{question:{value:'Separate conversion and work-up loss.'}}},formalRecords:{evidence:0,hypotheses:0,experimentResults:0},sourceOptions:[]}};
 window.fetch=async(input,options)=>{
   const url=String(input);
+  if(url.endsWith('/research-progress/history'))return new Response(JSON.stringify({versions:progress.version?[{version:progress.version,change_reason:'Saved planning fixture',created_at:new Date().toISOString()}]:[]}));
+  if(url.endsWith('/research-progress')){
+    if(options?.method==='POST'){const body=JSON.parse(String(options.body));sessionStorage.setItem('progress-request',JSON.stringify(body));progress={...progress,version:progress.version+1,state:body.state,effectiveStatus:body.state.status};sessionStorage.setItem('progress-state',JSON.stringify(progress));}
+    return new Response(JSON.stringify(progress));
+  }
   if(options?.method==='POST'&&url.endsWith('/chat')){
     const payload=JSON.parse(String(options.body));sessionStorage.setItem('function-request',JSON.stringify(payload));
     const job={...payload,id:'CHAT-fixture',projectId:'fixture',state:'queued',phase:'queued',sequence:1,progress:{},createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};data.jobs.push(job);

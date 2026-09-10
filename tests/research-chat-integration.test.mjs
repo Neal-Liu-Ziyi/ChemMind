@@ -646,5 +646,32 @@ test(
     const publicNotebook=(await chat.getChatState(stageProject.id)).jobs.find(j=>j.id===notebookJob.id);
     assert.equal(publicNotebook.progress.researchState,undefined);assert.equal(publicNotebook.progress.researchSummary.coverage[0].status,'abstract-only');
     await store.finishChatJob(notebookLease,{answer:'Notebook test finished',citations:[],kind:'research',researchState:notebook});
+    await t.test('research progress preserves versioned drafts, rejects false observation and marks changed context for review',async()=>{
+      const progress=await import('../apps/api/src/repositories/research-progress-repository.mjs');
+      const {emptyResearchProgress}=await import('../apps/api/src/services/research-progress-policy.mjs');
+      const project=(await research.createResearchProject({name:'Research progression fixture'})).project;
+      await chat.getChatState(project.id);
+      const first=await progress.getResearchProgress(project.id);assert.equal(first.version,0);assert.equal(first.context.formalRecords.experimentResults,0);
+      const state={...emptyResearchProgress(),stageQuestion:'Separate conversion and recovery.',status:'awaiting-data',questions:[{id:'Q1',text:'Is the quantitative baseline available?',status:'open',priority:'high',resolution:'',sourceIds:[]}],hypotheses:[{id:'H1',statement:'Conversion may be incomplete.',status:'draft',prediction:'Check reviewed conversion data.',questionIds:['Q1'],sourceIds:[]},{id:'H2',statement:'Recovery may lose product.',status:'draft',prediction:'Check reviewed recovery data.',questionIds:['Q1'],sourceIds:[]}],nextAction:{id:'A1',kind:'measurement-check',status:'awaiting-input',questionIds:['Q1'],rationale:'No project measurements exist.',requiredInputs:'Reviewed measurements and definitions.',decisionRule:'Do not choose an explanation without comparable measurements.',sourceIds:[]}};
+      const payload={expectedVersion:0,contextHash:first.context.contextHash,requestId:'progress-fixture-v1',reason:'Initialize planning fixture only',state};
+      const saved=await progress.saveResearchProgress(project.id,payload);assert.equal(saved.version,1);assert.equal(saved.state.hypotheses.length,2);
+      assert.equal((await progress.saveResearchProgress(project.id,payload)).version,1);
+      await assert.rejects(progress.saveResearchProgress(project.id,{...payload,reason:'Changed reuse'}),/different content/);
+      await assert.rejects(progress.saveResearchProgress(project.id,{...payload,requestId:'stale-request'}),/state changed/);
+      await assert.rejects(progress.saveResearchProgress(project.id,{...payload,expectedVersion:1,requestId:'fake-observed',state:{...state,baseline:{description:'80%',basis:'observed',sourceIds:[]}}}),/observed baseline/);
+      await assert.rejects(progress.saveResearchProgress(project.id,{...payload,expectedVersion:1,requestId:'foreign-source',state:{...state,baseline:{description:'foreign result',basis:'unknown',sourceIds:['result:outside-project']}}}),/unavailable/);
+      assert.equal((await progress.getResearchProgress(project.id)).state.nextAction.id,'A1');
+      assert.equal((await progress.getResearchProgress(p2.id)).version,0);
+      assert.equal((await progress.getResearchProgressHistory(project.id)).versions.length,1);
+      await assert.rejects(db.query("UPDATE research_progress_versions SET state='{}' WHERE project_id=$1",[project.id]));
+      await db.query("INSERT INTO research_project_intakes(project_id,version,mode,fields,questions) VALUES($1,1,'paused','{}','[]') ON CONFLICT(project_id) DO UPDATE SET version=research_project_intakes.version+1",[project.id]);
+      const changed=await progress.getResearchProgress(project.id);assert.equal(changed.effectiveStatus,'needs-review');
+      await assert.rejects(progress.saveResearchProgress(project.id,{...payload,expectedVersion:1,requestId:'stale-context'}),/records changed/);
+      const revised=await progress.saveResearchProgress(project.id,{...payload,expectedVersion:1,contextHash:changed.context.contextHash,requestId:'reviewed-context',reason:'Reviewed the updated brief'});
+      assert.equal(revised.version,2);assert.equal(revised.requiresReview,false);
+      assert.equal((await db.query('SELECT COUNT(*)::int AS n FROM experiment_result_records WHERE project_id=$1',[project.id])).rows[0].n,0);
+      await research.archiveResearchProject(project.id,{researcherConfirmed:true});
+      await assert.rejects(progress.saveResearchProgress(project.id,{...payload,expectedVersion:2,contextHash:revised.context.contextHash,requestId:'archived-write'}),/active research project/);
+    });
   },
 );

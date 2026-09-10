@@ -113,3 +113,14 @@ test('the summary deadline aborts a stalled provider and returns the completed p
  }}));
  assert.equal(aborted,true);assert.match(result.answer,/Activity declined on reuse/);assert.equal(result.partial,true);
 });
+test('ordinary planning checkpoints its result before rejecting an unbound historical citation',async()=>{
+ const snapshots=[];
+ const current={...job,sourceMode:undefined,message:'Explain the previous finding.'};
+ await assert.rejects(executeChatWorkflow(current,{
+  progress:async()=>{},checkpointExecution:async s=>snapshots.push(s),
+  loadState:async()=>({project:{name:'Fixture'}}),getChatState:async()=>({documents:[],jobs:[],files:[],legacyMessages:[],intake:{fields:{},mode:'paused'}}),
+  retrieveSharedContext:async()=>({projectMemory:[],relatedHistory:[],relatedFileIds:[],programExperiences:[]}),fileInputs:async()=>({images:[],documents:[]}),
+  generate:async()=>({output:{intent:'answer',intentQuote:current.message,materialScope:'none',retrievalScope:'none',researchAction:'summarize',queries:[],fileIds:[],answer:'The old finding [S13].'},usage:{input_tokens:100,output_tokens:20}})
+ }),error=>error.code==='CHAT_CITATION_BINDING_REQUIRED'&&error.details.missingSourceIds.includes('S13'));
+ assert.equal(snapshots.length,1);assert.equal(snapshots[0].calls[1].result.output.answer,'The old finding [S13].');
+});

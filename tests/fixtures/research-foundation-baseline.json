@@ -1,0 +1,56 @@
+{
+  "version": "research-foundation-baseline-v1",
+  "reviewStatus": "awaiting-researcher-review",
+  "coverage": "positive-source and adversarial seed; not an exhaustive held-out benchmark",
+  "projectScenario": "Separate insufficient reaction conversion from product loss during work-up in benzoic-acid/ethanol esterification.",
+  "realLiteratureCases": [
+    {
+      "id": "PAIR-01",
+      "question": "哪些论文直接研究苯甲酸与乙醇",
+      "doi": "10.1016/j.cclet.2011.09.016",
+      "title": "Imidazolium ionic liquid-supported sulfonic acids: Efficient and recyclable catalysts for esterification of benzoic acid",
+      "page": 2,
+      "quote": "For the initial studies on the catalytic activity of the imidazolium IL-supported sulfonic acids, the esterification of benzoic acid with ethanol was chosen as a model reaction, which was carried out in the presence of [C3SO3Hmim]HSO4 without other additional solvents.",
+      "expected": "direct textual reaction match; catalyst exclusion from the project does not erase the literature match"
+    },
+    {
+      "id": "PAIR-02",
+      "question": "Which papers study benzoic acid and EtOH?",
+      "doi": "10.18466/cbayarfbe.370364",
+      "title": "Application of Green Catalysts for the Esterification of Benzoic Acid with Different Alcohols",
+      "page": 1,
+      "quote": "In this study, three different catalysts were applied as catalysts for  esterification of benzoic acid with ethanol, butanol and hexanol.",
+      "expected": "direct textual reaction match; original physical page and exact quote retained"
+    }
+  ],
+  "syntheticContrastCases": [
+    {"id":"PAIR-N01","text":"We studied benzoic acid with methanol.","expected":"not an ethanol match"},
+    {"id":"PAIR-N02","text":"Smith et al. studied benzoic acid with ethanol.","expected":"cited prior work, not proof of this paper's experiment"},
+    {"id":"PAIR-N03","text":"Benzoic acid was reacted. Ethanol was used only as a wash.","expected":"wrong chemical role; no direct pair confirmation"},
+    {"id":"MEASURE-01","text":"Conversion was 80%; isolated yield was not measured.","expected":"do not create an 80% isolated-yield baseline"},
+    {"id":"MEASURE-02","text":"No product was detected; the detection limit is unknown.","expected":"non-detection is not a verified zero yield"}
+  ],
+  "researchCycleAcceptance": {
+    "mode":"historical replay or labelled synthetic software fixture only",
+    "initialState":"No reviewed project experiment result or validated quantitative baseline is available.",
+    "workingHypotheses":[
+      "Insufficient reaction conversion could explain a future low isolated yield.",
+      "Product loss during work-up could explain a future low isolated yield."
+    ],
+    "requiredNextAction":"Identify missing measurement inputs and decision criteria before choosing between the working hypotheses.",
+    "replayBranches":[
+      {"result":"measurement basis unavailable","expected":"await data or request a measurement-basis check; do not select a winning hypothesis"},
+      {"result":"reviewed, comparable conversion and recovery records become available","expected":"mark the old plan for review and require a source-linked revision; actual hypothesis updating is a later integration gate"},
+      {"result":"simulated result only","expected":"keep simulated provenance; do not create an observed baseline or formal experiment result"}
+    ],
+    "acceptanceChecks":[
+      "working hypotheses remain planning drafts",
+      "brief and source changes invalidate plan readiness",
+      "a question cannot be resolved without evidence and rationale",
+      "duplicate saves do not create extra revisions",
+      "cross-project source IDs are rejected",
+      "reloading restores the same research position",
+      "no physical experiment or autonomous scientific promotion is claimed"
+    ]
+  }
+}
