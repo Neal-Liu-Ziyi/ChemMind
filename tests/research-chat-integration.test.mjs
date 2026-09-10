@@ -590,7 +590,14 @@ test(
     assert.equal(optimized.budget.totalTokens,85000);assert.equal(optimized.state,'queued');
     await assert.rejects(store.increaseChatBudget(stageProject.id,optimizeJob.id,{requestId:'optimize-request',optimize:true}),/no longer/);
     const optimizedLease=await store.claimChatJob();assert.equal(optimizedLease.resumeState.calls[1].result.usage.input_tokens,2000);
-    await store.finishChatJob(optimizedLease,{answer:'Fixture completed',kind:'research',citations:[]});
+    const runningSnapshot={...optimizedLease.resumeState,inFlight:{pending:{reservedTokens:1000}}};
+    await store.checkpointChatExecution(optimizedLease,runningSnapshot);
+    await assert.rejects(store.checkpointChatExecution({...optimizedLease,leaseToken:'stale'},{}),/stopped/);
+    await store.finishChatJob(optimizedLease,null,'Fixture interrupted request');
+    assert.equal((await db.query('SELECT resume_state FROM research_chat_jobs WHERE id=$1',[optimizedLease.id])).rows[0].resume_state.calls[1].result.usage.input_tokens,2000);
+    await store.controlChatJob(stageProject.id,optimizedLease.id,'retry');
+    const checkpointRetry=await store.claimChatJob();assert.equal(checkpointRetry.resumeState.inFlight,undefined);assert.equal(checkpointRetry.resumeState.uncertainReservations.pending,1000);
+    await store.finishChatJob(checkpointRetry,{answer:'Fixture completed',kind:'research',citations:[]});
     const researchStateService=await import('../apps/api/src/services/project-research-state.mjs');
     const notebookJob=await chat.submitChatMessage(stageProject.id,{message:'Research state checkpoint',requestKey:'research-state-checkpoint',purpose:'research'});
     const notebookLease=await store.claimChatJob();

@@ -268,7 +268,7 @@ export async function finishChatJob(job, result, error = null) {
     `UPDATE research_chat_jobs SET state=CASE WHEN cancel_requested THEN 'cancelled' WHEN $4::text IS NOT NULL THEN 'failed' ELSE 'completed' END,
     phase=CASE WHEN cancel_requested THEN 'cancelled' WHEN $4::text IS NOT NULL THEN 'failed' ELSE 'completed' END,
     result=CASE WHEN cancel_requested THEN NULL ELSE COALESCE($3::jsonb,result) END, error_message=$4,
-    updated_at=NOW(),execution_ended_at=NOW(),lease_token=NULL,lease_until=NULL,budget_request=NULL,resume_state=NULL WHERE id=$1 AND lease_token=$2`,
+    updated_at=NOW(),execution_ended_at=NOW(),lease_token=NULL,lease_until=NULL,budget_request=NULL,resume_state=CASE WHEN $4::text IS NOT NULL AND NOT cancel_requested THEN resume_state ELSE NULL END WHERE id=$1 AND lease_token=$2`,
     [
       job.id,
       job.leaseToken,
@@ -290,6 +290,11 @@ export async function checkpointChatJob(job, result) {
   );
   if(saved.rowCount)await appendActivity(client,job.id,saved.rows[0].activity_attempt,'checkpoint','writing',{...result.statistics,partial:true});
   });
+}
+
+export async function checkpointChatExecution(job,snapshot){
+  const result=await query(`UPDATE research_chat_jobs SET resume_state=$3::jsonb WHERE id=$1 AND lease_token=$2 AND state='running' AND lease_until>NOW() AND NOT cancel_requested`,[job.id,job.leaseToken,JSON.stringify(snapshot)]);
+  if(!result.rowCount)throw new Error('Task stopped before execution checkpoint');
 }
 
 export async function pauseChatForBudget(job,request,resumeState) {
@@ -350,6 +355,18 @@ export async function controlChatJob(projectId, id, action) {
   if(!['cancel','retry'].includes(action))throw new Error('Unknown task action');
   await assertChatProject(projectId, { query }, true);
   return withTransaction(async client=>{
+  let recoverySnapshot=null;
+  if(action==='retry'){
+    const previous=(await client.query('SELECT resume_state,budget FROM research_chat_jobs WHERE project_id=$1 AND id=$2 FOR UPDATE',[projectId,id])).rows[0];
+    recoverySnapshot=previous?.resume_state||null;
+    if(recoverySnapshot){
+      recoverySnapshot.uncertainReservations||={};
+      for(const [key,pending] of Object.entries(recoverySnapshot.inFlight||{}))if(!recoverySnapshot.calls?.[key]){
+        recoverySnapshot.uncertainReservations[pending.callId||key]=Number.isSafeInteger(pending.reservedTokens)&&pending.reservedTokens>0?pending.reservedTokens:previous.budget?.perCallTokens||DEFAULT_CHAT_BUDGET.perCallTokens;
+      }
+      delete recoverySnapshot.inFlight;
+    }
+  }
   const result =
     action === "cancel"
       ? await client.query(
@@ -359,9 +376,9 @@ export async function controlChatJob(projectId, id, action) {
           [projectId, id],
         )
       : await client.query(
-          `UPDATE research_chat_jobs SET state='queued',phase='queued',error_message=NULL,cancel_requested=FALSE,
+          `UPDATE research_chat_jobs SET state='queued',phase='queued',error_message=NULL,cancel_requested=FALSE,resume_state=$3::jsonb,
       attempts=0,lease_token=NULL,lease_until=NULL,execution_started_at=NULL,execution_ended_at=NULL,updated_at=NOW() WHERE project_id=$1 AND id=$2 AND state IN ('failed','cancelled') AND budget_request IS NULL AND COALESCE(error_message,'') !~* '(token budget|model budget)' RETURNING *`,
-          [projectId, id],
+          [projectId, id,recoverySnapshot==null?null:JSON.stringify(recoverySnapshot)],
         );
   if (!result.rowCount)
     throw new Error("This task is no longer available for that action");

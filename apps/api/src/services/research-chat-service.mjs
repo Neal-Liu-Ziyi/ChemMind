@@ -33,6 +33,7 @@ import {queueLiteratureAcquisition,markAcquisitionDocument,listLiteratureAcquisi
 import {LITERATURE_QUERY_INSTRUCTIONS,queryPlansSchema,compileLiteratureQueries} from './literature-query-policy.mjs';
 import {finishRetainedResearch} from './chat-finish-service.mjs';
 import {runImportedLiteratureAnalysis} from './imported-literature-analysis.mjs';
+import {conciseBrief,tokenSize} from './literature-analysis-policy.mjs';
 
 const hash = (value) =>
   crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -292,14 +293,37 @@ export function boundChatContext(context) {
 }
 
 export function lightPlanningContext(context){
-  const recent=items=>(items||[]).slice(-3).map(item=>({...item,content:String(item.content||'').slice(0,700)}));
-  return {...context,
-    previousResearchNotes:String(context.previousResearchNotes||'').slice(0,1200),
+  const guided=context.responseMode==='guided'||context.executionPolicy?.lockedMode==='intake';
+  const recent=items=>(items||[]).slice(-2).map(({role,sourceId,content,attachmentIds})=>({role,sourceId,content:String(content||'').slice(0,600),attachmentIds}));
+  const bounded={
+    instructions:CHAT_INSTRUCTIONS+(guided?'\n'+INTAKE_INSTRUCTIONS:'\nOnly propose memory or brief updates for explicit user corrections; preserve memory IDs and versions. Keep research planning short; do not write a literature report before reading excerpts.'),
+    intentInstructions:'Classify the current request using availableFunctions. Copy intentQuote from the user message. Choose materialScope=papers and retrievalScope=project for analysis of existing papers; a ban on web search still permits local keyword queries. Use other for data/images and none for status or summaries of previous answers. Generate short local English queries and evidence dimensions for paper analysis. Keep unknown experimental conditions unknown. Respect executionPolicy.lockedMode. Do not claim searches or reading already occurred.',
+    task:guided?context.task:'Resolve intent and required context; plan briefly or answer an ordinary question directly. Do not repeat project history. Set missingInformation only for genuinely missing essentials.',
+    responseMode:context.responseMode,executionPolicy:context.executionPolicy,availableFunctions:context.availableFunctions,responseLanguage:context.responseLanguage,
+    researcherMessage:context.researcherMessage,projectBrief:Object.fromEntries(Object.entries(conciseBrief(context.projectBrief)).map(([key,{truncated,...entry}])=>[key,truncated?{...entry,truncated}:entry])),intakeGuidance:guided?context.intakeGuidance:undefined,
+    projectMemory:(context.projectMemory||[]).slice(0,8).map(({id,memoryId,version,category,status,evidenceType,content})=>({id,memoryId,version,category,status,evidenceType,content:String(content||'').slice(0,500)})),
+    retractedProjectNotes:(context.retractedProjectNotes||[]).slice(0,4),
+    previousResearchNotes:String(context.previousResearchNotes||'').slice(0,700),
     history:recent(context.history),legacyHistory:recent(context.legacyHistory),
-    relatedProjectHistory:(context.relatedProjectHistory||[]).slice(0,2).map(({id,message,answer,url})=>({id,message:String(message||'').slice(0,400),answer:String(answer||'').slice(0,700),url})),
-    projectMemory:(context.projectMemory||[]).slice(0,8).map(({id,memoryId,version,category,status,evidenceType,content,sourceRefs})=>({id,memoryId,version,category,status,evidenceType,content:String(content||'').slice(0,700),sourceRefs:(sourceRefs||[]).slice(0,2).map(({id,url})=>({id,url}))})),
-    projectResearchState:context.projectResearchState?{...context.projectResearchState,queries:context.projectResearchState.queries?.slice(-12),papers:context.projectResearchState.papers?.slice(0,12).map(({key,title,doi,status})=>({key,title,doi,status}))}:undefined,
+    relatedProjectHistory:(context.relatedProjectHistory||[]).slice(0,2).map(({id,message,answer,url})=>({id,message:String(message||'').slice(0,300),answer:String(answer||'').slice(0,400),url})),
+    recentTaskExecution:(context.recentTaskExecution||[]).slice(-2).map(({message,state,kind,recordedSearchStatus})=>({message:String(message||'').slice(0,250),state,kind,recordedSearchStatus})),
+    projectResearchState:context.projectResearchState?{scope:context.projectResearchState.scope,mode:context.projectResearchState.mode,queries:context.projectResearchState.queries?.slice(-6),papers:context.projectResearchState.papers?.slice(0,12).map(({key,title,doi,status})=>({key,title,doi,status})),coverage:context.projectResearchState.coverage?.slice(0,6).map(({dimension,status,note})=>({dimension,status,note:String(note||'').slice(0,200)}))}:undefined,
+    projectState:context.projectState?{project:context.projectState.project,evidenceCount:context.projectState.evidence?.length||0,experimentCount:context.projectState.experiments?.length||0}:undefined,
+    memorySources:(context.memorySources||[]).slice(0,8).map(({id,sourceId,kind})=>({id,sourceId,kind})),
+    files:context.files?.slice(0,60),attachedFiles:context.attachedFiles,
+    attachedData:context.attachedData?.slice(0,4).map(({id,filename,text})=>({id,filename,text:String(text||'').slice(0,1500)})),
+    literature:context.literature?.slice(0,60).map(({id,title,status})=>({id,title:String(title||'').slice(0,140),status})),
+    internetSearchAllowed:context.internetSearchAllowed,
   };
+  if(!guided){
+    // Route first; detailed reading follows in the selected workflow. Preserve
+    // the user's request and brief, dropping older duplicated context first.
+    for(const [field,minimum] of [['relatedProjectHistory',0],['legacyHistory',0],['history',1],['projectMemory',2],['literature',12]]){
+      while(tokenSize(bounded)>6000&&bounded[field]?.length>minimum)bounded[field].pop();
+    }
+    if(tokenSize(bounded)>6000&&bounded.projectResearchState){bounded.projectResearchState={scope:bounded.projectResearchState.scope,mode:bounded.projectResearchState.mode,papers:bounded.projectResearchState.papers?.slice(0,6).map(({key,status})=>({key,status})),queries:bounded.projectResearchState.queries?.slice(-3)};}
+  }
+  return bounded;
 }
 
 export function verifyChatAnswer(output, sources) {

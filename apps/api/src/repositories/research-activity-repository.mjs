@@ -4,7 +4,7 @@ import {scanForSensitiveData} from '@auto-r/agent';
 export async function appendActivity(client,jobId,attempt,eventType,phase=null,details={}) {
   // Activity stores compact observations and call metadata, never model prompts or responses.
   const safe={};
-  for(const key of ['round','candidates','acquired','pages','mode','inspectedPapers','chunks','queries','callId','model','schema','inputTokens','outputTokens','cachedTokens','durationMs','reasonCode','partial','budgetBefore','budgetAfter']) {
+  for(const key of ['round','candidates','acquired','pages','mode','inspectedPapers','chunks','activeBatches','batchConcurrency','completedBatches','totalBatches','queries','callId','model','schema','inputTokens','outputTokens','cachedTokens','durationMs','reasonCode','partial','budgetBefore','budgetAfter']) {
     if(details[key]!==undefined)safe[key]=details[key];
   }
   if(Array.isArray(safe.queries))safe.queries=safe.queries.slice(0,3).map(q=>String(q).slice(0,350));

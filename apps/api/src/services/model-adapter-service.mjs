@@ -383,6 +383,8 @@ export async function generateWithConversationSupervisorModel({ projectId, threa
   const adapter = dependencies.adapter || configuredAdapterForProfile(profile);
   if (!adapter || typeof adapter.generate !== "function") throw new ModelAdapterError("Conversation Supervisor Profile has no configured Adapter", "CONVERSATION_SUPERVISOR_ADAPTER_UNAVAILABLE", { routingDecisionId: routing.id, modelExecutionStarted: false });
   const binding = providerBinding({ profile });
+  const {acquireProviderSlot,noteProviderRateLimit}=await import('./provider-concurrency-service.mjs');
+  const releaseSlot=await acquireProviderSlot(profile.profileId,signal);
   let permit;
   try {
     permit = await (dependencies.acquireProviderRequest || acquireProviderRequest)(binding);
@@ -391,9 +393,10 @@ export async function generateWithConversationSupervisorModel({ projectId, threa
     await (dependencies.completeProviderRequest || completeProviderRequest)(binding, permit, { outcome: "success", reasonCode: "CONVERSATION_SUPERVISOR_REQUEST_SUCCEEDED", statusCode: 200, details: { requestHash: result.requestHash, responseHash: result.responseHash } });
     return { ...result, routingDecisionId: routing.id, providerProfileId: profile.profileId, providerProfileVersion: profile.version, providerProfileHash: profile.profileHash, modelRef: profile.modelRef };
   } catch (error) {
-    if (permit?.allowed) await (dependencies.completeProviderRequest || completeProviderRequest)(binding, permit, { outcome: transientProviderFailure(error) ? "transient-failure" : "neutral", reasonCode: "CONVERSATION_SUPERVISOR_REQUEST_FAILED", statusCode: error.details?.status || null, errorCode: error.code || "CONVERSATION_SUPERVISOR_FAILED", details: { requestHash: error.details?.requestHash || null } }).catch(() => {});
+    if(error.details?.status===429)noteProviderRateLimit(profile.profileId,error.details.retryAfterMs??2000);
+    if (permit?.allowed) await (dependencies.completeProviderRequest || completeProviderRequest)(binding, permit, { outcome: transientProviderFailure(error) ? "transient-failure" : "neutral", reasonCode: "CONVERSATION_SUPERVISOR_REQUEST_FAILED", statusCode: error.details?.status || null, errorCode: error.code || "CONVERSATION_SUPERVISOR_FAILED", details: { requestHash: error.details?.requestHash || null } }).catch(()=>{});
     throw error;
-  }
+  }finally{releaseSlot();}
 }
 
 export async function generateWithAgentModel({

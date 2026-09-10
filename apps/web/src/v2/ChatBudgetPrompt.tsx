@@ -24,6 +24,7 @@ export function ChatBudgetPrompt({job,editable,onChange}:{job:ChatJob;editable:b
     <p>{t('Full context per request','单次完整上下文上限')}：{amount(request.limits.perCallTokens)} tokens</p>
     <p>{freshMode?t('New-token allowance','累计新增 token 额度'):t('Legacy total-token allowance','旧任务累计 token 额度')}：{amount(request.limits.totalTokens)}{request.usedTokens!=null?` · ${t('Used','已使用')} ${amount(request.usedTokens)}`:''}</p>
     {freshMode&&<p>{t('Reported cache reads are excluded from new-token usage; cache writes and outputs count. Full context still includes all input. This is workload accounting, not a monetary estimate.','仅已报告的缓存读取不扣新增额度；缓存写入和输出仍计入。上下文仍包含全部输入。这是工作量统计，不是费用估算。')}{request.rawTokens!=null&&` ${t('Raw total','原始总量')} ${amount(request.rawTokens)} · ${t('Cache reads','缓存读取')} ${request.cachedTokens==null?t('not reported','未报告'):amount(request.cachedTokens)}`}</p>}
+    {!!request.uncertainTokens&&<p>{t(`${amount(request.uncertainTokens)} reserved tokens belong to requests with unconfirmed outcomes; this allowance remains reserved to avoid overspending.`,`有 ${amount(request.uncertainTokens)} tokens 对应的请求结果尚未确认，暂保留这部分额度，避免重复派发导致超额。`)}</p>}
     {request.canIncrease?<>
       <label>{t('Choose the new budget','选择新的额度')}<select aria-label={t('New research budget','新的研究额度')} value={choice} disabled={busy||!editable} onChange={event=>setChoice(event.target.value)}>
         <option value="suggested">{t('Recommended','建议额度')} · {amount(request.suggested.totalTokens)} tokens</option>

@@ -485,6 +485,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                   {job.result.searchExecution&&<SearchExecutionSummary execution={job.result.searchExecution}/>}
                   {job.result.budgetUsage?.exceeded&&<p className="chat-answer-basis">{t('The completed reply is shown. Actual model usage exceeded the estimate; no extra work was started.','已有回复已展示。模型实际用量超过原额度，未因此自动开始额外工作。')}</p>}
                   {job.result.budgetUsage?.mode==='uncached-input-output-v1'&&<p className="chat-answer-basis">{t('Total input/output','完整输入及输出')} {job.result.budgetUsage.tokens.toLocaleString()} · {t('Reported cache reads','已报告缓存读取')} {job.result.budgetUsage.cachedTokens?.toLocaleString()??t('not reported','未报告')} · {t('New tokens charged to allowance','扣除新增额度')} {(job.result.budgetUsage.chargedTokens??job.result.budgetUsage.tokens).toLocaleString()} tokens</p>}
+                  {!!job.result.budgetUsage?.uncertainTokens&&<p className="chat-answer-basis">{t('Allowance still reserved for unconfirmed requests','结果未确认的请求仍预留额度')}：{job.result.budgetUsage.uncertainTokens.toLocaleString()} tokens</p>}
                   {!!job.result.partial && (
                     <p className="chat-answer-basis">
                       {t(

@@ -2,13 +2,17 @@ import crypto from 'node:crypto';
 import {generateWithConversationSupervisorModel} from './model-adapter-service.mjs';
 import {retrieveProjectChunks} from '../repositories/literature-chunk-repository.mjs';
 import {recordChatModelActivity} from '../repositories/research-activity-repository.mjs';
-import {updateChatProgress} from '../repositories/research-chat-repository.mjs';
+import {updateChatProgress,checkpointChatExecution} from '../repositories/research-chat-repository.mjs';
+import {literatureBatchConcurrency} from './provider-concurrency-service.mjs';
+import {setTimeout as waitForRetry} from 'node:timers/promises';
 import {decorateChatResult} from './chat-literature-report.mjs';
 import {isChatBudgetError} from './chat-budget-policy.mjs';
 import {ANALYSIS_VERSION,ANALYSIS_RULES,analysisPlanSchema,evidenceBatchSchema,evidenceReviewSchema,evidenceAnswerSchema,conciseBrief,tokenSize,chooseAnalysisChunks,chunkSource,sourceForModel,validateEvidenceBatch,renderLiteratureReview,selectEvidenceFacts,compactEvidenceFact,validatePaperReviews,paperAnalysisStates} from './literature-analysis-policy.mjs';
 import {validLocalQueries,classifyResearchChunk} from './literature-retrieval-policy.mjs';
 
 export async function runImportedLiteratureAnalysis(job,dependencies,signal,budget){
+  if(Object.keys(budget.snapshot.inFlight||{}).some(key=>!budget.snapshot.calls[key]))throw new Error('上次部分模型请求的结果尚未确认；已完成批次已保留，请重试未完成部分。');
+  budget.snapshot.inFlight={};
   const generate=dependencies.generate||generateWithConversationSupervisorModel;
   const progress=dependencies.progress||((phase,details)=>updateChatProgress(job,phase,details));
   const activity=dependencies.modelActivity||(job.leaseToken?((type,details)=>recordChatModelActivity(job,type,details)):async()=>{});
@@ -22,27 +26,63 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
   const memo=(key,work)=>{signal?.throwIfAborted();return budget.memo(`analysis:${key}`,work);};
   const brief=await memo('brief',()=>Promise.resolve(conciseBrief(chat.intake?.fields)));
   const stablePrefix={rules:ANALYSIS_RULES,project:job.projectId,brief,language:job.language==='en'?'en':'zh'};
-  const calls=[],sources=[],facts=[],limitations=[],paperReviews=[];let rejected=0,localSearches=0,queries=[],retrievalDiagnostics=[],selectedDocumentIds=[];
+  const calls=[],sources=[],facts=[],limitations=[],paperReviews=[],workflowLimitations=[];let rejected=0,localSearches=0,queries=[],retrievalDiagnostics=[],selectedDocumentIds=[];
+  const completedBatches=new Map();let activeBatches=0,totalBatches=0,concurrency=dependencies.batchConcurrency??literatureBatchConcurrency(),checkpointQueue=Promise.resolve(),progressQueue=Promise.resolve();
+  concurrency=Math.max(1,Math.min(16,concurrency));
+  const saveExecution=()=>{const snapshot=structuredClone(budget.snapshot);const save=dependencies.checkpointExecution||(job.leaseToken?(s=>checkpointChatExecution(job,s)):async()=>{});checkpointQueue=checkpointQueue.then(()=>save(snapshot));return checkpointQueue;};
+  const rebuild=()=>{const ordered=[...completedBatches.entries()].sort(([a],[b])=>a-b).map(([,v])=>v);sources.splice(0,sources.length,...ordered.flatMap(v=>v.batch));facts.splice(0,facts.length,...ordered.flatMap(v=>v.checked.facts));paperReviews.splice(0,paperReviews.length,...ordered.flatMap(v=>v.reviews));limitations.splice(0,limitations.length,...workflowLimitations,...ordered.flatMap(v=>v.checked.limitations));rejected=ordered.reduce((sum,v)=>sum+v.checked.rejected,0);};
+  const addLimitation=text=>{workflowLimitations.push(text);rebuild();};
   const paperStates=()=>paperAnalysisStates(documents,sources,facts,paperReviews,retrievalDiagnostics,selectedDocumentIds);
   const metrics=()=>({mode:'imported',inspectedPapers:new Set(sources.map(s=>s.documentId)).size,chunks:sources.length,candidates:documents.length,acquired:0,pages:new Set(sources.flatMap(s=>s.pages.map(p=>`${s.documentId}:${p}`))).size});
   const notebook=()=>{const states=new Map(paperStates().map(s=>[s.documentId,s]));return {version:ANALYSIS_VERSION,scope:ANALYSIS_VERSION,papers:documents.map(d=>({documentId:d.id,title:d.title,doi:d.doi,analysisState:states.get(d.id),readSources:sources.filter(s=>s.documentId===d.id).map(({members,...s})=>s)})),coverage:[],notes:facts.map(f=>({reason:`${f.claim} [${f.sourceId}]`,sourceId:f.sourceId,quote:f.quote}))};};
-  const reportProgress=phase=>progress(phase,{...metrics(),queries,analysisStage:phase,evidenceCount:facts.length,researchState:notebook(),literatureAcquisition:documents.map(d=>({documentId:d.id,title:d.title,doi:d.doi,status:'reused',reasonCode:'already-in-project'}))});
-  const call=async(label,schema,dynamic,maxOutputTokens,reserve=14000)=>{
+  const reportProgress=phase=>{const value={...metrics(),queries,activeBatches,batchConcurrency:concurrency,totalBatches,completedBatches:completedBatches.size,analysisStage:phase,evidenceCount:facts.length,researchState:notebook(),literatureAcquisition:documents.map(d=>({documentId:d.id,title:d.title,doi:d.doi,status:'reused',reasonCode:'already-in-project'}))};progressQueue=progressQueue.then(()=>progress(phase,value));return progressQueue;};
+  const call=async(label,schema,dynamic,maxOutputTokens,reserve=14000,defer=false)=>{
     const isReport=schema.name.includes('answer');signal?.throwIfAborted();budget.snapshot.nextAction=schema.name.includes('plan')?'plan':isReport?'report':schema.name.includes('coverage')?'review':'screen';
     const key=`${ANALYSIS_VERSION}:${label}`,saved=budget.snapshot.calls[key];
     if(saved){calls.push(saved.metadata);return structuredClone(saved.result.output);}
-    budget.markLive();budget.assertAvailable();
     const context={stablePrefix,...dynamic},estimate=tokenSize({context,schema})+maxOutputTokens+4500;
-    const maxTotalTokens=Math.min(14000,budget.limits.perCallTokens,budget.remainingTokens-reserve);
-    if(estimate>maxTotalTokens||budget.usedCalls>=budget.limits.modelCalls-(isReport?0:1))throw budget.pause({code:'CHAT_BUDGET_REQUIRED',details:{estimatedInputTokens:estimate-maxOutputTokens,maxOutputTokens,reserveTokens:reserve}});
-    const callId=`${job.activityAttempt||1}:${key}`,startedAt=Date.now();await activity('model-started',{callId,schema:schema.name});let result;
-    try{result=await generate({projectId:job.projectId,operation:'research-chat',context,outputSchema:schema,maxOutputTokens,maxTotalTokens,reasoningEffort:'low',signal,retainOverBudgetResult:true,promptCache:{key:`auto-r:${crypto.createHash('sha256').update(job.projectId+schema.name+JSON.stringify(stablePrefix)).digest('hex').slice(0,48)}`},metadata:{chatJobId:job.id,analysisStage:label}});}
-    catch(error){if(error.completedResult)result=error.completedResult;else{await activity('model-failed',{callId,schema:schema.name,reasonCode:error.code||'MODEL_CALL_FAILED',durationMs:Date.now()-startedAt});if(isChatBudgetError(error))throw budget.pause(error);throw error;}}
-    const usage=result.usage||{},cached=usage.input_tokens_details?.cached_tokens??usage.cache_read_input_tokens??null;
-    const metadata={schema:schema.name,model:result.model||result.modelRef,usage,durationMs:Date.now()-startedAt,requestHash:result.requestHash,responseHash:result.responseHash};
-    budget.snapshot.calls[key]={schema:schema.name,result:structuredClone(result),metadata};budget.account(result);calls.push(metadata);
-    await activity('model-completed',{callId,schema:schema.name,model:metadata.model,inputTokens:usage.input_tokens,outputTokens:usage.output_tokens,cachedTokens:cached,durationMs:metadata.durationMs});
-    return result.output;
+    if(estimate>Math.min(14000,budget.limits.perCallTokens))throw budget.pause({code:'MODEL_CONTEXT_BUDGET_EXCEEDED',details:{estimatedInputTokens:estimate-maxOutputTokens,maxOutputTokens}});
+    if(!budget.reserve(key,estimate,{keepTokens:reserve,keepCalls:isReport?0:1})){if(defer)return null;throw budget.pause({details:{estimatedInputTokens:estimate-maxOutputTokens,maxOutputTokens,reserveTokens:reserve}});}
+    budget.markLive();let launched=false,settled=false;
+    const callId=`${job.activityAttempt||1}:${key}`,startedAt=Date.now();
+    budget.snapshot.inFlight[key]={callId,reservedTokens:estimate};
+    try{
+      await saveExecution();
+      let result;
+      for(let retry=0;retry<3;retry++){
+        const attemptId=retry?`${callId}:retry-${retry}`:callId;
+        await activity('model-started',{callId:attemptId,schema:schema.name});
+        try{launched=true;result=await generate({projectId:job.projectId,operation:'research-chat',context,outputSchema:schema,maxOutputTokens,maxTotalTokens:estimate,reasoningEffort:'low',signal,retainOverBudgetResult:true,promptCache:{key:`auto-r:${crypto.createHash('sha256').update(job.projectId+schema.name+JSON.stringify(stablePrefix)).digest('hex').slice(0,48)}`},metadata:{chatJobId:job.id,analysisStage:label}});}
+        catch(error){
+          if(error.completedResult)result=error.completedResult;
+          else{
+            await activity('model-failed',{callId:attemptId,schema:schema.name,reasonCode:error.code||'MODEL_CALL_FAILED',durationMs:Date.now()-startedAt});
+            if(error.details?.status===429&&error.details?.modelExecutionStarted===false&&retry<2){
+              concurrency=Math.max(1,Math.floor(concurrency/2));
+              const delay=Number.isFinite(error.details.retryAfterMs)?Math.max(0,error.details.retryAfterMs):2000;
+              if(delay>60000)throw error;
+              if(dependencies.waitForRetry)await dependencies.waitForRetry(delay,signal);else await waitForRetry(delay,undefined,{signal});
+              continue;
+            }
+            throw error;
+          }
+        }
+        const usage=result.usage||{},cached=usage.input_tokens_details?.cached_tokens??usage.cache_read_input_tokens??null;
+        const metadata={schema:schema.name,model:result.model||result.modelRef,usage,durationMs:Date.now()-startedAt,requestHash:result.requestHash,responseHash:result.responseHash};
+        budget.snapshot.calls[key]={schema:schema.name,result:structuredClone(result),metadata};budget.account(result);calls.push(metadata);settled=true;
+        delete budget.snapshot.inFlight[key];budget.release(key);await saveExecution();
+        await activity('model-completed',{callId:attemptId,schema:schema.name,model:metadata.model,inputTokens:usage.input_tokens,outputTokens:usage.output_tokens,cachedTokens:cached,durationMs:metadata.durationMs});
+        return result.output;
+      }
+    }catch(error){
+      if(!settled){
+        const unknown=launched&&!isChatBudgetError(error)&&error.details?.modelExecutionStarted!==false;
+        if(unknown)budget.markUncertain(callId,estimate);else delete budget.snapshot.inFlight[key];
+        budget.release(key);await saveExecution().catch(()=>{});
+      }
+      if(isChatBudgetError(error))throw error.budgetRequest?error:budget.pause(error);
+      throw error;
+    }finally{budget.release(key);}
   };
   await reportProgress('understanding');
   const legacyPlan=Object.values(budget.snapshot.calls||{}).find(c=>c.schema==='research_chat_plan_v2')?.result?.output;
@@ -66,25 +106,39 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
   if(allSources.some(s=>!documents.some(d=>d.id===s.documentId)))throw new Error('A retained paper is no longer available in this project');
   const batches=[];let batch=[];
   for(const source of allSources){if(batch.length&&(tokenSize([...batch,source].map(sourceForModel))>4100||new Set([...batch,source].map(s=>s.documentId)).size>8||batch.length>=12)){batches.push(batch);batch=[];}batch.push(source);}if(batch.length)batches.push(batch);
-  const readBatch=async(batch,label)=>{
-    await reportProgress('reading');
-    const output=await call(label,evidenceBatchSchema,{task:'For EVERY documentId in this batch, return one paperReviews entry with relevance, reason, exact short source quotation and sections needed next, even if no useful scientific fact is extracted. Use undetermined for insufficient excerpts, never unrelated just because evidence is missing. Extract at most two concise facts per paper relevant to the question and dimensions. Quote verbatim, include supplied conditions, distinguish exact from analogous systems. Contrary requires a reported opposing result; missing tests are limitations. Keep quotes below 180 characters and reasons concise.',question:job.message.slice(0,1400),dimensions,sources:batch.map(sourceForModel)},2600);
-    sources.push(...batch);const checked=validateEvidenceBatch(output,batch,dimensions);facts.push(...checked.facts);rejected+=checked.rejected;limitations.push(...checked.limitations);
-    paperReviews.push(...validatePaperReviews(output,batch));
-    await reportProgress('reviewing');
+  totalBatches=batches.length;
+  const readBatch=async(batch,label,order=batches.length,defer=false)=>{
+    activeBatches++;await reportProgress('reading');
+    try{
+      const output=await call(label,evidenceBatchSchema,{task:'For EVERY documentId return one concise paperReviews entry. If its source/quote already appears in facts, leave the review quote empty; the system will reuse that validated original. Otherwise provide a short exact quote. Use undetermined for insufficient excerpts, never unrelated because data is missing. Extract at most two short facts per paper; do not repeat the same explanation across facts, reviews and limitations. Keep conditions factual and concise. The system retains complete source text.',question:job.message.slice(0,1400),dimensions,sources:batch.map(sourceForModel)},Math.min(2600,700+new Set(batch.map(s=>s.documentId)).size*240),14000,defer);
+      if(!output)return false;
+      const checked=validateEvidenceBatch(output,batch,dimensions);
+      completedBatches.set(order,{batch,checked,reviews:validatePaperReviews(output,batch,checked.facts)});rebuild();return true;
+    }finally{activeBatches--;await reportProgress(activeBatches?'reading':'reviewing');}
   };
-  // Deterministic batches replay their saved outputs without another model request.
-  for(let i=0;i<batches.length;i++){
-    const permitted=await memo(`quality-batch-${i}-allowed`,()=>Promise.resolve(budget.usedCalls<budget.limits.modelCalls-1&&budget.remainingTokens>=tokenSize({stablePrefix,sources:batches[i].map(sourceForModel)})+22000));
-    if(!permitted){limitations.push('本轮剩余额度或调用次数用于保留报告，未完成的文献已单独标记。');break;}
-    await readBatch(batches[i],`quality-batch-${i}`);
+  let pending=batches.map((_,i)=>i);
+  while(pending.length){
+    signal?.throwIfAborted();
+    const wave=pending.slice(0,concurrency);
+    const results=await Promise.allSettled(wave.map(i=>readBatch(batches[i],`quality-batch-${i}`,i,true)));
+    await checkpointQueue;
+    let advanced=false,failed;
+    for(const [position,result] of results.entries()){
+      if(result.status==='fulfilled'&&result.value){pending=pending.filter(i=>i!==wave[position]);advanced=true;}
+      if(result.status==='rejected')failed||=result.reason;
+    }
+    if(failed){
+      if(isChatBudgetError(failed))throw budget.pause({code:failed.budgetRequest?.reason||failed.code,details:{estimatedInputTokens:failed.budgetRequest?.requiredCallTokens||0}});
+      throw failed;
+    }
+    if(!advanced){addLimitation('本轮剩余额度或调用次数用于保留报告，未完成的文献已单独标记。');break;}
   }
   const compactFacts=()=>selectEvidenceFacts(facts).map(compactEvidenceFact);
   let review={gaps:dimensions.filter(d=>!facts.some(f=>f.dimension===d)),queries:[],sufficient:false};
   const reviewEnabled=await memo('quality-review-enabled',()=>Promise.resolve(facts.length>0&&budget.remainingTokens>=28000&&budget.usedCalls<budget.limits.modelCalls-1));
   if(reviewEnabled){
     review=await call('quality-review',evidenceReviewSchema,{task:'Check coverage using this evidence notebook only. Do not request the previous bulk context or write the final report. Return a few specific gaps and up to four short local search queries. Sufficient refers only to this limited selection.',question:job.message.slice(0,1400),dimensions,evidence:compactFacts(),limitations:limitations.slice(0,8)},900);
-  }else if(facts.length)limitations.push('A separate model coverage pass was omitted to preserve the final report allowance. The final synthesis must assess remaining gaps from the retained evidence.');
+  }else if(facts.length)addLimitation('A separate model coverage pass was omitted to preserve the final report allowance. The final synthesis must assess remaining gaps from the retained evidence.');
   const extraState=await memo('quality-followup-v2',async()=>{
     const needing=paperStates().filter(p=>['needs-more','review-omitted','no-body-excerpts'].includes(p.status)).map(p=>p.documentId);
     if(budget.usedCalls>=budget.limits.modelCalls-1||budget.remainingTokens<28000||!needing.length&&(review.sufficient||!facts.length))return {rows:[],diagnostics:[]};
@@ -93,11 +147,11 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
     return {rows:chooseAnalysisChunks(retrieved.rows.filter(row=>!sources.some(s=>s.chunkId===row.id)),{maxTokens:2500,maxChunks:6}),diagnostics:retrieved.documents,queries:requestQueries};
   });
   if(extraState.queries){localSearches++;queries=[...new Set([...queries,...extraState.queries])];retrievalDiagnostics=retrievalDiagnostics.map(d=>{const next=extraState.diagnostics.find(n=>n.documentId===d.documentId);return next?{...d,usable:Math.max(d.usable,next.usable),followupAttempted:true,followup:next}:d;});}
-  if(extraState.rows.length){await readBatch(extraState.rows.map((row,i)=>chunkSource(row,job.projectId,`S${allSources.length+i+1}`)).filter(Boolean),'quality-followup-batch');}
+  if(extraState.rows.length){totalBatches++;await readBatch(extraState.rows.map((row,i)=>chunkSource(row,job.projectId,`S${allSources.length+i+1}`)).filter(Boolean),'quality-followup-batch');}
   await reportProgress('writing');
   const states=paperStates();const allowedIds=new Set([...compactFacts().map(f=>f.sourceId),...states.flatMap(p=>p.review?[p.review.sourceId]:[])]),allowed=sources.filter(s=>allowedIds.has(s.id)).map(s=>{const fact=facts.find(f=>f.sourceId===s.id)||paperReviews.find(f=>f.sourceId===s.id);return {...s,pageNumber:fact.pages[0],pages:fact.pages,url:s.url.replace(/#page=\d+$/,`#page=${fact.pages[0]}`)};});
   let output;
-  if(facts.length){const assessment=await call('quality-answer',evidenceAnswerSchema,{task:'Return remaining coverage questions and precise next sections to read, not a project conclusion or catalyst recommendation. Per-paper screening, facts and quotations are already retained and will be rendered without repetition. Describe only what still needs checking in selected excerpts, never claim entire papers lack evidence.',question:job.message.slice(0,1800),evidence:compactFacts(),documents:documents.filter(d=>allowed.some(s=>s.documentId===d.id)).map(d=>({id:d.id,title:d.title})),gaps:review.gaps,limitations:limitations.slice(0,8)},1400,0);output=renderLiteratureReview({output:assessment,documents,sources,facts:selectEvidenceFacts(facts),gaps:review.gaps,language:job.language,paperStates:states});}
+  if(facts.length){const assessment=await call('quality-answer',evidenceAnswerSchema,{task:'Return remaining coverage questions and precise next sections to read, not a project conclusion or catalyst recommendation. Per-paper screening, facts and quotations are already retained and will be rendered without repetition. Describe only what still needs checking in selected excerpts, never claim entire papers lack evidence.',question:job.message.slice(0,1800),evidence:compactFacts(),documents:documents.filter(d=>allowed.some(s=>s.documentId===d.id)).map(d=>({id:d.id,title:d.title})),gaps:review.gaps,limitations:limitations.slice(0,8)},1800,0);output=renderLiteratureReview({output:assessment,documents,sources,facts:selectEvidenceFacts(facts),gaps:review.gaps,language:job.language,paperStates:states});}
   else {output=renderLiteratureReview({output:{},documents,sources,facts:[],gaps:review.gaps,language:job.language,paperStates:states});output.answer=(job.language==='en'?'No source-backed findings were extracted.':'本轮未提取到可核对的研究结论。')+'\n\n'+output.answer;}
   const verified=dependencies.verify(output,allowed);
   const missing=documents.filter(d=>!sources.some(s=>s.documentId===d.id)).map(d=>({id:d.id,title:d.title}));

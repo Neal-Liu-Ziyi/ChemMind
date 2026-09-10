@@ -192,7 +192,9 @@ export class OpenAICompatibleResponsesAdapter {
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
       const providerMessage = String(body?.error?.message || body?.error || `HTTP ${response.status}`).slice(0, 500);
-      throw new ModelAdapterError(`Model Provider rejected the request: ${providerMessage}`, "MODEL_PROVIDER_REJECTED", { requestHash, status: response.status, modelExecutionStarted: true });
+      const retryAfter=response.headers?.get?.('retry-after');
+      const retryAfterMs=retryAfter==null?2000:Number.isFinite(Number(retryAfter))?Math.max(0,Number(retryAfter)*1000):Math.max(0,Date.parse(retryAfter)-Date.now())||2000;
+      throw new ModelAdapterError(`Model Provider rejected the request: ${providerMessage}`, "MODEL_PROVIDER_REJECTED", { requestHash, status: response.status, modelExecutionStarted: response.status!==429,...(response.status===429?{retryAfterMs}:{} ) });
     }
     const outputText = typeof body.output_text === "string"
       ? body.output_text

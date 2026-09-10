@@ -6,6 +6,19 @@ This document is the living implementation order for Auto R. Update it in the sa
 
 **Current release:** V3 — chat-first research with shared project memory.
 
+**Parallel literature evidence batches:** Initial batches now run in configurable
+waves (default 4, range 1–16), with synchronous token/call reservations and report
+headroom before dispatch. Chat/supervisor calls share a per-provider process-local
+ceiling; explicit 429 rejections reduce concurrency and use Retry-After for bounded
+retries. Successful calls are checkpointed as they finish, peers settle before an
+error is returned, and evidence is merged in source order. Unknown request outcomes
+block automatic replay and retain conservative reserved allowance. Structured
+field lengths cap repeated output, and relevance reviews can reuse verified fact
+quotes. Ordinary-chat planning uses an explicit small context rather than the
+full research base. The inspected project measured 4,842 visible context tokens
+offline (about 10,033 including schema and historical provider overhead); its prior
+live planning input was 28,008. Remote latency improvement has not yet been measured.
+
 **Usable-body retrieval and per-paper review:** Empty or generic local query plans
 now receive one bounded repair; the repository refuses an empty keyword search.
 Candidate selection checks up to 128 ranked chunks per paper before excluding

@@ -24,10 +24,11 @@ export function retainedResearchEvidence(job) {
   for(const paper of [...acquisition,...(state.papers||[])]){const key=paper.doi||paper.title;if(!key)continue;papers.set(key,{...papers.get(key),...paper});}
   const calls=Object.values(job.resumeState?.calls||{});
   const usedTokens=Math.max(Number(saved.budgetRequest?.rawTokens??saved.budgetRequest?.usedTokens??0),Number(previous.budgetUsage?.tokens||0),calls.reduce((sum,c)=>sum+tokenUsage(c.result?.usage).total,0));
-  const usedCalls=Math.max(Number(saved.budgetRequest?.usedCalls||0),calls.length,(previous.modelCalls||[]).length);
+  const uncertainTokens=Object.values(job.resumeState?.uncertainReservations||{}).reduce((sum,n)=>sum+Number(n||0),0);
+  const usedCalls=Math.max(Number(saved.budgetRequest?.usedCalls||0),calls.length+Object.keys(job.resumeState?.uncertainReservations||{}).length,(previous.modelCalls||[]).length);
   const freshMode=job.budget?.accounting===FRESH_TOKEN_ACCOUNTING;
-  const chargedTokens=freshMode?Math.max(Number(saved.budgetRequest?.usedTokens||0),Number(previous.budgetUsage?.chargedTokens??previous.budgetUsage?.tokens??0),calls.reduce((sum,c)=>sum+tokenUsage(c.result?.usage).fresh,0)):usedTokens;
-  return {state,acquisition,sources:list,papers:[...papers.values()],previous,progress,usedTokens,usedCalls,chargedTokens,
+  const chargedTokens=Math.max(Number(saved.budgetRequest?.usedTokens||0),Number(previous.budgetUsage?.chargedTokens??previous.budgetUsage?.tokens??0),(freshMode?calls.reduce((sum,c)=>sum+tokenUsage(c.result?.usage).fresh,0):usedTokens)+uncertainTokens);
+  return {state,acquisition,sources:list,papers:[...papers.values()],previous,progress,usedTokens,usedCalls,chargedTokens,uncertainTokens,
     usageKnown:!!saved.budgetRequest?.usedTokens||!!previous.budgetUsage||calls.length>0,
     statistics:{candidates:progress.candidates??previous.statistics?.candidates??papers.size,acquired:progress.acquired??previous.statistics?.acquired??0,pages:progress.pages??previous.statistics?.pages??new Set(list.filter(s=>s.kind==='full-text').map(s=>`${s.documentId}:${s.pageNumber}`)).size}};
 }
@@ -92,7 +93,7 @@ export async function finishRetainedResearch(job,{generate=generateWithConversat
   if(!scanForSensitiveData(result).safe)throw new Error('Retained report contains sensitive content');
   const total=evidence.usedTokens+tokenUsage(usage||{}).total;
   const chargedTokens=evidence.chargedTokens+(limits.accounting===FRESH_TOKEN_ACCOUNTING?tokenUsage(usage||{}).fresh:tokenUsage(usage||{}).total);
-  const finished={...result,kind:'research',partial:true,stopReason:'researcher-finished',closingMode:mode,warnings,statistics:evidence.statistics,researchState:evidence.state,literatureAcquisition:evidence.acquisition,projectMemoryUpdates:[],budgetUsage:{tokens:total,chargedTokens,mode:limits.accounting||'all-input-output-v1',limits,exceeded:chargedTokens>limits.totalTokens},searchExecution:evidence.previous.searchExecution||null};
+  const finished={...result,kind:'research',partial:true,stopReason:'researcher-finished',closingMode:mode,warnings,statistics:evidence.statistics,researchState:evidence.state,literatureAcquisition:evidence.acquisition,projectMemoryUpdates:[],budgetUsage:{tokens:total,chargedTokens,uncertainTokens:evidence.uncertainTokens,mode:limits.accounting||'all-input-output-v1',limits,exceeded:chargedTokens>limits.totalTokens},searchExecution:evidence.previous.searchExecution||null};
   await (checkpoint||(job.leaseToken?(value=>checkpointChatJob(job,value)):async()=>{}))(finished);
   return finished;
 }
