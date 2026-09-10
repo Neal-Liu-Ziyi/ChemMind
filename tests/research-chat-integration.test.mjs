@@ -669,6 +669,33 @@ test(
       await assert.rejects(progress.saveResearchProgress(project.id,{...payload,expectedVersion:1,requestId:'stale-context'}),/records changed/);
       const revised=await progress.saveResearchProgress(project.id,{...payload,expectedVersion:1,contextHash:changed.context.contextHash,requestId:'reviewed-context',reason:'Reviewed the updated brief'});
       assert.equal(revised.version,2);assert.equal(revised.requiresReview,false);
+      // Database events are durable and processed without opening the panel or calling a model.
+      for(let i=0;i<100&&await progress.refreshNextResearchProgress();i++);
+      const automatic=await progress.getResearchProgress(project.id);
+      assert.equal(automatic.version,3);assert.equal(automatic.actor,'automation');
+      assert.deepEqual(automatic.state,revised.state);assert.equal(automatic.automation.proposal.nextAction.kind,'ask-researcher');
+      await db.query("INSERT INTO research_progress_refresh_queue(project_id,reason) VALUES($1,'duplicate')",[project.id]);
+      await progress.refreshNextResearchProgress();assert.equal((await progress.getResearchProgress(project.id)).version,3);
+      await db.query("UPDATE research_project_intakes SET version=version+1,fields=$2 WHERE project_id=$1",[project.id,{question:{value:'Updated research question'}}]);
+      await Promise.all([progress.refreshNextResearchProgress(),progress.refreshNextResearchProgress()]);
+      const refreshed=await progress.getResearchProgress(project.id);assert.equal(refreshed.version,4);
+      assert.equal(refreshed.automation.proposal.stageQuestion,'Updated research question');assert.equal(refreshed.state.stageQuestion,state.stageQuestion);
+      assert.equal(refreshed.requiresReview,true);
+      await assert.rejects(progress.saveResearchProgress(project.id,{...payload,expectedVersion:2,contextHash:refreshed.context.contextHash,requestId:'autosave-conflict'}),/state changed/);
+      const hInput={title:'Competing explanation',statement:'Recovery loss could explain the observation.',status:'active',confidence:0.5,changeReason:'Synthetic planning fixture'};
+      await repository.createHypothesis(project.id,hInput);
+      await progress.refreshNextResearchProgress();
+      const withHypothesis=await progress.getResearchProgress(project.id);
+      assert.equal(withHypothesis.automation.proposal.hypotheses[0].statement,hInput.statement);
+      assert.equal(withHypothesis.state.hypotheses.length,2);
+      // A failed project retries durably without preventing another project from progressing.
+      await db.query("UPDATE research_project_intakes SET version=version+1,fields=$2 WHERE project_id=$1",[project.id,{question:{value:{malformed:true}}}]);
+      await progress.refreshNextResearchProgress();assert.equal((await progress.getResearchProgress(project.id)).automation.retrying,true);
+      const fresh=(await research.createResearchProject({name:'Automatic initial plan'})).project;
+      for(let i=0;i<100&&await progress.refreshNextResearchProgress();i++);
+      const initialized=await progress.getResearchProgress(fresh.id);assert.equal(initialized.actor,'automation');assert.equal(initialized.automation.overrides.length,0);
+      await db.query("UPDATE research_project_intakes SET version=version+1,fields=$2 WHERE project_id=$1",[project.id,{question:{value:'Corrected question'}}]);
+      await progress.refreshNextResearchProgress();assert.equal((await progress.getResearchProgress(project.id)).automation.retrying,false);
       assert.equal((await db.query('SELECT COUNT(*)::int AS n FROM experiment_result_records WHERE project_id=$1',[project.id])).rows[0].n,0);
       await research.archiveResearchProject(project.id,{researcherConfirmed:true});
       await assert.rejects(progress.saveResearchProgress(project.id,{...payload,expectedVersion:2,contextHash:revised.context.contextHash,requestId:'archived-write'}),/active research project/);

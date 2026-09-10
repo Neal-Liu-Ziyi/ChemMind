@@ -12,6 +12,7 @@ window.fetch=async(input,options)=>{
   const url=String(input);
   if(url.endsWith('/research-progress/history'))return new Response(JSON.stringify({versions:progress.version?[{version:progress.version,change_reason:'Saved planning fixture',created_at:new Date().toISOString()}]:[]}));
   if(url.endsWith('/research-progress')){
+    const external=sessionStorage.getItem('progress-external-update');if(external){progress=JSON.parse(external);sessionStorage.removeItem('progress-external-update');}
     if(options?.method==='POST'){const body=JSON.parse(String(options.body));sessionStorage.setItem('progress-request',JSON.stringify(body));progress={...progress,version:progress.version+1,state:body.state,effectiveStatus:body.state.status};sessionStorage.setItem('progress-state',JSON.stringify(progress));}
     return new Response(JSON.stringify(progress));
   }

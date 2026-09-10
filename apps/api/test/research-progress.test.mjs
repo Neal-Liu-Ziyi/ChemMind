@@ -4,7 +4,27 @@ import {readFileSync} from 'node:fs';
 import {emptyResearchProgress,validateResearchProgress,presentResearchProgress,researchProgressPlanningContext} from '../src/services/research-progress-policy.mjs';
 import {localEntityPlan} from '../src/services/chemical-entity-policy.mjs';
 import {selectReactionEvidence,explicitReactionMatch} from '../src/services/reaction-pair-policy.mjs';
+import {deriveResearchProgress,mergeAutomaticProgress,manualProgressOverrides} from '../src/services/research-progress-automation.mjs';
 const options=[{id:'literature:L1',basis:'literature'},{id:'result:R1',basis:'observed'}];
+test('automatic progress proposes evidence-driven work without inventing a baseline or resolving questions',()=>{
+ const context={brief:{fields:{question:{value:'Compare conversion and recovery'}}},formalRecords:{experimentResults:0,hypotheses:0},sourceOptions:[]};
+ assert.equal(deriveResearchProgress(context).nextAction.kind,'ask-researcher');
+ context.sourceOptions=[{id:'citation:job:S1',kind:'literature-citation',basis:'literature',label:'Paper'}];
+ assert.equal(validateResearchProgress(deriveResearchProgress(context),context.sourceOptions).nextAction.kind,'read-source');
+ context.sourceOptions.push({id:'result:R1',kind:'experiment-result',basis:'observed',label:'Contradictory outcome'});context.formalRecords.experimentResults=1;
+ const result=validateResearchProgress(deriveResearchProgress(context),context.sourceOptions);
+ assert.equal(result.nextAction.kind,'analyze-data');assert.equal(result.baseline.basis,'unknown');assert.equal(result.questions[0].status,'open');assert.deepEqual(result.nextAction.sourceIds,['result:R1']);
+});
+test('automation preserves legacy and manually corrected plans and maintains question dependencies',()=>{
+ const manual=fixturePlan(),proposal={...manual,status:'planning',stageQuestion:'New question',nextAction:null};
+ assert.deepEqual(mergeAutomaticProgress({state:manual,automation:{}},proposal).state,manual);
+ const current={state:manual,automation:{overrides:[]}};
+ assert.equal(mergeAutomaticProgress(current,proposal).state.stageQuestion,'New question');
+ const changed={...manual,questions:[{...manual.questions[0],text:'My correction'}]};
+ const overrides=manualProgressOverrides(current,changed);assert.deepEqual(overrides,['questions']);
+ const merged=mergeAutomaticProgress({state:changed,automation:{overrides}},proposal).state;
+ assert.equal(merged.questions[0].text,'My correction');assert.equal(merged.nextAction.id,manual.nextAction.id);assert.equal(merged.status,manual.status);
+});
 export function fixturePlan(){return {...emptyResearchProgress(),stageQuestion:'Separate conversion and work-up loss.',status:'awaiting-data',questions:[{id:'Q-baseline',text:'Is the measurement basis established?',status:'open',priority:'high',resolution:'',sourceIds:[]}],hypotheses:[{id:'H-conversion',statement:'Conversion may be incomplete.',status:'draft',prediction:'Compare reviewed reaction and recovery measurements.',questionIds:['Q-baseline'],sourceIds:[]},{id:'H-workup',statement:'Product may be lost during work-up.',status:'draft',prediction:'Compare product before and after work-up on one basis.',questionIds:['Q-baseline'],sourceIds:[]}],nextAction:{id:'A-data',kind:'measurement-check',status:'awaiting-input',questionIds:['Q-baseline'],rationale:'No comparable observed baseline exists.',requiredInputs:'Reviewed measurements and their definitions.',decisionRule:'Stay uncertain without comparable measurements.',sourceIds:[]}};}
 test('initial research cycle stays a plan and cannot turn literature or simulation into an observed baseline',()=>{
  const plan=fixturePlan();assert.equal(validateResearchProgress(plan,options).hypotheses[0].status,'draft');

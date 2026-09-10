@@ -482,6 +482,24 @@ source reference. A ready action needs an open target question, rationale, requi
 inputs and a rule describing how results would affect the decision. There is no
 automatic next-action execution or result-to-hypothesis update in this first slice.
 
+Migration 138 adds default-on automatic planning refresh. Committed brief/intake,
+evidence, hypothesis, result, completed-chat and literature-link/lifecycle changes
+enqueue a durable per-project refresh. A worker polls every five seconds without
+requiring an open panel, coalesces events, skips unchanged inputs and appends an
+`automation` revision. Failed items remain queued with a retry delay; archived and
+public-sandbox projects are excluded. The panel polls for updates and displays
+pending/retry status without discarding an in-progress manual edit.
+
+This first automatic policy uses available source records to propose source
+reading, result analysis or a request for missing inputs. It carries exact source
+references, mirrors formal hypothesis state, and leaves baseline adequacy and
+scientific question resolution unconfirmed. It makes no model/network request.
+Existing manually created plans and later field corrections are preserved; a
+separate automatic recommendation continues updating beside them. New automatic
+plans update unmodified fields, keeping question/action dependencies together.
+Automatic recommendations also enter the bounded chat planning context. Semantic
+result-to-hypothesis reasoning and permitted action execution remain future work.
+
 Each save appends a revision under optimistic version and context checks. Reusing
 an identical request is idempotent; stale edits cannot overwrite newer revisions.
 Brief or formal-record changes mark the plan as needing review. Source access and

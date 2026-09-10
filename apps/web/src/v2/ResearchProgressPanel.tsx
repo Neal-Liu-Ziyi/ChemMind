@@ -7,13 +7,13 @@ type Question={id:string;text:string;status:'open'|'resolved'|'paused';priority:
 type Hypothesis={id:string;statement:string;status:'draft'|'active'|'challenged'|'retired';prediction:string;questionIds:string[];sourceIds:string[]};
 type Action={id:string;kind:string;status:string;questionIds:string[];rationale:string;requiredInputs:string;decisionRule:string;sourceIds:string[]};
 type Plan={stageQuestion:string;status:string;baseline:{description:string;basis:string;sourceIds:string[]};questions:Question[];hypotheses:Hypothesis[];nextAction:Action|null;decisionNote:string};
-type Progress={version:number;state:Plan;requiresReview:boolean;effectiveStatus:string;updatedAt:string|null;context:{contextHash:string;brief:{version:number;fields:Record<string,{value?:string;basis?:string}>};formalRecords:{evidence:number;hypotheses:number;experimentResults:number};sourceOptions:Source[]}};
+type Progress={version:number;state:Plan;requiresReview:boolean;effectiveStatus:string;updatedAt:string|null;automation?:{enabled:boolean;pending?:boolean;retrying?:boolean;updatedAt?:string;proposal?:Plan;overrides?:string[]};context:{contextHash:string;brief:{version:number;fields:Record<string,{value?:string;basis?:string}>};formalRecords:{evidence:number;hypotheses:number;experimentResults:number};sourceOptions:Source[]}};
 async function request<T>(url:string,init?:RequestInit):Promise<T>{const r=await fetch(url,init);if(r.status===401)window.dispatchEvent(new Event('auto-r:auth-required'));const body=await r.json();if(!r.ok)throw new Error(body.error||'Request failed');return body;}
 export function ResearchProgressPanel({projectId,editable}:{projectId:string;editable:boolean}){
   const {t}=useTranslation(),client=useQueryClient(),[draft,setDraft]=useState<Plan|null>(null),[reason,setReason]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[showHistory,setShowHistory]=useState(false);
   const [draftBase,setDraftBase]=useState<{version:number;contextHash:string}|null>(null);
   const base=`/api/projects/${encodeURIComponent(projectId)}/research-progress`,key=['research-progress',projectId];
-  const data=useQuery({queryKey:key,queryFn:()=>request<Progress>(base)});
+  const data=useQuery({queryKey:key,queryFn:()=>request<Progress>(base),refetchInterval:5000});
   const history=useQuery({queryKey:['research-progress-history',projectId],queryFn:()=>request<{versions:Array<{version:number;change_reason:string;created_at:string}>}>(base+'/history'),enabled:showHistory});
   const p=draft||data.data?.state;
   const change=(patch:Partial<Plan>)=>{if(p){if(!draftBase&&data.data)setDraftBase({version:data.data.version,contextHash:data.data.context.contextHash});setDraft({...p,...patch});}setNotice('');};
@@ -24,8 +24,22 @@ export function ResearchProgressPanel({projectId,editable}:{projectId:string;edi
   const labels:Record<string,string>={planning:t('Planning','规划中'),ready:t('Ready','就绪'),'awaiting-data':t('Waiting for data','等待数据'),'awaiting-decision':t('Waiting for decision','等待决策'),blocked:t('Blocked','受阻'),stopped:t('Stopped','已停止'),'needs-review':t('Needs review','需重新核查')};
   const actionKinds:Record<string,string>={'read-source':t('Read sources','补读原文'),'analyze-data':t('Analyze existing data','分析已有数据'),'measurement-check':t('Check measurement basis','核查测量口径'),compute:t('Computation/modeling','计算／建模'),'propose-experiment':t('Draft experiment proposal','起草实验方案'),'ask-researcher':t('Request missing information','询问缺失信息'),wait:t('Wait','等待'),stop:t('Stop','停止')};
   const counts=data.data.context.formalRecords;
+  const automatic=data.data.automation?.proposal;
   return <section className="project-brief-panel research-progress-panel">
-    <p>{t('Research state','研究状态')}：<strong>{labels[data.data.effectiveStatus]}</strong> · {t('Version','版本')} {data.data.version}</p>
+    <p>{data.data.automation?.overrides?.length?t('Saved plan status','已保存计划状态'):t('Research state','研究状态')}：<strong>{labels[data.data.effectiveStatus]}</strong> · {t('Version','版本')} {data.data.version}</p>
+    <p role="status">{t('Automatic updates are enabled. Saved brief, literature-analysis and scientific-record changes generate a new planning version.','已开启自动更新。简报、文献分析或正式记录变化后，会自动整理新的计划版本。')}{data.data.automation?.updatedAt&&<> {t('Last updated','最近更新')}：{new Date(data.data.automation.updatedAt).toLocaleString()}</>}</p>
+    {data.data.automation?.pending&&<p role="status">{data.data.automation.retrying?t('Automatic update delayed; retained work will retry.','自动整理暂时延迟，任务已保留并会重试。'):t('New records are waiting for automatic processing.','新记录正在等待自动整理。')}</p>}
+    {automatic&&<section aria-label={t('Automatic research assessment','自动研究进展')}>
+      <h4>{t('Automatically proposed next step','自动建议的下一步')}</h4>
+      <p>{automatic.decisionNote}</p>
+      <p><strong>{automatic.nextAction&&actionKinds[automatic.nextAction.kind]}</strong> · {labels[automatic.status]}</p>
+      <p>{automatic.nextAction?.rationale}</p>
+      <p>{t('Required inputs','所需输入')}：{automatic.nextAction?.requiredInputs}</p>
+      <p>{t('Decision criteria','判断条件')}：{automatic.nextAction?.decisionRule}</p>
+      <details><summary>{t('Sources for this update','本次更新依据')}（{automatic.nextAction?.sourceIds.length||0}）</summary>{automatic.nextAction?.sourceIds.map(id=>{const source=data.data!.context.sourceOptions.find(s=>s.id===id);return source&&<p key={id}>{source.url?<a href={source.url} target="_blank" rel="noreferrer">{source.label}</a>:source.label}</p>;})}</details>
+      {!!data.data.automation?.overrides?.length&&<p>{t('Your existing plan and manual corrections are retained below; the automatic proposal does not overwrite them.','下方保留已有计划和你的手动纠正；自动建议会继续更新，不覆盖这些内容。')}</p>}
+    </section>}
+    {draftBase&&draftBase.version!==data.data.version&&<p role="alert">{t('An automatic update arrived while you were editing. Your draft is retained; reload before saving.','编辑期间已有新版本。你的草稿仍然保留，请核对新版本后再保存。')}</p>}
     <p>{t('Working hypotheses and next actions here are planning drafts. Formal records stay in their existing ledgers.','这里的工作假设和下一步行动是计划草稿；正式科学记录继续使用现有记录系统。')}</p>
     <details><summary>{t('Project objective and authoritative constraints','项目目标与正式约束')}</summary>{['question','objects','constraints','successCriteria'].map(k=>data.data!.context.brief.fields[k]?.value&&<p key={k}>{data.data!.context.brief.fields[k].value}</p>)}</details>
     <p>{t('Formal records','正式记录')}：{counts.evidence} {t('evidence','条证据')} · {counts.hypotheses} {t('hypotheses','个假设')} · {counts.experimentResults} {t('experiment results','份实验结果')}</p>

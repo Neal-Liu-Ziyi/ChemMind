@@ -1,6 +1,8 @@
+import crypto from 'node:crypto';
 import {query,withTransaction} from './database.mjs';
 import {scanForSensitiveData} from '@auto-r/agent';
 import {RESEARCH_PROGRESS_CONTRACT,progressHash,validateResearchProgress,presentResearchProgress,researchProgressSourceIds} from '../services/research-progress-policy.mjs';
+import {deriveResearchProgress,manualProgressOverrides,mergeAutomaticProgress} from '../services/research-progress-automation.mjs';
 async function context(client,projectId,writable=false,sourceIds=[]){
   const p=(await client.query('SELECT p.id,p.name,p.status,p.mode,g.status AS program_status FROM projects p JOIN research_programs g ON g.id=p.program_id WHERE p.id=$1',[projectId])).rows[0];
   if(!p)throw new Error('Project not found');if(writable&&(p.status!=='active'||p.program_status!=='active'||p.mode==='public-sandbox'))throw new Error('Select an active research project');
@@ -18,10 +20,11 @@ async function context(client,projectId,writable=false,sourceIds=[]){
   const formal=canonical.rows[0];
   const fallback=formal?Object.fromEntries(Object.entries({question:formal.objective,objects:formal.scope.join('\n'),constraints:formal.exclusions.join('\n'),successCriteria:formal.success_criteria.join('\n')}).map(([key,value])=>[key,{value,basis:'research-brief'}])):{};
   const brief={version:intake.rows[0]?.version||0,formalVersion:formal?.current_version||0,fields:intake.rows[0]?.fields||fallback};
-  const contextHash=progressHash({briefVersion:brief.version,formalBrief:formal||null,fields:brief.fields,counts:counts.rows[0],evidence:evidence.rows.map(e=>e.id).sort(),hypotheses:hypotheses.rows.map(h=>[h.id,h.current_version,h.status]).sort(),results:results.rows.map(r=>r.id).sort()});
+  for(const source of sourceOptions.filter(s=>s.kind==='formal-hypothesis')){const h=hypotheses.rows.find(h=>h.id===source.recordId);source.statement=h.statement;source.status=h.status;}
+  const contextHash=progressHash({briefVersion:brief.version,formalBrief:formal||null,fields:brief.fields,counts:counts.rows[0],evidence:evidence.rows.map(e=>e.id).sort(),hypotheses:hypotheses.rows.map(h=>[h.id,h.current_version,h.status]).sort(),results:results.rows.map(r=>r.id).sort(),sources:[...sourceOptions].sort((a,b)=>a.id.localeCompare(b.id))});
   return {project:p,brief,contextHash,sourceOptions,formalRecords:counts.rows[0]};
 }
-export async function getResearchProgress(projectId){const row=(await query('SELECT * FROM research_progress_versions WHERE project_id=$1 ORDER BY version DESC LIMIT 1',[projectId])).rows[0];const c=await context({query},projectId,false,researchProgressSourceIds(row?.state));return presentResearchProgress(row,c);}
+export async function getResearchProgress(projectId){const row=(await query('SELECT * FROM research_progress_versions WHERE project_id=$1 ORDER BY version DESC LIMIT 1',[projectId])).rows[0];const c=await context({query},projectId,false,researchProgressSourceIds(row?.state));const pending=(await query('SELECT failures FROM research_progress_refresh_queue WHERE project_id=$1',[projectId])).rows[0];const result=presentResearchProgress(row,c);result.automation.pending=!!pending;result.automation.retrying=!!pending?.failures;return result;}
 export async function getResearchProgressHistory(projectId){await context({query},projectId);return {versions:(await query('SELECT version,contract_version,context_hash,state,change_reason,actor,created_at FROM research_progress_versions WHERE project_id=$1 ORDER BY version DESC LIMIT 50',[projectId])).rows};}
 export async function saveResearchProgress(projectId,input){
   if(JSON.stringify(input||{}).length>120000||!scanForSensitiveData(input).safe)throw new Error('Research-state input is too large or contains credentials');
@@ -35,7 +38,38 @@ export async function saveResearchProgress(projectId,input){
     if((current?.version||0)!==input.expectedVersion)throw new Error('Research state changed; reload before saving');
     if(c.contextHash!==input.contextHash)throw new Error('Brief or scientific records changed; review current context before saving');
     const state=validateResearchProgress(input.state,c.sourceOptions);
-    const row=(await client.query('INSERT INTO research_progress_versions(project_id,version,contract_version,context_hash,state,change_reason,actor,request_id,request_hash) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *',[projectId,input.expectedVersion+1,RESEARCH_PROGRESS_CONTRACT,c.contextHash,state,input.reason.trim(),'researcher',input.requestId,requestHash])).rows[0];
+    const automation={...current?.automation,overrides:manualProgressOverrides(current,state)};
+    const row=(await client.query('INSERT INTO research_progress_versions(project_id,version,contract_version,context_hash,state,change_reason,actor,request_id,request_hash,automation) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *',[projectId,input.expectedVersion+1,RESEARCH_PROGRESS_CONTRACT,c.contextHash,state,input.reason.trim(),'researcher',input.requestId,requestHash,automation])).rows[0];
     return presentResearchProgress(row,c);
+  });
+}
+
+export async function refreshNextResearchProgress(){
+  return withTransaction(async client=>{
+    const pending=(await client.query('SELECT * FROM research_progress_refresh_queue WHERE retry_at<=NOW() ORDER BY requested_at,project_id FOR UPDATE SKIP LOCKED LIMIT 1')).rows[0];
+    if(!pending)return false;
+    await client.query('SAVEPOINT progress_refresh');
+    try{
+    const projectId=pending.project_id;
+    const active=(await client.query("SELECT p.id FROM projects p JOIN research_programs g ON g.id=p.program_id WHERE p.id=$1 AND p.status='active' AND g.status='active' AND p.mode<>'public-sandbox'",[projectId])).rows.length;
+    if(active){
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`research-progress:${projectId}`]);
+      const current=(await client.query('SELECT * FROM research_progress_versions WHERE project_id=$1 ORDER BY version DESC LIMIT 1',[projectId])).rows[0];
+      const c=await context(client,projectId,true,researchProgressSourceIds(current?.state));
+      if(current?.automation?.contextHash!==c.contextHash){
+        const proposal=validateResearchProgress(deriveResearchProgress(c),c.sourceOptions);
+        const {state,overrides}=mergeAutomaticProgress(current,proposal);
+        const automation={contextHash:c.contextHash,proposal,overrides,trigger:pending.reason,updatedAt:new Date().toISOString()};
+        const requestId=`auto-${crypto.randomUUID()}`;
+        // Preserve stale human references visibly; only the new automatic proposal is validated.
+        await client.query('INSERT INTO research_progress_versions(project_id,version,contract_version,context_hash,state,change_reason,actor,request_id,request_hash,automation) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',[projectId,(current?.version||0)+1,RESEARCH_PROGRESS_CONTRACT,current&&overrides.length?current.context_hash:c.contextHash,state,`自动整理研究进展：${pending.reason}`,'automation',requestId,progressHash(automation),automation]);
+      }
+    }
+    await client.query('DELETE FROM research_progress_refresh_queue WHERE project_id=$1',[projectId]);
+    }catch(error){
+      await client.query('ROLLBACK TO SAVEPOINT progress_refresh');
+      await client.query("UPDATE research_progress_refresh_queue SET failures=failures+1,retry_at=NOW()+INTERVAL '30 seconds',last_error=$2 WHERE project_id=$1",[pending.project_id,error.code||'PROGRESS_REFRESH_FAILED']);
+    }
+    return true;
   });
 }

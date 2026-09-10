@@ -414,6 +414,14 @@ and a decision rule. There is no action-execution or formal scientific publicati
 side effect. Migration 137 keeps revisions immutable; identical request replay is
 idempotent and stale version/context updates are rejected.
 
+Migration 138 adds background event-driven revisions with `actor: automation`.
+GET includes `automation.proposal`, preserved field `overrides`, `updatedAt`,
+`pending` and `retrying`. A proposal is a source-availability planning suggestion,
+not an accepted scientific conclusion. Manual writes retain automatic metadata
+and protect changed fields. Existing manual revisions are preserved. Database
+events enqueue work independently of GET; the worker retries durable failures,
+coalesces unchanged context, and excludes inactive/public-sandbox projects.
+
 ### Existing experiment operations
 
 - `POST /api/candidates/generate?projectId=...`

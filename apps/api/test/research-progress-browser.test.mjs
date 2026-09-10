@@ -26,6 +26,11 @@ test('research workspace edits and reloads a two-hypothesis plan without creatin
   assert.equal(saved.expectedVersion,0);assert.equal(saved.state.baseline.basis,'unknown');assert.equal(saved.state.hypotheses.length,2);assert.equal(saved.state.nextAction.status,'awaiting-input');
   await page.reload();await page.getByRole('button',{name:'研究进展',exact:true}).click();await page.getByLabel('当前阶段要解决的问题',{exact:true}).waitFor({timeout:5000}).catch(async error=>{console.error(await page.locator('body').innerText());throw error;});
   assert.equal(await page.getByLabel('当前阶段要解决的问题',{exact:true}).inputValue(),'区分反应转化不足和后处理损失');
+  await page.getByLabel('当前阶段要解决的问题',{exact:true}).fill('正在编辑的手动纠正');
+  await page.evaluate(()=>{const p=JSON.parse(sessionStorage.getItem('progress-state'));p.version++;p.automation={enabled:true,updatedAt:new Date().toISOString(),overrides:['stageQuestion'],proposal:{...p.state,status:'awaiting-decision',decisionNote:'新增记录已自动整理',nextAction:{...p.state.nextAction,kind:'analyze-data',rationale:'核查新增结果'}}};sessionStorage.setItem('progress-external-update',JSON.stringify(p));});
+  await page.getByText('新增记录已自动整理',{exact:true}).waitFor({timeout:12000});
+  assert.equal(await page.getByLabel('当前阶段要解决的问题',{exact:true}).inputValue(),'正在编辑的手动纠正');
+  await page.getByText('编辑期间已有新版本。你的草稿仍然保留，请核对新版本后再保存。',{exact:true}).waitFor();
   await page.setViewportSize({width:390,height:850});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   const bounds=await page.locator('.chat-side-panel').boundingBox();assert.ok(bounds.x>=0&&bounds.x+bounds.width<=390&&bounds.width>=320);
   await page.screenshot({path:'/tmp/auto-r-research-progress.png'});

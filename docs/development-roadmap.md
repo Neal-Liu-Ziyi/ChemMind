@@ -133,7 +133,7 @@ checks and brief/formal-record fingerprints protect continuity. Changed context
 marks the plan for review. Ordinary chat receives a bounded planning-only view;
 it cannot treat draft actions as executed results.
 
-The current project has a version-1 plan awaiting measurement inputs, two working
+The current project was initialized with a version-1 plan awaiting measurement inputs, two working
 hypothesis drafts and zero formal experiment results. No hypothesis promotion or
 experiment execution was performed. A versioned acceptance seed includes two
 source-backed literature positives, five labelled synthetic contrasts and the
@@ -143,6 +143,23 @@ research cycle. Independent database and browser checks cover save/reload, stale
 context, false-observation rejection, duplicate revisions, scope and narrow-screen
 display. T01/T02/T14/T19 therefore remain open for broader quality and integration
 acceptance; T15–T18 are not claimed complete.
+
+**Automatic planning refresh (migration 138):** Brief/intake, completed literature
+analysis, formal-record and literature-lifecycle events now feed a durable,
+default-on background queue. Changed source context appends a planning revision;
+duplicate events do not duplicate revisions. The workspace updates automatically,
+shows delayed updates, retains manual edits and exposes the latest source-linked
+recommendation. Existing manual plans are preserved. The initial policy proposes
+reading, result analysis or missing inputs, without extra model calls, automatic
+scientific acceptance or experiment execution. Database and browser coverage
+include event processing, concurrent consumers, deduplication and edit conflicts.
+T14/T15/T19 remain in progress: semantic interpretation of contradictory results,
+evaluated action selection and the full research feedback loop are still pending.
+Local acceptance on 2026-09-10: 395 API tests passed (10 environment-dependent
+skips), the chat database suite and full PostgreSQL suite passed using the shared
+Python runtime, and the browser edit/polling check and production build passed.
+The running project automatically reached version 2 with its two manual working
+hypotheses retained and no formal experiment results created.
 
 **Two-stage chemical pairing:** `source-card-v2` adds canonical known entities,
 alias mentions and explicit acid/alcohol reaction records, with original quotes,
