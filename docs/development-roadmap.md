@@ -6,6 +6,55 @@ This document is the living implementation order for Auto R. Update it in the sa
 
 **Current release:** V3 — chat-first research with shared project memory.
 
+## V3 当前 TODO：以当前聊天真实接通为准
+
+本节是当前工作顺序与验收入口。下方历史记录中的 **Complete / locally
+validated** 只表示当时的模块或局部测试完成，不表示当前项目已经启用该能力，
+也不表示聊天会实际调用它。后续每项分别记录“代码实现、项目部署、聊天调用、
+真实语料验收”，四项完成后才能称为端到端接通。
+
+**2026-09-10 当前测试项目基线：** 26 篇文献已有结构、切片和来源知识卡；
+当前文献聊天使用关键词／实体别名召回及原文关系核查。文献页向量记录为 0，
+无有效 Dense 项目部署，项目图节点为 0，Agentic 检索计划记录为 0。
+已配置 embedding 模型不等于完成向量化；卡片里的反应关系也不等于接通 Graph RAG。
+
+**目标检索链路：** 问题与检索范围 → 需求／实体解析 → 问题向量化并与关键词、
+实体召回并行 → 多路候选融合去重 → 重排序 → 选取 Top-K 并补齐相邻段落、表头和
+脚注 → 核查原文与实验关系 → 带引用回答。这里的 Top-K 是选入回答的证据范围，
+不能被当作“已经逐篇检查全部文献”。Agentic 编排负责按问题决定是否补检索或读图表；
+Graph 是有可靠关系数据后可加入的一路，不要求每次查询调用全部通道。
+
+| TODO | 优先级／当前状态 | 完成条件 |
+| --- | --- | --- |
+| [ ] **V3-T01 真实语料评测基线**（61-B、50） | P0：已有样例，缺固定评测集 | 用现有 26 篇建立人工标注的直接体系、相近底物、循环失活、测量口径、前人研究、表格跨页等问题集；标记应命中的文献、原句、页码及应排除的误配。记录 Recall@K、Precision@K、关系判断、引用准确率、耗时和 token，模型／检索改动在同一留出集上比较。 |
+| [ ] **V3-T02 问题分流与失败恢复验收**（60、61-D） | P0：已有具体查询／概览／深入分析分流 | 同义问法、指代、用户纠正和本地／联网选择都到达正确入口；规划不能未经检索就引用历史 S 编号；空召回有诊断和有界补救，不能显示完整成功；超时、取消、重试不丢已完成证据，也不把内部拆批目标当作总额度不足。 |
+| [ ] **V3-T03 切片级 Dense RAG**（61-C） | P1：旧页级模块存在，当前项目未部署 | 按评测选择 embedding 模型、维度、索引后端和查询参数；为符合条件的现有切片建立向量，查询使用同一模型／版本；真实聊天能返回语义命中及可打开的原文。验证新导入、内容变更、归档／解除关联、失败续建和去重；不能只用配置或向量条数作为完成证据。 |
+| [ ] **V3-T04 统一多路召回与融合入口**（61-D） | P1：当前关键词／实体路径与旧检索模块分离 | 聊天统一调用关键词、实体和 Dense 通道；复用并适配已有 RRF 等融合契约，按来源身份去重，保留每路排名和命中依据。统一项目权限、生命周期、源文件／切片版本过滤；某路不可用须显示降级原因，不能静默冒充多路检索。 |
+| [ ] **V3-T05 重排序与证据上下文组装**（61-C/D） | P1：当前入口无模型重排序 | 在留出集比较仅融合与增加 reranker 的效果和延迟，决定候选 Top-N 与最终 Top-K。按问题对候选重排，保留相邻段、实验条目、表头、脚注及出处；减少同一证据重复占位，避免重排或裁剪丢掉关键反对证据。 |
+| [ ] **V3-T06 语义知识卡与化学关系完善**（61、63 前置） | P1：已有来源型卡片与少量明确关系 | 扩展中英文名称、别名、盐型／异构体和角色识别；提取研究体系、催化剂、条件、测量口径和实际结果，区分本文实验／前人工作。处理化合物编号、表格同一行、跨表头脚注及结构图映射；加入人工纠正、撤回和版本失效机制。关系不明确时保留待核查，不凭共现补造。 |
+| [ ] **V3-T07 定向解析修复与多模态证据**（61-E） | P1/P2：主解析、装饰清理和单区域公式转写已有基础 | 根据实测失败触发局部 OCR、第二解析器或图表核查；比较版本并保留原 PDF。验证跨页表格、温度／单位、收率脚注、公式变量和反应 Scheme；补充作者单位与装饰分类的误判复核。图像已裁剪、公式已转写不等于内容已核验。 |
+| [ ] **V3-T08 完整 Agentic RAG 接入聊天**（62） | P2：独立编排模块存在，当前入口未接入 | 以兼容层连接当前 chat job、证据和已有通道契约；根据问题选择工具、检查缺口、定向补读并有界停止，简单配对问题保留短路径。每一步遵守检索范围、额度、取消和断点；活动记录可证明实际调用的通道、轮次和停止原因。 |
+| [ ] **V3-T09 Graph RAG 构建及调用**（63） | P2：图模块存在，当前项目无图节点 | 在关系评测通过后，把文献、来源片段、化学实体、独立实验及结果投影为有出处的节点／边；区分已核验、自动提取和争议信息。接入项目内关系查询及必要的多跳检索，结果必须回到原句／表格；验证更新、撤回、版本和权限隔离。 |
+| [ ] **V3-T10 上下文与记忆质量**（50–51） | P2：抽取式上下文和来源回查已接通 | 长对话和跨会话测试用户约束、纠正优先级、未完成任务、引用来源及错误记忆传播；在基线之上评估增量语义摘要、矛盾处理和可选提供方 compaction。固定指令、近期原文、摘要和证据分层；记忆不替代论文证据，缓存命中不等于压缩。 |
+| [ ] **V3-T11 真实运行状态与预算可观测性**（55、61-D） | P1，随通道接入同步完成 | 界面分别显示导入、解析、切片、向量索引、关系核查和本轮已读状态；展示通道启用／实际使用／不可用、候选数、采用数和降级原因。区分上下文上限、任务累计额度、缓存量、当前尝试与累计耗时，避免再次出现“模块 Complete 但聊天没用”的误解。 |
+| [ ] **V3-T12 文档归并** | P2：现有说明按功能拆分过细 | 登录和聊天上下文说明并入 chat-workspace.md；下载文件夹说明并入 literature-acquisition.md；解析、切片、知识卡和分析流程围绕 literature-document-model.md 归并。先保留独有的配置／数据契约／恢复说明并修复引用，再删除重复小文件；后续小改动更新已有主文档，不再默认新增一份 md。 |
+| [ ] **V3-T13 真实部署与研究人员验收**（52） | 最终交付门槛 | 在实际使用主机验证索引、模型运行时、重启恢复、来源隔离与端到端回答；真实查询确认各通道确实被调用。保留准确率、任务完成率、人工纠正、耗时与用量对比。单元测试、Git 推送或开发机运行不能单独替代此验收。 |
+
+**实施顺序：** T01/T02 建基线并稳定入口 → T03/T04/T05 接通向量与混合检索 →
+T06/T07 完善科学证据并持续评测 → T08 接统一 Agentic 编排 → T09 接 Graph。
+T10/T11/T12 持续推进；T13 是实际交付前的共同门槛。优先复用已有模块，
+补齐当前聊天的连接、数据准备和验收，而不是把同名模块再写一遍。
+
+**文档边界：** docs/ 下这些 md 是工程说明，不是项目论文库或自动向量化的数据。
+主入口保留 roadmap（待办／状态）、architecture（总体结构）、api（接口）、
+chat-workspace（聊天／用户操作）、literature-document-model（文献流水线）。
+Python 运行环境和 Worker 契约涉及直接配置／约束，归并前需检查 AGENTS.md、
+脚本和外部链接；不能把“文件较短”作为直接丢弃独有说明的理由。
+
+## 已交付切片与实施记录
+
+以下记录保留历史实现及当时验证范围。当前未完成工作以顶部 V3 TODO 为准。
+
 **Two-stage chemical pairing:** `source-card-v2` adds canonical known entities,
 alias mentions and explicit acid/alcohol reaction records, with original quotes,
 roles, pages and this-study origin. `reaction-pairs-v2` separates broad entity
@@ -338,7 +387,7 @@ criteria; it does not implement RAG or approve an untested configuration.
 
 A Git push and a target-server rollout are separate actions. The current code is
 locally validated; a target rollout must install the locked dependencies, apply all
-pending migrations through 131, build the web app, configure the chosen browser
+migrations present in this checkout, build the web app, configure the chosen browser
 runtime, restart services and run target smoke checks. Earlier server operation is
 not evidence of parity with this checkout. No target deployment is included in this
 roadmap-and-Git update.
@@ -350,7 +399,7 @@ roadmap-and-Git update.
 | 61-A — Main structure parser | Locally validated, bounded scope | Migration 128, automatic new-import queue, explicit old-file parsing, immutable successful snapshots, blocks/links/region assets and issue viewer. One real 4-page paper completed; broad parser accuracy and semantic correctness are not established. |
 | 61-B — Source-mapped chunks | Initial slice locally validated; broader mapping pending | Migration 129, exact parser-text ranges/hashes, structural/token splitting, table context retention, source-object references and preview are implemented. Existing citations are unchanged. Exact original PDF text alignment and broader cross-page/multimodal quality evaluation remain pending. |
 | 61-C — Incremental hybrid indexes | Pending 61-B | Select embedding/runtime and ranking settings using a small judged dataset. Build lexical and vector indexes for eligible chunks; retry failed jobs without duplicate entries. New/changed documents update only their derivatives; archived/unlinked sources become ineligible. Show imported, structured, indexed and read as separate states. |
-| 61-D — Chat retrieval integration | Pending 61-B/C | Imported-only analysis actually calls the shared retrieval interface, preserves the no-network boundary, and combines targeted hits with neighboring/source-object context. Corpus overview checks paper coverage instead of treating top-k results as all papers. Persist channel/use receipts and exact source bindings; old PDF.js reading stays a documented fallback. |
+| 61-D — Chat retrieval integration | Partial: keyword/entity chat paths connected; shared hybrid dispatch pending 61-C | Connect current chat to one evaluated keyword/entity/dense retrieval interface, preserve the no-network boundary and combine targeted hits with neighboring/source-object context. Corpus overview checks paper coverage instead of treating top-k results as all papers. Persist channel/use receipts and exact source bindings; old PDF.js reading stays a documented fallback. See V3-T02/T04/T05/T11. |
 | 61-E — Targeted parser repair | Parallel follow-up after 61-B source contracts | Use representative failures to define OCR/MinerU/visual-review triggers, bounded retries, versioned comparisons and unresolved states. Never silently replace an ambiguous table, symbol or Scheme with the second parser's output. Completion of repair tooling does not establish that every figure has been understood. |
 
 The immediate 61-B sample should include the existing ionic-liquid table's isolated
@@ -383,10 +432,10 @@ working; producing vectors alone does not complete the milestone.
 | V3.0 / 58 — Download-folder inbox | Complete, locally validated | A researcher-authorized browser directory supplies completed PDFs to Project ingestion. Initial files are skipped unless explicitly included; stable-file checks, PDF completion checks, identity matching, hash deduplication, uncertain-match confirmation, per-Project browser state and pause/disconnect are implemented. Chrome/Edge secure-context support and an open acquisition panel are required. See [folder import](download-folder-inbox.md). |
 | V3.0 / 59 — Persistent researcher login | Complete, locally validated | Migration 126; hashed session tokens persist in PostgreSQL. One-year cookies renew during use, surviving service restart. Logout and credential changes invalidate sessions; transient backend failure does not clear login. New-process persistence and revocation are tested. See [persistent login](persistent-login.md). |
 | V3.0 / 60 — Unified Functions and imported-paper analysis | Complete, locally validated | Five large, consistently styled actions: analyze imported papers, additional search, compile results, downloads/imports, complete brief. Disabled actions explain why. Migration 127 persists imported-only source mode; the backend blocks discovery, new downloads and citation expansion while reading existing library sources. This is source-bound reading, not completed hybrid RAG integration. |
-| V3.1 / 50 — Context quality and recall | Planned | A bilingual held-out suite must measure recall across long and new conversations, user-correction precedence, source fidelity, simulated/observed separation and memory precision. Introduce tokenizer-aware budgets and evaluated semantic compression only after baseline comparison. Preserve original sources and explicit failure status. |
+| V3.1 / 50 — Context quality and recall | In progress: extractive continuity implemented; quality evaluation pending | Token-aware recent messages, source-linked extracts and protected corrections are present. A bilingual held-out suite must measure recall across long/new conversations, correction precedence, source fidelity and memory precision. Evaluate semantic compression against this baseline; preserve original sources and explicit failure status. See V3-T10. |
 | V3.1 / 51 — Program experience quality | Planned | Evaluate summary generalization, applicability/counterexample fidelity, outdated-experience exclusion and negative transfer on distinct Projects. Improve semantic duplicate/conflict detection. Current V3 summaries are not evaluated V2 Program Playbook items. |
 | V3.1 / 52 — Deployment and researcher pilot | Planned | Upgrade the intended host, verify memory persistence and project isolation there, then have chemistry researchers test real literature, their own observations and corrections. Separate software fixtures from research evidence; collect task completion, missing context, correction rate, retrieval coverage and practical latency. |
-| V3.1 / 61 — Automatic literature knowledge preparation and hybrid retrieval | In progress; structure slice locally validated | Migration 128 adds background Docling snapshots, typed blocks, native relationships, region assets and quality flags with a viewer. PDF.js remains the page baseline. Still required: robust cleaning/OCR and text mappings, chunking, hybrid indexes, automatic targeted fallback and default-chat retrieval integration. Structure completion is not index readiness or reading. |
+| V3.1 / 61 — Automatic literature knowledge preparation and hybrid retrieval | In progress: parsing/chunks/cards and keyword/entity chat locally working; Dense integration pending | Migrations 128–136 add structures, source-mapped chunks, enrichment and reusable cards; direct statements and uncertain relations stay distinct. Still required: evaluated chunk vectors, unified fusion/reranking, broader mappings and targeted parser repairs. Structure completion is not index readiness or reading. See V3-T01–T07/T11. |
 | V3.1 / 62 — Shared Agentic retrieval dispatch | Planned; depends on 61 | Connect chat task intent to the existing retrieval channel contracts through an explicit compatibility layer. Select channels, retrieve, inspect gaps, request targeted context and stop within budgets. Preserve cancellation, budget checkpoints and project-state reuse. Show actual channel calls, returned/used evidence and fallback reasons. Do not require every ordinary message to become a full Advanced Run. |
 | V3.1 / 63 — Evidence-grounded Project graph | Planned; depends on 61 and dispatch compatibility | Extract and resolve entities/relations from verifiable sources; retain reaction conditions, yield type, uncertainty, contradictory reports and source spans. Reuse the graph schema/query machinery, distinguish derived from reviewed claims, and evaluate relation queries against hybrid retrieval. PDF upload alone must not imply that a trustworthy graph exists. |
 
