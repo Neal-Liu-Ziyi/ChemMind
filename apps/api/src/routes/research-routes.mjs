@@ -356,6 +356,12 @@ export async function handleApiRequest(req, res, url) {
       if(!documentParserSettings().enabled)throw new Error('Document structure processing is disabled');
       const input=await readBody(req);return json(res,202,await queueDocumentStructures(decodeURIComponent(structureList[1]),input.documentIds));
     }
+    const enrichmentMatch=pathname.match(/^\/api\/projects\/([^/]+)\/literature\/([^/]+)\/structure\/([^/]+)\/(enrich|formula)(?:\/([^/]+))?$/);
+    if(enrichmentMatch&&req.method==='POST'){
+      const [,p,d,e,action,b]=enrichmentMatch;
+      const {enrichDocumentContent,transcribeFormulaRegion}=await import('../services/document-enrichment-service.mjs');
+      return json(res,200,action==='enrich'?await enrichDocumentContent(decodeURIComponent(p),decodeURIComponent(d),decodeURIComponent(e)):await transcribeFormulaRegion(decodeURIComponent(p),decodeURIComponent(d),decodeURIComponent(e),decodeURIComponent(b||'')));
+    }
     const structureMatch=pathname.match(/^\/api\/projects\/([^/]+)\/literature\/([^/]+)\/structure(?:\/([^/]+))?(?:\/assets\/(asset-\d+\.png))?$/);
     if(structureMatch){
       const [,p,d,e,asset]=structureMatch,projectId=decodeURIComponent(p),documentId=decodeURIComponent(d);

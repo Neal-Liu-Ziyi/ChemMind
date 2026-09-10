@@ -6,6 +6,48 @@ This document is the living implementation order for Auto R. Update it in the sa
 
 **Current release:** V3 — chat-first research with shared project memory.
 
+**Literature reliability follow-up:** Local provider backpressure now queues
+instead of masquerading as a failed/open circuit. Gap checking is combined with
+the final assessment, bounded to 45 seconds; transport failure returns retained
+evidence. Explicit finish compiles locally without a model call. Workers retain
+private evidence while public DTOs stay small; cancellation preserves recovery
+records. Reports no longer hard-cut sentences or expose internal document IDs in
+reading suggestions. Evidence direction requires an explicit proposition, and
+legacy unbound observations are not relabeled as scientific support.
+
+**Conversation continuity and document enrichment (migrations 134–135):** Ordinary
+chat and imported-paper analysis now use a project/session-scoped rolling,
+extractive context index. Recent messages are retained whole within a token
+allowance; older source-linked excerpts and deduplicated user constraints are
+selected separately. Critical brief fields are not character-truncated. The
+index is versioned, survives retries/restarts, and leaves full transcripts in the
+original job records for later retrieval. This is deterministic extractive
+compression with no extra model call, not semantic summarization or provider
+native compaction. Native compaction, semantic contradiction resolution and
+compression-quality evaluations remain follow-ups. Chat displays context counts.
+
+**Publishing decorations, author metadata, and on-demand formulas:** Existing
+structures can be enriched without rerunning PDF parsing. On macOS, local Apple
+Vision OCR recognizes known publisher marks and journal covers on first-page
+uncaptioned images; confirmed derived PNGs are deleted and excluded from the
+active structure/chunks. The original PDF and parser provenance remain available
+to rebuild a mistaken crop. Captioned figures and unrecognized images remain.
+Author/affiliation lines are conservatively separated into source-located,
+unreviewed metadata. Other platforms currently have text-only decoration checks.
+The current 26-paper project was processed: 16 decoration images removed,
+20 author-line records and 12 affiliation-line records collected. These are
+records, not counts of individually disambiguated authors or complete metadata.
+
+Formula chunks expose a local LaTeX action using the existing Python 3.11 runtime
+and offline CodeFormulaV2. It processes one region, caches the result against its
+asset hash, retains the original image and nearby source paragraphs, and links
+recognized symbols to exact definition sentences when present. Unmatched symbols
+remain explicit and transcription stays unreviewed. CUDA is used when available;
+this pinned formula model uses CPU on Apple Silicon, not MPS. The sample conversion
+formula took 9.4 seconds on CPU and returned the expected expression. Semantic
+variable-to-definition disambiguation, automatic whole-corpus formula processing,
+and validated formula evidence remain pending.
+
 **Parallel literature evidence batches:** Initial batches now run in configurable
 waves (default 4, range 1–16), with synchronous token/call reservations and report
 headroom before dispatch. Chat/supervisor calls share a per-provider process-local
@@ -65,7 +107,8 @@ use project/schema-scoped cache keys, and expose provider-reported cached input
 tokens separately. Explicit cache breakpoints are opt-in pending provider support;
 live cache hits are not verified. No client-side GPU KV store is created. See
 [staged literature analysis](literature-analysis.md). Vector/graph retrieval and
-automatic formula transcription remain pending.
+automatic whole-corpus formula transcription remain pending; local on-demand
+region transcription is now available.
 
 **One project literature list:** Sources now opens directly to Project papers and
 processing. Upload, download-folder settings and the acquisition queue are tools
@@ -88,8 +131,9 @@ locally with Apple MPS layout and CPU tables, retaining 13 source-region assets.
 The deployed background retry took 9.9 seconds to save the structure (455 blocks,
 2 tables, 10 image objects, 1 equation) and subsequently saved 74 chunks. Its 24
 structure review issues remain visible; this is not an accuracy certification.
-Formula transcription is not claimed as complete; automatic supplementary formula
-processing remains pending. Earlier completed formula-enriched snapshots are reused.
+On-demand formula-region transcription is now available as an unreviewed
+derivative; automatic supplementary processing remains pending. Earlier completed
+formula-enriched snapshots are reused.
 
 **Parser acceleration selection:** Jobs detect CUDA, then Apple MPS, then CPU.
 Device-related GPU errors retry once in a fresh CPU process within the original

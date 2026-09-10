@@ -30,9 +30,10 @@ export async function prepareLiteratureChunks(projectId,documentId,extractionId)
   const doc=await authorizeStructure(projectId,documentId,undefined,true);
   const extraction=await getDocumentStructure(projectId,documentId,extractionId);
   if(extraction.state!=='completed')throw new Error('Complete structure parsing before chunk preparation');
-  const existing=await query('SELECT id,summary FROM literature_chunk_sets WHERE extraction_id=$1 AND profile_hash=$2',[extractionId,structureHash(CHUNK_PROFILE)]);
+  const profile=extraction.metadata?{...CHUNK_PROFILE,enrichmentHash:structureHash({metadata:extraction.metadata,removed:extraction.removedBlocks})}:CHUNK_PROFILE;
+  const existing=await query('SELECT id,summary FROM literature_chunk_sets WHERE extraction_id=$1 AND profile_hash=$2',[extractionId,structureHash(profile)]);
   if(existing.rows[0])return existing.rows[0];
-  const model=buildLiteratureChunks({...extraction,documentId,sourceHash:doc.sha256});
+  const model=buildLiteratureChunks({...extraction,documentId,sourceHash:doc.sha256},{profile});
   return withTransaction(async client=>{
     const current=await authorizeStructure(projectId,documentId,client,true);
     if(current.sha256!==doc.sha256)throw new Error('Document changed');

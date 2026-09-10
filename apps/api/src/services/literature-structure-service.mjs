@@ -69,6 +69,8 @@ export async function processNextDocumentStructure({parse=runParser,signal}={}){
     const published=await publishDocumentStructure(job,model,path.relative(outputRoot(),directory),structureHash(serialized));
     clearInterval(leaseCheck);activeParsers.delete(job.id);
     if(published){
+      try{await (await import('./document-enrichment-service.mjs')).enrichDocumentContent(job.requested_project_id,job.document_id,job.id);}
+      catch(error){console.error('Document enrichment retained for retry:',error.code||error.name);}
       await updateStructureProgress(job,'chunking');
       try{await prepareLiteratureChunks(job.requested_project_id,job.document_id,job.id);await updateStructureProgress(job,'completed');}
       catch(error){await updateStructureProgress(job,'chunks-failed');console.error('Chunk preparation failed; structure retained:',error.code||error.name);}

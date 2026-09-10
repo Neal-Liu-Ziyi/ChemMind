@@ -32,6 +32,7 @@ import {loadProjectResearchState,createProjectResearchState,paperKey,sameResearc
 import {queueLiteratureAcquisition,markAcquisitionDocument,listLiteratureAcquisitions} from './literature-acquisition-service.mjs';
 import {LITERATURE_QUERY_INSTRUCTIONS,queryPlansSchema,compileLiteratureQueries} from './literature-query-policy.mjs';
 import {finishRetainedResearch} from './chat-finish-service.mjs';
+import {buildChatContextMemory,loadChatContextMemory} from './chat-context-memory.mjs';
 import {runImportedLiteratureAnalysis} from './imported-literature-analysis.mjs';
 import {conciseBrief,tokenSize} from './literature-analysis-policy.mjs';
 
@@ -248,7 +249,7 @@ export function boundChatContext(context) {
   if(context.memorySources) bounded.memorySources=context.memorySources.map(({text,...source})=>source);
   // Keep the current request and research notes intact; trim old observations first.
   let remainingHistory = 18000;
-  bounded.history = [...(context.history || [])]
+  bounded.history = context.conversationMemory?context.history:[...(context.history || [])]
     .reverse()
     .flatMap((item) => {
       if (remainingHistory <= 0) return [];
@@ -300,11 +301,12 @@ export function lightPlanningContext(context){
     intentInstructions:'Classify the current request using availableFunctions. Copy intentQuote from the user message. Choose materialScope=papers and retrievalScope=project for analysis of existing papers; a ban on web search still permits local keyword queries. Use other for data/images and none for status or summaries of previous answers. Generate short local English queries and evidence dimensions for paper analysis. Keep unknown experimental conditions unknown. Respect executionPolicy.lockedMode. Do not claim searches or reading already occurred.',
     task:guided?context.task:'Resolve intent and required context; plan briefly or answer an ordinary question directly. Do not repeat project history. Set missingInformation only for genuinely missing essentials.',
     responseMode:context.responseMode,executionPolicy:context.executionPolicy,availableFunctions:context.availableFunctions,responseLanguage:context.responseLanguage,
-    researcherMessage:context.researcherMessage,projectBrief:Object.fromEntries(Object.entries(conciseBrief(context.projectBrief)).map(([key,{truncated,...entry}])=>[key,truncated?{...entry,truncated}:entry])),intakeGuidance:guided?context.intakeGuidance:undefined,
+    researcherMessage:context.researcherMessage,projectBrief:{...Object.fromEntries(Object.entries(conciseBrief(context.projectBrief)).map(([key,{truncated,...entry}])=>[key,truncated?{...entry,truncated}:entry])),...Object.fromEntries(['question','objective','objects','constraints','successCriteria'].filter(key=>context.projectBrief?.[key]!=null).map(key=>[key,context.projectBrief[key]]))},intakeGuidance:guided?context.intakeGuidance:undefined,
     projectMemory:(context.projectMemory||[]).slice(0,8).map(({id,memoryId,version,category,status,evidenceType,content})=>({id,memoryId,version,category,status,evidenceType,content:String(content||'').slice(0,500)})),
     retractedProjectNotes:(context.retractedProjectNotes||[]).slice(0,4),
     previousResearchNotes:String(context.previousResearchNotes||'').slice(0,700),
-    history:recent(context.history),legacyHistory:recent(context.legacyHistory),
+    history:context.conversationMemory?context.conversationMemory.recentMessages:recent(context.history),legacyHistory:context.conversationMemory?[]:recent(context.legacyHistory),
+    conversationMemory:context.conversationMemory?{...context.conversationMemory,recentMessages:undefined}:undefined,
     relatedProjectHistory:(context.relatedProjectHistory||[]).slice(0,2).map(({id,message,answer,url})=>({id,message:String(message||'').slice(0,300),answer:String(answer||'').slice(0,400),url})),
     recentTaskExecution:(context.recentTaskExecution||[]).slice(-2).map(({message,state,kind,recordedSearchStatus})=>({message:String(message||'').slice(0,250),state,kind,recordedSearchStatus})),
     projectResearchState:context.projectResearchState?{scope:context.projectResearchState.scope,mode:context.projectResearchState.mode,queries:context.projectResearchState.queries?.slice(-6),papers:context.projectResearchState.papers?.slice(0,12).map(({key,title,doi,status})=>({key,title,doi,status})),coverage:context.projectResearchState.coverage?.slice(0,6).map(({dimension,status,note})=>({dimension,status,note:String(note||'').slice(0,200)}))}:undefined,
@@ -318,7 +320,7 @@ export function lightPlanningContext(context){
   if(!guided){
     // Route first; detailed reading follows in the selected workflow. Preserve
     // the user's request and brief, dropping older duplicated context first.
-    for(const [field,minimum] of [['relatedProjectHistory',0],['legacyHistory',0],['history',1],['projectMemory',2],['literature',12]]){
+    for(const [field,minimum] of [['relatedProjectHistory',0],['legacyHistory',0],['projectMemory',2],['literature',12]]){
       while(tokenSize(bounded)>6000&&bounded[field]?.length>minimum)bounded[field].pop();
     }
     if(tokenSize(bounded)>6000&&bounded.projectResearchState){bounded.projectResearchState={scope:bounded.projectResearchState.scope,mode:bounded.projectResearchState.mode,papers:bounded.projectResearchState.papers?.slice(0,6).map(({key,status})=>({key,status})),queries:bounded.projectResearchState.queries?.slice(-3)};}
@@ -425,7 +427,11 @@ async function readChatSources(
 export async function executeChatWorkflow(job,dependencies={},signal=null) {
   if(job.progress?.finishRequested)return finishRetainedResearch(job,{...dependencies,verify:verifyChatAnswer},signal);
   const budget=createChatBudgetRuntime(job);
-  try {return job.sourceMode==='imported'||budget.snapshot.analysisRoute?await runImportedLiteratureAnalysis(job,{...dependencies,getChatState:dependencies.getChatState||getChatState,verify:verifyChatAnswer},signal,budget):await runChatWorkflow(job,dependencies,signal,budget);}
+  try {
+    const result=job.sourceMode==='imported'||budget.snapshot.analysisRoute?await runImportedLiteratureAnalysis(job,{...dependencies,getChatState:dependencies.getChatState||getChatState,verify:verifyChatAnswer},signal,budget):await runChatWorkflow(job,dependencies,signal,budget);
+    const memory=budget.snapshot.observations?.['conversation-context-v1:0']?.value;
+    return memory?{...result,contextManagement:{...memory.metrics,version:memory.version,recentMessages:memory.context.recentMessages.length,protectedStatements:memory.context.protectedStatements.length,summaryEntries:memory.context.olderSummary.length}}:result;
+  }
   catch(error){if(isChatBudgetError(error))throw error.budgetRequest?error:budget.pause(error);throw error;}
 }
 
@@ -448,6 +454,7 @@ async function runChatWorkflow(
     memo('initial-chat',()=>(dependencies.getChatState || getChatState)(job.projectId, job.sessionId)),
   ]);
   const prior = chat.jobs.filter((j) => j.sequence < job.sequence);
+  const conversationMemory=await memo('conversation-context-v1',()=>dependencies.contextMemory?dependencies.contextMemory(job,prior):job.leaseToken?loadChatContextMemory(job,prior):Promise.resolve(buildChatContextMemory(prior,job.message)));
   const projectResearchHistory=await memo('project-research-history',()=>dependencies.researchHistory?dependencies.researchHistory():job.leaseToken?loadProjectResearchState(job.projectId,job.sequence):Promise.resolve({papers:[],queries:[],scopes:{}}));
   const intake=chat.intake||{version:0,mode:'paused',fields:{}};
   const intentPolicy=resolveChatIntent(job,intake);
@@ -461,7 +468,7 @@ async function runChatWorkflow(
     searchDense:async(projectId,input)=>memo(`dense:${projectId}:${input.queryText}`,()=>(dependencies.searchDense||rankProjectLiteratureDense)(projectId,input)),
     readSpan:cacheRead(dependencies.readSpan||readLiteratureSourceSpan),
   },signal);
-  const shared = await memo('shared-context',()=>(dependencies.retrieveSharedContext || retrieveSharedChatContext)(job, prior.slice(-24).map(j=>j.id)));
+  const shared = await memo('shared-context',()=>(dependencies.retrieveSharedContext || retrieveSharedChatContext)(job,[...new Set(conversationMemory.context.recentMessages.map(m=>m.sourceId.replace(/:(user|assistant)$/,'')))]));
   const history = prior.slice(-24).flatMap((j) => [
     {
       role: "researcher",
@@ -552,7 +559,8 @@ async function runChatWorkflow(
     projectResearchState:createProjectResearchState(projectResearchHistory,intake.fields).context(),
     programExperiences: shared.programExperiences,
     memorySources,
-    history,
+    history:conversationMemory.context.recentMessages,
+    conversationMemory:conversationMemory.context,
     legacyHistory: history.length
       ? []
       : chat.legacyMessages

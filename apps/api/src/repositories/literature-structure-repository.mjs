@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import {query,withTransaction} from './database.mjs';
 import {STRUCTURE_PROFILE,structureHash} from '../services/literature-structure-policy.mjs';
+import {applyDocumentEnrichment} from '../services/document-enrichment-policy.mjs';
 
 export async function authorizeStructure(projectId,documentId,client={query},writable=false){
   const result=await client.query(`SELECT d.*,p.status AS project_status,p.mode AS project_mode FROM literature_documents d
@@ -99,13 +100,18 @@ export async function listDocumentStructures(projectId){
     (SELECT COUNT(*)::int FROM project_literature_links WHERE document_id=d.id) AS linked_project_count,
     (SELECT COUNT(*)::int FROM literature_evidence_spans WHERE document_id=d.id) AS evidence_count,
     e.id,e.state,e.quality_state,e.summary,e.issues,e.error_message,e.failure_code,e.started_at,e.created_at,e.completed_at,
+    enrichment.removed_blocks AS removed_decorations,COALESCE(jsonb_array_length(enrichment.metadata->'authors'),0)+COALESCE(jsonb_array_length(enrichment.metadata->'affiliations'),0) AS metadata_count,
     progress.phase AS progress_phase,progress.completed_pages,progress.total_pages,progress.updated_at AS progress_updated_at,progress.runtime AS device_runtime,
     chunks.id AS chunk_set_id,chunks.summary AS chunk_summary
     FROM literature_documents d JOIN project_literature_links l ON l.document_id=d.id AND l.project_id=$1 JOIN projects p ON p.id=l.project_id AND p.program_id=d.program_id
     LEFT JOIN LATERAL (SELECT * FROM literature_extractions WHERE document_id=d.id ORDER BY created_at DESC LIMIT 1) e ON TRUE
+    LEFT JOIN literature_document_enrichments enrichment ON enrichment.extraction_id=e.id
     LEFT JOIN literature_extraction_progress progress ON progress.extraction_id=e.id
     LEFT JOIN LATERAL (SELECT id,summary FROM literature_chunk_sets WHERE extraction_id=e.id ORDER BY created_at DESC LIMIT 1) chunks ON TRUE
-    WHERE d.lifecycle_status='active' ORDER BY d.uploaded_at DESC`,[projectId]);return result.rows;
+    WHERE d.lifecycle_status='active' ORDER BY d.uploaded_at DESC`,[projectId]);return result.rows.map(({removed_decorations,metadata_count,...row})=>{
+      const removed=new Set((removed_decorations||[]).map(b=>b.blockId));
+      return {...row,summary:row.summary?{...row.summary,filteredDecorations:removed.size,figures:Math.max(0,(row.summary.figures||0)-removed.size),blocks:Math.max(0,(row.summary.blocks||0)-removed.size-Number(metadata_count||0))}:row.summary,issues:(row.issues||[]).filter(i=>!removed.has(i.blockId))};
+    });
 }
 export async function getDocumentStructure(projectId,documentId,extractionId){
   await authorizeStructure(projectId,documentId);
@@ -113,5 +119,7 @@ export async function getDocumentStructure(projectId,documentId,extractionId){
     WHERE id=$1 AND document_id=$2`,[extractionId,documentId]);
   if(!result.rows[0])throw new Error('Extraction not found');
   const [blocks,links]=await Promise.all([query('SELECT * FROM literature_content_blocks WHERE extraction_id=$1 ORDER BY ordinal',[extractionId]),query('SELECT * FROM literature_block_links WHERE extraction_id=$1',[extractionId])]);
-  return {...result.rows[0],blocks:blocks.rows,links:links.rows};
+  const [enrichment,formulas]=await Promise.all([query('SELECT * FROM literature_document_enrichments WHERE extraction_id=$1',[extractionId]),query('SELECT * FROM literature_formula_transcriptions WHERE extraction_id=$1',[extractionId])]);
+  for(const formula of formulas.rows){const b=blocks.rows.find(b=>b.id===formula.block_id);if(b)b.annotations=[...b.annotations,{id:`${b.id}-A-formula-region-v1`,kind:'latex-transcription',origin:'model',reviewStatus:'unreviewed',payload:formula.result}];}
+  return applyDocumentEnrichment({...result.rows[0],blocks:blocks.rows,links:links.rows},enrichment.rows[0]);
 }

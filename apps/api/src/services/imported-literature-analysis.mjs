@@ -9,6 +9,7 @@ import {decorateChatResult} from './chat-literature-report.mjs';
 import {isChatBudgetError} from './chat-budget-policy.mjs';
 import {ANALYSIS_VERSION,ANALYSIS_RULES,analysisPlanSchema,evidenceBatchSchema,evidenceAnswerSchema,conciseBrief,tokenSize,chooseAnalysisChunks,chunkSource,sourceForModel,validateEvidenceBatch,renderLiteratureReview,selectEvidenceFacts,compactEvidenceFact,validatePaperReviews,paperAnalysisStates} from './literature-analysis-policy.mjs';
 import {validLocalQueries,classifyResearchChunk} from './literature-retrieval-policy.mjs';
+import {buildChatContextMemory,loadChatContextMemory} from './chat-context-memory.mjs';
 
 export async function runImportedLiteratureAnalysis(job,dependencies,signal,budget){
   if(Object.keys(budget.snapshot.inFlight||{}).some(key=>!budget.snapshot.calls[key]))throw new Error('上次部分模型请求的结果尚未确认；已完成批次已保留，请重试未完成部分。');
@@ -21,11 +22,13 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
   for(const saved of Object.values(budget.snapshot.calls||{}))if(saved.result)budget.account(saved.result);
   budget.snapshot.workflow=ANALYSIS_VERSION;
   const chat=await dependencies.getChatState(job.projectId,job.sessionId);
+  const prior=(chat.jobs||[]).filter(j=>j.sequence<job.sequence);
+  const conversationMemory=budget.snapshot.observations?.['conversation-context-v1:0']?.value||await budget.memo('conversation-context-v1',()=>dependencies.contextMemory?dependencies.contextMemory(job,prior):job.leaseToken?loadChatContextMemory(job,prior):Promise.resolve(buildChatContextMemory(prior,job.message)));
   const selectedIds=budget.snapshot.analysisRoute?.documentIds||[];
   const documents=(chat.documents||[]).filter(d=>d.linkedToProject!==false&&d.lifecycleStatus!=='archived'&&(!selectedIds.length||selectedIds.includes(d.id)));
   const memo=(key,work)=>{signal?.throwIfAborted();return budget.memo(`analysis:${key}`,work);};
-  const brief=await memo('brief',()=>Promise.resolve(conciseBrief(chat.intake?.fields)));
-  const stablePrefix={rules:ANALYSIS_RULES,project:job.projectId,brief,language:job.language==='en'?'en':'zh'};
+  const brief=await memo('brief',()=>Promise.resolve({...conciseBrief(chat.intake?.fields),...Object.fromEntries(['question','objective','objects','constraints','successCriteria'].filter(key=>chat.intake?.fields?.[key]!=null).map(key=>[key,chat.intake.fields[key]]))}));
+  const stablePrefix={rules:ANALYSIS_RULES,project:job.projectId,brief,userConstraints:conversationMemory.context.protectedStatements,language:job.language==='en'?'en':'zh'};
   const calls=[],sources=[],facts=[],limitations=[],paperReviews=[],workflowLimitations=[];let rejected=0,localSearches=0,queries=[],retrievalDiagnostics=[],selectedDocumentIds=[];
   const completedBatches=new Map();let activeBatches=0,totalBatches=0,concurrency=dependencies.batchConcurrency??literatureBatchConcurrency(),checkpointQueue=Promise.resolve(),progressQueue=Promise.resolve();
   concurrency=Math.max(1,Math.min(16,concurrency));

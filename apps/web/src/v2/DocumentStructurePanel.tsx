@@ -16,7 +16,7 @@ export function DocumentStructurePanel({projectId,editable,answerReport,tools,re
   const base=`/api/projects/${encodeURIComponent(projectId)}`;
   const [checked,setChecked]=useState<string[]>([]),[filter,setFilter]=useState('all'),[search,setSearch]=useState(''),[batch,setBatch]=useState<string[]>([]),[notice,setNotice]=useState('');
   const list=useQuery({queryKey:['document-structures',projectId],queryFn:()=>request<{enabled:boolean;documents:StructureRow[]}>(`${base}/document-structures`),refetchInterval:5000});
-  const detail=useQuery({queryKey:['document-structure',projectId,selected?.id],queryFn:()=>request<{blocks:Block[];links:Array<{relation:string;status:string}>;issues:Issue[]}>(`${base}/literature/${selected!.document_id}/structure/${selected!.id}`),enabled:!!selected?.id});
+  const detail=useQuery({queryKey:['document-structure',projectId,selected?.id],queryFn:()=>request<{blocks:Block[];metadata?:{authors:Array<{text:string}>;affiliations:Array<{text:string}>};removedBlocks?:unknown[];links:Array<{relation:string;status:string}>;issues:Issue[]}>(`${base}/literature/${selected!.document_id}/structure/${selected!.id}`),enabled:!!selected?.id});
   const states:Record<string,string>={queued:t('Queued','等待解析'),running:t('Parsing structure','正在解析结构'),failed:t('Parsing failed','解析失败'),cancelled:t('Stopped','已终止'),completed:t('Structured · unreviewed','结构已提取 · 尚未核验')};
   const rows=list.data?.documents||[],pendingRows=rows.filter(row=>!row.state),eligibleRows=rows.filter(row=>(!row.state||['failed','cancelled'].includes(row.state))&&row.file_status!=='processing');
   const activeRows=rows.filter(row=>['queued','running'].includes(row.state||''));
@@ -50,7 +50,14 @@ export function DocumentStructurePanel({projectId,editable,answerReport,tools,re
   const issueLabels:Record<string,string>={'suspect-symbols':'符号或编码可疑，建议 OCR 核对','missing-caption':'未关联图注','missing-location':'缺少原页位置','invalid-location':'原页坐标无法确认','missing-asset':'原区域图像缺失','table-structure-missing':'表格结构不完整，建议补充解析','low-text-page':'文字较少，建议检查原页或 OCR','missing-link-target':'注释关联目标缺失'};
   issueLabels['formula-transcription-deferred']='公式原图与位置已保留，模型转写尚未执行；请核对原图。';
   const enqueue=(row:StructureRow)=>enqueueBatch([row.document_id]);
+  const cleanDocuments=async()=>{setBusy('cleanup');setError('');try{
+    const completed=rows.filter(r=>r.state==='completed'&&r.id);
+    for(const [i,row] of completed.entries()){setNotice(t(`Cleaning ${i+1}/${completed.length}`,`正在整理 ${i+1}/${completed.length}`));await request(`${base}/literature/${row.document_id}/structure/${row.id}/enrich`,{method:'POST'});}
+    await client.invalidateQueries({queryKey:['document-structure',projectId]});await client.invalidateQueries({queryKey:['literature-chunks',projectId]});
+    setNotice(t('Publishing decorations removed; author metadata organized. Original PDFs retained.','出版装饰已从处理结果移除，作者信息已整理；原 PDF 保留。'));
+  }catch(e){setError((e as Error).message);}finally{setBusy('');}};
   return <section className="workspace-section document-structure-panel">
+    <button disabled={!editable||!!busy} onClick={()=>void cleanDocuments()}>{t('Clean publishing decorations and author metadata','清理出版装饰与作者信息')}</button>
     <h3>{t('Project papers and processing','项目文献与处理状态')}</h3>
     {tools}
     <p>{t('New imports process automatically. Select older papers to prepare their structure and chunks. Original PDFs and citations are preserved; vector indexing is not connected yet.','新导入文献会自动处理；旧文献可多选或一键补做结构解析与切片。原 PDF 与引用保留，向量索引尚未接通。')}</p>
@@ -81,6 +88,7 @@ export function DocumentStructurePanel({projectId,editable,answerReport,tools,re
       {(!row.state||['failed','cancelled'].includes(row.state))&&<button disabled={!editable||!list.data?.enabled||!!busy} onClick={()=>void enqueue(row)}>{row.state?t('Retry parsing','重试解析'):t('Parse document structure','解析文献结构')}</button>}
       {row.state==='completed'&&<button onClick={()=>setSelected(selected?.id===row.id?null:row)}>{t('View blocks and issues','查看内容块与问题')}</button>}
       {selected?.id===row.id&&detail.data&&<div className="document-structure-detail">
+        {detail.data.metadata&&<details><summary>{t('Authors and affiliations · extracted, unreviewed','作者与单位 · 提取结果待核对')}</summary>{detail.data.metadata.authors.map((a,i)=><p key={`author-${i}`}>{a.text}</p>)}{detail.data.metadata.affiliations.map((a,i)=><p key={`affiliation-${i}`}>{a.text}</p>)}</details>}
         <LiteratureChunkPreview key={row.id} projectId={projectId} documentId={row.document_id} extractionId={row.id!} editable={editable}/>
         <details><summary>{t('Issues and relationships','问题与关联')}</summary>{detail.data.issues.map((issue,i)=><p key={i}>{t(issue.detail,issueLabels[issue.code]||issue.detail)}</p>)}<p>{t('Resolved links','已解析关联')}：{detail.data.links.filter(link=>link.status==='resolved').length} · {t('Unresolved or ambiguous','未解析或有歧义')}：{detail.data.links.filter(link=>link.status!=='resolved').length}</p></details>
         {detail.data.blocks.filter(block=>block.kind!=='page_furniture').map(block=><details key={block.id}><summary>{t(block.kind,kinds[block.kind]||block.kind)} · {block.locators.map(l=>`p.${l.pageNumber}`).join(', ')} · {block.content.text?.slice(0,75)}</summary>

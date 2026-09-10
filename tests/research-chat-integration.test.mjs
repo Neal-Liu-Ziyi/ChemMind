@@ -81,6 +81,15 @@ test(
     assert.equal(importedAction.sourceMode,'imported');assert.equal(importedAction.onlineAllowed,false);assert.equal(importedAction.budget.accounting,'uncached-input-output-v1');
     const importedLease=await store.claimChatJob();assert.equal(importedLease.sourceMode,'imported');
     await store.finishChatJob(importedLease,{answer:'No input files in this fixture.',kind:'research',citations:[]});
+    const {loadChatContextMemory}=await import('../apps/api/src/services/chat-context-memory.mjs');
+    const historyFixture=Array.from({length:16},(_,i)=>({id:`context-fixture-${i}`,sequence:i+1,state:'completed',message:i===0?'Only use ethanol.':'Compare catalyst reuse.',result:{answer:'A retained discussion. '.repeat(60)}}));
+    const contextJob={projectId:importedProject.id,sessionId:importedAction.sessionId,sequence:100,message:'Continue comparing.'};
+    const initialMemory=await loadChatContextMemory(contextJob,historyFixture);
+    assert.ok(initialMemory.context.protectedStatements.some(s=>s.content==='Only use ethanol.'));
+    const restoredMemory=await loadChatContextMemory({...contextJob,sequence:101},[]);
+    assert.ok(restoredMemory.context.protectedStatements.some(s=>s.sourceId==='context-fixture-0:user'));
+    assert.equal((await db.query('SELECT COUNT(*)::int AS n FROM chat_context_summaries WHERE project_id=$1',[importedProject.id])).rows[0].n,1);
+    const foreignMemory=await loadChatContextMemory({...contextJob,projectId:p2.id},[]);assert.equal(foreignMemory.entries.length,0);
     const citationService=await import('../apps/api/src/services/chat-citation-service.mjs');
     await assert.rejects(citationService.getChatCitationEvidence(p2.id,importedLease.id,'S13'),/not found/);
     await assert.rejects(citationService.getChatCitationEvidence(importedProject.id,importedLease.id,'S13'),/not found/);

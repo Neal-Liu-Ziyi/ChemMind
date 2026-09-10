@@ -80,6 +80,7 @@ export interface ChatJob {
   result?: {
     researchSummary?:ProjectResearchSummary;
     budgetUsage?:{tokens:number;chargedTokens?:number;usageKnown?:boolean;cachedTokens?:number|null;uncertainTokens?:number;mode?:string;limits:{totalTokens:number};exceeded:boolean};
+    contextManagement?:{version:string;historyTokens:number;selectedTokens:number;olderEntries:number;recentMessages:number;protectedStatements:number;summaryEntries:number};
     partial?: boolean;
     stopReason?:string;
     closingMode?:string;

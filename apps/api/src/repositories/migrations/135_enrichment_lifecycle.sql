@@ -1,0 +1,10 @@
+ALTER TABLE chat_context_summaries DROP CONSTRAINT chat_context_summaries_project_id_fkey;
+ALTER TABLE chat_context_summaries ADD FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE;
+ALTER TABLE chat_context_summaries DROP CONSTRAINT chat_context_summaries_session_id_fkey;
+ALTER TABLE chat_context_summaries ADD FOREIGN KEY(session_id) REFERENCES research_chat_sessions(id) ON DELETE CASCADE;
+ALTER TABLE literature_document_enrichments DROP CONSTRAINT literature_document_enrichments_extraction_id_fkey;
+ALTER TABLE literature_document_enrichments ADD FOREIGN KEY(extraction_id) REFERENCES literature_extractions(id) ON DELETE CASCADE;
+ALTER TABLE literature_formula_transcriptions DROP CONSTRAINT literature_formula_transcriptions_extraction_id_fkey;
+ALTER TABLE literature_formula_transcriptions ADD FOREIGN KEY(extraction_id) REFERENCES literature_extractions(id) ON DELETE CASCADE;
+ALTER TABLE literature_formula_transcriptions DROP CONSTRAINT literature_formula_transcriptions_block_id_fkey;
+ALTER TABLE literature_formula_transcriptions ADD FOREIGN KEY(block_id) REFERENCES literature_content_blocks(id) ON DELETE CASCADE;
