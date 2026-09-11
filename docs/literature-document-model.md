@@ -364,6 +364,16 @@ channels. Five existing development queries recovered their known top-five evide
 in the last configuration; the calibration paper ranked first. These partial labels
 do not establish full recall, precision or learned-reranker quality.
 
+An optional pinned Qwen3-Reranker-0.6B now scores full candidate title/section/text
+on the local Python worker. Source text and IDs are fixed by retrieval, every
+returned score must bind a unique candidate, and incomplete coverage falls back
+to baseline selection. No model score can confirm same-experiment chemistry.
+The local 24/48-candidate development comparison reached parity on known evidence
+with extra latency, so the default remains rule-based. Broader independently
+judged evaluation remains open; configuration and model files alone are not a
+quality gate. See `python-runtime.md` for preparation and `chat-workspace.md` for
+disabled, shadow and enabled behavior.
+
 Specific queries now have two distinct stages. First, independently named chemical
 entities and aliases retrieve candidates across sentences/source units. Known
 simple pairs use a small explicit Chinese/English alias dictionary without a model

@@ -511,6 +511,31 @@ reranker still pending in T05. Topic selection diagnostics separately record its
 rule-based ranking policy and context-unit limits. The Advanced Run dispatcher
 retains its own contracts.
 
+Topic lookup also has an optional offline model reranker. Set
+`AUTO_R_LOCAL_RERANKER_MODE` to `disabled` (default), `shadow` (score for comparison
+while retaining baseline selection), or `enabled` (apply the model order).
+`AUTO_R_RERANK_CANDIDATES` defaults to 24 and accepts 4–100;
+`AUTO_R_RERANK_TIMEOUT_MS` defaults to 45,000 and includes cold startup. Baseline
+primary passages enter the bounded model pool before remaining fused hits. The
+model orders candidates but cannot change source text, source scope or chemical
+relationship status. Original keyword evidence remains available as context.
+
+The local worker scores one request at a time. Busy, missing-model, malformed,
+oversized or timed-out requests retain the whole baseline selection. Overlong
+inputs are reported rather than silently truncated; user cancellation terminates
+inference. A successful worker is retained for 60 idle seconds, then released.
+Saved chat selections retain the scoring receipt and are reused after restart.
+Source freshness is checked before the answer reviewer sees selected evidence.
+Local scoring tokens/time are recorded in `chunkRetrieval[].reranker`, separately
+from remote language-model billing. New answers distinguish applied model order,
+shadow comparison and fallback. Historical answers are not rewritten.
+
+The 24/48-candidate local comparison on three existing topic seeds preserved all
+known top-five evidence but did not improve that metric over rules. It added about
+2–6 seconds of warm scoring and about 8 seconds for the first request including
+loading. The default therefore remains disabled; broader independently validated
+evaluation is still required before a default switch.
+
 Answers expose `chunkRetrieval` traces and add `chunk-dense` to actual executed
 providers only when results were returned. Local embedding calls/tokens are reported
 separately from language-model generation. The Evaluations page shows model,

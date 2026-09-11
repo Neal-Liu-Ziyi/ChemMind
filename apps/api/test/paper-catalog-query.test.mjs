@@ -51,6 +51,19 @@ test('empty topic recall is incomplete and does not launch a source review',asyn
  let calls=0;const result=await runPaperCatalogQuery({...job,message:'哪些论文讨论失活？'},{getKnowledgeCards:async()=>({cards:[card],pending:[]}),generate:async()=>{calls++;return {output:{kind:'topic',terms:['deactivation'],entities:[]}};}},null,createChatBudgetRuntime(job),'lookup');
  assert.equal(calls,1);assert.equal(result.partial,true);assert.equal(result.statistics.inspectedPapers,0);assert.equal(result.stopReason,'keyword-retrieval-incomplete');
 });
+test('topic model reranking is applied before review and a persisted selection is not reranked on resume',async()=>{
+ const rows=['Alpha','Beta'].map((title,i)=>({id:`C${i}`,ordinal:0,document_id:`D${i}`,title,chunk_set_id:`SET${i}`,extraction_id:`E${i}`,kind:'paragraph',eligible:true,section_path:[],retrieval_text:`${title} describes calibration.`,source_objects:{locators:[{pageNumber:i+1}]},hybridRank:i+1}));
+ const cards=rows.map(r=>({documentId:r.document_id,title:r.title,setId:r.chunk_set_id,extractionId:r.extraction_id,excerpts:[{chunkId:r.id,text:r.retrieval_text,pages:[r.hybridRank],section:[],ordinal:0}]}));
+ let reranks=0,reviews=0;
+ const deps={getKnowledgeCards:async()=>({cards,pending:[]}),retrieveHybridChunks:async()=>({rows,contextRows:rows,retrievalTrace:{}}),reranker:{settings:{mode:'enabled',candidateLimit:4,timeoutMs:1000},score:async(q,c)=>{reranks++;return {scores:c.map(r=>({id:r.id,score:r.id==='C1'?.9:.1})),excluded:[],inputTokens:10};}},generate:async r=>{
+  if(r.outputSchema.name.includes('routing'))return {output:{kind:'topic',terms:['calibration'],entities:[]}};
+  reviews++;assert.equal(r.context.sources[0].chunkId,'C1');return {output:{matches:r.context.sources.map(s=>({sourceId:s.id,status:'confirmed',quote:s.text,explanation:'Describes calibration.'}))}};
+ }};
+ const question={...job,message:'哪些论文介绍定量方法？'},budget=createChatBudgetRuntime(question);
+ const result=await runPaperCatalogQuery(question,deps,null,budget,'lookup');assert.equal(result.citations[0].documentId,'D1');assert.equal(result.citations[0].pageNumber,2);assert.equal(result.knowledgeCards.retrievalDiagnostics.dense.reranker.applied,true);
+ const resumed={...question,resumeState:JSON.parse(JSON.stringify(budget.snapshot))};
+ await runPaperCatalogQuery(resumed,deps,null,createChatBudgetRuntime(resumed),'lookup');assert.equal(reranks,1);assert.equal(reviews,1);
+});
 test('later topic review timeout retains confirmed results and does not inflate reading counts',async()=>{
  const cards=Array.from({length:6},(_,i)=>({...card,documentId:`D${i}`,setId:`SET${i}`,excerpts:[{...card.excerpts[0],chunkId:`C${i}`,text:'Catalyst deactivation was measured.'}]}));let reviews=0;
  const result=await runPaperCatalogQuery({...job,message:'哪些论文讨论失活？'},{getKnowledgeCards:async()=>({cards,pending:[]}),generate:async request=>{if(request.outputSchema.name.includes('routing'))return {output:{kind:'topic',terms:['deactivation'],entities:[]}};if(++reviews>1)throw Object.assign(new Error('timeout'),{code:'MODEL_PROVIDER_REQUEST_FAILED'});return {output:{matches:request.context.sources.map(s=>({sourceId:s.id,status:'confirmed',quote:s.text,explanation:'讨论失活。'}))},usage:{input_tokens:10,output_tokens:10}};}},null,createChatBudgetRuntime(job),'lookup');

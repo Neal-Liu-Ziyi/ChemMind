@@ -35,7 +35,7 @@ export function sourceUnit(row,terms=[],exact){
  const text=exact&&row.retrieval_text.includes(exact)?exact:windowText(row,terms);
  return {unitId:row.id,chunkId:row.id,kind:row.kind,ordinal:row.ordinal,pages:pagesForSourceText(row,text),section:row.section_path||[],text};
 }
-export function assembleEvidenceSources(rows,maxTokens,keywordSources=[],{terms=[],contextRows=rows,rerank=true,maxUnits=3}={}){
+export function assembleEvidenceSources(rows,maxTokens,keywordSources=[],{terms=[],contextRows=rows,rerank=true,maxUnits=3,modelReranker=false}={}){
  if(!Number.isInteger(maxTokens)||maxTokens<1||maxTokens>48000||!Number.isInteger(maxUnits)||maxUnits<1||maxUnits>4)throw new Error('Invalid evidence context limits');
  const pool=rows.slice(0,100),ranked=[...pool];
  if(rerank)ranked.sort((a,b)=>queryCoverage(b.retrieval_text,terms)-queryCoverage(a.retrieval_text,terms)||(a.hybridRank??Infinity)-(b.hybridRank??Infinity)||compareSourceOrder(a,b));
@@ -44,7 +44,7 @@ export function assembleEvidenceSources(rows,maxTokens,keywordSources=[],{terms=
   if(seen.has(row.document_id)||sources.length>=12)continue;
   const exact=keywordSources.find(s=>s.documentId===row.document_id&&pool.some(r=>r.id===s.chunkId&&(r.chunk_set_id||r.set_id)===s.setId&&r.retrieval_text.includes(s.text)));
   const exactRow=exact&&pool.find(r=>r.id===exact.chunkId);
-  const primary=exactRow&&queryCoverage(exactRow.retrieval_text,terms)>=queryCoverage(row.retrieval_text,terms)?exactRow:row;
+  const primary=!modelReranker&&exactRow&&queryCoverage(exactRow.retrieval_text,terms)>=queryCoverage(row.retrieval_text,terms)?exactRow:row;
   const unit=sourceUnit(primary,terms,primary===exactRow?exact.text:undefined);
   const source={id:`S${sources.length+1}`,documentId:row.document_id,title:row.title,setId:primary.chunk_set_id||primary.set_id,extractionId:primary.extraction_id,chunkId:primary.id,pages:unit.pages,text:unit.text,evidenceUnits:[unit],score:row.fusionScore,retrievalRanks:primary.retrievalRanks,documentRank:row.hybridRank};
   if(tokenSize(source)>1400||tokens+tokenSize(source)>maxTokens)continue;
@@ -62,5 +62,5 @@ export function assembleEvidenceSources(rows,maxTokens,keywordSources=[],{terms=
   tokens+=tokenSize(source);sources.push(source);seen.add(row.document_id);
  }
  const candidates=new Set(rows.map(r=>r.document_id)).size;
- return {sources,candidates,omitted:candidates-sources.length,diagnostics:{reason:sources.length?'candidates-found':'no-hybrid-candidates',selectedSourceTokens:tokens,contextVersion:EVIDENCE_CONTEXT_VERSION,reranker:rerank?'query-term-coverage-v1':'fusion-only',modelReranker:false,candidateLimit:100,maxUnitsPerPaper:maxUnits,selectedUnits:sources.reduce((n,s)=>n+s.evidenceUnits.length,0)}};
+ return {sources,candidates,omitted:candidates-sources.length,diagnostics:{reason:sources.length?'candidates-found':'no-hybrid-candidates',selectedSourceTokens:tokens,contextVersion:EVIDENCE_CONTEXT_VERSION,reranker:modelReranker?'qwen3-reranker-v1':rerank?'query-term-coverage-v1':'fusion-only',modelReranker,candidateLimit:100,maxUnitsPerPaper:maxUnits,selectedUnits:sources.reduce((n,s)=>n+s.evidenceUnits.length,0)}};
 }

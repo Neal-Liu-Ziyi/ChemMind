@@ -9,3 +9,39 @@
 - 环境路径、Python 或模型依赖改变后，重新验证通用 Python Worker 沙箱与 OCR 运行状态；旧的精确运行时部署凭据不能被自动改写为新凭据。
 
 用户已明确要求在同一个环境中升级至 Python 3.11，实际解析版本为 3.11.16。PaddlePaddle 3.2.1、PaddleOCR 3.6.0 及候选解析器的 Python 3.11 依赖在此环境统一安装与验证。OCR 模型资产仍留在原位置。项目不会继续使用原 Shared 环境路径或个人 agent_dev 环境。
+
+## Optional local literature reranker
+
+The reranker uses the same Python 3.11 environment with its existing PyTorch
+2.14.0, Transformers 4.57.6 and huggingface-hub 0.36.2. No environment or package
+changes were required for the 2026-09-11 implementation. The worker selects Apple
+MPS when available, otherwise CPU, and reports the actual device. It uses float32
+and the official yes/no logit scoring format from the
+[Qwen model card](https://huggingface.co/Qwen/Qwen3-Reranker-0.6B).
+
+Prepare the public model separately from inference:
+
+```sh
+/Users/example/miniforge3/envs/autoresearch/bin/python scripts/prepare-local-reranker.py
+```
+
+The download is pinned to revision `e61197ed45024b0ed8a2d74b80b4d909f1255473`
+and stored in ignored `runtime/models/qwen3-reranker-0.6b`, separate from Python.
+The preparation script records file SHA-256 values. The worker verifies them at
+startup, loads only local files with remote code disabled, and runs in offline
+mode. It receives no model-provider credentials. Query/document input is passed
+through process pipes; responses contain scores and provenance, not source text.
+
+`AUTO_R_RERANK_MODEL_PATH` can point to that prepared directory;
+`AUTO_R_RERANK_DEVICE` accepts `auto`, `mps` or `cpu`. Requests exceeding the
+4,096-token scoring limit retain baseline retrieval instead of truncating source
+material. Run the local comparison with:
+
+```sh
+node --env-file-if-exists=.env scripts/evaluate-local-reranker.mjs PROJECT_ID
+```
+
+Results go to ignored `runtime/evaluations`. This compares three development topic
+queries at 24/48 candidates; it does not certify held-out accuracy or chemical
+outcomes. Default mode remains `disabled` after local parity without measured
+top-five evidence improvement. See `chat-workspace.md` for runtime modes.

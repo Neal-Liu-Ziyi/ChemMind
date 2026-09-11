@@ -18,6 +18,7 @@ import {startDocumentStructureLoop} from './services/literature-structure-servic
 import {startResearchProgressLoop} from './services/research-progress-refresh-service.mjs';
 import {startChunkIndexLoop} from './services/chunk-dense-service.mjs';
 import {startChunkMaintenanceLoop} from './services/chunk-maintenance-service.mjs';
+import {stopLocalReranker} from './services/local-reranker-service.mjs';
 import { getAuthenticatedUser, handleAuthRequest, rejectUnauthenticated } from "./services/auth-service.mjs";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -146,6 +147,7 @@ async function shutdown() {
   stopResearchProgress();
   stopChunkIndex();
   stopChunkMaintenance();
+  stopLocalReranker();
   server.close(async () => {
     await closeDatabase();
     process.exit(0);

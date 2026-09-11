@@ -9,7 +9,7 @@ import {checkpointChatExecution,updateChatProgress} from '../repositories/resear
 import {recordChatModelActivity} from '../repositories/research-activity-repository.mjs';
 import {runReactionCatalogQuery} from './reaction-catalog-query.mjs';
 import {retrieveHybridChunks,assertCurrentHybridSources} from './hybrid-chunk-service.mjs';
-import {hybridCardSelection} from './hybrid-chunk-policy.mjs';
+import {selectRerankedEvidence} from './reranked-evidence-service.mjs';
 import {pagesForSourceText} from './evidence-context-policy.mjs';
 const clean=s=>String(s||'').replace(/[\r\n]+/g,' ').replace(/\[S\d+\]/g,'').trim();
 const sourceContextHash=s=>crypto.createHash('sha256').update(JSON.stringify([s.setId,(s.evidenceUnits||[s]).map(u=>[u.chunkId,u.pages,u.text])])).digest('hex');
@@ -51,7 +51,7 @@ export async function runPaperCatalogQuery(job,deps,signal,budget,mode){
     if(plan.kind!=='topic'||!Array.isArray(plan.terms)||!plan.terms.some(t=>typeof t==='string'&&t.trim()))throw Object.assign(new Error('查询意图或检索词尚未明确，未开始文献筛选。'),{code:'PAPER_LOOKUP_PLAN_INVALID'});
     plan={terms:plan.terms.filter(t=>typeof t==='string'&&t.trim()).slice(0,4).map(t=>t.trim().slice(0,100))};
   }
-  const selected=await budget.memo('catalog-selection-v3',async()=>{const lexical=selectCardEvidence(library.cards,plan.terms,mode==='lookup'?'topic':'overview');if(mode!=='lookup'||!job.leaseToken&&!deps.rankDenseChunks&&!deps.retrieveHybridChunks)return lexical;const hybrid=await (deps.retrieveHybridChunks||retrieveHybridChunks)(job.projectId,{queryText:job.message,queries:plan.terms,documentIds:library.cards.map(c=>c.documentId),signal},{dense:deps.rankDenseChunks});const chosen=hybridCardSelection(hybrid.rows,5500,lexical.sources,{terms:plan.terms,contextRows:hybrid.contextRows});return {...chosen,diagnostics:{...chosen.diagnostics,dense:hybrid.retrievalTrace}};});
+  const selected=await budget.memo('catalog-selection-v4',async()=>{const lexical=selectCardEvidence(library.cards,plan.terms,mode==='lookup'?'topic':'overview');if(mode!=='lookup'||!job.leaseToken&&!deps.rankDenseChunks&&!deps.retrieveHybridChunks)return lexical;const hybrid=await (deps.retrieveHybridChunks||retrieveHybridChunks)(job.projectId,{queryText:job.message,queries:plan.terms,documentIds:library.cards.map(c=>c.documentId),signal},{dense:deps.rankDenseChunks});const chosen=await selectRerankedEvidence(hybrid,{queryText:job.message,terms:plan.terms,keywordSources:lexical.sources,signal},deps.reranker||{});return {...chosen,diagnostics:{...chosen.diagnostics,dense:{...hybrid.retrievalTrace,reranker:chosen.rerankTrace}}};});
   if(selected.sources.some(s=>!library.cards.some(c=>c.setId===s.setId)))throw new Error('文献版本已改变，请重新发起查询，避免复用过期证据。');
   if(job.leaseToken)await assertCurrentHybridSources(job.projectId,selected.sources,deps.hybridCurrentRows);
   const queryHash=crypto.createHash('sha256').update(JSON.stringify({version:3,mode,question:job.message.trim().toLowerCase(),terms:plan.terms})).digest('hex');
