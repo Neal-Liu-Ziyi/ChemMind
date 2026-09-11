@@ -101,14 +101,14 @@ export function deriveResearchProgress(context,current=null){
   const prepared=researchActionInput(state,context),completed=prepared&&(context.actionResults||[]).find(a=>a.input_hash===prepared.inputHash);
   if(completed){
     state.decisionNote=completed.result.summary;
-    if(!current?.automation?.overrides?.includes('nextAction')){const waiting=['ask-researcher','wait','measurement-check'].includes(completed.result.nextAction);state.nextAction={...state.nextAction,kind:completed.result.nextAction,status:waiting?'awaiting-input':'proposed',rationale:completed.result.summary,requiredInputs:completed.result.requiredInputs};state.status=waiting?'awaiting-data':'awaiting-decision';}
+    if(!current?.automation?.overrides?.includes('nextAction')){const waiting=['ask-researcher','wait'].includes(completed.result.nextAction)||completed.result.nextAction==='measurement-check'&&completed.result.version!=='local-source-reading-v1';state.nextAction={...state.nextAction,kind:completed.result.nextAction,...(completed.result.version==='local-source-reading-v1'&&completed.result.nextAction==='analyze-data'?{sourceIds:context.sourceOptions.filter(s=>s.kind==='experiment-result'&&s.analysis).slice(0,20).map(s=>s.id)}:{}),status:waiting?'awaiting-input':'proposed',rationale:completed.result.summary,requiredInputs:completed.result.requiredInputs};state.status=waiting?'awaiting-data':'awaiting-decision';}
   }
   return state;
 }
 
 export function researchProgressInputHash(context,current){
   const overrides=current?.automation?.overrides||(current?progressFields:[]);
-  return semanticHash({policy:8,contextHash:context.contextHash,experimentDraft:context.experimentDraft||null,batches:(context.batchReports||[]).map(b=>[b.approvalId,b.inputHash]),proposal:context.researchProposal?.proposal.id||null,actions:(context.actionResults||[]).map(a=>[a.id,a.input_hash]),manual:Object.fromEntries(overrides.map(key=>[key,current.state[key]]))});
+  return semanticHash({policy:9,contextHash:context.contextHash,experimentDraft:context.experimentDraft||null,batches:(context.batchReports||[]).map(b=>[b.approvalId,b.inputHash]),proposal:context.researchProposal?.proposal.id||null,actions:(context.actionResults||[]).map(a=>[a.id,a.input_hash]),manual:Object.fromEntries(overrides.map(key=>[key,current.state[key]]))});
 }
 
 export const progressFields=Object.keys(emptyResearchProgress());

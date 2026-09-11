@@ -351,13 +351,20 @@ while retaining prior call usage.
 - `GET /api/projects/:projectId/research-experiment-batches/:approvalId`: return current descriptive summaries, exact experiment/result identities, status hash and immutable status history. A saved analysis ID is returned only for the matching current input hash.
 - `POST /api/projects/:projectId/research-experiment-batches/:approvalId/records`: apply `operation: withdraw | reinstate` to selected `experimentIds`. Requires current `stateHash`, `requestId`, `reason` and `researcherConfirmed: true`; withdrawal additionally requires `confirmedNotPerformed: true`. Existing results and mismatched states/scopes reject. No original protocol, measurement or approval is overwritten.
 
-Research-action endpoints now accept current `measurement-check` and
-`analyze-data` proposals through the same version/context binding. Inputs retain
+Research-action endpoints now accept current `measurement-check`, `analyze-data`
+and `read-source` proposals through the same version/context binding. Inputs retain
 the action comparison; result-analysis outputs retain source versions, bounded
 batch comparisons, gaps and next-step prerequisites. `GET .../research-actions`
 adds `resultCurrent` for retained outputs. Research progress adds
 `actionComparison` and `automation.canExecute`; these do not authorize laboratory
 execution or publish scientific conclusions.
+
+Source-reading actions bind the selected documents' current chunk sets and return
+`sources`, unit-level quotes/pages, `coverage` and `retrievalTrace`. Fresh packages
+can supply current-turn chat citations. Current-result flags also bind the stage
+question. Removed or replaced sources fail publication checks, and retry discards
+the old context without resetting spent model usage. Source retrieval is not
+semantic validation; no formal evidence record is created by reading.
 
 Current Result reads use `current_experiment_results`. A new measurement result's
 `reactionId` and `evidenceConfidence` may be null. `ProjectResearchState.evidence`

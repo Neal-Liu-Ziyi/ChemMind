@@ -961,9 +961,26 @@ calibrated information-gain/success score. Manual choices remain authoritative.
 Executed local actions retain the comparison in their immutable input snapshot;
 presentation-only wording does not force duplicate execution. Current availability
 comes from the server, and changed inputs label older outputs as historical.
-Publication rechecks current inputs under the result-writer project lock. Automatic
-source reading, model-based action selection and broader computational execution
-remain open work; the comparison does not imply these operations already ran.
+Publication rechecks current inputs under the result-writer project lock.
+
+Migration 152 adds bounded `read-source` execution over documents referenced by
+the current plan. It reuses keyword/entity/local-vector fusion, retains matching
+anchors and adjacent/contrary context, and caps the evidence package at 5,500
+tokens with at most three units per paper. Oversized indivisible objects remain
+omitted with coverage gaps. Sources bind the current chunk set; unavailable sets
+do not fall back to old versions. Channel diagnostics distinguish actual dense
+use from fallback. This retrieves original excerpts; it does not perform semantic
+or same-experiment chemical validation and makes no answer-model call.
+
+Fresh reading packages enter subsequent general chat with newly bound citation
+IDs, preserving each unit's own page and chunk identity. Explicit imported-paper
+requests keep their existing workflow. Publication rechecks current sources, and
+retry drops obsolete context while retaining spent model usage. Older checkpoints
+keep their citation namespace. Changing the stage goal excludes older action
+packages from the current planning context. Cancellation reaches in-flight local
+retrieval, and action outputs expose the original excerpts and page links in
+Research progress. Model-based action selection, adaptive multi-step reading and
+broader computational execution remain open work.
 
 Manual edits now save automatically after 1.2 seconds without further input, once
 required fields are complete. The revision reason is optional in the UI and gets

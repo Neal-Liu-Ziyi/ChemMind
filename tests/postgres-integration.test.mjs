@@ -1659,7 +1659,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentRunCreatedRoute.body.run.componentVersions.roleDefinitions["research-supervisor"], 2);
   assert.equal(
     agentRunCreatedRoute.body.run.componentVersions.databaseMigration,
-    "151_research_data_actions.sql"
+    "152_research_source_actions.sql"
   );
   const retrievalInfrastructureTables = await database.query("SELECT to_regclass('agent_literature_page_embeddings') AS embeddings, to_regclass('agent_literature_dense_sets') AS dense_sets, to_regclass('agent_literature_index_parities') AS parities, to_regclass('agent_web_research_profiles') AS web_profiles, to_regclass('agent_web_research_searches') AS web_searches");
   assert.ok(Object.values(retrievalInfrastructureTables.rows[0]).every(Boolean));

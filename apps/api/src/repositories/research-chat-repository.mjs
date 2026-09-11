@@ -6,6 +6,9 @@ import {appendActivity} from './research-activity-repository.mjs';
 import {DEFAULT_CHAT_BUDGET,validateChatBudget} from '../services/chat-budget-policy.mjs';
 import {publicResearchSummary} from '../services/project-research-state.mjs';
 import {verifyCurrentProjectResultSources,selectProjectResultSources} from '../services/project-result-sources.mjs';
+import {assertCurrentHybridSources} from '../services/hybrid-chunk-service.mjs';
+import {currentProjectChunks} from './chunk-dense-repository.mjs';
+import {sourceReadingChatSources} from '../services/research-source-action.mjs';
 
 export function legacyChatBudgetRequest(row) {
   if(row.state!=='failed'||!/token budget|model budget/i.test(row.error_message||''))return null;
@@ -269,6 +272,7 @@ export async function finishChatJob(job, result, error = null) {
   if(!owned.rowCount)return;
   if(result&&!error&&!owned.rows[0].cancel_requested) {
     await verifyCurrentProjectResultSources(job.projectId,resultSources,client);
+    await assertCurrentHybridSources(job.projectId,result.localReadingContext||[],(p,scope)=>currentProjectChunks(p,scope,client));
     const intakeReceipt=await applyProjectIntakeResult(client,job,result);
     result={...result,intakeWrite:intakeReceipt};
     const receipt=await applyChatMemoryUpdates(client,job,result.projectMemoryUpdates||[]);
@@ -378,10 +382,10 @@ export async function controlChatJob(projectId, id, action) {
       delete recoverySnapshot.inFlight;
       const initialState=recoverySnapshot.observations?.['initial-state:0']?.value;
       const sources=selectProjectResultSources(projectId,initialState?.experimentResults,previous.message,6,initialState?.experiments);
-      try{await verifyCurrentProjectResultSources(projectId,sources,client);}catch(error){
-        if(error.code!=='PROJECT_RESULT_CHANGED')throw error;
+      try{await verifyCurrentProjectResultSources(projectId,sources,client);await assertCurrentHybridSources(projectId,sourceReadingChatSources(recoverySnapshot.observations?.['research-progress-context:0']?.value?.completedSourceReadings),(p,scope)=>currentProjectChunks(p,scope,client));}catch(error){
+        if(!['PROJECT_RESULT_CHANGED','PAPER_SOURCE_CHANGED'].includes(error.code))throw error;
         const supersededCalls=[...(recoverySnapshot.supersededCalls||[]),...Object.values(recoverySnapshot.calls||{}).map(c=>({...c.metadata,usage:c.result?.usage||c.metadata?.usage||{}}))];
-        recoverySnapshot={version:2,observations:{},calls:{},supersededCalls,uncertainReservations:recoverySnapshot.uncertainReservations,contextResetReason:'project-result-changed'};
+        recoverySnapshot={version:2,observations:{},calls:{},supersededCalls,uncertainReservations:recoverySnapshot.uncertainReservations,contextResetReason:error.code==='PROJECT_RESULT_CHANGED'?'project-result-changed':'source-reading-changed'};
       }
     }
   }

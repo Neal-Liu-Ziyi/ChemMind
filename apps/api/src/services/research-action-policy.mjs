@@ -1,6 +1,7 @@
 import {progressHash} from './research-progress-policy.mjs';
 import {resultAnalysisInput,analyzeResearchResults,DATA_ACTION_VERSION} from './research-data-action.mjs';
 import {compareResearchActions} from './research-action-comparison.mjs';
+import {sourceReadingInput,readResearchSources,SOURCE_ACTION_VERSION} from './research-source-action.mjs';
 export const RESEARCH_ACTION_VERSION='local-measurement-check-v1';
 const canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):value;
 export function currentResearchActionInput(progress){
@@ -9,8 +10,8 @@ export function currentResearchActionInput(progress){
  if(progress.automation?.proposal&&progress.automation.contextHash!==progress.context.contextHash)return null;
  return researchActionInput(progress.automation?.proposal||progress.state,progress.context);
 }
-export function researchActionInput(state,context){const prepared=measurementActionInput(state,context)||resultAnalysisInput(state,context);return prepared?{...prepared,input:{...prepared.input,decision:compareResearchActions(state,context)}}:null;}
-export function executeLocalResearchAction(input){return input.version===DATA_ACTION_VERSION?analyzeResearchResults(input):checkMeasurementEvidence(input);}
+export function researchActionInput(state,context){const prepared=measurementActionInput(state,context)||resultAnalysisInput(state,context)||sourceReadingInput(state,context);return prepared?{...prepared,input:{...prepared.input,decision:compareResearchActions(state,context)}}:null;}
+export function executeLocalResearchAction(input,options={}){return input.version===SOURCE_ACTION_VERSION?readResearchSources(input,options):input.version===DATA_ACTION_VERSION?analyzeResearchResults(input):checkMeasurementEvidence(input);}
 export function measurementActionInput(state,context){
  const action=state?.nextAction;
  if(!action||action.kind!=='measurement-check'||!['ready','proposed'].includes(action.status)||['stopped','blocked'].includes(state.status))return null;
