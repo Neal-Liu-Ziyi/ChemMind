@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {prepareResearchProposal,proposalPlanningState} from '../src/services/research-proposal-policy.mjs';
+import {prepareResearchProposal,proposalPlanningState,researchProposalReviewDraft,validateResearchProposalReview} from '../src/services/research-proposal-policy.mjs';
 import {verifyChatAnswer,executeChatWorkflow} from '../src/services/research-chat-service.mjs';
 import {deriveResearchProgress} from '../src/services/research-progress-automation.mjs';
 import {validateResearchProgress} from '../src/services/research-progress-policy.mjs';
@@ -13,6 +13,13 @@ test('competing hypotheses retain exact sources and discriminating observations 
 });
 test('invalid hypothesis identity or incomplete decision criteria cannot become a plan',()=>{
  for(const mutate of [d=>d.hypotheses[1].id='H1',d=>d.hypotheses[1].statement=d.hypotheses[0].statement,d=>d.experiment.decisionCriteria.pop(),d=>d.experiment.controls=[],d=>d.experiment.strategy='automatic-execution']){const d=researchProposalFixture();mutate(d);assert.equal(prepareResearchProposal(d,[source]),null);}
+});
+test('formal review requires exact source identities and explicit confirmation, with confidence left unknown',()=>{
+ const proposal=prepareResearchProposal(researchProposalFixture(),[source]),hypotheses=researchProposalReviewDraft(proposal),input={researcherConfirmed:true,reason:'Reviewed exact quotations and interpretation limits.',hypotheses};
+ const checked=validateResearchProposalReview(input,proposal);assert.equal(checked.hypotheses[0].confidence,null);assert.equal(checked.hypotheses[0].evidence[0].relationship,'context');assert.equal(checked.experimentApproved,false);
+ assert.throws(()=>validateResearchProposalReview({...input,researcherConfirmed:false},proposal));
+ const forged=structuredClone(input);forged.hypotheses[0].evidence[0].id='foreign-source';assert.throws(()=>validateResearchProposalReview(forged,proposal),/does not match/);
+ const altered=structuredClone(input);altered.hypotheses[0].evidence[0].quote='Changed quotation';assert.throws(()=>validateResearchProposalReview(altered,proposal),/原文不可/);
 });
 test('source-bound proposal fills the existing plan contract while manual corrections and stop remain authoritative',()=>{
  const proposal=prepareResearchProposal(researchProposalFixture(),[source]),refs=[{id:'proposal:JOB:S1',sourceId:'S1',kind:'literature-citation',basis:'literature'}];

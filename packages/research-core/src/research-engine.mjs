@@ -50,6 +50,7 @@ function successCount(state) {
 }
 
 function candidateTemplates(state) {
+  if(state.hypotheses.some(h=>h.status!=='retired'&&h.confidence==null))throw new Error('Legacy confidence-ranked templates cannot rank unassessed hypotheses. Use a question-specific experiment proposal.');
   const hypotheses = state.hypotheses
     .filter((hypothesis) => hypothesis.status !== "retired")
     .sort((a, b) => b.confidence - a.confidence);
@@ -290,6 +291,10 @@ export function rejectCandidate(state, candidateId, reason = "Deferred by the re
 }
 
 function updateHypothesis(hypothesis, outcome) {
+  if(hypothesis.confidence==null){
+    if(outcome==='contradicted')hypothesis.status='weakened';
+    return;
+  }
   const deltas = {
     supported: 0.12,
     contradicted: -0.14,

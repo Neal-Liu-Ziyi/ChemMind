@@ -266,7 +266,7 @@ There is intentionally no public Capability Token issuance endpoint. Token creat
 
 ## Evidence And Audit
 
-- `POST /api/projects/:projectId/evidence`: append evidence with provenance and availability timestamps.
+- `POST /api/projects/:projectId/evidence`: append evidence with provenance and availability timestamps. Numeric confidence may be `null` when unassessed; it is not converted to zero.
 - `DELETE /api/projects/:projectId/evidence/:evidenceId`: permanently delete one unused accidental Evidence record. The JSON body must contain `{ "confirmed": true }`.
 - `GET /api/projects/:projectId/audit`: list append-only audit events.
 
@@ -322,9 +322,11 @@ Relationships can transition only from active to ended. Ended relationships, inh
 
 ## Hypotheses
 
-- `POST /api/projects/:projectId/hypotheses`: create a hypothesis and immutable version 1.
+- `POST /api/projects/:projectId/hypotheses`: create a hypothesis and immutable version 1. Unassessed confidence is `null`; numeric assessments remain bounded to 0–1 and do not establish calibration.
 - `PATCH /api/projects/:projectId/hypotheses/:hypothesisId`: revise the current snapshot and append a new immutable version.
-- `POST /api/projects/:projectId/hypotheses/:hypothesisId/evidence`: append one supporting or opposing evidence relationship.
+- `POST /api/projects/:projectId/hypotheses/:hypothesisId/evidence`: append one `supporting`, `opposing` or `context` relationship. Context does not count as supporting or opposing evidence.
+- `GET /api/projects/:projectId/research-proposals/:jobId/review`: read the retained candidate, editable review draft, current plan/version binding and any existing recording receipt.
+- `POST /api/projects/:projectId/research-proposals/:jobId/review`: atomically record selected reviewed hypotheses and literature evidence. Requires `proposalId`, `expectedVersion`, `contextHash`, `requestId`, `researcherConfirmed: true`, `reason` and `hypotheses`. Evidence IDs bind immutable candidate quotations; only the relationship and rationale are editable. Duplicate confirmations reuse records, while stale scope or changed confirmations reject. This operation does not approve an experiment, validate a conclusion or manufacture numeric confidence.
 - `GET /api/projects/:projectId/hypotheses/:hypothesisId/history`: read version and evidence-link history.
 
 Creating and revising require `title`, `statement`, `status`, `confidence`, and `changeReason`. Status is one of `active`, `leading`, `weakened`, or `retired`. Evidence links require `evidenceId`, `relationship`, and `rationale`. The public simulation sandbox and archived projects reject hypothesis mutations.

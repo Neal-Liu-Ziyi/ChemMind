@@ -99,7 +99,7 @@ export interface LandscapeAvailableEvidence {
   title: string;
   summary: string;
   type: string;
-  confidence: number;
+  confidence: number | null;
   evidenceBasis: string;
   sourceTitle: string;
   sourceLocator: string;
@@ -210,7 +210,7 @@ export interface EvidenceRecord {
   sourceLocator: string;
   evidenceBasis: EvidenceBasis;
   provenance: Record<string, unknown>;
-  confidence: number;
+  confidence: number | null;
   immutable: boolean;
   observedAt: string;
   recordedAt: string;
@@ -228,7 +228,7 @@ export interface EvidencePayload {
   sourceTitle: string;
   sourceLocator: string;
   evidenceBasis: EvidenceBasis;
-  confidence: number;
+  confidence: number | null;
   observedAt: string;
   availableToSystemAt: string;
   provenance?: Record<string, unknown>;
@@ -480,7 +480,7 @@ export interface BaselineModelRun {
 }
 
 export type HypothesisStatus = "active" | "leading" | "weakened" | "retired";
-export type HypothesisEvidenceRelationship = "supporting" | "opposing";
+export type HypothesisEvidenceRelationship = "supporting" | "opposing" | "context";
 
 export interface HypothesisRecord {
   id: string;
@@ -488,11 +488,12 @@ export interface HypothesisRecord {
   title: string;
   statement: string;
   status: HypothesisStatus;
-  confidence: number;
+  confidence: number | null;
   currentVersion: number;
   versionCount: number;
   supportingEvidence: string[];
   opposingEvidence: string[];
+  contextEvidence?: string[];
   createdBy: string;
   createdAt: string;
   lastUpdated: string;
@@ -502,13 +503,13 @@ export interface HypothesisPayload {
   title: string;
   statement: string;
   status: HypothesisStatus;
-  confidence: number;
+  confidence: number | null;
   changeReason: string;
 }
 
 export interface HypothesisHistory {
   hypothesis: HypothesisRecord;
-  versions: Array<{ id: string; version: number; title: string; statement: string; status: HypothesisStatus; confidence: number; changeReason: string; changeSource: string; createdBy: string; createdAt: string }>;
+  versions: Array<{ id: string; version: number; title: string; statement: string; status: HypothesisStatus; confidence: number | null; changeReason: string; changeSource: string; createdBy: string; createdAt: string }>;
   evidenceLinks: Array<{ id: string; evidenceId: string; evidenceTitle: string; relationship: HypothesisEvidenceRelationship; rationale: string; createdBy: string; createdAt: string }>;
 }
 
@@ -3553,7 +3554,7 @@ export interface ScientificLoopInputs {
   projectId: string;
   researchMode: ResearchMode;
   currentStage: WorkflowStageInstance | null;
-  hypotheses: Array<{ id: string; title: string; statement: string; status: string; confidence: number }>;
+  hypotheses: Array<{ id: string; title: string; statement: string; status: string; confidence: number | null }>;
   approvedProposals: Array<{ candidateId: string; candidateVersionId: string; objective: string; variable: string; proposalHash: string; experimentId: string | null; experimentStatus: string | null }>;
   approvedAnalyses: Array<{ candidateId: string; candidateVersionId: string; experimentResultId: string; classification: string; hypothesisImpact: string; nextAction: string; targetRunId: string | null }>;
   experimentResults: Array<{ id: string; experimentId: string; summary: string; hypothesisOutcome: string; reactionOutcome: string; evidenceId: string; reactionId: string; observedAt: string }>;

@@ -25,5 +25,6 @@ export async function currentResearchProposal(client,projectId,brief){
   refs.set(e.sourceId,{id:`proposal:${row.id}:${e.sourceId}`,kind:'literature-citation',basis:'literature',jobId:row.id,sourceId:e.sourceId,documentId:e.documentId,label:e.title,quote:e.quote,pages:e.pages,url:`/api/projects/${encodeURIComponent(projectId)}/literature/${encodeURIComponent(e.documentId)}/file#page=${e.pages[0]}`});
  }
  if(refs.size>20)return null;
- return {jobId:row.id,proposal,sources:[...refs.values()]};
+ const review=(await client.query('SELECT id,records,reviewed_content FROM research_proposal_reviews WHERE project_id=$1 AND proposal_id=$2',[projectId,proposal.id])).rows[0]||null;
+ return {jobId:row.id,proposal,sources:[...refs.values()],review};
 }

@@ -5,3 +5,7 @@
 .reaction-candidate-molecule{display:flex;flex-direction:column;align-items:flex-start;gap:.35rem;min-width:0;padding:.7rem;border:1px solid #e1e9e4;border-radius:6px;background:white}
 .reaction-candidate-molecule img{max-width:100%;width:280px;height:auto}.reaction-candidate-molecule code{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-all}.reaction-candidate-molecule small{color:#586b62}
 .reaction-candidate-actions{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:1rem}.reaction-candidate-actions button{padding:.45rem .65rem;border:1px solid #c8dcd2;border-radius:6px;background:white;color:#285b47;cursor:pointer}.reaction-candidate-actions button:disabled{opacity:.45;cursor:default}
+.research-proposal-review fieldset { min-width: 0; margin: 12px 0; padding: 10px; }
+.research-proposal-review label { display: block; margin: 10px 0; }
+.research-proposal-review textarea, .research-proposal-review input:not([type="checkbox"]), .research-proposal-review select { display: block; width: 100%; max-width: 100%; box-sizing: border-box; }
+.research-proposal-review textarea { min-height: 80px; }

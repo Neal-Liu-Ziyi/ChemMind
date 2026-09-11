@@ -38,6 +38,14 @@ test("generation creates complementary ranked candidates", async () => {
   assert.ok(next.candidates.every((item) => item.score >= 0 && item.score <= 100));
   assert.ok(next.candidates.every((item) => item.informationCutoff === item.createdAt));
 });
+test('unknown confidence is not converted into a numeric score or a confidence-ranked experiment',async()=>{
+ const initial=await seed();initial.hypotheses[0].confidence=null;
+ assert.throws(()=>generateCandidates(initial),/unassessed hypotheses/);
+ const generated=generateCandidates(await seed()),candidate=generated.candidates[0],approved=approveCandidate(generated,candidate.id);
+ approved.hypotheses.find(h=>h.id===candidate.hypothesisId).confidence=null;
+ const next=recordExperimentResult(approved,approved.experiments[0].id,{submissionKey:'unknown-confidence',hypothesisOutcome:'contradicted',summary:'Synthetic counter-observation',evidenceConfidence:0.8,researcherConfirmed:true,reaction:{title:'Synthetic reaction',outcome:'inconclusive',yieldPercent:null,observedAt:'2026-08-22T01:00:00.000Z',availableToSystemAt:'2026-08-22T02:00:00.000Z',components:[]}},{resultId:'RES-UNKNOWN',evidenceId:'EVD-UNKNOWN',reactionId:'RXN-UNKNOWN',completedAt:'2026-08-22T03:00:00.000Z'});
+ const h=next.hypotheses.find(h=>h.id===candidate.hypothesisId);assert.equal(h.confidence,null);assert.equal(h.status,'weakened');
+});
 
 test("retired hypotheses are excluded from candidate generation", async () => {
   const initial = await seed();

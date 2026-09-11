@@ -778,10 +778,28 @@ planning drafts but do not automatically become the active plan.
 
 The main chat and **Current competing explanations and experiment draft** inside
 Research progress show the same retained candidate. Working hypotheses remain
-editable through the existing plan editor. This is not a formal-record promotion
-interface: confirming Evidence/Hypothesis/Reaction records and feeding the
-governed experiment designer still require the T16 handoff. Existing approved-Run
-and scientific-record boundaries are not bypassed by a chat draft.
+editable through the existing plan editor. **Review and record hypotheses** opens
+the source-bound formal handoff added by Migration 146. Researchers select and
+revise statements, predictions, alternatives and missing observations, review
+each quotation and its supporting/opposing/context relationship, then explicitly
+confirm the selected content and reason. One transaction uses the existing
+Evidence/Hypothesis, immutable-version, relationship and audit writers and stores
+an append-only review receipt. It creates no Reaction, approved Experiment or
+Result. Replays return the same records; changed confirmations require a new
+formal version instead of silently overwriting the initial handoff.
+
+The review checks project activity, current goal/brief, current source versions and
+the opened plan revision. It cannot record another project's candidate. Formal
+literature entries retain `reported` basis and complete source provenance. Their
+timestamp is explicitly the source-review time; reported experiment time remains
+unknown. Numeric confidence stays null, not 0% or 50%; API/history and both record
+interfaces preserve this state. Legacy confidence-ranked experiment templates do
+not accept unassessed hypotheses. Recording a hypothesis is not scientific
+validation. Automatic planning links the reviewed formal hypotheses and requests
+reconciliation of the experiment draft; later formal revisions/retirement remain
+authoritative. Validated Reaction promotion and governed experiment approval/
+generation still require the remaining T16 handoff, without bypassing existing
+approved-Run boundaries.
 
 Manual edits now save automatically after 1.2 seconds without further input, once
 required fields are complete. The revision reason is optional in the UI and gets

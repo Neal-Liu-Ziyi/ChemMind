@@ -26,7 +26,8 @@ export const HYPOTHESIS_STATUSES = Object.freeze([
 
 export const HYPOTHESIS_EVIDENCE_RELATIONSHIPS = Object.freeze([
   "supporting",
-  "opposing"
+  "opposing",
+  "context"
 ]);
 
 export const REACTION_OUTCOMES = Object.freeze([
@@ -406,7 +407,7 @@ export function validateEvidenceInput(input = {}) {
     );
   }
 
-  const confidence = probability(input.confidence, "confidence");
+  const confidence = input.confidence == null ? null : probability(input.confidence, "confidence");
 
   return {
     type: choice(input.type, "type", EVIDENCE_TYPES),
@@ -435,7 +436,7 @@ export function validateHypothesisInput(input = {}) {
     title: text(input.title, "title", { max: 180 }),
     statement: text(input.statement, "statement", { max: 8000 }),
     status: choice(input.status ?? "active", "status", HYPOTHESIS_STATUSES),
-    confidence: probability(input.confidence, "confidence"),
+    confidence: input.confidence == null ? null : probability(input.confidence, "confidence"),
     changeReason: text(input.changeReason, "changeReason", { max: 2000 })
   };
 }

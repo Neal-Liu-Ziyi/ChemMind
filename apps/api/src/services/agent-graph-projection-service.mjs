@@ -16,7 +16,7 @@ function nodeInput(entityType, entityKey, label, properties, refs, index) {
     label,
     properties,
     sourceRefs: sourceRefs(refs),
-    trustLevel: "verified",
+    trustLevel: entityType === 'hypothesis' ? 'researcher-confirmed' : 'verified',
     reason: `Deterministic Graph Projection v1 from source-grounded record ${entityKey}.`,
     idempotencyKey: `graph-projection-node:${index}:${entityType}:${entityKey}:${hash({ label, properties, refs: sourceRefs(refs) })}`,
     researcherConfirmed: true
@@ -38,17 +38,19 @@ export async function projectAgentRunKnowledgeGraph(runId) {
       title: evidence.title,
       summary: evidence.summary,
       type: evidence.type,
+      evidenceBasis: evidence.evidenceBasis,
       confidence: evidence.confidence,
       sourceType: evidence.sourceType,
       sourceLocator: evidence.sourceLocator
     }, [evidence.id, evidence.sourceLocator, evidence.sourceTitle], `run:${runId}`));
   }
   for (const hypothesis of state.hypotheses.filter((item) => item.status !== "retired")) {
-    const refs = sourceRefs(hypothesis.supportingEvidence, hypothesis.opposingEvidence);
+    const refs = sourceRefs(`hypothesis:${hypothesis.id}`, hypothesis.supportingEvidence, hypothesis.opposingEvidence, hypothesis.contextEvidence);
     nodeInputs.push(nodeInput("hypothesis", `hypothesis:${hypothesis.id}`, hypothesis.title, {
       title: hypothesis.title,
       statement: hypothesis.statement,
       confidence: hypothesis.confidence,
+      claimStatus: 'testable-hypothesis-not-established',
       status: hypothesis.status,
       currentVersion: hypothesis.currentVersion
     }, refs, `run:${runId}`));

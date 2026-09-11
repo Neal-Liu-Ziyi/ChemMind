@@ -181,7 +181,7 @@ function mapEvidence(row) {
     sourceLocator: row.source_locator,
     evidenceBasis: row.evidence_basis,
     provenance: row.provenance,
-    confidence: Number(row.confidence),
+    confidence: row.confidence == null ? null : Number(row.confidence),
     immutable: row.immutable,
     observedAt: iso(row.observed_at),
     recordedAt: iso(row.recorded_at),
@@ -435,7 +435,7 @@ function mapHypothesis(row, links = []) {
     title: row.title,
     statement: row.statement,
     status: row.status,
-    confidence: Number(row.confidence),
+    confidence: row.confidence == null ? null : Number(row.confidence),
     currentVersion: Number(row.current_version),
     versionCount: Number(row.version_count ?? row.current_version),
     supportingEvidence: links
@@ -444,6 +444,7 @@ function mapHypothesis(row, links = []) {
     opposingEvidence: links
       .filter((link) => link.hypothesis_id === row.id && link.relationship === "opposing")
       .map((link) => link.evidence_id),
+    contextEvidence: links.filter(link=>link.hypothesis_id===row.id&&link.relationship==='context').map(link=>link.evidence_id),
     createdBy: row.created_by,
     createdAt: iso(row.created_at),
     lastUpdated: iso(row.updated_at)
@@ -457,7 +458,7 @@ function mapHypothesisVersion(row) {
     title: row.title,
     statement: row.statement,
     status: row.status,
-    confidence: Number(row.confidence),
+    confidence: row.confidence == null ? null : Number(row.confidence),
     changeReason: row.change_reason,
     changeSource: row.change_source,
     createdBy: row.created_by,
@@ -1159,7 +1160,7 @@ export async function getProgramLandscape(programId) {
       title: row.title,
       summary: row.summary,
       type: row.type,
-      confidence: Number(row.confidence),
+      confidence: row.confidence == null ? null : Number(row.confidence),
       evidenceBasis: row.evidence_basis,
       sourceTitle: row.source_title,
       sourceLocator: row.source_locator,
@@ -2464,7 +2465,7 @@ async function synchronizeHypotheses(client, state) {
     const changed = current.title !== hypothesis.title
       || current.statement !== hypothesis.statement
       || current.status !== hypothesis.status
-      || Number(current.confidence) !== Number(hypothesis.confidence);
+      || (current.confidence == null ? null : Number(current.confidence)) !== hypothesis.confidence;
     if (changed) {
       const version = Number(current.current_version) + 1;
       const changedAt = hypothesis.lastUpdated || new Date();
@@ -2927,7 +2928,7 @@ export async function createHypothesis(projectId, hypothesisInput) {
       timestamp: createdAt,
       type: "hypothesis-created",
       title: "Research hypothesis created",
-      detail: `${hypothesisInput.title} was recorded at ${Math.round(hypothesisInput.confidence * 100)}% confidence.`,
+      detail: hypothesisInput.confidence == null ? `${hypothesisInput.title} was recorded with confidence not assessed.` : `${hypothesisInput.title} was recorded at ${Math.round(hypothesisInput.confidence * 100)}% researcher-assessed confidence.`,
       entityType: "hypothesis",
       entityId: id,
       actorType: "researcher",
@@ -2941,6 +2942,32 @@ export async function createHypothesis(projectId, hypothesisInput) {
     await client.query("UPDATE projects SET updated_at = NOW() WHERE id = $1", [projectId]);
   });
   return loadState(projectId);
+}
+
+// The workspace handoff uses the same record, version, relationship and audit
+// writers as the existing ledger APIs, inside the caller's atomic review.
+export async function recordReviewedProposalWithClient(client,projectId,{review,proposalId,jobId}){
+  const project=await lockEditableProject(client,projectId),now=new Date().toISOString();
+  const hypotheses=[],evidence=[],bySource=new Map();
+  for(const h of review.hypotheses){
+    const id=makeId('HYP');
+    const statement=[h.statement,`区分性预测：${h.prediction}`,`替代解释：${h.alternativeExplanation}`,h.missingObservations.length?`尚缺观察：${h.missingObservations.join('；')}`:''].filter(Boolean).join('\n\n');
+    await insertHypothesis(client,projectId,{id,title:h.title,statement,status:'active',confidence:null},{createdAt:now,changeReason:review.reason,changeSource:'researcher',createdBy:'researcher'});
+    hypotheses.push({draftId:h.id,recordId:id});
+    for(const source of h.evidence){
+      let evidenceId=bySource.get(source.id);
+      if(!evidenceId){
+        evidenceId=makeId('EVD');bySource.set(source.id,evidenceId);
+        await insertEvidence(client,projectId,{id:evidenceId,cycle:project.cycle,type:'literature',title:source.title.slice(0,240),summary:source.quote,sourceType:'literature',sourceTitle:source.title.slice(0,500),sourceLocator:`/api/projects/${encodeURIComponent(projectId)}/literature/${encodeURIComponent(source.documentId)}/file#page=${source.pages[0]}`,evidenceBasis:'reported',confidence:null,observedAt:now,recordedAt:now,availableToSystemAt:now,createdBy:'researcher',provenance:{entrySurface:'research-proposal-review',proposalId,jobId,source,sourceReviewedAt:now,timestampMeaning:'source-reviewed-at',reportedExperimentTime:null,researcherConfirmed:true}});
+        evidence.push({sourceKey:source.id,recordId:evidenceId});
+      }
+      await insertHypothesisEvidenceLink(client,projectId,id,{evidenceId,relationship:source.relationship,rationale:source.rationale},{createdAt:now,createdBy:'researcher'});
+    }
+    await insertAuditEvent(client,projectId,{id:makeId('EVT'),cycle:project.cycle,timestamp:now,type:'hypothesis-created',title:'Reviewed research hypothesis recorded',detail:`${h.title}; confidence not assessed; no experiment approved.`,entityType:'hypothesis',entityId:id,actorType:'researcher',payload:{proposalId,jobId,reviewReason:review.reason,confidence:null}});
+  }
+  await synchronizeHypothesisWorkspace(client,projectId);
+  await client.query('UPDATE projects SET updated_at=NOW() WHERE id=$1',[projectId]);
+  return {hypotheses,evidence,experimentApproved:false,experimentResultsWritten:0};
 }
 
 export async function reviseHypothesis(projectId, hypothesisId, hypothesisInput) {
@@ -3002,7 +3029,7 @@ export async function reviseHypothesis(projectId, hypothesisId, hypothesisInput)
         version,
         previousStatus: current.status,
         status: hypothesisInput.status,
-        previousConfidence: Number(current.confidence),
+        previousConfidence: current.confidence == null ? null : Number(current.confidence),
         confidence: hypothesisInput.confidence,
         changeReason: hypothesisInput.changeReason
       }
@@ -4221,6 +4248,7 @@ export async function restoreProject(projectId) {
 }
 
 async function purgeProjectRuntimeState(client, projectId) {
+  await client.query('DELETE FROM research_proposal_reviews WHERE project_id=$1',[projectId]);
   const runFilter = "SELECT id FROM agent_runs WHERE project_id = $1";
   const intakeFilter = "SELECT id FROM agent_research_intakes WHERE project_id = $1";
   const threadFilter = "SELECT id FROM agent_conversation_threads WHERE project_id = $1";

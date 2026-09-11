@@ -44,3 +44,40 @@ export function proposalPlanningState(proposal,sourceRefs){
  const sourceIds=[...new Set(hypotheses.flatMap(h=>h.sourceIds))];
  return {questions:[{id:questionId,text:proposal.objective,status:'open',priority:'high',resolution:'',sourceIds}],hypotheses,nextAction:{id:`action-${prefix}`,kind:'propose-experiment',status:proposal.experiment.status==='awaiting-input'?'awaiting-input':'proposed',questionIds:[questionId],rationale:proposal.experiment.strategyRationale,requiredInputs:proposal.experiment.prerequisites.join('；')||'核对候选方案的控制条件、测量方法与可区分解释的观察。',decisionRule:proposal.experiment.decisionCriteria.map(c=>`${c.observation} → ${c.interpretation}: ${c.reason}`).join('；').slice(0,2000),sourceIds},status:proposal.experiment.status==='awaiting-input'?'awaiting-data':'awaiting-decision',decisionNote:'已形成竞争解释与区分性实验草稿；来源摘录已匹配，但证据关系、方案适用性和科学结论尚未确认。'};
 }
+
+export function reviewedProposalPlanningState(candidate,sources){
+ const {proposal,review}=candidate;
+ if(!review)return proposalPlanningState(proposal,candidate.sources);
+ const formalByDraft=new Map(review.records.hypotheses.map(h=>[h.draftId,sources.find(s=>s.id===`hypothesis:${h.recordId}`)]));
+ const accepted=review.reviewed_content.hypotheses.filter(h=>formalByDraft.get(h.id));
+ if(!accepted.length)return null;
+ const next=proposalPlanningState({...proposal,hypotheses:accepted,experiment:{...proposal.experiment,status:'awaiting-input',prerequisites:['根据已记录假设的当前版本，重新核对实验草稿的对照、测量与区分性观察。']}},candidate.sources);
+ for(const h of next.hypotheses){const draftId=h.id.slice(proposal.id.slice(6,18).length+1),formal=formalByDraft.get(draftId);h.statement=formal.statement||h.statement;h.status=formal.status==='weakened'?'challenged':'active';h.sourceIds=[formal.id,...h.sourceIds];if(formal.version>1)h.prediction='正式假设已有新版本；需要按最新表述重新核对区分性预测。';}
+ const sourceIds=[...new Set([...accepted.map(h=>formalByDraft.get(h.id).id),...next.hypotheses.flatMap(h=>h.sourceIds)])].slice(0,20);next.questions[0].sourceIds=sourceIds;next.nextAction.sourceIds=sourceIds;
+ next.decisionNote='已将审阅内容记录为正式待检验假设及文献依据；实验草稿需要据此核对，尚未批准或执行实验。';
+ return next;
+}
+
+export const proposalEvidenceKey=e=>crypto.createHash('sha256').update(JSON.stringify([e.documentId,e.setId,e.chunkId,e.sourceId,e.quote,e.pages])).digest('hex').slice(0,24);
+export function researchProposalReviewDraft(proposal){
+ return proposal.hypotheses.map(h=>({id:h.id,title:h.title,statement:h.statement,prediction:h.prediction,alternativeExplanation:h.alternativeExplanation,missingObservations:h.missingObservations,evidence:h.evidence.map(e=>({...e,id:proposalEvidenceKey(e),relationship:e.relationship==='supporting'?'supporting':'context'}))}));
+}
+export function validateResearchProposalReview(input,proposal){
+ if(input?.researcherConfirmed!==true)throw new Error('请先确认所选假设及证据关系。');
+ if(!Array.isArray(input.hypotheses)||input.hypotheses.length<1||input.hypotheses.length>4||JSON.stringify(input).length>60000||!scanForSensitiveData(input).safe)throw new Error('Invalid proposal review');
+ const required=(v,name,max)=>{if(typeof v!=='string'||!v.trim()||v.length>max)throw new Error(`Invalid ${name}`);return v.trim();};
+ const reason=required(input.reason,'review reason',1200),ids=new Set();
+ const hypotheses=input.hypotheses.map(h=>{
+  const original=proposal.hypotheses.find(o=>o.id===h?.id);if(!original||ids.has(h.id))throw new Error('Review hypothesis does not match the candidate');ids.add(h.id);
+  if(!Array.isArray(h.missingObservations)||h.missingObservations.length>6||h.missingObservations.some(s=>typeof s!=='string'||s.length>300))throw new Error('Invalid missing observations');
+  if(!Array.isArray(h.evidence)||h.evidence.length>6)throw new Error('Invalid evidence relationships');
+  const seen=new Set();const evidence=h.evidence.map(e=>{
+   const source=original.evidence.find(s=>proposalEvidenceKey(s)===e?.id);
+   if(!source||seen.has(e.id)||!['supporting','opposing','context'].includes(e.relationship))throw new Error('Reviewed evidence does not match the candidate');seen.add(e.id);
+   if(e.quote!==undefined&&e.quote!==source.quote)throw new Error('原文不可在假设审阅中修改；请先核对来源。');
+   return {...source,id:e.id,relationship:e.relationship,rationale:required(e.rationale,'evidence rationale',1200)};
+  });
+  return {id:h.id,title:required(h.title,'hypothesis title',180),statement:required(h.statement,'hypothesis statement',1500),prediction:required(h.prediction,'prediction',1200),alternativeExplanation:required(h.alternativeExplanation,'alternative explanation',1200),missingObservations:h.missingObservations.map(s=>s.trim()).filter(Boolean),evidence,confidence:null};
+ });
+ return {reason,hypotheses,authority:'researcher-reviewed-hypotheses; not validated scientific conclusions',experimentApproved:false};
+}

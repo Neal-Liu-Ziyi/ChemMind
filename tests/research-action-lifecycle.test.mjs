@@ -91,6 +91,18 @@ test('research actions persist, resume with a fresh lease, reject stale work and
   throw new Error('Rollback version-change fixture');
  }),/Rollback version-change fixture/);
  assert.equal((await progress.getResearchProgress(other.id)).context.researchProposal,null);
+ const reviews=await import('../apps/api/src/repositories/research-proposal-review-repository.mjs');
+ const ready=await reviews.getResearchProposalReview(p.id,submitted.id);assert.equal(ready.canReview,true);
+ const confirmation={proposalId:proposal.id,expectedVersion:ready.version,contextHash:ready.contextHash,requestId:'review-formal-001',researcherConfirmed:true,reason:'Reviewed exact sources; these remain competing explanations.',hypotheses:ready.hypotheses};
+ await assert.rejects(reviews.acceptResearchProposal(p.id,submitted.id,{...confirmation,researcherConfirmed:false}),/确认/);
+ await assert.rejects(reviews.acceptResearchProposal(other.id,submitted.id,confirmation),/not found/);
+ const receipts=await Promise.all([reviews.acceptResearchProposal(p.id,submitted.id,confirmation),reviews.acceptResearchProposal(p.id,submitted.id,confirmation)]);assert.equal(receipts[0].id,receipts[1].id);assert.equal(receipts[0].records.hypotheses.length,2);assert.equal(receipts[0].records.evidence.length,1);assert.equal(receipts[0].records.experimentApproved,false);
+ const formalState=await repositoryState(p.id);assert.equal(formalState.hypotheses.length,2);assert.ok(formalState.hypotheses.every(h=>h.confidence===null));assert.equal(formalState.evidence[0].confidence,null);assert.equal(formalState.evidence[0].evidenceBasis,'reported');assert.equal(formalState.evidence[0].provenance.timestampMeaning,'source-reviewed-at');assert.equal(formalState.hypotheses.reduce((n,h)=>n+(h.contextEvidence||[]).length,0),1);assert.equal(formalState.experiments.length,0);
+ await assert.rejects(research.permanentlyDeleteProjectEvidence(p.id,receipts[0].records.evidence[0].recordId,{confirmed:true}),/referenced|used|protect|depends/i);
+ await assert.rejects(reviews.acceptResearchProposal(p.id,submitted.id,{...confirmation,reason:'Changed confirmation'}),/已记录|变化/);
+ await assert.rejects(db.query("UPDATE research_proposal_reviews SET reason='overwrite' WHERE id=$1",[receipts[0].id]),/append-only/);
+ await drain();adopted=await progress.getResearchProgress(p.id);
+ assert.ok(adopted.state.hypotheses.every(h=>h.status==='active'&&h.sourceIds.some(id=>id.startsWith('hypothesis:'))));assert.equal(adopted.state.nextAction.status,'awaiting-input');
  const corrected={...adopted.state,stageQuestion:'Retain the researcher correction',status:'stopped',decisionNote:'Waiting for a measurement decision'};
  await progress.saveResearchProgress(p.id,{expectedVersion:adopted.version,contextHash:adopted.context.contextHash,state:corrected,requestId:'proposal-correction-001',reason:'Preserve a manual decision'});
  assert.equal((await progress.getResearchProgress(p.id)).context.researchProposal,null,'A corrected stage goal suppresses the prior automatic candidate');
@@ -99,4 +111,18 @@ test('research actions persist, resume with a fresh lease, reject stale work and
  await db.query('INSERT INTO project_literature_links(program_id,project_id,document_id) SELECT program_id,id,$2 FROM projects WHERE id=$1',[p.id,upload.documentId]);
  await db.query("UPDATE research_project_intakes SET version=version+1 WHERE project_id=$1",[p.id]);
  await drain();assert.equal((await progress.getResearchProgress(p.id)).context.researchProposal,null,'Changed research goals cannot reuse the old proposal');
+ const changedDraft=researchProposalFixture();changedDraft.hypotheses[0].statement+=' This is a second synthetic candidate.';
+ const latestPlan=await progress.getResearchProgress(p.id),nextProposal={...prepareResearchProposal(changedDraft,[source]),briefHash:progressHash(latestPlan.context.brief),planGoal:latestPlan.state.stageQuestion};
+ const nextChat=await chat.submitChatMessage(p.id,{message:'A second candidate for stale-source testing',requestKey:'proposal-stale-before-review',onlineAllowed:false});const nextLease=await chatStore.claimChatJob();assert.equal(nextLease.id,nextChat.id);
+ await chatStore.finishChatJob(nextLease,{answer:'Synthetic candidate only.',kind:'answer',citations:[source],researchProposal:nextProposal});
+ const nextReview=await reviews.getResearchProposalReview(p.id,nextChat.id);assert.equal(nextReview.canReview,true);
+ await db.query("UPDATE literature_documents SET lifecycle_status='archived' WHERE id=$1",[upload.documentId]);
+ await assert.rejects(reviews.acceptResearchProposal(p.id,nextChat.id,{...confirmation,proposalId:nextProposal.id,expectedVersion:nextReview.version,contextHash:nextReview.contextHash,requestId:'stale-review-001',hypotheses:nextReview.hypotheses}),/变化|过期/);
+ assert.equal((await repositoryState(p.id)).hypotheses.length,2);
+ await research.archiveResearchProject(p.id);
+ await assert.rejects(reviews.acceptResearchProposal(p.id,submitted.id,confirmation),/active research project/);
+ assert.equal((await reviews.getResearchProposalReview(p.id,submitted.id)).receipt.id,receipts[0].id);
+ assert.equal((await research.permanentlyDeleteResearchProject(p.id,{confirmationName:'Measurement source check fixture'})).deleted,true);
+ assert.equal((await db.query('SELECT COUNT(*)::int AS n FROM research_proposal_reviews WHERE project_id=$1',[p.id])).rows[0].n,0);
+ async function repositoryState(id){return (await import('../apps/api/src/repositories/research-state-repository.mjs')).loadState(id);}
 });

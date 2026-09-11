@@ -200,7 +200,8 @@ function evidenceChoiceLabel(evidence) {
 function hypothesisEvidenceListMarkup(hypothesis) {
   const groups = [
     ["supporting", "Supporting", hypothesis.supportingEvidence || []],
-    ["opposing", "Opposing", hypothesis.opposingEvidence || []]
+    ["opposing", "Opposing", hypothesis.opposingEvidence || []],
+    ["context", "Context", hypothesis.contextEvidence || []]
   ];
   const rows = groups.flatMap(([relationship, label, evidenceIds]) => evidenceIds.map((evidenceId) => {
     const evidence = state.evidence.find((item) => item.id === evidenceId);
@@ -1001,7 +1002,7 @@ function renderEvidence() {
           </div>
         </div>
         <div class="evidence-card-aside">
-          <span class="confidence-stamp" title="Evidence confidence">${Math.round(item.confidence * 100)}%</span>
+          <span class="confidence-stamp" title="Recorded assessment">${item.confidence == null ? "Not assessed" : `${Math.round(item.confidence * 100)}%`}</span>
           ${editable && !referenced ? `
             <button class="evidence-delete-action" type="button" data-evidence-action="delete" data-evidence-id="${escapeHtml(item.id)}" title="Delete this unused Evidence">Delete</button>
           ` : ""}
@@ -1185,7 +1186,7 @@ function renderHypotheses() {
     return;
   }
   $("#hypothesisGrid").innerHTML = [...state.hypotheses]
-    .sort((a, b) => b.confidence - a.confidence)
+    .sort((a, b) => (b.confidence ?? -1) - (a.confidence ?? -1))
     .map((item) => `
       <article class="hypothesis-card">
         <div class="hypothesis-top">
@@ -1195,10 +1196,10 @@ function renderHypotheses() {
         <h3>${escapeHtml(item.title)}</h3>
         <p>${escapeHtml(item.statement)}</p>
         <div class="confidence-row">
-          <span>Evidence-updated confidence</span>
-          <strong>${Math.round(item.confidence * 100)}%</strong>
+          <span>Recorded assessment (not calibrated)</span>
+          <strong>${item.confidence == null ? "Not assessed" : `${Math.round(item.confidence * 100)}%`}</strong>
         </div>
-        <div class="confidence-track"><i style="width:${Math.round(item.confidence * 100)}%"></i></div>
+        ${item.confidence == null ? '' : `<div class="confidence-track"><i style="width:${Math.round(item.confidence * 100)}%"></i></div>`}
         <div class="evidence-balance">
           <span>Supporting evidence ${item.supportingEvidence.length}</span>
           <span>Counterevidence ${item.opposingEvidence.length}</span>
@@ -2546,8 +2547,10 @@ function openEvidenceDialog() {
   const now = localDateTimeValue();
   $("#evidenceObservedAt").value = now;
   $("#evidenceAvailableAt").value = now;
-  $("#evidenceConfidence").value = "80";
-  $("#evidenceConfidenceValue").textContent = "80%";
+  $("#evidenceConfidence").type = 'number';
+  $("#evidenceConfidence").placeholder = 'Not assessed';
+  $("#evidenceConfidence").value = '';
+  $("#evidenceConfidenceValue").textContent = 'Not assessed';
   $("#evidenceDialog").showModal();
   $("#evidenceTitle").focus();
 }
@@ -2567,7 +2570,7 @@ async function submitEvidence(event) {
         sourceTitle: $("#evidenceSourceTitle").value,
         sourceLocator: $("#evidenceSourceLocator").value,
         evidenceBasis: $("#evidenceBasis").value,
-        confidence: Number($("#evidenceConfidence").value) / 100,
+        confidence: $("#evidenceConfidence").value.trim() === '' ? null : Number($("#evidenceConfidence").value) / 100,
         observedAt: new Date($("#evidenceObservedAt").value).toISOString(),
         availableToSystemAt: new Date($("#evidenceAvailableAt").value).toISOString()
       })
@@ -3650,9 +3653,11 @@ function openHypothesisDialog(hypothesis = null) {
   $("#hypothesisTitle").value = hypothesis?.title || "";
   $("#hypothesisStatement").value = hypothesis?.statement || "";
   $("#hypothesisStatus").value = hypothesis?.status || "active";
-  const confidence = Math.round((hypothesis?.confidence ?? 0.5) * 100);
-  $("#hypothesisConfidence").value = String(confidence);
-  $("#hypothesisConfidenceValue").textContent = `${confidence}%`;
+  const confidence = hypothesis?.confidence == null ? null : Math.round(hypothesis.confidence * 100);
+  $("#hypothesisConfidence").type = 'number';
+  $("#hypothesisConfidence").placeholder = 'Not assessed';
+  $("#hypothesisConfidence").value = confidence == null ? '' : String(confidence);
+  $("#hypothesisConfidenceValue").textContent = confidence == null ? 'Not assessed' : `${confidence}% (uncalibrated)`;
   $("#hypothesisChangeReason").value = "";
   $("#hypothesisDialogTitle").textContent = hypothesis ? "Revise Hypothesis" : "Create Hypothesis";
   $("#hypothesisDialogDescription").textContent = hypothesis
@@ -3678,7 +3683,7 @@ async function submitHypothesis(event) {
         title: $("#hypothesisTitle").value,
         statement: $("#hypothesisStatement").value,
         status: $("#hypothesisStatus").value,
-        confidence: Number($("#hypothesisConfidence").value) / 100,
+        confidence: $("#hypothesisConfidence").value.trim() === '' ? null : Number($("#hypothesisConfidence").value) / 100,
         changeReason: $("#hypothesisChangeReason").value
       })
     });
@@ -3771,7 +3776,7 @@ function historyVersionMarkup(version) {
       <p>${escapeHtml(version.statement)}</p>
       <div class="history-entry-meta">
         <span>${escapeHtml(hypothesisStatuses[version.status] || version.status)}</span>
-        <span>${Math.round(version.confidence * 100)}% confidence</span>
+        <span>${version.confidence == null ? 'Not assessed' : `${Math.round(version.confidence * 100)}% (uncalibrated)`}</span>
         <span>${escapeHtml(version.changeSource)}</span>
       </div>
       <small>${escapeHtml(version.changeReason)}</small>
@@ -4310,10 +4315,10 @@ async function init() {
     renderProgramTable();
   });
   $("#evidenceConfidence").addEventListener("input", (event) => {
-    $("#evidenceConfidenceValue").textContent = `${event.currentTarget.value}%`;
+    $("#evidenceConfidenceValue").textContent = event.currentTarget.value.trim() === '' ? 'Not assessed' : `${event.currentTarget.value}% (uncalibrated)`;
   });
   $("#hypothesisConfidence").addEventListener("input", (event) => {
-    $("#hypothesisConfidenceValue").textContent = `${event.currentTarget.value}%`;
+    $("#hypothesisConfidenceValue").textContent = event.currentTarget.value.trim() === '' ? 'Not assessed' : `${event.currentTarget.value}% (uncalibrated)`;
   });
   $("#literatureFile").addEventListener("change", (event) => {
     const file = event.currentTarget.files[0];

@@ -1,6 +1,6 @@
 import {emptyResearchProgress,progressHash} from './research-progress-policy.mjs';
 import {measurementActionInput} from './research-action-policy.mjs';
-import {proposalPlanningState} from './research-proposal-policy.mjs';
+import {reviewedProposalPlanningState} from './research-proposal-policy.mjs';
 const canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):value;
 const semanticHash=value=>progressHash(canonical(value));
 
@@ -23,7 +23,7 @@ export function deriveResearchProgress(context,current=null){
     state.nextAction={...state.nextAction,kind:'measurement-check',rationale:'已有与研究目标相关的文献条目候选。先核查分离收率、分析收率、转化率及适用条件，避免把不同口径直接比较。',requiredInputs:'已关联表格行、脚注及原页；本项目采用的测量指标、定量方法与可用原始数据。',decisionRule:'确认指标定义、单位、计算基准和底物适用性后再用于研究判断；来源未核验或口径不一致时保留缺口，不据此宣布方案有效。'};
   }
   state.decisionNote=`已自动整理 ${context.formalRecords.experimentResults} 份正式结果、${context.formalRecords.hypotheses} 个正式假设，以及当前可用的文献依据。此处是下一步建议，尚未据此确认科学结论。`;
-  if(context.researchProposal&&!results.length)Object.assign(state,proposalPlanningState(context.researchProposal.proposal,context.researchProposal.sources));
+  if(context.researchProposal&&!results.length)Object.assign(state,reviewedProposalPlanningState(context.researchProposal,sources)||{});
   if(current){
     const overrides=current.automation?.overrides||progressFields;
     const manual=current.state;
