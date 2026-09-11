@@ -495,6 +495,13 @@ existing field. Raw values cannot be submitted as corrections. Source/access and
 version conflicts fail rather than overwriting changes. The knowledge-card GET
 returns effective entries plus automatic fields, review history and stale-review
 summary. Existing raw-source retrieval is separate from these derived entry edits.
+
+Knowledge cards also display **Compound number references**: a linked reference
+shows both its own original text and the name/number definition with PDF links.
+Conflicting definitions, cited scope and missing definitions are shown as
+unresolved. This display does not generate SMILES or assign reaction roles.
+Experiment entries with **Explicit sentence reference** expand both supporting
+sentences separately; no synthesized cross-sentence quotation is created.
 Figure-contained ticks and labels are displayed in a collapsed disclosure under
 their source image. They retain source mappings but are not separate body evidence
 or embedding inputs. Ambiguous figure ownership is explicitly withheld.

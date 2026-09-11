@@ -186,7 +186,7 @@ test(
       const cards=await cardStore.getProjectKnowledgeCards(p1.id,[importedFolder.documentId]);assert.equal(cards.cards.length,1);assert.equal(cards.cards[0].setId,prepared.id);
       assert.equal(cards.cards[0].version,'source-card-v3');assert.ok(Array.isArray(cards.cards[0].entityIndex));
       assert.equal(cards.cards[0].excerpts[0].ordinal,0);assert.ok(Array.isArray(cards.cards[0].excerpts[0].segments));
-      assert.equal(cards.cards[0].observations.version,'source-observations-v2');assert.ok(Array.isArray(cards.cards[0].observations.records));
+      assert.equal(cards.cards[0].observations.version,'source-observations-v3');assert.ok(Array.isArray(cards.cards[0].observations.records));
       const entry=cards.cards[0].observations.experiments[0];assert.ok(entry);
       const reviewStore=await import('../apps/api/src/repositories/literature-experiment-review-repository.mjs');
       const correction={setId:prepared.id,entryId:entry.id,sourceFingerprint:entry.sourceFingerprint,expectedVersion:0,requestId:'correction-request-001',action:'correct',origin:'unclear',fieldRoles:entry.fields.map(f=>({id:f.id,role:f.role})),reason:'Origin requires further review.'};

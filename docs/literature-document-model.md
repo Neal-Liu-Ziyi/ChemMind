@@ -344,7 +344,7 @@ Worker 使用最小环境、Docling 禁用远程文档服务、Hugging Face/Tran
 
 ## Knowledge cards and reaction pairing
 
-Knowledge cards include `observations` with version `source-observations-v2`.
+Knowledge cards include `observations` with version `source-observations-v3`.
 This is an initial structured-excerpt layer implemented with bounded local rules,
 not a complete semantic extractor. Each record binds document/extraction/set/chunk
 identity, an exact quote range and source pages. Quantities retain their raw value
@@ -378,7 +378,7 @@ associations and manual correction/retraction are described below.
 
 ### Literature experiment associations and researcher changes
 
-`literature-experiment-bindings-v2` adds `observations.experiments`, separate from
+`literature-experiment-bindings-v3` adds `observations.experiments`, separate from
 the original observation records. Table fields require one identifiable first-row
 header for the same column and block, preserving exact row/cell values. Only rows
 with both a result and a condition/material field become candidates. Reuse-cycle
@@ -416,6 +416,37 @@ and active status, never raw historical review rows.
 The local 26-paper audit produced 52 candidates (51 table-row and one statement),
 with zero raw source field/cell mapping failures and one withheld malformed row.
 This is source-contract validation, not independent scientific acceptance.
+
+### Explicit textual continuation and compound numbers
+
+`explicit-continuation` is a narrow additional candidate type. It requires a
+recognized phrase such as "Under these conditions" immediately after a condition
+statement explicitly attributed to this study. Both statements must be contiguous
+in one chunk and share one original parser block. The antecedent must contain
+conditions without result percentages; the continuation must contain exactly one
+measurement type and one percentage result. Predictions, comparisons, ranges,
+cited contexts, intervening sentences and conflicting extra conditions do not bind.
+Each field carries its own observation ID and exact source range; both original
+sentences remain separate `evidenceUnits`. Review fingerprints cover both sources.
+No cross-page or cross-block identity is inferred by this first rule.
+
+`observations.compoundReferences` uses `explicit-compound-references-v1`. It records
+explicit curated chemical names followed by parenthesized labels, such as benzoic
+acid (1), and links later "compound 1" or "1 has been refluxed" references. Each
+definition and reference has an exact source range and page list. The dictionary
+boundary is intentional: image-only structures and unfamiliar names remain
+unresolved. Table/Figure/Scheme/Entry numbers, bracketed citations, quantities and
+number ranges do not establish identities. Conflicting name definitions or cited
+research contexts remain unresolved; a linked name is still unreviewed and does
+not establish experimental role, molecular structure or same-experiment chemistry.
+
+The local 26-paper check found two definition records, one linked number reference
+and other unsupported/unresolved references. The real link is the NBS paper's
+"1 has been refluxed" to benzoic acid (1). No new explicit-continuation candidate
+met the strict rule in this corpus; that path is validated by positive/negative
+software fixtures only. Existing 52 candidate entries and source mappings remain.
+These records are visible in the knowledge card; raw RAG and reaction-pair
+verification are not automatically expanded using unreviewed number aliases.
 
 `source-card-v3` is generated alongside source-mapped chunks and stored under their
 immutable chunk-set ID. It contains extractive lead text, source units, a chemical

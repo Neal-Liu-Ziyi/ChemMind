@@ -17,8 +17,10 @@ try{
   totals.omitted+=card.observations.coverage.omittedRecords;
   for(const entry of card.observations.experiments){totals.experiments++;totals.bindings[entry.binding]=(totals.bindings[entry.binding]||0)+1;
    const record=card.observations.records.find(r=>r.id===entry.observationId);if(!record||entry.formalExperiment!==false)totals.invalid++;
-   for(const field of entry.fields){if(field.source.cellId){if(!record.tableRows?.some(row=>row.blockId===field.source.blockId&&row.row===field.source.row&&row.cells.some(c=>c.cellId===field.source.cellId&&c.quote===field.raw)))totals.invalid++;}else if(record.evidence.quote.slice(field.source.startUtf16,field.source.endUtf16)!==field.raw)totals.invalid++;}
+   for(const field of entry.fields){const fieldRecord=field.source.observationId?card.observations.records.find(r=>r.id===field.source.observationId):record;if(field.source.cellId){if(!fieldRecord?.tableRows?.some(row=>row.blockId===field.source.blockId&&row.row===field.source.row&&row.cells.some(c=>c.cellId===field.source.cellId&&c.quote===field.raw)))totals.invalid++;}else if(fieldRecord?.evidence.quote.slice(field.source.startUtf16,field.source.endUtf16)!==field.raw)totals.invalid++;}
+   for(const unit of entry.evidenceUnits||[entry.evidence]){const e=card.excerpts.find(e=>e.chunkId===unit.chunkId);if(!e||e.text.slice(unit.startUtf16,unit.endUtf16)!==unit.quote)totals.invalid++;}
   }
+  for(const item of [...card.observations.compoundReferences.definitions,...card.observations.compoundReferences.references]){const e=card.excerpts.find(e=>e.chunkId===item.evidence.chunkId);if(!e||e.text.slice(item.evidence.startUtf16,item.evidence.endUtf16)!==item.evidence.quote||!item.evidence.pages.every(p=>e.pages.includes(p)))totals.invalid++;}
   if(refresh){if(totals.invalid)throw new Error('Source validation failed; no invalid card is published');await query('UPDATE literature_knowledge_cards SET version=$2,card=$3 WHERE chunk_set_id=$1',[card.setId,card.version,card]);}
  }
  console.log(JSON.stringify({...totals,refreshed:refresh,externalModelCalls:0,scope:'Exact source fields and row mapping only; scientific interpretation remains unreviewed'}));if(totals.invalid)process.exitCode=1;

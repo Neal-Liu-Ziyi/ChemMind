@@ -22,6 +22,19 @@ test('paper viewer preserves knowledge and PDF links without duplicated raw bloc
     await page.setViewportSize({width:390,height:850});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
   }finally{await browser?.close();await server.close();}
 });
+test('compound references show definitions and unresolved labels, while continuation entries show both source sentences',{skip:process.env.RUN_STRUCTURE_BROWSER_TESTS!=='1',timeout:45000},async()=>{
+ const server=await createServer({root:fileURLToPath(new URL('../../web',import.meta.url)),configFile:false,base:'/v2/',server:{host:'127.0.0.1',port:0}});await server.listen();let browser;
+ try{
+  browser=await chromium.launch({headless:true,...(process.platform==='darwin'?{channel:'chrome'}:{})});const page=await browser.newPage({viewport:{width:1000,height:900}});
+  const first={setId:'S',quote:'In this study, esterification was performed at 80 °C.',pages:[2]},second={quote:'Under these conditions, the yield was 95%.',pages:[2]};
+  const compoundReferences={definitions:[{id:'CMP',label:'1',entityId:'benzoic-acid',name:'benzoic acid',evidence:{quote:'benzoic acid (1)',pages:[1]}}],references:[{id:'REF',label:'1',status:'source-linked-unreviewed',name:'benzoic acid',definitionIds:['CMP'],evidence:{quote:'1 has been refluxed',pages:[2]}},{id:'UNK',label:'3',status:'undefined',definitionIds:[],evidence:{quote:'compound 3',pages:[3]}}],unresolved:1};
+  await page.route('**/api/**',route=>{const url=route.request().url();return route.fulfill({json:url.endsWith('document-structures')?{enabled:true,documents:[{document_id:'D',id:'E',title:'Reference fixture',state:'completed',summary:{blocks:1},issues:[]}]}:url.includes('/knowledge-cards?')?{cards:[{documentId:'D',observations:{records:[],coverage:{records:0,sourceChunks:1,recordedChunks:0,omittedRecords:0},compoundReferences,experiments:[{id:'LEX',binding:'explicit-continuation',origin:'this-study',status:'active',reviewStatus:'unreviewed',fields:[],qualifiers:[],evidence:first,evidenceUnits:[first,second]}]}}]}:url.endsWith('/chunks')?{sets:[],chunks:[]}:{metadata:{authors:[],affiliations:[]}}});});
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/v2/test-fixtures/document-structure.html`);await page.getByRole('button',{name:'查看文献内容与来源'}).click();await page.getByText('知识卡：实体与反应依据',{exact:true}).click();
+  const entries=page.getByRole('region',{name:'文献实验条目'});await entries.locator('summary').filter({hasText:'明确跨句指代'}).click();await entries.getByText('支持原文',{exact:true}).click();assert.match(await entries.innerText(),/performed at 80 °C/);assert.match(await entries.innerText(),/yield was 95%/);
+  const refs=page.getByRole('region',{name:'化合物编号引用'});await refs.getByText('编号 1 · benzoic acid · 已关联原文，待核验',{exact:true}).click();await refs.getByText('名称定义来源：benzoic acid (1)',{exact:true}).waitFor();assert.match(await refs.getByRole('link',{name:'原 PDF 页 2',exact:true}).getAttribute('href'),/file#page=2$/);await refs.getByText('编号 3 · 未找到明确名称定义',{exact:true}).click();await refs.getByText('compound 3',{exact:true}).waitFor();
+  await page.setViewportSize({width:390,height:850});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));await page.screenshot({path:'/tmp/auto-r-compound-references.png'});
+ }finally{await browser?.close();await server.close();}
+});
 test('researcher corrects, retracts and restores a source-bound entry without editing the original value',{skip:process.env.RUN_STRUCTURE_BROWSER_TESTS!=='1',timeout:45000},async()=>{
  const server=await createServer({root:fileURLToPath(new URL('../../web',import.meta.url)),configFile:false,base:'/v2/',server:{host:'127.0.0.1',port:0}});await server.listen();let browser;
  try{

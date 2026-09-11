@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-export const EXPERIMENT_BINDING_VERSION='literature-experiment-bindings-v2';
+export const EXPERIMENT_BINDING_VERSION='literature-experiment-bindings-v3';
 export const bindingHash=v=>crypto.createHash('sha256').update(JSON.stringify(v)).digest('hex');
 export const FIELD_ROLES=['unresolved','catalyst','reuse-cycle','substrate','product','solvent','temperature','time','loading','ratio','stirring','pressure','yield-unspecified','isolated-yield','analytical-yield','conversion','selectivity'];
 const headerRole=text=>{
@@ -19,7 +19,7 @@ const headerRole=text=>{
  if(/^selectivity(?:\s|\(|$)/.test(h))return 'selectivity';
  return 'unresolved';
 };
-export function buildLiteratureExperiments(records,issues=[]){
+export function buildLiteratureExperiments(records,issues=[],excerpts=[]){
  const entries=[];
  for(const record of records){
   if(record.tableRows){
@@ -49,10 +49,32 @@ export function buildLiteratureExperiments(records,issues=[]){
    entries.push({...base,sourceFingerprint:bindingHash(base)});
   }
  }
+ entries.push(...explicitContinuationEntries(records,excerpts,issues));
  // A repeated header/row across chunk splits is one candidate only if its source
  // interpretation is identical. Otherwise expose the conflict, never pick silently.
  const grouped=new Map();for(const e of entries){if(!grouped.has(e.id))grouped.set(e.id,[]);grouped.get(e.id).push(e);}
  return [...grouped.values()].map(list=>{const first=list[0];const same=list.every(e=>bindingHash([e.fields,e.qualifiers])===bindingHash([first.fields,first.qualifiers]));return same?first:{...first,status:'needs-review',bindingConflict:true};});
+}
+export function explicitContinuationEntries(records,excerpts,issues=[]){
+ const entries=[];
+ for(const result of records){
+  if(result.tableRows||!/^\s*(?:Under these (?:reaction )?conditions|This reaction (?:gave|afforded|yielded)|该反应得到|在上述反应条件下)(?=\s|[，,。:]|$)/i.test(result.evidence.quote))continue;
+  const e=excerpts.find(e=>e.chunkId===result.evidence.chunkId);if(!e)continue;
+  const prior=records.filter(r=>!r.tableRows&&r.evidence.chunkId===result.evidence.chunkId&&r.evidence.endUtf16<=result.evidence.startUtf16).sort((a,b)=>b.evidence.endUtf16-a.evidence.endUtf16)[0];
+  const reject=reason=>issues.push({observationId:result.id,reason});
+  if(!prior||e.text.slice(prior.evidence.endUtf16,result.evidence.startUtf16).trim()){reject('continuation-antecedent-unresolved');continue;}
+  const conditions=prior.quantities.filter(q=>q.kind!=='percentage'),values=result.quantities.filter(q=>q.kind==='percentage');
+  const unsafe=/\[\s*\d|\b(?:respectively|whereas|compared|versus|different|another|varying|ranged|range|et al|reported by|previous|predicted|simulated|could|would|may|expected|estimated|theoretical|not performed|not carried out)\b/i;
+  if(prior.origin!=='this-study'||!conditions.length||prior.quantities.some(q=>q.kind==='percentage')||prior.measurementKinds.length||result.origin!=='unclear'||result.interpretation!=='reported-text'||result.measurementKinds.length!==1||values.length!==1||result.quantities.some(q=>q.kind!=='percentage')||unsafe.test(prior.evidence.quote+' '+result.evidence.quote)||conditions.some(q=>/[-–]|\bto\b/.test(q.valueText))){reject('continuation-scope-unresolved');continue;}
+  // Restrict first delivery to a shared original parser block. A chunk alone
+  // may merge separate sections or experiments and is not proof of continuity.
+  const blocksFor=r=>new Set((e.segments||[]).filter(s=>typeof s.member?.blockId==='string'&&s.member.blockId&&s.startUtf16<r.evidence.endUtf16&&s.endUtf16>r.evidence.startUtf16).map(s=>s.member.blockId));
+  const a=blocksFor(prior),b=blocksFor(result);if(a.size!==1||b.size!==1||[...a][0]!==[...b][0]){reject('continuation-source-block-unresolved');continue;}
+  const field=(q,r,role)=>({id:`Q-${r.id}-${q.start}`,role,raw:q.raw,header:'',source:{observationId:r.id,startUtf16:q.start,endUtf16:q.end,pages:r.evidence.pages}});
+  const base={id:`LEX-${bindingHash([prior.id,result.id,'continuation']).slice(0,24)}`,observationId:prior.id,binding:'explicit-continuation',origin:'this-study',interpretation:'reported-text',fields:[...conditions.map(q=>field(q,prior,q.kind)),field(values[0],result,result.measurementKinds[0])],evidence:prior.evidence,evidenceUnits:[prior.evidence,result.evidence],qualifiers:[],reviewStatus:'unreviewed',status:'active',formalExperiment:false};
+  entries.push({...base,sourceFingerprint:bindingHash(base)});
+ }
+ return entries;
 }
 export function validateExperimentReview(input,entry){
  if(!input||JSON.stringify(input).length>12000||Object.keys(input).some(k=>!['setId','entryId','sourceFingerprint','expectedVersion','requestId','action','origin','fieldRoles','reason'].includes(k)))throw new Error('Invalid literature review');
