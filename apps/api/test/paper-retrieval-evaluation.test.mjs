@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {corpusFingerprint,evaluatePaperRetrieval} from '../src/services/paper-retrieval-evaluation.mjs';
-import {sealEvaluationSuite,validateEvaluationSuite,assertReviewedCorpus} from '../src/services/paper-evaluation-suite.mjs';
+import {sealEvaluationSuite,validateEvaluationSuite,assertReviewedCorpus,freezeIndependentEvaluation} from '../src/services/paper-evaluation-suite.mjs';
+import {summarizeRerankerEvaluation} from '../src/services/reranker-evaluation-policy.mjs';
 const make=(id,text)=>({documentId:id,title:id,setId:`set-${id}`,excerpts:[{chunkId:`chunk-${id}`,kind:'paragraph',ordinal:0,section:[],pages:[2],text,members:[],contextMembers:[]}]});
 const texts=['In this study, esterification of benzoic acid with ethanol was examined.','Smith et al. previously studied benzoic acid with ethanol.','In this study, esterification of benzoic acid with methanol was examined.','Benzoic acid was reacted. Ethanol was used only as a wash.'];
 const cards=texts.map((t,i)=>make(`D${i}`,t));
@@ -27,4 +28,21 @@ test('split leakage, exposed held-out questions and changes after freezing are r
 test('missing quotes, incorrect pages, foreign documents and false confirmations remain visible',async()=>{
  const r=await evaluatePaperRetrieval({cards,suite:{cases:[{...entry,annotations:[{...entry.annotations[0],page:9},{title:'D1',page:2,quote:texts[1],relevance:'irrelevant',relation:'not-confirmed'}]}]},retrieve:()=>({sources:[{documentId:'foreign',setId:'other',text:'invented',pages:[9]}],relations:[{documentId:'D1',status:'confirmed'}]})});
  assert.equal(r.cases[0].unavailableAnnotations.length,1);assert.deepEqual(r.cases[0].sourceViolations,['foreign']);assert.deepEqual(r.cases[0].falseConfirmations,['D1']);assert.equal(r.cases[0].metrics[1].knownPositiveRecall,null);
+});
+test('independent input snapshots freeze new families without claiming full reviewed acceptance',async()=>{
+ const novel={...entry,id:'new-topic',question:'Which measurements distinguish isolated yield?',mode:'topic',terms:['isolated yield'],groupId:'isolated-yield',split:'held-out',exposure:'evaluation-only'};
+ const payload={corpusFingerprint:corpusFingerprint(cards),evaluationPlan:{codeRevision:'a'.repeat(40),candidateLimits:[0,24,48]},cases:[novel]};
+ const frozen=freezeIndependentEvaluation(payload,[{cases:[entry]}]);assert.ok(frozen.evaluationSnapshot.hash);assert.equal(frozen.seal,undefined);
+ const result=await evaluatePaperRetrieval({cards,suite:frozen,retrieve:({testCase})=>{assert.deepEqual(Object.keys(testCase).sort(),['id','mode','question','terms']);return {sources:[]};}});assert.equal(result.heldOutAcceptanceEligible,false);
+ assert.throws(()=>freezeIndependentEvaluation(payload,[frozen]),/new question families/);
+ assert.throws(()=>freezeIndependentEvaluation({...payload,cases:[{...novel,question:entry.question}]},[{cases:[entry]}]),/new question families/);
+ assert.throws(()=>freezeIndependentEvaluation({...payload,cases:[{...novel,exposure:'development-used'}]}),/development-used/);
+ frozen.cases[0].terms.push('result-driven tuning');assert.throws(()=>validateEvaluationSuite(frozen),/changed after freezing/);
+});
+test('evaluation separates missing papers from missing exact passages and aggregates by question family',async()=>{
+ const r=await evaluatePaperRetrieval({cards,suite:{cases:[entry]},retrieve:()=>({sources:[{documentId:'D0',setId:'set-D0',chunkId:'chunk-D0',text:'benzoic acid',pages:[2]}]})});
+ assert.equal(r.cases[0].knownEvidenceRanks[0].documentRank,1);assert.equal(r.cases[0].knownEvidenceRanks[0].evidenceRank,null);
+ const make=(id,hit,ms)=>({id,metrics:{5:{knownPositiveRecall:1,knownEvidenceRecall:hit}},elapsedMs:ms,sourceViolations:[]});
+ const comparison=summarizeRerankerEvaluation([{adapter:'rules',heldOutAcceptanceEligible:false,cases:[make('a',1,1),make('b',1,3),make('c',0,20)]}],{cases:[{id:'a',groupId:'same'},{id:'b',groupId:'same'},{id:'c',groupId:'other'}]});
+ assert.equal(comparison.strategies[0].familyMeanEvidenceRecall5,.5);assert.equal(comparison.strategies[0].medianElapsedMs,3);assert.equal(comparison.defaultChangeRecommended,false);
 });

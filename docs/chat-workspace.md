@@ -536,6 +536,17 @@ known top-five evidence but did not improve that metric over rules. It added abo
 loading. The default therefore remains disabled; broader independently validated
 evaluation is still required before a default switch.
 
+A subsequent frozen comparison used ten new questions from seven families,
+including isolated-yield basis, mixing/transport, water inhibition and drying
+counterexamples, catalyst-loading plateaus, side products, predicted versus
+measured yields, and activity-based kinetics. Rules retained known evidence in
+the top five for all ten; model pools of 24 and 48 retained nine. The drying
+counterexample was scored but fell from document rank one to six. Median local
+scoring/selection times were 0.15, 2.87 and 4.96 seconds respectively, excluding
+shared retrieval and answer generation. Keep the current default. These are
+partial source-backed judgments, not full-corpus accuracy or independent human
+review; this frozen input is separate from the earlier development seeds.
+
 Answers expose `chunkRetrieval` traces and add `chunk-dense` to actual executed
 providers only when results were returned. Local embedding calls/tokens are reported
 separately from language-model generation. The Evaluations page shows model,

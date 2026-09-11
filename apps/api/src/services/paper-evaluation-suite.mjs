@@ -14,7 +14,18 @@ export function validateEvaluationSuite(suite){
   if(c.mode==='topic'&&(!Array.isArray(c.terms)||!c.terms.length||c.terms.some(t=>typeof t!=='string'||!t.trim())))throw new Error('Topic cases require fixed query terms');
  }
  if(suite.seal){const {seal,...payload}=suite;if(seal.hash!==evaluationHash(payload))throw new Error('Frozen evaluation suite changed after sealing');}
+ if(suite.evaluationSnapshot){const {evaluationSnapshot,...payload}=suite;if(evaluationSnapshot.hash!==evaluationHash(payload))throw new Error('Independent evaluation input changed after freezing');}
  return suite;
+}
+export function freezeIndependentEvaluation(suite,knownSuites=[]){
+ const {evaluationSnapshot:old,...payload}=suite;
+ validateEvaluationSuite(payload);
+ const knownGroups=new Set(),knownQuestions=new Set();
+ for(const prior of knownSuites){validateEvaluationSuite(prior);for(const c of prior.cases){knownGroups.add(c.groupId||c.id);knownQuestions.add(questionKey(c.question));}}
+ if(!payload.corpusFingerprint||payload.cases.some(c=>c.split!=='held-out'||c.exposure!=='evaluation-only'||!c.groupId||knownGroups.has(c.groupId)||knownQuestions.has(questionKey(c.question))))throw new Error('Independent cases must use new question families and be evaluation-only');
+ const plan=payload.evaluationPlan;
+ if(!plan||!/^[a-f0-9]{40}$/.test(plan.codeRevision||'')||!Array.isArray(plan.candidateLimits)||!plan.candidateLimits.length||new Set(plan.candidateLimits).size!==plan.candidateLimits.length||plan.candidateLimits.some(n=>!Number.isInteger(n)||n<0||n>100))throw new Error('Freeze the code revision and comparison plan before evaluating');
+ return {...payload,evaluationSnapshot:{version:'independent-input-freeze-v1',hash:evaluationHash(payload),meaning:'Frozen before scoring; not complete or independently human-reviewed judgments'}};
 }
 export function sealEvaluationSuite(suite){
  const {seal:oldSeal,...payload}=suite;

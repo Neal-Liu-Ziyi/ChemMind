@@ -45,3 +45,20 @@ Results go to ignored `runtime/evaluations`. This compares three development top
 queries at 24/48 candidates; it does not certify held-out accuracy or chemical
 outcomes. Default mode remains `disabled` after local parity without measured
 top-five evidence improvement. See `chat-workspace.md` for runtime modes.
+
+For additional questions, prepare a local JSON draft with question IDs, family
+IDs, fixed English query terms and exact positive source quotations/titles. Use
+`scripts/prepare-independent-paper-evaluation.mjs PROJECT_ID DRAFT_JSON` with
+Node and the existing `.env` to bind current source pages and freeze the input
+before scoring. It rejects earlier development/frozen families. A repeated quote
+needs an explicitly verified `page`; `verifiedPages` can specify a per-question
+page after checking the original PDF. The snapshot is not a human review seal.
+
+Pass the resulting `frozen-suite.json` as the optional second argument to
+`scripts/evaluate-local-reranker.mjs`. The runner rejects changed snapshots,
+changed corpus identity and incompatible model/candidate plans. It preserves an
+input receipt before inference, produces JSON plus a Chinese Markdown comparison,
+and distinguishes candidate-pool misses from final evidence-selection misses.
+Question-family aggregates prevent paraphrases from counting as independent
+families. Using outcomes for tuning requires a fresh holdout. Raw questions,
+quotations and model receipts stay in ignored local evaluation artifacts.
