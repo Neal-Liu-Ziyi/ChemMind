@@ -468,6 +468,29 @@ logout/renewal not recreating a revoked session.
 
 ## Paper lookup routing and recovery
 
+Research Progress now reads current source-bound literature entries directly,
+without requiring a prior chat answer to cite them. Candidate selection uses the
+brief's question/objects and explicit entity/term matching, with at most twenty
+entries and normally two per paper; already selected current references may exceed
+the per-paper cap. This is a relevance heuristic, not confirmation that an entry
+matches the project's experimental system or constraints.
+
+Only active, current-source entries with valid excerpt/page bindings enter the
+planning source list. Retractions, conflicts, stale sets and changed source quotes
+are excluded. Source IDs include the entry fingerprint and review version, so a
+changed interpretation cannot silently satisfy an old plan dependency. Migration
+144 queues automatic reassessment after card updates and entry-review changes;
+existing document lifecycle and link changes also trigger refresh. Manual plans
+remain visible and stale references prompt review rather than disappearing.
+
+For measurement-related goals with relevant entries, the automatic proposal asks
+for metric/measurement comparability checks (isolated yield, analytical yield,
+conversion, units, reference basis and applicability). Formal experimental results
+still take priority for analysis. The baseline stays unknown until actual observed
+evidence exists; no hypothesis is resolved or experiment executed by this rule.
+The panel reports included candidate counts and marks their applicability as
+unverified. Further action selection and digital execution remain roadmap work.
+
 The paper content view shows knowledge cards and source-mapped chunks. Selecting
 a chunk's source opens its saved parser text directly below that chunk's source
 buttons, with the used range highlighted. Loading and failures appear in the same

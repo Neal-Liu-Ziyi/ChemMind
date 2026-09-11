@@ -2,12 +2,12 @@ import {useEffect,useRef,useState} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {useTranslation} from './localization';
 import './research-progress.css';
-type Source={id:string;label:string;basis:string;url?:string;quote?:string};
+type Source={id:string;label:string;basis:string;kind?:string;reviewStatus?:string;url?:string;quote?:string};
 type Question={id:string;text:string;status:'open'|'resolved'|'paused';priority:'high'|'normal'|'low';resolution:string;sourceIds:string[]};
 type Hypothesis={id:string;statement:string;status:'draft'|'active'|'challenged'|'retired';prediction:string;questionIds:string[];sourceIds:string[]};
 type Action={id:string;kind:string;status:string;questionIds:string[];rationale:string;requiredInputs:string;decisionRule:string;sourceIds:string[]};
 type Plan={stageQuestion:string;status:string;baseline:{description:string;basis:string;sourceIds:string[]};questions:Question[];hypotheses:Hypothesis[];nextAction:Action|null;decisionNote:string};
-type Progress={version:number;state:Plan;requiresReview:boolean;effectiveStatus:string;updatedAt:string|null;automation?:{enabled:boolean;pending?:boolean;retrying?:boolean;updatedAt?:string;proposal?:Plan;overrides?:string[]};context:{contextHash:string;brief:{version:number;fields:Record<string,{value?:string;basis?:string}>};formalRecords:{evidence:number;hypotheses:number;experimentResults:number};sourceOptions:Source[]}};
+type Progress={version:number;state:Plan;requiresReview:boolean;effectiveStatus:string;updatedAt:string|null;automation?:{enabled:boolean;pending?:boolean;retrying?:boolean;updatedAt?:string;proposal?:Plan;overrides?:string[]};context:{contextHash:string;brief:{version:number;fields:Record<string,{value?:string;basis?:string}>};formalRecords:{evidence:number;hypotheses:number;experimentResults:number};sourceOptions:Source[];literatureEntries?:{totalCandidates:number;included:number;omitted:number}}};
 async function request<T>(url:string,init?:RequestInit):Promise<T>{const r=await fetch(url,init);if(r.status===401)window.dispatchEvent(new Event('auto-r:auth-required'));const body=await r.json();if(!r.ok)throw new Error(body.error||'Request failed');return body;}
 const draftKey=(id:string)=>`auto-r:progress-draft:${id}`;
 function retainedDraft(id:string){try{return JSON.parse(sessionStorage.getItem(draftKey(id))||'null');}catch{return null;}}
@@ -41,6 +41,7 @@ function ResearchProgressEditor({projectId,editable}:{projectId:string;editable:
     <p>{data.data.automation?.overrides?.length?t('Saved plan status','已保存计划状态'):t('Research state','研究状态')}：<strong>{labels[data.data.effectiveStatus]}</strong> · {t('Version','版本')} {data.data.version}</p>
     <p role="status">{t('Automatic updates are enabled. Saved brief, literature-analysis and scientific-record changes generate a new planning version.','已开启自动更新。简报、文献分析或正式记录变化后，会自动整理新的计划版本。')}{data.data.automation?.updatedAt&&<> {t('Last updated','最近更新')}：{new Date(data.data.automation.updatedAt).toLocaleString()}</>}</p>
     {data.data.automation?.pending&&<p role="status">{data.data.automation.retrying?t('Automatic update delayed; retained work will retry.','自动整理暂时延迟，任务已保留并会重试。'):t('New records are waiting for automatic processing.','新记录正在等待自动整理。')}</p>}
+    {!!data.data.context.literatureEntries?.included&&<p>{t(`${data.data.context.literatureEntries.included} related literature-entry candidates are available for planning. They are not project measurements; corrections or retractions trigger reassessment.`,`已纳入 ${data.data.context.literatureEntries.included} 个相关文献条目候选作为计划依据。它们不是项目实测数据；纠正或撤回后会自动重新核查计划。`)}</p>}
     {automatic&&<section aria-label={t('Automatic research assessment','自动研究进展')}>
       <h4>{t('Automatically proposed next step','自动建议的下一步')}</h4>
       <p>{t('Current objective','当前目标')}：{automatic.stageQuestion}</p>
@@ -49,7 +50,7 @@ function ResearchProgressEditor({projectId,editable}:{projectId:string;editable:
       <p>{automatic.nextAction?.rationale}</p>
       <p>{t('Required inputs','所需输入')}：{automatic.nextAction?.requiredInputs}</p>
       <p>{t('Decision criteria','判断条件')}：{automatic.nextAction?.decisionRule}</p>
-      <details><summary>{t('Sources for this update','本次更新依据')}（{automatic.nextAction?.sourceIds.length||0}）</summary>{automatic.nextAction?.sourceIds.map(id=>{const source=data.data!.context.sourceOptions.find(s=>s.id===id);return source&&<p key={id}>{source.url?<a href={source.url} target="_blank" rel="noreferrer">{source.label}</a>:source.label}</p>;})}</details>
+      <details><summary>{t('Sources for this update','本次更新依据')}（{automatic.nextAction?.sourceIds.length||0}）</summary>{automatic.nextAction?.sourceIds.map(id=>{const source=data.data!.context.sourceOptions.find(s=>s.id===id);return source&&<p key={id}>{source.url?<a href={source.url} target="_blank" rel="noreferrer">{source.label}</a>:source.label}{source.kind==='literature-entry'&&<> · {t('Literature candidate; applicability needs verification','文献候选，适用性待核查')}</>}</p>;})}</details>
       {!!data.data.automation?.overrides?.length&&<p>{t('Your existing plan and manual corrections are retained below; the automatic proposal does not overwrite them.','下方保留已有计划和你的手动纠正；自动建议会继续更新，不覆盖这些内容。')}</p>}
     </section>}
     {draftBase&&draftBase.version!==data.data.version&&<p role="alert">{t('An automatic update arrived while you were editing. Your draft is retained; reload before saving.','编辑期间已有新版本。你的草稿仍然保留，请核对新版本后再保存。')}</p>}

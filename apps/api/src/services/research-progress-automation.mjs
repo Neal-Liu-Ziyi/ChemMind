@@ -6,7 +6,7 @@ const semanticHash=value=>progressHash(canonical(value));
 export function deriveResearchProgress(context,current=null){
   const sources=context.sourceOptions;
   const results=sources.filter(s=>s.kind==='experiment-result').slice(0,20);
-  const literature=sources.filter(s=>s.basis==='literature').slice(0,20);
+  const literature=sources.filter(s=>s.basis==='literature').sort((a,b)=>Number(b.kind==='literature-entry')-Number(a.kind==='literature-entry')).slice(0,20);
   const refs=(results.length?results:literature).map(s=>s.id);
   const question=context.brief.fields.question?.value?.trim();
   const state=emptyResearchProgress();
@@ -16,6 +16,10 @@ export function deriveResearchProgress(context,current=null){
   state.questions=[{id:'auto-review',text:results.length?'新增结果如何影响当前研究问题和竞争解释？':literature.length?'现有原文证据能支持哪些判断，还有哪些需要补读或测量？':'推进当前研究所需的原文证据或测量数据是否齐备？',status:'open',priority:'high',resolution:'',sourceIds:refs}];
   state.hypotheses=sources.filter(s=>s.kind==='formal-hypothesis').slice(0,12).map((s,i)=>({id:`auto-hypothesis-${i}`,statement:(s.statement||s.label).slice(0,1500),status:s.status==='weakened'?'challenged':'active',prediction:'结合关联记录检验该解释；已有正式状态不等于本轮已完成验证。',questionIds:['auto-review'],sourceIds:[s.id]}));
   state.nextAction={id:'auto-action',kind:results.length?'analyze-data':literature.length?'read-source':'ask-researcher',status:refs.length?'proposed':'awaiting-input',questionIds:['auto-review'],rationale:results.length?'核查已入库结果与现有解释之间的关系，再更新研究判断。':literature.length?'已有可追溯证据；先对照原句与页码核查其对研究问题的适用性。':'当前缺少可用于推进判断的已核查材料。',requiredInputs:results.length?'结果原始数据、测量方法、对照与误差记录。':literature.length?'关联原文、页码、实验条件及当前研究约束。':'补充研究问题所需的本地文献分析或正式测量记录。',decisionRule:'仅在证据与当前问题建立可核查的关系后更新判断；材料不足时保留未知，不自动执行实验。',sourceIds:refs};
+  if(!results.length&&literature.some(s=>s.kind==='literature-entry'&&s.measurementCheck)){
+    state.questions[0].text='当前研究所需的指标口径、定量方法与文献结果是否可比？';
+    state.nextAction={...state.nextAction,kind:'measurement-check',rationale:'已有与研究目标相关的文献条目候选。先核查分离收率、分析收率、转化率及适用条件，避免把不同口径直接比较。',requiredInputs:'已关联表格行、脚注及原页；本项目采用的测量指标、定量方法与可用原始数据。',decisionRule:'确认指标定义、单位、计算基准和底物适用性后再用于研究判断；来源未核验或口径不一致时保留缺口，不据此宣布方案有效。'};
+  }
   state.decisionNote=`已自动整理 ${context.formalRecords.experimentResults} 份正式结果、${context.formalRecords.hypotheses} 个正式假设，以及当前可用的文献依据。此处是下一步建议，尚未据此确认科学结论。`;
   if(current){
     const overrides=current.automation?.overrides||progressFields;
@@ -66,7 +70,7 @@ export function deriveResearchProgress(context,current=null){
 
 export function researchProgressInputHash(context,current){
   const overrides=current?.automation?.overrides||(current?progressFields:[]);
-  return semanticHash({policy:2,contextHash:context.contextHash,manual:Object.fromEntries(overrides.map(key=>[key,current.state[key]]))});
+  return semanticHash({policy:3,contextHash:context.contextHash,manual:Object.fromEntries(overrides.map(key=>[key,current.state[key]]))});
 }
 
 export const progressFields=Object.keys(emptyResearchProgress());
