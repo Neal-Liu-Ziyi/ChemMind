@@ -1,12 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {projectResultSource,selectProjectResultSources} from '../src/services/project-result-sources.mjs';
+import {projectResultSource,selectProjectResultSources,projectResultGraphSelection} from '../src/services/project-result-sources.mjs';
 import {executeChatWorkflow} from '../src/services/research-chat-service.mjs';
 import {prepareResearchProposal,researchProposalReviewDraft,validateResearchProposalReview} from '../src/services/research-proposal-policy.mjs';
 import {researchProposalFixture} from '../../../tests/helpers/research-proposal-fixture.mjs';
 import {groupChatCitations} from '../src/services/chat-literature-report.mjs';
 const record={id:'RES1',projectId:'P',experimentId:'EXP1',evidenceId:'E1',currentVersion:1,recordedAt:'2026-09-12T00:00:00Z',provenance:{recordContract:'measurement-result-v1',measurementInput:{sampleId:'SAMPLE-A',recordingMode:'historical-replay',observedAt:'2026-09-01T00:00:00Z',conditionsMode:'as-approved',summary:'Synthetic reviewed measurement.'},measurementAnalysis:{checks:[{metricName:'conversion',status:'measured',rawValue:0.2,rawUnit:'fraction',normalizedValue:20,normalizedUnit:'%',usable:true,flags:[]}],requiresReconciliation:false}}};
 const proposalFrom=s=>{const p=researchProposalFixture();for(const h of p.hypotheses)h.evidence=[{sourceId:'S1',quote:'"normalizedValue":20',relationship:'supporting',rationale:'This synthetic value alone does not establish the explanation.'}];return p;};
+test('current formal graph paths prioritize an older related result while explicit sample requests retain precedence',()=>{
+ const at='2026-08-01T00:00:00Z',older={...record,availableToSystemAt:at,recordedAt:at},newer={...record,id:'RES2',experimentId:'EXP2',evidenceId:'E2',availableToSystemAt:at,recordedAt:'2026-08-02',provenance:{...record.provenance,measurementInput:{...record.provenance.measurementInput,sampleId:'SAMPLE-B'}}};
+ const state={project:{id:'P'},experimentResults:[older,newer],evidence:[{id:'E1',projectId:'P',title:'Earlier observation',availableToSystemAt:at},{id:'E2',projectId:'P',title:'Different observation',availableToSystemAt:at}],hypotheses:[{id:'H',projectId:'P',title:'Explanation alpha',statement:'A testable explanation',status:'active',currentVersion:1,lastUpdated:at,opposingEvidence:['E1']}],reactions:[]};
+ const q='What contradicts Explanation alpha?',graph=projectResultGraphSelection('P',state,q);assert.ok(graph.selectedResultIds.includes('RES1'));assert.ok(graph.paths.some(p=>p.target==='experiment:RES1'&&p.hops===2));assert.equal(selectProjectResultSources('P',[newer,older],q,1,[],graph)[0].resultId,'RES1');assert.equal(selectProjectResultSources('P',[newer,older],'Check SAMPLE-B and Explanation alpha',1,[],graph)[0].resultId,'RES2');assert.equal(projectResultGraphSelection('OTHER',state,q),null);
+});
 test('measurement sources preserve raw values, versions and project scope and restrict invalid evidence',()=>{
  const s={...projectResultSource('P',record),id:'S1'};assert.equal(projectResultSource('OTHER',record),null);assert.match(s.text,/"rawValue":0.2/);assert.match(s.text,/"normalizedValue":20/);
  const grouped=groupChatCitations([s],[{id:'PAPER',title:s.title}]);assert.equal(grouped.summary.papers,0);assert.equal(grouped.summary.pageReferences,0);assert.equal(grouped.summary.otherReferences,0);assert.equal(grouped.summary.resultReferences,1);assert.equal(grouped.groups[0].documentId,null);

@@ -1,5 +1,7 @@
 import crypto from "node:crypto";
 import { query } from "./database.mjs";
+import {loadState} from './research-state-repository.mjs';
+import {buildScientificGraph,currentScientificGraphNode} from '../services/scientific-graph-policy.mjs';
 
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 const iso = (value) => value == null ? null : new Date(value).toISOString();
@@ -147,31 +149,28 @@ export async function getAgentGraphQuerySnapshot(auditId) {
     query("SELECT * FROM agent_graph_nodes WHERE id = ANY($1::text[]) ORDER BY sequence", [audit.returnedNodeIds]),
     query("SELECT * FROM agent_graph_edges WHERE id = ANY($1::text[]) ORDER BY sequence", [audit.returnedEdgeIds])
   ]);
-  return { audit, nodes: nodes.rows.map(mapNode), edges: edges.rows.map(mapEdge) };
+  return { audit, nodes: nodes.rows.map(mapNode), edges: edges.rows.map(mapEdge),historical:true,legacyProjection:nodes.rows.some(n=>String(n.idempotency_key||'').startsWith('graph-projection-node:')&&n.properties.projectionContract!=='scientific-record-v2') };
 }
 
 export async function queryAgentKnowledgeGraph({ runId, projectId, programId, agentId, roleId, informationCutoff, queryText, startNodeIds = [], relationshipTypes = [], maxHops = 2, maxNodes = 100, createdBy = "researcher", idempotencyKey }) {
   const existing = await getAgentGraphQueryAuditByIdempotencyKey(idempotencyKey);
   if (existing) {
-    if (existing.runId !== runId || existing.projectId !== projectId || existing.agentId !== agentId || existing.roleId !== roleId) throw new Error("Graph query idempotency key is bound to another Run/Project/Agent/Role");
+    if (existing.runId !== runId || existing.projectId !== projectId || existing.agentId !== agentId || existing.roleId !== roleId||existing.programId!==programId||existing.informationCutoff!==iso(informationCutoff)||existing.queryText!==(queryText||'')||hash(existing.startNodeIds)!==hash(startNodeIds)||hash(existing.relationshipTypes)!==hash(relationshipTypes)||existing.maxHops!==maxHops||existing.maxNodes!==maxNodes) throw new Error("Graph query idempotency key is bound to another request or Run/Project/Agent/Role");
     const nodes = await query("SELECT * FROM agent_graph_nodes WHERE id = ANY($1::text[]) ORDER BY sequence", [existing.returnedNodeIds]);
     const edges = await query("SELECT * FROM agent_graph_edges WHERE id = ANY($1::text[]) ORDER BY sequence", [existing.returnedEdgeIds]);
+    const current=await currentGraphNodes(nodes.rows,projectId,informationCutoff);
+    if(current.length!==nodes.rows.length)throw Object.assign(new Error('The saved graph query contains outdated scientific records; issue a new query.'),{code:'GRAPH_SNAPSHOT_STALE'});
     return { nodes: nodes.rows.map(mapNode), edges: edges.rows.map(mapEdge), audit: existing, replayed: true };
   }
   const nodeResult = await query(
-    `SELECT * FROM agent_graph_nodes
-     WHERE program_id = $1 AND status = 'active'
+    `SELECT DISTINCT ON (COALESCE(project_id,''),entity_type,entity_key) * FROM agent_graph_nodes
+     WHERE program_id = $1
        AND (project_id IS NULL OR project_id = $2)
        AND (information_cutoff IS NULL OR information_cutoff <= $3)
-       AND (
-         cardinality($4::text[]) > 0
-         OR label ILIKE '%' || $5 || '%'
-         OR properties::text ILIKE '%' || $5 || '%'
-       )
-     ORDER BY sequence`,
-    [programId, projectId, informationCutoff, startNodeIds, queryText || ""]
+     ORDER BY COALESCE(project_id,''),entity_type,entity_key,sequence DESC`,
+    [programId, projectId, informationCutoff]
   );
-  const visibleNodes = nodeResult.rows;
+  const visibleNodes = (await currentGraphNodes(nodeResult.rows,projectId,informationCutoff)).sort((a,b)=>Number(a.sequence)-Number(b.sequence));
   const visibleNodeIds = new Set(visibleNodes.map((node) => node.id));
   if (startNodeIds.length) {
     const missing = startNodeIds.filter((nodeId) => !visibleNodeIds.has(nodeId));
@@ -196,7 +195,8 @@ export async function queryAgentKnowledgeGraph({ runId, projectId, programId, ag
       adjacency.get(from).push(to);
     }
   }
-  const roots = startNodeIds.length ? [...startNodeIds] : visibleNodes.slice(0, Math.min(maxNodes, visibleNodes.length)).map((node) => node.id);
+  const term=String(queryText||'').toLowerCase();
+  const roots = startNodeIds.length ? [...startNodeIds] : visibleNodes.filter(n=>!term||String(n.label).toLowerCase().includes(term)||JSON.stringify(n.properties).toLowerCase().includes(term)).slice(0,maxNodes).map(node=>node.id);
   const selectedIds = new Set();
   const queue = roots.map((id) => ({ id, depth: 0 }));
   while (queue.length && selectedIds.size < maxNodes) {
@@ -224,6 +224,16 @@ export async function queryAgentKnowledgeGraph({ runId, projectId, programId, ag
       JSON.stringify(snapshot.nodeIds), JSON.stringify(snapshot.edgeIds), hash(snapshot), createdBy, idempotencyKey]
   );
   return { nodes: selectedNodes.map(mapNode), edges: selectedEdges.map(mapEdge), audit: mapQueryAudit(auditResult.rows[0]), replayed: false };
+}
+
+async function currentGraphNodes(nodes,projectId,informationCutoff){
+ if(!nodes.length)return [];
+ const latest=(await query(`SELECT old.id FROM agent_graph_nodes old WHERE old.id=ANY($1::text[]) AND NOT EXISTS(
+   SELECT 1 FROM agent_graph_nodes newer WHERE newer.program_id=old.program_id AND newer.project_id IS NOT DISTINCT FROM old.project_id AND newer.entity_type=old.entity_type AND newer.entity_key=old.entity_key AND newer.sequence>old.sequence AND (newer.information_cutoff IS NULL OR newer.information_cutoff<=$2))`,[nodes.map(n=>n.id),informationCutoff])).rows;
+ const ids=new Set(latest.map(n=>n.id)),active=nodes.filter(n=>n.status==='active'&&ids.has(n.id));
+ if(!active.some(n=>String(n.idempotency_key||'').startsWith('graph-projection-node:')))return active;
+ const graph=buildScientificGraph(await loadState(projectId),informationCutoff);
+ return active.filter(n=>currentScientificGraphNode(n,graph));
 }
 
 export async function listRunAgentGraphQueryAudits(runId) {
@@ -256,7 +266,10 @@ export async function listProgramGraphLandscapeSource({ programId, projectIds, i
        AND COALESCE(node.information_cutoff, node.created_at) <= $3
      ORDER BY node.id`, [programId, projectIds, informationCutoff]
   );
-  const nodeIds = nodes.rows.map((node) => node.id);
+  const currentNodes=[];
+  for(const projectId of projectIds)currentNodes.push(...await currentGraphNodes(nodes.rows.filter(n=>n.project_id===projectId),projectId,informationCutoff));
+  const latest=new Map();for(const node of currentNodes)if(!latest.has(`${node.project_id}:${node.entity_type}:${node.entity_key}`)||Number(latest.get(`${node.project_id}:${node.entity_type}:${node.entity_key}`).sequence)<Number(node.sequence))latest.set(`${node.project_id}:${node.entity_type}:${node.entity_key}`,node);
+  const selectedNodes=[...latest.values()],nodeIds = selectedNodes.map((node) => node.id);
   const edges = nodeIds.length ? await query(
     `SELECT edge.* FROM agent_graph_edges edge
      WHERE edge.program_id = $1 AND edge.project_id = ANY($2::text[])
@@ -266,5 +279,5 @@ export async function listProgramGraphLandscapeSource({ programId, projectIds, i
        AND edge.target_node_id = ANY($4::text[])
      ORDER BY edge.id`, [programId, projectIds, informationCutoff, nodeIds]
   ) : { rows: [] };
-  return { projects: projects.rows.map((project) => ({ id: project.id, status: project.status })), nodes: nodes.rows.map(mapNode), edges: edges.rows.map(mapEdge) };
+  return { projects: projects.rows.map((project) => ({ id: project.id, status: project.status })), nodes: selectedNodes.map(mapNode), edges: edges.rows.map(mapEdge) };
 }

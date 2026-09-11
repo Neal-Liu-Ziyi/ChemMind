@@ -95,6 +95,7 @@ export interface ChatJob {
     researchProposal?:import('./ResearchProposalCard').ResearchProposal;
     researchDecision?:import('./ResearchDecisionCard').ResearchDecision;
     projectResultCoverage?:{available:number;included:number;selection:string};
+    projectRecordGraph?:{used:boolean;nodes:number;edges:number;selectedResultIds:string[]}|null;
     citationGroups?:CitationGroup[];
     citationSummary?:{papers:number;pageReferences:number;otherReferences:number;resultReferences?:number};
     literatureAcquisition?:AcquisitionRecord[];

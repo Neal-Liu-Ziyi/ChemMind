@@ -1062,6 +1062,25 @@ internal retrieval budget. No formal scientific record or answer-model call was
 created by that diagnostic. Graph/structure adapters, scientific coverage
 evaluation and end-to-end independent research acceptance remain open.
 
+The `scientific-record-v2` projection fixes the older Graph assumption that every
+Result supported its linked hypothesis. Reviewed effects now preserve support,
+opposition and context. Measurement effects additionally require the applied
+current hypothesis version and valid named metrics; invalid/unreconciled data
+remain context. Evidence points to the hypothesis it supports/opposes, products
+use `produces`, and molecular validation is explicitly syntax/structure-only.
+Hypotheses remain testable claims and record projection does not certify science.
+
+Current Graph queries exclude outdated/legacy scientific projections using
+record hashes and choose the latest visible node version before text search.
+Text identifies traversal roots, while bounded traversal can reach neighbors that
+do not repeat the same words. Historical snapshots remain explicit history and
+cannot silently replay as current evidence. General chat reuses these formal
+record relationships to find related Result records, for example a hypothesis
+linked through evidence to an older measurement. Explicit sample/result identity
+requests remain stronger than this graph-based ranking. The current project has
+no formal records, so this path does not create a paper reaction graph for it.
+Paper-level semantic graph construction and structure search remain open work.
+
 Manual edits now save automatically after 1.2 seconds without further input, once
 required fields are complete. The revision reason is optional in the UI and gets
 a researcher-correction default. Incomplete edits remain session-local drafts,

@@ -146,7 +146,24 @@ Valid research modes are `reaction-optimization`, `reaction-discovery`, and `mec
 - `POST /api/agent-runs/:runId/graph-nodes`: append a researcher-confirmed source-grounded Chemistry Graph node (`document`, `source-span`, `molecule`, `reaction`, `condition`, `hypothesis`, `evidence`, `experiment`, `mechanism` or `memory`) inside the current Run/Project/Program scope. Properties, provenance references, trust level and idempotency are required; the node is immutable.
 - `POST /api/agent-runs/:runId/graph-edges`: append a researcher-confirmed source-grounded edge between two visible Graph nodes. Relationship types include `uses`, `produces`, `has-condition`, `supports`, `contradicts`, `derived-from`, `tested-by` and `supersedes`; cross-Project/Program endpoints are rejected.
 - `POST /api/agent-runs/:runId/graph-query`: execute a researcher-confirmed deterministic Graph query from start node IDs or label/property text. The Harness applies Program/Project/cutoff/status filters, bounded bidirectional BFS, relationship filters and max hops/nodes, then appends a query audit with returned IDs and snapshot hash. It does not call a model or replace Source Span verification.
-- `POST /api/agent-runs/:runId/graph-projection`: project eligible source-grounded Project/Run records into immutable Graph nodes and edges. Evidence, Hypothesis, Reaction, Experiment Result, molecule components and provenance-bearing Memory relations use stable content/idempotency keys; records without source refs are skipped. Replaying the projection creates no duplicates and does not call a model.
+- `POST /api/agent-runs/:runId/graph-projection`: project current eligible scientific records using `scientific-record-v2`. Evidence, Hypothesis, Reaction, Experiment Result and molecule components retain source-record hashes, cutoff eligibility and interpretation boundaries. Memory is not automatically projected into this scientific-record view. Evidence-to-hypothesis direction, product roles and reviewed supporting/opposing/context effects are preserved; invalid or unreconciled measurements cannot become automatic support. Replaying the projection creates no duplicates and does not call a model. Scientific records are rechecked before completion.
+
+Fresh Graph queries choose the latest visible node versions, then traverse the
+entire scoped neighborhood from text-matched roots. A neighbor need not repeat
+the search words. Projected nodes are checked against current scientific records;
+legacy v1 projections and stale current-record hashes are excluded, including
+from Program Graph summaries. Exact query parameters bind replay; stale projected
+snapshots reject current replay. Explicit snapshot reads retain history and expose
+`historical`/`legacyProjection` markers. Existing stored nodes are not deleted.
+Projected availability follows the original record time; projection time does
+not backdate new evidence to a Run cutoff. Unchanged nodes can be reused across
+eligible Runs without creating duplicate content.
+
+General chat may additionally expose `projectRecordGraph`, a bounded selection
+trace over current formal record relationships used to prioritize related Result
+citations. Explicit sample/result requests keep precedence. This is distinct from
+a verified literature reaction graph and does not change molecular structures or
+formal scientific records.
 - `POST /api/agent-runs/:runId/agentic-retrieval/plans`: create a researcher-confirmed bounded Agentic Retrieval Plan. The Harness classifies query intent, selects lexical/dense/graph/structure branches, fixes per-branch read-only role/tool/budget bindings and persists Plan/Branch/stop-condition hashes. This endpoint creates no Worker, Tool, model or external-network execution.
 - `POST /api/agent-runs/:runId/context-branches`: create one researcher-confirmed single-level read-only Context Branch only for an item that the persisted Context Controller actually classified as `branch`. Source Span, Artifact and Memory references must be subsets of the parent Manifest; independent token/Tool/time budgets and no-permission-expansion are fixed in the Task hash.
 - `POST /api/context-branches/:branchId/return`: record a bounded typed Return whose IDs remain within the Branch allowlist. Secret-like content, budget overflow and scope expansion fail closed.

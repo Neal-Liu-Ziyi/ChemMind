@@ -5460,6 +5460,9 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(graphQueryRoute.body.nodes.length, 3);
   assert.equal(graphQueryRoute.body.edges.length, 2);
   assert.equal(graphQueryRoute.body.audit.returnedNodeIds.includes(graphConditionNodeId), true);
+  const graphTextNeighborhood=await callApiRoute(handleApiRequest,'POST',`/api/agent-runs/${agentRunId}/graph-query`,{agentId:'retrieval-worker-discovery-integration',roleId:'retrieval-worker',queryText:'Suzuki coupling',startNodeIds:[],relationshipTypes:['uses','has-condition'],maxHops:1,maxNodes:10,reason:'Find neighbors that do not repeat the seed keyword.',idempotencyKey:'integration-graph-text-neighborhood',researcherConfirmed:true});
+  assert.equal(graphTextNeighborhood.statusCode,200,JSON.stringify(graphTextNeighborhood.body));assert.equal(graphTextNeighborhood.body.nodes.length,3);assert.equal(graphTextNeighborhood.body.edges.length,2);
+  const changedGraphReplay=await callApiRoute(handleApiRequest,'POST',`/api/agent-runs/${agentRunId}/graph-query`,{agentId:'retrieval-worker-discovery-integration',roleId:'retrieval-worker',queryText:'Different question',startNodeIds:[],relationshipTypes:['uses','has-condition'],maxHops:1,maxNodes:10,reason:'A changed query cannot reuse a previous answer.',idempotencyKey:'integration-graph-text-neighborhood',researcherConfirmed:true});assert.equal(changedGraphReplay.statusCode,400);
   const replayedGraphQueryRoute = await callApiRoute(handleApiRequest, "POST", `/api/agent-runs/${agentRunId}/graph-query`, {
     agentId: "retrieval-worker-discovery-integration",
     roleId: "retrieval-worker",
@@ -5508,6 +5511,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(replayedGraphProjectionRoute.statusCode, 200);
   assert.equal(replayedGraphProjectionRoute.body.createdNodeCount, 0);
   assert.equal(replayedGraphProjectionRoute.body.createdEdgeCount, 0);
+  const legacyProjectionNode=await callApiRoute(handleApiRequest,'POST',`/api/agent-runs/${agentRunId}/graph-nodes`,{entityType:'experiment',entityKey:'experiment:legacy-incorrect-fixture',label:'Legacy false support fixture',properties:{hypothesisOutcome:'inconclusive'},sourceRefs:['LIT-INTEGRATION:p1'],trustLevel:'verified',reason:'Synthetic legacy projection regression',idempotencyKey:'graph-projection-node:legacy-fixture',researcherConfirmed:true});assert.equal(legacyProjectionNode.statusCode,201);
+  const legacyProjectionQuery=await callApiRoute(handleApiRequest,'POST',`/api/agent-runs/${agentRunId}/graph-query`,{agentId:'retrieval-worker-discovery-integration',roleId:'retrieval-worker',queryText:'Legacy false support fixture',startNodeIds:[],relationshipTypes:[],maxHops:1,maxNodes:10,reason:'Legacy projections must not appear as current verified records.',idempotencyKey:'legacy-projection-exclusion',researcherConfirmed:true});assert.equal(legacyProjectionQuery.statusCode,200,JSON.stringify(legacyProjectionQuery.body));assert.equal(legacyProjectionQuery.body.nodes.length,0);
   const landscapeClaimCountBeforeProgramGraph = Number((await database.query("SELECT COUNT(*)::integer AS count FROM landscape_claims WHERE program_id = $1", [created.project.programId])).rows[0].count);
   const publicProgramGraphSummaryRoute = await callApiRoute(handleApiRequest, "POST", `/api/programs/${created.project.programId}/graph-landscape-summaries`, {
     projectIds: [repository.PUBLIC_PROJECT_ID],
@@ -9052,7 +9057,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.deepEqual(persisted.embeddingEvaluationCaseSplits, ["held-out", "held-out", "held-out"]);
   assert.equal(persisted.embeddingEvaluationSetCount, 2);
   assert.deepEqual(persisted.embeddingEvaluationSetStatuses, ["passed", "passed"]);
-  assert.equal(persisted.graphQueryAuditCount, 2);
+  assert.equal(persisted.graphQueryAuditCount, 4);
   assert.equal(persisted.graphQueryNodeCount, 3);
   assert.equal(persisted.graphQueryEdgeCount, 2);
   assert.ok(persisted.graphNodeCount >= 3);
