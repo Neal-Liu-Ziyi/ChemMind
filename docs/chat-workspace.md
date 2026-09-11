@@ -503,6 +503,12 @@ measurement basis; scoped cited-work and reuse notes do not affect unmarked rows
 Conflicts remain visible and raw numeric values are unchanged. All such automatic
 interpretations remain unreviewed and can be corrected through the existing flow.
 
+For supported native numeric row markers, **Applicable source footnotes** also
+shows the integer row identifier and its superscript marker, explicitly citing
+native text position/size as the basis. **Supporting source** includes the original
+table excerpt and the separately located note; PDF links cover both sources.
+The note is not applied to neighboring rows and no original number is rewritten.
+
 Knowledge cards also display **Compound number references**: a linked reference
 shows both its own original text and the name/number definition with PDF links.
 Conflicting definitions, cited scope and missing definitions are shown as

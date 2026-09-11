@@ -3,8 +3,9 @@ import {CHEMICAL_ENTITIES,entityMentions} from './chemical-entity-policy.mjs';
 import {pagesForSourceText} from './evidence-context-policy.mjs';
 import {buildLiteratureExperiments,EXPERIMENT_BINDING_VERSION} from './literature-experiment-policy.mjs';
 import {resolveCompoundReferences} from './literature-reference-policy.mjs';
+import {numericFootnoteContext} from './numeric-footnote-policy.mjs';
 
-export const SEMANTIC_CARD_VERSION='source-observations-v3';
+export const SEMANTIC_CARD_VERSION='source-observations-v4';
 const hash=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0,24);
 const metricPatterns=[['isolated-yield',/\bisolated yield\b/i],['analytical-yield',/\b(?:GC|NMR|HPLC|analytical)\s+yield\b/i],['conversion',/\bconversion\b/i],['selectivity',/\bselectivity\b/i],['yield-unspecified',/\byield\b/i]];
 export function observationOrigin(text){
@@ -32,7 +33,7 @@ function interpretation(text){
  const measured=/\b(experimental|measured|observed|isolated)\b/i.test(text);
  return predicted?(measured?'mixed-predicted-and-reported':'predicted'):'reported-text';
 }
-export function buildSemanticObservations({documentId,extractionId,setId,excerpts},maxRecords=300){
+export function buildSemanticObservations({documentId,extractionId,setId,excerpts,structure},maxRecords=300){
  const records=[],seen=new Set();let omitted=0;
  const add=(excerpt,quote,start,extra={})=>{
   const quantities=extra.tableRows?[]:observationQuantities(quote),measurementKinds=metrics(quote);
@@ -63,6 +64,7 @@ export function buildSemanticObservations({documentId,extractionId,setId,excerpt
    add(e,quote,start);
   }
  }
+ for(const record of records)if(record.tableRows)record.numericFootnotes=numericFootnoteContext(record,structure,excerpts);
  const bindingIssues=[],experiments=buildLiteratureExperiments(records,bindingIssues,excerpts),compoundReferences=resolveCompoundReferences(excerpts,{documentId,extractionId,setId});
  return {version:SEMANTIC_CARD_VERSION,bindingVersion:EXPERIMENT_BINDING_VERSION,records,experiments,bindingIssues,compoundReferences,coverage:{sourceChunks:excerpts.length,recordedChunks:new Set(records.map(r=>r.evidence.chunkId)).size,records:records.length,omittedRecords:omitted},limitations:['Local rule extraction, not exhaustive semantic interpretation.','Entity mentions and same-sentence values are not verified experiment assignments.','Unmarked or mixed study origin remains unresolved; literature observations are not project measurements.','Table rows preserve source cells and context; header, footnote and compound-number interpretation remains unreviewed.']};
 }

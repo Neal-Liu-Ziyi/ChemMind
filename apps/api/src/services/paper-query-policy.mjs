@@ -15,7 +15,7 @@ export function paperQuestionMode(message){
   if(/论文|文献|papers?|studies|articles?/i.test(s)&&/总结|整理|概览|概况|overview|summari[sz]|organize/i.test(s))return 'overview';
   return 'deep';
 }
-export function buildKnowledgeCard(document,extractionId,setId,chunks){
+export function buildKnowledgeCard(document,extractionId,setId,chunks,{structure}={}){
   const excerpts=chunks.filter(c=>c.eligible&&c.retrieval_text&&classifyResearchChunk(c).role==='research').map(c=>({chunkId:c.id,ordinal:c.ordinal,kind:c.kind,section:c.section_path||[],text:c.retrieval_text,pages:sourcePages(c),segments:c.segments||[],members:c.members||[],contextMembers:c.context_members||[]}));
   const lead=excerpts.find(e=>e.section.some(s=>/abstract|摘要/i.test(s)))||excerpts[0];
   const entityIndex=CHEMICAL_ENTITIES.map(entity=>({...entity,mentions:excerpts.flatMap(e=>entityMentions(e.text,entity).map(m=>({...m,chunkId:e.chunkId,pages:e.pages})))})).filter(e=>e.mentions.length);
@@ -27,7 +27,7 @@ export function buildKnowledgeCard(document,extractionId,setId,chunks){
       const match=explicitReactionMatch(source,plan);if(match?.status==='confirmed')relationships.push({acid:{id:acid.id,name:acid.name},alcohol:{id:alcohol.id,name:alcohol.name},origin:match.origin,relationStatus:match.relationStatus,evidence:match.evidence,participants:match.participants,extractionMethod:'explicit-reaction-statement',reviewStatus:'unreviewed'});
     }
   }
-  const observations=buildSemanticObservations({documentId:document.id,extractionId,setId,excerpts});
+  const observations=buildSemanticObservations({documentId:document.id,extractionId,setId,excerpts,structure});
   return {version:KNOWLEDGE_CARD_VERSION,entityVersion:CHEMICAL_ENTITY_VERSION,documentId:document.id,title:document.title,extractionId,setId,summaryKind:'extractive',summary:lead?{text:lead.text,chunkId:lead.chunkId,pages:lead.pages}:null,excerpts,entityIndex,relationships,observations,scope:'source-backed entities and explicit reaction statements; not an exhaustive or researcher-validated full-paper interpretation'};
 }
 export function selectCardEvidence(cards,terms,mode='lookup',maxTokens=5500){

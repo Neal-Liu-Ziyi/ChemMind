@@ -1,13 +1,15 @@
 import {getProjectKnowledgeCards} from '../apps/api/src/repositories/literature-card-repository.mjs';
 import {query,closeDatabase} from '../apps/api/src/repositories/database.mjs';
 import {buildKnowledgeCard} from '../apps/api/src/services/paper-query-policy.mjs';
+import {getDocumentStructure} from '../apps/api/src/repositories/literature-structure-repository.mjs';
 const projectId=process.argv[2],refresh=process.argv.includes('--refresh');
 if(!projectId)throw new Error('Usage: node --env-file-if-exists=.env scripts/audit-semantic-cards.mjs PROJECT_ID [--refresh]');
 try{
  const library=await getProjectKnowledgeCards(projectId),totals={papers:library.cards.length,records:0,tables:0,experiments:0,bindings:{},origins:{},invalid:0,omitted:0};
  for(const saved of library.cards){
   const chunks=(await query('SELECT * FROM literature_chunks WHERE set_id=$1 ORDER BY ordinal',[saved.setId])).rows;
-  const card=buildKnowledgeCard({id:saved.documentId,title:saved.title},saved.extractionId,saved.setId,chunks);
+  const structure=await getDocumentStructure(projectId,saved.documentId,saved.extractionId);
+  const card=buildKnowledgeCard({id:saved.documentId,title:saved.title},saved.extractionId,saved.setId,chunks,{structure});
   for(const r of card.observations.records){
    totals.records++;if(r.tableRows)totals.tables++;totals.origins[r.origin]=(totals.origins[r.origin]||0)+1;
    const e=card.excerpts.find(e=>e.chunkId===r.evidence.chunkId);
