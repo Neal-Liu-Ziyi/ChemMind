@@ -752,6 +752,37 @@ enter the bounded chat planning context. The API exposes project-scoped
 the current `expectedVersion` and `contextHash`. No cloud provider or experiment
 runner is invoked by this executor.
 
+For a research-progression or discriminating-experiment request, the conversation
+model can now return `research-proposal-v1`: two to four competing explanations
+with predictions, alternatives, missing observations and proposed evidence
+relationships, plus a linked experimental draft with controls, measurements,
+decision criteria, prerequisites and stopping conditions. Simple paper lookups
+and overviews request no proposal. Main chat uses its existing generation call;
+imported analysis extends the final assessment schema and retains the underlying
+paper evidence while displaying the candidate instead of repeating the report.
+Local shape checks reject duplicate hypotheses and incomplete decision bindings;
+unmatched quotes are excluded without upgrading unsupported ideas into facts.
+Neither these checks nor a matched quote establishes scientific entailment.
+
+Candidates are retained with the completed chat result. The server binds them to
+the generation-time brief and stage goal; these are not model-controlled fields.
+Current project sources are checked again before adoption: a cited chunk must
+belong to the current extraction/set and retain the quote and physical pages;
+page-based quotes require currently linked, active source pages. Only a current,
+source-linked candidate enters the existing versioned research-progress contract.
+Changed goals, archived/unlinked sources and newer chunk versions prevent stale
+automatic adoption. Manual corrections and stop/wait remain authoritative, and
+formal experiment results retain the analysis-first path. Historical candidates
+remain visible in their original chat. Unsupported proposals remain visible
+planning drafts but do not automatically become the active plan.
+
+The main chat and **Current competing explanations and experiment draft** inside
+Research progress show the same retained candidate. Working hypotheses remain
+editable through the existing plan editor. This is not a formal-record promotion
+interface: confirming Evidence/Hypothesis/Reaction records and feeding the
+governed experiment designer still require the T16 handoff. Existing approved-Run
+and scientific-record boundaries are not bypassed by a chat draft.
+
 Manual edits now save automatically after 1.2 seconds without further input, once
 required fields are complete. The revision reason is optional in the UI and gets
 a researcher-correction default. Incomplete edits remain session-local drafts,

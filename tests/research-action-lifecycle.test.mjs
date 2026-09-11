@@ -6,6 +6,7 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {acquisitionPdf} from './helpers/acquisition-pdf.mjs';
+import {researchProposalFixture,proposalQuote} from './helpers/research-proposal-fixture.mjs';
 
 test('research actions persist, resume with a fresh lease, reject stale work and feed the next plan', {skip:process.env.RUN_CHAT_DATABASE_TESTS!=='1',timeout:90000}, async t=>{
  const name=`auto_r_action_test_${Date.now()}`;
@@ -67,4 +68,35 @@ test('research actions persist, resume with a fresh lease, reject stale work and
  assert.equal(await freshWorker(),true);run=(await actions.listResearchActions(p.id)).find(r=>r.id===next.id);assert.equal(run.state,'stale');assert.equal(run.result,null);
  const events=(await db.query('SELECT state FROM research_action_events WHERE action_id=$1 ORDER BY id',[initial.id])).rows.map(r=>r.state);
  assert.deepEqual(events,['queued','running','cancelled','queued','running','running','completed']);
+ // A model-produced planning candidate flows through durable chat into the same
+ // research plan, while keeping scientific records and source versions separate.
+ await db.query('INSERT INTO project_literature_links(program_id,project_id,document_id) SELECT program_id,id,$2 FROM projects WHERE id=$1',[p.id,upload.documentId]);
+ await drain();
+ const chunks=await (await import('../apps/api/src/repositories/chunk-dense-repository.mjs')).currentProjectChunks(p.id);
+ const c=chunks.find(c=>c.retrieval_text.includes(proposalQuote));assert.ok(c);
+ const source={id:'S1',documentId:upload.documentId,setId:c.chunk_set_id,chunkId:c.id,title:'Measurement fixture',pages:[1],text:proposalQuote};
+ const {prepareResearchProposal}=await import('../apps/api/src/services/research-proposal-policy.mjs');
+ const {progressHash}=await import('../apps/api/src/services/research-progress-policy.mjs');
+ const beforeProposal=await progress.getResearchProgress(p.id);
+ const proposal={...prepareResearchProposal(researchProposalFixture(),[source]),briefHash:progressHash(beforeProposal.context.brief),planGoal:beforeProposal.state.stageQuestion};
+ const chat=await import('../apps/api/src/services/research-chat-service.mjs'),chatStore=await import('../apps/api/src/repositories/research-chat-repository.mjs');
+ const submitted=await chat.submitChatMessage(p.id,{message:'Compare the next research hypotheses',requestKey:'proposal-persistence',onlineAllowed:false});
+ const chatJob=await chatStore.claimChatJob();assert.equal(chatJob.id,submitted.id);
+ await chatStore.finishChatJob(chatJob,{answer:'Synthetic proposal, not scientific evidence.',kind:'answer',citations:[source],researchProposal:proposal});
+ await drain();let adopted=await progress.getResearchProgress(p.id);assert.equal(adopted.context.researchProposal.proposal.id,proposal.id);assert.equal(adopted.state.hypotheses.length,2);assert.equal(adopted.state.nextAction.kind,'propose-experiment');assert.equal(adopted.context.formalRecords.hypotheses,0);assert.equal(adopted.context.formalRecords.experimentResults,0);
+ const {currentResearchProposal}=await import('../apps/api/src/repositories/research-proposal-repository.mjs');
+ await assert.rejects(db.withTransaction(async client=>{
+  await client.query("INSERT INTO literature_chunk_sets(id,extraction_id,profile,profile_hash,source_hash,summary,created_at) SELECT 'SET-proposal-new-version',extraction_id,profile,'proposal-new-profile',source_hash,summary,NOW()+INTERVAL '1 second' FROM literature_chunk_sets WHERE id=$1",[c.chunk_set_id]);
+  assert.equal(await currentResearchProposal(client,p.id,beforeProposal.context.brief),null,'A newer chunk set invalidates the old candidate binding');
+  throw new Error('Rollback version-change fixture');
+ }),/Rollback version-change fixture/);
+ assert.equal((await progress.getResearchProgress(other.id)).context.researchProposal,null);
+ const corrected={...adopted.state,stageQuestion:'Retain the researcher correction',status:'stopped',decisionNote:'Waiting for a measurement decision'};
+ await progress.saveResearchProgress(p.id,{expectedVersion:adopted.version,contextHash:adopted.context.contextHash,state:corrected,requestId:'proposal-correction-001',reason:'Preserve a manual decision'});
+ assert.equal((await progress.getResearchProgress(p.id)).context.researchProposal,null,'A corrected stage goal suppresses the prior automatic candidate');
+ await db.query('DELETE FROM project_literature_links WHERE project_id=$1 AND document_id=$2',[p.id,upload.documentId]);
+ await drain();adopted=await progress.getResearchProgress(p.id);assert.equal(adopted.context.researchProposal,null);assert.equal(adopted.state.stageQuestion,corrected.stageQuestion);assert.equal(adopted.automation.proposal.status,'stopped');assert.equal(adopted.requiresReview,true);
+ await db.query('INSERT INTO project_literature_links(program_id,project_id,document_id) SELECT program_id,id,$2 FROM projects WHERE id=$1',[p.id,upload.documentId]);
+ await db.query("UPDATE research_project_intakes SET version=version+1 WHERE project_id=$1",[p.id]);
+ await drain();assert.equal((await progress.getResearchProgress(p.id)).context.researchProposal,null,'Changed research goals cannot reuse the old proposal');
 });

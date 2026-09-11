@@ -1,10 +1,10 @@
 import crypto from 'node:crypto';
 import {query,withTransaction} from './database.mjs';
-export async function currentProjectChunks(projectId,{documentIds=null,excludeIds=[]}={}){
- const p=(await query('SELECT p.status,p.mode,g.status AS program_status FROM projects p JOIN research_programs g ON g.id=p.program_id WHERE p.id=$1',[projectId])).rows[0];
+export async function currentProjectChunks(projectId,{documentIds=null,excludeIds=[]}={},client={query}){
+ const p=(await client.query('SELECT p.status,p.mode,g.status AS program_status FROM projects p JOIN research_programs g ON g.id=p.program_id WHERE p.id=$1',[projectId])).rows[0];
  if(!p)throw new Error('Project not found');
  if(p.status!=='active'||p.program_status!=='active'||p.mode==='public-sandbox')return [];
- return (await query(`SELECT c.*,d.id AS document_id,d.title,d.doi,e.id AS extraction_id,s.id AS chunk_set_id FROM projects p
+ return (await client.query(`SELECT c.*,d.id AS document_id,d.title,d.doi,e.id AS extraction_id,s.id AS chunk_set_id FROM projects p
  JOIN project_literature_links l ON l.project_id=p.id JOIN literature_documents d ON d.id=l.document_id AND d.program_id=p.program_id AND d.lifecycle_status='active'
  JOIN LATERAL (SELECT id FROM literature_extractions WHERE document_id=d.id AND source_sha256=d.sha256 AND state='completed' ORDER BY created_at DESC,id DESC LIMIT 1) e ON TRUE
  JOIN LATERAL (SELECT id FROM literature_chunk_sets WHERE extraction_id=e.id ORDER BY created_at DESC,id DESC LIMIT 1) s ON TRUE

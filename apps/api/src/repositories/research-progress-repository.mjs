@@ -4,7 +4,8 @@ import {scanForSensitiveData} from '@auto-r/agent';
 import {RESEARCH_PROGRESS_CONTRACT,progressHash,validateResearchProgress,presentResearchProgress,researchProgressSourceIds} from '../services/research-progress-policy.mjs';
 import {deriveResearchProgress,manualProgressOverrides,mergeAutomaticProgress,researchProgressInputHash} from '../services/research-progress-automation.mjs';
 import {getResearchLiteratureContext} from './research-literature-repository.mjs';
-async function context(client,projectId,writable=false,sourceIds=[]){
+import {currentResearchProposal} from './research-proposal-repository.mjs';
+async function context(client,projectId,writable=false,sourceIds=[],planningState=null){
   const p=(await client.query('SELECT p.id,p.name,p.status,p.mode,g.status AS program_status FROM projects p JOIN research_programs g ON g.id=p.program_id WHERE p.id=$1',[projectId])).rows[0];
   if(!p)throw new Error('Project not found');if(writable&&(p.status!=='active'||p.program_status!=='active'||p.mode==='public-sandbox'))throw new Error('Select an active research project');
   const selected=kind=>sourceIds.filter(id=>id.startsWith(kind+':')).map(id=>id.split(':')[1]).slice(0,100);
@@ -23,19 +24,22 @@ async function context(client,projectId,writable=false,sourceIds=[]){
   const brief={version:intake.rows[0]?.version||0,formalVersion:formal?.current_version||0,fields:intake.rows[0]?.fields||fallback};
   const literatureEntries=await getResearchLiteratureContext(client,projectId,[brief.fields.question?.value,brief.fields.objects?.value].filter(Boolean).join('\n'),sourceIds);
   sourceOptions.push(...literatureEntries.sources);
+  const candidateProposal=await currentResearchProposal(client,projectId,brief);
+  if(candidateProposal)sourceOptions.push(...candidateProposal.sources);
+  const researchProposal=candidateProposal?.proposal.planGoal===planningState?.stageQuestion?candidateProposal:null;
   const actionResults=(await client.query("SELECT id,input_hash,result,updated_at FROM research_action_runs WHERE project_id=$1 AND state='completed' ORDER BY updated_at DESC LIMIT 20",[projectId])).rows;
   for(const source of sourceOptions.filter(s=>s.kind==='formal-hypothesis')){const h=hypotheses.rows.find(h=>h.id===source.recordId);source.statement=h.statement;source.status=h.status;}
   const contextHash=progressHash({briefVersion:brief.version,formalBrief:formal||null,fields:brief.fields,counts:counts.rows[0],evidence:evidence.rows.map(e=>e.id).sort(),hypotheses:hypotheses.rows.map(h=>[h.id,h.current_version,h.status]).sort(),results:results.rows.map(r=>r.id).sort(),sources:[...sourceOptions].sort((a,b)=>a.id.localeCompare(b.id))});
-  return {project:p,brief,contextHash,sourceOptions,formalRecords:counts.rows[0],actionResults,literatureEntries:{totalCandidates:literatureEntries.totalCandidates,included:literatureEntries.sources.length,omitted:literatureEntries.omitted,scope:literatureEntries.scope}};
+  return {project:p,brief,contextHash,sourceOptions,formalRecords:counts.rows[0],actionResults,researchProposal,literatureEntries:{totalCandidates:literatureEntries.totalCandidates,included:literatureEntries.sources.length,omitted:literatureEntries.omitted,scope:literatureEntries.scope}};
 }
-export async function getResearchProgress(projectId){const row=(await query('SELECT * FROM research_progress_versions WHERE project_id=$1 ORDER BY version DESC LIMIT 1',[projectId])).rows[0];const c=await context({query},projectId,false,researchProgressSourceIds(row?.state));const pending=(await query('SELECT failures FROM research_progress_refresh_queue WHERE project_id=$1',[projectId])).rows[0];const result=presentResearchProgress(row,c);result.automation.pending=!!pending;result.automation.retrying=!!pending?.failures;return result;}
+export async function getResearchProgress(projectId){const row=(await query('SELECT * FROM research_progress_versions WHERE project_id=$1 ORDER BY version DESC LIMIT 1',[projectId])).rows[0];const c=await context({query},projectId,false,researchProgressSourceIds(row?.state),row?.state);const pending=(await query('SELECT failures FROM research_progress_refresh_queue WHERE project_id=$1',[projectId])).rows[0];const result=presentResearchProgress(row,c);result.automation.pending=!!pending;result.automation.retrying=!!pending?.failures;return result;}
 export async function getResearchProgressHistory(projectId){await context({query},projectId);return {versions:(await query('SELECT version,contract_version,context_hash,state,change_reason,actor,created_at FROM research_progress_versions WHERE project_id=$1 ORDER BY version DESC LIMIT 50',[projectId])).rows};}
 export async function saveResearchProgress(projectId,input){
   if(JSON.stringify(input||{}).length>120000||!scanForSensitiveData(input).safe)throw new Error('Research-state input is too large or contains credentials');
   if(!input||!Number.isInteger(input.expectedVersion)||input.expectedVersion<0||typeof input.contextHash!=='string'||typeof input.requestId!=='string'||!/^[a-zA-Z0-9_-]{8,100}$/.test(input.requestId)||typeof input.reason!=='string'||!input.reason.trim()||input.reason.length>1000)throw new Error('Invalid research-state revision');
   return withTransaction(async client=>{
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`research-progress:${projectId}`]);
-    const c=await context(client,projectId,true,researchProgressSourceIds(input.state)),requestHash=progressHash(input);
+    const c=await context(client,projectId,true,researchProgressSourceIds(input.state),input.state),requestHash=progressHash(input);
     const previous=(await client.query('SELECT * FROM research_progress_versions WHERE project_id=$1 AND request_id=$2',[projectId,input.requestId])).rows[0];
     if(previous){if(previous.request_hash!==requestHash)throw new Error('Revision request key already used for different content');return presentResearchProgress(previous,c);}
     const current=(await client.query('SELECT * FROM research_progress_versions WHERE project_id=$1 ORDER BY version DESC LIMIT 1',[projectId])).rows[0];
@@ -65,7 +69,7 @@ export async function refreshNextResearchProgress(){
     if(active){
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`research-progress:${projectId}`]);
       const current=(await client.query('SELECT * FROM research_progress_versions WHERE project_id=$1 ORDER BY version DESC LIMIT 1',[projectId])).rows[0];
-      const c=await context(client,projectId,true,researchProgressSourceIds(current?.state));
+      const c=await context(client,projectId,true,researchProgressSourceIds(current?.state),current?.state);
       const inputHash=researchProgressInputHash(c,current);
       if(current?.automation?.inputHash!==inputHash){
         const proposal=validateResearchProgress(deriveResearchProgress(c,current),c.sourceOptions);

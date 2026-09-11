@@ -3,6 +3,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import assert from 'node:assert/strict';
 import {executeChatWorkflow} from '../src/services/research-chat-service.mjs';
 import {chooseAnalysisChunks,tokenSize} from '../src/services/literature-analysis-policy.mjs';
+import {researchProposalFixture} from '../../../tests/helpers/research-proposal-fixture.mjs';
 const job={id:'CHAT-chunks',projectId:'P1',sequence:3,sourceMode:'imported',language:'en',onlineAllowed:false,attachmentIds:[],message:'Compare catalyst recycling evidence.'};
 const docs=[{id:'D1',title:'Catalyst study',linkedToProject:true,lifecycleStatus:'active'}];
 const chunks=[{id:'C1',extraction_id:'E1',document_id:'D1',title:'Catalyst study',ordinal:0,rank:1,retrieval_text:'Catalyst activity decreased after the third cycle.',issues:[],members:[{exactText:'Catalyst activity decreased after the third cycle.',locators:[{pageNumber:3}]}],source_objects:{locators:[{pageNumber:3}],assets:[]}}];
@@ -12,6 +13,11 @@ function setup(overrides={}){return {getChatState:async()=>({documents:docs,inta
   const output=schema.includes('plan')?{dimensions:['recycling'],queries:['catalyst recycling']}:schema.includes('evidence_batch')?{facts:context.sources.map(s=>({sourceId:s.id,dimension:'recycling',claim:'Activity declined on reuse.',quote:s.text,stance:'contrary',conditions:'third cycle'})),paperReviews:context.sources.map(s=>({documentId:s.documentId,sourceId:s.id,quote:s.text,relevance:'analogous',reason:'A related catalyst reuse observation.',nextSections:[]})),limitations:[]}:schema.includes('coverage')?{gaps:[],queries:[],sufficient:true}:{answer:'Activity declined [S1].',citationIds:['S1'],researchNotes:'Reuse needs checking.'};
   return {output,usage:{input_tokens:1000,output_tokens:100,input_tokens_details:{cached_tokens:200}},model:'fixture'};
 },...overrides};}
+test('local literature research returns a source-linked proposal instead of another full report for a research-progression request',async()=>{
+ const base=setup(),draft=researchProposalFixture();draft.hypotheses[0].evidence[0].quote=chunks[0].retrieval_text;
+ const result=await executeChatWorkflow({...job,message:'Compare competing explanations and propose the next experiment.'},setup({getResearchProgress:async()=>({context:{brief:{version:1,fields:{}}}}),generate:async input=>input.outputSchema.name.includes('answer_review')?{output:{gaps:[],nextReads:[],researchNotes:'Synthetic draft',researchProposal:draft},usage:{input_tokens:1000,output_tokens:800}}:base.generate(input)}));
+ assert.equal(result.researchProposal.hypotheses.length,2);assert.equal(result.researchProposal.hypotheses[0].evidence[0].quote,chunks[0].retrieval_text);assert.ok(result.researchProposal.briefHash);assert.match(result.answer,/candidate below/);assert.doesNotMatch(result.answer,/Catalyst study/);assert.ok(result.analysisNotebook.facts.length);assert.equal(result.searchExecution.onlineAttempts,0);
+});
 test('imported analysis uses light planning, bounded chunks and exact evidence, not historical bulk pages',async()=>{
  const events=[];const result=await executeChatWorkflow(job,setup({modelActivity:async(type,details)=>events.push({type,...details})}));
  assert.equal(result.statistics.pages,1);assert.equal(result.statistics.acquired,0);assert.equal(result.citations[0].pageNumber,3);

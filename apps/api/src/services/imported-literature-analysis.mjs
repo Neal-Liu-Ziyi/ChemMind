@@ -11,6 +11,9 @@ import {validLocalQueries,classifyResearchChunk} from './literature-retrieval-po
 import {buildChatContextMemory,loadChatContextMemory} from './chat-context-memory.mjs';
 import {retrieveProjectEvidenceChunks,withChunkRetrievalTrace} from './chunk-retrieval-service.mjs';
 import {assertCurrentHybridSources} from './hybrid-chunk-service.mjs';
+import {RESEARCH_PROPOSAL_INSTRUCTIONS} from './research-proposal-policy.mjs';
+import {getResearchProgress} from '../repositories/research-progress-repository.mjs';
+import {progressHash} from './research-progress-policy.mjs';
 
 export async function runImportedLiteratureAnalysis(job,dependencies,signal,budget){
   if(Object.keys(budget.snapshot.inFlight||{}).some(key=>!budget.snapshot.calls[key]))throw new Error('上次部分模型请求的结果尚未确认；已完成批次已保留，请重试未完成部分。');
@@ -29,6 +32,7 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
   const documents=(chat.documents||[]).filter(d=>d.linkedToProject!==false&&d.lifecycleStatus!=='archived'&&(!selectedIds.length||selectedIds.includes(d.id)));
   const memo=(key,work)=>{signal?.throwIfAborted();return budget.memo(`analysis:${key}`,work);};
   const brief=await memo('brief',()=>Promise.resolve({...conciseBrief(chat.intake?.fields),...Object.fromEntries(['question','objective','objects','constraints','successCriteria'].filter(key=>chat.intake?.fields?.[key]!=null).map(key=>[key,chat.intake.fields[key]]))}));
+  const proposalBinding=await memo('proposal-context-binding',async()=>{const p=dependencies.getResearchProgress?await dependencies.getResearchProgress(job.projectId):job.leaseToken?await getResearchProgress(job.projectId):null;return {briefHash:p?.context?.brief?progressHash(p.context.brief):null,planGoal:p?.state?.stageQuestion||null};});
   const recentContext=conversationMemory.context.recentMessages.slice(-4).map(m=>({role:m.role,text:String(m.content).slice(0,700).replace(/\[S\d+\]/g,'[historical citation omitted]'),truncated:String(m.content).length>700}));
   const priorPaperRefs=[...prior].reverse().find(j=>j.state==='completed'&&j.result?.citations?.length)?.result.citations||[];
   const followUpContext={authority:'Navigation only. Current user corrections supersede old topics. Historical assistant statements are not evidence; never reuse historical citation labels.',recentMessages:recentContext,previouslyCitedPapers:[...new Map(priorPaperRefs.filter(c=>documents.some(d=>d.id===c.documentId)).map(c=>[c.documentId,{documentId:c.documentId,title:String(c.title||'').slice(0,200)}])).values()].slice(0,12)};
@@ -168,7 +172,7 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
   let output;
   if(facts.length){
     let assessment={};
-    try{assessment=await call('quality-answer',evidenceAnswerSchema,{task:'Check evidence coverage and return remaining questions and precise next sections to read. Do not write a project conclusion or catalyst recommendation. Per-paper screening, facts and quotations are already retained and will be rendered without repetition. Describe only what still needs checking in selected excerpts, never claim entire papers lack evidence.',question:job.message.slice(0,1800),evidence:compactFacts(),documents:documents.filter(d=>allowed.some(s=>s.documentId===d.id)).map(d=>({id:d.id,title:d.title})),gaps:review.gaps,limitations:limitations.slice(0,8)},1800,0,false,dependencies.summaryTimeoutMs??45000);}
+    try{assessment=await call('quality-answer-v6',evidenceAnswerSchema,{task:'Check evidence coverage and return remaining questions and precise next sections to read. Per-paper facts and quotations are already retained. Never claim entire papers lack evidence. '+RESEARCH_PROPOSAL_INSTRUCTIONS,question:job.message.slice(0,1800),evidence:compactFacts(),documents:documents.filter(d=>allowed.some(s=>s.documentId===d.id)).map(d=>({id:d.id,title:d.title})),gaps:review.gaps,limitations:limitations.slice(0,8)},3200,0,false,dependencies.summaryTimeoutMs??45000);}
     catch(error){
       const unavailable=['MODEL_PROVIDER_REQUEST_FAILED','MODEL_REQUEST_ABORTED','MODEL_PROVIDER_CIRCUIT_OPEN','MODEL_PROVIDER_CAPACITY_TIMEOUT','MODEL_PROVIDER_WAIT_CANCELLED'].includes(error.code)||error.name==='AbortError'||error.code==='MODEL_PROVIDER_REJECTED'&&(error.details?.status===429||error.details?.status>=500);
       if(signal?.aborted||!unavailable)throw error;
@@ -176,9 +180,11 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
       review.sufficient=false;addLimitation(notice);assessment={gaps:[...review.gaps.slice(0,5),notice]};
     }
     output=renderLiteratureReview({output:assessment,documents,sources,facts:selectEvidenceFacts(facts),gaps:review.gaps,language:job.language,paperStates:states});
+    output.researchProposal=assessment.researchProposal;
   }
   else {output=renderLiteratureReview({output:{},documents,sources,facts:[],gaps:review.gaps,language:job.language,paperStates:states});output.answer=(job.language==='en'?'No source-backed findings were extracted.':'本轮未提取到可核对的研究结论。')+'\n\n'+output.answer;}
   const verified=dependencies.verify(output,allowed);
+  if(verified.researchProposal){verified.researchProposal={...verified.researchProposal,...proposalBinding};verified.answer=job.language==='en'?'The candidate below compares competing explanations and proposes observations that could distinguish them. It remains a planning draft; source relationships and experimental suitability require review.':'下面的候选稿比较竞争解释，并提出可区分它们的观察。它仍是计划草稿，证据关系和实验适用性尚待核查。';}
   const missing=documents.filter(d=>!sources.some(s=>s.documentId===d.id)).map(d=>({id:d.id,title:d.title}));
   const decorateChatResult=(value,docs)=>withChunkRetrievalTrace(decorateLiteratureResult(value,docs),[selectionState.retrievalTrace,extraState.retrievalTrace]);
   return decorateChatResult({...verified,kind:'research',partial:states.some(p=>p.status!=='reviewed')||!review.sufficient,stopReason:review.sufficient?'coverage-sufficient':'evidence-gaps-remain',researchState:notebook(),analysisNotebook:{version:ANALYSIS_VERSION,retrievalProfile:'body-selection-v2',paperStates:states,paperReviews,retrievalDiagnostics,facts,limitations,gaps:review.gaps,unreadPapers:missing,rejectedClaims:rejected},modelCalls:calls,statistics:metrics(),literatureAcquisition:documents.map(d=>({documentId:d.id,title:d.title,doi:d.doi,status:'reused',reasonCode:'already-in-project'})),warnings:[job.language==='en'?'Analysis uses selected source chunks; full-paper reading and vector retrieval are not claimed.':'本轮按问题检索并分析选定切片，不代表逐篇全文阅读；当前使用关键词检索，尚非向量检索。',...(rejected?[job.language==='en'?`${rejected} claims without an exact supporting quote were excluded.`:`已排除 ${rejected} 条无法与原文摘录对应的提取结论。`]:[])],projectMemoryUpdates:[],budgetUsage:{tokens:budget.usedTokens,...budget.accounting,limits:budget.limits,exceeded:budget.chargedTokens>budget.limits.totalTokens},searchExecution:{status:'disabled',onlineAttempts:0,onlineCompleted:0,localAttempts:localSearches,localCompleted:localSearches,queries,providers:['project-chunks-keyword'],pagesRead:metrics().pages}},documents);
