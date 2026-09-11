@@ -1,12 +1,16 @@
 import {progressHash} from './research-progress-policy.mjs';
+import {resultAnalysisInput,analyzeResearchResults,DATA_ACTION_VERSION} from './research-data-action.mjs';
+import {compareResearchActions} from './research-action-comparison.mjs';
 export const RESEARCH_ACTION_VERSION='local-measurement-check-v1';
 const canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):value;
 export function currentResearchActionInput(progress){
  if(progress.context.project&&['stopped','blocked'].includes(progress.state?.status))return null;
  if(progress.context.project&&(progress.context.project.status!=='active'||progress.context.project.program_status!=='active'||progress.context.project.mode==='public-sandbox'))return null;
  if(progress.automation?.proposal&&progress.automation.contextHash!==progress.context.contextHash)return null;
- return measurementActionInput(progress.automation?.proposal||progress.state,progress.context);
+ return researchActionInput(progress.automation?.proposal||progress.state,progress.context);
 }
+export function researchActionInput(state,context){const prepared=measurementActionInput(state,context)||resultAnalysisInput(state,context);return prepared?{...prepared,input:{...prepared.input,decision:compareResearchActions(state,context)}}:null;}
+export function executeLocalResearchAction(input){return input.version===DATA_ACTION_VERSION?analyzeResearchResults(input):checkMeasurementEvidence(input);}
 export function measurementActionInput(state,context){
  const action=state?.nextAction;
  if(!action||action.kind!=='measurement-check'||!['ready','proposed'].includes(action.status)||['stopped','blocked'].includes(state.status))return null;
@@ -32,7 +36,7 @@ export function checkMeasurementEvidence(input){
  const kinds=[...new Set(checks.flatMap(c=>c.metrics.map(m=>m.role)))];
  if(kinds.length>1)gaps.push({code:'different-measurement-bases',sourceIds:input.sources.map(s=>s.id),detail:'候选包含不同指标口径，不能将转化率、选择性与不同类型收率直接排序比较。'});
  if(!input.observedResultIds.length)gaps.push({code:'project-observations-missing',sourceIds:[],detail:'当前没有本项目正式实验结果；文献数值不能替代实际观察。'});
- return {version:RESEARCH_ACTION_VERSION,stageQuestion:input.stageQuestion,sourceContextHash:input.sourceContextHash,checks,gaps,
+ return {version:RESEARCH_ACTION_VERSION,stageQuestion:input.stageQuestion,sourceContextHash:input.sourceContextHash,checks,gaps,...(input.decision?{decision:input.decision}:{}),
   summary:`已核查 ${checks.length} 个文献条目的指标分类与来源状态，保留 ${gaps.length} 项需进一步确认的事项。未判断任何实验方案已有效。`,
   nextAction:input.observedResultIds.length?'analyze-data':'ask-researcher',requiredInputs:input.observedResultIds.length?'本项目正式结果的原始数据、测量方法和误差记录。':'本项目选定的测量指标、定量方法或已有实验结果；尚无数据时保持等待。',
   authority:'local-source-field-check-only',scientificConclusion:null,formalRecordsWritten:false};

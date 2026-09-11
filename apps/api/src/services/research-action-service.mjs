@@ -1,13 +1,13 @@
 import {query} from '../repositories/database.mjs';
 import {queueResearchAction,claimResearchAction,finishResearchAction} from '../repositories/research-action-repository.mjs';
 import {getResearchProgress} from '../repositories/research-progress-repository.mjs';
-import {currentResearchActionInput,checkMeasurementEvidence} from './research-action-policy.mjs';
+import {currentResearchActionInput,executeLocalResearchAction} from './research-action-policy.mjs';
 export async function executeNextResearchAction(deps={}){
  const job=await (deps.claim||claimResearchAction)();if(!job)return false;
  try{
   const progress=await (deps.progress||getResearchProgress)(job.project_id),prepared=currentResearchActionInput(progress);
   if(!prepared||prepared.inputHash!==job.input_hash){await (deps.finish||finishResearchAction)(job,'stale',null,'ACTION_INPUT_CHANGED');return true;}
-  const result=await (deps.execute||checkMeasurementEvidence)(prepared.input);
+  const result=await (deps.execute||executeLocalResearchAction)(prepared.input);
   const latest=await (deps.progress||getResearchProgress)(job.project_id),current=currentResearchActionInput(latest);
   await (deps.finish||finishResearchAction)(job,current?.inputHash===job.input_hash?'completed':'stale',current?.inputHash===job.input_hash?result:null,current?.inputHash===job.input_hash?null:'ACTION_INPUT_CHANGED');
  }catch(error){await (deps.finish||finishResearchAction)(job,'failed',null,error.code||'LOCAL_CHECK_FAILED');}

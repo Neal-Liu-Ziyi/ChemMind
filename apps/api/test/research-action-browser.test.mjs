@@ -14,12 +14,12 @@ test('research action results expose source checks, survive reload and support c
   ]));});
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/v2/test-fixtures/research-functions.html`);
   await page.getByRole('button',{name:'研究进展',exact:true}).click();let region=page.getByRole('region',{name:'研究行动结果'});
-  await region.getByText('核查已完成',{exact:false}).click();await region.getByText('已核查 1 个条目，尚无项目实测结果。',{exact:true}).waitFor();
+  await region.getByText('行动已完成',{exact:false}).click();await region.getByText('已核查 1 个条目，尚无项目实测结果。',{exact:true}).waitFor();
   await region.getByText('已检查的来源字段',{exact:true}).click();assert.equal(await region.getByRole('link',{name:'原表第 2 页'}).getAttribute('href'),'/api/projects/fixture/literature/D/file#page=2');assert.match(await region.innerText(),/收率（口径待核查）: 95%/);
-  await region.getByText('正在核查',{exact:false}).click();await region.getByRole('button',{name:'取消核查',exact:true}).click();await region.getByText('已取消',{exact:false}).waitFor();
+  await region.getByText('正在执行',{exact:false}).click();await region.getByRole('button',{name:'取消核查',exact:true}).click();await region.getByText('已取消',{exact:false}).waitFor();
   assert.match((await page.evaluate(()=>JSON.parse(sessionStorage.getItem('research-action-request')))).url,/ACT-2\/cancel$/);
   await page.reload();await page.getByRole('button',{name:'研究进展',exact:true}).click();region=page.getByRole('region',{name:'研究行动结果'});await region.getByText('已取消',{exact:false}).waitFor();
-  await region.getByText('核查已完成',{exact:false}).click();assert.equal(await region.getByRole('button',{name:'运行／重试当前资料核查'}).isDisabled(),true);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));assert.deepEqual(errors,[]);
+  await region.getByText('行动已完成',{exact:false}).click();assert.equal(await region.getByRole('button',{name:'运行／重试当前行动'}).isDisabled(),true);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));assert.deepEqual(errors,[]);
   await region.screenshot({path:'/tmp/auto-r-research-actions.png'});
  }finally{await browser?.close();await server.close();}
 });

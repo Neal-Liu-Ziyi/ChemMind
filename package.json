@@ -26,7 +26,7 @@
     "test:python-worker": "node --test apps/agent/test/python-worker-adapter.test.mjs packages/contracts/test/worker-contracts.test.mjs",
     "test:core": "node --test packages/research-core/test/*.test.mjs",
     "test:integration": "RUN_DATABASE_TESTS=1 node --test tests/postgres-integration.test.mjs",
-    "test:chat-integration": "RUN_CHAT_DATABASE_TESTS=1 node --test --test-concurrency=1 tests/research-chat-integration.test.mjs tests/paper-query-lifecycle.test.mjs tests/research-action-lifecycle.test.mjs tests/record-driven-research.test.mjs",
+    "test:chat-integration": "RUN_CHAT_DATABASE_TESTS=1 node --test --test-concurrency=1 tests/research-chat-integration.test.mjs tests/paper-query-lifecycle.test.mjs tests/research-action-lifecycle.test.mjs tests/record-driven-research.test.mjs tests/research-data-action.test.mjs",
     "test:pgvector": "RUN_PGVECTOR_TESTS=1 node --test tests/pgvector-integration.test.mjs"
   },
   "engines": {

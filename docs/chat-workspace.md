@@ -945,6 +945,26 @@ history. Pre-feature checkpoints preserve their old citation namespace.
 Synthetic dispatcher, database and browser tests verify these mechanisms;
 real-model scientific interpretation and research-cycle acceptance remain open.
 
+Migration 151 extends the durable local action worker to `analyze-data`. When the
+current plan proposes analysis and has current structured results, it gathers the
+associated current batch summaries, compatible descriptive differences, replication
+limits, missing coverage and measurement issues. It makes no model call, scientific
+conclusion or formal-record write. Invalid observations retain their status; ND is
+not zero. Completed work supplies a bounded summary to subsequent chat/planning and
+advances to measurement review, awaiting remaining results, preparing a draft or
+clarifying missing hypotheses. Identical inputs reuse the completed action.
+
+**Why this next action?** compares measurement checking, result analysis, source
+reading, experiment drafting, waiting and clarification by prerequisites, potential
+learning and resource implications. This is an operational comparison, not a
+calibrated information-gain/success score. Manual choices remain authoritative.
+Executed local actions retain the comparison in their immutable input snapshot;
+presentation-only wording does not force duplicate execution. Current availability
+comes from the server, and changed inputs label older outputs as historical.
+Publication rechecks current inputs under the result-writer project lock. Automatic
+source reading, model-based action selection and broader computational execution
+remain open work; the comparison does not imply these operations already ran.
+
 Manual edits now save automatically after 1.2 seconds without further input, once
 required fields are complete. The revision reason is optional in the UI and gets
 a researcher-correction default. Incomplete edits remain session-local drafts,
