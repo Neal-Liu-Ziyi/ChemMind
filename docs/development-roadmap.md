@@ -2,7 +2,7 @@
 
 This document is the living implementation order for Auto R. Update it in the same commit as every milestone that changes a module status, dependency, or capability boundary.
 
-**Last updated:** 2026-09-10
+**Last updated:** 2026-09-12
 
 **Current release:** V3 — chat-first research with shared project memory.
 
@@ -76,7 +76,7 @@ and subsequent research cycles is not complete.
 | TODO | Priority / current state | Acceptance criteria |
 | --- | --- | --- |
 | [ ] **V3-T14 Authoritative research state and continuity** | Versioned planning and current literature-entry dependency refresh are connected; formal promotion and broader dependency handling pending | Migration 144 queues progress updates for knowledge-card changes and entry corrections/retraction/restoration. Current source fingerprints and review versions identify planning references; unavailable/retracted entries leave the active candidate set and stale manual plans remain visible. Literature candidates cannot become observed baselines. Continue formal promotion and dependency handling across hypotheses, results and decisions; preserve manual choices and restart continuity. |
-| [ ] **V3-T15 Next-action selection and bounded research execution** | First source-aware planning bridge: measurement questions can prioritize metric verification; autonomous action execution remains pending | Current, relevant literature-entry candidates inform source-reading or measurement-check proposals, while formal results retain analysis priority. Selection is bounded and spreads candidates across papers. Proposed actions retain target questions, inputs, decision rules and scientific limits. Continue substantive comparison among research actions and bounded digital execution; no experiment is executed or scientific result accepted by this initial rule-based bridge. |
+| [ ] **V3-T15 Next-action selection and bounded research execution** | First durable local measurement-check execution loop implemented; broader action comparison and execution remain pending | Migration 145 retains input snapshots, leases, outcomes and events. Fresh executable measurement proposals run locally, deduplicate identical inputs, honor cancellation/wait/stop, and reject stale work. Completed source-field checks feed the next plan and bounded chat context, retaining missing inputs and unknown conclusions. Fresh-process recovery, scope, database and browser checks pass. Continue substantive comparison and execution of source reading, analysis and computation through existing services; this local field check does not validate a scientific hypothesis or execute an experiment. |
 | [ ] **V3-T16 Evidence → competing hypotheses → experiment proposals** | P0: governed hypothesis/design services exist; primary-workspace handoff incomplete | Turn source-backed findings into reviewable Evidence/Hypothesis/Reaction drafts using existing contracts. For each active hypothesis, retain supporting/limiting evidence, alternatives, missing observations and predictions that could distinguish explanations. Generate an experiment proposal linked to those questions, with controls, measurements, decision criteria and unresolved prerequisites. Missing evidence must not become a fabricated fact. Researchers can inspect, revise and confirm the appropriate records without rebuilding the same content in Advanced; model-generated prose does not silently become a formal scientific record or an executed experiment. |
 | [ ] **V3-T17 Experiment feedback and next-cycle replanning** | P1: structured result submission exists; full workspace feedback loop incomplete | Bind imported raw files to experiment/sample identities, conditions, units, analysis methods and measurement definitions. Separate reaction failure from measurement failure, non-detection from zero, and conversion/analytical yield/isolated yield. Preserve repeats and uncertainty. After a reviewed result, update the evidence/hypothesis state and propose a justified next action, or explain why no change is warranted. Corrections, duplicate uploads and changed analysis versions must not create duplicate experiments or stale model inputs. Real observations, literature results and simulations remain distinct throughout. |
 | [ ] **V3-T18 Research-mode-specific planning strategies** | P1: research modes and design fields exist; strategy integration/evaluation pending | Share the state/evidence lifecycle while giving optimization, discovery and mechanism studies different goals, observables, action policies and stopping criteria. Optimization balances improvement, exploration, replication and resources; discovery checks precedent, feasibility, controls and reproducibility; mechanism work compares competing explanations using discriminating observations. Review the existing fixed one-variable design constraint rather than applying it universally. Select single-factor, factorial or adaptive/model-guided designs only when justified by the question, available data and resources; do not impose one algorithm on every project. |
@@ -97,6 +97,17 @@ and subsequent research cycles is not complete.
   allowance use. T12 is complete. T13 requires real acceptance of both evidence
   retrieval and research progression. Reuse existing modules and complete their
   data preparation, workspace handoffs and verification.
+
+**2026-09-12 research-action milestone:** T15 now has its first durable execution
+path, a local check of already-extracted measurement fields. It retains source
+identities and unresolved definitions, then requests missing project data when
+needed. This is a source-field audit, not a new reading or semantic interpretation
+of the PDF. The checks run without a model or external network request. Restart,
+lease expiry, cancellation, input changes, duplicate polling and plan feedback
+have isolated database coverage; mobile results and cancellation have browser
+coverage. T15 remains unchecked until broader action selection/execution and
+research-cycle acceptance are demonstrated. T16/T17 remain the next research-loop
+handoffs; T08/T09 and the outstanding evidence-quality gates remain independent.
 
 **First research-cycle acceptance:** select one real project question and a
 reviewed evidence set. Form explicit competing hypotheses, propose the next action

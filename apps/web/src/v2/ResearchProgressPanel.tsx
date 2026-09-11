@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {useTranslation} from './localization';
 import './research-progress.css';
+import {ResearchActionRuns} from './ResearchActionRuns';
 type Source={id:string;label:string;basis:string;kind?:string;reviewStatus?:string;url?:string;quote?:string};
 type Question={id:string;text:string;status:'open'|'resolved'|'paused';priority:'high'|'normal'|'low';resolution:string;sourceIds:string[]};
 type Hypothesis={id:string;statement:string;status:'draft'|'active'|'challenged'|'retired';prediction:string;questionIds:string[];sourceIds:string[]};
@@ -55,6 +56,7 @@ function ResearchProgressEditor({projectId,editable}:{projectId:string;editable:
     </section>}
     {draftBase&&draftBase.version!==data.data.version&&<p role="alert">{t('An automatic update arrived while you were editing. Your draft is retained; reload before saving.','编辑期间已有新版本。你的草稿仍然保留，请核对新版本后再保存。')}</p>}
     <p>{t('Working hypotheses and next actions here are planning drafts. Formal records stay in their existing ledgers.','这里的工作假设和下一步行动是计划草稿；正式科学记录继续使用现有记录系统。')}</p>
+    <ResearchActionRuns projectId={projectId} editable={editable} version={data.data.version} contextHash={data.data.context.contextHash} canExecute={automatic?.nextAction?.kind==='measurement-check'&&['ready','proposed'].includes(automatic.nextAction.status)}/>
     <details><summary>{t('Project objective and authoritative constraints','项目目标与正式约束')}</summary>{['question','objects','constraints','successCriteria'].map(k=>data.data!.context.brief.fields[k]?.value&&<p key={k}>{data.data!.context.brief.fields[k].value}</p>)}</details>
     <p>{t('Formal records','正式记录')}：{counts.evidence} {t('evidence','条证据')} · {counts.hypotheses} {t('hypotheses','个假设')} · {counts.experimentResults} {t('experiment results','份实验结果')}</p>
     {data.data.requiresReview&&<p role="alert">{t('The brief or scientific records changed. Review this plan against the latest context before saving a new version.','简报或科学记录已变化，请核对最新上下文后再保存新版本。')}</p>}

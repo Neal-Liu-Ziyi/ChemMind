@@ -340,6 +340,13 @@ export async function handleApiRequest(req, res, url) {
     const paperQualityMatch=pathname.match(/^\/api\/projects\/([^/]+)\/paper-quality$/);
     if(paperQualityMatch){const projectId=decodeURIComponent(paperQualityMatch[1]);const {getPaperQuality,runPaperQuality}=await import('../repositories/paper-quality-repository.mjs');if(req.method==='GET')return json(res,200,await getPaperQuality(projectId));if(req.method==='POST')return json(res,200,await runPaperQuality(projectId,(await readBody(req)).inputHash));}
     const researchProgressMatch=pathname.match(/^\/api\/projects\/([^/]+)\/research-progress(?:\/(history))?$/);
+    const researchActions=pathname.match(/^\/api\/projects\/([^/]+)\/research-actions(?:\/([^/]+)\/(cancel))?$/);
+    if(researchActions){
+      const p=decodeURIComponent(researchActions[1]),{listResearchActions,queueResearchAction,cancelResearchAction}=await import('../repositories/research-action-repository.mjs');
+      if(req.method==='GET'&&!researchActions[2])return json(res,200,{actions:await listResearchActions(p)});
+      if(req.method==='POST'&&researchActions[2])return json(res,200,await cancelResearchAction(p,decodeURIComponent(researchActions[2])));
+      if(req.method==='POST')return json(res,202,await queueResearchAction(p,await readBody(req)));
+    }
     if(researchProgressMatch){
       const projectId=decodeURIComponent(researchProgressMatch[1]);
       const {getResearchProgress,getResearchProgressHistory,saveResearchProgress}=await import('../repositories/research-progress-repository.mjs');

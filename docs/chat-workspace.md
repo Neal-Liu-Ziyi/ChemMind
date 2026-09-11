@@ -700,15 +700,16 @@ Open **Research progress** in the chat header to maintain a versioned planning
 state: stage question, baseline, key unknowns, competing working hypotheses and a
 next-action proposal. The project brief and existing formal-record counts are
 shown separately. These working hypotheses and actions are planning drafts; saving
-does not publish formal scientific records, invoke the experiment designer, run
-tools or perform a physical experiment.
+does not publish formal scientific records, invoke the experiment designer or
+perform a physical experiment. Executable local measurement checks can now be
+queued automatically as described below.
 
 Baseline basis is explicit: unknown, literature, observed or simulated. Observed
 requires an existing observed evidence/result reference; a literature quote cannot
 be relabelled as an observation. Resolving a question requires an explanation and
 source reference. A ready action needs an open target question, rationale, required
-inputs and a rule describing how results would affect the decision. There is no
-automatic next-action execution or result-to-hypothesis update in this first slice.
+inputs and a rule describing how results would affect the decision. Broader action
+execution and semantic result-to-hypothesis updates remain in development.
 
 Migration 138 adds default-on automatic planning refresh. Committed brief/intake,
 evidence, hypothesis, result, completed-chat and literature-link/lifecycle changes
@@ -726,7 +727,30 @@ Existing manually created plans and later field corrections are preserved; a
 separate automatic recommendation continues updating beside them. New automatic
 plans update unmodified fields, keeping question/action dependencies together.
 Automatic recommendations also enter the bounded chat planning context. Semantic
-result-to-hypothesis reasoning and permitted action execution remain future work.
+result-to-hypothesis reasoning and additional action executors remain future work.
+
+Migration 145 adds durable `measurement-check` runs. A five-second background loop
+queues fresh ready/proposed actions with open questions and 1–20 available source
+references, including at least one literature entry. It checks the retained metric
+roles and unresolved origin/footnote flags locally; it does not reread the PDF,
+infer reaction effectiveness, or write formal evidence/results. A source/plan
+snapshot hash deduplicates work; waiting, stopped, blocked, archived and public
+projects do not execute. Old proposals wait for the source-driven plan refresh.
+Cancellation is retained until an explicit retry. One-minute leases allow a fresh
+process to recover interrupted work, bounded to three attempts per retry cycle.
+Expired/cancelled workers cannot publish outcomes, and changed inputs discard the
+old result. Completion enqueues planning refresh. Automatic plans can request
+missing project inputs instead of repeating the check; manual corrections remain.
+
+The **Research action results** section inside **Research progress** shows retained
+checks, unresolved issues, source links and required inputs, with cancellation and
+explicit retry controls. Checks describe their source snapshot, not a verified
+current scientific conclusion. Only results matching the current source context
+enter the bounded chat planning context. The API exposes project-scoped
+`GET/POST /api/projects/:projectId/research-actions` and
+`POST /api/projects/:projectId/research-actions/:actionId/cancel`; submission uses
+the current `expectedVersion` and `contextHash`. No cloud provider or experiment
+runner is invoked by this executor.
 
 Manual edits now save automatically after 1.2 seconds without further input, once
 required fields are complete. The revision reason is optional in the UI and gets

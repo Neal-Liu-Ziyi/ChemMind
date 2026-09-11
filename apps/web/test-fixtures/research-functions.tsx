@@ -14,6 +14,15 @@ if(reactionCards)data.jobs.push({id:'CHAT-reaction-fixture',projectId:'fixture',
 let progress=JSON.parse(sessionStorage.getItem('progress-state')||'null')||{version:0,state:{stageQuestion:'',status:'planning',baseline:{description:'',basis:'unknown',sourceIds:[]},questions:[],hypotheses:[],nextAction:null,decisionNote:''},requiresReview:false,effectiveStatus:'planning',context:{contextHash:'fixture-context',brief:{version:1,fields:{question:{value:'Separate conversion and work-up loss.'}}},formalRecords:{evidence:0,hypotheses:0,experimentResults:0},sourceOptions:[]}};
 window.fetch=async(input,options)=>{
   const url=String(input);
+  if(url.includes('/research-actions')){
+    let actions=JSON.parse(sessionStorage.getItem('research-action-fixture')||'[]');
+    if(options?.method==='POST'){
+      sessionStorage.setItem('research-action-request',JSON.stringify({url,body:JSON.parse(String(options.body))}));
+      if(url.endsWith('/cancel'))actions=actions.map((a:any)=>url.endsWith(`/${a.id}/cancel`)?{...a,state:'cancelled'}:a);
+      sessionStorage.setItem('research-action-fixture',JSON.stringify(actions));
+    }
+    return new Response(JSON.stringify({actions}));
+  }
   if(url.endsWith('/research-progress/history'))return new Response(JSON.stringify({versions:progress.version?[{version:progress.version,change_reason:'Saved planning fixture',created_at:new Date().toISOString()}]:[]}));
   if(url.endsWith('/research-progress')){
     const external=sessionStorage.getItem('progress-external-update');if(external){progress=JSON.parse(external);sessionStorage.removeItem('progress-external-update');}

@@ -20,6 +20,7 @@ import {startChunkIndexLoop} from './services/chunk-dense-service.mjs';
 import {startChunkMaintenanceLoop} from './services/chunk-maintenance-service.mjs';
 import {stopLocalReranker} from './services/local-reranker-service.mjs';
 import {startTableRepairLoop} from './repositories/table-repair-repository.mjs';
+import {startResearchActionLoop} from './services/research-action-service.mjs';
 import { getAuthenticatedUser, handleAuthRequest, rejectUnauthenticated } from "./services/auth-service.mjs";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -140,6 +141,7 @@ const stopResearchProgress=startResearchProgressLoop();
 const stopChunkIndex=startChunkIndexLoop();
 const stopChunkMaintenance=startChunkMaintenanceLoop();
 const stopTableRepair=startTableRepairLoop();
+const stopResearchActions=startResearchActionLoop();
 
 async function shutdown() {
   stopRecoveryScheduler();
@@ -150,6 +152,7 @@ async function shutdown() {
   stopChunkIndex();
   stopChunkMaintenance();
   stopTableRepair();
+  stopResearchActions();
   stopLocalReranker();
   server.close(async () => {
     await closeDatabase();

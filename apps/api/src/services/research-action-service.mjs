@@ -1,0 +1,23 @@
+import {query} from '../repositories/database.mjs';
+import {queueResearchAction,claimResearchAction,finishResearchAction} from '../repositories/research-action-repository.mjs';
+import {getResearchProgress} from '../repositories/research-progress-repository.mjs';
+import {currentResearchActionInput,checkMeasurementEvidence} from './research-action-policy.mjs';
+export async function executeNextResearchAction(deps={}){
+ const job=await (deps.claim||claimResearchAction)();if(!job)return false;
+ try{
+  const progress=await (deps.progress||getResearchProgress)(job.project_id),prepared=currentResearchActionInput(progress);
+  if(!prepared||prepared.inputHash!==job.input_hash){await (deps.finish||finishResearchAction)(job,'stale',null,'ACTION_INPUT_CHANGED');return true;}
+  const result=await (deps.execute||checkMeasurementEvidence)(prepared.input);
+  const latest=await (deps.progress||getResearchProgress)(job.project_id),current=currentResearchActionInput(latest);
+  await (deps.finish||finishResearchAction)(job,current?.inputHash===job.input_hash?'completed':'stale',current?.inputHash===job.input_hash?result:null,current?.inputHash===job.input_hash?null:'ACTION_INPUT_CHANGED');
+ }catch(error){await (deps.finish||finishResearchAction)(job,'failed',null,error.code||'LOCAL_CHECK_FAILED');}
+ return true;
+}
+export function startResearchActionLoop(){let stopped=false,busy=false,cursor='';
+ const tick=async()=>{if(stopped||busy)return;busy=true;try{
+  const projects=(await query("SELECT id FROM projects WHERE status='active' AND mode<>'public-sandbox' AND id>$1 ORDER BY id LIMIT 4",[cursor])).rows;if(!projects.length)cursor='';
+  for(const p of projects){if(stopped)break;cursor=p.id;await queueResearchAction(p.id,{},true).catch(e=>console.error('Research action queue deferred:',e.code||e.name));}
+  for(let i=0;i<4&&!stopped;i++)if(!await executeNextResearchAction())break;
+ }catch(error){console.error('Research action processing deferred:',error.code||error.name);}finally{busy=false;}};
+ const timer=setInterval(tick,5000);timer.unref();void tick();return()=>{stopped=true;clearInterval(timer);};
+}

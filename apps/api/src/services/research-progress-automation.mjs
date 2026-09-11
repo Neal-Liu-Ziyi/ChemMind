@@ -1,4 +1,5 @@
 import {emptyResearchProgress,progressHash} from './research-progress-policy.mjs';
+import {measurementActionInput} from './research-action-policy.mjs';
 const canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):value;
 const semanticHash=value=>progressHash(canonical(value));
 
@@ -65,12 +66,17 @@ export function deriveResearchProgress(context,current=null){
       else if(state.nextAction?.status==='ready'&&manual.status!=='ready')state.nextAction.status='proposed';
     }
   }
+  const prepared=measurementActionInput(state,context),completed=prepared&&(context.actionResults||[]).find(a=>a.input_hash===prepared.inputHash);
+  if(completed){
+    state.decisionNote=completed.result.summary;
+    if(!current?.automation?.overrides?.includes('nextAction')){state.nextAction={...state.nextAction,kind:completed.result.nextAction,status:completed.result.nextAction==='ask-researcher'?'awaiting-input':'proposed',rationale:completed.result.summary,requiredInputs:completed.result.requiredInputs};state.status=completed.result.nextAction==='ask-researcher'?'awaiting-data':'awaiting-decision';}
+  }
   return state;
 }
 
 export function researchProgressInputHash(context,current){
   const overrides=current?.automation?.overrides||(current?progressFields:[]);
-  return semanticHash({policy:3,contextHash:context.contextHash,manual:Object.fromEntries(overrides.map(key=>[key,current.state[key]]))});
+  return semanticHash({policy:4,contextHash:context.contextHash,actions:(context.actionResults||[]).map(a=>[a.id,a.input_hash]),manual:Object.fromEntries(overrides.map(key=>[key,current.state[key]]))});
 }
 
 export const progressFields=Object.keys(emptyResearchProgress());
