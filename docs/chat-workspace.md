@@ -797,9 +797,43 @@ interfaces preserve this state. Legacy confidence-ranked experiment templates do
 not accept unassessed hypotheses. Recording a hypothesis is not scientific
 validation. Automatic planning links the reviewed formal hypotheses and requests
 reconciliation of the experiment draft; later formal revisions/retirement remain
-authoritative. Validated Reaction promotion and governed experiment approval/
-generation still require the remaining T16 handoff, without bypassing existing
-approved-Run boundaries.
+authoritative. Validated Reaction promotion and scientific acceptance still
+require the remaining T16 handoff.
+
+Migration 147 adds the workspace experiment-plan path. After hypothesis review,
+the retained candidate automatically produces a draft; an idempotent background
+pass prepares missing historical drafts. The conversation may supply concrete
+factor levels, groups, repeats and metrics when justified by its inputs; otherwise
+these fields remain missing. This preparation makes no additional model call.
+The **Experiment plan** control below the review receipt opens a compact group
+table, current hypothesis/source references, project constraints and editable
+design details. Edits autosave after 1.2 seconds and append immutable versions.
+Concurrent changes and changed source context retain the local edits for explicit
+review instead of silently overwriting/rebasing them. JSON key order does not
+create false conflicts.
+
+The shared design contract checks single-factor comparisons, complete declared
+factorial combinations, bounded adaptive rules and repeated observations. It
+requires explicit metric basis/unit/method/calibration, fixed conditions, controls,
+randomization/blocking explanations, decision criteria and stopping boundaries.
+These are structural/resource checks, not validation of chemical feasibility,
+statistical power, causal interpretation or all prose constraints. Unknown
+prerequisites prevent approval. Current project/Brief constraints and resource
+notes are displayed; an approved Brief's information cutoff is enforced against
+source-record availability. Formal hypothesis versions, document/chunk scope and
+literature-entry review history participate in the saved context binding.
+
+Explicit approval binds one immutable version and reuses the existing
+experiment-registration core. It creates a separate awaiting-result record for
+each listed initial group and replicate. Scores remain unassigned; no Evidence,
+Reaction or Result is fabricated and no equipment is controlled. Future adaptive
+groups and next-batch versions need their own approval, and older approved
+protocols remain intact. Approval receipts deduplicate retries and record all
+group/replicate identities. Research progress waits for results and flags changed
+input dependencies. Raw-data feedback, withdrawal/reconciliation of unperformed
+groups and general result-backed plan creation remain T17 work. The existing
+Agent Run flow retains its own approved-stage requirements and v1 generator; this
+project-level path does not create fake Run or Stage approvals.
 
 Manual edits now save automatically after 1.2 seconds without further input, once
 required fields are complete. The revision reason is optional in the UI and gets

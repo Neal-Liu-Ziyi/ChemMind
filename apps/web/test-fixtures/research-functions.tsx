@@ -5,6 +5,7 @@ import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {LocaleProvider} from '../src/v2/localization';
 import {ResearchChatPage} from '../src/v2/ResearchChatPage';
 import '../src/v2/research-chat.css';
+import {checkExperimentalDesign} from '../../../packages/contracts/src/experiment-design-contracts.mjs';
 const empty=new URLSearchParams(location.search).has('empty');
 const data={sessionId:'fixture-session',sessions:[{id:'fixture-session'}],jobs:[] as any[],files:[],documents:empty?[]:[{id:'D',title:'Imported catalyst study',doi:'10.1234/study',status:'ready',pageCount:3}],legacyMessages:[],intake:{mode:'started',version:1,fields:{}},researchNotes:''};
 const reactionCards=sessionStorage.getItem('reaction-card-fixture');
@@ -16,12 +17,29 @@ if(reactionCards)data.jobs.push({id:'CHAT-reaction-fixture',projectId:'fixture',
 let progress=JSON.parse(sessionStorage.getItem('progress-state')||'null')||{version:0,state:{stageQuestion:'',status:'planning',baseline:{description:'',basis:'unknown',sourceIds:[]},questions:[],hypotheses:[],nextAction:null,decisionNote:''},requiresReview:false,effectiveStatus:'planning',context:{contextHash:'fixture-context',brief:{version:1,fields:{question:{value:'Separate conversion and work-up loss.'}}},formalRecords:{evidence:0,hypotheses:0,experimentResults:0},sourceOptions:[]}};
 window.fetch=async(input,options)=>{
   const url=String(input);
+  if(url.includes('/research-experiment-plans/')){
+    const plan=JSON.parse(sessionStorage.getItem('workspace-experiment-fixture')||'null');
+    if(!plan)return new Response(JSON.stringify({pending:true}));
+    if(options?.method==='POST'){
+      const body=JSON.parse(String(options.body)),requests=JSON.parse(sessionStorage.getItem('experiment-plan-requests')||'[]');requests.push({url,body});sessionStorage.setItem('experiment-plan-requests',JSON.stringify(requests));
+      if(body.expectedVersion!==plan.version||body.contextHash!==plan.context.hash||plan.requiresReview&&!body.acknowledgeContextChange)return new Response(JSON.stringify({error:'The experiment context changed.'}),{status:409});
+      if(url.endsWith('/approve')){
+        const experiments=plan.input.design.runs.flatMap((r:any)=>Array.from({length:r.replicates},(_,i)=>({runId:r.id,replicate:i+1,experimentId:`EXP-${r.id}-${i+1}`})));
+        plan.approval={id:'APP-fixture',records:{total:experiments.length,experiments}};
+      }else{
+        const reorder=(v:any):any=>Array.isArray(v)?v.map(reorder):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,reorder(v[k])])):v;
+        plan.input=reorder(body.input);plan.version++;plan.versionId=`EPV-fixture-${plan.version}`;plan.contextHash=plan.context.hash;plan.requiresReview=false;plan.approval=null;plan.readiness=checkExperimentalDesign(plan.input);plan.versions.unshift({version:plan.version,reason:'Fixture draft saved',actor:'researcher'});
+      }
+      sessionStorage.setItem('workspace-experiment-fixture',JSON.stringify(plan));
+    }
+    return new Response(JSON.stringify(plan));
+  }
   if(url.includes('/research-proposals/')&&url.endsWith('/review')){
     const review=JSON.parse(sessionStorage.getItem('research-proposal-review-fixture')||'null');
     if(!review)return new Response(JSON.stringify({error:'No candidate in this test fixture'}),{status:404});
     if(options?.method==='POST'){
       const body=JSON.parse(String(options.body));sessionStorage.setItem('research-proposal-review-request',JSON.stringify(body));
-      review.receipt={createdAt:new Date().toISOString(),records:{hypotheses:body.hypotheses.map((h:any)=>({recordId:h.id})),evidence:[{recordId:'EVD-fixture'}]}};review.canReview=false;sessionStorage.setItem('research-proposal-review-fixture',JSON.stringify(review));
+      review.receipt={id:'RREV-fixture',createdAt:new Date().toISOString(),records:{hypotheses:body.hypotheses.map((h:any)=>({recordId:h.id})),evidence:[{recordId:'EVD-fixture'}]}};review.canReview=false;sessionStorage.setItem('research-proposal-review-fixture',JSON.stringify(review));
     }
     return new Response(JSON.stringify(review));
   }

@@ -340,6 +340,13 @@ export async function handleApiRequest(req, res, url) {
     const paperQualityMatch=pathname.match(/^\/api\/projects\/([^/]+)\/paper-quality$/);
     if(paperQualityMatch){const projectId=decodeURIComponent(paperQualityMatch[1]);const {getPaperQuality,runPaperQuality}=await import('../repositories/paper-quality-repository.mjs');if(req.method==='GET')return json(res,200,await getPaperQuality(projectId));if(req.method==='POST')return json(res,200,await runPaperQuality(projectId,(await readBody(req)).inputHash));}
     const researchProgressMatch=pathname.match(/^\/api\/projects\/([^/]+)\/research-progress(?:\/(history))?$/);
+    const experimentPlan=pathname.match(/^\/api\/projects\/([^/]+)\/research-experiment-plans\/([^/]+)(?:\/(approve))?$/);
+    if(experimentPlan){
+      const p=decodeURIComponent(experimentPlan[1]),r=decodeURIComponent(experimentPlan[2]);
+      const {getWorkspaceExperimentPlan,saveWorkspaceExperimentDraft,approveWorkspaceExperimentPlan}=await import('../repositories/workspace-experiment-repository.mjs');
+      if(req.method==='GET'&&!experimentPlan[3])return json(res,200,await getWorkspaceExperimentPlan(p,r));
+      if(req.method==='POST')return json(res,200,await (experimentPlan[3]?approveWorkspaceExperimentPlan:saveWorkspaceExperimentDraft)(p,r,await readBody(req)));
+    }
     const proposalReview=pathname.match(/^\/api\/projects\/([^/]+)\/research-proposals\/([^/]+)\/review$/);
     if(proposalReview){
       const p=decodeURIComponent(proposalReview[1]),j=decodeURIComponent(proposalReview[2]);

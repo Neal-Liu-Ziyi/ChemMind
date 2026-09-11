@@ -8,6 +8,12 @@ export async function currentResearchProposal(client,projectId,brief){
  const proposal=row.proposal;
  // Never fall back to an older proposal when the latest one is obsolete.
  if(proposal.briefHash!==progressHash(brief))return null;
+ const sources=await researchProposalSources(client,projectId,row.id,proposal);if(!sources)return null;
+ const review=(await client.query('SELECT id,records,reviewed_content FROM research_proposal_reviews WHERE project_id=$1 AND proposal_id=$2',[projectId,proposal.id])).rows[0]||null;
+ return {jobId:row.id,proposal,sources,review};
+}
+
+export async function researchProposalSources(client,projectId,jobId,proposal){
  const evidence=proposal.hypotheses.flatMap(h=>h.evidence),documentIds=[...new Set(evidence.map(e=>e.documentId).filter(Boolean))];
  if(!documentIds.length)return null; // Unsupported ideas remain visible drafts in chat.
  const chunks=await currentProjectChunks(projectId,{documentIds},client),refs=new Map();
@@ -22,9 +28,8 @@ export async function currentResearchProposal(client,projectId,brief){
    valid=pages.length===e.pages.length&&pages.map(p=>p.text_content).join('\n\n').includes(e.quote);
   }
   if(!valid)return null;
-  refs.set(e.sourceId,{id:`proposal:${row.id}:${e.sourceId}`,kind:'literature-citation',basis:'literature',jobId:row.id,sourceId:e.sourceId,documentId:e.documentId,label:e.title,quote:e.quote,pages:e.pages,url:`/api/projects/${encodeURIComponent(projectId)}/literature/${encodeURIComponent(e.documentId)}/file#page=${e.pages[0]}`});
+  refs.set(e.sourceId,{id:`proposal:${jobId}:${e.sourceId}`,kind:'literature-citation',basis:'literature',jobId,sourceId:e.sourceId,documentId:e.documentId,label:e.title,quote:e.quote,pages:e.pages,url:`/api/projects/${encodeURIComponent(projectId)}/literature/${encodeURIComponent(e.documentId)}/file#page=${e.pages[0]}`});
  }
  if(refs.size>20)return null;
- const review=(await client.query('SELECT id,records,reviewed_content FROM research_proposal_reviews WHERE project_id=$1 AND proposal_id=$2',[projectId,proposal.id])).rows[0]||null;
- return {jobId:row.id,proposal,sources:[...refs.values()],review};
+ return [...refs.values()];
 }

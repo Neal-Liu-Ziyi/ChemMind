@@ -1673,7 +1673,7 @@ function candidateStatus(item) {
 function renderCandidates() {
   const candidates = [...state.candidates].sort((a, b) => {
     if (a.cycle !== b.cycle) return b.cycle - a.cycle;
-    return b.score - a.score;
+    return (b.score ?? -1) - (a.score ?? -1);
   });
   $("#candidateEmpty").hidden = candidates.length > 0;
   $("#candidateList").innerHTML = candidates.map((item) => {
@@ -1692,7 +1692,7 @@ function renderCandidates() {
 
     return `
       <article class="candidate-card is-${escapeHtml(item.status)}">
-        <div class="candidate-score"><span><strong>${item.score}</strong><small>Overall Score</small></span></div>
+        <div class="candidate-score"><span><strong>${item.score ?? 'Not scored'}</strong><small>Overall Score</small></span></div>
         <div class="candidate-main">
           <h3>${escapeHtml(item.name)}</h3>
           <p>${escapeHtml(item.rationale)}</p>

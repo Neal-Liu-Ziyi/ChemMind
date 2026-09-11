@@ -1,7 +1,10 @@
 import crypto from "node:crypto";
+import {checkExperimentalDesign,normalizeExperimentalDesign} from '@auto-r/contracts/experiment-design';
+import {scanForSensitiveData} from './tool-proxy.mjs';
 
 export const EXPERIMENT_PROPOSAL_VERSION = "experiment-proposal-v1";
 export const RESULT_ANALYSIS_VERSION = "result-analysis-v1";
+export const PROJECT_EXPERIMENT_PROPOSAL_VERSION='experiment-proposal-v2';
 
 function stableValue(value) {
   if (Array.isArray(value)) return value.map(stableValue);
@@ -39,6 +42,14 @@ export function buildExperimentProposal({ runId, hypothesisArtifactId, hypothesi
     formalRecordWritten: false
   };
   return { ...proposal, proposalHash: hash(proposal) };
+}
+
+export function buildProjectExperimentProposal({projectId,reviewId,hypotheses,sourceRecordIds,objective,researchMode,experiment}){
+  experiment=normalizeExperimentalDesign(experiment);
+  const body={proposalVersion:PROJECT_EXPERIMENT_PROPOSAL_VERSION,scope:'project',projectId,reviewId,hypothesisBindings:hypotheses,sourceRecordIds,objective,researchMode,experiment,rationale:experiment?.strategyRationale,status:'draft',executionAuthority:'researcher-only',formalRecordWritten:false};
+  const proposal={...body,proposalHash:hash(body)},verification=verifyExperimentProposal(proposal);
+  if(verification.status!=='passed')throw Object.assign(new Error('实验方案仍有未明确的输入或范围，请先补全。'),{code:'EXPERIMENT_DESIGN_INCOMPLETE',details:verification});
+  return proposal;
 }
 
 export function analyzeExperimentResult({ runId, proposalCandidateId, proposal, experimentResultId, observedOutcome, observedValue = null, expectedValue = null, tolerance = null, sourceRecordIds = [], limitations = [] }) {
@@ -92,6 +103,17 @@ function scientificVerification(kind, findings, bindings) {
 }
 
 export function verifyExperimentProposal(proposal) {
+  if(proposal?.proposalVersion===PROJECT_EXPERIMENT_PROPOSAL_VERSION){
+    const h=proposal.hypothesisBindings,ids=Array.isArray(h)?h.map(v=>v?.id):[];
+    const checked=checkExperimentalDesign({...proposal.experiment,researchMode:proposal.researchMode,hypothesisIds:ids}),findings=[...checked.findings];
+    if(proposal.scope!=='project'||typeof proposal.projectId!=='string'||!proposal.projectId||typeof proposal.reviewId!=='string'||!proposal.reviewId||typeof proposal.objective!=='string'||!proposal.objective.trim()||proposal.objective.length>2000)findings.push({code:'PROPOSAL_PROJECT_SCOPE_INVALID'});
+    if(!Array.isArray(h)||!h.length||h.length>4||h.some(v=>!v||typeof v.id!=='string'||!v.id||!Number.isInteger(v.version)||v.version<1||typeof v.statement!=='string'||!v.statement.trim()||v.statement.length>8000))findings.push({code:'PROPOSAL_HYPOTHESIS_BINDING_INVALID'});
+    if(!Array.isArray(proposal.sourceRecordIds)||!proposal.sourceRecordIds.length||proposal.sourceRecordIds.length>24||proposal.sourceRecordIds.some(id=>typeof id!=='string'||!id)||new Set(proposal.sourceRecordIds).size!==proposal.sourceRecordIds.length)findings.push({code:'PROPOSAL_SOURCE_MISSING'});
+    if(proposal.executionAuthority!=='researcher-only'||proposal.formalRecordWritten!==false||proposal.status!=='draft')findings.push({code:'PROPOSAL_AUTHORITY_INVALID'});
+    const {proposalHash,...body}=proposal;if(proposalHash!==hash(body))findings.push({code:'PROPOSAL_HASH_MISMATCH'});
+    if(!scanForSensitiveData(proposal).safe)findings.push({code:'PROPOSAL_SECRET_BLOCKED'});
+    return {...scientificVerification('experiment-proposal',findings,{projectId:proposal.projectId,hypothesisIds:ids,sourceRecordIds:proposal.sourceRecordIds}),designCheck:checked,verificationBasis:'structure, declared scope and resource limits; not scientific validation'};
+  }
   const findings = [];
   if (proposal?.proposalVersion !== EXPERIMENT_PROPOSAL_VERSION) findings.push({ code: "PROPOSAL_VERSION_INVALID", message: "Experiment Proposal version is invalid" });
   if (!proposal?.hypothesisArtifactId) findings.push({ code: "PROPOSAL_HYPOTHESIS_MISSING", message: "Experiment Proposal has no formal Hypothesis binding" });

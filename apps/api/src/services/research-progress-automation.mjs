@@ -24,6 +24,12 @@ export function deriveResearchProgress(context,current=null){
   }
   state.decisionNote=`已自动整理 ${context.formalRecords.experimentResults} 份正式结果、${context.formalRecords.hypotheses} 个正式假设，以及当前可用的文献依据。此处是下一步建议，尚未据此确认科学结论。`;
   if(context.researchProposal&&!results.length)Object.assign(state,reviewedProposalPlanningState(context.researchProposal,sources)||{});
+  if(context.pendingExperiments?.length&&!results.length){
+    const count=context.pendingExperiments[0].total,changed=context.pendingExperiments.some(e=>e.requiresReview);
+    state.status=changed?'awaiting-decision':'awaiting-data';
+    state.nextAction={...state.nextAction,kind:changed?'propose-experiment':'wait',status:'awaiting-input',rationale:changed?'已批准方案关联的假设或来源发生变化，执行前需要重新核对。':`已有 ${count} 项批准的试验记录，等待研究人员执行并提供对应结果；系统未执行实验。`,requiredInputs:'各试验组和重复的样品身份、原始测量文件及有效性说明。'};
+    state.decisionNote=state.nextAction.rationale;
+  }
   if(current){
     const overrides=current.automation?.overrides||progressFields;
     const manual=current.state;

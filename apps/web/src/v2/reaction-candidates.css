@@ -9,3 +9,11 @@
 .research-proposal-review label { display: block; margin: 10px 0; }
 .research-proposal-review textarea, .research-proposal-review input:not([type="checkbox"]), .research-proposal-review select { display: block; width: 100%; max-width: 100%; box-sizing: border-box; }
 .research-proposal-review textarea { min-height: 80px; }
+.workspace-experiment-plan { margin-top: 18px; }
+.workspace-experiment-plan fieldset { min-width: 0; margin: 12px 0; padding: 10px; }
+.workspace-experiment-plan label { display: block; margin: 10px 0; }
+.workspace-experiment-plan textarea, .workspace-experiment-plan input:not([type="checkbox"]), .workspace-experiment-plan select { display: block; width: 100%; max-width: 100%; box-sizing: border-box; }
+.workspace-experiment-plan textarea { min-height: 75px; }
+.experiment-groups-table { max-width: 100%; overflow-x: auto; }
+.experiment-groups-table table { width: 100%; border-collapse: collapse; }
+.experiment-groups-table th, .experiment-groups-table td { text-align: left; border: 1px solid #d6e1db; padding: 6px; overflow-wrap: anywhere; }

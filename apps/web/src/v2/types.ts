@@ -283,7 +283,7 @@ export interface ExperimentCandidate {
   expectedOutcome: string;
   differentiates: string[];
   factors: Record<string, number>;
-  score: number;
+  score: number | null;
   provenance?: Record<string, unknown>;
 }
 

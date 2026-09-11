@@ -4,6 +4,7 @@ import {getResearchProgress} from './research-progress-repository.mjs';
 import {currentResearchProposal} from './research-proposal-repository.mjs';
 import {researchProposalReviewDraft,validateResearchProposalReview} from '../services/research-proposal-policy.mjs';
 import {recordReviewedProposalWithClient} from './research-state-repository.mjs';
+import {createWorkspaceExperimentDraftWithClient} from './workspace-experiment-repository.mjs';
 const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
 const hash=v=>crypto.createHash('sha256').update(JSON.stringify(canonical(v))).digest('hex');
 const publicReceipt=row=>row?{id:row.id,proposalId:row.proposal_id,records:row.records,reviewedContent:row.reviewed_content,createdAt:row.created_at,reason:row.reason}:null;
@@ -36,6 +37,7 @@ export async function acceptResearchProposal(projectId,jobId,input){
   if(candidate?.jobId!==jobId||candidate.proposal.id!==input.proposalId||candidate.proposal.planGoal!==progress.state.stageQuestion)throw new Error('候选的目标或来源已过期，请重新生成或核查。');
   const records=await recordReviewedProposalWithClient(client,projectId,{review,proposalId:input.proposalId,jobId});
   const row=(await client.query('INSERT INTO research_proposal_reviews(id,project_id,job_id,proposal_id,request_id,request_hash,source_snapshot,reviewed_content,records,reason) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *',[`RREV-${crypto.randomUUID()}`,projectId,jobId,input.proposalId,input.requestId,hash(input),candidate,review,records,review.reason])).rows[0];
+  await createWorkspaceExperimentDraftWithClient(client,row);
   return publicReceipt(row);
  });
 }

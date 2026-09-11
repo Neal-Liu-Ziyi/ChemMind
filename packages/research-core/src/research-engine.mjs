@@ -203,7 +203,9 @@ export function registerApprovedProposalExperiment(state, {
   hypothesisId,
   proposalCandidateId,
   proposalCandidateVersionId,
-  proposal
+  proposal,
+  designRunId = null,
+  replicateIndex = null
 }) {
   const next = structuredClone(state);
   if (next.candidates.some((candidate) => candidate.id === candidateId)
@@ -215,6 +217,14 @@ export function registerApprovedProposalExperiment(state, {
   if (proposal?.executionAuthority !== "researcher-only" || proposal?.formalRecordWritten !== false) {
     throw new Error("Proposal cannot create an Experiment plan with autonomous execution authority");
   }
+  const structured=proposal.proposalVersion==='experiment-proposal-v2';
+  let designRun=null;
+  if(structured){
+    if(proposal.scope!=='project'||proposal.projectId!==state.project.id||!Array.isArray(proposal.hypothesisBindings)||!proposal.hypothesisBindings.some(h=>h.id===hypothesisId))throw new Error('Project Proposal scope does not match this experiment');
+    for(const h of proposal.hypothesisBindings)if(!state.hypotheses.some(current=>current.id===h.id&&current.status!=='retired'&&current.currentVersion===h.version))throw new Error('Project Proposal hypothesis version changed');
+    designRun=proposal.experiment.design.runs.find(r=>r.id===designRunId);
+    if(!designRun||!Number.isInteger(replicateIndex)||replicateIndex<1||replicateIndex>designRun.replicates)throw new Error('Experiment requires an exact approved run and replicate');
+  }
   const createdAt = nextTimestamp(next);
   const candidate = {
     id: candidateId,
@@ -225,15 +235,15 @@ export function registerApprovedProposalExperiment(state, {
     informationCutoff: createdAt,
     modelingDatasetSnapshotId: null,
     modelRunId: null,
-    sources: [...new Set([...(hypothesis.supportingEvidence || []), ...(hypothesis.opposingEvidence || [])])],
-    name: proposal.objective,
-    category: "v2-agent-proposal",
+    sources: structured?[...proposal.sourceRecordIds]:[...new Set([...(hypothesis.supportingEvidence || []), ...(hypothesis.opposingEvidence || [])])],
+    name: structured?`${proposal.objective} · ${designRun.id} / ${replicateIndex}`:proposal.objective,
+    category: structured?'v3-workspace-proposal':"v2-agent-proposal",
     hypothesisId,
     rationale: proposal.rationale,
-    expectedOutcome: proposal.experiment.expectedOutcome,
-    differentiates: [hypothesisId],
-    factors: { informationGain: 0, feasibility: 0, novelty: 0, evidenceStrength: 0, safety: 0, costEfficiency: 0 },
-    score: 0,
+    expectedOutcome: structured?proposal.experiment.decisionCriteria.map(c=>c.observation).join('; '):proposal.experiment.expectedOutcome,
+    differentiates: structured?proposal.hypothesisBindings.map(h=>h.id):[hypothesisId],
+    factors: structured?{}:{ informationGain: 0, feasibility: 0, novelty: 0, evidenceStrength: 0, safety: 0, costEfficiency: 0 },
+    score: structured?null:0,
     provenance: { proposalCandidateId, proposalCandidateVersionId, proposalHash: proposal.proposalHash }
   };
   const experiment = {
@@ -246,7 +256,9 @@ export function registerApprovedProposalExperiment(state, {
     informationCutoff: createdAt,
     modelingDatasetSnapshotId: null,
     modelRunId: null,
-    protocol: {
+    protocol: structured?{
+      confidentiality:'private-project',designStrategy:proposal.experiment.strategy,designRun:structuredClone(designRun),replicateIndex,hypothesisBindings:structuredClone(proposal.hypothesisBindings),fixedConditions:proposal.experiment.design.fixedConditions,randomization:proposal.experiment.design.randomization,blocking:proposal.experiment.design.blocking,controls:proposal.experiment.controls,metrics:proposal.experiment.metrics,decisionCriteria:proposal.experiment.decisionCriteria,safetyBoundaries:proposal.experiment.safetyBoundaries,stopConditions:proposal.experiment.stopConditions,executionAuthority:'researcher-only',proposalCandidateId,proposalCandidateVersionId,proposalHash:proposal.proposalHash
+    }:{
       confidentiality: "private-project",
       changedVariable: proposal.experiment.change.variable,
       baselineValue: proposal.experiment.change.baselineValue,
@@ -268,7 +280,7 @@ export function registerApprovedProposalExperiment(state, {
   next.experiments.push(experiment);
   appendEvent(next, {
     type: "human-approval",
-    title: "Approved V2 Proposal entered the result queue",
+    title: structured?'Approved project experiment group entered the result queue':"Approved V2 Proposal entered the result queue",
     detail: `${proposal.objective} is awaiting a researcher-recorded result. Auto R execution authority remains disabled.`
   });
   return next;

@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/research-contracts.mjs",
     "./agent": "./src/agent-contracts.mjs",
-    "./worker": "./src/worker-contracts.mjs"
+    "./worker": "./src/worker-contracts.mjs",
+    "./experiment-design": "./src/experiment-design-contracts.mjs"
   }
 }

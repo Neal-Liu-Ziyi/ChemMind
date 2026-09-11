@@ -1,8 +1,9 @@
 import {useEffect,useState} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {useTranslation} from './localization';
+import {WorkspaceExperimentPlan} from './WorkspaceExperimentPlan';
 type Draft={id:string;title:string;statement:string;prediction:string;alternativeExplanation:string;missingObservations:string[];evidence:Array<{id:string;documentId:string|null;title:string;quote:string;pages:number[];relationship:string;rationale:string}>};
-type Receipt={records:{hypotheses:Array<{recordId:string}>;evidence:Array<{recordId:string}>};createdAt:string};
+type Receipt={id:string;records:{hypotheses:Array<{recordId:string}>;evidence:Array<{recordId:string}>};createdAt:string};
 type Review={proposal:{id:string};hypotheses:Draft[];version:number;contextHash:string;canReview:boolean;receipt:Receipt|null};
 export function ResearchProposalReview({projectId,jobId}:{projectId:string;jobId:string}){
  const {t}=useTranslation(),client=useQueryClient(),[opened,setOpened]=useState(false),[draft,setDraft]=useState<Draft[]|null>(null),[selected,setSelected]=useState<string[]>([]),[reason,setReason]=useState(''),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -18,7 +19,7 @@ export function ResearchProposalReview({projectId,jobId}:{projectId:string;jobId
  return <section className="research-proposal-review" aria-label={t('Review research hypotheses','审阅研究假设')}><h4>{t('Review research hypotheses','审阅研究假设')}</h4>
   {data.isPending&&<p>{t('Checking the current goal and sources…','正在核对当前目标与来源……')}</p>}
   {(error||data.isError)&&<p role="alert">{error||(data.error as Error)?.message}</p>}
-  {data.data?.receipt?<p role="status">{t('Recorded hypotheses','已记录假设')}：{data.data.receipt.records.hypotheses.length}；{t('literature evidence','文献依据')}：{data.data.receipt.records.evidence.length}。{t('These remain testable hypotheses; no experiment was approved or performed.','仍是待检验假设，未批准或执行实验。')}</p>:data.data&&!data.data.canReview?<p>{t('The goal or sources changed, or this is no longer the current candidate. Recheck before recording formal hypotheses.','目标或来源已变化，或此项已不是当前候选；请重新核查后再记录正式假设。')}</p>:data.data&&draft&&<form onSubmit={e=>{e.preventDefault();void submit();}}>
+  {data.data?.receipt?<><p role="status">{t('Recorded hypotheses','已记录假设')}：{data.data.receipt.records.hypotheses.length}；{t('literature evidence','文献依据')}：{data.data.receipt.records.evidence.length}。{t('These remain testable hypotheses; recording them did not approve or perform an experiment.','仍是待检验假设；记录假设这一操作未批准或执行实验。')}</p>{data.data.receipt.id&&<WorkspaceExperimentPlan projectId={projectId} reviewId={data.data.receipt.id}/>}</>:data.data&&!data.data.canReview?<p>{t('The goal or sources changed, or this is no longer the current candidate. Recheck before recording formal hypotheses.','目标或来源已变化，或此项已不是当前候选；请重新核查后再记录正式假设。')}</p>:data.data&&draft&&<form onSubmit={e=>{e.preventDefault();void submit();}}>
    <p>{t('Review the selected statements and their evidence relationships. Numerical confidence stays unassessed. This records literature evidence and testable hypotheses only.','请核对选中假设的表述及证据关系。数字置信度保持“未评估”；这里只记录文献依据和待检验假设。')}</p>
    <fieldset disabled={busy}>{draft.map(h=><fieldset key={h.id}><legend><label><input type="checkbox" checked={selected.includes(h.id)} onChange={e=>{setSelected(e.target.checked?[...selected,h.id]:selected.filter(id=>id!==h.id));setConfirmed(false);}}/>{h.title}</label></legend>
     {selected.includes(h.id)&&<><label>{t('Title','标题')}<input aria-label={t('Reviewed hypothesis title','审阅假设标题')} value={h.title} maxLength={180} onChange={e=>edit(h.id,{title:e.target.value})} required/></label>

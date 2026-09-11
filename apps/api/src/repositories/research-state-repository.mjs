@@ -16,6 +16,7 @@ import {
   trainBaselineModel
 } from "@auto-r/modeling";
 import { encodeReaction } from "@auto-r/chemistry";
+import {registerApprovedProposalExperiment} from '@auto-r/research-core';
 import {
   databaseStatus,
   initializeDatabase,
@@ -2632,6 +2633,25 @@ export async function commitAgentProposalExperiment(state, link) {
     stored = mapProposalExperimentLink(result.rows[0]);
   });
   return { state: await loadState(state.project.id), link: stored };
+}
+
+export async function commitWorkspaceExperimentsWithClient(client,projectId,{planId,versionId,proposal}){
+  const project=await lockEditableProject(client,projectId);
+  const workspace=(await client.query('SELECT * FROM research_workspaces WHERE project_id=$1 FOR UPDATE',[projectId])).rows[0];
+  if(!workspace)throw new Error('Research workspace not found');
+  const rows=(await client.query('SELECT * FROM hypotheses WHERE project_id=$1',[projectId])).rows;
+  const links=(await client.query('SELECT * FROM hypothesis_evidence_links WHERE project_id=$1',[projectId])).rows;
+  let state={project:{id:projectId,cycle:project.cycle},meta:workspace.meta,hypotheses:rows.map(h=>mapHypothesis(h,links)),candidates:workspace.candidates,experiments:workspace.experiments,events:[]};
+  const records=[];
+  for(const run of proposal.experiment.design.runs)for(let replicate=1;replicate<=run.replicates;replicate++){
+    const candidateId=makeId('CAN'),experimentId=makeId('EXP');
+    state=registerApprovedProposalExperiment(state,{candidateId,experimentId,hypothesisId:proposal.hypothesisBindings[0].id,proposalCandidateId:planId,proposalCandidateVersionId:versionId,proposal,designRunId:run.id,replicateIndex:replicate});
+    records.push({runId:run.id,replicate,candidateId,experimentId});
+  }
+  await client.query('UPDATE research_workspaces SET candidates=$2,experiments=$3,meta=$4,revision=revision+1,updated_at=NOW() WHERE project_id=$1',[projectId,JSON.stringify(state.candidates),JSON.stringify(state.experiments),state.meta]);
+  for(const event of state.events)await insertAuditEvent(client,projectId,{...event,actorType:'researcher',entityType:'experiment-plan',entityId:planId,payload:{versionId,proposalHash:proposal.proposalHash}});
+  await client.query('UPDATE projects SET updated_at=NOW() WHERE id=$1',[projectId]);
+  return {experiments:records,total:records.length,executionAuthority:'researcher-only',resultsWritten:0};
 }
 
 function experimentResultConflict() {
