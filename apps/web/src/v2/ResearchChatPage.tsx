@@ -25,6 +25,7 @@ import {CitationMarkdown} from './CitationMarkdown';
 import {ReactionCandidateCards} from './ReactionCandidateCards';
 import {ResearchProposalCard} from './ResearchProposalCard';
 import {CitationEvidencePreview} from './CitationEvidencePreview';
+import {AgenticRetrievalTrace} from './AgenticRetrievalTrace';
 import {ResearchDecisionCard} from './ResearchDecisionCard';
 import { Link, useSearchParams } from "react-router-dom";
 import {
@@ -521,6 +522,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                   } as Record<string,string>)[job.result.stopReason]}</p>}
                   {!!job.result.projectResultCoverage?.included&&<p className="chat-answer-basis">{t(`Provided ${job.result.projectResultCoverage.included} of ${job.result.projectResultCoverage.available} current project results for this analysis.`,`本轮向分析提供 ${job.result.projectResultCoverage.included} 条当前项目结果，共 ${job.result.projectResultCoverage.available} 条。`)}{job.result.projectResultCoverage.included<job.result.projectResultCoverage.available&&t(' This does not cover all results.','尚未覆盖全部结果。')}</p>}
                   {job.result.researchDecision&&<ResearchDecisionCard decision={job.result.researchDecision} citations={job.result.citations} onPreview={citation=>sourcePreview(citation,job.id)}/>}
+                  {job.result.chunkRetrieval?.filter(r=>r.agentic).map((r,i)=><AgenticRetrievalTrace key={i} trace={r.agentic!}/>)}
                   <div className="chat-markdown">
                     <Markdown
                       text={job.result.answer}

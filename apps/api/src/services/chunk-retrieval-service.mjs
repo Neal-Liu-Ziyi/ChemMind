@@ -1,11 +1,12 @@
 import {rankProjectChunks} from './chunk-dense-service.mjs';
 import {tokenSize} from './literature-analysis-policy.mjs';
 import {retrieveHybridChunks} from './hybrid-chunk-service.mjs';
+import {retrieveWorkspaceAgenticChunks} from './workspace-agentic-retrieval.mjs';
 export async function optionalChunkDense(projectId,request,fn=rankProjectChunks){
  try{return await fn(projectId,request);}catch(error){if(request.signal?.aborted)throw error;return {rows:[],trace:{channel:'chunk-dense',used:false,fallbackReason:error.code||'CHUNK_DENSE_UNAVAILABLE'}};}
 }
 export async function retrieveProjectEvidenceChunks(projectId,request,deps={}){
- const result=await retrieveHybridChunks(projectId,{...request,includeBodyFallback:true},{currentRows:deps.currentRows,keyword:deps.lexical,dense:deps.dense,entity:deps.entity,fusion:deps.fusion});
+ const result=await(request.agentic?retrieveWorkspaceAgenticChunks:retrieveHybridChunks)(projectId,{...request,includeBodyFallback:true},{currentRows:deps.currentRows,keyword:deps.lexical,dense:deps.dense,entity:deps.entity,fusion:deps.fusion});
  return request.includeDiagnostics?result:result.rows;
 }
 export function denseTopicSelection(cards,dense,lexical,maxTokens=5500){

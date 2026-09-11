@@ -42,6 +42,10 @@ export async function claimResearchAction(){return withTransaction(async client=
  const job=(await client.query("UPDATE research_action_runs SET state='running',attempts=attempts+1,lease_token=$2,lease_until=NOW()+INTERVAL '1 minute',updated_at=NOW() WHERE id=$1 RETURNING *",[row.id,crypto.randomUUID()])).rows[0];await client.query("INSERT INTO research_action_events(action_id,state) VALUES($1,'running')",[job.id]);return job;
 });}
 export async function researchActionAlive(job){return !!(await query("SELECT a.id FROM research_action_runs a JOIN projects p ON p.id=a.project_id JOIN research_programs g ON g.id=p.program_id WHERE a.id=$1 AND a.lease_token=$2 AND a.state='running' AND a.lease_until>NOW() AND p.status='active' AND g.status='active'",[job.id,job.lease_token])).rowCount;}
+export async function checkpointResearchAction(job,snapshot){
+ const saved=await query("UPDATE research_action_runs SET resume_state=$3,updated_at=NOW() WHERE id=$1 AND lease_token=$2 AND state='running' AND lease_until>NOW() RETURNING id",[job.id,job.lease_token,snapshot]);
+ if(!saved.rowCount)throw new Error('Research action stopped before retrieval checkpoint');
+}
 export async function finishResearchAction(job,state,result=null,error=null){return withTransaction(async client=>{
  if(!['completed','failed','stale'].includes(state))throw new Error('Invalid action outcome');
  await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`research-progress:${job.project_id}`]);

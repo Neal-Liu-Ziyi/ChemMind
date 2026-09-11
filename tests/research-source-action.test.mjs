@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
+import {spawn} from 'node:child_process';
 import {mkdtemp,rm} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,8 +19,13 @@ test('automatic source reading feeds citeable chat evidence and rejects sources 
  await(await import('../apps/api/src/repositories/literature-chunk-repository.mjs')).prepareLiteratureChunks(p.id,upload.documentId,extraction.id);await(await import('../apps/api/src/repositories/literature-card-repository.mjs')).getProjectKnowledgeCards(p.id,[upload.documentId]);
  await db.query("INSERT INTO research_project_intakes(project_id,mode,fields) VALUES($1,'started',$2)",[p.id,{question:{value:'Compare catalyst performance after reuse',basis:'researcher'}}]);
  const progress=await import('../apps/api/src/repositories/research-progress-repository.mjs'),actions=await import('../apps/api/src/repositories/research-action-repository.mjs'),worker=await import('../apps/api/src/services/research-action-service.mjs');const drain=async()=>{for(let i=0;i<30;i++)if(!await progress.refreshNextResearchProgress())return;assert.fail('Progress did not settle');};await drain();
- let planning=await progress.getResearchProgress(p.id);assert.equal(planning.automation.proposal.nextAction.kind,'read-source');assert.equal(planning.automation.canExecute,true);const queued=await actions.queueResearchAction(p.id,{},true);assert.equal(queued.kind,'read-source');await worker.executeNextResearchAction();
+ let planning=await progress.getResearchProgress(p.id);assert.equal(planning.automation.proposal.nextAction.kind,'read-source');assert.equal(planning.automation.canExecute,true);const queued=await actions.queueResearchAction(p.id,{},true);assert.equal(queued.kind,'read-source');
+ const claimed=await actions.claimResearchAction(),{readResearchSources}=await import('../apps/api/src/services/research-source-action.mjs');
+ await assert.rejects(readResearchSources(claimed.input,{onAgenticCheckpoint:async snapshot=>{await actions.checkpointResearchAction(claimed,snapshot);if(snapshot.rounds.length===1&&!snapshot.inFlight)throw new Error('Synthetic process interruption after first round');}}),/Synthetic process/);
+ await db.query("UPDATE research_action_runs SET lease_until=NOW()-INTERVAL '1 second' WHERE id=$1",[claimed.id]);
+ await new Promise((resolve,reject)=>{const child=spawn(process.execPath,['--input-type=module','-e','import {executeNextResearchAction} from "./apps/api/src/services/research-action-service.mjs";import {closeDatabase} from "./apps/api/src/repositories/database.mjs";await executeNextResearchAction();await closeDatabase();'],{cwd:process.cwd(),env:process.env});let error='';child.stderr.on('data',b=>error+=b);child.on('error',reject);child.on('exit',code=>code===0?resolve():reject(new Error(error)));});
  const read=(await actions.listResearchActions(p.id))[0];assert.equal(read.state,'completed');assert.equal(read.result.sources[0].documentId,upload.documentId);assert.match(read.result.sources[0].text,/catalyst/);assert.equal(read.result.formalRecordsWritten,false);assert.equal(read.result.retrievalTrace.fusion.channels.keyword.status,'completed');await drain();
+ assert.equal(read.result.retrievalTrace.agentic.resumedRounds,1);assert.equal(read.result.retrievalTrace.agentic.plan.planVersion,'agentic-retrieval-plan-v1');assert.equal(read.result.retrievalTrace.agentic.semanticCoverage,'not-assessed');
  planning=await progress.getResearchProgress(p.id);assert.equal(planning.automation.proposal.nextAction.kind,'measurement-check');
  const {researchProgressPlanningContext}=await import('../apps/api/src/services/research-progress-policy.mjs');assert.equal(researchProgressPlanningContext(planning).completedSourceReadings.length,1);
  assert.equal(researchProgressPlanningContext({...planning,state:{...planning.state,stageQuestion:'A different research objective'}}).completedSourceReadings.length,0);

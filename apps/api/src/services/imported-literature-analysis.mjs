@@ -110,7 +110,7 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
   }
   const normalizeRetrieval=result=>Array.isArray(result)?{rows:result,documents:documents.map(d=>{const rows=result.filter(r=>r.document_id===d.id),usable=rows.filter(r=>classifyResearchChunk(r).role==='research').length;return {documentId:d.id,usable,filtered:rows.length-usable,reason:usable?'keyword-match':'no-usable-excerpts'};})}:result;
   const selectionState=await memo('quality-selection-v2',async()=>{
-    const retrieved=normalizeRetrieval(await retrieve(job.projectId,{queries,documentIds:documents.map(d=>d.id),includeDiagnostics:true}));
+    const retrieved=normalizeRetrieval(await retrieve(job.projectId,{queries,documentIds:documents.map(d=>d.id),includeDiagnostics:true,agentic:true,agenticState:budget.snapshot.agenticInitial,onAgenticCheckpoint:async snapshot=>{budget.snapshot.agenticInitial=snapshot;await saveExecution();}}));
     const allowance=Math.max(1000,Math.min(15000,Math.floor((budget.remainingTokens-22000)*.3)));
     return {rows:chooseAnalysisChunks(retrieved.rows,{maxTokens:allowance,maxChunks:42}),diagnostics:retrieved.documents,retrievalTrace:retrieved.retrievalTrace};
   });localSearches++;

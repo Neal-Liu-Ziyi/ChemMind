@@ -366,6 +366,15 @@ question. Removed or replaced sources fail publication checks, and retry discard
 the old context without resetting spent model usage. Source retrieval is not
 semantic validation; no formal evidence record is created by reading.
 
+Imported deep analysis and `read-source` actions now invoke the shared Agentic
+planner/revision/round-assessment/handoff functions through current chunk adapters.
+`retrievalTrace.agentic` retains the plan, per-round channel diagnostics and
+provenance verification, stop reason, reserved branch-call budget, actual channel
+attempts and retained-source token count. These counters are separate from
+answer-model token usage. Migration 154 persists action retrieval checkpoints;
+chat checkpoints retain the same state in their existing resume snapshot.
+Unavailable workspace Graph/structure channels remain explicitly unconnected.
+
 General chat and imported-paper final assessment may return
 `researchDecision: research-decision-v1`. It contains an open `questionId`, a
 concrete `focusQuestion`, selected action, two or more distinct alternatives,

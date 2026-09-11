@@ -13,7 +13,7 @@ function hash(value) {
   return `sha256:${crypto.createHash("sha256").update(JSON.stringify(stableValue(value))).digest("hex")}`;
 }
 
-const CHANNELS = new Set(["lexical", "dense", "graph", "structure"]);
+const CHANNELS = new Set(["lexical", "dense", "graph", "structure", "entity"]);
 
 export function classifyRetrievalIntent(queryText, researchMode = "reaction-optimization") {
   const query = String(queryText || "").normalize("NFKC").toLowerCase();

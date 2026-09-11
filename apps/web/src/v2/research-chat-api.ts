@@ -104,7 +104,7 @@ export interface ChatJob {
     intakeWrite?: {updated:boolean;conflict?:boolean;syncNotice?:string;changedFields?:string[];nextStage?:string};
     statistics?: { candidates: number; pages: number;acquired?:number;queries?:number };
     searchExecution?: SearchExecution;
-    chunkRetrieval?:Array<{used:boolean;partial?:boolean;fallbackReason?:string;model?:string;indexed?:number;eligible?:number;embeddingTokens?:number;reranker?:{status:string;applied:boolean;model?:string;candidates?:number;durationMs?:number;mode?:string;reason?:string};fusion?:{method:string;channels:Record<string,{status:string;returned:number;filtered:number;duplicates:number;reason?:string;durationMs:number}>}}>;
+    chunkRetrieval?:Array<{agentic?:import('./AgenticRetrievalTrace').AgenticTrace;used:boolean;partial?:boolean;fallbackReason?:string;model?:string;indexed?:number;eligible?:number;embeddingTokens?:number;reranker?:{status:string;applied:boolean;model?:string;candidates?:number;durationMs?:number;mode?:string;reason?:string};fusion?:{method:string;channels:Record<string,{status:string;returned:number;filtered:number;duplicates:number;reason?:string;durationMs:number}>}}>;
   };
   error?: string;
   createdAt: string;

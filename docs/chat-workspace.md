@@ -1030,10 +1030,37 @@ rounds cannot bypass the shared allowance through standalone retry/increase.
 Use a new explicitly bounded task after reviewing a stopped task.
 
 This loop uses current workspace decisions and local action implementations.
-It does not claim the independent full Agentic RAG kernel is integrated, execute
-laboratory work, approve scientific records, or demonstrate real scientific
+The loop does not execute laboratory work, approve scientific records or demonstrate real scientific
 decision quality. Synthetic two-round, restart, repeated-work, allowance, failure,
 stop, deadline and new-message tests verify scheduling and scope boundaries.
+
+Migration 154 connects the existing shared Agentic planner, query revision,
+round assessor, fusion verifier and handoff functions to imported deep analysis
+and local source-reading actions. The workspace adapters execute current chunk
+keyword/vector/entity retrieval; no legacy Run or approval is fabricated. Exact
+paper-pair lookup keeps its existing short path. The selected channels share the
+same source scope and immutable corpus fingerprint. Graph and molecular-structure
+channels requested by intent but not connected to this route remain explicit.
+
+The retrieval plan permits up to three rounds, 6,000 retained source-text tokens,
+three calls per selected channel and 35 seconds. Revisions preserve the original
+question and add the shared intent-specific limitation/counterevidence terms;
+previously retained chunks are excluded. Provenance is independently checked,
+but semantic question coverage is left unassessed rather than being inferred
+from quote matching. Rounds stop on no progress or resource boundaries. This is
+retrieval orchestration; final source-grounded model analysis is still responsible
+for interpreting the evidence. It is not a full scientific-quality acceptance.
+
+Checkpoints preserve completed rounds and pending-call reservations. New-process
+recovery revalidates the entire scoped corpus, reuses completed rounds and retains
+uncertain branch-call charges. Retrieval deadlines return completed evidence;
+user cancellation interrupts. The UI shows rounds, actual/unavailable channels,
+stop reasons, restored rounds and distinct retrieval-versus-answer-model counters.
+The real local two-document check ran two rounds with dense participation and
+retained four source units (1,297 assembled-context tokens), stopping at the
+internal retrieval budget. No formal scientific record or answer-model call was
+created by that diagnostic. Graph/structure adapters, scientific coverage
+evaluation and end-to-end independent research acceptance remain open.
 
 Manual edits now save automatically after 1.2 seconds without further input, once
 required fields are complete. The revision reason is optional in the UI and gets

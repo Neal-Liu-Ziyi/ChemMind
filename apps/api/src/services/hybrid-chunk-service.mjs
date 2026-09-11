@@ -10,7 +10,9 @@ export async function retrieveHybridChunks(projectId,request,deps={}){
  signal?.throwIfAborted();
  const scopedIds=[...new Set(initial.map(r=>r.document_id))];
  const readers={keyword:channelSignal=> (deps.keyword||retrieveProjectChunks)(projectId,{queries,documentIds:scopedIds,excludeIds,preferSections:request.preferSections,includeDiagnostics:true,perDocumentLimit:32,signal:channelSignal}),dense:channelSignal=> (deps.dense||rankProjectChunks)(projectId,{queryText,documentIds:scopedIds,excludeIds,maxResults:100,signal:channelSignal}),entity:()=> (deps.entity||entityChunkCandidates)(initial,queryText+' '+queries.join(' '),entities)};
- const timings={};const names=Object.keys(readers);
+ const names=request.channels||Object.keys(readers);
+ if(!Array.isArray(names)||!names.length||new Set(names).size!==names.length||names.some(n=>!Object.hasOwn(readers,n)))throw new Error('Invalid hybrid channel selection');
+ const timings={};
  const settled=await Promise.allSettled(names.map(async name=>{const start=performance.now(),controller=new AbortController();let timer,onAbort;try{
   if(!initial.length)return {rows:[],reason:'empty-scope'};
   const deadline=new Promise((resolve,reject)=>{timer=setTimeout(()=>{controller.abort();reject(Object.assign(new Error('Channel timed out'),{code:'HYBRID_CHANNEL_TIMEOUT'}));},deps.channelTimeoutMs||15000);onAbort=()=>{controller.abort();reject(signal.reason||new Error('Cancelled'));};signal?.addEventListener('abort',onAbort,{once:true});});
@@ -19,7 +21,7 @@ export async function retrieveHybridChunks(projectId,request,deps={}){
  signal?.throwIfAborted();
  const current=canonicalHybridRows(await read(projectId,{documentIds,excludeIds}),{documentIds,excludeIds});
  signal?.throwIfAborted();
- const channels={};for(let i=0;i<names.length;i++){const r=settled[i];channels[names[i]]=r.status==='fulfilled'?{...r.value,status:['no-explicit-entities','empty-scope'].includes(r.value.reason)?'not-applicable':'completed',durationMs:timings[names[i]]}:{rows:[],status:'unavailable',reason:r.reason?.code||'CHANNEL_UNAVAILABLE',durationMs:timings[names[i]]};}
+ const channels=Object.fromEntries(Object.keys(readers).map(n=>[n,{rows:[],status:'not-selected',reason:'not-selected-by-plan'}]));for(let i=0;i<names.length;i++){const r=settled[i];channels[names[i]]=r.status==='fulfilled'?{...r.value,status:['no-explicit-entities','empty-scope'].includes(r.value.reason)?'not-applicable':'completed',durationMs:timings[names[i]]}:{rows:[],status:'unavailable',reason:r.reason?.code||'CHANNEL_UNAVAILABLE',durationMs:timings[names[i]]};}
  const fused=fuseChunkChannels(current,channels,{...deps.fusion,maxResults}),byId=new Map(fused.rows.map(r=>[r.id,r]));
  // Unmatched body excerpts remain an explicitly separate coverage fallback for
  // whole-library analysis; they never gain a keyword/RRF vote.
