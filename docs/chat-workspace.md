@@ -1102,8 +1102,23 @@ and marks historical records after a correction. Source hashes are rechecked
 before publication/review; dependent experiment drafts become unavailable when
 their exact structural sources change. Reviewed hypotheses reuse the original
 Evidence record without converting its basis into observed laboratory data.
-The explicit imported-paper route remains paper-scoped. Image-only paper
-structures, product prediction, role-directed query refinement and broader
+The explicit imported-paper route remains paper-scoped.
+
+Structure matching now also reads current knowledge-card literal SMILES from
+project papers. These entries carry their exact original quotation and pages and
+remain `role: unresolved`. Formal-record and paper candidates are interleaved
+within the shared 1,000-candidate cap so either source family can participate.
+Paper matches use normal full-text citations and never become a new formal
+reaction merely because the SMILES parsed. Source-set changes, unlinking or
+profile changes invalidate old matches. The knowledge-card preview separates
+literal candidates from caption-linked chemical images awaiting recognition;
+those images have no inferred SMILES and do not enter structure recall.
+
+The current 26-paper project yielded no literal matches under the bounded rules
+and eight chemical figure/Scheme candidates awaiting image recognition. This is
+not a claim that no paper contains structures. MolScribe runtime compatibility
+is recorded in `python-runtime.md`; no shared dependencies were changed.
+Image recognition, product prediction, role-directed refinement and independent
 scientific retrieval evaluation remain pending.
 
 Manual edits now save automatically after 1.2 seconds without further input, once

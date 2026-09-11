@@ -788,3 +788,21 @@ The seal checks integrity, not reviewer identity or past data exposure. A comple
 reviewed and sealed held-out set is required for held-out acceptance eligibility.
 Adapters receive sanitized query-only cases, with no answer annotations or split
 metadata; custom adapters have unknown model usage unless measured separately.
+# Literal structure candidates
+
+Knowledge cards retain `structureCandidates` with the local RDKit profile and
+source-bound SMILES entries. Only explicit `SMILES:` text or cells below a
+same-column `SMILES` header are considered. Valid syntax receives canonical SMILES
+and a fingerprint; invalid/nonconcrete strings remain invalid. Every entry keeps
+the original quote, chunk/set/extraction identity and physical pages. Repeated
+table text retains cell identity rather than inventing an exact text offset.
+Experimental roles, compound-to-experiment assignment and scientific correctness
+remain unreviewed; this is not name-to-structure inference.
+
+Caption-linked chemical figures and Schemes retain separate `recognition-required`
+regions with asset hashes, page links and null SMILES. They cannot contribute
+structure matches. The card preview exposes these pending regions without asking
+experimental researchers to label the corpus. Image recognition is not installed
+or claimed complete. Query-time structure matching includes literal paper SMILES
+alongside encoded formal reaction components and rechecks source versions before
+publishing; it does not create formal Reaction/Evidence records.

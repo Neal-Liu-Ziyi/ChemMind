@@ -24,6 +24,7 @@ export interface ChatCitation {
   resultId?:string;
   resultVersion?:number;
   score?:number;matchType?:string;exactCanonicalMatch?:boolean;
+  structureOrigin?:string;
 }
 export interface CitationGroup {id:string;title:string;documentId:string|null;doi:string|null;pages:number[];citations:ChatCitation[]}
 export interface AcquisitionRecord {title:string;doi:string|null;url:string|null;fullTextUrl?:string|null;fullTextVersion?:string|null;screeningReason?:string;relevance?:string;documentId:string|null;status:string;reasonCode:string;events:Array<{round:number;status:string;reasonCode:string}>}

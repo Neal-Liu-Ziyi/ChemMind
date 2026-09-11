@@ -286,6 +286,17 @@ not extract image-only structures from the project papers or predict new product
 The paper-chunk Agentic structure adapter and independent quality evaluation remain
 open even though formal-record structure lookup now works in ordinary chat.
 
+**2026-09-12 literal paper-structure milestone:** knowledge cards now retain
+explicit labelled SMILES and same-column SMILES table cells with original
+quotes/pages, RDKit profile and unresolved experimental roles. Current literal
+entries join ordinary structure queries without requiring formal Reaction input.
+Unrecognized caption-linked chemical figures/Schemes retain image/page references
+and null structures; they cannot count as structure hits. The real project has
+zero literal candidates under these rules and eight pending chemical image
+regions. Upstream MolScribe dependencies conflict with the shared runtime; no
+downgrade or untested image inference was performed. Image recognition and
+independent chemical identity/role validation remain required V3 work.
+
 **First research-cycle acceptance:** select one real project question and a
 reviewed evidence set. Form explicit competing hypotheses, propose the next action
 and its expected decision consequences, then replay a historical experiment result

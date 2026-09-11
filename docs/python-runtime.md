@@ -68,3 +68,17 @@ and distinguishes candidate-pool misses from final evidence-selection misses.
 Question-family aggregates prevent paraphrases from counting as independent
 families. Using outcomes for tuning requires a fresh holdout. Raw questions,
 quotations and model receipts stay in ignored local evaluation artifacts.
+# Chemical image recognition compatibility
+
+The shared environment was inspected before considering MolScribe: Python
+3.11.16, NumPy 2.3.5, OpenCV 5.0.0.93 and PyTorch 2.14.0. MolScribe, Python RDKit,
+timm and OpenNMT were not installed. The project's existing JavaScript RDKit
+continues to handle literal SMILES extraction and matching.
+
+The upstream [MolScribe requirements](https://github.com/thomas0809/MolScribe/blob/main/requirements.txt)
+pin OpenCV 4.5.5.64, require NumPy below 2 and include OpenNMT-py 2.2.0 plus pinned
+augmentation/backbone revisions. These conflict with the current parser runtime.
+No package downgrade, new environment, model download or private-image upload was
+performed. Before enabling image recognition, adapt/evaluate a compatible backend
+in the shared environment and revalidate OCR/Worker behavior. RDKit parsing is
+not evidence that a predicted structure matches an image.

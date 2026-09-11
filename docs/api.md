@@ -173,6 +173,15 @@ compatible encoded formal reaction components enter the bounded search. The
 citation endpoint can inspect all retained structure matches and returns
 `structureRecord` with the saved canonical structure/role/evidence and currentness.
 `citationSummary.structureReferences` is separate from papers and pages.
+
+Knowledge cards additionally return `structureCandidates` with literal SMILES
+entries, RDKit profile, source quotes/pages, invalid entries and unrecognized
+chemical image regions. Structure search interleaves formal candidates with these
+literal entries. Paper matches retain `kind: full-text` and
+`structureOrigin: literal-literature-smiles`, plus current source-set and profile
+bindings; they are ordinary paper citations, not formal reaction records.
+Diagnostics report literal candidates, unparsed documents and chemical images
+awaiting recognition. Unrecognized images never supply guessed SMILES.
 Reaction replacement, source supersession and changed encodings reject stale
 publication/review and invalidate dependent drafts; retries drop the stale
 structure-search checkpoint while retaining spent model usage.
