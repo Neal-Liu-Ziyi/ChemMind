@@ -16,7 +16,7 @@ export function DocumentStructurePanel({projectId,editable,answerReport,tools,re
   const base=`/api/projects/${encodeURIComponent(projectId)}`;
   const [checked,setChecked]=useState<string[]>([]),[filter,setFilter]=useState('all'),[search,setSearch]=useState(''),[batch,setBatch]=useState<string[]>([]),[notice,setNotice]=useState('');
   const list=useQuery({queryKey:['document-structures',projectId],queryFn:()=>request<{enabled:boolean;documents:StructureRow[]}>(`${base}/document-structures`),refetchInterval:5000});
-  const detail=useQuery({queryKey:['document-structure',projectId,selected?.id],queryFn:()=>request<{metadata?:{authors:Array<{text:string}>;affiliations:Array<{text:string}>}}>(`${base}/literature/${selected!.document_id}/structure/${selected!.id}`),enabled:!!selected?.id});
+  const detail=useQuery({queryKey:['document-structure',projectId,selected?.id],queryFn:()=>request<{metadata?:{authors:Array<{text:string}>;affiliations:Array<{text:string}>};tableRepairs?:Array<{blockId:string;state:string;reason:string;rows?:number;checked?:number}>}>(`${base}/literature/${selected!.document_id}/structure/${selected!.id}`),enabled:!!selected?.id});
   const states:Record<string,string>={queued:t('Queued','等待解析'),running:t('Parsing structure','正在解析结构'),failed:t('Parsing failed','解析失败'),cancelled:t('Stopped','已终止'),completed:t('Structured · unreviewed','结构已提取 · 尚未核验')};
   const rows=list.data?.documents||[],pendingRows=rows.filter(row=>!row.state),eligibleRows=rows.filter(row=>(!row.state||['failed','cancelled'].includes(row.state))&&row.file_status!=='processing');
   const activeRows=rows.filter(row=>['queued','running'].includes(row.state||''));
@@ -86,6 +86,7 @@ export function DocumentStructurePanel({projectId,editable,answerReport,tools,re
       {row.state==='completed'&&<button aria-expanded={selected?.id===row.id} onClick={()=>setSelected(selected?.id===row.id?null:row)}>{t('View paper content and sources','查看文献内容与来源')}</button>}
       {selected?.id===row.id&&detail.data&&<div className="document-structure-detail">
         <LiteratureKnowledgeCard projectId={projectId} documentId={row.document_id} editable={editable}/>
+        {!!detail.data.tableRepairs?.length&&<details><summary>{t('Local table recovery','局部表格恢复')}</summary>{detail.data.tableRepairs.map(r=><p key={r.blockId}>{r.state==='accepted'?t(`${r.rows} rows recovered after native-text/image checks; scientific interpretation is unreviewed.`,`${r.rows} 行通过原生文字与图像交叉检查，科学含义尚未核验。`):r.state==='unavailable'?t('Local image checking is unavailable; original table retained.','本地图像校验不可用，原表格保留。'):t('Candidate rows did not uniquely agree with the image; original table retained for review.','候选行列未与原图形成唯一一致结果，原表格保留待核查。')}</p>)}</details>}
         {detail.data.metadata&&<details><summary>{t('Authors and affiliations · extracted, unreviewed','作者与单位 · 提取结果待核对')}</summary>{detail.data.metadata.authors.map((a,i)=><p key={`author-${i}`}>{a.text}</p>)}{detail.data.metadata.affiliations.map((a,i)=><p key={`affiliation-${i}`}>{a.text}</p>)}</details>}
         <LiteratureChunkPreview key={row.id} projectId={projectId} documentId={row.document_id} extractionId={row.id!} editable={editable}/>
       </div>}

@@ -509,6 +509,15 @@ chunk. Subfigure letters are preserved, with an explicit full-figure notice.
 Ambiguous or missing associations show no guessed image. This view exposes source
 relationships rather than image interpretation: curve values, molecular structures
 and scientific conclusions remain unverified unless separately established.
+
+Accepted local table repairs appear as an actual row/column table within the
+source-mapped chunk. The message states recovered row count and how many numeric
+data cells were cross-checked against the image; names, headers, notes and science
+are explicitly unreviewed. The original image, source buttons, caption/footnotes
+and retrieval-text disclosure remain available. **Local table recovery** in the
+document detail also shows cases retained for review or unavailable locally.
+Researchers are not required to re-enter or label table values for this background
+recovery. Only the narrow native-grid/image-consensus path can publish a repair.
 Figure-contained ticks and labels are displayed in a collapsed disclosure under
 their source image. They retain source mappings but are not separate body evidence
 or embedding inputs. Ambiguous figure ownership is explicitly withheld.

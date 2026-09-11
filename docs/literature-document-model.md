@@ -560,6 +560,49 @@ global optimality or held-out accuracy. No PPT or remote answer generation is us
 
 ## Current chunk-vector retrieval
 
+### Local recovery of merged numeric table rows
+
+Migration 143 stores `literature_table_repairs` independently of immutable original
+blocks. `native-grid-image-check-v1` targets one-page, one-image tables with at
+least three located headers and a cell containing many numbers. It does not claim
+general table recognition. PDF.js extracts positioned native text; candidates use
+consecutive row-number anchors within individual font layers and complete column
+coverage. Small superscripts cannot become row anchors. At most three candidate
+layers and 100 rows per candidate are considered.
+
+macOS Vision checks separately cropped, enlarged numeric cells in the saved table
+image. Every numeric data cell (excluding serial identifiers) must match native
+text, with at least two numeric data cells per row on average. Serial identifiers
+are validated by native sequential anchors, not OCR. Confidence alone never
+resolves value differences. Exactly one accepted candidate is required; missing
+columns, layer conflicts, uncertain OCR or unsupported platform preserve the
+original table with a needs-review/unavailable record. Names, original headers,
+footnote scope, merged cells and scientific interpretation remain unreviewed.
+
+The source PDF hash and original image hash are checked before processing; current
+document/extraction and project/program status are checked before publication.
+Repairs are cached by original block hash and policy version. Accepted annotations
+use distinct source/cell identities and a repair hash in the new chunk profile.
+Rejected candidates never replace parser output. Original blocks, annotations,
+representations and PDF files are retained. The chunk maintenance loop recovers a
+missed post-publication rebuild; semantic cards and vector indexes follow the new
+current set. Old source-bound reviews remain historical rather than being silently
+transferred to a changed set.
+
+The background loop scans active documents, runs one local repair at a time in
+this process and backs off two minutes on transient errors. Each image-check
+process has a 90-second limit. Finished outcomes are reused on subsequent scans;
+new imports become eligible after their initial structure completes. Non-macOS
+hosts retain an unavailable outcome for this policy, rather than installing a new
+OCR environment or sending source images elsewhere.
+
+In the first real case, the NBS table's 13-row text layer was rejected while the
+15-row layer matched 44 visible numeric data cells, including `<10` and zeros.
+Original table headers and names were retained without scientific normalization.
+The resulting source audit covered 759 observations and 66 literature entries in
+26 papers with no raw-source/cell mapping failures. This validates the bounded
+repair contract for this case, not general table accuracy.
+
 ### Caption geometry and source-visual references
 
 `source-visual-associations-v1` is a derived layer over immutable parser blocks and

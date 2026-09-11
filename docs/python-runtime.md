@@ -10,6 +10,12 @@
 
 用户已明确要求在同一个环境中升级至 Python 3.11，实际解析版本为 3.11.16。PaddlePaddle 3.2.1、PaddleOCR 3.6.0 及候选解析器的 Python 3.11 依赖在此环境统一安装与验证。OCR 模型资产仍留在原位置。项目不会继续使用原 Shared 环境路径或个人 agent_dev 环境。
 
+Local numeric-table recovery reuses the existing Node PDF.js dependency and
+macOS Vision through `services/document-parser/table-cell-ocr.swift`. It does not
+install pdfplumber or change the shared Python environment. The PDF/image data
+stays local. Scanned and complex tables outside the bounded consensus policy
+remain unresolved rather than silently switching parsers.
+
 ## Optional local literature reranker
 
 The reranker uses the same Python 3.11 environment with its existing PyTorch

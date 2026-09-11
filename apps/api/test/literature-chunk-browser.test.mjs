@@ -16,6 +16,14 @@ test('chunk preview prepares missing chunks and displays source selection, conte
     await page.screenshot({path:'/tmp/auto-r-chunk-preview.png'});await page.setViewportSize({width:390,height:850});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
   }finally{await browser?.close();await server.close();}
 });
+test('a recovered table shows separate data rows and its limited verification scope',{skip:process.env.RUN_CHUNK_BROWSER_TESTS!=='1',timeout:45000},async()=>{
+ const server=await createServer({root:fileURLToPath(new URL('../../web',import.meta.url)),configFile:false,base:'/v2/',server:{host:'127.0.0.1',port:0}});await server.listen();let browser;
+ try{browser=await chromium.launch({headless:true,...(process.platform==='darwin'?{channel:'chrome'}:{})});const page=await browser.newPage();
+  const m=(id,row,column,text)=>({representationId:id,blockId:'B',cellId:id,annotationId:'repair',row,column,startUtf16:0,endUtf16:text.length,exactText:text,locators:[{pageNumber:3}]});
+  await page.route('**/api/**',route=>route.fulfill({json:{sets:[{id:'S',profile:{targetTokens:500,maxTokens:800,tokenizer:'cl100k_base'},summary:{chunks:1,eligible:1,overLimit:0}}],chunks:[{id:'C',ordinal:0,kind:'table',retrieval_text:'Temperature Yield 70 95 80 72',token_count:12,eligible:true,context_members:[m('H1',0,0,'Temperature'),m('H2',0,1,'Yield')],members:[m('A',1,0,'70'),m('B',1,1,'95'),m('C',2,0,'80'),m('D',2,1,'72')],issues:[],source_objects:{locators:[{pageNumber:3}],assets:[],tableRepair:{state:'accepted',rows:2,checked:4}}}]}}));
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/v2/test-fixtures/literature-chunks.html`);await page.getByText('1. 表格 · 12 tokens',{exact:true}).click();assert.equal(await page.getByRole('row').count(),3);assert.match(await page.locator('body').innerText(),/名称、表头、脚注和科学含义仍待核验/);assert.equal(await page.getByRole('cell',{name:'95',exact:true}).count(),1);await page.setViewportSize({width:390,height:850});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));await page.screenshot({path:'/tmp/auto-r-repaired-table.png'});
+ }finally{await browser?.close();await server.close();}
+});
 test('body references reveal original figures inline and ambiguous references show no guessed image',{skip:process.env.RUN_CHUNK_BROWSER_TESTS!=='1',timeout:45000},async()=>{
  const server=await createServer({root:fileURLToPath(new URL('../../web',import.meta.url)),configFile:false,base:'/v2/',server:{host:'127.0.0.1',port:0}});await server.listen();let browser;
  try{

@@ -32,7 +32,8 @@ export async function prepareLiteratureChunks(projectId,documentId,extractionId)
   const doc=await authorizeStructure(projectId,documentId,undefined,true);
   const extraction=await getDocumentStructure(projectId,documentId,extractionId);
   if(extraction.state!=='completed')throw new Error('Complete structure parsing before chunk preparation');
-  const profile=extraction.metadata?{...CHUNK_PROFILE,enrichmentHash:structureHash({metadata:extraction.metadata,removed:extraction.removedBlocks})}:CHUNK_PROFILE;
+  const baseProfile=extraction.metadata?{...CHUNK_PROFILE,enrichmentHash:structureHash({metadata:extraction.metadata,removed:extraction.removedBlocks})}:CHUNK_PROFILE;
+  const profile=extraction.tableRepairs?.some(r=>r.state==='accepted')?{...baseProfile,tableRepairHash:extraction.tableRepairHash}:baseProfile;
   const existing=await query('SELECT id,summary FROM literature_chunk_sets WHERE extraction_id=$1 AND profile_hash=$2',[extractionId,structureHash(profile)]);
   if(existing.rows[0])return existing.rows[0];
   const model=buildLiteratureChunks({...extraction,documentId,sourceHash:doc.sha256},{profile});
@@ -46,7 +47,7 @@ export async function prepareLiteratureChunks(projectId,documentId,extractionId)
     for(const rep of model.representations)await client.query(`INSERT INTO literature_text_representations(id,extraction_id,block_id,annotation_id,cell_id,kind,text_content,text_hash,locators,provenance)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(id) DO NOTHING`,[rep.id,extractionId,rep.blockId,rep.annotationId,rep.cellId,rep.kind,rep.text,rep.textHash,JSON.stringify(rep.locators),rep.provenance]);
     for(const c of model.chunks)await client.query(`INSERT INTO literature_chunks(id,set_id,ordinal,kind,section_path,retrieval_text,text_hash,token_count,members,context_members,segments,source_objects,issues,eligible)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,[c.id,model.id,c.ordinal,c.kind,JSON.stringify(c.sectionPath),c.retrievalText,c.textHash,c.tokenCount,JSON.stringify(c.members),JSON.stringify(c.contextMembers),JSON.stringify(c.segments),{blockIds:c.sourceBlockIds,locators:c.locators,assets:c.assets,visualTextMembers:c.visualMembers,visualReferences:c.visualReferences},JSON.stringify(c.issues),c.eligible]);
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,[c.id,model.id,c.ordinal,c.kind,JSON.stringify(c.sectionPath),c.retrievalText,c.textHash,c.tokenCount,JSON.stringify(c.members),JSON.stringify(c.contextMembers),JSON.stringify(c.segments),{blockIds:c.sourceBlockIds,locators:c.locators,assets:c.assets,visualTextMembers:c.visualMembers,visualReferences:c.visualReferences,tableRepair:c.tableRepair},JSON.stringify(c.issues),c.eligible]);
     const card=buildKnowledgeCard(doc,extractionId,model.id,model.chunks.map(c=>({id:c.id,ordinal:c.ordinal,kind:c.kind,eligible:c.eligible,retrieval_text:c.retrievalText,section_path:c.sectionPath,segments:c.segments,members:c.members,context_members:c.contextMembers,source_objects:{locators:c.locators}})));
     await client.query('INSERT INTO literature_knowledge_cards(chunk_set_id,document_id,extraction_id,version,card) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING',[model.id,documentId,extractionId,card.version,card]);
     return inserted.rows[0];

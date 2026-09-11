@@ -67,7 +67,7 @@ export function buildLiteratureChunks(extraction,{profile=CHUNK_PROFILE}={}){
     const sourceIssues=(extraction.issues||[]).filter(i=>sourceIds.has(i.blockId)||!i.blockId).map(i=>i.code);
     const missingLocation=!block.locators.length||[...members,...context].some(m=>!m.locators.length);
     const issues=[...new Set([...extra,...sourceIssues,...(built.tokens>profile.maxTokens?['over-token-limit-preserved']:[]),...(missingLocation?['missing-source-region']:[])])];
-    chunks.push({id:`${setId}-${chunks.length}`,setId,ordinal:chunks.length,kind,sectionPath:block.sectionPath,retrievalText:built.text,textHash:structureHash(built.text),tokenCount:built.tokens,members,contextMembers:context,visualMembers,segments:built.segments,issues,sourceBlockIds:[...sourceIds],locators:block.locators,assets:block.content.assets||[],eligible:!!built.text&&built.tokens<=profile.maxTokens&&!missingLocation&&!issues.includes('invalid-location')&&!issues.includes('visual-text-owner-ambiguous')});
+    chunks.push({id:`${setId}-${chunks.length}`,setId,ordinal:chunks.length,kind,sectionPath:block.sectionPath,retrievalText:built.text,textHash:structureHash(built.text),tokenCount:built.tokens,members,contextMembers:context,visualMembers,tableRepair:block.tableRepair||null,segments:built.segments,issues,sourceBlockIds:[...sourceIds],locators:block.locators,assets:block.content.assets||[],eligible:!!built.text&&built.tokens<=profile.maxTokens&&!missingLocation&&!issues.includes('invalid-location')&&!issues.includes('visual-text-owner-ambiguous')});
   };
   let pending=null;
   const flush=()=>{if(pending){emit(pending.kind,pending.members,[],pending.block);pending=null;}};
