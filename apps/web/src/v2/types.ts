@@ -193,6 +193,7 @@ export interface EvidenceReferenceUsage {
   inheritedProjects: number;
   knowledgeReturns: number;
   candidates: number;
+  experimentPlans?: number;
   modelingDatasets: number;
   total: number;
 }

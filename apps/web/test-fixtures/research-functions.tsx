@@ -19,6 +19,14 @@ if(reactionCards)data.jobs.push({id:'CHAT-reaction-fixture',projectId:'fixture',
 let progress=JSON.parse(sessionStorage.getItem('progress-state')||'null')||{version:0,state:{stageQuestion:'',status:'planning',baseline:{description:'',basis:'unknown',sourceIds:[]},questions:[],hypotheses:[],nextAction:null,decisionNote:''},requiresReview:false,effectiveStatus:'planning',context:{contextHash:'fixture-context',brief:{version:1,fields:{question:{value:'Separate conversion and work-up loss.'}}},formalRecords:{evidence:0,hypotheses:0,experimentResults:0},sourceOptions:[]}};
 window.fetch=async(input,options)=>{
   const url=String(input);
+  if(url.endsWith('/record-driven-plans')){
+    const records=JSON.parse(sessionStorage.getItem('record-selection-fixture')||'null');
+    if(options?.method==='POST'){
+      const body=JSON.parse(String(options.body));sessionStorage.setItem('record-selection-request',JSON.stringify(body));
+      records.selectionId='RSEL-fixture';records.plans=[{selection_id:'RSEL-fixture',objective:body.objective}];sessionStorage.setItem('record-selection-fixture',JSON.stringify(records));
+    }
+    return new Response(JSON.stringify(records));
+  }
   if(url.includes('/research-experiment-batches')){
     if(url.split('?')[0].endsWith('/research-experiment-batches'))return new Response(JSON.stringify({batches:JSON.parse(sessionStorage.getItem('experiment-batches-fixture')||'[]')}));
     const detail=JSON.parse(sessionStorage.getItem('experiment-batch-detail-fixture')||'null');if(!detail)return new Response(JSON.stringify({error:'Batch fixture missing'}),{status:404});

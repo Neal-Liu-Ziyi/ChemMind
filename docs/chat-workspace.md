@@ -900,8 +900,27 @@ identity permits result entry against its original protocol, without creating a
 new trial or executing anything. The result path rejects withdrawn records until
 restored. Status hashes reject races with new results. Planning no longer waits
 for withdrawn trials and does not interpret their missing measurements as negative
-results. Later batch versions and general data-only research entry still need the
-remaining research-cycle work.
+results.
+
+Migration 150 adds **Plan from existing records** to Hypotheses and Experiment
+Decisions. Select existing active hypotheses, current evidence and the question
+for the next cycle. Preparing the draft requires no literature chat or separate
+scientific approval; it creates no new Evidence/Hypothesis records. Identical
+selections reuse an existing plan. The same experiment-plan editor, autosave,
+source rebasing and exact-version approval apply. Unknown design details remain
+incomplete; this entry does not automatically generate a scientifically validated
+design or execute a trial.
+
+Source selections retain their original observed/reported/inferred basis, with
+historical replay and invalid-measurement notices. Current managed document
+quotations are rechecked. Corrected result evidence is excluded from new selections
+and invalidates dependent old drafts. Confirmed internal experiment outputs may
+inform later cycles beyond the original external-source cutoff; external records
+still obey that cutoff. Only usable measurement methods/calibration prefill the
+next draft. Draft changes trigger automatic progress refresh; unresolved
+measurement/condition/reconciliation issues and manual choices keep priority.
+Record-grounded scientific interpretation and real research-cycle acceptance
+remain pending.
 
 Manual edits now save automatically after 1.2 seconds without further input, once
 required fields are complete. The revision reason is optional in the UI and gets

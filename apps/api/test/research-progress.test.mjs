@@ -6,6 +6,14 @@ import {localEntityPlan} from '../src/services/chemical-entity-policy.mjs';
 import {selectReactionEvidence,explicitReactionMatch} from '../src/services/reaction-pair-policy.mjs';
 import {deriveResearchProgress,mergeAutomaticProgress,manualProgressOverrides} from '../src/services/research-progress-automation.mjs';
 const options=[{id:'literature:L1',basis:'literature'},{id:'result:R1',basis:'observed'}];
+test('an existing experiment draft cannot hide invalid measurements or unreconciled results',()=>{
+ const context={brief:{fields:{}},formalRecords:{experimentResults:1,hypotheses:0},sourceOptions:[{id:'result:R1',kind:'experiment-result',basis:'observed',analysis:{summary:'Measurement requires review.',nextAction:'analyze-data',checks:[{usable:false}]}}],experimentDraft:{version:2,objective:'A prepared next experiment',status:'passed',sourceIds:[]}};
+ assert.equal(deriveResearchProgress(context).nextAction.kind,'measurement-check');
+ context.sourceOptions[0].analysis.checks[0].usable=true;context.sourceOptions[0].analysis.requiresReconciliation=true;
+ assert.equal(deriveResearchProgress(context).nextAction.kind,'analyze-data');
+ context.sourceOptions[0].analysis.requiresReconciliation=false;
+ assert.equal(deriveResearchProgress(context).nextAction.kind,'propose-experiment');
+});
 test('automatic progress proposes evidence-driven work without inventing a baseline or resolving questions',()=>{
  const context={brief:{fields:{question:{value:'Compare conversion and recovery'}}},formalRecords:{experimentResults:0,hypotheses:0},sourceOptions:[]};
  assert.equal(deriveResearchProgress(context).nextAction.kind,'ask-researcher');

@@ -167,6 +167,7 @@ function mapEvidence(row) {
     inheritedProjects: Number(row.inheritance_reference_count || 0),
     knowledgeReturns: Number(row.knowledge_return_reference_count || 0),
     candidates: Number(row.candidate_reference_count || 0),
+    experimentPlans: Number(row.experiment_plan_reference_count || 0),
     modelingDatasets: Number(row.modeling_dataset_reference_count || 0)
   };
   return {
@@ -198,6 +199,10 @@ function mapEvidence(row) {
 }
 
 const evidenceReferenceUsageSelect = `
+  (SELECT COUNT(*)::integer FROM research_proposal_reviews reference
+   WHERE reference.project_id=evidence.project_id AND EXISTS(
+     SELECT 1 FROM jsonb_array_elements(reference.records->'evidence') item
+     WHERE item->>'recordId'=evidence.id)) AS experiment_plan_reference_count,
   (SELECT superseded_by FROM superseded_measurement_evidence s WHERE s.evidence_id=evidence.id LIMIT 1) AS superseded_by,
   (SELECT COUNT(*)::integer
    FROM hypothesis_evidence_links reference
@@ -236,6 +241,7 @@ function evidenceReferenceError(evidence) {
     inheritedProjects: "Project inheritances",
     knowledgeReturns: "Knowledge returns",
     candidates: "Experiment candidates",
+    experimentPlans: "Research experiment plans",
     modelingDatasets: "Modeling dataset rows"
   };
   const references = Object.entries(usage)

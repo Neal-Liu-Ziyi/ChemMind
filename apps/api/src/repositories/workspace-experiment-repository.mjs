@@ -4,6 +4,7 @@ import {researchProposalSources} from './research-proposal-repository.mjs';
 import {experimentHash,experimentDraftFromReview,validateExperimentDraft,experimentReadiness} from '../services/workspace-experiment-policy.mjs';
 import {buildProjectExperimentProposal,scanForSensitiveData} from '@auto-r/agent';
 import {commitWorkspaceExperimentsWithClient} from './research-state-repository.mjs';
+import {currentRecordSources} from './current-record-sources.mjs';
 const id=prefix=>`${prefix}-${crypto.randomUUID()}`;
 async function reviewRow(client,projectId,reviewId){const r=(await client.query('SELECT * FROM research_proposal_reviews WHERE project_id=$1 AND id=$2',[projectId,reviewId])).rows[0];if(!r)throw new Error('当前项目没有这份假设审阅记录。');return r;}
 async function active(client,projectId){
@@ -17,14 +18,15 @@ async function context(client,projectId,review,input){
  const intake=(await client.query('SELECT version,fields FROM research_project_intakes WHERE project_id=$1',[projectId])).rows[0]||null;
  const progress=(await client.query('SELECT state FROM research_progress_versions WHERE project_id=$1 ORDER BY version DESC LIMIT 1',[projectId])).rows[0]?.state||null;
  const hypotheses=(await client.query('SELECT id,title,statement,status,current_version AS version FROM hypotheses WHERE project_id=$1 ORDER BY (id=ANY($2::text[])) DESC,updated_at DESC,id LIMIT 100',[projectId,input.hypothesisIds])).rows;
- const sourceRecords=(await client.query('SELECT id,evidence_basis AS basis,summary,source_locator AS locator,available_to_system_at FROM evidence_records WHERE project_id=$1 AND id=ANY($2::text[])',[projectId,review.records.evidence.map(e=>e.recordId)])).rows;
- const sourceChecks=await researchProposalSources(client,projectId,review.job_id,review.source_snapshot.proposal);
- const documentIds=[...new Set(review.source_snapshot.proposal.hypotheses.flatMap(h=>h.evidence.map(e=>e.documentId)).filter(Boolean))];
+ const selection=review.origin==='record-selection'?await currentRecordSources(client,projectId,review.records.evidence.map(e=>e.recordId)):null;
+ const sourceRecords=selection?selection.records.map(e=>({id:e.id,basis:e.evidence_basis,summary:e.summary,locator:e.source_locator,available_to_system_at:e.available_to_system_at})):(await client.query('SELECT id,evidence_basis AS basis,summary,source_locator AS locator,available_to_system_at FROM evidence_records WHERE project_id=$1 AND id=ANY($2::text[]) AND NOT EXISTS(SELECT 1 FROM superseded_measurement_evidence s WHERE s.evidence_id=evidence_records.id)',[projectId,review.records.evidence.map(e=>e.recordId)])).rows;
+ const sourceChecks=selection?selection.available?selection.checks:null:await researchProposalSources(client,projectId,review.job_id,review.source_snapshot.proposal);
+ const documentIds=selection?selection.documentIds:[...new Set(review.source_snapshot.proposal.hypotheses.flatMap(h=>h.evidence.map(e=>e.documentId)).filter(Boolean))];
  const sourceAnnotations=(await client.query('SELECT document_id,COUNT(*)::int AS version_count FROM literature_experiment_reviews WHERE project_id=$1 AND document_id=ANY($2::text[]) GROUP BY document_id ORDER BY document_id',[projectId,documentIds])).rows;
- const sourceCutoffViolated=brief?.status==='approved'&&sourceRecords.some(e=>new Date(e.available_to_system_at)>new Date(brief.information_cutoff));
+ const sourceCutoffViolated=brief?.status==='approved'&&sourceRecords.some(e=>!selection?.records.find(r=>r.id===e.id)?.internal_result&&new Date(e.available_to_system_at)>new Date(brief.information_cutoff));
  const sourcesAvailable=!!sourceChecks&&sourceRecords.length===review.records.evidence.length&&sourceRecords.length>0&&!sourceCutoffViolated;
  const selected=hypotheses.filter(h=>input.hypothesisIds.includes(h.id)).sort((a,b)=>a.id.localeCompare(b.id));
- const bound={project:p,brief,intake,stageGoal:progress?.stageQuestion||'',researchStatus:progress?.status||'planning',reviewId:review.id,hypotheses:selected,sourceRecords:sourceRecords.sort((a,b)=>a.id.localeCompare(b.id)),sourcesAvailable,sourceCutoffViolated,sourceAnnotations};
+ const bound={project:p,brief,intake,stageGoal:progress?.stageQuestion||(intake?intake.fields?.question?.value:brief?.objective)||'明确研究问题、测量基线与可核查的证据。',researchStatus:progress?.status||'planning',reviewId:review.id,hypotheses:selected,sourceRecords:sourceRecords.sort((a,b)=>a.id.localeCompare(b.id)),sourcesAvailable,sourceCutoffViolated,sourceAnnotations};
  const constraints=[...(p.constraints||[]),...(brief?.exclusions||[]),intake?.fields?.constraints?.value].filter(v=>typeof v==='string'&&v.trim());
  const safetyBoundaries=[...(p.safety_constraints||[]),...(brief?.safety_boundaries||[])].filter(v=>typeof v==='string'&&v.trim());
  return {...bound,hash:experimentHash({...bound,researchStatus:['stopped','blocked'].includes(bound.researchStatus)?bound.researchStatus:'active-planning'}),availableHypotheses:hypotheses,sourceChecks:sourceChecks||[],constraints,safetyBoundaries,resourceNotes:[p.budget_notes,brief?.budget_notes].filter(v=>typeof v==='string'&&v.trim()),projectStopConditions:p.stop_conditions||[]};
@@ -47,6 +49,11 @@ export async function getWorkspaceExperimentPlan(projectId,reviewId){
  const versions=(await query('SELECT * FROM research_experiment_plan_versions WHERE plan_id=$1 ORDER BY version DESC LIMIT 30',[plan.id])).rows,latest=versions[0];
  const c=await context({query},projectId,review,latest.input),approval=(await query('SELECT id,version_id,records,created_at FROM research_experiment_approvals WHERE version_id=$1',[latest.id])).rows[0]||null;
  return {planId:plan.id,reviewId,version:latest.version,versionId:latest.id,input:latest.input,context:c,contextHash:latest.source_context.hash,requiresReview:c.hash!==latest.source_context.hash,readiness:readiness(latest.input,c),approval,editable:c.project.status==='active'&&c.project.program_status==='active'&&c.project.mode!=='public-sandbox',versions:versions.map(v=>({version:v.version,id:v.id,reason:v.reason,actor:v.actor,createdAt:v.created_at}))};
+}
+export async function currentWorkspaceDraftSummary(client,projectId){
+ const row=(await client.query(`SELECT p.review_id,v.* FROM research_experiment_plans p JOIN LATERAL(SELECT * FROM research_experiment_plan_versions WHERE plan_id=p.id ORDER BY version DESC LIMIT 1) v ON TRUE LEFT JOIN research_experiment_approvals a ON a.version_id=v.id WHERE p.project_id=$1 AND a.id IS NULL ORDER BY v.created_at DESC LIMIT 1`,[projectId])).rows[0];if(!row)return null;
+ const review=await reviewRow(client,projectId,row.review_id),c=await context(client,projectId,review,row.input),checked=readiness(row.input,c);
+ return {reviewId:row.review_id,version:row.version,objective:row.input.objective,status:c.hash!==row.source_context.hash?'needs-review':checked.status,contextHash:c.hash,sourceIds:[...row.input.hypothesisIds.map(id=>`hypothesis:${id}`),...review.records.evidence.map(e=>`evidence:${e.recordId}`)]};
 }
 
 export async function workspaceExperimentSourceChanges(client,projectId,versionIds){

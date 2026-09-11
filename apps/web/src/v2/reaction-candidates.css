@@ -26,3 +26,8 @@
 .experiment-batch-panel fieldset { min-width: 0; margin: 12px 0; padding: 10px; }
 .experiment-batch-panel label { display: block; margin: 8px 0; }
 .experiment-batch-panel textarea, .experiment-batch-panel select { display: block; width: 100%; max-width: 100%; box-sizing: border-box; }
+.record-driven-planning { margin: 16px 0; }
+.record-driven-planning fieldset { min-width: 0; margin: 12px 0; padding: 10px; }
+.record-driven-planning label { display: block; margin: 8px 0; }
+.record-driven-planning textarea { width: 100%; box-sizing: border-box; min-height: 80px; }
+.record-driven-planning fieldset fieldset { max-height: 320px; overflow: auto; }

@@ -4,6 +4,7 @@ import { Check, History, Lightbulb, Link2, Pencil, Plus, ShieldCheck, TriangleAl
 import { api, ApiError } from "./api";
 import type { EvidenceRecord, HypothesisEvidenceRelationship, HypothesisHistory, HypothesisPayload, HypothesisRecord, HypothesisStatus, Project, ProjectResearchState } from "./types";
 import { useTranslation } from "./localization";
+import {RecordDrivenPlanning} from './RecordDrivenPlanning';
 
 const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
 const statuses: HypothesisStatus[] = ["active", "leading", "weakened", "retired"];
@@ -33,6 +34,7 @@ export function HypothesesPage({ project }: { project: Project }) {
 
   return <div className="route-page hypotheses-page"><header className="route-heading"><div><span className="page-kicker">{t("Competing testable explanations", "相互竞争且可检验的解释")}</span><h1>{t("Hypotheses", "研究假设")}</h1><p>{project.name}</p></div>{editable && <button className="button button-primary" type="button" onClick={() => setDialog({ kind: "edit" })}><Plus size={16} /> {t("New Hypothesis", "新建假设")}</button>}</header>
     {notice && <div className="conversation-notice" role="status">{notice}</div>}
+    <RecordDrivenPlanning key={project.id} projectId={project.id}/>
     <div className="hypothesis-summary"><div><span>{t("Total", "总数")}</span><strong>{hypotheses.length}</strong></div><div><span>{t("Testable", "可检验")}</span><strong>{hypotheses.filter((item) => item.status !== "retired").length}</strong></div><div><span>{t("Leading", "领先")}</span><strong>{hypotheses.filter((item) => item.status === "leading").length}</strong></div><div><span>{t("Evidence links", "证据链接")}</span><strong>{hypotheses.reduce((sum, item) => sum + item.supportingEvidence.length + item.opposingEvidence.length + (item.contextEvidence?.length || 0), 0)}</strong></div></div>
     <section className="hypothesis-grid">{hypotheses.map((hypothesis) => <HypothesisCard key={hypothesis.id} hypothesis={hypothesis} evidence={state.evidence} editable={editable} onEdit={() => setDialog({ kind: "edit", hypothesis })} onEvidence={() => setDialog({ kind: "evidence", hypothesis })} onHistory={() => setDialog({ kind: "history", hypothesis })} />)}{!hypotheses.length && <div className="workspace-section ledger-empty"><strong>{t("No Hypothesis recorded", "尚未记录研究假设")}</strong><span>{t("Create at least two competing, testable explanations before experiment selection.", "选择实验前，请至少创建两个相互竞争且可检验的解释。")}</span></div>}</section>
     {dialog?.kind === "edit" && <HypothesisDialog project={project} hypothesis={dialog.hypothesis} onClose={() => setDialog(null)} onSaved={(next) => refresh(next, dialog.hypothesis ? "A new immutable Hypothesis version was recorded." : "The Hypothesis and initial version were recorded.")} />}
