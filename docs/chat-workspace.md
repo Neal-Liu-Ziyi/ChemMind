@@ -919,8 +919,31 @@ inform later cycles beyond the original external-source cutoff; external records
 still obey that cutoff. Only usable measurement methods/calibration prefill the
 next draft. Draft changes trigger automatic progress refresh; unresolved
 measurement/condition/reconciliation issues and manual choices keep priority.
-Record-grounded scientific interpretation and real research-cycle acceptance
-remain pending.
+General research chat now supplies up to six current structured measurement
+records as `project-result` citation sources, prioritizing mentioned result,
+experiment and sample identities before recency. Coverage is explicit; this is
+bounded selection, not exhaustive result retrieval. A 30,000-character source
+budget omits whole oversized records rather than cutting their numeric context.
+The explicit imported-paper
+workflow retains its paper scope. Result sources preserve raw/normalized readings,
+units, validity, historical replay, group/replicate identities, declared versus
+actual conditions, methods/calibration and current revision identities. They do not
+increase literature/page counts. Citation previews show the cited historical
+measurement, methods, calibration and original files, plus whether a newer
+revision exists. These are rendered structured records, not verbatim instrument
+file excerpts.
+
+Result-grounded model proposals use the existing hypothesis review and experiment
+draft handoff. Review reuses original observed Evidence rather than manufacturing
+a reported literature record. Invalid, unknown-condition or unreconciled results
+can supply context only. Formal support/opposition still requires researcher
+review, and record traceability is not a scientific-entailment check. Publication
+rechecks all supplied result versions under the same project lock used for result
+revisions, before applying memory/brief effects. If a result changes, retry drops
+the stale context and model outputs but retains their budget charges and call
+history. Pre-feature checkpoints preserve their old citation namespace.
+Synthetic dispatcher, database and browser tests verify these mechanisms;
+real-model scientific interpretation and research-cycle acceptance remain open.
 
 Manual edits now save automatically after 1.2 seconds without further input, once
 required fields are complete. The revision reason is optional in the UI and gets

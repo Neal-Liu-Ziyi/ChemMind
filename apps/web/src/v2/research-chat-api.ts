@@ -21,6 +21,8 @@ export interface ChatCitation {
   text?: string;
   doi?: string;
   documentId?:string;
+  resultId?:string;
+  resultVersion?:number;
 }
 export interface CitationGroup {id:string;title:string;documentId:string|null;doi:string|null;pages:number[];citations:ChatCitation[]}
 export interface AcquisitionRecord {title:string;doi:string|null;url:string|null;fullTextUrl?:string|null;fullTextVersion?:string|null;screeningReason?:string;relevance?:string;documentId:string|null;status:string;reasonCode:string;events:Array<{round:number;status:string;reasonCode:string}>}
@@ -36,14 +38,14 @@ export interface ActivityDetail {
   activity:ResearchActivity;historyAvailable:boolean;modelHistoryComplete:boolean;warnings:string[];
   events:Array<{sequence:number;attempt:number;type:string;phase:string|null;createdAt:string;details:{callId?:string;round?:number;candidates?:number;acquired?:number;pages?:number;queries?:string[];model?:string;schema?:string;inputTokens?:number;outputTokens?:number;durationMs?:number;reasonCode?:string}}>;
   modelCalls:Array<{callId:string;attempt?:number;model:string|null;schema:string|null;status:string;startedAt:string|null;endedAt:string|null;durationMs:number|null;inputTokens:number|null;cachedTokens?:number|null;outputTokens:number|null;reasonCode?:string|null}>;
-  citationGroups:CitationGroup[];citationSummary:{papers:number;pageReferences:number;otherReferences:number};
+  citationGroups:CitationGroup[];citationSummary:{papers:number;pageReferences:number;otherReferences:number;resultReferences?:number};
 }
 export interface LiteratureReport {
   job:null|{id:string;sessionId:string;message:string;state:string;statistics:{candidates?:number;acquired?:number;pages?:number}};
   jobs:Array<{id:string;message:string;state:string;createdAt:string}>;
   documents:Array<{documentId:string;cited:boolean;pages:number[];acquiredForAnswer:boolean;status:string;acquisitionStatus:string|null;reasonCode:string|null}>;
   acquisition:AcquisitionRecord[];historyAvailable:boolean;
-  citationGroups?:CitationGroup[];citationSummary?:{papers:number;pageReferences:number;otherReferences:number};
+  citationGroups?:CitationGroup[];citationSummary?:{papers:number;pageReferences:number;otherReferences:number;resultReferences?:number};
 }
 export interface SearchExecution {
   status:'not-requested'|'disabled'|'unavailable'|'failed'|'running'|'completed';
@@ -90,8 +92,9 @@ export interface ChatJob {
     citations: ChatCitation[];
     reactionCandidates?:import('./ReactionCandidateCards').ReactionCandidate[];
     researchProposal?:import('./ResearchProposalCard').ResearchProposal;
+    projectResultCoverage?:{available:number;included:number;selection:string};
     citationGroups?:CitationGroup[];
-    citationSummary?:{papers:number;pageReferences:number;otherReferences:number};
+    citationSummary?:{papers:number;pageReferences:number;otherReferences:number;resultReferences?:number};
     literatureAcquisition?:AcquisitionRecord[];
     warnings: string[];
     memoryContext?: {items:number;history:number;programExperiences:number;rejectedUpdates:number};

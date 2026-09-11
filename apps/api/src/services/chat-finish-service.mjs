@@ -22,7 +22,7 @@ export function retainedResearchEvidence(job) {
   const list=balanced.map((source,i)=>({...source,originalId:source.id,id:`S${i+1}`,text:String(source.text)}));
   const papers=new Map();
   for(const paper of [...acquisition,...(state.papers||[])]){const key=paper.doi||paper.title;if(!key)continue;papers.set(key,{...papers.get(key),...paper});}
-  const calls=Object.values(job.resumeState?.calls||{});
+  const calls=[...Object.values(job.resumeState?.calls||{}),...(job.resumeState?.supersededCalls||[]).map(c=>({result:{usage:c.usage}}))];
   const usedTokens=Math.max(Number(saved.budgetRequest?.rawTokens??saved.budgetRequest?.usedTokens??0),Number(previous.budgetUsage?.tokens||0),calls.reduce((sum,c)=>sum+tokenUsage(c.result?.usage).total,0));
   const uncertainTokens=Object.values(job.resumeState?.uncertainReservations||{}).reduce((sum,n)=>sum+Number(n||0),0);
   const usedCalls=Math.max(Number(saved.budgetRequest?.usedCalls||0),calls.length+Object.keys(job.resumeState?.uncertainReservations||{}).length,(previous.modelCalls||[]).length);

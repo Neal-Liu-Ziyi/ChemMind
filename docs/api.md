@@ -327,6 +327,17 @@ Relationships can transition only from active to ended. Ended relationships, inh
 - `POST /api/projects/:projectId/hypotheses/:hypothesisId/evidence`: append one `supporting`, `opposing` or `context` relationship. Context does not count as supporting or opposing evidence.
 - `GET /api/projects/:projectId/research-proposals/:jobId/review`: read the retained candidate, editable review draft, current plan/version binding and any existing recording receipt.
 - `POST /api/projects/:projectId/research-proposals/:jobId/review`: atomically record selected reviewed hypotheses and literature evidence. Requires `proposalId`, `expectedVersion`, `contextHash`, `requestId`, `researcherConfirmed: true`, `reason` and `hypotheses`. Evidence IDs bind immutable candidate quotations; only the relationship and rationale are editable. Duplicate confirmations reuse records, while stale scope or changed confirmations reject. This operation does not approve an experiment, validate a conclusion or manufacture numeric confidence.
+
+Result-grounded candidates additionally bind trusted `kind: project-result`,
+Result/version/Evidence identities and source hash. Their review reuses the current
+observed Evidence; it does not create a literature copy. Unusable or unreconciled
+measurement sources permit only the `context` relationship. The existing citation
+endpoint returns `resultStatus` and the cited revision's `measurement` for these
+sources. Chat `citationSummary.resultReferences` counts result versions separately
+from papers and pages, and `projectResultCoverage` reports the bounded supplied
+selection. Publication rejects changed result sources; retries refresh context
+while retaining prior call usage.
+
 - `GET /api/projects/:projectId/research-experiment-plans/:reviewId`: read the automatically prepared draft, current input context, readiness findings, exact latest-version approval and recent version history.
 - `GET /api/projects/:projectId/record-driven-plans`: list current active hypotheses (up to 100), non-superseded evidence (up to 300), current links, selection context hash and the latest 30 record-driven plans.
 - `POST /api/projects/:projectId/record-driven-plans`: prepare a draft from `hypothesisIds` (1–4), `evidenceIds` (1–24), `objective`, current `contextHash` and `requestId`. No chat candidate or new scientific confirmation is required to prepare a draft. Existing formal records are reused; no Evidence, Hypothesis, experiment approval or Result is created. Equivalent selections reuse the existing plan. The returned `selectionId` serves as `reviewId` for the experiment-plan routes, with explicit `record-selection` origin and no chat job. Referenced evidence is protected from unused-evidence deletion.

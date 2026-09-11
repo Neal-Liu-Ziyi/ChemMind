@@ -22,12 +22,12 @@ export function ChatCitations({job,projectId,programId,onPreview}:{job:ChatJob;p
   const [answerId,setAnswerId]=useState<string|null>(null);
   const {t}=useTranslation();const result=job.result!;
   const summary=result.citationSummary;
-  const title=summary?t(`Cited ${summary.papers} papers · ${summary.pageReferences} page references`,`引用 ${summary.papers} 篇文献 · ${summary.pageReferences} 处页面引用`)+(summary.otherReferences?t(` · ${summary.otherReferences} abstract/metadata references`,` · ${summary.otherReferences} 处摘要/元数据引用`):''):t(`${result.citations.length} source entries`,`${result.citations.length} 个来源条目`);
+  const title=summary?.resultReferences&&!summary.papers?t(`Cited ${summary.resultReferences} project results`,`引用 ${summary.resultReferences} 条项目结果`):summary?t(`Cited ${summary.papers} papers · ${summary.pageReferences} page references`,`引用 ${summary.papers} 篇文献 · ${summary.pageReferences} 处页面引用`)+(summary.otherReferences?t(` · ${summary.otherReferences} abstract/metadata references`,` · ${summary.otherReferences} 处摘要/元数据引用`):'')+(summary.resultReferences?t(` · ${summary.resultReferences} project results`,` · ${summary.resultReferences} 条项目结果`):''):t(`${result.citations.length} source entries`,`${result.citations.length} 个来源条目`);
   return <details className="chat-sources grouped-citations"><summary>{title}</summary>
-    <p className="citation-count-explanation">{t('Each paper appears once; page references open the cited excerpt. Abstract/metadata references are counted separately.','同一论文只计一篇，页码打开对应引用。摘要和元数据引用另行统计。')}</p>
+    {(!summary||summary.papers>0)&&<p className="citation-count-explanation">{t('Each paper appears once; page references open the cited excerpt. Abstract/metadata references are counted separately.','同一论文只计一篇，页码打开对应引用。摘要和元数据引用另行统计。')}</p>}
     {result.citationGroups?.map(group=><section key={group.id} className="chat-citation-group"><strong>{group.title}</strong><div className="citation-page-links">{group.citations.map(source=><button key={source.id} type="button" onClick={()=>onPreview(source)} title={group.title}><span>{citationLabel(source,result.citations,t)}</span></button>)}</div></section>)}
     {!result.citationGroups&&result.citations.map(source=><button key={source.id} onClick={()=>onPreview(source)}>{source.title} · {citationLabel(source,result.citations,t)}</button>)}
-    <button className="answer-literature-link" onClick={()=>setAnswerId(job.id)}>{t('View citations and retrieval record','查看引用与检索记录')}</button>
+    {(!summary||summary.papers>0)&&<button className="answer-literature-link" onClick={()=>setAnswerId(job.id)}>{t('View citations and retrieval record','查看引用与检索记录')}</button>}
     {answerId&&<AnswerLiteratureDialog projectId={projectId} answerId={answerId} onSelect={setAnswerId} onClose={()=>setAnswerId(null)}/>}
   </details>;
 }

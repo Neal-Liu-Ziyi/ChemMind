@@ -42,6 +42,7 @@ import {runImportedLiteratureAnalysis} from './imported-literature-analysis.mjs'
 import {conciseBrief,tokenSize} from './literature-analysis-policy.mjs';
 import {reactionCandidatesSchema,REACTION_CANDIDATE_INSTRUCTIONS,prepareReactionCandidates,recentReactionCandidateContext} from './reaction-candidate-service.mjs';
 import {researchProposalSchema,RESEARCH_PROPOSAL_INSTRUCTIONS,prepareResearchProposal,proposalSourceIds} from './research-proposal-policy.mjs';
+import {selectProjectResultSources,PROJECT_RESULT_INSTRUCTIONS} from './project-result-sources.mjs';
 
 const hash = (value) =>
   crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -323,6 +324,9 @@ export function lightPlanningContext(context){
     projectResearchState:context.projectResearchState?{scope:context.projectResearchState.scope,mode:context.projectResearchState.mode,queries:context.projectResearchState.queries?.slice(-6),papers:context.projectResearchState.papers?.slice(0,12).map(({key,title,doi,status})=>({key,title,doi,status})),coverage:context.projectResearchState.coverage?.slice(0,6).map(({dimension,status,note})=>({dimension,status,note:String(note||'').slice(0,200)}))}:undefined,
     projectState:context.projectState?{project:context.projectState.project,evidenceCount:context.projectState.evidence?.length||0,experimentCount:context.projectState.experiments?.length||0}:undefined,
     researchProgress:context.researchProgress,
+    projectResultSources:context.projectResultSources,
+    projectResultCoverage:context.projectResultCoverage,
+    projectResultInstructions:context.projectResultSources?.length?PROJECT_RESULT_INSTRUCTIONS:undefined,
     recentReactionCandidates:context.recentReactionCandidates,
     memorySources:(context.memorySources||[]).slice(0,8).map(({id,sourceId,kind})=>({id,sourceId,kind})),
     files:context.files?.slice(0,60),attachedFiles:context.attachedFiles,
@@ -533,7 +537,7 @@ async function runChatWorkflow(
   const sourceList = [];
   const sourceKeys = new Set();
   const warnings = [];
-  const calls = [];
+  const calls = [...(budget.snapshot.supersededCalls||[])];
   const memorySources = [
     {id:'current-user',sourceId:`${job.id}:user`,kind:'user',text:job.message,url:`/v2/workspace?projectId=${encodeURIComponent(job.projectId)}&sessionId=${encodeURIComponent(job.sessionId||'')}#chat-${encodeURIComponent(job.id)}`},
     ...prior.slice(-24).map(j=>({id:`${j.id}:user`,kind:'user',text:j.message,url:`/v2/workspace?projectId=${encodeURIComponent(job.projectId)}&sessionId=${encodeURIComponent(j.sessionId||'')}#chat-${encodeURIComponent(j.id)}`})),
@@ -554,12 +558,17 @@ async function runChatWorkflow(
       memoryChanges.set(update.memoryId||`${update.category}:${update.content}`,update);
     }
   };
-  const withMemory = result => ({...result,...(result.researchProposal?{researchProposal:{...result.researchProposal,briefHash:savedResearchPlan?.briefHash||null,planGoal:savedResearchPlan?.stageQuestion||null}}:{}),budgetUsage:{tokens:budget.usedTokens,...budget.accounting,limits:budget.limits,exceeded:!!budget.snapshot.usageOverrun||budget.chargedTokens>budget.limits.totalTokens},searchExecution:executionFacts(),projectMemoryUpdates:[...memoryChanges.values()],briefPatch:briefChanges.size||responseMode==='intake'||responseMode==='research'?{expectedVersion:intake.version,updates:[...briefChanges.values()],questions:briefQuestions,mode:responseMode}:null,memoryContext:{items:shared.projectMemory.length,totalItems:shared.totalMemoryItems,history:shared.relatedHistory.length,programExperiences:shared.programExperiences.length,rejectedUpdates:rejectedMemoryUpdates}});
+  const withMemory = result => ({...result,projectResultCoverage:resultCoverage,projectResultContext:sourceList.filter(s=>s.kind==='project-result').map(({kind,resultId,resultVersion,evidenceId,sourceHash})=>({kind,resultId,resultVersion,evidenceId,sourceHash})),...(result.researchProposal?{researchProposal:{...result.researchProposal,briefHash:savedResearchPlan?.briefHash||null,planGoal:savedResearchPlan?.stageQuestion||null}}:{}),budgetUsage:{tokens:budget.usedTokens,...budget.accounting,limits:budget.limits,exceeded:!!budget.snapshot.usageOverrun||budget.chargedTokens>budget.limits.totalTokens},searchExecution:executionFacts(),projectMemoryUpdates:[...memoryChanges.values()],briefPatch:briefChanges.size||responseMode==='intake'||responseMode==='research'?{expectedVersion:intake.version,updates:[...briefChanges.values()],questions:briefQuestions,mode:responseMode}:null,memoryContext:{items:shared.projectMemory.length,totalItems:shared.totalMemoryItems,history:shared.relatedHistory.length,programExperiences:shared.programExperiences.length,rejectedUpdates:rejectedMemoryUpdates}});
   const appendSource = (source) => {
     if (sourceKeys.has(source.key)) return;
     sourceKeys.add(source.key);
     sourceList.push({ ...source, id: `S${sourceList.length + 1}` });
   };
+  // The explicit imported-paper workflow keeps its document-only scope.
+  // Do not renumber citations in checkpoints created before result binding.
+  const bindResults=budget.snapshot.projectResultSourcesVersion===1||!Object.keys(budget.snapshot.calls).length;
+  if(bindResults){budget.snapshot.projectResultSourcesVersion=1;selectProjectResultSources(job.projectId,state.experimentResults,job.message,6,state.experiments).forEach(appendSource);}
+  const resultCoverage={available:(state.experimentResults||[]).filter(r=>r.projectId===job.projectId&&r.provenance?.recordContract==='measurement-result-v1').length,included:sourceList.filter(s=>s.kind==='project-result').length,selection:'explicit result/experiment/sample mentions first, then newest; at most six within 30000 characters; omit whole oversized records, never truncate their numeric context; not exhaustive analysis'};
   const lang =
     job.language === "auto"
       ? /\p{Script=Han}/u.test(job.message)
@@ -573,6 +582,9 @@ async function runChatWorkflow(
     availableFunctions:CHAT_FUNCTIONS,
     projectBrief:intake.fields,
     researchProgress:savedResearchPlan,
+    projectResultSources:sourceList.filter(s=>s.kind==='project-result'),
+    projectResultCoverage:resultCoverage,
+    projectResultInstructions:PROJECT_RESULT_INSTRUCTIONS,
     recentReactionCandidates:recentReactionCandidateContext(prior),
     queryInstructions:LITERATURE_QUERY_INSTRUCTIONS,
     intakeGuidance:getIntakeGuidance(intake.fields),
@@ -722,7 +734,7 @@ async function runChatWorkflow(
   }
   const genuinelyMissing=(plan.missingInformation||[]).filter(field=>
     field==='researchQuestion'&&!intake.fields.question?.value&&!intake.fields.objective?.value&&responseMode==='research'||
-    field==='materialOrData'&&plan.intent==='analysis'&&!availableFiles.length&&!fileInputs.documents.length);
+    field==='materialOrData'&&plan.intent==='analysis'&&!availableFiles.length&&!fileInputs.documents.length&&!base.projectResultSources.length);
   if(genuinelyMissing.length&&!intentPolicy.locked){responseMode='question';plan.intent='answer';retrievalScope='none';}
   if(job.sourceMode==='imported'){
     responseMode='research';retrievalScope='project';plan.intent='research';plan.researchAction='extend';plan.queries=[];
@@ -763,7 +775,7 @@ async function runChatWorkflow(
     const updatedFields={...intake.fields,...Object.fromEntries([...briefChanges.values()].map(update=>[update.field,update]))};
     reply=await groundExecutionClaims(reply,sourceList,inputs.images);
     reply={...reply,answer:ensureGuidedFollowUp(reply.answer,updatedFields,lang)};
-    return withMemory({...verifyChatAnswer({...reply,citationIds:reply.citationIds||[]},sourceList),kind:'intake',modelCalls:calls,statistics:{candidates:0,pages:sourceList.length},warnings});
+    return withMemory({...verifyChatAnswer({...reply,citationIds:reply.citationIds||[]},sourceList),kind:'intake',modelCalls:calls,statistics:{candidates:0,pages:executionFacts().pagesRead},warnings});
   }
   let queries = (plan.queries || [])
     .map((q) => text(q, 350))
@@ -776,7 +788,7 @@ async function runChatWorkflow(
     const usingEarlierFiles = files.some(
       (f) => !job.attachmentIds.includes(f.id),
     );
-    let direct = usingEarlierFiles||sourceList.length
+    let direct = usingEarlierFiles||sourceList.some(s=>s.kind!=='project-result')
       ? await call(
           {
             ...base,
@@ -796,7 +808,7 @@ async function runChatWorkflow(
       ...answer,
       kind: plan.intent,
       modelCalls: calls,
-      statistics: { candidates: 0, pages: sourceList.length },
+      statistics: { candidates: 0, pages: executionFacts().pagesRead },
       warnings,
     });
   }

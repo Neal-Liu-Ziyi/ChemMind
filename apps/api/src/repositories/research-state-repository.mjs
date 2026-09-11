@@ -3021,13 +3021,24 @@ export async function recordReviewedProposalWithClient(client,projectId,{review,
     const statement=[h.statement,`区分性预测：${h.prediction}`,`替代解释：${h.alternativeExplanation}`,h.missingObservations.length?`尚缺观察：${h.missingObservations.join('；')}`:''].filter(Boolean).join('\n\n');
     await insertHypothesis(client,projectId,{id,title:h.title,statement,status:'active',confidence:null},{createdAt:now,changeReason:review.reason,changeSource:'researcher',createdBy:'researcher'});
     hypotheses.push({draftId:h.id,recordId:id});
+    const linked=new Map();
     for(const source of h.evidence){
-      let evidenceId=bySource.get(source.id);
+      const sourceKey=source.kind==='project-result'?`result:${source.evidenceId}`:source.id;
+      let evidenceId=bySource.get(sourceKey);
       if(!evidenceId){
-        evidenceId=makeId('EVD');bySource.set(source.id,evidenceId);
+        if(source.kind==='project-result'){
+          const current=(await client.query('SELECT e.id FROM evidence_records e JOIN current_experiment_results r ON r.evidence_id=e.id AND r.project_id=e.project_id WHERE e.project_id=$1 AND e.id=$2 AND r.id=$3 AND r.current_version=$4',[projectId,source.evidenceId,source.resultId,source.resultVersion])).rows[0];
+          if(!current)throw new Error('测量来源已有更新，请重新核查候选。');
+          evidenceId=current.id;
+        }else{
+        evidenceId=makeId('EVD');
         await insertEvidence(client,projectId,{id:evidenceId,cycle:project.cycle,type:'literature',title:source.title.slice(0,240),summary:source.quote,sourceType:'literature',sourceTitle:source.title.slice(0,500),sourceLocator:`/api/projects/${encodeURIComponent(projectId)}/literature/${encodeURIComponent(source.documentId)}/file#page=${source.pages[0]}`,evidenceBasis:'reported',confidence:null,observedAt:now,recordedAt:now,availableToSystemAt:now,createdBy:'researcher',provenance:{entrySurface:'research-proposal-review',proposalId,jobId,source,sourceReviewedAt:now,timestampMeaning:'source-reviewed-at',reportedExperimentTime:null,researcherConfirmed:true}});
+        }
+        bySource.set(sourceKey,evidenceId);
         evidence.push({sourceKey:source.id,recordId:evidenceId});
       }
+      if(linked.has(evidenceId)){if(linked.get(evidenceId)!==source.relationship)throw new Error('同一结果对同一假设的关系不一致，请合并核对后再记录。');continue;}
+      linked.set(evidenceId,source.relationship);
       await insertHypothesisEvidenceLink(client,projectId,id,{evidenceId,relationship:source.relationship,rationale:source.rationale},{createdAt:now,createdBy:'researcher'});
     }
     await insertAuditEvent(client,projectId,{id:makeId('EVT'),cycle:project.cycle,timestamp:now,type:'hypothesis-created',title:'Reviewed research hypothesis recorded',detail:`${h.title}; confidence not assessed; no experiment approved.`,entityType:'hypothesis',entityId:id,actorType:'researcher',payload:{proposalId,jobId,reviewReason:review.reason,confidence:null}});

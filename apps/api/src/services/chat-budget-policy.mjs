@@ -33,6 +33,7 @@ export function createChatBudgetRuntime(job) {
   const reservations=new Map();
   const reservedTokens=()=>[...reservations.values()].reduce((sum,n)=>sum+n,0);
   let usedTokens=0,usedCalls=0,usedFreshTokens=0,cachedTokens=0,cacheReportedCalls=0;
+  for(const call of snapshot.supersededCalls||[]){const u=tokenUsage(call.usage);usedTokens+=u.total;usedFreshTokens+=u.fresh;cachedTokens+=u.cached;cacheReportedCalls+=Number(u.cacheKnown);usedCalls++;}
   const freshMode=limits.accounting===FRESH_TOKEN_ACCOUNTING;
   const uncertainTokens=()=>Object.values(snapshot.uncertainReservations||{}).reduce((sum,n)=>sum+Number(n||0),0);
   const uncertainCalls=()=>Object.keys(snapshot.uncertainReservations||{}).length;

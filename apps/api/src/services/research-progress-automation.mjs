@@ -46,6 +46,10 @@ export function deriveResearchProgress(context,current=null){
     else if(batch.state.startsWith('closed')||batch.state==='ready-for-interpretation')if(!measured.some(r=>r.analysis.requiresReconciliation||r.analysis.nextAction==='ask-researcher'||r.analysis.checks.some(c=>!c.usable))){state.status='awaiting-decision';state.nextAction={...state.nextAction,kind:'analyze-data',status:'proposed',rationale:batch.statuses.withdrawn?'当前批次已结束收集，但撤回试验限制了覆盖；请审阅现有对照和重复，不把缺失组合当作阴性结果。':'已完成描述性汇总，请核查差异、重复与竞争解释，再决定下一轮。',requiredInputs:'当前分组统计、原始结果版本、适用范围与判断理由。'};}
   }
   const unresolvedMeasurements=measured.some(r=>r.analysis.requiresReconciliation||r.analysis.nextAction==='ask-researcher'||r.analysis.checks.some(c=>!c.usable));
+  if(!unresolvedMeasurements&&context.researchProposal?.proposal.hypotheses.some(h=>h.evidence.some(e=>e.kind==='project-result'))){
+    const proposed=reviewedProposalPlanningState(context.researchProposal,sources);
+    if(proposed){if(!context.pendingExperiments?.length)Object.assign(state,proposed);else{state.hypotheses=proposed.hypotheses;state.questions.push(...proposed.questions);}}
+  }
   if(context.experimentDraft&&!context.pendingExperiments?.length&&!unresolvedMeasurements){
     const draft=context.experimentDraft,sourceIds=draft.sourceIds.filter(id=>sources.some(s=>s.id===id)).slice(0,20);
     state.nextAction={...state.nextAction,kind:'propose-experiment',status:draft.status==='passed'?'proposed':'awaiting-input',sourceIds,rationale:`已有实验草稿 v${draft.version}：${draft.objective}。${draft.status==='passed'?'请核对当前版本后决定是否批准。':'请先补齐或重新核对设计输入与依据。'}`,requiredInputs:'当前假设与依据、具体试验组、测量口径、对照及停止条件。'};state.status=draft.status==='passed'?'awaiting-decision':'awaiting-data';

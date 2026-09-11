@@ -18,13 +18,14 @@ async function context(client,projectId,review,input){
  const intake=(await client.query('SELECT version,fields FROM research_project_intakes WHERE project_id=$1',[projectId])).rows[0]||null;
  const progress=(await client.query('SELECT state FROM research_progress_versions WHERE project_id=$1 ORDER BY version DESC LIMIT 1',[projectId])).rows[0]?.state||null;
  const hypotheses=(await client.query('SELECT id,title,statement,status,current_version AS version FROM hypotheses WHERE project_id=$1 ORDER BY (id=ANY($2::text[])) DESC,updated_at DESC,id LIMIT 100',[projectId,input.hypothesisIds])).rows;
- const selection=review.origin==='record-selection'?await currentRecordSources(client,projectId,review.records.evidence.map(e=>e.recordId)):null;
+ const usesResults=review.source_snapshot.proposal.hypotheses.some(h=>h.evidence?.some(e=>e.kind==='project-result'));
+ const selection=review.origin==='record-selection'||usesResults?await currentRecordSources(client,projectId,[...new Set(review.records.evidence.map(e=>e.recordId))]):null;
  const sourceRecords=selection?selection.records.map(e=>({id:e.id,basis:e.evidence_basis,summary:e.summary,locator:e.source_locator,available_to_system_at:e.available_to_system_at})):(await client.query('SELECT id,evidence_basis AS basis,summary,source_locator AS locator,available_to_system_at FROM evidence_records WHERE project_id=$1 AND id=ANY($2::text[]) AND NOT EXISTS(SELECT 1 FROM superseded_measurement_evidence s WHERE s.evidence_id=evidence_records.id)',[projectId,review.records.evidence.map(e=>e.recordId)])).rows;
  const sourceChecks=selection?selection.available?selection.checks:null:await researchProposalSources(client,projectId,review.job_id,review.source_snapshot.proposal);
  const documentIds=selection?selection.documentIds:[...new Set(review.source_snapshot.proposal.hypotheses.flatMap(h=>h.evidence.map(e=>e.documentId)).filter(Boolean))];
  const sourceAnnotations=(await client.query('SELECT document_id,COUNT(*)::int AS version_count FROM literature_experiment_reviews WHERE project_id=$1 AND document_id=ANY($2::text[]) GROUP BY document_id ORDER BY document_id',[projectId,documentIds])).rows;
  const sourceCutoffViolated=brief?.status==='approved'&&sourceRecords.some(e=>!selection?.records.find(r=>r.id===e.id)?.internal_result&&new Date(e.available_to_system_at)>new Date(brief.information_cutoff));
- const sourcesAvailable=!!sourceChecks&&sourceRecords.length===review.records.evidence.length&&sourceRecords.length>0&&!sourceCutoffViolated;
+ const sourcesAvailable=!!sourceChecks&&sourceRecords.length===new Set(review.records.evidence.map(e=>e.recordId)).size&&sourceRecords.length>0&&!sourceCutoffViolated;
  const selected=hypotheses.filter(h=>input.hypothesisIds.includes(h.id)).sort((a,b)=>a.id.localeCompare(b.id));
  const bound={project:p,brief,intake,stageGoal:progress?.stageQuestion||(intake?intake.fields?.question?.value:brief?.objective)||'明确研究问题、测量基线与可核查的证据。',researchStatus:progress?.status||'planning',reviewId:review.id,hypotheses:selected,sourceRecords:sourceRecords.sort((a,b)=>a.id.localeCompare(b.id)),sourcesAvailable,sourceCutoffViolated,sourceAnnotations};
  const constraints=[...(p.constraints||[]),...(brief?.exclusions||[]),intake?.fields?.constraints?.value].filter(v=>typeof v==='string'&&v.trim());

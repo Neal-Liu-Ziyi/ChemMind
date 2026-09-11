@@ -5,6 +5,7 @@ import { applyProjectIntakeResult,ensureProjectIntake } from './project-intake-r
 import {appendActivity} from './research-activity-repository.mjs';
 import {DEFAULT_CHAT_BUDGET,validateChatBudget} from '../services/chat-budget-policy.mjs';
 import {publicResearchSummary} from '../services/project-research-state.mjs';
+import {verifyCurrentProjectResultSources,selectProjectResultSources} from '../services/project-result-sources.mjs';
 
 export function legacyChatBudgetRequest(row) {
   if(row.state!=='failed'||!/token budget|model budget/i.test(row.error_message||''))return null;
@@ -262,9 +263,12 @@ export async function updateChatProgress(job, phase, progress) {
 
 export async function finishChatJob(job, result, error = null) {
   return withTransaction(async client => {
+  const resultSources=[...(result?.projectResultContext||[]),...(result?.citations||[])].filter(s=>s.kind==='project-result');
+  if(resultSources.length&&!error)await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`research-progress:${job.projectId}`]);
   const owned=await client.query("SELECT * FROM research_chat_jobs WHERE id=$1 AND lease_token=$2 AND state='running' AND lease_until>NOW() FOR UPDATE",[job.id,job.leaseToken]);
   if(!owned.rowCount)return;
   if(result&&!error&&!owned.rows[0].cancel_requested) {
+    await verifyCurrentProjectResultSources(job.projectId,resultSources,client);
     const intakeReceipt=await applyProjectIntakeResult(client,job,result);
     result={...result,intakeWrite:intakeReceipt};
     const receipt=await applyChatMemoryUpdates(client,job,result.projectMemoryUpdates||[]);
@@ -364,7 +368,7 @@ export async function controlChatJob(projectId, id, action) {
   return withTransaction(async client=>{
   let recoverySnapshot=null;
   if(action==='retry'){
-    const previous=(await client.query('SELECT resume_state,budget FROM research_chat_jobs WHERE project_id=$1 AND id=$2 FOR UPDATE',[projectId,id])).rows[0];
+    const previous=(await client.query('SELECT resume_state,budget,message FROM research_chat_jobs WHERE project_id=$1 AND id=$2 FOR UPDATE',[projectId,id])).rows[0];
     recoverySnapshot=previous?.resume_state||null;
     if(recoverySnapshot){
       recoverySnapshot.uncertainReservations||={};
@@ -372,6 +376,13 @@ export async function controlChatJob(projectId, id, action) {
         recoverySnapshot.uncertainReservations[pending.callId||key]=Number.isSafeInteger(pending.reservedTokens)&&pending.reservedTokens>0?pending.reservedTokens:previous.budget?.perCallTokens||DEFAULT_CHAT_BUDGET.perCallTokens;
       }
       delete recoverySnapshot.inFlight;
+      const initialState=recoverySnapshot.observations?.['initial-state:0']?.value;
+      const sources=selectProjectResultSources(projectId,initialState?.experimentResults,previous.message,6,initialState?.experiments);
+      try{await verifyCurrentProjectResultSources(projectId,sources,client);}catch(error){
+        if(error.code!=='PROJECT_RESULT_CHANGED')throw error;
+        const supersededCalls=[...(recoverySnapshot.supersededCalls||[]),...Object.values(recoverySnapshot.calls||{}).map(c=>({...c.metadata,usage:c.result?.usage||c.metadata?.usage||{}}))];
+        recoverySnapshot={version:2,observations:{},calls:{},supersededCalls,uncertainReservations:recoverySnapshot.uncertainReservations,contextResetReason:'project-result-changed'};
+      }
     }
   }
   const result =

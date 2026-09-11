@@ -1,6 +1,7 @@
 import {currentProjectChunks} from './chunk-dense-repository.mjs';
 import {progressHash} from '../services/research-progress-policy.mjs';
 import {sourcePages} from '../services/evidence-context-policy.mjs';
+import {currentProjectResultSource} from '../services/project-result-sources.mjs';
 
 export async function currentResearchProposal(client,projectId,brief){
  const row=(await client.query("SELECT id,result->'researchProposal' AS proposal FROM research_chat_jobs WHERE project_id=$1 AND state='completed' AND result->'researchProposal'->>'version'='research-proposal-v1' ORDER BY sequence DESC LIMIT 1",[projectId])).rows[0];
@@ -15,9 +16,14 @@ export async function currentResearchProposal(client,projectId,brief){
 
 export async function researchProposalSources(client,projectId,jobId,proposal){
  const evidence=proposal.hypotheses.flatMap(h=>h.evidence),documentIds=[...new Set(evidence.map(e=>e.documentId).filter(Boolean))];
- if(!documentIds.length)return null; // Unsupported ideas remain visible drafts in chat.
- const chunks=await currentProjectChunks(projectId,{documentIds},client),refs=new Map();
+ if(!evidence.length)return null; // Unsupported ideas remain visible drafts in chat.
+ const chunks=documentIds.length?await currentProjectChunks(projectId,{documentIds},client):[],refs=new Map();
  for(const e of evidence){
+  if(e.kind==='project-result'){
+   const current=await currentProjectResultSource(client,projectId,e.resultId);
+   if(!current||current.resultVersion!==e.resultVersion||current.evidenceId!==e.evidenceId||current.sourceHash!==e.sourceHash||!current.text.includes(e.quote))return null;
+   refs.set(e.sourceId,{id:`proposal:${jobId}:${e.sourceId}`,kind:'experiment-result',basis:current.usable?'observed':'unreviewed',jobId,sourceId:e.sourceId,recordId:current.resultId,resultVersion:current.resultVersion,evidenceId:current.evidenceId,experimentId:current.experimentId,label:current.title,quote:e.quote,pages:[],url:current.url,recordingMode:current.recordingMode});continue;
+  }
   if(!e.documentId||!e.pages.length)return null;
   let valid=false;
   if(e.chunkId){
