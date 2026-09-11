@@ -5,7 +5,9 @@ import {useTranslation} from './localization';
 type Node={type:string;value?:string;url?:string;children?:Node[]};
 const identity=(c:ChatCitation)=>c.documentId||c.doi||c.title||c.url;
 export function citationLabel(c:ChatCitation,citations:ChatCitation[],t:(en:string,zh:string)=>string){
-  const result=c.kind==='project-result',keys=[...new Set(citations.filter(s=>(s.kind==='project-result')===result).map(identity))],number=keys.indexOf(identity(c))+1;
+  const category=(c:ChatCitation)=>['project-result','project-structure'].includes(c.kind)?c.kind:'paper';
+  const result=c.kind==='project-result',keys=[...new Set(citations.filter(s=>category(s)===category(c)).map(identity))],number=keys.indexOf(identity(c))+1;
+  if(c.kind==='project-structure')return t(`Structure record ${number}`,`结构记录 ${number}`);
   if(result)return t(`Project result ${number} · v${c.resultVersion}`,`项目结果 ${number} · 版本 ${c.resultVersion}`);
   return t(`Paper ${number}`,`文献 ${number}`)+(c.pageNumber?t(` · p.${c.pageNumber}`,` · 第 ${c.pageNumber} 页`):c.kind==='abstract'?t(' · abstract',' · 摘要'):'');
 }

@@ -9,6 +9,7 @@ export async function currentResearchDecision(client,projectId,context,state){
  const sources=refs.map(ref=>{
   const bound=d.evidence.find(e=>e.sourceId===ref.sourceId);
   if(bound.kind==='project-result')return context.sourceOptions.find(s=>s.id===`result:${bound.resultId}:v${bound.resultVersion}`);
+  if(bound.kind==='project-structure')return context.sourceOptions.find(s=>s.id===`evidence:${bound.evidenceId}`);
   const matching=context.sourceOptions.filter(s=>s.kind==='literature-entry'&&s.documentId===bound.documentId&&s.quote&&(s.quote.includes(bound.quote)||bound.quote.includes(s.quote)));
   if(matching.length===1)return matching[0];
   return {...ref,id:researchDecisionSourceId(bound),currentSetId:bound.setId||null};

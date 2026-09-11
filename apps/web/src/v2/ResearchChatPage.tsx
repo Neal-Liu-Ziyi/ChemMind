@@ -25,6 +25,7 @@ import {CitationMarkdown} from './CitationMarkdown';
 import {ReactionCandidateCards} from './ReactionCandidateCards';
 import {ResearchProposalCard} from './ResearchProposalCard';
 import {CitationEvidencePreview} from './CitationEvidencePreview';
+import {StructureSearchSummary} from './StructureSearchSummary';
 import {AgenticRetrievalTrace} from './AgenticRetrievalTrace';
 import {ResearchDecisionCard} from './ResearchDecisionCard';
 import { Link, useSearchParams } from "react-router-dom";
@@ -522,6 +523,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                   } as Record<string,string>)[job.result.stopReason]}</p>}
                   {!!job.result.projectResultCoverage?.included&&<p className="chat-answer-basis">{t(`Provided ${job.result.projectResultCoverage.included} of ${job.result.projectResultCoverage.available} current project results for this analysis.`,`本轮向分析提供 ${job.result.projectResultCoverage.included} 条当前项目结果，共 ${job.result.projectResultCoverage.available} 条。`)}{job.result.projectResultCoverage.included<job.result.projectResultCoverage.available&&t(' This does not cover all results.','尚未覆盖全部结果。')}</p>}
                   {job.result.researchDecision&&<ResearchDecisionCard decision={job.result.researchDecision} citations={job.result.citations} onPreview={citation=>sourcePreview(citation,job.id)}/>}
+                  {job.result.structureSearch&&<StructureSearchSummary trace={job.result.structureSearch} sources={job.result.structureMatches||job.result.citations} onPreview={citation=>sourcePreview(citation,job.id)}/>}
                   {job.result.projectRecordGraph?.used&&<p className="chat-answer-basis">{t('Project record relationships helped select related results. This is not a validated literature reaction graph.','本轮沿项目正式记录的关系选取相关结果；这不代表已建成经核实的文献反应图谱。')}</p>}
                   {job.result.chunkRetrieval?.filter(r=>r.agentic).map((r,i)=><AgenticRetrievalTrace key={i} trace={r.agentic!}/>)}
                   <div className="chat-markdown">

@@ -1,8 +1,10 @@
 import {query} from '../repositories/database.mjs';
 import {assertChatProject} from '../repositories/research-chat-repository.mjs';
 import {currentProjectResultSource} from './project-result-sources.mjs';
+import {currentProjectStructureSource} from './project-structure-search.mjs';
+import {depictMolecule} from '@auto-r/chemistry';
 export function citationEvidence(result,sourceId){
-  const source=(result?.citations||[]).find(c=>c.id===sourceId);if(!source)throw new Error('Citation not found in this answer');
+  const source=[...(result?.citations||[]),...(result?.structureMatches||[])].find(c=>c.id===sourceId);if(!source)throw new Error('Citation not found in this answer');
   const entries=[...(result.analysisNotebook?.facts||[]),...(result.researchDecision?.evidence||[]).map(e=>({...e,claim:result.researchDecision.rationale,stance:'action-context',conditions:result.researchDecision.decisionRule})),...(result.researchProposal?.hypotheses||[]).flatMap(h=>h.evidence.map(e=>({...e,claim:h.statement,stance:e.relationship,conditions:e.rationale}))),...(result.analysisNotebook?.paperReviews||[]).map(r=>({...r,claim:r.reason,conditions:(r.nextSections||[]).join('、'),stance:'relevance'}))];
   const quotes=entries.filter(f=>f.sourceId===sourceId&&f.quote&&String(source.text||'').includes(f.quote)).map(f=>{
     const locators=(source.members||[]).filter(m=>String(m.exactText||'').includes(f.quote)).flatMap(m=>m.locators||[]);
@@ -21,6 +23,10 @@ export async function getChatCitationEvidence(projectId,jobId,sourceId){
     result.resultStatus={current:!!current&&current.sourceHash===result.citation.sourceHash,currentVersion:current?.resultVersion||null,citedVersion:result.citation.resultVersion};
     const revision=(await query('SELECT input,analysis FROM experiment_result_revisions WHERE project_id=$1 AND result_id=$2 AND version=$3',[projectId,result.citation.resultId,result.citation.resultVersion])).rows[0];
     result.measurement=revision||null;
+  }
+  if(result.citation.kind==='project-structure'){
+    const current=await currentProjectStructureSource({query},projectId,result.citation.componentId);
+    result.structureRecord={...JSON.parse(result.citation.text),current:current?.sourceHash===result.citation.sourceHash,svg:await depictMolecule(result.citation.canonicalSmiles)};
   }
   return result;
 }

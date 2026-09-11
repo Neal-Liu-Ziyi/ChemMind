@@ -165,14 +165,8 @@ export async function assertAgenticChannelAvailability(channels, dependencies = 
   return true;
 }
 
-export function parseStructureQuery(queryText) {
-  const text = String(queryText || "").trim();
-  const smiles = text.match(/(?:^|\s)SMILES\s*[:=]\s*([^\s,;]+)/i);
-  if (smiles) return { type: "smiles", value: smiles[1] };
-  const smarts = text.match(/(?:^|\s)SMARTS\s*[:=]\s*([^\s,;]+)/i);
-  if (smarts) return { type: "smarts", value: smarts[1] };
-  return null;
-}
+export {parseStructureQuery} from './structure-query-policy.mjs';
+import {parseStructureQuery} from './structure-query-policy.mjs';
 
 export async function executeAgenticLexicalBranch({ plan, planRecord, branch, run, signal = null, dependencies = {} }) {
   if (branch.channel !== "lexical") {

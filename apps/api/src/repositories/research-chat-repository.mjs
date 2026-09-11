@@ -9,6 +9,7 @@ import {verifyCurrentProjectResultSources,selectProjectResultSources,projectResu
 import {assertCurrentHybridSources} from '../services/hybrid-chunk-service.mjs';
 import {currentProjectChunks} from './chunk-dense-repository.mjs';
 import {sourceReadingChatSources} from '../services/research-source-action.mjs';
+import {verifyProjectStructureSources} from '../services/project-structure-search.mjs';
 
 export function legacyChatBudgetRequest(row) {
   if(row.state!=='failed'||!/token budget|model budget/i.test(row.error_message||''))return null;
@@ -271,10 +272,12 @@ export async function finishChatJob(job, result, error = null) {
   return withTransaction(async client => {
   const resultSources=[...(result?.projectResultContext||[]),...(result?.citations||[])].filter(s=>s.kind==='project-result');
   if(resultSources.length&&!error)await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`research-progress:${job.projectId}`]);
+  if(!error&&(result?.structureContext?.length||result?.citations?.some(s=>s.kind==='project-structure')))await client.query('SELECT id FROM projects WHERE id=$1 FOR SHARE',[job.projectId]);
   const owned=await client.query("SELECT * FROM research_chat_jobs WHERE id=$1 AND lease_token=$2 AND state='running' AND lease_until>NOW() FOR UPDATE",[job.id,job.leaseToken]);
   if(!owned.rowCount)return;
   if(result&&!error&&!owned.rows[0].cancel_requested) {
     await verifyCurrentProjectResultSources(job.projectId,resultSources,client);
+    await verifyProjectStructureSources(job.projectId,[...(result.structureContext||[]),...(result.citations||[])],client);
     await assertCurrentHybridSources(job.projectId,result.localReadingContext||[],(p,scope)=>currentProjectChunks(p,scope,client));
     const intakeReceipt=await applyProjectIntakeResult(client,job,result);
     result={...result,intakeWrite:intakeReceipt};
@@ -389,10 +392,10 @@ export async function controlChatJob(projectId, id, action) {
       const initialState=recoverySnapshot.observations?.['initial-state:0']?.value;
       const graph=initialState&&recoverySnapshot.recordGraphVersion===1?projectResultGraphSelection(projectId,initialState,previous.message):null;
       const sources=selectProjectResultSources(projectId,initialState?.experimentResults,previous.message,6,initialState?.experiments,graph);
-      try{await verifyCurrentProjectResultSources(projectId,sources,client);await assertCurrentHybridSources(projectId,sourceReadingChatSources(recoverySnapshot.observations?.['research-progress-context:0']?.value?.completedSourceReadings),(p,scope)=>currentProjectChunks(p,scope,client));}catch(error){
-        if(!['PROJECT_RESULT_CHANGED','PAPER_SOURCE_CHANGED'].includes(error.code))throw error;
+      try{await verifyCurrentProjectResultSources(projectId,sources,client);await verifyProjectStructureSources(projectId,recoverySnapshot.observations?.['project-structure-search:0']?.value?.sources||[],client);await assertCurrentHybridSources(projectId,sourceReadingChatSources(recoverySnapshot.observations?.['research-progress-context:0']?.value?.completedSourceReadings),(p,scope)=>currentProjectChunks(p,scope,client));}catch(error){
+        if(!['PROJECT_RESULT_CHANGED','PAPER_SOURCE_CHANGED','PROJECT_STRUCTURE_CHANGED'].includes(error.code))throw error;
         const supersededCalls=[...(recoverySnapshot.supersededCalls||[]),...Object.values(recoverySnapshot.calls||{}).map(c=>({...c.metadata,usage:c.result?.usage||c.metadata?.usage||{}}))];
-        recoverySnapshot={version:2,observations:{},calls:{},supersededCalls,uncertainReservations:recoverySnapshot.uncertainReservations,contextResetReason:error.code==='PROJECT_RESULT_CHANGED'?'project-result-changed':'source-reading-changed'};
+        recoverySnapshot={version:2,observations:{},calls:{},supersededCalls,uncertainReservations:recoverySnapshot.uncertainReservations,contextResetReason:error.code==='PROJECT_RESULT_CHANGED'?'project-result-changed':error.code==='PROJECT_STRUCTURE_CHANGED'?'project-structure-changed':'source-reading-changed'};
       }
     }
   }

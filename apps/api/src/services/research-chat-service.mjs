@@ -44,6 +44,7 @@ import {reactionCandidatesSchema,REACTION_CANDIDATE_INSTRUCTIONS,prepareReaction
 import {researchProposalSchema,RESEARCH_PROPOSAL_INSTRUCTIONS,prepareResearchProposal,proposalSourceIds} from './research-proposal-policy.mjs';
 import {selectProjectResultSources,projectResultGraphSelection,PROJECT_RESULT_INSTRUCTIONS} from './project-result-sources.mjs';
 import {sourceReadingChatSources} from './research-source-action.mjs';
+import {searchProjectStructures,PROJECT_STRUCTURE_INSTRUCTIONS} from './project-structure-search.mjs';
 import {researchDecisionSchema,prepareResearchDecision,RESEARCH_DECISION_INSTRUCTIONS} from './research-decision-policy.mjs';
 
 const hash = (value) =>
@@ -332,6 +333,9 @@ export function lightPlanningContext(context){
     projectResultCoverage:context.projectResultCoverage,
     localSourceReadings:context.localSourceReadings,
     localSourceInstructions:context.localSourceInstructions,
+    projectStructureSources:context.projectStructureSources,
+    structureSearch:context.structureSearch,
+    structureInstructions:context.structureInstructions,
     projectResultInstructions:context.projectResultSources?.length?PROJECT_RESULT_INSTRUCTIONS:undefined,
     recentReactionCandidates:context.recentReactionCandidates,
     memorySources:(context.memorySources||[]).slice(0,8).map(({id,sourceId,kind})=>({id,sourceId,kind})),
@@ -566,7 +570,7 @@ async function runChatWorkflow(
       memoryChanges.set(update.memoryId||`${update.category}:${update.content}`,update);
     }
   };
-  const withMemory = result => ({...result,projectRecordGraph:recordGraph,...(result.researchDecision?{researchDecision:{...result.researchDecision,planGoal:savedResearchPlan?.stageQuestion||null,recordContextHash:savedResearchPlan?.recordContextHash||null,questionHash:savedResearchPlan?.questionHashes?.[result.researchDecision.questionId]||null}}:{}),localReadingContext:sourceList.filter(s=>s.readingActionId),projectResultCoverage:resultCoverage,projectResultContext:sourceList.filter(s=>s.kind==='project-result').map(({kind,resultId,resultVersion,evidenceId,sourceHash})=>({kind,resultId,resultVersion,evidenceId,sourceHash})),...(result.researchProposal?{researchProposal:{...result.researchProposal,briefHash:savedResearchPlan?.briefHash||null,planGoal:savedResearchPlan?.stageQuestion||null}}:{}),budgetUsage:{tokens:budget.usedTokens,...budget.accounting,limits:budget.limits,exceeded:!!budget.snapshot.usageOverrun||budget.chargedTokens>budget.limits.totalTokens},searchExecution:executionFacts(),projectMemoryUpdates:[...memoryChanges.values()],briefPatch:briefChanges.size||responseMode==='intake'||responseMode==='research'?{expectedVersion:intake.version,updates:[...briefChanges.values()],questions:briefQuestions,mode:responseMode}:null,memoryContext:{items:shared.projectMemory.length,totalItems:shared.totalMemoryItems,history:shared.relatedHistory.length,programExperiences:shared.programExperiences.length,rejectedUpdates:rejectedMemoryUpdates}});
+  const withMemory = result => ({...result,structureSearch,structureMatches:sourceList.filter(s=>s.kind==='project-structure'),structureContext:sourceList.filter(s=>s.kind==='project-structure').map(({kind,componentId,sourceHash})=>({kind,componentId,sourceHash})),projectRecordGraph:recordGraph,...(result.researchDecision?{researchDecision:{...result.researchDecision,planGoal:savedResearchPlan?.stageQuestion||null,recordContextHash:savedResearchPlan?.recordContextHash||null,questionHash:savedResearchPlan?.questionHashes?.[result.researchDecision.questionId]||null}}:{}),localReadingContext:sourceList.filter(s=>s.readingActionId),projectResultCoverage:resultCoverage,projectResultContext:sourceList.filter(s=>s.kind==='project-result').map(({kind,resultId,resultVersion,evidenceId,sourceHash})=>({kind,resultId,resultVersion,evidenceId,sourceHash})),...(result.researchProposal?{researchProposal:{...result.researchProposal,briefHash:savedResearchPlan?.briefHash||null,planGoal:savedResearchPlan?.stageQuestion||null}}:{}),budgetUsage:{tokens:budget.usedTokens,...budget.accounting,limits:budget.limits,exceeded:!!budget.snapshot.usageOverrun||budget.chargedTokens>budget.limits.totalTokens},searchExecution:executionFacts(),projectMemoryUpdates:[...memoryChanges.values()],briefPatch:briefChanges.size||responseMode==='intake'||responseMode==='research'?{expectedVersion:intake.version,updates:[...briefChanges.values()],questions:briefQuestions,mode:responseMode}:null,memoryContext:{items:shared.projectMemory.length,totalItems:shared.totalMemoryItems,history:shared.relatedHistory.length,programExperiences:shared.programExperiences.length,rejectedUpdates:rejectedMemoryUpdates}});
   const appendSource = (source) => {
     if (sourceKeys.has(source.key)) return;
     sourceKeys.add(source.key);
@@ -578,6 +582,8 @@ async function runChatWorkflow(
   let recordGraph=null;if(budget.snapshot.recordGraphVersion===1||!Object.keys(budget.snapshot.calls).length){budget.snapshot.recordGraphVersion=1;recordGraph=projectResultGraphSelection(job.projectId,state,job.message);}
   if(bindResults){budget.snapshot.projectResultSourcesVersion=1;selectProjectResultSources(job.projectId,state.experimentResults,job.message,6,state.experiments,recordGraph).forEach(appendSource);}
   if(budget.snapshot.localSourceReadingsVersion===1||!Object.keys(budget.snapshot.calls).length){budget.snapshot.localSourceReadingsVersion=1;sourceReadingChatSources(savedResearchPlan?.completedSourceReadings).forEach(appendSource);}
+  let structureSearch=null;
+  if(budget.snapshot.structureSearchVersion===1||!Object.keys(budget.snapshot.calls).length){budget.snapshot.structureSearchVersion=1;const found=await memo('project-structure-search',()=>searchProjectStructures(job.projectId,job.message,{signal,...dependencies.structureSearch}));found.sources.forEach(appendSource);structureSearch=found.trace;}
   const resultCoverage={available:(state.experimentResults||[]).filter(r=>r.projectId===job.projectId&&r.provenance?.recordContract==='measurement-result-v1').length,included:sourceList.filter(s=>s.kind==='project-result').length,selection:'explicit result/experiment/sample mentions first, then newest; at most six within 30000 characters; omit whole oversized records, never truncate their numeric context; not exhaustive analysis'};
   const lang =
     job.language === "auto"
@@ -597,6 +603,9 @@ async function runChatWorkflow(
     projectResultSources:sourceList.filter(s=>s.kind==='project-result'),
     projectResultCoverage:resultCoverage,
     projectResultInstructions:PROJECT_RESULT_INSTRUCTIONS,
+    projectStructureSources:sourceList.filter(s=>s.kind==='project-structure'),
+    structureSearch,
+    structureInstructions:PROJECT_STRUCTURE_INSTRUCTIONS,
     recentReactionCandidates:recentReactionCandidateContext(prior),
     queryInstructions:LITERATURE_QUERY_INSTRUCTIONS,
     intakeGuidance:getIntakeGuidance(intake.fields),
@@ -800,7 +809,7 @@ async function runChatWorkflow(
     const usingEarlierFiles = files.some(
       (f) => !job.attachmentIds.includes(f.id),
     );
-    let direct = usingEarlierFiles||sourceList.some(s=>s.kind!=='project-result'&&!s.readingActionId)
+    let direct = usingEarlierFiles||sourceList.some(s=>!['project-result','project-structure'].includes(s.kind)&&!s.readingActionId)
       ? await call(
           {
             ...base,

@@ -164,6 +164,18 @@ trace over current formal record relationships used to prioritize related Result
 citations. Explicit sample/result requests keep precedence. This is distinct from
 a verified literature reaction graph and does not change molecular structures or
 formal scientific records.
+
+General chat recognizes an explicit single `SMILES:` or `SMARTS:` structure query.
+Results expose `structureSearch` diagnostics, `structureMatches` and citation kind
+`project-structure`. SMILES ranking reports `score`, `exactCanonicalMatch` and
+`matchType: morgan-tanimoto`; SMARTS uses `smarts-substructure`. Only current,
+compatible encoded formal reaction components enter the bounded search. The
+citation endpoint can inspect all retained structure matches and returns
+`structureRecord` with the saved canonical structure/role/evidence and currentness.
+`citationSummary.structureReferences` is separate from papers and pages.
+Reaction replacement, source supersession and changed encodings reject stale
+publication/review and invalidate dependent drafts; retries drop the stale
+structure-search checkpoint while retaining spent model usage.
 - `POST /api/agent-runs/:runId/agentic-retrieval/plans`: create a researcher-confirmed bounded Agentic Retrieval Plan. The Harness classifies query intent, selects lexical/dense/graph/structure branches, fixes per-branch read-only role/tool/budget bindings and persists Plan/Branch/stop-condition hashes. This endpoint creates no Worker, Tool, model or external-network execution.
 - `POST /api/agent-runs/:runId/context-branches`: create one researcher-confirmed single-level read-only Context Branch only for an item that the persisted Context Controller actually classified as `branch`. Source Span, Artifact and Memory references must be subsets of the parent Manifest; independent token/Tool/time budgets and no-permission-expansion are fixed in the Task hash.
 - `POST /api/context-branches/:branchId/return`: record a bounded typed Return whose IDs remain within the Branch allowlist. Secret-like content, budget overflow and scope expansion fail closed.

@@ -275,6 +275,17 @@ verify opposition, inconclusive/invalid/reconciled effects, cutoff/version
 exclusion, exact-query replay and multi-hop traversal. This does not establish
 paper-reaction graph coverage or scientific correctness of researcher judgments.
 
+**2026-09-12 explicit structure-retrieval milestone:** ordinary chat connects
+single SMILES/SMARTS queries to local RDKit matching of current encoded formal
+reaction components. Tanimoto similarity and canonical identity remain distinct;
+roles/evidence basis are retained. Latest incompatible or invalid encodings cannot
+silently expose older valid ones. Bounded matching, all-match inspection, dedicated
+structure citations, source-currentness checks, reviewed Evidence reuse and draft
+invalidation are tested through the dispatcher, database and mobile UI. This does
+not extract image-only structures from the project papers or predict new products.
+The paper-chunk Agentic structure adapter and independent quality evaluation remain
+open even though formal-record structure lookup now works in ordinary chat.
+
 **First research-cycle acceptance:** select one real project question and a
 reviewed evidence set. Form explicit competing hypotheses, propose the next action
 and its expected decision consequences, then replay a historical experiment result

@@ -1079,7 +1079,32 @@ record relationships to find related Result records, for example a hypothesis
 linked through evidence to an older measurement. Explicit sample/result identity
 requests remain stronger than this graph-based ranking. The current project has
 no formal records, so this path does not create a paper reaction graph for it.
-Paper-level semantic graph construction and structure search remain open work.
+Paper-level semantic graph construction remains open work.
+
+General chat now handles one explicit `SMILES:`/`SMARTS:` query against current
+encoded project reaction components. The parser preserves bracketed SMARTS
+alternatives/constraints and quoted stereochemical expressions; ambiguous multiple
+queries and reaction expressions request clarification. SMILES uses local RDKit
+Morgan radius 2 / 2,048-bit Tanimoto ranking (initial threshold 0.2), with canonical
+SMILES equality shown separately. SMARTS uses actual substructure matching. These
+settings are an initial bounded configuration, not a validated chemistry-quality
+optimum. Only the latest compatible toolkit/profile encoding participates; a new
+invalid encoding cannot fall back to an older valid record. Current project,
+source evidence, reaction supersession and cutoff checks apply.
+
+The search examines up to 1,000 candidates and retains up to ten matches, reporting
+partial coverage and incompatible encodings. Matching consumes no answer-model
+call; the existing chat call receives role-preserving `project-structure` sources.
+All retained matches remain inspectable, even when the prose cites only one.
+They count as structure records rather than paper/page citations. Preview shows
+the saved canonical structure, recorded role, evidence basis and source summary,
+and marks historical records after a correction. Source hashes are rechecked
+before publication/review; dependent experiment drafts become unavailable when
+their exact structural sources change. Reviewed hypotheses reuse the original
+Evidence record without converting its basis into observed laboratory data.
+The explicit imported-paper route remains paper-scoped. Image-only paper
+structures, product prediction, role-directed query refinement and broader
+scientific retrieval evaluation remain pending.
 
 Manual edits now save automatically after 1.2 seconds without further input, once
 required fields are complete. The revision reason is optional in the UI and gets

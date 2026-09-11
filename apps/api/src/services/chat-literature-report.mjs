@@ -15,6 +15,11 @@ export function citationDocumentId(source) {
 export function groupChatCitations(citations=[],documents=[]) {
   const groups=new Map();
   for(const source of citations){
+    if(source.kind==='project-structure'){
+      const identity=`project-structure:${source.componentId}:${source.encodingId}`;
+      if(!groups.has(identity))groups.set(identity,{id:identity,title:source.title,kind:'project-structure',documentId:null,doi:null,citations:[],pages:[]});
+      if(!groups.get(identity).citations.some(c=>c.id===source.id))groups.get(identity).citations.push(source);continue;
+    }
     if(source.kind==='project-result'){
       const identity=`project-result:${source.resultId}:${source.resultVersion}`;
       if(!groups.has(identity))groups.set(identity,{id:identity,title:source.title,kind:'project-result',documentId:null,doi:null,citations:[],pages:[]});
@@ -34,8 +39,8 @@ export function groupChatCitations(citations=[],documents=[]) {
     if(source.kind==='full-text'&&Number.isInteger(source.pageNumber)&&!group.pages.includes(source.pageNumber))group.pages.push(source.pageNumber);
   }
   const rows=[...groups.values()].map(g=>({...g,pages:g.pages.sort((a,b)=>a-b),citations:g.citations.sort((a,b)=>(a.pageNumber||Infinity)-(b.pageNumber||Infinity))}));
-  const papers=rows.filter(g=>g.kind!=='project-result'),resultReferences=rows.length-papers.length;
-  return {groups:rows,summary:{papers:papers.length,pageReferences:papers.reduce((n,g)=>n+g.pages.length,0),otherReferences:papers.reduce((n,g)=>n+g.citations.filter(c=>c.kind!=='full-text'||!Number.isInteger(c.pageNumber)).length,0),...(resultReferences?{resultReferences}:{})}};
+  const papers=rows.filter(g=>!['project-result','project-structure'].includes(g.kind)),resultReferences=rows.filter(g=>g.kind==='project-result').length,structureReferences=rows.filter(g=>g.kind==='project-structure').length;
+  return {groups:rows,summary:{papers:papers.length,pageReferences:papers.reduce((n,g)=>n+g.pages.length,0),otherReferences:papers.reduce((n,g)=>n+g.citations.filter(c=>c.kind!=='full-text'||!Number.isInteger(c.pageNumber)).length,0),...(resultReferences?{resultReferences}:{}),...(structureReferences?{structureReferences}:{})}};
 }
 export function decorateChatResult(result,documents=[]) {
   if(!result)return result;
