@@ -372,6 +372,11 @@ export async function handleApiRequest(req, res, url) {
       return json(res,200,action==='enrich'?await enrichDocumentContent(decodeURIComponent(p),decodeURIComponent(d),decodeURIComponent(e)):await transcribeFormulaRegion(decodeURIComponent(p),decodeURIComponent(d),decodeURIComponent(e),decodeURIComponent(b||'')));
     }
     const cardsMatch=pathname.match(/^\/api\/projects\/([^/]+)\/knowledge-cards$/);
+    const experimentReviewMatch=pathname.match(/^\/api\/projects\/([^/]+)\/literature\/([^/]+)\/experiment-review$/);
+    if(experimentReviewMatch&&req.method==='POST'){
+      const {reviewLiteratureExperiment}=await import('../repositories/literature-experiment-review-repository.mjs');
+      return json(res,200,await reviewLiteratureExperiment(decodeURIComponent(experimentReviewMatch[1]),decodeURIComponent(experimentReviewMatch[2]),await readBody(req)));
+    }
     if(cardsMatch&&req.method==='GET'){
       const {getProjectKnowledgeCards}=await import('../repositories/literature-card-repository.mjs');
       const result=await getProjectKnowledgeCards(decodeURIComponent(cardsMatch[1]),url.searchParams.get('documentId')?[url.searchParams.get('documentId')]:[]);

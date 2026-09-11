@@ -1,9 +1,10 @@
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {useTranslation} from './localization';
+import {LiteratureExperimentEntries,type ExperimentEntry} from './LiteratureExperimentEntries';
 type Observation={id:string;categories:string[];origin:string;interpretation:string;measurementKinds:string[];quantities:Array<{kind:string;raw:string}>;methods:string[];evidence:{quote:string;pages:number[]};tableRows?:Array<{row:number;cells:Array<{cellId:string;column:number;quote:string}>}>;tableContext?:Array<{quote:string}>};
-type Card={documentId:string;version:string;summary?:{text:string;pages:number[]};observations?:{records:Observation[];coverage:{sourceChunks:number;recordedChunks:number;records:number;omittedRecords:number}};entityIndex?:Array<{id:string;name:string;role:string;aliases:string[]}>;relationships?:Array<{acid:{name:string};alcohol:{name:string};origin:string;reviewStatus:string;evidence:Array<{quote:string;pages:number[]}>}>};
-export function LiteratureKnowledgeCard({projectId,documentId}:{projectId:string;documentId:string}){
+type Card={documentId:string;version:string;reviewSummary?:{staleReviews:number;staleHistory?:Array<{version:number;action:string;reason:string}>};summary?:{text:string;pages:number[]};observations?:{bindingIssues?:Array<{reason:string}>;experiments?:ExperimentEntry[];records:Observation[];coverage:{sourceChunks:number;recordedChunks:number;records:number;omittedRecords:number}};entityIndex?:Array<{id:string;name:string;role:string;aliases:string[]}>;relationships?:Array<{acid:{name:string};alcohol:{name:string};origin:string;reviewStatus:string;evidence:Array<{quote:string;pages:number[]}>}>};
+export function LiteratureKnowledgeCard({projectId,documentId,editable=false}:{projectId:string;documentId:string;editable?:boolean}){
   const {t}=useTranslation(),[open,setOpen]=useState(false),[category,setCategory]=useState('all'),[limit,setLimit]=useState(12);
   const data=useQuery({queryKey:['literature-knowledge-card',projectId,documentId],enabled:open,queryFn:async()=>{
     const r=await fetch(`/api/projects/${encodeURIComponent(projectId)}/knowledge-cards?documentId=${encodeURIComponent(documentId)}`);
@@ -19,6 +20,8 @@ export function LiteratureKnowledgeCard({projectId,documentId}:{projectId:string
     {data.isFetching&&<p>{t('Loading…','正在读取…')}</p>}{data.isError&&<p role="alert">{data.error.message}</p>}{data.isSuccess&&!card&&<p>{t('Prepare source chunks to create this card.','请先生成来源切片，以建立知识卡。')}</p>}
     {card&&<><p>{t('Automatically extracted, not researcher-verified. Entity mentions alone do not prove an experimental relationship.','以下为自动提取、未经人工核验的记录。实体提及本身不证明实验关系。')}</p>
       <p>{card.entityIndex?.map(e=>e.name).join(' · ')||t('No indexed chemical names','尚无已索引化学名称')}</p>
+      {!!card.observations?.bindingIssues?.length&&<p>{t(`${card.observations.bindingIssues.length} table rows have unresolved value layout and were not linked into experiment entries.`,`有 ${card.observations.bindingIssues.length} 个表格行的数值版面尚未解析清楚，未生成实验关联。`)}</p>}
+      {card.observations?.experiments&&<LiteratureExperimentEntries entries={card.observations.experiments} staleReviews={card.reviewSummary?.staleReviews||0} staleHistory={card.reviewSummary?.staleHistory} editable={editable} projectId={projectId} documentId={documentId}/>}
       {card.observations&&<section aria-label={t('Structured literature excerpts','结构化文献摘录')}>
         <h4>{t('Conditions, measurements and methods','条件、结果口径与方法')}</h4>
         <p>{t(`${card.observations.coverage.records} records from ${card.observations.coverage.recordedChunks} of ${card.observations.coverage.sourceChunks} source chunks.`,`${card.observations.coverage.records} 条摘录，来自 ${card.observations.coverage.sourceChunks} 个来源切片中的 ${card.observations.coverage.recordedChunks} 个。`)}</p>

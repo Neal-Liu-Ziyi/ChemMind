@@ -479,6 +479,22 @@ for conditions, measurement bases, methods and tables. Records expand in place t
 show exact source text, raw quantities, unresolved study origin and PDF links. The
 initial twelve-record preview can be expanded. Prediction/report mixtures and
 unassigned values are explicit; these cards do not write formal experimental data.
+
+Within a knowledge card, **Literature experiment entries** groups fields from one
+table row or one explicit statement. Optional **Correct / retract** lets an editable
+project adjust field classifications and study origin with a reason; raw source
+values remain unchanged. Saved changes show a version history. Retracted entries
+are hidden by default and can be shown/restored. A changed source version shows
+the earlier review history without applying it to the new entry. These are
+literature candidates, not project experimental results or required annotations.
+
+`POST /api/projects/:projectId/literature/:documentId/experiment-review` accepts
+`setId`, `entryId`, `sourceFingerprint`, `expectedVersion`, `requestId`, `action`
+and `reason`; `correct` additionally requires `origin` and `fieldRoles` for every
+existing field. Raw values cannot be submitted as corrections. Source/access and
+version conflicts fail rather than overwriting changes. The knowledge-card GET
+returns effective entries plus automatic fields, review history and stale-review
+summary. Existing raw-source retrieval is separate from these derived entry edits.
 Figure-contained ticks and labels are displayed in a collapsed disclosure under
 their source image. They retain source mappings but are not separate body evidence
 or embedding inputs. Ambiguous figure ownership is explicitly withheld.

@@ -3,6 +3,7 @@ import {prepareLiteratureChunks} from '../repositories/literature-chunk-reposito
 import {FIGURE_TEXT_POLICY} from './figure-text-policy.mjs';
 import {getProjectKnowledgeCards} from '../repositories/literature-card-repository.mjs';
 import {SEMANTIC_CARD_VERSION} from './literature-semantic-policy.mjs';
+import {EXPERIMENT_BINDING_VERSION} from './literature-experiment-policy.mjs';
 
 export async function refreshSemanticCards(){
  const rows=(await query(`SELECT DISTINCT ON (d.id) d.id AS document_id,p.id AS project_id
@@ -13,7 +14,7 @@ export async function refreshSemanticCards(){
  JOIN LATERAL (SELECT id FROM literature_chunk_sets WHERE extraction_id=e.id ORDER BY created_at DESC,id DESC LIMIT 1) s ON TRUE
  LEFT JOIN literature_knowledge_cards k ON k.chunk_set_id=s.id
  WHERE d.lifecycle_status='active' AND p.status='active' AND g.status='active' AND p.mode<>'public-sandbox'
- AND k.card->'observations'->>'version' IS DISTINCT FROM $1 ORDER BY d.id,p.id LIMIT 8`,[SEMANTIC_CARD_VERSION])).rows;
+ AND (k.card->'observations'->>'version' IS DISTINCT FROM $1 OR k.card->'observations'->>'bindingVersion' IS DISTINCT FROM $2) ORDER BY d.id,p.id LIMIT 8`,[SEMANTIC_CARD_VERSION,EXPERIMENT_BINDING_VERSION])).rows;
  const results=[];
  for(const row of rows){const library=await getProjectKnowledgeCards(row.project_id,[row.document_id]);results.push({documentId:row.document_id,records:library.cards[0]?.observations?.coverage.records||0});}
  return results;

@@ -344,7 +344,7 @@ Worker 使用最小环境、Docling 禁用远程文档服务、Hugging Face/Tran
 
 ## Knowledge cards and reaction pairing
 
-Knowledge cards include `observations` with version `source-observations-v1`.
+Knowledge cards include `observations` with version `source-observations-v2`.
 This is an initial structured-excerpt layer implemented with bounded local rules,
 not a complete semantic extractor. Each record binds document/extraction/set/chunk
 identity, an exact quote range and source pages. Quantities retain their raw value
@@ -372,8 +372,50 @@ checks quote/page/cell mappings; `--refresh` republishes rebuilt derivative card
 The first local audit produced 758 records in 26 papers (73 table excerpts), with
 zero source mapping failures. It left 743 origins unclear, four cited, ten explicitly
 this-study and one mixed. These are rule labels, not scientific accuracy metrics.
-Semantic experiment linkage, catalyst/solvent extraction, compound-number mapping,
-manual correction/retraction and independently reviewed acceptance remain T06 work.
+Broad semantic experiment linkage, catalyst/solvent extraction, compound-number
+mapping and independently reviewed acceptance remain T06 work. Bounded source
+associations and manual correction/retraction are described below.
+
+### Literature experiment associations and researcher changes
+
+`literature-experiment-bindings-v2` adds `observations.experiments`, separate from
+the original observation records. Table fields require one identifiable first-row
+header for the same column and block, preserving exact row/cell values. Only rows
+with both a result and a condition/material field become candidates. Reuse-cycle
+headers are distinct from catalyst identities. Multi-value or otherwise unresolved
+numeric layouts are withheld and recorded in `bindingIssues`; raw tables remain.
+Header temperature encodings are not silently repaired, and an isolated-yield
+footnote is not applied to every row without verifying its scope.
+
+The narrow prose path requires explicit this-study wording, one measurement type,
+one percentage result and conditions in the same sentence. Predictions, ranges
+and comparisons are excluded; adjacent sentences are never merged by this rule.
+All generated entries remain unreviewed and `formalExperiment: false`. Their
+source fingerprint covers original fields, qualifiers and source identity. This
+grouping does not certify chemical identity, mechanism or full experimental scope.
+
+Migration 142 stores append-only `literature_experiment_reviews`, scoped to project,
+document, chunk set, entry and source fingerprint. `correct` accepts only a study
+origin plus classifications for existing field IDs; it cannot change original
+values or fabricate new source fields. `retract` and `restore` require reasons and
+retain prior corrections. Expected versions reject stale/concurrent writes, while
+request IDs make exact retries idempotent. Active project/program and current
+document/set identity are rechecked transactionally before writing. Database
+triggers reject direct review updates/deletes, with lifecycle cascade cleanup allowed.
+
+Card reads apply matching review history over generated entries without changing
+the stored automatic extraction. Rebuilding cards preserves human adjustments.
+Reviews for changed sets/fingerprints remain in old-source history and are not
+silently transferred. Retracted entries are excluded from the default entry list;
+the user can show and restore them. This does not delete raw PDF/chunk evidence
+or prohibit independent RAG reading of the original paper. Formal experiment
+records, source text and chemical-pair verification are unaffected by classification
+changes. Future consumers of derived entries must use current source fingerprints
+and active status, never raw historical review rows.
+
+The local 26-paper audit produced 52 candidates (51 table-row and one statement),
+with zero raw source field/cell mapping failures and one withheld malformed row.
+This is source-contract validation, not independent scientific acceptance.
 
 `source-card-v3` is generated alongside source-mapped chunks and stored under their
 immutable chunk-set ID. It contains extractive lead text, source units, a chemical

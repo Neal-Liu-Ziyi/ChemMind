@@ -22,6 +22,25 @@ test('paper viewer preserves knowledge and PDF links without duplicated raw bloc
     await page.setViewportSize({width:390,height:850});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
   }finally{await browser?.close();await server.close();}
 });
+test('researcher corrects, retracts and restores a source-bound entry without editing the original value',{skip:process.env.RUN_STRUCTURE_BROWSER_TESTS!=='1',timeout:45000},async()=>{
+ const server=await createServer({root:fileURLToPath(new URL('../../web',import.meta.url)),configFile:false,base:'/v2/',server:{host:'127.0.0.1',port:0}});await server.listen();let browser;
+ try{
+  browser=await chromium.launch({headless:true,...(process.platform==='darwin'?{channel:'chrome'}:{})});const page=await browser.newPage({viewport:{width:1000,height:900}}),requests=[];
+  let entry={id:'LEX1',binding:'same-table-row',origin:'unclear',status:'active',sourceFingerprint:'HASH',reviewVersion:0,reviewStatus:'unreviewed',fields:[{id:'cell1',role:'yield-unspecified',raw:'95',header:'Yield (%)'}],evidence:{setId:'SET',quote:'Table original value: 95',pages:[2]},qualifiers:[],reviewHistory:[]};
+  await page.route('**/api/**',async route=>{const url=route.request().url();let data;
+   if(url.endsWith('/experiment-review')){const input=route.request().postDataJSON();requests.push(input);assert.equal(input.expectedVersion,entry.reviewVersion);assert.equal(input.sourceFingerprint,'HASH');entry={...entry,reviewVersion:entry.reviewVersion+1,reviewStatus:'researcher-adjusted',reviewHistory:[...entry.reviewHistory,{version:entry.reviewVersion+1,action:input.action,reason:input.reason}]};if(input.action==='correct')entry={...entry,origin:input.origin,fields:entry.fields.map(f=>({...f,role:input.fieldRoles.find(r=>r.id===f.id).role}))};else entry.status=input.action==='retract'?'retracted':'active';data={version:entry.reviewVersion};}
+   else if(url.endsWith('document-structures'))data={enabled:true,documents:[{document_id:'D',id:'E',title:'Source table',state:'completed',summary:{blocks:1},issues:[]}]};
+   else if(url.includes('/knowledge-cards?'))data={cards:[{documentId:'D',observations:{records:[],experiments:[entry],coverage:{records:0,recordedChunks:0,sourceChunks:1,omittedRecords:0}},reviewSummary:{staleReviews:0}}]};
+   else data=url.endsWith('/chunks')?{sets:[],chunks:[]}:{metadata:{authors:[],affiliations:[]}};
+   await route.fulfill({json:data});
+  });
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/v2/test-fixtures/document-structure.html`);await page.getByRole('button',{name:'查看文献内容与来源'}).click();await page.getByText('知识卡：实体与反应依据',{exact:true}).click();const section=page.getByRole('region',{name:'文献实验条目'});
+  await section.locator('summary').filter({hasText:'条目 1'}).click();await section.getByRole('button',{name:'纠正／撤回',exact:true}).click();assert.equal(await section.getByRole('button',{name:'保存纠正',exact:true}).isEnabled(),false);
+  await section.getByLabel('分类 1',{exact:true}).selectOption('isolated-yield');await section.getByRole('textbox').fill('Checked the isolated-yield footnote.');await section.getByRole('button',{name:'保存纠正',exact:true}).click();await section.getByText('分离收率：95（Yield (%)）',{exact:true}).waitFor();
+  await section.getByRole('button',{name:'纠正／撤回',exact:true}).click();await section.getByRole('textbox').fill('Temporarily withhold this entry.');await section.getByRole('button',{name:'撤回条目',exact:true}).click();await section.getByText('尚无来源关联足够明确的条目。',{exact:true}).waitFor();await section.getByLabel('显示已撤回条目').check();await section.locator('summary').filter({hasText:'条目 1'}).click();await section.getByRole('button',{name:'恢复…',exact:true}).click();await section.getByRole('textbox').fill('Original source checked again.');await section.getByRole('button',{name:'恢复条目',exact:true}).click();await section.getByRole('button',{name:'纠正／撤回',exact:true}).waitFor();assert.deepEqual(requests.map(r=>r.action),['correct','retract','restore']);assert.ok(requests.every(r=>!('raw' in r)));assert.equal(entry.fields[0].raw,'95');
+  await page.setViewportSize({width:390,height:850});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));await page.screenshot({path:'/tmp/auto-r-literature-review.png'});
+ }finally{await browser?.close();await server.close();}
+});
 test('structured excerpts show measurement basis and unresolved attribution with local source links',{skip:process.env.RUN_STRUCTURE_BROWSER_TESTS!=='1',timeout:45000},async()=>{
  const server=await createServer({root:fileURLToPath(new URL('../../web',import.meta.url)),configFile:false,base:'/v2/',server:{host:'127.0.0.1',port:0}});await server.listen();let browser;
  try{

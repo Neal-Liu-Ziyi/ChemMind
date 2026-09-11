@@ -1,8 +1,9 @@
 import crypto from 'node:crypto';
 import {CHEMICAL_ENTITIES,entityMentions} from './chemical-entity-policy.mjs';
 import {pagesForSourceText} from './evidence-context-policy.mjs';
+import {buildLiteratureExperiments,EXPERIMENT_BINDING_VERSION} from './literature-experiment-policy.mjs';
 
-export const SEMANTIC_CARD_VERSION='source-observations-v1';
+export const SEMANTIC_CARD_VERSION='source-observations-v2';
 const hash=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0,24);
 const metricPatterns=[['isolated-yield',/\bisolated yield\b/i],['analytical-yield',/\b(?:GC|NMR|HPLC|analytical)\s+yield\b/i],['conversion',/\bconversion\b/i],['selectivity',/\bselectivity\b/i],['yield-unspecified',/\byield\b/i]];
 export function observationOrigin(text){
@@ -50,7 +51,7 @@ export function buildSemanticObservations({documentId,extractionId,setId,excerpt
    const groups=new Map();
    for(const m of e.members||[]){if(!m.cellId||!Number.isInteger(m.row))continue;const key=`${m.blockId}:${m.row}`;if(!groups.has(key))groups.set(key,[]);groups.get(key).push(m);}
    const tableRows=[...groups.values()].map(cells=>{const used=[...cells].sort((a,b)=>a.column-b.column);return {row:used[0].row,blockId:used[0].blockId,cells:used.map(m=>({cellId:m.cellId,column:m.column,quote:m.exactText,pages:(m.locators||[]).map(l=>l.pageNumber)}))};});
-   const tableContext=(e.contextMembers||[]).map(m=>({quote:m.exactText,blockId:m.blockId,cellId:m.cellId,pages:(m.locators||[]).map(l=>l.pageNumber)}));
+   const tableContext=(e.contextMembers||[]).map(m=>({quote:m.exactText,blockId:m.blockId,cellId:m.cellId,row:m.row,column:m.column,pages:(m.locators||[]).map(l=>l.pageNumber)}));
    if(tableRows.length)add(e,e.text,0,{tableRows,tableContext,tableBlockId:tableRows[0].blockId});
    continue;
   }
@@ -61,5 +62,6 @@ export function buildSemanticObservations({documentId,extractionId,setId,excerpt
    add(e,quote,start);
   }
  }
- return {version:SEMANTIC_CARD_VERSION,records,coverage:{sourceChunks:excerpts.length,recordedChunks:new Set(records.map(r=>r.evidence.chunkId)).size,records:records.length,omittedRecords:omitted},limitations:['Local rule extraction, not exhaustive semantic interpretation.','Entity mentions and same-sentence values are not verified experiment assignments.','Unmarked or mixed study origin remains unresolved; literature observations are not project measurements.','Table rows preserve source cells and context; header, footnote and compound-number interpretation remains unreviewed.']};
+ const bindingIssues=[],experiments=buildLiteratureExperiments(records,bindingIssues);
+ return {version:SEMANTIC_CARD_VERSION,bindingVersion:EXPERIMENT_BINDING_VERSION,records,experiments,bindingIssues,coverage:{sourceChunks:excerpts.length,recordedChunks:new Set(records.map(r=>r.evidence.chunkId)).size,records:records.length,omittedRecords:omitted},limitations:['Local rule extraction, not exhaustive semantic interpretation.','Entity mentions and same-sentence values are not verified experiment assignments.','Unmarked or mixed study origin remains unresolved; literature observations are not project measurements.','Table rows preserve source cells and context; header, footnote and compound-number interpretation remains unreviewed.']};
 }

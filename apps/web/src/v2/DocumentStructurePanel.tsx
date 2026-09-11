@@ -85,7 +85,7 @@ export function DocumentStructurePanel({projectId,editable,answerReport,tools,re
       {(!row.state||['failed','cancelled'].includes(row.state))&&<button disabled={!editable||!list.data?.enabled||!!busy} onClick={()=>void enqueue(row)}>{row.state?t('Retry parsing','重试解析'):t('Parse document structure','解析文献结构')}</button>}
       {row.state==='completed'&&<button aria-expanded={selected?.id===row.id} onClick={()=>setSelected(selected?.id===row.id?null:row)}>{t('View paper content and sources','查看文献内容与来源')}</button>}
       {selected?.id===row.id&&detail.data&&<div className="document-structure-detail">
-        <LiteratureKnowledgeCard projectId={projectId} documentId={row.document_id}/>
+        <LiteratureKnowledgeCard projectId={projectId} documentId={row.document_id} editable={editable}/>
         {detail.data.metadata&&<details><summary>{t('Authors and affiliations · extracted, unreviewed','作者与单位 · 提取结果待核对')}</summary>{detail.data.metadata.authors.map((a,i)=><p key={`author-${i}`}>{a.text}</p>)}{detail.data.metadata.affiliations.map((a,i)=><p key={`affiliation-${i}`}>{a.text}</p>)}</details>}
         <LiteratureChunkPreview key={row.id} projectId={projectId} documentId={row.document_id} extractionId={row.id!} editable={editable}/>
       </div>}
