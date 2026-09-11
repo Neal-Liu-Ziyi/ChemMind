@@ -108,7 +108,7 @@ export async function getRunScientificLoopInputs(runId) {
     approvedProposals,
     approvedAnalyses,
     experimentResults: (state.experimentResults || [])
-      .filter((result) => result.researcherConfirmed === true)
+      .filter((result) => result.researcherConfirmed === true && result.provenance?.recordContract !== 'measurement-result-v1')
       .map((result) => ({
         id: result.id,
         experimentId: result.experimentId,
@@ -214,6 +214,7 @@ export async function createRunResultAnalysis(runId, payload, dependencies = {})
   const state = await (dependencies.loadState || loadState)(detail.run.projectId);
   const result = (state.experimentResults || []).find((item) => item.id === input.experimentResultId && item.researcherConfirmed === true);
   if (!result) throw new Error("Result Analysis requires a researcher-confirmed Experiment Result in the current Project");
+  if(result.provenance?.recordContract==='measurement-result-v1')throw new Error('Versioned measurement results require the measurement review workflow; the legacy scalar Run analyzer is not compatible.');
   const analysis = analyzeExperimentResult({
     runId,
     proposalCandidateId: proposalCandidate.id,

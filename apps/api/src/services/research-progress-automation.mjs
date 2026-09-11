@@ -30,6 +30,13 @@ export function deriveResearchProgress(context,current=null){
     state.nextAction={...state.nextAction,kind:changed?'propose-experiment':'wait',status:'awaiting-input',rationale:changed?'已批准方案关联的假设或来源发生变化，执行前需要重新核对。':`已有 ${count} 项批准的试验记录，等待研究人员执行并提供对应结果；系统未执行实验。`,requiredInputs:'各试验组和重复的样品身份、原始测量文件及有效性说明。'};
     state.decisionNote=state.nextAction.rationale;
   }
+  const measured=results.filter(r=>r.analysis);
+  if(measured.length){
+    const invalid=measured.some(r=>r.analysis.checks.some(c=>!c.usable)),reconcile=measured.some(r=>r.analysis.requiresReconciliation),missingConditions=measured.some(r=>r.analysis.nextAction==='ask-researcher'),pendingChanged=context.pendingExperiments?.some(e=>e.requiresReview);
+    state.decisionNote=measured.map(r=>r.analysis.summary).slice(0,3).join('\n').slice(0,2800);
+    state.nextAction={...state.nextAction,kind:invalid?'measurement-check':reconcile||pendingChanged?'analyze-data':missingConditions?'ask-researcher':context.pendingExperiments?.length?'wait':'analyze-data',status:invalid||!reconcile&&!pendingChanged&&(missingConditions||context.pendingExperiments?.length)?'awaiting-input':'proposed',rationale:invalid?'已有测量记录存在有效性或口径问题；先核查原始数据、校准与检出限，不能把测量失败当作反应失败。':reconcile?'结果纠正涉及较新的假设或来源，需要重新核对影响；已保留当前人工判断。':pendingChanged?'已批准方案关联的假设或来源发生变化，请结合当前结果重新核对后续试验。':missingConditions?'实际条件尚未明确，请先补充样品及条件记录。':context.pendingExperiments?.length?'已保存已审阅结果，仍有批准的试验等待对应反馈。':'当前结果已记录，请比较对照与重复，核对不确定性后决定下一轮。',requiredInputs:invalid?'原始测量、校准／空白记录、检出限及必要的重测。':reconcile?'当前假设版本、纠正后的结果与判断理由。':context.pendingExperiments?.length?'其余试验组与重复的结果，或不再执行的明确说明。':'重复与对照的比较、误差和下一轮所需观察。'};
+    state.status=state.nextAction.status==='awaiting-input'?'awaiting-data':'awaiting-decision';
+  }
   if(current){
     const overrides=current.automation?.overrides||progressFields;
     const manual=current.state;

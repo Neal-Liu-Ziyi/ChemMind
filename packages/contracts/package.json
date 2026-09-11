@@ -8,6 +8,7 @@
     ".": "./src/research-contracts.mjs",
     "./agent": "./src/agent-contracts.mjs",
     "./worker": "./src/worker-contracts.mjs",
-    "./experiment-design": "./src/experiment-design-contracts.mjs"
+    "./experiment-design": "./src/experiment-design-contracts.mjs",
+    "./measurement": "./src/measurement-contracts.mjs"
   }
 }

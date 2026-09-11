@@ -46,6 +46,11 @@ test('unknown confidence is not converted into a numeric score or a confidence-r
  const next=recordExperimentResult(approved,approved.experiments[0].id,{submissionKey:'unknown-confidence',hypothesisOutcome:'contradicted',summary:'Synthetic counter-observation',evidenceConfidence:0.8,researcherConfirmed:true,reaction:{title:'Synthetic reaction',outcome:'inconclusive',yieldPercent:null,observedAt:'2026-08-22T01:00:00.000Z',availableToSystemAt:'2026-08-22T02:00:00.000Z',components:[]}},{resultId:'RES-UNKNOWN',evidenceId:'EVD-UNKNOWN',reactionId:'RXN-UNKNOWN',completedAt:'2026-08-22T03:00:00.000Z'});
  const h=next.hypotheses.find(h=>h.id===candidate.hypothesisId);assert.equal(h.confidence,null);assert.equal(h.status,'weakened');
 });
+test('inconclusive legacy feedback does not invent a change in confidence or status',async()=>{
+ const generated=generateCandidates(await seed()),candidate=generated.candidates[0],approved=approveCandidate(generated,candidate.id),h=approved.hypotheses.find(h=>h.id===candidate.hypothesisId);h.confidence=0.9;h.status='active';
+ const next=recordExperimentResult(approved,approved.experiments[0].id,{submissionKey:'no-change',hypothesisOutcome:'inconclusive',summary:'Insufficient measurement',evidenceConfidence:0.5,researcherConfirmed:true,reaction:{title:'Synthetic observation',outcome:'unknown',yieldPercent:null,observedAt:'2026-08-22T01:00:00.000Z',availableToSystemAt:'2026-08-22T02:00:00.000Z',components:[]}},{resultId:'RES-INC',evidenceId:'EVD-INC',reactionId:'RXN-INC'});
+ const unchanged=next.hypotheses.find(x=>x.id===h.id);assert.equal(unchanged.confidence,0.9);assert.equal(unchanged.status,'active');
+});
 
 test("retired hypotheses are excluded from candidate generation", async () => {
   const initial = await seed();

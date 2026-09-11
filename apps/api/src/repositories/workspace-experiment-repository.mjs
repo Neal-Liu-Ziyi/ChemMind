@@ -52,8 +52,16 @@ export async function getWorkspaceExperimentPlan(projectId,reviewId){
 export async function workspaceExperimentSourceChanges(client,projectId,versionIds){
  const rows=(await client.query('SELECT a.version_id,v.input,v.source_context,p.review_id FROM research_experiment_approvals a JOIN research_experiment_plan_versions v ON v.id=a.version_id JOIN research_experiment_plans p ON p.id=a.plan_id WHERE a.project_id=$1 AND a.version_id=ANY($2::text[])',[projectId,[...new Set(versionIds)]] )).rows;
  const changed=new Map();
- for(const row of rows){const review=await reviewRow(client,projectId,row.review_id),c=await context(client,projectId,review,row.input);changed.set(row.version_id,c.hash!==row.source_context.hash||!c.sourcesAvailable);}
+ for(const row of rows){const review=await reviewRow(client,projectId,row.review_id),c=await context(client,projectId,review,row.input);const hypothesisChanged=row.source_context.hypotheses.some(h=>!c.hypotheses.some(current=>current.id===h.id&&current.statement===h.statement&&current.status!=='retired'));changed.set(row.version_id,hypothesisChanged||materialContextHash(c)!==materialContextHash(row.source_context)||!c.sourcesAvailable);}
  return changed;
+}
+const materialContextHash=c=>experimentHash({project:c.project,brief:c.brief,intake:c.intake,stageGoal:c.stageGoal,reviewId:c.reviewId,sourceRecords:c.sourceRecords,sourcesAvailable:c.sourcesAvailable,sourceAnnotations:c.sourceAnnotations,sourceCutoffViolated:c.sourceCutoffViolated});
+export async function workspaceExperimentMaterialChanged(client,projectId,versionId){
+ return (await workspaceExperimentMaterialState(client,projectId,versionId)).changed;
+}
+export async function workspaceExperimentMaterialState(client,projectId,versionId){
+ const row=(await client.query('SELECT v.input,v.source_context,p.review_id FROM research_experiment_approvals a JOIN research_experiment_plan_versions v ON v.id=a.version_id JOIN research_experiment_plans p ON p.id=a.plan_id WHERE a.project_id=$1 AND a.version_id=$2',[projectId,versionId])).rows[0];if(!row)return {changed:true,hash:null};
+ const review=await reviewRow(client,projectId,row.review_id),c=await context(client,projectId,review,row.input),hash=materialContextHash(c);return {changed:!c.sourcesAvailable||hash!==materialContextHash(row.source_context),hash};
 }
 
 export async function saveWorkspaceExperimentDraft(projectId,reviewId,payload){

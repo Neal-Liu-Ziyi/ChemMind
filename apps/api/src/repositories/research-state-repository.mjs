@@ -183,6 +183,7 @@ function mapEvidence(row) {
     evidenceBasis: row.evidence_basis,
     provenance: row.provenance,
     confidence: row.confidence == null ? null : Number(row.confidence),
+    supersededByEvidenceId: row.superseded_by || null,
     immutable: row.immutable,
     observedAt: iso(row.observed_at),
     recordedAt: iso(row.recorded_at),
@@ -197,6 +198,7 @@ function mapEvidence(row) {
 }
 
 const evidenceReferenceUsageSelect = `
+  (SELECT superseded_by FROM superseded_measurement_evidence s WHERE s.evidence_id=evidence.id LIMIT 1) AS superseded_by,
   (SELECT COUNT(*)::integer
    FROM hypothesis_evidence_links reference
    WHERE reference.evidence_id = evidence.id) AS hypothesis_reference_count,
@@ -341,7 +343,8 @@ function mapExperimentResult(row) {
     recordedAt: iso(row.recorded_at),
     submissionKey: row.submission_key,
     summary: row.summary,
-    evidenceConfidence: Number(row.evidence_confidence),
+    evidenceConfidence: row.evidence_confidence == null ? null : Number(row.evidence_confidence),
+    currentVersion: Number(row.current_version || 1),
     researcherConfirmed: row.researcher_confirmed,
     provenance: row.provenance || {},
     createdBy: row.created_by,
@@ -440,12 +443,12 @@ function mapHypothesis(row, links = []) {
     currentVersion: Number(row.current_version),
     versionCount: Number(row.version_count ?? row.current_version),
     supportingEvidence: links
-      .filter((link) => link.hypothesis_id === row.id && link.relationship === "supporting")
+      .filter((link) => !link.superseded_by && link.hypothesis_id === row.id && link.relationship === "supporting")
       .map((link) => link.evidence_id),
     opposingEvidence: links
-      .filter((link) => link.hypothesis_id === row.id && link.relationship === "opposing")
+      .filter((link) => !link.superseded_by && link.hypothesis_id === row.id && link.relationship === "opposing")
       .map((link) => link.evidence_id),
-    contextEvidence: links.filter(link=>link.hypothesis_id===row.id&&link.relationship==='context').map(link=>link.evidence_id),
+    contextEvidence: links.filter(link=>!link.superseded_by&&link.hypothesis_id===row.id&&link.relationship==='context').map(link=>link.evidence_id),
     createdBy: row.created_by,
     createdAt: iso(row.created_at),
     lastUpdated: iso(row.updated_at)
@@ -474,6 +477,7 @@ function mapHypothesisEvidenceLink(row) {
     evidenceTitle: row.evidence_title,
     relationship: row.relationship,
     rationale: row.rationale,
+    supersededByEvidenceId: row.superseded_by || null,
     createdBy: row.created_by,
     createdAt: iso(row.created_at)
   };
@@ -748,7 +752,7 @@ async function synchronizeHypothesisWorkspace(client, projectId) {
     [projectId]
   );
   const linkResult = await client.query(
-    `SELECT * FROM hypothesis_evidence_links
+    `SELECT * FROM current_hypothesis_evidence_links
      WHERE project_id = $1 ORDER BY created_at, id`,
     [projectId]
   );
@@ -1060,7 +1064,7 @@ async function assertEvidenceBelongsToProgram(client, programId, evidenceIds) {
     `SELECT evidence.id, project.program_id, project.mode
      FROM evidence_records evidence
      JOIN projects project ON project.id = evidence.project_id
-     WHERE evidence.id = ANY($1::text[])`,
+     WHERE evidence.id = ANY($1::text[]) AND NOT EXISTS (SELECT 1 FROM superseded_measurement_evidence s WHERE s.evidence_id=evidence.id)`,
     [uniqueIds]
   );
   if (result.rowCount !== uniqueIds.length) throw new Error("Evidence record not found");
@@ -1144,6 +1148,7 @@ export async function getProgramLandscape(programId) {
        FROM evidence_records evidence
        JOIN projects project ON project.id = evidence.project_id
        WHERE project.program_id = $1 AND project.mode <> 'public-sandbox'
+         AND NOT EXISTS (SELECT 1 FROM superseded_measurement_evidence s WHERE s.evidence_id=evidence.id)
        ORDER BY evidence.available_to_system_at DESC, evidence.id`,
       [programId]
     )
@@ -2347,7 +2352,7 @@ export async function loadState(projectId = PUBLIC_PROJECT_ID) {
       [projectId]
     ),
     query(
-      `SELECT * FROM hypothesis_evidence_links
+      `SELECT * FROM current_hypothesis_evidence_links
        WHERE project_id = $1
        ORDER BY created_at, id`,
       [projectId]
@@ -2391,10 +2396,10 @@ export async function loadState(projectId = PUBLIC_PROJECT_ID) {
         reaction.title AS reaction_title,
         snapshot.name AS modeling_dataset_snapshot_name,
         model.name AS model_run_name
-       FROM experiment_result_records result
+       FROM current_experiment_results result
        JOIN evidence_records evidence
          ON evidence.project_id = result.project_id AND evidence.id = result.evidence_id
-       JOIN reaction_records reaction
+       LEFT JOIN reaction_records reaction
          ON reaction.project_id = result.project_id AND reaction.id = result.reaction_id
        LEFT JOIN modeling_dataset_snapshots snapshot
          ON snapshot.project_id = result.project_id
@@ -2431,10 +2436,11 @@ export async function loadState(projectId = PUBLIC_PROJECT_ID) {
   return {
     meta: { ...workspace.meta, storageRevision: Number(workspace.revision) },
     project: mapProject(projectResult.rows[0]),
-    evidence: evidenceResult.rows.map((row) => ({
+    evidence: evidenceResult.rows.filter(row=>!row.superseded_by).map((row) => ({
       ...mapEvidence(row),
       linkedHypotheses: linkedHypotheses.get(row.id) || []
     })),
+    supersededEvidence: evidenceResult.rows.filter(row=>row.superseded_by).map(mapEvidence),
     hypotheses: hypothesisResult.rows.map((row) => mapHypothesis(row, linkResult.rows)),
     reactions: reactionResult.rows.map((row) => mapReaction(
       row,
@@ -2652,6 +2658,41 @@ export async function commitWorkspaceExperimentsWithClient(client,projectId,{pla
   for(const event of state.events)await insertAuditEvent(client,projectId,{...event,actorType:'researcher',entityType:'experiment-plan',entityId:planId,payload:{versionId,proposalHash:proposal.proposalHash}});
   await client.query('UPDATE projects SET updated_at=NOW() WHERE id=$1',[projectId]);
   return {experiments:records,total:records.length,executionAuthority:'researcher-only',resultsWritten:0};
+}
+
+export async function recordMeasurementRevisionWithClient(client,projectId,{experiment,input,analysis,previous,base,requestId,requestHash,contextHash,reason,inputHash,sourceChanged,reconcileHypotheses=false}){
+  const project=await lockEditableProject(client,projectId),now=new Date().toISOString(),resultId=base?.id||makeId('RES'),revisionId=makeId('MRV'),evidenceId=makeId('EVD'),version=(previous?.version||0)+1;
+  const sourceSummary=input.metrics.map(m=>`${m.name}: ${m.status==='measured'?`${m.value} ${m.unit}`:m.status}; ${m.validity}`).join('\n');
+  await insertEvidence(client,projectId,{id:evidenceId,cycle:project.cycle,type:'observation',title:`${input.sampleId} · 测量记录 v${version}`,summary:input.summary+'\n'+sourceSummary+'\n'+analysis.summary,sourceType:'experiment',sourceTitle:`实验 ${experiment.id} / ${input.sampleId}`,sourceLocator:`/api/projects/${projectId}/measurement-results/${experiment.id}`,evidenceBasis:'observed',confidence:null,observedAt:input.observedAt,recordedAt:now,availableToSystemAt:now,createdBy:'researcher',provenance:{recordContract:'measurement-result-v1',resultId,revisionId,version,recordingMode:input.recordingMode,files:input.files,measurementChecks:analysis.checks,conditionsMode:input.conditionsMode}});
+  for(const binding of experiment.protocol.hypothesisBindings){
+    const current=(await client.query('SELECT * FROM hypotheses WHERE project_id=$1 AND id=$2 FOR UPDATE',[projectId,binding.id])).rows[0];
+    const impact=input.impacts.find(i=>i.hypothesisId===binding.id)||{effect:'inconclusive',reason:'未提供当前假设的影响判断。'};
+    const old=previous?.analysis?.hypothesisApplications?.find(a=>a.hypothesisId===binding.id);
+    const canRestore=old?.applied===true&&current?.current_version===old.afterVersion;
+    const canApply=!!current&&current.status!=='retired'&&(reconcileHypotheses||!sourceChanged&&(previous?canRestore:current.statement===binding.statement));
+    const beforeStatus=canRestore?old.baselineStatus:current?.status;
+    const beforeVersion=current?.current_version;
+    const nextStatus=impact.effect==='contradicted'?'weakened':beforeStatus;
+    let afterVersion=beforeVersion;
+    if(canApply){
+      afterVersion=beforeVersion+1;
+      await client.query('UPDATE hypotheses SET status=$3,current_version=$4,updated_at=NOW() WHERE project_id=$1 AND id=$2',[projectId,binding.id,nextStatus,afterVersion]);
+      await client.query('INSERT INTO hypothesis_versions(id,project_id,hypothesis_id,version,title,statement,status,confidence,change_reason,change_source,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[makeId('HVR'),projectId,binding.id,afterVersion,current.title,current.statement,nextStatus,current.confidence,reason,'measurement-result-review','researcher']);
+    }
+    if(current)await insertHypothesisEvidenceLink(client,projectId,binding.id,{evidenceId,relationship:canApply&&impact.effect!=='inconclusive'?(impact.effect==='supported'?'supporting':'opposing'):'context',rationale:impact.reason},{createdAt:now,createdBy:'researcher'});
+    analysis.hypothesisApplications.push({hypothesisId:binding.id,effect:impact.effect,applied:canApply,baselineStatus:beforeStatus,baselineVersion:canRestore?old.baselineVersion:beforeVersion,afterVersion,reason:canApply?'reviewed-measurement':sourceChanged?'source-context-changed':'hypothesis-version-changed'});
+  }
+  if(analysis.hypothesisApplications.some(a=>!a.applied)){analysis.requiresReconciliation=true;analysis.nextAction='analyze-data';analysis.summary+=' 当前假设或来源已有变化，相关判断需重新核对；未覆盖新的人工状态。';if(!analysis.hypothesisApplications.find(a=>a.hypothesisId===experiment.hypothesisId)?.applied){analysis.reviewedPrimaryOutcome=analysis.primaryOutcome;analysis.primaryOutcome='inconclusive';}}
+  if(!base)await client.query(`INSERT INTO experiment_result_records(id,project_id,experiment_id,candidate_id,hypothesis_id,evidence_id,reaction_id,hypothesis_outcome,reaction_outcome,information_cutoff,observed_at,available_to_system_at,submission_key,summary,evidence_confidence,researcher_confirmed,provenance) VALUES($1,$2,$3,$4,$5,$6,NULL,$7,'unknown',$8,$9,$10,$11,$12,NULL,TRUE,$13)`,[resultId,projectId,experiment.id,experiment.candidateId,experiment.hypothesisId,evidenceId,analysis.primaryOutcome,experiment.informationCutoff,input.observedAt,now,requestId,input.summary,{recordContract:'measurement-result-v1',recordingMode:input.recordingMode,proposalHash:experiment.protocol.proposalHash}]);
+  await client.query('INSERT INTO experiment_result_revisions(id,project_id,result_id,version,input,input_hash,context_hash,analysis,evidence_id,reason,request_id,request_hash) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)',[revisionId,projectId,resultId,version,input,inputHash,contextHash,analysis,evidenceId,reason,requestId,requestHash]);
+  for(const f of input.files)await client.query('INSERT INTO experiment_result_file_links(project_id,revision_id,file_id,sha256) VALUES($1,$2,$3,$4)',[projectId,revisionId,f.fileId,f.sha256]);
+  const workspace=(await client.query('SELECT * FROM research_workspaces WHERE project_id=$1 FOR UPDATE',[projectId])).rows[0];
+  const receipt={id:resultId,currentVersion:version,experimentId:experiment.id,evidenceId,reactionId:null,hypothesisOutcome:analysis.primaryOutcome,reactionOutcome:'unknown',summary:input.summary,submissionKey:requestId,observedAt:input.observedAt,availableToSystemAt:now,recordedAt:now,researcherConfirmed:true,provenance:{recordContract:'measurement-result-v1',measurementAnalysis:analysis,measurementInput:input}};
+  const experiments=workspace.experiments.map(e=>e.id===experiment.id?{...e,status:'completed',completedAt:e.completedAt||now,result:receipt}:e),candidates=workspace.candidates.map(c=>c.id===experiment.candidateId?{...c,status:'completed'}:c);
+  await client.query('UPDATE research_workspaces SET experiments=$2,candidates=$3,revision=revision+1,updated_at=NOW() WHERE project_id=$1',[projectId,JSON.stringify(experiments),JSON.stringify(candidates)]);
+  await synchronizeHypothesisWorkspace(client,projectId);
+  await insertAuditEvent(client,projectId,{id:makeId('EVT'),cycle:project.cycle,timestamp:now,type:previous?'experiment-result-corrected':'experiment-feedback-recorded',title:'Reviewed measurement result recorded',detail:analysis.summary,entityType:'experiment-result',entityId:resultId,actorType:'researcher',payload:{revisionId,version,experimentId:experiment.id,rawFileIds:input.files.map(f=>f.fileId),recordingMode:input.recordingMode}});
+  return {resultId,revisionId,version,analysis,evidenceId};
 }
 
 function experimentResultConflict() {
@@ -3069,7 +3110,7 @@ export async function linkHypothesisEvidence(projectId, hypothesisId, linkInput)
       [projectId, hypothesisId]
     );
     const evidenceResult = await client.query(
-      "SELECT title FROM evidence_records WHERE project_id = $1 AND id = $2",
+      "SELECT title FROM evidence_records e WHERE project_id = $1 AND id = $2 AND NOT EXISTS(SELECT 1 FROM superseded_measurement_evidence s WHERE s.evidence_id=e.id)",
       [projectId, linkInput.evidenceId]
     );
     const existingResult = await client.query(
@@ -3122,9 +3163,10 @@ export async function getHypothesisHistory(projectId, hypothesisId) {
       [projectId, hypothesisId]
     ),
     query(
-      `SELECT l.*, e.title AS evidence_title
+      `SELECT l.*, e.title AS evidence_title, s.superseded_by
        FROM hypothesis_evidence_links l
        JOIN evidence_records e ON e.project_id = l.project_id AND e.id = l.evidence_id
+       LEFT JOIN superseded_measurement_evidence s ON s.evidence_id=l.evidence_id
        WHERE l.project_id = $1 AND l.hypothesis_id = $2
        ORDER BY l.created_at DESC, l.id DESC`,
       [projectId, hypothesisId]
@@ -4268,6 +4310,8 @@ export async function restoreProject(projectId) {
 }
 
 async function purgeProjectRuntimeState(client, projectId) {
+  await client.query('DELETE FROM experiment_result_file_links WHERE project_id=$1',[projectId]);
+  await client.query('DELETE FROM experiment_result_revisions WHERE project_id=$1',[projectId]);
   await client.query('DELETE FROM research_proposal_reviews WHERE project_id=$1',[projectId]);
   const runFilter = "SELECT id FROM agent_runs WHERE project_id = $1";
   const intakeFilter = "SELECT id FROM agent_research_intakes WHERE project_id = $1";

@@ -303,6 +303,7 @@ export function rejectCandidate(state, candidateId, reason = "Deferred by the re
 }
 
 function updateHypothesis(hypothesis, outcome) {
+  if(outcome==='inconclusive')return;
   if(hypothesis.confidence==null){
     if(outcome==='contradicted')hypothesis.status='weakened';
     return;

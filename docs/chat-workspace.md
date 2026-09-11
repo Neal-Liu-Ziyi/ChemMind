@@ -830,10 +830,50 @@ Reaction or Result is fabricated and no equipment is controlled. Future adaptive
 groups and next-batch versions need their own approval, and older approved
 protocols remain intact. Approval receipts deduplicate retries and record all
 group/replicate identities. Research progress waits for results and flags changed
-input dependencies. Raw-data feedback, withdrawal/reconciliation of unperformed
-groups and general result-backed plan creation remain T17 work. The existing
+input dependencies. Withdrawal/reconciliation of unperformed groups and general
+result-backed plan creation remain T17 work. The existing
 Agent Run flow retains its own approved-stage requirements and v1 generator; this
 project-level path does not create fake Run or Stage approvals.
+
+Migration 148 adds measurement feedback for these exact workspace experiment
+identities. **Record result** and **View/correct result** on the experiment page
+open original files, metric fields, declared validity and review history. Each
+submission binds the sample, observation time, actual-condition declaration,
+measurement method/calibration/processing version, raw units, uncertainty and
+file hashes. Original bytes are verified before submission and on download.
+CSV/TSV templates can prefill records without writing them; ambiguous/duplicate
+rows do not silently choose one value. Other supported file extensions are stored
+as opaque originals, not claimed to have been parsed. Text files must be UTF-8
+without credential-like content; archives are never automatically extracted.
+
+Only explicitly confirmed project observations enter this Result path. Historical
+replay is labelled and cannot be described as a new prospective experiment;
+literature and simulation data stay reference files here. Measured zero, missing,
+and non-detection are distinct. Non-detection needs a detection limit before it can
+support a reviewed inference. Declared invalid/suspect measurements, missing
+methods/calibration, incompatible units and implausible percentages prevent
+supporting/contradicting hypothesis effects from those fields. Fraction/percent
+conversion preserves raw values and units. These checks do not independently
+validate an instrument calibration or scientific interpretation.
+
+Results use the existing formal Result identity, with immutable measurement
+revisions and file links. A correction reuses the experiment/result identities,
+creates fresh evidence and exposes the latest revision through
+`current_experiment_results`. Superseded measurement evidence remains available
+as history, but leaves current research-state and hypothesis consumers. New
+measurement Results do not invent reaction structures or chemical success.
+Reviewer-selected qualitative effects create hypothesis versions without changing
+numeric confidence. A correction can reverse its own uninterrupted effect;
+intervening human/other-result revisions are retained until explicit reconciliation.
+Unknown results also leave legacy confidence/status unchanged. The old scalar
+Agent Run analyzer does not accept the new measurement contract.
+
+Current structured measurements and their validity limits enter the bounded chat
+planning context separately from researcher prose. Planning requests measurement
+checks for invalid data, reconciliation for changed judgments and remaining
+feedback for approved groups. This is a first result-feedback bridge; full
+statistical comparisons, batch review, arbitrary instrument parsing and independent
+science validation are not claimed complete.
 
 Manual edits now save automatically after 1.2 seconds without further input, once
 required fields are complete. The revision reason is optional in the UI and gets

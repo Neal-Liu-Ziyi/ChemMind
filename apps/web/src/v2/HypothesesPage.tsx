@@ -58,7 +58,7 @@ function HypothesisDialog({ project, hypothesis, onClose, onSaved }: { project: 
 
 function EvidenceLinkDialog({ project, hypothesis, evidence, onClose, onSaved }: { project: Project; hypothesis: HypothesisRecord; evidence: EvidenceRecord[]; onClose: () => void; onSaved: (next: ProjectResearchState) => Promise<void> }) {
   const linked = new Set([...hypothesis.supportingEvidence, ...hypothesis.opposingEvidence,...(hypothesis.contextEvidence||[])]);
-  const available = evidence.filter((item) => !linked.has(item.id));
+  const available = evidence.filter((item) => !linked.has(item.id) && !item.supersededByEvidenceId);
   const [evidenceId, setEvidenceId] = useState(available[0]?.id || "");
   const [relationship, setRelationship] = useState<HypothesisEvidenceRelationship>("supporting");
   const [rationale, setRationale] = useState("");

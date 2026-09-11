@@ -211,6 +211,7 @@ export interface EvidenceRecord {
   evidenceBasis: EvidenceBasis;
   provenance: Record<string, unknown>;
   confidence: number | null;
+  supersededByEvidenceId?: string | null;
   immutable: boolean;
   observedAt: string;
   recordedAt: string;
@@ -237,6 +238,7 @@ export interface EvidencePayload {
 export interface ProjectResearchState {
   project: Project & { mode: "private-research" | "public-sandbox"; cycle: number; subtitle?: string };
   evidence: EvidenceRecord[];
+  supersededEvidence?: EvidenceRecord[];
   hypotheses: HypothesisRecord[];
   reactions: ReactionRecord[];
   candidates: ExperimentCandidate[];
@@ -293,10 +295,12 @@ export interface ExperimentResultReceipt {
   hypothesisOutcome: "supported" | "contradicted" | "inconclusive";
   reactionOutcome: ReactionOutcome;
   evidenceId: string;
-  reactionId: string;
+  reactionId: string | null;
   observedAt: string;
   availableToSystemAt: string;
-  evidenceConfidence: number;
+  evidenceConfidence: number | null;
+  currentVersion?: number;
+  provenance?: Record<string, unknown>;
   summary: string;
   informationCutoff: string;
   modelingDatasetSnapshotId: string | null;

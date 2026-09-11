@@ -17,3 +17,8 @@
 .experiment-groups-table { max-width: 100%; overflow-x: auto; }
 .experiment-groups-table table { width: 100%; border-collapse: collapse; }
 .experiment-groups-table th, .experiment-groups-table td { text-align: left; border: 1px solid #d6e1db; padding: 6px; overflow-wrap: anywhere; }
+.measurement-result-panel fieldset { min-width: 0; margin: 12px 0; padding: 10px; }
+.measurement-result-panel label { display: block; margin: 10px 0; }
+.measurement-result-panel textarea, .measurement-result-panel input:not([type="checkbox"]), .measurement-result-panel select { display: block; width: 100%; max-width: 100%; box-sizing: border-box; }
+.measurement-result-panel textarea { min-height: 64px; }
+.measurement-feedback { position: sticky; top: 0; z-index: 2; background: var(--color-surface, #fff); }

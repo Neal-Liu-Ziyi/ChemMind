@@ -6,6 +6,8 @@ import {LocaleProvider} from '../src/v2/localization';
 import {ResearchChatPage} from '../src/v2/ResearchChatPage';
 import '../src/v2/research-chat.css';
 import {checkExperimentalDesign} from '../../../packages/contracts/src/experiment-design-contracts.mjs';
+import {ExperimentsPage} from '../src/v2/ExperimentsPage';
+import {validateMeasurementResult,assessMeasurementResult} from '@auto-r/contracts/measurement';
 const empty=new URLSearchParams(location.search).has('empty');
 const data={sessionId:'fixture-session',sessions:[{id:'fixture-session'}],jobs:[] as any[],files:[],documents:empty?[]:[{id:'D',title:'Imported catalyst study',doi:'10.1234/study',status:'ready',pageCount:3}],legacyMessages:[],intake:{mode:'started',version:1,fields:{}},researchNotes:''};
 const reactionCards=sessionStorage.getItem('reaction-card-fixture');
@@ -17,6 +19,16 @@ if(reactionCards)data.jobs.push({id:'CHAT-reaction-fixture',projectId:'fixture',
 let progress=JSON.parse(sessionStorage.getItem('progress-state')||'null')||{version:0,state:{stageQuestion:'',status:'planning',baseline:{description:'',basis:'unknown',sourceIds:[]},questions:[],hypotheses:[],nextAction:null,decisionNote:''},requiresReview:false,effectiveStatus:'planning',context:{contextHash:'fixture-context',brief:{version:1,fields:{question:{value:'Separate conversion and work-up loss.'}}},formalRecords:{evidence:0,hypotheses:0,experimentResults:0},sourceOptions:[]}};
 window.fetch=async(input,options)=>{
   const url=String(input);
+  if(url.includes('/api/state')&&sessionStorage.getItem('experiment-state-fixture'))return new Response(sessionStorage.getItem('experiment-state-fixture'));
+  if(url.includes('/experiment-raw-files/')&&url.endsWith('/preview'))return new Response(sessionStorage.getItem('measurement-import-fixture')||JSON.stringify({drafts:[],errors:[]}));
+  if(url.includes('/measurement-results/')){
+    const c=JSON.parse(sessionStorage.getItem('measurement-context-fixture')||'null');
+    if(options?.method==='POST'){
+      const body=JSON.parse(String(options.body));sessionStorage.setItem('measurement-request',JSON.stringify(body));
+      try{const input=validateMeasurementResult(body.input,c.experiment.protocol),analysis=assessMeasurementResult(input,c.experiment.protocol);c.version++;c.contextHash=`measurement-context-${c.version}`;c.revisions.unshift({id:`MRV-${c.version}`,version:c.version,input,analysis,reason:body.reason});sessionStorage.setItem('measurement-context-fixture',JSON.stringify(c));const s=JSON.parse(sessionStorage.getItem('experiment-state-fixture'));s.experiments[0].status='completed';s.experiments[0].result={id:'RES-fixture',reactionId:null,hypothesisOutcome:analysis.primaryOutcome,reactionOutcome:'unknown',availableToSystemAt:new Date().toISOString()};sessionStorage.setItem('experiment-state-fixture',JSON.stringify(s));}catch(e){return new Response(JSON.stringify({error:(e as Error).message}),{status:400});}
+    }
+    return new Response(JSON.stringify(c));
+  }
   if(url.includes('/research-experiment-plans/')){
     const plan=JSON.parse(sessionStorage.getItem('workspace-experiment-fixture')||'null');
     if(!plan)return new Response(JSON.stringify({pending:true}));
@@ -66,4 +78,4 @@ window.fetch=async(input,options)=>{
   return new Response(JSON.stringify(url.endsWith('/activities')?{activities:[],counts:{}}:url.includes('/activities/')?{activity:{state:'queued',elapsedMs:0},events:[],modelCalls:[],warnings:[]}:url.includes('literature-acquisitions')?{tasks:[]}:url.endsWith('/chat/sessions')?{sessions:data.sessions}:data),{headers:{'Content-Type':'application/json'}});
 };
 const project={id:'fixture',name:'苯甲酸乙酯合成条件优化',programId:'program',status:'active',mode:'research'} as any;
-createRoot(document.getElementById('root')!).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><LocaleProvider interfaceLanguage="zh" conversationLanguage="zh"><MemoryRouter><ResearchChatPage project={project}/></MemoryRouter></LocaleProvider></QueryClientProvider>);
+createRoot(document.getElementById('root')!).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><LocaleProvider interfaceLanguage="zh" conversationLanguage="zh"><MemoryRouter>{new URLSearchParams(location.search).has('experiments')?<ExperimentsPage project={project}/>:<ResearchChatPage project={project}/>}</MemoryRouter></LocaleProvider></QueryClientProvider>);

@@ -2,12 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import {spawn} from 'node:child_process';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {acquisitionPdf} from './helpers/acquisition-pdf.mjs';
 import {researchProposalFixture,proposalQuote} from './helpers/research-proposal-fixture.mjs';
 import {experimentDesignFixture} from './helpers/experiment-design-fixture.mjs';
+import {measurementResultFixture} from './helpers/measurement-result-fixture.mjs';
 
 test('research actions persist, resume with a fresh lease, reject stale work and feed the next plan', {skip:process.env.RUN_CHAT_DATABASE_TESTS!=='1',timeout:90000}, async t=>{
  const name=`auto_r_action_test_${Date.now()}`;
@@ -123,6 +124,27 @@ test('research actions persist, resume with a fresh lease, reject stale work and
  const experimentalState=await repositoryState(p.id);assert.equal(experimentalState.experiments.length,5);assert.equal(experimentalState.experimentResults.length,0);assert.ok(experimentalState.candidates.every(c=>c.score===null));assert.ok(experimentalState.experiments.some(e=>e.protocol.designRun.id==='R2'&&e.protocol.replicateIndex===2));assert.ok(experimentalState.experiments.every(e=>e.protocol.hypothesisBindings.find(h=>h.id===firstFormal.id).version===2));
  await drain();adopted=await progress.getResearchProgress(p.id);assert.equal(adopted.state.nextAction.kind,'wait');assert.equal(adopted.pendingExperiments,undefined);assert.equal(adopted.context.pendingExperiments[0].total,5);assert.equal((await designs.getWorkspaceExperimentPlan(p.id,receipts[0].id)).requiresReview,false,'Planning feedback must not invalidate its own approved inputs');
  await assert.rejects(db.query("UPDATE research_experiment_plan_versions SET input='{}' WHERE id=$1",[draft.versionId]),/append-only/);
+ const rawFiles=await import('../apps/api/src/services/experiment-raw-files.mjs'),measurements=await import('../apps/api/src/repositories/measurement-result-repository.mjs');
+ const rawBytes=Buffer.from('sample,raw_signal\nSAMPLE-1,0\n'),raw=await rawFiles.uploadExperimentRawFile(p.id,'instrument.csv',rawBytes);
+ assert.equal((await rawFiles.uploadExperimentRawFile(p.id,'same-data.csv',rawBytes)).id,raw.id);await assert.rejects(rawFiles.readExperimentRawFile(other.id,raw.id),/当前项目/);
+ const measuredExperiment=experimentalState.experiments[0];let resultContext=await measurements.getMeasurementResult(p.id,measuredExperiment.id),measurement=measurementResultFixture(measuredExperiment.protocol,raw);
+ measurement.impacts[0]={hypothesisId:measuredExperiment.hypothesisId,effect:'contradicted',metricNames:[measurement.metrics[0].name],reason:'Synthetic discriminating measurement.'};
+ const resultPayload=()=>({expectedVersion:resultContext.version,contextHash:resultContext.contextHash,requestId:`measurement-submit-${resultContext.version}`,researcherConfirmed:true,reason:'Reviewed synthetic measurement data.',input:measurement});
+ const initialResults=await Promise.all([measurements.saveMeasurementResult(p.id,measuredExperiment.id,resultPayload()),measurements.saveMeasurementResult(p.id,measuredExperiment.id,resultPayload())]);assert.equal(initialResults[0].version,1);assert.equal(initialResults[0].base.id,initialResults[1].base.id);
+ let measuredState=await repositoryState(p.id);assert.equal(measuredState.experimentResults.length,1);assert.equal(measuredState.experimentResults[0].reactionId,null);assert.equal(measuredState.reactions.length,0);assert.equal(measuredState.hypotheses.find(h=>h.id===measuredExperiment.hypothesisId).status,'weakened');
+ const originalEvidence=measuredState.experimentResults[0].evidenceId;resultContext=await measurements.getMeasurementResult(p.id,measuredExperiment.id);measurement={...measurement,metrics:measurement.metrics.map(m=>({...m,validity:'invalid',comment:'Calibration failed'})),impacts:measurement.impacts.map(i=>({...i,effect:'inconclusive',reason:'The measurement cannot distinguish reaction outcomes.'}))};
+ resultContext=await measurements.saveMeasurementResult(p.id,measuredExperiment.id,resultPayload());assert.equal(resultContext.version,2);assert.equal(resultContext.revisions[1].input.metrics[0].value,0);assert.equal(resultContext.revisions[0].input.metrics[0].validity,'invalid');
+ measuredState=await repositoryState(p.id);assert.equal(measuredState.hypotheses.find(h=>h.id===measuredExperiment.hypothesisId).status,'active');assert.equal(measuredState.experimentResults[0].hypothesisOutcome,'inconclusive');assert.ok(measuredState.supersededEvidence.find(e=>e.id===originalEvidence).supersededByEvidenceId);
+ await drain();let measuredProgress=await progress.getResearchProgress(p.id);assert.equal(measuredProgress.state.nextAction.kind,'measurement-check');assert.equal(measuredProgress.context.sourceOptions.some(s=>s.recordId===originalEvidence),false);assert.ok(measuredProgress.context.sourceOptions.some(s=>s.id.startsWith('result:')&&s.id.endsWith(':v2')&&s.basis==='unreviewed'));
+ const intervened=measuredState.hypotheses.find(h=>h.id===measuredExperiment.hypothesisId);await research.reviseProjectHypothesis(p.id,intervened.id,{title:intervened.title,statement:intervened.statement,status:'leading',confidence:null,changeReason:'A separate explicit researcher judgment.'});
+ resultContext=await measurements.getMeasurementResult(p.id,measuredExperiment.id);measurement={...measurement,metrics:measurement.metrics.map(m=>({...m,validity:'valid',value:1,comment:'Reprocessed signal'})),impacts:measurement.impacts.map((i,n)=>({...i,effect:n===0?'contradicted':'inconclusive',reason:'Reviewed corrected measurement.'}))};
+ resultContext=await measurements.saveMeasurementResult(p.id,measuredExperiment.id,resultPayload());assert.equal(resultContext.revisions[0].analysis.requiresReconciliation,true);assert.equal((await repositoryState(p.id)).hypotheses.find(h=>h.id===intervened.id).status,'leading');
+ resultContext=await measurements.saveMeasurementResult(p.id,measuredExperiment.id,{...resultPayload(),reconcileHypotheses:true,reason:'Explicitly checked the corrected result against the current hypothesis.'});assert.equal(resultContext.version,4);assert.equal((await repositoryState(p.id)).hypotheses.find(h=>h.id===intervened.id).status,'weakened');assert.equal(resultContext.revisions[0].analysis.reconciled,true);
+ const storedRaw=await rawFiles.readExperimentRawFile(p.id,raw.id),storageRoot=(await import('../apps/api/src/services/literature-service.mjs')).getLiteratureStorageRoot();const rawPath=path.join(path.dirname(storageRoot),'experiment-raw',storedRaw.storage_path);
+ await writeFile(rawPath,Buffer.from('tampered data'));
+ try{await assert.rejects(measurements.saveMeasurementResult(p.id,measuredExperiment.id,{...resultPayload(),requestId:'tampered-result-file'}),/校验值/);}finally{await writeFile(rawPath,rawBytes);}
+ assert.equal((await measurements.getMeasurementResult(p.id,measuredExperiment.id)).version,4);
+ await drain();adopted=await progress.getResearchProgress(p.id);
  const cardsNow=await (await import('../apps/api/src/repositories/literature-card-repository.mjs')).getProjectKnowledgeCards(p.id,[upload.documentId]);const sourceEntry=cardsNow.cards[0].observations.experiments[0];
  await (await import('../apps/api/src/repositories/literature-experiment-review-repository.mjs')).reviewLiteratureExperiment(p.id,upload.documentId,{setId:c.chunk_set_id,entryId:sourceEntry.id,sourceFingerprint:sourceEntry.sourceFingerprint,expectedVersion:0,requestId:'source-correction-after-plan',action:'correct',origin:'unclear',fieldRoles:sourceEntry.fields.map(f=>({id:f.id,role:f.role})),reason:'Recheck the source interpretation.'});
  assert.equal((await designs.getWorkspaceExperimentPlan(p.id,receipts[0].id)).requiresReview,true);

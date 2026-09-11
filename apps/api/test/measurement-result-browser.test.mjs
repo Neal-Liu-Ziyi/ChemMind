@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+import {createServer} from 'vite';
+import {fileURLToPath} from 'node:url';
+import {measurementResultFixture} from '../../../tests/helpers/measurement-result-fixture.mjs';
+test('experiment results prefill for review, distinguish zero and ND, and retain corrections',{skip:process.env.RUN_STRUCTURE_BROWSER_TESTS!=='1',timeout:45000},async()=>{
+ const server=await createServer({root:fileURLToPath(new URL('../../web',import.meta.url)),configFile:false,base:'/v2/',server:{host:'127.0.0.1',port:0}});await server.listen();let browser;
+ try{
+  const experiment={id:'EXP-1',candidateId:'CAN-1',hypothesisId:'H1',cycle:0,status:'awaiting-result',approvedAt:'2026-08-01T00:00:00Z',informationCutoff:'2026-08-01T00:00:00Z',protocol:{designRun:{id:'R1',settings:[{factor:'Factor',value:'A'}]},replicateIndex:1,metrics:[{name:'Conversion',basis:'conversion',unit:'%'}],hypothesisBindings:[{id:'H1',version:1,statement:'A testable explanation.'}]}};
+  const file={id:'RAW-1',filename:'instrument.csv',sha256:'a'.repeat(64),byte_size:100};
+  const context={version:0,contextHash:'measurement-context-0',editable:true,sourceChanged:false,experiment,hypotheses:[{id:'H1',title:'Test hypothesis',statement:'A testable explanation.',current_version:1}],files:[file],revisions:[]};
+  const candidate={id:'CAN-1',cycle:0,status:'approved',createdAt:experiment.approvedAt,informationCutoff:experiment.approvedAt,sources:[],name:'Test measurement',category:'v3-workspace-proposal',hypothesisId:'H1',rationale:'Synthetic fixture',expectedOutcome:'Observe the measurement',differentiates:['H1'],factors:{},score:null};
+  const state={project:{id:'fixture',name:'Measurement fixture',mode:'research',status:'active'},hypotheses:[],evidence:[],candidates:[candidate],experiments:[experiment],experimentResults:[]};
+  const imported=measurementResultFixture(experiment.protocol,file);imported.summary='';
+  browser=await chromium.launch({headless:true,...(process.platform==='darwin'?{channel:'chrome'}:{})});const page=await browser.newPage({viewport:{width:390,height:850}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.addInitScript(({context,state,imported})=>{sessionStorage.setItem('measurement-context-fixture',JSON.stringify(context));sessionStorage.setItem('experiment-state-fixture',JSON.stringify(state));sessionStorage.setItem('measurement-import-fixture',JSON.stringify({drafts:[{experimentId:'EXP-1',input:imported}],errors:[],formalRecordsWritten:false}));},{context,state,imported});
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/v2/test-fixtures/research-functions.html?experiments`);await page.getByRole('button',{name:'录入结果',exact:true}).click();const panel=page.getByRole('region',{name:'测量结果与原始文件'});await panel.waitFor();
+  await panel.getByRole('button',{name:'从表格预填',exact:true}).click();await panel.getByText('已按实验身份预填 CSV 数据，请核对后确认；尚未登记结果。',{exact:true}).waitFor();assert.equal(await panel.getByLabel('实测值',{exact:true}).inputValue(),'0');assert.match(await panel.innerText(),/尚未登记结果/);
+  await panel.getByLabel('测量状态',{exact:true}).selectOption('not-detected');assert.equal(await panel.getByLabel('实测值',{exact:true}).inputValue(),'');assert.equal(await panel.getByLabel('实测值',{exact:true}).isDisabled(),true);await panel.getByLabel('检出限（实际单位）',{exact:true}).fill('0.2');await panel.getByLabel('结果说明',{exact:true}).fill('未检出，保留检出限与测量范围。');await panel.getByLabel('记录或纠正说明',{exact:true}).fill('核对原始文件后记录。');
+  const confirm=panel.getByLabel('我确认这些是本项目所标识实验与文件中的实际测量，未知项与有效性限制已保留。',{exact:true});await confirm.check();await panel.getByRole('button',{name:'记录审阅后的结果版本',exact:true}).click();await panel.getByText('已记录审阅后的结果版本。',{exact:true}).waitFor();
+  await panel.getByLabel('测量状态',{exact:true}).selectOption('measured');await panel.getByLabel('实测值',{exact:true}).fill('0');await panel.getByLabel('测量有效性判断',{exact:true}).selectOption('invalid');await panel.getByLabel('假设影响',{exact:true}).selectOption('contradicted');await panel.getByLabel('记录或纠正说明',{exact:true}).fill('校准无效，纠正先前录入。');await confirm.check();await panel.getByRole('button',{name:'记录审阅后的结果版本',exact:true}).click();await panel.getByRole('alert').filter({hasText:'无效'}).waitFor();
+  assert.equal((await page.evaluate(()=>JSON.parse(sessionStorage.getItem('measurement-context-fixture')))).version,1);
+  await panel.getByLabel('假设影响',{exact:true}).selectOption('inconclusive');await confirm.check();await panel.getByRole('button',{name:'记录审阅后的结果版本',exact:true}).click();await panel.getByText('已记录审阅后的结果版本。',{exact:true}).waitFor();const final=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('measurement-context-fixture')));assert.equal(final.version,2);assert.equal(final.revisions[1].input.metrics[0].status,'not-detected');assert.equal(final.revisions[1].input.metrics[0].value,null);assert.equal(final.revisions[0].input.metrics[0].value,0);assert.equal(final.revisions[0].analysis.primaryOutcome,'inconclusive');assert.deepEqual(errors,[]);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:'/tmp/auto-r-measurement-result.png'});
+ }finally{await browser?.close();await server.close();}
+});

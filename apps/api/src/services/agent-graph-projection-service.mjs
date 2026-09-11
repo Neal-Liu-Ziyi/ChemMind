@@ -39,6 +39,8 @@ export async function projectAgentRunKnowledgeGraph(runId) {
       summary: evidence.summary,
       type: evidence.type,
       evidenceBasis: evidence.evidenceBasis,
+      measurementChecks: evidence.provenance?.measurementChecks || null,
+      recordingMode: evidence.provenance?.recordingMode || null,
       confidence: evidence.confidence,
       sourceType: evidence.sourceType,
       sourceLocator: evidence.sourceLocator
@@ -86,6 +88,9 @@ export async function projectAgentRunKnowledgeGraph(runId) {
       reactionOutcome: result.reactionOutcome,
       hypothesisOutcome: result.hypothesisOutcome,
       evidenceConfidence: result.evidenceConfidence,
+      resultVersion: result.currentVersion || 1,
+      measurementChecks: result.provenance?.measurementAnalysis?.checks || null,
+      recordingMode: result.provenance?.recordingMode || null,
       observedAt: result.observedAt,
       availableToSystemAt: result.availableToSystemAt
     }, [result.evidenceId, result.reactionId, result.hypothesisId], `run:${runId}`));

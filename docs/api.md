@@ -330,6 +330,17 @@ Relationships can transition only from active to ended. Ended relationships, inh
 - `GET /api/projects/:projectId/research-experiment-plans/:reviewId`: read the automatically prepared draft, current input context, readiness findings, exact latest-version approval and recent version history.
 - `POST /api/projects/:projectId/research-experiment-plans/:reviewId`: append a draft revision with `expectedVersion`, `contextHash`, `requestId` and `input`. Changed source context additionally requires explicit `acknowledgeContextChange: true`; unavailable sources remain blocked. Unknown fields may stay incomplete in a draft.
 - `POST /api/projects/:projectId/research-experiment-plans/:reviewId/approve`: approve the exact `versionId`/`expectedVersion` with current `contextHash`, `requestId`, `reason` and `researcherConfirmed: true`. The server checks concrete groups, counts, scope and source/hypothesis versions, then atomically records one researcher-executed Experiment plan per initial group/replicate. Retries return the same receipt. It does not execute experiments, create measurements or approve an Agent Run.
+- `GET/POST /api/projects/:projectId/experiment-raw-files`: list scoped original files or upload a supported original (up to 25 MB) with `?filename=...`. Content hashes deduplicate uploads. Files are not sent to a model.
+- `GET /api/projects/:projectId/experiment-raw-files/:fileId`: verify the original hash and download the original bytes. `/preview` parses only the declared CSV/TSV result template into review drafts; other formats remain unparsed originals.
+- `GET /api/projects/:projectId/measurement-results/:experimentId`: read exact group/replicate context, current formal hypotheses, raw files and immutable result revisions. `/template` downloads a CSV template with the approved identities and metric definitions.
+- `POST /api/projects/:projectId/measurement-results/:experimentId`: confirm a result or append a correction with `expectedVersion`, `contextHash`, `requestId`, `reason`, `researcherConfirmed: true` and `input`. Input includes explicit `origin: project-experiment`, recording mode, sample/time, actual conditions, metrics, exact file hashes and reviewed impacts. Optional `reconcileHypotheses: true` explicitly reapplies reviewed impacts against current hypotheses. It never promotes literature/simulation data as project observations or fabricates a Reaction.
+
+Current Result reads use `current_experiment_results`. A new measurement result's
+`reactionId` and `evidenceConfidence` may be null. `ProjectResearchState.evidence`
+contains current evidence; `supersededEvidence` retains corrected measurement
+history for ledger views. Result provenance carries current measurement input,
+analysis and revision identity. Consumers must not reuse an older revision as
+current or send this richer contract through the legacy scalar Run analyzer.
 - `GET /api/projects/:projectId/hypotheses/:hypothesisId/history`: read version and evidence-link history.
 
 Creating and revising require `title`, `statement`, `status`, `confidence`, and `changeReason`. Status is one of `active`, `leading`, `weakened`, or `retired`. Evidence links require `evidenceId`, `relationship`, and `rationale`. The public simulation sandbox and archived projects reject hypothesis mutations.

@@ -340,6 +340,19 @@ export async function handleApiRequest(req, res, url) {
     const paperQualityMatch=pathname.match(/^\/api\/projects\/([^/]+)\/paper-quality$/);
     if(paperQualityMatch){const projectId=decodeURIComponent(paperQualityMatch[1]);const {getPaperQuality,runPaperQuality}=await import('../repositories/paper-quality-repository.mjs');if(req.method==='GET')return json(res,200,await getPaperQuality(projectId));if(req.method==='POST')return json(res,200,await runPaperQuality(projectId,(await readBody(req)).inputHash));}
     const researchProgressMatch=pathname.match(/^\/api\/projects\/([^/]+)\/research-progress(?:\/(history))?$/);
+    const rawResults=pathname.match(/^\/api\/projects\/([^/]+)\/experiment-raw-files(?:\/([^/]+)(?:\/(preview))?)?$/);
+    if(rawResults){const p=decodeURIComponent(rawResults[1]),{uploadExperimentRawFile,readExperimentRawFile,listExperimentRawFiles,RAW_RESULT_MAX_BYTES}=await import('../services/experiment-raw-files.mjs');
+      if(req.method==='POST'&&!rawResults[2])return json(res,201,await uploadExperimentRawFile(p,url.searchParams.get('filename'),await readBinaryBody(req,RAW_RESULT_MAX_BYTES)));
+      if(req.method==='GET'&&!rawResults[2])return json(res,200,{files:await listExperimentRawFiles(p)});
+      if(req.method==='GET'&&rawResults[2]){const file=await readExperimentRawFile(p,decodeURIComponent(rawResults[2]));if(rawResults[3]){const {parseMeasurementCsv,measurementImportPreview}=await import('../services/measurement-csv.mjs');if(!/\.(csv|tsv)$/i.test(file.filename))return json(res,200,{drafts:[],errors:['原文件已保存；此格式尚未自动解析。'],formalRecordsWritten:false});const state=await getResearchState(p);return json(res,200,measurementImportPreview(parseMeasurementCsv(new TextDecoder('utf-8',{fatal:true}).decode(file.contents),/\.tsv$/i.test(file.filename)?'\t':','),state.experiments,file));}
+        res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':file.contents.length,'Content-Disposition':`attachment; filename="${file.filename.replace(/[^a-zA-Z0-9._-]/g,'_')}"`,'X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store'});return res.end(file.contents);}
+    }
+    const measurements=pathname.match(/^\/api\/projects\/([^/]+)\/measurement-results\/([^/]+)(?:\/(template))?$/);
+    if(measurements){const p=decodeURIComponent(measurements[1]),e=decodeURIComponent(measurements[2]),{getMeasurementResult,saveMeasurementResult}=await import('../repositories/measurement-result-repository.mjs');
+      if(req.method==='GET'&&measurements[3]){const c=await getMeasurementResult(p,e),{measurementTemplate}=await import('../services/measurement-csv.mjs'),csv=measurementTemplate([c.experiment]);res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="experiment-results.csv"','Cache-Control':'private, no-store'});return res.end(csv);}
+      if(req.method==='GET')return json(res,200,await getMeasurementResult(p,e));
+      if(req.method==='POST'&&!measurements[3])return json(res,200,await saveMeasurementResult(p,e,await readBody(req)));
+    }
     const experimentPlan=pathname.match(/^\/api\/projects\/([^/]+)\/research-experiment-plans\/([^/]+)(?:\/(approve))?$/);
     if(experimentPlan){
       const p=decodeURIComponent(experimentPlan[1]),r=decodeURIComponent(experimentPlan[2]);
