@@ -19,6 +19,16 @@ if(reactionCards)data.jobs.push({id:'CHAT-reaction-fixture',projectId:'fixture',
 let progress=JSON.parse(sessionStorage.getItem('progress-state')||'null')||{version:0,state:{stageQuestion:'',status:'planning',baseline:{description:'',basis:'unknown',sourceIds:[]},questions:[],hypotheses:[],nextAction:null,decisionNote:''},requiresReview:false,effectiveStatus:'planning',context:{contextHash:'fixture-context',brief:{version:1,fields:{question:{value:'Separate conversion and work-up loss.'}}},formalRecords:{evidence:0,hypotheses:0,experimentResults:0},sourceOptions:[]}};
 window.fetch=async(input,options)=>{
   const url=String(input);
+  if(url.includes('/research-experiment-batches')){
+    if(url.split('?')[0].endsWith('/research-experiment-batches'))return new Response(JSON.stringify({batches:JSON.parse(sessionStorage.getItem('experiment-batches-fixture')||'[]')}));
+    const detail=JSON.parse(sessionStorage.getItem('experiment-batch-detail-fixture')||'null');if(!detail)return new Response(JSON.stringify({error:'Batch fixture missing'}),{status:404});
+    if(options?.method==='POST'){
+      const body=JSON.parse(String(options.body));sessionStorage.setItem('batch-control-request',JSON.stringify(body));
+      detail.experiments=detail.experiments.map((e:any)=>body.experimentIds.includes(e.experimentId)?{...e,status:body.operation==='withdraw'?'withdrawn':'awaiting-result'}:e);
+      detail.report.statuses.pending=detail.experiments.filter((e:any)=>e.status==='awaiting-result').length;detail.report.statuses.withdrawn=detail.experiments.filter((e:any)=>e.status==='withdrawn').length;detail.stateHash+='-new';detail.events.push({id:`EVENT-${detail.events.length+1}`,operation:body.operation,reason:body.reason});sessionStorage.setItem('experiment-batch-detail-fixture',JSON.stringify(detail));
+    }
+    return new Response(JSON.stringify(detail));
+  }
   if(url.includes('/api/state')&&sessionStorage.getItem('experiment-state-fixture'))return new Response(sessionStorage.getItem('experiment-state-fixture'));
   if(url.includes('/experiment-raw-files/')&&url.endsWith('/preview'))return new Response(sessionStorage.getItem('measurement-import-fixture')||JSON.stringify({drafts:[],errors:[]}));
   if(url.includes('/measurement-results/')){

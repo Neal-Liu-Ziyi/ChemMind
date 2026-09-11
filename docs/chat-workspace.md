@@ -872,8 +872,36 @@ Current structured measurements and their validity limits enter the bounded chat
 planning context separately from researcher prose. Planning requests measurement
 checks for invalid data, reconciliation for changed judgments and remaining
 feedback for approved groups. This is a first result-feedback bridge; full
-statistical comparisons, batch review, arbitrary instrument parsing and independent
-science validation are not claimed complete.
+statistical interpretation, batch review of imported files, arbitrary instrument
+parsing and independent science validation are not claimed complete.
+
+Migration 149 adds **Batch results and experiment status** to the experiment and
+workspace-plan pages. An event-driven local worker persists descriptive summaries
+after approval, measurement revisions and status changes. A read computes the
+current summary and only identifies a cached snapshot as current when its input
+hash matches; an older mean cannot silently survive a correction. Snapshots retain
+the contributing Result/revision identities and perform no model call or scientific
+record promotion. Recent bounded summaries also enter chat/planning context.
+
+Groups are stratified by metric basis/unit, method, calibration, processing version,
+recording mode and actual-condition declaration. Numeric means/sample SD exclude
+ND/missing/invalid values; n=1 has no estimated sample SD. ND is never zero-filled.
+Groups containing non-numeric/invalid records do not enter automatic baseline
+differences. Percentage differences are percentage points. Repeated sample IDs,
+missing processing versions, changed conditions and withdrawn coverage are
+reported as limitations. Descriptive spread does not propagate separately supplied
+measurement uncertainty or establish independent replication, significance or
+causality.
+
+Researchers may explicitly confirm that selected awaiting-result trials were not
+performed and withdraw them. The original protocol/approval and status history
+remain intact; existing results cannot be removed this way. Restoring a withdrawn
+identity permits result entry against its original protocol, without creating a
+new trial or executing anything. The result path rejects withdrawn records until
+restored. Status hashes reject races with new results. Planning no longer waits
+for withdrawn trials and does not interpret their missing measurements as negative
+results. Later batch versions and general data-only research entry still need the
+remaining research-cycle work.
 
 Manual edits now save automatically after 1.2 seconds without further input, once
 required fields are complete. The revision reason is optional in the UI and gets

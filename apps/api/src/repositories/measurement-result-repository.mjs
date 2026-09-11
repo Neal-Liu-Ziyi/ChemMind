@@ -30,6 +30,7 @@ export async function saveMeasurementResult(projectId,experimentId,payload){
   const p=(await client.query("SELECT p.id FROM projects p JOIN research_programs g ON g.id=p.program_id WHERE p.id=$1 AND p.status='active' AND p.mode<>'public-sandbox' AND g.status='active' FOR UPDATE OF p FOR SHARE OF g",[projectId])).rows[0];if(!p)throw new Error('Select an active research project');
   const replay=(await client.query('SELECT r.request_hash,b.experiment_id FROM experiment_result_revisions r JOIN experiment_result_records b ON b.id=r.result_id WHERE r.project_id=$1 AND r.request_id=$2',[projectId,payload.requestId])).rows[0];if(replay){if(replay.experiment_id!==experimentId||replay.request_hash!==experimentHash(payload))throw new Error('同一结果提交请求不能修改内容。');return;}
   const c=await resultContext(client,projectId,experimentId);
+  if(c.experiment.status==='withdrawn')throw new Error('该试验记录已撤回；请先核对并恢复记录后再登记结果。');
   if(c.version!==payload.expectedVersion||c.contextHash!==payload.contextHash)throw new Error('结果或假设已有更新，请保留输入并重新核对。');
   const input=validateMeasurementResult(payload.input,c.experiment.protocol);
   if(input.recordingMode==='prospective'&&new Date(input.observedAt)<new Date(c.experiment.approvedAt))throw new Error('观察早于方案批准时间，请明确标记为历史回放。');

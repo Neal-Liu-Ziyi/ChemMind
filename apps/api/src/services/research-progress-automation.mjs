@@ -37,6 +37,12 @@ export function deriveResearchProgress(context,current=null){
     state.nextAction={...state.nextAction,kind:invalid?'measurement-check':reconcile||pendingChanged?'analyze-data':missingConditions?'ask-researcher':context.pendingExperiments?.length?'wait':'analyze-data',status:invalid||!reconcile&&!pendingChanged&&(missingConditions||context.pendingExperiments?.length)?'awaiting-input':'proposed',rationale:invalid?'已有测量记录存在有效性或口径问题；先核查原始数据、校准与检出限，不能把测量失败当作反应失败。':reconcile?'结果纠正涉及较新的假设或来源，需要重新核对影响；已保留当前人工判断。':pendingChanged?'已批准方案关联的假设或来源发生变化，请结合当前结果重新核对后续试验。':missingConditions?'实际条件尚未明确，请先补充样品及条件记录。':context.pendingExperiments?.length?'已保存已审阅结果，仍有批准的试验等待对应反馈。':'当前结果已记录，请比较对照与重复，核对不确定性后决定下一轮。',requiredInputs:invalid?'原始测量、校准／空白记录、检出限及必要的重测。':reconcile?'当前假设版本、纠正后的结果与判断理由。':context.pendingExperiments?.length?'其余试验组与重复的结果，或不再执行的明确说明。':'重复与对照的比较、误差和下一轮所需观察。'};
     state.status=state.nextAction.status==='awaiting-input'?'awaiting-data':'awaiting-decision';
   }
+  const batch=context.batchReports?.[0]?.report;
+  if(batch){
+    state.decisionNote=(state.decisionNote+`\n最近批次：${batch.statuses.recorded} 项已记录，${batch.statuses.pending} 项待反馈，${batch.statuses.withdrawn} 项已撤回；描述性比较不等于科学结论。`).slice(0,3000);
+    if(batch.state==='closed-no-data'&&batch.statuses.withdrawn&&!context.pendingExperiments?.length){state.status='awaiting-decision';state.nextAction={...state.nextAction,kind:'ask-researcher',status:'awaiting-input',rationale:'该批次没有可用观察，已撤回的试验不再等待结果。请明确下一条研究路线或停止理由。',requiredInputs:'选择新的路线、补充已有数据，或保留明确停止状态。'};}
+    else if(batch.state.startsWith('closed')||batch.state==='ready-for-interpretation')if(!measured.some(r=>r.analysis.requiresReconciliation||r.analysis.nextAction==='ask-researcher'||r.analysis.checks.some(c=>!c.usable))){state.status='awaiting-decision';state.nextAction={...state.nextAction,kind:'analyze-data',status:'proposed',rationale:batch.statuses.withdrawn?'当前批次已结束收集，但撤回试验限制了覆盖；请审阅现有对照和重复，不把缺失组合当作阴性结果。':'已完成描述性汇总，请核查差异、重复与竞争解释，再决定下一轮。',requiredInputs:'当前分组统计、原始结果版本、适用范围与判断理由。'};}
+  }
   if(current){
     const overrides=current.automation?.overrides||progressFields;
     const manual=current.state;
@@ -91,7 +97,7 @@ export function deriveResearchProgress(context,current=null){
 
 export function researchProgressInputHash(context,current){
   const overrides=current?.automation?.overrides||(current?progressFields:[]);
-  return semanticHash({policy:5,contextHash:context.contextHash,proposal:context.researchProposal?.proposal.id||null,actions:(context.actionResults||[]).map(a=>[a.id,a.input_hash]),manual:Object.fromEntries(overrides.map(key=>[key,current.state[key]]))});
+  return semanticHash({policy:6,contextHash:context.contextHash,batches:(context.batchReports||[]).map(b=>[b.approvalId,b.inputHash]),proposal:context.researchProposal?.proposal.id||null,actions:(context.actionResults||[]).map(a=>[a.id,a.input_hash]),manual:Object.fromEntries(overrides.map(key=>[key,current.state[key]]))});
 }
 
 export const progressFields=Object.keys(emptyResearchProgress());

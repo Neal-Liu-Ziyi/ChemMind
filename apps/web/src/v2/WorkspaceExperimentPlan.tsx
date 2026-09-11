@@ -1,6 +1,7 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {useTranslation} from './localization';
+import {ProjectExperimentBatches} from './ExperimentBatchPanel';
 type Design={factors:Array<{name:string;levels:string[]}>;runs:Array<{id:string;role:string;settings:Array<{factor:string;value:string}>;replicates:number}>;fixedConditions:string[];randomization:string;blocking:string;adaptiveRule:{trigger:string;nextBatchRule:string;maxAdditionalRuns:number}|null;maxRuns:number;maxDurationHours:number|null};
 type Metric={name:string;basis:string;unit:string;method:string;calibration:string;goal:string;target:string};
 type Criterion={hypothesisId:string;observation:string;interpretation:string;reason:string};
@@ -68,7 +69,7 @@ export function WorkspaceExperimentPlan({projectId,reviewId}:{projectId:string;r
   {current.requiresReview&&(!current.approval||reviseApproved)&&<button disabled={busy||!current.editable} onClick={()=>void save(true)}>{t('I checked the current references; save this draft','已核对当前依据，保存此草稿')}</button>}
   {conflict&&<button onClick={()=>{setDraft(null);setConflict(false);setError('');}}>{t('Use the latest saved version','采用最新已保存版本')}</button>}
   {!current.approval&&<fieldset disabled={busy||!current.editable||dirty||conflict||current.requiresReview||current.readiness.status!=='passed'}><legend>{t('Approve this exact version','批准当前这一版')}</legend><p>{t('Approval creates new awaiting-result records for the listed groups and repeats.','批准后将按所列试验组与重复建立新的待结果记录。')}</p><p>{t('Initial experiment count, including repeats','首批试验数量（含重复）')}：{current.readiness.totalRuns??0}</p>{area(t('Approval reason','审批说明'),reason,v=>{setReason(v);setConfirmed(false);})}<label><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>{t('I reviewed the current research constraints, groups, hypotheses, measurements and stopping conditions. Researchers perform the experiments.','我已核对当前研究约束、试验组、假设、测量与停止条件，实验由研究人员执行。')}</label><button disabled={!confirmed||!reason.trim()} onClick={()=>void approve()}>{t('Approve listed groups','批准已列出的试验组')}</button></fieldset>}
-  <details><summary>{t('Version history','版本历史')}</summary>{current.versions.map(v=><p key={v.version}>{t('Version','版本')} {v.version} · {v.reason}</p>)}</details>
+  <details><summary>{t('Version history','版本历史')}</summary>{current.versions.map(v=><p key={v.version}>{t('Version','版本')} {v.version} · {v.reason}</p>)}</details><ProjectExperimentBatches projectId={projectId} planId={current.planId}/>
   </>}
  </>}</section>;
 }

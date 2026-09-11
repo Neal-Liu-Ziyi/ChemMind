@@ -144,6 +144,22 @@ test('research actions persist, resume with a fresh lease, reject stale work and
  await writeFile(rawPath,Buffer.from('tampered data'));
  try{await assert.rejects(measurements.saveMeasurementResult(p.id,measuredExperiment.id,{...resultPayload(),requestId:'tampered-result-file'}),/校验值/);}finally{await writeFile(rawPath,rawBytes);}
  assert.equal((await measurements.getMeasurementResult(p.id,measuredExperiment.id)).version,4);
+ const batches=await import('../apps/api/src/repositories/experiment-batch-repository.mjs'),approvalId=approvals[0].id;
+ const repeats=experimentalState.experiments.filter(e=>e.protocol.designRun.id==='R2');
+ for(const [i,e] of repeats.entries()){const c=await measurements.getMeasurementResult(p.id,e.id),value=measurementResultFixture(e.protocol,raw);value.sampleId=`REPEAT-${i+1}`;value.metrics[0].value=i===0?3:5;await measurements.saveMeasurementResult(p.id,e.id,{expectedVersion:0,contextHash:c.contextHash,requestId:`replicate-result-${i}`,researcherConfirmed:true,reason:'Reviewed synthetic replicate.',input:value});}
+ while(await batches.refreshNextExperimentBatch()){}
+ let batch=await batches.getExperimentBatch(p.id,approvalId),group=batch.report.groups.find(g=>g.runId==='R2');assert.equal(group.mean,4);assert.ok(Math.abs(group.sampleSd-Math.SQRT2)<1e-12);assert.equal(batch.report.comparisons.find(c=>c.runId==='R2').difference,3);assert.ok(batch.analysisId);
+ const pendingIds=batch.experiments.filter(e=>e.status==='awaiting-result').map(e=>e.experimentId),withdraw={operation:'withdraw',experimentIds:pendingIds,stateHash:batch.stateHash,requestId:'withdraw-unperformed-001',researcherConfirmed:true,confirmedNotPerformed:true,reason:'These fixture groups were not performed.'};
+ await assert.rejects(batches.controlExperimentRecords(other.id,approvalId,withdraw),/当前项目/);
+ await assert.rejects(batches.controlExperimentRecords(p.id,approvalId,{...withdraw,experimentIds:[measuredExperiment.id]}),/已有结果/);
+ const stopped=await Promise.all([batches.controlExperimentRecords(p.id,approvalId,withdraw),batches.controlExperimentRecords(p.id,approvalId,withdraw)]);assert.equal(stopped[0].events.length,1);assert.equal(stopped[0].report.statuses.pending,0);assert.equal(stopped[0].report.statuses.withdrawn,2);assert.equal(stopped[0].report.state,'closed-partial');
+ while(await batches.refreshNextExperimentBatch()){}await drain();assert.equal((await progress.getResearchProgress(p.id)).context.pendingExperiments.length,0);
+ const withdrawnContext=await measurements.getMeasurementResult(p.id,pendingIds[0]);await assert.rejects(measurements.saveMeasurementResult(p.id,pendingIds[0],{expectedVersion:0,contextHash:withdrawnContext.contextHash,requestId:'withdrawn-cannot-record',researcherConfirmed:true,reason:'Must not record without restoring.',input:measurementResultFixture(withdrawnContext.experiment.protocol,raw)}),/已撤回/);
+ batch=await batches.controlExperimentRecords(p.id,approvalId,{operation:'reinstate',experimentIds:[pendingIds[0]],stateHash:stopped[0].stateHash,requestId:'restore-experiment-001',researcherConfirmed:true,reason:'Restore the original identity for result entry.'});assert.equal(batch.report.statuses.pending,1);assert.equal(batch.report.statuses.withdrawn,1);
+ let rc=await measurements.getMeasurementResult(p.id,repeats[0].id),correctedReplicate=structuredClone(rc.revisions[0].input);correctedReplicate.metrics[0].value=7;
+ await measurements.saveMeasurementResult(p.id,repeats[0].id,{expectedVersion:rc.version,contextHash:rc.contextHash,requestId:'correct-replicate-001',researcherConfirmed:true,reason:'Corrected the reviewed replicate value.',input:correctedReplicate});
+ batch=await batches.getExperimentBatch(p.id,approvalId);assert.equal(batch.report.groups.find(g=>g.runId==='R2').mean,6);assert.equal(batch.analysisId,null,'An old cached mean must not be presented as current');while(await batches.refreshNextExperimentBatch()){}assert.ok((await batches.getExperimentBatch(p.id,approvalId)).analysisId);
+ assert.ok((await db.query('SELECT COUNT(*)::int AS n FROM research_batch_analyses WHERE approval_id=$1',[approvalId])).rows[0].n>=3);
  await drain();adopted=await progress.getResearchProgress(p.id);
  const cardsNow=await (await import('../apps/api/src/repositories/literature-card-repository.mjs')).getProjectKnowledgeCards(p.id,[upload.documentId]);const sourceEntry=cardsNow.cards[0].observations.experiments[0];
  await (await import('../apps/api/src/repositories/literature-experiment-review-repository.mjs')).reviewLiteratureExperiment(p.id,upload.documentId,{setId:c.chunk_set_id,entryId:sourceEntry.id,sourceFingerprint:sourceEntry.sourceFingerprint,expectedVersion:0,requestId:'source-correction-after-plan',action:'correct',origin:'unclear',fieldRoles:sourceEntry.fields.map(f=>({id:f.id,role:f.role})),reason:'Recheck the source interpretation.'});
@@ -171,6 +187,21 @@ test('research actions persist, resume with a fresh lease, reject stale work and
  await db.query("UPDATE literature_documents SET lifecycle_status='archived' WHERE id=$1",[upload.documentId]);
  await assert.rejects(reviews.acceptResearchProposal(p.id,nextChat.id,{...confirmation,proposalId:nextProposal.id,expectedVersion:nextReview.version,contextHash:nextReview.contextHash,requestId:'stale-review-001',hypotheses:nextReview.hypotheses}),/变化|过期/);
  assert.equal((await repositoryState(p.id)).hypotheses.length,2);
+ // A refresh worker must acquire the project lock before holding a queue row.
+ // Otherwise a user writer holding that project lock can deadlock on its trigger.
+ await drain();while(await batches.refreshNextExperimentBatch()){}await drain();
+ for(const kind of ['progress','batch']){
+  if(kind==='progress')await db.query("INSERT INTO research_progress_refresh_queue(project_id,reason) VALUES($1,'lock-order') ON CONFLICT(project_id) DO UPDATE SET retry_at=NOW()",[p.id]);
+  else await db.query('INSERT INTO research_batch_refresh_queue(approval_id,project_id) VALUES($1,$2) ON CONFLICT(approval_id) DO UPDATE SET retry_at=NOW()',[approvalId,p.id]);
+  let worker;
+  await db.withTransaction(async client=>{
+   await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`research-progress:${p.id}`]);
+   worker=(kind==='progress'?progress.refreshNextResearchProgress():batches.refreshNextExperimentBatch()).then(()=>({ok:true}),error=>({error}));
+   let waiting=false;for(let i=0;i<200;i++){waiting=(await client.query("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted AND database=(SELECT oid FROM pg_database WHERE datname=current_database())) AS waiting")).rows[0].waiting;if(waiting)break;await new Promise(resolve=>setTimeout(resolve,10));}assert.equal(waiting,true,'The worker should be waiting for the project lock');
+   if(kind==='progress')await client.query("UPDATE research_progress_refresh_queue SET reason='writer-can-update' WHERE project_id=$1",[p.id]);else await client.query('UPDATE research_batch_refresh_queue SET requested_at=NOW() WHERE approval_id=$1',[approvalId]);
+  });
+  const finished=await worker;assert.equal(finished.ok,true,finished.error?.message);
+ }
  await research.archiveResearchProject(p.id);
  await assert.rejects(reviews.acceptResearchProposal(p.id,submitted.id,confirmation),/active research project/);
  assert.equal((await reviews.getResearchProposalReview(p.id,submitted.id)).receipt.id,receipts[0].id);

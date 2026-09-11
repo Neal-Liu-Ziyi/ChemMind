@@ -313,7 +313,7 @@ export interface ExperimentRecord {
   candidateId: string;
   hypothesisId: string;
   cycle: number;
-  status: "awaiting-result" | "completed";
+  status: "awaiting-result" | "completed" | "withdrawn";
   approvedAt: string;
   completedAt?: string;
   informationCutoff: string;
