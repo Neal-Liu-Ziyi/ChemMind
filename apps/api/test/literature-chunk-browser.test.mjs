@@ -16,6 +16,16 @@ test('chunk preview prepares missing chunks and displays source selection, conte
     await page.screenshot({path:'/tmp/auto-r-chunk-preview.png'});await page.setViewportSize({width:390,height:850});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
   }finally{await browser?.close();await server.close();}
 });
+test('body references reveal original figures inline and ambiguous references show no guessed image',{skip:process.env.RUN_CHUNK_BROWSER_TESTS!=='1',timeout:45000},async()=>{
+ const server=await createServer({root:fileURLToPath(new URL('../../web',import.meta.url)),configFile:false,base:'/v2/',server:{host:'127.0.0.1',port:0}});await server.listen();let browser;
+ try{
+  browser=await chromium.launch({headless:true,...(process.platform==='darwin'?{channel:'chrome'}:{})});const page=await browser.newPage({viewport:{width:1000,height:850}});
+  await page.route('**/api/**',route=>route.request().url().endsWith('asset-1.png')?route.fulfill({contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lZ8AAAAASUVORK5CYII=','base64')}):route.fulfill({json:{sets:[{id:'S',profile:{targetTokens:500,maxTokens:800,tokenizer:'cl100k_base'},summary:{chunks:1,eligible:1,overLimit:0}}],chunks:[{id:'C',ordinal:0,kind:'paragraph',retrieval_text:'See Fig. 1a and Fig. 2.',token_count:12,eligible:true,members:[],context_members:[],issues:[],source_objects:{locators:[{pageNumber:2}],assets:[],visualReferences:[{mention:'Fig. 1a',panel:'a',status:'resolved',targetId:'B1',pages:[1],assets:[{filename:'asset-1.png'}],captions:[{quote:'Fig. 1. Original spectra.',pages:[1]}]},{mention:'Fig. 2',panel:null,status:'ambiguous',targetId:null,pages:[],assets:[],captions:[]}]}}]}}));
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/v2/test-fixtures/literature-chunks.html`);await page.getByText('1. 正文 · 12 tokens',{exact:true}).click();await page.getByText('本段引用的图表',{exact:true}).click();await page.getByText('Fig. 1a · 已关联原图',{exact:true}).click();await page.getByText('原文引用子图 a，这里展示完整原图。',{exact:true}).waitFor();assert.match(await page.getByRole('link',{name:'图表原 PDF 页 1',exact:true}).getAttribute('href'),/file#page=1$/);
+  await page.getByText('Fig. 2 · 关联待核查',{exact:true}).click();assert.equal(await page.getByRole('img').count(),1);await page.getByText('未确定唯一对应图表，请核对原 PDF；这里不自动选取图片。',{exact:true}).waitFor();
+  await page.setViewportSize({width:390,height:850});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));await page.screenshot({path:'/tmp/auto-r-visual-references.png'});
+ }finally{await browser?.close();await server.close();}
+});
 
 test('figure labels stay with their image and are disclosed separately from retrieval text',{skip:process.env.RUN_CHUNK_BROWSER_TESTS!=='1',timeout:45000},async()=>{
  const server=await createServer({root:fileURLToPath(new URL('../../web',import.meta.url)),configFile:false,base:'/v2/',server:{host:'127.0.0.1',port:0}});await server.listen();let browser;

@@ -560,6 +560,41 @@ global optimality or held-out accuracy. No PPT or remote answer generation is us
 
 ## Current chunk-vector retrieval
 
+### Caption geometry and source-visual references
+
+`source-visual-associations-v1` is a derived layer over immutable parser blocks and
+links, applied after decoration filtering and before chunk preparation. Numbered
+captions are matched to compatible figure/table/scheme regions on the same page
+with substantial horizontal overlap and a bounded vertical gap. Figures favor
+captions below; tables favor captions above. Near-tied candidates remain ambiguous.
+An explicit parser link is retained as `parser-unverified` only when source geometry
+is absent or the caption lies inside the target region; valid but incompatible
+locations do not retain a known mismatching link. This is a heuristic source
+association and still needs broader layout validation.
+
+Resolved caption numbers support body references such as `Fig. 1a` to `Fig. 1`;
+the subpanel letter is retained but the complete figure is shown. Duplicate figure
+numbers across different targets remain unresolved. A chunk carries only references
+whose complete original mention is within its source member range.
+`source_objects.visualReferences` stores local target IDs, original image assets,
+caption text and page lists separately from body retrieval text. An unresolved
+reference carries no selected image. Referenced image content is not automatically
+converted into scientific facts or sent to a vision model.
+
+The chunk profile includes `visualAssociationPolicy`; the maintenance loop rebuilds
+older sets and the existing index loop prepares current vectors. Repaired captions
+can change figure/table context in a new set, but original representations and
+historical citations remain. Existing source-bound manual adjustments stay in
+history and are not silently transferred to a changed set. Run
+`scripts/audit-visual-associations.mjs PROJECT_ID` to compare source mappings and
+caption decisions without publishing changes.
+
+The first 26-paper audit found 198 numbered captions, 31 changed associations and
+16 unresolved captions. It found 732 reference occurrences, 534 resolved, with no
+source-range validation failures. This measures internal link consistency, not
+whole-corpus visual or scientific accuracy. Original-page spot checks include the
+bamboo paper's FTIR and TG/XRD figures and the decanoic-acid kinetics plots.
+
 Figure-contained labels are grouped by the versioned `contained-figure-labels-v1`
 policy before paragraph merging. Short text blocks must fit a unique figure/scheme
 region on every source page, allowing a small crop-edge tolerance. Captions,

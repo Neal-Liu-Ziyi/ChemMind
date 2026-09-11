@@ -502,6 +502,13 @@ Conflicting definitions, cited scope and missing definitions are shown as
 unresolved. This display does not generate SMILES or assign reaction roles.
 Experiment entries with **Explicit sentence reference** expand both supporting
 sentences separately; no synthesized cross-sentence quotation is created.
+
+Source-mapped chunks now include **Figures and tables referenced here**. A body
+mention expands its linked original image, caption and PDF-page link at the current
+chunk. Subfigure letters are preserved, with an explicit full-figure notice.
+Ambiguous or missing associations show no guessed image. This view exposes source
+relationships rather than image interpretation: curve values, molecular structures
+and scientific conclusions remain unverified unless separately established.
 Figure-contained ticks and labels are displayed in a collapsed disclosure under
 their source image. They retain source mappings but are not separate body evidence
 or embedding inputs. Ambiguous figure ownership is explicitly withheld.

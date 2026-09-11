@@ -4,6 +4,7 @@ import {FIGURE_TEXT_POLICY} from './figure-text-policy.mjs';
 import {getProjectKnowledgeCards} from '../repositories/literature-card-repository.mjs';
 import {SEMANTIC_CARD_VERSION} from './literature-semantic-policy.mjs';
 import {EXPERIMENT_BINDING_VERSION} from './literature-experiment-policy.mjs';
+import {VISUAL_ASSOCIATION_VERSION} from './visual-association-policy.mjs';
 
 export async function refreshSemanticCards(){
  const rows=(await query(`SELECT DISTINCT ON (d.id) d.id AS document_id,p.id AS project_id
@@ -30,8 +31,8 @@ export async function outdatedChunkExtractions(excludeIds=[]){
  JOIN LATERAL (SELECT id FROM literature_extractions WHERE document_id=d.id AND source_sha256=d.sha256
    AND state='completed' ORDER BY created_at DESC,id DESC LIMIT 1) e ON TRUE
  JOIN LATERAL (SELECT profile FROM literature_chunk_sets WHERE extraction_id=e.id ORDER BY created_at DESC,id DESC LIMIT 1) s ON TRUE
- WHERE d.lifecycle_status='active' AND s.profile->>'visualTextPolicy' IS DISTINCT FROM $1
- AND NOT(e.id=ANY($2::text[])) ORDER BY e.id LIMIT 8`,[FIGURE_TEXT_POLICY,excludeIds])).rows;
+ WHERE d.lifecycle_status='active' AND (s.profile->>'visualTextPolicy' IS DISTINCT FROM $1 OR s.profile->>'visualAssociationPolicy' IS DISTINCT FROM $3)
+ AND NOT(e.id=ANY($2::text[])) ORDER BY e.id LIMIT 8`,[FIGURE_TEXT_POLICY,excludeIds,VISUAL_ASSOCIATION_VERSION])).rows;
 }
 export async function runChunkMaintenanceTick(deps={}){
  const failures=deps.failures||new Map(),now=Date.now();

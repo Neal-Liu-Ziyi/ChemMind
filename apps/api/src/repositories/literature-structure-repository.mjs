@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import {query,withTransaction} from './database.mjs';
 import {STRUCTURE_PROFILE,structureHash} from '../services/literature-structure-policy.mjs';
 import {applyDocumentEnrichment} from '../services/document-enrichment-policy.mjs';
+import {repairVisualAssociations} from '../services/visual-association-policy.mjs';
 
 export async function authorizeStructure(projectId,documentId,client={query},writable=false){
   const result=await client.query(`SELECT d.*,p.status AS project_status,p.mode AS project_mode FROM literature_documents d
@@ -121,5 +122,5 @@ export async function getDocumentStructure(projectId,documentId,extractionId){
   const [blocks,links]=await Promise.all([query('SELECT * FROM literature_content_blocks WHERE extraction_id=$1 ORDER BY ordinal',[extractionId]),query('SELECT * FROM literature_block_links WHERE extraction_id=$1',[extractionId])]);
   const [enrichment,formulas]=await Promise.all([query('SELECT * FROM literature_document_enrichments WHERE extraction_id=$1',[extractionId]),query('SELECT * FROM literature_formula_transcriptions WHERE extraction_id=$1',[extractionId])]);
   for(const formula of formulas.rows){const b=blocks.rows.find(b=>b.id===formula.block_id);if(b)b.annotations=[...b.annotations,{id:`${b.id}-A-formula-region-v1`,kind:'latex-transcription',origin:'model',reviewStatus:'unreviewed',payload:formula.result}];}
-  return applyDocumentEnrichment({...result.rows[0],blocks:blocks.rows,links:links.rows},enrichment.rows[0]);
+  return repairVisualAssociations(applyDocumentEnrichment({...result.rows[0],blocks:blocks.rows,links:links.rows},enrichment.rows[0]));
 }

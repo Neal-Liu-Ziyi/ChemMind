@@ -1,8 +1,9 @@
 import {getEncoding} from 'js-tiktoken';
 import {structureHash} from './literature-structure-policy.mjs';
 import {FIGURE_TEXT_POLICY,groupFigureLabels} from './figure-text-policy.mjs';
+import {VISUAL_ASSOCIATION_VERSION,repairVisualAssociations,visualReferencesForBlocks} from './visual-association-policy.mjs';
 
-export const CHUNK_PROFILE={version:'structure-chunks-v1',tokenizer:'cl100k_base',tokenizerPackage:'js-tiktoken',tokenizerVersion:'1.0.21',maxTokens:800,targetTokens:500,overlapTokens:60,textPolicy:'exact-parser-representation-v1',visualTextPolicy:FIGURE_TEXT_POLICY};
+export const CHUNK_PROFILE={version:'structure-chunks-v1',tokenizer:'cl100k_base',tokenizerPackage:'js-tiktoken',tokenizerVersion:'1.0.21',maxTokens:800,targetTokens:500,overlapTokens:60,textPolicy:'exact-parser-representation-v1',visualTextPolicy:FIGURE_TEXT_POLICY,visualAssociationPolicy:VISUAL_ASSOCIATION_VERSION};
 const tokenizer=getEncoding(CHUNK_PROFILE.tokenizer);
 export const countChunkTokens=text=>tokenizer.encode(text,[],[]).length;
 const safeBoundary=(text,index)=>index>0&&index<text.length&&/[\uDC00-\uDFFF]/.test(text[index])?index-1:index;
@@ -32,6 +33,7 @@ export function splitTextRanges(text,maximum,overlap=0){
 }
 
 export function buildLiteratureChunks(extraction,{profile=CHUNK_PROFILE}={}){
+  extraction=repairVisualAssociations(extraction);
   if(profile.tokenizer!=='cl100k_base'||!Number.isInteger(profile.maxTokens)||profile.maxTokens<64||profile.maxTokens>2000||!Number.isInteger(profile.targetTokens)||profile.targetTokens<16||profile.targetTokens>profile.maxTokens||!Number.isInteger(profile.overlapTokens)||profile.overlapTokens<0||profile.overlapTokens>=profile.maxTokens/2)throw new Error('Invalid chunk profile');
   const extractionId=extraction.id,documentId=extraction.documentId||extraction.document_id;
   const setId=`CHS-${structureHash([extractionId,profile]).slice(0,32)}`;
@@ -113,6 +115,7 @@ export function buildLiteratureChunks(extraction,{profile=CHUNK_PROFILE}={}){
     if(rep){const context=[];for(const range of splitTextRanges(rep.text,Math.max(16,profile.maxTokens-countChunkTokens(block.sectionPath.join(' > '))-4)))emit(block.kind,[member(rep,range.start,range.end)],context,block);}
   }
   flush();
+  for(const chunk of chunks)chunk.visualReferences=visualReferencesForBlocks(extraction,chunk.sourceBlockIds).filter(ref=>chunk.members.some(m=>m.blockId===ref.sourceBlockId&&m.startUtf16<=ref.startUtf16&&m.endUtf16>=ref.endUtf16));
   for(const chunk of chunks)for(const m of [...chunk.members,...chunk.contextMembers,...chunk.visualMembers]){const rep=reps.find(r=>r.id===m.representationId);if(!rep||rep.text.slice(m.startUtf16,m.endUtf16)!==m.exactText)throw new Error('Chunk source mapping mismatch');}
   return {id:setId,extractionId,documentId,profile,profileHash:structureHash(profile),sourceHash:extraction.output_hash||extraction.outputHash,representations:reps,chunks,summary:{chunks:chunks.length,eligible:chunks.filter(c=>c.eligible).length,representations:reps.length,figureLabels:visualLabels.owners.size,ambiguousFigureLabels:visualLabels.ambiguous.size,overLimit:chunks.filter(c=>c.tokenCount>profile.maxTokens).length,issues:chunks.filter(c=>c.issues.length).length}};
 }
