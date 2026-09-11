@@ -3,6 +3,7 @@ import {classifyResearchChunk} from './literature-retrieval-policy.mjs';
 import {CHEMICAL_ENTITIES,CHEMICAL_ENTITY_VERSION,entityMentions,normalizeEntityPlan} from './chemical-entity-policy.mjs';
 import {selectReactionEvidence,explicitReactionMatch} from './reaction-pair-policy.mjs';
 import {sourcePages} from './evidence-context-policy.mjs';
+import {buildSemanticObservations} from './literature-semantic-policy.mjs';
 export const KNOWLEDGE_CARD_VERSION='source-card-v3';
 export function paperQuestionMode(message){
   const s=String(message);
@@ -26,7 +27,8 @@ export function buildKnowledgeCard(document,extractionId,setId,chunks){
       const match=explicitReactionMatch(source,plan);if(match?.status==='confirmed')relationships.push({acid:{id:acid.id,name:acid.name},alcohol:{id:alcohol.id,name:alcohol.name},origin:match.origin,relationStatus:match.relationStatus,evidence:match.evidence,participants:match.participants,extractionMethod:'explicit-reaction-statement',reviewStatus:'unreviewed'});
     }
   }
-  return {version:KNOWLEDGE_CARD_VERSION,entityVersion:CHEMICAL_ENTITY_VERSION,documentId:document.id,title:document.title,extractionId,setId,summaryKind:'extractive',summary:lead?{text:lead.text,chunkId:lead.chunkId,pages:lead.pages}:null,excerpts,entityIndex,relationships,scope:'source-backed entities and explicit reaction statements; not an exhaustive or researcher-validated full-paper interpretation'};
+  const observations=buildSemanticObservations({documentId:document.id,extractionId,setId,excerpts});
+  return {version:KNOWLEDGE_CARD_VERSION,entityVersion:CHEMICAL_ENTITY_VERSION,documentId:document.id,title:document.title,extractionId,setId,summaryKind:'extractive',summary:lead?{text:lead.text,chunkId:lead.chunkId,pages:lead.pages}:null,excerpts,entityIndex,relationships,observations,scope:'source-backed entities and explicit reaction statements; not an exhaustive or researcher-validated full-paper interpretation'};
 }
 export function selectCardEvidence(cards,terms,mode='lookup',maxTokens=5500){
   if(mode==='lookup')return selectReactionEvidence(cards,terms,maxTokens);

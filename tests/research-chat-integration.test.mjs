@@ -185,6 +185,7 @@ test(
       const cards=await cardStore.getProjectKnowledgeCards(p1.id,[importedFolder.documentId]);assert.equal(cards.cards.length,1);assert.equal(cards.cards[0].setId,prepared.id);
       assert.equal(cards.cards[0].version,'source-card-v3');assert.ok(Array.isArray(cards.cards[0].entityIndex));
       assert.equal(cards.cards[0].excerpts[0].ordinal,0);assert.ok(Array.isArray(cards.cards[0].excerpts[0].segments));
+      assert.equal(cards.cards[0].observations.version,'source-observations-v1');assert.ok(Array.isArray(cards.cards[0].observations.records));
       await db.query("UPDATE literature_knowledge_cards SET version='source-card-v1',card=card||'{\"version\":\"source-card-v1\"}'::jsonb WHERE chunk_set_id=$1",[prepared.id]);
       assert.equal((await cardStore.getProjectKnowledgeCards(p1.id,[importedFolder.documentId])).cards[0].version,'source-card-v3');
       assert.equal((await cardStore.getProjectKnowledgeCards(p2.id,[importedFolder.documentId])).cards.length,0);

@@ -1,9 +1,10 @@
 import {useState} from 'react';
 import {useQuery} from '@tanstack/react-query';
 import {useTranslation} from './localization';
-type Card={documentId:string;version:string;summary?:{text:string;pages:number[]};entityIndex?:Array<{id:string;name:string;role:string;aliases:string[]}>;relationships?:Array<{acid:{name:string};alcohol:{name:string};origin:string;reviewStatus:string;evidence:Array<{quote:string;pages:number[]}>}>};
+type Observation={id:string;categories:string[];origin:string;interpretation:string;measurementKinds:string[];quantities:Array<{kind:string;raw:string}>;methods:string[];evidence:{quote:string;pages:number[]};tableRows?:Array<{row:number;cells:Array<{cellId:string;column:number;quote:string}>}>;tableContext?:Array<{quote:string}>};
+type Card={documentId:string;version:string;summary?:{text:string;pages:number[]};observations?:{records:Observation[];coverage:{sourceChunks:number;recordedChunks:number;records:number;omittedRecords:number}};entityIndex?:Array<{id:string;name:string;role:string;aliases:string[]}>;relationships?:Array<{acid:{name:string};alcohol:{name:string};origin:string;reviewStatus:string;evidence:Array<{quote:string;pages:number[]}>}>};
 export function LiteratureKnowledgeCard({projectId,documentId}:{projectId:string;documentId:string}){
-  const {t}=useTranslation(),[open,setOpen]=useState(false);
+  const {t}=useTranslation(),[open,setOpen]=useState(false),[category,setCategory]=useState('all'),[limit,setLimit]=useState(12);
   const data=useQuery({queryKey:['literature-knowledge-card',projectId,documentId],enabled:open,queryFn:async()=>{
     const r=await fetch(`/api/projects/${encodeURIComponent(projectId)}/knowledge-cards?documentId=${encodeURIComponent(documentId)}`);
     if(r.status===401)window.dispatchEvent(new Event('auto-r:auth-required'));
@@ -11,10 +12,30 @@ export function LiteratureKnowledgeCard({projectId,documentId}:{projectId:string
     return await r.json() as {cards:Card[]};
   }});
   const card=data.data?.cards?.[0];
+  const observations=(card?.observations?.records||[]).filter(r=>category==='all'||r.categories.includes(category));
+  const originLabels:Record<string,string>={'this-study':t('Explicitly this study','原句明确指向本文'),'cited-work':t('Cited research','引用研究'),mixed:t('Mixed origins','来源混合，待核查'),unclear:t('Study origin unresolved','实验归属待核查')};
+  const measurementLabels:Record<string,string>={'isolated-yield':t('Isolated yield','分离收率'),'analytical-yield':t('Analytical yield','分析收率'),conversion:t('Conversion','转化率'),selectivity:t('Selectivity','选择性'),'yield-unspecified':t('Yield basis unspecified','收率口径未明确')};
   return <details onToggle={e=>setOpen(e.currentTarget.open)}><summary>{t('Knowledge card: entities and reaction evidence','知识卡：实体与反应依据')}</summary>
     {data.isFetching&&<p>{t('Loading…','正在读取…')}</p>}{data.isError&&<p role="alert">{data.error.message}</p>}{data.isSuccess&&!card&&<p>{t('Prepare source chunks to create this card.','请先生成来源切片，以建立知识卡。')}</p>}
     {card&&<><p>{t('Automatically extracted, not researcher-verified. Entity mentions alone do not prove an experimental relationship.','以下为自动提取、未经人工核验的记录。实体提及本身不证明实验关系。')}</p>
       <p>{card.entityIndex?.map(e=>e.name).join(' · ')||t('No indexed chemical names','尚无已索引化学名称')}</p>
+      {card.observations&&<section aria-label={t('Structured literature excerpts','结构化文献摘录')}>
+        <h4>{t('Conditions, measurements and methods','条件、结果口径与方法')}</h4>
+        <p>{t(`${card.observations.coverage.records} records from ${card.observations.coverage.recordedChunks} of ${card.observations.coverage.sourceChunks} source chunks.`,`${card.observations.coverage.records} 条摘录，来自 ${card.observations.coverage.sourceChunks} 个来源切片中的 ${card.observations.coverage.recordedChunks} 个。`)}</p>
+        <p>{t('Automatically organized source text. Values are not yet assigned to a verified experiment; literature results are not project measurements.','以下为自动整理的原文记录。数值尚未绑定到已核实的具体实验；文献结果不等于本项目实测结果。')}</p>
+        <label>{t('Show records','筛选摘录')} <select value={category} onChange={e=>{setCategory(e.target.value);setLimit(12);}}>{[['all',t('All','全部')],['conditions',t('Conditions','条件')],['measurement',t('Measurements','结果口径')],['method',t('Methods','分析方法')],['table',t('Tables','表格')]].map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+        {!observations.length&&<p>{t('No matching structured excerpts yet; this does not establish absence from the paper.','尚无这类结构化摘录，不代表论文没有相关内容。')}</p>}
+        {observations.slice(0,limit).map(r=><details key={r.id}><summary>{originLabels[r.origin]||r.origin} · {r.methods.length?r.methods.join(' / '):r.measurementKinds.length?r.measurementKinds.map(m=>measurementLabels[m]||m).join(' / '):t('Reported conditions','原文条件')} · {t('Page','第')} {r.evidence.pages.join(', ')}{t('',' 页')}</summary>
+          {r.interpretation==='predicted'&&<p>{t('Prediction or calculation mentioned','涉及预测或计算值')}</p>}
+          {r.interpretation==='mixed-predicted-and-reported'&&<p>{t('Predicted and reported values occur together; they have not been assigned separately.','预测值与报告值共现，尚未逐一对应。')}</p>}
+          {!!r.quantities.length&&<p>{t('Values mentioned, experiment assignment pending','原句提及数值，实验对应待核查')}：{r.quantities.map(q=>q.raw).join('；')}</p>}
+          {!!r.tableRows?.length&&<p>{t(`${r.tableRows.length} source rows retained with cell identities and headers/notes; row interpretation is unreviewed.`, `保留 ${r.tableRows.length} 个来源表格行及单元格、表头／脚注；行内关系尚未核验。`)}</p>}
+          <p className="document-block-text">{r.evidence.quote}</p>
+          {r.evidence.pages.map(p=><a key={p} href={`/api/projects/${encodeURIComponent(projectId)}/literature/${encodeURIComponent(documentId)}/file#page=${p}`} target="_blank" rel="noreferrer">{t('Original PDF page','原 PDF 页')} {p} </a>)}
+        </details>)}
+        {observations.length>limit&&<button onClick={()=>setLimit(n=>n+12)}>{t('Show more excerpts','显示更多摘录')}</button>}
+        {card.observations.coverage.omittedRecords>0&&<p>{t(`${card.observations.coverage.omittedRecords} additional records exceeded this extraction limit.`, `另有 ${card.observations.coverage.omittedRecords} 条记录超出本次抽取上限。`)}</p>}
+      </section>}
       {card.relationships?.length?card.relationships.map((r,i)=><div key={i}><strong>{r.acid.name} ＋ {r.alcohol.name}</strong><p>{t('Explicit reaction statement in this paper','本文明确反应表述')}</p>{r.evidence.map((e,j)=><p key={j}>{e.quote} {e.pages.map(p=><a key={p} href={`/api/projects/${encodeURIComponent(projectId)}/literature/${encodeURIComponent(documentId)}/file#page=${p}`} target="_blank" rel="noreferrer">{t('Page','第')} {p}{t('',' 页')} </a>)}</p>)}</div>):<p>{t('No explicit reaction pairing has been extracted yet; this does not mean the paper contains none.','尚未提取到明确反应配对，不代表论文中不存在。')}</p>}
     </>}
   </details>;

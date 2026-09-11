@@ -1,6 +1,23 @@
 import {query} from '../repositories/database.mjs';
 import {prepareLiteratureChunks} from '../repositories/literature-chunk-repository.mjs';
 import {FIGURE_TEXT_POLICY} from './figure-text-policy.mjs';
+import {getProjectKnowledgeCards} from '../repositories/literature-card-repository.mjs';
+import {SEMANTIC_CARD_VERSION} from './literature-semantic-policy.mjs';
+
+export async function refreshSemanticCards(){
+ const rows=(await query(`SELECT DISTINCT ON (d.id) d.id AS document_id,p.id AS project_id
+ FROM literature_documents d JOIN project_literature_links l ON l.document_id=d.id
+ JOIN projects p ON p.id=l.project_id AND p.program_id=d.program_id
+ JOIN research_programs g ON g.id=p.program_id
+ JOIN LATERAL (SELECT id FROM literature_extractions WHERE document_id=d.id AND source_sha256=d.sha256 AND state='completed' ORDER BY created_at DESC,id DESC LIMIT 1) e ON TRUE
+ JOIN LATERAL (SELECT id FROM literature_chunk_sets WHERE extraction_id=e.id ORDER BY created_at DESC,id DESC LIMIT 1) s ON TRUE
+ LEFT JOIN literature_knowledge_cards k ON k.chunk_set_id=s.id
+ WHERE d.lifecycle_status='active' AND p.status='active' AND g.status='active' AND p.mode<>'public-sandbox'
+ AND k.card->'observations'->>'version' IS DISTINCT FROM $1 ORDER BY d.id,p.id LIMIT 8`,[SEMANTIC_CARD_VERSION])).rows;
+ const results=[];
+ for(const row of rows){const library=await getProjectKnowledgeCards(row.project_id,[row.document_id]);results.push({documentId:row.document_id,records:library.cards[0]?.observations?.coverage.records||0});}
+ return results;
+}
 
 export async function outdatedChunkExtractions(excludeIds=[]){
  return (await query(`SELECT d.id AS document_id,e.id AS extraction_id,p.id AS project_id
@@ -34,7 +51,7 @@ export async function runChunkMaintenanceTick(deps={}){
 }
 export function startChunkMaintenanceLoop(){
  let stopped=false,busy=false;const failures=new Map();
- const tick=async()=>{if(stopped||busy)return;busy=true;try{await runChunkMaintenanceTick({failures,stopped:()=>stopped});}catch(error){console.error('Chunk maintenance deferred:',error.code||error.name);}finally{busy=false;}};
+ const tick=async()=>{if(stopped||busy)return;busy=true;try{await runChunkMaintenanceTick({failures,stopped:()=>stopped});if(!stopped)await refreshSemanticCards();}catch(error){console.error('Chunk maintenance deferred:',error.code||error.name);}finally{busy=false;}};
  const timer=setInterval(tick,10000);timer.unref();void tick();
  return()=>{stopped=true;clearInterval(timer);};
 }

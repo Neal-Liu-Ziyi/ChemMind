@@ -344,6 +344,37 @@ Worker 使用最小环境、Docling 禁用远程文档服务、Hugging Face/Tran
 
 ## Knowledge cards and reaction pairing
 
+Knowledge cards include `observations` with version `source-observations-v1`.
+This is an initial structured-excerpt layer implemented with bounded local rules,
+not a complete semantic extractor. Each record binds document/extraction/set/chunk
+identity, an exact quote range and source pages. Quantities retain their raw value
+and unit without normalization or assignment to an experiment. Isolated yield,
+analytical yield, unspecified yield, conversion and selectivity remain distinct.
+Prediction/measurement co-occurrence is marked mixed, not resolved by nearest
+number. Entity mentions retain chemical class while experimental role is unresolved.
+
+Explicit source phrases can mark this-study, cited-work or mixed origin; otherwise
+origin stays unclear. A passive phrase such as "studied by single-factor experiments"
+is not a cited author. A methodological citation at the end of a sentence does not
+automatically make that measurement a previous study's result. Table excerpts keep
+separate row/cell identities and source header/footnote context; no table value is
+guessed to belong to a catalyst or substrate. Every record remains unreviewed with
+`experimentId: null`, and none is a project experiment observation.
+
+New chunk builds generate these observations. Reading an older card upgrades it
+locally, and the maintenance loop refreshes up to eight active old documents per
+tick without a model call or PDF reparse. Version changes rebuild derivatives from
+source chunks; historical source records remain accessible. Records are capped at
+300 per paper and omissions are reported. Exact repeated excerpts are deduplicated;
+this is not experiment deduplication. `scripts/audit-semantic-cards.mjs PROJECT_ID`
+checks quote/page/cell mappings; `--refresh` republishes rebuilt derivative cards.
+
+The first local audit produced 758 records in 26 papers (73 table excerpts), with
+zero source mapping failures. It left 743 origins unclear, four cited, ten explicitly
+this-study and one mixed. These are rule labels, not scientific accuracy metrics.
+Semantic experiment linkage, catalyst/solvent extraction, compound-number mapping,
+manual correction/retraction and independently reviewed acceptance remain T06 work.
+
 `source-card-v3` is generated alongside source-mapped chunks and stored under their
 immutable chunk-set ID. It contains extractive lead text, source units, a chemical
 entity index, and explicit acid/alcohol reaction statements with roles, origin and

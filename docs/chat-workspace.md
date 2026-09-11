@@ -474,6 +474,11 @@ buttons, with the used range highlighted. Loading and failures appear in the sam
 place. The duplicated raw-block list and verbose parser issue/link diagnostics are
 not displayed here; underlying records remain available for source mapping and
 reprocessing. Chunk-level quality flags and original PDF links remain visible.
+Knowledge cards now include **Conditions, measurements and methods**, with filters
+for conditions, measurement bases, methods and tables. Records expand in place to
+show exact source text, raw quantities, unresolved study origin and PDF links. The
+initial twelve-record preview can be expanded. Prediction/report mixtures and
+unassigned values are explicit; these cards do not write formal experimental data.
 Figure-contained ticks and labels are displayed in a collapsed disclosure under
 their source image. They retain source mappings but are not separate body evidence
 or embedding inputs. Ambiguous figure ownership is explicitly withheld.
