@@ -496,6 +496,13 @@ version conflicts fail rather than overwriting changes. The knowledge-card GET
 returns effective entries plus automatic fields, review history and stale-review
 summary. Existing raw-source retrieval is separate from these derived entry edits.
 
+Experiment entries expose **Applicable source footnotes**, showing whether each
+explicit alphabetic marker applies to a column, row, cell or the whole table.
+Source note text/pages remain available. Unambiguous yield notes refine the
+measurement basis; scoped cited-work and reuse notes do not affect unmarked rows.
+Conflicts remain visible and raw numeric values are unchanged. All such automatic
+interpretations remain unreviewed and can be corrected through the existing flow.
+
 Knowledge cards also display **Compound number references**: a linked reference
 shows both its own original text and the name/number definition with PDF links.
 Conflicting definitions, cited scope and missing definitions are shown as

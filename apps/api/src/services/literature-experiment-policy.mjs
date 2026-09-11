@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
-export const EXPERIMENT_BINDING_VERSION='literature-experiment-bindings-v3';
+import {linkTableFootnotes} from './table-footnote-policy.mjs';
+export const EXPERIMENT_BINDING_VERSION='literature-experiment-bindings-v4';
 export const bindingHash=v=>crypto.createHash('sha256').update(JSON.stringify(v)).digest('hex');
 export const FIELD_ROLES=['unresolved','catalyst','reuse-cycle','substrate','product','solvent','temperature','time','loading','ratio','stirring','pressure','yield-unspecified','isolated-yield','analytical-yield','conversion','selectivity'];
 const headerRole=text=>{
@@ -36,7 +37,8 @@ export function buildLiteratureExperiments(records,issues=[],excerpts=[]){
     const numericRoles=['temperature','time','loading','yield-unspecified','isolated-yield','analytical-yield','conversion','selectivity'];
     const suspect=fields.some(f=>numericRoles.includes(f.role)&&!/^(?:[<>≤≥~≈]\s*)?\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?(?:\s*[a-d*†‡])?$/.test(f.raw.trim()));
     if(suspect){issues.push({observationId:record.id,row:row.row,reason:'table-value-layout-unresolved'});continue;}
-    const base={id:`LEX-${bindingHash([record.evidence.setId,row.blockId,row.row]).slice(0,24)}`,observationId:record.id,binding:'same-table-row',origin:'unclear',interpretation:'reported-table',fields,evidence:record.evidence,qualifiers:(record.tableContext||[]).filter(c=>!c.cellId).map(c=>({quote:c.quote,pages:c.pages})),reviewStatus:'unreviewed',status:'active',formalExperiment:false};
+    const footnotes=linkTableFootnotes(record,row,fields);
+    const base={id:`LEX-${bindingHash([record.evidence.setId,row.blockId,row.row]).slice(0,24)}`,observationId:record.id,binding:'same-table-row',origin:footnotes.origin,interpretation:'reported-table',fields:footnotes.fields,evidence:record.evidence,...(footnotes.links.length?{footnoteLinks:footnotes.links}:{}),...(footnotes.unresolved.length?{unresolvedFootnotes:footnotes.unresolved}:{}),qualifiers:(record.tableContext||[]).filter(c=>!c.cellId).map(c=>({quote:c.quote,pages:c.pages})),reviewStatus:'unreviewed',status:'active',formalExperiment:false};
     entries.push({...base,sourceFingerprint:bindingHash(base)});
    }
   }else if(record.origin==='this-study'&&record.interpretation==='reported-text'&&record.measurementKinds.length===1){

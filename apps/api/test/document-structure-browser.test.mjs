@@ -22,6 +22,16 @@ test('paper viewer preserves knowledge and PDF links without duplicated raw bloc
     await page.setViewportSize({width:390,height:850});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
   }finally{await browser?.close();await server.close();}
 });
+test('entry footnotes display column and row scope with original note page links',{skip:process.env.RUN_STRUCTURE_BROWSER_TESTS!=='1',timeout:45000},async()=>{
+ const server=await createServer({root:fileURLToPath(new URL('../../web',import.meta.url)),configFile:false,base:'/v2/',server:{host:'127.0.0.1',port:0}});await server.listen();let browser;
+ try{
+  browser=await chromium.launch({headless:true,...(process.platform==='darwin'?{channel:'chrome'}:{})});const page=await browser.newPage();
+  const entry={id:'LEX',binding:'same-table-row',origin:'cited-work',status:'active',reviewStatus:'unreviewed',fields:[{id:'V',role:'isolated-yield',raw:'92',header:'Yield b (%)'}],evidence:{setId:'S',quote:'Original table text.',pages:[2]},qualifiers:[],footnoteLinks:[{marker:'b',scope:'column',note:{quote:'b Isolated yield based on benzoic acid.',pages:[2]},reuse:false},{marker:'d',scope:'row',note:{quote:'d Reuse of the catalyst.',pages:[2]},reuse:true}]};
+  await page.route('**/api/**',route=>{const url=route.request().url();return route.fulfill({json:url.endsWith('document-structures')?{enabled:true,documents:[{document_id:'D',id:'E',title:'Footnote fixture',state:'completed',summary:{blocks:1},issues:[]}]}:url.includes('/knowledge-cards?')?{cards:[{documentId:'D',observations:{records:[],experiments:[entry],coverage:{records:0,sourceChunks:1,recordedChunks:0,omittedRecords:0}}}]}:url.endsWith('/chunks')?{sets:[],chunks:[]}:{metadata:{authors:[],affiliations:[]}}});});
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/v2/test-fixtures/document-structure.html`);await page.getByRole('button',{name:'查看文献内容与来源'}).click();await page.getByText('知识卡：实体与反应依据',{exact:true}).click();const entries=page.getByRole('region',{name:'文献实验条目'});await entries.locator('summary').filter({hasText:'条目 1'}).click();await entries.getByText('本条目适用的来源脚注',{exact:true}).click();assert.match(await entries.innerText(),/b · 该列/);assert.match(await entries.innerText(),/d · 该行/);assert.match(await entries.innerText(),/不按新鲜催化剂处理/);assert.equal(await entries.getByRole('link',{name:'脚注原 PDF 页 2',exact:true}).count(),2);
+  await page.setViewportSize({width:390,height:850});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));await page.screenshot({path:'/tmp/auto-r-footnote-scope.png'});
+ }finally{await browser?.close();await server.close();}
+});
 test('compound references show definitions and unresolved labels, while continuation entries show both source sentences',{skip:process.env.RUN_STRUCTURE_BROWSER_TESTS!=='1',timeout:45000},async()=>{
  const server=await createServer({root:fileURLToPath(new URL('../../web',import.meta.url)),configFile:false,base:'/v2/',server:{host:'127.0.0.1',port:0}});await server.listen();let browser;
  try{

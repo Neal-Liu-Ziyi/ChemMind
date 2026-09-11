@@ -378,14 +378,38 @@ associations and manual correction/retraction are described below.
 
 ### Literature experiment associations and researcher changes
 
-`literature-experiment-bindings-v3` adds `observations.experiments`, separate from
+`literature-experiment-bindings-v4` adds `observations.experiments`, separate from
 the original observation records. Table fields require one identifiable first-row
 header for the same column and block, preserving exact row/cell values. Only rows
 with both a result and a condition/material field become candidates. Reuse-cycle
 headers are distinct from catalyst identities. Multi-value or otherwise unresolved
 numeric layouts are withheld and recorded in `bindingIssues`; raw tables remain.
-Header temperature encodings are not silently repaired, and an isolated-yield
-footnote is not applied to every row without verifying its scope.
+Header temperature encodings are not silently repaired. Alphabetic footnotes are
+applied only through the explicit scope rules below.
+
+`explicit-table-footnotes-v1` uses retained header/cell text and linked notes. A
+unique definition such as `b Isolated yield based on benzoic acid.` refines a yield
+field only when its column header, cell, row entry or table caption explicitly
+carries `b`. Each link stores the marker quote, target field IDs, scope and exact
+note text/pages. A column note does not modify unrelated columns; a cited-work
+note does not affect unmarked rows merely because it appears below the table.
+Reuse markers are retained as notices, without assuming all catalysts are fresh.
+
+Absent, conflicting or concatenated definitions remain unresolved. Negations,
+multiple yield bases and contradictions with a conversion/selectivity header do
+not overwrite the original classification. Names, units, bibliography brackets
+and plain numbers do not establish markers. This first resolver supports explicit
+lowercase alphabetic markers; numeric superscripts and lost typography still need
+source-geometry work. Unchanged entries retain review fingerprints; changed
+source-linked interpretations retain old manual changes as history rather than
+silently applying them to the new interpretation.
+
+The 26-paper audit found 49 scoped links across 22 entries (column/table notes
+repeat per entry), 22 isolated-yield refinements, one cited row and four reuse rows.
+Thirteen marker applications remained unresolved. Marker, note, field and page
+links passed exact source checks; these are not independently measured scientific
+accuracy metrics. `scripts/audit-table-footnotes.mjs PROJECT_ID` performs a read-only
+rebuild/audit.
 
 The narrow prose path requires explicit this-study wording, one measurement type,
 one percentage result and conditions in the same sentence. Predictions, ranges
