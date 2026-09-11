@@ -8,3 +8,6 @@
 .research-progress-panel button { margin: 6px 4px 6px 0; padding: 8px 12px; }
 .research-decision-card { margin: 12px 0; padding: 12px; border: 1px solid #d6e1db; border-radius: 6px; }
 .research-decision-card blockquote { margin: 10px 0; padding-left: 12px; border-left: 3px solid #b9cec5; white-space: pre-wrap; }
+.research-cycles { margin: 14px 0; padding: 12px 0; border-top: 1px solid #d6e1db; }
+.research-cycles label { display: block; margin: 8px 0; }
+.research-cycles input { width: 100%; box-sizing: border-box; }

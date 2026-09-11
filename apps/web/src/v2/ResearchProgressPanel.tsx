@@ -3,6 +3,7 @@ import {useQuery,useQueryClient} from '@tanstack/react-query';
 import {useTranslation} from './localization';
 import './research-progress.css';
 import {ResearchActionRuns} from './ResearchActionRuns';
+import {ResearchCycles} from './ResearchCycles';
 import {ResearchActionComparison,type ActionComparison} from './ResearchActionComparison';
 import {ResearchProposalCard,type ResearchProposal} from './ResearchProposalCard';
 type Source={id:string;label:string;basis:string;kind?:string;reviewStatus?:string;url?:string;quote?:string};
@@ -59,6 +60,7 @@ function ResearchProgressEditor({projectId,editable}:{projectId:string;editable:
     {draftBase&&draftBase.version!==data.data.version&&<p role="alert">{t('An automatic update arrived while you were editing. Your draft is retained; reload before saving.','编辑期间已有新版本。你的草稿仍然保留，请核对新版本后再保存。')}</p>}
     <p>{t('Working hypotheses and next actions here are planning drafts. Formal records stay in their existing ledgers.','这里的工作假设和下一步行动是计划草稿；正式科学记录继续使用现有记录系统。')}</p>
     {data.data.actionComparison&&<ResearchActionComparison comparison={data.data.actionComparison}/>}
+    <ResearchCycles key={projectId} projectId={projectId} version={data.data.version} contextHash={data.data.context.contextHash} canStart={editable&&!data.data.requiresReview&&!data.data.automation?.pending&&!['stopped','blocked'].includes(data.data.state.status)&&data.data.state.questions.some(q=>q.status==='open')}/>
     <ResearchActionRuns projectId={projectId} editable={editable} version={data.data.version} contextHash={data.data.context.contextHash} canExecute={data.data.automation?.canExecute===true}/>
     {data.data.context.researchProposal&&<details><summary>{t('Current competing explanations and experiment draft','当前竞争解释与实验草稿')}</summary><ResearchProposalCard proposal={data.data.context.researchProposal.proposal} projectId={projectId} jobId={data.data.context.researchProposal.jobId}/></details>}
     <details><summary>{t('Project objective and authoritative constraints','项目目标与正式约束')}</summary>{['question','objects','constraints','successCriteria'].map(k=>data.data!.context.brief.fields[k]?.value&&<p key={k}>{data.data!.context.brief.fields[k].value}</p>)}</details>

@@ -3,6 +3,7 @@ import {researchDecisionRecordHash,researchDecisionQuestionHash,researchDecision
 export async function currentResearchDecision(client,projectId,context,state){
  const row=(await client.query("SELECT id,result->'researchDecision' AS decision FROM research_chat_jobs WHERE project_id=$1 AND state='completed' AND result->'researchDecision'->>'version'='research-decision-v1' ORDER BY sequence DESC LIMIT 1",[projectId])).rows[0];if(!row)return null;
  const d=row.decision;
+ const cycle=(await client.query('SELECT c.state FROM research_cycle_rounds r JOIN research_cycles c ON c.id=r.cycle_id WHERE r.job_id=$1',[row.id])).rows[0];if(cycle&&cycle.state!=='active')return null;
  if(d.planGoal!==state?.stageQuestion||d.recordContextHash!==researchDecisionRecordHash(context)||!state.questions.some(q=>q.id===d.questionId&&q.status==='open'&&researchDecisionQuestionHash(q)===d.questionHash))return null;
  const refs=d.evidence.length?await researchProposalSources(client,projectId,row.id,{hypotheses:[{evidence:d.evidence}]}):[];if(!refs)return null;
  const sources=refs.map(ref=>{

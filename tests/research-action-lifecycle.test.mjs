@@ -44,6 +44,7 @@ test('research actions persist, resume with a fresh lease, reject stale work and
  const dead=await actions.claimResearchAction();assert.equal(dead.id,initial.id);
  assert.equal((await actions.cancelResearchAction(p.id,initial.id)).cancelled,true);
  assert.equal(await actions.finishResearchAction(dead,'completed',{summary:'Must not publish'}),false);
+ assert.equal(await actions.queueResearchAction(p.id,{},true),null,'A pending progress refresh must prevent stale execution');await drain();
  assert.equal((await actions.queueResearchAction(p.id,{},true)).state,'cancelled','Automatic polling must not undo cancellation');
  await actions.queueResearchAction(p.id,{expectedVersion:plan.version,contextHash:plan.context.contextHash});
  const interrupted=await actions.claimResearchAction();

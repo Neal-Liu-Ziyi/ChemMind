@@ -1002,9 +1002,38 @@ Unknown inputs keep the proposed action waiting. Compute and project-stop choice
 remain proposals; experiment execution still requires its existing exact-version
 approval. Completed actions retain the model comparison with their inputs and
 feed the next bounded step without repeatedly executing the same decision.
-This is not yet autonomous repeated model planning or full Agentic RAG. The
-software handoff is tested with synthetic model outputs; real scientific action
-quality and adaptive multi-round acceptance remain pending.
+The decision handoff is tested with synthetic model outputs; real scientific
+action quality and full Agentic RAG acceptance remain pending. The bounded
+continuous-planning layer is described below.
+
+Migration 153 adds **Continuous research** in Research progress. Starting one
+bounded task authorizes alternating model planning and supported local actions
+over existing project sources; online discovery/download remains disabled. The
+default is three planning rounds, 60,000 uncached-input/output tokens, eight model
+calls and 15 minutes. Each round receives only the remaining shared allowance,
+with a 32,000-token per-call ceiling and at most four calls for that round. A task
+may be configured within six rounds, 200,000 tokens, 24 calls and 30 minutes.
+Calls that fail with unknown usage conservatively consume their reserved round
+allowance; this is a budget bound, not a claim about actual billing. Unstarted
+cancelled rounds consume no model allowance.
+
+Durable cycle/round/event records link the ordinary chat job, model decision and
+local action. Enqueue and association are transactional, so restart cannot create
+a duplicate round. The scheduler can adopt already queued/completed matching
+local work. After new work completes, it queues the next model planning round.
+Repeated decisions/work, exhausted limits, missing inputs, manual decisions,
+failures or stale inputs stop further planning. New user messages, changed
+research records/manual controls, inactive projects and the deadline interrupt
+continuation. Stop cancels owned chat/action work and waits for in-flight chat to
+settle; terminal cycle decisions cannot create new actions. Individual cycle
+rounds cannot bypass the shared allowance through standalone retry/increase.
+Use a new explicitly bounded task after reviewing a stopped task.
+
+This loop uses current workspace decisions and local action implementations.
+It does not claim the independent full Agentic RAG kernel is integrated, execute
+laboratory work, approve scientific records, or demonstrate real scientific
+decision quality. Synthetic two-round, restart, repeated-work, allowance, failure,
+stop, deadline and new-message tests verify scheduling and scope boundaries.
 
 Manual edits now save automatically after 1.2 seconds without further input, once
 required fields are complete. The revision reason is optional in the UI and gets

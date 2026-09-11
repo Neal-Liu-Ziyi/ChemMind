@@ -53,6 +53,7 @@ export interface SearchExecution {
   queries:string[];providers:string[];
 }
 export interface ChatJob {
+  cycleId?:string|null;
   id: string;
   sequence: number;
   projectId: string;

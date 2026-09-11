@@ -4327,6 +4327,9 @@ export async function restoreProject(projectId) {
 }
 
 async function purgeProjectRuntimeState(client, projectId) {
+  await client.query('DELETE FROM research_cycle_events WHERE cycle_id IN(SELECT id FROM research_cycles WHERE project_id=$1)',[projectId]);
+  await client.query('DELETE FROM research_cycle_rounds WHERE cycle_id IN(SELECT id FROM research_cycles WHERE project_id=$1)',[projectId]);
+  await client.query('DELETE FROM research_cycles WHERE project_id=$1',[projectId]);
   await client.query('DELETE FROM experiment_result_file_links WHERE project_id=$1',[projectId]);
   await client.query('DELETE FROM experiment_result_revisions WHERE project_id=$1',[projectId]);
   await client.query('DELETE FROM research_proposal_reviews WHERE project_id=$1',[projectId]);

@@ -24,6 +24,7 @@ export function mapChatJob(row) {
     projectId: row.project_id,
     sessionId: row.session_id,
     purpose: row.chat_purpose || 'auto',
+    cycleId:row.budget?.cycleId||null,
     activityAttempt:row.activity_attempt||0,
     message: row.message,
     attachmentIds: row.attachment_ids,
@@ -126,7 +127,9 @@ export async function createChatSession(projectId) {
 }
 
 export async function enqueueChatJob(projectId, input) {
-  return withTransaction(async (client) => {
+  return withTransaction(client=>enqueueChatJobWithClient(client,projectId,input));
+}
+export async function enqueueChatJobWithClient(client,projectId,input,cycleBudget=null){
     // Serialize enqueue with recycle-bin moves so a deleted project cannot gain a late Job.
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended('auto-r:recycle-bin',0))");
     await assertChatProject(projectId, client, true);
@@ -187,7 +190,7 @@ export async function enqueueChatJob(projectId, input) {
         sessionId,
         input.purpose || 'auto',
         input.sourceMode||null,
-        JSON.stringify({...DEFAULT_CHAT_BUDGET,accounting:'uncached-input-output-v1'}),
+        JSON.stringify(cycleBudget||{...DEFAULT_CHAT_BUDGET,accounting:'uncached-input-output-v1'}),
       ],
     );
     const row =
@@ -202,7 +205,6 @@ export async function enqueueChatJob(projectId, input) {
       throw new Error("Message retry conflicts with the original request");
     if(inserted.rowCount)await appendActivity(client,row.id,0,'queued','queued');
     return mapChatJob(row);
-  });
 }
 
 export async function claimChatJob() {
@@ -218,6 +220,7 @@ export async function claimChatJob() {
       `WITH picked AS (
       SELECT j.id FROM research_chat_jobs j JOIN projects p ON p.id=j.project_id
       WHERE p.status='active' AND NOT j.cancel_requested AND (j.state='queued' OR (j.state='running' AND j.lease_until<NOW()))
+      AND NOT EXISTS(SELECT 1 FROM research_cycle_rounds cr JOIN research_cycles c ON c.id=cr.cycle_id WHERE cr.job_id=j.id AND (c.state<>'active' OR c.deadline<=NOW()))
       ORDER BY j.sequence FOR UPDATE OF j SKIP LOCKED LIMIT 1)
       UPDATE research_chat_jobs j SET state='running', phase='understanding', lease_token=$1,
         lease_until=NOW()+INTERVAL '2 minutes', attempts=attempts+1,activity_attempt=activity_attempt+1,execution_started_at=NOW(),execution_ended_at=NULL, updated_at=NOW()
@@ -326,6 +329,7 @@ export async function pauseChatForBudget(job,request,resumeState) {
 export async function increaseChatBudget(projectId,id,payload) {
   return withTransaction(async client=>{
     await assertChatProject(projectId,client,true);
+    if((await client.query('SELECT cycle_id FROM research_cycle_rounds WHERE job_id=$1',[id])).rowCount)throw new Error('连续推进使用任务总额度；本轮结束后可明确开启新的任务。');
     const row=(await client.query('SELECT * FROM research_chat_jobs WHERE project_id=$1 AND id=$2 FOR UPDATE',[projectId,id])).rows[0];
     if(!row)throw new Error('Task not found in this project');
     const request=row.budget_request||legacyChatBudgetRequest(row);
@@ -349,6 +353,7 @@ export async function increaseChatBudget(projectId,id,payload) {
 export async function requestChatResearchFinish(projectId,id,payload={}) {
   return withTransaction(async client=>{
     await assertChatProject(projectId,client,true);
+    if((await client.query('SELECT cycle_id FROM research_cycle_rounds WHERE job_id=$1',[id])).rowCount)throw new Error('连续推进的轮次由研究任务管理，请查看连续推进记录。');
     const row=(await client.query('SELECT * FROM research_chat_jobs WHERE project_id=$1 AND id=$2 FOR UPDATE',[projectId,id])).rows[0];
     if(!row)throw new Error('Task not found in this project');
     if(row.progress?.finishRequested&&['queued','running','completed'].includes(row.state))return mapChatJob(row);
@@ -372,6 +377,7 @@ export async function controlChatJob(projectId, id, action) {
   return withTransaction(async client=>{
   let recoverySnapshot=null;
   if(action==='retry'){
+    if((await client.query('SELECT cycle_id FROM research_cycle_rounds WHERE job_id=$1',[id])).rowCount)throw new Error('连续推进的轮次不能单独重试；请在核对结果后开启新任务。');
     const previous=(await client.query('SELECT resume_state,budget,message FROM research_chat_jobs WHERE project_id=$1 AND id=$2 FOR UPDATE',[projectId,id])).rows[0];
     recoverySnapshot=previous?.resume_state||null;
     if(recoverySnapshot){

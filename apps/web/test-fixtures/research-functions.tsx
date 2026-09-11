@@ -21,6 +21,14 @@ if(reactionCards)data.jobs.push({id:'CHAT-reaction-fixture',projectId:'fixture',
 let progress=JSON.parse(sessionStorage.getItem('progress-state')||'null')||{version:0,state:{stageQuestion:'',status:'planning',baseline:{description:'',basis:'unknown',sourceIds:[]},questions:[],hypotheses:[],nextAction:null,decisionNote:''},requiresReview:false,effectiveStatus:'planning',context:{contextHash:'fixture-context',brief:{version:1,fields:{question:{value:'Separate conversion and work-up loss.'}}},formalRecords:{evidence:0,hypotheses:0,experimentResults:0},sourceOptions:[]}};
 window.fetch=async(input,options)=>{
   const url=String(input);
+  if(url.includes('/research-cycles')){
+    let cycles=JSON.parse(sessionStorage.getItem('research-cycle-fixture')||'[]');
+    if(options?.method==='POST'){
+      const body=JSON.parse(String(options.body));sessionStorage.setItem('research-cycle-request',JSON.stringify({url,body}));
+      cycles=url.endsWith('/stop')?cycles.map((c:any)=>({...c,state:'stopping'})):[{id:'CYCLE-fixture',session_id:'fixture-session',state:'active',reason:null,limits:body.limits,usage:{tokens:0,calls:0},rounds:[{ordinal:1,job_id:'JOB1',job_state:'queued',action_id:null,action_done:false,accounting_basis:null}]}];sessionStorage.setItem('research-cycle-fixture',JSON.stringify(cycles));
+    }
+    return new Response(JSON.stringify({cycles}));
+  }
   if(url.endsWith('/record-driven-plans')){
     const records=JSON.parse(sessionStorage.getItem('record-selection-fixture')||'null');
     if(options?.method==='POST'){

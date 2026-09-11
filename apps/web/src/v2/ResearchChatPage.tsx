@@ -564,7 +564,8 @@ export function ResearchChatPage({ project }: { project: Project }) {
                   </div>
                 </article>
               )}
-              {job.state==='awaiting-budget'&&job.budgetRequest&&<ChatBudgetPrompt key={job.budgetRequest.id} job={job} editable={editable} onChange={refresh}/>}
+              {job.state==='awaiting-budget'&&job.budgetRequest&&!job.cycleId&&<ChatBudgetPrompt key={job.budgetRequest.id} job={job} editable={editable} onChange={refresh}/>}
+              {job.cycleId&&['failed','cancelled','awaiting-budget'].includes(job.state)&&<p className="chat-answer-basis">{t('This round belongs to continuous research. View its limits and stop reason in Research progress.','本轮属于连续推进任务，请在研究进展中查看总额度和停止原因。')}</p>}
               {job.progress.finishRequested&&['queued','running'].includes(job.state)&&<p role="status" className="chat-answer-basis">{t('Compiling the retained evidence and literature list. No further search is being started.','正在整理已有证据和文献清单，不再扩展搜索。')}</p>}
               {["failed", "cancelled"].includes(job.state) && (
                 <div className="chat-task-error" role="status">
@@ -573,15 +574,15 @@ export function ResearchChatPage({ project }: { project: Project }) {
                       ? t("Stopped", "已停止")
                       : job.error}
                   </span>
-                  {(job.purpose==='research'||!!job.progress.candidates)&&<button disabled={!editable||sending||!!active.length} onClick={()=>void researchChatApi.finish(project.id,job.id).then(refresh).catch(e=>setError((e as Error).message))}>{t('Compile retained results','整理已保留结果')}</button>}
-                  <button
+                  {!job.cycleId&&(job.purpose==='research'||!!job.progress.candidates)&&<button disabled={!editable||sending||!!active.length} onClick={()=>void researchChatApi.finish(project.id,job.id).then(refresh).catch(e=>setError((e as Error).message))}>{t('Compile retained results','整理已保留结果')}</button>}
+                  {!job.cycleId&&<button
                     title={t("Retry", "重试")}
                     aria-label={t("Retry task", "重试任务")}
                     onClick={() => void control(job, "retry")}
                   >
                     <RefreshCw size={15} />
                     {t("Retry", "重试")}
-                  </button>
+                  </button>}
                 </div>
               )}
             </div>

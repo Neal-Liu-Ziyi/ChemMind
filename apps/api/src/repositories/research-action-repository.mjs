@@ -13,13 +13,19 @@ export async function queueResearchAction(projectId,{expectedVersion,contextHash
  const prepared=currentResearchActionInput(progress);
  if(!prepared){if(automatic)return null;throw new Error('当前行动尚无可执行的资料核查输入，或正在等待／已暂停。');}
  return withTransaction(async client=>{
+  return queuePreparedResearchAction(client,projectId,progress,prepared,automatic);
+ });
+}
+export async function queuePreparedResearchAction(client,projectId,progress,prepared,automatic=true){
+  await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`research-progress:${projectId}`]);
   await active(client,projectId);
+  const fresh=currentResearchActionInput(await getResearchProgress(projectId));
+  if(fresh?.inputHash!==prepared.inputHash){if(automatic)return null;throw new Error('研究计划已更新，请刷新后再运行。');}
   const kind=prepared.input.version===SOURCE_ACTION_VERSION?'read-source':prepared.input.version===DATA_ACTION_VERSION?'analyze-data':'measurement-check';
   const inserted=(await client.query('INSERT INTO research_action_runs(id,project_id,plan_version,input_hash,kind,state,input) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(project_id,input_hash) DO NOTHING RETURNING *',[`ACT-${crypto.randomUUID()}`,projectId,progress.version,prepared.inputHash,kind,'queued',prepared.input])).rows[0];
   if(inserted){await client.query("INSERT INTO research_action_events(action_id,state) VALUES($1,'queued')",[inserted.id]);return inserted;}
   if(!automatic){const retried=(await client.query("UPDATE research_action_runs SET state='queued',attempts=0,error_code=NULL,result=NULL,updated_at=NOW() WHERE project_id=$1 AND input_hash=$2 AND state IN ('failed','cancelled','stale') RETURNING *",[projectId,prepared.inputHash])).rows[0];if(retried){await client.query("INSERT INTO research_action_events(action_id,state,detail) VALUES($1,'queued','{\"reason\":\"explicit-retry\"}')",[retried.id]);return retried;}}
   return (await client.query('SELECT * FROM research_action_runs WHERE project_id=$1 AND input_hash=$2',[projectId,prepared.inputHash])).rows[0];
- });
 }
 export async function listResearchActions(projectId){
  const p=(await query('SELECT id,mode FROM projects WHERE id=$1',[projectId])).rows[0];if(!p)throw new Error('Project not found');if(p.mode==='public-sandbox')return [];

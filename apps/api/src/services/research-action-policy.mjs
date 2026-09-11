@@ -5,6 +5,7 @@ import {sourceReadingInput,readResearchSources,SOURCE_ACTION_VERSION} from './re
 export const RESEARCH_ACTION_VERSION='local-measurement-check-v1';
 const canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):value;
 export function currentResearchActionInput(progress){
+ if(progress.automation?.pending)return null;
  if(progress.context.project&&['stopped','blocked'].includes(progress.state?.status))return null;
  if(progress.context.project&&(progress.context.project.status!=='active'||progress.context.project.program_status!=='active'||progress.context.project.mode==='public-sandbox'))return null;
  if(progress.automation?.proposal&&progress.automation.contextHash!==progress.context.contextHash)return null;

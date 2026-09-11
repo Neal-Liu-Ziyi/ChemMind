@@ -23,6 +23,7 @@ import {startTableRepairLoop} from './repositories/table-repair-repository.mjs';
 import {startResearchActionLoop} from './services/research-action-service.mjs';
 import {startWorkspaceExperimentDraftLoop} from './repositories/workspace-experiment-repository.mjs';
 import {startExperimentBatchLoop} from './repositories/experiment-batch-repository.mjs';
+import {startResearchCycleLoop} from './repositories/research-cycle-repository.mjs';
 import { getAuthenticatedUser, handleAuthRequest, rejectUnauthenticated } from "./services/auth-service.mjs";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -146,8 +147,10 @@ const stopTableRepair=startTableRepairLoop();
 const stopResearchActions=startResearchActionLoop();
 const stopExperimentDrafts=startWorkspaceExperimentDraftLoop();
 const stopExperimentBatches=startExperimentBatchLoop();
+const stopResearchCycles=startResearchCycleLoop();
 
 async function shutdown() {
+  stopResearchCycles();
   stopRecoveryScheduler();
   stopResearchChat();
   stopLiteratureAcquisition();

@@ -378,6 +378,16 @@ local actions with available inputs can run. Compute/experiment/stop suggestions
 do not authorize those operations or alter project lifecycle. Manual controls
 remain authoritative.
 
+- `GET /api/projects/:projectId/research-cycles`: read up to ten recent continuous tasks, linked rounds, shared allowance usage and events.
+- `POST /api/projects/:projectId/research-cycles`: start a bounded existing-project-only task using current `expectedVersion`, `contextHash`, `requestId`, optional same-project `sessionId` and `limits: {maxRounds,totalTokens,modelCalls,maxMinutes}`. Defaults are 3/60000/8/15; ceilings are 6/200000/24/30. Requires a fresh active plan with an open question and no active chat/cycle. Retries reuse the original task; limits do not silently expand.
+- `POST /api/projects/:projectId/research-cycles/:cycleId/stop`: stop further planning and cancel linked work, preserving records. An in-flight task remains `stopping` until chat settles.
+
+Cycle-managed chat jobs expose `cycleId`; standalone budget increases, retries
+and finish/requeue operations are rejected for these rounds. Successful usage
+uses recorded fresh-token charges; unknown interrupted usage conservatively
+counts the round reservation. Neither a `completed` cycle nor a finished round
+asserts that the scientific research objective is solved.
+
 Current Result reads use `current_experiment_results`. A new measurement result's
 `reactionId` and `evidenceConfidence` may be null. `ProjectResearchState.evidence`
 contains current evidence; `supersededEvidence` retains corrected measurement

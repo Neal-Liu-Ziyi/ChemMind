@@ -340,6 +340,8 @@ export async function handleApiRequest(req, res, url) {
     const paperQualityMatch=pathname.match(/^\/api\/projects\/([^/]+)\/paper-quality$/);
     if(paperQualityMatch){const projectId=decodeURIComponent(paperQualityMatch[1]);const {getPaperQuality,runPaperQuality}=await import('../repositories/paper-quality-repository.mjs');if(req.method==='GET')return json(res,200,await getPaperQuality(projectId));if(req.method==='POST')return json(res,200,await runPaperQuality(projectId,(await readBody(req)).inputHash));}
     const researchProgressMatch=pathname.match(/^\/api\/projects\/([^/]+)\/research-progress(?:\/(history))?$/);
+    const cycleRoute=pathname.match(/^\/api\/projects\/([^/]+)\/research-cycles(?:\/([^/]+)\/(stop))?$/);
+    if(cycleRoute){const p=decodeURIComponent(cycleRoute[1]),{listResearchCycles,startResearchCycle,stopResearchCycle}=await import('../repositories/research-cycle-repository.mjs');if(req.method==='GET'&&!cycleRoute[2])return json(res,200,await listResearchCycles(p));if(req.method==='POST')return json(res,200,cycleRoute[2]?await stopResearchCycle(p,decodeURIComponent(cycleRoute[2])):await startResearchCycle(p,await readBody(req)));}
     const recordPlanning=pathname.match(/^\/api\/projects\/([^/]+)\/record-driven-plans$/);
     if(recordPlanning){const p=decodeURIComponent(recordPlanning[1]),{getResearchRecordSelection,prepareRecordDrivenPlan}=await import('../repositories/research-record-selection-repository.mjs');if(req.method==='GET')return json(res,200,await getResearchRecordSelection(p));if(req.method==='POST')return json(res,200,await prepareRecordDrivenPlan(p,await readBody(req)));}
     const batches=pathname.match(/^\/api\/projects\/([^/]+)\/research-experiment-batches(?:\/([^/]+)(?:\/(records))?)?$/);
