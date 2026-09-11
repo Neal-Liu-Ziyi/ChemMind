@@ -1,6 +1,7 @@
 import {emptyResearchProgress,progressHash} from './research-progress-policy.mjs';
 import {researchActionInput} from './research-action-policy.mjs';
 import {reviewedProposalPlanningState} from './research-proposal-policy.mjs';
+import {applyResearchDecision} from './research-decision-policy.mjs';
 const canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):value;
 const semanticHash=value=>progressHash(canonical(value));
 
@@ -12,7 +13,7 @@ export function deriveResearchProgress(context,current=null){
   const observations=sources.filter(s=>s.kind==='evidence'&&s.basis==='observed').slice(0,20);
   const refs=(results.length?results:observations.length?observations:literature).map(s=>s.id);
   const question=context.brief.fields.question?.value?.trim();
-  const state=emptyResearchProgress();
+  let state=emptyResearchProgress();
   state.stageQuestion=(question||'明确研究问题、测量基线与可核查的证据。').slice(0,2000);
   state.status=refs.length?'awaiting-decision':'awaiting-data';
   state.baseline.description=results.length?'已有正式结果，尚需核查测量口径、可比性和适用范围，不能仅凭记录数量确认基线。':'尚未建立经核查的本项目测量基线；文献与模拟结果不能代替实际观察。';
@@ -55,6 +56,11 @@ export function deriveResearchProgress(context,current=null){
     state.nextAction={...state.nextAction,kind:'propose-experiment',status:draft.status==='passed'?'proposed':'awaiting-input',sourceIds,rationale:`已有实验草稿 v${draft.version}：${draft.objective}。${draft.status==='passed'?'请核对当前版本后决定是否批准。':'请先补齐或重新核对设计输入与依据。'}`,requiredInputs:'当前假设与依据、具体试验组、测量口径、对照及停止条件。'};state.status=draft.status==='passed'?'awaiting-decision':'awaiting-data';
   }
   if(current){
+    const goal=current.automation?.overrides?.includes('stageQuestion')?current.state.stageQuestion:state.stageQuestion;
+    if(current.state.stageQuestion===goal){
+      const carried=current.state.questions.filter(q=>q.id.startsWith('focus-')&&!state.questions.some(s=>s.id===q.id)).slice(0,20-state.questions.length).map(q=>{const sourceIds=q.sourceIds.filter(id=>sources.some(s=>s.id===id));return {...q,sourceIds,...(q.status==='resolved'&&!sourceIds.length?{status:'open',resolution:'原解决依据已不可用，需要重新核查。'}:{})};});
+      state.questions.push(...carried);
+    }
     const overrides=current.automation?.overrides||progressFields;
     const manual=current.state;
     const available=new Set(sources.map(s=>s.id));
@@ -98,6 +104,7 @@ export function deriveResearchProgress(context,current=null){
       else if(state.nextAction?.status==='ready'&&manual.status!=='ready')state.nextAction.status='proposed';
     }
   }
+  state=applyResearchDecision(state,context.researchDecision,context,current);
   const prepared=researchActionInput(state,context),completed=prepared&&(context.actionResults||[]).find(a=>a.input_hash===prepared.inputHash);
   if(completed){
     state.decisionNote=completed.result.summary;
@@ -108,7 +115,7 @@ export function deriveResearchProgress(context,current=null){
 
 export function researchProgressInputHash(context,current){
   const overrides=current?.automation?.overrides||(current?progressFields:[]);
-  return semanticHash({policy:9,contextHash:context.contextHash,experimentDraft:context.experimentDraft||null,batches:(context.batchReports||[]).map(b=>[b.approvalId,b.inputHash]),proposal:context.researchProposal?.proposal.id||null,actions:(context.actionResults||[]).map(a=>[a.id,a.input_hash]),manual:Object.fromEntries(overrides.map(key=>[key,current.state[key]]))});
+  return semanticHash({policy:10,researchDecision:context.researchDecision?.decision.id||null,contextHash:context.contextHash,experimentDraft:context.experimentDraft||null,batches:(context.batchReports||[]).map(b=>[b.approvalId,b.inputHash]),proposal:context.researchProposal?.proposal.id||null,actions:(context.actionResults||[]).map(a=>[a.id,a.input_hash]),manual:Object.fromEntries(overrides.map(key=>[key,current.state[key]]))});
 }
 
 export const progressFields=Object.keys(emptyResearchProgress());

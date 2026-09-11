@@ -3,7 +3,7 @@ import {assertChatProject} from '../repositories/research-chat-repository.mjs';
 import {currentProjectResultSource} from './project-result-sources.mjs';
 export function citationEvidence(result,sourceId){
   const source=(result?.citations||[]).find(c=>c.id===sourceId);if(!source)throw new Error('Citation not found in this answer');
-  const entries=[...(result.analysisNotebook?.facts||[]),...(result.researchProposal?.hypotheses||[]).flatMap(h=>h.evidence.map(e=>({...e,claim:h.statement,stance:e.relationship,conditions:e.rationale}))),...(result.analysisNotebook?.paperReviews||[]).map(r=>({...r,claim:r.reason,conditions:(r.nextSections||[]).join('、'),stance:'relevance'}))];
+  const entries=[...(result.analysisNotebook?.facts||[]),...(result.researchDecision?.evidence||[]).map(e=>({...e,claim:result.researchDecision.rationale,stance:'action-context',conditions:result.researchDecision.decisionRule})),...(result.researchProposal?.hypotheses||[]).flatMap(h=>h.evidence.map(e=>({...e,claim:h.statement,stance:e.relationship,conditions:e.rationale}))),...(result.analysisNotebook?.paperReviews||[]).map(r=>({...r,claim:r.reason,conditions:(r.nextSections||[]).join('、'),stance:'relevance'}))];
   const quotes=entries.filter(f=>f.sourceId===sourceId&&f.quote&&String(source.text||'').includes(f.quote)).map(f=>{
     const locators=(source.members||[]).filter(m=>String(m.exactText||'').includes(f.quote)).flatMap(m=>m.locators||[]);
     return {quote:f.quote,claim:f.claim,conditions:f.conditions,stance:f.stance,dimension:f.dimension,pages:f.pages||[source.pageNumber],regions:locators};

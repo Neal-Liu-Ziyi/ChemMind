@@ -10,6 +10,7 @@ export const RESEARCH_PROPOSAL_INSTRUCTIONS=`For a request to advance the resear
 const text=(v,max=1200)=>typeof v==='string'?v.trim().slice(0,max):'';
 const list=v=>Array.isArray(v)?v.slice(0,6).map(x=>text(x)).filter(Boolean):[];
 export function proposalSourceIds(draft){return [...new Set((Array.isArray(draft?.hypotheses)?draft.hypotheses:[]).slice(0,4).flatMap(h=>(Array.isArray(h?.evidence)?h.evidence:[]).slice(0,6).map(e=>e?.sourceId)))];}
+export function researchEvidenceSource(source,quote){return {sourceId:source.id,documentId:source.documentId||null,setId:source.setId||null,chunkId:source.chunkId||null,title:source.title||source.id,quote,pages:source.pages||(source.pageNumber?[source.pageNumber]:[]),...(source.kind==='project-result'?{kind:source.kind,resultId:source.resultId,resultVersion:source.resultVersion,experimentId:source.experimentId,evidenceId:source.evidenceId,sourceHash:source.sourceHash,usable:source.usable,recordingMode:source.recordingMode}:{})};}
 export function prepareResearchProposal(draft,sources=[]){
  if(!draft||!Array.isArray(draft.hypotheses)||draft.hypotheses.length<2||draft.hypotheses.length>4||!scanForSensitiveData(draft).safe)return null;
  const byId=new Map(sources.map(s=>[s.id,s])),warnings=[],ids=new Set(),statements=new Set(),hypotheses=[];
@@ -20,7 +21,7 @@ export function prepareResearchProposal(draft,sources=[]){
   for(const e of (Array.isArray(h.evidence)?h.evidence:[]).slice(0,6)){
    const source=byId.get(e?.sourceId),quote=text(e?.quote);
    if(!source||quote.length<12||!String(source.text||'').includes(quote)||!['supporting','limiting','context'].includes(e.relationship)){warnings.push('部分假设依据未匹配本轮原文，已排除该依据。');continue;}
-   evidence.push({sourceId:source.id,documentId:source.documentId||null,setId:source.setId||null,chunkId:source.chunkId||null,title:source.title||source.id,quote,pages:source.pages||(source.pageNumber?[source.pageNumber]:[]),...(source.kind==='project-result'?{kind:source.kind,resultId:source.resultId,resultVersion:source.resultVersion,experimentId:source.experimentId,evidenceId:source.evidenceId,sourceHash:source.sourceHash,usable:source.usable,recordingMode:source.recordingMode}:{}),relationship:source.kind==='project-result'&&!source.usable?'context':e.relationship,rationale:text(e.rationale),verification:'exact-quote-only; relationship-unreviewed'});
+   evidence.push({...researchEvidenceSource(source,quote),relationship:source.kind==='project-result'&&!source.usable?'context':e.relationship,rationale:text(e.rationale),verification:'exact-quote-only; relationship-unreviewed'});
   }
   hypotheses.push({id,title:text(h.title,180)||statement.slice(0,180),statement,prediction,alternativeExplanation:text(h.alternativeExplanation),missingObservations:list(h.missingObservations),evidence,status:'draft',basis:evidence.length?'source-linked-hypothesis':'unsupported-hypothesis'});
  }

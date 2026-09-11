@@ -366,6 +366,18 @@ question. Removed or replaced sources fail publication checks, and retry discard
 the old context without resetting spent model usage. Source retrieval is not
 semantic validation; no formal evidence record is created by reading.
 
+General chat and imported-paper final assessment may return
+`researchDecision: research-decision-v1`. It contains an open `questionId`, a
+concrete `focusQuestion`, selected action, two or more distinct alternatives,
+expected learning/resources, required/missing inputs, decision/stopping criteria
+and exact current-source evidence. The server binds the record-context hash,
+original question hash and stage goal. Invalid source quotes reject the decision.
+Research progress exposes a decision only while these bindings remain current;
+the latest stale decision cannot fall back to an older suggestion. Only supported
+local actions with available inputs can run. Compute/experiment/stop suggestions
+do not authorize those operations or alter project lifecycle. Manual controls
+remain authoritative.
+
 Current Result reads use `current_experiment_results`. A new measurement result's
 `reactionId` and `evidenceConfidence` may be null. `ProjectResearchState.evidence`
 contains current evidence; `supersededEvidence` retains corrected measurement

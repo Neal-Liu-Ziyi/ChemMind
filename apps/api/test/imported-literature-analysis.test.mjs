@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {executeChatWorkflow} from '../src/services/research-chat-service.mjs';
 import {chooseAnalysisChunks,tokenSize} from '../src/services/literature-analysis-policy.mjs';
 import {researchProposalFixture} from '../../../tests/helpers/research-proposal-fixture.mjs';
+import {researchDecisionFixture} from '../../../tests/helpers/research-decision-fixture.mjs';
 const job={id:'CHAT-chunks',projectId:'P1',sequence:3,sourceMode:'imported',language:'en',onlineAllowed:false,attachmentIds:[],message:'Compare catalyst recycling evidence.'};
 const docs=[{id:'D1',title:'Catalyst study',linkedToProject:true,lifecycleStatus:'active'}];
 const chunks=[{id:'C1',extraction_id:'E1',document_id:'D1',title:'Catalyst study',ordinal:0,rank:1,retrieval_text:'Catalyst activity decreased after the third cycle.',issues:[],members:[{exactText:'Catalyst activity decreased after the third cycle.',locators:[{pageNumber:3}]}],source_objects:{locators:[{pageNumber:3}],assets:[]}}];
@@ -24,6 +25,11 @@ test('imported analysis uses light planning, bounded chunks and exact evidence, 
  assert.equal(result.analysisNotebook.facts[0].chunkId,'C1');assert.equal(result.modelCalls.length,3);assert.equal(result.budgetUsage.tokens,3300);
  assert.deepEqual(events.filter(e=>e.type==='model-completed').map(e=>e.cachedTokens),[200,200,200]);
  assert.equal(result.searchExecution.onlineCompleted,0);
+});
+test('imported final assessment binds a model action to the existing open question without another model call',async()=>{
+ const base=setup(),progress={context:{brief:{version:1,fields:{}},sourceOptions:[]},state:{stageQuestion:'Compare catalyst reuse',questions:[{id:'Q',text:'What limits catalyst reuse?',status:'open'}]}};
+ const result=await executeChatWorkflow(job,setup({getResearchProgress:async()=>progress,generate:async request=>{if(!request.outputSchema.name.includes('answer_review'))return base.generate(request);assert.equal(request.context.researchProgress.questions[0].id,'Q');return {output:{gaps:[],nextReads:[],researchNotes:'',researchProposal:null,researchDecision:researchDecisionFixture({questionId:'Q',quote:chunks[0].retrieval_text})},usage:{input_tokens:100,output_tokens:100}};}}));
+ assert.equal(result.researchDecision.questionId,'Q');assert.equal(result.researchDecision.planGoal,progress.state.stageQuestion);assert.ok(result.researchDecision.recordContextHash);assert.ok(result.researchDecision.questionHash);assert.equal(result.researchDecision.evidence[0].quote,chunks[0].retrieval_text);assert.equal(result.modelCalls.length,3);
 });
 test('imported follow-ups carry recent referents and corrections without importing historical citation authority',async()=>{
  const base=setup();let plans=0;

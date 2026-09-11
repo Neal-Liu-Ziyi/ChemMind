@@ -979,8 +979,32 @@ retry drops obsolete context while retaining spent model usage. Older checkpoint
 keep their citation namespace. Changing the stage goal excludes older action
 packages from the current planning context. Cancellation reaches in-flight local
 retrieval, and action outputs expose the original excerpts and page links in
-Research progress. Model-based action selection, adaptive multi-step reading and
-broader computational execution remain open work.
+Research progress. Adaptive multi-step reading and broader computational execution
+remain open work.
+
+Model-based action proposals now enter through the existing general chat or
+imported-paper final assessment call. For a next-step request, `researchDecision`
+compares at least two distinct actions and identifies a focused question within an
+existing open research question. Evidence must quote current source text exactly;
+the server supplies source identities, stage/question hashes and formal-record
+version bindings. The next progress refresh rechecks those bindings and may
+select a supported local action. A focused reading question preserves the original
+open question and becomes the target of actual source retrieval. Rephrasing only
+the rationale does not create a new focused-question identity.
+
+The recommendation card shows rationale, alternatives, expected learning,
+resource implications, missing inputs and stopping conditions. It is an advisory
+plan with traceable evidence, not a calibrated scientific-value score. Changed
+questions, hypotheses/results or sources invalidate old decisions. Legacy manual
+plans and explicit edits/wait/stop controls take precedence; invalid measurements
+cannot be bypassed by proposing data interpretation or another experiment.
+Unknown inputs keep the proposed action waiting. Compute and project-stop choices
+remain proposals; experiment execution still requires its existing exact-version
+approval. Completed actions retain the model comparison with their inputs and
+feed the next bounded step without repeatedly executing the same decision.
+This is not yet autonomous repeated model planning or full Agentic RAG. The
+software handoff is tested with synthetic model outputs; real scientific action
+quality and adaptive multi-round acceptance remain pending.
 
 Manual edits now save automatically after 1.2 seconds without further input, once
 required fields are complete. The revision reason is optional in the UI and gets

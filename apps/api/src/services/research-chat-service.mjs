@@ -44,6 +44,7 @@ import {reactionCandidatesSchema,REACTION_CANDIDATE_INSTRUCTIONS,prepareReaction
 import {researchProposalSchema,RESEARCH_PROPOSAL_INSTRUCTIONS,prepareResearchProposal,proposalSourceIds} from './research-proposal-policy.mjs';
 import {selectProjectResultSources,PROJECT_RESULT_INSTRUCTIONS} from './project-result-sources.mjs';
 import {sourceReadingChatSources} from './research-source-action.mjs';
+import {researchDecisionSchema,prepareResearchDecision,RESEARCH_DECISION_INSTRUCTIONS} from './research-decision-policy.mjs';
 
 const hash = (value) =>
   crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -84,6 +85,7 @@ export const chatPlanSchema = objectSchema("research_chat_plan_v2", {
   nextBriefQuestions: strings(2),
   reactionCandidates:reactionCandidatesSchema,
   researchProposal:researchProposalSchema,
+  researchDecision:researchDecisionSchema,
 });
 export const chatAnswerSchema = objectSchema("research_chat_answer_v1", {
   answer: string,
@@ -95,6 +97,7 @@ export const chatAnswerSchema = objectSchema("research_chat_answer_v1", {
   nextBriefQuestions: strings(2),
   reactionCandidates:reactionCandidatesSchema,
   researchProposal:researchProposalSchema,
+  researchDecision:researchDecisionSchema,
 });
 const selectionSchema = objectSchema("research_chat_reading_v1", {
   candidateIds: strings(12),
@@ -113,7 +116,7 @@ const researchReviewSchema=objectSchema('research_chat_coverage_v1',{
   reason:string,
 });
 
-const CHAT_INSTRUCTIONS = `${REACTION_CANDIDATE_INSTRUCTIONS}\n${RESEARCH_PROPOSAL_INSTRUCTIONS}\nYou are Auto R, a helpful chemistry research collaborator. Answer the researcher's actual question first.
+const CHAT_INSTRUCTIONS = `${RESEARCH_DECISION_INSTRUCTIONS}\n${REACTION_CANDIDATE_INSTRUCTIONS}\n${RESEARCH_PROPOSAL_INSTRUCTIONS}\nYou are Auto R, a helpful chemistry research collaborator. Answer the researcher's actual question first.
 Discuss plausible mechanisms, competing hypotheses, feasibility and experimental design with clearly stated assumptions. Missing details are not a reason to withhold all useful analysis. Ask at most two focused questions only when they change the next decision; do not require a project form or a complete experiment to answer a question.
 Check atom accounting and ring identity when discussing cyclizations. Do not claim a reaction is impossible merely because it is not a named reaction you recognize. Separate established general principles from speculative substrate-specific pathways. For an underspecified feasibility question, discuss conceptual controls rather than inventing numerical experimental conditions.
 Distinguish reported literature, your hypotheses, user observations and simulated data. Never invent citations, measurements, experimental execution or precise structures hidden in an unclear image. An uncertain image feature should be stated locally while the rest of the image is discussed.
@@ -359,12 +362,14 @@ export function verifyChatAnswer(output, sources) {
   );
   const candidateSources=(Array.isArray(output.reactionCandidates)?output.reactionCandidates:[]).slice(0,3).flatMap(c=>Array.isArray(c?.evidence)?c.evidence.slice(0,5).map(e=>e?.sourceId).filter(id=>byId.has(id)):[]);
   const proposal=prepareResearchProposal(output.researchProposal,sources);
-  const cited = [...new Set([...(output.citationIds || []), ...inlineIds,...candidateSources,...proposalSourceIds(proposal).filter(id=>byId.has(id))])];
+  const decision=prepareResearchDecision(output.researchDecision,sources);
+  const cited = [...new Set([...(output.citationIds || []), ...inlineIds,...candidateSources,...proposalSourceIds(proposal).filter(id=>byId.has(id)),...(decision?.evidence||[]).map(e=>e.sourceId)])];
   if (cited.some((id) => !byId.has(id)))
     throw Object.assign(new Error("An answer citation did not match the retrieved sources"),{code:'CHAT_CITATION_BINDING_REQUIRED',details:{missingSourceIds:cited.filter(id=>!byId.has(id))}});
   return {
     answer: output.answer,
     ...(proposal?{researchProposal:proposal}:{}),
+    ...(decision?{researchDecision:decision}:{}),
     ...(Array.isArray(output.reactionCandidates)&&output.reactionCandidates.length?{reactionCandidateDrafts:output.reactionCandidates.slice(0,3)}:{}),
     researchNotes: text(output.researchNotes, 8000),
     citations: cited.map((id) => byId.get(id)),
@@ -561,7 +566,7 @@ async function runChatWorkflow(
       memoryChanges.set(update.memoryId||`${update.category}:${update.content}`,update);
     }
   };
-  const withMemory = result => ({...result,localReadingContext:sourceList.filter(s=>s.readingActionId),projectResultCoverage:resultCoverage,projectResultContext:sourceList.filter(s=>s.kind==='project-result').map(({kind,resultId,resultVersion,evidenceId,sourceHash})=>({kind,resultId,resultVersion,evidenceId,sourceHash})),...(result.researchProposal?{researchProposal:{...result.researchProposal,briefHash:savedResearchPlan?.briefHash||null,planGoal:savedResearchPlan?.stageQuestion||null}}:{}),budgetUsage:{tokens:budget.usedTokens,...budget.accounting,limits:budget.limits,exceeded:!!budget.snapshot.usageOverrun||budget.chargedTokens>budget.limits.totalTokens},searchExecution:executionFacts(),projectMemoryUpdates:[...memoryChanges.values()],briefPatch:briefChanges.size||responseMode==='intake'||responseMode==='research'?{expectedVersion:intake.version,updates:[...briefChanges.values()],questions:briefQuestions,mode:responseMode}:null,memoryContext:{items:shared.projectMemory.length,totalItems:shared.totalMemoryItems,history:shared.relatedHistory.length,programExperiences:shared.programExperiences.length,rejectedUpdates:rejectedMemoryUpdates}});
+  const withMemory = result => ({...result,...(result.researchDecision?{researchDecision:{...result.researchDecision,planGoal:savedResearchPlan?.stageQuestion||null,recordContextHash:savedResearchPlan?.recordContextHash||null,questionHash:savedResearchPlan?.questionHashes?.[result.researchDecision.questionId]||null}}:{}),localReadingContext:sourceList.filter(s=>s.readingActionId),projectResultCoverage:resultCoverage,projectResultContext:sourceList.filter(s=>s.kind==='project-result').map(({kind,resultId,resultVersion,evidenceId,sourceHash})=>({kind,resultId,resultVersion,evidenceId,sourceHash})),...(result.researchProposal?{researchProposal:{...result.researchProposal,briefHash:savedResearchPlan?.briefHash||null,planGoal:savedResearchPlan?.stageQuestion||null}}:{}),budgetUsage:{tokens:budget.usedTokens,...budget.accounting,limits:budget.limits,exceeded:!!budget.snapshot.usageOverrun||budget.chargedTokens>budget.limits.totalTokens},searchExecution:executionFacts(),projectMemoryUpdates:[...memoryChanges.values()],briefPatch:briefChanges.size||responseMode==='intake'||responseMode==='research'?{expectedVersion:intake.version,updates:[...briefChanges.values()],questions:briefQuestions,mode:responseMode}:null,memoryContext:{items:shared.projectMemory.length,totalItems:shared.totalMemoryItems,history:shared.relatedHistory.length,programExperiences:shared.programExperiences.length,rejectedUpdates:rejectedMemoryUpdates}});
   const appendSource = (source) => {
     if (sourceKeys.has(source.key)) return;
     sourceKeys.add(source.key);
