@@ -561,6 +561,18 @@ At startup and on demand, storage reconciliation compares the managed PDF layout
 
 ## Existing Research Loop
 
+### Developer paper source-graph audit
+
+The separate development-only `retrieveLiteratureGraphChunks` adapter returns
+current original chunks with bounded source paths. It is not a public endpoint
+or a default workspace channel. `literature-source-graph-v1` contains only
+`mentioned-in` and `has-source` edges, with exact quote/range/page bindings and
+unreviewed candidate-entry metadata. It rejects changed source/review hashes.
+Its trace explicitly reports `defaultRetrievalEnabled: false` and no scientific
+relation validation. Developer audit: run
+`node --env-file-if-exists=.env scripts/evaluate-literature-source-graph.mjs PROJECT_ID`.
+Artifacts remain under ignored `runtime/evaluations/literature-graph-*`.
+
 ### Workspace structure-to-text retrieval
 
 `workspace-agentic-chunks-v2` selects an additional `structure` branch when the
