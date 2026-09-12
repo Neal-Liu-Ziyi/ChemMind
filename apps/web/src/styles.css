@@ -5504,3 +5504,20 @@ body {
   .timeline-list { padding-left: 24px; }
   .timeline-time { justify-self: start; }
 }
+
+/* Final theme overrides: preserve click pagination while applying the dark
+   Dimension palette after the legacy light-surface rules. */
+html, body { background: #0a0a0a; color: #ededed; }
+body { font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.sidebar { background: #0a0a0a; color: #ededed; border-right: 1px solid rgba(229,229,229,.18); }
+.topbar { background: rgba(22,22,22,.9); color: #ededed; border-bottom: 1px solid rgba(229,229,229,.18); backdrop-filter: blur(14px); }
+.main-content, .route-page { background: #0a0a0a; color: #ededed; }
+.workspace-section, .command-summary, .overview-card, .feature-card, .literature-workspace, .evidence-workspace, .hypothesis-record, .reaction-record, .experiment-card, .settings-dialog, .dialog-content, .card, .panel { background: rgba(212,212,212,.08); border-color: rgba(229,229,229,.18); border-radius: 24px; box-shadow: none; }
+.route-heading h1, .page-heading h1, .section-heading h2 { color: #ededed; font-weight: 500; letter-spacing: -.035em; }
+.route-heading p, .page-heading p, .section-heading p, .helper-text, small { color: #c2c2c2; }
+.button, button.button, .primary-button, .secondary-button, .topbar-icon-button { border-radius: 9999px; border-color: rgba(229,229,229,.42); background: transparent; color: #ededed; }
+.button-primary, .primary-button { background: #fff; color: #161616; border-color: #fff; }
+.button-secondary, .secondary-button { background: rgba(255,255,255,.04); color: #ededed; }
+.button:hover:not(:disabled), .topbar-icon-button:hover:not(:disabled) { background: rgba(255,255,255,.1); border-color: #fff; }
+input, select, textarea { color: #ededed; background: rgba(10,10,10,.72); border-color: rgba(229,229,229,.42); border-radius: 10px; }
+.dialog-backdrop { background: rgba(0,0,0,.72); backdrop-filter: blur(8px); }
