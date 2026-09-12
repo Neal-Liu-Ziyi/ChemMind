@@ -69,6 +69,13 @@ audit, not a scientific acceptance report.
   preserving the other two cases. The run produced zero source violations and
   false confirmations. This supports the hybrid path as the current development
   default, but does not replace independently reviewed held-out acceptance.
+- A new three-family T05 topic comparison kept the term-coverage rule baseline
+  as the strongest option: it reached document/evidence hits 2/3 with roughly
+  0.13 s median local selection time, while the Qwen 24-candidate reranker
+  reached 1/3 and the 48-candidate run reached 2/3 document but 1/3 evidence
+  hits, with roughly 3.2/5.2 s median scoring time. Source-violation gates were
+  zero and no default switch is recommended. The labels are still development
+  labels, not full-corpus or held-out acceptance.
 - The current project has no automatically created formal reaction, hypothesis,
   evidence or result records from image candidates or planned targets.
 

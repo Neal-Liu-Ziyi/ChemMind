@@ -1,0 +1,69 @@
+{
+  "version": "paper-retrieval-t05-topic-development-v1",
+  "corpusFingerprint": "a80083306aafd4d65b900a973a7f13dddee1f7da0adfbf87a6e566d1e0b39ae9",
+  "cases": [
+    {
+      "id": "T05-TOPIC-CALIBRATION-NEW",
+      "groupId": "quantitative-calibration-new-family",
+      "question": "Which studies quantify esterification components using an external calibration curve?",
+      "mode": "topic",
+      "terms": ["external calibration", "quantitative", "concentrations"],
+      "split": "development",
+      "reviewStatus": "reviewed",
+      "judgmentCoverage": "partial",
+      "exposure": "evaluation-only",
+      "annotations": [
+        {
+          "title": "Sulfonated carbon aerogel derived from coir fiber as high performance solid acid catalyst for esterification",
+          "page": 2,
+          "quote": "The acetic acid, ethanol, and ethyl acetate concentrations were determined using an external calibration.",
+          "relevance": "relevant"
+        }
+      ]
+    },
+    {
+      "id": "T05-TOPIC-REUSE-NEW",
+      "groupId": "catalyst-cycle-stability-new-family",
+      "question": "Which studies measure catalyst performance after repeated esterification batches?",
+      "mode": "topic",
+      "terms": ["reused catalyst", "cycles", "esterification", "conversion"],
+      "split": "development",
+      "reviewStatus": "reviewed",
+      "judgmentCoverage": "partial",
+      "exposure": "evaluation-only",
+      "annotations": [
+        {
+          "title": "Sulfonated Sargassum horneri carbon as solid acid catalyst to produce biodiesel via esterification",
+          "page": 1,
+          "quote": "Additionally, the catalyst was regenerated after four cycles, with the conversion of oleic acid still reaching 95.4%.",
+          "relevance": "relevant"
+        },
+        {
+          "title": "Simultaneously carbonized and sulfonated sugarcane bagasse as solid acid catalyst for the esterification of oleic acid with methanol",
+          "page": 1,
+          "quote": "Additionally, the catalyst could be used for at least five 24-h esterification cycles",
+          "relevance": "relevant"
+        }
+      ]
+    },
+    {
+      "id": "T05-TOPIC-DEACTIVATION-NEW",
+      "groupId": "catalyst-deactivation-cause-new-family",
+      "question": "Which studies distinguish sulfur leaching from sulfonic ester formation as deactivation causes?",
+      "mode": "topic",
+      "terms": ["deactivation", "leaching", "sulfonic esters"],
+      "split": "development",
+      "reviewStatus": "reviewed",
+      "judgmentCoverage": "partial",
+      "exposure": "evaluation-only",
+      "annotations": [
+        {
+          "title": "Catalytic performance and deactivation mechanism of a one-step sulfonated carbon-based solid-acid catalyst in an esterification reaction",
+          "page": 1,
+          "quote": "In the first batch of esterification, the formation of sulfonic esters was the main reason for the deactivation of the catalyst, whereas the leaching of sulphur was the main contributor in the second to fourth batches.",
+          "relevance": "relevant"
+        }
+      ]
+    }
+  ]
+}
