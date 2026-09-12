@@ -90,6 +90,13 @@ audit, not a scientific acceptance report.
   stale-record boundaries; Graph Agentic channel tests remain source-grounded
   and bounded. Relevance labels, chemical entailment and default Graph RAG
   activation remain unvalidated.
+- T10/T11 focused chat, context and allowance coverage passes 29/29. It covers
+  correction precedence, protected-memory recall, source fidelity, assistant/error
+  exclusion, cache-versus-fresh token accounting, context pause/resume, retained
+  over-budget results, failure evidence preservation, local/online source binding,
+  long-conversation bounds, citation repair, historical task recovery and bounded
+  research stopping. Broader independently reviewed semantic memory quality,
+  live cross-route stage timing and T13 research-cycle acceptance remain open.
 - The current project has no automatically created formal reaction, hypothesis,
   evidence or result records from image candidates or planned targets.
 
