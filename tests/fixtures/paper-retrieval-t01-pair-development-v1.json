@@ -1,0 +1,87 @@
+{
+  "version": "paper-retrieval-t01-pair-development-v1",
+  "corpusFingerprint": "development-corpus-26-papers",
+  "cases": [
+    {
+      "id": "T01-PAIR-ACETIC-ETHANOL",
+      "groupId": "acetic-acid-ethanol-new-family",
+      "question": "Which papers study the esterification of acetic acid with ethanol?",
+      "mode": "pair",
+      "terms": ["acetic acid", "ethanol", "esterification"],
+      "split": "development",
+      "reviewStatus": "reviewed",
+      "judgmentCoverage": "partial",
+      "exposure": "evaluation-only",
+      "annotations": [
+        {
+          "title": "Carbon as a catalyst: Esterification of acetic acid with ethanol",
+          "page": 1,
+          "quote": "The prepared materials were tested in the esterification of acetic acid with ethanol as a model acid-catalyzed reaction.",
+          "relevance": "relevant",
+          "relation": "confirmed"
+        },
+        {
+          "title": "Sulfonated carbon aerogel derived from coir fiber as high performance solid acid catalyst for esterification",
+          "page": 2,
+          "quote": "An evaluation was made of the catalytic performance of the sulfonated-carbon aerogel in the esterification of acetic acid with ethanol to produce ethyl acetate.",
+          "relevance": "relevant",
+          "relation": "confirmed"
+        }
+      ]
+    },
+    {
+      "id": "T01-PAIR-LEVULINIC-ETHANOL",
+      "groupId": "levulinic-acid-ethanol-new-family",
+      "question": "Which papers experimentally esterify levulinic acid with ethanol?",
+      "mode": "pair",
+      "terms": ["levulinic acid", "ethanol", "esterification"],
+      "split": "development",
+      "reviewStatus": "reviewed",
+      "judgmentCoverage": "partial",
+      "exposure": "evaluation-only",
+      "annotations": [
+        {
+          "title": "Esterification of levulinic acid with ethanol over sulfated Si-doped ZrO2 solid acid catalyst: Study of the structure–activity relationships",
+          "page": 1,
+          "quote": "Esterification of levulinic acid with ethanol to produce ethyl levulinate was examined by using sulfated Sidoped ZrO2 solid acid catalysts",
+          "relevance": "relevant",
+          "relation": "confirmed"
+        },
+        {
+          "title": "Levulinic acid esterification with ethanol to ethyl levulinate production over solid acid catalysts",
+          "page": 1,
+          "quote": "This article explores the use of two groups of solid acid catalysts (sulfated oxides and zeolites with different pore structures) in the esterification of levulinc acid with ethanol aiming for ethyl levulinate production.",
+          "relevance": "relevant",
+          "relation": "confirmed"
+        }
+      ]
+    },
+    {
+      "id": "T01-PAIR-OLEIC-METHANOL",
+      "groupId": "oleic-acid-methanol-new-family",
+      "question": "Which papers study oleic acid esterification with methanol?",
+      "mode": "pair",
+      "terms": ["oleic acid", "methanol", "esterification"],
+      "split": "development",
+      "reviewStatus": "reviewed",
+      "judgmentCoverage": "partial",
+      "exposure": "evaluation-only",
+      "annotations": [
+        {
+          "title": "Sulfonated Sargassum horneri carbon as solid acid catalyst to produce biodiesel via esterification",
+          "page": 1,
+          "quote": "A solid acid catalyst prepared by sulfonated Sargassum horneri carbon was utilized for the esterification reaction of oleic acid and methanol.",
+          "relevance": "relevant",
+          "relation": "confirmed"
+        },
+        {
+          "title": "Simultaneously carbonized and sulfonated sugarcane bagasse as solid acid catalyst for the esterification of oleic acid with methanol",
+          "page": 1,
+          "quote": "The catalyst synthesized at 150 °C for 8 h, having a sulfonic acid density of 0.59 mmol/g, exhibited the best performance during a 4-h esterification assay using oleic acid and methanol",
+          "relevance": "relevant",
+          "relation": "confirmed"
+        }
+      ]
+    }
+  ]
+}

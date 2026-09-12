@@ -58,6 +58,12 @@ audit, not a scientific acceptance report.
   1,705 provenance edges with zero invalid edges. Its query counts are a path
   audit only; relevance, chemical entailment and default Graph RAG activation
   remain unvalidated.
+- A new three-family T01 development baseline separates paper recall from exact
+  evidence recall. Acetic-acid/ethanol reached known-positive Recall@5 0.5 and
+  evidence Recall@5 0.5; levulinic-acid/ethanol reached 1.0 and 0.5; oleic-
+  acid/methanol reached 1.0 and 1.0, with one annotation unavailable against
+  the current OCR text. All source-violation and false-confirmation gates were
+  zero. These are fixed development measurements, not held-out acceptance.
 - The current project has no automatically created formal reaction, hypothesis,
   evidence or result records from image candidates or planned targets.
 
