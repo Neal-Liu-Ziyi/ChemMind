@@ -6,6 +6,7 @@ import {DATA_ACTION_VERSION} from '../services/research-data-action.mjs';
 import {SOURCE_ACTION_VERSION} from '../services/research-source-action.mjs';
 import {assertCurrentHybridSources} from '../services/hybrid-chunk-service.mjs';
 import {currentProjectChunks} from './chunk-dense-repository.mjs';
+import {verifyLiteratureEntryContext} from '../services/literature-graph-service.mjs';
 async function active(client,projectId){const r=(await client.query("SELECT p.id FROM projects p JOIN research_programs g ON g.id=p.program_id WHERE p.id=$1 AND p.status='active' AND g.status='active' AND p.mode<>'public-sandbox'",[projectId])).rows[0];if(!r)throw new Error('Select an active research project');}
 export async function queueResearchAction(projectId,{expectedVersion,contextHash}={},automatic=false){
  const progress=await getResearchProgress(projectId);await active({query},projectId);
@@ -32,7 +33,9 @@ export async function listResearchActions(projectId){
  const rows=(await query("SELECT id,kind,state,plan_version,input_hash,input->>'stageQuestion' AS stage_question,result,error_code,created_at,updated_at FROM research_action_runs WHERE project_id=$1 ORDER BY created_at DESC LIMIT 30",[projectId])).rows;
  if(!rows.some(r=>r.result))return rows;
  const current=await getResearchProgress(projectId);
- return rows.map(r=>({...r,resultCurrent:r.result?r.result.sourceContextHash===current.context.contextHash&&r.stage_question===current.state.stageQuestion:null}));
+ const results=rows.map(r=>({...r,resultCurrent:r.result?r.result.sourceContextHash===current.context.contextHash&&r.stage_question===current.state.stageQuestion:null}));
+ for(const r of results)if(r.resultCurrent&&r.result?.sources?.some(s=>s.evidenceUnits?.some(u=>u.graphContext))){try{await verifyLiteratureEntryContext(projectId,r.result.sources);}catch(error){if(error.code!=='PAPER_SOURCE_CHANGED')throw error;r.resultCurrent=false;}}
+ return results;
 }
 export async function cancelResearchAction(projectId,id){return withTransaction(async client=>{await active(client,projectId);const row=(await client.query("UPDATE research_action_runs SET state='cancelled',lease_token=NULL,lease_until=NULL,updated_at=NOW() WHERE id=$1 AND project_id=$2 AND state IN ('queued','running') RETURNING id",[id,projectId])).rows[0];if(row)await client.query("INSERT INTO research_action_events(action_id,state) VALUES($1,'cancelled')",[id]);return {cancelled:!!row};});}
 export async function claimResearchAction(){return withTransaction(async client=>{
@@ -54,7 +57,7 @@ export async function finishResearchAction(job,state,result=null,error=null){ret
  if(state==='completed'){
   const current=currentResearchActionInput(await getResearchProgress(job.project_id));
   if(current?.inputHash!==job.input_hash){state='stale';result=null;error='ACTION_INPUT_CHANGED';}
-  else if(result?.version===SOURCE_ACTION_VERSION){try{await assertCurrentHybridSources(job.project_id,result.sources,(p,scope)=>currentProjectChunks(p,scope,client));}catch(cause){if(cause.code!=='PAPER_SOURCE_CHANGED')throw cause;state='stale';result=null;error='PAPER_SOURCE_CHANGED';}}
+  else if(result?.version===SOURCE_ACTION_VERSION){try{await assertCurrentHybridSources(job.project_id,result.sources,(p,scope)=>currentProjectChunks(p,scope,client),client);}catch(cause){if(cause.code!=='PAPER_SOURCE_CHANGED')throw cause;state='stale';result=null;error='PAPER_SOURCE_CHANGED';}}
  }
  const row=(await client.query('UPDATE research_action_runs SET state=$3,result=$4,error_code=$5,lease_token=NULL,lease_until=NULL,updated_at=NOW() WHERE id=$1 AND lease_token=$2 AND state=$6 AND lease_until>NOW() RETURNING id',[job.id,job.lease_token,state,result,error,'running'])).rows[0];
  if(row)await client.query('INSERT INTO research_action_events(action_id,state) VALUES($1,$2)',[job.id,state]);return !!row;

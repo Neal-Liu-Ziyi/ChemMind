@@ -2,6 +2,28 @@ import {currentProjectChunks} from '../repositories/chunk-dense-repository.mjs';
 import {getProjectKnowledgeCards} from '../repositories/literature-card-repository.mjs';
 import {canonicalHybridRows} from './hybrid-chunk-policy.mjs';
 import {buildLiteratureSourceGraph,traverseLiteratureSourceGraph} from './literature-graph-policy.mjs';
+import {query,withTransaction} from '../repositories/database.mjs';
+import {applyExperimentReviews} from './literature-experiment-policy.mjs';
+import {linkedEntryContextRows,checkEntryContextBindings} from './literature-entry-context.mjs';
+
+async function currentEntryGraph(projectId,documentIds,rows,client={query}){
+ const current=canonicalHybridRows(rows||await currentProjectChunks(projectId,{documentIds},client),{documentIds});
+ if(!current.length)return {rows:[],graph:buildLiteratureSourceGraph([],[])};
+ const saved=(await client.query('SELECT card FROM literature_knowledge_cards WHERE chunk_set_id=ANY($1::text[])',[[...new Set(current.map(r=>r.chunk_set_id||r.set_id))]])).rows;
+ const reviews=(await client.query('SELECT * FROM literature_experiment_reviews WHERE project_id=$1 AND document_id=ANY($2::text[]) ORDER BY version',[projectId,documentIds])).rows;
+ const cards=saved.map(r=>applyExperimentReviews(r.card,reviews.filter(v=>v.document_id===r.card.documentId)));
+ return {rows:current,graph:buildLiteratureSourceGraph(cards,current)};
+}
+export async function expandLiteratureEntryContext(projectId,anchors,rows){
+ const documentIds=[...new Set(anchors.map(r=>r.document_id))];if(!documentIds.length)return {rows:[],omitted:0};
+ const current=await currentEntryGraph(projectId,documentIds,rows);return linkedEntryContextRows(current.graph,anchors,current.rows);
+}
+export async function verifyLiteratureEntryContext(projectId,sources,client){
+ const selected=sources.filter(s=>(s.evidenceUnits||[s]).some(u=>u.graphContext));if(!selected.length)return;
+ if(!client)return withTransaction(c=>verifyLiteratureEntryContext(projectId,sources,c));
+ try{await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`literature-review:${projectId}`]);const current=await currentEntryGraph(projectId,[...new Set(selected.map(s=>s.documentId))],undefined,client);checkEntryContextBindings(current.graph,selected);}
+ catch(error){throw Object.assign(new Error('关联的文献条目或来源说明已变化，请重新核查。'),{code:'PAPER_SOURCE_CHANGED',cause:error});}
+}
 
 // Evaluation adapter only. Default workspace retrieval does not select this
 // candidate graph before relation/retrieval quality acceptance.

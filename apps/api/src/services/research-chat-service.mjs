@@ -41,6 +41,7 @@ import {researchProgressPlanningContext} from './research-progress-policy.mjs';
 import {runImportedLiteratureAnalysis} from './imported-literature-analysis.mjs';
 import {conciseBrief,tokenSize} from './literature-analysis-policy.mjs';
 import {reactionCandidatesSchema,REACTION_CANDIDATE_INSTRUCTIONS,prepareReactionCandidates,recentReactionCandidateContext} from './reaction-candidate-service.mjs';
+import {modelEvidenceSource} from './evidence-context-policy.mjs';
 import {researchProposalSchema,RESEARCH_PROPOSAL_INSTRUCTIONS,prepareResearchProposal,proposalSourceIds} from './research-proposal-policy.mjs';
 import {selectProjectResultSources,projectResultGraphSelection,PROJECT_RESULT_INSTRUCTIONS} from './project-result-sources.mjs';
 import {sourceReadingChatSources} from './research-source-action.mjs';
@@ -272,6 +273,8 @@ function compactState(state) {
 
 export function boundChatContext(context) {
   const bounded = { ...context };
+  if(context.localSourceReadings)bounded.localSourceReadings=context.localSourceReadings.map(modelEvidenceSource);
+  if(context.projectStructureSources)bounded.projectStructureSources=context.projectStructureSources.map(modelEvidenceSource);
   if(context.imageStructureLeads)bounded.imageStructureLeads=context.imageStructureLeads.map(({svg,...lead})=>lead);
   // Source text is already present in current message, history, files or literature.
   // Keep only the source directory here to avoid sending those bodies twice.
@@ -304,7 +307,7 @@ export function boundChatContext(context) {
       remainingSource -= excerpt.length;
       return [
         {
-          ...source,
+          ...modelEvidenceSource(source),
           text: excerpt,
           excerptTruncated: excerpt.length < String(source.text || "").length,
         },

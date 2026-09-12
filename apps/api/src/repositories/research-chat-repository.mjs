@@ -280,7 +280,7 @@ export async function finishChatJob(job, result, error = null) {
     await verifyCurrentProjectResultSources(job.projectId,resultSources,client);
     await verifyProjectStructureSources(job.projectId,[...(result.structureContext||[]),...(result.citations||[])],client);
     await verifyImageStructureLeads(job.projectId,result.imageStructureLeads,client);
-    await assertCurrentHybridSources(job.projectId,result.localReadingContext||[],(p,scope)=>currentProjectChunks(p,scope,client));
+    await assertCurrentHybridSources(job.projectId,result.localReadingContext||[],(p,scope)=>currentProjectChunks(p,scope,client),client);
     const intakeReceipt=await applyProjectIntakeResult(client,job,result);
     result={...result,intakeWrite:intakeReceipt};
     const receipt=await applyChatMemoryUpdates(client,job,result.projectMemoryUpdates||[]);
@@ -394,7 +394,7 @@ export async function controlChatJob(projectId, id, action) {
       const initialState=recoverySnapshot.observations?.['initial-state:0']?.value;
       const graph=initialState&&recoverySnapshot.recordGraphVersion===1?projectResultGraphSelection(projectId,initialState,previous.message):null;
       const sources=selectProjectResultSources(projectId,initialState?.experimentResults,previous.message,6,initialState?.experiments,graph);
-      try{await verifyImageStructureLeads(projectId,recoverySnapshot.observations?.['project-structure-search:0']?.value?.imageLeads,client);await verifyCurrentProjectResultSources(projectId,sources,client);await verifyProjectStructureSources(projectId,recoverySnapshot.observations?.['project-structure-search:0']?.value?.sources||[],client);await assertCurrentHybridSources(projectId,sourceReadingChatSources(recoverySnapshot.observations?.['research-progress-context:0']?.value?.completedSourceReadings),(p,scope)=>currentProjectChunks(p,scope,client));}catch(error){
+      try{await verifyImageStructureLeads(projectId,recoverySnapshot.observations?.['project-structure-search:0']?.value?.imageLeads,client);await verifyCurrentProjectResultSources(projectId,sources,client);await verifyProjectStructureSources(projectId,recoverySnapshot.observations?.['project-structure-search:0']?.value?.sources||[],client);await assertCurrentHybridSources(projectId,sourceReadingChatSources(recoverySnapshot.observations?.['research-progress-context:0']?.value?.completedSourceReadings),(p,scope)=>currentProjectChunks(p,scope,client),client);}catch(error){
         if(!['PROJECT_RESULT_CHANGED','PAPER_SOURCE_CHANGED','PROJECT_STRUCTURE_CHANGED','PROJECT_IMAGE_LEAD_CHANGED'].includes(error.code))throw error;
         const supersededCalls=[...(recoverySnapshot.supersededCalls||[]),...Object.values(recoverySnapshot.calls||{}).map(c=>({...c.metadata,usage:c.result?.usage||c.metadata?.usage||{}}))];
         recoverySnapshot={version:2,observations:{},calls:{},supersededCalls,uncertainReservations:recoverySnapshot.uncertainReservations,contextResetReason:error.code==='PROJECT_RESULT_CHANGED'?'project-result-changed':error.code==='PROJECT_STRUCTURE_CHANGED'?'project-structure-changed':'source-reading-changed'};

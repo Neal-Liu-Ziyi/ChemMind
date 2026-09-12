@@ -436,6 +436,27 @@ and provenance observations, not independent relevance or chemical-entailment
 metrics. Default chat retrieval does not select this graph yet. Continue T01/T09
 quality evaluation and richer validated relationships before default integration.
 
+**2026-09-12 anchored source-note reading:** Automatic local source reading now
+uses the source graph's exact entry-to-source links to supplement selected
+excerpts with entry-specific notes. It does not enable free-form Graph recall.
+The supplement preserves zero-based source-table row scopes, entry fingerprints
+and review versions; it never applies a note to an entire table. Existing source
+groups/units are preserved, and additions stay within the existing total and
+per-paper unit limits. A full table can retain its own bounded group while a
+linked note receives another citation group for the same paper. Publication and
+retry check current entry bindings under the review transaction lock; withdrawn
+associations also mark saved reading results historical.
+
+The comparison exposed duplicate primary text being counted in both `text` and
+`evidenceUnits[].text`. `source-context-v2` uses the same deduplicated model
+projection for budgeting and model input while preserving stored source text.
+The NBS table was previously skipped by the duplicate budget check. With the
+fix, its baseline retains two units at 1,351 source-payload tokens; anchored
+supplementation preserves both and adds the precise drying footnote, yielding
+three units/one paper at 1,901 tokens within the unchanged 5,500 allowance.
+Unit, real-source, database withdrawal/scope and browser checks pass. This is
+source-context improvement, not independent chemical or retrieval acceptance.
+
 **First research-cycle acceptance:** select one real project question and a
 reviewed evidence set. Form explicit competing hypotheses, propose the next action
 and its expected decision consequences, then replay a historical experiment result

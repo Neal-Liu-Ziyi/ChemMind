@@ -1,6 +1,11 @@
 import {tokenSize} from './literature-analysis-policy.mjs';
 
-export const EVIDENCE_CONTEXT_VERSION='source-context-v1';
+export const EVIDENCE_CONTEXT_VERSION='source-context-v2';
+export function modelEvidenceSource(source){
+ if(!source.evidenceUnits?.length)return source;
+ return {...source,evidenceUnits:source.evidenceUnits.map(unit=>{if(unit.text!==source.text)return unit;const {text,...metadata}=unit;return {...metadata,textReference:'source.text'};})};
+}
+export const evidenceSourceTokenSize=source=>tokenSize(modelEvidenceSource(source));
 const locations=row=>[...(row.source_objects?.locators||[]),...(row.members||[]).flatMap(m=>m.locators||[]),...(row.context_members||[]).flatMap(m=>m.locators||[])];
 export const sourcePages=row=>[...new Set(locations(row).map(l=>l.pageNumber).filter(p=>Number.isInteger(p)&&p>0))].sort((a,b)=>a-b);
 export function pagesForSourceText(row,text){
@@ -48,7 +53,7 @@ export function assembleEvidenceSources(rows,maxTokens,keywordSources=[],{terms=
   const primary=!modelReranker&&exactRow&&queryCoverage(exactRow.retrieval_text,terms)>=queryCoverage(row.retrieval_text,terms)?exactRow:row;
   const unit=sourceUnit(primary,terms,primary===exactRow?exact.text:undefined);
   const source={id:`S${sources.length+1}`,documentId:row.document_id,title:row.title,setId:primary.chunk_set_id||primary.set_id,extractionId:primary.extraction_id,chunkId:primary.id,pages:unit.pages,text:unit.text,evidenceUnits:[unit],score:row.fusionScore,retrievalRanks:primary.retrievalRanks,documentRank:row.hybridRank};
-  if(tokenSize(source)>1400||tokens+tokenSize(source)>maxTokens)continue;
+  if(evidenceSourceTokenSize(source)>1400||tokens+evidenceSourceTokenSize(source)>maxTokens)continue;
   const same=contextRows.filter(r=>r.document_id===primary.document_id&&(r.chunk_set_id||r.set_id)===(primary.chunk_set_id||primary.set_id));
   const nearby=same.filter(r=>r.id!==primary.id&&Number.isInteger(r.ordinal)&&Number.isInteger(primary.ordinal)&&Math.abs(r.ordinal-primary.ordinal)===1&&JSON.stringify(r.section_path||[])===JSON.stringify(primary.section_path||[])&&sourcePages(r).some(p=>unit.pages.includes(p)||(primary.section_path?.length&&unit.pages.some(q=>Math.abs(p-q)===1))));
   const contrary=pool.filter(r=>r.id!==primary.id&&r.document_id===primary.document_id&&queryCoverage(r.retrieval_text,terms)>0&&/\b(not|no|however|whereas|decreased|failed)\b|未|降低|相反/i.test(r.retrieval_text));
@@ -58,9 +63,9 @@ export function assembleEvidenceSources(rows,maxTokens,keywordSources=[],{terms=
    const u=sourceUnit(extra,terms);
    if(source.evidenceUnits.some(e=>e.chunkId===u.chunkId||e.text.includes(u.text)))continue;
    const next={...source,evidenceUnits:[...source.evidenceUnits,u]};
-   if(tokenSize(next)<=1400&&tokens+tokenSize(next)<=maxTokens)source.evidenceUnits.push(u);
+   if(evidenceSourceTokenSize(next)<=1400&&tokens+evidenceSourceTokenSize(next)<=maxTokens)source.evidenceUnits.push(u);
   }
-  tokens+=tokenSize(source);sources.push(source);seen.add(row.document_id);
+  tokens+=evidenceSourceTokenSize(source);sources.push(source);seen.add(row.document_id);
  }
  const candidates=new Set(rows.map(r=>r.document_id)).size;
  return {sources,candidates,omitted:candidates-sources.length,diagnostics:{reason:sources.length?'candidates-found':'no-hybrid-candidates',selectedSourceTokens:tokens,contextVersion:EVIDENCE_CONTEXT_VERSION,reranker:modelReranker?'qwen3-reranker-v1':rerank?'query-term-coverage-v1':'fusion-only',modelReranker,candidateLimit:100,maxUnitsPerPaper:maxUnits,selectedUnits:sources.reduce((n,s)=>n+s.evidenceUnits.length,0)}};

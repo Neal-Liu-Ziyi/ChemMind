@@ -25,7 +25,8 @@ export function buildLiteratureSourceGraph(cards,rows){
    const sources=entry.evidenceUnits||[entry.evidence];
    if(!sources.length||sources.some(s=>!sourceValid(card,s))){issues.push({entryId:entry.id,reason:'entry-source-mismatch'});continue;}
    const id=`entry:${card.documentId}:${entry.id}`;
-   add(id,'candidate-entry',`Source entry ${entry.id}`,{entryId:entry.id,documentId:card.documentId,setId:card.setId,origin:entry.origin,reviewStatus:entry.reviewStatus,reviewVersion:entry.reviewVersion||0,binding:entry.binding,sourceFingerprint:entry.sourceFingerprint,scientificValidation:'not-performed'});
+   const rows=[...new Map((entry.fields||[]).filter(f=>f.source?.blockId&&Number.isInteger(f.source.row)).map(f=>[`${f.source.blockId}:${f.source.row}`,{blockId:f.source.blockId,rowIndex:f.source.row}])).values()];
+   add(id,'candidate-entry',`Source entry ${entry.id}`,{entryId:entry.id,documentId:card.documentId,setId:card.setId,origin:entry.origin,reviewStatus:entry.reviewStatus,reviewVersion:entry.reviewVersion||0,binding:entry.binding,rowScopes:rows,sourceFingerprint:entry.sourceFingerprint,scientificValidation:'not-performed'});
    for(const source of sources)link(id,`chunk:${source.chunkId}`,'has-source',source);
   }
  }

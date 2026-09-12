@@ -32,7 +32,7 @@ export async function retrieveHybridChunks(projectId,request,deps={}){
  const trace={...channels.dense.trace,channel:'hybrid',used:fused.trace.channels.dense.returned>0,completed:names.some(n=>channels[n].status==='completed'),fallbackReason:channels.dense.reason,bodyFallbackChunkIds:[...byId.values()].filter(r=>r.retrievalChannel==='body-fallback').map(r=>r.id),fusion:fused.trace};
  return {rows:[...byId.values()],contextRows:current,documents,allowedSets:[...new Set(current.map(r=>r.chunk_set_id||r.set_id))],retrievalTrace:trace,...(deps.capture?{channelResults:channels,scopeRows:current}:{})};
 }
-export async function assertCurrentHybridSources(projectId,sources,reader=currentProjectChunks){
+export async function assertCurrentHybridSources(projectId,sources,reader=currentProjectChunks,client){
  if(!sources.length)return;
  const documentIds=[...new Set(sources.map(s=>s.documentId))],rows=canonicalHybridRows(await reader(projectId,{documentIds}),{documentIds});
  for(const s of sources)for(const unit of s.evidenceUnits||[s]){
@@ -40,4 +40,5 @@ export async function assertCurrentHybridSources(projectId,sources,reader=curren
   const pages=row?[...(row.source_objects?.locators||[]),...(row.members||[]).flatMap(m=>m.locators||[]),...(row.context_members||[]).flatMap(m=>m.locators||[])].map(l=>l.pageNumber):[];
   if(!row||typeof unit.text!=='string'||!unit.text.trim()||!row.retrieval_text.includes(unit.text)||!Array.isArray(unit.pages)||!unit.pages.length||!unit.pages.every(p=>Number.isInteger(p)&&p>0&&pages.includes(p)))throw Object.assign(new Error('文献或切片版本已改变，请重新发起查询；此前结果保留。'),{code:'PAPER_SOURCE_CHANGED'});
  }
+ if(sources.some(s=>(s.evidenceUnits||[s]).some(u=>u.graphContext))){const {verifyLiteratureEntryContext}=await import('./literature-graph-service.mjs');await verifyLiteratureEntryContext(projectId,sources,client);}
 }

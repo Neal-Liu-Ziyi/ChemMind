@@ -573,6 +573,22 @@ relation validation. Developer audit: run
 `node --env-file-if-exists=.env scripts/evaluate-literature-source-graph.mjs PROJECT_ID`.
 Artifacts remain under ignored `runtime/evaluations/literature-graph-*`.
 
+Automatic `read-source` actions additionally use anchored `has-source` edges to
+add exact candidate-entry notes. `entryContext` reports included/covered/omitted
+units; each added evidence unit carries `graphContext` with entry/anchor bindings,
+review hashes and row scopes. `rowIndex` is a zero-based source-table row index,
+not the experiment's printed entry number. Supplements preserve existing sources
+and stay within the source allowance and per-paper unit count; citation groups
+and distinct-paper counts are separate. `assertCurrentHybridSources` rechecks
+these associations, sharing the caller's transaction/review lock at publication.
+The currentness check also covers saved reading results after an entry withdrawal.
+
+`source-context-v2` budgets `modelEvidenceSource`: repeated primary-unit text is
+replaced in model inputs by `textReference: source.text`, while stored source
+objects retain the original strings. This avoids rejecting full tables because
+their primary text was counted twice. Developer comparison:
+`node --env-file-if-exists=.env scripts/evaluate-literature-entry-context.mjs PROJECT_ID DOCUMENT_ID CHUNK_ID`.
+
 ### Workspace structure-to-text retrieval
 
 `workspace-agentic-chunks-v2` selects an additional `structure` branch when the

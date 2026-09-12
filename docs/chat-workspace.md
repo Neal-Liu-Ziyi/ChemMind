@@ -1164,6 +1164,19 @@ project scope; original model output and prior feedback remain available.
 Correcting a string is not an image-identity approval or a scientific-record write.
 Researchers are not required to annotate the whole library to use Auto R.
 
+Automatic source reading can supplement a selected table or excerpt with an
+exact note linked to its candidate entry. The original selected evidence stays
+intact; additions use only remaining source allowance and unit capacity. A note
+can have its own citation group for the same paper, and the UI warns against
+applying it to the whole table. Corrected or withdrawn entry associations prevent
+stale publication/retry and mark saved results historical. Ordinary free-form
+paper Graph retrieval remains outside the default configuration.
+
+Primary text repeated in a source's evidence-unit metadata is sent to the model
+once, with an explicit pointer in that unit. Stored originals remain unchanged.
+Source budgeting uses the same projection so otherwise eligible full tables do
+not disappear merely because their text is duplicated in the transport object.
+
 Reaction candidate cards offer **Review and record reaction target**. Structures
 and rationale are prefilled and editable; optional current-hypothesis links are
 context-only. Editing resets confirmation. The server re-encodes all concrete
