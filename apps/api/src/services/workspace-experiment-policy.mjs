@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import {scanForSensitiveData} from '@auto-r/agent';
 import {checkExperimentalDesign} from '@auto-r/contracts/experiment-design';
+import {auditResearchModeStrategy} from './research-mode-strategy-policy.mjs';
 const canonical=v=>v instanceof Date?v.toISOString():Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
 export const experimentHash=v=>crypto.createHash('sha256').update(JSON.stringify(canonical(v))).digest('hex');
 const text=(s,max=1200)=>typeof s==='string'&&s.length<=max;
@@ -30,5 +31,6 @@ export function experimentReadiness(input,context){
  if(!context.sourcesAvailable)findings.push({code:'SOURCE_CONTEXT_CHANGED',field:'sources'});
  if(context.sourceCutoffViolated)findings.push({code:'SOURCE_AFTER_CUTOFF',field:'sources'});
  if(input.hypothesisIds.some(id=>!context.hypotheses.some(h=>h.id===id&&h.status!=='retired')))findings.push({code:'FORMAL_HYPOTHESIS_UNAVAILABLE',field:'hypothesisIds'});
- return {...checked,status:findings.length?'incomplete':'passed',findings};
+ const strategyAudit=auditResearchModeStrategy(input);if(strategyAudit.status!=='ready')findings.push(...strategyAudit.findings.map(f=>({...f,field:f.field||'strategy'})));
+ return {...checked,strategyAudit,status:findings.length?'incomplete':'passed',findings};
 }
