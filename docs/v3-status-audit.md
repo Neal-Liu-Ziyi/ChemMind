@@ -40,6 +40,24 @@ audit, not a scientific acceptance report.
 - Local molecular-image development evaluation is 48 correlated synthetic cases:
   44 parseable, 40 exact identity matches, and 16/21 exact on stereo-bearing
   cases. It is not independent OCSR or project-paper accuracy.
+- The current 26-paper retrieval run (five development cases) returned every
+  known-positive paper and annotated source in the top five, with zero source
+  violations, false confirmations or unavailable annotations. Four of the five
+  cases still contain unjudged candidates, so this is known-positive/judged
+  evidence only; the report is not a complete Recall@K or Precision@K result.
+- The current evidence-context comparison preserved the same source-safety
+  gates across all three strategies. Term-coverage selection recovered the
+  judged deactivation case that stable fusion missed, while pair queries
+  retained both known papers. This is a development signal, not a reason to
+  switch the production default before held-out review.
+- The current semantic-card audit contains 759 source-bound records across 26
+  papers and 66 experiment candidates. It reports zero invalid mappings, but
+  744 records still have unclear scientific origin and therefore cannot be
+  treated as validated semantic relations.
+- The development paper-source graph contains 1,493 chunks, 1,570 nodes and
+  1,705 provenance edges with zero invalid edges. Its query counts are a path
+  audit only; relevance, chemical entailment and default Graph RAG activation
+  remain unvalidated.
 - The current project has no automatically created formal reaction, hypothesis,
   evidence or result records from image candidates or planned targets.
 
