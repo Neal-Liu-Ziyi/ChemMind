@@ -472,6 +472,21 @@ sorting by effect size, and UI shows group counts, SD/range and limits. Unit,
 browser, database and cross-process result-analysis checks pass. This advances
 T17/T19 but does not establish scientific efficacy or independent replication.
 
+**2026-09-12 repeatability and uncertainty handoff:** Batch analysis v2 now
+preserves planned-versus-recorded counts, numeric coverage, sample identities,
+observed ranges, sample SD, reported uncertainty ranges and explicit reasons why
+independence or statistical inference is not established. Non-detections remain
+separate from numeric means. Result-analysis v2 carries each comparison's
+uncertainty context and adds a planning gap when a mean difference lacks enough
+replication, complete planned coverage, unique sample identities or uncertainty
+propagation. It never creates confidence intervals or significance claims.
+Historical batch/result-analysis versions remain readable; current batch refresh
+recomputes immutable summaries under the latest policy and marks old action output
+historical. The progress context bounds comparison payloads by tokens without
+sorting by effect size, and UI shows group counts, SD/range and limits. Unit,
+browser, database and cross-process result-analysis checks pass. This advances
+T17/T19 but does not establish scientific efficacy or independent replication.
+
 **First research-cycle acceptance:** select one real project question and a
 reviewed evidence set. Form explicit competing hypotheses, propose the next action
 and its expected decision consequences, then replay a historical experiment result
