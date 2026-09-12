@@ -67,3 +67,7 @@ node scripts/audit-research-cycle-fixture.mjs
 
 The generated report remains `incomplete`; it is a software replay and does not
 count as an external result.
+
+When a real cycle is available, fill in
+[`research-cycle-acceptance-template.md`](research-cycle-acceptance-template.md)
+and submit the corresponding current project records for the final gate.
