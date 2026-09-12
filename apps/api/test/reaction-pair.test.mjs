@@ -73,6 +73,13 @@ test('a timed out relation pass retains explicit matches and does not retry unkn
  const result=await runPaperCatalogQuery(job,{relationTimeoutMs:10,getKnowledgeCards:async()=>({cards:[direct,uncertain],pending:[]}),generate:async input=>{calls++;await delay(1000,undefined,{signal:input.signal});assert.fail('must time out');}},null,createChatBudgetRuntime(job),'lookup');
  assert.equal(calls,1);assert.equal(result.citations.length,1);assert.match(result.answer,/Study direct/);assert.match(result.answer,/尚待核查/);assert.ok(result.budgetUsage.uncertainTokens>0);
 });
+test('a native TimeoutError retains explicit matches instead of failing the whole lookup',async()=>{
+ const direct=card('In this study, esterification of benzoic acid with ethanol was investigated.','direct-timeout');
+ const uncertain=card('We considered benzoic acid. Ethanol was available.','pending-timeout');
+ const job={id:'native-timeout',projectId:'P',message:'哪些论文直接研究苯甲酸与乙醇'};let calls=0;
+ const result=await runPaperCatalogQuery(job,{relationTimeoutMs:10,getKnowledgeCards:async()=>({cards:[direct,uncertain],pending:[]}),generate:async()=>{calls++;throw Object.assign(new Error('The operation was aborted due to timeout'),{name:'TimeoutError'});}},null,createChatBudgetRuntime(job),'lookup');
+ assert.equal(calls,1);assert.equal(result.partial,true);assert.match(result.answer,/Study direct-timeout/);assert.match(result.answer,/尚待核查/);assert.match(result.answer,/超时/);
+});
 test('legacy co-occurrence caches are ignored and new source bindings must be verified',async()=>{
  const c=card('We studied benzoic acid with ethanol as a model reaction.');const s=selectReactionEvidence([c],plan).sources[0];
  const job={id:'cache-version',projectId:'P',message:'哪些论文直接研究苯甲酸与乙醇'};let calls=0;

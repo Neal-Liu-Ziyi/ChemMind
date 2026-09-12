@@ -39,6 +39,13 @@ export async function runReactionCatalogQuery({job,deps,signal,budget,library,ca
       for(const m of validateReactionPairs(output,batch,plan))matches.set(m.source.id,{...m,method:'model-relation-source-check'});modelReviewed+=batch.length;
     }catch(error){
       if(signal?.aborted)throw error;
+      // Node's AbortSignal.timeout() rejects with TimeoutError. Treat it like
+      // the provider timeout codes below so completed relation checks remain
+      // visible and the rest become explicit needs-review candidates.
+      if(error.name==='TimeoutError'){
+        notices.push(t('Additional relation review timed out; confirmed source statements are retained and remaining candidates are pending.','补充关系核查超时；已确认的原文结果保留，其余候选仍待核查。'));
+        break;
+      }
       if(!['CHAT_BUDGET_REQUIRED','MODEL_PROVIDER_REQUEST_FAILED','MODEL_REQUEST_ABORTED','MODEL_PROVIDER_REJECTED','MODEL_PROVIDER_CIRCUIT_OPEN','MODEL_PROVIDER_CAPACITY_TIMEOUT','MODEL_PROVIDER_WAIT_CANCELLED','MODEL_OUTPUT_SCHEMA_INVALID'].includes(error.code)&&error.name!=='AbortError')throw error;
       notices.push(t('Additional relation review was interrupted; confirmed source statements are retained and remaining candidates are pending.','补充关系核查中断；已确认的原文结果保留，其余候选仍待核查。'));break;
     }
