@@ -342,6 +342,21 @@ five unresolved extended/Markush strings and one invalid output. The three
 unstable predictions no longer enter automatic leads; all 11 agreeing candidates
 remain unverified. No formal scientific records were created.
 
+**2026-09-12 source context for chemical images:** Knowledge-card structure
+profile v3 binds chemical figures to resolved caption links and exact body-text
+figure-number references. Candidate cards and saved chat image leads show the
+caption-derived purpose (mechanism, proposed scheme, catalyst preparation,
+explicitly tested reactions, or unspecified) alongside original text/pages.
+These are descriptions of a whole figure, not individual molecule roles.
+Experiment entries link only when an exact, source-mapped reference falls inside
+the entry's evidence span; co-location in a chunk/page is insufficient. Current
+entry corrections/retractions refresh these links and the lead binding hash.
+The real 26-paper refresh linked all eight selected image regions to body-text
+references, with zero qualifying experiment-entry links and no formal writes.
+Compound identity, arrows, participant roles and same-experiment chemical pairing
+remain unverified; this milestone makes their source context available rather
+than substituting figure membership for those checks.
+
 **First research-cycle acceptance:** select one real project question and a
 reviewed evidence set. Form explicit competing hypotheses, propose the next action
 and its expected decision consequences, then replay a historical experiment result

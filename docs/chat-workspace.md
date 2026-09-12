@@ -1145,6 +1145,16 @@ project scope; original model output and prior feedback remain available.
 Correcting a string is not an image-identity approval or a scientific-record write.
 Researchers are not required to annotate the whole library to use Auto R.
 
+Chemical figures and saved image leads now include **How the paper describes
+this figure**. It shows the caption-derived purpose and up to six resolved
+body-text figure-number references, retaining original quotes/pages and marking
+bounded excerpts. Mechanisms, proposed schemes and catalyst preparation are
+distinct from captions explicitly saying reactions were tested in the work.
+This classification does not verify experimental success. An experiment entry
+appears only when its exact source span includes the explicit reference; it is
+still a link to the whole figure, not a detected molecule or an arrow. Corrections
+and retractions refresh these links and invalidate stale lead publication.
+
 Automatic image leads now require a stable prediction across the original crop
 and its 90-degree rotation. Disagreement or an unresolved second transcription
 is shown in candidate details and excluded from automatic recall. Both outputs

@@ -208,6 +208,14 @@ Explicit structure queries return `imageStructureLeads` separately from
 `citations`/`structureMatches`; diagnostics include tentative candidate coverage.
 These leads have no citation authority. Feedback/source changes reject stale
 publication and reset cached query context while preserving spent model usage.
+`sourceContext` on chemical image regions and image leads includes its version,
+caption-derived `kind`, resolved original caption/body references, `experiments`,
+omitted-reference count and hash. Body references retain block offsets, mention
+offsets, pages and bounded source quotes. Experiment links require an exact
+source-mapped figure reference inside an active entry's evidence; review versions
+and corrected origin are retained. Context hashes participate in lead bindings.
+This is whole-figure source association, not per-molecule identity/role validation
+or an additional citation/evidence authority.
 Reaction replacement, source supersession and changed encodings reject stale
 publication/review and invalidate dependent drafts; retries drop the stale
 structure-search checkpoint while retaining spent model usage.

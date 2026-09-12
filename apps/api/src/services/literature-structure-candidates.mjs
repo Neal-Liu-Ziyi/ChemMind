@@ -2,8 +2,9 @@ import {encodeMolecule,getChemistryToolkitInfo} from '@auto-r/chemistry';
 import {parseStructureQuery} from './structure-query-policy.mjs';
 import {pagesForSourceText} from './evidence-context-policy.mjs';
 import {scientificGraphHash} from './scientific-graph-policy.mjs';
-export const LITERATURE_STRUCTURE_VERSION='literal-literature-structures-v2';
-export async function literatureStructureProfile(){const toolkit=await getChemistryToolkitInfo();return {...toolkit,version:LITERATURE_STRUCTURE_VERSION,hash:scientificGraphHash([LITERATURE_STRUCTURE_VERSION,toolkit])};}
+import {molecularSourceContext,MOLECULAR_CONTEXT_VERSION} from './molecular-source-context.mjs';
+export const LITERATURE_STRUCTURE_VERSION='literal-literature-structures-v3';
+export async function literatureStructureProfile(){const toolkit=await getChemistryToolkitInfo();return {...toolkit,version:LITERATURE_STRUCTURE_VERSION,contextVersion:MOLECULAR_CONTEXT_VERSION,hash:scientificGraphHash([LITERATURE_STRUCTURE_VERSION,MOLECULAR_CONTEXT_VERSION,toolkit])};}
 export async function extractLiteratureStructures(card,structure,{profile,encode=encodeMolecule,signal}={}){
  profile||=await literatureStructureProfile();const candidates=[],seen=new Set(),issues=[];let omitted=0;
  const add=(e,raw,quote,start,pages,cellId=null)=>{const key=scientificGraphHash([e.chunkId,start,raw,cellId]);if(seen.has(key))return;seen.add(key);if(candidates.length>=200){omitted++;return;}if(!raw||raw.length>2000||!quote||!pages.length||!e.text.includes(quote)){issues.push({chunkId:e.chunkId,reason:'incomplete-structure-source'});return;}candidates.push({id:`LSTRUCT-${scientificGraphHash([card.setId,key]).slice(7,31)}`,rawSmiles:raw,source:{documentId:card.documentId,setId:card.setId,extractionId:card.extractionId,chunkId:e.chunkId,quote,startUtf16:start,pages,cellId},origin:'literal-source',experimentalRole:'unresolved',reviewStatus:'unreviewed'});};
@@ -21,7 +22,7 @@ export async function extractLiteratureStructures(card,structure,{profile,encode
  const imageRegions=[];
  for(const block of structure?.blocks||[]){if(!['figure','scheme'].includes(block.kind)||!block.content.assets?.length)continue;const captions=(structure.links||[]).filter(l=>l.relation==='caption_of'&&(l.toBlockId||l.to_block_id)===block.id).map(l=>structure.blocks.find(b=>b.id===(l.fromBlockId||l.from_block_id))?.content.text||'').filter(Boolean),text=captions.join(' ');
   if(!/\b(scheme|chemical structures?|molecular structures?|reaction mechanism|reaction pathway)\b|反应式|化学结构|分子结构/i.test(text))continue;
-  for(const a of block.content.assets)imageRegions.push({id:`LIMAGE-${scientificGraphHash([card.extractionId,block.id,a.sha256]).slice(7,31)}`,blockId:block.id,filename:a.filename,assetHash:a.sha256,pages:[...new Set(block.locators.map(l=>l.pageNumber))],caption:text,status:'recognition-required',smiles:null});
+  for(const a of block.content.assets)imageRegions.push({id:`LIMAGE-${scientificGraphHash([card.extractionId,block.id,a.sha256]).slice(7,31)}`,blockId:block.id,filename:a.filename,assetHash:a.sha256,pages:[...new Set(block.locators.map(l=>l.pageNumber))],caption:text,sourceContext:molecularSourceContext(card,structure,block.id),status:'recognition-required',smiles:null});
  }
  return {version:LITERATURE_STRUCTURE_VERSION,profile,entries,imageRegions,issues,omitted,scope:'Literal SMILES only; chemical figure candidates await image recognition. No experiment or product-role inference.'};
 }

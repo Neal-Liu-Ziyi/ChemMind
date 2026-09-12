@@ -5,6 +5,7 @@ import {applyExperimentReviews,EXPERIMENT_BINDING_VERSION} from '../services/lit
 import {getDocumentStructure} from './literature-structure-repository.mjs';
 import {extractLiteratureStructures,literatureStructureProfile} from '../services/literature-structure-candidates.mjs';
 import {molecularImageResults} from './molecular-image-repository.mjs';
+import {refreshMolecularExperimentLinks} from '../services/molecular-source-context.mjs';
 export async function getProjectKnowledgeCards(projectId,documentIds=[]){
   const structureProfile=await literatureStructureProfile();
   const rows=(await query(`SELECT d.id,d.title,e.id AS extraction_id,s.id AS set_id,k.card FROM literature_documents d
@@ -24,7 +25,7 @@ export async function getProjectKnowledgeCards(projectId,documentIds=[]){
   }
   const reviews=cards.length?(await query('SELECT * FROM literature_experiment_reviews WHERE project_id=$1 AND document_id=ANY($2::text[]) ORDER BY version',[projectId,cards.map(c=>c.documentId)])).rows:[];
   const images=cards.length?await molecularImageResults(projectId,cards.map(c=>c.documentId)):[];
-  return {cards:cards.map(c=>{const card=applyExperimentReviews(c,reviews.filter(r=>r.document_id===c.documentId));return {...card,structureCandidates:{...card.structureCandidates,imageRegions:card.structureCandidates.imageRegions.map(i=>({...i,recognition:images.find(r=>r.image_id===i.id&&r.asset_hash===i.assetHash&&r.chunk_set_id===card.setId)||null}))}};}),pending};
+  return {cards:cards.map(c=>{const card=applyExperimentReviews(c,reviews.filter(r=>r.document_id===c.documentId));return {...card,structureCandidates:{...card.structureCandidates,imageRegions:card.structureCandidates.imageRegions.map(i=>({...i,sourceContext:refreshMolecularExperimentLinks(card,i.sourceContext),recognition:images.find(r=>r.image_id===i.id&&r.asset_hash===i.assetHash&&r.chunk_set_id===card.setId)||null}))}};}),pending};
 }
 export async function readCardAssessments(setIds,queryHash){return (await query('SELECT chunk_set_id,result FROM literature_card_assessments WHERE chunk_set_id=ANY($1::text[]) AND query_hash=$2',[setIds,queryHash])).rows;}
 export async function saveCardAssessment(setId,queryHash,result){await query('INSERT INTO literature_card_assessments(chunk_set_id,query_hash,result) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[setId,queryHash,result]);}
