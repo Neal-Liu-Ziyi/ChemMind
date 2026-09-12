@@ -76,6 +76,13 @@ audit, not a scientific acceptance report.
   hits, with roughly 3.2/5.2 s median scoring time. Source-violation gates were
   zero and no default switch is recommended. The labels are still development
   labels, not full-corpus or held-out acceptance.
+- T08 Agentic unit coverage passes 16/16 with one browser-only test skipped by
+  the current environment. The passing cases cover Graph/Dense/Structure
+  channel boundaries, missing-adapter fail-closed behavior, bounded branch
+  execution, query revision, no-progress/repeated-query/budget/max-round
+  stopping, cancellation/deadline recovery, source binding and stale replay
+  rejection. This establishes the bounded core contract, not semantic quality
+  or browser end-to-end acceptance.
 - The current project has no automatically created formal reaction, hypothesis,
   evidence or result records from image candidates or planned targets.
 
