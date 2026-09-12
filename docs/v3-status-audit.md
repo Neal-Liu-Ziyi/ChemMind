@@ -97,6 +97,11 @@ audit, not a scientific acceptance report.
   long-conversation bounds, citation repair, historical task recovery and bounded
   research stopping. Broader independently reviewed semantic memory quality,
   live cross-route stage timing and T13 research-cycle acceptance remain open.
+- The current research-cycle acceptance replay remains `incomplete`. Missing
+  gates are an explicitly approved experiment design, a researcher-executed
+  external result, current-version result analysis, a traceable plan update after
+  that result, and final researcher review of the evidence-to-action-to-result
+  chain. The replay is a software boundary check and cannot create these facts.
 - The current project has no automatically created formal reaction, hypothesis,
   evidence or result records from image candidates or planned targets.
 
