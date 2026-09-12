@@ -83,6 +83,13 @@ audit, not a scientific acceptance report.
   stopping, cancellation/deadline recovery, source binding and stale replay
   rejection. This establishes the bounded core contract, not semantic quality
   or browser end-to-end acceptance.
+- T09 graph verification passes 17/17 with one program-inventory browser test
+  skipped by the current environment. The current development source graph has
+  1,493 chunks, 1,570 nodes and 1,705 edges with zero invalid edges. Formal
+  scientific-record projection preserves planned-target, evidence-direction and
+  stale-record boundaries; Graph Agentic channel tests remain source-grounded
+  and bounded. Relevance labels, chemical entailment and default Graph RAG
+  activation remain unvalidated.
 - The current project has no automatically created formal reaction, hypothesis,
   evidence or result records from image candidates or planned targets.
 
