@@ -15,3 +15,7 @@ test('incremental summary preserves earlier sources when only a new window is lo
  const next=buildChatContextMemory([{id:'new',sequence:30,message:'Continue comparison.',state:'completed'}],'continue',old);
  assert.equal(next.entries.length,2);assert.equal(next.throughSequence,30);assert.equal(next.entries[0].content,'Only use ethanol.');
 });
+test('later researcher corrections supersede earlier constraints while retaining original history',()=>{
+ const memory=buildChatContextMemory([{id:'J1',sequence:1,message:'Only use ethanol.',result:{answer:'not evidence'}},{id:'J2',sequence:2,message:'Correction: use methanol instead of ethanol.',result:{answer:'not evidence'}}],'continue');
+ const old=memory.context.protectedStatements.find(s=>/Only use ethanol/.test(s.content)),latest=memory.context.protectedStatements.find(s=>/methanol/.test(s.content));assert.equal(old.status,'superseded');assert.equal(old.supersededBy,latest.sourceId);assert.equal(latest.status,'active');assert.equal(memory.entries.length,4);assert.equal(memory.context.authority.includes('navigation-only'),true);
+});
