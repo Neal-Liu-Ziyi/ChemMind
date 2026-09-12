@@ -303,6 +303,11 @@ test("chat citation verification rejects model-invented sources", () => {
     /large/,
   );
 });
+test('local and online source choice is bound in the request hash and imported mode fails closed',()=>{
+ const local=validateChatRequest({message:'Read current papers',purpose:'research',onlineAllowed:false,requestKey:'local-choice-001'}),online=validateChatRequest({message:'Search online literature',purpose:'research',onlineAllowed:true,requestKey:'online-choice-001'}),imported=validateChatRequest({message:'Analyze imported papers',purpose:'research',sourceMode:'imported',onlineAllowed:true,requestKey:'imported-choice-001'});
+ assert.equal(local.onlineAllowed,false);assert.equal(online.onlineAllowed,true);assert.equal(imported.onlineAllowed,false);assert.equal(imported.sourceMode,'imported');assert.notEqual(local.requestHash,online.requestHash);assert.notEqual(local.requestHash,imported.requestHash);
+ assert.throws(()=>validateChatRequest({message:'x',sourceMode:'online',requestKey:'bad-mode'}),/source mode/);
+});
 
 test('acquisition audit distinguishes acquired, reused, failed, unavailable and unselected sources',async()=>{
   let generated=0;const progress=[];
