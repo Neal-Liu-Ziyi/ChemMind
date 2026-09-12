@@ -6465,6 +6465,11 @@ a {
 .experiment-decision-criterion > label:not(.criterion-hypothesis-label) { display: grid; gap: 6px; margin: 12px 0; padding-top: 10px; border-top: 1px solid #dfe8e2; color: #52645a; font-weight: 600; }
 .experiment-decision-criterion > label select { background: #fff; border-color: #bccfc3; }
 .experiment-decision-criterion .criterion-remove { margin-top: 4px; color: #8c4038; border: 1px solid #e2bdb9; background: #fff8f7; }
+.experiment-batch-panel > summary { padding: 14px 16px; color: #173d30; font-size: 1.05rem; font-weight: 700; line-height: 1.55; }
+.experiment-batch-panel > p { font-size: .95rem; line-height: 1.6; }
+.experiment-batch-panel .experiment-groups-table th, .experiment-batch-panel .experiment-groups-table td { padding: 12px 14px; font-size: .95rem; line-height: 1.5; }
+.experiment-batch-panel fieldset legend { font-size: 1rem; font-weight: 700; }
+.experiment-batch-panel fieldset label { font-size: .95rem; line-height: 1.6; }
 .workspace-plan-review-warning { display: grid; gap: 8px; margin: 12px 0 16px; padding: 14px 16px; border: 1px solid #d7ad58; border-left: 4px solid #bf7f13; border-radius: 10px; background: #fff8e7; color: #634b1e; }
 .workspace-plan-review-warning strong { font-size: 1rem; }
 .workspace-plan-review-warning span { line-height: 1.5; }
