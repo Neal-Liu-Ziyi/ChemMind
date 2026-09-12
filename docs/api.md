@@ -182,6 +182,14 @@ literal entries. Paper matches retain `kind: full-text` and
 bindings; they are ordinary paper citations, not formal reaction records.
 Diagnostics report literal candidates, unparsed documents and chemical images
 awaiting recognition. Unrecognized images never supply guessed SMILES.
+
+Prepared local models enable automatic image-candidate transcription. Knowledge
+card `structureCandidates.imageRegions[].recognition` contains task state and
+unreviewed raw E-SMILES, normalized boxes, detector scores, RDKit parsing status
+and candidate SVG. `imageRecognition.available` reports prepared assets, not
+semantic accuracy. `unreviewedImageCandidates` counts predictions excluded from
+confirmed structure matches. `POST /api/projects/:projectId/literature/:documentId/molecular-images`
+accepts `action: cancel | retry`; it never writes formal scientific records.
 Reaction replacement, source supersession and changed encodings reject stale
 publication/review and invalidate dependent drafts; retries drop the stale
 structure-search checkpoint while retaining spent model usage.

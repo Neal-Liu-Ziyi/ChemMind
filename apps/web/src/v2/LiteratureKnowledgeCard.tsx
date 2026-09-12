@@ -8,11 +8,11 @@ type Observation={id:string;categories:string[];origin:string;interpretation:str
 type Card={structureCandidates?:LiteratureStructuresData;extractionId:string;documentId:string;version:string;reviewSummary?:{staleReviews:number;staleHistory?:Array<{version:number;action:string;reason:string}>};summary?:{text:string;pages:number[]};observations?:{compoundReferences?:CompoundReferences;bindingIssues?:Array<{reason:string}>;experiments?:ExperimentEntry[];records:Observation[];coverage:{sourceChunks:number;recordedChunks:number;records:number;omittedRecords:number}};entityIndex?:Array<{id:string;name:string;role:string;aliases:string[]}>;relationships?:Array<{acid:{name:string};alcohol:{name:string};origin:string;reviewStatus:string;evidence:Array<{quote:string;pages:number[]}>}>};
 export function LiteratureKnowledgeCard({projectId,documentId,editable=false}:{projectId:string;documentId:string;editable?:boolean}){
   const {t}=useTranslation(),[open,setOpen]=useState(false),[category,setCategory]=useState('all'),[limit,setLimit]=useState(12);
-  const data=useQuery({queryKey:['literature-knowledge-card',projectId,documentId],enabled:open,queryFn:async()=>{
+  const data=useQuery({queryKey:['literature-knowledge-card',projectId,documentId],enabled:open,refetchInterval:q=>q.state.data?.imageRecognition?.available&&q.state.data.cards.some(c=>c.structureCandidates?.imageRegions.some(i=>!i.recognition||['queued','running'].includes(i.recognition.state)))?5000:false,queryFn:async()=>{
     const r=await fetch(`/api/projects/${encodeURIComponent(projectId)}/knowledge-cards?documentId=${encodeURIComponent(documentId)}`);
     if(r.status===401)window.dispatchEvent(new Event('auto-r:auth-required'));
     if(!r.ok)throw new Error(t('Unable to load knowledge card','无法读取知识卡'));
-    return await r.json() as {cards:Card[]};
+    return await r.json() as {cards:Card[];imageRecognition?:{available:boolean}};
   }});
   const card=data.data?.cards?.[0];
   const observations=(card?.observations?.records||[]).filter(r=>category==='all'||r.categories.includes(category));

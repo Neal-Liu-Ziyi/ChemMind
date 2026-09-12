@@ -1,0 +1,20 @@
+CREATE TABLE literature_molecular_images (
+ id TEXT PRIMARY KEY,
+ project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+ document_id TEXT NOT NULL REFERENCES literature_documents(id) ON DELETE CASCADE,
+ extraction_id TEXT NOT NULL REFERENCES literature_extractions(id) ON DELETE CASCADE,
+ chunk_set_id TEXT NOT NULL REFERENCES literature_chunk_sets(id) ON DELETE CASCADE,
+ image_id TEXT NOT NULL,
+ asset_hash TEXT NOT NULL,
+ profile TEXT NOT NULL,
+ input JSONB NOT NULL,
+ state TEXT NOT NULL CHECK(state IN ('queued','running','completed','failed','cancelled','stale')),
+ result JSONB,
+ attempts INTEGER NOT NULL DEFAULT 0,
+ lease_token TEXT,
+ lease_until TIMESTAMPTZ,
+ error_code TEXT,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ UNIQUE(project_id,chunk_set_id,image_id,asset_hash,profile)
+);

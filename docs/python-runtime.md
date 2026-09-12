@@ -82,3 +82,36 @@ No package downgrade, new environment, model download or private-image upload wa
 performed. Before enabling image recognition, adapt/evaluate a compatible backend
 in the shared environment and revalidate OCR/Worker behavior. RDKit parsing is
 not evidence that a predicted structure matches an image.
+
+## Prepared MolParser-Mobile and MolDetv2 backend
+
+Local inference now uses [MolParser-Mobile](https://huggingface.co/UniParser/MolParser-Mobile)
+revision `10017d84555dedc7e5fe897fe6ad80a448dd3be2` and
+[MolDetv2](https://huggingface.co/UniParser/MolDetv2) revision
+`88b3836ae4fe692dd2d4c123b4aa0d4a5039eb75`. Both weight distributions are
+CC-BY-NC-SA-4.0 / non-commercial-use models. They remain ignored runtime assets,
+not bundled or relicensed application code. This backend is for local research
+evaluation, with scientific image-identity validation still pending.
+
+Only `timm==1.0.26` was added with `--no-deps` after a dry-run compatibility check;
+existing NumPy, OpenCV, Torch, OCR and Worker dependencies were not changed.
+The shared Python Worker/database regression and Paddle/PaddleOCR imports passed.
+
+```sh
+/Users/example/miniforge3/envs/autoresearch/bin/python scripts/prepare-local-ocsr.py
+node scripts/evaluate-local-ocsr.mjs
+```
+
+The worker verifies pinned hashes for model/config/code, loads Safetensors with
+complete parameter coverage and uses existing Transformers 4.57.6 directly.
+Normal model construction avoids the upstream Transformers-5 meta-initialization
+override; there is no Transformers upgrade. Audited modules load from verified
+local files with pretrained downloads disabled. MolDet uses existing ONNX Runtime
+on CPU; MolParser uses float32 CPU with four Torch threads. Child processes receive
+no provider credentials and operate on verified local image copies. Five synthetic
+RDKit drawings matched canonical SMILES; this smoke test is not independent OCSR
+accuracy. Source hashes, detected boxes, raw E-SMILES and unreviewed candidate
+states remain in application records.
+Set `AUTO_R_ENABLE_MOLECULAR_IMAGES=false` to disable automatic local processing.
+Changes to timm/Transformers require runtime revalidation rather than silently
+running predictions under an untested configuration.

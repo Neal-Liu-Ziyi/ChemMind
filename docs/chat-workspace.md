@@ -1118,8 +1118,17 @@ The current 26-paper project yielded no literal matches under the bounded rules
 and eight chemical figure/Scheme candidates awaiting image recognition. This is
 not a claim that no paper contains structures. MolScribe runtime compatibility
 is recorded in `python-runtime.md`; no shared dependencies were changed.
-Image recognition, product prediction, role-directed refinement and independent
-scientific retrieval evaluation remain pending.
+Local image recognition is connected as an unreviewed candidate workflow.
+Prepared MolDetv2/MolParser-Mobile assets enable automatic processing of current
+chemical figures, one at a time, with image hashes, bounded detected crops and a
+90-second per-region process limit. Knowledge cards poll pending work and expose
+stop/retry controls. Source/version changes prevent stale publication. The UI
+shows original numbered boxes and candidate depictions; Markush/extended output
+stays unresolved instead of substituting arbitrary groups. Weights are for
+non-commercial research evaluation and are not included in Git; see
+`python-runtime.md` for pins and compatibility checks. Image-identity verification,
+product prediction, role-directed refinement and independent scientific
+retrieval evaluation remain pending.
 
 Manual edits now save automatically after 1.2 seconds without further input, once
 required fields are complete. The revision reason is optional in the UI and gets

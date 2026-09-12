@@ -802,7 +802,22 @@ remain unreviewed; this is not name-to-structure inference.
 Caption-linked chemical figures and Schemes retain separate `recognition-required`
 regions with asset hashes, page links and null SMILES. They cannot contribute
 structure matches. The card preview exposes these pending regions without asking
-experimental researchers to label the corpus. Image recognition is not installed
-or claimed complete. Query-time structure matching includes literal paper SMILES
+experimental researchers to label the corpus. Query-time structure matching includes literal paper SMILES
 alongside encoded formal reaction components and rechecks source versions before
 publishing; it does not create formal Reaction/Evidence records.
+
+Migration 155 adds local molecule-image transcription records. Current
+caption-linked regions queue automatically when pinned local model assets are
+prepared. MolDet detects individual molecule boxes, then MolParser-Mobile
+transcribes each crop. Original bytes are hash-checked before and after inference;
+current document/extraction/set/asset identity is checked before publication.
+Tasks retain retry, lease, cancellation and stale-source states.
+
+Completed recognition remains an unreviewed candidate set. RDKit checks plain
+SMILES syntax; E-SMILES extensions, Markush wildcards, unknown tokens, invalid
+strings and truncation cannot become definite structures. Original images and
+candidate depictions are shown with numbered boxes. Detector confidence is not
+recognition accuracy. These predictions do not enter confirmed structure recall,
+graph facts, formal Evidence or Reaction records. Diagnostics report image
+candidates needing verification. The real eight-region run produced 20 candidates:
+14 parseable, five extended/Markush and one invalid; none is independently verified.

@@ -4,6 +4,7 @@ import {SEMANTIC_CARD_VERSION} from '../services/literature-semantic-policy.mjs'
 import {applyExperimentReviews,EXPERIMENT_BINDING_VERSION} from '../services/literature-experiment-policy.mjs';
 import {getDocumentStructure} from './literature-structure-repository.mjs';
 import {extractLiteratureStructures,literatureStructureProfile} from '../services/literature-structure-candidates.mjs';
+import {molecularImageResults} from './molecular-image-repository.mjs';
 export async function getProjectKnowledgeCards(projectId,documentIds=[]){
   const structureProfile=await literatureStructureProfile();
   const rows=(await query(`SELECT d.id,d.title,e.id AS extraction_id,s.id AS set_id,k.card FROM literature_documents d
@@ -22,7 +23,8 @@ export async function getProjectKnowledgeCards(projectId,documentIds=[]){
     await query('INSERT INTO literature_knowledge_cards(chunk_set_id,document_id,extraction_id,version,card) VALUES($1,$2,$3,$4,$5) ON CONFLICT(chunk_set_id) DO UPDATE SET version=EXCLUDED.version,card=EXCLUDED.card WHERE literature_knowledge_cards.version<>EXCLUDED.version OR literature_knowledge_cards.card IS DISTINCT FROM EXCLUDED.card',[row.set_id,row.id,row.extraction_id,card.version,card]);cards.push(card);
   }
   const reviews=cards.length?(await query('SELECT * FROM literature_experiment_reviews WHERE project_id=$1 AND document_id=ANY($2::text[]) ORDER BY version',[projectId,cards.map(c=>c.documentId)])).rows:[];
-  return {cards:cards.map(c=>applyExperimentReviews(c,reviews.filter(r=>r.document_id===c.documentId))),pending};
+  const images=cards.length?await molecularImageResults(projectId,cards.map(c=>c.documentId)):[];
+  return {cards:cards.map(c=>{const card=applyExperimentReviews(c,reviews.filter(r=>r.document_id===c.documentId));return {...card,structureCandidates:{...card.structureCandidates,imageRegions:card.structureCandidates.imageRegions.map(i=>({...i,recognition:images.find(r=>r.image_id===i.id&&r.asset_hash===i.assetHash&&r.chunk_set_id===card.setId)||null}))}};}),pending};
 }
 export async function readCardAssessments(setIds,queryHash){return (await query('SELECT chunk_set_id,result FROM literature_card_assessments WHERE chunk_set_id=ANY($1::text[]) AND query_hash=$2',[setIds,queryHash])).rows;}
 export async function saveCardAssessment(setId,queryHash,result){await query('INSERT INTO literature_card_assessments(chunk_set_id,query_hash,result) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',[setId,queryHash,result]);}

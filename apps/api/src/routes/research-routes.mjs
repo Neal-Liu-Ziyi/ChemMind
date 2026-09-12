@@ -412,6 +412,8 @@ export async function handleApiRequest(req, res, url) {
       return json(res,200,action==='enrich'?await enrichDocumentContent(decodeURIComponent(p),decodeURIComponent(d),decodeURIComponent(e)):await transcribeFormulaRegion(decodeURIComponent(p),decodeURIComponent(d),decodeURIComponent(e),decodeURIComponent(b||'')));
     }
     const cardsMatch=pathname.match(/^\/api\/projects\/([^/]+)\/knowledge-cards$/);
+    const moleculeImageRoute=pathname.match(/^\/api\/projects\/([^/]+)\/literature\/([^/]+)\/molecular-images$/);
+    if(moleculeImageRoute&&req.method==='POST'){const {controlMolecularImages}=await import('../repositories/molecular-image-repository.mjs');return json(res,200,await controlMolecularImages(decodeURIComponent(moleculeImageRoute[1]),decodeURIComponent(moleculeImageRoute[2]),(await readBody(req)).action));}
     const experimentReviewMatch=pathname.match(/^\/api\/projects\/([^/]+)\/literature\/([^/]+)\/experiment-review$/);
     if(experimentReviewMatch&&req.method==='POST'){
       const {reviewLiteratureExperiment}=await import('../repositories/literature-experiment-review-repository.mjs');
@@ -420,7 +422,8 @@ export async function handleApiRequest(req, res, url) {
     if(cardsMatch&&req.method==='GET'){
       const {getProjectKnowledgeCards}=await import('../repositories/literature-card-repository.mjs');
       const result=await getProjectKnowledgeCards(decodeURIComponent(cardsMatch[1]),url.searchParams.get('documentId')?[url.searchParams.get('documentId')]:[]);
-      return json(res,200,{pending:result.pending,cards:result.cards.map(({excerpts,...card})=>({...card,excerptCount:excerpts.length}))});
+      const {molecularImageStatus}=await import('../services/molecular-image-service.mjs');
+      return json(res,200,{imageRecognition:await molecularImageStatus(),pending:result.pending,cards:result.cards.map(({excerpts,...card})=>({...card,excerptCount:excerpts.length}))});
     }
     const structureMatch=pathname.match(/^\/api\/projects\/([^/]+)\/literature\/([^/]+)\/structure(?:\/([^/]+))?(?:\/assets\/(asset-\d+\.png))?$/);
     if(structureMatch){
