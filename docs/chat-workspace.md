@@ -1069,7 +1069,19 @@ internal retrieval budget. No formal scientific record or answer-model call was
 created by that diagnostic. Graph/structure adapters, scientific coverage
 evaluation and end-to-end independent research acceptance remain open.
 
-The `scientific-record-v2` projection fixes the older Graph assumption that every
+Planned reaction targets remain derived context in Graph queries: their proposed
+participants do not become `uses`/`produces` facts, and target notes cannot judge
+hypothesis support. Separately sourced experimental Results can still test a
+target. Cross-project summaries display planned-target counts, and historical
+summary policies require regeneration before a new approval. Existing records,
+historical snapshots and completed decisions remain preserved.
+
+Ordinary chat and its light planning context also retain planned-target purpose
+and inferred Evidence basis. They do not expose a target's stored yield as an
+observation. Record counts come from the full current state; the compact reaction
+directory is bounded separately, and result context retains its recording mode.
+
+The `scientific-record-v3` projection fixes the older Graph assumption that every
 Result supported its linked hypothesis. Reviewed effects now preserve support,
 opposition and context. Measurement effects additionally require the applied
 current hypothesis version and valid named metrics; invalid/unreconciled data

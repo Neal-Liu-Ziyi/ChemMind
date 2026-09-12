@@ -233,7 +233,12 @@ export async function getChatState(projectId, sessionId = null, anchorJobId = nu
 }
 
 function compactState(state) {
+  const evidenceById=new Map((state.evidence||[]).map(e=>[e.id,e]));
   return {
+    reactionCount:(state.reactions||[]).length,
+    evidenceCount:(state.evidence||[]).length,
+    experimentCount:(state.experiments||[]).length,
+    resultCount:(state.experimentResults||[]).length,
     project: {
       name: state.project.name,
       objective: state.project.objective,
@@ -246,16 +251,22 @@ function compactState(state) {
     })),
     results: (state.experimentResults || []).slice(-12).map((r) => ({
       summary: text(r.summary, 1800),
+      recordingMode:r.provenance?.recordingMode||'unspecified',
       hypothesisOutcome: r.hypothesisOutcome,
       reactionOutcome: r.reactionOutcome,
     })),
-    reactions: (state.reactions || []).slice(-10).map((r) => ({
+    reactions: (state.reactions || []).slice(-10).map((r) => {
+      const evidence=evidenceById.get(r.sourceEvidenceId),planned=evidence?.provenance?.recordContract==='planned-reaction-v1';
+      return {
       title: r.title,
       reactionSmiles: r.canonicalReactionSmiles,
-      yieldPercent: r.yieldPercent,
+      recordPurpose:planned?'planned-target':'reaction-record',
+      evidenceBasis:evidence?.evidenceBasis||null,
+      yieldPercent: planned?null:r.yieldPercent,
       temperatureC: r.temperatureC,
+      conditionsBasis:planned?'planned-not-observed':'recorded',
       sourceEvidenceId: r.sourceEvidenceId,
-    })),
+    };}),
   };
 }
 
@@ -328,7 +339,7 @@ export function lightPlanningContext(context){
     relatedProjectHistory:(context.relatedProjectHistory||[]).slice(0,2).map(({id,message,answer,url})=>({id,message:String(message||'').slice(0,300),answer:String(answer||'').slice(0,400),url})),
     recentTaskExecution:(context.recentTaskExecution||[]).slice(-2).map(({message,state,kind,recordedSearchStatus})=>({message:String(message||'').slice(0,250),state,kind,recordedSearchStatus})),
     projectResearchState:context.projectResearchState?{scope:context.projectResearchState.scope,mode:context.projectResearchState.mode,queries:context.projectResearchState.queries?.slice(-6),papers:context.projectResearchState.papers?.slice(0,12).map(({key,title,doi,status})=>({key,title,doi,status})),coverage:context.projectResearchState.coverage?.slice(0,6).map(({dimension,status,note})=>({dimension,status,note:String(note||'').slice(0,200)}))}:undefined,
-    projectState:context.projectState?{project:context.projectState.project,evidenceCount:context.projectState.evidence?.length||0,experimentCount:context.projectState.experiments?.length||0}:undefined,
+    projectState:context.projectState?{project:context.projectState.project,evidenceCount:context.projectState.evidenceCount??context.projectState.evidence?.length??0,experimentCount:context.projectState.experimentCount??context.projectState.experiments?.length??0,resultCount:context.projectState.resultCount??context.projectState.results?.length??0,reactionCount:context.projectState.reactionCount??context.projectState.reactions?.length??0,reactions:(context.projectState.reactions||[]).slice(-5).map(r=>({...r,title:text(r.title,180),reactionSmiles:text(r.reactionSmiles,800),structureTruncated:String(r.reactionSmiles||'').length>800}))}:undefined,
     researchProgress:context.researchProgress,
     projectResultSources:context.projectResultSources,
     projectResultCoverage:context.projectResultCoverage,

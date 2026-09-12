@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { query, withTransaction } from "./database.mjs";
+import {PROGRAM_GRAPH_LANDSCAPE_VERSION,PROGRAM_GRAPH_LANDSCAPE_VERIFIER_VERSION} from '@auto-r/agent';
 
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 const iso = (value) => value == null ? null : new Date(value).toISOString();
@@ -13,7 +14,8 @@ function mapDecision(row) {
 
 function mapSummary(row) {
   const decision = mapDecision(row);
-  return { id: row.id, sequence: Number(row.sequence), programId: row.program_id, projectIds: row.project_ids, informationCutoff: iso(row.information_cutoff), nodeIds: row.node_ids, edgeIds: row.edge_ids, sourceRefs: row.source_refs, snapshot: row.snapshot, snapshotHash: row.snapshot_hash, summary: row.summary, summaryHash: row.summary_hash, verification: row.verification, verificationHash: row.verification_hash, status: row.status, effectiveStatus: decision?.decision || row.status, reason: row.reason, researcherConfirmed: row.researcher_confirmed, createdBy: row.created_by, createdAt: iso(row.created_at), decision };
+  const requiresRefresh=row.summary?.version!==PROGRAM_GRAPH_LANDSCAPE_VERSION||row.verification?.verifierVersion!==PROGRAM_GRAPH_LANDSCAPE_VERIFIER_VERSION;
+  return { requiresRefresh, id: row.id, sequence: Number(row.sequence), programId: row.program_id, projectIds: row.project_ids, informationCutoff: iso(row.information_cutoff), nodeIds: row.node_ids, edgeIds: row.edge_ids, sourceRefs: row.source_refs, snapshot: row.snapshot, snapshotHash: row.snapshot_hash, summary: row.summary, summaryHash: row.summary_hash, verification: row.verification, verificationHash: row.verification_hash, status: row.status, effectiveStatus: decision?.decision || row.status, reason: row.reason, researcherConfirmed: row.researcher_confirmed, createdBy: row.created_by, createdAt: iso(row.created_at), decision };
 }
 
 const summarySelect = `SELECT summary.*,
@@ -74,6 +76,7 @@ export async function decideProgramGraphLandscapeSummary({ summaryId, decision, 
       if (existing.rows[0].decision_hash !== decisionHash) throw new Error("Program Graph Landscape already has a terminal decision");
       stored = existing.rows[0]; return;
     }
+    if(decision==='approved'&&(summary.rows[0].summary?.version!==PROGRAM_GRAPH_LANDSCAPE_VERSION||summary.rows[0].verification?.verifierVersion!==PROGRAM_GRAPH_LANDSCAPE_VERIFIER_VERSION))throw new Error('Graph summary uses an older interpretation policy; generate a current summary before approval.');
     const result = await client.query(
       `INSERT INTO agent_program_graph_landscape_decisions (
         id, summary_id, program_id, decision, expected_summary_hash,

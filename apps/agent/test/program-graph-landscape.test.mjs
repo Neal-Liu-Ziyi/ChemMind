@@ -32,3 +32,10 @@ test("Program Graph Landscape Verifier detects removed conflict and authority ex
   assert.ok(verification.findings.some((item) => item.code === "PROGRAM_GRAPH_AUTHORITY_EXPANSION"));
   assert.ok(verification.findings.some((item) => item.code === "PROGRAM_GRAPH_CONFLICT_DROPPED"));
 });
+test('Program summaries retain planned targets and reject changed content even when old hashes are supplied',()=>{
+ const target={...nodes[0],id:'TARGET',entityType:'reaction',label:'Planned synthesis',properties:{recordPurpose:'planned-target'},sourceRefs:['TARGET-NOTE']};
+ const input={...binding,nodes:[...nodes,target],edges},candidate=buildProgramGraphLandscape(input);assert.equal(candidate.summary.plannedTargets.length,1);assert.equal(candidate.summary.plannedTargets[0].authority,'planned-target-not-observed');
+ for(const summary of [{...candidate.summary,plannedTargets:[]},{...candidate.summary,inventory:[]},{...candidate.summary,relationships:[]}])assert.equal(verifyProgramGraphLandscape({...input,candidate:{...candidate,summary}}).status,'failed');
+ assert.equal(verifyProgramGraphLandscape({...input,candidate:{...candidate,snapshot:{...candidate.snapshot,nodes:[]}}}).status,'failed');
+ assert.equal(verifyProgramGraphLandscape({...input,candidate:{...candidate,summary:undefined}}).status,'failed');
+});

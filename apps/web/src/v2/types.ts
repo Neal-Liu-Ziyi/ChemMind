@@ -117,6 +117,7 @@ export interface ProgramLandscape {
 }
 
 export interface ProgramGraphLandscapeSummary {
+  requiresRefresh?:boolean;
   id: string;
   sequence: number;
   programId: string;
@@ -135,6 +136,7 @@ export interface ProgramGraphLandscapeSummary {
     title: string;
     inventory: Array<{ entityType: string; count: number; nodeIds: string[]; labels: string[]; projectIds: string[]; sourceRefs: string[] }>;
     relationships: Array<Record<string, unknown>>;
+    plannedTargets?:Array<{nodeId:string;projectId:string;label:string;sourceRefs:string[];authority:string}>;
     conflicts: Array<Record<string, unknown>>;
     unknowns: string[];
     sourceRefs: string[];

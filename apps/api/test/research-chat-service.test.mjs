@@ -86,6 +86,10 @@ const setup = (extra = {}) => ({
   retrieveSharedContext: async () => ({projectMemory:[],relatedHistory:[],relatedFileIds:[],programExperiences:[],totalMemoryItems:0}),
   ...extra,
 });
+test('ordinary chat preserves planned reaction purpose instead of presenting targets as observations',async()=>{
+ const state={project:{name:'Fixture'},hypotheses:[],experimentResults:[],evidence:[{id:'E',evidenceBasis:'inferred',provenance:{recordContract:'planned-reaction-v1'}}],reactions:[{title:'Target',canonicalReactionSmiles:'CCO>>CC=O',yieldPercent:80,temperatureC:40,sourceEvidenceId:'E'}]};let calls=0;
+ await executeChatWorkflow({...job,message:'Explain the current project reaction records.'},setup({loadState:async()=>state,generate:async({context})=>{calls++;assert.equal(context.projectState.reactionCount,1);assert.equal(context.projectState.evidenceCount,1);assert.equal(context.projectState.experimentCount,0);assert.equal(context.projectState.resultCount,0);assert.equal(context.projectState.reactions[0].recordPurpose,'planned-target');assert.equal(context.projectState.reactions[0].evidenceBasis,'inferred');assert.equal(context.projectState.reactions[0].yieldPercent,null);assert.equal(context.projectState.reactions[0].conditionsBasis,'planned-not-observed');return {output:{intent:'answer',answer:'The structure is a target, not an experimental observation.',queries:[],fileIds:[],researchNotes:''}};}}));assert.equal(calls,1);assert.equal(state.reactions[0].yieldPercent,80);
+});
 
 test('ordinary product requests return persisted-shape validated candidates without an extra model call',async()=>{
  const progress={version:1,state:{stageQuestion:'Evaluate a target structure',questions:[],hypotheses:[],baseline:{basis:'unknown',description:'',sourceIds:[]}},context:{brief:{version:1,fields:{question:{value:'Evaluate a target structure'}}},sourceOptions:[]}};

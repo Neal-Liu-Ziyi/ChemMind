@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { query } from "./database.mjs";
 import {loadState} from './research-state-repository.mjs';
-import {buildScientificGraph,currentScientificGraphNode} from '../services/scientific-graph-policy.mjs';
+import {buildScientificGraph,currentScientificGraphNode,SCIENTIFIC_GRAPH_VERSION} from '../services/scientific-graph-policy.mjs';
 
 const makeId = (prefix) => `${prefix}-${crypto.randomUUID()}`;
 const iso = (value) => value == null ? null : new Date(value).toISOString();
@@ -149,7 +149,7 @@ export async function getAgentGraphQuerySnapshot(auditId) {
     query("SELECT * FROM agent_graph_nodes WHERE id = ANY($1::text[]) ORDER BY sequence", [audit.returnedNodeIds]),
     query("SELECT * FROM agent_graph_edges WHERE id = ANY($1::text[]) ORDER BY sequence", [audit.returnedEdgeIds])
   ]);
-  return { audit, nodes: nodes.rows.map(mapNode), edges: edges.rows.map(mapEdge),historical:true,legacyProjection:nodes.rows.some(n=>String(n.idempotency_key||'').startsWith('graph-projection-node:')&&n.properties.projectionContract!=='scientific-record-v2') };
+  return { audit, nodes: nodes.rows.map(mapNode), edges: edges.rows.map(mapEdge),historical:true,legacyProjection:nodes.rows.some(n=>String(n.idempotency_key||'').startsWith('graph-projection-node:')&&n.properties.projectionContract!==SCIENTIFIC_GRAPH_VERSION) };
 }
 
 export async function queryAgentKnowledgeGraph({ runId, projectId, programId, agentId, roleId, informationCutoff, queryText, startNodeIds = [], relationshipTypes = [], maxHops = 2, maxNodes = 100, createdBy = "researcher", idempotencyKey }) {

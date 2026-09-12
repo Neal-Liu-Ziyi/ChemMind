@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 
-export const PROGRAM_GRAPH_LANDSCAPE_VERSION = "program-graph-landscape-v1";
-export const PROGRAM_GRAPH_LANDSCAPE_VERIFIER_VERSION = "program-graph-landscape-verifier-v1";
+export const PROGRAM_GRAPH_LANDSCAPE_VERSION = "program-graph-landscape-v2";
+export const PROGRAM_GRAPH_LANDSCAPE_VERIFIER_VERSION = "program-graph-landscape-verifier-v2";
 
 function stableValue(value) {
   if (Array.isArray(value)) return value.map(stableValue);
@@ -46,6 +46,7 @@ export function buildProgramGraphLandscape({ programId, projectIds, informationC
   });
   const relationships = orderedEdges.map((edge) => ({ edgeId: edge.id, relationshipType: edge.relationshipType, sourceNodeId: edge.sourceNodeId, sourceLabel: nodeById.get(edge.sourceNodeId).label, targetNodeId: edge.targetNodeId, targetLabel: nodeById.get(edge.targetNodeId).label, projectId: edge.projectId, sourceRefs: unique(edge.sourceRefs) }));
   const conflicts = relationships.filter((item) => ["contradicts", "competes-with"].includes(item.relationshipType));
+  const plannedTargets=orderedNodes.filter(n=>n.entityType==='reaction'&&n.properties?.recordPurpose==='planned-target').map(n=>({nodeId:n.id,projectId:n.projectId,label:n.label,sourceRefs:unique(n.sourceRefs),authority:'planned-target-not-observed'}));
   const unknowns = unique(orderedNodes.flatMap(explicitUnknowns)).slice(0, 500);
   const sourceRefs = unique([...orderedNodes.flatMap((node) => node.sourceRefs), ...orderedEdges.flatMap((edge) => edge.sourceRefs)]);
   const summary = {
@@ -56,6 +57,7 @@ export function buildProgramGraphLandscape({ programId, projectIds, informationC
     informationCutoff: cutoff,
     inventory,
     relationships,
+    plannedTargets,
     conflicts,
     unknowns,
     sourceRefs,
@@ -71,7 +73,7 @@ export function verifyProgramGraphLandscape({ candidate, programId, projectIds, 
   const findings = [];
   let rebuilt = null;
   try { rebuilt = buildProgramGraphLandscape({ programId, projectIds, informationCutoff, nodes, edges }); } catch { findings.push({ code: "PROGRAM_GRAPH_SOURCE_SCOPE_INVALID" }); }
-  if (rebuilt && (candidate?.snapshotHash !== rebuilt.snapshotHash || candidate?.summaryHash !== rebuilt.summaryHash)) findings.push({ code: "PROGRAM_GRAPH_REBUILD_MISMATCH" });
+  if (rebuilt && (candidate?.snapshotHash !== rebuilt.snapshotHash || candidate?.summaryHash !== rebuilt.summaryHash || !candidate?.snapshot || !candidate?.summary || hash(candidate.snapshot)!==candidate.snapshotHash || hash(candidate.summary)!==candidate.summaryHash)) findings.push({ code: "PROGRAM_GRAPH_REBUILD_MISMATCH" });
   if (candidate?.summary?.inferenceUsed !== false || candidate?.summary?.modelCalls !== 0 || candidate?.summary?.formalLandscapeClaimsWritten !== 0) findings.push({ code: "PROGRAM_GRAPH_AUTHORITY_EXPANSION" });
   if (rebuilt && hash(candidate?.summary?.conflicts || []) !== hash(rebuilt.summary.conflicts)) findings.push({ code: "PROGRAM_GRAPH_CONFLICT_DROPPED" });
   if (rebuilt && hash(candidate?.summary?.unknowns || []) !== hash(rebuilt.summary.unknowns)) findings.push({ code: "PROGRAM_GRAPH_UNKNOWN_DROPPED" });
