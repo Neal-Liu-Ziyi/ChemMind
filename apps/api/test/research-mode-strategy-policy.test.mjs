@@ -1,6 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {auditResearchModeStrategy} from '../src/services/research-mode-strategy-policy.mjs';
-const base={researchMode:'mechanism',strategy:'replication',modeRationale:'Compare two explanations with the same condition.',strategyRationale:'Repeat one combination to inspect reproducibility.',hypothesisIds:['H1','H2'],controls:['blank'],prerequisites:['Reported rate method'],decisionCriteria:[{hypothesisId:'H1',observation:'rate changes',interpretation:'supports',reason:'distinguishes'}],metrics:[{goal:'target'}],design:{factors:[{name:'temperature',levels:['80']}],runs:[{id:'R',role:'test',settings:[{factor:'temperature',value:'80'}],replicates:2}],adaptiveRule:null}};
-test('mode strategy audit is deterministic without calibrated scores',()=>{assert.equal(auditResearchModeStrategy(base).status,'ready');const optimization=auditResearchModeStrategy({...base,researchMode:'reaction-optimization',strategy:'single-factor',metrics:[{goal:'other'}]});assert.ok(optimization.findings.some(f=>f.code==='OPTIMIZATION_OBJECTIVE_MISSING'));const discovery=auditResearchModeStrategy({...base,researchMode:'reaction-discovery',strategy:'conceptual',controls:[],prerequisites:[]});assert.ok(discovery.findings.some(f=>f.code==='DISCOVERY_CONTROL_MISSING'));const adaptive=auditResearchModeStrategy({...base,researchMode:'reaction-optimization',strategy:'adaptive',metrics:[{goal:'maximize'}],design:{...base.design,adaptiveRule:null}});assert.ok(adaptive.findings.some(f=>f.code==='ADAPTIVE_RULE_MISSING'));});
-test('strategy audit rejects universal single-factor assumptions',()=>{assert.ok(auditResearchModeStrategy({...base,strategy:'factorial',design:{...base.design,factors:[{name:'temperature',levels:['80']}]}}).findings.some(f=>f.code==='FACTORIAL_FACTORS_MISSING'));assert.ok(auditResearchModeStrategy({...base,strategy:'replication',design:{...base.design,runs:[{...base.design.runs[0],replicates:1},{id:'R2',role:'test',settings:[{factor:'temperature',value:'90'}],replicates:1}]}}).findings.some(f=>f.code==='REPLICATION_SCOPE_MISSING'));});
+import {checkExperimentalDesign} from '@auto-r/contracts/experiment-design';
+import {experimentReadiness} from '../src/services/workspace-experiment-policy.mjs';
+import {researchStrategyFixture} from '../../../tests/helpers/research-strategy-fixture.mjs';
+const context={sourcesAvailable:true,hypotheses:['H1','H2'].map(id=>({id,status:'active'}))};
+test('all twelve mode/strategy combinations share the approval contract',()=>{
+ for(const mode of ['reaction-optimization','reaction-discovery','mechanism'])for(const strategy of ['single-factor','factorial','adaptive','replication']){
+  const input=researchStrategyFixture(mode,strategy),core=checkExperimentalDesign(input),audit=auditResearchModeStrategy(input),ready=experimentReadiness(input,context);
+  assert.equal(core.status,'passed',`${mode}/${strategy}`);assert.equal(audit.status,'ready');assert.equal(ready.status,'passed');assert.equal(audit.scientificValidation,'not-assessed');assert.deepEqual(audit.findings,core.findings);
+ }
+});
+test('resolved discovery prerequisites allow readiness while genuine unresolved work still blocks',()=>{
+ const input=researchStrategyFixture('reaction-discovery','factorial');
+ for(const prerequisites of [[],['','  ']])assert.equal(experimentReadiness({...input,prerequisites},context).status,'passed');
+ const pending=experimentReadiness({...input,prerequisites:['Check missing product identity.']},context);assert.equal(pending.status,'incomplete');assert.equal(pending.findings.filter(f=>f.code==='UNRESOLVED_PREREQUISITES').length,1);
+ assert.ok(auditResearchModeStrategy(input).reviewTopics.includes('precedent-scope-and-product-identity'));
+});
+test('baseline repeats, separate one-repeat runs and reordered settings use the same replication semantics',()=>{
+ const input=researchStrategyFixture('mechanism','replication'),baseline=input.design.runs[0];
+ input.design.runs=[{...baseline,replicates:1},{...baseline,id:'R2',role:'test',replicates:1,settings:structuredClone(baseline.settings).reverse()}];
+ assert.equal(experimentReadiness(input,context).status,'passed');
+ input.design.factors[0].levels.push('A1');input.design.runs[1].settings.find(s=>s.factor==='Factor A').value='A1';
+ assert.ok(experimentReadiness(input,context).findings.some(f=>f.code==='REPLICATION_DESIGN_INVALID'));
+});
+test('source and design gaps remain blocking without duplicate or invented fit checks',()=>{
+ const input=researchStrategyFixture('reaction-optimization','adaptive');input.design.adaptiveRule=null;input.metrics[0].goal='discriminate';
+ const checked=experimentReadiness(input,{...context,sourcesAvailable:false});assert.ok(checked.findings.some(f=>f.code==='SOURCE_CONTEXT_CHANGED'));assert.ok(checked.findings.some(f=>f.code==='OPTIMIZATION_OBJECTIVE_REQUIRED'));assert.ok(checked.findings.some(f=>f.code==='ADAPTIVE_RULE_REQUIRED'));assert.equal(new Set(checked.findings.map(f=>f.code)).size,checked.findings.length);
+});

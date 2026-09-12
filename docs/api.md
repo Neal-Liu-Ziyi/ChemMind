@@ -417,6 +417,12 @@ selection. Publication rejects changed result sources; retries refresh context
 while retaining prior call usage.
 
 - `GET /api/projects/:projectId/research-experiment-plans/:reviewId`: read the automatically prepared draft, current input context, readiness findings, exact latest-version approval and recent version history.
+  `readiness.strategyAudit` v2 reuses the shared design checker, including its
+  normalized blank-line and replication semantics. `reviewTopics` are unscored
+  scientific considerations, not extra approval requirements.
+  `scientificValidation` remains `not-assessed`. A discovery draft with resolved
+  prerequisites may have an empty prerequisite list and pass structure checks;
+  real unresolved work still produces `UNRESOLVED_PREREQUISITES`.
 - `GET /api/projects/:projectId/record-driven-plans`: list current active hypotheses (up to 100), non-superseded evidence (up to 300), current links, selection context hash and the latest 30 record-driven plans.
 - `POST /api/projects/:projectId/record-driven-plans`: prepare a draft from `hypothesisIds` (1–4), `evidenceIds` (1–24), `objective`, current `contextHash` and `requestId`. No chat candidate or new scientific confirmation is required to prepare a draft. Existing formal records are reused; no Evidence, Hypothesis, experiment approval or Result is created. Equivalent selections reuse the existing plan. The returned `selectionId` serves as `reviewId` for the experiment-plan routes, with explicit `record-selection` origin and no chat job. Referenced evidence is protected from unused-evidence deletion.
 - `POST /api/projects/:projectId/research-experiment-plans/:reviewId`: append a draft revision with `expectedVersion`, `contextHash`, `requestId` and `input`. Changed source context additionally requires explicit `acknowledgeContextChange: true`; unavailable sources remain blocked. Unknown fields may stay incomplete in a draft.

@@ -6,6 +6,7 @@ import {LocaleProvider} from '../src/v2/localization';
 import {ResearchChatPage} from '../src/v2/ResearchChatPage';
 import '../src/v2/research-chat.css';
 import {checkExperimentalDesign} from '../../../packages/contracts/src/experiment-design-contracts.mjs';
+import {auditResearchModeStrategy} from '../../api/src/services/research-mode-strategy-policy.mjs';
 import {ExperimentsPage} from '../src/v2/ExperimentsPage';
 import {validateMeasurementResult,assessMeasurementResult} from '@auto-r/contracts/measurement';
 const empty=new URLSearchParams(location.search).has('empty');
@@ -66,15 +67,17 @@ window.fetch=async(input,options)=>{
   if(url.includes('/research-experiment-plans/')){
     const plan=JSON.parse(sessionStorage.getItem('workspace-experiment-fixture')||'null');
     if(!plan)return new Response(JSON.stringify({pending:true}));
+    const designCheck=checkExperimentalDesign(plan.input);plan.readiness={...designCheck,strategyAudit:auditResearchModeStrategy(plan.input,designCheck)};
     if(options?.method==='POST'){
       const body=JSON.parse(String(options.body)),requests=JSON.parse(sessionStorage.getItem('experiment-plan-requests')||'[]');requests.push({url,body});sessionStorage.setItem('experiment-plan-requests',JSON.stringify(requests));
       if(body.expectedVersion!==plan.version||body.contextHash!==plan.context.hash||plan.requiresReview&&!body.acknowledgeContextChange)return new Response(JSON.stringify({error:'The experiment context changed.'}),{status:409});
       if(url.endsWith('/approve')){
+        if(plan.readiness.status!=='passed')return new Response(JSON.stringify({error:'The design still has unresolved inputs.'}),{status:409});
         const experiments=plan.input.design.runs.flatMap((r:any)=>Array.from({length:r.replicates},(_,i)=>({runId:r.id,replicate:i+1,experimentId:`EXP-${r.id}-${i+1}`})));
         plan.approval={id:'APP-fixture',records:{total:experiments.length,experiments}};
       }else{
         const reorder=(v:any):any=>Array.isArray(v)?v.map(reorder):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,reorder(v[k])])):v;
-        plan.input=reorder(body.input);plan.version++;plan.versionId=`EPV-fixture-${plan.version}`;plan.contextHash=plan.context.hash;plan.requiresReview=false;plan.approval=null;plan.readiness=checkExperimentalDesign(plan.input);plan.versions.unshift({version:plan.version,reason:'Fixture draft saved',actor:'researcher'});
+        plan.input=reorder(body.input);plan.version++;plan.versionId=`EPV-fixture-${plan.version}`;plan.contextHash=plan.context.hash;plan.requiresReview=false;plan.approval=null;const checked=checkExperimentalDesign(plan.input);plan.readiness={...checked,strategyAudit:auditResearchModeStrategy(plan.input,checked)};plan.versions.unshift({version:plan.version,reason:'Fixture draft saved',actor:'researcher'});
       }
       sessionStorage.setItem('workspace-experiment-fixture',JSON.stringify(plan));
     }

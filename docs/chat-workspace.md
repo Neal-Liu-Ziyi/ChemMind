@@ -696,6 +696,14 @@ promotion, experiment-design handoff and chemical-quality evaluation remain open
 
 ## Research progression: phase-one foundation
 
+Experiment plan readiness and its mode audit share one normalized design checker.
+The prerequisite field contains unresolved work; clear an item when resolved,
+including in discovery mode. Precedent scope, product identity, feasibility and
+controls remain scientific review topics alongside the plan rationale, without
+extra mandatory checkboxes. Repeated baseline runs or separate one-repeat runs
+of the same combination use the same replication rules. "Structure checks
+passed" does not mean scientific suitability or feasibility was assessed.
+
 Open **Research progress** in the chat header to maintain a versioned planning
 state: stage question, baseline, key unknowns, competing working hypotheses and a
 next-action proposal. The project brief and existing formal-record counts are

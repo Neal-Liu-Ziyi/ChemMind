@@ -31,6 +31,6 @@ export function experimentReadiness(input,context){
  if(!context.sourcesAvailable)findings.push({code:'SOURCE_CONTEXT_CHANGED',field:'sources'});
  if(context.sourceCutoffViolated)findings.push({code:'SOURCE_AFTER_CUTOFF',field:'sources'});
  if(input.hypothesisIds.some(id=>!context.hypotheses.some(h=>h.id===id&&h.status!=='retired')))findings.push({code:'FORMAL_HYPOTHESIS_UNAVAILABLE',field:'hypothesisIds'});
- const strategyAudit=auditResearchModeStrategy(input);if(strategyAudit.status!=='ready')findings.push(...strategyAudit.findings.map(f=>({...f,field:f.field||'strategy'})));
+ const strategyAudit=auditResearchModeStrategy(input,checked);
  return {...checked,strategyAudit,status:findings.length?'incomplete':'passed',findings};
 }
