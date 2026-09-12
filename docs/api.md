@@ -555,6 +555,19 @@ At startup and on demand, storage reconciliation compares the managed PDF layout
 
 ## Existing Research Loop
 
+### Workspace structure-to-text retrieval
+
+`workspace-agentic-chunks-v2` selects an additional `structure` branch when the
+question contains one explicit SMILES/SMARTS query. Normal hybrid requests retain
+keyword/dense/entity defaults; bounded follow-up reads explicitly select the
+structure branch when needed. Fusion channel stats include `structure`, and
+`searchExecution.providers` uses `paper-structure-context` only for retained hits.
+Rows preserve `structureBindings` for current literal sources or unverified
+image leads; checkpoints revalidate these bindings. Model source projections
+carry a bounded `retrievalBasis` notice, without promoting images to citations.
+Returned evidence remains original paper text with pages. Missing/invalid
+structure expressions are distinguished from an unconnected Graph branch.
+
 ### Chat reaction-target review
 
 - `GET /api/projects/:projectId/reaction-candidates/:jobId/:candidateId/review`
@@ -614,7 +627,8 @@ model usage; whole-library quality and scientific correctness are not inferred
 from vector availability. Legacy page-level Dense APIs retain their contracts.
 
 Current chat `chunkRetrieval[].fusion` records the shared keyword/dense/entity
-channels, status/counts, filtered/duplicate entries, timing, RRF parameters and
+channels and explicitly selected structure-to-text retrieval, status/counts,
+filtered/duplicate entries, timing, RRF parameters and
 candidate channel ranks. Source identity and current eligibility are checked
 uniformly before and after retrieval. Entity co-occurrence is still a candidate
 signal; same-experiment verification follows independently. No new public write

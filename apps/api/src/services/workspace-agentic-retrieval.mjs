@@ -4,7 +4,9 @@ import {retrieveHybridChunks} from './hybrid-chunk-service.mjs';
 import {canonicalHybridRows} from './hybrid-chunk-policy.mjs';
 import {knownEntities} from './chemical-entity-policy.mjs';
 import {tokenSize} from './literature-analysis-policy.mjs';
-const VERSION='workspace-agentic-chunks-v1';
+import {parseStructureQuery} from './structure-query-policy.mjs';
+import {verifyStructureChunkBindings} from './structure-chunk-service.mjs';
+const VERSION='workspace-agentic-chunks-v2';
 const channelName=n=>n==='lexical'?'keyword':n;
 const scopeHash=rows=>literatureDenseHash(rows.map(r=>[r.id,r.document_id,r.chunk_set_id||r.set_id,r.retrieval_text]));
 export async function retrieveWorkspaceAgenticChunks(projectId,request,deps={}){
@@ -13,13 +15,15 @@ export async function retrieveWorkspaceAgenticChunks(projectId,request,deps={}){
  const requestHash=literatureDenseHash({projectId,queryText,queries:request.queries||[queryText],scope,maxResults,bodyFallback:request.includeBodyFallback===true});
  const read=deps.currentRows||currentProjectChunks,signal=request.signal,started=Date.now();signal?.throwIfAborted();
  const current=canonicalHybridRows(await read(projectId,scope),scope),fingerprint=scopeHash(current),classification=classifyRetrievalIntent(queryText);
- const allowedChannels=['lexical','dense',...(knownEntities(queryText).length?['entity']:[])];
+ let structureQuery=null,structureQueryReason='explicit-structure-query-required';try{structureQuery=parseStructureQuery(queryText);}catch(error){structureQueryReason=error.code||'invalid-structure-query';}
+ const allowedChannels=['lexical','dense',...(knownEntities(queryText).length?['entity']:[]),...(structureQuery?['structure']:[])];
  const plan=planAgenticRetrieval({queryText,allowedChannels,maxWorkers:allowedChannels.length,maxToolCalls:allowedChannels.length*3,maxTokens:6000,maxRounds:3,maxDurationSeconds:35});
  const saved=request.agenticState;
  if(saved&&(saved.version!==VERSION||saved.projectId!==projectId||saved.requestHash!==requestHash||saved.plan.planHash!==plan.planHash||saved.scopeHash!==fingerprint))throw Object.assign(new Error('Agentic retrieval inputs or source versions changed.'),{code:'PAPER_SOURCE_CHANGED'});
  const state=saved?structuredClone(saved):{version:VERSION,projectId,requestHash,scopeHash:fingerprint,plan,rounds:[]};
  let lostCalls=0,lostSeconds=0;if(state.inFlight){lostCalls=state.inFlight.toolCalls;lostSeconds=Math.min(plan.stopConditions.maxDurationSeconds,Math.max(1,Math.ceil((Date.now()-state.inFlight.startedAt)/1000)));state.inFlight=null;}
  let retained=state.rounds.flatMap(r=>r.rows),toolCalls=(state.rounds.at(-1)?.assessment.cumulativeBudget.toolCalls||0)+(state.unrecordedToolCalls||0)+lostCalls,tokens=state.rounds.at(-1)?.assessment.cumulativeBudget.tokens||0,elapsedPrior=(state.rounds.at(-1)?.assessment.cumulativeBudget.elapsedSeconds||0)+(state.unrecordedSeconds||0)+lostSeconds;
+ await(deps.verifyStructureBindings||verifyStructureChunkBindings)(projectId,retained);
  state.unrecordedToolCalls=(state.unrecordedToolCalls||0)+lostCalls;state.unrecordedSeconds=(state.unrecordedSeconds||0)+lostSeconds;
  let terminal=state.rounds.at(-1)?.assessment||null,previous=state.rounds.map(r=>r.queryHash),sourceRefs=[...new Set(retained.map(r=>r.id))],revision=null;
  let boundary=null;
@@ -43,6 +47,7 @@ export async function retrieveWorkspaceAgenticChunks(projectId,request,deps={}){
   if(scopeHash(verified)!==fingerprint)throw Object.assign(new Error('Sources changed during agentic retrieval.'),{code:'PAPER_SOURCE_CHANGED'});
   const available=new Map(verified.map(r=>[r.id,r])),selected=[];
   for(const row of result.rows){if(retained.length+selected.length>=maxResults)break;const canonical=available.get(row.id);if(!canonical||canonical.retrieval_text!==row.retrieval_text||(canonical.chunk_set_id||canonical.set_id)!==(row.chunk_set_id||row.set_id)||sourceRefs.includes(row.id)||selected.some(s=>s.id===row.id))continue;const cost=tokenSize(row.retrieval_text);if(tokens+cost>plan.stopConditions.maxTokens||selected.length>=24)continue;tokens+=cost;selected.push(row);}
+  await(deps.verifyStructureBindings||verifyStructureChunkBindings)(projectId,selected);
   toolCalls+=plan.branches.length;
   const candidates=selected.map((r,i)=>({memoryId:r.id,rank:i+1,sourceRefs:[r.id],channels:Object.keys(r.retrievalRanks||{}).map(n=>n==='keyword'?'lexical':n)}));
   const fusion={fusionHash:result.retrievalTrace?.fusion?.fusionHash||literatureDenseHash(candidates),candidates};
@@ -58,9 +63,10 @@ export async function retrieveWorkspaceAgenticChunks(projectId,request,deps={}){
   await request.onAgenticCheckpoint?.(structuredClone(state));
  }
  signal?.throwIfAborted();const finalRows=canonicalHybridRows(await read(projectId,scope),scope);if(scopeHash(finalRows)!==fingerprint)throw Object.assign(new Error('Retained agentic sources changed.'),{code:'PAPER_SOURCE_CHANGED'});
+ await(deps.verifyStructureBindings||verifyStructureChunkBindings)(projectId,retained);
  const baseTrace=state.rounds[0]?.retrievalTrace||{},stopReason=boundary||terminal?.stopReason||'no-progress';
- const channelSummary=Object.fromEntries(['keyword','dense','entity'].map(name=>{const entries=state.rounds.map(r=>r.retrievalTrace?.fusion?.channels?.[name]).filter(Boolean);return [name,{status:entries.some(e=>e.status==='completed')?'completed':entries.some(e=>e.status==='unavailable')?'unavailable':entries[0]?.status||'not-selected',returned:retained.filter(r=>r.retrievalRanks?.[name]).length,filtered:entries.reduce((n,e)=>n+(e.filtered||0),0),duplicates:entries.reduce((n,e)=>n+(e.duplicates||0),0),durationMs:entries.reduce((n,e)=>n+(e.durationMs||0),0)}];}));
+ const channelSummary=Object.fromEntries(['keyword','dense','entity',...(structureQuery?['structure']:[])].map(name=>{const entries=state.rounds.map(r=>r.retrievalTrace?.fusion?.channels?.[name]).filter(Boolean);return [name,{status:entries.some(e=>e.status==='completed')?'completed':entries.some(e=>e.status==='unavailable')?'unavailable':entries[0]?.status||'not-selected',returned:retained.filter(r=>r.retrievalRanks?.[name]).length,filtered:entries.reduce((n,e)=>n+(e.filtered||0),0),duplicates:entries.reduce((n,e)=>n+(e.duplicates||0),0),durationMs:entries.reduce((n,e)=>n+(e.durationMs||0),0)}];}));
  const fusionSummary={...baseTrace.fusion,method:'per-round-weighted-rrf',channels:channelSummary,scopeHash:fingerprint,fusionHash:literatureDenseHash(state.rounds.map(r=>r.verification.verificationHash)),countMeaning:'unique retained chunks with each channel contribution; detailed candidate counts are in rounds'};
- const trace={version:VERSION,plan,requestedChannels:classification.channels,unavailableChannels:classification.channels.filter(c=>!allowedChannels.includes(c)).map(channel=>({channel,reason:'not-connected-to-workspace'})),rounds:state.rounds.map(({rows,...r})=>({...r,selectedChunkIds:rows.map(row=>row.id)})),stopReason,semanticCoverage:'not-assessed',returnedChunks:retained.length,toolCalls,toolCallMeaning:'reserved branch calls; empty scopes may avoid execution',executedChannelAttempts:state.rounds.reduce((n,r)=>n+Object.values(r.retrievalTrace?.fusion?.channels||{}).filter(c=>['completed','unavailable'].includes(c.status)).length,0),tokens,tokenMeaning:'retained source-text tokens; not answer-model usage',resumedRounds:saved?.rounds.length||0};
+ const trace={version:VERSION,plan,requestedChannels:classification.channels,unavailableChannels:classification.channels.filter(c=>!allowedChannels.includes(c)).map(channel=>({channel,reason:channel==='structure'?structureQueryReason:'not-connected-to-workspace'})),rounds:state.rounds.map(({rows,...r})=>({...r,selectedChunkIds:rows.map(row=>row.id)})),stopReason,semanticCoverage:'not-assessed',returnedChunks:retained.length,toolCalls,toolCallMeaning:'reserved branch calls; empty scopes may avoid execution',executedChannelAttempts:state.rounds.reduce((n,r)=>n+Object.values(r.retrievalTrace?.fusion?.channels||{}).filter(c=>['completed','unavailable'].includes(c.status)).length,0),tokens,tokenMeaning:'retained source-text tokens; not answer-model usage',resumedRounds:saved?.rounds.length||0};
  return {rows:retained,contextRows:finalRows,allowedSets:[...new Set(finalRows.map(r=>r.chunk_set_id||r.set_id))],documents:[...new Set(finalRows.map(r=>r.document_id))].map(documentId=>({documentId,hasStructure:true,hasChunks:true,usable:retained.filter(r=>r.document_id===documentId).length,reason:retained.some(r=>r.document_id===documentId)?'agentic-source-candidates':'no-usable-excerpts'})),retrievalTrace:{...baseTrace,fusion:fusionSummary,used:state.rounds.some(r=>r.retrievalTrace?.used),agentic:trace}};
 }

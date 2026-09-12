@@ -14,6 +14,11 @@ function setup(overrides={}){return {getChatState:async()=>({documents:docs,inta
   const output=schema.includes('plan')?{dimensions:['recycling'],queries:['catalyst recycling']}:schema.includes('evidence_batch')?{facts:context.sources.map(s=>({sourceId:s.id,dimension:'recycling',claim:'Activity declined on reuse.',quote:s.text,stance:'contrary',conditions:'third cycle'})),paperReviews:context.sources.map(s=>({documentId:s.documentId,sourceId:s.id,quote:s.text,relevance:'analogous',reason:'A related catalyst reuse observation.',nextSections:[]})),limitations:[]}:schema.includes('coverage')?{gaps:[],queries:[],sufficient:true}:{answer:'Activity declined [S1].',citationIds:['S1'],researchNotes:'Reuse needs checking.'};
   return {output,usage:{input_tokens:1000,output_tokens:100,input_tokens_details:{cached_tokens:200}},model:'fixture'};
 },...overrides};}
+test('deep analysis preserves explicit structure queries independently of generated keyword strategies',async()=>{
+ const base=setup(),requests=[];
+ await executeChatWorkflow({...job,message:'Analyse the local evidence for SMILES: CCO'},setup({retrieveChunks:async(p,r)=>{requests.push(r);assert.match(r.queryText,/SMILES: CCO/);assert.ok(r.queries.includes('catalyst recycling'));return chunks;},generate:base.generate}));
+ assert.ok(requests.length>0);assert.equal(requests[0].agentic,true);
+});
 test('local literature research returns a source-linked proposal instead of another full report for a research-progression request',async()=>{
  const base=setup(),draft=researchProposalFixture();draft.hypotheses[0].evidence[0].quote=chunks[0].retrieval_text;
  const result=await executeChatWorkflow({...job,message:'Compare competing explanations and propose the next experiment.'},setup({getResearchProgress:async()=>({context:{brief:{version:1,fields:{}}}}),generate:async input=>input.outputSchema.name.includes('answer_review')?{output:{gaps:[],nextReads:[],researchNotes:'Synthetic draft',researchProposal:draft},usage:{input_tokens:1000,output_tokens:800}}:base.generate(input)}));

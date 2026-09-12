@@ -6,7 +6,7 @@ export async function optionalChunkDense(projectId,request,fn=rankProjectChunks)
  try{return await fn(projectId,request);}catch(error){if(request.signal?.aborted)throw error;return {rows:[],trace:{channel:'chunk-dense',used:false,fallbackReason:error.code||'CHUNK_DENSE_UNAVAILABLE'}};}
 }
 export async function retrieveProjectEvidenceChunks(projectId,request,deps={}){
- const result=await(request.agentic?retrieveWorkspaceAgenticChunks:retrieveHybridChunks)(projectId,{...request,includeBodyFallback:true},{currentRows:deps.currentRows,keyword:deps.lexical,dense:deps.dense,entity:deps.entity,fusion:deps.fusion});
+ const result=await(request.agentic?retrieveWorkspaceAgenticChunks:retrieveHybridChunks)(projectId,{...request,includeBodyFallback:true},{currentRows:deps.currentRows,keyword:deps.lexical,dense:deps.dense,entity:deps.entity,structure:deps.structure,verifyStructureBindings:deps.verifyStructureBindings,fusion:deps.fusion});
  return request.includeDiagnostics?result:result.rows;
 }
 export function denseTopicSelection(cards,dense,lexical,maxTokens=5500){
@@ -21,6 +21,6 @@ export function denseTopicSelection(cards,dense,lexical,maxTokens=5500){
 }
 export function withChunkRetrievalTrace(result,traces){
  const values=traces.filter(Boolean);if(!values.length)return result;
- const used=values.some(t=>t.used),hybrid=values.some(t=>t.fusion),executed=values.flatMap(t=>Object.entries(t.fusion?.channels||{}).filter(([,c])=>c.status==='completed'&&c.returned>0).map(([name])=>({keyword:'project-chunks-keyword',dense:'chunk-dense',entity:'chemical-entity-aliases'}[name]))),prior=(result.searchExecution?.providers||[]).filter(p=>!hybrid||!['project-chunks-keyword','knowledge-cards-keyword','chemical-entity-aliases','chunk-dense'].includes(p)),providers=[...new Set([...prior,...executed,...(used?['chunk-dense']:[])])];
+ const used=values.some(t=>t.used),hybrid=values.some(t=>t.fusion),executed=values.flatMap(t=>Object.entries(t.fusion?.channels||{}).filter(([,c])=>c.status==='completed'&&c.returned>0).map(([name])=>({keyword:'project-chunks-keyword',dense:'chunk-dense',entity:'chemical-entity-aliases',structure:'paper-structure-context'}[name]))),prior=(result.searchExecution?.providers||[]).filter(p=>!hybrid||!['project-chunks-keyword','knowledge-cards-keyword','chemical-entity-aliases','chunk-dense','paper-structure-context'].includes(p)),providers=[...new Set([...prior,...executed,...(used?['chunk-dense']:[])])];
  return {...result,chunkRetrieval:values,searchExecution:{...result.searchExecution,providers,...(hybrid?{localCompleted:Math.min(result.searchExecution?.localCompleted||0,values.filter(t=>t.completed!==false).length)}:{})},warnings:(result.warnings||[]).map(w=>w.includes('尚非向量检索')||w.includes('vector retrieval are not claimed')?(used?(w.includes('vector retrieval')?'Local chunk vectors were queried; citations still refer to selected excerpts, not full-paper reading.':'本轮已调用本地切片向量检索，引用仍来自选定原文片段，不代表通读全文。'):w):w)};
 }

@@ -33,8 +33,9 @@ function windowText(row,terms){
 }
 export function sourceUnit(row,terms=[],exact){
  const text=exact&&row.retrieval_text.includes(exact)?exact:windowText(row,terms);
- return {unitId:row.id,chunkId:row.id,kind:row.kind,ordinal:row.ordinal,pages:pagesForSourceText(row,text),section:row.section_path||[],text};
+ return {unitId:row.id,chunkId:row.id,kind:row.kind,ordinal:row.ordinal,pages:pagesForSourceText(row,text),section:row.section_path||[],text,...(row.structureBindings?.length?{retrievalBasis:structureRetrievalBasis(row)}:{})};
 }
+export function structureRetrievalBasis(row){return row.structureBindings?.length?{channel:'structure',origins:[...new Set(row.structureBindings.map(b=>b.origin))],scope:'Retrieved by literal structure text or unverified image references. This source is original text; retrieval does not confirm image identity, molecule roles or same-experiment pairing.'}:undefined;}
 export function assembleEvidenceSources(rows,maxTokens,keywordSources=[],{terms=[],contextRows=rows,rerank=true,maxUnits=3,modelReranker=false}={}){
  if(!Number.isInteger(maxTokens)||maxTokens<1||maxTokens>48000||!Number.isInteger(maxUnits)||maxUnits<1||maxUnits>4)throw new Error('Invalid evidence context limits');
  const pool=rows.slice(0,100),ranked=[...pool];

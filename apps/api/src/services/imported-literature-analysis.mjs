@@ -12,6 +12,8 @@ import {buildChatContextMemory,loadChatContextMemory} from './chat-context-memor
 import {retrieveProjectEvidenceChunks,withChunkRetrievalTrace} from './chunk-retrieval-service.mjs';
 import {assertCurrentHybridSources} from './hybrid-chunk-service.mjs';
 import {RESEARCH_PROPOSAL_INSTRUCTIONS} from './research-proposal-policy.mjs';
+import {parseStructureQuery} from './structure-query-policy.mjs';
+import {verifyStructureChunkBindings} from './structure-chunk-service.mjs';
 import {getResearchProgress} from '../repositories/research-progress-repository.mjs';
 import {progressHash} from './research-progress-policy.mjs';
 import {RESEARCH_DECISION_INSTRUCTIONS,researchDecisionRecordHash,researchDecisionQuestionHash} from './research-decision-policy.mjs';
@@ -38,6 +40,8 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
   const priorPaperRefs=[...prior].reverse().find(j=>j.state==='completed'&&j.result?.citations?.length)?.result.citations||[];
   const followUpContext={authority:'Navigation only. Current user corrections supersede old topics. Historical assistant statements are not evidence; never reuse historical citation labels.',recentMessages:recentContext,previouslyCitedPapers:[...new Map(priorPaperRefs.filter(c=>documents.some(d=>d.id===c.documentId)).map(c=>[c.documentId,{documentId:c.documentId,title:String(c.title||'').slice(0,200)}])).values()].slice(0,12)};
   const stablePrefix={rules:ANALYSIS_RULES,project:job.projectId,brief,userConstraints:conversationMemory.context.protectedStatements,followUpContext,language:job.language==='en'?'en':'zh'};
+  let explicitStructure=null;try{explicitStructure=parseStructureQuery(job.message);}catch{}
+  const structureQueryText=/\b(?:SMILES|SMARTS)\s*[:=：]/i.test(job.message)&&job.message.length<=2000?job.message:explicitStructure?`${explicitStructure.type.toUpperCase()}: \`${explicitStructure.value}\``:undefined;
   const calls=[],sources=[],facts=[],limitations=[],paperReviews=[],workflowLimitations=[];let rejected=0,localSearches=0,queries=[],retrievalDiagnostics=[],selectedDocumentIds=[];
   const completedBatches=new Map();let activeBatches=0,totalBatches=0,concurrency=dependencies.batchConcurrency??literatureBatchConcurrency(),checkpointQueue=Promise.resolve(),progressQueue=Promise.resolve();
   concurrency=Math.max(1,Math.min(16,concurrency));
@@ -110,11 +114,12 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
   }
   const normalizeRetrieval=result=>Array.isArray(result)?{rows:result,documents:documents.map(d=>{const rows=result.filter(r=>r.document_id===d.id),usable=rows.filter(r=>classifyResearchChunk(r).role==='research').length;return {documentId:d.id,usable,filtered:rows.length-usable,reason:usable?'keyword-match':'no-usable-excerpts'};})}:result;
   const selectionState=await memo('quality-selection-v2',async()=>{
-    const retrieved=normalizeRetrieval(await retrieve(job.projectId,{queries,documentIds:documents.map(d=>d.id),includeDiagnostics:true,agentic:true,agenticState:budget.snapshot.agenticInitial,onAgenticCheckpoint:async snapshot=>{budget.snapshot.agenticInitial=snapshot;await saveExecution();}}));
+    const retrieved=normalizeRetrieval(await retrieve(job.projectId,{queries,queryText:structureQueryText,documentIds:documents.map(d=>d.id),includeDiagnostics:true,agentic:true,agenticState:budget.snapshot.agenticInitial,onAgenticCheckpoint:async snapshot=>{budget.snapshot.agenticInitial=snapshot;await saveExecution();}}));
     const allowance=Math.max(1000,Math.min(15000,Math.floor((budget.remainingTokens-22000)*.3)));
     return {rows:chooseAnalysisChunks(retrieved.rows,{maxTokens:allowance,maxChunks:42}),diagnostics:retrieved.documents,retrievalTrace:retrieved.retrievalTrace};
   });localSearches++;
   retrievalDiagnostics=selectionState.diagnostics;const selection=selectionState.rows;selectedDocumentIds=[...new Set(selection.map(r=>r.document_id))];
+  await(dependencies.verifyStructureBindings||verifyStructureChunkBindings)(job.projectId,selection);
   const allSources=selection.map((row,i)=>chunkSource(row,job.projectId,`S${i+1}`)).filter(Boolean);
   if(job.leaseToken)await assertCurrentHybridSources(job.projectId,allSources.map(s=>({...s,setId:selection.find(r=>r.id===s.chunkId)?.chunk_set_id})),dependencies.hybridCurrentRows);
   if(allSources.some(s=>!documents.some(d=>d.id===s.documentId)))throw new Error('A retained paper is no longer available in this project');
@@ -163,7 +168,7 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
     const needing=paperStates().filter(p=>['needs-more','review-omitted','no-body-excerpts'].includes(p.status)).map(p=>p.documentId);
     if(budget.usedCalls>=budget.limits.modelCalls-1||budget.remainingTokens<28000||!needing.length&&(review.sufficient||!review.gaps.length||!facts.length))return {rows:[],diagnostics:[]};
     const followQueries=validLocalQueries(review.queries);const requestQueries=followQueries.length?followQueries:[...queries.slice(0,5),'experimental methods results'];
-    const retrieved=normalizeRetrieval(await retrieve(job.projectId,{queries:requestQueries,documentIds:needing.length?needing:documents.map(d=>d.id),excludeIds:sources.map(s=>s.chunkId),includeDiagnostics:true,preferSections:true}));
+    const retrieved=normalizeRetrieval(await retrieve(job.projectId,{queries:requestQueries,queryText:structureQueryText,...(structureQueryText?{channels:['keyword','dense','entity','structure']}:{}),documentIds:needing.length?needing:documents.map(d=>d.id),excludeIds:sources.map(s=>s.chunkId),includeDiagnostics:true,preferSections:true}));
     return {rows:chooseAnalysisChunks(retrieved.rows.filter(row=>!sources.some(s=>s.chunkId===row.id)),{maxTokens:2500,maxChunks:6}),diagnostics:retrieved.documents,queries:requestQueries,retrievalTrace:retrieved.retrievalTrace};
   });
   if(extraState.queries){localSearches++;queries=[...new Set([...queries,...extraState.queries])];retrievalDiagnostics=retrievalDiagnostics.map(d=>{const next=extraState.diagnostics.find(n=>n.documentId===d.documentId);return next?{...d,usable:Math.max(d.usable,next.usable),followupAttempted:true,followup:next}:d;});}
@@ -189,6 +194,7 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
   if(verified.researchDecision)verified.researchDecision={...verified.researchDecision,planGoal:proposalBinding.planGoal,recordContextHash:proposalBinding.recordContextHash||null,questionHash:proposalBinding.questionHashes?.[verified.researchDecision.questionId]||null};
   if(verified.researchProposal){verified.researchProposal={...verified.researchProposal,briefHash:proposalBinding.briefHash,planGoal:proposalBinding.planGoal};verified.answer=job.language==='en'?'The candidate below compares competing explanations and proposes observations that could distinguish them. It remains a planning draft; source relationships and experimental suitability require review.':'下面的候选稿比较竞争解释，并提出可区分它们的观察。它仍是计划草稿，证据关系和实验适用性尚待核查。';}
   const missing=documents.filter(d=>!sources.some(s=>s.documentId===d.id)).map(d=>({id:d.id,title:d.title}));
+  await(dependencies.verifyStructureBindings||verifyStructureChunkBindings)(job.projectId,[...selection,...extraState.rows]);
   const decorateChatResult=(value,docs)=>withChunkRetrievalTrace(decorateLiteratureResult(value,docs),[selectionState.retrievalTrace,extraState.retrievalTrace]);
   return decorateChatResult({...verified,kind:'research',partial:states.some(p=>p.status!=='reviewed')||!review.sufficient,stopReason:review.sufficient?'coverage-sufficient':'evidence-gaps-remain',researchState:notebook(),analysisNotebook:{version:ANALYSIS_VERSION,retrievalProfile:'body-selection-v2',paperStates:states,paperReviews,retrievalDiagnostics,facts,limitations,gaps:review.gaps,unreadPapers:missing,rejectedClaims:rejected},modelCalls:calls,statistics:metrics(),literatureAcquisition:documents.map(d=>({documentId:d.id,title:d.title,doi:d.doi,status:'reused',reasonCode:'already-in-project'})),warnings:[job.language==='en'?'Analysis uses selected source chunks; full-paper reading and vector retrieval are not claimed.':'本轮按问题检索并分析选定切片，不代表逐篇全文阅读；当前使用关键词检索，尚非向量检索。',...(rejected?[job.language==='en'?`${rejected} claims without an exact supporting quote were excluded.`:`已排除 ${rejected} 条无法与原文摘录对应的提取结论。`]:[])],projectMemoryUpdates:[],budgetUsage:{tokens:budget.usedTokens,...budget.accounting,limits:budget.limits,exceeded:budget.chargedTokens>budget.limits.totalTokens},searchExecution:{status:'disabled',onlineAttempts:0,onlineCompleted:0,localAttempts:localSearches,localCompleted:localSearches,queries,providers:['project-chunks-keyword'],pagesRead:metrics().pages}},documents);
 }

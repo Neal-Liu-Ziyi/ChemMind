@@ -1039,8 +1039,15 @@ round assessor, fusion verifier and handoff functions to imported deep analysis
 and local source-reading actions. The workspace adapters execute current chunk
 keyword/vector/entity retrieval; no legacy Run or approval is fabricated. Exact
 paper-pair lookup keeps its existing short path. The selected channels share the
-same source scope and immutable corpus fingerprint. Graph and molecular-structure
-channels requested by intent but not connected to this route remain explicit.
+same source scope and immutable corpus fingerprint. The v2 workspace bridge
+additionally selects structure-to-text retrieval for one explicit SMILES/SMARTS
+query. Literal structure matches locate their source chunks; unverified image
+matches locate original body references to the whole figure. Pools are filtered
+to current document/set/unread scope before ranking. Saved structure bindings
+are rechecked on resume; source projections retain their unverified-image origin.
+Deep analysis preserves the structure expression separately from keyword queries.
+The paper Graph branch remains unconnected; a missing valid structure expression
+has its own explanation rather than being reported as an unavailable backend.
 
 The retrieval plan permits up to three rounds, 6,000 retained source-text tokens,
 three calls per selected channel and 35 seconds. Revisions preserve the original

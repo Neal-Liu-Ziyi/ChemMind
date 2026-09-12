@@ -2,6 +2,7 @@ import {currentProjectChunks} from '../repositories/chunk-dense-repository.mjs';
 import {retrieveProjectChunks} from '../repositories/literature-chunk-repository.mjs';
 import {rankProjectChunks} from './chunk-dense-service.mjs';
 import {canonicalHybridRows,entityChunkCandidates,fuseChunkChannels} from './hybrid-chunk-policy.mjs';
+import {retrieveStructureChunks} from './structure-chunk-service.mjs';
 export async function retrieveHybridChunks(projectId,request,deps={}){
  const {signal=null,documentIds=null,excludeIds=[],entities,maxResults=200}=request,queries=request.queries||[request.queryText],queryText=request.queryText||queries.join(' ');
  if(typeof queryText!=='string'||!queryText.trim()||queryText.length>2000||!Array.isArray(queries)||queries.length>20||queries.some(q=>typeof q!=='string')||documentIds!==null&&(!Array.isArray(documentIds)||documentIds.length>200||documentIds.some(id=>typeof id!=='string'))||!Array.isArray(excludeIds)||excludeIds.length>5000||excludeIds.some(id=>typeof id!=='string')||!Number.isInteger(maxResults)||maxResults<1||maxResults>200)throw new Error('Invalid hybrid retrieval request');
@@ -10,7 +11,8 @@ export async function retrieveHybridChunks(projectId,request,deps={}){
  signal?.throwIfAborted();
  const scopedIds=[...new Set(initial.map(r=>r.document_id))];
  const readers={keyword:channelSignal=> (deps.keyword||retrieveProjectChunks)(projectId,{queries,documentIds:scopedIds,excludeIds,preferSections:request.preferSections,includeDiagnostics:true,perDocumentLimit:32,signal:channelSignal}),dense:channelSignal=> (deps.dense||rankProjectChunks)(projectId,{queryText,documentIds:scopedIds,excludeIds,maxResults:100,signal:channelSignal}),entity:()=> (deps.entity||entityChunkCandidates)(initial,queryText+' '+queries.join(' '),entities)};
- const names=request.channels||Object.keys(readers);
+ readers.structure=channelSignal=>(deps.structure||retrieveStructureChunks)(projectId,{queryText,rows:initial,signal:channelSignal});
+ const names=request.channels||['keyword','dense','entity'];
  if(!Array.isArray(names)||!names.length||new Set(names).size!==names.length||names.some(n=>!Object.hasOwn(readers,n)))throw new Error('Invalid hybrid channel selection');
  const timings={};
  const settled=await Promise.allSettled(names.map(async name=>{const start=performance.now(),controller=new AbortController();let timer,onAbort;try{
@@ -21,7 +23,7 @@ export async function retrieveHybridChunks(projectId,request,deps={}){
  signal?.throwIfAborted();
  const current=canonicalHybridRows(await read(projectId,{documentIds,excludeIds}),{documentIds,excludeIds});
  signal?.throwIfAborted();
- const channels=Object.fromEntries(Object.keys(readers).map(n=>[n,{rows:[],status:'not-selected',reason:'not-selected-by-plan'}]));for(let i=0;i<names.length;i++){const r=settled[i];channels[names[i]]=r.status==='fulfilled'?{...r.value,status:['no-explicit-entities','empty-scope'].includes(r.value.reason)?'not-applicable':'completed',durationMs:timings[names[i]]}:{rows:[],status:'unavailable',reason:r.reason?.code||'CHANNEL_UNAVAILABLE',durationMs:timings[names[i]]};}
+ const channels=Object.fromEntries(Object.keys(readers).map(n=>[n,{rows:[],status:'not-selected',reason:'not-selected-by-plan'}]));for(let i=0;i<names.length;i++){const r=settled[i];channels[names[i]]=r.status==='fulfilled'?{...r.value,status:['no-explicit-entities','empty-scope','no-explicit-structure','invalid-structure-query','STRUCTURE_QUERY_AMBIGUOUS','STRUCTURE_QUERY_INVALID'].includes(r.value.reason)?'not-applicable':'completed',durationMs:timings[names[i]]}:{rows:[],status:'unavailable',reason:r.reason?.code||'CHANNEL_UNAVAILABLE',durationMs:timings[names[i]]};}
  const fused=fuseChunkChannels(current,channels,{...deps.fusion,maxResults}),byId=new Map(fused.rows.map(r=>[r.id,r]));
  // Unmatched body excerpts remain an explicitly separate coverage fallback for
  // whole-library analysis; they never gain a keyword/RRF vote.
