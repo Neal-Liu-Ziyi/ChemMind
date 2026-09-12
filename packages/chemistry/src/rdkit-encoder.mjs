@@ -94,6 +94,36 @@ export async function depictMolecule(smiles){
   finally{molecule?.delete();}
 }
 
+const ELEMENT_SYMBOLS=('H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og').split(' ');
+export async function moleculeElementInventory(smiles){
+ const rdkit=await loadRDKit();let mol;
+ try{
+  if(typeof smiles!=='string'||!smiles.trim()||smiles.length>2000||/[*>|]/.test(smiles))return null;
+  mol=rdkit.get_mol(smiles);if(!mol?.is_valid())return null;
+  const json=JSON.parse(mol.get_json()),defaults=json.defaults?.atom,counts=new Map(),isotopes=new Map();let charge=0;
+  if(!defaults||!json.molecules?.length)return null;
+  const add=(z,n=1)=>counts.set(z,(counts.get(z)||0)+n);
+  for(const m of json.molecules)for(const atom of m.atoms){
+   const a={...defaults,...atom};if(!Number.isInteger(a.z)||a.z<1||a.z>118||!Number.isInteger(a.impHs)||a.impHs<0)return null;
+   add(a.z);if(a.impHs)add(1,a.impHs);charge+=a.chg;
+   if(a.isotope){const key=`${a.z}:${a.isotope}`;isotopes.set(key,{atomicNumber:a.z,symbol:ELEMENT_SYMBOLS[a.z-1],massNumber:a.isotope,count:(isotopes.get(key)?.count||0)+1});}
+  }
+  return {canonicalSmiles:mol.get_smiles(),elements:[...counts].sort((a,b)=>a[0]-b[0]).map(([atomicNumber,count])=>({atomicNumber,symbol:ELEMENT_SYMBOLS[atomicNumber-1],count})),isotopes:[...isotopes.values()],formalCharge:charge};
+ }catch{return null;}finally{mol?.delete();}
+}
+
+export async function auditReactionElementSources(reactants,product){
+ const toolkit=await getChemistryToolkitInfo();
+ const base={version:'reaction-element-sources-v1',toolkit,stoichiometry:'unspecified',atomMapping:'not-performed',conservation:'not-assessed',feasibility:'not-assessed',scope:'Heavy-element presence among listed reactants only. Counts describe one copy of each supplied molecule, not reaction stoichiometry. Hydrogen/proton sources, electrons, coefficients, byproducts, isotope provenance and atom mapping require separate checks.'};
+ if(!Array.isArray(reactants)||!reactants.length||reactants.length>40)return {...base,status:'incomplete-structures',inputs:[],product:null,missingProductElements:[],untracedProductIsotopes:[]};
+ const inputs=await Promise.all(reactants.map(moleculeElementInventory)),output=await moleculeElementInventory(product);
+ if(inputs.some(i=>!i)||!output)return {...base,status:'incomplete-structures',inputs,product:output,missingProductElements:[],untracedProductIsotopes:[]};
+ const supplied=new Set(inputs.flatMap(i=>i.elements.map(e=>e.atomicNumber))),labels=new Set(inputs.flatMap(i=>i.isotopes.map(e=>`${e.atomicNumber}:${e.massNumber}`)));
+ const missingProductElements=output.elements.filter(e=>e.atomicNumber>1&&!supplied.has(e.atomicNumber));
+ const untracedProductIsotopes=output.isotopes.filter(e=>!labels.has(`${e.atomicNumber}:${e.massNumber}`));
+ return {...base,status:missingProductElements.length?'missing-element-source':'element-sources-present',inputs,product:output,missingProductElements,untracedProductIsotopes};
+}
+
 export async function encodeMolecule(rawSmiles) {
   const normalizedInput = String(rawSmiles ?? "").trim();
   if (!normalizedInput) {

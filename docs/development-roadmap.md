@@ -372,6 +372,21 @@ This completes the workspace handoff for planned targets, not verified literatur
 Reaction promotion, atom mapping/conservation, feasibility, or T16/T13 scientific
 acceptance. Real project candidates are not automatically promoted.
 
+**2026-09-12 product element-source checks:** Reaction candidates now include a
+local RDKit inventory of elements, explicit isotope labels and formal charge.
+The application detects product heavy elements absent from all listed reactants,
+retains the missing donors in subsequent candidate context, and marks SVG exports.
+Target review rejects absent sources; the shared planned-target writer repeats
+the check on revisions using declared non-product structures, preventing a
+correction from bypassing it. Review-time audits are retained in provenance;
+historical successful receipts remain replayable after policy upgrades.
+Presence is not stoichiometric balance: coefficients, hydrogen/proton/electron
+sources, byproducts, isotope provenance, atom mapping and chemical feasibility
+remain unassessed. Tests cover missing carbon/bromine sources, declared donors,
+salts, labelled isotopes, missing structures and reactions whose one-copy counts
+differ. The actual project currently has no saved reaction candidate cards, so
+this is software validation rather than real-project chemical acceptance.
+
 **First research-cycle acceptance:** select one real project question and a
 reviewed evidence set. Form explicit competing hypotheses, propose the next action
 and its expected decision consequences, then replay a historical experiment result

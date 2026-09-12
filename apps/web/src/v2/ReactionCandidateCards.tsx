@@ -3,8 +3,9 @@ import {useTranslation} from './localization';
 import type {ChatCitation} from './research-chat-api';
 import './reaction-candidates.css';
 import {ReactionCandidateReview} from './ReactionCandidateReview';
+import {ReactionElementAudit,type ElementSourceAudit} from './ReactionElementAudit';
 type Structure={name:string;smiles:string;canonicalSmiles:string|null;status:'validated'|'invalid'|'missing';svg:string|null};
-export type ReactionCandidate={id:string;title:string;basis:'hypothesis'|'literature-linked';authority:'planning-draft';reactionVerified:false;structureStatus:'validated'|'invalid'|'incomplete';reactants:Structure[];product:Structure;rationale:string;evidence:Array<{sourceId:string;title:string;quote:string;pages:number[];kind:string}>;uncertainties:string[];validationPlan:string[];missingInformation:string[];warnings:string[];reactionSvg:string|null};
+export type ReactionCandidate={id:string;title:string;sourceAudit?:ElementSourceAudit;basis:'hypothesis'|'literature-linked';authority:'planning-draft';reactionVerified:false;structureStatus:'validated'|'invalid'|'incomplete';reactants:Structure[];product:Structure;rationale:string;evidence:Array<{sourceId:string;title:string;quote:string;pages:number[];kind:string}>;uncertainties:string[];validationPlan:string[];missingInformation:string[];warnings:string[];reactionSvg:string|null};
 function download(name:string,content:string,type:string){const url=URL.createObjectURL(new Blob([content],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 export function ReactionCandidateCards({cards,citations,onPreview,projectId,jobId}:{cards:ReactionCandidate[];citations:ChatCitation[];onPreview:(source:ChatCitation)=>void;projectId?:string;jobId?:string}){
  const {t}=useTranslation();const [notice,setNotice]=useState('');
@@ -15,7 +16,7 @@ export function ReactionCandidateCards({cards,citations,onPreview,projectId,jobI
     <p>{t('Structure validation does not establish reaction feasibility or experimental success.','结构校验通过不代表反应可行，也不代表已经取得实验结果。')}</p>
     <h4>{t('Proposed substrates','候选底物')}</h4><div className="reaction-candidate-structures">{card.reactants.map((m,i)=>structure(m,`${i}`))}</div>
     <h4>{t('Candidate product','候选产物')}</h4>{structure(card.product,'product')}
-    <p>{card.rationale}</p>
+    <p>{card.rationale}</p><ReactionElementAudit audit={card.sourceAudit}/>
     {[[t('Missing information','尚需明确'),card.missingInformation],[t('Alternatives and uncertainty','其他可能性与不确定性'),card.uncertainties],[t('How to test the candidate','如何验证候选'),card.validationPlan],[t('Checks','核查提示'),card.warnings]].map(([label,items])=>(items as string[]).length>0&&<div key={label as string}><h4>{label as string}</h4><ul>{(items as string[]).map((item,i)=><li key={i}>{item}</li>)}</ul></div>)}
     {card.evidence.length>0&&<details><summary>{t('Supporting source excerpts — reaction interpretation remains unverified','关联原文摘录——是否支持该反应仍需核查')}</summary>{card.evidence.map((e,i)=>{const citation=citations.find(c=>c.id===e.sourceId);return <div key={i}><p>{e.title}{e.pages.length>0&&` · ${t('Pages','页码')} ${e.pages.join(', ')}`}</p><blockquote>{e.quote}</blockquote>{citation&&<button type="button" onClick={()=>onPreview(citation)}>{t('Open source','打开来源')}</button>}</div>;})}</details>}
     <div className="reaction-candidate-actions">

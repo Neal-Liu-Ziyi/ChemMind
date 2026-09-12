@@ -13,6 +13,7 @@ test('chat displays candidate structures and exports labelled reaction SVG',{ski
  await page.addInitScript(()=>sessionStorage.setItem('reaction-review-fixture',JSON.stringify({candidateHash:'candidate-v1',contextHash:'current-context',canReview:true,reason:null,hypotheses:[],receipt:null,review:{title:'测试反应目标',reactants:[{name:'乙酸',smiles:'CC(=O)O'},{name:'乙醇',smiles:'CCO'}],product:{name:'乙酸乙酯',smiles:'CCOC(C)=O'},rationale:'仅为待验证目标。',reason:'',hypothesisIds:[]}})));
  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/v2/test-fixtures/research-functions.html`);
  await page.getByRole('heading',{name:'合成测试候选'}).waitFor();assert.equal(await page.locator('.reaction-candidate img').count(),3);
+ await page.getByRole('heading',{name:'产物元素来源',exact:true}).waitFor();await page.getByText('产物的非氢元素均可在已列反应物中找到。',{exact:true}).waitFor();
  await page.waitForFunction(()=>[...document.querySelectorAll('.reaction-candidate img')].every(img=>img.complete&&img.naturalWidth>0));
  const download=page.waitForEvent('download');await page.getByRole('button',{name:'导出反应示意图（SVG）',exact:true}).click();const file=await download;const svg=await readFile(await file.path(),'utf8');assert.match(svg,/not an observed reaction/);assert.match(svg,/<svg/);
  await page.setViewportSize({width:390,height:850});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));assert.deepEqual(errors,[]);
@@ -28,5 +29,8 @@ test('chat displays candidate structures and exports labelled reaction SVG',{ski
  await save.click();await page.getByRole('link',{name:'RXN-fixture',exact:true}).waitFor();
  const submitted=JSON.parse(await page.evaluate(()=>sessionStorage.getItem('reaction-review-request')));assert.equal(submitted.candidateHash,'candidate-v1');assert.equal(submitted.contextHash,'current-context');assert.equal(submitted.review.product.smiles,'CCOC(=O)C');assert.equal(submitted.review.yieldPercent,undefined);assert.equal(submitted.researcherConfirmed,true);
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));assert.deepEqual(errors,[]);
+ const bad=await prepareReactionCandidates([{title:'缺少供体的测试候选',reactants:[{name:'氮源',smiles:'N'}],product:{name:'测试产物',smiles:'[13CH3]Br'},basis:'hypothesis',rationale:'软件负例。',evidence:[],uncertainties:[],validationPlan:[],missingInformation:[]}]);
+ const missingPage=await browser.newPage({viewport:{width:390,height:850}});await missingPage.addInitScript(value=>sessionStorage.setItem('reaction-card-fixture',value),JSON.stringify(bad));await missingPage.goto(`http://127.0.0.1:${server.httpServer.address().port}/v2/test-fixtures/research-functions.html`);
+ await missingPage.getByText('已列反应物没有提供 C、Br。记录前需要补充原子供体或修正结构。',{exact:true}).waitFor();assert.match(await missingPage.locator('.reaction-element-audit').innerText(),/13C/);assert.ok(await missingPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await missingPage.locator('.reaction-element-audit').screenshot({path:'/tmp/auto-r-missing-element-source.png'});
  }finally{await browser?.close();await server.close();}
 });

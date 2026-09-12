@@ -28,12 +28,13 @@ export async function getReactionCandidateReview(projectId,jobId,candidateId){
 }
 export async function acceptReactionCandidate(projectId,jobId,candidateId,input){
  if(!input||Object.keys(input).some(k=>!['candidateHash','contextHash','requestId','researcherConfirmed','review'].includes(k))||typeof input.candidateHash!=='string'||typeof input.contextHash!=='string'||!/^[a-zA-Z0-9_-]{8,100}$/.test(input.requestId||''))throw new Error('Invalid candidate review binding');
- const validated=await validateReactionCandidateReview(input),requestHash=reactionCandidateHash(input);
+ const requestHash=reactionCandidateHash(input);
  return withTransaction(async client=>{
   await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`research-progress:${projectId}`]);
   if(!(await client.query("SELECT p.id FROM projects p JOIN research_programs g ON g.id=p.program_id WHERE p.id=$1 AND p.status='active' AND g.status='active' AND p.mode<>'public-sandbox' FOR UPDATE OF p FOR SHARE OF g",[projectId])).rowCount)throw new Error('请先选择活动研究项目。');
   const prior=(await client.query('SELECT * FROM reaction_candidate_reviews WHERE project_id=$1 AND (request_id=$2 OR (job_id=$3 AND candidate_id=$4))',[projectId,input.requestId,jobId,candidateId])).rows[0];
   if(prior){if(prior.request_hash!==requestHash||prior.job_id!==jobId||prior.candidate_id!==candidateId)throw new Error('该候选已记录或请求内容已改变，请查看已保存记录。');return receipt(prior);}
+  const validated=await validateReactionCandidateReview(input);
   const context=await reviewContext(client,projectId,jobId,candidateId);
   if(!context.canReview||context.candidateHash!==input.candidateHash||context.contextHash!==input.contextHash)throw new Error(context.reason||'研究目标、假设或来源已有变化，请保留修改并重新核对。');
   const hypotheses=validated.review.hypothesisIds.map(id=>context.hypotheses.find(h=>h.id===id));if(hypotheses.some(h=>!h))throw new Error('所选假设不属于当前项目或已经撤回。');

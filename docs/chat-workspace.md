@@ -1156,6 +1156,15 @@ not approve an experiment or create a measured result. Original suggestions and
 reviewed edits remain separately saved. Dataset UI and CSV identify planned
 targets; reporting success/yield requires a different, appropriate result source.
 
+Candidate cards show **Product element sources**. If a product contains a
+non-hydrogen element absent from all listed reactants, the target cannot be
+recorded until a donor is supplied or the structure corrected. SVG/JSON exports
+and later candidate context retain the check. Planned-target revisions also
+check declared non-product structures, including explicit reagent structures.
+Named ancillary inputs without structures cannot resolve a missing source.
+Matching element presence never establishes balanced coefficients, byproducts,
+isotope provenance, atom mapping or feasibility; these limits stay visible.
+
 Chemical figures and saved image leads now include **How the paper describes
 this figure**. It shows the caption-derived purpose and up to six resolved
 body-text figure-number references, retaining original quotes/pages and marking

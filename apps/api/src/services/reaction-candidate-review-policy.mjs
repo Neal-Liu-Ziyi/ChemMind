@@ -1,4 +1,4 @@
-import {encodeReaction} from '@auto-r/chemistry';
+import {encodeReaction,auditReactionElementSources} from '@auto-r/chemistry';
 import {scanForSensitiveData} from '@auto-r/agent';
 import {scientificGraphHash} from './scientific-graph-policy.mjs';
 export const REACTION_REVIEW_VERSION='reaction-candidate-review-v1';
@@ -14,5 +14,7 @@ export async function validateReactionCandidateReview(input){
  const normalized={title:text(review.title,200),reactants:review.reactants.map(molecule),product:molecule(review.product),rationale:text(review.rationale,1200),hypothesisIds:review.hypothesisIds,reason:text(review.reason,1200)};
  const components=[...normalized.reactants.map(m=>({...m,role:'reactant'})),{...normalized.product,role:'product'}].map(m=>({...m,amountValue:null,amountUnit:'',equivalents:null}));
  const encoding=await encodeReaction(components);if(encoding.status!=='validated'||encoding.encodedComponentCount!==components.length)throw new Error('SMILES 校验未通过，请先修正结构。');
- return {review:normalized,components,encoding,authority:'researcher-reviewed-planned-reaction',outcome:'unknown',evidenceBasis:'inferred',reactionVerified:false};
+ const sourceAudit=await auditReactionElementSources(normalized.reactants.map(m=>m.smiles),normalized.product.smiles);
+ if(sourceAudit.status!=='element-sources-present')throw Object.assign(new Error(sourceAudit.status==='missing-element-source'?`产物的 ${sourceAudit.missingProductElements.map(e=>e.symbol).join('、')} 在已列反应物中没有来源；请补充供体或修正结构。`:'无法核对产物元素来源，请先修正结构。'),{code:'REACTION_ELEMENT_SOURCE_MISSING'});
+ return {review:normalized,components,encoding,sourceAudit,authority:'researcher-reviewed-planned-reaction',outcome:'unknown',evidenceBasis:'inferred',reactionVerified:false};
 }

@@ -15,7 +15,7 @@ import {
   buildModelingDatasetPreview,
   trainBaselineModel
 } from "@auto-r/modeling";
-import { encodeReaction } from "@auto-r/chemistry";
+import { encodeReaction, auditReactionElementSources } from "@auto-r/chemistry";
 import {registerApprovedProposalExperiment} from '@auto-r/research-core';
 import {
   databaseStatus,
@@ -3050,9 +3050,9 @@ export async function recordReviewedProposalWithClient(client,projectId,{review,
   return {hypotheses,evidence,experimentApproved:false,experimentResultsWritten:0};
 }
 
-export async function recordReviewedReactionCandidateWithClient(client,projectId,{review,components,encoding,hypotheses,candidate,jobId,candidateId,sourceSnapshot}){
+export async function recordReviewedReactionCandidateWithClient(client,projectId,{review,components,encoding,sourceAudit,hypotheses,candidate,jobId,candidateId,sourceSnapshot}){
   const project=await lockEditableProject(client,projectId),now=new Date().toISOString(),evidenceId=makeId('EVD'),reactionId=makeId('RXN');
-  const provenance={recordContract:'planned-reaction-v1',jobId,candidateId,originalCandidate:candidate,sourceSnapshot,review,reviewedHypotheses:hypotheses,researcherConfirmed:true,reactionVerified:false,timestampMeaning:'target-structure-reviewed-at; not an experiment date',experimentPerformed:false};
+  const provenance={recordContract:'planned-reaction-v1',jobId,candidateId,originalCandidate:candidate,sourceSnapshot,sourceAudit,review,reviewedHypotheses:hypotheses,researcherConfirmed:true,reactionVerified:false,timestampMeaning:'target-structure-reviewed-at; not an experiment date',experimentPerformed:false};
   await insertEvidence(client,projectId,{id:evidenceId,cycle:project.cycle,type:'unknown',title:review.title,summary:`待验证反应目标：${review.rationale}`,sourceType:'researcher-note',sourceTitle:'Reviewed reaction candidate',sourceLocator:`chat:${jobId}:${candidateId}`,evidenceBasis:'inferred',confidence:null,observedAt:now,recordedAt:now,availableToSystemAt:now,createdBy:'researcher',provenance,linkedHypotheses:[]});
   await insertReactionRecord(client,{project,reactionId,reactionInput:{title:review.title,outcome:'unknown',yieldPercent:null,selectivityPercent:null,temperatureC:null,durationHours:null,notes:`待验证反应目标，未执行实验。\n${review.rationale}\n审阅说明：${review.reason}`,sourceEvidenceId:evidenceId,observedAt:now,availableToSystemAt:now,components},encoding,recordedAt:now});
   for(const h of hypotheses)await insertHypothesisEvidenceLink(client,projectId,h.id,{evidenceId,relationship:'context',rationale:'关联待验证反应目标；尚无实验结果，不作为支持或反对假设的证据。'},{createdAt:now,createdBy:'researcher'});
@@ -3278,6 +3278,12 @@ async function insertReactionRecord(client, {
 }) {
   const source=(await client.query("SELECT provenance->>'recordContract' AS contract FROM evidence_records WHERE project_id=$1 AND id=$2",[project.id,reactionInput.sourceEvidenceId])).rows[0];
   if(source?.contract==='planned-reaction-v1'&&(reactionInput.outcome!=='unknown'||reactionInput.yieldPercent!=null||reactionInput.selectivityPercent!=null))throw new Error('待验证反应目标不能作为实验结果来源；请先关联真实结果依据。');
+  if(source?.contract==='planned-reaction-v1'){
+    const reactants=reactionInput.components.filter(c=>c.role==='reactant'),products=reactionInput.components.filter(c=>c.role==='product');
+    if(!reactants.length||!products.length||[...reactants,...products].some(c=>!c.smiles))throw new Error('待验证目标需要明确的反应物和产物结构。');
+    const audit=await auditReactionElementSources(reactionInput.components.filter(c=>c.role!=='product'&&c.smiles).map(c=>c.smiles),products.map(c=>c.smiles).join('.'));
+    if(audit.status!=='element-sources-present')throw new Error('产物元素在已列输入中缺少来源，或结构不完整；请补充明确供体后再记录目标。');
+  }
   await client.query(
     `INSERT INTO reaction_records (
       id, project_id, cycle, title, outcome, yield_percent, selectivity_percent,

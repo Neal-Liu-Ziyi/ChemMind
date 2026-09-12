@@ -574,6 +574,16 @@ not observed chemistry. The shared writer also rejects success/yield revisions
 that still cite planned-target Evidence. Current chat structure sources retain
 these structures as context but cannot use them to judge hypothesis support.
 
+Reaction candidates additionally return `sourceAudit` with
+`version: reaction-element-sources-v1`, toolkit identity, per-listed-molecule
+inventories, `missingProductElements` and `untracedProductIsotopes`.
+`status` is `incomplete-structures`, `missing-element-source` or
+`element-sources-present`; none implies stoichiometric balance or feasibility.
+Review recomputes it from submitted structures and rejects missing heavy-element
+sources with `REACTION_ELEMENT_SOURCE_MISSING`. Planned-target revisions repeat
+the source check. Review-time audits remain in Evidence provenance; identical
+historical receipts are returned before applying newer validation policies.
+
 ### Automatic literature quality checks
 
 - `GET /api/projects/:projectId/paper-quality`: current corpus fingerprint,
