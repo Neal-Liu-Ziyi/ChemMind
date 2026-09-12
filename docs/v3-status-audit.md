@@ -1,0 +1,60 @@
+# V3 Status Audit
+
+This document records the current implementation boundary. It is an engineering
+audit, not a scientific acceptance report.
+
+## Implemented and locally verified
+
+- Dense chunk retrieval, keyword/entity fusion, scoped RRF, source binding and
+  bounded Agentic retrieval with checkpoints, cancellation, retries and channel
+  traces.
+- Explicit SMILES/SMARTS structure retrieval and structure-to-text Agentic
+  context. Image-derived structures remain unverified and are excluded when
+  orientation predictions disagree.
+- Source-grounded knowledge cards, bounded experiment candidates, footnote
+  scope, compound references, figure context and entry-specific source-note
+  supplementation. Source changes and review withdrawals invalidate stale use.
+- Research proposal review, experiment-plan versioning, approvals, raw result
+  revisions, descriptive batch analysis, sample/repetition uncertainty context,
+  and next-cycle planning. No software action executes a physical experiment.
+- Planned reaction-target review with RDKit structure validation and element
+  source checks. Planned targets remain inferred, unknown-outcome records and
+  cannot become observed products or hypothesis-support edges.
+- Scientific record Graph v3 and Program Graph Landscape v2 preserve those
+  boundaries. Paper source-graph evaluation is available as a development-only
+  adapter and is not enabled as a default retrieval channel.
+- Runtime stage visibility, correction precedence in chat memory, held-out
+  extractive memory evaluation, relation decision metrics, strategy-fit audits,
+  before/after research outcome snapshots and the final researcher acceptance
+  checklist are connected.
+
+## Evidence checked in the current repository
+
+- Full unit suites and production web builds pass.
+- PostgreSQL integration and chat database integration pass, including fresh
+  process recovery, source invalidation, planned-target idempotency and the
+  twelve research-mode/strategy approval combinations.
+- The local 26-paper project has 1,493 current source chunks, 66 candidate
+  entries and a development source graph with 1,570 nodes and 1,705 provenance
+  edges; exact source-range checks report zero invalid edges.
+- Local molecular-image development evaluation is 48 correlated synthetic cases:
+  44 parseable, 40 exact identity matches, and 16/21 exact on stereo-bearing
+  cases. It is not independent OCSR or project-paper accuracy.
+- The current project has no automatically created formal reaction, hypothesis,
+  evidence or result records from image candidates or planned targets.
+
+## Gates that remain open
+
+- T01/T05/T06/T07/T08/T09 still need independently reviewed held-out retrieval,
+  semantic relation, image identity and reaction-role labels. Partial or
+  developer-owned labels report known/judged metrics only.
+- T13 requires a real target-host cycle: researcher-reviewed hypotheses, an
+  externally performed experiment, a source-bound result, justified plan update,
+  and final researcher review. The acceptance endpoint deliberately reports
+  `incomplete` or `awaiting-researcher-review` until those facts exist.
+- Chemical feasibility, atom mapping/conservation, reaction outcome and actual
+  scientific usefulness remain outside deterministic software checks.
+
+The open gates are intentional. Passing tests, increasing retrieval coverage,
+or producing a polished answer cannot substitute for the independent scientific
+review and external result required by the V3 acceptance boundary.
