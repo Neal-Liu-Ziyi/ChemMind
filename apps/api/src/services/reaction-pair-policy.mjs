@@ -32,14 +32,26 @@ export function selectReactionEvidence(cards,input,maxTokens=7000){
     const units=[];for(const e of card.excerpts){if(references(e)){referenceUnits++;continue;}const u=unitWindow(e,entities);if(u)units.push(u);}
     const union=new Set(units.flatMap(u=>u.entityHits.map(h=>h.entityId)));
     if(union.size<entities.length){if(union.size)partialEntityPapers++;continue;}
-    units.sort((a,b)=>b.score-a.score||b.own-a.own||(a.ordinal||0)-(b.ordinal||0)||a.unitId.localeCompare(b.unitId));
+    // Prefer a bounded same-experiment window when the two entities are split
+    // across chunks. A distant co-occurrence remains a candidate, but it must
+    // not outrank adjacent source units that can establish the experiment.
+    const distance=(a,b)=>{
+      const ordinalDistance=Number.isInteger(a.ordinal)&&Number.isInteger(b.ordinal)?Math.abs(a.ordinal-b.ordinal):99;
+      const pageDistance=a.pages?.length&&b.pages?.length?Math.min(...a.pages.flatMap(x=>b.pages.map(y=>Math.abs(x-y)))):99;
+      return {ordinalDistance,pageDistance,rank:Math.min(ordinalDistance,pageDistance)};
+    };
+    const proximity=new Map(units.map(unit=>[unit.unitId,Math.min(...units.filter(other=>other.unitId!==unit.unitId).map(other=>distance(unit,other).rank),99)]));
+    units.sort((a,b)=>b.score-a.score||b.own-a.own||(proximity.get(a.unitId)||99)-(proximity.get(b.unitId)||99)||(a.ordinal||0)-(b.ordinal||0)||a.unitId.localeCompare(b.unitId));
     const picked=[],covered=new Set();
     for(const u of units){if(picked.length&&u.entityHits.every(h=>covered.has(h.entityId)))continue;picked.push(u);u.entityHits.forEach(h=>covered.add(h.entityId));if(covered.size===entities.length||picked.length===4)break;}
     // One extra high-ranking unit can expose a statement from this study instead
     // of letting an introduction's mention decide the whole-paper classification.
     const extra=units.find(u=>!picked.includes(u)&&u.own);if(extra&&picked.length<4)picked.push(extra);
     const sameUnit=picked.some(u=>u.score===entities.length);
-    candidates.push({documentId:card.documentId,title:card.title,setId:card.setId,extractionId:card.extractionId,evidenceUnits:picked,retrievalBasis:sameUnit?'entities-in-source-unit':'entities-across-source-units',score:(sameUnit?10:0)+Math.max(...picked.map(u=>u.own)),chunkId:picked[0].chunkId,pages:[...new Set(picked.flatMap(u=>u.pages))],text:picked[0].text});
+    const pairDistances=[];
+    for(const left of picked)for(const right of picked)if(left.unitId<right.unitId&&left.entityHits.some(h=>h.entityId!==right.entityHits[0]?.entityId))pairDistances.push(distance(left,right));
+    const relationWindow=pairDistances.length?pairDistances.sort((a,b)=>a.rank-b.rank)[0]:{ordinalDistance:0,pageDistance:0,rank:0};
+    candidates.push({documentId:card.documentId,title:card.title,setId:card.setId,extractionId:card.extractionId,evidenceUnits:picked,retrievalBasis:sameUnit?'entities-in-source-unit':'entities-across-source-units',relationWindow,score:(sameUnit?10:0)+(relationWindow.rank<=1?3:0)+Math.max(...picked.map(u=>u.own)),chunkId:picked[0].chunkId,pages:[...new Set(picked.flatMap(u=>u.pages))],text:picked[0].text});
   }
   candidates.sort((a,b)=>b.score-a.score||a.documentId.localeCompare(b.documentId));
   const sources=[];let tokens=0;
