@@ -63,7 +63,7 @@ that two chemicals participate in the same experiment or substrate-table entry.
 | [ ] **V3-T10 Context and memory quality** (50–51) | Partial: extractive continuity, source lookup, correction precedence and held-out regression evaluator connected; broader semantic evaluation pending | Token-aware recent messages, source-linked extracts and protected corrections remain extractive. Later researcher corrections mark earlier matching constraints `superseded` with a source ID while retaining the original history; current planning can distinguish active versus historical constraints. `chat-context-evaluation-v1` measures protected recall/precision, correction-status accuracy, source fidelity and assistant/error-source exclusion on frozen development/held-out fixtures. Cross-session summaries preserve originals and project scope. Still evaluate broader contradictory wording, unfinished tasks, provenance and optional semantic compaction against an independently reviewed suite; memory is not literature evidence and caching is not compression. |
 | [ ] **V3-T11 Runtime and allowance visibility** (55, 61-D) | Partial: unified operational stage snapshot connected; broader live-task/outcome evaluation pending | Paper quality returns `runtimeStages-v1` for import, parsing/OCR, source chunks, knowledge cards/bounded relations, vector index and current reading. The page displays operational completion separately from scientific correctness. Chat traces show selected/used/unavailable channels, candidates, selected evidence and fallback reasons; model tokens, retained source tokens, cached tokens and elapsed execution have separate meanings. Continue live-task stage timestamps, cross-route allowance evaluation and T13 acceptance. |
 | [x] **V3-T12 Documentation consolidation** | Completed in this documentation change | Merge login/context into chat-workspace.md, folder import into literature-acquisition.md, and parser/chunk/analysis/card notes into literature-document-model.md. Preserve unique configuration, contracts and recovery details; update references and remove seven superseded files. Update these primary documents for small changes instead of creating another feature-specific md by default. |
-| [ ] **V3-T13 Real deployment and researcher acceptance** (52) | Final delivery gate for both tracks | Validate indexes, inference runtime, restart recovery, source isolation and the complete research loop on the actual target host. Demonstrate actual channel use and a researcher-reviewed hypothesis → action → externally obtained result → justified plan update. Compare decision usefulness, completion, correction, latency and usage. Unit tests, a Git push or a polished answer do not replace research-cycle acceptance. |
+| [ ] **V3-T13 Real deployment and researcher acceptance** (52) | Partial: deterministic final acceptance checklist now distinguishes technical readiness from external scientific review; real target-host cycle remains pending | Validate indexes, inference runtime, restart recovery, source isolation and the complete research loop on the actual target host. Demonstrate actual channel use and a researcher-reviewed hypothesis → action → externally obtained result → justified plan update. `research-acceptance-v1` reports missing gates and returns `awaiting-researcher-review` when software gates pass without an external review; it never creates evidence or validates chemistry. Compare decision usefulness, completion, correction, latency and usage against a researcher-reviewed baseline. Unit tests, a Git push or a polished answer do not replace research-cycle acceptance. |
 
 ### Research-progression track
 
@@ -530,6 +530,16 @@ actual database save/approval, including discovery's pending-to-resolved path,
 idempotent approval and zero fabricated results. The mobile workflow verifies
 mode switching, prerequisite clearing and exact group approval. This repairs
 workflow compatibility; it does not establish scientific design quality.
+
+**2026-09-12 final acceptance gate:** `research-acceptance-v1` formalizes the
+remaining T13 boundary. It requires approved brief, source isolation, actual
+channel execution, restart recovery, reviewed hypotheses, approved experiment,
+researcher-executed external result, current result analysis, traceable plan
+update and final researcher review. It distinguishes `incomplete` from
+`awaiting-researcher-review` and never treats software artifacts as scientific
+validation. The current workspace passes many technical gates in synthetic and
+local tests but has no externally performed result or researcher-reviewed target
+cycle, so the final status remains open.
 
 **First research-cycle acceptance:** select one real project question and a
 reviewed evidence set. Form explicit competing hypotheses, propose the next action
