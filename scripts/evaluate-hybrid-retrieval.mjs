@@ -9,9 +9,9 @@ import {fuseChunkChannels,hybridCardSelection,hybridReactionSelection} from '../
 import {denseTopicSelection} from '../apps/api/src/services/chunk-retrieval-service.mjs';
 import {localEntityPlan} from '../apps/api/src/services/chemical-entity-policy.mjs';
 import {explicitReactionMatch} from '../apps/api/src/services/reaction-pair-policy.mjs';
-const projectId=process.argv[2];if(!projectId)throw new Error('Usage: node --env-file-if-exists=.env scripts/evaluate-hybrid-retrieval.mjs PROJECT_ID');
+const projectId=process.argv[2],suitePath=process.argv[3];if(!projectId)throw new Error('Usage: node --env-file-if-exists=.env scripts/evaluate-hybrid-retrieval.mjs PROJECT_ID [SUITE_JSON]');
 try{
- const library=await getProjectKnowledgeCards(projectId),suite=await loadPaperEvaluationSuite(),captures=new Map(),reports=[];
+ const library=await getProjectKnowledgeCards(projectId),suite=await loadPaperEvaluationSuite(suitePath&&path.resolve(suitePath)),captures=new Map(),reports=[];
  const variants=[{name:'T03-interleave'}, {name:'RRF-balanced-60',weights:{lexical:1,dense:1,entity:1},rankConstant:60},{name:'RRF-keyword-2-60',weights:{lexical:2,dense:1,entity:1},rankConstant:60},{name:'RRF-balanced-10',weights:{lexical:1,dense:1,entity:1},rankConstant:10}];
  for(const variant of variants){const report=await evaluatePaperRetrieval({cards:library.cards,suite,adapter:variant.name,retrieve:async({cards,testCase})=>{
   const plan=testCase.mode==='pair'?localEntityPlan(testCase.question):null;

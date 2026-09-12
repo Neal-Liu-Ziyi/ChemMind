@@ -64,6 +64,11 @@ audit, not a scientific acceptance report.
   acid/methanol reached 1.0 and 1.0, with one annotation unavailable against
   the current OCR text. All source-violation and false-confirmation gates were
   zero. These are fixed development measurements, not held-out acceptance.
+- On the same three-family baseline, all tested RRF variants improved the
+  acetic-acid/ethanol case to known-positive and evidence Recall@5 1.0 while
+  preserving the other two cases. The run produced zero source violations and
+  false confirmations. This supports the hybrid path as the current development
+  default, but does not replace independently reviewed held-out acceptance.
 - The current project has no automatically created formal reaction, hypothesis,
   evidence or result records from image candidates or planned targets.
 
