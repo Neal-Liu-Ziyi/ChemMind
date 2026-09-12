@@ -21,7 +21,7 @@ export function LiteratureKnowledgeCard({projectId,documentId,editable=false}:{p
   return <details onToggle={e=>setOpen(e.currentTarget.open)}><summary>{t('Knowledge card: entities and reaction evidence','知识卡：实体与反应依据')}</summary>
     {data.isFetching&&<p>{t('Loading…','正在读取…')}</p>}{data.isError&&<p role="alert">{data.error.message}</p>}{data.isSuccess&&!card&&<p>{t('Prepare source chunks to create this card.','请先生成来源切片，以建立知识卡。')}</p>}
     {card&&<><p>{t('Automatically extracted, not researcher-verified. Entity mentions alone do not prove an experimental relationship.','以下为自动提取、未经人工核验的记录。实体提及本身不证明实验关系。')}</p>
-      {card.structureCandidates&&<LiteratureStructures data={card.structureCandidates} projectId={projectId} documentId={documentId} extractionId={card.extractionId}/>}
+      {card.structureCandidates&&<LiteratureStructures data={card.structureCandidates} projectId={projectId} documentId={documentId} extractionId={card.extractionId} editable={editable}/>}
       <p>{card.entityIndex?.map(e=>e.name).join(' · ')||t('No indexed chemical names','尚无已索引化学名称')}</p>
       {!!card.observations?.bindingIssues?.length&&<p>{t(`${card.observations.bindingIssues.length} records have unresolved layout or reference scope and were not linked into experiment entries.`,`有 ${card.observations.bindingIssues.length} 处版面或指代范围尚未核清，未生成实验关联。`)}</p>}
       {card.observations?.experiments&&<LiteratureExperimentEntries entries={card.observations.experiments} staleReviews={card.reviewSummary?.staleReviews||0} staleHistory={card.reviewSummary?.staleHistory} editable={editable} projectId={projectId} documentId={documentId}/>}

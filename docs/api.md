@@ -190,6 +190,17 @@ and candidate SVG. `imageRecognition.available` reports prepared assets, not
 semantic accuracy. `unreviewedImageCandidates` counts predictions excluded from
 confirmed structure matches. `POST /api/projects/:projectId/literature/:documentId/molecular-images`
 accepts `action: cancel | retry`; it never writes formal scientific records.
+
+`POST /api/projects/:projectId/literature/:documentId/molecular-candidate-review`
+accepts `imageTaskId`, `candidateIndex`, `sourceHash`, `expectedVersion`,
+`requestId`, `reason` and `action: correct | exclude | restore`; `correct` also
+requires concrete parseable `smiles`. Feedback appends a version and preserves
+the model original. It never certifies image identity or creates formal evidence.
+
+Explicit structure queries return `imageStructureLeads` separately from
+`citations`/`structureMatches`; diagnostics include tentative candidate coverage.
+These leads have no citation authority. Feedback/source changes reject stale
+publication and reset cached query context while preserving spent model usage.
 Reaction replacement, source supersession and changed encodings reject stale
 publication/review and invalidate dependent drafts; retries drop the stale
 structure-search checkpoint while retaining spent model usage.

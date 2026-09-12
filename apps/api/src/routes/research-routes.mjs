@@ -412,6 +412,8 @@ export async function handleApiRequest(req, res, url) {
       return json(res,200,action==='enrich'?await enrichDocumentContent(decodeURIComponent(p),decodeURIComponent(d),decodeURIComponent(e)):await transcribeFormulaRegion(decodeURIComponent(p),decodeURIComponent(d),decodeURIComponent(e),decodeURIComponent(b||'')));
     }
     const cardsMatch=pathname.match(/^\/api\/projects\/([^/]+)\/knowledge-cards$/);
+    const molecularReviewRoute=pathname.match(/^\/api\/projects\/([^/]+)\/literature\/([^/]+)\/molecular-candidate-review$/);
+    if(molecularReviewRoute&&req.method==='POST'){const {reviewMolecularCandidate}=await import('../repositories/molecular-candidate-review-repository.mjs');return json(res,200,await reviewMolecularCandidate(decodeURIComponent(molecularReviewRoute[1]),decodeURIComponent(molecularReviewRoute[2]),await readBody(req)));}
     const moleculeImageRoute=pathname.match(/^\/api\/projects\/([^/]+)\/literature\/([^/]+)\/molecular-images$/);
     if(moleculeImageRoute&&req.method==='POST'){const {controlMolecularImages}=await import('../repositories/molecular-image-repository.mjs');return json(res,200,await controlMolecularImages(decodeURIComponent(moleculeImageRoute[1]),decodeURIComponent(moleculeImageRoute[2]),(await readBody(req)).action));}
     const experimentReviewMatch=pathname.match(/^\/api\/projects\/([^/]+)\/literature\/([^/]+)\/experiment-review$/);

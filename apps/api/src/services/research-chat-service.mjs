@@ -261,6 +261,7 @@ function compactState(state) {
 
 export function boundChatContext(context) {
   const bounded = { ...context };
+  if(context.imageStructureLeads)bounded.imageStructureLeads=context.imageStructureLeads.map(({svg,...lead})=>lead);
   // Source text is already present in current message, history, files or literature.
   // Keep only the source directory here to avoid sending those bodies twice.
   if(context.memorySources) bounded.memorySources=context.memorySources.map(({text,...source})=>source);
@@ -336,6 +337,8 @@ export function lightPlanningContext(context){
     projectStructureSources:context.projectStructureSources,
     structureSearch:context.structureSearch,
     structureInstructions:context.structureInstructions,
+    imageStructureLeads:context.imageStructureLeads,
+    imageLeadInstructions:context.imageLeadInstructions,
     projectResultInstructions:context.projectResultSources?.length?PROJECT_RESULT_INSTRUCTIONS:undefined,
     recentReactionCandidates:context.recentReactionCandidates,
     memorySources:(context.memorySources||[]).slice(0,8).map(({id,sourceId,kind})=>({id,sourceId,kind})),
@@ -570,7 +573,7 @@ async function runChatWorkflow(
       memoryChanges.set(update.memoryId||`${update.category}:${update.content}`,update);
     }
   };
-  const withMemory = result => ({...result,structureSearch,structureMatches:sourceList.filter(s=>s.kind==='project-structure'||s.structureOrigin==='literal-literature-smiles'),structureContext:sourceList.filter(s=>s.kind==='project-structure'||s.structureOrigin==='literal-literature-smiles'),projectRecordGraph:recordGraph,...(result.researchDecision?{researchDecision:{...result.researchDecision,planGoal:savedResearchPlan?.stageQuestion||null,recordContextHash:savedResearchPlan?.recordContextHash||null,questionHash:savedResearchPlan?.questionHashes?.[result.researchDecision.questionId]||null}}:{}),localReadingContext:sourceList.filter(s=>s.readingActionId),projectResultCoverage:resultCoverage,projectResultContext:sourceList.filter(s=>s.kind==='project-result').map(({kind,resultId,resultVersion,evidenceId,sourceHash})=>({kind,resultId,resultVersion,evidenceId,sourceHash})),...(result.researchProposal?{researchProposal:{...result.researchProposal,briefHash:savedResearchPlan?.briefHash||null,planGoal:savedResearchPlan?.stageQuestion||null}}:{}),budgetUsage:{tokens:budget.usedTokens,...budget.accounting,limits:budget.limits,exceeded:!!budget.snapshot.usageOverrun||budget.chargedTokens>budget.limits.totalTokens},searchExecution:executionFacts(),projectMemoryUpdates:[...memoryChanges.values()],briefPatch:briefChanges.size||responseMode==='intake'||responseMode==='research'?{expectedVersion:intake.version,updates:[...briefChanges.values()],questions:briefQuestions,mode:responseMode}:null,memoryContext:{items:shared.projectMemory.length,totalItems:shared.totalMemoryItems,history:shared.relatedHistory.length,programExperiences:shared.programExperiences.length,rejectedUpdates:rejectedMemoryUpdates}});
+  const withMemory = result => ({...result,imageStructureLeads,structureSearch,structureMatches:sourceList.filter(s=>s.kind==='project-structure'||s.structureOrigin==='literal-literature-smiles'),structureContext:sourceList.filter(s=>s.kind==='project-structure'||s.structureOrigin==='literal-literature-smiles'),projectRecordGraph:recordGraph,...(result.researchDecision?{researchDecision:{...result.researchDecision,planGoal:savedResearchPlan?.stageQuestion||null,recordContextHash:savedResearchPlan?.recordContextHash||null,questionHash:savedResearchPlan?.questionHashes?.[result.researchDecision.questionId]||null}}:{}),localReadingContext:sourceList.filter(s=>s.readingActionId),projectResultCoverage:resultCoverage,projectResultContext:sourceList.filter(s=>s.kind==='project-result').map(({kind,resultId,resultVersion,evidenceId,sourceHash})=>({kind,resultId,resultVersion,evidenceId,sourceHash})),...(result.researchProposal?{researchProposal:{...result.researchProposal,briefHash:savedResearchPlan?.briefHash||null,planGoal:savedResearchPlan?.stageQuestion||null}}:{}),budgetUsage:{tokens:budget.usedTokens,...budget.accounting,limits:budget.limits,exceeded:!!budget.snapshot.usageOverrun||budget.chargedTokens>budget.limits.totalTokens},searchExecution:executionFacts(),projectMemoryUpdates:[...memoryChanges.values()],briefPatch:briefChanges.size||responseMode==='intake'||responseMode==='research'?{expectedVersion:intake.version,updates:[...briefChanges.values()],questions:briefQuestions,mode:responseMode}:null,memoryContext:{items:shared.projectMemory.length,totalItems:shared.totalMemoryItems,history:shared.relatedHistory.length,programExperiences:shared.programExperiences.length,rejectedUpdates:rejectedMemoryUpdates}});
   const appendSource = (source) => {
     if (sourceKeys.has(source.key)) return;
     sourceKeys.add(source.key);
@@ -582,8 +585,8 @@ async function runChatWorkflow(
   let recordGraph=null;if(budget.snapshot.recordGraphVersion===1||!Object.keys(budget.snapshot.calls).length){budget.snapshot.recordGraphVersion=1;recordGraph=projectResultGraphSelection(job.projectId,state,job.message);}
   if(bindResults){budget.snapshot.projectResultSourcesVersion=1;selectProjectResultSources(job.projectId,state.experimentResults,job.message,6,state.experiments,recordGraph).forEach(appendSource);}
   if(budget.snapshot.localSourceReadingsVersion===1||!Object.keys(budget.snapshot.calls).length){budget.snapshot.localSourceReadingsVersion=1;sourceReadingChatSources(savedResearchPlan?.completedSourceReadings).forEach(appendSource);}
-  let structureSearch=null;
-  if(budget.snapshot.structureSearchVersion===1||!Object.keys(budget.snapshot.calls).length){budget.snapshot.structureSearchVersion=1;const found=await memo('project-structure-search',()=>searchProjectStructures(job.projectId,job.message,{signal,...dependencies.structureSearch}));found.sources.forEach(appendSource);structureSearch=found.trace;}
+  let structureSearch=null,imageStructureLeads=[];
+  if(budget.snapshot.structureSearchVersion===1||!Object.keys(budget.snapshot.calls).length){budget.snapshot.structureSearchVersion=1;const found=await memo('project-structure-search',()=>searchProjectStructures(job.projectId,job.message,{signal,...dependencies.structureSearch}));found.sources.forEach(appendSource);structureSearch=found.trace;imageStructureLeads=found.imageLeads||[];}
   const resultCoverage={available:(state.experimentResults||[]).filter(r=>r.projectId===job.projectId&&r.provenance?.recordContract==='measurement-result-v1').length,included:sourceList.filter(s=>s.kind==='project-result').length,selection:'explicit result/experiment/sample mentions first, then newest; at most six within 30000 characters; omit whole oversized records, never truncate their numeric context; not exhaustive analysis'};
   const lang =
     job.language === "auto"
@@ -606,6 +609,8 @@ async function runChatWorkflow(
     projectStructureSources:sourceList.filter(s=>s.kind==='project-structure'||s.structureOrigin==='literal-literature-smiles'),
     structureSearch,
     structureInstructions:PROJECT_STRUCTURE_INSTRUCTIONS,
+    imageStructureLeads,
+    imageLeadInstructions:'These are tentative image-derived leads, not verified structures or original paper quotations. Similarity compares an unverified candidate string. They have no S citation IDs and must not be used as evidence in researchProposal or researchDecision. You may point the researcher to the image for checking; do not claim same-experiment pairing, confirmed product formation, image identity or stereochemistry.',
     recentReactionCandidates:recentReactionCandidateContext(prior),
     queryInstructions:LITERATURE_QUERY_INSTRUCTIONS,
     intakeGuidance:getIntakeGuidance(intake.fields),

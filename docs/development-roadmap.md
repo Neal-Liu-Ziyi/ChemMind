@@ -309,6 +309,15 @@ structure matches or scientific records. Non-commercial model weights stay in
 ignored runtime storage. Independent image identity/stereochemistry evaluation
 and graph/reaction assignment remain open V3 requirements.
 
+**2026-09-12 tentative image-lead and correction milestone:** Migration 156 retains
+optional per-candidate correction, exclusion and restoration with source hashes,
+expected versions, original output and rationale. Current parseable candidates
+can appear as bounded, explicitly unverified image leads in structure queries.
+They remain separate from paper citations, exact-source evidence and formal
+scientific records. Changed/excluded candidates invalidate new publication and
+retry caches. Targeted feedback is not a research-user corpus-annotation task.
+Independent image/stereochemistry validation and reaction assignment remain open.
+
 **First research-cycle acceptance:** select one real project question and a
 reviewed evidence set. Form explicit competing hypotheses, propose the next action
 and its expected decision consequences, then replay a historical experiment result

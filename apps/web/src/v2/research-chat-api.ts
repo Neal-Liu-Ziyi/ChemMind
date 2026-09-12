@@ -99,6 +99,7 @@ export interface ChatJob {
     projectResultCoverage?:{available:number;included:number;selection:string};
     structureSearch?:import('./StructureSearchSummary').StructureSearchTrace|null;
     structureMatches?:ChatCitation[];
+    imageStructureLeads?:import('./ImageStructureLeads').ImageStructureLead[];
     projectRecordGraph?:{used:boolean;nodes:number;edges:number;selectedResultIds:string[]}|null;
     citationGroups?:CitationGroup[];
     citationSummary?:{papers:number;pageReferences:number;otherReferences:number;resultReferences?:number;structureReferences?:number};

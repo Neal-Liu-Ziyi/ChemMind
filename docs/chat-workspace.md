@@ -1130,6 +1130,21 @@ non-commercial research evaluation and are not included in Git; see
 product prediction, role-directed refinement and independent scientific
 retrieval evaluation remain pending.
 
+Image candidates now participate in a separate **Image leads · unverified**
+section of explicit structure queries. The existing confirmed-source citations
+stay separate. Up to 100 current parseable candidates are compared locally, with
+up to five retained leads, original boxes and page links. Model context labels
+these as predictions/corrections, supplies no S citation IDs and cannot convert
+them into formal proposal evidence. Historical replies explicitly identify saved
+leads, while new publication and retry check current feedback/source bindings.
+
+In a knowledge card, **Correct or exclude this candidate** is optional feedback
+on one item. Save a corrected concrete SMILES or exclude/restore a candidate with
+a reason. The append-only review ledger checks expected version, source hash and
+project scope; original model output and prior feedback remain available.
+Correcting a string is not an image-identity approval or a scientific-record write.
+Researchers are not required to annotate the whole library to use Auto R.
+
 Manual edits now save automatically after 1.2 seconds without further input, once
 required fields are complete. The revision reason is optional in the UI and gets
 a researcher-correction default. Incomplete edits remain session-local drafts,

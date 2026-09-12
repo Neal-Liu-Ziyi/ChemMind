@@ -821,3 +821,20 @@ recognition accuracy. These predictions do not enter confirmed structure recall,
 graph facts, formal Evidence or Reaction records. Diagnostics report image
 candidates needing verification. The real eight-region run produced 20 candidates:
 14 parseable, five extended/Markush and one invalid; none is independently verified.
+
+Migration 156 adds optional per-candidate correction/exclusion/restoration records.
+Feedback binds the image task, candidate index, original prediction/image hash
+and expected revision. Original model output remains immutable; corrections store
+separate canonical SMILES and rationale. Corrections remain unverified and do not
+confirm image identity, stereochemistry, roles or reaction pairing. Excluded
+candidates leave active image-lead retrieval; restoration retains prior corrections.
+New source/model versions do not silently inherit old feedback. These are targeted
+user corrections, not a corpus-labelling requirement for researchers.
+
+Structure queries can additionally return up to five tentative image leads from
+at most 100 current parseable candidates. Their similarity/substructure result
+applies to a predicted or corrected string, not a verified molecule in the paper.
+Leads retain original image regions, page links and feedback-version hashes. They
+have no S citation IDs and cannot serve as original quotations or evidence in
+formal hypothesis/action promotion. A changed or excluded lead invalidates
+publication and cached retries; historical replies keep their original snapshots.
