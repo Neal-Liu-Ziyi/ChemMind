@@ -6448,8 +6448,20 @@ a {
     grid-template-columns: auto minmax(0, 1fr);
   }
 
-  .migration-panel .button {
+.migration-panel .button {
     grid-column: 1 / -1;
     width: 100%;
   }
 }
+
+.experiment-criteria-help { margin: -4px 0 12px; color: #66766d; font-size: .9rem; }
+.experiment-decision-criterion { margin: 16px 0; padding: 16px 18px 14px; border: 2px solid #c9d6ce; border-radius: 12px; background: #fbfcfb; }
+.experiment-decision-criterion legend { padding: 0 8px; color: #175441; font-size: 1rem; font-weight: 700; }
+.experiment-decision-criterion .criterion-hypothesis-label { display: grid; gap: 6px; margin-bottom: 12px; color: #52645a; font-weight: 600; }
+.experiment-decision-criterion .criterion-hypothesis-label select { border-color: #8fb4a3; background: #fff; }
+.experiment-decision-criterion .field-group { display: grid; gap: 6px; margin: 12px 0; padding-top: 10px; border-top: 1px solid #dfe8e2; }
+.experiment-decision-criterion .field-group > span { color: #52645a; font-weight: 600; }
+.experiment-decision-criterion textarea { min-height: 92px; background: #fff; border-color: #bccfc3; }
+.experiment-decision-criterion > label:not(.criterion-hypothesis-label) { display: grid; gap: 6px; margin: 12px 0; padding-top: 10px; border-top: 1px solid #dfe8e2; color: #52645a; font-weight: 600; }
+.experiment-decision-criterion > label select { background: #fff; border-color: #bccfc3; }
+.experiment-decision-criterion .criterion-remove { margin-top: 4px; color: #8c4038; border: 1px solid #e2bdb9; background: #fff8f7; }
