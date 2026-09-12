@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import {query,withTransaction} from './database.mjs';
 import {scanForSensitiveData} from '@auto-r/agent';
 import {experimentHash} from '../services/workspace-experiment-policy.mjs';
-import {analyzeExperimentBatch,batchInputHash} from '../services/experiment-batch-policy.mjs';
+import {analyzeExperimentBatch,batchInputHash,BATCH_ANALYSIS_VERSION} from '../services/experiment-batch-policy.mjs';
 async function snapshot(client,projectId,approvalId){
  const row=(await client.query(`SELECT a.*,w.experiments AS all_experiments,
   COALESCE((SELECT jsonb_agg(to_jsonb(r) ORDER BY r.id) FROM current_experiment_results r WHERE r.project_id=a.project_id AND r.experiment_id IN(SELECT i->>'experimentId' FROM jsonb_array_elements(a.records->'experiments') i)),'[]'::jsonb) AS results
@@ -23,7 +23,7 @@ export async function getExperimentBatch(projectId,approvalId){
 }
 export async function currentProjectBatchReports(client,projectId){
  const approvals=(await client.query('SELECT id FROM research_experiment_approvals WHERE project_id=$1 ORDER BY created_at DESC LIMIT 8',[projectId])).rows;
- const reports=[];for(const a of approvals){const s=await snapshot(client,projectId,a.id),r=analyzeExperimentBatch(s.approval,s.experiments,s.results);reports.push({approvalId:a.id,inputHash:s.inputHash,report:{version:r.version,state:r.state,statuses:r.statuses,issues:r.issues,groups:r.groups.slice(0,24).map(g=>({key:g.key,runId:g.runId,metricName:g.compatibility.metricName,unit:g.compatibility.unit,count:g.count,mean:g.mean,sampleSd:g.sampleSd,notDetected:g.notDetected,invalid:g.invalid,distinctSamples:g.distinctSamples})),comparisons:r.comparisons.slice(0,24),omittedGroups:Math.max(0,r.groups.length-24),sourceRevisions:r.sourceRevisions,authority:r.authority}});}return reports;
+ const reports=[];for(const a of approvals){const s=await snapshot(client,projectId,a.id),r=analyzeExperimentBatch(s.approval,s.experiments,s.results);reports.push({approvalId:a.id,inputHash:s.inputHash,report:{version:r.version,state:r.state,statuses:r.statuses,issues:r.issues,groups:r.groups.slice(0,24).map(g=>({key:g.key,runId:g.runId,metricName:g.compatibility.metricName,unit:g.compatibility.unit,count:g.count,mean:g.mean,sampleSd:g.sampleSd,notDetected:g.notDetected,invalid:g.invalid,distinctSamples:g.distinctSamples,min:g.min,max:g.max,plannedCount:g.plannedCount,completeNumericCoverage:g.completeNumericCoverage,repeatedSampleIdentity:g.repeatedSampleIdentity,missingSampleIdentities:g.missingSampleIdentities,reportedUncertaintyCount:g.reportedUncertaintyCount,reportedUncertaintyRange:g.reportedUncertaintyRange})),comparisons:r.comparisons.slice(0,24),omittedComparisons:Math.max(0,r.comparisons.length-24),omittedGroups:Math.max(0,r.groups.length-24),sourceRevisions:r.sourceRevisions,authority:r.authority}});}return reports;
 }
 export async function controlExperimentRecords(projectId,approvalId,payload){
  if(!payload||!['withdraw','reinstate'].includes(payload.operation)||payload.researcherConfirmed!==true||payload.operation==='withdraw'&&payload.confirmedNotPerformed!==true||!Array.isArray(payload.experimentIds)||!payload.experimentIds.length||payload.experimentIds.length>200||new Set(payload.experimentIds).size!==payload.experimentIds.length||typeof payload.stateHash!=='string'||!/^[a-zA-Z0-9_-]{8,100}$/.test(payload.requestId||'')||typeof payload.reason!=='string'||!payload.reason.trim()||payload.reason.length>1200||!scanForSensitiveData(payload).safe)throw new Error('请明确选择试验，确认执行状态并填写原因。');
@@ -58,4 +58,7 @@ export async function refreshNextExperimentBatch(){
   return true;
  });
 }
-export function startExperimentBatchLoop(){let stopped=false,busy=false;const tick=async()=>{if(stopped||busy)return;busy=true;try{for(let n=0;n<4&&!stopped;n++)if(!await refreshNextExperimentBatch())break;}catch(e){console.error('Batch analysis deferred:',e.code||e.name);}finally{busy=false;}};const timer=setInterval(tick,5000);timer.unref();void tick();return()=>{stopped=true;clearInterval(timer);};}
+export async function queueBatchPolicyRefresh(){
+ return (await query("INSERT INTO research_batch_refresh_queue(approval_id,project_id) SELECT a.id,a.project_id FROM research_experiment_approvals a JOIN projects p ON p.id=a.project_id JOIN research_programs g ON g.id=p.program_id WHERE p.status='active' AND g.status='active' AND p.mode<>'public-sandbox' AND NOT EXISTS(SELECT 1 FROM research_batch_analyses b WHERE b.approval_id=a.id AND b.report->>'version'=$1) ON CONFLICT DO NOTHING",[BATCH_ANALYSIS_VERSION])).rowCount;
+}
+export function startExperimentBatchLoop(){let stopped=false,busy=false;const tick=async()=>{if(stopped||busy)return;busy=true;try{await queueBatchPolicyRefresh();for(let n=0;n<4&&!stopped;n++)if(!await refreshNextExperimentBatch())break;}catch(e){console.error('Batch analysis deferred:',e.code||e.name);}finally{busy=false;}};const timer=setInterval(tick,5000);timer.unref();void tick();return()=>{stopped=true;clearInterval(timer);};}

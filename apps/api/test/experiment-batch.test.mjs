@@ -7,6 +7,7 @@ const result=(id,value,extra={})=>({id:`RES-${id}`,experiment_id:id,current_vers
 test('batch statistics separate records from causal claims and calculate descriptive replicate spread',()=>{
  const results=[result('E1',1),result('E2',3),result('E3',5)],r=analyzeExperimentBatch(approval,experiments,results),g=r.groups.find(g=>g.runId==='R2');
  assert.equal(g.mean,4);assert.ok(Math.abs(g.sampleSd-Math.SQRT2)<1e-12);assert.equal(r.groups.find(g=>g.runId==='R1').sampleSd,null);assert.equal(r.comparisons[0].difference,3);assert.equal(r.comparisons[0].unit,'percentage-points');assert.equal(r.hypothesesChanged,false);
+ assert.equal(r.comparisons[0].uncertainty.test.sampleSd,g.sampleSd);assert.deepEqual(r.comparisons[0].uncertainty.reasons,['insufficient-replicates']);assert.equal(r.comparisons[0].uncertainty.confidenceInterval,null);assert.equal(g.completeNumericCoverage,true);
  assert.notEqual(batchInputHash(approval,experiments,results),batchInputHash(approval,experiments,[...results.slice(0,2),{...results[2],current_version:2}]));
 });
 test('non-detections are not zero and incompatible methods cannot silently form one mean',()=>{
@@ -16,4 +17,11 @@ test('non-detections are not zero and incompatible methods cannot silently form 
 });
 test('withdrawn groups close waiting without turning missing observations into negatives',()=>{
  const r=analyzeExperimentBatch(approval,experiments.map(e=>({...e,status:'withdrawn'})),[]);assert.equal(r.state,'closed-no-data');assert.equal(r.statuses.pending,0);assert.equal(r.groups.length,0);assert.equal(r.statuses.withdrawn,3);
+});
+test('comparison context exposes planned coverage, reused identities and reported uncertainty without inferring independence',()=>{
+ const baseline=result('E1',1),a=result('E2',3,{normalizedUncertainty:.5}),b=result('E3',5);a.provenance.measurementInput.sampleId=' shared ';b.provenance.measurementInput.sampleId='shared';baseline.provenance.measurementInput.sampleId='shared';
+ const report=analyzeExperimentBatch(approval,experiments,[baseline,a,b]),u=report.comparisons[0].uncertainty;
+ assert.deepEqual(u.sharedSampleIds,['shared']);assert.ok(u.reasons.includes('within-group-sample-reuse'));assert.ok(u.reasons.includes('between-group-sample-reuse'));assert.ok(u.reasons.includes('reported-uncertainty-not-propagated'));assert.equal(u.test.distinctSamples,1);assert.deepEqual(u.test.reportedUncertaintyRange,{min:.5,max:.5});assert.equal(u.statisticalInference,'not-performed');
+ const partial=analyzeExperimentBatch(approval,experiments,[baseline,a]).comparisons[0].uncertainty;assert.equal(partial.test.plannedCount,2);assert.equal(partial.test.numericCount,1);assert.equal(partial.test.completeNumericCoverage,false);assert.ok(partial.reasons.includes('planned-replicates-incomplete'));
+ const missing=result('E3',5);missing.provenance.measurementInput.sampleId='';assert.ok(analyzeExperimentBatch(approval,experiments,[baseline,a,missing]).comparisons[0].uncertainty.reasons.includes('sample-identity-missing'));
 });

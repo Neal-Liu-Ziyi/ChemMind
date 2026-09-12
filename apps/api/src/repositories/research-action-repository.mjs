@@ -34,6 +34,7 @@ export async function listResearchActions(projectId){
  if(!rows.some(r=>r.result))return rows;
  const current=await getResearchProgress(projectId);
  const results=rows.map(r=>({...r,resultCurrent:r.result?r.result.sourceContextHash===current.context.contextHash&&r.stage_question===current.state.stageQuestion:null}));
+ for(const r of results)if(r.kind==='analyze-data'&&r.result&&r.result.version!==DATA_ACTION_VERSION){r.resultCurrent=false;r.resultCurrentReason='analysis-policy-updated';}
  for(const r of results)if(r.resultCurrent&&r.result?.sources?.some(s=>s.evidenceUnits?.some(u=>u.graphContext))){try{await verifyLiteratureEntryContext(projectId,r.result.sources);}catch(error){if(error.code!=='PAPER_SOURCE_CHANGED')throw error;r.resultCurrent=false;}}
  return results;
 }

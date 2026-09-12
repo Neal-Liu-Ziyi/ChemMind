@@ -15,3 +15,8 @@ test('local analysis retains ND and invalidity and cannot become a scientific co
  assert.notEqual(resultAnalysisInput(state,{...context,contextHash:'C2'}).inputHash,prepared.inputHash);
  assert.equal(resultAnalysisInput({...state,nextAction:{...state.nextAction,rationale:'A differently phrased presentation'}},context).inputHash,prepared.inputHash);
 });
+test('local result handoff retains comparison spread and explicitly flags reused sample identities',()=>{
+ const prepared=resultAnalysisInput(state,context),uncertainty={version:'comparison-uncertainty-v1',test:{sampleSd:4,plannedCount:3,numericCount:2},baseline:{sampleSd:2,plannedCount:3,numericCount:3},reasons:['planned-replicates-incomplete','between-group-sample-reuse'],sharedSampleIds:['S1'],statisticalInference:'not-performed',confidenceInterval:null};
+ const batch={approvalId:'A',inputHash:'H',report:{statuses:{pending:1,withdrawn:0,unavailable:0},groups:[{count:2}],issues:[],comparisons:[{difference:.1,uncertainty}]}};
+ const analysis=analyzeResearchResults({...prepared.input,batches:[batch]});assert.deepEqual(analysis.comparisons[0].uncertainty,uncertainty);assert.ok(analysis.gaps.some(g=>g.code==='comparison-uncertainty-limits'&&g.detail.includes('共享样品')));assert.equal(analysis.formalRecordsWritten,false);
+});
