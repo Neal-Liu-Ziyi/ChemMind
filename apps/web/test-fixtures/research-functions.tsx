@@ -21,6 +21,12 @@ if(reactionCards)data.jobs.push({id:'CHAT-reaction-fixture',projectId:'fixture',
 let progress=JSON.parse(sessionStorage.getItem('progress-state')||'null')||{version:0,state:{stageQuestion:'',status:'planning',baseline:{description:'',basis:'unknown',sourceIds:[]},questions:[],hypotheses:[],nextAction:null,decisionNote:''},requiresReview:false,effectiveStatus:'planning',context:{contextHash:'fixture-context',brief:{version:1,fields:{question:{value:'Separate conversion and work-up loss.'}}},formalRecords:{evidence:0,hypotheses:0,experimentResults:0},sourceOptions:[]}};
 window.fetch=async(input,options)=>{
   const url=String(input);
+  if(url.includes('/reaction-candidates/')&&url.endsWith('/review')){
+    const review=JSON.parse(sessionStorage.getItem('reaction-review-fixture')||'null');
+    if(!review)return new Response(JSON.stringify({error:'No review fixture'}),{status:404});
+    if(options?.method==='POST'){sessionStorage.setItem('reaction-review-request',JSON.stringify(JSON.parse(String(options.body))));review.receipt={records:{reactionId:'RXN-fixture'}};review.canReview=false;sessionStorage.setItem('reaction-review-fixture',JSON.stringify(review));}
+    return new Response(JSON.stringify(review));
+  }
   if(url.includes('/research-cycles')){
     let cycles=JSON.parse(sessionStorage.getItem('research-cycle-fixture')||'[]');
     if(options?.method==='POST'){

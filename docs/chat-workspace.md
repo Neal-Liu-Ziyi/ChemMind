@@ -1145,6 +1145,17 @@ project scope; original model output and prior feedback remain available.
 Correcting a string is not an image-identity approval or a scientific-record write.
 Researchers are not required to annotate the whole library to use Auto R.
 
+Reaction candidate cards offer **Review and record reaction target**. Structures
+and rationale are prefilled and editable; optional current-hypothesis links are
+context-only. Editing resets confirmation. The server re-encodes all concrete
+reactants/products and checks generation-time goal/Brief and current sources
+before creating inferred Evidence and an unknown-outcome Reaction. Legacy or
+missing goal bindings need a new candidate. Hypothesis/source changes require
+renewed review; retries reuse the same request identity. Recording a target does
+not approve an experiment or create a measured result. Original suggestions and
+reviewed edits remain separately saved. Dataset UI and CSV identify planned
+targets; reporting success/yield requires a different, appropriate result source.
+
 Chemical figures and saved image leads now include **How the paper describes
 this figure**. It shows the caption-derived purpose and up to six resolved
 body-text figure-number references, retaining original quotes/pages and marking

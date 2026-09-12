@@ -357,6 +357,21 @@ Compound identity, arrows, participant roles and same-experiment chemical pairin
 remain unverified; this milestone makes their source context available rather
 than substituting figure membership for those checks.
 
+**2026-09-12 reaction-target handoff:** Migration 157 connects chat reaction
+candidates to researcher-reviewed planned Reaction records. Generation-time
+Brief/goal bindings, current sources, edited concrete structures and selected
+hypothesis versions are checked before an atomic, idempotent transaction reuses
+the existing Evidence/Reaction/encoding writers. Planned targets retain inferred
+Evidence, unknown outcomes, null yield/selectivity/conditions and timestamps
+explicitly describing target review, not experiments. Hypothesis links are
+context-only. Structure retrieval cannot use these targets to judge support or
+opposition; dataset UI/CSV identify their purpose. A revision cannot report an
+outcome/yield against the planned-target Evidence. Original candidates and edited
+content remain in immutable receipts, and cross-process retries reuse them.
+This completes the workspace handoff for planned targets, not verified literature
+Reaction promotion, atom mapping/conservation, feasibility, or T16/T13 scientific
+acceptance. Real project candidates are not automatically promoted.
+
 **First research-cycle acceptance:** select one real project question and a
 reviewed evidence set. Form explicit competing hypotheses, propose the next action
 and its expected decision consequences, then replay a historical experiment result

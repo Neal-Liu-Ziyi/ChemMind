@@ -399,6 +399,7 @@ function reactionValues(reaction, role, field = "smiles") {
 
 export async function exportProjectReactions(projectId) {
   const state = await loadState(projectId);
+  const evidenceById=new Map(state.evidence.map(e=>[e.id,e]));
   const columns = [
     "reaction_id",
     "title",
@@ -425,7 +426,10 @@ export async function exportProjectReactions(projectId) {
     "observed_at",
     "available_to_system_at",
     "source_evidence_id",
-    "component_encodings_json"
+    "component_encodings_json",
+    "record_purpose",
+    "evidence_basis",
+    "timestamp_meaning"
   ];
   const rows = state.reactions.map((reaction) => [
     reaction.id,
@@ -464,7 +468,10 @@ export async function exportProjectReactions(projectId) {
       fingerprintBits: component.fingerprintBits,
       morganFingerprint: component.morganFingerprint,
       error: component.encodingError
-    })))
+    }))),
+    evidenceById.get(reaction.sourceEvidenceId)?.provenance?.recordContract==='planned-reaction-v1'?'planned-target':'reaction-record',
+    evidenceById.get(reaction.sourceEvidenceId)?.evidenceBasis||'',
+    evidenceById.get(reaction.sourceEvidenceId)?.provenance?.timestampMeaning||''
   ]);
   const csv = [columns, ...rows]
     .map((row) => row.map(csvCell).join(","))

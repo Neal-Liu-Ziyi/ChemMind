@@ -1,4 +1,5 @@
 import {encodeMolecule,depictMolecule} from '@auto-r/chemistry';
+import {researchEvidenceSource} from './research-proposal-policy.mjs';
 
 const string={type:'string',maxLength:1200};
 const strings={type:'array',maxItems:5,items:string};
@@ -38,7 +39,7 @@ export async function prepareReactionCandidates(drafts,sources=[]){
     for(const item of (Array.isArray(draft.evidence)?draft.evidence:[]).slice(0,5)){
       const source=byId.get(item?.sourceId),quote=clip(item?.quote),sourceText=source?.text||source?.textContent||'';
       if(!quote||!source||!sourceText.includes(quote)){warnings.push('部分来源或摘录未通过核查，未作为候选依据。');continue;}
-      evidence.push({sourceId:source.id,title:source.title||source.documentTitle||source.id,quote,pages:source.pages||(source.pageNumber?[source.pageNumber]:[]),kind:source.kind||'unknown'});
+      evidence.push({sourceId:source.id,title:source.title||source.documentTitle||source.id,quote,pages:source.pages||(source.pageNumber?[source.pageNumber]:[]),kind:source.kind||'unknown',source:researchEvidenceSource(source,quote)});
     }
     if(draft.basis==='literature-linked'&&!evidence.length)warnings.push('未找到可核查的引用，当前候选按研究假设展示。');
     const missingInformation=lines(draft.missingInformation);

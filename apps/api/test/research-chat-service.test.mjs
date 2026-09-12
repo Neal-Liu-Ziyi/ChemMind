@@ -88,9 +88,11 @@ const setup = (extra = {}) => ({
 });
 
 test('ordinary product requests return persisted-shape validated candidates without an extra model call',async()=>{
+ const progress={version:1,state:{stageQuestion:'Evaluate a target structure',questions:[],hypotheses:[],baseline:{basis:'unknown',description:'',sourceIds:[]}},context:{brief:{version:1,fields:{question:{value:'Evaluate a target structure'}}},sourceOptions:[]}};
  let calls=0;
- const result=await executeChatWorkflow({...job,message:'Suggest a candidate product SMILES for this explicit example.'},setup({generate:async()=>{calls++;return {output:{intent:'answer',answer:'Here is an unverified candidate.',queries:[],fileIds:[],researchNotes:'',reactionCandidates:[{title:'Software fixture',reactants:[{name:'Example',smiles:'CCO'}],product:{name:'Candidate',smiles:'CC=O'},basis:'hypothesis',rationale:'For testing only.',evidence:[],uncertainties:['Not an observed reaction'],validationPlan:['Check analytical data'],missingInformation:[]}]}};}}));
+ const result=await executeChatWorkflow({...job,message:'Suggest a candidate product SMILES for this explicit example.'},setup({getResearchProgress:async()=>progress,generate:async()=>{calls++;return {output:{intent:'answer',answer:'Here is an unverified candidate.',queries:[],fileIds:[],researchNotes:'',reactionCandidates:[{title:'Software fixture',reactants:[{name:'Example',smiles:'CCO'}],product:{name:'Candidate',smiles:'CC=O'},basis:'hypothesis',rationale:'For testing only.',evidence:[],uncertainties:['Not an observed reaction'],validationPlan:['Check analytical data'],missingInformation:[]}]}};}}));
  assert.equal(calls,1);assert.equal(result.reactionCandidates[0].product.status,'validated');assert.equal(result.reactionCandidates[0].reactionVerified,false);assert.equal(result.reactionCandidateDrafts,undefined);
+ assert.equal(result.reactionCandidateContext.version,'reaction-candidate-review-v1');assert.equal(result.reactionCandidateContext.planGoal,progress.state.stageQuestion);assert.ok(result.reactionCandidateContext.briefHash);
 });
 
 test("a name-only project retains empty research fields rather than invented constraints", () => {

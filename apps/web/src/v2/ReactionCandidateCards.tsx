@@ -2,10 +2,11 @@ import {useState} from 'react';
 import {useTranslation} from './localization';
 import type {ChatCitation} from './research-chat-api';
 import './reaction-candidates.css';
+import {ReactionCandidateReview} from './ReactionCandidateReview';
 type Structure={name:string;smiles:string;canonicalSmiles:string|null;status:'validated'|'invalid'|'missing';svg:string|null};
 export type ReactionCandidate={id:string;title:string;basis:'hypothesis'|'literature-linked';authority:'planning-draft';reactionVerified:false;structureStatus:'validated'|'invalid'|'incomplete';reactants:Structure[];product:Structure;rationale:string;evidence:Array<{sourceId:string;title:string;quote:string;pages:number[];kind:string}>;uncertainties:string[];validationPlan:string[];missingInformation:string[];warnings:string[];reactionSvg:string|null};
 function download(name:string,content:string,type:string){const url=URL.createObjectURL(new Blob([content],{type}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-export function ReactionCandidateCards({cards,citations,onPreview}:{cards:ReactionCandidate[];citations:ChatCitation[];onPreview:(source:ChatCitation)=>void}){
+export function ReactionCandidateCards({cards,citations,onPreview,projectId,jobId}:{cards:ReactionCandidate[];citations:ChatCitation[];onPreview:(source:ChatCitation)=>void;projectId?:string;jobId?:string}){
  const {t}=useTranslation();const [notice,setNotice]=useState('');
  const structure=(m:Structure,key:string)=><div key={key} className="reaction-candidate-molecule"><strong>{m.name||t('Unnamed structure','未命名结构')}</strong>{m.svg&&<img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(m.svg)}`} alt={m.name||t('Molecular structure','分子结构')}/>}<code>{m.canonicalSmiles||m.smiles||t('Structure undetermined','结构待确定')}</code><small>{m.status==='validated'?t('SMILES parsed','SMILES 校验通过'):m.status==='invalid'?t('SMILES invalid; do not use as a verified structure','SMILES 无效，不能作为已校验结构使用'):t('Specific structure required','需补充具体结构')}</small></div>;
  return <section className="reaction-candidates" aria-label={t('Reaction candidates','反应候选卡')}>
@@ -22,6 +23,7 @@ export function ReactionCandidateCards({cards,citations,onPreview}:{cards:Reacti
       <button type="button" disabled={!card.reactionSvg} onClick={()=>download(`${card.id}.svg`,card.reactionSvg!,'image/svg+xml')}>{t('Export reaction diagram (SVG)','导出反应示意图（SVG）')}</button>
       <button type="button" onClick={()=>download(`${card.id}.json`,JSON.stringify({...card,citations:citations.filter(c=>card.evidence.some(e=>e.sourceId===c.id))},null,2),'application/json')}>{t('Export candidate and evidence','导出候选与依据')}</button>
     </div>
+    {projectId&&jobId&&<ReactionCandidateReview projectId={projectId} jobId={jobId} candidateId={card.id}/>}
   </article>)}
   {notice&&<p role="status">{notice}</p>}
  </section>;

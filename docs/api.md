@@ -555,6 +555,25 @@ At startup and on demand, storage reconciliation compares the managed PDF layout
 
 ## Existing Research Loop
 
+### Chat reaction-target review
+
+- `GET /api/projects/:projectId/reaction-candidates/:jobId/:candidateId/review`
+  returns the original candidate, prefilled review, candidate/context hashes,
+  current hypotheses, readiness reason and any immutable receipt.
+- `POST` to the same path accepts `candidateHash`, `contextHash`, `requestId`,
+  `researcherConfirmed: true` and `review` (title, concrete reactants/product,
+  rationale, hypothesisIds and reason). It revalidates structures and current
+  sources/goal before recording inferred Evidence, an unknown-outcome Reaction
+  and context-only hypothesis links atomically. Outcome, yield, conditions and
+  experiment timestamps are not accepted in this payload. Identical retries
+  reuse the receipt; changed requests and stale bindings are rejected.
+
+Migration 157 preserves original and reviewed content. Reaction CSV adds
+`record_purpose`, `evidence_basis` and `timestamp_meaning`; `planned-target` is
+not observed chemistry. The shared writer also rejects success/yield revisions
+that still cite planned-target Evidence. Current chat structure sources retain
+these structures as context but cannot use them to judge hypothesis support.
+
 ### Automatic literature quality checks
 
 - `GET /api/projects/:projectId/paper-quality`: current corpus fingerprint,

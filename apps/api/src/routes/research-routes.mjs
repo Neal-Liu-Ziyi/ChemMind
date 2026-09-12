@@ -366,6 +366,13 @@ export async function handleApiRequest(req, res, url) {
       if(req.method==='GET'&&!experimentPlan[3])return json(res,200,await getWorkspaceExperimentPlan(p,r));
       if(req.method==='POST')return json(res,200,await (experimentPlan[3]?approveWorkspaceExperimentPlan:saveWorkspaceExperimentDraft)(p,r,await readBody(req)));
     }
+    const reactionReview=pathname.match(/^\/api\/projects\/([^/]+)\/reaction-candidates\/([^/]+)\/([^/]+)\/review$/);
+    if(reactionReview){
+      const p=decodeURIComponent(reactionReview[1]),j=decodeURIComponent(reactionReview[2]),c=decodeURIComponent(reactionReview[3]);
+      const {getReactionCandidateReview,acceptReactionCandidate}=await import('../repositories/reaction-candidate-review-repository.mjs');
+      if(req.method==='GET')return json(res,200,await getReactionCandidateReview(p,j,c));
+      if(req.method==='POST')return json(res,200,await acceptReactionCandidate(p,j,c,await readBody(req)));
+    }
     const proposalReview=pathname.match(/^\/api\/projects\/([^/]+)\/research-proposals\/([^/]+)\/review$/);
     if(proposalReview){
       const p=decodeURIComponent(proposalReview[1]),j=decodeURIComponent(proposalReview[2]);
