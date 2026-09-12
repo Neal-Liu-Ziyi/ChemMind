@@ -51,7 +51,7 @@ that two chemicals participate in the same experiment or substrate-table entry.
 
 | TODO | Priority / current state | Acceptance criteria |
 | --- | --- | --- |
-| [ ] **V3-T01 Real-corpus evaluation baseline** (61-B, 50) | P0: automatic workspace checks and internal reference-evaluation tools implemented; independently validated held-out coverage pending | Maintain developer-owned reference cases covering exact systems, related substrates, reuse/deactivation, measurement definitions, cited prior work and cross-page tables. Reference curation is internal quality work, never a prerequisite or annotation assignment for experimental researchers. Compare Recall@K, Precision@K, relation decisions, citation accuracy, latency and tokens on the same independently validated set. |
+| [ ] **V3-T01 Real-corpus evaluation baseline** (61-B, 50) | Partial: source-location, known-positive, judged-only and relation-decision metrics are implemented; independently validated held-out coverage pending | Maintain developer-owned reference cases covering exact systems, related substrates, reuse/deactivation, measurement definitions, cited prior work and cross-page tables. Reference curation is internal quality work, never a prerequisite or annotation assignment for experimental researchers. Compare Recall@K, Precision@K, relation decision precision/recall, citation accuracy, latency and tokens on the same independently validated set. Partial labels report known/judged metrics only; complete labels and a frozen corpus are required for full metrics. |
 | [ ] **V3-T02 Query routing and failure recovery** (60, 61-D) | P0: controlled multi-turn, scope, cancellation/retry and fresh-process recovery acceptance passed; real-provider semantic acceptance pending | Paraphrases, references to prior turns, corrections and local/online choices reach the correct path. Planning cannot cite historical S IDs before binding current sources. Empty recall produces diagnostics and bounded recovery, not a complete-success claim. Timeouts/cancellation/retries preserve evidence; internal batch targets must not masquerade as exhausted task allowance. |
 | [x] **V3-T03 Chunk-level Dense RAG** (61-C) | Locally implemented, indexed and connected to chat; broader quality acceptance remains T01/T13 | Evaluate the embedding model, dimensions, backend and query settings; embed eligible existing chunks and query with the same model/version. Real chat must return semantic hits with usable source links. Verify incremental import/update, archive/unlink exclusion, resumable builds and deduplication. Configuration or vector counts alone do not establish completion. |
 | [x] **V3-T04 Unified vector, entity and keyword recall** (61-D) | Locally connected and validated: shared scope, parallel channels and equal-weight RRF; broader quality acceptance remains T01/T13 | Connect all three channels to one chat retrieval interface. Adapt existing RRF/fusion contracts, deduplicate source identities and retain channel ranks and evidence. Enforce consistent project, lifecycle, file and chunk-version filters. Disclose unavailable channels. Preserve chemical identity/role and same-experiment checks after semantic recall; similarity must never substitute for reaction-pair verification. |
@@ -497,6 +497,16 @@ token bounds remain unchanged. Unit and chat integration tests cover the chain.
 This is a deterministic correction boundary, not semantic contradiction
 resolution; unrelated constraints and ambiguous wording remain visible for
 researcher review. Independent memory-quality evaluation remains open.
+
+**2026-09-12 retrieval relation metrics:** `paper-retrieval-evaluation-v2` now
+reports relation-decision judged count, known-confirmed recall, judged precision,
+complete precision/recall and false/missing relation counts separately from
+document and evidence Recall@K. Partial labels cannot produce full relation
+metrics. Automatic quality checks surface relation false confirmations alongside
+source/range violations. The existing baseline suite remains development/partial
+and therefore cannot establish full-corpus accuracy or held-out acceptance; the
+next gate is independent researcher-reviewed coverage across exact systems,
+analogous substrates, negative/cited-work cases and measurement definitions.
 
 **First research-cycle acceptance:** select one real project question and a
 reviewed evidence set. Form explicit competing hypotheses, propose the next action
