@@ -60,17 +60,19 @@ export function selectReactionEvidence(cards,input,maxTokens=7000){
 }
 const negation=/\b(?:not (?:studied|investigated|tested|used|reacted|observed)|never (?:used|tested)|no (?:reaction|esterification|conversion)|did not|not carried out|was not performed)\b|未(?:研究|考察|使用|反应)|不(?:发生|使用)/i;
 const priorWork=/\b(?:et al\.?|previous(?:ly)?|earlier work|reported by|according to)\b|前人|已有研究/i;
+const normalizeOcrQuote=value=>String(value||'').replace(/[ﬁﬂ]/g,m=>m==='ﬁ'?'fi':'fl').replace(/[\u00ad]/g,'').replace(/\s+/g,' ').trim();
+const sourceQuoteMatches=(sourceText,quote)=>String(sourceText||'').includes(String(quote||''))||normalizeOcrQuote(sourceText).includes(normalizeOcrQuote(quote));
 export function validateReactionPairs(output,sources,plan){
   const entities=normalizeEntityPlan(plan).entities;
   return sources.map(source=>{
     const raw=(output.matches||[]).filter(m=>m.sourceId===source.id),m=raw.length===1?raw[0]:null;
     const fail=reason=>({status:'needs-review',origin:m?.origin||'unclear',relationStatus:'unclear',participants:[],evidence:[],quote:'',explanation:reason,source,validation:'insufficient-relation-evidence'});
     if(!m||!['confirmed','not-direct','needs-review'].includes(m.status))return fail('未返回完整的实验关系判断，仍需核查。');
-    const evidence=(m.evidence||[]).map(e=>{const u=source.evidenceUnits.find(u=>u.unitId===e.unitId);return u&&e.quote?.length>=8&&u.text.includes(e.quote)?{...e,pages:u.pages,chunkId:u.chunkId}:null;});
+    const evidence=(m.evidence||[]).map(e=>{const u=source.evidenceUnits.find(u=>u.unitId===e.unitId);return u&&e.quote?.length>=8&&sourceQuoteMatches(u.text,e.quote)?{...e,pages:u.pages,chunkId:u.chunkId}:null;});
     if(!evidence.length||evidence.some(e=>!e))return fail('证据原句与来源未能对齐，仍需核查。');
     const participants=(m.participants||[]).map(p=>{
       const entity=entities.find(e=>e.id===p.entityId),quotes=evidence.filter(e=>e.unitId===p.unitId).map(e=>e.quote);
-      if(!entity||!p.mention||!quotes.some(q=>entityMentions(q,entity).some(h=>h.mention===p.mention)))return null;
+      if(!entity||!p.mention||!quotes.some(q=>entityMentions(q,entity).some(h=>normalizeOcrQuote(h.mention)===normalizeOcrQuote(p.mention))))return null;
       return {...p,canonicalName:entity.name,identityBasis:entity.aliasBasis||'curated-alias'};
     });
     const entityCovered=entities.every(e=>participants.some(p=>p?.entityId===e.id&&(['acid','alcohol','product','catalyst'].includes(e.role)?p.role===e.role:true)));

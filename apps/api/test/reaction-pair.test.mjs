@@ -80,6 +80,11 @@ test('a native TimeoutError retains explicit matches instead of failing the whol
  const result=await runPaperCatalogQuery(job,{relationTimeoutMs:10,getKnowledgeCards:async()=>({cards:[direct,uncertain],pending:[]}),generate:async()=>{calls++;throw Object.assign(new Error('The operation was aborted due to timeout'),{name:'TimeoutError'});}},null,createChatBudgetRuntime(job),'lookup');
  assert.equal(calls,1);assert.equal(result.partial,true);assert.match(result.answer,/Study direct-timeout/);assert.match(result.answer,/尚待核查/);assert.match(result.answer,/超时/);
 });
+test('OCR whitespace and ligature differences do not invalidate a source-bound quote',()=>{
+ const source=selectReactionEvidence([card('In this study, the esterification of levulinic acid with ethanol was investigated.','ocr')],localEntityPlan('Which papers study levulinic acid and ethanol?')).sources[0];
+ const output={matches:[{sourceId:source.id,status:'confirmed',origin:'this-study',relationStatus:'same-experiment',participants:[{entityId:'levulinic-acid',unitId:source.evidenceUnits[0].unitId,mention:'levulinic acid',role:'acid'},{entityId:'ethanol',unitId:source.evidenceUnits[0].unitId,mention:'ethanol',role:'alcohol'}],evidence:[{unitId:source.evidenceUnits[0].unitId,quote:'In this study, the esterification of levulinic\nacid with ethanol was investigated.'}],explanation:'same experiment'}]};
+ assert.equal(validateReactionPairs(output,[source],localEntityPlan('Which papers study levulinic acid and ethanol?'))[0].status,'confirmed');
+});
 test('legacy co-occurrence caches are ignored and new source bindings must be verified',async()=>{
  const c=card('We studied benzoic acid with ethanol as a model reaction.');const s=selectReactionEvidence([c],plan).sources[0];
  const job={id:'cache-version',projectId:'P',message:'哪些论文直接研究苯甲酸与乙醇'};let calls=0;
