@@ -58,3 +58,12 @@ audit, not a scientific acceptance report.
 The open gates are intentional. Passing tests, increasing retrieval coverage,
 or producing a polished answer cannot substitute for the independent scientific
 review and external result required by the V3 acceptance boundary.
+
+The historical-cycle boundary can be reproduced with:
+
+```sh
+node scripts/audit-research-cycle-fixture.mjs
+```
+
+The generated report remains `incomplete`; it is a software replay and does not
+count as an external result.
