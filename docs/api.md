@@ -644,6 +644,12 @@ historical receipts are returned before applying newer validation policies.
   parseability, exact identity, connectivity and stereo-case results. It does
   not execute inference in the request or measure the current paper corpus.
   `independentAcceptance` remains false; absent or unverified reports are unavailable.
+  `runtimeStages.version=runtime-stages-v1` separately reports import, parsing,
+  chunking, knowledge-card/relation-check and current-reading states. These are
+  operational counters; they do not claim complete paper processing or scientific
+  correctness. Chat `budgetUsage` and `searchExecution` remain the source of truth
+  for current model/retained-source tokens, cached-token semantics, channel use,
+  fallback and execution boundaries.
 - `POST /api/projects/:projectId/paper-quality`: check current inputs with
   `{inputHash}` and persist a report. A changed fingerprint rejects stale work.
   Identical concurrent inputs return the same record. Inactive projects/programs
