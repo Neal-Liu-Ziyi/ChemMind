@@ -1145,6 +1145,15 @@ project scope; original model output and prior feedback remain available.
 Correcting a string is not an image-identity approval or a scientific-record write.
 Researchers are not required to annotate the whole library to use Auto R.
 
+Automatic image leads now require a stable prediction across the original crop
+and its 90-degree rotation. Disagreement or an unresolved second transcription
+is shown in candidate details and excluded from automatic recall. Both outputs
+remain available; an explicit correction may still be used as an unverified
+lead. Agreement does not establish chemical identity or experimental roles.
+Evaluations shows the saved, hash-bound fixed-crop development results separately
+from project literature checks, with parseability, full identity and stereo-case
+counts. A worker change marks the saved results historical.
+
 Manual edits now save automatically after 1.2 seconds without further input, once
 required fields are complete. The revision reason is optional in the UI and gets
 a researcher-correction default. Incomplete edits remain session-local drafts,

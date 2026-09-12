@@ -60,6 +60,34 @@ export async function getChemistryToolkitInfo() {
   };
 }
 
+export async function compareMoleculeIdentity(referenceSmiles,predictedSmiles){
+  const rdkit=await loadRDKit();
+  const identity=value=>{
+    let molecule,withoutStereo;
+    try{
+      if(!String(value||'').trim()||/[|*>]/.test(String(value||'')))return null;
+      molecule=rdkit.get_mol(String(value||''));if(!molecule?.is_valid())return null;
+      const canonicalSmiles=molecule.get_smiles(),json=JSON.parse(molecule.get_json());
+      let hasStereo=false;
+      for(const m of json.molecules){
+        for(const atom of m.atoms){hasStereo ||= !!atom.stereo&&atom.stereo!=='unspecified';delete atom.stereo;}
+        for(const bond of m.bonds){hasStereo ||= !!bond.stereo&&bond.stereo!=='unspecified';delete bond.stereo;delete bond.stereoAtoms;}
+        for(const extension of m.extensions||[]){delete extension.cipCodes;delete extension.cipRanks;}
+        delete m.stereoGroups;
+      }
+      // Preserve atom identity, isotope, charge, hydrogen counts, bond order and
+      // disconnected components. Only stereochemical assignments are removed.
+      withoutStereo=rdkit.get_mol(JSON.stringify(json));if(!withoutStereo?.is_valid())return null;
+      return {canonicalSmiles,connectivitySmiles:withoutStereo.get_smiles(),hasStereo};
+    }catch{return null;}finally{molecule?.delete();withoutStereo?.delete();}
+  };
+  const reference=identity(referenceSmiles),prediction=identity(predictedSmiles);
+  if(!reference)return {status:'invalid-reference',reference:null,prediction};
+  if(!prediction)return {status:'invalid-prediction',reference,prediction:null};
+  const exact=reference.canonicalSmiles===prediction.canonicalSmiles,connectivityExact=reference.connectivitySmiles===prediction.connectivitySmiles;
+  return {status:exact?'exact':connectivityExact?'stereochemistry-mismatch':'structure-mismatch',exact,connectivityExact,reference,prediction};
+}
+
 export async function depictMolecule(smiles){
   const rdkit=await loadRDKit();let molecule;
   try{molecule=rdkit.get_mol(smiles);if(!molecule?.is_valid())return null;const svg=molecule.get_svg(280,180);return svg.slice(svg.indexOf('<svg'));}

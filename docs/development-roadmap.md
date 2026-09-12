@@ -318,6 +318,30 @@ scientific records. Changed/excluded candidates invalidate new publication and
 retry caches. Targeted feedback is not a research-user corpus-annotation task.
 Independent image/stereochemistry validation and reaction assignment remain open.
 
+**2026-09-12 molecular identity evaluation and sensitivity gate:** A frozen
+development suite contains 16 reference structures with three related image
+variants each. Local recognition yielded 44/48 parseable outputs but only 40/48
+full-identity matches; 16/21 stereochemical cases matched fully. The scorer keeps
+isotopes, charge and disconnected fragments when comparing connectivity, and
+reports stereo-only errors separately. Input hashes, backend revision and worker
+hash bind the saved report; changed code marks it historical. The evaluation
+page labels this as a synthetic fixed-crop development test, not project-paper
+accuracy, detection coverage or independent acceptance.
+
+Production profile `molparser-mobile-10017d8-moldet-88b3836-cpu-consistency-v2`
+also recognizes each detected crop after a 90-degree rotation. Disagreement or
+an unresolved alternate prediction preserves both outputs and excludes the
+candidate from automatic image leads. Explicit researcher corrections remain
+unverified leads. Agreement is only a sensitivity check, not image-identity
+verification. Existing image regions are automatically queued under the new
+profile while previous predictions remain in history. T07/T13 still require
+independent real-literature identity, stereo, detection and reaction-role tests.
+All eight current project regions completed the new profile: 20 candidates
+comprise 11 agreeing parseable predictions, three orientation disagreements,
+five unresolved extended/Markush strings and one invalid output. The three
+unstable predictions no longer enter automatic leads; all 11 agreeing candidates
+remain unverified. No formal scientific records were created.
+
 **First research-cycle acceptance:** select one real project question and a
 reviewed evidence set. Form explicit competing hypotheses, propose the next action
 and its expected decision consequences, then replay a historical experiment result

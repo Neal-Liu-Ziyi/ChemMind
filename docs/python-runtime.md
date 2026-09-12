@@ -115,3 +115,18 @@ states remain in application records.
 Set `AUTO_R_ENABLE_MOLECULAR_IMAGES=false` to disable automatic local processing.
 Changes to timm/Transformers require runtime revalidation rather than silently
 running predictions under an untested configuration.
+
+The consistency-v2 profile decodes each detected crop in its original orientation
+and after a 90-degree rotation, within the existing per-region process limit.
+Both raw predictions are retained. Unresolved or disagreeing canonical structures
+are ineligible for automatic image leads; agreement is not scientific validation.
+No additional Python dependencies are required.
+
+Run `node scripts/evaluate-ocsr-quality.mjs` for the fixed-crop development suite.
+It freezes 16 known structures in three image variants before inference, saves
+image and backend hashes, and compares full identity separately from connectivity
+with isotope/charge/fragment preservation. The current baseline is 44/48 parseable
+and 40/48 exact, including 16/21 exact on stereo-bearing cases. These correlated
+synthetic cases do not measure independent paper accuracy or detector coverage.
+Reports and images stay under ignored `runtime/evaluations/ocsr-quality-*`;
+`ocsr-quality-current.json` identifies the hash-bound report shown by Evaluations.

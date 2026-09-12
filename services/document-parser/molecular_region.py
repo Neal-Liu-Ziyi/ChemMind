@@ -134,9 +134,18 @@ if __name__ == "__main__":
                 ids = model.generate(**inputs, max_length=256, num_beams=1, do_sample=False,
                                      decoder_start_token_id=0, eos_token_id=2, pad_token_id=1)
             raw = tokenizer.batch_decode(ids, skip_special_tokens=True)[0]
-            predictions.append({"raw": raw, "unknownTokens": bool((ids == tokenizer.unk_token_id).any()), "truncated": ids.shape[1] >= 256, "imageIndex": image_index,
-                                "bbox": bbox, "detectorConfidence": score})
+            prediction = {"raw": raw, "unknownTokens": bool((ids == tokenizer.unk_token_id).any()), "truncated": ids.shape[1] >= 256, "imageIndex": image_index,
+                          "bbox": bbox, "detectorConfidence": score}
+            if request.get("consistency"):
+                rotated = crop.transpose(Image.Transpose.ROTATE_90)
+                with torch.inference_mode():
+                    alternate_ids = model.generate(**processor(images=rotated, return_tensors="pt"), max_length=256,
+                        num_beams=1, do_sample=False, decoder_start_token_id=0, eos_token_id=2, pad_token_id=1)
+                prediction.update(alternateRaw=tokenizer.batch_decode(alternate_ids, skip_special_tokens=True)[0],
+                                  alternateTruncated=alternate_ids.shape[1] >= 256,
+                                  alternateUnknownTokens=bool((alternate_ids == tokenizer.unk_token_id).any()))
+            predictions.append(prediction)
     print(json.dumps({"model": "UniParser/MolParser-Mobile", "revision": "10017d84555dedc7e5fe897fe6ad80a448dd3be2",
                       "device": "cpu", "predictions": predictions, "reviewStatus": "unreviewed",
-                      "license": "cc-by-nc-sa-4.0", "omittedDetections": omitted,
+                      "license": "cc-by-nc-sa-4.0", "omittedDetections": omitted, "consistencyRequested": bool(request.get("consistency")),
                       "runtime": {"python": sys.version.split()[0], "torch": torch.__version__}}))

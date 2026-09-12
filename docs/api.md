@@ -191,6 +191,13 @@ semantic accuracy. `unreviewedImageCandidates` counts predictions excluded from
 confirmed structure matches. `POST /api/projects/:projectId/literature/:documentId/molecular-images`
 accepts `action: cancel | retry`; it never writes formal scientific records.
 
+The consistency-v2 profile includes `alternateRaw`, `alternateCanonicalSmiles`
+and `consistency: agrees | disagrees | unresolved` from a rotated-crop prediction.
+A parseable primary prediction with a disagreeing or unresolved alternate has
+`status: orientation-unstable`. Automatic image leads exclude these candidates;
+an explicit researcher correction remains an unverified lead. Both predictions
+agreeing is not image-identity verification.
+
 `POST /api/projects/:projectId/literature/:documentId/molecular-candidate-review`
 accepts `imageTaskId`, `candidateIndex`, `sourceHash`, `expectedVersion`,
 `requestId`, `reason` and `action: correct | exclude | restore`; `correct` also
@@ -546,6 +553,11 @@ At startup and on demand, storage reconciliation compares the managed PDF layout
   preparation counts, matching saved check and up to twenty history entries.
   `denseIndex` reports the configured local model, dimensions and background
   chunk-vector index counts/status separately from quality-check results.
+  `molecularEvaluation` reads a saved global fixed-crop development report with
+  input/report hashes, `currentBackend`, reference-structure and image counts,
+  parseability, exact identity, connectivity and stereo-case results. It does
+  not execute inference in the request or measure the current paper corpus.
+  `independentAcceptance` remains false; absent or unverified reports are unavailable.
 - `POST /api/projects/:projectId/paper-quality`: check current inputs with
   `{inputHash}` and persist a report. A changed fingerprint rejects stale work.
   Identical concurrent inputs return the same record. Inactive projects/programs
