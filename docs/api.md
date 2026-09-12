@@ -687,6 +687,12 @@ or scientific-promotion endpoint is introduced by fusion.
 - `GET /api/projects/:projectId/research-progress`: current planning revision,
   current brief/source context, formal-record counts and stale-context indicators.
   Version 0 is an unsaved empty planning state; reading does not create a revision.
+  The response includes `acceptance` from `research-acceptance-v1`: explicit
+  technical/external/researcher-review gates, missing-gate labels and
+  `incomplete` versus `awaiting-researcher-review` versus `passed`. This is a
+  final checklist only; it never writes Evidence, approves experiments or
+  validates chemistry. A real external result and final researcher review are
+  required for `passed`.
 - `GET /api/projects/:projectId/research-progress/history`: up to 50 prior revisions.
 - `POST /api/projects/:projectId/research-progress`: append a planning revision with
   `expectedVersion`, `contextHash`, `requestId`, `reason` and `state`.

@@ -340,6 +340,8 @@ export async function handleApiRequest(req, res, url) {
     const paperQualityMatch=pathname.match(/^\/api\/projects\/([^/]+)\/paper-quality$/);
     if(paperQualityMatch){const projectId=decodeURIComponent(paperQualityMatch[1]);const {getPaperQuality,runPaperQuality}=await import('../repositories/paper-quality-repository.mjs');if(req.method==='GET')return json(res,200,await getPaperQuality(projectId));if(req.method==='POST')return json(res,200,await runPaperQuality(projectId,(await readBody(req)).inputHash));}
     const researchProgressMatch=pathname.match(/^\/api\/projects\/([^/]+)\/research-progress(?:\/(history))?$/);
+    const researchAcceptance=pathname.match(/^\/api\/projects\/([^/]+)\/research-acceptance$/);
+    if(researchAcceptance&&req.method==='GET'){const {getResearchProgress,getResearchAcceptance}=await import('../repositories/research-progress-repository.mjs');const projectId=decodeURIComponent(researchAcceptance[1]),progress=await getResearchProgress(projectId);return json(res,200,await getResearchAcceptance(projectId,progress.context,progress));}
     const cycleRoute=pathname.match(/^\/api\/projects\/([^/]+)\/research-cycles(?:\/([^/]+)\/(stop))?$/);
     if(cycleRoute){const p=decodeURIComponent(cycleRoute[1]),{listResearchCycles,startResearchCycle,stopResearchCycle}=await import('../repositories/research-cycle-repository.mjs');if(req.method==='GET'&&!cycleRoute[2])return json(res,200,await listResearchCycles(p));if(req.method==='POST')return json(res,200,cycleRoute[2]?await stopResearchCycle(p,decodeURIComponent(cycleRoute[2])):await startResearchCycle(p,await readBody(req)));}
     const recordPlanning=pathname.match(/^\/api\/projects\/([^/]+)\/record-driven-plans$/);
