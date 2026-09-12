@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { getProjectKnowledgeCards } from '../apps/api/src/repositories/literature-card-repository.mjs';
 import { closeDatabase } from '../apps/api/src/repositories/database.mjs';
-import { localEntityPlan } from '../apps/api/src/services/chemical-entity-policy.mjs';
+import { knownEntities, localEntityPlan, normalizeEntityPlan } from '../apps/api/src/services/chemical-entity-policy.mjs';
 import { explicitReactionMatch, selectReactionEvidence } from '../apps/api/src/services/reaction-pair-policy.mjs';
 import { selectCardEvidence } from '../apps/api/src/services/paper-query-policy.mjs';
 
@@ -33,7 +33,7 @@ try {
   const reports = [];
   for (const item of cases) {
     if (item.mode === 'pair') {
-      const plan = localEntityPlan(item.question);
+      const plan = localEntityPlan(item.question) || normalizeEntityPlan({ entities: knownEntities(item.question) }, item.question);
       if (!plan?.valid) {
         reports.push({ ...item, status: 'needs-review', reason: 'local-entity-plan-unavailable', candidates: [] });
         continue;
