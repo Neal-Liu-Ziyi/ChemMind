@@ -3,6 +3,30 @@ import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
 import {createServer} from 'vite';
 import {fileURLToPath} from 'node:url';
+import {buildSemanticObservations} from '../src/services/literature-semantic-policy.mjs';
+test('operation wording keeps stirring distinct from magnetic separation and does not claim execution',{skip:process.env.RUN_STRUCTURE_BROWSER_TESTS!=='1',timeout:45000},async()=>{
+ const server=await createServer({root:fileURLToPath(new URL('../../web',import.meta.url)),configFile:false,base:'/v2/',server:{host:'127.0.0.1',port:0}});await server.listen();let browser;
+ try{
+  browser=await chromium.launch({headless:true,...(process.platform==='darwin'?{channel:'chrome'}:{})});const page=await browser.newPage({viewport:{width:390,height:850}});
+  const text='The sample was magnetically stirred. It was filtered and washed. Magnetic separation was not performed.',observations=buildSemanticObservations({documentId:'D',extractionId:'E',setId:'S',excerpts:[{chunkId:'C',kind:'paragraph',text,pages:[3]}]});
+  await page.route('**/api/**',route=>route.fulfill({json:route.request().url().endsWith('document-structures')?{enabled:true,documents:[{document_id:'D',id:'E',title:'Operation source',state:'completed',summary:{blocks:1},issues:[]}]}:route.request().url().includes('/knowledge-cards?')?{cards:[{documentId:'D',observations}]}:{metadata:{authors:[],affiliations:[]},sets:[],chunks:[]}}));
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/v2/test-fixtures/document-structure.html`);await page.getByRole('button',{name:'查看文献内容与来源'}).click();await page.getByText('知识卡：实体与反应依据',{exact:true}).click();
+  const section=page.getByRole('region',{name:'结构化文献摘录'});await section.getByRole('combobox').selectOption('operation');for(const summary of await section.locator('summary').all())await summary.click();
+  assert.match(await section.innerText(),/磁力搅拌/);assert.match(await section.innerText(),/磁性分离/);assert.match(await section.innerText(),/是否实际执行及作用对象仍待核查/);assert.match(await section.innerText(),/Magnetic separation was not performed/);assert.equal(observations.experiments.length,0);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+ }finally{await browser?.close();await server.close();}
+});
+test('chemical role excerpts show source assertions and analytical context without inferred reaction identities',{skip:process.env.RUN_STRUCTURE_BROWSER_TESTS!=='1',timeout:45000},async()=>{
+ const server=await createServer({root:fileURLToPath(new URL('../../web',import.meta.url)),configFile:false,base:'/v2/',server:{host:'127.0.0.1',port:0}});await server.listen();let browser;
+ try{
+  browser=await chromium.launch({headless:true,...(process.platform==='darwin'?{channel:'chrome'}:{})});const page=await browser.newPage({viewport:{width:390,height:850}});
+  const observations=buildSemanticObservations({documentId:'D',extractionId:'E',setId:'S',excerpts:[{chunkId:'C',kind:'paragraph',text:'Deuterated methanol was employed as the solvent for NMR spectroscopy.',pages:[3]}]});
+  await page.route('**/api/**',route=>route.fulfill({json:route.request().url().endsWith('document-structures')?{enabled:true,documents:[{document_id:'D',id:'E',title:'Role source',state:'completed',summary:{blocks:1},issues:[]}]}:route.request().url().includes('/knowledge-cards?')?{cards:[{documentId:'D',observations}]}:{metadata:{authors:[],affiliations:[]},sets:[],chunks:[]}}));
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/v2/test-fixtures/document-structure.html`);await page.getByRole('button',{name:'查看文献内容与来源'}).click();await page.getByText('知识卡：实体与反应依据',{exact:true}).click();
+  const section=page.getByRole('region',{name:'结构化文献摘录'});await section.getByRole('combobox').selectOption('chemical-role');await section.locator('summary').click();
+  await section.getByText('原文明确表述的用途；主体身份和具体实验对应仍待核查。',{exact:true}).waitFor();assert.match(await section.innerText(),/Deuterated methanol — 溶剂 · 分析测量语境/);
+  assert.match(await section.getByRole('link',{name:'原 PDF 页 3',exact:true}).getAttribute('href'),/file#page=3$/);assert.equal(observations.experiments.length,0);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+ }finally{await browser?.close();await server.close();}
+});
 test('paper viewer preserves knowledge and PDF links without duplicated raw blocks or parser diagnostics',{skip:process.env.RUN_STRUCTURE_BROWSER_TESTS!=='1',timeout:45000},async()=>{
   const server=await createServer({root:fileURLToPath(new URL('../../web',import.meta.url)),configFile:false,base:'/v2/',server:{host:'127.0.0.1',port:0}});await server.listen();let browser;
   try{

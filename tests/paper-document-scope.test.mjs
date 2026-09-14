@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import pg from 'pg';
+import {mkdtemp,rm} from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {acquisitionPdf} from './helpers/acquisition-pdf.mjs';
+test('document-scope checkpoints survive a new process without widening to new or foreign papers',{skip:process.env.RUN_CHAT_DATABASE_TESTS!=='1',timeout:90000},async t=>{
+ const name=`auto_r_paper_scope_${crypto.randomBytes(8).toString('hex')}`,server=process.env.TEST_DATABASE_SERVER_URL||'postgresql://auto_r:auto_r_local@127.0.0.1:54329/postgres',admin=new pg.Pool({connectionString:server});await admin.query(`CREATE DATABASE ${name}`);const url=new URL(server);url.pathname='/'+name;process.env.DATABASE_URL=url.href;
+ const temp=await mkdtemp(path.join(os.tmpdir(),'auto-r-paper-scope-'));process.env.AUTO_R_UPLOADS_ROOT=temp;const db=await import('../apps/api/src/repositories/database.mjs');t.after(async()=>{await db.closeDatabase();try{await admin.query(`DROP DATABASE ${name}`);}finally{await admin.end();await rm(temp,{recursive:true,force:true});}});
+ await(await import('../apps/api/src/repositories/research-state-repository.mjs')).initializeResearchRepository();
+ const research=await import('../apps/api/src/services/research-service.mjs'),chat=await import('../apps/api/src/services/research-chat-service.mjs'),store=await import('../apps/api/src/repositories/research-chat-repository.mjs'),files=await import('../apps/api/src/services/research-chat-files-service.mjs'),scopePolicy=await import('../apps/api/src/services/paper-scope-policy.mjs');
+ const p=(await research.createResearchProject({name:'Paper scope fixture'})).project,other=(await research.createResearchProject({name:'Foreign paper scope'})).project;
+ const one=await files.uploadChatFile(p.id,'one.pdf','application/pdf',acquisitionPdf('First paper','10.1234/first'));
+ await files.uploadChatFile(p.id,'two.pdf','application/pdf',acquisitionPdf('Second paper','10.1234/second'));
+ const foreign=await files.uploadChatFile(other.id,'foreign.pdf','application/pdf',acquisitionPdf('Foreign paper','10.1234/foreign'));
+ const message='只读选定的第一篇论文',submitted=await chat.submitChatMessage(p.id,{message,purpose:'research',sourceMode:'imported',requestKey:'scope-checkpoint'}),job=await store.claimChatJob();assert.equal(job.id,submitted.id);
+ const documents=(await chat.getChatState(p.id,job.sessionId)).documents;
+ assert.throws(()=>scopePolicy.bindPaperScope(p.id,message,{mode:'selected',documentIds:[foreign.documentId],excludeDocumentIds:[],scopeQuote:message},documents),{code:'PAPER_SCOPE_INVALID'});
+ const scope=scopePolicy.bindPaperScope(p.id,message,{mode:'selected',documentIds:[one.documentId],excludeDocumentIds:[],scopeQuote:message},documents);
+ await store.checkpointChatExecution(job,{version:2,observations:{},calls:{},paperScope:scope,analysisRoute:{documentIds:scope.documentIds}});
+ await files.uploadChatFile(p.id,'new.pdf','application/pdf',acquisitionPdf('Newly imported paper','10.1234/new'));
+ const read=async()=>{const code=`import {query,closeDatabase} from './apps/api/src/repositories/database.mjs';import {getChatState} from './apps/api/src/services/research-chat-service.mjs';import {validateSavedPaperScope} from './apps/api/src/services/paper-scope-policy.mjs';try{const row=(await query('SELECT project_id,message,session_id,resume_state FROM research_chat_jobs WHERE id=$1',[${JSON.stringify(job.id)}])).rows[0];const docs=(await getChatState(row.project_id,row.session_id)).documents;try{const selected=validateSavedPaperScope(row.resume_state.paperScope,row.project_id,row.message,docs);console.log(JSON.stringify({ids:selected.map(d=>d.id),scopeHash:row.resume_state.paperScope.scopeHash}));}catch(error){console.log(JSON.stringify({error:error.code}));}}finally{await closeDatabase();}`;return JSON.parse((await promisify(execFile)(process.execPath,['--input-type=module','-e',code],{cwd:process.cwd(),env:process.env,timeout:30000})).stdout);};
+ const restored=await read();assert.deepEqual(restored.ids,[one.documentId]);assert.equal(restored.scopeHash,scope.scopeHash);
+ const second=await chat.submitChatMessage(p.id,{message,purpose:'research',sourceMode:'imported',requestKey:'scope-publication'}),secondJob=await store.claimChatJob();assert.equal(secondJob.id,second.id);
+ await store.checkpointChatExecution(secondJob,{version:2,observations:{},calls:{},paperScope:scope,mixedPaperScope:true});
+ const result={kind:'analysis',answer:'Scope-bound test result.',citations:[],paperScope:scope,projectMemoryUpdates:[]};
+ await assert.rejects(store.finishChatJob(secondJob,{...result,paperScope:undefined}),{code:'PAPER_SOURCE_CHANGED'});
+ await store.finishChatJob(secondJob,result);
+ assert.equal((await db.query('SELECT state FROM research_chat_jobs WHERE id=$1',[secondJob.id])).rows[0].state,'completed');
+ await(await import('../apps/api/src/services/literature-service.mjs')).archiveProjectLiteratureDocument(p.id,one.documentId);
+ assert.equal((await read()).error,'PAPER_SOURCE_CHANGED');
+ // The workflow could have finished its last model call before the archive.
+ // Publication must still reject it without writing text or memory updates.
+ await assert.rejects(store.finishChatJob(job,result),{code:'PAPER_SOURCE_CHANGED'});
+ const refused=(await db.query('SELECT state,result FROM research_chat_jobs WHERE id=$1',[job.id])).rows[0];assert.equal(refused.state,'running');assert.equal(refused.result,null);
+ const historical={...result,closingMode:'retained-records',stopReason:'researcher-finished',partial:true};
+ await store.finishChatJob(job,historical);
+ assert.equal((await db.query('SELECT state FROM research_chat_jobs WHERE id=$1',[job.id])).rows[0].state,'completed');
+});

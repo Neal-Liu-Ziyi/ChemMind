@@ -13,6 +13,10 @@ const empty=new URLSearchParams(location.search).has('empty');
 const data={sessionId:'fixture-session',sessions:[{id:'fixture-session'}],jobs:[] as any[],files:[],documents:empty?[]:[{id:'D',title:'Imported catalyst study',doi:'10.1234/study',status:'ready',pageCount:3}],legacyMessages:[],intake:{mode:'started',version:1,fields:{}},researchNotes:''};
 const reactionCards=sessionStorage.getItem('reaction-card-fixture');
 const hybridTrace=sessionStorage.getItem('hybrid-trace-fixture');
+const paperScope=sessionStorage.getItem('paper-scope-fixture');
+const resultCoverage=sessionStorage.getItem('result-coverage-fixture');
+if(resultCoverage)data.jobs.push({id:'CHAT-result-coverage',projectId:'fixture',state:'completed',phase:'completed',sequence:1,message:'分析指定组别的结果',progress:{},attachmentIds:[],result:{answer:'按本轮保留的结果核对。',kind:'answer',researchNotes:'',citations:[],warnings:[],modelCalls:[],projectResultCoverage:JSON.parse(resultCoverage)},createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()});
+if(paperScope)data.jobs.push({id:'CHAT-scope-fixture',projectId:'fixture',state:'completed',phase:'completed',sequence:1,message:'只看前面第二篇',progress:{},attachmentIds:[],result:{answer:'只使用了选定论文。',kind:'research',researchNotes:'',citations:[],warnings:[],modelCalls:[],paperScope:JSON.parse(paperScope)},createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()});
 const researchProposal=sessionStorage.getItem('research-proposal-fixture');
 const researchDecision=sessionStorage.getItem('research-decision-fixture');
 if(researchDecision)data.jobs.push({id:'CHAT-decision-fixture',projectId:'fixture',state:'completed',phase:'completed',sequence:1,message:'下一步应该做什么',progress:{},attachmentIds:[],result:{answer:'请查看下一步行动建议。',kind:'answer',researchNotes:'',citations:[],warnings:[],modelCalls:[],researchDecision:JSON.parse(researchDecision)},createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()});
@@ -22,6 +26,22 @@ if(reactionCards)data.jobs.push({id:'CHAT-reaction-fixture',projectId:'fixture',
 let progress=JSON.parse(sessionStorage.getItem('progress-state')||'null')||{version:0,state:{stageQuestion:'',status:'planning',baseline:{description:'',basis:'unknown',sourceIds:[]},questions:[],hypotheses:[],nextAction:null,decisionNote:''},requiresReview:false,effectiveStatus:'planning',context:{contextHash:'fixture-context',brief:{version:1,fields:{question:{value:'Separate conversion and work-up loss.'}}},formalRecords:{evidence:0,hypotheses:0,experimentResults:0},sourceOptions:[]}};
 window.fetch=async(input,options)=>{
   const url=String(input);
+  if(url==='/api/research-computation/runtime')return new Response(JSON.stringify({ready:true}));
+  if(url.endsWith('/computation-drafts')){if(options?.method!=='POST')return new Response(sessionStorage.getItem('computation-saved-draft')||JSON.stringify({draft:null}));const body=JSON.parse(String(options?.body));sessionStorage.setItem('computation-draft-request',JSON.stringify(body));const fixture=JSON.parse(sessionStorage.getItem('computation-draft-fixture')||'{}');if(fixture.delayMs)await new Promise(resolve=>setTimeout(resolve,fixture.delayMs));return new Response(JSON.stringify(fixture.response||{state:'needs-input',suggestion:{definition:null,missingInputs:['Fixture needs input']}}));}
+  if(url.includes('/computation-drafts/')&&url.endsWith('/use')){sessionStorage.setItem('computation-restore-request',String(options?.body));return new Response(JSON.stringify(JSON.parse(sessionStorage.getItem('computation-saved-draft')||'{}').draft));}
+  if(url.endsWith('/chat/memory'))return new Response(sessionStorage.getItem('program-memory-fixture')||JSON.stringify({items:[],experiences:[]}));
+  if(url.includes('/research-acceptance')){
+    const acceptance=JSON.parse(sessionStorage.getItem('research-acceptance-fixture')||'null');
+    if(!acceptance)return new Response(JSON.stringify({error:'No acceptance fixture'}),{status:404});
+    if(options?.method==='POST'){
+      const body=JSON.parse(String(options.body));sessionStorage.setItem('research-acceptance-request',JSON.stringify({url,body}));
+      if(body.snapshotHash!==acceptance.snapshotHash)return new Response(JSON.stringify({error:'Research records changed'}),{status:409});
+      if(url.endsWith('/verify')){acceptance.recovery={id:'REC-fixture'};acceptance.gates.restartRecovery=true;acceptance.status='awaiting-researcher-review';acceptance.technicalReady=true;acceptance.missing=['研究人员已审阅完整证据—行动—结果链'];}
+      if(url.endsWith('/review')){acceptance.review={decision:body.decision,reason:body.reason,baseline:body.baseline,stale:false};acceptance.status=body.decision==='accepted'?'passed':'awaiting-researcher-review';}
+      sessionStorage.setItem('research-acceptance-fixture',JSON.stringify(acceptance));
+    }
+    return new Response(JSON.stringify(acceptance));
+  }
   if(url.includes('/reaction-candidates/')&&url.endsWith('/review')){
     const review=JSON.parse(sessionStorage.getItem('reaction-review-fixture')||'null');
     if(!review)return new Response(JSON.stringify({error:'No review fixture'}),{status:404});
@@ -55,14 +75,55 @@ window.fetch=async(input,options)=>{
     return new Response(JSON.stringify(detail));
   }
   if(url.includes('/api/state')&&sessionStorage.getItem('experiment-state-fixture'))return new Response(sessionStorage.getItem('experiment-state-fixture'));
-  if(url.includes('/experiment-raw-files/')&&url.endsWith('/preview'))return new Response(sessionStorage.getItem('measurement-import-fixture')||JSON.stringify({drafts:[],errors:[]}));
+  if(url.includes('/experiment-raw-files/')&&url.split('?')[0].endsWith('/preview')){
+    sessionStorage.setItem('measurement-preview-url',url);
+    const sheet=new URL(url,location.origin).searchParams.get('sheet'),sheets=JSON.parse(sessionStorage.getItem('measurement-sheet-fixtures')||'{}');
+    return new Response(sheet&&sheets[sheet]?JSON.stringify(sheets[sheet]):sessionStorage.getItem('measurement-import-fixture')||JSON.stringify({drafts:[],errors:[]}));
+  }
+  if(url.includes('/experiment-raw-files?')&&options?.method==='POST'){
+    const f=JSON.parse(sessionStorage.getItem('measurement-upload-fixture')||'null');
+    if(!f)return new Response(JSON.stringify({error:'Upload fixture missing'}),{status:400});
+    const contexts=JSON.parse(sessionStorage.getItem('measurement-contexts-fixture')||'null');
+    if(contexts){for(const c of Object.values(contexts) as any[])c.files.push(f);sessionStorage.setItem('measurement-contexts-fixture',JSON.stringify(contexts));}
+    else{const c=JSON.parse(sessionStorage.getItem('measurement-context-fixture')||'null');c.files.push(f);sessionStorage.setItem('measurement-context-fixture',JSON.stringify(c));}
+    return new Response(JSON.stringify(f));
+  }
+  if(url.endsWith('/experiment-raw-files')){
+    const contexts=JSON.parse(sessionStorage.getItem('measurement-contexts-fixture')||'null'),c=contexts?Object.values(contexts)[0] as any:JSON.parse(sessionStorage.getItem('measurement-context-fixture')||'null');return new Response(JSON.stringify({files:c?.files||[]}));
+  }
+  if(url.endsWith('/measurement-result-batches')&&options?.method==='POST'){
+    const body=String(options.body),requests=JSON.parse(sessionStorage.getItem('measurement-batch-requests')||'[]');requests.push(body);sessionStorage.setItem('measurement-batch-requests',JSON.stringify(requests));
+    const saved=sessionStorage.getItem('measurement-batch-receipt');if(saved)return body===requests[0]?new Response(saved):new Response(JSON.stringify({error:'Changed retry'}),{status:409});
+    const payload=JSON.parse(body),contexts=JSON.parse(sessionStorage.getItem('measurement-contexts-fixture')||'{}'),records=[];
+    for(const e of payload.entries){const c=contexts[e.experimentId];c.version++;c.revisions.unshift({id:`MRV-${e.experimentId}`,version:c.version,input:e.input,reason:e.reason,analysis:{summary:'Fixture reviewed measurement',checks:[]}});records.push({experimentId:e.experimentId,version:c.version,revisionId:`MRV-${e.experimentId}`,status:'recorded'});}
+    sessionStorage.setItem('measurement-contexts-fixture',JSON.stringify(contexts));const receipt=JSON.stringify({id:'MBT-fixture',records});sessionStorage.setItem('measurement-batch-receipt',receipt);
+    return sessionStorage.getItem('measurement-batch-lose-response')?new Response(JSON.stringify({error:'Fixture response lost after commit'}),{status:503}):new Response(receipt);
+  }
   if(url.includes('/measurement-results/')){
-    const c=JSON.parse(sessionStorage.getItem('measurement-context-fixture')||'null');
+    const contexts=JSON.parse(sessionStorage.getItem('measurement-contexts-fixture')||'null'),id=decodeURIComponent(url.split('/measurement-results/')[1].split(/[/?]/)[0]);
+    const c=contexts?.[id]||JSON.parse(sessionStorage.getItem('measurement-context-fixture')||'null');
     if(options?.method==='POST'){
       const body=JSON.parse(String(options.body));sessionStorage.setItem('measurement-request',JSON.stringify(body));
       try{const input=validateMeasurementResult(body.input,c.experiment.protocol),analysis=assessMeasurementResult(input,c.experiment.protocol);c.version++;c.contextHash=`measurement-context-${c.version}`;c.revisions.unshift({id:`MRV-${c.version}`,version:c.version,input,analysis,reason:body.reason});sessionStorage.setItem('measurement-context-fixture',JSON.stringify(c));const s=JSON.parse(sessionStorage.getItem('experiment-state-fixture'));s.experiments[0].status='completed';s.experiments[0].result={id:'RES-fixture',reactionId:null,hypothesisOutcome:analysis.primaryOutcome,reactionOutcome:'unknown',availableToSystemAt:new Date().toISOString()};sessionStorage.setItem('experiment-state-fixture',JSON.stringify(s));}catch(e){return new Response(JSON.stringify({error:(e as Error).message}),{status:400});}
     }
     return new Response(JSON.stringify(c));
+  }
+  if(url.includes('/measurement-drafts/')){
+    const key=url.split('/measurement-drafts/')[1],all=JSON.parse(sessionStorage.getItem('measurement-draft-fixture')||'{}');let stored=all[key]||{version:0,data:null,editable:true};
+    if(options?.method==='POST'){
+      const body=JSON.parse(String(options.body));if(body.expectedVersion!==stored.version)return new Response(JSON.stringify({error:'其他页面已更新此草稿。'}),{status:409});
+      stored={version:stored.version+1,data:body.data,editable:true};all[key]=stored;sessionStorage.setItem('measurement-draft-fixture',JSON.stringify(all));
+    }
+    return new Response(JSON.stringify(stored));
+  }
+  if(url.includes('/autofill')){
+    const suggestion=JSON.parse(sessionStorage.getItem('autofill-suggestion')||'null');
+    if(options?.method==='POST'){
+      const plan=JSON.parse(sessionStorage.getItem('workspace-experiment-fixture')||'null');
+      if(url.endsWith('/apply')){plan.input=suggestion.suggestion.input;plan.version++;plan.versions.unshift({version:plan.version,reason:'Applied suggestion',actor:'researcher'});sessionStorage.setItem('workspace-experiment-fixture',JSON.stringify(plan));return new Response(JSON.stringify(plan));}
+      sessionStorage.setItem('autofill-request',String(options.body));sessionStorage.setItem('autofill-generated','yes');
+    }
+    return new Response(sessionStorage.getItem('autofill-generated')?JSON.stringify(suggestion):'null');
   }
   if(url.includes('/research-experiment-plans/')){
     const plan=JSON.parse(sessionStorage.getItem('workspace-experiment-fixture')||'null');
@@ -104,7 +165,7 @@ window.fetch=async(input,options)=>{
   if(url.endsWith('/research-progress/history'))return new Response(JSON.stringify({versions:progress.version?[{version:progress.version,change_reason:'Saved planning fixture',created_at:new Date().toISOString()}]:[]}));
   if(url.endsWith('/research-progress')){
     const external=sessionStorage.getItem('progress-external-update');if(external){progress=JSON.parse(external);sessionStorage.removeItem('progress-external-update');}
-    if(options?.method==='POST'){const body=JSON.parse(String(options.body));if(body.expectedVersion!==progress.version)return new Response(JSON.stringify({error:'Research state changed; reload before saving'}),{status:409});sessionStorage.setItem('progress-request',JSON.stringify(body));progress={...progress,version:progress.version+1,state:body.state,effectiveStatus:body.state.status};sessionStorage.setItem('progress-state',JSON.stringify(progress));}
+    if(options?.method==='POST'){const body=JSON.parse(String(options.body));if(body.expectedVersion!==progress.version)return new Response(JSON.stringify({error:'Research state changed; reload before saving'}),{status:409});sessionStorage.setItem('progress-request',JSON.stringify(body));progress={...progress,version:progress.version+1,state:body.state,effectiveStatus:body.state.status,...(body.state.nextAction?.kind==='compute'?{automation:{...progress.automation,canExecute:body.state.nextAction.status==='ready'&&!!body.state.nextAction.computation&&body.state.nextAction.sourceIds.length>0}}:{})};sessionStorage.setItem('progress-state',JSON.stringify(progress));}
     return new Response(JSON.stringify(progress));
   }
   if(options?.method==='POST'&&url.endsWith('/chat')){

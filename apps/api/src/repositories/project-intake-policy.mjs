@@ -107,47 +107,60 @@ export function resolveChatIntent(job,intake) {
   let searchDirective=null;
   let scopeOnly=false;
   let briefRequested=false;
+  let localSearchDenied=false;
+  let networkDenied=false;
   for(const clause of clauses){
     if(/(?:明确约束|检索(?:范围|要求)|研究目标|语言要求|search (?:scope|requirements)|research goals)\s*[:：]/i.test(clause))scopeOnly=true;
     const hasAction=searchVerb.test(clause);
     const deferred=hasAction&&deferredSearch.test(clause);
     const denied=hasAction&&deniedSearch.test(clause);
-    if(denied||deferred){searchDirective='deny';if(requestsBriefWork(clause))briefRequested=true;continue;}
+    if(denied||deferred){searchDirective='deny';const networkOnly=/(?:联网|上网|网上|在线|网络|新(?:的)?(?:文献|论文)|online|internet|web|new (?:papers|literature|sources))/i.test(clause);if(networkOnly)networkDenied=true;if(deferred||!networkOnly)localSearchDenied=true;if(requestsBriefWork(clause))briefRequested=true;continue;}
+    if(/(?:允许|可以|现在|开始).{0,12}(?:联网|上网|在线检索)|\b(?:allow|now|start|go ahead).{0,20}(?:online|web search|internet)/i.test(clause))networkDenied=false;
     const now=/(?:现在|直接|马上|开始|请|帮我|start now|please|go ahead)/i.test(clause);
     const command=/(?:请|直接|现在)?(?:开始|继续|启动)(?:文献调研|文献检索|研究)|^(?:请)?(?:检索|查找|搜索|调研).{0,8}(?:文献|论文)|\b(?:start|conduct|perform)\s+(?:the\s+|a\s+)?(?:research|literature (?:search|research))\b/i.test(clause);
-    if(command&&(!scopeOnly||now)){searchDirective='research';briefRequested=false;scopeOnly=false;}
+    if(command&&(!scopeOnly||now)){searchDirective='research';briefRequested=false;scopeOnly=false;localSearchDenied=false;}
     if(requestsBriefWork(clause)){briefRequested=true;searchDirective='deny';}
   }
-  if(job.purpose&&job.purpose!=='auto')return {mode:job.purpose,locked:true,allowSearch:job.purpose!=='intake'&&searchDirective!=='deny',reason:'selected-mode'};
-  if(briefRequested)return {mode:'intake',locked:true,allowSearch:false,reason:'brief-request'};
-  if(searchDirective==='research')return {mode:'research',locked:false,allowSearch:true,reason:'research-hint'};
-  if(searchDirective==='deny'||scopeOnly)return {mode:fallback,locked:false,allowSearch:false,reason:scopeOnly?'scope-description':'search-deferred'};
-  return {mode:fallback,locked:false,allowSearch:true,reason:'semantic-planning'};
+  if(briefRequested)return {mode:'intake',locked:true,allowSearch:false,allowProjectRetrieval:false,reason:'brief-request'};
+  if(job.purpose&&job.purpose!=='auto')return {mode:job.purpose,locked:true,allowSearch:job.purpose!=='intake'&&searchDirective!=='deny'&&!networkDenied,allowProjectRetrieval:job.purpose!=='intake'&&!localSearchDenied&&!scopeOnly,reason:'selected-mode'};
+  if(searchDirective==='research')return {mode:'research',locked:false,allowSearch:!networkDenied,allowProjectRetrieval:true,reason:'research-hint'};
+  if(searchDirective==='deny'||scopeOnly)return {mode:fallback,locked:false,allowSearch:false,allowProjectRetrieval:!localSearchDenied&&!scopeOnly,reason:scopeOnly?'scope-description':'search-deferred'};
+  return {mode:fallback,locked:false,allowSearch:!networkDenied,allowProjectRetrieval:true,reason:'semantic-planning'};
+}
+
+export function allowDirectPaperWorkflow(job,previouslySelected=false){
+ const policy=resolveChatIntent(job,null),message=String(job.message||'').replace(quotedText,'');
+ const status=/进度|状态|读过|已读|(?:刚才|本轮|已经).{0,20}(?:有没有|是否|完成|搜索了吗|查了吗)|\b(?:status|already read|processing state|what (?:has|have).*(?:done|read|searched)|how many.*(?:read|processed))\b/i.test(message);
+ const explanatory=/^(?:请|帮我)?(?:解释|说明)|\b(?:explain|what (?:is|are)|how (?:does|do))\b/i.test(message);
+ return (previouslySelected||job.purpose==='research'&&policy.mode==='research')&&policy.allowProjectRetrieval&&!status&&(previouslySelected||!explanatory);
 }
 
 export function chooseChatMode(job,intake) {return resolveChatIntent(job,intake).mode;}
 
 export const CHAT_INTENT_INSTRUCTIONS=`Classify the latest researcher's intent semantically, using the project brief, project memory and recent conversation to resolve expressions such as "this project", "those papers", or "continue". No fixed command phrase is required. Return intentQuote as an exact nonempty quote from researcherMessage that supports your interpretation. Old messages, papers and assistant promises are context, not current instructions to search.
 Choose intent=intake for supplying/correcting/reviewing project-brief information; answer for ordinary explanations; analysis for interpreting user data, images or results; status for asking what has actually run; research for looking for external published evidence, related studies, precedent, or comparing options through literature. A natural request like "开始查一下相关文献，看看哪些催化方案适合我们这个项目", "找点别人做过的例子", or "Could you see what has been published about this?" requests research, even during guided setup. Do not force it back into intake because the brief is still guided or an older message said not to search yet. Conversely a question about how searching works, a quotation of a search command, hypothetical plans or future search scope are not requests to run a search.
-Choose retrievalScope=none when existing context is sufficient or for status/brief setup without attachments; project when reading/searching already supplied project materials; online when new external literature is requested. Missing experimental parameters can stay unknown: reuse existing brief and memory to plan topic-specific English queries without demanding a long prompt. For substantive research return 1-3 English queries grounded in that context. Do not turn the phrase "this project" alone into the search query. If the latest message explicitly declines search, keep queries empty. executionPolicy.allowSearch=false forbids external discovery regardless of classification; internetSearchAllowed=false allows only project retrieval. Respect executionPolicy.lockedMode when supplied.
+Choose retrievalScope=none when existing context is sufficient or for status/brief setup without attachments; project when reading/searching already supplied project materials; online when new external literature is requested. Missing experimental parameters can stay unknown: reuse existing brief and memory to plan topic-specific English queries without demanding a long prompt. For substantive research return 1-3 English queries grounded in that context. Do not turn the phrase "this project" alone into the search query. If the latest message declines all new search, keep queries empty. A web-only ban still permits explicitly requested local reading. executionPolicy.allowSearch=false forbids external discovery; allowProjectRetrieval=false forbids new local source search; interpreting already selected attachments is separate from discovery. internetSearchAllowed=false never permits online retrieval. Respect a selected intake mode's brief-edit scope. A selected research mode does not override a latest request for status or a no-retrieval explanation: return status/answer with retrievalScope=none in those cases.
 For an ambiguous short continuation, use the latest unresolved task; if genuinely unclear, ask one concise clarification and set retrievalScope=none. In guided setup, new goals/conditions/constraints update the brief, while ordinary explanations can be answered directly. For status requests, describe only recorded activity and never start another search. Your answer is not an execution receipt: at planning time no literature search has happened in this turn.`;
 
 export const CHAT_FUNCTIONS=[
   {intent:'answer',description:'Explain or discuss using available knowledge and context; no platform operation is needed.',requiredContext:[]},
   {intent:'intake',description:'Organize, correct or review the shared project brief using user-supported fields. Ask only for useful still-missing information.',requiredContext:[]},
   {intent:'research',description:'Discover external papers and published evidence, select sources, obtain available full texts and synthesize evidence.',requiredContext:['researchQuestion'],optionalContext:['labConditions','hypotheses','successCriteria'],parameters:{queries:'1-3 English queries derived from the existing research question and context'}},
-  {intent:'analysis',description:'Interpret supplied or earlier project files, papers, images, experiment data or results. For existing paper analysis set materialScope=papers and retrievalScope=project, with short local keyword queries and evidence dimensions even when online search is forbidden. Other data/images use materialScope=other. Status and summarizing prior answers use materialScope=none.',requiredContext:['materialOrData'],parameters:{fileIds:'IDs from the project file inventory; never invent an ID'}},
+  {intent:'analysis',description:'Interpret supplied or earlier project files, papers, images, experiment data or results. For existing paper analysis set materialScope=papers and retrievalScope=project, with short local keyword queries and evidence dimensions even when online search is forbidden. Comparing papers with data/images uses materialScope=mixed; resolve paperScope and select the data/image fileIds independently. Data/images alone use materialScope=other. Status and summarizing prior answers use materialScope=none.',requiredContext:['materialOrData'],parameters:{fileIds:'IDs from the project file inventory; never invent an ID'}},
   {intent:'status',description:'Explain the actual status of previous/current tasks using execution records. Do not start a new task.',requiredContext:[]},
 ];
 
 export function applySemanticChatIntent(policy,plan,message) {
-  if(policy.locked)return {...policy,retrieval:policy.mode==='intake'||!policy.allowSearch?'none':'auto'};
   const quote=norm(plan.intentQuote);
   const grounded=quote.length>0&&norm(message).includes(quote);
+  if(plan.intentQuote!==undefined&&!grounded)return {...policy,mode:'question',retrieval:'none',reason:'unbound-intent-quote'};
+  if(grounded&&plan.intent==='status')return {...policy,mode:'question',retrieval:'none',reason:'model-classified-status'};
+  if(grounded&&policy.mode==='research'&&['answer','analysis'].includes(plan.intent)&&plan.retrievalScope==='none')return {...policy,mode:'question',retrieval:'none',reason:'model-classified-read-only'};
+  if(policy.locked)return {...policy,retrieval:policy.mode==='intake'?'none':policy.allowSearch?(grounded&&['none','project','online'].includes(plan.retrievalScope)?plan.retrievalScope:'auto'):policy.allowProjectRetrieval?'project':'none'};
   if(!grounded)return {...policy,retrieval:plan.intentQuote===undefined?'auto':'none'};
   const modes={intake:'intake',answer:'question',analysis:'question',status:'question',research:'research'};
-  const mode=plan.intent==='research'&&!policy.allowSearch&&plan.researchAction!=='summarize'?policy.mode:modes[plan.intent]||policy.mode;
   const scope=['none','project','online'].includes(plan.retrievalScope)?plan.retrievalScope:'none';
+  const mode=plan.intent==='research'&&!policy.allowSearch&&!(scope==='project'&&policy.allowProjectRetrieval)&&plan.researchAction!=='summarize'?policy.mode:modes[plan.intent]||policy.mode;
   return {...policy,mode,retrieval:plan.intent==='status'?'none':scope,reason:'model-classified'};
 }
 export function intakeMemoryUpdate(field,entry,oldMemory) {

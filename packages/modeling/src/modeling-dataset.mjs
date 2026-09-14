@@ -9,6 +9,8 @@ const exclusionMessages = Object.freeze({
   SUPERSEDED_AT_CUTOFF: "A later Reaction revision was already available at the information cutoff.",
   SOURCE_EVIDENCE_AFTER_CUTOFF: "The source Evidence was not available at the information cutoff.",
   SOURCE_EVIDENCE_MISSING: "The source Evidence record is unavailable.",
+  SOURCE_EVIDENCE_UNAVAILABLE: "The original source is unavailable or has been superseded. Review its current version before modeling.",
+  SOURCE_EVIDENCE_NOT_MEASURED: "Inferred or unknown evidence cannot supply a measured training target.",
   ENCODING_MISSING_AT_CUTOFF: "No Reaction encoding was available at the information cutoff.",
   ENCODING_INVALID: "The Reaction encoding is invalid.",
   COMPONENT_ENCODING_MISSING: "At least one supplied component lacks an encoding at the information cutoff.",
@@ -159,6 +161,8 @@ export function buildModelingDatasetPreview(source, configuration) {
     } else if (instant(evidence.availableToSystemAt) > cutoffTime) {
       reasons.push(exclusion("SOURCE_EVIDENCE_AFTER_CUTOFF"));
     }
+    if(evidence?.sourceAvailable===false) reasons.push(exclusion("SOURCE_EVIDENCE_UNAVAILABLE"));
+    if(['inferred','unknown'].includes(evidence?.evidenceBasis)) reasons.push(exclusion("SOURCE_EVIDENCE_NOT_MEASURED"));
 
     const encoding = latestAtOrBefore(reactionEncodings.get(reaction.id) || [], cutoffTime);
     if (!encoding) {
@@ -214,6 +218,7 @@ export function buildModelingDatasetPreview(source, configuration) {
         reactionRevisionNumber: reaction.revisionNumber,
         supersedesReactionId: reaction.supersedesReactionId || null,
         sourceEvidenceId: reaction.sourceEvidenceId,
+        sourceFingerprint: evidence?.sourceFingerprint || null,
         reactionObservedAt: reaction.observedAt,
         reactionAvailableAt: reaction.availableToSystemAt,
         reactionEncodingId: encoding?.id || null,
@@ -232,7 +237,7 @@ export function buildModelingDatasetPreview(source, configuration) {
   const partitionMetrics = assignPartitions(rows, configuration.testFraction);
   const includedCount = rows.filter((row) => row.eligibilityStatus === "included").length;
   const excludedCount = rows.length - includedCount;
-  return {
+  const preview = {
     schemaVersion: MODELING_DATASET_SCHEMA_VERSION,
     featureProfile: MODELING_FEATURE_PROFILE,
     target: configuration.target,
@@ -251,4 +256,5 @@ export function buildModelingDatasetPreview(source, configuration) {
     },
     rows
   };
+  return {...preview,previewHash:crypto.createHash('sha256').update(JSON.stringify(preview)).digest('hex')};
 }

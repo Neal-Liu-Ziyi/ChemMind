@@ -3790,7 +3790,8 @@ export async function reviseReaction(projectId, reactionId, reactionInput, encod
     }
 
     const previousResult = await client.query(
-      `SELECT reaction.*, evidence.title AS source_evidence_title
+      `SELECT reaction.*, evidence.title AS source_evidence_title,
+              evidence.provenance->>'recordContract' AS source_record_contract
        FROM reaction_records reaction
        JOIN evidence_records evidence
          ON evidence.project_id = reaction.project_id
@@ -3811,7 +3812,7 @@ export async function reviseReaction(projectId, reactionId, reactionInput, encod
 
     const [evidenceResult, componentResult] = await Promise.all([
       client.query(
-        "SELECT title FROM evidence_records WHERE project_id = $1 AND id = $2",
+        "SELECT title, evidence_basis, provenance FROM evidence_records WHERE project_id = $1 AND id = $2",
         [projectId, reactionInput.sourceEvidenceId]
       ),
       client.query(
@@ -3822,6 +3823,14 @@ export async function reviseReaction(projectId, reactionId, reactionInput, encod
       )
     ]);
     if (!evidenceResult.rowCount) throw new Error("Evidence record not found");
+
+    // A source edit must not erase the planned-target boundary through a generic note.
+    const nextSource=evidenceResult.rows[0];
+    if(previous.source_record_contract==='planned-reaction-v1'&&
+       nextSource.provenance?.recordContract!=='planned-reaction-v1'&&
+       !['observed','reported'].includes(nextSource.evidence_basis)){
+      throw new Error('待验证反应目标不能通过更换为推断笔记变成结果记录；请关联可核查的实测或文献报告依据。');
+    }
 
     const revision = describeReactionRevision(
       previous,
@@ -3930,7 +3939,7 @@ async function loadModelingDatasetSource(projectId, client = null) {
     `SELECT * FROM reaction_records
        WHERE project_id = $1
        ORDER BY available_to_system_at, recorded_at, id`,
-    `SELECT id, title, available_to_system_at
+    `SELECT id, title, available_to_system_at, evidence_basis
        FROM evidence_records
        WHERE project_id = $1`,
     `SELECT * FROM reaction_components
@@ -3953,6 +3962,9 @@ async function loadModelingDatasetSource(projectId, client = null) {
     results = await Promise.all(statements.map((statement) => query(statement, [projectId])));
   }
   const [reactionResult, evidenceResult, componentResult, reactionEncodingResult, componentEncodingResult] = results;
+  const {currentRecordSources}=await import('./current-record-sources.mjs');
+  const sourceChecks=await currentRecordSources(client||{query},projectId,[...new Set(reactionResult.rows.map(r=>r.source_evidence_id))]);
+  const sourceById=new Map(sourceChecks.checks.map(check=>[check.id,check]));
 
   return {
     reactions: reactionResult.rows.map((row) => ({
@@ -3971,6 +3983,9 @@ async function loadModelingDatasetSource(projectId, client = null) {
     evidence: evidenceResult.rows.map((row) => ({
       id: row.id,
       title: row.title,
+      evidenceBasis: row.evidence_basis,
+      sourceAvailable: sourceById.get(row.id)?.sourceAvailable===true,
+      sourceFingerprint: sourceById.get(row.id)?.sourceFingerprint || null,
       availableToSystemAt: iso(row.available_to_system_at)
     })),
     components: componentResult.rows.map((row) => ({
@@ -4027,6 +4042,13 @@ export async function listModelingDatasetSnapshots(projectId) {
   return result.rows.map((row) => mapModelingDatasetSnapshot(row));
 }
 
+async function modelingSnapshotSourceStatus(client,projectId,rows){
+  const {currentRecordSources}=await import('./current-record-sources.mjs');
+  const ids=[...new Set(rows.filter(r=>r.eligibilityStatus==='included').map(r=>r.sourceEvidenceId))];
+  const current=await currentRecordSources(client,projectId,ids);
+  return {available:current.available&&current.checks.every(c=>!['inferred','unknown'].includes(c.basis)),checks:current.checks.map(c=>({id:c.id,available:c.sourceAvailable&&!['inferred','unknown'].includes(c.basis),reason:['inferred','unknown'].includes(c.basis)?'not-measured-evidence':c.reason}))};
+}
+
 export async function getModelingDatasetSnapshot(projectId, snapshotId) {
   const [snapshotResult, rowResult] = await Promise.all([
     query(
@@ -4049,10 +4071,11 @@ export async function getModelingDatasetSnapshot(projectId, snapshotId) {
     )
   ]);
   if (!snapshotResult.rowCount) throw new Error("Modeling dataset snapshot not found");
-  return mapModelingDatasetSnapshot(
+  const snapshot=mapModelingDatasetSnapshot(
     snapshotResult.rows[0],
     rowResult.rows.map(mapModelingDatasetRow)
   );
+  return {...snapshot,sourceValidation:await modelingSnapshotSourceStatus({query},projectId,snapshot.rows)};
 }
 
 export async function createModelingDatasetSnapshot(projectId, snapshotInput) {
@@ -4076,6 +4099,9 @@ export async function createModelingDatasetSnapshot(projectId, snapshotInput) {
       await loadModelingDatasetSource(projectId, client),
       snapshotInput
     );
+    if(snapshotInput.previewHash!==preview.previewHash){
+      throw Object.assign(new Error('数据集预览或来源已变化，请重新预览并确认后再冻结。'),{code:'MODELING_PREVIEW_CHANGED'});
+    }
     if (!preview.metrics.includedCount) {
       const error = new Error("No eligible Reaction rows are available for this snapshot. Review the exclusion reasons first.");
       error.code = "MODELING_DATASET_EMPTY";
@@ -4155,7 +4181,8 @@ export async function createModelingDatasetSnapshot(projectId, snapshotInput) {
         status: preview.status,
         metrics: preview.metrics,
         schemaVersion: preview.schemaVersion,
-        featureProfile: preview.featureProfile
+        featureProfile: preview.featureProfile,
+        previewHash:preview.previewHash
       }
     });
     await client.query("UPDATE projects SET updated_at = NOW() WHERE id = $1", [projectId]);
@@ -4225,6 +4252,9 @@ export async function createBaselineModelRun(projectId, input) {
     );
     if (!snapshotResult.rowCount) {
       throw new Error("The selected modeling snapshot is no longer available or ready.");
+    }
+    if(!(await modelingSnapshotSourceStatus(client,projectId,snapshot.rows)).available){
+      throw Object.assign(new Error('建模来源已失效或不属于实测／报告依据，请重新核对数据集。'),{code:'MODELING_SOURCE_UNAVAILABLE'});
     }
 
     await client.query(

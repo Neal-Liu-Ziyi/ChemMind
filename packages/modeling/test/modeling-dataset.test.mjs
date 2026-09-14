@@ -8,6 +8,23 @@ import {
 
 const at = (day) => `2026-01-${String(day).padStart(2, "0")}T00:00:00.000Z`;
 
+test('preview fingerprints bind rows, source versions and split settings deterministically',()=>{
+ const source=sourceFor([reaction('R1',1)]),configuration={target:'yield-percent',informationCutoff:at(4),splitStrategy:'temporal-grouped',testFraction:0.2};
+ const original=buildModelingDatasetPreview(source,configuration).previewHash;
+ assert.match(original,/^[a-f0-9]{64}$/);assert.equal(buildModelingDatasetPreview(structuredClone(source),configuration).previewHash,original);
+ for(const mutate of [s=>{s.reactions[0].yieldPercent=75;},s=>{s.evidence[0].sourceFingerprint='new-source-version';},s=>{s.evidence[0].sourceAvailable=false;}]){const changed=structuredClone(source);mutate(changed);assert.notEqual(buildModelingDatasetPreview(changed,configuration).previewHash,original);}
+ assert.notEqual(buildModelingDatasetPreview(source,{...configuration,testFraction:0.3}).previewHash,original);
+});
+
+test('unavailable sources and inferred targets are excluded without exposing target features',()=>{
+ const configuration={target:'yield-percent',informationCutoff:at(4),splitStrategy:'temporal-grouped',testFraction:0.2};
+ for(const [patch,code] of [[{sourceAvailable:false},'SOURCE_EVIDENCE_UNAVAILABLE'],[{evidenceBasis:'inferred'},'SOURCE_EVIDENCE_NOT_MEASURED'],[{evidenceBasis:'unknown'},'SOURCE_EVIDENCE_NOT_MEASURED']]){
+  const source=sourceFor([reaction('R1',1)]);Object.assign(source.evidence[0],patch);
+  const row=buildModelingDatasetPreview(source,configuration).rows[0];
+  assert.equal(row.eligibilityStatus,'excluded');assert.ok(row.exclusionReasons.some(r=>r.code===code));assert.equal(row.targetValue,null);assert.deepEqual(row.features,{});
+ }
+});
+
 function reaction(id, day, {
   supersedesReactionId = null,
   revisionNumber = 1,

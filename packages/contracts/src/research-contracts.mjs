@@ -541,8 +541,10 @@ export function validateModelingDatasetPreviewInput(input = {}) {
 }
 
 export function validateModelingDatasetSnapshotInput(input = {}) {
+  if(typeof input.previewHash!=='string'||!/^[a-f0-9]{64}$/.test(input.previewHash))throw new ContractValidationError('请先预览当前数据集，再确认冻结。','previewHash');
   return {
     name: text(input.name, "name", { max: 160 }),
+    previewHash:input.previewHash,
     ...validateModelingDatasetPreviewInput(input),
     confirmed: confirmed(input.confirmed, "confirmed")
   };
@@ -604,7 +606,7 @@ export function validateLiteratureEvidenceInput(input = {}) {
       "evidenceBasis",
       LITERATURE_EVIDENCE_BASES
     ),
-    confidence: probability(input.confidence, "confidence"),
+    confidence: input.confidence == null ? null : probability(input.confidence, "confidence"),
     observedAt,
     availableToSystemAt
   };

@@ -1,0 +1,4 @@
+# Additional graph-reconstruction dependency for the existing shared runtime.
+# This is not a standalone environment specification. Preflight existing
+# NumPy/Pillow compatibility before installing; do not create a new environment.
+rdkit==2025.3.6

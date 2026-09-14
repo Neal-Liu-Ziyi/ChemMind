@@ -13,7 +13,6 @@ const run = promisify(execFile);
 const enabled = process.env.RUN_DATABASE_TESTS === "1";
 const adminUrl = process.env.TEST_DATABASE_SERVER_URL
   || "postgresql://auto_r:auto_r_local@127.0.0.1:54329/postgres";
-const testDatabaseUrl = "postgresql://auto_r:auto_r_local@127.0.0.1:54329/auto_r_test";
 const repositoryUrl = new URL(
   "../apps/api/src/repositories/research-state-repository.mjs",
   import.meta.url
@@ -280,11 +279,15 @@ function createTextPdf(text) {
 
 test("project, evidence, hypotheses, and reaction data survive a fresh API process", { skip: !enabled }, async (t) => {
   const admin = new Pool({ connectionString: adminUrl });
-  await admin.query("DROP DATABASE IF EXISTS auto_r_test WITH (FORCE)");
-  await admin.query("CREATE DATABASE auto_r_test");
+  const testDatabaseName = `auto_r_test_${crypto.randomBytes(8).toString('hex')}`;
+  const isolatedUrl = new URL(adminUrl);
+  isolatedUrl.pathname = `/${testDatabaseName}`;
+  const testDatabaseUrl = isolatedUrl.href;
+  try { await admin.query(`CREATE DATABASE ${testDatabaseName}`); }
+  catch (error) { await admin.end(); throw error; }
   t.after(async () => {
-    await admin.query("DROP DATABASE IF EXISTS auto_r_test WITH (FORCE)");
-    await admin.end();
+    try { await admin.query(`DROP DATABASE ${testDatabaseName} WITH (FORCE)`); }
+    finally { await admin.end(); }
   });
 
   process.env.DATABASE_URL = testDatabaseUrl;
@@ -643,6 +646,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     created.project.id,
     {
       name: "Initial yield snapshot",
+      previewHash:modelingPreview.previewHash,
       ...modelingConfiguration,
       confirmed: true
     }
@@ -735,14 +739,14 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       ]
     });
   }
+  const baselineConfiguration={target:'yield-percent',informationCutoff:new Date().toISOString(),splitStrategy:'temporal-grouped',testFraction:0.3};
+  const baselinePreview=await service.previewProjectModelingDataset(baselineProject.project.id,baselineConfiguration);
   const baselineSnapshotResult = await service.addProjectModelingDatasetSnapshot(
     baselineProject.project.id,
     {
       name: "Ready yield snapshot",
-      target: "yield-percent",
-      informationCutoff: new Date().toISOString(),
-      splitStrategy: "temporal-grouped",
-      testFraction: 0.3,
+      ...baselineConfiguration,
+      previewHash:baselinePreview.previewHash,
       confirmed: true
     }
   );
@@ -924,12 +928,13 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
       title: "Shared palladium literature result",
       summary: "This Project records its own Evidence from the shared Program PDF.",
       evidenceBasis: "reported",
-      confidence: 0.83,
+      confidence: null,
       observedAt: "2026-08-20T00:00:00.000Z",
       availableToSystemAt: "2026-08-20T00:02:30.000Z"
     }
   );
   assert.equal(sharingEvidenceState.evidence.length, 1);
+  assert.equal(sharingEvidenceState.evidence[0].confidence, null);
   const landscapeWithGap = await service.addResearchLandscapeClaim(
     created.project.programId,
     {
@@ -1452,6 +1457,14 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   const ocrState = await repository.loadState(ocrProject.project.id);
   const ocrEvidence = ocrState.evidence.find((item) => item.title === "OCR-grounded palladium source");
   assert.equal(ocrEvidence.provenance.ocrRunId, ordinaryOcr.run.id);
+  const lineageRepository=await import('../apps/api/src/repositories/current-record-sources.mjs');
+  assert.equal((await lineageRepository.currentRecordSources({query:database.query},ocrProject.project.id,[ocrEvidence.id])).available,true,'An approved OCR quotation must remain a usable managed source');
+  await assert.rejects(database.withTransaction(async client=>{
+    await client.query("INSERT INTO literature_ocr_deployment_decisions(id,evaluation_set_id,profile_hash,model_digest,runtime_hash,action,reason,researcher_confirmed,decision_hash,idempotency_key) SELECT 'OCR-LINEAGE-PAUSE',evaluation_set_id,profile_hash,model_digest,runtime_hash,'deactivate','Rollback-only source availability fixture',TRUE,'lineage-test-hash','lineage-test-pause' FROM literature_ocr_deployment_decisions ORDER BY sequence DESC LIMIT 1");
+    assert.equal((await lineageRepository.currentRecordSources(client,ocrProject.project.id,[ocrEvidence.id])).available,false,'Deactivating the OCR deployment must invalidate its derived Evidence for current planning');
+    throw new Error('Rollback OCR lineage fixture');
+  }),/Rollback OCR lineage fixture/);
+  assert.equal((await lineageRepository.currentRecordSources({query:database.query},ocrProject.project.id,[ocrEvidence.id])).available,true);
   const ocrSpanRow = await database.query("SELECT bounding_boxes FROM literature_evidence_spans WHERE evidence_id = $1", [ocrEvidence.id]);
   assert.equal(ocrSpanRow.rows[0].bounding_boxes[0].confidence, 0.95);
   await assert.rejects(database.query("UPDATE literature_ocr_pages SET text_content = 'changed' WHERE ocr_run_id = $1", [ordinaryOcr.run.id]), /append-only/);
@@ -1483,7 +1496,8 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentSecurityRoute.body.boundary.defaultNetworkEgress, "deny");
   assert.equal(agentSecurityRoute.body.boundary.processIsolationConnected, true);
   assert.equal(typeof agentSecurityRoute.body.boundary.processIsolationAvailable, "boolean");
-  assert.equal(agentSecurityRoute.body.rolePolicies.length, 4);
+  assert.equal(agentSecurityRoute.body.rolePolicies.length, 5);
+  assert.ok(agentSecurityRoute.body.rolePolicies.some(policy=>policy.roleId==='computation-worker'));
   assert.equal(agentSecurityRoute.body.activeEgressPolicies.length, 0);
   const providerHealthRoute = await callApiRoute(handleApiRequest, "GET", "/api/agent/provider-health");
   assert.equal(providerHealthRoute.statusCode, 200);
@@ -1659,7 +1673,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentRunCreatedRoute.body.run.componentVersions.roleDefinitions["research-supervisor"], 2);
   assert.equal(
     agentRunCreatedRoute.body.run.componentVersions.databaseMigration,
-    "157_reaction_candidate_reviews.sql"
+    "172_role_entry_associations.sql"
   );
   const retrievalInfrastructureTables = await database.query("SELECT to_regclass('agent_literature_page_embeddings') AS embeddings, to_regclass('agent_literature_dense_sets') AS dense_sets, to_regclass('agent_literature_index_parities') AS parities, to_regclass('agent_web_research_profiles') AS web_profiles, to_regclass('agent_web_research_searches') AS web_searches");
   assert.ok(Object.values(retrievalInfrastructureTables.rows[0]).every(Boolean));
@@ -7780,6 +7794,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
     `/api/projects/${routeProject.project.id}/modeling-datasets`,
     {
       name: "Route outcome snapshot",
+      previewHash:routeModelingPreview.body.previewHash,
       ...routeModelingConfiguration,
       confirmed: true
     }

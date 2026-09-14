@@ -3,8 +3,30 @@ import assert from 'node:assert/strict';
 import {paperQuestionMode,selectCardEvidence} from '../src/services/paper-query-policy.mjs';
 import {runPaperCatalogQuery} from '../src/services/paper-catalog-query.mjs';
 import {createChatBudgetRuntime} from '../src/services/chat-budget-policy.mjs';
+import {protectedProjectMemoryBinding} from '../src/repositories/research-memory-policy.mjs';
+import {tokenSize} from '../src/services/literature-analysis-policy.mjs';
 const card={documentId:'D1',title:'Direct system paper',setId:'SET1',extractionId:'E1',excerpts:[{chunkId:'C1',text:'We studied benzoic acid with ethanol as a model reaction.',pages:[2],section:[]}]};
 const job={id:'lookup',projectId:'P',message:'哪些论文直接研究苯甲酸与乙醇',language:'zh'};
+test('topic selection retains bounded tied source windows with separate pages and a hard budget',()=>{
+ const input={...card,excerpts:Array.from({length:5},(_,i)=>({chunkId:`C${i}`,pages:[i+1],text:`Catalyst amount affects yield in discussion ${i}.`,ordinal:i}))};
+ const r=selectCardEvidence([input],['catalyst','amount','yield'],'topic');assert.equal(r.sources.length,1);assert.deepEqual(r.sources[0].evidenceUnits.map(u=>u.pages),[[1],[2],[3]]);
+ for(const u of r.sources[0].evidenceUnits)assert.ok(input.excerpts.find(e=>e.chunkId===u.chunkId).text.includes(u.text));
+ assert.equal(r.diagnostics.selectedSourceTokens,tokenSize(r.sources[0]));
+ const limit=tokenSize({...r.sources[0],evidenceUnits:r.sources[0].evidenceUnits.slice(0,1)}),small=selectCardEvidence([input],['catalyst','amount','yield'],'topic',limit);
+ assert.equal(small.sources[0].evidenceUnits.length,1);assert.ok(small.diagnostics.selectedSourceTokens<=limit);
+ assert.equal(selectCardEvidence([input],['catalyst'],'topic',1).sources.length,0);
+});
+test('Auto catalog language follows the current message and assessment caches separate explicit language preferences',async()=>{
+ const saved=new Map(),languages=[];
+ const deps={getKnowledgeCards:async()=>({cards:[card],pending:[]}),readCardAssessments:async(_sets,key)=>saved.get(key)||[],saveCardAssessment:async(set,key,result)=>saved.set(key,[{chunk_set_id:set,result}]),generate:async request=>{
+  languages.push(request.context.responseLanguage);
+  return {output:request.outputSchema.name.includes('routing')?{kind:'topic',terms:['reaction'],entities:[]}:{matches:[{sourceId:'S1',status:'confirmed',quote:card.excerpts[0].text,explanation:request.context.responseLanguage==='en'?'This paper reports the stated reaction.':'本文报告了所述反应。'}]},usage:{input_tokens:10,output_tokens:10}};
+ }};
+ const execute=language=>{const current={...job,message:'Which papers discuss this reaction?',language};return runPaperCatalogQuery(current,deps,null,createChatBudgetRuntime(current),'lookup');};
+ const english=await execute('auto');assert.ok(languages.every(l=>l==='en'));assert.match(english.answer,/This paper reports/);
+ const count=languages.length;const chinese=await execute('zh');assert.ok(languages.length>count);assert.match(chinese.answer,/本文报告/);
+ const latest=languages.length;await execute('en');assert.equal(languages.length,latest+1,'Routing runs again, while matching English assessments are reused');
+});
 test('specific queries, overview and deep analysis route separately; status stays outside lookup',()=>{
  assert.equal(paperQuestionMode(job.message),'lookup');assert.equal(paperQuestionMode('总结已有文献'),'overview');assert.equal(paperQuestionMode('深入分析催化剂失活证据'),'deep');assert.equal(paperQuestionMode('哪些论文已读'),'deep');
  assert.equal(paperQuestionMode('刚才那些论文哪些用乙醇？'),'deep');assert.equal(paperQuestionMode('Which of those papers used ethanol?'),'deep');
@@ -28,6 +50,13 @@ test('topic lookup uses source relevance rather than same-experiment participant
  const topic={...card,excerpts:[{...card.excerpts[0],text:'Catalyst deactivation was attributed to leaching.'}]};const calls=[];
  const result=await runPaperCatalogQuery({...job,message:'哪些论文讨论催化剂失活？'},{getKnowledgeCards:async()=>({cards:[topic],pending:[]}),generate:async request=>{calls.push(request.outputSchema.name);return {output:request.outputSchema.name.includes('routing')?{kind:'topic',terms:['deactivation','leaching'],entities:[]}:{matches:[{sourceId:'S1',status:'confirmed',quote:topic.excerpts[0].text,explanation:'讨论失活及浸出。'}]},usage:{input_tokens:20,output_tokens:20}};}},null,createChatBudgetRuntime(job),'lookup');
  assert.deepEqual(calls,['paper_lookup_routing_v1','paper_card_matches_v1']);assert.equal(result.knowledgeCards.queryType,'topic');assert.equal(result.citations[0].pageNumber,2);assert.doesNotMatch(result.answer,/同一实验/);
+});
+test('catalog topic review binds current saved constraints while retaining a paper outside the project catalyst preference',async()=>{
+ let items=[{memoryId:'M1',version:1,category:'constraint',status:'active',evidenceType:'user-confirmed',content:'只允许镍催化剂用于本项目的新实验。'}];const hashes=[];let calls=0;
+ const paper={...card,excerpts:[{...card.excerpts[0],text:'Palladium catalyst deactivation was observed.'}]};
+ const question={...job,message:'哪些论文讨论失活？'},deps={getProjectConstraints:async()=>({items,binding:protectedProjectMemoryBinding(items)}),getKnowledgeCards:async()=>({cards:[paper],pending:[]}),readCardAssessments:async(ids,hash)=>{hashes.push(hash);return [];},generate:async request=>{calls++;assert.equal(request.context.projectMemory[0].content,items[0].content);assert.match(request.context.projectMemoryInstructions,/must not alter quoted paper facts/);return {output:request.outputSchema.name.includes('routing')?{kind:'topic',terms:['deactivation'],entities:[]}:{matches:[{sourceId:'S1',status:'confirmed',quote:paper.excerpts[0].text,explanation:'This paper reports deactivation, independently of our experiment preference.'}]}};}};
+ const first=await runPaperCatalogQuery(question,deps,null,createChatBudgetRuntime(question),'lookup');assert.equal(first.citations[0].text,paper.excerpts[0].text);assert.match(first.answer,/Palladium/);assert.equal(calls,2);
+ items=[{...items[0],version:2,content:'不再限制催化剂种类，但所有结论必须有来源。'}];await runPaperCatalogQuery(question,deps,null,createChatBudgetRuntime(question),'lookup');assert.notEqual(hashes[0],hashes[1]);
 });
 test('topic review cites a neighboring unit and reuses its exact chunk and page on a new question run',async()=>{
  const rows=[{id:'C1',ordinal:0,document_id:'D1',title:'Paper',chunk_set_id:'SET1',extraction_id:'E1',kind:'paragraph',eligible:true,section_path:['Results'],retrieval_text:'Catalyst deactivation was measured.',source_objects:{locators:[{pageNumber:2}]},hybridRank:1},

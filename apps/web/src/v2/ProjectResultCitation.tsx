@@ -1,10 +1,10 @@
 import {useTranslation} from './localization';
 export type CitedMeasurement={input:{sampleId:string;recordingMode:string;summary:string;conditionsMode:string;actualConditions:string;metrics:Array<{name:string;method:string;calibration:string}>;files:Array<{fileId:string;locator:string}>};analysis:{checks:Array<{metricName:string;status:string;rawValue:number|null;rawUnit:string;normalizedValue:number|null;normalizedUnit:string;usable:boolean}>}};
-export function ProjectResultCitation({projectId,measurement,status}:{projectId:string;measurement?:CitedMeasurement|null;status?:{current:boolean;currentVersion:number|null;citedVersion:number}}){
+export function ProjectResultCitation({projectId,measurement,status}:{projectId:string;measurement?:CitedMeasurement|null;status?:{current:boolean;recordCurrent?:boolean;sourceAvailable?:boolean|null;currentVersion:number|null;citedVersion:number}}){
  const {t}=useTranslation();
  return <section>
   <p>{t('Project measurement record; the excerpt is rendered from saved structured values. Original files are linked below.','项目测量记录；摘录来自已保存的结构化数值，原始文件见下方。')}</p>
-  {status&&<p role="status">{t('Cited version','引用版本')} {status.citedVersion} · {status.current?t('Current record','当前记录'):t(`Historical record; current version ${status.currentVersion??'unavailable'}`,`历史记录；当前版本 ${status.currentVersion??'不可用'}`)}</p>}
+  {status&&<p role="status">{t('Cited version','引用版本')} {status.citedVersion} · {status.recordCurrent&&status.sourceAvailable===false?t('Record version unchanged; original source unavailable or changed.','记录版本未变，原始来源不可用或已有变化。'):status.current?t('Current record','当前记录'):t(`Historical record; current version ${status.currentVersion??'unavailable'}`,`历史记录；当前版本 ${status.currentVersion??'不可用'}`)}</p>}
   {measurement&&<><p>{t('Sample','样品')}：{measurement.input.sampleId} · {measurement.input.recordingMode==='historical-replay'?t('Historical replay','历史回放'):t('Prospective record','前瞻记录')}</p>
    <p>{t('Researcher note','研究人员备注')}：{measurement.input.summary}</p>
    <p>{t('Actual conditions','实际条件')}：{measurement.input.conditionsMode==='as-approved'?t('Recorded as approved','记录为按批准条件'):measurement.input.actualConditions||t('Unknown','未知')}</p>

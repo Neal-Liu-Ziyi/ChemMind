@@ -11,12 +11,15 @@ test('existing records prepare an editable draft without a paper chat or an expe
    const records={contextHash:'records-v1',editable:true,project:{objective:'比较当前解释'},goal:null,hypotheses:[{id:'H1',title:'解释一',statement:'合成测试假设',version:1}],evidence:[{id:'E1',title:'已有观察',summary:'合成测试记录',evidence_basis:'observed',source_type:'experiment',provenance:{recordingMode:'historical-replay',measurementChecks:[{usable:false}]}}],links:[{hypothesis_id:'H1',evidence_id:'E1'}],plans:[]};
    const input={objective:'比较当前解释',researchMode:'undetermined',hypothesisIds:['H1'],strategy:'conceptual',strategyRationale:'等待设计',modeRationale:'',design:null,controls:[],metrics:[],decisionCriteria:[],prerequisites:['补全设计'],stopConditions:[],safetyBoundaries:[]};
    const plan={planId:'PLAN-fixture',version:1,versionId:'EPV-fixture-1',input,contextHash:'context-1',context:{hash:'context-1',stageGoal:'比较当前解释',availableHypotheses:[{id:'H1',title:'解释一',statement:'合成测试假设',status:'active',version:1}],sourceChecks:[{id:'E1',label:'已有观察',quote:'合成测试记录',url:''}]},requiresReview:false,editable:true,readiness:{status:'incomplete',findings:[{code:'DESIGN_REQUIRED',field:'design'}]},approval:null,versions:[{version:1,reason:'Prepared from existing records',actor:'automation'}]};
+   records.evidence.push({id:'E2',title:'已归档论文依据',summary:'历史原文记录',evidence_basis:'reported',source_type:'literature',sourceAvailable:false});records.links.push({hypothesis_id:'H1',evidence_id:'E2'});
    sessionStorage.setItem('record-selection-fixture',JSON.stringify(records));sessionStorage.setItem('workspace-experiment-fixture',JSON.stringify(plan));sessionStorage.setItem('experiment-state-fixture',JSON.stringify({project:{id:'fixture',mode:'research',status:'active'},candidates:[],experiments:[],hypotheses:[],evidence:[],reactions:[],experimentResults:[]}));
   });
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/v2/test-fixtures/research-functions.html?experiments&empty`);
   await page.getByRole('button',{name:'用已有记录规划',exact:true}).click();const panel=page.locator('.record-driven-planning');
   assert.equal(await panel.getByRole('button',{name:'整理为实验草稿',exact:true}).isDisabled(),true);
   await panel.getByRole('checkbox',{name:/解释一/}).check();assert.equal(await panel.getByRole('checkbox',{name:/已有观察/}).isChecked(),true);
+  assert.equal(await panel.getByRole('checkbox',{name:/已归档论文依据/}).isDisabled(),true);assert.equal(await panel.getByRole('checkbox',{name:/已归档论文依据/}).isChecked(),false);
+  await panel.getByText('原始来源不可用或已有变化。历史记录仍保留，请恢复或重新核对来源后再选择。',{exact:true}).waitFor();
   await panel.getByText('历史回放记录',{exact:true}).waitFor();await panel.getByText('部分测量不可用，需先解决有效性问题再作判断。',{exact:true}).waitFor();
   await panel.getByRole('button',{name:'整理为实验草稿',exact:true}).click();await panel.getByRole('button',{name:'实验方案',exact:true}).click();
   const draft=panel.locator('.workspace-experiment-plan');await draft.getByText('仍需明确',{exact:true}).waitFor();assert.equal(await draft.getByRole('button',{name:'批准已列出的试验组',exact:true}).isDisabled(),true);

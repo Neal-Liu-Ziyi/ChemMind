@@ -11,3 +11,12 @@
 .research-cycles { margin: 14px 0; padding: 12px 0; border-top: 1px solid #d6e1db; }
 .research-cycles label { display: block; margin: 8px 0; }
 .research-cycles input { width: 100%; box-sizing: border-box; }
+.research-acceptance-panel { margin: 14px 0; padding: 12px; border: 1px solid var(--border, #d7dfdc); border-radius: 6px; }
+.research-acceptance-panel > summary { font-weight: 600; }
+.research-acceptance-panel p, .research-acceptance-panel li { line-height: 1.6; }
+.research-computation-editor { min-width: 0; }
+.research-computation-editor label { display: grid; gap: 6px; margin: 10px 0; }
+.research-computation-editor input, .research-computation-editor textarea { box-sizing: border-box; width: 100%; min-width: 0; }
+.computation-program { font-family: ui-monospace, monospace; font-size: 13px; line-height: 1.5; }
+.computation-output { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; font-size: 13px; padding: 10px; border: 1px solid var(--line); }
+[aria-label="派生计算输出"] code, [aria-label="Derived computation output"] code { overflow-wrap: anywhere; display: block; font-size: 12px; }

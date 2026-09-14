@@ -27,6 +27,7 @@ test('reaction target review is scoped, source/version-bound, atomic and idempot
  const {currentProjectStructureSource}=await import('../apps/api/src/services/project-structure-search.mjs'),source=await currentProjectStructureSource(undefined,p.id,state.reactions[0].components[0].id);assert.equal(source.usable,false);
  const {buildScientificGraph}=await import('../apps/api/src/services/scientific-graph-policy.mjs'),graph=buildScientificGraph(state,new Date().toISOString());
  assert.equal(graph.nodes.find(n=>n.entityType==='reaction').properties.recordPurpose,'planned-target');assert.ok(!graph.edges.some(e=>['produces','uses','supports','contradicts'].includes(e.type)));
+ const {getWorkspaceRecordGraph}=await import('../apps/api/src/repositories/workspace-record-graph-repository.mjs');const workspaceGraph=await getWorkspaceRecordGraph(p.id);assert.equal(workspaceGraph.snapshot.current,true);assert.ok(workspaceGraph.nodes.some(n=>n.entityType==='reaction'&&n.properties.recordPurpose==='planned-target'));assert.ok(!workspaceGraph.edges.some(e=>['produces','uses','supports','contradicts'].includes(e.type)));
  const exported=await research.exportProjectReactions(p.id);assert.match(exported.csv,/record_purpose/);assert.match(exported.csv,/planned-target/);assert.match(exported.csv,/not an experiment date/);
  await assert.rejects(research.reviseProjectReaction(p.id,state.reactions[0].id,{...state.reactions[0],outcome:'success',yieldPercent:80,components:state.reactions[0].components}),/真实结果依据/);
  await assert.rejects(research.reviseProjectReaction(p.id,state.reactions[0].id,{...state.reactions[0],components:state.reactions[0].components.map(c=>c.role==='product'?{...c,smiles:'BrCC'}:c)}),/元素/);
@@ -36,6 +37,12 @@ test('reaction target review is scoped, source/version-bound, atomic and idempot
  await assert.rejects(reviews.acceptReactionCandidate(p.id,job.id,cards[0].id,{...input,review:{...input.review,title:'Changed after submission'}}),/已记录/);
  await assert.rejects(db.query("UPDATE reaction_candidate_reviews SET candidate_id='other' WHERE id=$1",[a.id]),/append.only|immutable/i);
  assert.equal((await reviews.getReactionCandidateReview(p.id,job.id,cards[0].id)).receipt.records.reactionId,a.records.reactionId);
+ await research.addProjectEvidence(p.id,{type:'unknown',title:'Unverified replacement note',summary:'An inference only, with no measurement or literature report.',sourceType:'researcher-note',sourceTitle:'Synthetic note',sourceLocator:'fixture:unverified-note',evidenceBasis:'inferred',confidence:null,observedAt:'2026-08-01T00:00:00Z',availableToSystemAt:'2026-08-01T00:00:00Z',provenance:{}});
+ const note=(await repository.loadState(p.id)).evidence.find(e=>e.title==='Unverified replacement note');
+ for(const patch of [{outcome:'success',yieldPercent:80},{outcome:'unknown',yieldPercent:null}]){
+  await assert.rejects(research.reviseProjectReaction(p.id,state.reactions[0].id,{...state.reactions[0],...patch,sourceEvidenceId:note.id,components:state.reactions[0].components}),/推断笔记/);
+ }
+ assert.equal((await repository.loadState(p.id)).reactions.length,1,'Rejected source changes do not append a revision or remove planned-target provenance');
  const linked=await chat.submitChatMessage(p.id,{message:'Another target based on a recorded structure',requestKey:'linked-target-fixture',purpose:'research',onlineAllowed:false}),linkedJob=await jobs.claimChatJob(),latestContext=await progress.getResearchProgress(p.id);
  const linkedCards=await prepareReactionCandidates([{...draft,evidence:[{sourceId:'S1',quote:source.text}]}],[{...source,id:'S1'}]);
  await jobs.finishChatJob(linkedJob,{answer:'Synthetic linked target.',citations:[],reactionCandidates:linkedCards,reactionCandidateContext:{version:'reaction-candidate-review-v1',briefHash:progressHash(latestContext.context.brief),planGoal:latestContext.state.stageQuestion}});

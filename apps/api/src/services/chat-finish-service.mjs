@@ -79,6 +79,7 @@ export async function finishRetainedResearch(job,{progress,checkpoint}={},signal
   if(!scanForSensitiveData(result).safe)throw new Error('Retained report contains sensitive content');
   const total=evidence.usedTokens;
   const chargedTokens=evidence.chargedTokens;
+  if(job.resumeState?.paperScope)result.paperScope=job.resumeState.paperScope;
   const finished=decorateChatResult({...result,kind:'research',partial:true,stopReason:'researcher-finished',closingMode:mode,warnings,statistics:evidence.statistics,researchState:evidence.state,literatureAcquisition:evidence.acquisition,projectMemoryUpdates:[],budgetUsage:{tokens:total,chargedTokens,usageKnown:evidence.usageKnown,uncertainTokens:evidence.uncertainTokens,mode:limits.accounting||'all-input-output-v1',limits,exceeded:chargedTokens>limits.totalTokens},searchExecution:evidence.previous.searchExecution||null},evidence.papers.map(p=>({...p,id:p.documentId})));
   await (checkpoint||(job.leaseToken?(value=>checkpointChatJob(job,value)):async()=>{}))(finished);
   return finished;

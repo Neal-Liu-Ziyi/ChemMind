@@ -13,6 +13,18 @@ messages remain visible without opening a disclosure panel.
 The former `/workflow` conversation route redirects to the main chat; Advanced
 no longer offers a second Research Workspace chat entry.
 
+Requests such as “只看上一条回答的第二篇” now resolve the paper from that
+answer's citation order and retain its identity for retries. The answer shows
+“本轮文献范围” with selected titles and exclusions. New imports do not expand a
+saved scope, and unavailable papers are not replaced with another paper.
+Unresolved references ask for clarification; an explicitly empty scope performs
+no paper retrieval. When papers and CSV/data/images are used together, data
+inputs remain available for comparison while only the selected papers enter
+literature retrieval. Earlier data attachments also pass through intent/file
+selection instead of being silently dropped by the paper-only shortcut.
+Neither selecting a paper nor reading a few excerpts means its full text has
+been read, and user data are not automatically registered as project measurements.
+
 ## Guided project setup
 
 A new project's first chat shows a skippable setup card. Researchers describe the
@@ -413,7 +425,7 @@ lease recovery and conversation isolation.
 
 ## Conversation context management
 
-The active chat workflow uses `extractive-context-v1` (migration 134), independently
+The active chat workflow uses `extractive-context-v2` (migration 134), independently
 of the model provider. No extra model request is made to compact history.
 
 - Recent messages: whole messages selected backwards within 3,500 tokens and eight
@@ -423,7 +435,12 @@ of the model provider. No extra model request is made to compact history.
   within 1,800 tokens, with source-message IDs, role and task status.
 - Constraints/corrections: source-linked user sentences recognized conservatively
   in Chinese/English, exact duplicates merged, order retained. They remain scoped
-  to their original request; later user instructions can supersede earlier ones.
+  to their original request. Explicit replacement targets or a matching bounded
+  setting may supersede an earlier statement; generic shared words cannot.
+  Group/repetition labels, cleaning versus reaction-solvent scope, hard bounds,
+  hypothetical proposals and temporary search permissions stay separate. A
+  compound statement can be partly superseded: only its exact listed clauses
+  change, and the rest remains. Unsupported co-reference remains visible.
   More than 4,500 tokens of these statements causes an explicit request to
   consolidate the brief, rather than silently discarding them.
 - The question, objects, objective, constraints and success criteria in the formal
@@ -433,9 +450,25 @@ of the model provider. No extra model request is made to compact history.
   exist. It retains bounded excerpts from the last 80 indexed entries and explicit
   constraints; complete messages stay in the original job ledger. Older history
   outside the current recent-message window remains eligible for lexical retrieval.
+- Interrupted or queued/running requests have a separate bounded index (20 items,
+  1,200 tokens) with original source IDs and explicit omissions. Cancelled requests
+  require a new user request; the index does not grant retry permission. When a
+  summary is loaded, old unfinished job states are rechecked in the same project
+  and session. Completed retries disappear from the pending index. Constraints at
+  the end of a long interrupted request survive separately from its short excerpt.
 - A job checkpoint retains its assembled context for reproducible retry. Native
   provider compaction is not enabled. Prefix caching still depends on the provider
   and is independent of these input-selection rules.
+
+`chat-context-evaluation-v2` scores individual source-sentence pairs, so two
+constraints in one message cannot hide one another. Missing expected statements,
+wrong correction states, duplicated scenarios and forbidden protected sources
+cannot yield a passing eligibility result. The fixed development cases are in
+`tests/fixtures/chat-context-regression.json`. A configured-provider smoke test
+is available as `scripts/evaluate-chat-context-provider.mjs PROJECT_ID`; it sends
+only synthetic cases with compiled memory intentionally visible and stores its
+report in ignored runtime evaluations. These checks do not certify independent
+semantic accuracy on real researcher conversations.
 
 Limitations: extractive summaries do not interpret decisions or resolve conflicts
 semantically; a heuristic may miss an implicitly stated preference. Follow-up work
@@ -927,6 +960,16 @@ inform later cycles beyond the original external-source cutoff; external records
 still obey that cutoff. Only usable measurement methods/calibration prefill the
 next draft. Draft changes trigger automatic progress refresh; unresolved
 measurement/condition/reconciliation issues and manual choices keep priority.
+
+Formal literature references check quote occurrences against source-page mappings.
+Chunk references use segment locations where available; a wider supplied page
+range is narrowed to matching quote pages, while repeated occurrences retain all
+matching locations within that range. Page-text/OCR references preserve their
+extraction and approval bindings, locate the quote after whitespace normalization,
+and reject a quote assembled across nonadjacent requested pages. Normalized page
+links identify the matching source locations rather than the first page in a
+larger envelope. This validates source location, not the scientific claim.
+
 General research chat now supplies up to six current structured measurement
 records as `project-result` citation sources, prioritizing mentioned result,
 experiment and sample identities before recency. Coverage is explicit; this is
@@ -1104,9 +1147,119 @@ do not repeat the same words. Historical snapshots remain explicit history and
 cannot silently replay as current evidence. General chat reuses these formal
 record relationships to find related Result records, for example a hypothesis
 linked through evidence to an older measurement. Explicit sample/result identity
-requests remain stronger than this graph-based ranking. The current project has
-no formal records, so this path does not create a paper reaction graph for it.
+requests remain stronger than this graph-based ranking. Availability depends on
+current formal records; this path does not create a paper reaction graph.
 Paper-level semantic graph construction remains open work.
+
+Result selection v2 matches complete sample/result/experiment identities and
+declared group labels, explicit repetitions (for example `R1 / 2` or
+`R1 重复 2`) and known approval-version identifiers. A request for R1 does not
+match R10, and S1 does not match S10 or the citation marker `[S1]`. Requested
+groups and approval versions share the bounded slots, instead of letting the
+newest group occupy every slot. Missing requested identities are reported;
+unrelated recent records are not substituted. Same-named groups across approval
+versions remain ambiguous until the scope is clarified.
+
+Each reply retains the requested scope, matched/included counts, unavailable
+originals and omitted records. The reader checks up to 60 ranked candidates to
+fill at most six whole records within 30,000 characters; it never truncates
+numeric context. Original checks are shared across files and fresh candidates
+can backfill only within the matching scope. These are literal retrieval rules,
+not complete natural-language filter interpretation or scientific validation.
+New checkpoints freeze selection v2; resumed legacy v1 calls keep their prior
+ordering and citation IDs. Retained originals are rechecked, and corrected
+versions still invalidate current publication through the existing result guards.
+Retry validates these frozen sources and their originals before reusing calls;
+changed selected results reset the context while retaining charged usage. It
+does not use the older newest-first selector to decide whether a v2 task is stale.
+
+Result follow-ups resolve explicit previous citation labels, singular references
+and supported ordinal phrases against the latest cited completed answer in the
+same project/session. Ordinals follow citation appearance in that answer, not
+array order or newest-record order; paper references do not become measurements.
+Explicit sample labels such as `样品 S1` remain sample identities, while
+`刚才 S1` and `[S1]` refer to the prior answer's source label. Missing/ambiguous
+references retain a clarification status and do not fall back to recent results.
+The retained selection maps the prior label/version to its result identity and
+the new turn's citation ID. If that result was corrected, current evidence uses
+the current version with an explicit notice; old numeric values are not inferred
+from a version number. The original answer's citation still opens its exact
+historical values. These literal reference forms are bounded navigation support,
+not a claim of unrestricted natural-language coreference or historical comparison.
+
+V3 Program chat lessons now retain current source checks before being offered
+to another project. Literature references preserve document/page and available
+chunk/OCR identities; newly written reusable literature notes also bind the
+verified source fingerprint. Legacy page references can be rechecked against
+their current quotation, but do not thereby gain retrospective version proof.
+Managed originals are hashed and their project/lifecycle/quote bindings are
+rechecked; file-derived confirmed notes require the original file to remain
+available. Unavailable lessons remain visible with a source warning and are
+excluded from new chat context. Confirmed user statements remain recorded
+confirmation only, not independently validated observations.
+
+Ordinary chat's light planning context includes each selected lesson's summary,
+applicability, non-applicability and counterexamples. Retrieval considers terms
+in limits/counterexamples too, and marks lexical selection as not establishing
+applicability. Current project constraints take precedence, and no Program
+lesson can be promoted into this project's observed memory just by retrieval.
+Selected lesson versions/fingerprints are retained with the task and rechecked
+before publishing. A retracted memory, archived source or missing original
+invalidates a pending answer; retry refreshes the shared context and retains
+previous model usage. Legacy task experiences without current source bindings
+also require refresh. These checks do not replace independent evaluation of
+cross-project scientific generalization or the governed V2 Playbook gates.
+
+Program lesson recall includes a finite bilingual topic dictionary for common
+metals, solvents and measurement concepts. This addresses Chinese queries
+against English lessons while preserving the original text. Topic hits are
+navigation only: they do not equate salts/oxidation states or interpret negation,
+water presence, atmosphere or scientific applicability. Positive and limitation
+topic hits are recorded separately. The configured-provider development
+application check is available through
+`scripts/evaluate-program-experience-provider.mjs`; its frozen cases and expected
+retrieval counts remain separate from the model input, and saved reports support
+offline replay. Passing its explicit synthetic choices is not a real-project
+negative-transfer evaluation.
+
+Active project goals and constraints are retained verbatim through both shared
+memory selection and ordinary light planning. The 14,000-character/35-note
+selection budget and eight-note/500-character planning limits apply only to
+optional notes, not these active requirements. Optional excerpts are labelled
+partial. Light planning can exceed its soft target when protected requirements
+alone are larger; the existing actual model-call preflight then pauses for the
+required allowance rather than silently dropping a constraint. This preserves
+wording and evidence type; it does not promote a hypothetical note's authority.
+
+New tasks bind the full current goal/constraint set by version and content. The
+set is rechecked before generation and under the memory lock before publication.
+A manual correction, new active requirement or deactivation invalidates a
+pending answer; retry refreshes memory while retaining charged usage. Older
+checkpoints that retained protected project notes without this binding also
+require refresh. This protects saved project memory in addition to the separate
+extractive conversation-history constraint policy.
+
+Imported-paper deep analysis and catalog lookup use the same complete saved
+goal/constraint set, in addition to conversation-history constraints and the
+brief. A retained set is checked before new model work, at completion and by
+the normal publication guard. Changed requirements or legacy paper checkpoints
+without a binding require a fresh analysis; prior usage remains charged.
+Topic-assessment cache keys include the requirement binding so a project-specific
+assessment cannot be silently reused under changed requirements. Constraints
+govern recommendations and applicability, not whether a contrary paper exists:
+original quotations, chemical identities and separately selected document scope
+remain unchanged by a project preference.
+
+Citation validation parses Markdown text nodes so old labels shown in code
+spans/blocks or existing links are not treated as new current-evidence references.
+Unknown bracket citations in normal prose and explicit `citationIds` still fail
+validation. Direct answers now get one bounded citation-only repair using the
+current source IDs, then must pass the same validation. Repair cannot silently
+approve a hypothesis or add a source, and its model usage counts toward the task
+budget. `scripts/evaluate-result-chat-provider.mjs` exercises this actual path
+with synthetic Chinese inputs; `--replay DIRECTORY` reuses saved model responses
+without another provider request. The separate structured application evaluator
+retains exact expected states locally and records numerical rescoring separately.
 
 General chat now handles one explicit `SMILES:`/`SMARTS:` query against current
 encoded project reaction components. The parser preserves bracketed SMARTS
@@ -1249,6 +1402,44 @@ lifecycle are checked again, including references outside the recent chat window
 The state survives service restart and ordinary chat receives only a bounded,
 planning-labelled view. A chat summary is not the authoritative record.
 
+Recorded links between a formal hypothesis and its supporting, opposing or
+contextual evidence are now included in that continuity check. Adding a link
+invalidates an old next-action decision even when the hypothesis version has not
+changed. The “假设的关联依据” panel shows the recorded relationships and counts;
+relationships outside its display limit still participate in change detection.
+An updated automatic suggestion cannot execute while the saved manual plan
+still requires review. Manual choices and the old decision remain available for
+comparison; no evidence relationship automatically proves or refutes a hypothesis.
+
+Managed original-source availability now follows a formal record into planning.
+If a paper is archived, its original file changes/disappears, its retained
+chunk/OCR binding is replaced, or a measurement original becomes unavailable,
+the record stays in history but is excluded from current planning evidence.
+“需要重新核对的来源” explains the affected records; “用已有记录规划” disables
+new selection of unavailable sources. Recorded support/opposition remains
+visible with a historical-source label. Restoring the exact original source
+permits a fresh check; the application does not rewrite the old Evidence row.
+
+This also follows the ancestors of a recorded reaction target. For example,
+archiving a paper invalidates a target based on it and a later target based on
+that target. Structure search and new approvals exclude the unavailable chain;
+restoring the exact source allows a new check. Revising an upstream structure
+or result does not silently move an old target to the new version. The target's
+review, inferred basis and unknown outcome stay in history. Citation previews
+now separately explain when the record version is unchanged but its upstream
+source is unavailable. Traceability does not establish a feasible reaction or
+an experimentally observed product.
+
+Automatic source reading now handles every question selected for an action,
+in its selected priority order. The retrieval detail shows completed, timed-out,
+interrupted and not-started question steps. Questions share one action allowance;
+completing retrieval does not mean the scientific questions are resolved.
+Completed steps survive worker restart, while edits to a remaining question
+invalidate the old task input. When an action makes partial progress, the next
+bounded read can focus on only the unfinished questions. Already completed
+reading and field checks are followed through to the next pending step, so the
+workflow can reach a genuine waiting state without requeueing finished work.
+
 The acceptance seed is `tests/fixtures/research-foundation-baseline.json`. It
 contains two real-source positive checks, labelled synthetic contrasts and the
 minimum research-cycle scenario. It awaits researcher review and is not an
@@ -1262,3 +1453,134 @@ Reports go to ignored `runtime/evaluations/`; no external model call or formal
 scientific write is made by that evaluator. Policy, database and browser tests
 cover the planning contract and recovery. Full feedback/replanning and mode-specific
 research strategies remain V3-T15–T19 integration work.
+
+The optional `AUTO_R_ENABLE_WORKSPACE_SOURCE_GRAPH=true` adds a source-graph
+channel to hybrid and Agentic chunk retrieval. It follows one candidate entry's
+explicit source links and retains exact note/row scopes. It does not add another
+vote for a plain chemical-name match or infer reaction relationships. Graph and
+entry versions are checked again when fused, resumed or published. The flag is
+off by default pending corpus relevance acceptance; the trace reports actual
+paths, limits and channel status.
+Graph v4 preserves a separately discovered entry path even when the source was
+already a direct keyword seed. Traversal still counts each source/entry state
+against its limit and rejects cycles and paths through a second entry. In
+provenance-only mode it skips source leaves without entry links; explicit known
+chemical names restrict starting identities rather than matching a shared word
+such as "acid" to a different chemical. Earlier bindings require fresh retrieval.
+Context resets caused by changed results, structures, image leads, source
+readings, project requirements or Program experiences preserve the original
+paper-scope receipt. New analysis may refresh derived evidence, but cannot
+reinterpret the selected document identities or accept a replaced original file.
+Plans classified as data/image-only analysis do not trigger literature retrieval
+merely because the model also suggested query terms. Explicit mixed paper/data
+requests retain their separately bound literature path.
+
+In Research Progress → Next action proposal, choose Computation/modeling to
+define a method, expected output, Python program and time/output limits. Select
+1–20 current input records through Linked records; the advanced input preview
+shows the exact source-object shape supplied as `INPUT`. Assign a JSON object to
+`RESULT`. The execution image currently provides the Python standard library.
+Edits to the computation or its selected sources return the draft to waiting.
+Only a saved ready computation can execute; an unsaved editor cannot run the old
+plan. Completed outputs appear under Research action results as derived data,
+with an exact JSON download and source/program/runtime provenance. Changed
+inputs mark historical outputs as stale. Manually entered and model-generated
+programs remain subject to review; neither path establishes scientific validity.
+The calculation editor now also offers **Draft computation automatically**. It
+sends the current draft goal, selected source objects and complete saved project
+requirements to the configured model. Generation records are separate from the
+research plan (Migration 168); repeated request IDs reuse the saved outcome.
+Missing inputs yield a needs-input response; valid definitions must pass Python
+syntax and supported-module checks before filling the editor. Input/version or
+requirement changes and cancellation prevent application. Editing or navigating
+away also prevents late browser responses from overwriting the current draft.
+Filled code remains awaiting-input until explicitly marked ready. Generating a
+program does not execute it or establish mathematical/scientific correctness.
+If a matching generated draft was saved before a page or response interruption,
+the editor offers **Restore saved draft**. Reading it does not call the model;
+adoption rechecks ownership, the exact editor scope and current project inputs
+and requirements. A changed scope or late response cannot overwrite new edits.
+Expired running generations remain recorded as interrupted/failed with unknown
+usage explicitly retained, rather than being presented as free or successful.
+When a conversation uses a completed computation, its full projected content and
+owned output artifact are rechecked against current inputs before model execution
+and publication. A changed computation context stops publication and refreshes
+on retry, preserving earlier usage and any explicitly selected paper scope.
+
+Research outcome comparisons use facts saved with adjacent planning versions.
+Earlier versions without a stored snapshot cannot be reconstructed from today's
+records. New result records and revisions are separate, and incomplete retained
+record lists show unknown addition counts. These facts do not score scientific
+success or replace researcher review.
+
+The research-progress panel now includes “研究周期验收”. It checks the latest
+approved batch against current measurements, original-file hashes, completed
+analysis and a subsequent source-linked plan. “核验保存与恢复” re-reads those
+records in a fresh local process and saves an exact-snapshot receipt. The
+source-review details distinguish old approvals missing newer binding metadata
+from fields that differ from the approval snapshot. Hypothesis definition changes
+invalidate the old binding; result-feedback assessment revisions alone do not
+redefine the hypothesis. These explanations do not automatically approve sources.
+The
+researcher can then record expected benefit, observed outcome, limitations and
+an accepted/changes-required decision. Acceptance requires all preceding gates;
+simulation/historical replay does not satisfy prospective-result acceptance.
+Changed results, hypotheses, source versions or original bytes leave the old
+review historical. Only the current matching review provides the qualitative
+baseline displayed with the outcome comparison.
+
+The evaluation page's runtime stages show the latest parsing attempt separately
+from retained usable versions. Knowledge cards count only for the current chunk
+set. Current source-reading tasks include local actions and paper-chat routes,
+with recorded start/update times and retry attempts. Expired leases show
+recovery, and missing source counters or historical times remain unknown.
+Source-text tokens are separate from model input/output and billing; duplicated
+primary/evidence-unit copies do not add another source-text token contribution.
+
+An imported-source choice restricts provenance; it does not by itself select a
+research action. Status, explanation and brief-correction requests retain their
+own intent and do not start another paper analysis. Network-only prohibitions
+can still permit requested project retrieval. Explicit research controls keep
+their direct path when appropriate, and saved paper workflows retain completed
+work on retry. An intent quote that is not grounded in the current message cannot
+trigger adaptive retrieval or proposed memory/brief changes. Execution claims
+distinguish negative statements and full-document coverage from a read excerpt.
+## Workspace record graph snapshots
+
+The research-progress panel includes “研究记录关系图”. Opening it captures a
+derived view of current formal evidence, hypotheses, reactions and results,
+checks managed original sources and reuses an identical saved snapshot. Searches
+accept record names, Chinese name fragments and record IDs; two-hop traversal
+returns at most 80 records and 160 visible relationships. Filtered/limited views
+are labelled and do not imply complete coverage.
+
+Migration 170 stores immutable snapshots separately from the approved Agent Run
+graph workflow. It neither creates a Run nor records researcher approval.
+Unavailable sources are excluded from current projection. A source change during
+capture rejects the response; prior snapshots remain historical and are not
+current evidence. The history selector lists the latest ten snapshots. Planned
+targets retain unknown outcomes and context-only relationships.
+
+`GET /api/projects/:projectId/record-graph` accepts optional `q` and `snapshot`
+parameters. All snapshots and history are project-scoped. The response includes
+the snapshot identity/currentness, full counts, bounded nodes/edges/paths and
+excluded-source diagnostics. A saved graph is traceability of recorded content,
+not independent scientific validation or a complete literature reaction graph.
+
+New private-project chats with measurement records use `current-record-graph-v2`:
+their result selection binds a persisted snapshot and the retained formal-state
+hash. The snapshot is rechecked on replay, after generation and in the publication
+transaction. A graph-only change resets derived context on explicit retry while
+retaining prior usage and the selected paper scope. Old graph-v1 checkpoints keep
+their original citation behavior. Answers that used graph relationships can open
+the referenced snapshot even after it leaves the latest-ten history list.
+The snapshot payload is now `workspace-record-graph-v2`; earlier v1 snapshots remain
+readable history. This is deterministic record traversal, not a new model judgment.
+
+Graph capture carries the task cancellation signal through recursive source
+verification, PDF hashing and raw-result reads. Cancellation is checked before
+work and between reads, and abortable file APIs stop active file processing.
+An already-issued database query may finish before cancellation is observed.
+Cancelled verification does not cache a missing-file judgment. Browser request
+disconnects abort graph capture and remove the temporary request listeners.
+An already-inserted derived snapshot is retained; no cancelled answer is published.

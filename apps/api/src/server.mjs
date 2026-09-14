@@ -3,6 +3,10 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { handleApiRequest } from "./routes/research-routes.mjs";
+import {handleProviderSettings} from './routes/provider-settings-routes.mjs';
+import {createServerShutdown} from './services/server-shutdown.mjs';
+import {startComputationCleanupLoop} from './services/research-computation-container.mjs';
+import {stopSemanticRoleGenerations} from './services/semantic-role-service.mjs';
 import { initializeResearchRepository } from "./repositories/research-state-repository.mjs";
 import { initializeAgentRuntimeRepository } from "./repositories/agent-runtime-repository.mjs";
 import { initializeAgentSecurityRepository } from "./repositories/agent-security-repository.mjs";
@@ -120,6 +124,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith("/api/auth/")) return await handleAuthRequest(req, res, url);
     if (url.pathname.startsWith("/api/")) {
       if (!await getAuthenticatedUser(req,Date.now(),res)) return rejectUnauthenticated(res);
+      if(await handleProviderSettings(req,res,url))return;
       return handleApiRequest(req, res, url);
     }
   }catch(error){
@@ -150,27 +155,9 @@ const stopExperimentDrafts=startWorkspaceExperimentDraftLoop();
 const stopExperimentBatches=startExperimentBatchLoop();
 const stopResearchCycles=startResearchCycleLoop();
 const stopMolecularImages=startMolecularImageLoop();
+const stopComputationCleanup=startComputationCleanupLoop();
 
-async function shutdown() {
-  stopMolecularImages();
-  stopResearchCycles();
-  stopRecoveryScheduler();
-  stopResearchChat();
-  stopLiteratureAcquisition();
-  stopDocumentStructure();
-  stopResearchProgress();
-  stopChunkIndex();
-  stopChunkMaintenance();
-  stopTableRepair();
-  stopResearchActions();
-  stopExperimentDrafts();
-  stopExperimentBatches();
-  stopLocalReranker();
-  server.close(async () => {
-    await closeDatabase();
-    process.exit(0);
-  });
-}
+const shutdown=createServerShutdown({server,closeDatabase,stoppers:[stopSemanticRoleGenerations,stopComputationCleanup,stopMolecularImages,stopResearchCycles,stopRecoveryScheduler,stopResearchChat,stopLiteratureAcquisition,stopDocumentStructure,stopResearchProgress,stopChunkIndex,stopChunkMaintenance,stopTableRepair,stopResearchActions,stopExperimentDrafts,stopExperimentBatches,stopLocalReranker]});
 
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);

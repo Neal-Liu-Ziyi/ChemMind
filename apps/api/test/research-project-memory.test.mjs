@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateMemoryUpdates, selectProjectMemories, memorySearchTerms } from '../src/repositories/research-memory-policy.mjs';
+import { validateMemoryUpdates, selectProjectMemories, memorySearchTerms,selectProgramExperiences } from '../src/repositories/research-memory-policy.mjs';
+import {experienceLiteratureSource} from '../src/repositories/program-chat-experience-sources.mjs';
+import {memoryTopicConcepts} from '../src/repositories/memory-topic-policy.mjs';
 import { executeChatWorkflow } from '../src/services/research-chat-service.mjs';
 const emptyReuse={summary:'',applicability:[],nonApplicability:[],counterexamples:[]};
 const update=(extra={})=>({memoryId:'',expectedVersion:0,category:'constraint',evidenceType:'user-reported',status:'active',content:'Use only nickel catalysts.',reason:'Explicit constraint',sourceIds:['current-user'],sourceQuotes:['Use only nickel catalysts.'],reuse:emptyReuse,...extra});
@@ -27,6 +29,22 @@ test('literature memory retains permanent page provenance and conditions for reu
   const accepted=validateMemoryUpdates([item],context).accepted[0];
   assert.equal(accepted.sourceRefs[0].id,'LIT-9:p3');assert.equal(accepted.sourceRefs[0].pageNumber,3);assert.ok(accepted.reuse);
   assert.equal(validateMemoryUpdates([{...item,reuse:{...item.reuse,summary:'Contact me@example.com'}}],context).accepted[0]?.reuse,null);
+});
+test('cross-project experience search retains exclusion-only matches without asserting applicability',()=>{
+ const e={id:'EXPERIENCE',originProjectId:'ORIGIN',available:true,summary:'Retain matched controls.',applicability:['Controlled oxygen exposure'],nonApplicability:['Palladium chemistry'],counterexamples:['A water-sensitive catalyst requires separate tests.'],createdAt:'2026-09-01'};
+ const selected=selectProgramExperiences([e,{...e,id:'STALE',available:false},{...e,id:'OWN',originProjectId:'TARGET'}],'TARGET','palladium');assert.equal(selected.length,1);assert.equal(selected[0].selectionBasis.applicabilityEstablished,false);assert.deepEqual(selected[0].nonApplicability,e.nonApplicability);assert.deepEqual(selected[0].counterexamples,e.counterexamples);assert.deepEqual(selected[0].selectionBasis.matchedLimitTerms,['palladium']);assert.deepEqual(selected[0].selectionBasis.matchedContextTerms,[]);
+});
+test('bilingual experience topics recall exclusions without equating chemical forms or opposite conditions',()=>{
+ const e={id:'E',originProjectId:'ORIGIN',available:true,summary:'Oxygen-controlled nickel screening.',applicability:['Nickel chloride in oxygen-free conditions'],nonApplicability:['Palladium catalysis or wet conditions'],counterexamples:['A water-containing catalyst gave a different result.']};
+ const selected=selectProgramExperiences([e],'TARGET','镍催化剂与钯催化剂的氧气影响');assert.equal(selected.length,1);assert.ok(selected[0].selectionBasis.matchedContextConcepts.includes('nickel'));assert.ok(selected[0].selectionBasis.matchedLimitConcepts.includes('palladium'));assert.equal(selected[0].selectionBasis.applicabilityEstablished,false);assert.equal(selected[0].applicability[0],e.applicability[0]);
+ assert.deepEqual(memoryTopicConcepts('nickelodeon ironman watertight'),[]);assert.deepEqual(memoryTopicConcepts('oxygen-free').map(c=>c.id),['oxygen']);assert.ok(memoryTopicConcepts('无水条件').some(c=>c.id==='water'),'Topic recall never interprets polarity');
+ const reverse={...e,summary:'镍催化剂，排除含水条件',applicability:['需要氧气控制'],nonApplicability:['不适用于钯'],counterexamples:['水会改变现象']};assert.equal(selectProgramExperiences([reverse],'TARGET','palladium water').length,1);
+});
+test('literature experience identities bind source project, exact document, pages and extraction version',()=>{
+ const ref={id:'S1',kind:'full-text',documentId:'D1',pages:[2],quote:'Known source text',url:'/api/projects/P/literature/D1/file#page=2',chunkId:'C1',setId:'SET1',ocrRunId:'OCR1'};
+ assert.equal(experienceLiteratureSource('P',ref).chunkId,'C1');assert.equal(experienceLiteratureSource('P',ref).ocrRunId,'OCR1');assert.equal(experienceLiteratureSource('OTHER',ref),null);assert.equal(experienceLiteratureSource('P',{...ref,documentId:'D2'}),null);assert.equal(experienceLiteratureSource('P',{...ref,pages:[],pageNumber:0}),null);
+ const item=update({category:'failure',evidenceType:'literature',content:'Known source text',sourceIds:['S1'],sourceQuotes:['Known source text'],reuse:{summary:'Keep controls.',applicability:['Known conditions'],nonApplicability:['Other settings'],counterexamples:['Unknown']}});
+ const validated=validateMemoryUpdates([item],{sources:[{...ref,text:'Known source text',extractionSource:'paddleocr-approved',ocrDecisionId:'DEC1'}]}).accepted[0];assert.equal(validated.sourceRefs[0].setId,'SET1');assert.equal(validated.sourceRefs[0].ocrDecisionId,'DEC1');
 });
 test('old messages cannot rewrite researcher-confirmed notes or revive retracted notes',()=>{
   const old={memoryId:'PM-1',version:3,createdBy:'researcher',evidenceType:'user-confirmed',status:'active',content:'Use a palladium control.'};

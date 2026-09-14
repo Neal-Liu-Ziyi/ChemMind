@@ -1,25 +1,29 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import crypto from "node:crypto";
 import pg from "pg";
 import { PgvectorIndexAdapter } from "../apps/api/src/adapters/pgvector-index-adapter.mjs";
 
 const { Pool } = pg;
 const enabled = process.env.RUN_PGVECTOR_TESTS === "1";
 const adminUrl = process.env.PGVECTOR_TEST_SERVER_URL || "postgresql://auto_r_vector:auto_r_vector_local@127.0.0.1:54330/postgres";
-const testUrl = "postgresql://auto_r_vector:auto_r_vector_local@127.0.0.1:54330/auto_r_vector_test";
 
 test("isolated pgvector derivative store preserves exact bounded ranking", { skip: !enabled }, async (t) => {
   const admin = new Pool({ connectionString: adminUrl });
-  await admin.query("DROP DATABASE IF EXISTS auto_r_vector_test WITH (FORCE)");
-  await admin.query("CREATE DATABASE auto_r_vector_test");
+  const testDatabaseName = `auto_r_vector_test_${crypto.randomBytes(8).toString('hex')}`;
+  const isolatedUrl = new URL(adminUrl);
+  isolatedUrl.pathname = `/${testDatabaseName}`;
+  const testUrl = isolatedUrl.href;
+  try { await admin.query(`CREATE DATABASE ${testDatabaseName}`); }
+  catch (error) { await admin.end(); throw error; }
 
   const adapter = new PgvectorIndexAdapter({ enabled: true, databaseUrl: testUrl });
   const literatureAdapter = new PgvectorIndexAdapter({ enabled: true, databaseUrl: testUrl, namespace: "literature" });
   t.after(async () => {
     await adapter.close();
     await literatureAdapter.close();
-    await admin.query("DROP DATABASE IF EXISTS auto_r_vector_test WITH (FORCE)");
-    await admin.end();
+    try { await admin.query(`DROP DATABASE ${testDatabaseName}`); }
+    finally { await admin.end(); }
   });
   const testDatabase = new Pool({ connectionString: testUrl });
   await testDatabase.query("CREATE EXTENSION IF NOT EXISTS vector");

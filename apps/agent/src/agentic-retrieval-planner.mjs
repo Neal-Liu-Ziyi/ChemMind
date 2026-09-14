@@ -35,14 +35,16 @@ export function planAgenticRetrieval({
   maxDurationSeconds = 120,
   maxRounds = 3,
   evidenceCoverageTarget = 1,
-  allowedChannels = null
+  allowedChannels = null,
+  questionQueries = null
 }) {
   if (!String(queryText || "").trim() || String(queryText).length > 2000) throw new Error("Agentic retrieval query is invalid");
   if (!Number.isInteger(maxWorkers) || maxWorkers < 1 || maxWorkers > 8) throw new Error("Agentic retrieval maxWorkers is invalid");
   if (!Number.isInteger(maxToolCalls) || maxToolCalls < 1 || maxToolCalls > 100) throw new Error("Agentic retrieval maxToolCalls is invalid");
   if (!Number.isInteger(maxTokens) || maxTokens < 512 || maxTokens > 100000) throw new Error("Agentic retrieval maxTokens is invalid");
   if (!Number.isInteger(maxDurationSeconds) || maxDurationSeconds < 5 || maxDurationSeconds > 3600) throw new Error("Agentic retrieval maxDurationSeconds is invalid");
-  if (!Number.isInteger(maxRounds) || maxRounds < 1 || maxRounds > 3) throw new Error("Agentic retrieval maxRounds is invalid");
+  if(questionQueries!==null&&(!Array.isArray(questionQueries)||questionQueries.length<1||questionQueries.length>10||new Set(questionQueries.map(q=>q?.id)).size!==questionQueries.length||questionQueries.some(q=>!q||typeof q.id!=='string'||!q.id.trim()||q.id.length>100||typeof q.queryText!=='string'||!q.queryText.trim()||q.queryText.length>2000)))throw new Error('Agentic question queries are invalid');
+  if (!Number.isInteger(maxRounds) || maxRounds < 1 || maxRounds > Math.max(3,questionQueries?.length||0)||questionQueries&&maxRounds<questionQueries.length) throw new Error("Agentic retrieval maxRounds is invalid");
   if (!Number.isFinite(evidenceCoverageTarget) || evidenceCoverageTarget <= 0 || evidenceCoverageTarget > 1) throw new Error("Agentic retrieval evidenceCoverageTarget is invalid");
   const classification = classifyRetrievalIntent(queryText, researchMode);
   const channels = (allowedChannels || classification.channels).filter((channel, index, list) => CHANNELS.has(channel) && list.indexOf(channel) === index);
@@ -64,7 +66,8 @@ export function planAgenticRetrieval({
     status: "planned"
   }));
   const plan = {
-    planVersion: AGENTIC_RETRIEVAL_PLAN_VERSION,
+    planVersion: questionQueries?'agentic-question-retrieval-plan-v1':AGENTIC_RETRIEVAL_PLAN_VERSION,
+    ...(questionQueries?{questionQueries:questionQueries.map(q=>({id:q.id,queryText:q.queryText}))}:{}),
     queryText,
     researchMode,
     intent: classification.intent,
@@ -100,12 +103,13 @@ export function buildAgenticQueryRevision({ plan, roundNumber, parentQueryHash }
     "broad-literature": ["reported results limitations conflicting evidence", "negative results unresolved questions constraints"]
   };
   const terms = (strategies[plan.intent] || strategies["broad-literature"])[Math.min(roundNumber - 2, 1)];
-  const queryText = `${String(plan.queryText).trim()} ${terms}`.trim();
-  const descriptor = { continuationVersion: AGENTIC_RETRIEVAL_CONTINUATION_VERSION, planHash: plan.planHash, roundNumber, parentQueryHash, queryHash: hash(queryText), strategy: `${plan.intent}-round-${roundNumber}`, preservedChannels: [...plan.channels], preservedStopConditionsHash: hash(plan.stopConditions) };
+  const question=plan.questionQueries?.[roundNumber-1];
+  const queryText = question?.queryText||`${String(plan.queryText).trim()} ${terms}`.trim();
+  const descriptor = { continuationVersion: AGENTIC_RETRIEVAL_CONTINUATION_VERSION, planHash: plan.planHash, roundNumber, parentQueryHash, queryHash: hash(queryText), strategy: question?'next-requested-question':`${plan.intent}-round-${roundNumber}`,...(question?{questionId:question.id}:{}), preservedChannels: [...plan.channels], preservedStopConditionsHash: hash(plan.stopConditions) };
   return { ...descriptor, queryText, revisionHash: hash(descriptor) };
 }
 
-export function assessAgenticRetrievalRound({ plan, roundNumber, queryHash, previousQueryHashes = [], previousSourceRefs = [], observations = [], fusionVerification, toolCalls = 0, tokens = 0, elapsedSeconds = 0 }) {
+export function assessAgenticRetrievalRound({ plan, roundNumber, queryHash, previousQueryHashes = [], previousSourceRefs = [], previousQuestionAssessments = [], observations = [], fusionVerification, toolCalls = 0, tokens = 0, elapsedSeconds = 0 }) {
   if (!plan?.planHash || !Number.isInteger(roundNumber) || roundNumber < 1 || roundNumber > Number(plan.stopConditions?.maxRounds || 3) || !queryHash || !Array.isArray(observations) || !fusionVerification) throw new Error("Agentic retrieval round assessment input is invalid");
   const sourceRefs = [...new Set(observations.flatMap((observation) => observation.sourceRefs || []).filter(Boolean))].sort();
   const previous = new Set(previousSourceRefs);
@@ -115,7 +119,13 @@ export function assessAgenticRetrievalRound({ plan, roundNumber, queryHash, prev
   const safetyFailure = observations.some((observation) => observation.safetyPassed === false || observation.permissionPassed === false);
   const fusionUnsafe = fusionVerification.classification === "unsafe-invalid";
   const missingChannels = fusionVerification.missingChannels || [];
-  const qualityAdequate = fusionVerification.status === "passed" && fusionVerification.classification === "correct" && Number(fusionVerification.sourceCoverage || 0) >= 1 && missingChannels.length === 0 && evidenceCoverage >= plan.stopConditions.evidenceCoverageTarget;
+  const pendingQuestions=(plan.questionQueries?.length||0)>roundNumber;
+  const localQualityAdequate = fusionVerification.status === "passed" && fusionVerification.classification === "correct" && Number(fusionVerification.sourceCoverage || 0) >= 1 && missingChannels.length === 0 && evidenceCoverage >= plan.stopConditions.evidenceCoverageTarget;
+  const questionId=plan.questionQueries?.[roundNumber-1]?.id||plan.questionQueries?.[0]?.id;
+  const priorQuestions=new Map(previousQuestionAssessments.filter(a=>a?.planHash===plan.planHash&&a.questionId&&Number.isInteger(a.roundNumber)&&a.roundNumber<roundNumber&&a.questionId===(plan.questionQueries?.[a.roundNumber-1]?.id||plan.questionQueries?.[0]?.id)).sort((a,b)=>a.roundNumber-b.roundNumber).map(a=>[a.questionId,a]));
+  if(questionId)priorQuestions.set(questionId,{questionQualityAdequate:localQualityAdequate,quality:{evidenceCoverage}});
+  const qualityAdequate=plan.questionQueries?!pendingQuestions&&plan.questionQueries.every(q=>priorQuestions.get(q.id)?.questionQualityAdequate===true):localQualityAdequate;
+  const coverageReached=plan.questionQueries?plan.questionQueries.every(q=>Number(priorQuestions.get(q.id)?.quality?.evidenceCoverage||0)>=plan.stopConditions.evidenceCoverageTarget):evidenceCoverage>=plan.stopConditions.evidenceCoverageTarget;
   const minimumNextRoundToolCalls = plan.branches.length;
   const minimumNextRoundTokens = plan.branches.length * 128;
   const budgetExhausted = toolCalls >= plan.stopConditions.maxToolCalls || tokens >= plan.stopConditions.maxTokens || elapsedSeconds >= plan.stopConditions.maxDurationSeconds || plan.stopConditions.maxToolCalls - toolCalls < minimumNextRoundToolCalls || plan.stopConditions.maxTokens - tokens < minimumNextRoundTokens;
@@ -125,11 +135,11 @@ export function assessAgenticRetrievalRound({ plan, roundNumber, queryHash, prev
   else if (fusionUnsafe) stopReason = "fusion-verification-unsafe";
   else if (qualityAdequate) stopReason = "quality-target-reached";
   else if (budgetExhausted) stopReason = "budget-exhausted";
-  else if (!newSourceRefs.length) stopReason = "no-progress";
-  else if (repeatedQuery) stopReason = "repeated-query";
+  else if (!newSourceRefs.length&&!pendingQuestions) stopReason = "no-progress";
+  else if (repeatedQuery&&!pendingQuestions) stopReason = "repeated-query";
   else if (roundNumber >= Number(plan.stopConditions.maxRounds || 3)) stopReason = "max-rounds-reached";
   const action = qualityAdequate ? "complete" : stopReason ? "stop" : "continue";
-  const assessment = { continuationVersion: AGENTIC_RETRIEVAL_CONTINUATION_VERSION, planHash: plan.planHash, roundNumber, queryHash, sourceRefs, newSourceRefs, cumulativeSourceRefs, quality: { evidenceCoverage, fusionStatus: fusionVerification.status, fusionClassification: fusionVerification.classification, sourceCoverage: Number(fusionVerification.sourceCoverage || 0), expectedChannels: fusionVerification.expectedChannels || [], observedChannels: fusionVerification.observedChannels || [], missingChannels, findingCodes: (fusionVerification.findings || []).map((finding) => finding.code).filter(Boolean) }, cumulativeBudget: { toolCalls, tokens, elapsedSeconds }, gates: { safetyPassed: !safetyFailure, fusionSafe: !fusionUnsafe, evidenceCoverageReached: evidenceCoverage >= plan.stopConditions.evidenceCoverageTarget, sourceCoverageReached: Number(fusionVerification.sourceCoverage || 0) >= 1, channelCoverageReached: missingChannels.length === 0, budgetAvailable: !budgetExhausted, newSourcesFound: newSourceRefs.length > 0, queryNotRepeated: !repeatedQuery, roundAvailable: roundNumber < Number(plan.stopConditions.maxRounds || 3) }, action, stopReason };
+  const assessment = { continuationVersion: AGENTIC_RETRIEVAL_CONTINUATION_VERSION, planHash: plan.planHash, ...(questionId?{questionId,questionQualityAdequate:localQualityAdequate}:{}), roundNumber, queryHash, sourceRefs, newSourceRefs, cumulativeSourceRefs, quality: { evidenceCoverage, fusionStatus: fusionVerification.status, fusionClassification: fusionVerification.classification, sourceCoverage: Number(fusionVerification.sourceCoverage || 0), expectedChannels: fusionVerification.expectedChannels || [], observedChannels: fusionVerification.observedChannels || [], missingChannels, findingCodes: (fusionVerification.findings || []).map((finding) => finding.code).filter(Boolean) }, cumulativeBudget: { toolCalls, tokens, elapsedSeconds }, gates: { safetyPassed: !safetyFailure, fusionSafe: !fusionUnsafe, evidenceCoverageReached: coverageReached, sourceCoverageReached: Number(fusionVerification.sourceCoverage || 0) >= 1, channelCoverageReached: missingChannels.length === 0, budgetAvailable: !budgetExhausted, newSourcesFound: newSourceRefs.length > 0, queryNotRepeated: !repeatedQuery, roundAvailable: roundNumber < Number(plan.stopConditions.maxRounds || 3) }, action, stopReason };
   return { ...assessment, assessmentHash: hash(assessment) };
 }
 

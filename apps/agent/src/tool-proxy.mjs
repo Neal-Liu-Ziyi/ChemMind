@@ -62,8 +62,8 @@ export function validateValueAgainstJsonSchema(value, schema, field = "value") {
 
 function findSensitivePaths(value, path = "input", findings = []) {
   if (typeof value === "string") {
-    if (/-----BEGIN (?:[A-Z ]+)-----/.test(value) || /(?:^|\s)sk-[A-Za-z0-9_-]{16,}/.test(value)
-      || /(?:^|\s)Bearer\s+[A-Za-z0-9._-]{16,}/i.test(value)) {
+    if (/-----BEGIN (?:[A-Z ]+)-----/.test(value) || /(?:^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{16,}/.test(value)
+      || /(?:^|[^A-Za-z0-9_-])Bearer\s+[A-Za-z0-9._-]{16,}/i.test(value)) {
       findings.push({ path, reason: "secret-like value" });
     }
     return findings;

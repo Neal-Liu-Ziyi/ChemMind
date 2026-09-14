@@ -337,11 +337,36 @@ export async function handleApiRequest(req, res, url) {
   const pathname = url.pathname;
   const selectedProjectId = () => url.searchParams.get("projectId") || undefined;
   try {
+    if(req.method==='GET'&&pathname==='/api/research-computation/runtime'){const {computationContainerStatus}=await import('../services/research-computation-container.mjs');return json(res,200,await computationContainerStatus());}
+    const computationDraft=pathname.match(/^\/api\/projects\/([^/]+)\/computation-drafts(?:\/([^/]+)\/use)?$/);
+    if(req.method==='GET'&&computationDraft&&!computationDraft[2]){const {getLatestComputationDraft}=await import('../services/research-computation-draft-service.mjs');return json(res,200,await getLatestComputationDraft(decodeURIComponent(computationDraft[1])));}
+    if(req.method==='POST'&&computationDraft){let origin;try{origin=new URL(req.headers.origin).host;}catch{}if(origin!==req.headers.host||!req.headers['content-type']?.startsWith('application/json'))return json(res,403,{error:'请从本工作台生成计算草稿。'});const {generateComputationDraft,restoreComputationDraft}=await import('../services/research-computation-draft-service.mjs');const controller=new AbortController();const closed=()=>{if(!res.writableFinished)controller.abort();};res.on('close',closed);try{const payload=JSON.parse((await readBinaryBody(req,90000)).toString('utf8'));const result=computationDraft[2]?await restoreComputationDraft(decodeURIComponent(computationDraft[1]),decodeURIComponent(computationDraft[2]),payload):await generateComputationDraft(decodeURIComponent(computationDraft[1]),payload,{signal:controller.signal});if(!res.destroyed)return json(res,200,result);return;}finally{res.off('close',closed);}}
     const paperQualityMatch=pathname.match(/^\/api\/projects\/([^/]+)\/paper-quality$/);
     if(paperQualityMatch){const projectId=decodeURIComponent(paperQualityMatch[1]);const {getPaperQuality,runPaperQuality}=await import('../repositories/paper-quality-repository.mjs');if(req.method==='GET')return json(res,200,await getPaperQuality(projectId));if(req.method==='POST')return json(res,200,await runPaperQuality(projectId,(await readBody(req)).inputHash));}
     const researchProgressMatch=pathname.match(/^\/api\/projects\/([^/]+)\/research-progress(?:\/(history))?$/);
-    const researchAcceptance=pathname.match(/^\/api\/projects\/([^/]+)\/research-acceptance$/);
-    if(researchAcceptance&&req.method==='GET'){const {getResearchProgress,getResearchAcceptance}=await import('../repositories/research-progress-repository.mjs');const projectId=decodeURIComponent(researchAcceptance[1]),progress=await getResearchProgress(projectId);return json(res,200,await getResearchAcceptance(projectId,progress.context,progress));}
+    const sourceReview=pathname.match(/^\/api\/projects\/([^/]+)\/experiment-source-reviews\/([^/]+)$/);
+    if(sourceReview){const {getExperimentSourceReview,confirmExperimentSourceReview}=await import('../repositories/experiment-source-review-repository.mjs');const projectId=decodeURIComponent(sourceReview[1]),versionId=decodeURIComponent(sourceReview[2]);if(req.method==='GET')return json(res,200,await getExperimentSourceReview(projectId,versionId));if(req.method==='POST')return json(res,200,await confirmExperimentSourceReview(projectId,versionId,JSON.parse((await readBinaryBody(req,12000)).toString('utf8'))));}
+    const workspaceRecordGraph=pathname.match(/^\/api\/projects\/([^/]+)\/record-graph$/);
+    const roleEntry=pathname.match(/^\/api\/projects\/([^/]+)\/literature\/([^/]+)\/semantic-roles\/([^/]+)\/roles\/([^/]+)\/entry-association$/);
+    if(roleEntry){const service=await import('../services/semantic-role-entry-service.mjs'),args=roleEntry.slice(1).map(decodeURIComponent);if(req.method==='GET')return json(res,200,await service.getRoleEntryState(...args));if(req.method==='POST')return json(res,200,await service.saveRoleEntryAssociation(...args,JSON.parse((await readBinaryBody(req,12000)).toString('utf8'))));}
+    const semanticRoles=pathname.match(/^\/api\/projects\/([^/]+)\/literature\/([^/]+)\/semantic-roles(?:\/([^/]+)\/(cancel|review))?$/);
+    if(semanticRoles){const service=await import('../services/semantic-role-service.mjs'),projectId=decodeURIComponent(semanticRoles[1]),documentId=decodeURIComponent(semanticRoles[2]);
+      if(req.method==='GET'&&!semanticRoles[3])return json(res,200,await service.getSemanticRoleDraft(projectId,documentId,{draftId:url.searchParams.get('draft')}));
+      if(req.method==='POST'){const payload=JSON.parse((await readBinaryBody(req,12000)).toString('utf8'));
+        if(!semanticRoles[3])return json(res,200,await service.generateSemanticRoleDraft(projectId,documentId,payload));
+        if(semanticRoles[4]==='cancel')return json(res,200,await service.cancelSemanticRoleDraft(projectId,documentId,decodeURIComponent(semanticRoles[3])));
+        const {roleId,...review}=payload;return json(res,200,await service.reviewSemanticRoleDraft(projectId,documentId,decodeURIComponent(semanticRoles[3]),roleId,review));
+      }
+    }
+    if(req.method==='GET'&&workspaceRecordGraph){
+      const {getWorkspaceRecordGraph}=await import('../repositories/workspace-record-graph-repository.mjs'),params=url.searchParams,controller=new AbortController();
+      const stop=()=>controller.abort(),closed=()=>{if(!res.writableEnded)stop();};req.once?.('aborted',stop);res.once?.('close',closed);if(req.aborted||res.destroyed)stop();
+      try{return json(res,200,await getWorkspaceRecordGraph(decodeURIComponent(workspaceRecordGraph[1]),{queryText:params.get('q')||'',snapshotId:params.get('snapshot'),signal:controller.signal}));}
+      catch(error){if(controller.signal.aborted)return true;throw error;}
+      finally{req.removeListener?.('aborted',stop);res.removeListener?.('close',closed);}
+    }
+    const researchAcceptance=pathname.match(/^\/api\/projects\/([^/]+)\/research-acceptance(?:\/(verify|review))?$/);
+    if(researchAcceptance){const {getResearchAcceptance,verifyResearchRecovery,reviewResearchAcceptance}=await import('../repositories/research-acceptance-repository.mjs');const projectId=decodeURIComponent(researchAcceptance[1]);if(req.method==='GET'&&!researchAcceptance[2])return json(res,200,await getResearchAcceptance(projectId));if(req.method==='POST'&&researchAcceptance[2]){const payload=JSON.parse((await readBinaryBody(req,48000)).toString('utf8'));return json(res,200,await(researchAcceptance[2]==='verify'?verifyResearchRecovery:reviewResearchAcceptance)(projectId,payload));}}
     const cycleRoute=pathname.match(/^\/api\/projects\/([^/]+)\/research-cycles(?:\/([^/]+)\/(stop))?$/);
     if(cycleRoute){const p=decodeURIComponent(cycleRoute[1]),{listResearchCycles,startResearchCycle,stopResearchCycle}=await import('../repositories/research-cycle-repository.mjs');if(req.method==='GET'&&!cycleRoute[2])return json(res,200,await listResearchCycles(p));if(req.method==='POST')return json(res,200,cycleRoute[2]?await stopResearchCycle(p,decodeURIComponent(cycleRoute[2])):await startResearchCycle(p,await readBody(req)));}
     const recordPlanning=pathname.match(/^\/api\/projects\/([^/]+)\/record-driven-plans$/);
@@ -352,14 +377,24 @@ export async function handleApiRequest(req, res, url) {
     if(rawResults){const p=decodeURIComponent(rawResults[1]),{uploadExperimentRawFile,readExperimentRawFile,listExperimentRawFiles,RAW_RESULT_MAX_BYTES}=await import('../services/experiment-raw-files.mjs');
       if(req.method==='POST'&&!rawResults[2])return json(res,201,await uploadExperimentRawFile(p,url.searchParams.get('filename'),await readBinaryBody(req,RAW_RESULT_MAX_BYTES)));
       if(req.method==='GET'&&!rawResults[2])return json(res,200,{files:await listExperimentRawFiles(p)});
-      if(req.method==='GET'&&rawResults[2]){const file=await readExperimentRawFile(p,decodeURIComponent(rawResults[2]));if(rawResults[3]){const {parseMeasurementCsv,measurementImportPreview}=await import('../services/measurement-csv.mjs');if(!/\.(csv|tsv)$/i.test(file.filename))return json(res,200,{drafts:[],errors:['原文件已保存；此格式尚未自动解析。'],formalRecordsWritten:false});const state=await getResearchState(p);return json(res,200,measurementImportPreview(parseMeasurementCsv(new TextDecoder('utf-8',{fatal:true}).decode(file.contents),/\.tsv$/i.test(file.filename)?'\t':','),state.experiments,file));}
+      if(req.method==='GET'&&rawResults[2]){const file=await readExperimentRawFile(p,decodeURIComponent(rawResults[2]));if(rawResults[3]){const {previewMeasurementFile}=await import('../services/measurement-file-preview.mjs'),state=await getResearchState(p);return json(res,200,await previewMeasurementFile(file,state.experiments,{sheet:url.searchParams.has('sheet')?url.searchParams.get('sheet'):undefined}));}
         res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':file.contents.length,'Content-Disposition':`attachment; filename="${file.filename.replace(/[^a-zA-Z0-9._-]/g,'_')}"`,'X-Content-Type-Options':'nosniff','Cache-Control':'private, no-store'});return res.end(file.contents);}
     }
+    const measurementDraft=pathname.match(/^\/api\/projects\/([^/]+)\/measurement-drafts\/([^/]+)$/);
+    if(measurementDraft){const p=decodeURIComponent(measurementDraft[1]),key=decodeURIComponent(measurementDraft[2]),{getMeasurementDraft,saveMeasurementDraft}=await import('../repositories/measurement-draft-repository.mjs');if(req.method==='GET')return json(res,200,await getMeasurementDraft(p,key));if(req.method==='POST')return json(res,200,await saveMeasurementDraft(p,key,JSON.parse((await readBinaryBody(req,8*1024*1024)).toString('utf8'))));}
+    const measurementBatch=pathname.match(/^\/api\/projects\/([^/]+)\/measurement-result-batches(?:\/(template))?$/);
+    if(measurementBatch&&req.method==='GET'&&measurementBatch[2]){const state=await getResearchState(decodeURIComponent(measurementBatch[1])),{measurementTemplate}=await import('../services/measurement-csv.mjs');res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="batch-results.csv"','Cache-Control':'private, no-store'});return res.end(measurementTemplate(state.experiments.filter(e=>e.protocol?.designRun&&e.status!=='withdrawn')));}
+    if(measurementBatch&&req.method==='POST'&&!measurementBatch[2]){const {saveMeasurementBatch}=await import('../repositories/measurement-result-repository.mjs');return json(res,200,await saveMeasurementBatch(decodeURIComponent(measurementBatch[1]),JSON.parse((await readBinaryBody(req,8*1024*1024)).toString('utf8'))));}
     const measurements=pathname.match(/^\/api\/projects\/([^/]+)\/measurement-results\/([^/]+)(?:\/(template))?$/);
     if(measurements){const p=decodeURIComponent(measurements[1]),e=decodeURIComponent(measurements[2]),{getMeasurementResult,saveMeasurementResult}=await import('../repositories/measurement-result-repository.mjs');
       if(req.method==='GET'&&measurements[3]){const c=await getMeasurementResult(p,e),{measurementTemplate}=await import('../services/measurement-csv.mjs'),csv=measurementTemplate([c.experiment]);res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="experiment-results.csv"','Cache-Control':'private, no-store'});return res.end(csv);}
       if(req.method==='GET')return json(res,200,await getMeasurementResult(p,e));
       if(req.method==='POST'&&!measurements[3])return json(res,200,await saveMeasurementResult(p,e,await readBody(req)));
+    }
+    const autofill=pathname.match(/^\/api\/projects\/([^/]+)\/research-experiment-plans\/([^/]+)\/autofill(?:\/(apply))?$/);
+    if(autofill){const p=decodeURIComponent(autofill[1]),r=decodeURIComponent(autofill[2]);const {getExperimentAutofill,generateExperimentAutofill,applyExperimentAutofill}=await import('../services/experiment-autofill-service.mjs');
+      if(req.method==='GET'&&!autofill[3])return json(res,200,await getExperimentAutofill(p,r));
+      if(req.method==='POST')return json(res,200,await(autofill[3]?applyExperimentAutofill:generateExperimentAutofill)(p,r,await readBody(req)));
     }
     const experimentPlan=pathname.match(/^\/api\/projects\/([^/]+)\/research-experiment-plans\/([^/]+)(?:\/(approve))?$/);
     if(experimentPlan){

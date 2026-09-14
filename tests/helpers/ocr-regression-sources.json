@@ -1,0 +1,16 @@
+[
+  {
+    "source": "runtime/uploads/literature/c5/LIT-211bc190-77e3-467b-b378-d455ab57dd63.pdf",
+    "title": "Differences in the Performance of Allyl Based Palladium Precatalysts for Suzuki-Miyaura Reactions",
+    "page": 1,
+    "expectedTerms": ["palladium", "precatalysts", "Suzuki"],
+    "searchQuery": "palladium"
+  },
+  {
+    "source": "runtime/uploads/literature/2d/LIT-092574c2-9e62-4f8b-9a5e-6c58ab5baa4c.pdf",
+    "title": "Using Active Learning to Develop Machine Learning Models for Reaction Yield Prediction",
+    "page": 1,
+    "expectedTerms": ["active learning", "reaction", "prediction"],
+    "searchQuery": "reaction"
+  }
+]

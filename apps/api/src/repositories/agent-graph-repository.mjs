@@ -92,7 +92,7 @@ export async function createAgentGraphNode({ runId, projectId, programId, inform
   const contentHash = hash({ entityType: input.entityType, entityKey: input.entityKey, label: input.label, properties: input.properties, sourceRefs: input.sourceRefs, trustLevel: input.trustLevel });
   const existing = await query("SELECT * FROM agent_graph_nodes WHERE idempotency_key = $1", [input.idempotencyKey]);
   if (existing.rowCount) {
-    if (existing.rows[0].content_hash !== contentHash || existing.rows[0].program_id !== programId) throw new Error("Graph node idempotency key was used with different input");
+    if (existing.rows[0].content_hash !== contentHash || existing.rows[0].program_id !== programId || existing.rows[0].project_id !== (projectId ?? null) || iso(existing.rows[0].information_cutoff) !== iso(informationCutoff)) throw new Error("Graph node idempotency key was used with different input or project/time scope");
     return { node: mapNode(existing.rows[0]), created: false };
   }
   const result = await query(
@@ -117,7 +117,7 @@ export async function createAgentGraphEdge({ runId, projectId, programId, inform
   const contentHash = hash({ sourceNodeId: input.sourceNodeId, targetNodeId: input.targetNodeId, relationshipType: input.relationshipType, properties: input.properties, sourceRefs: input.sourceRefs });
   const existing = await query("SELECT * FROM agent_graph_edges WHERE idempotency_key = $1", [input.idempotencyKey]);
   if (existing.rowCount) {
-    if (existing.rows[0].content_hash !== contentHash || existing.rows[0].program_id !== programId) throw new Error("Graph edge idempotency key was used with different input");
+    if (existing.rows[0].content_hash !== contentHash || existing.rows[0].program_id !== programId || existing.rows[0].project_id !== (projectId ?? null) || iso(existing.rows[0].information_cutoff) !== iso(informationCutoff)) throw new Error("Graph edge idempotency key was used with different input or project/time scope");
     return { edge: mapEdge(existing.rows[0]), created: false };
   }
   const result = await query(

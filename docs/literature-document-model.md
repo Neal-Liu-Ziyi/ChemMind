@@ -344,7 +344,15 @@ Worker 使用最小环境、Docling 禁用远程文档服务、Hugging Face/Tran
 
 ## Knowledge cards and reaction pairing
 
-Knowledge cards include `observations` with version `source-observations-v4`.
+Knowledge cards include `observations` with version `source-observations-v8`.
+The operation-wording filter distinguishes magnetic stirring, magnetic separation,
+filtration, centrifugation, washing, drying and distillation. Each mention retains
+its exact quote and offsets; assertion status is not assessed and the target is
+unresolved. Negated, hypothetical and cited wording can still contain these words
+and is not converted into a performed operation. These mentions do not establish
+catalyst recovery or an experiment assignment. Analytical method labels remain
+separate. The current local corpus has 312 mapped mentions and 66 candidate entries;
+mention counts are coverage diagnostics, not scientific accuracy or executed steps.
 This is an initial structured-excerpt layer implemented with bounded local rules,
 not a complete semantic extractor. Each record binds document/extraction/set/chunk
 identity, an exact quote range and source pages. Quantities retain their raw value
@@ -352,6 +360,17 @@ and unit without normalization or assignment to an experiment. Isolated yield,
 analytical yield, unspecified yield, conversion and selectivity remain distinct.
 Prediction/measurement co-occurrence is marked mixed, not resolved by nearest
 number. Entity mentions retain chemical class while experimental role is unresolved.
+
+The `chemical-role` category preserves explicit passive source statements such
+as a named material being "used as a catalyst". Each `roleStatements` item keeps
+the literal subject, stated role, quote and UTF-16 offsets within the observation
+quote. Analytical, reaction, mixed and unresolved usage contexts remain separate.
+These are unreviewed grammatical source claims: they do not resolve a molecular
+identity, assign a reaction pair or populate an experimental outcome. Negated or
+hypothetical prefixes, unresolved pronouns and dangling list fragments are withheld.
+The knowledge card offers a chemical-role filter with original page links. Other
+wording, active voice, cross-sentence subjects and image-only identities still
+require further extraction and review.
 
 Explicit source phrases can mark this-study, cited-work or mixed origin; otherwise
 origin stays unclear. A passive phrase such as "studied by single-factor experiments"
@@ -376,7 +395,122 @@ Broad semantic experiment linkage, catalyst/solvent extraction, compound-number
 mapping and independently reviewed acceptance remain T06 work. Bounded source
 associations and manual correction/retraction are described below.
 
+### Evaluation reference curation
+
+Evaluation preparation preserves explicit relevant and irrelevant labels and uses
+document IDs before title matching. Original-page review notes remain attached to
+the reference without being promoted to authenticated researcher approval. A
+partially judged corpus reports known negative candidate counts and ranks alongside
+known-positive and unjudged metrics; a retrieved negative candidate is not by
+itself a falsely confirmed answer. CLI reports retain execution-code hashes and
+reject code changes during scoring. Full precision/recall and independent acceptance
+remain unavailable without the required complete reviewed reference set.
+Automatic quality policy v2 requires positive recall only for cases that actually
+contain positive references. Known negative candidates trigger a check separately
+from false relation confirmations. Negative-only cases with no retrieved negative
+can pass their known control without implying full-corpus accuracy. The quality
+page shows negative and unjudged candidate counts when recorded; missing historical
+metrics are not displayed as zero. The policy version invalidates older cached
+checks while preserving their history.
+
+### Model-assisted role drafts and versioned review
+
+Topic keyword fallback retains up to three equally ranked excerpt windows per
+paper within its existing total token allowance. Each window keeps its own chunk
+and page identity; matching one paper does not imply reading every excerpt. The
+first window remains the primary source, and model-validated quotations can bind
+to any uniquely matching retained unit. Overview and reaction-pair paths preserve
+their own selection policies.
+
+`source-observations-v8` recognizes sentence boundaries while preserving complete,
+balanced parenthesized material labels; truncated or mismatched labels are withheld.
+
+The literature source graph (`literature-source-graph-v10`) also projects
+explicit grammatical role claims directly from current paragraph/list text. Each
+claim has its own source occurrence, usage context and unresolved identity and
+experiment assignment; it is never merged into a verified chemical reaction.
+Role-source paths retain exact quotes and are revalidated with the graph hash.
+The graph also loads the latest accepted review of each persisted model-role
+draft, only while its original context is current and available. Corrections,
+negation, usage context and cited-work attribution are retained as interpretations
+beside the raw source. Rejected or stale reviews are omitted from current graph
+claims; prior histories remain stored. Review changes invalidate bound graph
+results. A shared review lock covers final graph validation. Returned role context
+is bounded to 32 claims per source, with an explicit omitted count; graph loading
+rejects scopes above 2,000 accepted claims instead of silently truncating them.
+For explicit role queries, a fully matching role wins equal seed scores over a
+paragraph containing the same terms. Partial matches receive no such preference;
+chemical-name scope restrictions remain enforced.
+When `AUTO_R_ENABLE_WORKSPACE_SOURCE_GRAPH` is empty or unset, chat can automatically
+select the graph channel if the scoped project has a current accepted role-entry
+review. This mode seeds only explicitly associated roles and revalidates their
+original sources during retrieval/publication. It cannot fall back to unreviewed
+graph seeds. Explicit `false` disables automatic selection; `true` opts into the
+broader source graph. A cheap review lookup checks the current role-policy version
+and latest parsed chunk set before selecting the possible channel; it does not
+by itself attest original-file availability. Stale source bindings produce no current
+reviewed path. Agentic checkpoints retain the graph mode and reject a changed mode
+on resume. Broader graph quality acceptance remains separate.
+Entry-only retrieval excludes unassigned role leaves from its traversal budget.
+Researcher-linked roles can seed a walk, including queries anchored to a matching
+chemical name. Such a walk must traverse the assigned entry before returning its
+sources and cannot enter another entry through a shared note. Returned role
+context includes the original role quotation as well as the selected entry scope;
+role text and result text remain distinct sources.
+Source validation covers complete quotations. Generated section and table-position
+labels are accepted only when their structural metadata matches, and returned as
+`generatedContext`; they cannot supply an original chemical subject or mention.
+
+`semantic-role-drafts-v3` provides a bounded model context and source validator for
+up to 12 excerpts / 30,000 source characters. Drafts distinguish reaction,
+analytical and workup contexts; affirmed, negated and hypothetical statements;
+and current-study versus cited-work attribution. Exact subject/quote locations
+and source hashes are retained. Complete chemical-name matching avoids counting
+the letters in methanol as a second ethanol mention, and rejects shortening a
+labelled analogue to its unlabelled parent. Molecular identity and experiment
+assignment remain unresolved, and every draft is unreviewed.
+The v3 instructions explicitly recognize authors' first-person statements as
+this-study cues, while keeping quotations attributed to other authors separate.
+An eight-case synthetic challenge first passed 5/8 because three first-person
+statements were labeled unclear. The corrected instruction passes that same 8/8
+and the original development 8/8, with original inputs and failures retained.
+Once used for this correction, the challenge is development-used, not an
+independent acceptance set.
+
+The configured-provider development check uses eight synthetic scenarios in
+`tests/fixtures/semantic-role-cases.json`. The first run passed six and exposed
+origin overclaiming plus the substring-validator defect. After correcting those
+issues, `semantic-role-provider-xlCLuy` passes eight; its code hashes match the
+frozen input and `semantic-role-replay-55pwA1` reproduces the scoring without a
+model call. This is not an independent corpus benchmark.
+
+Knowledge cards now expose on-demand model-role generation from selected current
+source excerpts (up to 12 / 30,000 characters, from the first 100 eligible excerpts).
+Migration 171 retains immutable inputs, source snapshots, safe decoded model
+output, usage receipts and terminal states. Refresh restores tasks; cancellation
+and shutdown preserve history without automatic retry. Researchers can correct
+classifications and accept or reject roles with a reason and explicit confirmation.
+Reviews are append-only and apply only to current sources. Historical source
+snapshots remain readable. Generation and review create no formal experiments or
+results. `source-observations-v8` remains the automatic card extraction path.
+
 ### Literature experiment associations and researcher changes
+
+`role-entry-binding-v1` is the policy for explicitly linking an already
+reviewed role to an active source experiment entry in the same document/version.
+It freezes both source quotes, the role review and entry classification versions,
+and preserves negated or hypothetical assertions. A binding never establishes a
+molecular identity or creates a formal experiment. Changes to either review,
+entry status, source quote or page invalidate its current use. Returned snapshots
+are detached from mutable inputs. Migration 172 stores append-only association
+reviews, including removal records. Within a role's review panel, the researcher
+selects a source entry, reads its quoted evidence, supplies a reason and explicitly
+confirms the change. The confirmation binds the displayed review/entry versions;
+conflicts retain edits but require renewed confirmation. The API checks project,
+document and active source scope under the same review locks used for graph checks.
+Current associations appear as researcher-linked source interpretations in the
+optional graph; invalidated associations remain readable as history. No project
+experiment, measurement or resolved molecular identity is created by this workflow.
 
 `literature-experiment-bindings-v5` adds `observations.experiments`, separate from
 the original observation records. Table fields require one identifiable first-row
@@ -752,7 +886,16 @@ Each case specifies a query, `pair` or `topic` mode, fixed English terms for top
 recall, a development/held-out split, review status and source-title/document,
 exact-quote, page and relevance annotations. Complete reviewed judgments require
 a reviewer, labels for every corpus document and the current corpus fingerprint.
-Otherwise full Recall@K and Precision@K remain null; reports expose known-positive
+The `paper-source-corpus-v2` fingerprint binds source text, page lists, segment
+locations, table members/context, section and retrieval order using canonical
+serialization. Derived judgments are excluded from this source identity. Changes
+to quote-page mapping therefore invalidate the old frozen corpus even when text
+and the overall page list are unchanged. Annotation validation, regression rebasing
+and evidence scoring share the segment-aware quotation/page matcher. Older frozen
+inputs remain historical; create a new explicitly development-used regression
+instead of rewriting their hashes.
+Without complete reviewed judgments on the bound corpus, full Recall@K and
+Precision@K remain null; reports expose known-positive
 recall, known-evidence recall, judged precision and unjudged counts. Missing or
 changed references and false relation confirmations are explicit failures.
 

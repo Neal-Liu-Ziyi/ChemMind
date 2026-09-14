@@ -5,7 +5,13 @@ import {executeChatWorkflow} from '../src/services/research-chat-service.mjs';
 import {chooseAnalysisChunks,tokenSize} from '../src/services/literature-analysis-policy.mjs';
 import {researchProposalFixture} from '../../../tests/helpers/research-proposal-fixture.mjs';
 import {researchDecisionFixture} from '../../../tests/helpers/research-decision-fixture.mjs';
-const job={id:'CHAT-chunks',projectId:'P1',sequence:3,sourceMode:'imported',language:'en',onlineAllowed:false,attachmentIds:[],message:'Compare catalyst recycling evidence.'};
+import {protectedProjectMemoryBinding} from '../src/repositories/research-memory-policy.mjs';
+const job={id:'CHAT-chunks',projectId:'P1',sequence:3,purpose:'research',sourceMode:'imported',language:'en',onlineAllowed:false,attachmentIds:[],message:'Compare catalyst recycling evidence.'};
+test('Auto deep analysis passes the resolved English preference to every model stage',async()=>{
+ const base=setup(),languages=[];
+ await executeChatWorkflow({...job,language:'auto'},setup({generate:async request=>{languages.push(request.context.stablePrefix.language);return base.generate(request);}}));
+ assert.ok(languages.length>=3);assert.ok(languages.every(language=>language==='en'));
+});
 const docs=[{id:'D1',title:'Catalyst study',linkedToProject:true,lifecycleStatus:'active'}];
 const chunks=[{id:'C1',extraction_id:'E1',document_id:'D1',title:'Catalyst study',ordinal:0,rank:1,retrieval_text:'Catalyst activity decreased after the third cycle.',issues:[],members:[{exactText:'Catalyst activity decreased after the third cycle.',locators:[{pageNumber:3}]}],source_objects:{locators:[{pageNumber:3}],assets:[]}}];
 function setup(overrides={}){return {getChatState:async()=>({documents:docs,intake:{fields:{question:{text:'Catalyst reuse'}}},jobs:[{result:{answer:'old history '.repeat(100000)}}]}),progress:async()=>{},retrieveChunks:async()=>chunks,generate:async({context,outputSchema})=>{
@@ -31,6 +37,11 @@ test('imported analysis uses light planning, bounded chunks and exact evidence, 
  assert.deepEqual(events.filter(e=>e.type==='model-completed').map(e=>e.cachedTokens),[200,200,200]);
  assert.equal(result.searchExecution.onlineCompleted,0);
 });
+test('deep paper analysis includes complete saved constraints at every model step without rewriting contrary evidence',async()=>{
+ const content='项目说明。'.repeat(120)+'禁止将文献结果当作本项目实测；仅在本项目建议中使用乙醇。',items=[{memoryId:'MANUAL',version:2,category:'constraint',evidenceType:'user-confirmed',status:'active',content}],base=setup();let seen=0;
+ const result=await executeChatWorkflow(job,setup({getProjectConstraints:async()=>({items,binding:protectedProjectMemoryBinding(items)}),generate:async input=>{seen++;assert.equal(input.context.stablePrefix.projectMemory[0].content,content);assert.match(input.context.stablePrefix.projectMemoryInstructions,/contrary/);return base.generate(input);}}));
+ assert.equal(seen,3);assert.equal(result.citations[0].text,chunks[0].retrieval_text);assert.equal(result.analysisNotebook.facts[0].stance,'contrary');
+});
 test('imported final assessment binds a model action to the existing open question without another model call',async()=>{
  const base=setup(),progress={context:{brief:{version:1,fields:{}},sourceOptions:[]},state:{stageQuestion:'Compare catalyst reuse',questions:[{id:'Q',text:'What limits catalyst reuse?',status:'open'}]}};
  const result=await executeChatWorkflow(job,setup({getResearchProgress:async()=>progress,generate:async request=>{if(!request.outputSchema.name.includes('answer_review'))return base.generate(request);assert.equal(request.context.researchProgress.questions[0].id,'Q');return {output:{gaps:[],nextReads:[],researchNotes:'',researchProposal:null,researchDecision:researchDecisionFixture({questionId:'Q',quote:chunks[0].retrieval_text})},usage:{input_tokens:100,output_tokens:100}};}}));
@@ -39,7 +50,7 @@ test('imported final assessment binds a model action to the existing open questi
 test('imported follow-ups carry recent referents and corrections without importing historical citation authority',async()=>{
  const base=setup();let plans=0;
  const follow={...job,message:'刚才那几篇，改查乙醇，不是甲醇；仍然只读本地论文。'};
- const result=await executeChatWorkflow(follow,setup({getChatState:async()=>({documents:docs,intake:{fields:{}},jobs:[{id:'prior',sequence:1,state:'completed',message:'比较苯甲酸与甲醇的反应。',result:{answer:'Catalyst study [S99]',citations:[{id:'S99',documentId:'D1',title:'Catalyst study'},{id:'S98',documentId:'foreign',title:'Other project'}]}}]}),generate:async input=>{const context=input.context.stablePrefix.followUpContext;assert.match(context.recentMessages[0].text,/甲醇/);assert.doesNotMatch(JSON.stringify(context),/\[S99\]|Other project/);assert.deepEqual(context.previouslyCitedPapers.map(c=>c.documentId),['D1']);assert.match(context.authority,/Current user corrections/);assert.equal(input.context.question,follow.message);if(input.outputSchema.name.includes('plan')){plans++;return {output:{dimensions:['recycling'],queries:['benzoic acid ethanol']},usage:{input_tokens:100,output_tokens:20}};}return base.generate(input);},retrieveChunks:async(projectId,request)=>{assert.equal(projectId,job.projectId);assert.ok(request.queries.some(q=>q.includes('ethanol')));assert.ok(!request.queries.some(q=>q.includes('methanol')));return chunks;},searchLocal:async()=>assert.fail('No legacy discovery'),scholarAdapter:{search:async()=>assert.fail('No online search')}}));
+ const result=await executeChatWorkflow(follow,setup({getChatState:async()=>({documents:docs,intake:{fields:{}},jobs:[{id:'prior',sequence:1,state:'completed',message:'比较苯甲酸与甲醇的反应。',result:{answer:'Catalyst study [S99]',citations:[{id:'S99',documentId:'D1',title:'Catalyst study'},{id:'S98',documentId:'foreign',title:'Other project'}]}}]}),generate:async input=>{const context=input.context.stablePrefix.followUpContext;assert.match(context.recentMessages[0].text,/甲醇/);assert.doesNotMatch(JSON.stringify(context),/\[S99\]|Other project/);assert.deepEqual(context.previouslyCitedPapers.map(c=>c.documentId),['D1']);assert.match(context.authority,/Current user corrections/);assert.equal(input.context.question,follow.message);if(input.outputSchema.name.includes('plan')){plans++;return {output:{dimensions:['recycling'],queries:['benzoic acid ethanol'],paperScope:{mode:'selected',documentIds:['D1'],excludeDocumentIds:[],scopeQuote:follow.message}},usage:{input_tokens:100,output_tokens:20}};}return base.generate(input);},retrieveChunks:async(projectId,request)=>{assert.equal(projectId,job.projectId);assert.deepEqual(request.documentIds,['D1']);assert.ok(request.queries.some(q=>q.includes('ethanol')));assert.ok(!request.queries.some(q=>q.includes('methanol')));return chunks;},searchLocal:async()=>assert.fail('No legacy discovery'),scholarAdapter:{search:async()=>assert.fail('No online search')}}));
  assert.equal(plans,1);assert.equal(result.searchExecution.onlineCompleted,0);assert.equal(result.citations[0].documentId,'D1');
 });
 test('pause reuses completed batches and retrieval, preserving token accounting',async()=>{
@@ -66,7 +77,7 @@ test('legacy imported planning usage is retained and not purchased again',async(
 });
 test('ordinary chat semantically routes existing-paper analysis into chunks without paying for another plan',async()=>{
  const base=setup();let planCalls=0,chunkReads=0;
- const result=await executeChatWorkflow({...job,sourceMode:undefined,message:'Review the papers already in this project.'},{...base,
+ const result=await executeChatWorkflow({...job,purpose:'auto',sourceMode:undefined,message:'Review the papers already in this project.'},{...base,
   loadState:async()=>({project:{name:'Fixture'}}),getChatState:async()=>({documents:docs,jobs:[],files:[],legacyMessages:[],intake:{fields:{question:{value:'Catalyst reuse'}},mode:'paused'}}),
   retrieveSharedContext:async()=>({projectMemory:[],relatedHistory:[],relatedFileIds:[],programExperiences:[]}),fileInputs:async()=>({images:[],documents:[]}),
   retrieveChunks:async()=>{chunkReads++;return {rows:chunks,documents:[{documentId:'D1',usable:1,reason:'keyword-match'}],retrievalTrace:{channel:'chunk-dense',used:true,indexed:1,eligible:1}};},generate:async input=>{
@@ -78,7 +89,7 @@ test('ordinary chat semantically routes existing-paper analysis into chunks with
 });
 test('ordinary-chat handoff resumes directly without reclassifying or recharging the routing plan',async()=>{
  let routes=0,fail=true;const base=setup();
- const current={...job,sourceMode:undefined,message:'Analyse the project papers.'};
+ const current={...job,purpose:'auto',sourceMode:undefined,message:'Analyse the project papers.'};
  const deps={...base,loadState:async()=>({project:{name:'Fixture'}}),getChatState:async()=>({documents:docs,jobs:[],files:[],legacyMessages:[],intake:{fields:{},mode:'paused'}}),fileInputs:async()=>({images:[],documents:[]}),retrieveSharedContext:async()=>({projectMemory:[],relatedHistory:[],relatedFileIds:[],programExperiences:[]}),generate:async input=>{
   if(input.outputSchema.name==='research_chat_plan_v2'){routes++;return {output:{intent:'analysis',intentQuote:current.message,materialScope:'papers',retrievalScope:'project',researchDimensions:['recycling'],queries:['recycling'],fileIds:[]},usage:{input_tokens:800,output_tokens:100}};}
   if(fail&&input.outputSchema.name.includes('answer_review')){fail=false;throw Object.assign(new Error('pause'),{code:'MODEL_CONTEXT_BUDGET_EXCEEDED'});}return base.generate(input);
@@ -137,14 +148,14 @@ test('the summary deadline aborts a stalled provider and returns the completed p
  }}));
  assert.equal(aborted,true);assert.match(result.answer,/Activity declined on reuse/);assert.equal(result.partial,true);
 });
-test('ordinary planning checkpoints its result before rejecting an unbound historical citation',async()=>{
+test('ordinary planning checkpoints the original and single repair before rejecting a still-unbound historical citation',async()=>{
  const snapshots=[];
- const current={...job,sourceMode:undefined,message:'Explain the previous finding.'};
+ const current={...job,purpose:'auto',sourceMode:undefined,message:'Explain the previous finding.'};
  await assert.rejects(executeChatWorkflow(current,{
   progress:async()=>{},checkpointExecution:async s=>snapshots.push(s),
   loadState:async()=>({project:{name:'Fixture'}}),getChatState:async()=>({documents:[],jobs:[],files:[],legacyMessages:[],intake:{fields:{},mode:'paused'}}),
   retrieveSharedContext:async()=>({projectMemory:[],relatedHistory:[],relatedFileIds:[],programExperiences:[]}),fileInputs:async()=>({images:[],documents:[]}),
   generate:async()=>({output:{intent:'answer',intentQuote:current.message,materialScope:'none',retrievalScope:'none',researchAction:'summarize',queries:[],fileIds:[],answer:'The old finding [S13].'},usage:{input_tokens:100,output_tokens:20}})
  }),error=>error.code==='CHAT_CITATION_BINDING_REQUIRED'&&error.details.missingSourceIds.includes('S13'));
- assert.equal(snapshots.length,1);assert.equal(snapshots[0].calls[1].result.output.answer,'The old finding [S13].');
+ assert.equal(snapshots.length,2);assert.equal(snapshots[0].calls[1].result.output.answer,'The old finding [S13].');assert.equal(snapshots[1].calls[2].result.output.answer,'The old finding [S13].');assert.equal(Object.keys(snapshots[1].calls).length,2);
 });

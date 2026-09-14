@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import {linkTableFootnotes} from './table-footnote-policy.mjs';
-export const EXPERIMENT_BINDING_VERSION='literature-experiment-bindings-v5';
+export const EXPERIMENT_BINDING_VERSION='literature-experiment-bindings-v6';
 export const bindingHash=v=>crypto.createHash('sha256').update(JSON.stringify(v)).digest('hex');
 export const FIELD_ROLES=['unresolved','catalyst','reuse-cycle','substrate','product','solvent','temperature','time','loading','ratio','stirring','pressure','yield-unspecified','isolated-yield','analytical-yield','conversion','selectivity'];
 const headerRole=text=>{
@@ -44,6 +44,12 @@ export function buildLiteratureExperiments(records,issues=[],excerpts=[]){
     entries.push({...base,sourceFingerprint:bindingHash(base)});
    }
   }else if(record.origin==='this-study'&&record.interpretation==='reported-text'&&record.measurementKinds.length===1){
+   // A source can be this paper's statement without reporting an observation.
+   // Keep such text available for reading; do not turn a hypothetical target or
+   // a denied result into measured fields of an experiment candidate.
+   if(/\b(?:could|would|might|may|should|will|expected|estimated|theoretical|propose[ds]?|planned|intended)\b|\bnot\s+(?:performed|carried out|obtained|achieved|observed|measured|detected)\b/i.test(record.evidence.quote)){
+    issues.push({observationId:record.id,reason:'statement-observation-unconfirmed'});continue;
+   }
    const conditions=record.quantities.filter(q=>q.kind!=='percentage'),values=record.quantities.filter(q=>q.kind==='percentage');
    // Multiple reaction results or alternatives cannot be assigned just by proximity.
    if(!conditions.length||values.length!==1||/\b(?:respectively|whereas|compared|versus|different|varying|ranged|range)\b/i.test(record.evidence.quote))continue;

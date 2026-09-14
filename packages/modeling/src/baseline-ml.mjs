@@ -171,6 +171,10 @@ export function assessBaselineModelReadiness(snapshot) {
   const trainTargets = targetValues(trainRows);
   const testTargets = targetValues(testRows);
   const checks = [
+    ...(snapshot.sourceValidation?[readinessCheck(
+      "CURRENT_SOURCE_EVIDENCE", "Current source evidence", snapshot.sourceValidation.available===true,
+      snapshot.sourceValidation.available===true?"Included sources remain available.":"Some included sources are unavailable, superseded or not measured/reported evidence. Review them before training."
+    )]:[]),
     readinessCheck(
       "IMMUTABLE_SNAPSHOT",
       "Immutable snapshot",

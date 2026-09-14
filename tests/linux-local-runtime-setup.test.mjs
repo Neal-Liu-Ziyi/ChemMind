@@ -8,6 +8,7 @@ const setup = fs.readFileSync(new URL("setup-auto-r.sh", root), "utf8");
 const installOcr = fs.readFileSync(new URL("install-paddleocr-worker.sh", root), "utf8");
 const ocrWorker = fs.readFileSync(new URL("services/ocr-worker/worker.py", root), "utf8");
 const verifyWorker = fs.readFileSync(new URL("scripts/verify-python-worker-sandbox.mjs", root), "utf8");
+const workerAdapter = fs.readFileSync(new URL("apps/agent/src/python-worker-adapter.mjs", root), "utf8");
 const webResearchCompose = fs.readFileSync(new URL("compose.web-research.yaml", root), "utf8");
 const webResearchSettings = fs.readFileSync(new URL("config/searxng/settings.yml", root), "utf8");
 
@@ -27,8 +28,9 @@ test("Linux full setup uses only the approved shared runtime and verifies Bubble
   assert.match(installOcr, /DEFAULT_PYTHON_BIN="\/usr\/bin\/python3"/);
   assert.match(ocrWorker, /"\/opt\/auto-r\/"/);
   assert.match(verifyWorker, /linux-bubblewrap/);
-  assert.match(verifyWorker, /process\.platform === "linux"/);
-  assert.match(verifyWorker, /"\/usr\/bin\/python3"/);
+  assert.match(verifyWorker, /process\.env\.AUTO_R_PYTHON_EXECUTABLE \|\| DEFAULT_PYTHON_EXECUTABLE/);
+  assert.match(workerAdapter, /export const DEFAULT_PYTHON_EXECUTABLE = process\.platform === "linux"/);
+  assert.match(workerAdapter, /"\/usr\/bin\/python3"/);
   assert.match(verifyWorker, /\.bashrc/);
   assert.match(verifyWorker, /probe\.cwd === "\/sandbox\/scratch"/);
   assert.match(setup, /OLLAMA_EMBEDDING_MODEL" "qwen3-embedding:0\.6b"/);

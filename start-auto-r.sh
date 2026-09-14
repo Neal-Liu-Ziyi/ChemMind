@@ -104,7 +104,7 @@ load_local_credential_fallbacks() {
   fi
   if [[ "$model_available" == "true" ]]; then
     if [[ -z "$(config_value MODELING_AI_BASE_URL)" ]]; then
-      export MODELING_AI_BASE_URL="https://cs.jaspervault.pro/v1"
+      export MODELING_AI_BASE_URL="https://model-provider.invalid/v1"
     fi
     if [[ -z "$(config_value MODELING_AI_MODEL)" ]]; then
       export MODELING_AI_MODEL="gpt-5.6-terra"
@@ -176,7 +176,7 @@ stop_process() {
   echo "Stopping the previous Auto R service (PID ${process_id})..."
   kill "$process_id"
 
-  for _ in {1..20}; do
+  for _ in {1..400}; do
     if ! kill -0 "$process_id" 2>/dev/null; then
       return 0
     fi

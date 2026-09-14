@@ -14,6 +14,13 @@ test('explicit one-statement candidates do not merge sentences, predictions or c
  assert.equal(build('In this study, esterification with catalyst A gave 95% yield at 80 °C for 2 h.').length,1);
  for(const text of ['The catalyst gave 95% yield at 80 °C.','In this study, catalyst A gave 95% yield at 80 °C compared with 70% at 90 °C.','In this study, esterification was performed at 80 °C. The yield was 95%.','In this study, the predicted yield was 95% at 80 °C.'])assert.equal(build(text).length,0);
 });
+test('hypothetical or explicitly unperformed conditions cannot become a reported experiment candidate',()=>{
+ const build=text=>buildSemanticObservations({documentId:'D',extractionId:'E',setId:'S',excerpts:[{chunkId:'C',kind:'paragraph',pages:[2],text}]});
+ for(const text of ['If we used catalyst A at 80 °C, the yield could reach 95%.','In this study, we propose a yield of 95% at 80 °C.','In this study, a yield of 95% at 80 °C was not obtained.','In this study, a 95% yield at 80 °C was expected.']){
+  const result=build(text);assert.ok(result.records.length);assert.equal(result.experiments.length,0,text);
+ }
+ const actual=build('In this study, we measured a conversion of 0% at 80 °C.');assert.equal(actual.experiments.length,1);assert.equal(actual.experiments[0].fields.at(-1).raw,'0%');
+});
 test('merged numeric rows are withheld and reuse cycles are not catalyst identities',()=>{
  const broken=structuredClone(table);broken.tableRows[0].cells[2].quote='95 72 66 40';const issues=[];
  assert.equal(buildLiteratureExperiments([broken],issues).length,1);assert.equal(issues[0].reason,'table-value-layout-unresolved');

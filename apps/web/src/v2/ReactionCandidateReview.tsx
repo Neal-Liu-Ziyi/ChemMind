@@ -5,10 +5,11 @@ type Molecule={name:string;smiles:string};
 type Draft={title:string;reactants:Molecule[];product:Molecule;rationale:string;reason:string;hypothesisIds:string[]};
 type Review={review:Draft;candidateHash:string;contextHash:string;canReview:boolean;reason:string|null;hypotheses:Array<{id:string;title:string;version:number}>;receipt:{records:{reactionId:string}}|null};
 export function ReactionCandidateReview({projectId,jobId,candidateId}:{projectId:string;jobId:string;candidateId:string}){
- const {t}=useTranslation(),client=useQueryClient(),[opened,setOpened]=useState(false),[draft,setDraft]=useState<Draft|null>(null),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[requestId,setRequestId]=useState(()=>crypto.randomUUID());
+ const {t}=useTranslation(),client=useQueryClient(),[opened,setOpened]=useState(false),[draft,setDraft]=useState<Draft|null>(null),[confirmed,setConfirmed]=useState(false),[saving,setBusy]=useState(false),[error,setError]=useState(''),[requestId,setRequestId]=useState(()=>crypto.randomUUID());
  const url=`/api/projects/${encodeURIComponent(projectId)}/reaction-candidates/${encodeURIComponent(jobId)}/${encodeURIComponent(candidateId)}/review`,key=['reaction-candidate-review',projectId,jobId,candidateId];
  const data=useQuery({queryKey:key,enabled:opened,refetchOnWindowFocus:false,queryFn:async()=>{const response=await fetch(url);if(response.status===401)window.dispatchEvent(new Event('auto-r:auth-required'));const body=await response.json();if(!response.ok)throw new Error(body.error||'Unable to load candidate');return body as Review;}});
- const current=draft||data.data?.review;
+ const busy=saving||data.isFetching;
+ const current=data.isError?null:draft||data.data?.review;
  const edit=(patch:Partial<Draft>)=>{if(current)setDraft({...current,...patch});setConfirmed(false);setRequestId(crypto.randomUUID());};
  const submit=async()=>{if(!current||!data.data)return;setBusy(true);setError('');try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({candidateHash:data.data.candidateHash,contextHash:data.data.contextHash,requestId,researcherConfirmed:confirmed,review:current})});const b=await r.json();if(!r.ok)throw new Error(b.error||'Unable to record candidate');await client.invalidateQueries({queryKey:key});await client.invalidateQueries({queryKey:['project-state',projectId]});await client.invalidateQueries({queryKey:['research-progress',projectId]});}catch(e){setError((e as Error).message);}finally{setBusy(false);}};
  if(!opened)return <button type="button" onClick={()=>setOpened(true)}>{t('Review and record reaction target','审阅并记录反应目标')}</button>;

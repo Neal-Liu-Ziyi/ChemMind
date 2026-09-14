@@ -175,6 +175,7 @@ export {
 export { ProcessSandboxProvider, buildLinuxBubblewrapArgs, detectOsSandbox, pythonFrameworkHelper } from "./process-sandbox.mjs";
 export {
   DisabledPythonWorkerAdapter,
+  DEFAULT_PYTHON_EXECUTABLE,
   ProcessSandboxPythonWorkerTransport,
   PythonWorkerAdapter,
   StdioPythonWorkerTransport,

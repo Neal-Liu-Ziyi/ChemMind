@@ -1,7 +1,10 @@
 import { scanForSensitiveData } from '@auto-r/agent';
+import {memoryTopicConcepts} from './memory-topic-policy.mjs';
+import crypto from 'node:crypto';
 
 export const MEMORY_CATEGORIES = ['goal','constraint','experiment','failure','question','decision'];
 export const MEMORY_TYPES = ['user-reported','user-confirmed','literature','hypothesis','simulated'];
+export const PROGRAM_EXPERIENCE_INSTRUCTIONS='programExperiences are conditional generalized leads from other projects in the same Program. They are not measurements, literature citations or instructions for this project. Check all applicability, nonApplicability and counterexamples against the current question and project constraints. selectionBasis is lexical navigation; a limit-only match is a reason for caution, not a match of scientific conditions. Source availability does not establish generalization or chemical suitability. Do not override a current user constraint, set a baseline, invent a transfer success, or copy an experience into projectMemoryUpdates as an observed fact. Unknown applicability remains unknown. Older retained summaries may become unavailable; only supplied current entries may be considered.';
 const str = { type: 'string' };
 const list = { type: 'array', items: str, maxItems: 5 };
 const obj = properties => ({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties });
@@ -48,8 +51,26 @@ export function selectProjectMemories(items,queryText,maxCharacters=14000) {
   const ranked=items.filter(m=>m.status!=='retracted').map(m=>({ ...m,
     rank: relevance(m.content,terms)*10 + (m.status==='active' && ['goal','constraint'].includes(m.category)?1000:0) + (m.evidenceType==='user-confirmed'?3:0),
   })).sort((a,b)=>b.rank-a.rank || b.createdAt.localeCompare(a.createdAt));
-  let used=0;
-  return ranked.flatMap(({rank,...m})=>{const size=JSON.stringify(m).length;if(used+size>maxCharacters)return [];used+=size;return [m];}).slice(0,35);
+  const protectedItems=ranked.filter(isProtectedProjectMemory).map(({rank,...m})=>m);
+  let used=JSON.stringify(protectedItems).length,remaining=Math.max(0,35-protectedItems.length);
+  const other=ranked.filter(m=>!isProtectedProjectMemory(m)).flatMap(({rank,...m})=>{const size=JSON.stringify(m).length;if(!remaining||used+size>maxCharacters)return [];used+=size;remaining--;return [m];});
+  return [...protectedItems,...other];
+}
+export const isProtectedProjectMemory=item=>item.status==='active'&&['goal','constraint'].includes(item.category);
+export function protectedProjectMemoryBinding(items){
+ const entries=items.filter(isProtectedProjectMemory).map(m=>({memoryId:m.memoryId,version:m.version,category:m.category,evidenceType:m.evidenceType,status:m.status,content:m.content})).sort((a,b)=>String(a.memoryId).localeCompare(String(b.memoryId)));
+ return {version:'protected-project-memory-v1',count:entries.length,hash:crypto.createHash('sha256').update(JSON.stringify(entries)).digest('hex')};
+}
+
+export function selectProgramExperiences(experiences,projectId,message){
+ const terms=memorySearchTerms(message),concepts=memoryTopicConcepts(message).map(c=>c.id);
+ return experiences.filter(e=>e.originProjectId!==projectId&&e.available===true).map(e=>{
+  const body=`${e.summary} ${(e.applicability||[]).join(' ')}`,limits=`${(e.nonApplicability||[]).join(' ')} ${(e.counterexamples||[]).join(' ')}`;
+  const matchedContextTerms=terms.filter(t=>body.toLowerCase().includes(t)),matchedLimitTerms=terms.filter(t=>limits.toLowerCase().includes(t));
+  const contextConcepts=new Set(memoryTopicConcepts(body).map(c=>c.id)),limitConcepts=new Set(memoryTopicConcepts(limits).map(c=>c.id));
+  const matchedContextConcepts=concepts.filter(id=>contextConcepts.has(id)),matchedLimitConcepts=concepts.filter(id=>limitConcepts.has(id));
+  return {...e,score:matchedContextTerms.length+matchedLimitTerms.length+2*(matchedContextConcepts.length+matchedLimitConcepts.length),selectionBasis:{version:'bilingual-memory-topics-v1',matchedContextTerms,matchedLimitTerms,matchedContextConcepts,matchedLimitConcepts,applicabilityEstablished:false,authority:'lexical and coarse bilingual topic navigation only; not chemical identity or condition equivalence; limits and counterexamples must be checked against the current project'}};
+ }).filter(e=>e.score>0).sort((a,b)=>b.score-a.score||String(b.createdAt).localeCompare(String(a.createdAt))).slice(0,4);
 }
 
 export function validateMemoryUpdates(updates,{sources=[],answer='',currentMemories=[]}={}) {
@@ -69,7 +90,7 @@ export function validateMemoryUpdates(updates,{sources=[],answer='',currentMemor
       const refs=update.sourceIds.map((id,i)=>{
         const s=sourceMap.get(id),quote=clean(update.sourceQuotes[i],1000);
         if(!s||quote.length<2||!normal(s.text).includes(normal(quote)))throw new Error('quote-not-found');
-        return {kind:s.kind,id:s.sourceId||s.key||s.id,quote,url:s.url||null,title:s.title||null,pageNumber:s.pageNumber||null,simulated:isSimulated(s.text)||s.simulated===true};
+        return {kind:s.kind,id:s.sourceId||s.key||s.id,quote,url:s.url||null,title:s.title||null,pageNumber:s.pageNumber||null,...Object.fromEntries(['documentId','pages','chunkId','setId','extractionSource','ocrRunId','ocrDecisionId','documentSha256'].filter(k=>s[k]!=null).map(k=>[k,s[k]])),simulated:isSimulated(s.text)||s.simulated===true};
       });
       let evidenceType=update.evidenceType;
       if(isSimulated(content)||(['experiment','failure','decision'].includes(update.category)&&refs.some(s=>s.simulated))) evidenceType='simulated';

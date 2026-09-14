@@ -5,6 +5,7 @@ import {researchProposalSources} from './research-proposal-repository.mjs';
 import {progressHash} from '../services/research-progress-policy.mjs';
 import {REACTION_REVIEW_VERSION,reactionCandidateHash,reactionReviewDraft,validateReactionCandidateReview} from '../services/reaction-candidate-review-policy.mjs';
 import {recordReviewedReactionCandidateWithClient} from './research-state-repository.mjs';
+import {hypothesisRelationDependencies} from './hypothesis-relation-dependencies.mjs';
 const receipt=r=>r?{id:r.id,records:r.records,reviewedContent:r.reviewed_content,createdAt:r.created_at}:null;
 async function candidateRow(client,projectId,jobId,candidateId){
  const job=(await client.query("SELECT result FROM research_chat_jobs WHERE project_id=$1 AND id=$2 AND state='completed'",[projectId,jobId])).rows[0];
@@ -15,6 +16,8 @@ async function candidateRow(client,projectId,jobId,candidateId){
 async function reviewContext(client,projectId,jobId,candidateId){
  const row=await candidateRow(client,projectId,jobId,candidateId),progress=await getResearchProgress(projectId);
  const hypotheses=(await client.query("SELECT id,title,statement,current_version AS version,status FROM hypotheses WHERE project_id=$1 AND status<>'retired' ORDER BY updated_at DESC,id LIMIT 100",[projectId])).rows;
+ const relations=await hypothesisRelationDependencies(client,projectId,hypotheses.map(h=>h.id));
+ for(const h of hypotheses)h.evidenceRelationHash=relations.get(h.id)?.evidenceRelationHash||null;
  const evidence=row.candidate.evidence||[];
  const sources=evidence.every(e=>e.source)?evidence.length?await researchProposalSources(client,projectId,jobId,{hypotheses:[{evidence:evidence.map(e=>e.source)}]}):[]:null;
  const active=progress.context.project.status==='active'&&progress.context.project.program_status==='active'&&progress.context.project.mode!=='public-sandbox';

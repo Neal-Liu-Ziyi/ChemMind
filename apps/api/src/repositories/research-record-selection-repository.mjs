@@ -3,10 +3,13 @@ import {query,withTransaction} from './database.mjs';
 import {scanForSensitiveData} from '@auto-r/agent';
 import {experimentHash} from '../services/workspace-experiment-policy.mjs';
 import {createWorkspaceExperimentDraftWithClient} from './workspace-experiment-repository.mjs';
+import {currentRecordSources} from './current-record-sources.mjs';
 async function selectionContext(client,projectId){
  const project=(await client.query('SELECT p.id,p.name,p.objective,p.status,p.mode,g.status AS program_status FROM projects p JOIN research_programs g ON g.id=p.program_id WHERE p.id=$1',[projectId])).rows[0];if(!project)throw new Error('Project not found');
  const hypotheses=(await client.query("SELECT id,title,statement,current_version AS version,status FROM hypotheses WHERE project_id=$1 AND status<>'retired' ORDER BY updated_at DESC,id LIMIT 100",[projectId])).rows;
  const evidence=(await client.query('SELECT e.id,e.title,e.summary,e.source_type,e.evidence_basis,e.provenance,e.available_to_system_at FROM evidence_records e WHERE e.project_id=$1 AND NOT EXISTS(SELECT 1 FROM superseded_measurement_evidence s WHERE s.evidence_id=e.id) ORDER BY e.recorded_at DESC,e.id LIMIT 300',[projectId])).rows;
+ const lineage=await currentRecordSources(client,projectId,evidence.map(e=>e.id));
+ for(const e of evidence){const checked=lineage.checks.find(c=>c.id===e.id);e.sourceAvailable=checked?.sourceAvailable!==false;e.sourceVerification=checked?.verification;e.sourceReason=checked?.reason;e.sourceFingerprint=checked?.sourceFingerprint;}
  const links=(await client.query('SELECT hypothesis_id,evidence_id,relationship FROM current_hypothesis_evidence_links WHERE project_id=$1 ORDER BY hypothesis_id,evidence_id,relationship',[projectId])).rows;
  const goal=(await client.query('SELECT version,fields FROM research_project_intakes WHERE project_id=$1',[projectId])).rows[0]||null;
  return {project,hypotheses,evidence,links,goal,contextHash:experimentHash({project,hypotheses,evidence,links,goal}),editable:project.status==='active'&&project.program_status==='active'&&project.mode!=='public-sandbox'};
@@ -25,6 +28,7 @@ export async function prepareRecordDrivenPlan(projectId,payload){
   const c=await selectionContext(client,projectId);if(c.contextHash!==payload.contextHash)throw new Error('项目记录已变化，请刷新并核对选择。');
   const hypotheses=[...payload.hypothesisIds].sort().map(id=>c.hypotheses.find(h=>h.id===id)),evidence=[...payload.evidenceIds].sort().map(id=>c.evidence.find(e=>e.id===id));
   if(hypotheses.some(h=>!h)||evidence.some(e=>!e))throw new Error('选择的记录不属于当前项目，或已被替代。');
+  if(evidence.some(e=>!e.sourceAvailable))throw new Error('所选依据的原始来源已失效，请先恢复或重新核对来源。历史记录仍保留。');
   const objective=payload.objective.trim(),selection={objective,hypotheses,evidence,goal:c.goal};
   const proposalId=`RECORDS-${experimentHash(selection)}`,existing=(await client.query('SELECT id FROM research_proposal_reviews WHERE project_id=$1 AND proposal_id=$2',[projectId,proposalId])).rows[0];if(existing)return existing.id;
   const result=(await client.query('SELECT provenance FROM current_experiment_results WHERE project_id=$1 AND evidence_id=ANY($2::text[]) ORDER BY recorded_at DESC LIMIT 1',[projectId,payload.evidenceIds])).rows[0];

@@ -24,6 +24,17 @@ test('chat displays candidate structures and exports labelled reaction SVG',{ski
  const save=page.getByRole('button',{name:'确认并记录反应目标',exact:true});assert.equal(await save.isDisabled(),true);
  await page.getByLabel('我确认将这些结构记录为待验证目标，而非已观测反应。',{exact:true}).check();
  await page.getByLabel('product-smiles',{exact:true}).fill('CCOC(=O)C');assert.equal(await save.isDisabled(),true);
+ // Delay a recheck independently of the fixture response so stale context
+ // remains visible while the current source binding is still being fetched.
+ await page.evaluate(()=>{const original=window.fetch;window.fetch=async(...args)=>{if(String(args[0]).includes('/reaction-candidates/')&&!args[1]?.method){window.fetch=original;await new Promise(resolve=>{window.__finishReactionRecheck=resolve;});}return original(...args);};});
+ await page.getByRole('button',{name:'重新核对当前上下文',exact:true}).click();
+ await page.waitForFunction(()=>typeof window.__finishReactionRecheck==='function');
+ assert.equal(await page.getByLabel('product-smiles',{exact:true}).isDisabled(),true);
+ assert.equal(await save.isDisabled(),true);
+ await page.evaluate(()=>window.__finishReactionRecheck());
+ await page.waitForFunction(()=>!document.querySelector('input[aria-label="product-smiles"]').matches(':disabled'));
+ assert.equal(await page.getByLabel('product-smiles',{exact:true}).inputValue(),'CCOC(=O)C');
+ assert.equal(await save.isDisabled(),true);
  await page.getByLabel('我确认将这些结构记录为待验证目标，而非已观测反应。',{exact:true}).check();
  await page.locator('.research-proposal-review').screenshot({path:'/tmp/auto-r-reaction-target-review.png'});
  await save.click();await page.getByRole('link',{name:'RXN-fixture',exact:true}).waitFor();

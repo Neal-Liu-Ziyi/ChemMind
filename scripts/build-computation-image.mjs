@@ -1,0 +1,11 @@
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {readFile} from 'node:fs/promises';
+import crypto from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+const run=promisify(execFile),directory=fileURLToPath(new URL('../services/computation-worker/',import.meta.url));
+const hash=crypto.createHash('sha256').update(await readFile(new URL('../services/computation-worker/runner.py',import.meta.url))).digest('hex');
+const supervisorHash=crypto.createHash('sha256').update(await readFile(new URL('../services/computation-worker/supervisor.py',import.meta.url))).digest('hex');
+const result=await run('docker',['build','--build-arg',`RUNNER_SHA256=${hash}`,'--build-arg',`SUPERVISOR_SHA256=${supervisorHash}`,'-t','auto-r-computation:py311-v1',directory],{timeout:300000,maxBuffer:4000000});
+console.log(result.stdout);console.log(result.stderr);
+const inspected=await run('docker',['image','inspect','auto-r-computation:py311-v1','--format','{{.Id}}']);console.log(`Built immutable image ${inspected.stdout.trim()}`);

@@ -1,33 +1,39 @@
 import crypto from 'node:crypto';
 import {query,withTransaction} from './database.mjs';
 import {researchProposalSources} from './research-proposal-repository.mjs';
-import {experimentHash,experimentDraftFromReview,validateExperimentDraft,experimentReadiness} from '../services/workspace-experiment-policy.mjs';
+import {experimentHash,experimentDraftFromReview,validateExperimentDraft,experimentReadiness,experimentMaterialHash,experimentMaterialChanges} from '../services/workspace-experiment-policy.mjs';
 import {buildProjectExperimentProposal,scanForSensitiveData} from '@auto-r/agent';
 import {commitWorkspaceExperimentsWithClient} from './research-state-repository.mjs';
 import {currentRecordSources} from './current-record-sources.mjs';
+import {hypothesisRelationDependencies} from './hypothesis-relation-dependencies.mjs';
+import {bindHypothesisDefinitionVersions} from './hypothesis-definition-versions.mjs';
 const id=prefix=>`${prefix}-${crypto.randomUUID()}`;
 async function reviewRow(client,projectId,reviewId){const r=(await client.query('SELECT * FROM research_proposal_reviews WHERE project_id=$1 AND id=$2',[projectId,reviewId])).rows[0];if(!r)throw new Error('当前项目没有这份假设审阅记录。');return r;}
 async function active(client,projectId){
  const p=(await client.query("SELECT p.id FROM projects p JOIN research_programs g ON g.id=p.program_id WHERE p.id=$1 AND p.status='active' AND g.status='active' AND p.mode<>'public-sandbox' FOR UPDATE OF p FOR SHARE OF g",[projectId])).rows[0];
  if(!p)throw new Error('请先选择处于活动状态的研究项目。');
 }
-async function context(client,projectId,review,input){
+async function context(client,projectId,review,input,relationOptions={}){
  const p=(await client.query('SELECT p.id,p.name,p.status,p.mode,p.objective,p.constraints,p.success_criteria,p.budget_notes,p.safety_constraints,p.stop_conditions,g.status AS program_status FROM projects p JOIN research_programs g ON g.id=p.program_id WHERE p.id=$1',[projectId])).rows[0];
  if(!p)throw new Error('Project not found');
  const brief=(await client.query('SELECT id,current_version,objective,scope,exclusions,success_criteria,research_mode,status,resource_limits,budget_notes,safety_boundaries,approved_sources,information_cutoff FROM research_briefs WHERE project_id=$1',[projectId])).rows[0]||null;
  const intake=(await client.query('SELECT version,fields FROM research_project_intakes WHERE project_id=$1',[projectId])).rows[0]||null;
  const progress=(await client.query('SELECT state FROM research_progress_versions WHERE project_id=$1 ORDER BY version DESC LIMIT 1',[projectId])).rows[0]?.state||null;
  const hypotheses=(await client.query('SELECT id,title,statement,status,current_version AS version FROM hypotheses WHERE project_id=$1 ORDER BY (id=ANY($2::text[])) DESC,updated_at DESC,id LIMIT 100',[projectId,input.hypothesisIds])).rows;
+ const relations=await hypothesisRelationDependencies(client,projectId,input.hypothesisIds,relationOptions);
+ for(const h of hypotheses)if(relations.has(h.id))Object.assign(h,relations.get(h.id));
  const usesResults=review.source_snapshot.proposal.hypotheses.some(h=>h.evidence?.some(e=>['project-result','project-structure'].includes(e.kind)));
  const selection=review.origin==='record-selection'||usesResults?await currentRecordSources(client,projectId,[...new Set(review.records.evidence.map(e=>e.recordId))]):null;
  const sourceRecords=selection?selection.records.map(e=>({id:e.id,basis:e.evidence_basis,summary:e.summary,locator:e.source_locator,available_to_system_at:e.available_to_system_at})):(await client.query('SELECT id,evidence_basis AS basis,summary,source_locator AS locator,available_to_system_at FROM evidence_records WHERE project_id=$1 AND id=ANY($2::text[]) AND NOT EXISTS(SELECT 1 FROM superseded_measurement_evidence s WHERE s.evidence_id=evidence_records.id)',[projectId,review.records.evidence.map(e=>e.recordId)])).rows;
+ const lineage=selection||await currentRecordSources(client,projectId,review.records.evidence.map(e=>e.recordId));
+ for(const record of sourceRecords)record.sourceFingerprint=lineage.checks.find(c=>c.id===record.id)?.sourceFingerprint||null;
  const structureCurrent=!review.source_snapshot.proposal.hypotheses.some(h=>h.evidence?.some(e=>e.kind==='project-structure'))||!!await researchProposalSources(client,projectId,review.job_id,review.source_snapshot.proposal);
  const sourceChecks=!structureCurrent?null:selection?selection.available?selection.checks:null:await researchProposalSources(client,projectId,review.job_id,review.source_snapshot.proposal);
  const documentIds=selection?selection.documentIds:[...new Set(review.source_snapshot.proposal.hypotheses.flatMap(h=>h.evidence.map(e=>e.documentId)).filter(Boolean))];
  const sourceAnnotations=(await client.query('SELECT document_id,COUNT(*)::int AS version_count FROM literature_experiment_reviews WHERE project_id=$1 AND document_id=ANY($2::text[]) GROUP BY document_id ORDER BY document_id',[projectId,documentIds])).rows;
  const sourceCutoffViolated=brief?.status==='approved'&&sourceRecords.some(e=>!selection?.records.find(r=>r.id===e.id)?.internal_result&&new Date(e.available_to_system_at)>new Date(brief.information_cutoff));
- const sourcesAvailable=!!sourceChecks&&sourceRecords.length===new Set(review.records.evidence.map(e=>e.recordId)).size&&sourceRecords.length>0&&!sourceCutoffViolated;
- const selected=hypotheses.filter(h=>input.hypothesisIds.includes(h.id)).sort((a,b)=>a.id.localeCompare(b.id));
+ const sourcesAvailable=lineage.available&&!!sourceChecks&&sourceRecords.length===new Set(review.records.evidence.map(e=>e.recordId)).size&&sourceRecords.length>0&&!sourceCutoffViolated;
+ const selected=await bindHypothesisDefinitionVersions(client,projectId,hypotheses.filter(h=>input.hypothesisIds.includes(h.id)).sort((a,b)=>a.id.localeCompare(b.id)));
  const bound={project:p,brief,intake,stageGoal:progress?.stageQuestion||(intake?intake.fields?.question?.value:brief?.objective)||'明确研究问题、测量基线与可核查的证据。',researchStatus:progress?.status||'planning',reviewId:review.id,hypotheses:selected,sourceRecords:sourceRecords.sort((a,b)=>a.id.localeCompare(b.id)),sourcesAvailable,sourceCutoffViolated,sourceAnnotations};
  const constraints=[...(p.constraints||[]),...(brief?.exclusions||[]),intake?.fields?.constraints?.value].filter(v=>typeof v==='string'&&v.trim());
  const safetyBoundaries=[...(p.safety_constraints||[]),...(brief?.safety_boundaries||[])].filter(v=>typeof v==='string'&&v.trim());
@@ -57,20 +63,22 @@ export async function currentWorkspaceDraftSummary(client,projectId){
  const review=await reviewRow(client,projectId,row.review_id),c=await context(client,projectId,review,row.input),checked=readiness(row.input,c);
  return {reviewId:row.review_id,version:row.version,objective:row.input.objective,status:c.hash!==row.source_context.hash?'needs-review':checked.status,contextHash:c.hash,sourceIds:[...row.input.hypothesisIds.map(id=>`hypothesis:${id}`),...review.records.evidence.map(e=>`evidence:${e.recordId}`)]};
 }
-
 export async function workspaceExperimentSourceChanges(client,projectId,versionIds){
- const rows=(await client.query('SELECT a.version_id,v.input,v.source_context,p.review_id FROM research_experiment_approvals a JOIN research_experiment_plan_versions v ON v.id=a.version_id JOIN research_experiment_plans p ON p.id=a.plan_id WHERE a.project_id=$1 AND a.version_id=ANY($2::text[])',[projectId,[...new Set(versionIds)]] )).rows;
  const changed=new Map();
- for(const row of rows){const review=await reviewRow(client,projectId,row.review_id),c=await context(client,projectId,review,row.input);const hypothesisChanged=row.source_context.hypotheses.some(h=>!c.hypotheses.some(current=>current.id===h.id&&current.statement===h.statement&&current.status!=='retired'));changed.set(row.version_id,hypothesisChanged||materialContextHash(c)!==materialContextHash(row.source_context)||!c.sourcesAvailable);}
+ for(const versionId of [...new Set(versionIds)])changed.set(versionId,(await workspaceExperimentMaterialState(client,projectId,versionId)).changed);
  return changed;
 }
-const materialContextHash=c=>experimentHash({project:c.project,brief:c.brief,intake:c.intake,stageGoal:c.stageGoal,reviewId:c.reviewId,sourceRecords:c.sourceRecords,sourcesAvailable:c.sourcesAvailable,sourceAnnotations:c.sourceAnnotations,sourceCutoffViolated:c.sourceCutoffViolated});
+const materialContextHash=experimentMaterialHash;
 export async function workspaceExperimentMaterialChanged(client,projectId,versionId){
  return (await workspaceExperimentMaterialState(client,projectId,versionId)).changed;
 }
-export async function workspaceExperimentMaterialState(client,projectId,versionId){
- const row=(await client.query('SELECT v.input,v.source_context,p.review_id FROM research_experiment_approvals a JOIN research_experiment_plan_versions v ON v.id=a.version_id JOIN research_experiment_plans p ON p.id=a.plan_id WHERE a.project_id=$1 AND a.version_id=$2',[projectId,versionId])).rows[0];if(!row)return {changed:true,hash:null};
- const review=await reviewRow(client,projectId,row.review_id),c=await context(client,projectId,review,row.input),hash=materialContextHash(c);return {changed:!c.sourcesAvailable||hash!==materialContextHash(row.source_context),hash};
+export async function workspaceExperimentMaterialState(client,projectId,versionId,{includeContext=false}={}){
+ const row=(await client.query('SELECT a.records,v.input,v.source_context,p.review_id FROM research_experiment_approvals a JOIN research_experiment_plan_versions v ON v.id=a.version_id JOIN research_experiment_plans p ON p.id=a.plan_id WHERE a.project_id=$1 AND a.version_id=$2',[projectId,versionId])).rows[0];if(!row)return {changed:true,hash:null};
+ const review=await reviewRow(client,projectId,row.review_id),c=await context(client,projectId,review,row.input,{excludeApprovalVersionId:versionId}),hash=materialContextHash(c);
+ const supplemental=(await client.query('SELECT * FROM research_experiment_source_reviews WHERE project_id=$1 AND version_id=$2',[projectId,versionId])).rows[0];
+ const original={...row.source_context,hypotheses:await bindHypothesisDefinitionVersions(client,projectId,row.source_context.hypotheses)};
+ const previous=supplemental?.source_context||original,changes=experimentMaterialChanges(previous,c),changed=!c.sourcesAvailable||hash!==materialContextHash(previous);
+ return {changed,hash,changes,sourcesAvailable:c.sourcesAvailable,sourceReview:supplemental?{id:supplemental.id,createdAt:supplemental.created_at,reason:supplemental.reason,current:!changed}:null,...(includeContext?{context:c,original,records:row.records}: {})};
 }
 
 export async function saveWorkspaceExperimentDraft(projectId,reviewId,payload){

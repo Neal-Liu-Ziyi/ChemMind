@@ -33,7 +33,7 @@ stop_app_process() {
   echo "Stopping Auto R (PID ${process_id})..."
   kill "$process_id"
 
-  for _ in {1..50}; do
+  for _ in {1..400}; do
     if ! kill -0 "$process_id" 2>/dev/null; then
       return 0
     fi

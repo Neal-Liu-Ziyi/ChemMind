@@ -10,6 +10,11 @@ test('batch statistics separate records from causal claims and calculate descrip
  assert.equal(r.comparisons[0].uncertainty.test.sampleSd,g.sampleSd);assert.deepEqual(r.comparisons[0].uncertainty.reasons,['insufficient-replicates']);assert.equal(r.comparisons[0].uncertainty.confidenceInterval,null);assert.equal(g.completeNumericCoverage,true);
  assert.notEqual(batchInputHash(approval,experiments,results),batchInputHash(approval,experiments,[...results.slice(0,2),{...results[2],current_version:2}]));
 });
+test('batch reports retain small replicate differences on a large signal without changing source values',()=>{
+ const values=[result('E1',1e16),result('E2',1e16),result('E3',1e16+2)];for(const r of values){r.provenance.measurementInput.metrics[0].name='Signal';r.provenance.measurementAnalysis.checks[0].metricName='Signal';r.provenance.measurementAnalysis.checks[0].normalizedUnit='counts';}
+ const signalApproval={...approval,proposal:{...approval.proposal,experiment:{metrics:[{name:'Signal',basis:'other',unit:'counts'}]}}},report=analyzeExperimentBatch(signalApproval,experiments,values),group=report.groups.find(g=>g.runId==='R2');
+ assert.equal(report.version,'descriptive-batch-v3');assert.ok(Math.abs(group.sampleSd-Math.SQRT2)<1e-14);assert.deepEqual(group.rows.map(r=>r.value),[1e16,1e16+2]);assert.equal(report.comparisons[0].uncertainty.test.sampleSd,group.sampleSd);assert.equal(report.comparisons[0].uncertainty.statisticalInference,'not-performed');
+});
 test('non-detections are not zero and incompatible methods cannot silently form one mean',()=>{
  let r=analyzeExperimentBatch(approval,experiments,[result('E1',0),result('E2',null,{status:'not-detected',normalizedLimit:0.2}),result('E3',4)]);
  const g=r.groups.find(g=>g.runId==='R2');assert.equal(g.mean,4);assert.equal(g.count,1);assert.equal(g.notDetected,1);assert.equal(r.comparisons.length,0);

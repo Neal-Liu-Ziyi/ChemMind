@@ -4,6 +4,18 @@ import {checkExperimentalDesign} from '@auto-r/contracts/experiment-design';
 import {auditResearchModeStrategy} from './research-mode-strategy-policy.mjs';
 const canonical=v=>v instanceof Date?v.toISOString():Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
 export const experimentHash=v=>crypto.createHash('sha256').update(JSON.stringify(canonical(v))).digest('hex');
+const materialFields=c=>({project:c.project,brief:c.brief,intake:c.intake,stageGoal:c.stageGoal,reviewId:c.reviewId,hypotheses:c.hypotheses?.map(h=>[h.id,h.definitionVersion??h.version,h.statement,h.status==='retired']),hypothesisRelations:c.hypotheses?.map(h=>[h.id,h.evidenceRelationHash||null]),sourceRecords:c.sourceRecords,sourcesAvailable:c.sourcesAvailable,sourceAnnotations:c.sourceAnnotations,sourceCutoffViolated:c.sourceCutoffViolated});
+export const experimentMaterialHash=c=>experimentHash(materialFields(c));
+export function experimentMaterialChanges(before,after){
+ const a=materialFields(before),b=materialFields(after);
+ return Object.keys(b).filter(key=>experimentHash({value:a[key]})!==experimentHash({value:b[key]})).map(key=>{
+  const previousBindingMissing=key==='hypothesisRelations'&&(before.hypotheses||[]).some(h=>!Object.hasOwn(h,'evidenceRelationHash'))||key==='sourceRecords'&&(before.sourceRecords||[]).some(r=>!Object.hasOwn(r,'sourceFingerprint'));
+  let comparable=b[key];
+  if(key==='sourceRecords'&&previousBindingMissing)comparable=(after.sourceRecords||[]).map(record=>{const old=(before.sourceRecords||[]).find(r=>r.id===record.id),copy={...record};if(old&&!Object.hasOwn(old,'sourceFingerprint'))delete copy.sourceFingerprint;return copy;});
+  if(key==='hypothesisRelations'&&previousBindingMissing)comparable=(b[key]||[]).map(([id,hash])=>{const old=(before.hypotheses||[]).find(h=>h.id===id);return [id,old&&!Object.hasOwn(old,'evidenceRelationHash')?null:hash];});
+  return {key,previousBindingMissing,knownContentChanged:experimentHash({value:a[key]})!==experimentHash({value:comparable})};
+ });
+}
 const text=(s,max=1200)=>typeof s==='string'&&s.length<=max;
 const strings=(v,max=12)=>Array.isArray(v)&&v.length<=max&&v.every(s=>text(s));
 export function validateExperimentDraft(input){

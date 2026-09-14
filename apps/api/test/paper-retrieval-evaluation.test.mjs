@@ -7,6 +7,25 @@ const make=(id,text)=>({documentId:id,title:id,setId:`set-${id}`,excerpts:[{chun
 const texts=['In this study, esterification of benzoic acid with ethanol was examined.','Smith et al. previously studied benzoic acid with ethanol.','In this study, esterification of benzoic acid with methanol was examined.','Benzoic acid was reacted. Ethanol was used only as a wash.'];
 const cards=texts.map((t,i)=>make(`D${i}`,t));
 const entry={id:'pair',question:'哪些论文直接研究苯甲酸与乙醇',mode:'pair',split:'development',reviewStatus:'proposed',judgmentCoverage:'partial',annotations:[{title:'D0',page:2,quote:texts[0],relevance:'relevant',relation:'confirmed'}]};
+test('negative candidate metrics remain separate from unjudged documents and confirmed-answer errors',async()=>{
+ const c={...entry,annotations:[{title:'D0',page:2,quote:texts[0],relevance:'irrelevant',relation:'not-confirmed'}]};
+ const report=await evaluatePaperRetrieval({cards:cards.slice(0,2),suite:{cases:[c]},retrieve:()=>({sources:cards.slice(0,2).map(c=>({documentId:c.documentId,setId:c.setId,...c.excerpts[0]}))})}),r=report.cases[0];
+ assert.equal(r.metrics[3].knownNegativeCandidates,1);assert.equal(r.metrics[3].unjudged,1);assert.equal(r.metrics[3].recall,null);assert.deepEqual(r.knownNegativeRanks,[{documentId:'D0',documentRank:1}]);assert.deepEqual(r.falseConfirmations,[]);assert.equal(report.heldOutAcceptanceEligible,false);
+});
+test('frozen source identity includes location, table context and retrieval ordering but ignores derived judgments',()=>{
+ const base=make('D','Same text across two pages.');base.excerpts[0].pages=[2,3];base.excerpts[0].segments=[{startUtf16:0,endUtf16:26,member:{locators:[{pageNumber:2}]}}];
+ const original=corpusFingerprint([base]);
+ for(const change of [c=>{c.excerpts[0].segments[0].member.locators[0].pageNumber=3;},c=>{c.excerpts[0].ordinal=4;},c=>{c.excerpts[0].members=[{cellId:'cell',row:2,column:0,exactText:'Same'}];},c=>{c.excerpts[0].contextMembers=[{exactText:'Isolated yield',row:0,column:1}];}]){const changed=structuredClone(base);change(changed);assert.notEqual(corpusFingerprint([changed]),original);}
+ assert.equal(corpusFingerprint([{...base,observations:{reviewStatus:'changed-derived-review'}}]),original);
+ assert.equal(corpusFingerprint([Object.fromEntries(Object.entries(base).reverse())]),original);
+});
+test('cross-page envelope membership cannot validate or score a quote on the wrong page',async()=>{
+ const quote='Catalyst deactivation was observed.',card=make('D',quote+' A second-page note.'),e=card.excerpts[0];e.pages=[2,3];e.segments=[{startUtf16:0,endUtf16:quote.length,member:{locators:[{pageNumber:2}]}},{startUtf16:quote.length,endUtf16:e.text.length,member:{locators:[{pageNumber:3}]}}];
+ const c={...entry,annotations:[{documentId:'D',title:'D',page:3,quote,relevance:'relevant'}]};
+ const invalid=await evaluatePaperRetrieval({cards:[card],suite:{cases:[c]},retrieve:()=>({sources:[]})});assert.equal(invalid.cases[0].unavailableAnnotations[0].reason,'quote-or-page-changed');
+ c.annotations[0].page=2;const wrong=structuredClone(e);wrong.segments[0].member.locators[0].pageNumber=3;
+ const scored=await evaluatePaperRetrieval({cards:[card],suite:{cases:[c]},retrieve:()=>({sources:[{documentId:'D',...wrong}]})});assert.equal(scored.cases[0].metrics[5].knownPositiveRecall,1);assert.equal(scored.cases[0].metrics[5].knownEvidenceRecall,0);assert.equal(scored.cases[0].knownEvidenceRanks[0].evidenceRank,null);
+});
 test('partial labels report known-positive and judged-only metrics without claiming full precision or recall',async()=>{
  const r=await evaluatePaperRetrieval({cards,suite:{cases:[entry]}});assert.equal(r.cases[0].metrics[5].knownPositiveRecall,1);assert.equal(r.cases[0].metrics[5].precision,null);assert.equal(r.cases[0].metrics[5].recall,null);assert.ok(r.cases[0].metrics[5].unjudged>0);assert.equal(r.heldOutAcceptanceEligible,false);
 });

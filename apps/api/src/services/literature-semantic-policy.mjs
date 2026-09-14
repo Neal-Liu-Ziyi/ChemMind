@@ -4,15 +4,35 @@ import {pagesForSourceText} from './evidence-context-policy.mjs';
 import {buildLiteratureExperiments,EXPERIMENT_BINDING_VERSION} from './literature-experiment-policy.mjs';
 import {resolveCompoundReferences} from './literature-reference-policy.mjs';
 import {numericFootnoteContext} from './numeric-footnote-policy.mjs';
+import {explicitChemicalRoleStatements} from './literature-role-policy.mjs';
 
-export const SEMANTIC_CARD_VERSION='source-observations-v4';
+export const SEMANTIC_CARD_VERSION='source-observations-v8';
+export function sourceOperationMentions(text){
+ const patterns=[
+  ['magnetic-stirring',/\bmagnetic(?:ally)?\s+(?:stirring|stirred|stirrer|whisk)\b|磁力搅拌/gi],
+  ['magnetic-separation',/\bmagnetic\s+separation\b|\bmagnetically\s+(?:separated|recovered)\b|\b(?:separated|recovered)\b[^.;!?]{0,60}\b(?:with|using|by)\s+(?:(?:an?|the)\s+)?(?:external\s+)?(?:magnet|magnetic\s+field)\b|磁(?:性)?分离|(?:磁铁|磁场)(?:分离|回收)/gi],
+  ['filtration',/\b(?:filtration|filtered)\b|过滤/gi],
+  ['centrifugation',/\bcentrifug(?:ation|ed|ing)\b|离心/gi],
+  ['washing',/\b(?:washed|washing|rinsed)\b|洗涤/gi],
+  ['drying',/\b(?:dried|drying)\b|干燥/gi],
+  ['distillation',/\bdistillation\b|蒸馏/gi]
+ ];
+ return patterns.flatMap(([kind,pattern])=>[...text.matchAll(pattern)].map(m=>({kind,quote:m[0],startUtf16:m.index,endUtf16:m.index+m[0].length,assertion:'not-assessed',target:'unresolved'}))).sort((a,b)=>a.startUtf16-b.startUtf16||a.kind.localeCompare(b.kind));
+}
 const hash=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0,24);
 const metricPatterns=[['isolated-yield',/\bisolated yield\b/i],['analytical-yield',/\b(?:GC|NMR|HPLC|analytical)\s+yield\b/i],['conversion',/\bconversion\b/i],['selectivity',/\bselectivity\b/i],['yield-unspecified',/\byield\b/i]];
+export function observationOriginCues(text){
+ const patterns=[
+  ['cited-work',/\b[A-Z][A-Za-z'-]+\s+et\s+al\.?\s*,?\s*(?:\[[^\]]+\]|\([^)]*\)|\d{4})?\s*,?\s*(?:reported|described|studied|showed|found|investigated|obtained|observed|measured|demonstrated)\b/g],
+  ['cited-work',/\b(?:reported|described|studied|shown)\s+by\s+[A-Z][a-z]+\b/g],
+  ['cited-work',/\b(?:previous|earlier)\s+(?:work|studies|study|research)\b/gi],
+  ['this-study',/\b(?:in\s+(?:this|the present)\s+(?:study|work)|we\s+(?:(?:also|next|further)\s+)?(?:found|observed|measured|studied|investigated|used|report|detected|titrated|employed)|our\s+(?:results|experiments|study))\b/gi]
+ ];
+ return patterns.flatMap(([origin,pattern])=>[...text.matchAll(pattern)].map(m=>({origin,quote:m[0],startUtf16:m.index,endUtf16:m.index+m[0].length}))).sort((a,b)=>a.startUtf16-b.startUtf16);
+}
 export function observationOrigin(text){
- const cited=/\b[A-Z][A-Za-z'-]+\s+et\s+al\.?\s*(?:\[[^\]]+\]|\([^)]*\)|,?\s*\d{4})?\s*(?:reported|described|studied|showed|found|investigated)\b/.test(text)||/\b(?:reported|described|studied|shown) by\s+[A-Z][a-z]+\b/.test(text)||/\b(?:previous|earlier) (?:work|studies|study|research)\b/i.test(text);
- const own=/\b(in (?:this|the present) (?:study|work)|we (?:found|observed|measured|studied|investigated|used|report)|our (?:results|experiments|study))\b/i.test(text);
- if(cited)return own?'mixed':'cited-work';
- return own?'this-study':'unclear';
+ const cues=observationOriginCues(text),cited=cues.some(c=>c.origin==='cited-work'),own=cues.some(c=>c.origin==='this-study');
+ return cited?(own?'mixed':'cited-work'):own?'this-study':'unclear';
 }
 export function observationQuantities(text){
  const values=[];
@@ -39,12 +59,14 @@ export function buildSemanticObservations({documentId,extractionId,setId,excerpt
   const quantities=extra.tableRows?[]:observationQuantities(quote),measurementKinds=metrics(quote);
   const methods=[['GC-FID',/\bGC[ -]?FID\b/i],['GC-MS',/\bGC[ -]?MS\b/i],['NMR',/\bNMR\b/i],['HPLC',/\bHPLC\b/i],['titration',/\btitrat(?:ion|ed)\b/i],['external-calibration',/\bexternal calibration\b/i],['internal-standard',/\binternal standard\b/i],['UNIFAC',/\bUNIFAC\b/i]].filter(([,p])=>p.test(quote)).map(([name])=>name);
   const reaction=/\b(esterification|transesterification|reactants?|substrates?|cataly[sz]|catalyst)\b/i.test(quote);
-  const categories=[...(measurementKinds.length?['measurement']:[]),...(quantities.some(q=>q.kind!=='percentage')&&reaction?['conditions']:[]),...(methods.length?['method']:[]),...(extra.tableRows?['table']:[])];
+  const roleStatements=extra.tableRows?[]:explicitChemicalRoleStatements(quote);
+  const operationMentions=extra.tableRows?[]:sourceOperationMentions(quote);
+  const categories=[...(measurementKinds.length?['measurement']:[]),...(quantities.some(q=>q.kind!=='percentage')&&reaction?['conditions']:[]),...(methods.length?['method']:[]),...(operationMentions.length?['operation']:[]),...(extra.tableRows?['table']:[]),...(roleStatements.length?['chemical-role']:[])];
   if(!categories.length)return;
   const key=hash([quote,extra.tableBlockId??null]);if(seen.has(key))return;seen.add(key);
   if(records.length>=maxRecords){omitted++;return;}
   const entityMentionsInQuote=CHEMICAL_ENTITIES.flatMap(e=>entityMentions(quote,e).map(m=>({entityId:e.id,name:e.name,mention:m.mention,chemicalClass:e.role,experimentalRole:'unresolved'})));
-  records.push({id:`OBS-${hash([setId,excerpt.chunkId,start,key])}`,categories,origin:extra.tableRows?'unclear':observationOrigin(quote),interpretation:interpretation(quote),measurementKinds,quantities,methods,entities:entityMentionsInQuote,
+  records.push({id:`OBS-${hash([setId,excerpt.chunkId,start,key])}`,categories,roleStatements,operationMentions,origin:extra.tableRows?'unclear':observationOrigin(quote),originCues:extra.tableRows?[]:observationOriginCues(quote),interpretation:interpretation(quote),measurementKinds,quantities,methods,entities:entityMentionsInQuote,
    evidence:{documentId,extractionId,setId,chunkId:excerpt.chunkId,quote,startUtf16:start,endUtf16:start+quote.length,pages:pagesForSourceText(excerpt,quote)},
    reviewStatus:'unreviewed',experimentId:null,extractionMethod:'bounded-source-rules',...extra});
  };

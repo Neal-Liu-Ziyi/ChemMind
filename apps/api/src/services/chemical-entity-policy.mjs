@@ -1,6 +1,6 @@
 // A small, explicit identity dictionary. It is not fuzzy structure matching:
 // salts, substituted acids and related alcohols are different entities.
-export const CHEMICAL_ENTITY_VERSION='chemical-entities-v1';
+export const CHEMICAL_ENTITY_VERSION='chemical-entities-v4';
 export const CHEMICAL_ENTITIES=[
   {id:'benzoic-acid',name:'benzoic acid',role:'acid',aliases:['benzoic acid','苯甲酸','benzenecarboxylic acid']},
   {id:'ethanol',name:'ethanol',role:'alcohol',aliases:['ethanol','ethyl alcohol','EtOH','乙醇']},
@@ -24,8 +24,26 @@ export function entityMentions(text,entity){
     const latin=/^[a-z0-9]/i.test(alias);
     const re=new RegExp(`${latin?'(?<![\\p{L}\\p{N}_-])':''}${pattern}${latin?'(?![\\p{L}\\p{N}_-])':''}`,'giu');
     for(const m of String(text).matchAll(re)){
+      // Chinese names have no word separators. A shorter alias inside another
+      // known complete name is not a separate molecule (e.g. 甲醇 in 苯甲醇).
+      if(/[\p{Script=Han}]/u.test(m[0])&&CHEMICAL_ENTITIES.some(other=>other.id!==entity.id&&other.aliases.some(full=>{
+        const offset=full.indexOf(m[0]);
+        return full.length>m[0].length&&offset>=0&&m.index>=offset&&text.slice(m.index-offset,m.index-offset+full.length)===full;
+      })))continue;
       const before=text.slice(Math.max(0,m.index-45),m.index);
       const after=text.slice(m.index+m[0].length,m.index+m[0].length+30);
+      // Isotope-labelled names are distinct identities. Keep the literal source
+      // available to keyword/semantic retrieval without assigning the ordinary
+      // curated molecule's identity to its labelled analogue.
+      if(/(?<![\p{L}-])(?:perdeuterated|deuterated|tritiated|(?:isotopically|isotope|[0-9]{1,3}\s*[A-Z][a-z]?)\s*[-–]?\s*label(?:l)?ed)\s*$/iu.test(before)||/(?:全氘代|氘代|氚代|氘标记|氚标记|(?:碳|氢|氧|氮)?\s*\d{1,3}\s*(?:C|H|O|N)?\s*标记(?:的)?)\s*$/iu.test(before)||/^\s*[-–]\s*(?:d\s*\d+|\d{1,3}\s*(?:C|H|O|N)\b)/iu.test(after))continue;
+      if(/[\p{Script=Han}]/u.test(m[0])){
+        // Explicit name continuations denote a different identity, not the
+        // parent acid/alcohol. This is a bounded lexical rule, not a parser
+        // for arbitrary Chinese chemical nomenclature.
+        if(/(?:羟基|硝基|氨基|氰基|甲氧基|乙氧基|苯基|氯代|溴代|氟代|碘代|氟|氯|溴|碘|苯|聚)$/.test(before))continue;
+        if(entity.role==='acid'&&/^(?:(?:甲|乙|丙|丁|戊|己|庚|辛|壬|癸|苄|苯|异丙|异丁|叔丁|乙烯|烯丙)酯|钠|钾|锂|钙|镁|铵|盐|衍生物|酐)/.test(after))continue;
+        if(entity.role==='alcohol'&&/^(?:钠|钾|锂|镁|盐|胺|衍生物)/.test(after))continue;
+      }
       if(alias==='苯甲酸'&&(/^(?:甲酯|乙酯|苄酯|钠|钾|盐|衍生物)/.test(after)||/(?:羟基|硝基|氨基|氯代|溴代|氟代|甲氧基)$/.test(before)))continue;
       if(entity.id==='benzoic-acid'&&(/(?:\d[-,\s]*)?(?:amino|hydroxy|nitro|chloro|bromo|fluoro|iodo|methyl|methoxy|substituted)\s*$/i.test(before)||/^\s+(?:derivatives|salts)\b/i.test(after)))continue;
       if(!found.some(f=>f.start===m.index&&f.end===m.index+m[0].length))found.push({entityId:entity.id,alias,mention:m[0],start:m.index,end:m.index+m[0].length});

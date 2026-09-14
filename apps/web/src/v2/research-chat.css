@@ -288,6 +288,8 @@
   font-size: 11px;
   margin: 4px 0 12px;
 }
+.project-result-coverage { font-size: 14px; line-height: 1.6; color: #455f53; }
+.project-result-coverage p { font-size: inherit; line-height: inherit; }
 .chat-markdown p {
   margin: 0 0 14px;
 }

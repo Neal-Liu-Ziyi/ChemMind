@@ -2,7 +2,8 @@ import crypto from 'node:crypto';
 import { scanForSensitiveData } from '@auto-r/agent';
 import { query, withTransaction } from './database.mjs';
 import { syncIntakeFromMemory } from './project-intake-repository.mjs';
-import { clean, excerpt, memorySearchTerms, relevance, selectProjectMemories, MEMORY_CATEGORIES, MEMORY_TYPES } from './research-memory-policy.mjs';
+import { clean, excerpt, memorySearchTerms, relevance, selectProjectMemories,selectProgramExperiences,protectedProjectMemoryBinding, MEMORY_CATEGORIES, MEMORY_TYPES } from './research-memory-policy.mjs';
+import {checkProgramExperienceSources} from './program-chat-experience-sources.mjs';
 
 const id=prefix=>`${prefix}-${crypto.randomUUID()}`;
 const map=r=>({id:r.id,memoryId:r.memory_id,projectId:r.project_id,version:r.version,category:r.category,evidenceType:r.evidence_type,status:r.status,content:r.content,sourceRefs:r.source_refs,sourceJobId:r.source_job_id,previousVersionId:r.previous_version_id,reuse:r.reuse_summary,createdBy:r.created_by,reason:r.reason,createdAt:r.created_at.toISOString()});
@@ -15,18 +16,23 @@ async function project(client,projectId,writable=false) {
   return p;
 }
 async function lock(client,projectId) {await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`chat-memory:${projectId}`]);}
-export async function getProjectMemory(projectId) {
-  const p=await project({query},projectId);
+export async function getProjectMemory(projectId,client={query}) {
+  const p=await project(client,projectId);
   const [versions,experiences]=await Promise.all([
-    query(latestSql,[projectId]),
-    query(`SELECT e.*,v.source_refs,v.evidence_type,v.memory_id,v.version FROM research_program_chat_experiences e
+    client.query(latestSql,[projectId]),
+    client.query(`SELECT e.*,v.source_refs,v.evidence_type,v.memory_id,v.version FROM research_program_chat_experiences e
       JOIN research_project_memory_versions v ON v.id=e.memory_version_id
       JOIN projects p ON p.id=e.origin_project_id
-      WHERE e.program_id=$1 AND v.status='active' AND p.status='active' AND p.mode<>'public-sandbox'
+      JOIN research_programs g ON g.id=p.program_id
+      WHERE e.program_id=$1 AND p.program_id=e.program_id AND g.status='active' AND v.status='active' AND p.status='active' AND p.mode<>'public-sandbox'
       AND NOT EXISTS(SELECT 1 FROM research_project_memory_versions newer WHERE newer.project_id=v.project_id AND newer.memory_id=v.memory_id AND newer.version>v.version)
       ORDER BY e.created_at DESC LIMIT 100`,[p.program_id]),
   ]);
-  return {projectId,programId:p.program_id,items:versions.rows.map(map).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),experiences:experiences.rows.map(r=>({id:r.id,originProjectId:r.origin_project_id,memoryId:r.memory_id,version:r.version,summary:r.summary,applicability:r.applicability,nonApplicability:r.non_applicability,counterexamples:r.counterexamples,evidenceType:r.evidence_type,sourceRefs:r.origin_project_id===projectId?r.source_refs:r.source_refs.filter(s=>s.kind==='full-text').map(({quote,...source})=>source),createdAt:r.created_at.toISOString()}))};
+  const cache=new Map(),checked=[];
+  for(const r of experiences.rows){const e={id:r.id,originProjectId:r.origin_project_id,memoryId:r.memory_id,version:r.version,summary:r.summary,applicability:r.applicability,nonApplicability:r.non_applicability,counterexamples:r.counterexamples,evidenceType:r.evidence_type,sourceRefs:r.source_refs,createdAt:r.created_at.toISOString()};const proof=await checkProgramExperienceSources(client,e,cache);
+    checked.push({...e,available:proof.available,sourceFingerprint:proof.fingerprint,sourceStatus:{available:proof.available,reasons:[...new Set(proof.checks.map(c=>c.reason))],authority:proof.authority},sourceRefs:r.origin_project_id===projectId?r.source_refs:r.source_refs.filter(s=>s.kind==='full-text').map(({quote,...source})=>source)});
+  }
+  return {projectId,programId:p.program_id,items:versions.rows.map(map).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),experiences:checked};
 }
 export async function getMemoryHistory(projectId,memoryId) {
   await project({query},projectId);
@@ -35,6 +41,10 @@ export async function getMemoryHistory(projectId,memoryId) {
   return {versions:r.rows.map(map)};
 }
 async function appendVersion(client,p,item,old,{jobId=null,createdBy='model'}={}) {
+  if(item.reuse?.summary&&item.sourceRefs.some(s=>s.kind==='full-text')){
+    const proof=await checkProgramExperienceSources(client,{originProjectId:p.id,evidenceType:item.evidenceType,sourceRefs:item.sourceRefs});
+    item={...item,sourceRefs:item.sourceRefs.map(ref=>{const check=proof.checks.find(c=>c.id===ref.id);return ref.kind==='full-text'&&!ref.memorySourceFingerprint&&check?.available?{...ref,memorySourceFingerprint:check.fingerprint}:ref;})};
+  }
   const version=(old?.version||0)+1,memoryId=old?.memoryId||id('PM');
   const r=await client.query(`INSERT INTO research_project_memory_versions
     (id,memory_id,project_id,version,category,evidence_type,status,content,source_refs,source_job_id,previous_version_id,reuse_summary,created_by,reason)
@@ -128,12 +138,34 @@ export async function retrieveSharedChatContext(job,excludeJobIds=[]) {
     .map(r=>({id:r.id,sessionId:r.session_id,message:excerpt(r.message,terms,1200),answer:excerpt(r.result?.answer,terms,1800),attachmentIds:r.attachment_ids,createdAt:r.created_at.toISOString(),url:`/v2/workspace?projectId=${encodeURIComponent(job.projectId)}&programId=${encodeURIComponent(board.programId)}&sessionId=${encodeURIComponent(r.session_id)}#chat-${encodeURIComponent(r.id)}`}));
   return {
     projectMemory:selectProjectMemories(board.items,job.message),
+    projectConstraintBinding:protectedProjectMemoryBinding(board.items),
     retractedNotes:board.items.filter(m=>m.status==='retracted').sort((a,b)=>relevance(b.content,terms)-relevance(a.content,terms)).slice(0,10).map(m=>({memoryId:m.memoryId,content:m.content.slice(0,500)})),
     relatedHistory,
     relatedFileIds:[...new Set([...files.rows.map(f=>f.id),...relatedHistory.flatMap(h=>h.attachmentIds)])],
-    programExperiences:board.experiences.filter(e=>e.originProjectId!==job.projectId).map(e=>({...e,score:relevance(`${e.summary} ${e.applicability.join(' ')}`,terms)})).filter(e=>e.score>0).sort((a,b)=>b.score-a.score).slice(0,4)
+    programExperiences:selectProgramExperiences(board.experiences,job.projectId,job.message)
       // Cross-project context carries generalized lessons and public literature refs, never raw chats.
       .map(({sourceRefs,...e})=>({...e,sourceRefs:sourceRefs.filter(s=>s.kind==='full-text').map(({quote,...s})=>s)})),
     totalMemoryItems:board.items.filter(m=>m.status!=='retracted').length,
   };
+}
+export async function verifyProjectMemoryConstraints(projectId,binding,client={query},{lockSource=false}={}){
+ if(!binding)return;
+ if(lockSource)await lock(client,projectId);
+ const current=protectedProjectMemoryBinding((await client.query(latestSql,[projectId])).rows.map(map));
+ if(binding.version!==current.version||binding.count!==current.count||binding.hash!==current.hash)throw Object.assign(new Error('项目目标或约束已更新，请重试后按当前记忆重新生成回答。'),{code:'PROJECT_MEMORY_CHANGED'});
+}
+export async function getProtectedProjectMemory(projectId,client={query}){
+ await project(client,projectId);
+ const items=(await client.query(latestSql,[projectId])).rows.map(map).filter(m=>m.status==='active'&&['goal','constraint'].includes(m.category));
+ return {items:items.map(({id,memoryId,version,category,evidenceType,status,content})=>({id,memoryId,version,category,evidenceType,status,content})),binding:protectedProjectMemoryBinding(items)};
+}
+export async function verifyProgramChatExperiences(projectId,references,client={query},{lockSources=false}={}){
+ if(!references?.length)return;
+ if(lockSources){
+  const origins=(await client.query('SELECT DISTINCT origin_project_id FROM research_program_chat_experiences WHERE id=ANY($1::text[])',[references.map(r=>r.id)])).rows.map(r=>r.origin_project_id);
+  for(const id of [...new Set([projectId,...origins])].sort())await lock(client,id);
+  await client.query('SELECT id FROM projects WHERE id=ANY($1::text[]) ORDER BY id FOR SHARE',[[projectId,...origins]]);
+ }
+ const board=await getProjectMemory(projectId,client);
+ for(const ref of references){const current=board.experiences.find(e=>e.id===ref.id&&e.originProjectId!==projectId);if(!current?.available||current.version!==ref.version||current.sourceFingerprint!==ref.sourceFingerprint)throw Object.assign(new Error('跨项目经验的原记忆或来源已变化，请重试并重新读取当前经验。'),{code:'PROGRAM_EXPERIENCE_CHANGED'});}
 }

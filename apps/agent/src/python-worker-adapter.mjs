@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import path from "node:path";
+import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { validateWorkerResult, validateWorkerTaskEnvelope } from "@auto-r/contracts/worker";
 import { scanForSensitiveData } from "./tool-proxy.mjs";
@@ -9,9 +10,9 @@ const DEFAULT_WORKER_SCRIPT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../../../services/chemistry-worker/worker.py"
 );
-const DEFAULT_PYTHON_EXECUTABLE = process.platform === "linux"
+export const DEFAULT_PYTHON_EXECUTABLE = process.platform === "linux"
   ? "/usr/bin/python3"
-  : "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python";
+  : path.join(os.homedir(), "miniforge3/envs/autoresearch/bin/python");
 
 function hash(value) {
   return `sha256:${crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;

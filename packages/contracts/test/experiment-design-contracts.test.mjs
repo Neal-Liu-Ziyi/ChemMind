@@ -9,6 +9,14 @@ test('factorial design checks concrete combinations and resources, not just a st
  e.design.runs.push({...e.design.runs[0],id:'R4'});assert.ok(check(e).findings.some(f=>f.code==='FACTORIAL_COMBINATIONS_MISSING'));
  const cost=experimentDesignFixture();cost.design.runs[0].replicates=2;assert.ok(check(cost).findings.some(f=>f.code==='RESOURCE_LIMIT_INVALID'));
 });
+test('factorial coverage counts a baseline/control combination',()=>{
+ const e=experimentDesignFixture();
+ e.design.runs=e.design.runs.filter(run=>run.role==='baseline'||run.id!=='R4');
+ e.design.runs[0].role='control';
+ assert.ok(check(e).findings.some(f=>f.code==='FACTORIAL_COMBINATIONS_MISSING'));
+ e.design.runs.push({id:'R4',role:'test',settings:[{factor:'Factor A',value:'A1'},{factor:'Factor B',value:'B1'}],replicates:1});
+ assert.equal(check(e).findings.some(f=>f.code==='FACTORIAL_COMBINATIONS_MISSING'),false);
+});
 test('single-factor, replication and adaptive strategies have distinct contracts',()=>{
  const e=experimentDesignFixture();e.strategy='single-factor';assert.ok(check(e).findings.some(f=>f.code==='SINGLE_FACTOR_SCOPE_INVALID'));
  e.design.factors=e.design.factors.slice(0,1);e.design.runs=e.design.runs.filter((_,i)=>i===0||i===2).map(r=>({...r,settings:r.settings.slice(0,1)}));assert.equal(check(e).status,'passed');

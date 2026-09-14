@@ -10,8 +10,9 @@ test('discovery prerequisites can be resolved and all strategy approvals preserv
  const repo=await import('../apps/api/src/repositories/research-state-repository.mjs');await repo.initializeResearchRepository();
  const research=await import('../apps/api/src/services/research-service.mjs'),selection=await import('../apps/api/src/repositories/research-record-selection-repository.mjs'),plans=await import('../apps/api/src/repositories/workspace-experiment-repository.mjs');
  for(const mode of ['reaction-optimization','reaction-discovery','mechanism']){
+  const hypothesisCount=mode==='mechanism'?2:1;
   const p=(await research.createResearchProject({name:`Synthetic ${mode} approval test`})).project;
-  for(const n of [1,2])await research.addProjectHypothesis(p.id,{title:`Synthetic hypothesis ${n}`,statement:`Testable software fixture explanation ${n}.`,status:'active',confidence:null,changeReason:'Software lifecycle test only.'});
+  for(let n=1;n<=hypothesisCount;n++)await research.addProjectHypothesis(p.id,{title:`Synthetic hypothesis ${n}`,statement:`Testable software fixture explanation ${n}.`,status:'active',confidence:null,changeReason:'Software lifecycle test only.'});
   await research.addProjectEvidence(p.id,{type:'unknown',title:'Synthetic planning basis',summary:'Researcher planning note for software tests, not an experimental observation.',sourceType:'researcher-note',sourceTitle:'Fixture',sourceLocator:'fixture:strategy',evidenceBasis:'inferred',confidence:null,observedAt:'2026-08-01T00:00:00Z',availableToSystemAt:'2026-08-01T00:00:00Z',provenance:{}});
   const available=await selection.getResearchRecordSelection(p.id),hypothesisIds=available.hypotheses.map(h=>h.id);
   for(const strategy of ['single-factor','factorial','adaptive','replication']){
@@ -27,7 +28,11 @@ test('discovery prerequisites can be resolved and all strategy approvals preserv
    const request={expectedVersion:plan.version,versionId:plan.versionId,contextHash:plan.context.hash,requestId:`approve-${mode}-${strategy}`,researcherConfirmed:true,reason:'Approve synthetic groups only; no experiment is performed.'};
    const first=await plans.approveWorkspaceExperimentPlan(p.id,chosen.selectionId,request),again=await plans.approveWorkspaceExperimentPlan(p.id,chosen.selectionId,request);
    assert.equal(again.id,first.id);assert.equal(first.records.total,input.design.runs.reduce((n,r)=>n+r.replicates,0));
+   const {readResearchAcceptanceSnapshot,acceptanceEvidenceGates}=await import('../apps/api/src/repositories/research-acceptance-repository.mjs');
+   const snapshot=await readResearchAcceptanceSnapshot(p.id);
+   assert.equal(snapshot.approval.researchMode,mode);assert.equal(snapshot.approval.hypothesisIds.length,hypothesisCount);
+   assert.equal(acceptanceEvidenceGates(snapshot).hypothesesReviewed,true,`${mode}/${strategy} approved hypotheses remain acceptable`);
   }
-  const state=await repo.loadState(p.id);assert.equal(state.experimentResults.length,0);assert.equal(state.evidence.length,1);assert.equal(state.hypotheses.length,2);assert.ok(state.experiments.every(e=>e.status==='awaiting-result'));
+  const state=await repo.loadState(p.id);assert.equal(state.experimentResults.length,0);assert.equal(state.evidence.length,1);assert.equal(state.hypotheses.length,hypothesisCount);assert.ok(state.experiments.every(e=>e.status==='awaiting-result'));
  }
 });

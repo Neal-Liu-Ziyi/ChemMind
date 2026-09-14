@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import {resolveResponseLanguage} from './response-language.mjs';
 import {
   buildSupervisorBriefCandidate,
   buildConversationResearchBriefDraft,
@@ -43,8 +44,7 @@ function conversationLanguagePreference(value) {
   return normalized;
 }
 function resolvedConversationLanguage(preference, message) {
-  if (preference !== "auto") return preference;
-  return /\p{Script=Han}/u.test(String(message || "")) ? "zh" : "en";
+  return resolveResponseLanguage(preference,message);
 }
 function responseLanguageRule(language) {
   return language === "zh"

@@ -2,12 +2,49 @@ import {tokenSize} from './literature-analysis-policy.mjs';
 
 export const EVIDENCE_CONTEXT_VERSION='source-context-v2';
 export function modelEvidenceSource(source){
- if(!source.evidenceUnits?.length)return source;
- return {...source,evidenceUnits:source.evidenceUnits.map(unit=>{if(unit.text!==source.text)return unit;const {text,...metadata}=unit;return {...metadata,textReference:'source.text'};})};
+ const {graphBinding,...visible}=source;
+ if(!source.evidenceUnits?.length)return visible;
+ return {...visible,evidenceUnits:source.evidenceUnits.map(unit=>{const {graphBinding,...publicUnit}=unit;if(unit.text!==source.text)return publicUnit;const {text,...metadata}=publicUnit;return {...metadata,textReference:'source.text'};})};
 }
 export const evidenceSourceTokenSize=source=>tokenSize(modelEvidenceSource(source));
+export function retainedSourceTextTokens(sources){
+ const texts=new Map();for(const source of sources)for(const unit of source.evidenceUnits?.length?source.evidenceUnits:[source])if(typeof unit.text==='string'&&unit.text.trim())texts.set(JSON.stringify([source.documentId,source.setId,unit.chunkId||source.chunkId||unit.key||source.key||unit.id||source.id,unit.text]),unit.text);
+ return [...texts.values()].reduce((sum,text)=>sum+tokenSize(text),0);
+}
 const locations=row=>[...(row.source_objects?.locators||[]),...(row.members||[]).flatMap(m=>m.locators||[]),...(row.context_members||[]).flatMap(m=>m.locators||[])];
 export const sourcePages=row=>[...new Set(locations(row).map(l=>l.pageNumber).filter(p=>Number.isInteger(p)&&p>0))].sort((a,b)=>a-b);
+export function quoteSourceLocations(row,text){
+ const full=row.retrieval_text||row.text||'';if(typeof text!=='string'||!text.trim())return [];
+ const mapped=(row.segments||[]).filter(s=>s.member&&Number.isInteger(s.startUtf16)&&Number.isInteger(s.endUtf16)),matches=[];
+ const structural=(row.segments||[]).filter((s,index,all)=>{
+  if(s.member||!Number.isInteger(s.startUtf16)||!Number.isInteger(s.endUtf16))return false;
+  const value=full.slice(s.startUtf16,s.endUtf16);
+  if(s.role==='section-context')return value.length>0&&value===(row.section_path||row.sectionPath||[]).join(' > ');
+  const next=all[index+1],m=next?.member;
+  return s.role==='table-position'&&m?.cellId&&Number.isInteger(m.row)&&Number.isInteger(m.column)&&m.row>=0&&m.column>=0&&
+   next.startUtf16>=s.endUtf16&&!full.slice(s.endUtf16,next.startUtf16).trim()&&
+   value===`[row ${m.row+1}, column ${m.column+1}${m.exactText===''?'; empty cell':''}]`;
+ }).map(s=>({...s,generated:true}));
+ for(let start=full.indexOf(text);start>=0;start=full.indexOf(text,start+1)){
+  const end=start+text.length,segments=mapped.filter(s=>s.startUtf16<end&&s.endUtf16>start);
+  if(mapped.length){
+   // Separators may be synthesized by chunk assembly; quoted words may not.
+   let covered=start,valid=true;
+   for(const segment of [...segments,...structural.filter(s=>s.startUtf16<end&&s.endUtf16>start)].sort((a,b)=>a.startUtf16-b.startUtf16)){
+    if(!segment.generated&&!(segment.member.locators||[]).some(l=>Number.isInteger(l.pageNumber)&&l.pageNumber>0))continue;
+    const from=Math.max(start,segment.startUtf16),to=Math.min(end,segment.endUtf16);
+    if(full.slice(covered,from).trim()){valid=false;break;}
+    if(!segment.generated&&typeof segment.member.exactText==='string'&&full.slice(from,to)!==segment.member.exactText.slice(from-segment.startUtf16,to-segment.startUtf16)){valid=false;break;}
+    covered=Math.max(covered,to);
+   }
+   if(!valid||full.slice(covered,end).trim())continue;
+  }
+  const pages=mapped.length?[...new Set(segments.flatMap(s=>(s.member.locators||[]).map(l=>l.pageNumber)).filter(p=>Number.isInteger(p)&&p>0))].sort((a,b)=>a-b):row.pages||sourcePages(row);
+  const generatedContext=structural.filter(s=>s.startUtf16<end&&s.endUtf16>start).map(s=>({role:s.role,startUtf16:Math.max(start,s.startUtf16),endUtf16:Math.min(end,s.endUtf16),text:full.slice(Math.max(start,s.startUtf16),Math.min(end,s.endUtf16))}));
+  if(pages.length)matches.push({startUtf16:start,endUtf16:end,pages,...(generatedContext.length?{generatedContext}:{})});
+ }
+ return matches;
+}
 export function pagesForSourceText(row,text){
  const full=row.retrieval_text||row.text||'',start=full.indexOf(text),end=start+text.length;
  const segments=start>=0&&full.indexOf(text,start+1)<0?(row.segments||[]).filter(s=>s.member&&s.startUtf16<end&&s.endUtf16>start):[];
@@ -37,10 +74,16 @@ function windowText(row,terms){
  return best.text||text;
 }
 export function sourceUnit(row,terms=[],exact){
+ exact||=row.graphQuote;
  const text=exact&&row.retrieval_text.includes(exact)?exact:windowText(row,terms);
- return {unitId:row.id,chunkId:row.id,kind:row.kind,ordinal:row.ordinal,pages:pagesForSourceText(row,text),section:row.section_path||[],text,...(row.structureBindings?.length?{retrievalBasis:structureRetrievalBasis(row)}:{})};
+ return {unitId:row.id,chunkId:row.id,kind:row.kind,ordinal:row.ordinal,pages:pagesForSourceText(row,text),section:row.section_path||[],text,...(sourceRetrievalBasis(row)?{retrievalBasis:sourceRetrievalBasis(row)}:{}),...(row.graphBinding?{graphBinding:row.graphBinding}:{})};
 }
 export function structureRetrievalBasis(row){return row.structureBindings?.length?{channel:'structure',origins:[...new Set(row.structureBindings.map(b=>b.origin))],scope:'Retrieved by literal structure text or unverified image references. This source is original text; retrieval does not confirm image identity, molecule roles or same-experiment pairing.'}:undefined;}
+export function sourceRetrievalBasis(row){
+ const structure=structureRetrievalBasis(row);
+ if(!row.graphBinding)return structure;
+ return {channel:structure?'structure-and-source-graph':'source-graph',origins:[...(structure?.origins||[]),'source-mentions-and-entry-provenance'],hops:row.graphBinding.path.hops,entryScope:row.graphBinding.entryScope,...(row.graphBinding.roleScope?{roleInterpretations:row.graphBinding.roleScope}:{}),scope:'Original source reached through source mentions, role claims or one candidate entry’s links. Role interpretations retain their own review status, assertion and attribution; review does not resolve chemical identity, experiment assignment or scientific validity. Entry notes apply only to their specified entry/zero-based table rows.'};
+}
 export function assembleEvidenceSources(rows,maxTokens,keywordSources=[],{terms=[],contextRows=rows,rerank=true,maxUnits=3,modelReranker=false}={}){
  if(!Number.isInteger(maxTokens)||maxTokens<1||maxTokens>48000||!Number.isInteger(maxUnits)||maxUnits<1||maxUnits>4)throw new Error('Invalid evidence context limits');
  const pool=rows.slice(0,100),ranked=[...pool];
@@ -57,7 +100,8 @@ export function assembleEvidenceSources(rows,maxTokens,keywordSources=[],{terms=
   const same=contextRows.filter(r=>r.document_id===primary.document_id&&(r.chunk_set_id||r.set_id)===(primary.chunk_set_id||primary.set_id));
   const nearby=same.filter(r=>r.id!==primary.id&&Number.isInteger(r.ordinal)&&Number.isInteger(primary.ordinal)&&Math.abs(r.ordinal-primary.ordinal)===1&&JSON.stringify(r.section_path||[])===JSON.stringify(primary.section_path||[])&&sourcePages(r).some(p=>unit.pages.includes(p)||(primary.section_path?.length&&unit.pages.some(q=>Math.abs(p-q)===1))));
   const contrary=pool.filter(r=>r.id!==primary.id&&r.document_id===primary.document_id&&queryCoverage(r.retrieval_text,terms)>0&&/\b(not|no|however|whereas|decreased|failed)\b|未|降低|相反/i.test(r.retrieval_text));
-  const extras=[...(exactRow&&primary!==exactRow?[exactRow]:[]),...contrary,...nearby.sort(compareSourceOrder)];
+  const linked=pool.filter(r=>r.id!==primary.id&&r.document_id===primary.document_id&&(r.graphBinding?.anchorChunkIds?.includes(primary.id)||primary.graphBinding?.anchorChunkIds?.includes(r.id)));
+  const extras=[...(exactRow&&primary!==exactRow?[exactRow]:[]),...contrary,...linked,...nearby.sort(compareSourceOrder)];
   for(const extra of extras){
    if(source.evidenceUnits.length>=maxUnits)break;
    const u=sourceUnit(extra,terms);

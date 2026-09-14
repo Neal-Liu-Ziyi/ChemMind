@@ -46,3 +46,20 @@ test('automatic progress explains literature candidates without presenting them 
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/v2/test-fixtures/research-functions.html`);await page.getByRole('button',{name:'研究进展',exact:true}).click();const automatic=page.getByRole('region',{name:'自动研究进展'});await automatic.waitFor();await page.getByText('研究周期成果快照',{exact:true}).click();assert.match(await page.locator('body').innerText(),/新增结果 1/);assert.match(await page.locator('body').innerText(),/未提供研究人员基线/);assert.match(await page.locator('body').innerText(),/已纳入 1 个相关文献条目候选/);assert.match(await page.locator('body').innerText(),/不是项目实测数据/);await automatic.locator('summary').filter({hasText:'本次更新依据'}).click();assert.match(await automatic.innerText(),/文献候选，适用性待核查/);assert.match(await automatic.getByRole('link').getAttribute('href'),/file#page=2$/);await page.setViewportSize({width:390,height:850});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:'/tmp/auto-r-literature-progress.png'});
  }finally{await browser?.close();await server.close();}
 });
+test('recorded supporting and contrary relationships remain readable beside a stale manual plan',{skip:process.env.RUN_STRUCTURE_BROWSER_TESTS!=='1',timeout:45000},async()=>{
+ const server=await createServer({root:fileURLToPath(new URL('../../web',import.meta.url)),configFile:false,base:'/v2/',server:{host:'127.0.0.1',port:0}});await server.listen();let browser;
+ try{
+  browser=await chromium.launch({headless:true,...(process.platform==='darwin'?{channel:'chrome'}:{})});const page=await browser.newPage({viewport:{width:390,height:850}});
+  await page.addInitScript(()=>{const source={id:'hypothesis:H',kind:'formal-hypothesis',basis:'hypothesis',label:'后处理损失假设',version:2,evidenceRelationCounts:{supporting:3,opposing:1,context:0},unavailableEvidenceRelations:1,omittedEvidenceRelations:2,evidenceRelations:[{linkId:'L1',evidenceId:'E1',relationship:'supporting',title:'支持记录',rationale:'原始记录中的比较支持进一步核查。'},{linkId:'L2',evidenceId:'E2',relationship:'opposing',title:'反对记录',sourceAvailable:false,rationale:'新记录与原解释相矛盾，需重新核对。'}]},state={stageQuestion:'核对新增反对依据',status:'awaiting-decision',baseline:{description:'尚未核定基线。',basis:'unknown',sourceIds:[]},questions:[],hypotheses:[],nextAction:null,decisionNote:'保留我的原计划。'};sessionStorage.setItem('progress-state',JSON.stringify({version:2,state,requiresReview:true,effectiveStatus:'needs-review',automation:{enabled:true,proposal:state,overrides:['decisionNote'],canExecute:false},context:{unavailableEvidenceSources:[{id:'evidence:E2',label:'反对记录原文',reason:'source-not-active'}],contextHash:'new-context',brief:{version:1,fields:{}},formalRecords:{evidence:4,hypotheses:1,experimentResults:0},sourceOptions:[source]}}));});
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/v2/test-fixtures/research-functions.html`);await page.getByRole('button',{name:'研究进展',exact:true}).click();
+  await page.getByText('假设的关联依据',{exact:true}).click();await page.locator('summary').filter({hasText:'后处理损失假设 · v2'}).click();
+  const contrary=page.getByText('新记录与原解释相矛盾，需重新核对。',{exact:false});await contrary.waitFor();
+  assert.match(await page.locator('body').innerText(),/来源已失效，保留历史关系/);
+  await page.locator('summary').filter({hasText:'需要重新核对的来源'}).click();await page.getByText('反对记录原文：来源或引用版本已失效',{exact:true}).waitFor();
+  assert.match(await page.locator('body').innerText(),/支持 3 · 反对 1 · 背景 0/);assert.match(await page.locator('body').innerText(),/另有 2 条关系已纳入变更检查/);
+  await page.getByText('简报或科学记录已变化，请核对最新上下文后再保存新版本。',{exact:true}).waitFor();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await contrary.scrollIntoViewIfNeeded();
+  await page.screenshot({path:'/tmp/auto-r-hypothesis-dependencies.png'});
+ }finally{await browser?.close();await server.close();}
+});

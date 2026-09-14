@@ -2,9 +2,763 @@
 
 This document is the living implementation order for Auto R. Update it in the same commit as every milestone that changes a module status, dependency, or capability boundary.
 
-**Last updated:** 2026-09-12
+**Last updated:** 2026-09-14
+
+**Source operation wording, 2026-09-14:** `source-observations-v8` and the knowledge
+card operation filter separate stirring/separation wording from filtration,
+centrifugation, washing, drying and distillation. Exact mention offsets are retained;
+execution and target remain unassessed, including negative and hypothetical wording.
+No new project results or assigned experiment operations are inferred. All 26 local
+cards rebuild with 312 exact mapped mentions and the same 66 candidate entries.
+Default tests pass 1,131 (111 conditional skips), research integration 32/32,
+document browser checks 7/7 and the frontend build pass. This improves source
+organization, not independent chemical interpretation accuracy.
+The API was restarted after all four work queues were confirmed idle. Test logs
+use the `/private/tmp/auto-r-operation-wording-` prefix.
+
+**Real-paper reference extension, 2026-09-14:** Original pages were visually
+checked for two further magnetic-recovery controls: the one-step carbon-acid
+deactivation paper specifies centrifugation on PDF page 2, and the soybean saponin
+acid-oil paper specifies centrifugation in its reuse controls on page 3. The
+derived development reference `runtime/evaluations/paper-regression-D8TXUK`
+retains four proposed negative judgments and its parent chain back to the original
+two-label frozen input. The carbon-aerogel paper remains unjudged because the
+reviewed passages do not establish a specific recovery procedure. Twenty-two
+corpus documents remain unjudged. `paper-retrieval-1789356331111.json` retains
+unchanged candidate ordering, one known negative in Top-5 and no source errors;
+this is expanded reference coverage, not improved retrieval accuracy or complete
+independent acceptance. No external model calls or formal research records.
+
+**Negative-control quality checks, 2026-09-14:** Fixed automatic quality checks
+that incorrectly required positive recall for negative-only cases. Policy v2
+checks positive coverage when positive references exist and separately flags known
+negative candidates. UI shows negative/unjudged candidate counts separately from
+false relation confirmations, without replacing absent historical metrics with
+zero. Unit and mobile browser checks cover this distinction; older cached checks
+are invalidated by the policy version, not overwritten. Full-corpus accuracy
+remains unverified with partial labels.
+Default regression passes 1,130 with 110 conditional skips, five quality browser
+checks and five database checks pass, and the frontend build succeeds. The API
+was restarted after confirming all four queues idle. Test logs use the
+`/private/tmp/auto-r-negative-quality-` prefix.
+
+**Real-paper negative controls, 2026-09-14:** Began a new magnetic-catalyst-recovery
+question before scoring. The 26-paper text scan exposed magnetic stirring and
+bibliographic magnetic-catalyst mentions. Original PDF method pages were visually
+checked for two controls: the sulfated Si-doped zirconia paper states filtration
+recovery (page 3), and the chitosan/silica biomass catalyst paper states centrifugation
+(page 4; preparation stirring checked on page 3). The two proposed negative labels
+are frozen in `runtime/evaluations/independent-1789354845466/frozen-suite.json`;
+the other documents remain unjudged. Fixed the preparation CLI's unconditional
+positive-label override and made explicit document IDs authoritative. Evaluation
+reports now bind current execution-code hashes and distinguish negative candidate
+ranks/counts from confirmed-answer errors. `paper-retrieval-1789355142907.json`
+records one known negative at rank 3, with four unjudged Top-5 candidates; source
+checks pass. Ranking matches the initial report `paper-retrieval-1789354967630.json`.
+No external model call or whole-corpus scientific acceptance was performed.
+
+**Automatic association source-change checks, 2026-09-14:** Automatic graph-mode
+selection now rejects receipts bound to an older role-policy version or parsed
+chunk set. The isolated lifecycle temporarily moves and restores its own PDF,
+verifying that missing originals remove graph contributions and reject old bindings
+while history remains. It then publishes a new parser extraction and chunk set,
+verifying automatic mode becomes disabled and the old association stays historical.
+The lifecycle and 1,128 default tests pass (109 conditional skips). Logs:
+`/private/tmp/auto-r-role-source-change-db.log` and
+`/private/tmp/auto-r-role-source-change-default.log`.
+The API was restarted after all four queues were confirmed idle; no actual project
+files or researcher reviews were changed by these isolated source-change tests.
+
+**Confirmed-association automatic retrieval, 2026-09-14:** Graph v10 adds a
+reviewed-only mode to hybrid and Agentic retrieval. With the graph setting unset,
+scoped current accepted association receipts can select this channel automatically;
+only assigned role nodes may seed it, and full source/binding checks still precede
+use. Unreviewed graph seeds are not a fallback. Explicit false disables automatic
+selection; true retains the broader opt-in graph. Checkpoints bind the graph mode
+so resume cannot silently widen it. Isolated tests confirm default reviewed-mode
+contribution, document/project scope, explicit disablement and removal after
+withdrawal. The current project's setting is unset and it has no confirmed
+association, so this change adds no graph call there until a researcher confirms
+one. Default regression passes 1,128 with 109 conditional skips and full research
+integration passes 32/32. The API was restarted after confirming idle queues and
+the actual project's disabled graph mode. Logs:
+`/private/tmp/auto-r-reviewed-auto-default.log` and
+`/private/tmp/auto-r-reviewed-auto-chat.log`. No independent chemical-accuracy
+claim is made, and the broader unreviewed graph remains opt-in.
+
+**Main research-chain audit, 2026-09-14:** Six isolated database lifecycles pass
+for record-driven replanning, Reaction target review, draft autofill, managed
+source lineage, derived-target lineage and formal record dependencies. Six browser
+checks pass across hypothesis review, experiment planning, batch feedback and
+progress display. Logs: `/private/tmp/auto-r-main-cycle-audit-db.log` and
+`/private/tmp/auto-r-main-cycle-audit-browser.log`. T16's outdated implementation
+status now reflects the existing planned-target review path. Concrete structure
+and source checks establish a reviewed target, never an observed successful
+reaction. Broader proposal/method quality remains open; the user's actual research
+cycle is separately tracked and not a software-delivery blocker.
+
+**Associated-role graph traversal, 2026-09-14:** Graph v9 permits current
+researcher-linked roles in entry-only retrieval. Chemical-name seeds remain scoped
+to matching original mentions. Role walks lock to the assigned entry and must
+actually traverse it before returning entry sources; shared notes cannot bridge
+another experiment. Returned context retains the role's original quote and the
+entry association separately from the result source. Fourteen graph checks,
+1,128 default tests (109 conditional skips) and both isolated entry/role database
+lifecycles pass. `runtime/evaluations/literature-graph-YKZW6i` records zero source
+or path violations on the local corpus. Real associations are absent in the current
+project, so their positive/negative traversal is fixture-verified. The API was
+restarted after confirming idle queues; the graph channel remains opt-in.
+
+**Role-to-entry workflow integration, 2026-09-14:** Migration 172 adds immutable
+association history. Scoped read/save endpoints and the role-review panel now
+support entry selection, original-quote display, explicit version-bound confirmation,
+save, removal and reload recovery. Graph v8 includes only current associations as
+researcher-linked source interpretations, preserving unresolved molecular identity.
+Source/role/entry changes invalidate old bindings. The isolated lifecycle verifies
+idempotency, cross-project rejection, immutable history and graph invalidation;
+mobile browser coverage verifies conflict preservation, renewed confirmation,
+reload and removal. Default tests pass 1,127 with 109 conditional skips; full
+research integration passes 32/32, PostgreSQL integration passes, both role browser
+checks and the frontend build pass. Migration 172 and the full workflow are now
+deployed after confirming idle queues. The actual project's original source
+lookup remains available; no real association or researcher confirmation was
+created during deployment. Logs use `/private/tmp/auto-r-role-entry-` prefixes.
+
+**Role-to-entry association policy, 2026-09-14:** Added a source/version-bound
+policy for explicit researcher association of a reviewed role with an active
+literature experiment entry. It preserves both original quotes, role and entry
+review versions, assertion state and unresolved chemical identity. Four focused
+tests verify explicit confirmation, cross-document/set rejection, wrong pages,
+retracted or ambiguous entries, changed reviews/text and detached history snapshots.
+This is implementation groundwork under T06/T09: persistence, endpoint and UI
+integration remain unfinished, and the policy is not deployed as a user workflow.
+
+**Fresh synthetic role challenge, 2026-09-14:** Eight new cases were frozen before
+their first model run, covering attribution, negation, workup/analytical roles,
+material labels and source-text instruction injection. The first run
+`semantic-role-provider-3Nn7a8` passes 5/8: three first-person statements incorrectly
+received unclear origin. `semantic-role-drafts-v3` explicitly recognizes authors'
+first-person cues without transferring quoted prior-author statements. The same
+unchanged texts and expected tuples pass 8/8 in `semantic-role-provider-0TNNLP`;
+the original development suite passes 8/8 in `semantic-role-provider-pDV0oq`.
+All artifacts are under `runtime/evaluations`. Only synthetic text was sent to
+the configured provider. The first failure is retained and the challenge now
+carries development-used exposure; these results are not real-corpus independent
+scientific acceptance.
+Offline replay `semantic-role-replay-OVRlNv` reproduces the corrected eight cases
+without another model call. Default regression passes 1,123 with 108 conditional
+skips and the isolated role lifecycle passes. The API was restarted after all four
+queues were verified idle. Logs: `/private/tmp/auto-r-role-origin-default.log` and
+`/private/tmp/auto-r-role-origin-db.log`.
+
+**Reviewed roles in graph retrieval, 2026-09-14:** `literature-source-graph-v7`
+connects current accepted model-role reviews to source graph construction. Each
+claim preserves review identity/version, corrected classification, assertion and
+origin while chemical identity and experiment assignment remain unresolved.
+Role context accompanies source retrieval and is checked against the current
+graph on reuse/publication. Retraction or source invalidation removes the current
+claim and rejects old graph bindings. Loading is project/document scoped and
+bounded; immutable input receipts are preserved without rehashing reordered JSONB.
+The isolated lifecycle covers corrected classification, review withdrawal,
+cross-project exclusion and tampered role context. This is interpretation plumbing,
+not independent chemical accuracy or automatic graph-channel enablement.
+Final default regression passes 1,123 (108 conditional skips); full research
+integration passes 32/32, including negated/cited interpretations and original
+archive invalidation. `runtime/evaluations/literature-graph-Yq7Esy` preserves the
+local 26-document graph check: 66 candidate entries, six role claims, no invalid
+edges or workspace path violations. The actual project has no researcher-reviewed
+model role yet, so the review path is verified with isolated synthetic fixtures.
+The API was restarted after all four task queues were confirmed idle.
+
+**Cross-module audit refresh, 2026-09-14:**
+`runtime/evaluations/v3-completion-audit-OnsggX` preserves all 19 criteria, current
+code hashes, the 1,123-pass default log (108 conditional skips), 59/59 browser
+regression and 32/32 research integration. The initial integration failure was a
+stale `source-observations-v6` expectation after the v7 upgrade; the failing log
+and successful full rerun are both retained. The frontend build passes. The
+audit explicitly separates the user's real research cycle from software delivery.
+The ten reference cases still have zero complete independent reviews, and two
+historical evaluation code bindings differ from current code. Software completion
+remains unproven; retained source corpus identity still matches.
+
+**Topic evidence retention, 2026-09-14:** The frozen ten-case keyword baseline
+found all target papers but missed the loading-plateau quotation: an earlier
+introduction tied the results paragraph and only one excerpt was retained.
+Topic fallback selection now retains up to three equally ranked source windows
+per paper within the unchanged total token budget, with separate chunk/page
+identities. Sequential sentence offsets avoid resolving repeated sentences to an
+earlier occurrence. Assessment cache version advances to 6. The retained local
+reports `paper-retrieval-1789349145447.json` and
+`paper-retrieval-1789349355463.json` under `runtime/evaluations` show known-evidence
+Top-5 coverage increasing from 9/10 to 10/10, with no source violations or false
+confirmations. The cases are development-used, partially judged and ineligible
+for independent acceptance; no full recall/precision claim follows.
+Default tests pass 1,123 with 108 conditional skips, and both isolated paper-query
+and document-scope lifecycles pass. The API was restarted after all four queues
+were confirmed idle. Logs: `/private/tmp/auto-r-topic-windows-default.log` and
+`/private/tmp/auto-r-topic-windows-db.log`.
+
+**Role-query coverage, 2026-09-14:** `literature-source-graph-v6` resolves equal
+seed scores in favor of a fully matching explicit role only when the query names
+that role. Partial matches, role-free queries, known chemical-identity restrictions
+and entry-only walks keep their previous behavior. The same six encoded-role
+queries now find six original sources (previously five); the retained comparison
+is `runtime/evaluations/literature-graph-6YOJGs` versus `literature-graph-WX6VJ5`.
+Graph nodes/edges and all five chemical-query source sequences are unchanged.
+No source/path violations were found. These are developer-derived coverage cases,
+not independent relevance labels; the graph remains opt-in.
+Default regression passes 1,122 with 108 conditional skips; both isolated
+entry/role database lifecycles pass. The API was restarted after all four queues
+were verified idle. Logs: `/private/tmp/auto-r-role-ranking-default.log` and
+`/private/tmp/auto-r-role-ranking-db.log`.
+
+**Role-label evaluation, 2026-09-14:** Extended the local graph audit with
+role-derived query coverage and code hashes. The preserved baseline
+`runtime/evaluations/literature-graph-CyrMSJ` exposes a clipped parenthesized subject
+and one source miss. Sentence-boundary matching and balanced subject delimiters
+fix the clipping (`source-observations-v7`). The new audit
+`runtime/evaluations/literature-graph-WX6VJ5` retains 66 candidate entries, six role
+claims, zero invalid source edges and zero workspace path-boundary violations.
+Five of six role-derived queries find their encoded source; this is implementation
+coverage, not independent scientific accuracy. The changed claim set prevents a
+direct accuracy comparison with the four-claim baseline. Generic catalyst wording
+still misses its source under bounded seeds. Default regression passes 1,121 with
+108 conditional skips; keep graph retrieval opt-in while evaluation continues.
+Two isolated database lifecycles also pass. The API was restarted after all four
+work queues were verified idle; existing cards rebuild using the new observation
+version without treating historical classifications as current.
+
+**Source-role graph development, 2026-09-14:** `literature-source-graph-v5` adds
+occurrence-bound explicit role claims, retaining analytical/reaction context and
+unresolved identity/experiment assignment. Role paths preserve quotes and graph
+bindings; entry-only retrieval excludes role leaves from its bounded walk. Graph
+entry references now validate exact quoted pages instead of only the page envelope.
+Real-corpus checking exposed generated table-position labels rejected by complete
+coverage checks. The validator now recognizes only metadata-matching structural
+labels, discloses them as generated context and prevents their use as original
+chemical subjects/mentions. The local graph retains 66 candidate entries and four
+role claims with no source issues. T06/T09 remain partial: this is source-role
+provenance, not validated reaction identity, pairing or independent quality proof.
+Validation: 27 focused checks pass; final default regression passes 1,120 with
+108 conditional skips. Research integration passes 32/32, followed by two final
+database checks after the generated-subject guard. Logs are
+`/private/tmp/auto-r-graph-roles-final-default.log`,
+`/private/tmp/auto-r-graph-roles-chat.log` and
+`/private/tmp/auto-r-graph-roles-final-db.log`. The API was restarted after all four
+queues were verified idle. The optional graph channel remains disabled by default
+pending retrieval/chemical quality evaluation.
+
+**Quote coverage hardening, 2026-09-14:** Source-bound role and formal-reference
+validation now requires every quoted non-whitespace character to be covered by
+a page-bearing segment, matching retained member text when present. Generated
+whitespace separators remain allowed. Thirteen role/context checks pass, including
+missing prefix/suffix mappings, a page-less member and mismatched retained text.
+This prevents partial source overlap from being treated as complete provenance.
+The follow-up default suite passes 1,115 tests with 108 conditional skips and the
+full isolated research integration passes 32/32 (logs:
+`/private/tmp/auto-r-coverage-default.log` and
+`/private/tmp/auto-r-coverage-chat.log`). A local check of all 1,750 current project
+chunks accepts all 6,271 page-bearing retained member mappings. This checks source
+mapping compatibility, not chemical meaning. All four work queues, including role
+drafts, were idle before restarting the API with the fix.
+
+**Delivery responsibility, 2026-09-14:** The user will perform the real research
+cycle. Software delivery still requires full implementation, regression and
+extraction/retrieval quality evaluation. Actual experiments, scientific outcomes
+and researcher acceptance are separately tracked research validation, not blockers
+for software delivery. Software completion must not imply scientific validation.
+
+**Persisted semantic-role workflow, 2026-09-14:** Knowledge cards now support
+selected-source generation, immutable source/draft snapshots, versioned human
+classification review, cancellation and reload recovery (Migration 171). Research
+integration passes 32/32; default tests pass 1,114 with 108 conditional skips;
+PostgreSQL integration and seven role/document browser checks pass. The frontend
+build passes. The API was restarted after confirming idle queues; the migrated
+role table, current original-source lookup and service health were verified.
+A proposed real-paper provider call was rejected by automatic approval review
+before execution; explicit external-disclosure authorization remains pending for
+that optional check. Synthetic provider checks remain the live-model evidence.
+T06 remains partial pending broader interpretation and independent quality work.
+
+**Acceptance mode consistency, 2026-09-14:** Design validation and acceptance now
+share the minimum hypothesis count: one for reaction optimization/discovery, two
+for mechanism research. Acceptance reads the mode from the approved plan version;
+missing/unknown modes and duplicate hypothesis IDs cannot pass. Definition version,
+statement and retirement checks remain enforced. Mode/definition unit coverage,
+the isolated acceptance/restart and record-dependency database lifecycles passed;
+the default suite passed 1,083 tests with 96 conditional skips. A further isolated
+database lifecycle verified all twelve mode/strategy combinations through approval
+and acceptance, using one hypothesis for optimization/discovery and two for
+mechanism. The running API was restarted after confirming all three work queues
+idle; service health and fresh-process project recovery passed. The actual project
+remains incomplete: twelve planned experiments, no submitted results, and legacy
+source bindings still require review. These checks do not establish independent
+scientific or complete V3 acceptance.
 
 **Current release:** V3 — chat-first research with shared project memory.
+
+**Semantic role draft development, 2026-09-14:** Added a source-bound model-role
+adapter covering active wording, analytical/workup roles, negation, hypothetical
+use and locally quoted antecedents. Exact quotation and complete-name checks
+reject ungrounded or clipped identities; drafts never become verified experiments.
+The first synthetic provider run `semantic-role-provider-tU7Kkc` passed 6/8 and is
+retained. Corrected attribution instructions and ethanol/methanol name boundaries
+yield 8/8 at `semantic-role-provider-xlCLuy`; frozen code hashes were checked and
+offline replay `semantic-role-replay-55pwA1` passes. Default tests passed 1,113 with
+106 conditional skips. This is an evaluated development adapter, not a deployed
+replacement for rule cards: actual-document coverage and persisted review/UI
+integration remain to be developed and validated under T06.
+
+**Full-scope audit refresh, 2026-09-14:**
+`runtime/evaluations/v3-completion-audit-UU8l2S` retains all 19 original roadmap
+rows, the complete source document, a code/document file manifest, completed test
+log hashes and current project evidence. Browser regression passes 58/58;
+research integration passes 31/31; default tests pass 1,110 with 106 conditional
+skips. The actual index is ready at 1493/1493 and the record graph is current at
+three nodes/two edges. The reference corpus matches, but all ten cases remain
+development-used with zero complete reviewed cases. One historical code binding
+differs: removing only the added `quoteSourceLocations` export reproduces the old
+bound file hash; the old benchmark is still not labelled a fresh full-code run.
+Real acceptance remains incomplete with twelve plans, zero results and missing
+legacy source bindings. This audit explicitly leaves semantic/paper-graph quality
+and the other unmet criteria open; it does not reduce V3 to software test counts
+or claim that only a final human signature remains.
+
+**Formal-reference quote pages, 2026-09-14:** Evidence/Hypothesis/target source
+verification now checks quoted occurrences against chunk segment pages and
+normalizes broad page envelopes to matching locations. Repeated occurrences are
+retained within the declared page range rather than assigned arbitrarily. Native
+page/OCR references locate normalized quotes and reject artificial joins across
+nonadjacent pages, retaining OCR-run and approval checks. Thirteen focused cases,
+the default suite (1,110 passed, 106 conditional skips), and full research database
+integration (31 passed) passed. The actual acceptance snapshot remains unchanged:
+twelve planned experiments, zero results, and missing legacy source bindings still
+require review. Source-location validation does not establish semantic or research
+cycle acceptance.
+
+**Cancellable graph/source verification, 2026-09-14:** Graph capture now carries
+the chat task signal through recursive Evidence dependencies, proposal sources,
+managed PDF hashing and raw-result file reads. Pre-cancelled operations stop before
+database/file work; cancellation between operations stops later sources and is not
+cached as an unavailable-original judgment. Graph HTTP disconnects abort capture
+and remove request listeners; the browser consumes its query cancellation signal.
+Already-issued SQL can finish before a cancellation check. Four cancellation
+cases, the result-chat propagation check, four database lifecycles, graph browser
+coverage and the web build passed. Default tests passed 1,108 with 106 conditional
+skips. This improves bounded stopping, not scientific or overall V3 acceptance.
+
+**Source-location-complete evaluation identity, 2026-09-14:**
+`paper-source-corpus-v2` fingerprints include segment locations, table/context
+members, source kind/section and retrieval order in addition to text and pages.
+Canonical serialization avoids object-key-order drift. Reference validation,
+regression rebasing, original-source checks, evidence recall and evidence ranks
+now share the quote/page matcher. The current 26-document corpus fingerprint is
+`21011658f5d72c4f0fbcb4c924f897f69122e68b2a5757837f2594e314e34b38`.
+The final code-bound known-case suite is `paper-regression-FSbRek`; prior suites
+and reports are retained. A real local-model comparison at
+`local-reranker-1789336299405.json` remains 10/10 known-evidence Top-5 for rules
+versus 9/10 for both model limits, with median times 0.18/2.89/4.99 seconds.
+The final unified scorer rechecked its saved selections without new inference:
+`paper-source-rescore-bij8TW` preserves all three hit counts and reports zero source
+violations or unavailable annotations. Default tests passed 1,104 with 106 skips;
+13 focused cases and both offline-review browser cases passed. Production ranking
+is unchanged. Independent complete labels and the actual researcher/result cycle
+remain open; these known cases are not relabelled as fresh held-out evidence.
+
+**Chat-bound record graph, 2026-09-14:** New private-project result chats bind
+`current-record-graph-v2` to a persisted `workspace-record-graph-v2` snapshot and
+the retained formal-state hash. Fresh/replayed generation and final publication
+verify that binding; publication holds the project read lock. Graph-only changes
+refresh derived context on explicit retry, retain superseded model usage and
+preserve selected paper identities. Legacy v1 graph/citation checkpoints remain
+unchanged. The answer can open its exact historical graph, including versions
+outside the latest-ten selector. Full research integration passed 31 cases;
+default tests passed 1,102 with 106 conditional skips. The final publication-race
+database test and 26 result/scope unit cases passed after the publication gate
+was added; graph-view browser coverage and the web build passed. This connects
+record-based chat selection to durable provenance, not a validated paper reaction
+graph or independently accepted scientific interpretation.
+
+**Workspace formal-record graph snapshots, 2026-09-14:** Migration 170 adds
+immutable, source-bound derived snapshots without creating an Agent Run or an
+approval receipt. The research-progress panel can view/search current relationships
+and the latest ten historical snapshots. Managed source checks exclude unavailable
+evidence before projection; a second capture rejects intervening changes. History
+is visibly marked non-current. Project isolation, same-content reuse, immutable
+history, source failure, process recovery and project deletion passed a database
+lifecycle; actual planned-target recording retains context-only edges. Four related
+browser cases and full PostgreSQL integration passed, and the frontend build passed.
+Default tests passed 1,100 with 106 conditional skips before the additional Chinese
+name/record-ID search regression; that and result-selection checks passed 17 cases.
+The actual project snapshot `WRG-EXAMPLE` contains three
+nodes and two recorded relationships with no unavailable sources; repeat reads reuse
+it. This closes the workspace snapshot/view gap, not validated paper reaction graphs,
+independent semantic quality, or real research-cycle acceptance. Existing chat
+result ranking still uses its established bounded record traversal; this change
+does not claim every chat retrieval is backed by the new persisted snapshot.
+
+**Cross-surface regression and graph retry scope, 2026-09-14:** The complete
+browser run passed 57 cases without skips. The research database suite found an
+obsolete v5 knowledge-card expectation; it now checks v6 and role-statement
+arrays, and its five-case lifecycle rerun passed. All other cases in that run
+passed. A separate database regression exposed and now verifies rejection of
+graph node/edge retry keys reused across projects within one Program or across
+information cutoffs. Same-scope retries still return the original record;
+projection reuse is not bound to a single initiating Run. That regression joins
+`test:chat-integration`. Five graph policy tests and the full PostgreSQL
+integration test passed. Logs are retained in `/private/tmp/auto-r-v3-*` for this
+session. These checks establish software regressions, not scientific completion.
+
+**Explicit source role statements, 2026-09-14:** `source-observations-v6`
+retains bounded passive statements that a source subject was used/employed/applied
+as catalyst, solvent, substrate, reagent or internal standard. Subject text,
+statement offsets, original pages and analytical/reaction/mixed/unknown context
+are retained separately from unresolved molecular identity and experimental
+assignment. Negated/hypothetical prefixes, dangling lists and unresolved pronoun
+subjects are excluded. The knowledge-card UI filters and displays these claims
+with original PDF links. Default tests passed 1,100 with 103 conditional skips;
+six document browser cases, the source-context database lifecycle and web build
+passed. The idle service was restarted and 26 actual cards rebuilt: seven role
+statements passed exact offset checks, and all existing experiment entry IDs
+were retained. This is one explicit-grammar extraction path, not full semantic
+role resolution, general coreference or independent scientific acceptance.
+
+**Labelled chemical identities, 2026-09-14:** `chemical-entities-v4` excludes
+explicit deuterated/tritiated and isotope-labelled analogues from ordinary
+curated molecule identities, while retaining distinct ordinary mentions and
+their exact offsets. A current-corpus NMR passage containing "deuterated
+methanol" no longer contributes a plain methanol identity. Default tests passed
+1,099 with 102 conditional skips. After verifying empty work queues, the API
+was restarted and all 26 knowledge cards refreshed to v4; original text remains
+available and service health passed. This is bounded identity handling, not
+general isotope nomenclature, solvent-role inference or complete T06 acceptance.
+
+**Reaction-target handoff and recheck, 2026-09-14:** Three isolated database
+lifecycles passed: reviewed target recording with process replay, record-driven
+next-cycle planning, and bounded continuous research with scheduler restart.
+Target records remain inferred with unknown outcomes and cannot become measured
+training data. The review form now disables editing/confirmation during source
+rechecks, retains edits afterward, and withholds the form after a failed refresh.
+The frontend build passed. These software paths are implemented; the T16 gap is
+scientifically validated reaction promotion and actual researcher acceptance,
+not the absence of a planned-target recording path.
+
+**Cross-page annotation checks, 2026-09-14:** Offline review retains excerpt
+segments and shares quotation/page validation with the corpus sign-off gate.
+When segment locations exist, a quote must overlap a segment on the declared
+physical page; another page in the same chunk no longer suffices. Legacy excerpts
+without segment locations retain their coarse page-list check. The cross-page
+negative/positive sign-off test and both review browser cases passed. This improves
+reference-location validation, not independent relevance or scientific judgment.
+
+**Frozen regression review derivatives, 2026-09-14:** The offline review workflow
+retains `source-suite.json` and creates an editable derivative with parent hashes,
+instead of exporting modified content under an obsolete freeze marker. Known
+regression lineage remains development-used through editing, browser restoration,
+export and resealing; it cannot become independent held-out evidence. Annotation
+lookup uses document identity before title, preventing same-title documents from
+overwriting each other. Both browser cases passed; default tests passed 1,097
+with 102 conditional skips. The real preparation flow generated
+`runtime/evaluations/paper-review-1789332029322` for 26 documents and ten cases;
+source equality and derivative bindings were verified. No actual researcher
+judgments were submitted, and independent quality acceptance remains open.
+
+**Current-corpus known-case regression, 2026-09-14:** A new frozen suite at
+`runtime/evaluations/paper-regression-8SxTUH` retains the previous suite unchanged,
+copies the current corpus and rechecks all ten exact quotations/pages. Cases are
+explicitly development-used/proposed/partial, with parent hashes; they cannot be
+relabelled as fresh held-out inputs. Regression snapshots detect edits. The runner
+now retains corpus/candidate snapshots and partial selections, checks live sources
+rather than its own captured rows, verifies key code bindings, and reports only
+executed channels. Current results are `local-reranker-1789330102053.json/.md`:
+known-evidence Top-5 is 10/10 for rules versus 9/10 for both 24/48-candidate model
+settings; median scoring/selection time is 0.18/2.90/4.99 seconds. No source
+violations or missing annotations were found. Default tests passed 1,096 with 101
+conditional skips. Production reranking remains disabled. This closes the stale
+regression-baseline issue, not full-corpus or independent scientific acceptance.
+
+**Completion audit snapshot, 2026-09-14:** All 19 V3 requirements and current
+observations are retained at `runtime/evaluations/v3-completion-audit-jLNpct`.
+Current browser regression passes 55/55 without skips; the live index is ready at
+1493/1493 and fresh-process recovery now matches the current acceptance snapshot.
+The actual project still has twelve planned experiments, zero results, no source
+supplemental review, no Agent Run and no persisted formal graph. The ten proposed,
+partially annotated topic cases retain their exact quotations/pages, but their
+frozen corpus fingerprint no longer matches the current 26-paper corpus. Preserve
+the old input/report; create a new known-case regression baseline rather than
+rewriting an old frozen hash or claiming fresh independent evaluation. Engineering
+and scientific acceptance remain incomplete. Final real-cycle scope clarification
+is pending; the original objective has not been narrowed.
+
+**Report identity recomputation, 2026-09-14:** Quality-report verification now
+recomputes SMILES identity, connectivity, reference stereo and applicable InChI
+comparisons from saved raw predictions. Accepted rotation-agreement claims also
+require the alternate raw prediction to encode the same identity. Coherent
+summary flags cannot conceal a changed raw prediction. Truncated/unknown outputs
+remain excluded rather than being promoted because their remaining text parses.
+Unit cases and default tests passed (1,095 passed, 101 conditional skips); the
+selected public report still validates at 55/64. This validates classifications
+against retained predictions and labels, not the original image or the provenance
+of an independently trained model.
+
+**Evaluation report consistency, 2026-09-14:** The quality-status reader now
+checks one-to-one frozen case identities, reference/image bindings, row-state
+consistency and aggregates for exactness, connectivity, stereo coverage, families
+and orientation filtering. A matching file hash alone cannot validate inflated
+or contradictory counts. Original suite/hash/current-worker tests are retained;
+new corruption cases reject inconsistent reports. The UI explains hidden
+statistics when verification fails. The current public report still validates at
+55/64. Default tests passed 1,095 with 101 conditional skips; five related browser
+cases and the frontend build passed. This checks report integrity, not independent
+image interpretation or scientific acceptance.
+
+**MolScribe end-to-end development comparison, 2026-09-14:** Real vocabulary,
+coordinate decoding, greedy generation and upstream graph reconstruction are
+connected. Eighteen token round trips and nine malformed-sequence cases pass.
+After a no-change dependency preflight, only RDKit 2025.3.6 was added to shared
+Python; real OCR and seven Worker contract/transport tests passed afterward.
+The matched synthetic set improves from 40/48 to 42/48 (four gains, two losses),
+but the public set falls from 55/64 to 54/64 (one gain, two losses). Reports are
+`molscribe-quality-DkumxN` and `molscribe-quality-EKSN3h`. The latter's rotation
+gate still accepts eight incorrect identities. This does not justify a production
+switch or independent-quality acceptance; the active model/report are unchanged.
+
+**MolScribe decoder and weights, 2026-09-14:** Hash-pinned OpenNMT 2.2.0 inference
+definitions run in the shared environment without installing the framework.
+Six-layer full/stepwise decoder outputs agree within 7.15e-7 and cache reordering
+passes. Official checkpoint revision `a0189776b7415b82795c7ee81eed311bf5c8724b`
+was downloaded into project model storage (1,134,173,494 bytes) and verified against
+its LFS SHA-256. Restricted CPU/mmap loading succeeds; all 351 encoder and 168
+decoder keys/shapes/dtypes match strictly. The loaded first step has finite
+[1,1,229] logits. This does not verify vocabulary semantics, sequence generation,
+graph reconstruction or recognition accuracy. No production backend was changed.
+
+**MolScribe preprocessing compatibility, 2026-09-14:** The inference-only RGB
+adapter matches hash-checked upstream cropping plus Albumentations 1.1.0 grayscale
+and normalization functions on all 48 frozen drawings and seven boundary images:
+55 exact tensor matches. A real image also passes preprocessing into the adapted
+encoder with finite expected feature shapes. Old augmentation dependencies were
+not installed. Actual cv2 is 4.10.0 despite overlapping OpenCV distribution
+metadata; the comparison records the imported runtime. Decoder, weight loading
+and end-to-end recognition remain open; production MolParser is unchanged.
+
+**MolScribe encoder compatibility, 2026-09-14:** Pinned official source at
+`7296a30413eb55436702011efdff78131f66d162` includes its own Swin network; the earlier
+built-in timm probe must not be generalized to that default branch. A development
+adapter preserves upstream forward operations while bridging removed imports and
+construction helpers, verifying the source hash and disabling implicit downloads.
+The shared Python 3.11 / Torch 2.14 / timm 1.0.26 environment ran a 384x384 tensor
+through it with finite [1,144,1024] output and the four original flattened hidden
+states. No package downgrade or timm registry change occurred. This is encoder
+compatibility only: weights, decoder, preprocessing and recognition accuracy
+remain unverified. See [the compatibility record](ocsr-backend-compatibility.md).
+
+**Alternative OCSR backend preflight, 2026-09-14:** Official MolScribe 1.1.1
+installation constraints conflict with the shared NumPy 2.3.5/timm 1.0.26 stack.
+A local no-weights Swin construction probe succeeded but showed missing legacy
+attributes used directly by its encoder. No dependencies or weights were installed
+and no production backend changed. The pinned-adaptation and matched-evaluation
+work remains open; see [the compatibility evidence](ocsr-backend-compatibility.md).
+
+**OCSR grayscale ablation, 2026-09-14:** Original isotope and ammonium drawings
+were visually checked: their labels correctly show 13C and NH4+, so the failures
+cannot be repaired by treating the predictions as equivalent formatting. A frozen
+grayscale/contrast-normalized comparison ran all 48 images with the same local
+model/revision/worker at `ocsr-grayscale-cNqK6v`. Exact identity fell from 40/48 to
+38/48, with no gains and losses on CASE-020 (tetrahedral) and CASE-027 (double bond).
+Isotope and salt families remain 0/3 each. This preprocessing is rejected for
+production use; the current public report and production worker are unchanged.
+The development tool retains every transformed image, hash and raw prediction.
+Independent quality acceptance remains open; no expected structure was used to
+silently repair a prediction.
+
+**OCSR coverage replay, 2026-09-14:** Existing frozen synthetic predictions were
+re-scored without another inference run at `ocsr-quality-replay-g43F1E`. The 48
+images still give 40 strict matches: the ordinary tetrahedral family is 12/12
+(four structures with three rendering variants), double-bond stereo 4/6, isotope
+0/3 and salt 0/3. The isotope structures also have tetrahedral tags, so total
+tetrahedral-tagged coverage is 15 images; it is not 15 independent structures or
+15 successful stereo recognitions. Raw prediction/model bindings and image hashes
+are checked during replay. The selected public 64-image report remains unchanged.
+Synthetic evaluation now requires explicit `--set-current` to replace that
+selection; default runs only produce artifacts. This improves reproducibility
+and keeps adverse cases visible, but does not close independent OCSR quality.
+
+**OCR and vector runtime recheck, 2026-09-14:** Real PaddleOCR integration passed
+with the existing frozen two-paper raster manifest and the shared Python 3.11.16 /
+PaddleOCR 3.6.0 / PaddlePaddle 3.2.1 environment. The isolated pgvector integration
+also passed. Neither command skipped its test; OCR covered deployment, original
+source gates and fresh-process replay. Logs, reproduction commands and selected
+test/worker/fixture hashes are retained at
+`runtime/evaluations/runtime-environment-oFNELw`. No dependency installation,
+production OCR approval or vector-backend activation was performed. This verifies
+software integration, not independent scan accuracy or retrieval relevance.
+
+**Supplemental-review time consistency, 2026-09-14:** A batch containing a valid
+entry followed by a pre-review observation is verified to roll back all result
+records and its batch receipt. A valid two-entry batch succeeds; a subsequent
+correction cannot backdate a prospective observation before the source review.
+Acceptance now independently enforces both original approval and supplemental
+review timestamps rather than replacing one with the other. Temporal unit tests,
+the supplemental-review and acceptance database lifecycles passed; default tests
+passed 1,094 with 100 conditional skips. Historical replay remains outside
+prospective external-result acceptance.
+
+**Legacy source diagnostics, 2026-09-14:** Material differences now distinguish
+missing old binding fields from changes to already-recorded content. A missing
+source fingerprint cannot conceal changed source text/identity, and a missing
+relationship hash cannot conceal a changed hash that was already recorded for
+another hypothesis. The acceptance panel shows both conditions when applicable;
+no acceptance gate is relaxed. Unit, acceptance database, browser and build checks
+passed; default tests passed 1,092 with 98 conditional skips.
+
+**Legacy-batch supplemental review implemented, 2026-09-14:** Migration 169 and
+the acceptance panel now provide a source-only review that preserves experiment
+IDs and the immutable approval. It requires no recorded results, an explicit
+unexecuted confirmation, unchanged known content, and complete available source
+relationships. Its separate receipt binds the current source context; prospective
+results cannot predate that receipt. Later changes invalidate it. No actual-project
+review was auto-submitted. See [the workflow](experiment-source-review.md).
+New database tests cover idempotency, immutable records, fresh-process recovery,
+earlier observations, existing results, later changes and project deletion.
+The full chat database suite passed 29 tests; PostgreSQL, two relevant browser
+cases and the frontend build passed. Default tests passed 1,093 with 100
+conditional skips. This closes the missing software path, not human review or
+complete scientific acceptance.
+
+**Production Auto language consistency, 2026-09-14:** Ordinary chat and the
+Supervisor already resolved Auto from the current message; catalog/deep paper
+paths instead treated anything other than explicit en as Chinese. They now share
+one resolver, preserving explicit en/zh preferences. Empty-scope messages use it
+as well. Catalog model contexts carry the resolved language, and assessment cache
+keys include it so explicit language changes cannot reuse another language's
+explanation. Unit coverage checks catalog switching/cache reuse, every deep-model
+stage and empty scopes. Default tests passed 1,092 with 98 conditional skips;
+paper-scope and failed/cancelled-worker database recovery passed. This fixes
+deterministic language selection, not arbitrary mixed-language interpretation
+or a guarantee that every model answer obeys the selected language.
+
+**Expanded model result interpretation, 2026-09-14:** The synthetic application
+suite now covers fourteen cases, adding mixed conversion/isolated-yield bases,
+an invalid reading in a requested mean, and normalized fraction/percent means.
+All numeric/state decisions passed in two initial mixed-language runs, but prose
+review found English-only Chinese answers (`result-interpretation-provider-n0jMxx`)
+and then Chinese answers for six English cases (`...-2eyRQv`). These retained
+runs fail language-presence rescoring. Evaluation v5 checks both declared languages
+and retains its limited character/word-count criterion explicitly; it does not
+certify prose accuracy. The same fourteen cases, sent in frozen homogeneous zh/en
+batches, passed at `result-interpretation-provider-S3bfMz`; exact-output replay
+also passed and prose was inspected. Request contexts, per-batch hashes, outputs,
+provider metadata and usage are retained. This is a development evaluation harness
+improvement, not a fix or acceptance claim for mixed-language production requests,
+independent scientific accuracy or real project results. No experimental record
+or researcher approval was created.
+
+**Independent computation output quota, 2026-09-14:** PID 1 now meters combined
+child stdout/stderr and exits with 125 before forwarding bytes beyond the request
+quota. Its independent alarm also bounds blocked input/output and child waiting.
+A detached-client test verifies two individually sub-quota streams are rejected
+when their combined output exceeds the limit. Runtime recovery passed 7 tests;
+computation integration passed 12 with one development probe skipped; default
+tests passed 1,089 with 98 conditional skips. Image:
+`sha256:eb3898dbdc8df2ea1558896c751884c809d81d9117d5787d6ae59ae9005d0667`.
+Standard-stream quotas supplement container memory, file and process limits;
+they do not establish mathematical or scientific correctness.
+
+**Independent computation timeout, 2026-09-14:** The container entrypoint is now
+a separate PID 1 supervisor. It bounds input waiting and gives submitted Python
+a separate process with its own elapsed-time deadline; PID 1 exits with 124 on
+timeout, ending descendants even without the host client. Image validation pins
+both runner and supervisor hashes. A real container test kills its controlling
+client after code starts and verifies timeout before the host cleanup deadline,
+even when submitted code ignores SIGALRM. Runtime recovery passed 7 tests;
+computation integration passed 12 with one native-development probe skipped;
+default tests passed 1,089 with 98 conditional skips. The built image is
+`sha256:e039f6948e350974f278d5afcb3a9037d926bbf4fb200f076e2f1c2c3225f0d6`.
+Stopped-container removal still uses host cleanup; execution timeout no longer
+depends on host recovery. Numerical/scientific correctness remains a separate gate.
+
+**Parent-name boundaries, 2026-09-14:** `chemical-entities-v3` additionally
+rejects explicitly listed Chinese ester/salt continuations and substituent or
+polymer prefixes as matches for an unmodified parent identity. Before the fix,
+乙酸乙酯/乙酸钠 matched acetic acid, 甲醇钠 matched methanol, and 乙醇胺/氯乙醇
+matched ethanol. Eleven negative-name examples, all 34 curated aliases, explicit
+separate parent mentions and original offsets pass regression. This is bounded
+lexical matching, not general nomenclature interpretation. Default tests passed
+1,089 with 97 conditional skips; source-lineage/cache and paper-retry database
+tests passed. The API was restarted with idle queues; old entity-card versions
+are rebuilt on access. Independent semantic-quality acceptance remains open.
+
+**Chinese entity identity, 2026-09-14:** `chemical-entities-v2` gives complete
+curated Chinese names precedence over embedded shorter aliases. Previously
+苯甲醇 also matched methanol and 乙酰丙酸 also matched propanoic acid. All eleven
+entities / 34 aliases now resolve to their intended dictionary identity; separate
+explicit mentions and source offsets remain intact. Graph regression verifies
+that a benzyl-alcohol entry cannot create a methanol source path. Knowledge-card
+reuse now checks entityVersion and rebuilds stale derived indexes. Source-lineage
+and paper-retry database tests passed; the default suite passed 1,088 with 97
+conditional skips. Actual-corpus audit `literature-graph-iqijdr` rebuilt 26 cards,
+retained 66 entries and the same graph hash, with no quote/path violations.
+The unchanged corpus graph is not evidence of increased overall chemical accuracy.
+The API was restarted after verifying idle queues. T01/T06/T09 independent quality
+acceptance remains open.
+
+**Cross-module regression, 2026-09-14:** The complete chat database lifecycle
+suite passed 28 tests; computation integration passed 12 with one conditional
+native-development-runtime skip; measurement-workbook integration passed all 12;
+runtime shutdown/recovery passed all six. All 53 browser cases passed with every
+browser flag enabled and no skips. The first browser pass caught delayed clearing
+of training confirmation on seed changes; seed/regularization input handlers now
+clear it synchronously, and the complete browser rerun passed. Production frontend
+build passed. `npm run test:browser` now enables all four browser switches so
+download, chunk and function-panel cases cannot silently remain skipped in that
+command. These are isolated software regressions, not independent chemical-quality
+evaluation or proof of the still-missing real research-cycle acceptance.
+
+**Reviewed dataset freeze binding, 2026-09-14:** Preview returns a deterministic
+SHA-256 binding of rows, targets, source fingerprints, cutoff and split settings.
+Freeze requires this binding and recomputes it inside the creation transaction;
+missing or changed bindings reject without creating a snapshot. The audit event
+retains the accepted preview hash. Both web clients submit the reviewed hash;
+the V3 UI discards out-of-scope previews and clears confirmation when settings
+change. Hash/contract tests, missing-file and changed-split database cases, the
+full PostgreSQL regression, browser interactions and production build passed.
+Default tests: 1,085 passed, 97 conditional skips. The API was restarted after
+confirming idle work queues. This verifies reviewed-data consistency, not chemical
+validity or complete V3 scientific acceptance.
+
+**Modeling interaction checks, 2026-09-14:** The training UI now requires a fresh
+readiness result for the currently selected project/snapshot and a loaded,
+available source status. Late checks from earlier selections are ignored; opening
+historical runs does not reuse their old readiness as permission to train.
+Snapshot/seed/regularization changes clear researcher confirmation. Readiness
+checks refresh live snapshot sources; unavailable-source and inferred-target
+messages are available in Chinese. An isolated browser regression exercises these
+boundaries, including a stale successful response for an unavailable snapshot.
+The browser regression and production frontend build passed; refreshed pages load
+the rebuilt assets. Backend source checks remain authoritative at training time.
+
+**Modeling source availability, 2026-09-14:** Dataset preview and freezing now
+reuse current Evidence lineage checks, excluding unavailable/superseded sources
+and inferred/unknown target evidence. Frozen snapshots retain their historical
+rows and gain a live source status; baseline readiness and model publication
+recheck included sources. Raw-file loss, restoration and measurement correction
+were exercised in the isolated source-lineage lifecycle. Nine modeling tests,
+the complete PostgreSQL persistence regression, and the default suite (1,084
+passed, 96 conditional skips) passed. The comprehensive regression also now
+expects the existing computation Worker and migration 168. The API was restarted
+after checking all three queues idle. Source availability is not validation of
+chemical suitability, measurement interpretation or scientific generalization.
+
+**Planned-target source replacement, 2026-09-14:** Reaction revision now rejects
+replacing planned-target evidence with an inferred/unknown ordinary note. This
+blocks both immediate result claims and a two-step loss of planned-target
+provenance while keeping the outcome unknown. Rejected edits append no revision.
+The isolated candidate-review and reaction-source-lineage lifecycles passed;
+the default suite passed 1,083 tests with 96 conditional skips. The API was
+restarted with idle queues and its health checked. This is a provenance-boundary
+fix, not proof that reported/observed replacement sources are chemically suitable
+or that validated Reaction promotion and scientific acceptance are complete.
 
 ## V3 TODO: research progression, evidence infrastructure and acceptance
 
@@ -52,20 +806,80 @@ that two chemicals participate in the same experiment or substrate-table entry.
 | TODO | Priority / current state | Acceptance criteria |
 | --- | --- | --- |
 | [ ] **V3-T01 Real-corpus evaluation baseline** (61-B, 50) | Partial: source-location, known-positive, judged-only and relation-decision metrics are implemented; independently validated held-out coverage pending | Maintain developer-owned reference cases covering exact systems, related substrates, reuse/deactivation, measurement definitions, cited prior work and cross-page tables. Reference curation is internal quality work, never a prerequisite or annotation assignment for experimental researchers. Compare Recall@K, Precision@K, relation decision precision/recall, citation accuracy, latency and tokens on the same independently validated set. Partial labels report known/judged metrics only; complete labels and a frozen corpus are required for full metrics. |
-| [ ] **V3-T02 Query routing and failure recovery** (60, 61-D) | Partial: source-choice binding and controlled routing/recovery acceptance passed; real-provider semantic acceptance pending | Paraphrases, references to prior turns, corrections and local/online choices reach the correct path. `sourceMode=imported` force-disables online search even when a client flag conflicts; request hashes bind the choice and project/request identity. Planning cannot cite historical S IDs before binding current sources. Empty recall produces diagnostics and bounded recovery, not a complete-success claim. Timeouts/cancellation/retries preserve evidence; internal batch targets must not masquerade as exhausted task allowance. |
+| [ ] **V3-T02 Query routing and failure recovery** (60, 61-D) | Source/intent separation, persisted paper subsets and mixed paper/data routing implemented; broader semantic/corpus acceptance pending | Paraphrases, references to prior turns, corrections and local/online choices must reach the correct path. Source restrictions do not force status, explanation or brief edits into paper analysis. Network bans preserve permitted local reading; failed intent-quote grounding cannot dispatch adaptive research or proposed record changes. `sourceMode=imported` force-disables online search despite conflicting flags. Prior-paper identities bind by answer citation order before retrieval, including mixed attachments; retries retain the exact scope and reject unavailable sources. Empty recall, failures, cancellation and retries retain work and disclose limitations; reading a page cannot establish full-document coverage. Evaluate broader ambiguous references and corpus-scale routing independently before closing T02. |
 | [x] **V3-T03 Chunk-level Dense RAG** (61-C) | Locally implemented, indexed and connected to chat; broader quality acceptance remains T01/T13 | Evaluate the embedding model, dimensions, backend and query settings; embed eligible existing chunks and query with the same model/version. Real chat must return semantic hits with usable source links. Verify incremental import/update, archive/unlink exclusion, resumable builds and deduplication. Configuration or vector counts alone do not establish completion. |
 | [x] **V3-T04 Unified vector, entity and keyword recall** (61-D) | Locally connected and validated: shared scope, parallel channels and equal-weight RRF; broader quality acceptance remains T01/T13 | Connect all three channels to one chat retrieval interface. Adapt existing RRF/fusion contracts, deduplicate source identities and retain channel ranks and evidence. Enforce consistent project, lifecycle, file and chunk-version filters. Disclose unavailable channels. Preserve chemical identity/role and same-experiment checks after semantic recall; similarity must never substitute for reaction-pair verification. |
 | [ ] **V3-T05 Reranking and evidence context assembly** (61-C/D) | Implementation and a frozen new-question comparison completed; keep model disabled, full-corpus acceptance still pending | Stable ranking, bounded source-unit context and optional Qwen reranking are connected. Ten pre-scoring-frozen questions from seven new families yielded known-evidence Top-5 hits of 10/10 for rules versus 9/10 for both 24/48-candidate model settings; median scoring/selection latency was 0.15/2.87/4.96 s. The drying-counterexample paper fell from rank 1 to 6 despite entering the scored pool. These partial positive labels do not establish full recall/precision or independent human review. Keep the rule default, retain the model as an evaluated option, and continue T06 while T01/T13 broader acceptance remains open. |
-| [ ] **V3-T06 Semantic cards and chemical relationships** (61, prerequisite for 63) | Source observations, bounded associations, alphabetic and limited native numeric footnotes, and versioned review are implemented; broader semantic identity remains pending | `source-observations-v4` and `literature-experiment-bindings-v5` retain source fields and reject ambiguous assignments. Alphabetic footnotes retain table/column/row/cell scope. Numeric row footnotes additionally require native superscript position/size, an Entry/Run header, a uniquely nearby same-page note and a retained exact source excerpt. Scanned/nonnative superscripts and unresolved ownership remain pending. Existing continuation/compound-number boundaries and Migration 142 history remain. Still resolve image-only compounds, broader coreference, catalyst/solvent roles and independent scientific validation. |
-| [ ] **V3-T07 Targeted parser repair and multimodal evidence** (61-E) | Partial: figure links, bounded table recovery and local molecule-image candidate recognition are implemented | Migration 143 records local table repairs separately from original parsing. A narrow trigger detects merged numeric rows; native PDF layers produce row candidates and macOS Vision checks every numeric data cell against the original crop. Only one agreeing candidate is applied; uncertainty retains the original. The real NBS table recovered 15 rows with 44 numeric data-cell checks, without treating headers, names or footnotes as scientifically verified. Migration 155 adds pinned local MolDet/MolParser image candidates with source hashes, boxes and unreviewed states. Continue independent image-identity/stereochemistry checks, scanned/complex tables, cross-page layouts and semantic interpretation. |
+| [ ] **V3-T06 Semantic cards and chemical relationships** (61, prerequisite for 63) | Source observations, bounded associations, alphabetic and limited native numeric footnotes, and versioned review are implemented; broader semantic identity remains pending | `source-observations-v5` and `literature-experiment-bindings-v6` retain source fields and reject ambiguous assignments. Alphabetic footnotes retain table/column/row/cell scope. Numeric row footnotes additionally require native superscript position/size, an Entry/Run header, a uniquely nearby same-page note and a retained exact source excerpt. Scanned/nonnative superscripts and unresolved ownership remain pending. Existing continuation/compound-number boundaries and Migration 142 history remain. Still resolve image-only compounds, broader coreference, catalyst/solvent roles and independent scientific validation. |
+| [ ] **V3-T07 Targeted parser repair and multimodal evidence** (61-E) | Figure/table repairs and molecular candidates implemented; frozen public OCSR sample evaluated, broader image/table acceptance pending | Migration 143 records local table repairs separately from original parsing. A narrow trigger detects merged numeric rows; native PDF layers produce row candidates and macOS Vision checks every numeric data cell against the original crop. Only one agreeing candidate is applied; uncertainty retains the original. The real NBS table recovered 15 rows with 44 numeric data-cell checks, without treating headers, names or footnotes as scientifically verified. Migration 155 adds pinned local MolDet/MolParser candidates. A frozen 64-image UOB sample has 55 strict label matches and 59 secondary Standard InChI matches; label derivation, duplicate removal and unknown training overlap prevent an independent-accuracy claim. Continue tetrahedral stereo, diverse real layouts, scanned/cross-page tables and scientific interpretation checks. |
 | [ ] **V3-T08 Full Agentic RAG in chat** (62) | Shared core and keyword/vector/entity plus explicit structure-to-text adapters connected; paper Graph and semantic-quality acceptance pending | Migration 154 persists retrieval checkpoints. The existing Agentic core handles scoped, bounded retrieval without fabricating a legacy Run. Explicit SMILES/SMARTS can recall literal paper structures and original body text linked to unverified chemical images. Structure pools are scoped before ranking, retained bindings are rechecked on resume, and original structure expressions survive keyword planning. Ordinary non-structure retrieval keeps its existing channels. UI traces show actual rounds/channels and stopping reasons. Image identity, roles, same-experiment pairing and semantic adequacy remain unverified; continue paper Graph and independent quality evaluation. This is T15's evidence-acquisition subworkflow, not a replacement for hypothesis management or experiment feedback. |
-| [ ] **V3-T09 Graph RAG construction and use** (63) | Current record projection preserves planned-target boundaries; paper source-graph evaluation implemented, default integration pending | `scientific-record-v3` preserves reviewed effects, validity, hypothesis versions and evidence direction. Planned targets have context-only participant/hypothesis links, unknown outcomes and no yield assertions; actual result evidence remains separate. Fresh Graph queries exclude legacy/stale projections; historical snapshots remain accessible. Program summaries preserve planned targets and verify actual payload hashes. General chat can prioritize Result citations through current record paths without changing records. After broader relation evaluation, construct paper/source-unit/chemical/experiment graphs with automatic/reviewed/disputed status and traceable quotes/tables. The current project still has no formal-record graph or validated paper reaction graph. |
-| [ ] **V3-T10 Context and memory quality** (50–51) | Partial: extractive continuity, source lookup, correction precedence and held-out regression evaluator connected; broader semantic evaluation pending | Token-aware recent messages, source-linked extracts and protected corrections remain extractive. Later researcher corrections mark earlier matching constraints `superseded` with a source ID while retaining the original history; current planning can distinguish active versus historical constraints. `chat-context-evaluation-v1` measures protected recall/precision, correction-status accuracy, source fidelity and assistant/error-source exclusion on frozen development/held-out fixtures. Cross-session summaries preserve originals and project scope. Still evaluate broader contradictory wording, unfinished tasks, provenance and optional semantic compaction against an independently reviewed suite; memory is not literature evidence and caching is not compression. |
-| [ ] **V3-T11 Runtime and allowance visibility** (55, 61-D) | Partial: unified operational stage snapshot connected; broader live-task/outcome evaluation pending | Paper quality returns `runtimeStages-v1` for import, parsing/OCR, source chunks, knowledge cards/bounded relations, vector index and current reading. The page displays operational completion separately from scientific correctness. Chat traces show selected/used/unavailable channels, candidates, selected evidence and fallback reasons; model tokens, retained source tokens, cached tokens and elapsed execution have separate meanings. Continue live-task stage timestamps, cross-route allowance evaluation and T13 acceptance. |
+| [ ] **V3-T09 Graph RAG construction and use** (63) | Source-bound workspace snapshots and chat binding implemented; validated paper reaction graph integration pending | `scientific-record-v3` preserves reviewed effects, validity, hypothesis versions and evidence direction. Planned targets have context-only participant/hypothesis links, unknown outcomes and no yield assertions; actual result evidence remains separate. Fresh Graph queries exclude legacy/stale projections; historical snapshots remain accessible. Program summaries preserve planned targets and verify actual payload hashes. General chat can prioritize Result citations through current record paths without changing records. After broader relation evaluation, construct paper/source-unit/chemical/experiment graphs with automatic/reviewed/disputed status and traceable quotes/tables. The workspace now retains source-bound formal-record snapshots and binds new result chats to them; independently validated paper reaction graphs remain pending. |
+| [ ] **V3-T10 Context and memory quality** (50–51) | Scoped correction precedence, interrupted-request recovery and provider application regression connected; independent semantic evaluation pending | Extractive context v2 retains original source sentences, scoped/partial replacements, bounds, hypothetical and temporary-request status. Interrupted jobs are rechecked on reload and cancelled work gains no automatic retry authority. `chat-context-evaluation-v2` scores exact source-sentence pairs and rejects missing constraints, wrong statuses and duplicate scenarios. Database recovery and seven synthetic provider-application cases pass. Still evaluate broader contradictory wording, cross-session continuity, provenance and optional semantic compaction against an independently reviewed suite; memory is not literature evidence and caching is not compression. |
+| [x] **V3-T11 Runtime and allowance visibility** (55, 61-D) | Current-set stages, task timestamps, recovery and separate source/model counts implemented and locally verified; research acceptance remains T13 | Runtime stages v2 reports import, parsing/OCR, current chunks/cards, bounded relations, vector status and real source-reading tasks. Latest attempts are separate from available prior versions; missing historical times remain unknown. Local source, imported, catalog and general-research routes share retained-source token semantics, while model input/output, caching and billing remain separate. Parallel tasks with missing counters report unknown totals, and expired leases report recovery. Unit, database lifecycle, browser and full research regressions verify these operational states without claiming scientific correctness. |
 | [x] **V3-T12 Documentation consolidation** | Completed in this documentation change | Merge login/context into chat-workspace.md, folder import into literature-acquisition.md, and parser/chunk/analysis/card notes into literature-document-model.md. Preserve unique configuration, contracts and recovery details; update references and remove seven superseded files. Update these primary documents for small changes instead of creating another feature-specific md by default. |
-| [ ] **V3-T13 Real deployment and researcher acceptance** (52) | Partial: deterministic final acceptance checklist now distinguishes technical readiness from external scientific review; real target-host cycle remains pending | Validate indexes, inference runtime, restart recovery, source isolation and the complete research loop on the actual target host. Demonstrate actual channel use and a researcher-reviewed hypothesis → action → externally obtained result → justified plan update. `research-acceptance-v1` reports missing gates and returns `awaiting-researcher-review` when software gates pass without an external review; it never creates evidence or validates chemistry. Compare decision usefulness, completion, correction, latency and usage against a researcher-reviewed baseline. Unit tests, a Git push or a polished answer do not replace research-cycle acceptance. |
+| [ ] **V3-T13 Real deployment and researcher acceptance** (52) | Version-bound recovery verification and explicit review receipts implemented and locally tested; real external-result cycle pending | Validate indexes, inference runtime, restart recovery, source isolation and the complete research loop on the actual target host. `research-acceptance-v2` checks approved scope, prospective results and original files, current analysis, subsequent source-linked plans and fresh-process recovery. Human review and its qualitative baseline bind the exact snapshot; changed records retain historical receipts without a current pass. Demonstrate the full researcher-reviewed hypothesis → action → externally obtained result → justified plan update and compare usefulness, correction, latency and usage. Software tests and recovery receipts do not replace real research-cycle acceptance. |
 
 ### Research-progression track
+
+**2026-09-13 isolated feedback-loop verification:** The database-backed result
+analysis test now exercises four groups with three separate records each. It
+checks known means and sample SDs, fresh-process analysis, two corrections to
+one result, retained revision history, rejection of an in-flight obsolete
+analysis, recomputation from the latest version, and a next-cycle draft bound
+to the corrected evidence. No additional experiments are approved by draft
+creation. The acceptance check remains incomplete for this historical software
+replay. Together with record-driven planning and continuous-cycle tests, this
+validates software behavior in temporary databases, not real chemistry.
+
+**Automatic form completion under T16:** Migration 158 and the experiment-plan
+panel now support generating a source-bound suggestion, previewing its fields,
+and explicitly adopting it as a new draft version. The request includes selected
+hypothesis identities, current evidence, saved manual fields, equipment limits
+and unresolved measurement requirements. Unsupported details remain proposals
+or prerequisites; insufficient information can keep the design conceptual.
+Adoption preserves existing prerequisites and execution boundaries and never
+approves experiments. Version/source changes invalidate old suggestions;
+idempotent requests and interrupted-task recovery prevent duplicate versions
+or a permanently disabled generation button.
+
+Local verification passed: policy tests, isolated generation/adoption/retry and
+stale-source tests, all 41 browser checks, the 17-test research integration suite,
+the full PostgreSQL regression, isolated pgvector checks and the web build.
+The final autofill database check was rerun alone after disk contention caused
+a concurrent run to time out. PostgreSQL and pgvector regression scripts now
+create uniquely named databases instead of deleting pre-existing fixed names.
+After explicit user authorization, Migration 158 was applied locally and an
+actual configured-provider request completed for the current test project.
+Suggestion `ESUG-EXAMPLE` used 11,873 tokens and
+retained the approved plan at version 7. It suggested measurement definitions,
+controls, hypothesis-bound criteria and unresolved prerequisites, keeping the
+design conceptual because concrete conditions were unknown. This proves one
+real-provider generation, not scientific validation. The new service is running
+locally; the endpoint retains its login gate. Existing-browser verification was
+unavailable because the browser automation tool rejected its API-key auth mode;
+the isolated browser flow passed previously.
+The additional isolated browser-download test and seven Python Worker checks
+passed. The OCR integration script now uses the shared Python 3.11 runtime and
+its actual site-packages path, with a uniquely named temporary database. The
+unavailable original scan samples were a developer-fixture dependency, not a
+required user upload. A separate manifest mode now checks frozen image-only
+pages rasterized from two existing local papers. The real PaddleOCR engine
+passed both cases, temporary deployment, ordinary OCR, source approval,
+searchable evidence with bounding boxes, and fresh-process replay in 61.3 s.
+Source and generated-file hashes are frozen and checked before execution; the
+papers and derived PDFs stay in ignored local runtime directories. This closes
+the software workflow regression. It does not claim independent accuracy on
+physical, degraded or previously unseen scans; that broader quality evaluation
+remains separate from this software test completion.
+
+To reproduce with the shared Python 3.11 environment, run
+`scripts/prepare-ocr-regression-fixtures.py` with
+`tests/helpers/ocr-regression-sources.json` and a new output directory under
+`runtime/fixtures/`. The two local source paths in the configuration may be
+replaced with other papers only after fixing their expected terms and page
+numbers before inference. Set `AUTO_R_OCR_FIXTURE_MANIFEST` to the generated
+`manifest.json` and run `npm run test:ocr-integration`. The legacy explicit
+held-out scan inputs remain available for a separate independent evaluation.
 
 These six additions are first-class V3 work, not optional improvements after all
 RAG variants are complete. The existing research notebook mainly tracks sources,
@@ -75,14 +889,983 @@ and subsequent research cycles is not complete.
 
 | TODO | Priority / current state | Acceptance criteria |
 | --- | --- | --- |
-| [ ] **V3-T14 Authoritative research state and continuity** | Versioned planning and current literature-entry dependency refresh are connected; formal promotion and broader dependency handling pending | Migration 144 queues progress updates for knowledge-card changes and entry corrections/retraction/restoration. Current source fingerprints and review versions identify planning references; unavailable/retracted entries leave the active candidate set and stale manual plans remain visible. Literature candidates cannot become observed baselines. Continue formal promotion and dependency handling across hypotheses, results and decisions; preserve manual choices and restart continuity. |
-| [ ] **V3-T15 Next-action selection and bounded research execution** | Durable local source reading, field checks and result analysis connected, with source-bound model action proposals; bounded continuous planning connected; scientific acceptance pending | Migrations 145/151/152/153 retain input snapshots, leases, outcomes and events. Fresh local actions deduplicate work, honor cancellation/wait/stop and reject changed inputs at publication. Result analysis reuses current compatible batch differences and retains replication/coverage/measurement limits without scientific promotion. Operational alternatives explain prerequisites, potential learning and resources, not uncalibrated success/information-gain scores. Executed comparisons are retained with inputs; current availability is server-derived and old outputs are labelled historical. Cross-process, database and browser checks pass. Bounded source reading now reuses current hybrid retrieval and supplies citeable excerpts to chat. Model-proposed focused actions now enter the same execution gates. Bounded continuous tasks now alternate planning and local actions under one allowance. Continue full Agentic integration, broader computation and real scientific evaluation. |
-| [ ] **V3-T16 Evidence → competing hypotheses → experiment proposals** | Reviewed Evidence/Hypothesis and project experiment-plan handoffs implemented; Reaction promotion and scientific acceptance pending | Migration 146 retains explicit hypothesis/evidence review. Migration 147 automatically prepares a versioned experiment draft from that review, supports edits and explicit source rebasing, and approves the exact saved design. Approval reuses the experiment-registration core and creates one record per initial group/replicate without running an experiment or writing a result. Current formal hypothesis versions, source quotes/annotations and project/brief constraints are rebound before approval. Duplicates reuse receipts; old Run approval stages are not forged or bypassed. Continue validated Reaction promotion and real scientific acceptance. |
+| [ ] **V3-T14 Authoritative research state and continuity** | Versioned planning, formal relation invalidation, managed originals and derived-target lineage connected; broader continuity/promotion acceptance pending | Migrations 144/161–163 queue progress updates for source changes, hypothesis-evidence links, chunk/OCR availability and structure revisions. Current source fingerprints, review versions and all current relation IDs bind planning decisions, even when the hypothesis version is unchanged or relations exceed the display limit. Managed originals and derived-target ancestors are rechecked before current planning use; unavailable records retain history but cannot be selected as current evidence. Stale manual plans remain visible and cannot execute before review. Literature candidates cannot become observed baselines. Complete broader continuity and formal-promotion acceptance across hypotheses, results and decisions while preserving manual choices and restart history. |
+| [ ] **V3-T15 Next-action selection and bounded research execution** | Durable reading, result analysis, bounded Python computation and model-authored/restorable drafts connected; broader quality and scientific acceptance pending | Migrations 145/151–154/164/167–168 retain input snapshots, leases, retrieval checkpoints, outcomes and events. Fresh local actions deduplicate work, honor cancellation/wait/stop and reject changed inputs at publication. Source reading handles all selected questions in priority order under shared limits, retains completed steps across workers, and can schedule only unfinished questions. Completed local actions advance through retained follow-up checks instead of repeatedly proposing the first finished step. Result analysis reuses current compatible batch differences and preserves uncertainty/coverage limits without scientific promotion. Operational alternatives explain prerequisites, potential learning and resources, not uncalibrated scores. Model-proposed actions and bounded continuous tasks reuse these execution gates. Computation includes source-bound programs, resource-limited execution, immutable outputs, recovery and explicit input diagnostics. Continue broader numerical/method validation and real scientific evaluation. |
+| [ ] **V3-T16 Evidence → competing hypotheses → experiment proposals** | Reviewed Evidence/Hypothesis, planned Reaction targets and experiment-plan handoffs implemented; broader proposal quality remains unverified | Migration 146 retains explicit hypothesis/evidence review. Migration 147 automatically prepares a versioned experiment draft from that review, supports edits and explicit source rebasing, and approves the exact saved design. Approval reuses the experiment-registration core and creates one record per initial group/replicate without running an experiment or writing a result. Current formal hypothesis versions, source quotes/annotations and project/brief constraints are rebound before approval. Duplicates reuse receipts; old Run approval stages are not forged or bypassed. Reaction candidate review now checks concrete structures and product-element sources and records a source-bound, researcher-reviewed planned target with unknown outcome; it does not establish a chemically successful or observed reaction. Broader proposal quality still requires evaluation. The actual research-cycle acceptance is user-owned and separately tracked. |
 | [ ] **V3-T17 Experiment feedback and next-cycle replanning** | Raw measurement revisions, descriptive batch analysis, result-cited chat and record-driven next-cycle drafts connected; scientific validation pending | Migration 148 binds original files, samples, conditions, units, processing versions and reviewed effects to approved groups. Migration 149 adds explicit withdrawal/restoration and current-version descriptive summaries. Migration 150 prepares experiment drafts from existing hypotheses and current evidence without a paper/chat prerequisite, reusing records and exact-version approval. Current internal results can inform a later cycle without backdating or bypassing the external-source cutoff. Corrections invalidate dependent drafts and cached summaries. Non-detections are never imputed; methods/calibration/processing versions and replay modes remain separate. Current result citations now feed model-proposed hypotheses and formal review, reusing original observed Evidence. Stale-result publication and retry are version-aware; prior usage remains charged. Continue broader result retrieval, real-model scientific interpretation, raw-format handling and real scientific acceptance. |
 | [ ] **V3-T18 Research-mode-specific planning strategies** | Partial: one shared structure/resource contract governs mode audits and approval; scientific strategy selection/evaluation pending | Project proposals no longer universally require one variable. Check factor combinations, group identities, repetitions, metrics, decision bindings and resource limits. Optimization requires an objective metric, mechanism requires competing hypotheses, and adaptive plans require bounded future work. Discovery prerequisites contain only unresolved work and may be empty when resolved; precedent scope, product identity and feasibility remain explicit scientific review topics. Replication accepts a repeated baseline or separately listed runs of the same combination. Mode audit v2 reuses the approval checker so it cannot impose contradictory gates or infer scientific fit from completed form fields. Twelve mode/strategy combinations pass software lifecycle checks. Independent strategy selection, chemical suitability and real acceptance remain pending. |
 | [ ] **V3-T19 Research-progress interface and outcome evaluation** | Partial: initial progress panel plus deterministic before/after outcome snapshot connected; researcher-baseline evaluation pending | Show the current research question, what was learned, which explanations changed, key remaining unknowns, the next action and what is awaited. Keep activity logs as provenance, not the main measure of progress. The outcome snapshot compares question resolution, new evidence/results, actions completed/stale and next status without scoring scientific success. Evaluate whether actions are justified and executable, avoid redundant work, respond correctly to new/contrary results and stop or wait appropriately. Retain the evidence-to-decision chain and compare against a researcher-reviewed baseline; paper counts, answer length, token savings or tool-call counts alone are not research success. |
 
 **Implementation order: two connected tracks.**
+
+**2026-09-14 source-acceptance diagnosis and hypothesis-definition binding:**
+The live project has available sources, but its earlier approval snapshot lacks
+the later hypothesis-relation and source-fingerprint bindings. The acceptance UI
+now names these missing bindings instead of implying a generic read failure.
+Material comparison also checks hypothesis definition content/revision directly.
+Definition revisions are derived from immutable hypothesis history, excluding
+result-feedback assessment updates; normal reviewed results therefore do not
+invalidate an unchanged hypothesis, while manual redefinitions or retirement do.
+
+An initial strict current-version comparison failed the legitimate result-cycle
+regression and was corrected before deployment. The final acceptance/dependency
+database regressions and browser checks pass; full default regression is 1,083
+passes, 96 conditional skips, zero failures. Deployed and rebound technical
+recovery to the new snapshot (`RREC-EXAMPLE`). The
+remaining real acceptance gates stay incomplete; no researcher approval or result
+was created to clear them.
+
+**2026-09-13 current acceptance audit:** Re-read every V3 checklist row and the
+actual project acceptance gate. A new-process recovery verification now binds the
+current snapshot (`RREC-EXAMPLE`), so restartRecovery is
+true. The live gate still reports incomplete: brief approval, source isolation,
+external results, current result analysis, post-result plan update and researcher
+review are not satisfied. Hypothesis review, experiment approval and actual
+channels are true. No missing approval or observation was manufactured.
+
+The retained independent-topic suites still say proposed/partial judgments, and
+the active OCSR report has `independentAcceptanceEligible=false`, unknown training
+overlap and zero tetrahedral-stereo cases. These are explicit evidence gaps, not
+test failures that can be erased by rerunning software checks. T15's main status
+row now reflects the implemented computation/drafting/recovery work rather than
+the older missing-computation description; no unchecked item was marked complete.
+
+**2026-09-13 saved computation-draft recovery:** Added latest-draft retrieval and
+an explicit restore action. The UI offers recovery only for the same current
+editor scope; adoption rechecks the owned completed record, current plan/source
+context and project requirements without calling the model. Foreign projects,
+changed inputs/requirements and altered editor scope are rejected. Expired running
+generations retain a failed/interrupted record and unknown-usage notice. Browser
+and database tests verify recovery without new model calls or computation. The
+joint computation suite passed 12 tests with one native-development case skipped;
+full default regression passed 1,081 with 96 skips and no failures. Built and
+deployed after confirming idle queues. V3 independent/scientific acceptance remains
+open; recovery does not validate a generated program's mathematics.
+
+**2026-09-13 invalid-input UI/deployment verification:** Input-diagnostic outputs
+are now explicitly labelled "输入待补充" in the computation list and explain that
+no complete numeric result was obtained. Stored actions retain the diagnostic
+artifact and corresponding input-required gaps instead of calling it a completed
+numeric calculation. Browser, draft and computation lifecycle checks pass; full
+default regression passed 1,081 tests with 96 conditional skips and zero failures.
+After verifying idle research/generation queues, deployed the new instructions
+and UI. Existing saved programs were preserved rather than silently rewritten.
+
+**2026-09-13 generated-program invalid-input regression:** Replaying the retained
+OLS program on unequal column lengths produced incorrect finite coefficients
+(-0.2, 1.3), exposing a gap beyond the prior happy-path checks. Added a frozen
+10-case program suite covering changed/negative/zero slopes and missing,
+mismatched, empty, single-point and constant-predictor inputs. Execution failures
+do not count as successful input diagnostics. The old program passes 4/10 under
+this expanded contract; its report is preserved in `computation-program-replay-aIMvML`.
+
+Drafting instructions now require relevant input checks, no silent truncation or
+imputation, and explicit needs-input diagnostics without numeric answers. A fresh
+real-model program passes all 10 cases (`computation-draft-provider-uEZqWd`), and
+the separately missing-data drafting case also passes. Program and outputs were
+read. The action/UI now distinguish input diagnostics from produced numeric
+outputs. This is a small method-specific development regression, not independent
+scientific accuracy or a guarantee about every generated program.
+
+**2026-09-13 bounded shutdown and computation recovery:** Service shutdown now
+stops each loop once, waits for asynchronous action cleanup, drains HTTP for up
+to 10 seconds and bounds final cleanup to 25 seconds. Startup/stop scripts allow
+40 seconds before their confirmed-process fallback. A service stop aborts active
+container work and retains an eligible task for bounded retry; it cannot revive
+a user-cancelled task. Computation containers carry a workspace identity and
+expiry; startup/periodic cleanup removes only matching expired containers, leaving
+unexpired tasks alone. This is recovery cleanup when the service runs, not an
+independent watchdog while the entire service is offline.
+
+The joint runtime-recovery suite passed all 6 tests, including real unfinished
+HTTP connections, container cleanup and interrupted calculation recovery. Full
+default regression: 1,078 passes, 96 conditional skips, no failures. The updated
+service was deployed, then actually stopped with exit code 0 and started again;
+no task containers remained. This closes the observed lingering-service issue
+without changing research measurements or claiming V3 scientific completion.
+
+**2026-09-13 automatic computation draft deployment:** Final immutable-record
+database checks passed. With idle research queues, deployed Migration 168 and the
+automatic drafting UI/API; verified the database trigger and live service response.
+Actual project records remain 12 planned experiments and zero measured results.
+The old service stopped listening but did not exit; after confirming its identity
+and empty queues, terminated only old PID 8837 and retained new PID 15083. Drafting
+is now available from the computation editor; it fills an awaiting-input program
+and never starts computation on its own. Remaining V3 scientific/independent
+quality gates are not closed by this deployment.
+
+**2026-09-13 model-authored computation drafts:** Added the automatic drafting
+button and source-bound generation service. Migration 168 retains immutable
+request/context snapshots, suggestions and usage receipts. The configured model
+receives the chosen inputs and full project requirements; missing inputs do not
+produce executable definitions. Python AST checks run in the shared environment
+without executing generated code. Only accepted syntax/module scope is filled
+back into the editor, still awaiting-input. Source/plan/requirement changes,
+cancellation and late responses cannot overwrite current work; generation itself
+does not queue a computation or change scientific records.
+
+The real-provider regression `computation-draft-provider-dmGAAG` passed a numeric
+draft and a missing-data case. The generated numeric program ran correctly on
+two different synthetic datasets, and missing data produced no invented program
+input. This is a small development check, not independent general accuracy.
+Browser tests cover needs-input, filling without execution and late-response
+protection. The integrated suite passed 9 tests with one separate native probe
+skipped; the full default suite passed 1,075 with 94 conditional skips. Final
+schema immutability checks and deployment are recorded separately below.
+
+**2026-09-13 computation-to-chat freshness:** Computation planning context now
+uses one canonical projection that is rechecked against the owned completed task,
+its exact original output and current project-source context before model work
+and answer publication. Cross-project references, altered projected values and
+changed inputs raise `PROJECT_COMPUTATION_CHANGED`. Retry clears obsolete model
+context while retaining spent usage and the original paper-scope receipt. The
+real queue/chat lifecycle test confirms old output cannot be published after an
+input revision and that the retried model sees no stale calculation. The complete
+computation suite passed 6 tests with one native-development case skipped;
+28 paper-scope/progress tests also pass. After confirming idle queues, loaded
+the guard in the current API service. These checks do not establish mathematical
+or chemical correctness of arbitrary generated programs.
+
+**2026-09-13 manual computation frontend and deployment:** Research Progress now
+supports method/output definitions, an advanced Python editor with selected-input
+preview, explicit time/output limits and source selection. Editing a program or
+its inputs demotes it to awaiting-input; backend preparation now requires ready
+status, and unsaved frontend drafts cannot run an old action. Results display
+derived-only output, allow exact JSON download and retain source/program/image
+digests. Browser tests verify save/reload, draft/ready transitions, removing code
+when switching action type, download and mobile layout; the original progress
+browser suite also passes. The integrated computation suite passed 6 tests with
+one native-development case skipped. Full default regression: 1,073 passes,
+93 conditional skips, zero failures. Frontend build passed.
+
+With no queued/running research work, restarted the API and applied Migration
+167. The live computation schema and image readiness were checked; actual project
+records remain 12 planned experiments and zero measured results. This makes the
+manually defined computation path available; model-authored programs, wider
+mathematical/chemical evaluation and complete V3 acceptance remain open.
+
+**2026-09-13 durable computation action backend:** Migration 167 extends the
+existing research-action queue with compute. A plan can retain a validated
+computation definition; the server constructs inputs only from current project
+source options and binds their versions/hashes, the program and decision rule.
+The existing lease/retry/cancellation worker executes the restricted container.
+Before publication it rechecks current prepared inputs and validates the output
+against its exact retained JSON artifact and bindings. Completed calculations
+can enter planning context as explicitly derived outputs, with large outputs
+omitted rather than silently truncated into apparent complete evidence.
+
+The new isolated-database lifecycle fixture performs a real known-answer fit in
+a fresh worker after an expired lease, verifies idempotent reuse, cancellation,
+foreign-source rejection, source-revision invalidation and rejection of altered
+outputs; it creates no measured results. `npm run test:computation-integration`
+passed 5 tests with one separate native-development case skipped. The full
+default regression passed 1,072 tests with 92 conditional skips and no failures.
+The Linux setup assertion was updated to check the shared interpreter default
+introduced earlier instead of requiring a duplicated inline default.
+Frontend program editing/result presentation, broader mathematical validation,
+deployment of migration 167 and model-generated computation proposals remain
+unfinished; this backend is not yet presented as a complete user feature.
+
+**2026-09-13 resource-bounded Python container kernel:** Implemented the default
+internal computation runner with a pinned official Python 3.11.16 base image and
+runner-source hash. Per-task containers use immutable image IDs, non-root identity,
+no network/host mounts, a read-only root, 256 MB memory with no extra swap, one CPU,
+32 processes, 16 MB tmpfs and disabled Docker logs. Actual container configuration
+is inspected before execution. Output/time/cancellation limits stop the client
+and remove its exact generated container; memory OOM and storage failure are
+classified separately. The final container suite passed 4 checks with the separate
+native-development case skipped; all OLS/memory/storage/output/timeout/cancellation/
+network/root-write assertions executed, and no task containers remained. The
+image is `sha256:641074ee4e6ff48cd2df48296fcc6e2189fb1b301ef3c82aa8aea805195d923e`.
+The shared Miniforge environment is unchanged. Durable computation queueing,
+source-owner/current-version publication, retained artifacts and the planning/UI
+handoff remain unfinished; automatic compute is still not exposed.
+
+**2026-09-13 computation memory-limit feasibility verified:** A bounded local
+probe found that the shared macOS Python rejects RLIMIT_AS/RLIMIT_DATA settings;
+an 80 MB allocation still succeeds after the requested 64 MB setting fails.
+The host computation kernel therefore now rejects ordinary calls with
+`COMPUTATION_RESOURCE_LIMITS_UNVERIFIED`; only an explicit internal development
+probe can use that path. All four request/runtime tests pass.
+
+The installed Docker engine was separately tested with a disposable existing
+image (no Python install, no database entrypoint, no host mounts or networking).
+An inspected 64 MB memory+swap bound produced an OOM-killed exit 137; the exact
+container was then removed. Evidence is in
+`runtime/evaluations/computation-container-limits-cNKoJM/report.json`.
+This establishes a viable resource-control mechanism, not the computation
+runtime itself. Containerized Python execution, scratch limits, durable tasks,
+current-source publication and the frontend remain open. Shared autoresearch
+Python continues to be the development/OCR runtime.
+
+**2026-09-13 computation kernel and request contract:** Added an internal,
+non-routed computation request/runtime foundation. Requests bind the project,
+method/program, versioned JSON input hashes, expected output and time/output
+limits. The existing OS process sandbox runs Python from the shared environment;
+a dedicated computation-worker role has no tools or formal-record permissions.
+Results retain the exact JSON output, digest, program/input bindings and explicit
+derived-only authority. Finite JSON values and bounded nesting are validated.
+The real sandbox fixture recovers the independently known OLS slope 2/intercept 1
+and tests runtime rejection, output limits, timeout and active/pre-start cancellation.
+The combined sandbox/security checks passed 17 tests; final project-binding
+revalidation passed all 3 computation tests. Scratch cleanup runs on every outcome.
+
+This is not yet an exposed feature: durable computation queueing, source-owner
+verification/current-version publication, complete filesystem/memory resource
+controls for untrusted programs, artifact persistence and the planning/UI handoff
+remain to be implemented before automatic compute can be enabled. Existing
+research-action comparison therefore still reports compute unavailable. A raw
+kernel result must never bypass those integration requirements.
+
+**2026-09-13 T15 compute implementation audit:** `compute` is currently only a
+planning enum and an unavailable comparison option. `researchActionInput` prepares
+measurement checks, source reading and result analysis only; the queue maps only
+those kinds. The Python execution service explicitly permits health and
+reaction-input-audit, so enabling its feature flag cannot implement research
+computation. The process layer verifies timeout/stdin/stdout limits, but these
+must not be presented as proof of comprehensive arbitrary-code resource control.
+
+Complete this path through a versioned computation request (method/runtime,
+source-bound inputs, expected outputs and resource limits), a queue kind and
+durable lease/checkpoint contract, execution through the verified shared runtime,
+bounded original output artifacts, source-version-aware publication, and a
+planning/UI handoff that treats calculations as derived predictions rather than
+measured results. Required end-to-end cases include success with independently
+known numeric results, invalid/missing inputs, cancellation, timeout/output limits,
+changed sources, cross-project rejection, retry/restart and subsequent planning
+using the exact output version. None of these requirements is closed by the
+existing Worker health or reaction-input-audit tests.
+
+**2026-09-13 computation runtime prerequisite repair:** Inspection of the T15
+compute handoff found three remaining Python 3.9 defaults in the API status,
+execution and verification script despite the shared Python 3.11 requirement.
+These now import the adapter's shared `DEFAULT_PYTHON_EXECUTABLE`. Seven worker
+tests and real host isolation verification pass using the existing autoresearch
+environment; a fresh status read reports enabled/ready/isolationVerified true.
+No environment was installed. Current Worker operations remain health and
+reaction-input-audit; general compute is still explicitly unavailable in research
+action comparison and cannot be claimed implemented by this prerequisite repair.
+
+**2026-09-13 semantic rule deployment verified:** Stopped the idle service and
+started a tracked current-code session. All 26 active project knowledge cards
+now report `source-observations-v5` and `literature-experiment-bindings-v6`.
+The full source/field audit checks 759 observations, 74 table records and 66
+experiment candidates (65 table-row, 1 same-statement), with zero invalid mappings
+or omitted records. Origins are 735 unclear, 7 cited-work, 16 this-study and 1
+mixed; unresolved cases remain visible. The actual project still has 12 planned
+experiments and zero measured results, and the live session endpoint responds.
+This supersedes the pending-refresh notes for the origin/candidate fixes. The
+audit output now explicitly distinguishes its manual refresh flag from automatic
+derived-card upgrades performed by card loading. No scientific validation claim.
+
+**2026-09-13 unconfirmed experiment-statement boundary:** A regression showed
+that a sentence such as "If we used catalyst A at 80 °C, the yield could reach
+95%" could become a same-statement experiment candidate because its authorship
+was recognized as this-study. Binding policy v6 retains the source observation
+but withholds automatic candidates containing modal/proposed/expected values or
+explicitly denied observations, with a `statement-observation-unconfirmed` issue.
+Actual measured zero remains eligible. Fourteen semantic/experiment/source-context
+tests pass. The read-only real-corpus comparison `observation-origins-OdcaBS`
+retains the nine origin improvements while adding/removing zero stored experiment
+candidates. This conservative sentence-level restriction can withhold mixed
+sentences containing both actual and speculative clauses; finer clause assignment
+is still unimplemented and requires source review. No scientific completion claim.
+
+**2026-09-13 explicit study-origin cues:** `source-observations-v5` now recognizes
+named-author report verbs after `et al.,` and limited first-person forms such as
+`we also used`, `we next investigated` and `we titrated`, including PDF whitespace.
+Each automatic origin cue retains its exact substring and UTF-16 range within the
+observation quote. A trailing method citation alone, modal speculation and
+negated first-person measurements do not gain a new origin assignment. Table
+origin and scientific review/promotion rules are unchanged.
+
+The read-only audit `observation-origins-ouBZHH` compared 685 text observations
+from 26 current papers without rebuilding stored cards: 6 unclear origins become
+this-study and 3 become cited-work. All 9 source sentences/cues were read and
+checked; the remaining ambiguity is not presented as solved. Unit checks include
+negative wording and exact cue offsets. Six isolated database checks passed;
+the full default suite passed 1,068 tests with 89 conditional skips and no
+failures. This is a bounded extraction repair, not independent semantic accuracy.
+V5 will use the existing derived-card upgrade path after the next service refresh;
+the audit itself did not alter project records or saved cards.
+
+**2026-09-13 local integration refresh:** After checking that both research chat
+and local action queues had no queued/running jobs, rebuilt the frontend and
+started the current API code, including Graph v4 and the data-only analysis
+retrieval guard. The regular startup script reported readiness, but a subsequent
+check found no listener after its launching command exited. The same server entry
+was then started in a tracked foreground session; PID 90021 was confirmed listening
+on 127.0.0.1:4173 and `/api/auth/session` returned a valid unauthenticated JSON
+response without bypassing login. No database reset or experimental write was
+performed. A read-only check still found 12 planned experiments, zero measured
+results and no active chat jobs. This supersedes the earlier "restart pending"
+notes for these changes; it is operational deployment verification, not T13
+scientific acceptance or proof of complete V3 implementation.
+
+**2026-09-13 new-provider research-path verification:** The synthetic provider scripts
+checked the approved destination. Initial routing stopped before model execution
+because this endpoint/model pair had no adapter evaluation. The existing
+structured adapter probe passed (`MPE-EXAMPLE`), making
+`configured-general-llm-fff5bea61f376979@3` available with limited evaluation status.
+This is operational adapter acceptance, not scientific validation.
+
+All 11 fixed result-interpretation cases passed on the new provider and in offline
+replay (`result-interpretation-provider-0y6ds2`). The actual Chinese chat test then
+exposed a dispatcher issue: a plan classified as data-only analysis still sent
+its incidental query suggestions to literature retrieval. The retained failure
+is `result-chat-provider-9ujvlz`. Data-only analysis now clears retrieval scope
+unless the explicit mixed-paper route is active. The identical outputs replayed
+successfully in `result-chat-provider-WVZrgF`; a fresh zero/ND/missing response also
+passed in `result-chat-provider-cMH3aM`. Generated explanations were read: zero,
+non-detection, missing values and unavailable historical values remain distinct.
+The scope is synthetic development regression, not independent chemistry quality.
+Twenty-nine intent tests and six database chat/scope checks pass after the fix;
+the code change still requires a future service restart.
+
+**2026-09-13 Graph v4 coverage repair:** Offline inspection of v2 showed that
+methanol had a reachable multi-source entry but 247 mention anchors exhausted the
+200-state work limit. Provenance-only traversal now excludes sources with no entry
+edge before spending its work budget. An intermediate v3 run (`literature-graph-caP028`)
+also exposed false starting identities from the shared word "acid"; it is retained
+as a failed development result, not promoted. V4 anchors explicitly recognized
+chemical queries to matching name hubs/source mentions while still allowing linked
+notes without the name. The final same-corpus replay `literature-graph-7RLLck`
+returns 1/0/1/0/0 entry-linked sources for the five fixed queries, with no workspace
+traversal-limit hits or path-boundary violations. Methanol recovers the dry-methanol
+footnote and unrelated acid queries do not inherit it. Twenty-two focused tests
+cover the new starvation/name-confusion cases and prior retrieval/recovery bounds.
+The disabled default is retained; this is an incremental coverage repair, not
+independent chemical relevance acceptance. The running service has not been
+restarted for this graph-only change.
+
+**2026-09-13 Graph v2 real-corpus replay:**
+`runtime/evaluations/literature-graph-e6f0SN` retains the current 26-paper,
+1,493-chunk, 1,570-node, 1,705-edge source graph with zero invalid quote ranges.
+The evaluator now also uses the workspace adapter's actual six-seed,
+100-candidate, provenance-only settings and independently checks path continuity,
+absence of cycles and single-entry scope. The five fixed queries returned 1/0/0/0/0
+entry-linked sources; ethanol and methanol reached the traversal bound. The one
+benzoic-acid result is a source-bound dry-methanol footnote, with unresolved origin
+and no scientific review. No boundary violations were found. These are provenance
+and coverage-limit observations, not relevance/chemical-accuracy scores; preserve
+the disabled default while T06/T08/T09 scientific and recall gaps remain open.
+
+**2026-09-13 18:54+ verification update — database blocker resolved:** Automatic
+review accepted the original three-test database command after the previously
+confirmed authorization. All three passed. The complete `test:chat-integration`
+suite then passed 28/28 with no skips or failures, covering paper-scope recovery,
+full saved requirements, corrected-result analysis, source lineage and research
+cycle persistence. The current default suite passed 1,065 tests with 89 conditional
+skips and zero failures; the provider-settings browser check passed separately.
+These results supersede the pending-database/approval-blocked statements in the
+historical notes below. They do not close independent scientific acceptance.
+
+The running process was inspected: PID 85577 started at 18:54:46 from this
+checkout, later than the modified provider, scope, statistics and graph files.
+No additional restart was performed. A read-only check of the actual test project
+still reports 12 planned experiments and zero measured results. The configured
+endpoint and model also completed the real
+minimal generation check; only the fixed test prompt was sent. T01/T06–T10 and
+the scientific portions of T13–T19 remain open as detailed in the audit below.
+
+**2026-09-13 completion audit — V3 remains incomplete:** The latest default
+regression (1,060 passes, 88 conditional skips) does not close the following
+requirements. Existing evaluated artifacts were inspected, not rerun or promoted
+to current deployment evidence.
+
+| Remaining gate | Evidence inspected / limitation | Required continuation |
+| --- | --- | --- |
+| Pending software deployment and persistence | Scope reset, full paper constraints, stable statistics and Graph v2 have offline checks; the isolated database rerun was rejected before execution even after explicit user authorization. | Restore executable approval review, run the pending database lifecycle checks, then refresh and verify the local service. Do not request the same authorization again or bypass the rejection. |
+| T01/T02/T05/T10 quality acceptance | Existing corpus/model evaluations retain partial labels or developer-authored scenarios; the successful Program experience report explicitly disclaims independent generalization. | Finish independently reviewed reference coverage and compare the supported routes on the frozen set; retain adverse cases and uncertainty. Reference curation remains development work. |
+| T06/T07 chemical extraction and images | The current OCSR pointer selects `ocsr-quality-public-8e6z4T`; its public-sample limitations remain. Native-footnote/source checks do not cover every scanned table, image-only identity or role assignment. | Continue unresolved extraction/interpretation work against original source material and broader validated image/table cases. Do not count source-location validity as chemical accuracy. |
+| T08/T09 Graph retrieval | `literature-graph-AR8ZKu/summary.md` reports a source-provenance graph with no independent relevance or same-experiment gold standard. Graph v2 changes have only current offline regression evidence. | Re-evaluate v2 on the corpus and validate chemical relationship semantics before default activation; an opt-in provenance channel is not full chemical Graph RAG. |
+| T14–T18 scientific research progression | Persistence, planning and simulated feedback tests establish software boundaries. Broader computation, Reaction promotion, strategy suitability and real result interpretation remain open. | Continue those implementations/evaluations without promoting simulated or literature measurements into project observations; rerun persistence gates for changes before deployment. |
+| T13/T19 real research-cycle acceptance | Both retained `research-cycle-h9Igac` and `research-cycle-yYhgeO` reports say `incomplete` and identify themselves as historical/synthetic replays. They are not live project status. | Obtain a genuinely researcher-executed, source-backed result and complete its reviewed analysis, traceable next plan, recovery check and researcher-baseline review. Software cannot manufacture this evidence. |
+
+At the time of this audit the integration handoff was blocked by execution
+approval review, not missing user consent. The later verification update above
+resolves that execution blocker; the outstanding scientific and implementation
+requirements remain. Do not reinterpret the entire goal as testing only.
+
+**2026-09-13 V3 continuation — preserve selected papers on every context reset:**
+The retry reset previously retained paper scope only after requirement or Program
+experience changes. Result, structure, image-lead and completed source-reading
+changes now retain the same scope receipt as well. Derived model work is rebuilt,
+but original document IDs and file hashes remain bound: later imports cannot
+widen the selection and a replaced original still stops the retry. Seventeen
+scope/constraint tests passed, including mixed paper/data workflow re-execution
+with an adverse replanning response that selects a different paper. This verifies
+the workflow using injected adapters; the database retry transaction remains
+unverified until the approval-review blocker is resolved. No service update.
+The subsequent full default regression passed 1,060 tests with 88 conditional
+skips and zero failures. Database lifecycle cases were among the skips; this is
+not evidence that the pending database rerun or deployment has completed.
+
+**2026-09-13 V3 continuation — retain graph provenance for direct hits:**
+A regression reproduced a missing linked assay note when that note was also a
+keyword seed: node-only traversal deduplication discarded the later entry path,
+and provenance-only retrieval consequently omitted it. Source graph v2 tracks
+source/entry states separately and retains the first entry path, charging both
+states to the traversal bound. Cycles and bridging another entry remain blocked.
+The graph, entry-context, hybrid, Agentic recovery and scientific-boundary suite
+passed all 28 tests with injected source adapters. These are local software
+checks, not database or corpus acceptance. The opt-in flag remains off by default;
+the running service has not been updated. T08/T09 remain open.
+
+**2026-09-13 V3 continuation — stable replicate variation:** A local numerical
+check found that the old scaled-raw-value variance returned approximately 1.5701
+instead of sqrt(2) for observations 10^16 and 10^16+2. Descriptive statistics now
+subtract a reference before scaling differences, use compensated sums, and retain
+an overflow-aware fallback for opposite extreme values. Averaging also preserves
+small cancellation residuals and subnormal values in the tested boundaries.
+Batch policy v3 changes the derived input hash so earlier cached summaries can
+be refreshed without rewriting original observations. Pure numerical and batch
+tests cover translation, ordering, zero/ND/missing, large residual cancellation,
+extreme overflow and unchanged uncertainty interpretation. The database lifecycle
+expectation was updated to v3 but has not been rerun: local database verification
+remains blocked by automatic approval review even after the user's explicit
+database-retest confirmation. The rejected command did not start; no additional
+user confirmation is required. This numerical change is not yet loaded into the
+running service.
+
+**2026-09-13 V3 continuation — saved requirements in paper workflows:**
+Imported-paper deep analysis and catalog/reaction lookup now read complete saved
+project goals and constraints, not only the brief or recent messages. Their
+retained binding is rechecked before new model work and at completion; the
+existing publication check rejects a result after a requirement changes.
+Retry refreshes changed or unbound legacy paper context and preserves charged
+usage. Topic cache keys include the requirement binding. Instructions explicitly
+separate current-project recommendations from literature fact checking: a nickel
+restriction does not suppress palladium evidence or change a quoted finding.
+Focused tests and isolated lifecycle cases cover both paths, long manual notes,
+contrary-paper retention, source-safe retry, and no formal research-record writes.
+This extends T10/T14 consistency across the alternate paper paths; independent
+semantic/scientific acceptance remains open.
+
+The initial implementation passed 33 focused tests, full automatic regression
+(1,056 passed, 86 conditional skips) and all 28 research database regressions.
+A follow-up preserves the exact saved paper scope when a project-memory or
+Program-experience change resets analysis; a later import must not widen that
+retry. Its pure scope checks are in place, but automatic approval review twice
+rejected the final isolated database rerun with a generic prompt-policy error,
+despite a read-only inspection of the random test database and fixture setup.
+This continuation has not been loaded into the running local service pending
+the final database verification. Do not treat the earlier passing suite as
+verification of the subsequent scope-preservation edit.
+
+**2026-09-13 V3 continuation — complete saved constraints:** Removed silent
+truncation of active project goals/constraints from both shared memory selection
+and light planning. All protected entries and their complete content survive
+count/character/soft-context limits; optional notes remain bounded and explicitly
+partial. Actual model allowance is still enforced through budget preflight.
+Current goal/constraint set bindings reject a generated answer after a manual
+memory change, and retries refresh the set without erasing previous usage.
+Tests cover 42 retained requirements with late-clause restrictions, 40 stored
+constraints through the real chat path, manual correction before publication,
+new-process/current-version reads, project isolation and budget pause/resume
+without dropping content. This addresses T10/T14 retention and continuity;
+semantic interpretation quality and real scientific acceptance remain open.
+
+Validation passed: 27 focused context/budget/memory tests, all 27 research
+database regressions, and full automatic regression (1,052 passed, 85 conditional
+skips). The large-requirement preflight test confirms no model execution before
+the allowance pause and identical complete constraints after resume. The local
+service was refreshed; current project memory was compared with the light
+context without missing protected text. Existing experimental records remain
+12 planned experiments and zero measured results.
+
+**2026-09-13 V3 continuation — bilingual experience application:** A fixed
+seven-case provider check initially scored 6/7 because a Chinese nickel/palladium
+constraint did not retrieve the English lesson; the model correctly preserved
+the constraint and reported unknown applicability. Added coarse bilingual topic
+recall for Program lessons, keeping positive/limit hits distinct and original
+conditions unchanged. Topics do not establish chemical identity or interpret
+opposite conditions. New frozen input, with the intended retrieval counts checked
+before evaluation, scored 7/7 and replays offline. Current constraints remained
+authoritative, unavailable sources were not reused, and counterexamples/unknown
+conditions remained explicit. The original failure, new input/output and prose
+review are retained under `runtime/evaluations/program-experience-provider-*`.
+This is developer-authored explicit-condition application testing, not independent
+scientific generalization or evidence that real projects have zero negative
+transfer; T10/51 and T13 broader acceptance remain open.
+
+Verification: the new case/retrieval checks and actual-provider replay passed,
+all 27 research database regressions passed, and full automatic regression passed
+1,049 tests with 85 conditional skips. The local service was refreshed; a pure
+in-memory Chinese query matches an English exclusion topic without establishing
+applicability. The existing project remains at 12 experiments and zero measured
+results. No new research observation was recorded during provider evaluation.
+
+**2026-09-13 V3 continuation — Program chat experience sources:** Reusable
+chat memory now rechecks original literature availability, quotation and available
+page/chunk/OCR identity; new notes bind a source fingerprint. Confirmed file-based
+lessons recheck managed bytes and archive status. Unavailable lessons remain
+visible but are excluded from new context. The normal light planning context
+now actually carries the selected summaries and all applicability, exclusion and
+counterexample fields, with lexical selection explicitly not proving suitability.
+Pending answers retain experience identities/versions/fingerprints and reject
+publication after a source or memory changes. Retry (including legacy unbound
+experience checkpoints) reloads current context while preserving charged usage.
+Isolated tests cover cross-Program exclusion, source loss/archive/restore,
+memory retraction, pending-answer rejection, new-process retrieval and no target
+Evidence/Hypothesis/Result mutation. This advances T10/51 continuity and stale
+experience exclusion; independent generalization and negative-transfer quality
+evaluation remain open.
+
+Local verification for this slice passed: memory policy/source identity tests,
+the new source-loss/retraction/retry/fresh-process integration case, all 27
+research database regressions, the memory browser workflow and production build.
+Full automatic regression passed 1,047 tests with 85 conditional skips. The
+refreshed local service serves the source-availability and conditional-experience
+notices. A read-only check of the existing test project still reports 12
+experiments and zero measured results; no Program lesson was promoted into a
+new formal observation during these checks.
+
+**2026-09-13 V3 continuation — measurement input recovery:** Migration 166
+stores single and batch input drafts separately from measured records. Incomplete
+fields, zero/ND/missing states, notes and file bindings survive a new process and
+page reload. Version checks reject another tab's stale write; clear retains a
+versioned tombstone so delayed saves cannot recreate the discarded draft.
+Restored inputs clear all confirmation/reconciliation and per-row review state.
+The interface exposes pending/saved/failed states, preserves local edits after a
+conflict, and requires an explicit choice to replace them with the stored draft.
+Single input edits and in-progress batch row edits use the same durable boundary;
+drafts are not fed to research evidence, statistics or planning. Project/file
+isolation, inactive-project writes, same-request retry, concurrent updates,
+fresh-process reads, page refresh and clear-without-result-deletion are covered
+by isolated database and browser checks. This closes an input-continuity gap in
+T14/T17, not the independent scientific acceptance gates.
+
+Local checks passed: two draft-policy tests, the 12 table/parser/database
+checks including draft route/restart/concurrency coverage, three browser
+workflows including real reload/conflict recovery, PostgreSQL lifecycle and
+the production build. Full automatic regression passed 1,045 tests with 83
+conditional skips. The refreshed local service has Migration 166 and serves
+the draft controls; the existing test project still has 12 experiments and
+zero measured results. Autosave is asynchronous: the interface distinguishes
+pending, saved and failed states, and prompts before leaving with unsaved edits.
+
+**2026-09-13 V3 continuation — actual-provider result interpretation:** Eleven
+frozen synthetic development cases were sent through the configured authorized
+provider with expected answers retained locally. All numeric/state guards passed
+after a separately recorded scorer correction for machine-level percentage
+rounding; the original 10/11 strict result remains intact. Prose was reviewed,
+with mixed-language batch responses noted as English rather than claiming a
+language pass. Two further cases used the actual Chinese chat dispatcher. These
+exposed citation rejection for prior labels in code, then in bold prose. The
+verifier now reads Markdown text nodes (consistent with frontend code/link
+handling), and direct answers get at most one current-source-bound citation
+repair before strict validation. The final live corrected-reference case used
+both calls successfully, preserved current 42%, and kept the historical value
+unknown; retained-response replay also passes. Inputs, failures, raw outputs,
+rescoring and review notes remain under
+`runtime/evaluations/result-interpretation-provider-pn7D2T` and the linked
+`result-chat-provider-*` directories. This tests production metadata application
+and software behavior, not independent scientific accuracy or T13 acceptance.
+
+Final verification: 1,043 automatic tests passed with 83 conditional skips;
+all 26 research database regressions and two citation browser workflows passed.
+Both the original failed code-label response and the final two-call corrected
+response replay successfully without another provider call. The local service
+has been refreshed, and the existing test project remains at 12 experiments and
+zero measured results. No full scientific acceptance gate was closed by these
+synthetic provider checks.
+
+**2026-09-13 V3 continuation — result-reference continuity:** New result
+selection resolves prior S labels and supported singular/ordinal result
+references within the exact project/session, using the last cited completed
+answer and its citation appearance order. A paper source is not substituted with
+an older measurement sharing the same S label; explicit sample identity remains
+separate. Unknown references retain clarification status without recent-result
+fallback. Result identity binds current evidence, while prior/current versions
+and the current-turn S label are displayed separately. Corrected old citations
+still open their historical measurement. Isolated database tests exercise the
+actual conversation path after correcting S10: prior citation S1 returns S10's
+new version rather than sample S1, and an ordinal follow-up follows answer order.
+This improves T10/T17 continuity without certifying unrestricted semantic
+resolution or scientific result interpretation.
+
+Validation for this slice: 15 source-selection/reference tests, two browser
+workflows (including seven coverage/reference states), all 26 research database
+regressions and the web build passed. Full automatic regression passed 1,040
+tests with 83 opt-in/environment skips. The local service serves the new prior
+and current reference notices. The existing test project remains at 12 planned
+experiments and zero measured results; historical/corrected data used for these
+checks were confined to verified disposable databases.
+
+**2026-09-13 V3 continuation — scoped result retrieval:** T17's general chat
+path now uses result selection v2 for new tasks. Exact group/sample/record IDs,
+explicit replicates and known approval-version IDs constrain the candidate pool;
+requested groups share context slots. Missing requested records are not replaced
+with unrelated recent results, and same-named groups across batches are marked
+ambiguous. Missing originals are excluded with scoped backfill and bounded checks.
+The UI reports matched/included scope, omissions and missing identities, including
+zero matches. Whole numeric records and original version/hash guards remain.
+Selection is frozen in new checkpoints; legacy v1 checkpoints preserve citation
+numbering. Isolated lifecycle tests read corrected R1/R2 results, distinguish
+S10 from S1 and return no substituted record for R99. Literal retrieval and
+software workflow coverage do not complete independent scientific interpretation
+or the externally obtained research-cycle acceptance.
+
+Retry now validates the exact v2 result sources retained by that task instead of
+recomputing the legacy newest-first selection. A correction to an older requested
+group resets stale context/calls while preserving previously charged usage. The
+isolated lifecycle regression demonstrates a corrected R1 value outside the old
+six-newest selection being read on retry, with no automatic hypothesis change.
+
+Local validation: 10 result-source/routing/replay tests, 2 browser checks,
+all 26 research database regressions and the web build passed. Full automatic
+regression passed 1,035 tests with 83 opt-in/environment skips. One combined
+database run reported a connection terminated by an administrator; the chat
+fixture's forced database deletion was replaced with normal cleanup after pool
+closure and an explicit database identity check. Its isolated rerun and the
+subsequent complete research database suite passed. The refreshed local service
+serves the new coverage UI; the existing project remains at 12 planned experiments
+and 0 measured results, and querying R1 correctly returns no measured result.
+
+**2026-09-13 V3 continuation — result-table prefill:** T17 now reads XLSX
+result-template tables through the shared Python runtime, alongside CSV/TSV.
+Upload retains the original and prepares review fields; multiple eligible
+worksheets require an explicit selection. Numeric zero, non-detection and
+missing approved metrics stay distinct. Percentage formatting is interpreted
+with the unit and applicable number-format section, with retained conversion
+warnings; formulas/cached results and ambiguous formats are not observations.
+Native Excel dates retain the missing timezone. Prefill preserves attached
+files and the researcher's summary, resets confirmation, and exposes partial
+errors. Source locators retain worksheet/physical row and original file hash.
+Parser, browser and disposable-database tests cover these behaviors, project
+isolation, rejected simulation/literature registration and explicit reviewed
+result persistence. This completes the XLSX prefill slice, not arbitrary
+instrument-format parsing, batch review or real scientific acceptance.
+
+Local verification for this slice: 12 result-table/parser/database checks and
+2 browser workflows passed; the production web build passed. Full `npm test`
+passed 1,028 tests with 81 opt-in/environment skips. Its initial Python sandbox
+failure exposed the obsolete macOS system launcher: both the real sandbox test
+and macOS Worker fallback now use the shared `autoresearch` interpreter; the
+actual isolation check and all 7 Worker/contract checks passed. The refreshed
+local service serves the new worksheet controls. A read-only check of the
+existing test project still reports 12 experiments and 0 measured results;
+The subsequent batch/restart check found an initialization-order problem in
+this fixture: its first runs had created synthetic projects in the default
+database despite creating unused disposable databases. See the correction below.
+
+**2026-09-13 V3 continuation — atomic batch result entry:** Migration 165 adds
+immutable batch receipts. A result table is uploaded once; selected experiments
+are individually reviewed through the existing measurement form, then saved
+in one transaction. Shared hypothesis versions and source states are checked
+before any write. Invalid/stale entries or a late persistence failure roll back
+the entire batch, including Evidence and hypothesis changes. Same-payload retries
+reuse the receipt across concurrent requests and fresh processes; corrections
+retain previous result/file versions. The interface retains edits, supports
+subsets, provides a batch identity template and invalidates approval on re-edit.
+This completes batch entry, while T17 scientific interpretation and the actual
+externally obtained result cycle remain open.
+
+The restart test exposed an eager database import through parser settings.
+Runtime settings now live in a pure module, and enabled database suites reject
+default/admin connections, stale pools and non-generated database names before
+any repository query. The fixture also asserts its actual database name before
+initialization. Eight identified synthetic projects from the affected runs
+were moved to the recycle bin (not permanently deleted); the user's existing
+12-experiment/0-result project was compared before/after and remained unchanged.
+The batch workflow, original-file checks, rollback and replay were rerun in the
+verified disposable database. The 26 research database regressions passed with
+the new connection checks enabled.
+
+Final local checks for batch entry passed: 12 table/parser/database checks
+(including the real route, late-failure rollback, concurrent and new-process
+replay, and correction history), 3 browser workflows, the PostgreSQL lifecycle
+suite, pgvector regression and production build. Full automatic regression also
+passed with opt-in suites reported separately. The refreshed local service
+serves the batch controls and has Migration 165 applied; a fresh read of the
+existing test project still has 12 experiments, 0 results and 0 batch receipts.
+
+**2026-09-13 V3 continuation — source graph:** Hybrid RRF and the workspace
+Agentic bridge now accept a `graph` channel behind
+`AUTO_R_ENABLE_WORKSPACE_SOURCE_GRAPH=true`. Its production contribution is
+limited to a candidate entry's source links; ordinary name matches do not earn
+duplicate graph votes. Paths retain graph/source versions, exact entry quotes,
+row scope and traversal limits. Excluded output chunks remain usable as anchors
+in subsequent rounds. Fusion, saved checkpoints and final source publication
+recheck current entry reviews; withdrawal invalidates earlier paths. Model input
+retains the limited interpretation while opaque replay bindings stay local.
+Unit, database withdrawal/project-scope, browser trace and build checks pass.
+An actual 26-paper query reached the NBS drying footnote through three hops;
+external-calibration and catalyst-reuse queries added no entry paths. In this
+comparison the final source selector already retained overlapping text, so no
+independent relevance gain is claimed and default enablement remains off.
+T08/T09 still require richer relationship coverage and independent evaluation.
+
+**2026-09-13 V3 continuation — outcome history:** The former T19 comparison
+reloaded current records for both historical versions, losing real additions.
+Both automatic and manual progress versions now retain an immutable outcome
+snapshot in their existing automation payload. Comparisons read those snapshots
+only; old versions without them are explicitly unavailable. Identity differences
+distinguish a new record from a result revision, and bounded/incomplete record
+lists yield unknown counts instead of false zeroes. Action counts describe the
+retained snapshot, not lifetime activity. The isolated database test verifies
+0 → 1 → 2 evidence snapshots, stable comparisons before the refresh queue runs,
+manual-save capture and identical hashes in a fresh process. This repairs T19's
+fact display; it does not supply an independent researcher usefulness baseline.
+
+**2026-09-13 V3 continuation — scoped context precedence:** A reproduced bug
+marked an unrelated catalyst prohibition superseded when a later solvent
+correction merely shared the word “use”. Extractive context v2 now requires an
+explicit replacement target or a compatible, scoped setting. It preserves
+different groups/repeats, hard bounds, partial compound constraints, quoted
+source text, hypothetical changes and temporary search permissions. Interrupted
+requests have a separate bounded index; reload checks actual job status, removes
+completed retries, retains long-request constraints and does not authorize
+cancelled work. The evaluator now keys by source plus exact sentence and cannot
+pass missing-constraint cases through vacuous fidelity checks. Eleven fixed
+bilingual development cases and additional boundary tests pass. Seven synthetic
+cases also passed the configured-provider memory-application check (7,597 tokens,
+compiled metadata visible); its report is in ignored
+`runtime/evaluations/chat-context-provider-40vlS1`. All 20 research integration
+tests, the unit regression and web build passed. T10 still requires independent
+real-conversation semantic/continuity evaluation; these are development and
+integration results, not a scientific or independent-review sign-off.
+The existing local test conversation also compiles successfully: 17 jobs,
+10 protected statements and three interrupted/pending requests; 42,672 tokens
+of indexed history produce a 5,856-token selected payload. This was a local
+read-only audit, with no real chat history sent to a model. The updated service
+was loaded after confirming no active chat tasks.
+
+**2026-09-13 T11 operational stage completion:** The previous current-reading
+display was hardcoded to idle/zero and card counts could include older chunk
+sets. Runtime stages v2 now reads real scoped local-reading and paper-chat tasks,
+their saved counts, attempts and lease state. Current card joins bind the latest
+usable set. Migration 160 records future card updates and leaves unrecorded old
+times null. Retained source-text token counting is shared across deep reading,
+topic/pair catalog lookup and general research, without counting duplicated
+primary/unit text twice or equating it with model billing. An additional audit
+also fixed deep analysis's remaining v1 memory-cache reference. Database tests
+exercise running/queued/completed/cancelled/expired states, parallel unknown
+totals, current-set changes and card update times. Browser checks, 21 research
+integration tests, unit regression, full PostgreSQL regression and the build
+passed. The actual local corpus reports 26 current imports, parses, chunk sets
+and cards, with no active reading tasks; historical card update times remain
+explicitly unknown. This closes operational visibility, not T13 research efficacy.
+
+**2026-09-13 T02 scope/intent correction:** An imported-source restriction used
+to bypass intent handling and force status questions or brief corrections into
+paper analysis. Ordinary scoped requests now pass through semantic intent
+handling; only explicit research requests or an already selected saved workflow
+use the direct path. A network ban survives a subsequent local-search command.
+Read-only status answers can narrow a selected research mode. Invalid intent
+quotes discard proposed updates and stop further retrieval. Execution-claim
+checks no longer misread accurate negative statements as completed searches,
+and one read page cannot support a full-text completion claim. Completed batch
+work and its charges remain reusable across retry. Seven configured-model
+scenarios have passing results using synthetic projects and stubbed retrieval:
+reports `chat-routing-provider-AYs5Jm`, `chat-routing-provider-bGwGMq` and
+`chat-routing-provider-G41gtp` are under ignored runtime evaluations. The first
+online case correctly rejected an unsupported fixture provider; the corrected
+fixture rerun dispatched the intended queries. This is real-model routing
+integration, not real-corpus search quality. The subsequent document-scope
+implementation below addresses prior-paper requests without chat file IDs.
+The operational reading panel also waits for a recorded paper-workflow phase;
+an imported-source restriction alone no longer labels an unclassified/status
+request as active reading. Identified retries retain their checkpoint counters.
+
+**2026-09-13 T02 document scopes and mixed inputs:** `paper-document-scope-v1`
+freezes selected/excluded document identities, project and message hashes, and
+available original-file hashes in the execution checkpoint. Previous ordinals
+follow the actual answer's citation order; unavailable references are not
+renumbered or replaced. Empty and unresolved scopes never become a full-library
+search. Catalog cards and deep evidence chunks are scoped before selection.
+Mixed paper/CSV/image requests keep their data inputs and use the same bound
+paper IDs before hybrid retrieval and page reading, including explicit research
+mode and data files selected from earlier turns. A newly imported paper cannot
+expand a retry; source removal or replacement prevents further model work and
+publication. The response exposes a readable scope panel without claiming
+whole-paper reading.
+
+Thirteen focused tests cover adverse retrieval output, excluded attachments,
+empty scope with data-only analysis, cached replay and source changes during
+publication. A temporary-database test verifies the persisted scope in a fresh
+process, including JSONB key ordering. The database test also verifies the final
+transaction: source archival after model completion rejects publication without
+writing the answer or memory, while an explicit close can retain labelled
+historical records. Full unit suites, 22 chat database
+integration tests, PostgreSQL research regression, scope browser checks and web
+build pass. The restart fixture now imports actual test PDFs instead of using
+unregistered document IDs; its failed/cancelled recovery cases pass with the
+publication check enabled. Configured-model reports under ignored `runtime/evaluations/`
+include `chat-routing-provider-xzgLFE` (previous-paper selection),
+`paper-scope-provider-gC9Q0S` (attachment-only selection), and
+`chat-routing-provider-sFSTEg` (mixed paper/CSV comparison: two model calls,
+one scoped chunk retrieval, zero online calls). These use synthetic reference
+and data fixtures; they do not establish independent corpus or chemical quality.
+
+**2026-09-13 T14 formal relation dependencies:** An isolated reproduction showed
+that linking existing Evidence to an existing Hypothesis changed neither its
+version nor the planning context hash. Migration 161 now queues the project on
+link insertion. Current hypothesis sources carry a fingerprint of every active,
+immutable link identity, relation counts, and at most 20 balanced supporting,
+opposing and context entries. Links hidden by the display limit still change
+the fingerprint. Superseded measurement evidence is excluded by the current-link
+view. The same fingerprint binds next-action decisions and source context.
+Hypothesis revision/retirement and new relations invalidate old decisions;
+pending manual review prevents automatic action execution even when a fresh
+automatic suggestion exists. Manual plans and historical decisions stay intact.
+
+Experiment draft contexts bind the same selected-hypothesis relation snapshot.
+New external relations reject stale approval and silent rebasing; explicitly
+reviewing the current context creates a new draft version. Approved-batch source
+checks exclude only results traceably generated by that exact approved version,
+so recording a batch's own measurements does not invalidate its original basis.
+These results still update research-progress and decision dependencies. Old
+draft snapshots without relation bindings require a current-context review;
+historical versions are not backfilled with assumed facts.
+
+The progress panel displays recorded relationships and omitted counts. Chat
+receives a bounded planning view with relationship rationale and explicit
+authority/omission labels, not newly verified entailment or confidence scores.
+Unit regression, 23 chat database integration tests (including fresh-process
+refresh, unchanged-version relationship additions, hidden links, retirement,
+stale approval rejection and reviewed rebasing), three progress browser tests
+and production build pass. Result-loop regressions additionally verify that the
+same batch's own feedback and corrections retain their intended behavior. This closes
+the reproduced dependency gap; broader source-lineage and independent scientific
+acceptance remain open.
+
+**2026-09-13 T14 managed original-source lineage:** Formal Evidence previously
+entered planning solely because its ledger row still existed. A shared lineage
+check now verifies linked/active project papers, managed original-file bytes,
+exact source quotations and retained chunk or OCR bindings. Approved OCR text
+uses the same native-first fallback as evidence creation; deactivated OCR or a
+new extraction cannot silently replace an old citation. Current measurement
+Evidence requires its retained original files and matching checksums. Checks
+are cached only within one context assembly, never across refreshes.
+
+Unavailable managed Evidence is excluded from current planning sources and
+record-driven selection, while immutable records and their recorded hypothesis
+relationships remain visible with unavailable-source labels. Relation hashes
+include source lineage, including relationships beyond the display window.
+Experiment drafts bind the checked source fingerprints. New chats omit results
+with unavailable originals, and final publication rechecks original-result
+availability before committing answer/memory updates. A retained-history close
+does not assert new source validation. Unmanaged external literature references
+remain explicitly unverified; a database row alone does not verify their text.
+
+Migration 162 queues updates for new source chunks/pages and OCR source or
+deployment decisions. Tests cover archive/restore, immutable native pages,
+appended extraction replacement, missing and byte-modified PDFs, missing raw
+measurement files, stale selection/approval/publication and unchanged historical
+Evidence. Full unit regression, 24 chat database integration tests, PostgreSQL
+research regression, four browser checks and web build pass. Independent parser
+accuracy and scientific acceptance remain separate from these integrity checks.
+The shared Python 3.11 runtime also passed a real PaddleOCR deployment/source/
+Evidence/replay regression in 49.6 seconds against the two frozen rasterized
+papers; these developer fixtures do not establish independent scan accuracy.
+
+**2026-09-13 T14 derived reaction-target lineage:** Reviewed planned-target
+Evidence now binds its actual immutable review receipt and recursively checks
+the saved candidate's original paper, structure or result sources. Metadata
+copied into another Evidence row cannot impersonate that receipt. Explicitly
+unsupported reviewed targets remain inferred/unknown-outcome records; source
+traceability never promotes them to observed reactions. Missing bindings,
+cycles or traversal limits are unresolved, not silently valid. Each traversal
+allows at most 32 ancestry levels and 512 newly checked target records, with
+five saved source entries per target and within-request reuse of completed checks.
+
+Formal structure retrieval filters unavailable ancestry before ranking and
+rechecks it after matching and before publication. Candidate reviews also bind
+the current hypothesis-relation fingerprints. Migration 163 queues dependent
+plans when reaction records or component encodings are appended. Citation
+previews distinguish a changed record version from an unchanged record whose
+original source is unavailable, preserving its historical structure or values.
+
+The database regression constructs paper → target → target → target → experiment
+draft through real review/record APIs. Archive, restore and upstream structural
+revision propagate to selection, search, review and approval; a fresh process
+detects the same failures. Separate result-derived targets reject missing raw
+files and revised results. History, inferred basis and unknown outcomes remain
+unchanged; copied provenance and ancestry-limit cases fail closed. Full unit
+regression, 25 chat database integration tests, PostgreSQL research regression,
+two citation-browser tests and production build pass. Independent chemical
+feasibility and complete research-cycle acceptance remain open.
+
+**2026-09-13 T15 multi-question reading and completion chains:** Source actions
+already used the shared Agentic engine, but their actual query contained only
+the first linked question. Multiple questions now have individually bound query
+steps, preserving selected priority and full question text. Identical queries
+within the same source scope share a step without merging chemical case.
+Oversized background text is shortened with an explicit marker and valid Unicode.
+The action still shares 35 seconds, 6,000 retained-source tokens and 80 candidate
+slots; it can use up to ten focused query rounds (at most 50 reserved channel
+calls). Empty earlier recall does not cancel independent later questions.
+Selection reserves space for remaining questions, and already retained excerpts
+can be searched for another question without being charged as new source text.
+
+Checkpoints bind the complete ordered question list. Completed, timed-out,
+interrupted and not-started steps remain distinguishable; changing a later
+question rejects old execution. Partial progress can prepare a new bounded
+action for unfinished questions. Actions with no completed query steps wait instead of repeatedly
+resubmitting the same scope. The next-action reducer follows up to 20 retained
+completion steps with cycle protection, preserving manual action overrides;
+reading → measurement checking → waiting therefore no longer gets stuck on an
+already completed intermediate action. Migration 164 refreshes this policy while
+keeping old action records intact. Kernel quality completion requires judgments
+for every question; source retrieval itself still reports semantic coverage as
+unassessed and does not resolve scientific questions.
+
+Focused tests cover ten questions, empty recall, shared caps, duplicate source
+reuse, priority, replay, question changes, partial follow-ups and quality gates.
+A temporary database/fresh-worker regression verifies actual checkpoint reuse,
+the reading/checking/waiting chain and stale-input rejection. Full unit suites,
+26 chat database integration tests, PostgreSQL research regression, source-action
+and Agentic browser tests, and the production build pass. This is operational
+workflow verification; broader scientific interpretation remains pending.
+
+**2026-09-13 T07 public image-quality baseline:** A version/checksum-pinned UOB
+benchmark mirror now complements the 48 synthetic development cases. Its 5,740
+identifier-derived labels were checked before inference: 52 MOL/SMILES
+inconsistencies and 1,477 duplicate structures were excluded. Seeded selection
+froze 64 unique image/structure cases from 4,211 eligible records, including all
+seven eligible stereo cases. Raw images and labels never change in response to
+model output; only images/IDs/hashes reach the pinned local predictor.
+
+The result is 55/64 strict label agreement, 60/64 connectivity agreement and 2/7
+stereo agreement. All seven stereo references are double-bond cases; tetrahedral
+stereo remains untested externally. Four label differences are normalized by
+Standard InChI, giving a separately reported post-hoc 59/64 diagnostic. Developer
+visual triage suggests identifier-derived tautomer labels differ from drawn bond
+patterns in those cases; no labels or primary scores were edited. Rotation
+agreement accepts 58 cases with 53 strict label matches, demonstrating why a
+stable transcription remains an unreviewed candidate.
+
+The Evaluations page separates these measures and displays corpus/label limits.
+Predictions can be rescored from bound receipts without more inference. The
+shared Python 3.11 environment gained only the checked, no-dependency-upgrade
+Parquet reader. Artifacts, sampled originals and the error contact sheet are under
+ignored `runtime/evaluations/ocsr-quality-public-8e6z4T`; cache data are outside
+the Python environment. Training overlap is unknown and labels are not manually
+adjudicated image annotations, so T07/T13 independent acceptance remains open.
+
+**2026-09-13 V3 continuation — acceptance receipts:** Migration 159 replaces
+permanent false recovery/review gates and record-count shortcuts with evidence
+snapshots for the latest approved batch. An approved brief is required; usable
+prospective measurements must match experiment identities and verified original
+files. Completed analysis must bind current results, hypotheses and batch hashes;
+a subsequent plan must cite their result/evidence identities. A new process
+re-reads the snapshot and files before an immutable recovery receipt is saved.
+The progress panel supports explicit accepted/changes-required review with an
+expected/observed/limitations baseline. Snapshot changes invalidate current
+acceptance while retaining historical reviews; the matching baseline flows into
+the outcome comparison without inventing numeric quality scores. Isolated
+database tests cover the whole path, cross-project rejection, result corrections
+and changed original bytes. Browser tests cover confirmation, conflict retention
+and stale-review display. This delivers the acceptance workflow, not the external
+researcher's real-world scientific acceptance required to close T13.
+The 19-test research integration suite and full PostgreSQL regression passed.
+The updated local service is running with Migration 159. A real local recovery
+check for the existing test project succeeded, but its acceptance correctly stays
+incomplete: the brief is still draft, the approved batch has 12 planned records
+and zero measured results, and no final human acceptance was submitted. No
+experimental result or scientific approval was created by this verification.
 
 - **Evidence track:** T01/T02 establish the evaluation baseline and stable routing;
   T03/T04/T05 connect vector and hybrid retrieval; T06/T07 improve scientific

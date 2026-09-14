@@ -25,5 +25,5 @@ try{
   for(const item of [...card.observations.compoundReferences.definitions,...card.observations.compoundReferences.references]){const e=card.excerpts.find(e=>e.chunkId===item.evidence.chunkId);if(!e||e.text.slice(item.evidence.startUtf16,item.evidence.endUtf16)!==item.evidence.quote||!item.evidence.pages.every(p=>e.pages.includes(p)))totals.invalid++;}
   if(refresh){if(totals.invalid)throw new Error('Source validation failed; no invalid card is published');await query('UPDATE literature_knowledge_cards SET version=$2,card=$3 WHERE chunk_set_id=$1',[card.setId,card.version,card]);}
  }
- console.log(JSON.stringify({...totals,refreshed:refresh,externalModelCalls:0,scope:'Exact source fields and row mapping only; scientific interpretation remains unreviewed'}));if(totals.invalid)process.exitCode=1;
+ console.log(JSON.stringify({...totals,explicitRefresh:refresh,automaticCardUpgradeEnabled:true,externalModelCalls:0,scope:'Exact source fields and row mapping only; card loading may upgrade derived caches, scientific interpretation remains unreviewed'}));if(totals.invalid)process.exitCode=1;
 }finally{await closeDatabase();}

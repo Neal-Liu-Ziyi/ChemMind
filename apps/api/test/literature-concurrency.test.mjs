@@ -5,7 +5,7 @@ import {executeChatWorkflow,lightPlanningContext} from '../src/services/research
 import {createChatBudgetRuntime} from '../src/services/chat-budget-policy.mjs';
 import {acquireProviderSlot,noteProviderRateLimit,providerConcurrencySnapshot} from '../src/services/provider-concurrency-service.mjs';
 import {tokenSize,evidenceBatchSchema,evidenceAnswerSchema} from '../src/services/literature-analysis-policy.mjs';
-const job={id:'parallel',projectId:'P',sourceMode:'imported',language:'en',onlineAllowed:false,attachmentIds:[],message:'Analyse catalyst recycling.'};
+const job={id:'parallel',projectId:'P',purpose:'research',sourceMode:'imported',language:'en',onlineAllowed:false,attachmentIds:[],message:'Analyse catalyst recycling.'};
 const docs=Array.from({length:26},(_,i)=>({id:`D${String(i).padStart(2,'0')}`,title:`Catalyst paper ${i}`}));
 const rows=docs.map((d,i)=>({id:`C${i}`,document_id:d.id,title:d.title,extraction_id:`E${i}`,ordinal:i,rank:1,retrieval_text:'Catalyst activity decreased after three cycles.',members:[{exactText:'Catalyst activity decreased after three cycles.',locators:[{pageNumber:2}]}],source_objects:{locators:[{pageNumber:2}]},issues:[]}));
 function fixture(concurrency,overrides={}){

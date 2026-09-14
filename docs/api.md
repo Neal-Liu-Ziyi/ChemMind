@@ -69,6 +69,22 @@ All endpoints bind the selected Project. Chat requests require authentication an
 
 Model memory proposals are included in the answer workflow and published only in the final lease-checked transaction; there is no unscoped model-write endpoint. A correction creates a new version. Program chat experiences are derived from eligible exact note versions, not automatically activated governed Playbook entries. The detailed schemas and limits are in [V3 chat workspace](chat-workspace.md).
 
+Paper analysis results may include `paperScope` (`paper-document-scope-v1`):
+`mode`, `documentIds`, `excludeDocumentIds`, the exact `scopeQuote`, and selected
+document titles. Its project/message/file bindings and canonical `scopeHash`
+are persisted in the private execution checkpoint. Previous-paper ordinals use
+answer citation order, not library order. Mixed paper/data requests preserve
+data inputs while applying the same paper scope before retrieval ranking.
+An empty scope never falls back to all papers; unresolved references return
+`scopeClarification=true` without paper retrieval. A retry keeps the original
+IDs and rejects changed/unavailable papers with `PAPER_SOURCE_CHANGED` before
+further model work or publication. The final save rechecks the checkpoint scope
+under project/document/link locks before writing the answer or memory updates.
+An explicit `retained-records` close preserves labelled historical evidence and
+the original scope, without claiming current-source validation.
+Scope selection is not full-document reading
+or scientific validation. There is no separate endpoint to bypass these bounds.
+
 ## V2 Research Brief (Retained Governed Kernel)
 
 `GET /api/projects/:projectId/research-brief` returns the selected Project boundary, the current Brief or `null`, and every immutable Brief version in descending order.
@@ -428,9 +444,19 @@ while retaining prior call usage.
 - `POST /api/projects/:projectId/research-experiment-plans/:reviewId`: append a draft revision with `expectedVersion`, `contextHash`, `requestId` and `input`. Changed source context additionally requires explicit `acknowledgeContextChange: true`; unavailable sources remain blocked. Unknown fields may stay incomplete in a draft.
 - `POST /api/projects/:projectId/research-experiment-plans/:reviewId/approve`: approve the exact `versionId`/`expectedVersion` with current `contextHash`, `requestId`, `reason` and `researcherConfirmed: true`. The server checks concrete groups, counts, scope and source/hypothesis versions, then atomically records one researcher-executed Experiment plan per initial group/replicate. Retries return the same receipt. It does not execute experiments, create measurements or approve an Agent Run.
 - `GET/POST /api/projects/:projectId/experiment-raw-files`: list scoped original files or upload a supported original (up to 25 MB) with `?filename=...`. Content hashes deduplicate uploads. Files are not sent to a model.
-- `GET /api/projects/:projectId/experiment-raw-files/:fileId`: verify the original hash and download the original bytes. `/preview` parses only the declared CSV/TSV result template into review drafts; other formats remain unparsed originals.
+- `GET /api/projects/:projectId/experiment-raw-files/:fileId`: verify the original hash and download the original bytes. `/preview` parses CSV/TSV or XLSX using the result-template column names into review drafts; other formats remain unparsed originals. XLSX returns `format`, `sheets` (name/hidden/eligible), `selectedSheet` and `requiresSheetSelection`; use `?sheet=...` to select an exact worksheet. Only one visible eligible sheet is selected automatically. Headers must be unique within the first 25 rows; at most 32 sheets, 10,000 data rows and 40 columns are supported. Multiple matching headers, merged result cells, formulas, numeric identities and ambiguous formats are not guessed. Excel percentage formatting with `unit=%` converts underlying fractions to percentage points, while `unit=fraction`/`1` retains the underlying number. Literal ISO timestamps retain their offsets; native Excel dates remain without a timezone and must be corrected before result registration. Responses include `errors`, `warnings`, physical CSV row or Excel sheet/row provenance and `formalRecordsWritten: false`. Invalid rows exclude their matched experiment from drafts; absent approved metrics appear explicitly as missing. Upload triggers review prefill in the result panel and retains existing attachments/summary. Every prefill resets confirmation; saving remains a separate exact-version review action.
 - `GET /api/projects/:projectId/measurement-results/:experimentId`: read exact group/replicate context, current formal hypotheses, raw files and immutable result revisions. `/template` downloads a CSV template with the approved identities and metric definitions.
 - `POST /api/projects/:projectId/measurement-results/:experimentId`: confirm a result or append a correction with `expectedVersion`, `contextHash`, `requestId`, `reason`, `researcherConfirmed: true` and `input`. Input includes explicit `origin: project-experiment`, recording mode, sample/time, actual conditions, metrics, exact file hashes and reviewed impacts. Optional `reconcileHypotheses: true` explicitly reapplies reviewed impacts against current hypotheses. It never promotes literature/simulation data as project observations or fabricates a Reaction.
+- `GET /api/projects/:projectId/measurement-result-batches/template`: download result-template rows for current non-withdrawn grouped experiments, including experiment identities and metric names; measurements remain blank.
+
+Descriptive batch policy v3 computes replicate variation from centered differences
+before scaling, avoiding loss of small spreads on large signals. It keeps original
+values, non-detection/missing distinctions and the no-inference boundary. The
+version participates in derived input hashes; previous stored reports remain
+historical and the existing policy-refresh queue can generate current summaries.
+
+- `GET/POST /api/projects/:projectId/measurement-drafts/:draftKey`: retain input-only drafts under `result-EXPERIMENT_ID` or `batch`. POST requires `expectedVersion`, `requestId` and `data` (or `null` to clear). Single data contains `input`, `reason`, optional `baseResultVersion`/`baseContextHash`; batch data contains `rows` with experiment/input/reason/base fields, `selected`, `fileId`, `sheet`, `defaultReason`. Maximum request size is 8 MB. Incomplete values and simulation/literature origins may be retained as drafts, never as observations. Confirmations, reconciliation authority and per-row reviewed payloads are discarded during canonicalization. Experiment/file membership and hashes are checked; inactive projects reject writes. Migration 166 stores the latest version plus a tombstone on clear, so stale tabs cannot resurrect or overwrite a newer draft. Exact last-request retries reuse the saved version. No Evidence, Result, Hypothesis or approval is created. Draft fields autosave after an idle interval and restore with confirmation cleared; pending/failed saves stay explicit. Clearing a draft does not delete results or originals.
+- `POST /api/projects/:projectId/measurement-result-batches`: atomically save 1–200 individually reviewed entries (maximum request body 8 MB). Requires `requestId`, `researcherConfirmed: true` and `entries`; each entry supplies `experimentId`, `expectedVersion`, `contextHash`, `researcherConfirmed: true`, `reason`, `input` and optional `reconcileHypotheses`. Raw bytes are checked, all versions and source states are prepared before any result write, and the shared project/hypothesis locks prevent an early entry from invalidating later entries in the same review. Failure rolls back every result, hypothesis change and receipt in the batch. Migration 165 retains an immutable batch receipt with exact recorded revision IDs and `recorded`/`unchanged` statuses, including all-no-op submissions. Retrying the same payload/request returns that historical receipt, even after a worker restart; changing its contents is rejected. It does not assert that historical receipt versions are still current. The UI preserves an unchanged request ID after an uncertain response, retains unselected drafts, and clears an entry's approval when reopened for editing.
 - `GET /api/projects/:projectId/research-experiment-batches`: list approved batches; optional `planId` narrows the list.
 - `GET /api/projects/:projectId/research-experiment-batches/:approvalId`: return current descriptive summaries, exact experiment/result identities, status hash and immutable status history. A saved analysis ID is returned only for the matching current input hash.
 Current batch summaries include numeric count, planned count, complete coverage, sample identities, SD, range, reported uncertainty and comparison `uncertainty` objects. These explicitly expose sample reuse, missing identity, incomplete replication and unpropagated uncertainty; `confidenceInterval` is always null and statistical inference is not performed. Result-analysis v2 carries this context into research planning and marks older analysis versions historical.
@@ -571,13 +597,20 @@ At startup and on demand, storage reconciliation compares the managed PDF layout
 
 ### Developer paper source-graph audit
 
-The separate development-only `retrieveLiteratureGraphChunks` adapter returns
+The `retrieveLiteratureGraphChunks` adapter returns
 current original chunks with bounded source paths. It is not a public endpoint
-or a default workspace channel. `literature-source-graph-v1` contains only
+or a default workspace channel; the workspace can opt in using
+`AUTO_R_ENABLE_WORKSPACE_SOURCE_GRAPH=true`. `literature-source-graph-v4` contains only
 `mentioned-in` and `has-source` edges, with exact quote/range/page bindings and
 unreviewed candidate-entry metadata. It rejects changed source/review hashes.
-Its trace explicitly reports `defaultRetrievalEnabled: false` and no scientific
-relation validation. Developer audit: run
+Its trace reports the current opt-in flag and no scientific relation validation.
+Traversal distinguishes direct hits from entry-bound paths so a keyword seed
+cannot hide its separately linked provenance. Both states consume the traversal
+limit; paths cannot revisit nodes or bridge a second candidate entry. In
+provenance-only mode, source nodes without any entry link are excluded before
+traversal. Explicit known chemical names restrict seed identities; generic shared
+tokens cannot seed another chemical. Version v4 invalidates earlier bindings.
+Developer audit: run
 `node --env-file-if-exists=.env scripts/evaluate-literature-source-graph.mjs PROJECT_ID`.
 Artifacts remain under ignored `runtime/evaluations/literature-graph-*`.
 
@@ -645,17 +678,31 @@ historical receipts are returned before applying newer validation policies.
   preparation counts, matching saved check and up to twenty history entries.
   `denseIndex` reports the configured local model, dimensions and background
   chunk-vector index counts/status separately from quality-check results.
-  `molecularEvaluation` reads a saved global fixed-crop development report with
+  `molecularEvaluation` reads a saved global fixed-crop development or public-benchmark report with
   input/report hashes, `currentBackend`, reference-structure and image counts,
   parseability, exact identity, connectivity and stereo-case results. It does
   not execute inference in the request or measure the current paper corpus.
   `independentAcceptance` remains false; absent or unverified reports are unavailable.
-  `runtimeStages.version=runtime-stages-v1` separately reports import, parsing,
-  chunking, knowledge-card/relation-check and current-reading states. These are
-  operational counters; they do not claim complete paper processing or scientific
-  correctness. Chat `budgetUsage` and `searchExecution` remain the source of truth
-  for current model/retained-source tokens, cached-token semantics, channel use,
-  fallback and execution boundaries.
+  Public reports additionally expose frozen `benchmark` provenance,
+  `trainingOverlap`, optional `standardInchiExact` and `stereoTypes`, plus
+  `orientationGate` counts. Standard InChI is a secondary normalized-identifier
+  comparison and does not replace strict identity. `incorrectAccepted` means
+  mismatch with the supplied label, not an independently adjudicated image error.
+  Gate counts are checked for arithmetic consistency. No benchmark inference,
+  model tuning or scientific-record write occurs in this read endpoint.
+  `runtimeStages.version=runtime-stages-v2` separately reports import, parsing,
+  chunking, current-set knowledge cards, bounded relation checks and current
+  source-reading tasks. It includes available-version counts, latest attempt
+  state, recorded timestamps, expired-lease recovery and per-task state/attempt.
+  Current reading combines local source actions with imported/catalog/general
+  paper chat. Its source counts come from saved checkpoints and reported source
+  metrics; unknown totals remain null, with known subtotals retained separately.
+  Only channels actually completed in saved rounds are listed. Source text tokens
+  deduplicate repeated primary/unit copies and never represent model billing.
+  Migration 160 records new card updates without fabricating historical times.
+  These operational counters do not certify scientific correctness. Chat
+  `budgetUsage`, model events and `searchExecution` retain their separate meanings
+  for model input/output, cached tokens, billing and execution boundaries.
 - `POST /api/projects/:projectId/paper-quality`: check current inputs with
   `{inputHash}` and persist a report. A changed fingerprint rejects stale work.
   Identical concurrent inputs return the same record. Inactive projects/programs
@@ -684,15 +731,131 @@ or scientific-promotion endpoint is introduced by fusion.
 
 ### Research progress planning state
 
+Source actions with multiple linked questions use
+`workspace-agentic-questions-v1` and individually bound `questionQueries`.
+`retrievalTrace.agentic.questionAttempts` reports query identity/text, whether
+its step started/completed, status and newly retained chunk count. All questions
+share the action's 35-second / 6,000-source-token / 80-candidate limits; up to
+ten distinct focused queries can reserve at most 50 channel calls. The ordinary
+single-query Agentic plan retains its three-round default. Exact duplicate
+queries share work while their original question IDs remain in
+`coverage.questions`; source-text accounting deduplicates retained chunks.
+
+`coverage.questions` exposes completed/incomplete and attempted question IDs,
+shortened-background markers and `semanticCoverage: not-assessed`. Completion
+means the retrieval step ended, not that the research question was answered.
+Checkpoints bind all ordered questions and current sources. A partial action
+with forward progress may prepare a new bounded action containing only unfinished
+questions; an action with no completed steps waits for further input. Previously
+completed follow-up checks are reused until the next unexecuted or waiting step,
+with a 20-step/cycle bound and preserved manual overrides. Migration 164 refreshes
+this planning policy without altering immutable action history.
+
+Reviewed planned-target Evidence verifies its `reaction_candidate_reviews`
+receipt against its project, job, candidate, Evidence identity and saved source
+snapshot. Original paper/structure/result bindings are followed recursively;
+`derived-sources-current` indicates source traceability only. A reviewed target
+with an explicit empty source list uses `planned-target-no-external-evidence`
+and remains inferred with unknown outcome. Missing receipts/bindings, cycles
+or limits produce unavailable checks. Traversals are bounded to 32 ancestry
+levels and 512 newly checked targets; each saved target has at most five source
+entries. Per-context caching retains completed checks without turning a depth
+failure into a valid dependency.
+
+Current structure search excludes unavailable ancestry before ranking, rechecks
+after matching, and rejects stale publication with `PROJECT_STRUCTURE_CHANGED`.
+Migration 163 refreshes planning on appended reaction records and component
+encodings. A source change does not rewrite historical target Evidence or its
+original review receipt.
+
+Citation previews expose `recordCurrent`, `sourceAvailable` and `sourceReason`
+alongside `current` in `structureRecord` / `resultStatus`. `current` requires
+both the cited version and its managed source chain to be current. When the
+record version differs, `sourceAvailable=null` means that version's current
+source check was not performed; historical values and structures remain visible.
+
+Managed Evidence now carries a current-source check. Active project links,
+original PDF checksums, exact quotations and retained chunk/OCR identities must
+remain valid; measurement originals must still exist with their recorded hashes.
+`context.unavailableEvidenceSources` names retained records excluded from current
+planning. Eligible Evidence in `context.sourceOptions` exposes
+`sourceFingerprint` and `sourceVerification`; unmanaged literature references
+use `external-reference-unverified`, not managed-source verification.
+Hypothesis relation entries include `sourceAvailable`/`sourceReason`, and the
+parent reports `unavailableEvidenceRelations`. Recorded relationships are not
+deleted when their origins become unavailable.
+
+`record-driven-plans` retains unavailable historical Evidence in its response
+with `sourceAvailable=false`, but excludes it from automatic selection and
+rejects requests to use it as current planning evidence. Draft source contexts
+bind the checked fingerprints. Source chunk and OCR availability changes enqueue
+planning refresh through Migration 162. Files are checked on context reads and
+before relevant publication; there is no filesystem watcher or cross-request
+file-validation cache.
+
+For current result citations, missing/changed originals are excluded from the
+model's source list and disclosed in
+`projectResultCoverage.unavailableOriginalSources`. A resumed answer with such
+sources or a final save that reintroduces them fails with
+`PROJECT_RESULT_CHANGED`; prior records remain available for recovery.
+
+Formal-hypothesis entries in `context.sourceOptions` include
+`evidenceRelationHash`, `evidenceRelationCounts`, `evidenceRelations` and
+`omittedEvidenceRelations`. The hash covers every current immutable relation ID,
+not only the first 20 displayed relationships; supporting/opposing/context rows
+are interleaved within that bounded window. These are recorded relationships,
+not automatically verified scientific entailment. New links queue an update via
+Migration 161 and invalidate prior decision/context bindings without requiring
+a hypothesis-version increment. Hypothesis revisions, retirement and superseded
+measurement evidence remain part of the current-source checks.
+
+Experiment draft `source_context.hypotheses` retains the same relation bindings.
+Changed external relations reject approval against an old `contextHash`; saving
+a rechecked draft requires `acknowledgeContextChange=true` and the current hash.
+For an already approved batch, material-source checks exclude result evidence
+that is joined through persisted result revisions and the experiment identities
+of that exact approval version. They do not exclude arbitrary new observations
+or relations. Research-progress checks still include those batch outcomes.
+Old draft snapshots without these bindings are retained as history and require
+review against the current context, rather than an invented historical binding.
+
+`requiresReview=true` prevents new local action execution, including execution
+of a fresh `automation.proposal` over an unreconciled manual plan. Manual content
+and historical decisions remain intact until the researcher saves a reviewed
+version against the current context. Chat receives up to 12 formal hypotheses
+and six relationships per hypothesis within a shared 2,000-token planning
+allowance, with omitted hypotheses/relations disclosed.
+
 - `GET /api/projects/:projectId/research-progress`: current planning revision,
   current brief/source context, formal-record counts and stale-context indicators.
   Version 0 is an unsaved empty planning state; reading does not create a revision.
-  The response includes `acceptance` from `research-acceptance-v1`: explicit
+  The response includes `acceptance` from `research-acceptance-v2`: explicit
   technical/external/researcher-review gates, missing-gate labels and
   `incomplete` versus `awaiting-researcher-review` versus `passed`. This is a
   final checklist only; it never writes Evidence, approves experiments or
   validates chemistry. A real external result and final researcher review are
   required for `passed`.
+- `GET /api/projects/:projectId/research-acceptance`: current version-bound
+  acceptance snapshot, missing gates, original-file checks, matching recovery
+  receipt and latest human review (labelled stale when its snapshot differs).
+  It checks the latest approved batch and requires every planned result to be
+  usable, researcher-confirmed, prospective and bound to verified original files.
+  A normalized measurement alone is not a completed research analysis: retained
+  analysis must match current result, hypothesis and batch versions. Plan updates
+  must follow that analysis and reference its current result/evidence identities.
+- `POST /api/projects/:projectId/research-acceptance/verify`: accepts
+  `snapshotHash` and `requestId`; a fresh Node process reads the same records and
+  file hashes. Only a matching result and a final unchanged snapshot produce an
+  immutable recovery receipt. This tests persisted-state recovery, not every
+  Worker interruption scenario. No external model or scientific write occurs.
+- `POST /api/projects/:projectId/research-acceptance/review`: accepts
+  `snapshotHash`, `requestId`, `decision` (`accepted` or `changes-required`),
+  `reason`, `researcherConfirmed: true`, and `baseline` with nonempty `expected`,
+  `observed`, `limitations` text. It requires recovery for that exact snapshot;
+  `accepted` additionally requires all preceding workflow gates. Changes retain
+  the old review as history and require a new matching verification/review.
+  Only the current review's qualitative baseline informs the outcome comparison;
+  it does not create automatic scientific-success scores.
 - `GET /api/projects/:projectId/research-progress/history`: up to 50 prior revisions.
 - `POST /api/projects/:projectId/research-progress`: append a planning revision with
   `expectedVersion`, `contextHash`, `requestId`, `reason` and `state`.

@@ -83,9 +83,10 @@ export interface ChatJob {
     literatureAcquisition?:AcquisitionRecord[];
   };
   result?: {
+    paperScope?:{mode:string;documentIds:string[];excludeDocumentIds:string[];scopeQuote:string;documents:Array<{id:string;title:string}>}|null;
     researchSummary?:ProjectResearchSummary;
     budgetUsage?:{tokens:number;chargedTokens?:number;usageKnown?:boolean;cachedTokens?:number|null;uncertainTokens?:number;mode?:string;limits:{totalTokens:number};exceeded:boolean};
-    contextManagement?:{version:string;historyTokens:number;selectedTokens:number;olderEntries:number;recentMessages:number;protectedStatements:number;summaryEntries:number};
+    contextManagement?:{version:string;historyTokens:number;selectedTokens:number;olderEntries:number;recentMessages:number;protectedStatements:number;summaryEntries:number;pendingRequests?:number;omittedPendingRequests?:number};
     partial?: boolean;
     stopReason?:string;
     closingMode?:string;
@@ -96,11 +97,11 @@ export interface ChatJob {
     reactionCandidates?:import('./ReactionCandidateCards').ReactionCandidate[];
     researchProposal?:import('./ResearchProposalCard').ResearchProposal;
     researchDecision?:import('./ResearchDecisionCard').ResearchDecision;
-    projectResultCoverage?:{available:number;included:number;selection:string};
+    projectResultCoverage?:import('./ProjectResultCoverage').ResultCoverage;
     structureSearch?:import('./StructureSearchSummary').StructureSearchTrace|null;
     structureMatches?:ChatCitation[];
     imageStructureLeads?:import('./ImageStructureLeads').ImageStructureLead[];
-    projectRecordGraph?:{used:boolean;nodes:number;edges:number;selectedResultIds:string[]}|null;
+    projectRecordGraph?:{used:boolean;nodes:number;edges:number;selectedResultIds:string[];snapshotId?:string;graphHash?:string;version?:string}|null;
     citationGroups?:CitationGroup[];
     citationSummary?:{papers:number;pageReferences:number;otherReferences:number;resultReferences?:number;structureReferences?:number};
     literatureAcquisition?:AcquisitionRecord[];
@@ -161,7 +162,7 @@ export interface ProjectMemoryItem {
 }
 export interface ProjectMemoryState {
   items: ProjectMemoryItem[];
-  experiences: Array<{id:string;summary:string;applicability:string[];nonApplicability:string[];counterexamples:string[];evidenceType:string}>;
+  experiences: Array<{id:string;summary:string;applicability:string[];nonApplicability:string[];counterexamples:string[];evidenceType:string;available?:boolean;sourceStatus?:{available:boolean;reasons:string[];authority:string}}>;
 }
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);

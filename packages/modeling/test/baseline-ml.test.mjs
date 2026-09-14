@@ -128,6 +128,10 @@ test("trains a reproducible ridge baseline with comparator and held-out uncertai
     regularization: 1,
     randomSeed: 42
   };
+  const stale={...source,sourceValidation:{available:false}};
+  assert.equal(assessBaselineModelReadiness(stale).ready,false);
+  assert.throws(()=>trainBaselineModel(stale,configuration),{code:'BASELINE_ML_NOT_READY'});
+  assert.equal(assessBaselineModelReadiness({...source,sourceValidation:{available:true}}).ready,true);
   const first = trainBaselineModel(source, configuration);
   const second = trainBaselineModel(source, configuration);
   assert.equal(first.featureProfile, BASELINE_FEATURE_PROFILE);

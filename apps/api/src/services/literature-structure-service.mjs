@@ -1,6 +1,5 @@
 import {spawn} from 'node:child_process';
 import path from 'node:path';
-import os from 'node:os';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {mkdir,readFile,writeFile,realpath,stat,unlink} from 'node:fs/promises';
@@ -9,12 +8,13 @@ import {normalizeDocling,structureHash} from './literature-structure-policy.mjs'
 import {prepareLiteratureChunks} from '../repositories/literature-chunk-repository.mjs';
 import {claimDocumentStructure,publishDocumentStructure,failDocumentStructure,getDocumentStructure,updateStructureProgress,structureLeaseActive} from '../repositories/literature-structure-repository.mjs';
 import {parserFailure} from './parser-failure-policy.mjs';
+import {documentParserSettings} from './document-parser-settings.mjs';
+export {documentParserSettings} from './document-parser-settings.mjs';
 const activeParsers=new Map();
 export function abortDocumentParsers(ids){for(const id of ids)activeParsers.get(id)?.abort(new Error('Researcher stopped parsing'));}
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../../..');
 const outputRoot=()=>path.join(path.dirname(getLiteratureStorageRoot()),'structure');
-export function documentParserSettings(){return {enabled:process.env.AUTO_R_ENABLE_DOCUMENT_STRUCTURE==='true',python:process.env.AUTO_R_PYTHON_EXECUTABLE||path.join(os.homedir(),'miniforge3/envs/autoresearch/bin/python'),modelCache:process.env.AUTO_R_DOCLING_MODEL_CACHE||(process.platform==='darwin'?'/Users/Shared/AutoR/docling/cache':'/opt/auto-r/docling/cache')};}
 async function runParser(job,source,out,signal){
   const settings=documentParserSettings();
   const executable=await realpath(settings.python);

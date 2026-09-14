@@ -143,6 +143,15 @@ test("evidence contract preserves distinct evidence times", () => {
   assert.notEqual(evidence.observedAt, evidence.availableToSystemAt);
 });
 
+test("PDF evidence keeps unassessed confidence distinct from a recorded zero", () => {
+  const input = {pageNumber: 2, quote: 'Concentrations were determined using external calibration.', title: 'Calibration method', summary: 'Reported analytical method', evidenceBasis: 'reported', observedAt: '2026-09-12T00:00:00Z', availableToSystemAt: '2026-09-12T00:00:00Z'};
+  assert.equal(validateLiteratureEvidenceInput(input).confidence, null);
+  assert.equal(validateLiteratureEvidenceInput({...input, confidence: null}).confidence, null);
+  assert.equal(validateLiteratureEvidenceInput({...input, confidence: 0}).confidence, 0);
+  assert.equal(validateLiteratureEvidenceInput({...input, confidence: 0.8}).confidence, 0.8);
+  for (const confidence of [-0.1, 1.1, 'invalid']) assert.throws(() => validateLiteratureEvidenceInput({...input, confidence}), ContractValidationError);
+});
+
 test("evidence cannot become available before it was observed", () => {
   assert.throws(
     () => validateEvidenceInput({
@@ -477,6 +486,7 @@ test("knowledge return requires researcher confirmation and a compatible target 
 test("modeling dataset contract requires an explicit target, cutoff, and confirmation", () => {
   const input = {
     name: "Yield snapshot 01",
+    previewHash:'a'.repeat(64),
     target: "yield-percent",
     informationCutoff: "2026-01-01T00:00:00.000Z",
     splitStrategy: "temporal-grouped",
@@ -484,6 +494,7 @@ test("modeling dataset contract requires an explicit target, cutoff, and confirm
     confirmed: true
   };
   assert.deepEqual(validateModelingDatasetSnapshotInput(input), input);
+  assert.throws(()=>validateModelingDatasetSnapshotInput({...input,previewHash:undefined}),ContractValidationError);
   assert.equal(
     validateModelingDatasetPreviewInput({
       target: "outcome",

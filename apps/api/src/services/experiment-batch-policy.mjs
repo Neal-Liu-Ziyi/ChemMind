@@ -1,5 +1,6 @@
 import {experimentHash} from './workspace-experiment-policy.mjs';
-export const BATCH_ANALYSIS_VERSION='descriptive-batch-v2';
+import {descriptiveNumericStatistics} from './descriptive-statistics.mjs';
+export const BATCH_ANALYSIS_VERSION='descriptive-batch-v3';
 const normalize=s=>String(s||'').trim().replace(/\s+/g,' ');
 export function batchInputHash(approval,experiments,results){return experimentHash({version:BATCH_ANALYSIS_VERSION,proposalHash:approval.proposal.proposalHash,identities:approval.records.experiments,experiments:experiments.map(e=>({id:e.id,status:e.status,withdrawal:e.withdrawal||null})),results:results.map(r=>({id:r.id,experimentId:r.experiment_id,version:r.current_version,provenance:r.provenance}))});}
 export function analyzeExperimentBatch(approval,experiments,results){
@@ -23,10 +24,8 @@ export function analyzeExperimentBatch(approval,experiments,results){
   }
  }
  const summaries=[...groups.values()].map(g=>{
-  const numeric=g.rows.filter(r=>r.usable&&r.status==='measured'&&typeof r.value==='number'&&Number.isFinite(r.value)),values=numeric.map(r=>r.value),scale=Math.max(...values.map(Math.abs),0)||1,scaled=values.map(v=>v/scale),scaledMean=values.length?scaled.reduce((a,b)=>a+b,0)/values.length:null,mean=scaledMean===null?null:scaledMean*scale;
-  const spread=values.length>1?Math.sqrt(scaled.reduce((n,v)=>n+(v-scaledMean)**2,0)/(values.length-1))*scale:null;
-  const sd=spread===null||Number.isFinite(spread)?spread:null;
-  if(spread!==null&&!Number.isFinite(spread))issues.push({reason:'numeric-range-exceeded'});
+  const numeric=g.rows.filter(r=>r.usable&&r.status==='measured'&&typeof r.value==='number'&&Number.isFinite(r.value)),values=numeric.map(r=>r.value),{mean,sampleSd:sd,spreadOverflow}=descriptiveNumericStatistics(values);
+  if(spreadOverflow)issues.push({reason:'numeric-range-exceeded'});
   const sampleIds=numeric.map(r=>normalize(r.sampleId)),known=sampleIds.filter(Boolean),uncertainties=numeric.map(r=>r.reportedUncertainty).filter(v=>typeof v==='number'&&Number.isFinite(v)&&v>=0);
   return {...g,count:numeric.length,mean,sampleSd:sd,min:values.length?Math.min(...values):null,max:values.length?Math.max(...values):null,plannedCount:plannedByRun.get(g.runId)||0,recordedCount:g.rows.length,completeNumericCoverage:numeric.length===(plannedByRun.get(g.runId)||0),missingSampleIdentities:sampleIds.length-known.length,sampleIdentities:[...new Set(known)],reportedUncertaintyCount:uncertainties.length,reportedUncertaintyRange:uncertainties.length?{min:Math.min(...uncertainties),max:Math.max(...uncertainties)}:null,aggregationBasis:'numeric measurement records; independent experimental units not established',notDetected:g.rows.filter(r=>r.status==='not-detected').length,invalid:g.rows.filter(r=>!r.usable).length,distinctSamples:new Set(known).size,repeatedSampleIdentity:new Set(known).size<known.length,comparisonEligible:g.compatibility.conditionsMode==='as-approved'&&numeric.length>0&&numeric.length===g.rows.length};
  });

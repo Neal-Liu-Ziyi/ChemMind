@@ -1,0 +1,14 @@
+{
+  "version": "semantic-role-development-v1",
+  "independentAcceptance": false,
+  "cases": [
+    {"id":"ROLE-1","text":"We used ethanol as the solvent for the reaction.","expected":[["ethanol","solvent","reaction","affirmed","this-study"]]},
+    {"id":"ROLE-2","text":"We recorded NMR spectra in deuterated methanol.","expected":[["deuterated methanol","solvent","analytical","affirmed","this-study"]]},
+    {"id":"ROLE-3","text":"In the reaction, methanol was not used as a solvent; ethanol was used instead.","expected":[["methanol","solvent","reaction","negated","unclear"],["ethanol","solvent","reaction","affirmed","unclear"]]},
+    {"id":"ROLE-4","text":"If toluene were used as a solvent, the proposed reaction might proceed.","expected":[["toluene","solvent","reaction","hypothetical","unclear"]]},
+    {"id":"ROLE-5","text":"本研究中，乙醇用作反应溶剂，甲醇仅用于洗涤催化剂。","expected":[["乙醇","solvent","reaction","affirmed","this-study"],["甲醇","workup-solvent","workup","affirmed","this-study"]]},
+    {"id":"ROLE-6","text":"We isolated ethyl benzoate as the product. We used ethanol as an internal standard for GC.","expected":[["ethyl benzoate","product","reaction","affirmed","this-study"],["ethanol","internal-standard","analytical","affirmed","this-study"]]},
+    {"id":"ROLE-7","text":"Earlier work used acetic acid as a catalyst; in this study it was only a substrate.","expected":[["acetic acid","catalyst","reaction","affirmed","cited-work"],["acetic acid","substrate","reaction","affirmed","this-study"]]},
+    {"id":"ROLE-8","text":"A reaction was performed. No catalyst identity or solvent was reported.","expected":[]}
+  ]
+}

@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import {resolveResponseLanguage} from './response-language.mjs';
 import {
   OpenAccessPdfAcquisitionAdapter,
   scanForSensitiveData,
@@ -19,10 +20,10 @@ import {
 } from "./capability-evaluation-service.mjs";
 import { generateWithConversationSupervisorModel } from "./model-adapter-service.mjs";
 import { chatFileModelInputs } from "./research-chat-files-service.mjs";
-import { retrieveSharedChatContext } from '../repositories/research-project-memory-repository.mjs';
-import { memoryUpdatesSchema, MEMORY_INSTRUCTIONS, validateMemoryUpdates } from '../repositories/research-memory-policy.mjs';
+import { retrieveSharedChatContext,verifyProgramChatExperiences,verifyProjectMemoryConstraints } from '../repositories/research-project-memory-repository.mjs';
+import { memoryUpdatesSchema, MEMORY_INSTRUCTIONS,PROGRAM_EXPERIENCE_INSTRUCTIONS,isProtectedProjectMemory, validateMemoryUpdates } from '../repositories/research-memory-policy.mjs';
 import { getProjectIntake } from '../repositories/project-intake-repository.mjs';
-import { intakeUpdatesSchema, INTAKE_INSTRUCTIONS, resolveChatIntent, applySemanticChatIntent, CHAT_INTENT_INSTRUCTIONS, CHAT_FUNCTIONS, validateIntakeUpdates,getIntakeGuidance,ensureGuidedFollowUp } from '../repositories/project-intake-policy.mjs';
+import { intakeUpdatesSchema, INTAKE_INSTRUCTIONS, resolveChatIntent, applySemanticChatIntent, allowDirectPaperWorkflow, CHAT_INTENT_INSTRUCTIONS, CHAT_FUNCTIONS, validateIntakeUpdates,getIntakeGuidance,ensureGuidedFollowUp } from '../repositories/project-intake-policy.mjs';
 import {decorateChatResult} from './chat-literature-report.mjs';
 import {recordChatModelActivity} from '../repositories/research-activity-repository.mjs';
 import {searchClaimIssues,withoutUnsupportedSearchClaims,searchExecutionNotice} from './chat-execution-policy.mjs';
@@ -35,18 +36,31 @@ import {finishRetainedResearch} from './chat-finish-service.mjs';
 import {buildChatContextMemory,loadChatContextMemory} from './chat-context-memory.mjs';
 import {paperQuestionMode} from './paper-query-policy.mjs';
 import {runPaperCatalogQuery} from './paper-catalog-query.mjs';
-import {withChunkRetrievalTrace} from './chunk-retrieval-service.mjs';
-import {getResearchProgress} from '../repositories/research-progress-repository.mjs';
+import {withChunkRetrievalTrace,retrieveProjectEvidenceChunks} from './chunk-retrieval-service.mjs';
+import {getResearchProgress,verifyCurrentComputationSources} from '../repositories/research-progress-repository.mjs';
 import {researchProgressPlanningContext} from './research-progress-policy.mjs';
 import {runImportedLiteratureAnalysis} from './imported-literature-analysis.mjs';
-import {conciseBrief,tokenSize} from './literature-analysis-policy.mjs';
+import {conciseBrief,tokenSize,chunkSource} from './literature-analysis-policy.mjs';
 import {reactionCandidatesSchema,REACTION_CANDIDATE_INSTRUCTIONS,prepareReactionCandidates,recentReactionCandidateContext} from './reaction-candidate-service.mjs';
-import {modelEvidenceSource} from './evidence-context-policy.mjs';
+import {modelEvidenceSource,retainedSourceTextTokens} from './evidence-context-policy.mjs';
+import {paperScopeSchema,paperScopeResolutionSchema,PAPER_SCOPE_INSTRUCTIONS,paperScopeInventory,bindPaperScope,requiresPaperScope,validateSavedPaperScope,currentPaperDocuments} from './paper-scope-policy.mjs';
 import {researchProposalSchema,RESEARCH_PROPOSAL_INSTRUCTIONS,prepareResearchProposal,proposalSourceIds} from './research-proposal-policy.mjs';
-import {selectProjectResultSources,projectResultGraphSelection,PROJECT_RESULT_INSTRUCTIONS} from './project-result-sources.mjs';
+import {selectProjectResultSources,selectProjectResultEvidence,projectResultGraphSelection,PROJECT_RESULT_INSTRUCTIONS} from './project-result-sources.mjs';
+import {resolveProjectResultReferences} from './project-result-references.mjs';
+import {answerCitationIds} from './chat-citation-markers.mjs';
 import {sourceReadingChatSources} from './research-source-action.mjs';
 import {searchProjectStructures,PROJECT_STRUCTURE_INSTRUCTIONS} from './project-structure-search.mjs';
 import {researchDecisionSchema,prepareResearchDecision,RESEARCH_DECISION_INSTRUCTIONS} from './research-decision-policy.mjs';
+import {query as databaseQuery} from '../repositories/database.mjs';
+import {currentRecordSources} from '../repositories/current-record-sources.mjs';
+import {getWorkspaceRecordGraph} from '../repositories/workspace-record-graph-repository.mjs';
+
+async function verifyRetainedRecordGraph(job,graph,dependencies,signal){
+ if(graph?.version!=='current-record-graph-v2')return;
+ const load=dependencies.recordGraphSnapshot||getWorkspaceRecordGraph;
+ const current=await load(job.projectId,{queryText:String(job.message||'').slice(0,2000),snapshotId:graph.snapshotId,expectedRecordHash:graph.recordStateHash,signal});
+ if(!current.snapshot.current||current.snapshot.hash!==graph.graphHash)throw Object.assign(new Error('保留回答的研究关系或原始来源已变化，请重新开始分析。'),{code:'GRAPH_SOURCE_CHANGED'});
+}
 
 const hash = (value) =>
   crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -73,7 +87,7 @@ export const chatPlanSchema = objectSchema("research_chat_plan_v2", {
   },
   intentQuote: string,
   retrievalScope: {type:'string',enum:['none','project','online']},
-  materialScope:{type:'string',enum:['papers','other','none'],description:'papers only when the user requests reading or analysing existing project papers; other for data/images; none for status or summarizing previous answers.'},
+  materialScope:{type:'string',enum:['papers','mixed','other','none'],description:'papers for existing project papers; mixed for comparing papers with data/images; other for data/images alone; none for status or summarizing previous answers.'},
   missingInformation:{type:'array',items:{type:'string',enum:['researchQuestion','materialOrData']},maxItems:2},
   researchAction:{type:'string',enum:['extend','change-focus','refresh','retry-access','summarize','status']},
   researchDimensions:strings(8),
@@ -82,6 +96,7 @@ export const chatPlanSchema = objectSchema("research_chat_plan_v2", {
   queries: strings(3),
   queryPlans:queryPlansSchema(3),
   fileIds: strings(8),
+  paperScope:paperScopeSchema,
   projectMemoryUpdates: memoryUpdatesSchema,
   briefUpdates: intakeUpdatesSchema,
   nextBriefQuestions: strings(2),
@@ -328,14 +343,18 @@ export function boundChatContext(context) {
 export function lightPlanningContext(context){
   const guided=context.responseMode==='guided'||context.executionPolicy?.lockedMode==='intake';
   const recent=items=>(items||[]).slice(-2).map(({role,sourceId,content,attachmentIds})=>({role,sourceId,content:String(content||'').slice(0,600),attachmentIds}));
+  const protectedMemory=(context.projectMemory||[]).filter(isProtectedProjectMemory),otherMemory=(context.projectMemory||[]).filter(m=>!isProtectedProjectMemory(m)).slice(0,Math.max(0,8-protectedMemory.length));
   const bounded={
     instructions:CHAT_INSTRUCTIONS+(guided?'\n'+INTAKE_INSTRUCTIONS:'\nOnly propose memory or brief updates for explicit user corrections; preserve memory IDs and versions. Keep research planning short; do not write a literature report before reading excerpts.'),
-    intentInstructions:'Classify the current request using availableFunctions. Copy intentQuote from the user message. Choose materialScope=papers and retrievalScope=project for analysis of existing papers; a ban on web search still permits local keyword queries. Use other for data/images and none for status or summaries of previous answers. Generate short local English queries and evidence dimensions for paper analysis. Keep unknown experimental conditions unknown. Respect executionPolicy.lockedMode. Do not claim searches or reading already occurred.',
+    intentInstructions:'Classify the current request using availableFunctions. Copy intentQuote from the user message. Choose materialScope=papers and retrievalScope=project for analysis of existing papers; mixed when comparing papers with data/images. A ban on web search still permits local keyword queries. Use other for data/images alone and none for status or summaries of previous answers. Generate short local English queries and evidence dimensions for paper analysis. Keep unknown experimental conditions unknown. Respect executionPolicy.lockedMode. Do not claim searches or reading already occurred. '+PAPER_SCOPE_INSTRUCTIONS,
     task:guided?context.task:'Resolve intent and required context; plan briefly or answer an ordinary question directly. Do not repeat project history. Set missingInformation only for genuinely missing essentials.',
     responseMode:context.responseMode,executionPolicy:context.executionPolicy,availableFunctions:context.availableFunctions,responseLanguage:context.responseLanguage,
     researcherMessage:context.researcherMessage,projectBrief:{...Object.fromEntries(Object.entries(conciseBrief(context.projectBrief)).map(([key,{truncated,...entry}])=>[key,truncated?{...entry,truncated}:entry])),...Object.fromEntries(['question','objective','objects','constraints','successCriteria'].filter(key=>context.projectBrief?.[key]!=null).map(key=>[key,context.projectBrief[key]]))},intakeGuidance:guided?context.intakeGuidance:undefined,
-    projectMemory:(context.projectMemory||[]).slice(0,8).map(({id,memoryId,version,category,status,evidenceType,content})=>({id,memoryId,version,category,status,evidenceType,content:String(content||'').slice(0,500)})),
+    projectMemory:[...protectedMemory,...otherMemory].map(m=>{const content=String(m.content||''),protectedEntry=isProtectedProjectMemory(m);return {id:m.id,memoryId:m.memoryId,version:m.version,category:m.category,status:m.status,evidenceType:m.evidenceType,content:protectedEntry?content:content.slice(0,500),...(!protectedEntry&&content.length>500?{truncated:true}:{})};}),
+    projectMemoryCoverage:{protectedCount:protectedMemory.length,protectedContentComplete:true,omittedOtherNotes:Math.max(0,(context.projectMemory||[]).length-protectedMemory.length-otherMemory.length),authority:'Protected means retained verbatim, not a stronger evidence type. Preserve the source status and current user corrections; partial non-protected notes are navigation only.'},
     retractedProjectNotes:(context.retractedProjectNotes||[]).slice(0,4),
+    programExperiences:(context.programExperiences||[]).slice(0,4).map(({id,version,summary,applicability,nonApplicability,counterexamples,evidenceType,selectionBasis,sourceStatus})=>({id,version,summary,applicability,nonApplicability,counterexamples,evidenceType,selectionBasis,sourceStatus})),
+    programExperienceInstructions:PROGRAM_EXPERIENCE_INSTRUCTIONS,
     previousResearchNotes:String(context.previousResearchNotes||'').slice(0,700),
     history:context.conversationMemory?context.conversationMemory.recentMessages:recent(context.history),legacyHistory:context.conversationMemory?[]:recent(context.legacyHistory),
     conversationMemory:context.conversationMemory?{...context.conversationMemory,recentMessages:undefined}:undefined,
@@ -358,15 +377,17 @@ export function lightPlanningContext(context){
     memorySources:(context.memorySources||[]).slice(0,8).map(({id,sourceId,kind})=>({id,sourceId,kind})),
     files:context.files?.slice(0,60),attachedFiles:context.attachedFiles,
     attachedData:context.attachedData?.slice(0,4).map(({id,filename,text})=>({id,filename,text:String(text||'').slice(0,1500)})),
-    literature:context.literature?.slice(0,60).map(({id,title,status})=>({id,title:String(title||'').slice(0,140),status})),
+    literature:context.literature?.slice(0,60).map(({id,title,status})=>({id,title:String(title||'').slice(0,140),status})),paperScopeInventory:context.paperScopeInventory,
     internetSearchAllowed:context.internetSearchAllowed,
   };
   if(!guided){
     // Route first; detailed reading follows in the selected workflow. Preserve
     // the user's request and brief, dropping older duplicated context first.
-    for(const [field,minimum] of [['relatedProjectHistory',0],['legacyHistory',0],['projectMemory',2],['literature',12]]){
-      while(tokenSize(bounded)>6000&&bounded[field]?.length>minimum)bounded[field].pop();
+    const protectedOverSoftLimit=tokenSize(bounded.projectMemory.filter(isProtectedProjectMemory))>=6000;
+    for(const [field,minimum] of [['relatedProjectHistory',0],['legacyHistory',0],['literature',12]]){
+      while(bounded[field]?.length>minimum&&(protectedOverSoftLimit||tokenSize(bounded)>6000))bounded[field].pop();
     }
+    while(protectedOverSoftLimit||tokenSize(bounded)>6000){const index=bounded.projectMemory.findLastIndex(m=>!isProtectedProjectMemory(m));if(index<0)break;bounded.projectMemory.splice(index,1);bounded.projectMemoryCoverage.omittedOtherNotes++;}
     if(tokenSize(bounded)>6000&&bounded.projectResearchState){bounded.projectResearchState={scope:bounded.projectResearchState.scope,mode:bounded.projectResearchState.mode,papers:bounded.projectResearchState.papers?.slice(0,6).map(({key,status})=>({key,status})),queries:bounded.projectResearchState.queries?.slice(-3)};}
   }
   return bounded;
@@ -378,9 +399,7 @@ export function verifyChatAnswer(output, sources) {
   if (!scanForSensitiveData(output).safe)
     throw new Error("The generated answer contains credential-like content");
   const byId = new Map(sources.map((s) => [s.id, s]));
-  const inlineIds = [...String(output.answer).matchAll(/\[(S\d+)\]/g)].map(
-    (m) => m[1],
-  );
+  const inlineIds = answerCitationIds(output.answer);
   const candidateSources=(Array.isArray(output.reactionCandidates)?output.reactionCandidates:[]).slice(0,3).flatMap(c=>Array.isArray(c?.evidence)?c.evidence.slice(0,5).map(e=>e?.sourceId).filter(id=>byId.has(id)):[]);
   const proposal=prepareResearchProposal(output.researchProposal,sources);
   const decision=prepareResearchDecision(output.researchDecision,sources);
@@ -412,12 +431,22 @@ async function readChatSources(
   const add = (documentId, pageNumber) =>
     refs.set(`${documentId}:p${pageNumber}`, { documentId, pageNumber });
   const eligible = new Set(documents.map((d) => d.id));
+  if(!eligible.size&&dependencies.scopedRetrieval)return [];
+  // A bound document set must enter every retrieval channel before ranking.
+  // Global top-K followed by filtering can lose all relevant scoped matches.
+  if(dependencies.scopedRetrieval&&queries.length){
+    const result=await dependencies.scopedRetrieval(projectId,{queries:queries.slice(0,3),documentIds:[...eligible],includeDiagnostics:true,signal});
+    for(const row of Array.isArray(result)?result:result.rows||[]){
+      if(!eligible.has(row.document_id))continue;
+      for(const page of chunkSource(row,projectId,'')?.pages||[])add(row.document_id,page);
+    }
+  }
   for (const doc of documents.filter((d) => selectedDocuments.includes(d.id))) {
     add(doc.id, 1);
     if (doc.pageCount > 1) add(doc.id, 2);
     if (doc.pageCount > 2) add(doc.id, doc.pageCount);
   }
-  for (const query of queries.slice(0, 3)) {
+  for (const query of dependencies.scopedRetrieval?[]:queries.slice(0, 3)) {
     signal?.throwIfAborted();
     const lexical = await (dependencies.searchLocal || searchProgramLiterature)(
       projectId,
@@ -478,16 +507,27 @@ export async function executeChatWorkflow(job,dependencies={},signal=null) {
   if(job.progress?.finishRequested)return finishRetainedResearch(job,{...dependencies,verify:verifyChatAnswer},signal);
   const budget=createChatBudgetRuntime(job);
   try {
-    const paperMode=paperQuestionMode(job.message);
-    if((job.sourceMode==='imported'||job.onlineAllowed===false)&&paperMode!=='deep'&&!/\b(?:SMILES|SMARTS)\s*[:=：]/i.test(job.message)&&!job.attachmentIds?.length&&!budget.snapshot.workflow?.startsWith('imported-chunks')){const result=await runPaperCatalogQuery(job,dependencies,signal,budget,paperMode);return withChunkRetrievalTrace(result,[result.knowledgeCards?.retrievalDiagnostics?.dense]);}
-    let result=job.sourceMode==='imported'||budget.snapshot.analysisRoute?await runImportedLiteratureAnalysis(job,{...dependencies,getChatState:dependencies.getChatState||getChatState,verify:verifyChatAnswer},signal,budget):await runChatWorkflow(job,dependencies,signal,budget);
+    const selectedPaperWorkflow=!!budget.snapshot.analysisRoute||/^(?:imported-chunks|paper-catalog)-/.test(budget.snapshot.workflow||'');
+    let liveChat;
+    if(budget.snapshot.paperScope||job.attachmentIds?.length||job.sourceMode==='imported'&&job.purpose==='research')liveChat=await(dependencies.getChatState||getChatState)(job.projectId,job.sessionId);
+    if(budget.snapshot.paperScope)validateSavedPaperScope(budget.snapshot.paperScope,job.projectId,job.message,liveChat.documents);
+    const mixedAttachments=(liveChat?.files||[]).some(f=>(job.attachmentIds?.includes(f.id)||!selectedPaperWorkflow&&!f.archived)&&(f.kind!=='literature'||!f.documentId));
+    const paperMode=paperQuestionMode(job.message),direct=allowDirectPaperWorkflow(job,selectedPaperWorkflow)&&!mixedAttachments&&!budget.snapshot.mixedPaperScope;
+    if(direct&&(job.sourceMode==='imported'||job.onlineAllowed===false)&&paperMode!=='deep'&&!/\b(?:SMILES|SMARTS)\s*[:=：]/i.test(job.message)&&!job.attachmentIds?.length&&!budget.snapshot.workflow?.startsWith('imported-chunks')){const result=await runPaperCatalogQuery(job,{...dependencies,getChatState:dependencies.getChatState||getChatState},signal,budget,paperMode);return withChunkRetrievalTrace(result,[result.knowledgeCards?.retrievalDiagnostics?.dense]);}
+    let result=direct&&(job.sourceMode==='imported'||budget.snapshot.analysisRoute||budget.snapshot.workflow?.startsWith('imported-chunks'))?await runImportedLiteratureAnalysis(job,{...dependencies,getChatState:dependencies.getChatState||getChatState,verify:verifyChatAnswer},signal,budget):await runChatWorkflow(job,dependencies,signal,budget);
+    await verifyRetainedRecordGraph(job,result.projectRecordGraph,dependencies,signal);
+    if(budget.snapshot.paperScope){
+      const fresh=await(dependencies.getChatState||getChatState)(job.projectId,job.sessionId);
+      validateSavedPaperScope(budget.snapshot.paperScope,job.projectId,job.message,fresh.documents);
+      result.paperScope=budget.snapshot.paperScope;
+    }
     result=withChunkRetrievalTrace(result,[result.knowledgeCards?.retrievalDiagnostics?.dense,...Object.values(budget.snapshot.observations||{}).map(v=>v.value?.retrievalTrace)]);
     if(result.reactionCandidateDrafts){
       result.reactionCandidates=await prepareReactionCandidates(result.reactionCandidateDrafts,result.citations);
       delete result.reactionCandidateDrafts;
     }
-    const memory=budget.snapshot.observations?.['conversation-context-v1:0']?.value;
-    return memory?{...result,contextManagement:{...memory.metrics,version:memory.version,recentMessages:memory.context.recentMessages.length,protectedStatements:memory.context.protectedStatements.length,summaryEntries:memory.context.olderSummary.length}}:result;
+    const memory=budget.snapshot.observations?.['conversation-context-v2:0']?.value||budget.snapshot.observations?.['conversation-context-v1:0']?.value;
+    return memory?{...result,contextManagement:{...memory.metrics,version:memory.version,recentMessages:memory.context.recentMessages.length,protectedStatements:memory.context.protectedStatements.length,summaryEntries:memory.context.olderSummary.length,pendingRequests:memory.context.pendingRequests?.length||0,omittedPendingRequests:memory.context.omittedPendingRequests||0}}:result;
   }
   catch(error){if(isChatBudgetError(error))throw error.budgetRequest?error:budget.pause(error);throw error;}
 }
@@ -512,7 +552,12 @@ async function runChatWorkflow(
   ]);
   const prior = chat.jobs.filter((j) => j.sequence < job.sequence);
   const savedResearchPlan=await memo('research-progress-context',async()=>researchProgressPlanningContext(dependencies.getResearchProgress?await dependencies.getResearchProgress(job.projectId):job.leaseToken?await getResearchProgress(job.projectId):null));
-  const conversationMemory=await memo('conversation-context-v1',()=>dependencies.contextMemory?dependencies.contextMemory(job,prior):job.leaseToken?loadChatContextMemory(job,prior):Promise.resolve(buildChatContextMemory(prior,job.message)));
+  const computationBindings=savedResearchPlan?.completedComputations||[];
+  if(!Array.isArray(computationBindings)||computationBindings.length>2)throw Object.assign(new Error('计算上下文无效，请重新读取。'),{code:'PROJECT_COMPUTATION_CHANGED'});
+  const verifyComputations=dependencies.verifyComputations||(job.leaseToken?verifyCurrentComputationSources:async()=>{});
+  budget.snapshot.computationContextVersion=1;
+  if(computationBindings.length)await verifyComputations(job.projectId,computationBindings);
+  const conversationMemory=await memo('conversation-context-v2',()=>dependencies.contextMemory?dependencies.contextMemory(job,prior):job.leaseToken?loadChatContextMemory(job,prior):Promise.resolve(buildChatContextMemory(prior,job.message)));
   const projectResearchHistory=await memo('project-research-history',()=>dependencies.researchHistory?dependencies.researchHistory():job.leaseToken?loadProjectResearchState(job.projectId,job.sequence):Promise.resolve({papers:[],queries:[],scopes:{}}));
   const intake=chat.intake||{version:0,mode:'paused',fields:{}};
   const intentPolicy=resolveChatIntent(job,intake);
@@ -522,11 +567,18 @@ async function runChatWorkflow(
   const executionFacts=()=>({...execution,queries:[...execution.queries],providers:[...execution.providers],pagesRead:new Set(sourceList.filter(s=>s.kind==='full-text').map(s=>`${s.documentId}:${s.pageNumber}`)).size});
   const readSources=(projectId,queries,documents,selectedDocuments)=>readChatSources(projectId,queries,documents,selectedDocuments,{
     ...dependencies,
+    ...(budget.snapshot.paperScope?{scopedRetrieval:async(projectId,input)=>{execution.localAttempts++;const result=await memo(`scoped-chunks:${hash(input)}`,()=> (dependencies.retrieveChunks||retrieveProjectEvidenceChunks)(projectId,input));execution.localCompleted++;execution.queries.push(...input.queries);execution.providers=[...new Set([...execution.providers,'project-chunks-keyword'])];return result;}}:{}),
     searchLocal:async(...args)=>{execution.localAttempts++;const result=await memo(`local:${hash(args)}`,()=>(dependencies.searchLocal||searchProgramLiterature)(...args));execution.localCompleted++;return result;},
     searchDense:async(projectId,input)=>memo(`dense:${projectId}:${input.queryText}`,()=>(dependencies.searchDense||rankProjectLiteratureDense)(projectId,input)),
     readSpan:cacheRead(dependencies.readSpan||readLiteratureSourceSpan),
   },signal);
   const shared = await memo('shared-context',()=>(dependencies.retrieveSharedContext || retrieveSharedChatContext)(job,[...new Set(conversationMemory.context.recentMessages.map(m=>m.sourceId.replace(/:(user|assistant)$/,'')))]));
+  if(shared.projectConstraintBinding){budget.snapshot.projectConstraintBinding=shared.projectConstraintBinding;if(job.leaseToken)await verifyProjectMemoryConstraints(job.projectId,shared.projectConstraintBinding);}
+  else if(job.leaseToken&&!dependencies.retrieveSharedContext&&shared.projectMemory?.some(isProtectedProjectMemory))throw Object.assign(new Error('旧任务未完整绑定项目约束，请重试后读取当前记忆。'),{code:'PROJECT_MEMORY_CHANGED'});
+  const trackExperiences=budget.snapshot.programExperienceVersion===1||!Object.keys(budget.snapshot.calls).length;
+  const experienceBindings=trackExperiences?(shared.programExperiences||[]).map(e=>({id:e.id,version:e.version,sourceFingerprint:e.sourceFingerprint})):[];
+  if(!trackExperiences&&job.leaseToken&&shared.programExperiences?.length)throw Object.assign(new Error('旧任务的跨项目经验尚未绑定当前来源，请重试后重新读取。'),{code:'PROGRAM_EXPERIENCE_CHANGED'});
+  if(trackExperiences){budget.snapshot.programExperienceVersion=1;if(job.leaseToken&&experienceBindings.length)await verifyProgramChatExperiences(job.projectId,experienceBindings);}
   const history = prior.slice(-24).flatMap((j) => [
     {
       role: "researcher",
@@ -587,7 +639,7 @@ async function runChatWorkflow(
       memoryChanges.set(update.memoryId||`${update.category}:${update.content}`,update);
     }
   };
-  const withMemory = result => ({...result,reactionCandidateContext:{version:'reaction-candidate-review-v1',briefHash:savedResearchPlan?.briefHash||null,planGoal:savedResearchPlan?.stageQuestion||null},imageStructureLeads,structureSearch,structureMatches:sourceList.filter(s=>s.kind==='project-structure'||s.structureOrigin==='literal-literature-smiles'),structureContext:sourceList.filter(s=>s.kind==='project-structure'||s.structureOrigin==='literal-literature-smiles'),projectRecordGraph:recordGraph,...(result.researchDecision?{researchDecision:{...result.researchDecision,planGoal:savedResearchPlan?.stageQuestion||null,recordContextHash:savedResearchPlan?.recordContextHash||null,questionHash:savedResearchPlan?.questionHashes?.[result.researchDecision.questionId]||null}}:{}),localReadingContext:sourceList.filter(s=>s.readingActionId),projectResultCoverage:resultCoverage,projectResultContext:sourceList.filter(s=>s.kind==='project-result').map(({kind,resultId,resultVersion,evidenceId,sourceHash})=>({kind,resultId,resultVersion,evidenceId,sourceHash})),...(result.researchProposal?{researchProposal:{...result.researchProposal,briefHash:savedResearchPlan?.briefHash||null,planGoal:savedResearchPlan?.stageQuestion||null}}:{}),budgetUsage:{tokens:budget.usedTokens,...budget.accounting,limits:budget.limits,exceeded:!!budget.snapshot.usageOverrun||budget.chargedTokens>budget.limits.totalTokens},searchExecution:executionFacts(),projectMemoryUpdates:[...memoryChanges.values()],briefPatch:briefChanges.size||responseMode==='intake'||responseMode==='research'?{expectedVersion:intake.version,updates:[...briefChanges.values()],questions:briefQuestions,mode:responseMode}:null,memoryContext:{items:shared.projectMemory.length,totalItems:shared.totalMemoryItems,history:shared.relatedHistory.length,programExperiences:shared.programExperiences.length,rejectedUpdates:rejectedMemoryUpdates}});
+  const withMemory = result => ({...result,projectComputationContext:computationBindings,programExperienceContext:experienceBindings,reactionCandidateContext:{version:'reaction-candidate-review-v1',briefHash:savedResearchPlan?.briefHash||null,planGoal:savedResearchPlan?.stageQuestion||null},imageStructureLeads,structureSearch,structureMatches:sourceList.filter(s=>s.kind==='project-structure'||s.structureOrigin==='literal-literature-smiles'),structureContext:sourceList.filter(s=>s.kind==='project-structure'||s.structureOrigin==='literal-literature-smiles'),projectRecordGraph:recordGraph,...(result.researchDecision?{researchDecision:{...result.researchDecision,planGoal:savedResearchPlan?.stageQuestion||null,recordContextHash:savedResearchPlan?.recordContextHash||null,questionHash:savedResearchPlan?.questionHashes?.[result.researchDecision.questionId]||null}}:{}),localReadingContext:sourceList.filter(s=>s.readingActionId),projectResultCoverage:resultCoverage,projectResultContext:sourceList.filter(s=>s.kind==='project-result').map(({kind,resultId,resultVersion,evidenceId,sourceHash})=>({kind,resultId,resultVersion,evidenceId,sourceHash})),...(result.researchProposal?{researchProposal:{...result.researchProposal,briefHash:savedResearchPlan?.briefHash||null,planGoal:savedResearchPlan?.stageQuestion||null}}:{}),budgetUsage:{tokens:budget.usedTokens,...budget.accounting,limits:budget.limits,exceeded:!!budget.snapshot.usageOverrun||budget.chargedTokens>budget.limits.totalTokens},searchExecution:executionFacts(),projectMemoryUpdates:[...memoryChanges.values()],briefPatch:briefChanges.size||responseMode==='intake'||responseMode==='research'?{expectedVersion:intake.version,updates:[...briefChanges.values()],questions:briefQuestions,mode:responseMode}:null,memoryContext:{items:shared.projectMemory.length,totalItems:shared.totalMemoryItems,history:shared.relatedHistory.length,programExperiences:shared.programExperiences.length,rejectedUpdates:rejectedMemoryUpdates}});
   const appendSource = (source) => {
     if (sourceKeys.has(source.key)) return;
     sourceKeys.add(source.key);
@@ -595,23 +647,65 @@ async function runChatWorkflow(
   };
   // The explicit imported-paper workflow keeps its document-only scope.
   // Do not renumber citations in checkpoints created before result binding.
-  const bindResults=budget.snapshot.projectResultSourcesVersion===1||!Object.keys(budget.snapshot.calls).length;
-  let recordGraph=null;if(budget.snapshot.recordGraphVersion===1||!Object.keys(budget.snapshot.calls).length){budget.snapshot.recordGraphVersion=1;recordGraph=projectResultGraphSelection(job.projectId,state,job.message);}
-  if(bindResults){budget.snapshot.projectResultSourcesVersion=1;selectProjectResultSources(job.projectId,state.experimentResults,job.message,6,state.experiments,recordGraph).forEach(appendSource);}
+  const hasRetainedCalls=!!Object.keys(budget.snapshot.calls).length;
+  const resultBindingVersion=budget.snapshot.projectResultSourcesVersion||(!hasRetainedCalls?2:null);
+  const bindResults=[1,2].includes(resultBindingVersion);
+  const graphLoader=dependencies.recordGraphSnapshot||(job.leaseToken?getWorkspaceRecordGraph:null);
+  const graphVersion=budget.snapshot.recordGraphVersion||(!hasRetainedCalls?(graphLoader&&state.project?.mode!=='public-sandbox'&&state.experimentResults?.length?2:1):null);
+  let recordGraph=null;
+  if(graphVersion===2){
+    budget.snapshot.recordGraphVersion=2;
+    const retained=budget.snapshot.observations?.['project-record-graph-v2:0']?.value;
+    if(hasRetainedCalls&&!retained)throw Object.assign(new Error('保留回答的图版本绑定缺失，请重新开始分析。'),{code:'GRAPH_SOURCE_CHANGED'});
+    recordGraph=await memo('project-record-graph-v2',async()=>{
+      const expected=projectResultGraphSelection(job.projectId,state,job.message);
+      if(!expected||!graphLoader)throw Object.assign(new Error('Current record graph is unavailable.'),{code:'GRAPH_SOURCE_CHANGED'});
+      const view=await graphLoader(job.projectId,{queryText:String(job.message||'').slice(0,2000),expectedRecordHash:expected.graphHash,signal});
+      if(!view.snapshot.current||view.recordStateHash!==expected.graphHash)throw Object.assign(new Error('Graph snapshot does not match the retained formal records.'),{code:'GRAPH_SOURCE_CHANGED'});
+      return {version:'current-record-graph-v2',snapshotId:view.snapshot.id,graphHash:view.snapshot.hash,recordStateHash:view.recordStateHash,nodes:view.counts.nodes,edges:view.counts.edges,selectedResultIds:view.nodes.filter(n=>n.entityType==='experiment').map(n=>n.entityKey.slice('experiment:'.length)),paths:view.paths.filter(p=>p.target.startsWith('experiment:')),authority:view.authority,used:view.nodes.some(n=>n.entityType==='experiment')};
+    });
+    if(retained)await verifyRetainedRecordGraph(job,recordGraph,dependencies,signal);
+  }else if(graphVersion===1){budget.snapshot.recordGraphVersion=1;recordGraph=projectResultGraphSelection(job.projectId,state,job.message);}
+  const unavailableOriginalSources=[];
+  let resultCoverage;
+  const lineageCache=new Map(),checkResultOriginals=dependencies.resultSourceLineage||(job.leaseToken?((p,ids)=>currentRecordSources({query:databaseQuery},p,ids,{cache:lineageCache})):null);
+  if(bindResults&&resultBindingVersion===2){
+    budget.snapshot.projectResultSourcesVersion=2;
+    const retained=budget.snapshot.observations?.['project-result-evidence-v2:0']?.value;
+    if(hasRetainedCalls&&!retained)throw Object.assign(new Error('保留回答的测量来源绑定缺失，请重试后重新读取结果。'),{code:'PROJECT_RESULT_CHANGED'});
+    const selection=await memo('project-result-evidence-v2',()=>selectProjectResultEvidence(job.projectId,state.experimentResults,job.message,{experiments:state.experiments||[],graphSelection:recordGraph,verifyOriginals:checkResultOriginals,referenceResolution:resolveProjectResultReferences(job,prior)}));
+    if(retained&&checkResultOriginals&&selection.sources.length){
+      const current=await checkResultOriginals(job.projectId,selection.sources.map(s=>s.evidenceId));
+      if(selection.sources.some(s=>current.checks?.find(c=>c.id===s.evidenceId)?.sourceAvailable!==true))throw Object.assign(new Error('保留回答使用的测量来源已不可用或被纠正，请重试并读取当前版本。'),{code:'PROJECT_RESULT_CHANGED'});
+    }
+    selection.sources.forEach(appendSource);resultCoverage=selection.coverage;unavailableOriginalSources.push(...selection.coverage.unavailableOriginalSources);
+    if(resultCoverage.previousReferences)resultCoverage.previousReferences.references=resultCoverage.previousReferences.references.map(ref=>({...ref,currentCitationId:sourceList.find(s=>s.kind==='project-result'&&s.resultId===ref.resultId)?.id||null}));
+  }else if(bindResults){
+    // Preserve v1 selection and citation numbering for older cached calls.
+    budget.snapshot.projectResultSourcesVersion=1;
+    const candidates=selectProjectResultSources(job.projectId,state.experimentResults,job.message,6,state.experiments,recordGraph);
+    const check=checkResultOriginals;
+    const lineage=check&&candidates.length?await check(job.projectId,candidates.map(s=>s.evidenceId)):null;
+    for(const source of candidates){
+      const original=lineage?.checks.find(c=>c.id===source.evidenceId);
+      if(original?.sourceAvailable===false)unavailableOriginalSources.push({resultId:source.resultId,evidenceId:source.evidenceId,reason:original.reason});else appendSource(source);
+    }
+    if(unavailableOriginalSources.length&&Object.keys(budget.snapshot.calls).length)throw Object.assign(new Error('保留回答使用的测量原始来源已不可用，请恢复或重新核对后再继续。'),{code:'PROJECT_RESULT_CHANGED'});
+  }
   if(budget.snapshot.localSourceReadingsVersion===1||!Object.keys(budget.snapshot.calls).length){budget.snapshot.localSourceReadingsVersion=1;sourceReadingChatSources(savedResearchPlan?.completedSourceReadings).forEach(appendSource);}
   let structureSearch=null,imageStructureLeads=[];
-  if(budget.snapshot.structureSearchVersion===1||!Object.keys(budget.snapshot.calls).length){budget.snapshot.structureSearchVersion=1;const found=await memo('project-structure-search',()=>searchProjectStructures(job.projectId,job.message,{signal,...dependencies.structureSearch}));found.sources.forEach(appendSource);structureSearch=found.trace;imageStructureLeads=found.imageLeads||[];}
-  const resultCoverage={available:(state.experimentResults||[]).filter(r=>r.projectId===job.projectId&&r.provenance?.recordContract==='measurement-result-v1').length,included:sourceList.filter(s=>s.kind==='project-result').length,selection:'explicit result/experiment/sample mentions first, then newest; at most six within 30000 characters; omit whole oversized records, never truncate their numeric context; not exhaustive analysis'};
-  const lang =
-    job.language === "auto"
-      ? /\p{Script=Han}/u.test(job.message)
-        ? "zh"
-        : "en"
-      : job.language;
+  if(!requiresPaperScope(job.message)&&(budget.snapshot.structureSearchVersion===1||!Object.keys(budget.snapshot.calls).length)){budget.snapshot.structureSearchVersion=1;const found=await memo('project-structure-search',()=>searchProjectStructures(job.projectId,job.message,{signal,...dependencies.structureSearch}));found.sources.forEach(appendSource);structureSearch=found.trace;imageStructureLeads=found.imageLeads||[];}
+  resultCoverage??={available:(state.experimentResults||[]).filter(r=>r.projectId===job.projectId&&r.provenance?.recordContract==='measurement-result-v1').length,included:sourceList.filter(s=>s.kind==='project-result').length,unavailableOriginalSources,selection:'explicit result/experiment/sample mentions first, then newest; at most six within 30000 characters; omit whole oversized records and results whose managed original files are unavailable, never truncate their numeric context; not exhaustive analysis'};
+  const lang = resolveResponseLanguage(job.language,job.message);
+  if(unavailableOriginalSources.length)warnings.push(lang==='en'?'Some recorded results have unavailable or changed original files; they were excluded from current evidence. Restore or review the originals before using them.':'部分结果的原始文件不可用或已有变化，已从当前依据中排除；请恢复或重新核对原始文件后再使用。');
+  if(resultCoverage.scope?.missingReferences?.length)warnings.push(lang==='en'?'Some requested groups, samples or result identities have no matching current result. Unrelated newest results were not substituted.':'部分指定组别、样品或结果身份没有匹配的当前结果，未用其他最新记录代替。');
+  if(resultCoverage.scope?.ambiguousGroups?.length)warnings.push(lang==='en'?'Requested group names occur in multiple approved batches. Identify the intended batch before combining or interpreting them.':'指定组名出现在多个批准批次中，请明确批次后再合并或解释结果。');
+  if(resultCoverage.previousReferences?.unresolved.length)warnings.push(lang==='en'?'The previous result reference is ambiguous or unavailable. Specify its citation label, experiment or sample; unrelated records were not substituted.':'先前结果的指代不明确或已不可用，请明确引用编号、实验或样品身份；未用其他记录替代。');
+  if(resultCoverage.previousReferences?.references.some(r=>r.changed&&!r.excluded))warnings.push(lang==='en'?'A previously cited result has changed. This turn supplies its current version and labels the earlier citation version separately; old measurement values are not supplied by that version label.':'先前引用的结果已有变化。本轮提供当前版本，并单独标明先前引用版本；版本提示本身不包含旧测量值。');
   const base = {
     instructions: `${CHAT_INSTRUCTIONS}\n${MEMORY_INSTRUCTIONS}\n${INTAKE_INSTRUCTIONS}\nDo not duplicate briefUpdates in projectMemoryUpdates; brief fields are synchronized to memory automatically.`,
     responseMode:responseMode==='intake'?'guided':responseMode,
-    executionPolicy:{lockedMode:intentPolicy.locked?responseMode:null,allowSearch:intentPolicy.allowSearch,defaultMode:responseMode},
+    executionPolicy:{lockedMode:intentPolicy.locked?responseMode:null,allowSearch:intentPolicy.allowSearch,allowProjectRetrieval:intentPolicy.allowProjectRetrieval,defaultMode:responseMode},
     availableFunctions:CHAT_FUNCTIONS,
     projectBrief:intake.fields,
     researchProgress:savedResearchPlan?{...savedResearchPlan,completedSourceReadings:savedResearchPlan.completedSourceReadings?.map(({sources,...s})=>s)}:null,
@@ -637,6 +731,7 @@ async function runChatWorkflow(
     recentTaskExecution:prior.slice(-8).map(previous=>({message:previous.message,state:previous.state,kind:previous.result?.kind||null,execution:previous.result?.searchExecution||null,statistics:previous.result?.statistics||null,recordedSearchStatus:previous.result?.searchExecution?'recorded':'unknown'})),
     projectResearchState:createProjectResearchState(projectResearchHistory,intake.fields).context(),
     programExperiences: shared.programExperiences,
+    programExperienceInstructions:PROGRAM_EXPERIENCE_INSTRUCTIONS,
     memorySources,
     history:conversationMemory.context.recentMessages,
     conversationMemory:conversationMemory.context,
@@ -654,17 +749,19 @@ async function runChatWorkflow(
       relevantToQuestion: shared.relatedFileIds.includes(f.id),
     })),
     literature: chat.documents,
+    paperScopeInventory:paperScopeInventory(chat.documents,prior,explicitFiles.map(f=>f.documentId).filter(Boolean)),
     attachedFiles: explicitFiles.map((f) => ({
       id: f.id,
       name: f.filename,
       kind: f.kind,
     })),
     attachedData: fileInputs.documents,
-    internetSearchAllowed: job.onlineAllowed&&intentPolicy.allowSearch,
+    internetSearchAllowed: job.sourceMode!=='imported'&&job.onlineAllowed&&intentPolicy.allowSearch,
   };
   let tokenCount = 0;
   const call = async (context, schema, images = [], maxOutputTokens = 2400) => {
     signal?.throwIfAborted();
+    if(budget.snapshot.paperScope)validateSavedPaperScope(budget.snapshot.paperScope,job.projectId,job.message,(await(dependencies.getChatState||getChatState)(job.projectId,job.sessionId)).documents);
     budget.snapshot.nextAction=schema.name.includes('coverage')?'review':schema.name.includes('screening')||schema.name.includes('reading')?'screen':schema.name.includes('answer')?'report':'plan';
     const sequence=++modelSequence;
     const saved=budget.snapshot.calls[sequence];
@@ -675,6 +772,7 @@ async function runChatWorkflow(
       return structuredClone(saved.result.output);
     }
     budget.markLive();
+    if(computationBindings.length)await verifyComputations(job.projectId,computationBindings);
     budget.assertAvailable();
     const reportReserve=['screen','review'].includes(budget.snapshot.nextAction)?Math.min(12000,Math.floor(budget.limits.totalTokens*.15)):0;
     if(reportReserve&&(budget.usedCalls>=budget.limits.modelCalls-1||budget.remainingTokens<reportReserve+maxOutputTokens))throw budget.pause({code:'CHAT_REPORT_RESERVE_REQUIRED'});
@@ -744,6 +842,13 @@ async function runChatWorkflow(
     const notice=searchExecutionNotice(executionFacts(),lang);
     return {...output,answer:notice?`${notice}\n\n${answer}`:answer,researchNotes:searchClaimIssues(output.researchNotes,executionFacts()).length?'':output.researchNotes};
   };
+  const repairDirectCitations=async(output,sources,images=[])=>{
+    try{verifyChatAnswer(output,sources);return output;}catch(error){if(error.code!=='CHAT_CITATION_BINDING_REQUIRED')throw error;}
+    const allowedCitationIds=sources.map(s=>s.id),schema={...chatAnswerSchema,schema:{...chatAnswerSchema.schema,properties:{...chatAnswerSchema.schema.properties,citationIds:{type:'array',maxItems:allowedCitationIds.length?40:0,items:allowedCitationIds.length?{type:'string',enum:allowedCitationIds}:{type:'string'}}}}};
+    const corrected=await call({...base,sources,allowedCitationIds,draftToCorrect:output.answer,task:'Repair citation notation only in this direct answer. Current evidence citations must use ONLY allowedCitationIds. Prior-turn citation labels are navigation, not current evidence: describe them as plain text or inline code, never as current bracket citations. Preserve supplied numeric values, uncertainty and current-versus-historical version distinctions. If an old numeric value was not supplied, keep it unknown. Do not add new scientific claims, searches, queries, memory updates or proposals. Return the complete answer in responseLanguage.'},schema,images,3500);
+    const repaired={...output,answer:corrected.answer,citationIds:corrected.citationIds||[]};
+    verifyChatAnswer(repaired,sources);return repaired;
+  };
   await progress("understanding", {});
   const plan = await call(
     lightPlanningContext({
@@ -751,39 +856,69 @@ async function runChatWorkflow(
       intentInstructions:`${CHAT_INTENT_INSTRUCTIONS}\nSelect from availableFunctions. Resolve requiredContext from the existing brief, memory, history and files first. Return missingInformation=[] when those requirements are present. Otherwise name only still-missing requiredContext fields, ask one concise question in answer and use retrievalScope=none. Optional laboratory conditions do not block literature research. Never invent missing experimental facts to fill a parameter.\nUse projectResearchState for ALL research actions: status asks what has been done, summarize requests a report from current evidence without new search, extend fills evidence gaps, change-focus changes the research question, refresh explicitly rechecks prior searches, retry-access retries missing full texts. These are semantic actions, not keyword commands. For status use intent=status and retrievalScope=none. For summarize use intent=research and no new queries. For research generate up to eight problem-specific coverage dimensions (direct system, catalyst alternatives, comparative evidence, conditions/measurement and negative evidence where relevant). Avoid previously completed queries unless refresh is explicitly requested. Do not repeat excluded papers for the same scope; distinguish inaccessible from irrelevant.`,
       task: intentPolicy.locked&&responseMode==='intake'
         ? 'Continue the staged brief interview by default. Read intakeGuidance and existing fields. Extract this message, briefly acknowledge the new information, then proactively ask one or two concrete questions from the next still-unaddressed stage. After the research question is organized, ask for objects (if missing), existing conditions and prior work/results; do not jump to a recommendation to start literature research. Already stated or explicitly unknown fields are addressed: do not repeatedly ask for finer parameters in them. Keep queries empty. Allow several messages to clarify a question. Select relevant files if needed. No long chemistry analysis or claims of a completed database write.'
-        : "First classify the latest request using intentInstructions and the supplied project/conversation context. The guided default is a hint, not an instruction to ignore a new request. Return intent, intentQuote and retrievalScope. Answer directly when no retrieval is needed. For research or evidence lookup, plan 1-3 English queries (direct precedent, related chemistry, contrary evidence) from the existing brief and memory. Select relevant fileIds, including earlier images when requested. If intent=intake, follow intakeGuidance, extract new information and ask at most two questions from the next unaddressed stage. Preserve user-supplied facts in researchNotes; do not invent missing parameters. Do not say you searched yet.",
+        : "First classify the latest request using intentInstructions and the supplied project/conversation context. The guided default is a hint, not an instruction to ignore a new request. Return intent, intentQuote and retrievalScope. Answer directly when no retrieval is needed. For research or evidence lookup, plan 1-3 English queries (direct precedent, related chemistry, contrary evidence) from the existing brief and memory. Select relevant fileIds, including earlier images when requested. If intent=intake, follow intakeGuidance, extract new information and ask at most two questions from the next unaddressed stage. Preserve user-supplied facts in researchNotes; do not invent missing parameters. Do not say you searched yet. "+PAPER_SCOPE_INSTRUCTIONS,
     }),
     chatPlanSchema,
     fileInputs.images,
     4000,
   );
+  if((job.sourceMode==='imported'||!intentPolicy.allowSearch&&intentPolicy.allowProjectRetrieval)&&plan.retrievalScope==='online')plan.retrievalScope='project';
   const resolvedIntent=applySemanticChatIntent(intentPolicy,plan,job.message);
   plan.queries=compileLiteratureQueries(plan.queryPlans,plan.queries||[]);
   responseMode=resolvedIntent.mode;
   retrievalScope=resolvedIntent.retrieval;
-  const paperRequest=!structureSearch&&!intentPolicy.locked&&plan.materialScope==='papers'&&retrievalScope==='project'&&['analysis','research'].includes(plan.intent);
+  if(resolvedIntent.reason==='unbound-intent-quote'){
+    plan.intent=responseMode==='intake'?'intake':'answer';plan.researchAction='status';plan.researchDimensions=[];plan.queries=[];plan.fileIds=[];plan.briefUpdates=[];plan.projectMemoryUpdates=[];plan.researchNotes='';plan.nextBriefQuestions=[];plan.researchProposal=null;plan.researchDecision=null;plan.reactionCandidates=null;
+    plan.answer=lang==='en'?'The intent interpretation could not be tied to your latest words. No further search will run; please retry.':'本次意图判断未能对应你的原话，不执行后续检索，请重试。';
+  }
+  const selectedFiles=availableFiles.filter(f=>job.attachmentIds.includes(f.id)||(plan.fileIds||[]).includes(f.id));
+  const hasDataFiles=plan.materialScope==='mixed'||selectedFiles.some(f=>f.kind!=='literature'||!f.documentId);
+  const paperRequest=intentPolicy.allowProjectRetrieval&&retrievalScope==='project'&&['analysis','research'].includes(plan.intent)&&(
+    ['papers','mixed'].includes(plan.materialScope)||hasDataFiles&&(selectedFiles.some(f=>f.documentId)||plan.materialScope==='other'&&requiresPaperScope(job.message)));
   if(paperRequest){
-    const selectedFiles=availableFiles.filter(f=>job.attachmentIds.includes(f.id)||(plan.fileIds||[]).includes(f.id));
-    if(!selectedFiles.some(f=>f.kind!=='literature'||!f.documentId)){
+      const attachments=selectedFiles.map(f=>f.documentId).filter(Boolean);
+      let scoped=budget.snapshot.paperScope||bindPaperScope(job.projectId,job.message,plan.paperScope,chat.documents,{attachmentDocumentIds:attachments});
+      if(scoped.unresolved&&!plan.paperScope){const resolved=await call({task:PAPER_SCOPE_INSTRUCTIONS,question:job.message,...paperScopeInventory(chat.documents,prior,attachments)},paperScopeResolutionSchema,[],1000);scoped=bindPaperScope(job.projectId,job.message,resolved.paperScope,chat.documents,{attachmentDocumentIds:attachments});}
+      if(scoped.unresolved){responseMode='question';retrievalScope='none';return withMemory({kind:'answer',answer:lang==='en'?'Which papers should this request use? Please give their titles or corresponding references.':'请明确这次要看的论文标题或对应引用；当前未扩大检索范围。',citations:[],researchNotes:'',scopeClarification:true,modelCalls:calls});}
+      budget.snapshot.paperScope=scoped;
+    if(!hasDataFiles&&!structureSearch){
       const questionMode=paperQuestionMode(job.message);
-      if(questionMode!=='deep'&&!selectedFiles.length){const transferred=createChatBudgetRuntime({...job,resumeState:budget.snapshot});return runPaperCatalogQuery(job,dependencies,signal,transferred,questionMode);}
-      budget.snapshot.analysisRoute={documentIds:selectedFiles.map(f=>f.documentId).filter(Boolean)};
+      if(questionMode!=='deep'&&!selectedFiles.length){const transferred=createChatBudgetRuntime({...job,resumeState:budget.snapshot});return runPaperCatalogQuery(job,{...dependencies,getChatState:dependencies.getChatState||getChatState},signal,transferred,questionMode);}
+      budget.snapshot.analysisRoute={documentIds:scoped.documentIds};
       const transferred=createChatBudgetRuntime({...job,resumeState:budget.snapshot});
       return runImportedLiteratureAnalysis(job,{...dependencies,getChatState:dependencies.getChatState||getChatState,verify:verifyChatAnswer},signal,transferred);
     }
+    budget.snapshot.mixedPaperScope=true;
+    // Retain data inputs, but bind every literature context to this exact set.
+    const eligible=new Set(scoped.documentIds);
+    const retained=sourceList.filter(s=>['project-result','project-structure'].includes(s.kind)||s.documentId&&eligible.has(s.documentId));
+    sourceList.splice(0,sourceList.length,...retained.map((s,i)=>({...s,id:`S${i+1}`})));
+    sourceKeys.clear();sourceList.forEach(s=>sourceKeys.add(s.key));
+    base.localSourceReadings=sourceList.filter(s=>s.readingActionId);
+    base.projectStructureSources=sourceList.filter(s=>s.kind==='project-structure');
+    base.projectResultSources=sourceList.filter(s=>s.kind==='project-result');
+    base.literature=validateSavedPaperScope(scoped,job.projectId,job.message,chat.documents);
+    base.paperScope=scoped;
+    base.paperScopeInstructions='Only these paper identities may supply literature evidence. Data/image attachments remain separate user inputs; do not label them project measurements or paper evidence. An empty paper scope permits data discussion only; disclose missing literature comparison.';
+    base.projectResearchState={...base.projectResearchState,papers:base.projectResearchState.papers?.filter(p=>eligible.has(p.documentId)),coverage:[]};
+    await(dependencies.checkpointExecution||(job.leaseToken?(s=>store.checkpointChatExecution(job,s)):async()=>{}))(structuredClone(budget.snapshot));
   }
+  const scopedDocuments=budget.snapshot.paperScope?validateSavedPaperScope(budget.snapshot.paperScope,job.projectId,job.message,chat.documents):currentPaperDocuments(chat.documents);
   const genuinelyMissing=(plan.missingInformation||[]).filter(field=>
     field==='researchQuestion'&&!intake.fields.question?.value&&!intake.fields.objective?.value&&responseMode==='research'||
     field==='materialOrData'&&plan.intent==='analysis'&&!availableFiles.length&&!fileInputs.documents.length&&!base.projectResultSources.length);
   if(genuinelyMissing.length&&!intentPolicy.locked){responseMode='question';plan.intent='answer';retrievalScope='none';}
-  if(job.sourceMode==='imported'){
-    responseMode='research';retrievalScope='project';plan.intent='research';plan.researchAction='extend';plan.queries=[];
-    if(!plan.researchDimensions?.length)plan.researchDimensions=['project relevance','supporting and contrary evidence','methods and limitations'];
-    base.internetSearchAllowed=false;
+  if(job.sourceMode==='imported'){if(retrievalScope==='online'||retrievalScope==='auto')retrievalScope='project';base.internetSearchAllowed=false;}
+  // Query suggestions do not expand a data/image-only analysis into literature
+  // research. Explicit mixed-paper requests have already bound their scope.
+  if(plan.intent==='analysis'&&plan.materialScope==='other'&&!paperRequest&&!budget.snapshot.mixedPaperScope)retrievalScope='none';
+  if(!intentPolicy.allowSearch&&!intentPolicy.allowProjectRetrieval&&plan.intent==='research'&&plan.researchAction!=='summarize'&&responseMode!=='intake'){
+    responseMode='question';retrievalScope='none';plan.intent='answer';plan.researchDimensions=[];plan.researchAction='status';plan.queries=[];
+    plan.answer=lang==='en'?'No new search will run for this request. We can continue with the existing context.':'本轮不进行新检索，可以继续讨论已有内容。';
   }
   base.responseMode=responseMode==='intake'?'guided':responseMode;
   base.internetSearchAllowed=base.internetSearchAllowed&&retrievalScope!=='project'&&retrievalScope!=='none';
-  if(plan.intent==='status'||retrievalScope==='none'||!intentPolicy.allowSearch)plan.queries=[];
+  if(plan.intent==='status'||retrievalScope==='none'||!intentPolicy.allowSearch&&!(retrievalScope==='project'&&intentPolicy.allowProjectRetrieval))plan.queries=[];
   if(responseMode==='intake'){
     plan.intent='intake';
     plan.queries=[];
@@ -795,7 +930,7 @@ async function runChatWorkflow(
   const adaptive=plan.intent==='research'&&Array.isArray(plan.researchDimensions)&&budget.snapshot.version>=2;
   const files = availableFiles.filter(
     (f) =>
-      job.attachmentIds.includes(f.id) || (plan.fileIds || []).includes(f.id),
+      (job.attachmentIds.includes(f.id) || (plan.fileIds || []).includes(f.id))&&(!f.documentId||scopedDocuments.some(d=>d.id===f.documentId)),
   );
   const inputs = await cacheRead(dependencies.fileInputs || chatFileModelInputs)(
     job.projectId,
@@ -823,13 +958,13 @@ async function runChatWorkflow(
   if (!queries.length && retrievalScope!=='none' && intentPolicy.allowSearch && files.some((f) => f.kind === "literature"))
     queries = [job.message.slice(0, 180)];
   if (!queries.length&&!adaptive) {
-    const selectedDocuments=files.map(f=>f.documentId).filter(Boolean);
-    if(selectedDocuments.length)(await readSources(job.projectId,[],chat.documents,selectedDocuments)).forEach(appendSource);
+    const selectedDocuments=budget.snapshot.paperScope?[...budget.snapshot.paperScope.documentIds]:files.map(f=>f.documentId).filter(Boolean);
+    if(selectedDocuments.length)(await readSources(job.projectId,[],scopedDocuments,selectedDocuments)).forEach(appendSource);
     const usingEarlierFiles = files.some(
       (f) => !job.attachmentIds.includes(f.id),
     );
     let direct = usingEarlierFiles||sourceList.some(s=>!['project-result','project-structure'].includes(s.kind)&&!s.readingActionId&&!s.structureOrigin)
-      ? await call(
+      ||budget.snapshot.mixedPaperScope&&(inputs.documents.length||inputs.images.length)? await call(
           {
             ...base,
             attachedData: inputs.documents,
@@ -842,6 +977,7 @@ async function runChatWorkflow(
         )
       : { ...plan, citationIds: [], nextQueries: [] };
     direct=await groundExecutionClaims(direct,sourceList,inputs.images);
+    direct=await repairDirectCitations(direct,sourceList,inputs.images);
     const answer = verifyChatAnswer(direct, sourceList);
     collectMemory(direct);
     return withMemory({
@@ -852,17 +988,18 @@ async function runChatWorkflow(
       warnings,
     });
   }
-  const docs = [...chat.documents];
+  const docs = [...scopedDocuments];
   const effectiveBrief={...intake.fields,...Object.fromEntries([...briefChanges.values()].map(change=>[change.field,change]))};
   base.projectBrief=effectiveBrief;
-  const selectedDocs = files.map((f) => f.documentId).filter(Boolean);
+  const selectedDocs = budget.snapshot.paperScope?[...budget.snapshot.paperScope.documentIds]:files.map((f) => f.documentId).filter(Boolean);
   const metadata = new Map();
-  const research=createProjectResearchState(projectResearchHistory,effectiveBrief,plan.researchAction||'extend');
+  const scopedHistory=budget.snapshot.paperScope?{...projectResearchHistory,papers:projectResearchHistory.papers.filter(p=>docs.some(d=>d.id===p.documentId)),queries:[]}:projectResearchHistory;
+  const research=createProjectResearchState(scopedHistory,effectiveBrief,plan.researchAction||'extend');
   const usedQueries = new Set(adaptive?[...research.queried]:[]);
   const currentQueries=new Set();
   const historicalKeys=new Set(projectResearchHistory.papers.map(paperKey));
   const reusedScreeningKeys=new Set();
-  if(adaptive)for(const previous of projectResearchHistory.papers){
+  if(adaptive)for(const previous of scopedHistory.papers){
     if(previous.scope===research.state.scope||!previous.scope)metadata.set(previous.doi||previous.title,{...previous,providers:previous.providers||[],authors:previous.authors||[],access:previous.access||{status:'unknown'},candidateHash:previous.candidateHash||hash({doi:previous.doi,title:previous.title})});
     if(plan.researchAction!=='change-focus'&&previous.scope===research.state.scope&&docs.some(d=>d.id===previous.documentId))for(const source of previous.readSources||[])appendSource({...source,key:source.key||`${previous.documentId}:p${source.pageNumber}`});
   }
@@ -888,7 +1025,7 @@ async function runChatWorkflow(
     if(adaptive){const previous=research.state.papers.get(paperKey(candidate))||{};research.state.papers.set(paperKey(candidate),{...previous,...candidate,...next,screening:previous.screening||candidate.screening,readSections:previous.readSections||[],readAttemptedSections:previous.readAttemptedSections||[],readSources:previous.readSources||[],scope:research.state.scope,updatedAt:new Date().toISOString(),retryAfter:['pending','skipped','acquiring'].includes(status)?previous.retryAfter:status==='failed'&&['access-denied','provider-rejected','rate-limited','provider-unavailable','redirect-unverified'].includes(reasonCode)?new Date(Date.now()+(reasonCode==='rate-limited'?10*60000:24*3600000)).toISOString():null});}
     return next;
   };
-  const researchProgress=(phase,details={})=>progress(phase,{candidates:metadata.size,acquired:acquired.size,pages:new Set(sourceList.filter(s=>s.kind==='full-text').map(s=>`${s.documentId}:${s.pageNumber}`)).size,literatureAcquisition:[...acquisitionLog.values()],...(adaptive?{newCandidates:research.state.newCandidates,knownCandidates:metadata.size-research.state.newCandidates,researchState:research.snapshot(),coverage:research.state.coverage}:{}),...details});
+  const researchProgress=(phase,details={})=>progress(phase,{candidates:metadata.size,acquired:acquired.size,pages:new Set(sourceList.filter(s=>s.kind==='full-text').map(s=>`${s.documentId}:${s.pageNumber}`)).size,chunks:sourceList.filter(s=>s.text?.trim()).length,sourceTokens:retainedSourceTextTokens(sourceList),literatureAcquisition:[...acquisitionLog.values()],...(adaptive?{newCandidates:research.state.newCandidates,knownCandidates:metadata.size-research.state.newCandidates,researchState:research.snapshot(),coverage:research.state.coverage}:{}),...details});
   const documentTexts=new Map();
   const readLayered=async(documentId,sections,round)=>{
     const doc=docs.find(d=>d.id===documentId);if(!doc)return 0;
@@ -1018,6 +1155,7 @@ async function runChatWorkflow(
         appendSource({
           key: candidate.doi || candidate.title,
           title: candidate.title,
+          documentId:candidate.documentId||null,
           kind: candidate.abstractText ? "abstract" : "metadata",
           doi: candidate.doi || null,
           url: candidate.doi
@@ -1168,7 +1306,7 @@ async function runChatWorkflow(
         candidates: metadata.size,
         acquired: acquired.size,
       });
-      const pages = adaptive?[]:await readSources(
+      const pages = adaptive&&!budget.snapshot.paperScope?[]:await readSources(
         job.projectId,
         newQueries,
         docs,

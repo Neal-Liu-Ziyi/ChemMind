@@ -78,14 +78,15 @@ export async function compareMoleculeIdentity(referenceSmiles,predictedSmiles){
       // Preserve atom identity, isotope, charge, hydrogen counts, bond order and
       // disconnected components. Only stereochemical assignments are removed.
       withoutStereo=rdkit.get_mol(JSON.stringify(json));if(!withoutStereo?.is_valid())return null;
-      return {canonicalSmiles,connectivitySmiles:withoutStereo.get_smiles(),hasStereo};
+      let standardInchi=null;try{standardInchi=molecule.get_inchi()||null;}catch{}
+      return {canonicalSmiles,connectivitySmiles:withoutStereo.get_smiles(),hasStereo,standardInchi};
     }catch{return null;}finally{molecule?.delete();withoutStereo?.delete();}
   };
   const reference=identity(referenceSmiles),prediction=identity(predictedSmiles);
   if(!reference)return {status:'invalid-reference',reference:null,prediction};
   if(!prediction)return {status:'invalid-prediction',reference,prediction:null};
   const exact=reference.canonicalSmiles===prediction.canonicalSmiles,connectivityExact=reference.connectivitySmiles===prediction.connectivitySmiles;
-  return {status:exact?'exact':connectivityExact?'stereochemistry-mismatch':'structure-mismatch',exact,connectivityExact,reference,prediction};
+  return {status:exact?'exact':connectivityExact?'stereochemistry-mismatch':'structure-mismatch',exact,connectivityExact,standardInchiExact:!!reference.standardInchi&&reference.standardInchi===prediction.standardInchi,reference,prediction};
 }
 
 export async function depictMolecule(smiles){

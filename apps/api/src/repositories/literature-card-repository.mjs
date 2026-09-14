@@ -1,4 +1,5 @@
 import {query} from './database.mjs';
+import {CHEMICAL_ENTITY_VERSION} from '../services/chemical-entity-policy.mjs';
 import {buildKnowledgeCard,KNOWLEDGE_CARD_VERSION} from '../services/paper-query-policy.mjs';
 import {SEMANTIC_CARD_VERSION} from '../services/literature-semantic-policy.mjs';
 import {applyExperimentReviews,EXPERIMENT_BINDING_VERSION} from '../services/literature-experiment-policy.mjs';
@@ -16,7 +17,7 @@ export async function getProjectKnowledgeCards(projectId,documentIds=[]){
   const cards=[],pending=[];
   for(const row of rows){
     if(!row.set_id){pending.push({documentId:row.id,title:row.title});continue;}
-    if(row.card?.version===KNOWLEDGE_CARD_VERSION&&row.card.observations?.version===SEMANTIC_CARD_VERSION&&row.card.observations.bindingVersion===EXPERIMENT_BINDING_VERSION&&row.card.excerpts?.every(e=>Number.isInteger(e.ordinal)&&Array.isArray(e.segments))&&row.card.structureCandidates?.profile?.hash===structureProfile.hash){cards.push(row.card);continue;}
+    if(row.card?.version===KNOWLEDGE_CARD_VERSION&&row.card.entityVersion===CHEMICAL_ENTITY_VERSION&&row.card.observations?.version===SEMANTIC_CARD_VERSION&&row.card.observations.bindingVersion===EXPERIMENT_BINDING_VERSION&&row.card.excerpts?.every(e=>Number.isInteger(e.ordinal)&&Array.isArray(e.segments))&&row.card.structureCandidates?.profile?.hash===structureProfile.hash){cards.push(row.card);continue;}
     const chunks=(await query('SELECT * FROM literature_chunks WHERE set_id=$1 ORDER BY ordinal',[row.set_id])).rows;
     const structure=await getDocumentStructure(projectId,row.id,row.extraction_id);
     const card=buildKnowledgeCard(row,row.extraction_id,row.set_id,chunks,{structure});

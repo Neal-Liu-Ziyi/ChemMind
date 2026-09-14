@@ -16,11 +16,12 @@ export async function uploadExperimentRawFile(projectId,filename,bytes){
  const row=(await query("INSERT INTO experiment_raw_files(id,project_id,filename,media_type,byte_size,sha256,storage_path) VALUES($1,$2,$3,'application/octet-stream',$4,$5,$6) ON CONFLICT(project_id,sha256) DO NOTHING RETURNING id,filename,byte_size,sha256,created_at",[`RAW-${crypto.randomUUID()}`,projectId,name,bytes.length,sha256,storagePath])).rows[0];
  return row||(await query('SELECT id,filename,byte_size,sha256,created_at FROM experiment_raw_files WHERE project_id=$1 AND sha256=$2',[projectId,sha256])).rows[0];
 }
-export async function readExperimentRawFile(projectId,fileId){
- const row=(await query('SELECT * FROM experiment_raw_files WHERE project_id=$1 AND id=$2',[projectId,fileId])).rows[0];if(!row)throw new Error('原始文件不属于当前项目。');
+export async function readExperimentRawFile(projectId,fileId,{signal}={}){
+ signal?.throwIfAborted();
+ const row=(await query('SELECT * FROM experiment_raw_files WHERE project_id=$1 AND id=$2',[projectId,fileId])).rows[0];signal?.throwIfAborted();if(!row)throw new Error('原始文件不属于当前项目。');
  if(!/^[a-f0-9]{24}\/[a-f0-9]{64}\.original$/.test(row.storage_path))throw new Error('Invalid result storage path');
  const base=await realpath(root()),target=await realpath(path.join(base,row.storage_path));if(!target.startsWith(base+path.sep))throw new Error('Result path outside managed storage');
- const contents=await readFile(target);if(crypto.createHash('sha256').update(contents).digest('hex')!==row.sha256)throw new Error('原始文件校验值已改变，请恢复正确文件后继续。');
+ signal?.throwIfAborted();const contents=await readFile(target,{signal:signal||undefined});signal?.throwIfAborted();if(crypto.createHash('sha256').update(contents).digest('hex')!==row.sha256)throw new Error('原始文件校验值已改变，请恢复正确文件后继续。');
  return {...row,contents};
 }
 export async function listExperimentRawFiles(projectId){return (await query('SELECT id,filename,byte_size,sha256,created_at FROM experiment_raw_files WHERE project_id=$1 ORDER BY created_at DESC LIMIT 100',[projectId])).rows;}

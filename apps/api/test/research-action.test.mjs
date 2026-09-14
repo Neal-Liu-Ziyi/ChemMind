@@ -24,6 +24,8 @@ test('only fresh plans execute and current completed checks enter chat with limi
  const result=checkMeasurementEvidence(measurementActionInput(state,context).input),plan=deriveResearchProgress(context);
  const progress={version:1,state:plan,context:{...context,actionResults:[{id:'ACT',result}]},automation:{proposal:state,contextHash:'OLD'}};
  assert.equal(currentResearchActionInput(progress),null);
+ assert.equal(currentResearchActionInput({...progress,requiresReview:true,automation:{proposal:state,contextHash:context.contextHash}}),null,'A fresh automatic proposal must not bypass an unreviewed saved manual plan');
+ assert.ok(currentResearchActionInput({...progress,requiresReview:false,automation:{proposal:state,contextHash:context.contextHash}}));
  const chat=researchProgressPlanningContext(progress);assert.equal(chat.completedSourceChecks.length,1);assert.match(chat.completedSourceChecks[0].authority,/not a scientific conclusion/);
  assert.equal(researchProgressPlanningContext({...progress,context:{...progress.context,contextHash:'NEW'}}).completedSourceChecks.length,0);
  const noFields=checkMeasurementEvidence({...measurementActionInput(state,context).input,sources:[{...source,fields:[]}]});assert.ok(noFields.gaps.some(g=>g.code==='measurement-fields-missing'));

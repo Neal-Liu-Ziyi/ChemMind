@@ -13,22 +13,21 @@ test(
   { skip: process.env.RUN_CHAT_DATABASE_TESTS !== "1" },
   async (t) => {
     const dbName = `auto_r_chat_test_${Date.now()}`;
-    const admin = new pg.Pool({
-      connectionString:
-        process.env.TEST_DATABASE_SERVER_URL ||
-        "postgresql://auto_r:auto_r_local@127.0.0.1:54329/postgres",
-    });
+    const serverUrl=process.env.TEST_DATABASE_SERVER_URL||"postgresql://auto_r:auto_r_local@127.0.0.1:54329/postgres";
+    const admin = new pg.Pool({connectionString:serverUrl});
     await admin.query(`CREATE DATABASE ${dbName}`);
     const temp = await mkdtemp(path.join(os.tmpdir(), "auto-r-chat-test-"));
-    process.env.DATABASE_URL = `postgresql://auto_r:auto_r_local@127.0.0.1:54329/${dbName}`;
+    const testUrl=new URL(serverUrl);testUrl.pathname=`/${dbName}`;process.env.DATABASE_URL=testUrl.href;
     process.env.AUTO_R_UPLOADS_ROOT = temp;
     const db = await import("../apps/api/src/repositories/database.mjs");
     t.after(async () => {
       await db.closeDatabase();
-      await admin.query(`DROP DATABASE ${dbName} WITH (FORCE)`);
-      await admin.end();
-      await rm(temp, { recursive: true, force: true });
+      try{
+        assert.notEqual((await admin.query('SELECT current_database() AS name')).rows[0].name,dbName);
+        await admin.query(`DROP DATABASE ${dbName}`);
+      }finally{await admin.end();await rm(temp, { recursive: true, force: true });}
     });
+    assert.equal((await db.query('SELECT current_database() AS name')).rows[0].name,dbName);
     const research =
       await import("../apps/api/src/services/research-service.mjs");
     const repository =
@@ -186,7 +185,7 @@ test(
       const cards=await cardStore.getProjectKnowledgeCards(p1.id,[importedFolder.documentId]);assert.equal(cards.cards.length,1);assert.equal(cards.cards[0].setId,prepared.id);
       assert.equal(cards.cards[0].version,'source-card-v3');assert.ok(Array.isArray(cards.cards[0].entityIndex));
       assert.equal(cards.cards[0].excerpts[0].ordinal,0);assert.ok(Array.isArray(cards.cards[0].excerpts[0].segments));
-      assert.equal(cards.cards[0].observations.version,'source-observations-v4');assert.ok(Array.isArray(cards.cards[0].observations.records));
+      assert.equal(cards.cards[0].observations.version,'source-observations-v8');assert.ok(Array.isArray(cards.cards[0].observations.records));assert.ok(cards.cards[0].observations.records.every(r=>Array.isArray(r.roleStatements)&&Array.isArray(r.operationMentions)));
       const entry=cards.cards[0].observations.experiments[0];assert.ok(entry);
       const researchLiterature=await import('../apps/api/src/repositories/research-literature-repository.mjs');
       const initialLiterature=await researchLiterature.getResearchLiteratureContext(db,p1.id,'Check experimental yield');assert.equal(initialLiterature.sources.length,1);assert.equal(initialLiterature.sources[0].basis,'literature');assert.equal(initialLiterature.sources[0].measurementCheck,true);

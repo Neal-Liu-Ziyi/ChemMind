@@ -1,0 +1,10 @@
+import {readFile,mkdtemp,writeFile} from 'node:fs/promises';
+import path from 'node:path';
+import {validateComputationDraft} from '../apps/api/src/services/research-computation-draft-policy.mjs';
+import {computationHash} from '../apps/api/src/services/research-computation-policy.mjs';
+import {evaluateComputationProgram} from '../apps/api/src/services/computation-program-evaluation.mjs';
+const source=process.argv[2];if(!source)throw new Error('Supply an existing computation-draft evaluation directory');
+const model=JSON.parse(await readFile(path.join(source,'known-line-model.json'),'utf8')),old=JSON.parse(await readFile(path.join(source,'known-line-report.json'),'utf8')),definition=validateComputationDraft(model.output).definition;
+if(!definition||old.runs?.[0]?.result?.programHash!==computationHash(definition.program))throw new Error('Stored program does not match the earlier execution');
+const report=await evaluateComputationProgram(definition),directory=await mkdtemp('runtime/evaluations/computation-program-replay-');
+await writeFile(`${directory}/report.json`,JSON.stringify({...report,source:path.resolve(source)},null,2));console.log(JSON.stringify({directory,passed:report.passed,cases:report.cases.map(c=>({id:c.id,passed:c.passed,error:c.errorCode,output:c.result?.output}))}));if(!report.passed)process.exitCode=1;

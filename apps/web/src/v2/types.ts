@@ -429,6 +429,8 @@ export interface ModelingDatasetRow {
 }
 
 export interface ModelingDataset {
+  previewHash?: string;
+  sourceValidation?: { available: boolean; checks: Array<{id: string; available: boolean; reason: string}> };
   id?: string;
   projectId?: string;
   name?: string;
@@ -2554,7 +2556,7 @@ export interface LiteratureEvidencePayload {
   title: string;
   summary: string;
   evidenceBasis: "reported" | "inferred";
-  confidence: number;
+  confidence: number | null;
   observedAt: string;
   availableToSystemAt: string;
 }

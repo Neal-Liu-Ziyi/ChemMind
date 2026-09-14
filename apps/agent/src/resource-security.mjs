@@ -12,6 +12,15 @@ import {
 import path from "node:path";
 
 export const ROLE_PERMISSION_MATRIX = Object.freeze({
+  "computation-worker": Object.freeze({
+    version: 1,
+    readScopes: ["computation-input:read"],
+    writeScopes: ["computation-output:draft"],
+    allowedTools: [],
+    allowedSkills: [],
+    sideEffectLevels: ["read-only", "draft-only"],
+    filesystemAreas: ["inputs", "scratch", "outputs"]
+  }),
   "research-supervisor": Object.freeze({
     version: 3,
     readScopes: ["brief:read", "run:read", "artifact-metadata:read", "verified-state:read"],

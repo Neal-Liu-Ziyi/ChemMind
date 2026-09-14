@@ -2,14 +2,16 @@ import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import {assertTestDatabaseTarget} from '../services/database-test-policy.mjs';
 
 const { Pool } = pg;
 const migrationsDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "migrations");
 const defaultDatabaseUrl = "postgresql://auto_r:auto_r_local@127.0.0.1:54329/auto_r";
+const poolConnectionString=process.env.DATABASE_URL || defaultDatabaseUrl;
 
 function createPool() {
   return new Pool({
-    connectionString: process.env.DATABASE_URL || defaultDatabaseUrl,
+    connectionString: poolConnectionString,
     max: Number(process.env.DATABASE_POOL_SIZE || 10),
     ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: false } : false
   });
@@ -27,6 +29,7 @@ function databaseError(error) {
 }
 
 export async function query(text, values = []) {
+  assertTestDatabaseTarget(poolConnectionString);
   try {
     return await pool.query(text, values);
   } catch (error) {
@@ -35,6 +38,7 @@ export async function query(text, values = []) {
 }
 
 export async function withTransaction(work) {
+  assertTestDatabaseTarget(poolConnectionString);
   const client = await pool.connect().catch((error) => {
     throw databaseError(error);
   });

@@ -13,13 +13,14 @@ if(!projectId||!draftPath)throw new Error('Usage: node --env-file-if-exists=.env
 try{
  const draft=JSON.parse(await readFile(draftPath,'utf8')),library=await getProjectKnowledgeCards(projectId),known=await loadPaperEvaluationSuite();
  const cases=draft.cases.map(c=>({...c,mode:'topic',split:'held-out',exposure:'evaluation-only',reviewStatus:'proposed',judgmentCoverage:'partial',annotations:c.annotations.map(a=>{
-  const matches=library.cards.filter(card=>card.title===a.title);if(matches.length!==1)throw new Error(`Missing or ambiguous paper in ${c.id}`);
+  const matches=library.cards.filter(card=>a.documentId?card.documentId===a.documentId:card.title===a.title);if(matches.length!==1)throw new Error(`Missing or ambiguous paper in ${c.id}`);
   const card=matches[0],excerpts=card.excerpts.filter(e=>e.text.includes(a.quote));if(!excerpts.length)throw new Error(`Source quotation does not match in ${c.id}`);
   const pages=[...new Set(excerpts.flatMap(e=>pagesForSourceText(e,a.quote)))],page=a.page??draft.verifiedPages?.[c.id]??(pages.length===1?pages[0]:null);
   if(!Number.isInteger(page)||!pages.includes(page))throw new Error(`Specify a verified source page in ${c.id}`);
-  return {...a,documentId:card.documentId,page,relevance:'relevant',verification:'Exact saved parser text and source mapping checked; scientific/full-PDF review not attested'};
+  const relevance=a.relevance??'relevant';if(!['relevant','irrelevant'].includes(relevance))throw new Error(`Invalid relevance judgment in ${c.id}`);
+  return {...a,title:card.title,documentId:card.documentId,page,relevance,verification:a.verification||'Exact saved parser text and source mapping checked; scientific/full-PDF review not attested'};
  })}));
- const payload={version:'independent-paper-topics-v1',corpusFingerprint:corpusFingerprint(library.cards),createdAt:new Date().toISOString(),curation:'Developer-authored questions and source-checked positive evidence; incomplete corpus judgments',evaluationPlan:{codeRevision:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),candidateLimits:[0,24,48],model:RERANK_MODEL,modelRevision:RERANK_REVISION,parameters:'Existing production ranking, prompts and context limits; no tuning on these outcomes'},cases};
+ const payload={version:'independent-paper-topics-v1',corpusFingerprint:corpusFingerprint(library.cards),createdAt:new Date().toISOString(),curation:'Developer-authored questions and source-checked relevance judgments; incomplete corpus judgments',evaluationPlan:{codeRevision:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),candidateLimits:[0,24,48],model:RERANK_MODEL,modelRevision:RERANK_REVISION,parameters:'Existing production ranking, prompts and context limits; no tuning on these outcomes'},cases};
  const earlier=[];
  for(const dir of await readdir(path.resolve('runtime/evaluations'),{withFileTypes:true}).catch(error=>{if(error.code==='ENOENT')return [];throw error;})){
   if(dir.isDirectory()&&dir.name.startsWith('independent-'))earlier.push(JSON.parse(await readFile(path.resolve('runtime/evaluations',dir.name,'frozen-suite.json'),'utf8')));

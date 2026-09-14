@@ -6,6 +6,7 @@ import {decorateChatResult} from './chat-literature-report.mjs';
 import {scanForSensitiveData} from '@auto-r/agent';
 import {retrieveHybridChunks,assertCurrentHybridSources} from './hybrid-chunk-service.mjs';
 import {hybridReactionSelection} from './hybrid-chunk-policy.mjs';
+import {retainedSourceTextTokens} from './evidence-context-policy.mjs';
 const clean=s=>String(s||'').replace(/\[S\d+\]/g,'').replace(/[\r\n]+/g,' ').replace(/[\\`*_{}\[\]<>|]/g,'\\$&').trim();
 const hash=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 export async function runReactionCatalogQuery({job,deps,signal,budget,library,call,progress,resolvedPlan}){
@@ -30,7 +31,7 @@ export async function runReactionCatalogQuery({job,deps,signal,budget,library,ca
     const direct=explicitReactionMatch(source,plan);if(direct?.status==='confirmed'){matches.set(source.id,{...direct,method:'explicit-reaction-statement'});explicit++;}
   }
   const unreviewed=selection.sources.filter(s=>!matches.has(s.id));
-  await progress('reading',{mode:'imported',queryMode:'lookup',candidates:library.cards.length+library.pending.length,entityCandidates:selection.candidates,inspectedPapers:matches.size,chunks:selection.sources.reduce((n,s)=>n+s.evidenceUnits.length,0),pages:0});
+  await progress('reading',{mode:'imported',queryMode:'lookup',candidates:library.cards.length+library.pending.length,entityCandidates:selection.candidates,inspectedPapers:matches.size,chunks:selection.sources.reduce((n,s)=>n+s.evidenceUnits.length,0),sourceTokens:retainedSourceTextTokens(selection.sources),pages:0});
   for(let i=0;i<unreviewed.length;i+=4){
     signal?.throwIfAborted();const batch=unreviewed.slice(i,i+4);
     try{
@@ -73,6 +74,7 @@ export async function runReactionCatalogQuery({job,deps,signal,budget,library,ca
   if(pending.length||library.pending.length||selection.omitted){lines.push(t('### Candidates still to check','### 尚待核查的候选'));for(const m of pending)lines.push(`- **${clean(m.source.title)}**：${clean(m.explanation)} ${refs(m)}`);for(const p of library.pending)lines.push(`- ${clean(p.title)}：${t('Source preparation incomplete','来源准备尚未完成')}`);if(selection.omitted)lines.push(t(`${selection.omitted} further candidates exceed this reading allowance.`, `另有 ${selection.omitted} 篇候选未纳入本次核查额度。`));}
   lines.push(...notices);if(selection.diagnostics.partialEntityPapers)lines.push(t(`${selection.diagnostics.partialEntityPapers} papers mention only part of the query entities; they are not classified as unrelated.`,`${selection.diagnostics.partialEntityPapers} 篇仅匹配部分实体，未据此判定为不相关。`));
   const statistics={mode:'imported',queryMode:'lookup',candidates:library.cards.length+library.pending.length,entityCandidates:selection.candidates,inspectedPapers:explicit+reused+modelReviewed,chunks:selection.sources.filter(s=>matches.get(s.id)?.method).reduce((n,s)=>n+s.evidenceUnits.length,0),pages:new Set(selection.sources.filter(s=>matches.get(s.id)?.method).flatMap(s=>s.evidenceUnits.flatMap(u=>u.pages.map(p=>s.documentId+':'+p)))).size,acquired:0};
+  statistics.sourceTokens=retainedSourceTextTokens(selection.sources.filter(s=>matches.get(s.id)?.method));
   const relationshipRecords=[...matches.values()].map(({source,...m})=>({...m,documentId:source.documentId,setId:source.setId,entities:plan.entities}));
   if(!scanForSensitiveData({answer:lines.join('\n\n'),citations,relationshipRecords}).safe)throw new Error('Relation evidence contains sensitive content');
   await progress('writing',statistics);

@@ -2,11 +2,13 @@ import {tokenSize} from './literature-analysis-policy.mjs';
 import {classifyResearchChunk} from './literature-retrieval-policy.mjs';
 import {CHEMICAL_ENTITIES,CHEMICAL_ENTITY_VERSION,entityMentions,normalizeEntityPlan} from './chemical-entity-policy.mjs';
 import {selectReactionEvidence,explicitReactionMatch} from './reaction-pair-policy.mjs';
-import {sourcePages} from './evidence-context-policy.mjs';
+import {sourcePages,pagesForSourceText} from './evidence-context-policy.mjs';
 import {buildSemanticObservations} from './literature-semantic-policy.mjs';
+import {requiresPaperScope} from './paper-scope-policy.mjs';
 export const KNOWLEDGE_CARD_VERSION='source-card-v3';
 export function paperQuestionMode(message){
   const s=String(message);
+  if(requiresPaperScope(s))return 'deep';
   if(/不含|排除|除外|不是|except|excluding|not involving/i.test(s))return 'deep';
   if(/读过|已读|解析状态|切片状态|already read|processing status/i.test(s))return 'deep';
   if(/这种|上述|该反应|这些|那些|它们|刚才|前面|上次|上面|那几|this reaction|that system|these papers|those papers|previous answer|earlier papers|\bthem\b/i.test(s))return 'deep';
@@ -41,16 +43,22 @@ export function selectCardEvidence(cards,terms,mode='lookup',maxTokens=5500){
   }).filter(r=>mode==='overview'||r.score>0&&normalized.length).sort((a,b)=>b.score-a.score||a.card.documentId.localeCompare(b.card.documentId));
   let tokens=0;const sources=[];
   for(const r of ranked){
-    const e=(mode==='overview'&&r.excerpts.find(e=>e.chunkId===r.card.summary?.chunkId))||r.excerpts[0];if(!e)continue;
+    const primary=(mode==='overview'&&r.excerpts.find(e=>e.chunkId===r.card.summary?.chunkId))||r.excerpts[0];if(!primary)continue;
+    const candidates=mode==='topic'?r.excerpts.filter(e=>e.score===r.score).slice(0,3):[primary];
+    let selected=null;
+    for(const e of candidates){
     // A complete source representation is retained on disk; send a sentence
     // window around matched terms, rather than blindly taking the first page.
-    const sentences=e.text.split(/(?<=[.!?。])\s+|\n\n/);
+    let cursor=0;const sentences=e.text.split(/(?<=[.!?。])\s+|\n\n/),spans=sentences.map(text=>{const start=e.text.indexOf(text,cursor);cursor=start+text.length;return {start,end:cursor};});
     const hit=mode==='overview'?0:sentences.map((_,i)=>({i,score:score(sentences.slice(Math.max(0,i-1),i+3).join(' '))})).sort((a,b)=>b.score-a.score||a.i-b.i)[0]?.i||0;
-    const first=sentences[Math.max(0,hit-1)],last=sentences[Math.min(sentences.length-1,mode==='overview'?hit:hit+2)];
-    const start=e.text.indexOf(first),end=e.text.indexOf(last,start)+last.length;
+    const start=spans[Math.max(0,hit-1)].start,end=spans[Math.min(sentences.length-1,mode==='overview'?hit:hit+2)].end;
     const excerpt=e.text.slice(start,end);
-    const source={id:`S${sources.length+1}`,documentId:r.card.documentId,title:r.card.title,setId:r.card.setId,chunkId:e.chunkId,pages:e.pages,text:excerpt,score:r.score};
-    const cost=tokenSize(source);if(tokens+cost>maxTokens)continue;tokens+=cost;sources.push(source);if(mode!=='overview'&&sources.length>=12)break;
+    const unit={unitId:e.chunkId,chunkId:e.chunkId,pages:pagesForSourceText(e,excerpt),text:excerpt};
+    if(selected?.evidenceUnits.some(u=>u.chunkId===unit.chunkId&&u.text===unit.text))continue;
+    const source=selected?{...selected,evidenceUnits:[...selected.evidenceUnits,unit]}:{id:`S${sources.length+1}`,documentId:r.card.documentId,title:r.card.title,setId:r.card.setId,chunkId:e.chunkId,pages:unit.pages,text:excerpt,score:r.score,...(mode==='topic'?{evidenceUnits:[unit]}:{})};
+    const cost=tokenSize(source);if(tokens+cost>maxTokens)continue;selected=source;
+    }
+    if(!selected)continue;tokens+=tokenSize(selected);sources.push(selected);if(mode!=='overview'&&sources.length>=12)break;
   }
   return {sources,candidates:ranked.length,omitted:ranked.length-sources.length,diagnostics:{reason:sources.length?'candidates-found':ranked.length?'source-budget':'no-keyword-candidates',selectedSourceTokens:tokens}};
 }

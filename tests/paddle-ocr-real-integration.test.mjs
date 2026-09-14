@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm } from "node:fs/promises";
 import test from "node:test";
+import crypto from "node:crypto";
 import { promisify } from "node:util";
 import pg from "pg";
 
@@ -10,20 +11,48 @@ const run = promisify(execFile);
 const enabled = process.env.RUN_REAL_PADDLE_OCR_TESTS === "1";
 const adminUrl = process.env.TEST_DATABASE_SERVER_URL
   || "postgresql://auto_r:auto_r_local@127.0.0.1:54329/postgres";
-const testDatabaseUrl = "postgresql://auto_r:auto_r_local@127.0.0.1:54329/auto_r_ocr_test";
 const fixtureOne = process.env.AUTO_R_OCR_HELDOUT_ONE || "";
 const fixtureTwo = process.env.AUTO_R_OCR_HELDOUT_TWO || "";
+const fixtureManifest = process.env.AUTO_R_OCR_FIXTURE_MANIFEST || '';
 const ocrRepositoryUrl = new URL("../apps/api/src/repositories/ocr-repository.mjs", import.meta.url).href;
 const literatureRepositoryUrl = new URL("../apps/api/src/repositories/literature-repository.mjs", import.meta.url).href;
 const databaseUrl = new URL("../apps/api/src/repositories/database.mjs", import.meta.url).href;
 
-test("real PaddleOCR held-out scans pass exact deployment and source gates", { skip: !enabled, timeout: 20 * 60 * 1000 }, async (t) => {
-  assert.ok(fixtureOne && fixtureTwo, "Two real held-out scan paths are required");
-  assert.notEqual(fixtureOne, fixtureTwo);
+test(fixtureManifest ? "real PaddleOCR processes frozen rasterized papers through deployment, source gates and replay" : "real PaddleOCR held-out scans pass exact deployment and source gates", { skip: !enabled, timeout: 20 * 60 * 1000 }, async (t) => {
+  let fixtures;
+  if (fixtureManifest) {
+    const manifest = JSON.parse(await readFile(fixtureManifest, 'utf8'));
+    assert.equal(manifest.kind, 'rasterized-paper-regression');
+    assert.equal(manifest.independentScanQualityValidated, false);
+    assert.equal(manifest.fixtures.length, 2);
+    fixtures = manifest.fixtures;
+    for (const fixture of fixtures) {
+      assert.equal(crypto.createHash('sha256').update(await readFile(fixture.path)).digest('hex'), fixture.sha256);
+      assert.equal(crypto.createHash('sha256').update(await readFile(fixture.source)).digest('hex'), fixture.sourceSha256);
+      assert.ok(fixture.expectedTerms.length >= 3);
+    }
+    assert.equal(new Set(fixtures.map(f => f.sourceSha256)).size, 2);
+    t.diagnostic('Rasterized-paper workflow regression only; not independent physical-scan accuracy.');
+  } else {
+    assert.ok(fixtureOne && fixtureTwo, "Provide two held-out scans or a frozen rasterized-paper manifest");
+    fixtures = [
+      {path:fixtureOne,title:'Held-out Organoborane coupling scan',expectedTerms:['organoborane','coupling','Suzuki'],searchQuery:'palladium coupling'},
+      {path:fixtureTwo,title:'Held-out automated reaction discovery scan',expectedTerms:['automated','reaction','optimization'],searchQuery:'reaction'}
+    ];
+  }
+  assert.notEqual(fixtures[0].path, fixtures[1].path);
+  await Promise.all(fixtures.map(f => access(f.path)));
+  const python = process.env.AUTO_R_PADDLE_OCR_PYTHON || "/Users/example/miniforge3/envs/autoresearch/bin/python";
+  const runtime = JSON.parse((await run(python, ['-c', 'import json,sys,sysconfig;print(json.dumps({"python":sys.version.split()[0],"sitePackages":sysconfig.get_paths()["purelib"]}))'])).stdout);
+  assert.match(runtime.python, /^3\.11\./, 'Use the existing shared Python 3.11 environment');
 
   const admin = new Pool({ connectionString: adminUrl });
-  await admin.query("DROP DATABASE IF EXISTS auto_r_ocr_test WITH (FORCE)");
-  await admin.query("CREATE DATABASE auto_r_ocr_test");
+  const testDatabaseName = `auto_r_ocr_test_${crypto.randomBytes(8).toString('hex')}`;
+  const isolatedUrl = new URL(adminUrl);
+  isolatedUrl.pathname = `/${testDatabaseName}`;
+  const testDatabaseUrl = isolatedUrl.href;
+  try { await admin.query(`CREATE DATABASE ${testDatabaseName}`); }
+  catch (error) { await admin.end(); throw error; }
   const uploadsRoot = await mkdtemp("/tmp/auto-r-real-ocr-uploads-");
   const previousEnvironment = Object.fromEntries([
     "DATABASE_URL",
@@ -37,16 +66,16 @@ test("real PaddleOCR held-out scans pass exact deployment and source gates", { s
   process.env.DATABASE_URL = testDatabaseUrl;
   process.env.AUTO_R_UPLOADS_ROOT = uploadsRoot;
   process.env.AUTO_R_ENABLE_PADDLE_OCR = "false";
-  process.env.AUTO_R_PADDLE_OCR_PYTHON ||= "/Library/Developer/CommandLineTools/usr/bin/python3";
-  process.env.AUTO_R_PADDLE_OCR_SITE_PACKAGES ||= "/Users/Shared/AutoR/paddleocr/site-packages";
+  process.env.AUTO_R_PADDLE_OCR_PYTHON = python;
+  process.env.AUTO_R_PADDLE_OCR_SITE_PACKAGES = runtime.sitePackages;
   process.env.AUTO_R_PADDLE_OCR_MODEL_ROOT ||= "/Users/Shared/AutoR/paddleocr/models";
 
   let database;
   let databaseClosed = false;
   t.after(async () => {
     if (database && !databaseClosed) await database.closeDatabase();
-    await admin.query("DROP DATABASE IF EXISTS auto_r_ocr_test WITH (FORCE)");
-    await admin.end();
+    try { await admin.query(`DROP DATABASE ${testDatabaseName} WITH (FORCE)`); }
+    finally { await admin.end(); }
     await rm(uploadsRoot, { recursive: true, force: true });
     for (const [key, value] of Object.entries(previousEnvironment)) {
       if (value == null) delete process.env[key];
@@ -62,14 +91,14 @@ test("real PaddleOCR held-out scans pass exact deployment and source gates", { s
 
   await repository.initializeResearchRepository();
   const { program } = await researchService.createResearchProgram({
-    name: "Real PaddleOCR held-out evaluation",
+    name: fixtureManifest ? 'Rasterized-paper OCR regression' : "Real PaddleOCR held-out evaluation",
     description: "Temporary isolated evaluation Program."
   });
   const state = await researchService.createResearchProject({
     programId: program.id,
     name: "Real chemistry scan evaluation",
     objective: "Verify local OCR without granting scientific authority.",
-    constraints: ["Use only the two frozen held-out scans."],
+    constraints: [fixtureManifest ? 'Frozen rasterized development pages; no independent scan-quality claim.' : "Use only the two frozen held-out scans."],
     successCriteria: ["Both exact OCR Cases pass."],
     budgetNotes: "Local evaluation only.",
     safetyConstraints: ["No network inside the OCR Worker."],
@@ -77,18 +106,10 @@ test("real PaddleOCR held-out scans pass exact deployment and source gates", { s
   });
   const projectId = state.project.id;
 
-  const documents = await Promise.all([
+  const documents = await Promise.all(fixtures.map(async (f,i) =>
     literatureService.ingestLiteratureDocument(projectId, {
-      title: "Held-out Organoborane coupling scan",
-      doi: "",
-      originalFilename: "heldout-suzuki-scan.pdf"
-    }, await readFile(fixtureOne)),
-    literatureService.ingestLiteratureDocument(projectId, {
-      title: "Held-out automated reaction discovery scan",
-      doi: "10.48550/arXiv.1505.01041",
-      originalFilename: "heldout-reaction-discovery-scan.pdf"
-    }, await readFile(fixtureTwo))
-  ]);
+      title:f.title,doi:'',originalFilename:`ocr-regression-${i+1}.pdf`
+    }, await readFile(f.path))));
   assert.equal(new Set(documents.map((document) => document.sha256)).size, 2);
   assert.deepEqual(documents.map((document) => document.status), ["ocr-required", "ocr-required"]);
   assert.deepEqual(documents.map((document) => document.pageCount), [1, 1]);
@@ -97,12 +118,9 @@ test("real PaddleOCR held-out scans pass exact deployment and source gates", { s
   assert.equal(statusBefore.installed, true);
   assert.equal(statusBefore.evaluationReady, true);
   assert.equal(statusBefore.ready, false);
-  assert.deepEqual(statusBefore.versions, { paddle: "3.2.1", paddleocr: "3.6.0", python: "3.9.23" });
+  assert.deepEqual(statusBefore.versions, { paddle: "3.2.1", paddleocr: "3.6.0", python: runtime.python });
 
-  const caseDefinitions = [
-    { document: documents[0], name: "Organoborane scan", expectedTerms: ["organoborane", "coupling", "Suzuki"] },
-    { document: documents[1], name: "Reaction discovery scan", expectedTerms: ["automated", "reaction", "optimization"] }
-  ];
+  const caseDefinitions = fixtures.map((f,i)=>({document:documents[i],name:f.title,expectedTerms:f.expectedTerms}));
   const evaluations = [];
   for (const [index, definition] of caseDefinitions.entries()) {
     const created = await paddleOcrService.createPaddleOcrEvaluationCase({
@@ -115,7 +133,7 @@ test("real PaddleOCR held-out scans pass exact deployment and source gates", { s
       idempotencyKey: `real-ocr-case-${index + 1}`
     });
     const executed = await paddleOcrService.executePaddleOcrEvaluationCase(created.case.id, {
-      reason: "Run the exact local held-out chemistry scan.",
+      reason: fixtureManifest ? 'Run a frozen rasterized paper in an isolated workflow regression.' : "Run the exact local held-out chemistry scan.",
       researcherConfirmed: true,
       idempotencyKey: `real-ocr-run-${index + 1}`
     });
@@ -150,7 +168,7 @@ test("real PaddleOCR held-out scans pass exact deployment and source gates", { s
     expectedProfileHash: evaluationSet.set.profileHash,
     expectedModelDigest: evaluationSet.set.modelDigest,
     expectedRuntimeHash: evaluationSet.set.runtimeHash,
-    reason: "Activate only the exact Profile that passed both real held-out scans.",
+    reason: 'Temporary test-database activation only; not a production quality decision.',
     researcherConfirmed: true,
     idempotencyKey: "real-ocr-deployment"
   });
@@ -176,7 +194,7 @@ test("real PaddleOCR held-out scans pass exact deployment and source gates", { s
   });
   assert.equal(sourceDecision.decision, "approved");
 
-  const search = await literatureService.searchProjectLiterature(projectId, documents[0].id, "palladium coupling");
+  const search = await literatureService.searchProjectLiterature(projectId, documents[0].id, fixtures[0].searchQuery);
   assert.ok(search.results.length > 0);
   const sourceResult = search.results[0];
   await literatureService.createProjectLiteratureEvidence(projectId, documents[0].id, {
@@ -196,6 +214,9 @@ test("real PaddleOCR held-out scans pass exact deployment and source gates", { s
   assert.equal(evidence.provenance.extractionSource, "paddleocr-approved");
   assert.equal(evidence.provenance.ocrRunId, ordinary.run.id);
   assert.equal(evidence.provenance.ocrProfileHash, deployedStatus.profile.profileHash);
+  const lineage=await (await import('../apps/api/src/repositories/current-record-sources.mjs')).currentRecordSources({query:database.query},projectId,[evidence.id]);
+  assert.equal(lineage.available,true,'The real approved OCR passage must remain usable through the formal-source lineage check');
+  assert.equal(lineage.checks[0].verification,'managed-source-current');
   const span = await database.query("SELECT * FROM literature_evidence_spans WHERE evidence_id = $1", [evidence.id]);
   assert.equal(span.rowCount, 1);
   assert.ok(span.rows[0].bounding_boxes.length > 0);

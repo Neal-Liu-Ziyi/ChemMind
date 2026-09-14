@@ -303,6 +303,12 @@ test("chat citation verification rejects model-invented sources", () => {
     /large/,
   );
 });
+test('citation verification treats code labels and existing links as literal text, matching Markdown rendering',()=>{
+ const sources=[{id:'S1',title:'Current result',kind:'project-result'}];
+ for(const answer of ['旧引用 `[S2]`，本轮结果 [S1]。','Old label `` `[S2]` ``; current [S1].','```text\n[S2]\n```\nCurrent [S1].','~~~text\n[S2]\n~~~\nCurrent [S1].','    [S2]\n\nCurrent [S1].','[old [S2]](https://example.test) Current [S1].'])assert.deepEqual(verifyChatAnswer({answer,citationIds:[]},sources).citations,sources,answer);
+ assert.throws(()=>verifyChatAnswer({answer:'Current [S2], old `[S2]`.',citationIds:[]},sources),{code:'CHAT_CITATION_BINDING_REQUIRED'});
+ assert.throws(()=>verifyChatAnswer({answer:'Old `[S2]`.',citationIds:['S2']},sources),{code:'CHAT_CITATION_BINDING_REQUIRED'},'Structured explicit citations still require a current source');
+});
 test('local and online source choice is bound in the request hash and imported mode fails closed',()=>{
  const local=validateChatRequest({message:'Read current papers',purpose:'research',onlineAllowed:false,requestKey:'local-choice-001'}),online=validateChatRequest({message:'Search online literature',purpose:'research',onlineAllowed:true,requestKey:'online-choice-001'}),imported=validateChatRequest({message:'Analyze imported papers',purpose:'research',sourceMode:'imported',onlineAllowed:true,requestKey:'imported-choice-001'});
  assert.equal(local.onlineAllowed,false);assert.equal(online.onlineAllowed,true);assert.equal(imported.onlineAllowed,false);assert.equal(imported.sourceMode,'imported');assert.notEqual(local.requestHash,online.requestHash);assert.notEqual(local.requestHash,imported.requestHash);

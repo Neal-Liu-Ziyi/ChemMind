@@ -1,8 +1,24 @@
 import test from 'node:test';
+import {retainedSourceTextTokens} from '../src/services/evidence-context-policy.mjs';
+import {tokenSize} from '../src/services/literature-analysis-policy.mjs';
 import assert from 'node:assert/strict';
+test('generated table positions require matching cell metadata and remain disclosed as context',()=>{
+ const label='[row 1, column 2]',text=`${label}\n\n95`,r={text,segments:[{role:'table-position',startUtf16:0,endUtf16:label.length},{role:'content',startUtf16:label.length+2,endUtf16:text.length,member:{cellId:'CELL',row:0,column:1,exactText:'95',locators:[{pageNumber:2}]}}]};
+ const result=quoteSourceLocations(r,text);assert.equal(result.length,1);assert.deepEqual(result[0].pages,[2]);assert.equal(result[0].generatedContext[0].text,label);
+ assert.deepEqual(quoteSourceLocations(r,label),[],'A structural label alone is not original evidence');
+ const wrong=structuredClone(r);wrong.segments[1].member.column=0;assert.deepEqual(quoteSourceLocations(wrong,text),[]);
+ const injected=structuredClone(r);injected.text=injected.text.replace('column','yield!');assert.deepEqual(quoteSourceLocations(injected,injected.text),[]);
+});
+test('source-token counts deduplicate primary/unit copies while retaining different documents',()=>{
+ const text='The reported calibration used the same sample.',source={documentId:'D1',setId:'S1',chunkId:'C1',text,evidenceUnits:[{chunkId:'C1',text},{chunkId:'C1',text}]};
+ assert.equal(retainedSourceTextTokens([source,source]),tokenSize(text));
+ assert.equal(retainedSourceTextTokens([source,{...source,documentId:'D2',setId:'S2'}]),2*tokenSize(text));
+ assert.equal(retainedSourceTextTokens([{id:'metadata-only'}]),0);
+});
 import {fuseChunkChannels,hybridCardSelection,entityChunkCandidates} from '../src/services/hybrid-chunk-policy.mjs';
 import {rankChunkVectors} from '../src/services/chunk-dense-policy.mjs';
-import {sourcePages,queryCoverage,pagesForSourceText} from '../src/services/evidence-context-policy.mjs';
+import {sourcePages,queryCoverage,pagesForSourceText,quoteSourceLocations} from '../src/services/evidence-context-policy.mjs';
+import {researchProposalSources} from '../src/repositories/research-proposal-repository.mjs';
 import {validateCardMatches,buildKnowledgeCard} from '../src/services/paper-query-policy.mjs';
 import {assertCurrentHybridSources} from '../src/services/hybrid-chunk-service.mjs';
 const row=(id,doc,ordinal,text,extra={})=>({id,document_id:doc,title:doc,chunk_set_id:`set-${doc}`,extraction_id:`ext-${doc}`,kind:'paragraph',ordinal,eligible:true,retrieval_text:text,section_path:['Results'],source_objects:{locators:[{pageNumber:2,bbox:[.1,.1+ordinal*.02,.8,.11+ordinal*.02]}]},...extra});
@@ -46,4 +62,26 @@ test('exact quotes on the second page of a merged chunk resolve to that page',()
  const first='The first page describes preparation.',last='The catalyst was reused without loss.',text=first+'\n\n'+last;
  const r=row('C','D',0,text,{segments:[{startUtf16:0,endUtf16:first.length,member:{locators:[{pageNumber:2}]}},{startUtf16:first.length+2,endUtf16:text.length,member:{locators:[{pageNumber:3}]}}]});
  assert.deepEqual(pagesForSourceText(r,last),[3]);assert.deepEqual(pagesForSourceText(r,text),[2,3]);
+});
+test('formal source references reject wrong envelope pages and preserve distinct repeated quote locations',async()=>{
+ const prefix='Preparation note.',quote='The catalyst was reused.',text=prefix+'\n'+quote+'\n'+quote,first=prefix.length+1,second=first+quote.length+1;
+ const c=row('C','D',0,text,{source_objects:{locators:[{pageNumber:2},{pageNumber:3},{pageNumber:4}]},segments:[{startUtf16:0,endUtf16:prefix.length,member:{locators:[{pageNumber:2}]}},{startUtf16:first,endUtf16:first+quote.length,member:{locators:[{pageNumber:3}]}},{startUtf16:second,endUtf16:text.length,member:{locators:[{pageNumber:4}]}}]});
+ assert.deepEqual(quoteSourceLocations(c,quote).map(m=>m.pages),[[3],[4]]);
+ const client={query:async sql=>({rows:sql.startsWith('SELECT p.status')?[{status:'active',mode:'private',program_status:'active'}]:[c]})},cache=new Map([['document:P:D',{available:true,sha256:'fixture-hash'}]]);
+ const check=(pages,quoted=quote)=>researchProposalSources(client,'P','J',{hypotheses:[{evidence:[{sourceId:'S1',documentId:'D',chunkId:'C',setId:'set-D',quote:quoted,pages,title:'Fixture paper'}]}]},{cache});
+ assert.equal(await check([2]),null);
+ const one=await check([4]);assert.deepEqual(one[0].pages,[4]);assert.match(one[0].url,/#page=4$/);
+ assert.deepEqual((await check([2,3,4]))[0].pages,[3,4],'Multiple valid occurrences are retained, not assigned arbitrarily to one page');
+ const spanning=quote+'\n'+quote;assert.equal(await check([3],spanning),null);assert.deepEqual((await check([3,4],spanning))[0].pages,[3,4]);
+ assert.deepEqual((await check([2,3,4],prefix))[0].pages,[2]);
+});
+test('page-level citations locate the quote and cannot splice nonadjacent PDF pages',async()=>{
+ const rows=[{page_number:2,text_content:'Preparation note.',extraction_source:'pdfjs-text-layer'},{page_number:3,text_content:'The catalyst was reused.',extraction_source:'paddleocr-approved',ocr_run_id:'OCR-1',ocr_decision_id:'DEC-1'}],cache=new Map([['document:P:D',{available:true,sha256:'fixture-hash'}]]);
+ const client={query:async(sql,args)=>({rows:rows.filter(r=>args[2].includes(r.page_number))})};
+ const check=(pages,quote,extra={})=>researchProposalSources(client,'P','J',{hypotheses:[{evidence:[{sourceId:'S1',documentId:'D',quote,pages,title:'Page fixture',...extra}]}]},{cache});
+ const located=await check([2,3],'The catalyst was reused.');assert.deepEqual(located[0].pages,[3]);assert.match(located[0].url,/#page=3$/);
+ assert.equal(await check([3],'The catalyst was reused.',{ocrRunId:'wrong-run'}),null);assert.ok(await check([3],'The catalyst was reused.',{extractionSource:'paddleocr-approved',ocrRunId:'OCR-1',ocrDecisionId:'DEC-1'}));
+ rows.splice(0,rows.length,{page_number:2,text_content:'The catalyst',extraction_source:'pdfjs-text-layer'},{page_number:4,text_content:'was reused.',extraction_source:'pdfjs-text-layer'});
+ assert.equal(await check([2,4],'The catalyst was reused.'),null);
+ rows[1].page_number=3;assert.deepEqual((await check([2,3],'The catalyst was reused.'))[0].pages,[2,3]);
 });

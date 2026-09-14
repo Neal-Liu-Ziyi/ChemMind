@@ -3491,6 +3491,7 @@ async function freezeModelingDataset(event) {
         body: JSON.stringify({
           name: $("#modelingDatasetName").value,
           ...modelingDatasetConfiguration(),
+          previewHash: modelingDatasetPreview.previewHash,
           confirmed: true
         })
       }

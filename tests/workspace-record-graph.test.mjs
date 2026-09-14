@@ -1,0 +1,27 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import pg from 'pg';
+import {spawnSync} from 'node:child_process';
+test('workspace record graph retains source-bound history without an Agent Run or invented experimental approval',{skip:process.env.RUN_CHAT_DATABASE_TESTS!=='1',timeout:90000},async t=>{
+ const name=`auto_r_workspace_graph_${Date.now()}`,url=new URL(process.env.TEST_DATABASE_SERVER_URL||'postgresql://auto_r:auto_r_local@127.0.0.1:54329/postgres'),admin=new pg.Pool({connectionString:url.href});await admin.query(`CREATE DATABASE ${name}`);url.pathname='/'+name;process.env.DATABASE_URL=url.href;
+ const db=await import('../apps/api/src/repositories/database.mjs');t.after(async()=>{await db.closeDatabase();await admin.query(`DROP DATABASE ${name}`);await admin.end();});
+ const repository=await import('../apps/api/src/repositories/research-state-repository.mjs');await repository.initializeResearchRepository();const research=await import('../apps/api/src/services/research-service.mjs');
+ const p=(await research.createResearchProject({name:'Workspace graph fixture'})).project,other=(await research.createResearchProject({name:'Other graph fixture',programId:p.programId})).project;
+ const {getWorkspaceRecordGraph:getGraph}=await import('../apps/api/src/repositories/workspace-record-graph-repository.mjs');
+ const hypothesis={title:'Catalyst deactivation',statement:'Test whether activity changes after reuse.',status:'active',confidence:null,changeReason:'Synthetic fixture'};
+ await research.addProjectHypothesis(p.id,hypothesis);const initial=await getGraph(p.id);assert.equal(initial.snapshot.current,true);assert.equal(initial.counts.nodes,1);assert.equal(initial.counts.edges,0);
+ assert.equal((await getGraph(p.id)).snapshot.id,initial.snapshot.id);
+ await assert.rejects(getGraph(p.id,{expectedRecordHash:'wrong-retained-state'}),{code:'GRAPH_SOURCE_CHANGED'});
+ assert.equal((await getGraph(p.id,{expectedRecordHash:initial.recordStateHash})).snapshot.id,initial.snapshot.id);
+ await assert.rejects(getGraph(other.id,{snapshotId:initial.snapshot.id}),/not found in this project/);
+ const state=await repository.loadState(p.id),h=state.hypotheses[0];await research.reviseProjectHypothesis(p.id,h.id,{...hypothesis,statement:'Revised testable hypothesis about catalyst reuse.',changeReason:'Synthetic correction'});
+ const changed=await getGraph(p.id);assert.notEqual(changed.snapshot.id,initial.snapshot.id);const historical=await getGraph(p.id,{snapshotId:initial.snapshot.id});assert.equal(historical.snapshot.current,false);assert.equal(historical.nodes[0].properties.statement,hypothesis.statement);
+ await research.addProjectEvidence(p.id,{type:'unknown',title:'Unavailable original fixture',summary:'A retained note linked to a missing original.',sourceType:'literature',sourceTitle:'Missing paper',sourceLocator:'fixture:missing',evidenceBasis:'reported',confidence:null,observedAt:'2026-08-01T00:00:00Z',availableToSystemAt:'2026-08-01T00:00:00Z',provenance:{documentId:'LIT-missing',quote:'Missing source text',pageNumber:1}});
+ const missing=await getGraph(p.id);assert.equal(missing.unavailableSources.length,1);assert.ok(!missing.nodes.some(n=>n.label==='Unavailable original fixture'));
+ const searched=await getGraph(p.id,{queryText:'Catalyst'});assert.equal(searched.nodes.length,1);
+ const {handleApiRequest}=await import('../apps/api/src/routes/research-routes.mjs');let status,body;await handleApiRequest({method:'GET',headers:{}},{writeHead:s=>{status=s;},end:b=>{body=JSON.parse(String(b));}},new URL(`/api/projects/${p.id}/record-graph?snapshot=${initial.snapshot.id}`,'http://localhost'));assert.equal(status,200);assert.equal(body.snapshot.current,false);
+ const replay=spawnSync(process.execPath,['--input-type=module','-e',"import {getWorkspaceRecordGraph} from './apps/api/src/repositories/workspace-record-graph-repository.mjs';import {closeDatabase} from './apps/api/src/repositories/database.mjs';console.log(JSON.stringify((await getWorkspaceRecordGraph(process.argv[1])).snapshot));await closeDatabase();",p.id],{env:process.env,encoding:'utf8',timeout:15000});assert.equal(replay.status,0,replay.stderr);assert.equal(JSON.parse(replay.stdout).id,missing.snapshot.id);
+ await assert.rejects(db.query("UPDATE workspace_record_graph_snapshots SET payload='{}' WHERE id=$1",[initial.snapshot.id]),/immutable|append.only/i);
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM agent_runs WHERE project_id=$1',[p.id])).rows[0].n,0);assert.equal((await repository.loadState(p.id)).experimentResults.length,0);
+ await research.archiveResearchProject(p.id);await research.permanentlyDeleteResearchProject(p.id,{confirmationName:p.name});assert.equal((await db.query('SELECT count(*)::int AS n FROM workspace_record_graph_snapshots WHERE project_id=$1',[p.id])).rows[0].n,0);
+});

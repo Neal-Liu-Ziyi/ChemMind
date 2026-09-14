@@ -76,6 +76,15 @@ test('chat receives a planning-labelled view rather than a new scientific observ
  const view=presentResearchProgress({version:1,state:fixturePlan(),context_hash:'same'},{project:{id:'P'},contextHash:'same',sourceOptions:[]});
  const context=researchProgressPlanningContext(view);assert.match(context.authority,/unverified/);assert.equal(context.baseline.basis,'unknown');assert.equal(context.workingHypotheses.length,2);assert.equal(context.nextAction.status,'awaiting-input');assert.equal(context.context,undefined);
 });
+test('chat planning preserves recorded contrary relationships and discloses bounded omissions',()=>{
+ const sourceOptions=Array.from({length:20},(_,i)=>({id:`hypothesis:H${i}`,kind:'formal-hypothesis',version:2,label:'Recorded hypothesis',statement:'A hypothesis, not an established conclusion.',status:'active',evidenceRelationHash:`HASH${i}`,evidenceRelationCounts:{supporting:4,opposing:3,context:1},evidenceRelations:Array.from({length:8},(_,j)=>({linkId:`L${i}-${j}`,evidenceId:`E${j}`,title:'Recorded evidence',relationship:j%2?'supporting':'opposing',rationale:'A recorded reason.'})),omittedEvidenceRelations:0}));
+ const view=presentResearchProgress({version:1,state:fixturePlan(),context_hash:'same'},{project:{id:'P'},contextHash:'same',sourceOptions});
+ const context=researchProgressPlanningContext(view);
+ assert.ok(context.formalHypotheses.length);assert.ok(context.omittedFormalHypotheses>0);
+ assert.ok(context.formalHypotheses.every(h=>h.evidenceRelations.some(r=>r.relationship==='opposing')&&h.omittedRelations===2));
+ assert.match(context.formalHypotheses[0].authority,/not newly verified/);
+ assert.equal(context.formalHypotheses[0].version,2);
+});
 test('real-source acceptance seeds preserve reaction identity, quotes and physical pages',()=>{
  const baseline=JSON.parse(readFileSync(new URL('../../../tests/fixtures/research-foundation-baseline.json',import.meta.url),'utf8'));
  assert.equal(baseline.reviewStatus,'awaiting-researcher-review');

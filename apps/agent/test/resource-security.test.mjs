@@ -3,6 +3,11 @@ import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+test('credential-like values after assignment, quotes or Chinese prose are detected without matching word suffixes',()=>{
+ const key='sk-'+ 'a'.repeat(48),bearer='Bearer '+ 'b'.repeat(32);
+ for(const text of [`OPENAI_API_KEY=${key}`,`"${key}"`,`密钥${key}`,`Authorization:${bearer}`])assert.equal(scanForSensitiveData({text}).safe,false);
+ assert.equal(scanForSensitiveData({text:'task-'+ 'a'.repeat(48)}).safe,true);
+});
 import {
   CapabilityTokenService,
   CredentialReferenceResolver,
@@ -442,7 +447,7 @@ print(json.dumps({"requestId": request["requestId"], "hostRead": host_read, "net
     result = await provider.execute({
       sandbox,
       taskModule,
-      runtime: { type: "python", executable: "/usr/bin/python3" },
+      runtime: { type: "python", executable: process.env.AUTO_R_PYTHON_EXECUTABLE || path.join(os.homedir(), "miniforge3/envs/autoresearch/bin/python") },
       stdin: `${JSON.stringify({ requestId: "REQ-PYTHON-001" })}\n`,
       timeoutMs: 10_000,
       outputByteLimit: 100_000

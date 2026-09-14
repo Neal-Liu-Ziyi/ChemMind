@@ -21,5 +21,7 @@ test('model proposals cannot bypass measurement problems or approve stopping/com
  assert.equal(applyResearchDecision(state,candidate,{...context,sourceOptions:[...context.sourceOptions,{id:'R',analysis:{checks:[{usable:false}]}}]},null),state);
  for(const selectedKind of ['compute','stop']){const plan=applyResearchDecision(state,{...candidate,decision:{...decision,selectedKind}},context,null);assert.equal(plan.nextAction.status,'awaiting-input');assert.notEqual(plan.status,'stopped');}
  assert.notEqual(researchDecisionRecordHash(context),researchDecisionRecordHash({...context,sourceOptions:[...context.sourceOptions,{id:'hypothesis:H',kind:'formal-hypothesis',version:2}]}));
+ const linked={...context,sourceOptions:[{id:'hypothesis:H',kind:'formal-hypothesis',version:1,evidenceRelationHash:'support-only'}]};
+ assert.notEqual(researchDecisionRecordHash(linked),researchDecisionRecordHash({...linked,sourceOptions:[{...linked.sourceOptions[0],evidenceRelationHash:'support-and-opposition'}]}));
  assert.notEqual(researchDecisionQuestionHash({id:'Q',text:'Original',status:'open'}),researchDecisionQuestionHash({id:'Q',text:'Changed',status:'open'}));
 });

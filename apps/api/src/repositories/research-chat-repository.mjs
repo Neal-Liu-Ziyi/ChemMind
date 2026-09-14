@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { query, withTransaction } from "./database.mjs";
-import { applyChatMemoryUpdates } from './research-project-memory-repository.mjs';
+import { applyChatMemoryUpdates,verifyProgramChatExperiences,verifyProjectMemoryConstraints,getProtectedProjectMemory } from './research-project-memory-repository.mjs';
+import {isProtectedProjectMemory} from './research-memory-policy.mjs';
 import { applyProjectIntakeResult,ensureProjectIntake } from './project-intake-repository.mjs';
 import {appendActivity} from './research-activity-repository.mjs';
 import {DEFAULT_CHAT_BUDGET,validateChatBudget} from '../services/chat-budget-policy.mjs';
@@ -9,8 +10,18 @@ import {verifyCurrentProjectResultSources,selectProjectResultSources,projectResu
 import {assertCurrentHybridSources} from '../services/hybrid-chunk-service.mjs';
 import {currentProjectChunks} from './chunk-dense-repository.mjs';
 import {sourceReadingChatSources} from '../services/research-source-action.mjs';
+import {verifyCurrentComputationSources} from './research-progress-repository.mjs';
 import {verifyProjectStructureSources} from '../services/project-structure-search.mjs';
 import {verifyImageStructureLeads} from '../services/image-structure-leads.mjs';
+import {validateSavedPaperScope,retainedPaperScopeForContextReset} from '../services/paper-scope-policy.mjs';
+import {currentRecordSources} from './current-record-sources.mjs';
+import {getWorkspaceRecordGraph} from './workspace-record-graph-repository.mjs';
+
+async function assertRecordGraphBinding(projectId,binding){
+ if(binding?.version!=='current-record-graph-v2'||!binding.snapshotId||!binding.recordStateHash)throw Object.assign(new Error('Retained record graph binding is missing'),{code:'GRAPH_SOURCE_CHANGED'});
+ const current=await getWorkspaceRecordGraph(projectId,{snapshotId:binding.snapshotId,expectedRecordHash:binding.recordStateHash});
+ if(!current.snapshot.current||current.snapshot.hash!==binding.graphHash)throw Object.assign(new Error('Retained record graph changed'),{code:'GRAPH_SOURCE_CHANGED'});
+}
 
 export function legacyChatBudgetRequest(row) {
   if(row.state!=='failed'||!/token budget|model budget/i.test(row.error_message||''))return null;
@@ -273,11 +284,36 @@ export async function finishChatJob(job, result, error = null) {
   return withTransaction(async client => {
   const resultSources=[...(result?.projectResultContext||[]),...(result?.citations||[])].filter(s=>s.kind==='project-result');
   if(resultSources.length&&!error)await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`research-progress:${job.projectId}`]);
-  if(!error&&(result?.imageStructureLeads?.length||result?.structureContext?.length||result?.citations?.some(s=>s.kind==='project-structure')))await client.query('SELECT id FROM projects WHERE id=$1 FOR SHARE',[job.projectId]);
+  if(!error&&(result?.projectRecordGraph?.version==='current-record-graph-v2'||result?.paperScope||job.resumeState?.paperScope||result?.imageStructureLeads?.length||result?.structureContext?.length||result?.citations?.some(s=>s.kind==='project-structure')))await client.query('SELECT id FROM projects WHERE id=$1 FOR SHARE',[job.projectId]);
   const owned=await client.query("SELECT * FROM research_chat_jobs WHERE id=$1 AND lease_token=$2 AND state='running' AND lease_until>NOW() FOR UPDATE",[job.id,job.leaseToken]);
   if(!owned.rowCount)return;
   if(result&&!error&&!owned.rows[0].cancel_requested) {
+    const experienceReferences=owned.rows[0].resume_state?.programExperienceVersion===1?(owned.rows[0].resume_state.observations?.['shared-context:0']?.value?.programExperiences||[]).map(e=>({id:e.id,version:e.version,sourceFingerprint:e.sourceFingerprint})):result.programExperienceContext||[];
+    if(result.closingMode!=='retained-records')await verifyProgramChatExperiences(job.projectId,experienceReferences,client,{lockSources:true});
+    if(result.closingMode!=='retained-records')await verifyProjectMemoryConstraints(job.projectId,owned.rows[0].resume_state?.projectConstraintBinding,client,{lockSource:true});
+    if(result.closingMode!=='retained-records')await verifyCurrentComputationSources(job.projectId,owned.rows[0].resume_state?.observations?.['research-progress-context:0']?.value?.completedComputations||result.projectComputationContext||[],client);
+    result={...result,programExperienceContext:experienceReferences};
+    if(result.closingMode!=='retained-records'&&resultSources.length&&!(await currentRecordSources(client,job.projectId,[...new Set(resultSources.map(s=>s.evidenceId))])).available)throw Object.assign(new Error('结果的原始数据已不可用或被替代，请重新核对；历史记录仍保留。'),{code:'PROJECT_RESULT_CHANGED'});
+    const paperScope=owned.rows[0].resume_state?.paperScope||result.paperScope;
+    if(paperScope){
+      if(result.paperScope?.scopeHash!==paperScope.scopeHash)throw Object.assign(new Error('回答与已保存的文献范围不一致。'),{code:'PAPER_SOURCE_CHANGED'});
+      result={...result,paperScope:structuredClone(paperScope)};
+      // An explicit close compiles historical evidence; current answers must
+      // revalidate under the same transaction that publishes memory and text.
+      if(result.closingMode!=='retained-records'){
+        const documents=await client.query(`SELECT d.id,d.sha256,d.lifecycle_status FROM literature_documents d
+          JOIN project_literature_links l ON l.document_id=d.id
+          JOIN projects p ON p.id=l.project_id AND p.program_id=d.program_id
+          WHERE l.project_id=$1 AND d.id=ANY($2::text[]) ORDER BY d.id FOR SHARE OF d,l`,[job.projectId,paperScope.documentIds]);
+        validateSavedPaperScope(paperScope,job.projectId,owned.rows[0].message,documents.rows);
+      }
+    }
     await verifyCurrentProjectResultSources(job.projectId,resultSources,client);
+    if(result.closingMode!=='retained-records'&&owned.rows[0].resume_state?.recordGraphVersion===2){
+      const binding=owned.rows[0].resume_state.observations?.['project-record-graph-v2:0']?.value;
+      if(!binding||result.projectRecordGraph?.snapshotId!==binding.snapshotId||result.projectRecordGraph?.graphHash!==binding.graphHash)throw Object.assign(new Error('Answer does not match its retained record graph.'),{code:'GRAPH_SOURCE_CHANGED'});
+      await assertRecordGraphBinding(job.projectId,binding);result={...result,projectRecordGraph:binding};
+    }
     await verifyProjectStructureSources(job.projectId,[...(result.structureContext||[]),...(result.citations||[])],client);
     await verifyImageStructureLeads(job.projectId,result.imageStructureLeads,client);
     await assertCurrentHybridSources(job.projectId,result.localReadingContext||[],(p,scope)=>currentProjectChunks(p,scope,client),client);
@@ -393,11 +429,27 @@ export async function controlChatJob(projectId, id, action) {
       delete recoverySnapshot.inFlight;
       const initialState=recoverySnapshot.observations?.['initial-state:0']?.value;
       const graph=initialState&&recoverySnapshot.recordGraphVersion===1?projectResultGraphSelection(projectId,initialState,previous.message):null;
-      const sources=selectProjectResultSources(projectId,initialState?.experimentResults,previous.message,6,initialState?.experiments,graph);
-      try{await verifyImageStructureLeads(projectId,recoverySnapshot.observations?.['project-structure-search:0']?.value?.imageLeads,client);await verifyCurrentProjectResultSources(projectId,sources,client);await verifyProjectStructureSources(projectId,recoverySnapshot.observations?.['project-structure-search:0']?.value?.sources||[],client);await assertCurrentHybridSources(projectId,sourceReadingChatSources(recoverySnapshot.observations?.['research-progress-context:0']?.value?.completedSourceReadings),(p,scope)=>currentProjectChunks(p,scope,client),client);}catch(error){
-        if(!['PROJECT_RESULT_CHANGED','PAPER_SOURCE_CHANGED','PROJECT_STRUCTURE_CHANGED','PROJECT_IMAGE_LEAD_CHANGED'].includes(error.code))throw error;
+      const retainedResults=recoverySnapshot.observations?.['project-result-evidence-v2:0']?.value;
+      const sources=recoverySnapshot.projectResultSourcesVersion===2?retainedResults?.sources||[]:selectProjectResultSources(projectId,initialState?.experimentResults,previous.message,6,initialState?.experiments,graph);
+      try{
+        const sharedMemory=recoverySnapshot.observations?.['shared-context:0']?.value;
+        if(!recoverySnapshot.projectConstraintBinding&&sharedMemory?.projectMemory?.some(isProtectedProjectMemory))throw Object.assign(new Error('Legacy project constraint binding is missing'),{code:'PROJECT_MEMORY_CHANGED'});
+        if(!recoverySnapshot.projectConstraintBinding&&Object.keys(recoverySnapshot.calls||{}).length&&/^(paper-catalog|imported-chunks)/.test(recoverySnapshot.workflow||'')&&(await getProtectedProjectMemory(projectId,client)).binding.count)throw Object.assign(new Error('Legacy paper workflow did not bind saved project requirements'),{code:'PROJECT_MEMORY_CHANGED'});
+        await verifyProjectMemoryConstraints(projectId,recoverySnapshot.projectConstraintBinding,client);
+        await verifyCurrentComputationSources(projectId,recoverySnapshot.observations?.['research-progress-context:0']?.value?.completedComputations||[],client);
+        await verifyProgramChatExperiences(projectId,(recoverySnapshot.observations?.['shared-context:0']?.value?.programExperiences||[]).map(e=>({id:e.id,version:e.version,sourceFingerprint:e.sourceFingerprint})),client);
+        if(recoverySnapshot.projectResultSourcesVersion===2&&!retainedResults&&Object.keys(recoverySnapshot.calls||{}).length)throw Object.assign(new Error('Retained result binding is unavailable'),{code:'PROJECT_RESULT_CHANGED'});
+        await verifyImageStructureLeads(projectId,recoverySnapshot.observations?.['project-structure-search:0']?.value?.imageLeads,client);await verifyCurrentProjectResultSources(projectId,sources,client);
+        if(sources.length&&!(await currentRecordSources(client,projectId,sources.map(s=>s.evidenceId))).available)throw Object.assign(new Error('Retained measurement originals are unavailable'),{code:'PROJECT_RESULT_CHANGED'});
+        await verifyProjectStructureSources(projectId,recoverySnapshot.observations?.['project-structure-search:0']?.value?.sources||[],client);await assertCurrentHybridSources(projectId,sourceReadingChatSources(recoverySnapshot.observations?.['research-progress-context:0']?.value?.completedSourceReadings),(p,scope)=>currentProjectChunks(p,scope,client),client);
+        if(recoverySnapshot.recordGraphVersion===2){
+          await assertRecordGraphBinding(projectId,recoverySnapshot.observations?.['project-record-graph-v2:0']?.value);
+        }
+      }catch(error){
+        if(!['PROJECT_COMPUTATION_CHANGED','PROJECT_RESULT_CHANGED','PAPER_SOURCE_CHANGED','PROJECT_STRUCTURE_CHANGED','PROJECT_IMAGE_LEAD_CHANGED','PROGRAM_EXPERIENCE_CHANGED','PROJECT_MEMORY_CHANGED','GRAPH_SOURCE_CHANGED'].includes(error.code))throw error;
         const supersededCalls=[...(recoverySnapshot.supersededCalls||[]),...Object.values(recoverySnapshot.calls||{}).map(c=>({...c.metadata,usage:c.result?.usage||c.metadata?.usage||{}}))];
-        recoverySnapshot={version:2,observations:{},calls:{},supersededCalls,uncertainReservations:recoverySnapshot.uncertainReservations,contextResetReason:error.code==='PROJECT_RESULT_CHANGED'?'project-result-changed':error.code==='PROJECT_STRUCTURE_CHANGED'?'project-structure-changed':'source-reading-changed'};
+        const retainedPaperScope=retainedPaperScopeForContextReset(recoverySnapshot,error.code);
+        recoverySnapshot={...retainedPaperScope,version:2,observations:{},calls:{},supersededCalls,uncertainReservations:recoverySnapshot.uncertainReservations,contextResetReason:error.code==='GRAPH_SOURCE_CHANGED'?'project-record-graph-changed':error.code==='PROJECT_COMPUTATION_CHANGED'?'project-computation-changed':error.code==='PROJECT_MEMORY_CHANGED'?'project-memory-changed':error.code==='PROGRAM_EXPERIENCE_CHANGED'?'program-experience-changed':error.code==='PROJECT_RESULT_CHANGED'?'project-result-changed':error.code==='PROJECT_STRUCTURE_CHANGED'?'project-structure-changed':'source-reading-changed'};
       }
     }
   }

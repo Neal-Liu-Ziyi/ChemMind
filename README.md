@@ -81,10 +81,25 @@ the preferred credential source. When the configured Keychain item is missing,
 
 Each file must be a regular non-symlink file with exactly one non-empty line. The
 startup script changes its permissions to `600`, loads the value only into the
-server process, and never prints the value. Do not put either key in `.env`, source
+server process, and never prints the value. Do not put keys in source
 code, screenshots, chat, or Git. If the Provider URL or model is otherwise unset,
-this fallback uses the shared Auto R defaults `https://cs.jaspervault.pro/v1` and
+this fallback uses the shared Auto R defaults `https://model-provider.invalid/v1` and
 `gpt-5.6-terra`; each researcher supplies only their own key.
+
+The frontend Settings dialog also provides **Model API**: enter the exact HTTPS
+base URL (including `/v1` only when required), model name and an optional new key.
+Saving atomically updates the ignored local `.env` with owner-only permissions;
+the API never returns the key. A blank key retains the current credential, while
+a changed URL requires a newly entered key. Existing environment, Keychain and
+`openai_key.txt` credentials remain supported. Saved settings take effect after
+restarting the service; explicit inherited environment overrides still take
+precedence. Connection checking sends one short `/responses` request using the
+selected model and key, with a 512-token output cap and a 60-second timeout.
+It refuses redirects and passes only when a completed response contains assistant
+text; HTTP success or a model list alone is insufficient. This check may incur
+small provider usage charges and never sends research content. The settings routes require researcher
+authentication and same-origin JSON writes. They configure this local workspace,
+not separate per-user providers in a shared deployment.
 
 Create the empty files, restrict them, then open them in a local text editor and
 paste one key into each file:

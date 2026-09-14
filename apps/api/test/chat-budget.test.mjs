@@ -62,6 +62,19 @@ test('context preflight pauses before model execution and resumes the same pendi
   const result=await executeChatWorkflow({...job,purpose:'question',budget:stopped.budgetRequest.suggested,resumeState:stopped.resumeState},deps);
   assert.equal(result.answer,'A direct response.');assert.equal(generated,2);
 });
+test('large protected project constraints reach preflight intact and survive budget resume',async()=>{
+ const {selectProjectMemories}=await import('../src/repositories/research-memory-policy.mjs'),{tokenSize}=await import('../src/services/literature-analysis-policy.mjs');
+ const constraints=Array.from({length:36},(_,i)=>({memoryId:`M${i}`,id:`V${i}`,version:1,category:'constraint',status:'active',evidenceType:'user-confirmed',content:`组别 ${i}。`+'保持原始记录。'.repeat(110)+` 末尾限制-${i}：禁止替换检测方法。`,createdAt:'2026-09-01'}));
+ let attempts=0,modelExecutions=0;const observed=[];
+ const deps=makeDeps({retrieveSharedContext:async()=>({projectMemory:selectProjectMemories(constraints,'继续',1000),relatedHistory:[],relatedFileIds:[],programExperiences:[],totalMemoryItems:constraints.length}),generate:async({context,maxTotalTokens,maxOutputTokens})=>{
+  attempts++;observed.push(context.projectMemory);for(const item of constraints)assert.equal(context.projectMemory.find(m=>m.memoryId===item.memoryId)?.content,item.content);
+  const estimatedInputTokens=tokenSize(context);if(estimatedInputTokens+maxOutputTokens>maxTotalTokens)throw Object.assign(new Error('Protected context exceeds this call allowance'),{code:'MODEL_CONTEXT_BUDGET_EXCEEDED',details:{estimatedInputTokens,maxOutputTokens}});
+  modelExecutions++;return {output:{intent:'answer',answer:'完整约束已保留，继续按当前记录规划。',queries:[],fileIds:[],projectMemoryUpdates:[]},usage:{input_tokens:estimatedInputTokens,output_tokens:50}};
+ }});
+ let paused;const bounded={...job,purpose:'question',budget:{perCallTokens:6000,totalTokens:100000,modelCalls:4}};
+ await assert.rejects(executeChatWorkflow(bounded,deps),error=>{paused=error;return error.code==='CHAT_BUDGET_REQUIRED';});assert.equal(modelExecutions,0);assert.equal(paused.budgetRequest.usedTokens,0);
+ await executeChatWorkflow({...bounded,budget:paused.budgetRequest.suggested,resumeState:paused.resumeState},deps);assert.equal(attempts,2);assert.equal(modelExecutions,1);assert.deepEqual(observed[1],observed[0]);
+});
 
 test('budget snapshots are not exposed by public job mapping and legacy failures get a reviewable request',()=>{
   const row={id:'OLD',sequence:1,state:'failed',error_message:'Model Provider usage exceeded the Run token budget',resume_state:{calls:{secret:'private generated output'}},created_at:new Date(),updated_at:new Date()};

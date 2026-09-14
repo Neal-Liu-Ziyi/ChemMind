@@ -16,7 +16,10 @@ runtime/outputs/*
 !runtime/outputs/.gitkeep
 runtime/episode-exports/
 runtime/evaluations/
+runtime/fixtures/
 runtime/models/
+runtime/benchmarks/
+runtime/vendor/
 runtime/tls/
 apps/runtime/
 output/

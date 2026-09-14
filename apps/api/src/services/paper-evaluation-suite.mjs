@@ -1,6 +1,17 @@
 import crypto from 'node:crypto';
 const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
 export const evaluationHash=v=>crypto.createHash('sha256').update(JSON.stringify(canonical(v))).digest('hex');
+export function annotationMatchesExcerpt(excerpt,annotation){
+ const {quote,page}=annotation;
+ if(typeof quote!=='string'||!quote.trim()||!Number.isInteger(page)||!excerpt.text?.includes(quote))return false;
+ const segments=(excerpt.segments||[]).filter(s=>s.member&&Number.isInteger(s.startUtf16)&&Number.isInteger(s.endUtf16));
+ if(!segments.length)return (excerpt.pages||[]).includes(page);
+ for(let start=excerpt.text.indexOf(quote);start>=0;start=excerpt.text.indexOf(quote,start+1)){
+  const end=start+quote.length;
+  if(segments.some(s=>s.startUtf16<end&&s.endUtf16>start&&(s.member.locators||[]).some(l=>l.pageNumber===page)))return true;
+ }
+ return false;
+}
 const questionKey=q=>q.normalize('NFKC').toLowerCase().replace(/[\p{P}\p{Z}\s]+/gu,'');
 export function validateEvaluationSuite(suite){
  if(!suite||!Array.isArray(suite.cases)||!suite.cases.length)throw new Error('Evaluation suite requires cases');
@@ -15,9 +26,20 @@ export function validateEvaluationSuite(suite){
  }
  if(suite.seal){const {seal,...payload}=suite;if(seal.hash!==evaluationHash(payload))throw new Error('Frozen evaluation suite changed after sealing');}
  if(suite.evaluationSnapshot){const {evaluationSnapshot,...payload}=suite;if(evaluationSnapshot.hash!==evaluationHash(payload))throw new Error('Independent evaluation input changed after freezing');}
+ if(suite.regressionSnapshot){const {regressionSnapshot,...payload}=suite;if(regressionSnapshot.version!=='known-regression-freeze-v1'||regressionSnapshot.hash!==evaluationHash(payload)||suite.cases.some(c=>c.split!=='development'||c.exposure!=='development-used'))throw new Error('Known regression input changed or was relabelled as held-out');}
+ if(suite.regressionParent&&suite.cases.some(c=>c.split!=='development'||c.exposure!=='development-used'))throw new Error('Known regression lineage must remain development-used');
  return suite;
 }
+export function prepareEvaluationReviewDraft(suite){
+ validateEvaluationSuite(suite);
+ const draft=structuredClone(suite),frozen=!!(suite.seal||suite.evaluationSnapshot||suite.regressionSnapshot);
+ delete draft.seal;delete draft.evaluationSnapshot;delete draft.regressionSnapshot;
+ if(draft.evaluationPlan){draft.priorEvaluationPlan=draft.evaluationPlan;delete draft.evaluationPlan;}
+ if(frozen||!draft.reviewDraftOf)draft.reviewDraftOf={suiteHash:evaluationHash(suite),corpusFingerprint:suite.corpusFingerprint||null,freezeHash:suite.seal?.hash||suite.regressionSnapshot?.hash||suite.evaluationSnapshot?.hash||null};
+ return draft;
+}
 export function freezeIndependentEvaluation(suite,knownSuites=[]){
+ if(suite.regressionSnapshot||suite.regressionParent)throw new Error('A known regression cannot become an independent holdout');
  const {evaluationSnapshot:old,...payload}=suite;
  validateEvaluationSuite(payload);
  const knownGroups=new Set(),knownQuestions=new Set();
@@ -41,7 +63,7 @@ export function assertReviewedCorpus(suite,cards,fingerprint){
  for(const c of suite.cases){
   if(c.reviewStatus!=='reviewed'||!String(c.reviewer||'').trim()||c.judgmentCoverage!=='complete')throw new Error('Every case needs explicit reviewer sign-off');
   const seen=new Set();
-  for(const a of c.annotations){const matches=cards.filter(d=>a.documentId?d.documentId===a.documentId:d.title===a.title);const d=matches[0];if(matches.length!==1||seen.has(d.documentId)||!['relevant','irrelevant'].includes(a.relevance)||!a.quote||!Number.isInteger(a.page)||!d.excerpts.some(e=>e.text.includes(a.quote)&&e.pages.includes(a.page)))throw new Error(`Invalid or stale annotation in ${c.id}`);seen.add(d.documentId);}
+  for(const a of c.annotations){const matches=cards.filter(d=>a.documentId?d.documentId===a.documentId:d.title===a.title);const d=matches[0];if(matches.length!==1||seen.has(d.documentId)||!['relevant','irrelevant'].includes(a.relevance)||!d.excerpts.some(e=>annotationMatchesExcerpt(e,a)))throw new Error(`Invalid or stale annotation in ${c.id}`);seen.add(d.documentId);}
   if(seen.size!==cards.length)throw new Error(`Incomplete corpus judgments in ${c.id}`);
  }
 }
