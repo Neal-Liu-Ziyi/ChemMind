@@ -3,7 +3,7 @@ import {classifyResearchChunk} from './literature-retrieval-policy.mjs';
 import {CHEMICAL_ENTITIES,CHEMICAL_ENTITY_VERSION,entityMentions,normalizeEntityPlan} from './chemical-entity-policy.mjs';
 import {selectReactionEvidence,explicitReactionMatch} from './reaction-pair-policy.mjs';
 import {sourcePages,pagesForSourceText} from './evidence-context-policy.mjs';
-import {buildSemanticObservations} from './literature-semantic-policy.mjs';
+import {buildSemanticObservations,sourceOperationMentions} from './literature-semantic-policy.mjs';
 import {requiresPaperScope} from './paper-scope-policy.mjs';
 export const KNOWLEDGE_CARD_VERSION='source-card-v3';
 export function paperQuestionMode(message){
@@ -34,8 +34,8 @@ export function buildKnowledgeCard(document,extractionId,setId,chunks,{structure
 }
 export function selectCardEvidence(cards,terms,mode='lookup',maxTokens=5500){
   if(mode==='lookup')return selectReactionEvidence(cards,terms,maxTokens);
-  const normalized=terms.map(s=>String(s).toLowerCase()).filter(Boolean);
-  const score=text=>normalized.reduce((n,t)=>n+Number(text.toLowerCase().replace(/\s+/g,' ').includes(t)),0);
+  const normalized=[...new Map(terms.map(s=>String(s).toLowerCase().trim().replace(/\s+/g,' ')).filter(Boolean).map(text=>{const kind=sourceOperationMentions(text).find(m=>m.startUtf16===0&&m.endUtf16===text.length)?.kind;return [kind?`operation:${kind}`:`literal:${text}`,{text,kind}];})).values()];
+  const score=text=>{const flat=text.toLowerCase().replace(/\s+/g,' ');let operations;return normalized.reduce((n,t)=>n+Number(flat.includes(t.text)||!!t.kind&&(operations??=new Set(sourceOperationMentions(text).map(m=>m.kind))).has(t.kind)),0);};
   const references=text=>(text.match(/\b(?:19|20)\d{2}\s*,\s*\d+\s*,\s*\d+\s*[-–]\s*\d+/g)||[]).length>=2&&(text.match(/;/g)||[]).length>=4&&!/\b(our results|in this study|we measured)\b/i.test(text);
   const ranked=cards.map(card=>{
     const excerpts=card.excerpts.filter(e=>!references(e.text)).map(e=>({...e,score:score(e.text)})).sort((a,b)=>b.score-a.score);

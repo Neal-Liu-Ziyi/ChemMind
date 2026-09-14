@@ -7,6 +7,14 @@ import {protectedProjectMemoryBinding} from '../src/repositories/research-memory
 import {tokenSize} from '../src/services/literature-analysis-policy.mjs';
 const card={documentId:'D1',title:'Direct system paper',setId:'SET1',extractionId:'E1',excerpts:[{chunkId:'C1',text:'We studied benzoic acid with ethanol as a model reaction.',pages:[2],section:[]}]};
 const job={id:'lookup',projectId:'P',message:'哪些论文直接研究苯甲酸与乙醇',language:'zh'};
+test('topic operation terms match inflections without conflating stirring, separation or compound terms',()=>{
+ const make=(id,text)=>({...card,documentId:id,excerpts:[{chunkId:id,pages:[2],text}]}),inputs=[make('centrifuged','The sample was centrifuged after reaction.'),make('filtered','The sample was filtered.'),make('stirred','The sample was magnetically stirred.'),make('separated','The sample was magnetically separated.')];
+ assert.deepEqual(selectCardEvidence(inputs,['centrifugation'],'topic').sources.map(s=>s.documentId),['centrifuged']);
+ assert.deepEqual(selectCardEvidence(inputs,['filtration'],'topic').sources.map(s=>s.documentId),['filtered']);
+ assert.deepEqual(selectCardEvidence(inputs,['magnetic separation'],'topic').sources.map(s=>s.documentId),['separated']);
+ assert.equal(selectCardEvidence(inputs,['not filtration'],'topic').sources.length,0);
+ assert.equal(selectCardEvidence(inputs,['centrifugation','centrifuged'],'topic').sources[0].score,1);
+});
 test('topic selection retains bounded tied source windows with separate pages and a hard budget',()=>{
  const input={...card,excerpts:Array.from({length:5},(_,i)=>({chunkId:`C${i}`,pages:[i+1],text:`Catalyst amount affects yield in discussion ${i}.`,ordinal:i}))};
  const r=selectCardEvidence([input],['catalyst','amount','yield'],'topic');assert.equal(r.sources.length,1);assert.deepEqual(r.sources[0].evidenceUnits.map(u=>u.pages),[[1],[2],[3]]);

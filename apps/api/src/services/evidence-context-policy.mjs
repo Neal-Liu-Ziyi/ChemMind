@@ -1,6 +1,6 @@
 import {tokenSize} from './literature-analysis-policy.mjs';
 
-export const EVIDENCE_CONTEXT_VERSION='source-context-v2';
+export const EVIDENCE_CONTEXT_VERSION='source-context-v3';
 export function modelEvidenceSource(source){
  const {graphBinding,...visible}=source;
  if(!source.evidenceUnits?.length)return visible;
@@ -12,6 +12,7 @@ export function retainedSourceTextTokens(sources){
  return [...texts.values()].reduce((sum,text)=>sum+tokenSize(text),0);
 }
 const locations=row=>[...(row.source_objects?.locators||[]),...(row.members||[]).flatMap(m=>m.locators||[]),...(row.context_members||[]).flatMap(m=>m.locators||[])];
+export const sourceLocations=locations;
 export const sourcePages=row=>[...new Set(locations(row).map(l=>l.pageNumber).filter(p=>Number.isInteger(p)&&p>0))].sort((a,b)=>a-b);
 export function quoteSourceLocations(row,text){
  const full=row.retrieval_text||row.text||'';if(typeof text!=='string'||!text.trim())return [];
@@ -19,7 +20,7 @@ export function quoteSourceLocations(row,text){
  const structural=(row.segments||[]).filter((s,index,all)=>{
   if(s.member||!Number.isInteger(s.startUtf16)||!Number.isInteger(s.endUtf16))return false;
   const value=full.slice(s.startUtf16,s.endUtf16);
-  if(s.role==='section-context')return value.length>0&&value===(row.section_path||row.sectionPath||[]).join(' > ');
+  if(s.role==='section-context'){const section=row.section_path||row.sectionPath||row.section;return value.length>0&&Array.isArray(section)&&value===section.join(' > ');}
   const next=all[index+1],m=next?.member;
   return s.role==='table-position'&&m?.cellId&&Number.isInteger(m.row)&&Number.isInteger(m.column)&&m.row>=0&&m.column>=0&&
    next.startUtf16>=s.endUtf16&&!full.slice(s.endUtf16,next.startUtf16).trim()&&
@@ -91,20 +92,27 @@ export function assembleEvidenceSources(rows,maxTokens,keywordSources=[],{terms=
  const sources=[],seen=new Set();let tokens=0;
  for(const row of ranked){
   if(seen.has(row.document_id)||sources.length>=12)continue;
-  const exact=keywordSources.find(s=>s.documentId===row.document_id&&pool.some(r=>r.id===s.chunkId&&(r.chunk_set_id||r.set_id)===s.setId&&r.retrieval_text.includes(s.text)));
+  const exact=keywordSources.find(s=>s.documentId===row.document_id&&typeof s.text==='string'&&s.text.trim()&&contextRows.some(r=>r.id===s.chunkId&&r.document_id===s.documentId&&(r.chunk_set_id||r.set_id)===s.setId&&r.eligible!==false&&r.authorized!==false&&r.lifecycleEligible!==false&&r.cutoffEligible!==false&&r.retrieval_text.includes(s.text)));
   const exactRow=exact&&pool.find(r=>r.id===exact.chunkId);
   const primary=!modelReranker&&exactRow&&queryCoverage(exactRow.retrieval_text,terms)>=queryCoverage(row.retrieval_text,terms)?exactRow:row;
   const unit=sourceUnit(primary,terms,primary===exactRow?exact.text:undefined);
   const source={id:`S${sources.length+1}`,documentId:row.document_id,title:row.title,setId:primary.chunk_set_id||primary.set_id,extractionId:primary.extraction_id,chunkId:primary.id,pages:unit.pages,text:unit.text,evidenceUnits:[unit],score:row.fusionScore,retrievalRanks:primary.retrievalRanks,documentRank:row.hybridRank};
   if(evidenceSourceTokenSize(source)>1400||tokens+evidenceSourceTokenSize(source)>maxTokens)continue;
   const same=contextRows.filter(r=>r.document_id===primary.document_id&&(r.chunk_set_id||r.set_id)===(primary.chunk_set_id||primary.set_id));
+  const preferred=new Map(),keywordExtras=[];
+  for(const candidate of exact?.evidenceUnits||[]){
+   if(typeof candidate.text!=='string'||!candidate.text.trim()||candidate.documentId&&candidate.documentId!==primary.document_id||candidate.setId&&candidate.setId!==source.setId)continue;
+   const current=same.find(r=>r.id===candidate.chunkId&&r.eligible!==false&&r.authorized!==false&&r.lifecycleEligible!==false&&r.cutoffEligible!==false&&r.retrieval_text.includes(candidate.text));
+   if(!current||current.id===primary.id||preferred.has(current.id))continue;
+   preferred.set(current.id,candidate.text);keywordExtras.push(current);
+  }
   const nearby=same.filter(r=>r.id!==primary.id&&Number.isInteger(r.ordinal)&&Number.isInteger(primary.ordinal)&&Math.abs(r.ordinal-primary.ordinal)===1&&JSON.stringify(r.section_path||[])===JSON.stringify(primary.section_path||[])&&sourcePages(r).some(p=>unit.pages.includes(p)||(primary.section_path?.length&&unit.pages.some(q=>Math.abs(p-q)===1))));
   const contrary=pool.filter(r=>r.id!==primary.id&&r.document_id===primary.document_id&&queryCoverage(r.retrieval_text,terms)>0&&/\b(not|no|however|whereas|decreased|failed)\b|未|降低|相反/i.test(r.retrieval_text));
   const linked=pool.filter(r=>r.id!==primary.id&&r.document_id===primary.document_id&&(r.graphBinding?.anchorChunkIds?.includes(primary.id)||primary.graphBinding?.anchorChunkIds?.includes(r.id)));
-  const extras=[...(exactRow&&primary!==exactRow?[exactRow]:[]),...contrary,...linked,...nearby.sort(compareSourceOrder)];
+  const extras=[...(exactRow&&primary!==exactRow?[exactRow]:[]),...keywordExtras,...contrary,...linked,...nearby.sort(compareSourceOrder)];
   for(const extra of extras){
    if(source.evidenceUnits.length>=maxUnits)break;
-   const u=sourceUnit(extra,terms);
+   const u=sourceUnit(extra,terms,preferred.get(extra.id));
    if(source.evidenceUnits.some(e=>e.chunkId===u.chunkId||e.text.includes(u.text)))continue;
    const next={...source,evidenceUnits:[...source.evidenceUnits,u]};
    if(evidenceSourceTokenSize(next)<=1400&&tokens+evidenceSourceTokenSize(next)<=maxTokens)source.evidenceUnits.push(u);

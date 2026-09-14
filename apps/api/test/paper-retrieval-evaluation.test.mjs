@@ -1,12 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {corpusFingerprint,evaluatePaperRetrieval} from '../src/services/paper-retrieval-evaluation.mjs';
-import {sealEvaluationSuite,validateEvaluationSuite,assertReviewedCorpus,freezeIndependentEvaluation} from '../src/services/paper-evaluation-suite.mjs';
+import {sealEvaluationSuite,validateEvaluationSuite,assertReviewedCorpus,freezeIndependentEvaluation,annotationMatchesExcerpt} from '../src/services/paper-evaluation-suite.mjs';
 import {summarizeRerankerEvaluation} from '../src/services/reranker-evaluation-policy.mjs';
 const make=(id,text)=>({documentId:id,title:id,setId:`set-${id}`,excerpts:[{chunkId:`chunk-${id}`,kind:'paragraph',ordinal:0,section:[],pages:[2],text,members:[],contextMembers:[]}]});
 const texts=['In this study, esterification of benzoic acid with ethanol was examined.','Smith et al. previously studied benzoic acid with ethanol.','In this study, esterification of benzoic acid with methanol was examined.','Benzoic acid was reacted. Ethanol was used only as a wash.'];
 const cards=texts.map((t,i)=>make(`D${i}`,t));
 const entry={id:'pair',question:'哪些论文直接研究苯甲酸与乙醇',mode:'pair',split:'development',reviewStatus:'proposed',judgmentCoverage:'partial',annotations:[{title:'D0',page:2,quote:texts[0],relevance:'relevant',relation:'confirmed'}]};
+test('reference matching requires complete source coverage and validates generated section context',()=>{
+ const text='Invented prefix. Reported result.',start=text.indexOf('Reported'),excerpt={text,pages:[2],segments:[{startUtf16:start,endUtf16:text.length,member:{exactText:text.slice(start),locators:[{pageNumber:2}]}}]};
+ assert.equal(annotationMatchesExcerpt(excerpt,{quote:text,page:2}),false);assert.equal(annotationMatchesExcerpt(excerpt,{quote:text.slice(start),page:2}),true);
+ const heading='Methods',body='Reported result.',full=heading+'\n\n'+body,valid={text:full,pages:[2],section:[heading],segments:[{role:'section-context',startUtf16:0,endUtf16:heading.length},{startUtf16:heading.length+2,endUtf16:full.length,member:{exactText:body,locators:[{pageNumber:2}]}}]};
+ assert.equal(annotationMatchesExcerpt(valid,{quote:full,page:2}),true);assert.equal(annotationMatchesExcerpt({...valid,section:['Other']},{quote:full,page:2}),false);assert.equal(annotationMatchesExcerpt(valid,{quote:heading,page:2}),false);assert.equal(annotationMatchesExcerpt({text:body,pages:[0]},{quote:body,page:0}),false);
+});
 test('negative candidate metrics remain separate from unjudged documents and confirmed-answer errors',async()=>{
  const c={...entry,annotations:[{title:'D0',page:2,quote:texts[0],relevance:'irrelevant',relation:'not-confirmed'}]};
  const report=await evaluatePaperRetrieval({cards:cards.slice(0,2),suite:{cases:[c]},retrieve:()=>({sources:cards.slice(0,2).map(c=>({documentId:c.documentId,setId:c.setId,...c.excerpts[0]}))})}),r=report.cases[0];

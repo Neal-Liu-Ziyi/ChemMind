@@ -22,6 +22,14 @@ import {researchProposalSources} from '../src/repositories/research-proposal-rep
 import {validateCardMatches,buildKnowledgeCard} from '../src/services/paper-query-policy.mjs';
 import {assertCurrentHybridSources} from '../src/services/hybrid-chunk-service.mjs';
 const row=(id,doc,ordinal,text,extra={})=>({id,document_id:doc,title:doc,chunk_set_id:`set-${doc}`,extraction_id:`ext-${doc}`,kind:'paragraph',ordinal,eligible:true,retrieval_text:text,section_path:['Results'],source_objects:{locators:[{pageNumber:2,bbox:[.1,.1+ordinal*.02,.8,.11+ordinal*.02]}]},...extra});
+test('hybrid context preserves additional keyword windows only from current scoped source rows',()=>{
+ const primary=row('A','D',0,'Catalyst centrifugation was discussed.'),method=row('B','D',9,'The catalyst was centrifuged and reused.',{source_objects:{locators:[{pageNumber:3}]}}),foreign=row('X','OTHER',5,'Foreign method.'),stale=row('OLD','D',7,'Stale method.',{chunk_set_id:'old-set'}),denied=row('NO','D',8,'Denied method.',{eligible:false});
+ const keyword={documentId:'D',setId:'set-D',chunkId:'A',text:primary.retrieval_text,evidenceUnits:[{chunkId:'B',text:method.retrieval_text,pages:[99]},{chunkId:'X',text:foreign.retrieval_text},{chunkId:'OLD',text:stale.retrieval_text},{chunkId:'NO',text:denied.retrieval_text},{chunkId:'B',text:'Invented text'}]};
+ const result=hybridCardSelection([primary],5500,[keyword],{terms:['catalyst','centrifugation'],contextRows:[primary,method,foreign,stale,denied]});
+ assert.deepEqual(result.sources[0].evidenceUnits.map(u=>u.chunkId),['A','B']);assert.deepEqual(result.sources[0].evidenceUnits[1].pages,[3]);assert.equal(result.sources[0].evidenceUnits[1].text,method.retrieval_text);
+ assert.equal(hybridCardSelection([primary],5500,[keyword],{terms:['catalyst'],contextRows:[primary,method],maxUnits:1}).sources[0].evidenceUnits.length,1);
+ const selectedElsewhere=row('SELECTED','D',20,'A separate catalyst discussion.');const fromContext=hybridCardSelection([selectedElsewhere],5500,[keyword],{terms:['catalyst'],contextRows:[primary,method,selectedElsewhere]});assert.ok(fromContext.sources[0].evidenceUnits.some(u=>u.chunkId==='B'));
+});
 test('equal scores keep document and source order when chunk IDs and input order change',()=>{
  const original=[row('z','B',2,'Benzoic acid and ethanol were studied.'),row('a','A',1,'Benzoic acid and ethanol were studied.')];
  const renamed=original.map((r,i)=>({...r,id:`new-${1-i}`,chunk_set_id:'new-'+r.document_id})).reverse();

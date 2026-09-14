@@ -1,0 +1,20 @@
+import {readFile,writeFile,mkdtemp,realpath} from 'node:fs/promises';
+import {createHash} from 'node:crypto';
+import path from 'node:path';
+import {evaluatePaperRetrieval} from '../apps/api/src/services/paper-retrieval-evaluation.mjs';
+import {evaluationHash,validateEvaluationSuite} from '../apps/api/src/services/paper-evaluation-suite.mjs';
+
+const file=process.argv[2];if(!file)throw new Error('Supply the original paper retrieval report JSON');
+const reportFile=path.resolve(file),originalBytes=await readFile(reportFile),original=JSON.parse(originalBytes),hash=b=>createHash('sha256').update(b).digest('hex');
+if(original.reference?.version!=='paper-evaluation-reference-v1'||evaluationHash(original.reference.snapshot)!==original.reference.suiteHash)throw new Error('Missing or changed retained reference snapshot');
+const suite=validateEvaluationSuite(original.reference.snapshot),corpus=original.inputCorpus;
+if(!/^[a-f0-9]{64}$/.test(corpus?.sha256||'')||corpus.file!==`input-corpora/${corpus.sha256}.json`)throw new Error('Missing or invalid retained corpus binding');
+const corpusRoot=await realpath(path.join(path.dirname(reportFile),'input-corpora')),corpusPath=await realpath(path.join(path.dirname(reportFile),corpus.file));
+if(!corpusPath.startsWith(corpusRoot+path.sep))throw new Error('Retained corpus is outside its archive');
+const corpusBytes=await readFile(corpusPath);if(hash(corpusBytes)!==corpus.sha256)throw new Error('Retained corpus changed');
+const cards=JSON.parse(corpusBytes),ks=Object.keys(original.cases?.[0]?.metrics||{}).map(Number);
+const replay=await evaluatePaperRetrieval({cards,suite,ks});
+const comparable=r=>r.cases.map(({elapsedMs,...result})=>result),sameResults=evaluationHash(comparable(replay))===evaluationHash(comparable(original));
+const output={version:'paper-retrieval-replay-v1',originalReport:reportFile,originalReportHash:hash(originalBytes),referenceHash:original.reference.suiteHash,corpusHash:corpus.sha256,sameResults,externalModelCalls:0,databaseReads:0,scope:'Current-code replay of retained inputs; changed results require inspection and do not alone establish a quality regression.',replay};
+const directory=await mkdtemp(path.join(path.dirname(reportFile),'paper-retrieval-replay-'));await writeFile(path.join(directory,'report.json'),JSON.stringify(output,null,2),{flag:'wx'});
+console.log(JSON.stringify({directory,sameResults,cases:replay.cases.length,externalModelCalls:0,databaseReads:0}));

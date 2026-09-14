@@ -397,6 +397,16 @@ associations and manual correction/retraction are described below.
 
 ### Evaluation reference curation
 
+CLI retrieval reports embed the exact reference suite and its hash, plus a
+content-addressed corpus snapshot under the adjacent `input-corpora` directory.
+Identical inputs reuse the same snapshot; new snapshots are written completely
+before publication. Keep this directory with the reports when archiving them.
+`scripts/replay-paper-retrieval.mjs ORIGINAL_REPORT_JSON` re-evaluates retained
+inputs using current code without database or model calls. It verifies reference
+and corpus hashes, rejects paths outside the archive and reports whether the case
+results match, excluding elapsed time. Reproducing a result does not establish its
+scientific correctness; old reports without retained inputs are not guessed.
+
 Evaluation preparation preserves explicit relevant and irrelevant labels and uses
 document IDs before title matching. Original-page review notes remain attached to
 the reference without being promoted to authenticated researcher approval. A
@@ -412,15 +422,35 @@ can pass their known control without implying full-corpus accuracy. The quality
 page shows negative and unjudged candidate counts when recorded; missing historical
 metrics are not displayed as zero. The policy version invalidates older cached
 checks while preserving their history.
+Policy v3 additionally rechecks complete quotation coverage using the same rules
+as source-bound claims. Overlap with one mapped segment cannot validate unmapped
+words elsewhere in the quote. Offline review pages carry the same source-location
+functions; metadata-backed structural labels are permitted but cannot stand alone
+as original evidence. Earlier cached checks are retained as history and refreshed.
+`prepare-paper-regression.mjs` accepts an optional third argument containing
+`caseId` and additional `annotations`. Additions require explicit document IDs,
+quotes, pages and relevance labels; they cannot overwrite existing judgments.
+The new output preserves `original-suite.json`, the derived `parent-suite.json`
+and `reference-additions.json`, and remains development-used after freezing.
 
 ### Model-assisted role drafts and versioned review
 
 Topic keyword fallback retains up to three equally ranked excerpt windows per
 paper within its existing total token allowance. Each window keeps its own chunk
 and page identity; matching one paper does not imply reading every excerpt. The
+complete operation terms also match vocabulary variants such as centrifugation /
+centrifuged and filtration / filtered. Equivalent operation terms count once;
+compound terms such as “not filtration” are not reduced to a positive operation.
+This is candidate matching, not an assertion that an operation was performed. The
 first window remains the primary source, and model-validated quotations can bind
 to any uniquely matching retained unit. Overview and reaction-pair paths preserve
 their own selection policies.
+Hybrid context assembly (`source-context-v3`) carries these additional windows
+forward after checking their current document, chunk set and exact text. A valid
+window may come from the same document's current context even when its primary
+keyword hit is outside the fused pool. Foreign, stale or explicitly ineligible
+rows are excluded. Canonical source pages replace supplied window page hints;
+existing per-paper unit and token limits remain enforced.
 
 `source-observations-v8` recognizes sentence boundaries while preserving complete,
 balanced parenthesized material labels; truncated or mismatched labels are withheld.

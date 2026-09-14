@@ -1,16 +1,11 @@
 import crypto from 'node:crypto';
+import {quoteSourceLocations} from './evidence-context-policy.mjs';
 const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
 export const evaluationHash=v=>crypto.createHash('sha256').update(JSON.stringify(canonical(v))).digest('hex');
 export function annotationMatchesExcerpt(excerpt,annotation){
  const {quote,page}=annotation;
- if(typeof quote!=='string'||!quote.trim()||!Number.isInteger(page)||!excerpt.text?.includes(quote))return false;
- const segments=(excerpt.segments||[]).filter(s=>s.member&&Number.isInteger(s.startUtf16)&&Number.isInteger(s.endUtf16));
- if(!segments.length)return (excerpt.pages||[]).includes(page);
- for(let start=excerpt.text.indexOf(quote);start>=0;start=excerpt.text.indexOf(quote,start+1)){
-  const end=start+quote.length;
-  if(segments.some(s=>s.startUtf16<end&&s.endUtf16>start&&(s.member.locators||[]).some(l=>l.pageNumber===page)))return true;
- }
- return false;
+ if(typeof quote!=='string'||!quote.trim()||!Number.isInteger(page)||page<1||!excerpt.text?.includes(quote))return false;
+ return quoteSourceLocations(excerpt,quote).some(location=>location.pages.includes(page));
 }
 const questionKey=q=>q.normalize('NFKC').toLowerCase().replace(/[\p{P}\p{Z}\s]+/gu,'');
 export function validateEvaluationSuite(suite){

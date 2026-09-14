@@ -1,4 +1,5 @@
 import {evaluationHash,prepareEvaluationReviewDraft,annotationMatchesExcerpt} from './paper-evaluation-suite.mjs';
+import {quoteSourceLocations,sourcePages,sourceLocations} from './evidence-context-policy.mjs';
 export function buildPaperReviewHtml({suite,cards,projectId}){
  const data={suite:prepareEvaluationReviewDraft(suite),cards:cards.map(c=>({documentId:c.documentId,title:c.title,excerpts:c.excerpts.map(e=>({pages:e.pages,text:e.text,segments:e.segments}))})),projectId};
  const payload=JSON.stringify(data).replace(/</g,'\\u003c');
@@ -13,6 +14,9 @@ export function buildPaperReviewHtml({suite,cards,projectId}){
 <label>复核人<input id="reviewer"></label><button id="approve">确认本问题全部文献已复核</button><button id="export">导出标注文件</button><p id="status" role="status"></p>
 <details><summary>新增独立评测问题</summary><p>开发中已使用的问题不能移作留出题。同一问题的不同表述应使用相同问题族。</p><label>新问题<input id="new-question"></label><label>问题族<input id="new-group"></label><label>类型<select id="new-mode"><option value="topic">主题查询</option><option value="pair">反应配对</option></select></label><label>固定英文检索词（逗号分隔）<input id="new-terms"></label><label>用途<select id="new-split"><option value="held-out">独立留出</option><option value="development">开发</option></select></label><button id="add">添加问题</button></details>
 <script>const input=${payload};const key='paper-review-${evaluationHash(suite).slice(0,20)}';const el=id=>document.getElementById(id);const regression=!!input.suite.regressionParent;
+const locations=${sourceLocations.toString()};
+const sourcePages=${sourcePages.toString()};
+const quoteSourceLocations=${quoteSourceLocations.toString()};
 const annotationMatchesExcerpt=${annotationMatchesExcerpt.toString()};
 function editable(value){delete value.seal;delete value.evaluationSnapshot;delete value.regressionSnapshot;if(value.evaluationPlan){value.priorEvaluationPlan=value.evaluationPlan;delete value.evaluationPlan;}value.reviewDraftOf=input.suite.reviewDraftOf;if(regression){value.regressionParent=input.suite.regressionParent;for(const c of value.cases){c.split='development';c.exposure='development-used';}}return value;}
 let suite=input.suite;try{const saved=localStorage.getItem(key);if(saved)suite=editable(JSON.parse(saved));}catch{}let ci=0,di=0;

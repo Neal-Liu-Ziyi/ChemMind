@@ -4,6 +4,89 @@ This document is the living implementation order for Auto R. Update it in the sa
 
 **Last updated:** 2026-09-14
 
+**Matched context retention and stage control, 2026-09-14:** Original bagasse-paper
+pages 3–5 distinguish catalyst-synthesis centrifugation from filtered recovery in
+the reused esterification procedure. It is retained as a stage-specific negative
+in `runtime/evaluations/paper-regression-hjbR6d` (five positives, two negatives;
+nineteen documents unjudged). Local comparison `local-reranker-1789367567372.json`
+found all five known papers with rule ranking but retained only four target passages.
+The context assembler had dropped additional keyword-selected windows. Source
+context v3 now retains validated same-document/set keyword windows before heuristic
+extras, preserving unit and token limits and recomputing pages from current sources.
+Frozen-candidate replay and `local-reranker-1789368524043.json` retain all five target
+passages; the original ten-case captured pool still retains 10/10 known evidence.
+Both local model variants retain 4/5 and add latency, so production reranking stays
+disabled. Default tests pass 1,136 (111 conditional skips) and research integration
+32/32. These are development comparisons, not full independent accuracy.
+The API was restarted after confirming idle queues. Test logs use the
+`/private/tmp/auto-r-keyword-context-` prefix; no production model setting changed.
+
+**Replayable retrieval inputs, 2026-09-14:** CLI reports now retain the exact
+reference snapshot/hash, actual corpus bytes/hash and execution runtime metadata.
+Corpus snapshots are content-addressed, reused and published only after writing.
+The offline replay command verifies retained inputs, rejects changed references,
+corrupted corpus bytes and escaped paths, and compares current-code results without
+database or model calls. `paper-retrieval-1789366530739.json` replays identically
+at `runtime/evaluations/paper-retrieval-replay-POyqDo`; the same corpus snapshot was
+reused across two reports. Tamper/path tests pass. This improves reproducibility
+without turning partial labels or reproduced scores into independent acceptance.
+
+**Runtime verification and durable logs, 2026-09-14:** Current-host recovery tests
+pass 7/7, measurement-workbook checks 12/12, isolated pgvector 1/1 and real PaddleOCR
+deployment/source/replay 1/1 using the existing rasterized-paper manifest and shared
+Python 3.11.16 environment. OCR coverage is a rasterized workflow regression, not
+independent physical-scan accuracy. Audit v4 copies complete test logs and the
+reference suite into its own directory and verifies copied log hashes, instead of
+depending solely on temporary paths. `runtime/evaluations/v3-completion-audit-C07D5j`
+retains five verified log copies, all 19 requirements and the separate user-owned
+research-cycle boundary. Software completion remains unproven; the historical
+reference still has incomplete independent judgments and changed code bindings.
+
+**Reference quote coverage, 2026-09-14:** Evaluation references now reuse the
+complete source-quote validator instead of accepting any overlapping source
+segment. Missing mapped text, invalid page zero and fabricated section labels
+cannot count as valid evidence. Verified generated section/table context remains
+supported, including knowledge-card section metadata. Offline review HTML embeds
+the same validator dependencies. Quality policy v3 invalidates older cached checks.
+Default regression passes 1,134 (111 conditional skips), offline review browser
+checks pass 2/2, and original ten-case known-evidence coverage remains 10/10.
+The six-document centrifugation references also retain their prior results with
+no source errors (`paper-retrieval-1789364556878.json`); the broader ten-case report
+is `paper-retrieval-1789364678226.json`. All are development/partial evaluations,
+not independent full-corpus acceptance.
+Five database lifecycle checks also pass. The API was restarted after confirming
+idle queues. Test logs use `/private/tmp/auto-r-reference-coverage-` prefixes.
+
+**Reference extension workflow, 2026-09-14:** The known-regression preparation
+tool now accepts an optional additions file. It creates a derived draft, rejects
+replacement of existing document judgments, validates new quotes/pages against
+current sources and preserves the original input, additions and parent hashes.
+Extended the centrifugation control to five proposed positives and one negative
+in `runtime/evaluations/paper-regression-2mnjgU`; twenty corpus documents remain
+unjudged. `paper-retrieval-1789364183441.json` records 3/5 known evidence in Top-5
+and 5/5 in Top-10. Candidate ordering is unchanged from the prior three-positive
+run; this is additional labeling, not a retrieval-score improvement. Fifteen
+reference/scoring tests pass, and the original/derived version chain is verified.
+The extension remains development-used and is not complete independent acceptance.
+
+**Operation-inflection retrieval, 2026-09-14:** The resumed centrifugation control
+run completed at `runtime/evaluations/paper-retrieval-1789362543006.json`: the third
+known positive was at rank 7, not absent. Inspection also identified preparation
+and general-discussion candidates, so no document-ID ranking boost was introduced.
+Original PDF page 3 of the starch catalyst paper confirms a reuse procedure using
+“centrifuged”, while its introductory passage uses “centrifugation”. Topic fallback
+now matches complete operation terms through the existing operation vocabulary,
+deduplicating aliases and preserving compound/negative terms. In that paper, the
+retained evidence expands from only page 2 to include the actual page-3 procedure.
+Magnetic stirring and separation remain distinct. The original ten known-source
+cases retain 10/10 evidence coverage; the three-positive control still has 2/3 in
+Top-5, with unjudged candidates and no full-accuracy claim. Reports:
+`paper-retrieval-1789363536896.json` and `paper-retrieval-1789363537756.json`.
+Default tests pass 1,132 (111 conditional skips) and both query/database lifecycles
+pass. Original source files and reference labels were not changed.
+The API was restarted after verifying idle queues and the actual listener process.
+This follow-up is local work after the pushed `2e0555d` checkpoint.
+
 **Source operation wording, 2026-09-14:** `source-observations-v8` and the knowledge
 card operation filter separate stirring/separation wording from filtration,
 centrifugation, washing, drying and distillation. Exact mention offsets are retained;

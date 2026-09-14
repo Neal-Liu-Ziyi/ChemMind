@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,writeFile,rm,unlink,symlink} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {createHash} from 'node:crypto';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {evaluatePaperRetrieval} from '../src/services/paper-retrieval-evaluation.mjs';
+import {evaluationHash} from '../src/services/paper-evaluation-suite.mjs';
+test('offline retrieval replay verifies retained inputs and rejects altered references, corpus and escaped paths',{timeout:15000},async t=>{
+ const directory=await mkdtemp(path.join(tmpdir(),'auto-r-retrieval-replay-'));t.after(()=>rm(directory,{recursive:true,force:true}));await mkdir(path.join(directory,'input-corpora'));
+ const text='The sample was filtered.',cards=[{documentId:'D',title:'Study',setId:'S',excerpts:[{chunkId:'C',text,pages:[1]}]}],suite={version:'fixture',cases:[{id:'Q',question:'Which source mentions filtration?',mode:'topic',terms:['filtration'],split:'development',reviewStatus:'proposed',judgmentCoverage:'partial',annotations:[{documentId:'D',quote:text,page:1,relevance:'relevant'}]}]};
+ const bytes=Buffer.from(JSON.stringify(cards)),hash=createHash('sha256').update(bytes).digest('hex'),corpusFile=`input-corpora/${hash}.json`,report={...await evaluatePaperRetrieval({cards,suite}),reference:{version:'paper-evaluation-reference-v1',suiteHash:evaluationHash(suite),snapshot:suite},inputCorpus:{file:corpusFile,sha256:hash}},reportFile=path.join(directory,'original.json'),original=JSON.stringify(report);
+ await writeFile(path.join(directory,corpusFile),bytes);await writeFile(reportFile,original);
+ const run=()=>promisify(execFile)(process.execPath,[fileURLToPath(new URL('../../../scripts/replay-paper-retrieval.mjs',import.meta.url)),reportFile],{timeout:5000,maxBuffer:100000});
+ const result=JSON.parse((await run()).stdout);assert.equal(result.sameResults,true);assert.equal(result.databaseReads,0);assert.equal(result.externalModelCalls,0);
+ report.reference.snapshot.cases[0].annotations[0].relevance='irrelevant';await writeFile(reportFile,JSON.stringify(report));await assert.rejects(run(),/changed retained reference/);
+ await writeFile(reportFile,original);await writeFile(path.join(directory,corpusFile),Buffer.concat([bytes,Buffer.from(' ')]));await assert.rejects(run(),/Retained corpus changed/);
+ const outside=path.join(directory,'outside.json');await writeFile(outside,bytes);await unlink(path.join(directory,corpusFile));await symlink(outside,path.join(directory,corpusFile));await assert.rejects(run(),/outside its archive/);
+});

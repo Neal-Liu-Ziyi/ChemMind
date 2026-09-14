@@ -1,5 +1,16 @@
-import {validateEvaluationSuite,evaluationHash,annotationMatchesExcerpt} from './paper-evaluation-suite.mjs';
+import {validateEvaluationSuite,evaluationHash,annotationMatchesExcerpt,prepareEvaluationReviewDraft} from './paper-evaluation-suite.mjs';
 import {corpusFingerprint} from './paper-retrieval-evaluation.mjs';
+export function extendKnownPaperReferences(previous,addition){
+ if(!addition||typeof addition.caseId!=='string'||!Array.isArray(addition.annotations)||!addition.annotations.length||addition.annotations.length>200)throw new Error('Invalid reference additions');
+ const draft=prepareEvaluationReviewDraft(previous),target=draft.cases.find(c=>c.id===addition.caseId);if(!target)throw new Error('Unknown reference case');
+ const ids=new Set(target.annotations.map(a=>a.documentId).filter(Boolean));
+ for(const annotation of addition.annotations){
+  if(typeof annotation.documentId!=='string'||!annotation.documentId||ids.has(annotation.documentId)||!['relevant','irrelevant'].includes(annotation.relevance)||!Number.isInteger(annotation.page)||annotation.page<1||typeof annotation.quote!=='string'||!annotation.quote.trim())throw new Error('Reference additions cannot replace an existing judgment or omit source fields');
+  ids.add(annotation.documentId);target.annotations.push(structuredClone(annotation));
+ }
+ for(const c of draft.cases){c.split='development';c.exposure='development-used';c.reviewStatus='proposed';c.judgmentCoverage='partial';delete c.reviewer;delete c.reviewedAt;}
+ return validateEvaluationSuite(draft);
+}
 export function freezeKnownPaperRegression(previous,cards,{createdAt=new Date().toISOString(),evaluationPlan=null}={}){
  validateEvaluationSuite(previous);
  const cases=previous.cases.map(original=>{

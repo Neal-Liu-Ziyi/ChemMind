@@ -1,6 +1,6 @@
 import {corpusFingerprint,evaluatePaperRetrieval} from './paper-retrieval-evaluation.mjs';
 import {evaluationHash} from './paper-evaluation-suite.mjs';
-export const PAPER_QUALITY_VERSION='paper-quality-check-v2';
+export const PAPER_QUALITY_VERSION='paper-quality-check-v3';
 export function paperQualityFingerprint(library,suite){return evaluationHash({policy:PAPER_QUALITY_VERSION,corpus:corpusFingerprint(library.cards),pending:[...library.pending].sort((a,b)=>a.documentId.localeCompare(b.documentId)),regressions:suite});}
 export async function checkPaperQuality(library,suite){
  const issues=[],seen=new Set();let excerpts=0;
