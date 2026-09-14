@@ -1,6 +1,20 @@
 import crypto from 'node:crypto';
 export const structureHash=value=>crypto.createHash('sha256').update(typeof value==='string'?value:JSON.stringify(value)).digest('hex');
-export const STRUCTURE_PROFILE={adapter:'docling-blocks-v1',parser:'docling',parserVersion:'2.126.0',modelsVersion:'4.0.2',device:'auto',devicePolicy:'cuda-mps-cpu-v1',ocr:false,formula:false,table:true,pictureDescription:false,remoteServices:false};
+export const STRUCTURE_PROFILE={adapter:'docling-blocks-v1',parser:'docling',parserVersion:'2.126.0',modelsVersion:'4.0.2',device:'auto',devicePolicy:'cuda-mps-cpu-v1',nativeVisibility:'native-clip-visibility-v2',ocr:false,formula:false,table:true,pictureDescription:false,remoteServices:false};
+export function validateVisibilityRepairs(repairs,pageGeometry){
+  if(!Array.isArray(repairs)||repairs.length>200)throw new Error('Invalid native visibility receipts');
+  const seen=new Set(),box=v=>Array.isArray(v)&&v.length===4&&v.every(Number.isFinite)&&v[0]<=v[2]&&v[1]<=v[3];
+  for(const r of repairs){
+    const page=pageGeometry.find(p=>p.pageNumber===r.pageNumber),image=r.pageRendering;
+    if(!page||seen.has(r.pageNumber)||r.policy!==STRUCTURE_PROFILE.nativeVisibility||r.state!=='verified'||r.renderScale!==2||!image||!/^[a-f0-9]{64}$/.test(image.sha256)||JSON.stringify(image.size)!==JSON.stringify([page.width,page.height])||image.rotation!==page.rotation||JSON.stringify(image.cropBox)!==JSON.stringify(page.cropBox)||!Array.isArray(image.pixels)||image.pixels.length!==2||!image.pixels.every(v=>Number.isInteger(v)&&v>0)||!Array.isArray(r.removed)||!r.removed.length||r.removed.length>200000)throw new Error('Invalid native visibility receipt');
+    seen.add(r.pageNumber);
+    for(const e of r.removed){
+      const b=e.bounds,c=e.clipEnclosure;
+      if(!Number.isInteger(e.objectOrdinal)||e.objectOrdinal<0||!Number.isInteger(e.level)||e.level<1||!Number.isInteger(e.clipLevel)||e.clipLevel<0||e.clipLevel>e.level||!box(b)||!box(c)||!(b[2]<c[0]-1||b[0]>c[2]+1||b[3]<c[1]-1||b[1]>c[3]+1))throw new Error('Native visibility receipt does not prove disjoint bounds');
+    }
+  }
+  return repairs;
+}
 const kinds={title:'section',section_header:'section',text:'paragraph',paragraph:'paragraph',list_item:'list_item',caption:'caption',footnote:'footnote',picture:'figure',table:'table',formula:'equation',reference:'reference_entry',page_header:'page_furniture',page_footer:'page_furniture'};
 export function doclingLocator(prov,pages){
   const page=pages[String(prov.page_no)],box=prov.bbox;
@@ -13,7 +27,8 @@ export function doclingLocator(prov,pages){
   if(raw.some(n=>!Number.isFinite(n)||n<-.02||n>1.02)||raw[0]>raw[2]||raw[1]>raw[3])throw new Error('Invalid source region');
   return {pageNumber:prov.page_no,coordinateFrame:'display-top-left-normalized-v1',bbox:raw.map(n=>Math.min(1,Math.max(0,n))),evidenceKind:'region',native:prov};
 }
-export function normalizeDocling(document,{extractionId,documentId,sourceHash,assets=[],pageGeometry=[],formulaEnrichment=true}){
+export function normalizeDocling(document,{extractionId,documentId,sourceHash,assets=[],pageGeometry=[],formulaEnrichment=true,nativeVisibilityRepairs=[]}){
+  validateVisibilityRepairs(nativeVisibilityRepairs,pageGeometry);
   const items=[...(document.texts||[]),...(document.pictures||[]),...(document.tables||[]),...(document.groups||[])];
   if(items.length>20000)throw new Error('Too many document objects');
   const byRef=new Map(items.map(item=>[item.self_ref,item]));
@@ -56,6 +71,7 @@ export function normalizeDocling(document,{extractionId,documentId,sourceHash,as
     if(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffd]|\b(?:95|Temperature)\s*\(?\s*8\s*C\b/i.test(text+JSON.stringify(item.data||{})))issue('suspect-symbols',id,'Control characters or suspicious temperature-symbol extraction');
     if(['figure','table','equation'].includes(kind)&&!assets.some(asset=>asset.sourceRef===item.self_ref))issue('missing-asset',id,'Original region image unavailable');
     if(kind==='figure'&&!item.captions?.length)issue('missing-caption',id,'Figure has no resolved caption; do not infer from nearby prose');
+    for(const repair of nativeVisibilityRepairs.filter(r=>locators.some(l=>l.pageNumber===r.pageNumber)))annotations.push({id:`${id}-A-visibility-${repair.pageNumber}`,kind:'native-text-visibility',origin:'parser',reviewStatus:'unreviewed',payload:{policy:repair.policy,pageNumber:repair.pageNumber,removedObjects:repair.removed.length,renderSha256:repair.pageRendering.sha256},sourceRefs:[item.self_ref]});
     blocks.push({id,sourceRef:item.self_ref,ordinal,kind,parentId:ids.get(item.parent?.$ref)||null,sectionPath:path,content:{text:kind==='equation'?'':clean,nativeLabel:item.label,assets:assets.filter(a=>a.sourceRef===item.self_ref)},locators,annotations});
   }
   const blockById=new Map(blocks.map(b=>[b.id,b])),labelTargets=new Map();
@@ -68,5 +84,5 @@ export function normalizeDocling(document,{extractionId,documentId,sourceHash,as
     const count=blocks.filter(b=>b.locators.some(l=>l.pageNumber===Number(number))&&['paragraph','caption','footnote'].includes(b.kind)).reduce((sum,b)=>sum+b.content.text.length,0);
     if(count<100)issue('low-text-page',null,`Page ${number}: only ${count} recovered text characters`);
   }
-  return {version:1,documentId,extractionId,sourceHash,pages:document.pages,pageGeometry,blocks:blocks.map(b=>({...b,contentHash:structureHash(b)})),links,issues,summary:{pages:Object.keys(document.pages||{}).length,blocks:blocks.length,tables:blocks.filter(b=>b.kind==='table').length,figures:blocks.filter(b=>['figure','scheme'].includes(b.kind)).length,equations:blocks.filter(b=>b.kind==='equation').length,issues:issues.length},qualityState:issues.length?'needs-review':'structured-unreviewed'};
+  return {version:1,documentId,extractionId,sourceHash,pages:document.pages,pageGeometry,nativeVisibilityRepairs,blocks:blocks.map(b=>({...b,contentHash:structureHash(b)})),links,issues,summary:{pages:Object.keys(document.pages||{}).length,blocks:blocks.length,tables:blocks.filter(b=>b.kind==='table').length,figures:blocks.filter(b=>['figure','scheme'].includes(b.kind)).length,equations:blocks.filter(b=>b.kind==='equation').length,issues:issues.length,nativeVisibility:{policy:STRUCTURE_PROFILE.nativeVisibility,repairedPages:nativeVisibilityRepairs.length,removedObjects:nativeVisibilityRepairs.reduce((n,r)=>n+r.removed.length,0)}},qualityState:issues.length?'needs-review':'structured-unreviewed'};
 }

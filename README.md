@@ -83,7 +83,7 @@ Each file must be a regular non-symlink file with exactly one non-empty line. Th
 startup script changes its permissions to `600`, loads the value only into the
 server process, and never prints the value. Do not put keys in source
 code, screenshots, chat, or Git. If the Provider URL or model is otherwise unset,
-this fallback uses the shared Auto R defaults `https://model-provider.invalid/v1` and
+this fallback uses the shared Auto R defaults `https://model-provider.invalid` and
 `gpt-5.6-terra`; each researcher supplies only their own key.
 
 The frontend Settings dialog also provides **Model API**: enter the exact HTTPS

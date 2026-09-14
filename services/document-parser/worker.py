@@ -12,6 +12,9 @@ import importlib.util
 spec = importlib.util.spec_from_file_location("device_policy", Path(__file__).with_name("device_policy.py"))
 device_policy = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(device_policy)
+visibility_spec = importlib.util.spec_from_file_location("native_clip_visibility", Path(__file__).with_name("native_clip_visibility.py"))
+visibility = importlib.util.module_from_spec(visibility_spec)
+visibility_spec.loader.exec_module(visibility)
 runtime = {}
 
 def progress(phase, completed_pages=None, total_pages=None):
@@ -22,6 +25,7 @@ parser.add_argument("source", type=Path)
 parser.add_argument("output", type=Path)
 parser.add_argument("--device", choices=["auto", "cpu", "cuda", "mps"], default="cpu")
 parser.add_argument("--defer-formulas", action="store_true")
+parser.add_argument("--native-visibility", action="store_true")
 args = parser.parse_args()
 if Path(sys.prefix).name != "autoresearch" or sys.version_info[:2] != (3, 11):
     raise SystemExit("Use the shared autoresearch Python 3.11 runtime")
@@ -37,7 +41,7 @@ if args.device == "auto":
         runtime = {"policy": "cuda-mps-cpu-v1", "selectedDevice": device, "probeFailures": probes,
                    "fallbackReason": attempts[-1]["reason"] if attempts else None}
         progress("cpu-fallback" if attempts else "device-selection")
-        result = subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).resolve()), str(args.source.resolve()), str(args.output.resolve()), "--device", device, *(["--defer-formulas"] if args.defer_formulas else [])], env={**os.environ, "AUTO_R_PARSER_RUNTIME": json.dumps(runtime)})
+        result = subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).resolve()), str(args.source.resolve()), str(args.output.resolve()), "--device", device, *(["--defer-formulas"] if args.defer_formulas else []), *(["--native-visibility"] if args.native_visibility else [])], env={**os.environ, "AUTO_R_PARSER_RUNTIME": json.dumps(runtime)})
         if result.returncode == 0:
             raise SystemExit(0)
         reason_file = args.output / ("failure-" + device + ".json")
@@ -63,7 +67,7 @@ options.enable_remote_services = False
 options.accelerator_options = AcceleratorOptions(num_threads=4, device=AcceleratorDevice(args.device))
 source = args.source.resolve()
 try:
-    converter = DocumentConverter(format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)})
+    converter = DocumentConverter(format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options, **({"backend": visibility.make_backend()} if args.native_visibility else {}))})
     result = converter.convert(source, max_num_pages=200)
     if str(result.status) != "ConversionStatus.SUCCESS":
         messages = "; ".join(str(getattr(item, "error_message", item)) for item in result.errors)
@@ -73,6 +77,7 @@ except Exception as error:
     (args.output / ("failure-" + args.device + ".json")).write_text(json.dumps({"reason": reason or "document-parser-failed", "retryOnCpu": args.device != "cpu" and reason is not None}))
     raise
 document = result.document.export_to_dict()
+visibility_repairs = sorted(result.input._backend.visibility_repairs.values(), key=lambda r: r['pageNumber']) if args.native_visibility else []
 # Report observed model devices, not merely the requested accelerator setting.
 stages = {}
 for pipeline in converter.initialized_pipelines.values():
@@ -136,7 +141,7 @@ finally:
     pdf.close()
 payload = {"document": document, "assets": assets, "pageGeometry": geometry,
            "sourceHash": hashlib.sha256(source.read_bytes()).hexdigest(),
-           "producer": {"docling": importlib.metadata.version("docling"), "models": importlib.metadata.version("docling-ibm-models"), "formulaEnrichment": not args.defer_formulas}, "runtime": runtime}
+           "producer": {"docling": importlib.metadata.version("docling"), "models": importlib.metadata.version("docling-ibm-models"), "formulaEnrichment": not args.defer_formulas, "nativeVisibility": visibility.POLICY if args.native_visibility else None}, "nativeVisibilityRepairs": visibility_repairs, "runtime": runtime}
 progress("saving")
 (args.output / "output.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf8")
 print(json.dumps({"pages": len(geometry), "assets": len(assets)}))

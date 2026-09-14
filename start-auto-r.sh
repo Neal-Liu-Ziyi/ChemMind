@@ -104,7 +104,7 @@ load_local_credential_fallbacks() {
   fi
   if [[ "$model_available" == "true" ]]; then
     if [[ -z "$(config_value MODELING_AI_BASE_URL)" ]]; then
-      export MODELING_AI_BASE_URL="https://model-provider.invalid/v1"
+      export MODELING_AI_BASE_URL="https://model-provider.invalid"
     fi
     if [[ -z "$(config_value MODELING_AI_MODEL)" ]]; then
       export MODELING_AI_MODEL="gpt-5.6-terra"

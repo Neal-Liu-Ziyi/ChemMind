@@ -44,3 +44,13 @@ test('deferred formulas keep source regions without inventing a LaTeX transcript
   assert.equal(formula.locators[0].pageNumber,2);
   assert.ok(result.issues.some(i=>i.code==='formula-transcription-deferred'&&i.blockId===formula.id));
 });
+test('native visibility repairs retain page evidence and reject overlapping or unverified deletions',()=>{
+  const pageGeometry=[{pageNumber:2,width:100,height:100,rotation:0,cropBox:[0,0,100,100]}];
+  const receipt={policy:'native-clip-visibility-v2',pageNumber:2,state:'verified',renderScale:2,pageRendering:{size:[100,100],rotation:0,cropBox:[0,0,100,100],pixels:[200,200],sha256:'a'.repeat(64)},removed:[{objectOrdinal:3,level:1,clipLevel:1,bounds:[60,60,70,70],clipEnclosure:[0,0,50,50]}]};
+  const model=normalizeDocling(fixture(),{...options,pageGeometry,nativeVisibilityRepairs:[receipt]});
+  assert.equal(model.nativeVisibilityRepairs[0],receipt);
+  assert.equal(model.summary.nativeVisibility.removedObjects,1);
+  assert.ok(model.blocks.some(b=>b.annotations.some(a=>a.kind==='native-text-visibility'&&a.reviewStatus==='unreviewed')));
+  assert.equal(model.blocks.find(b=>b.kind==='table').annotations[0].kind,'table-structure');
+  for(const change of [{state:'unverified'},{pageNumber:3},{removed:[{...receipt.removed[0],bounds:[40,40,55,55]}]}])assert.throws(()=>normalizeDocling(fixture(),{...options,pageGeometry,nativeVisibilityRepairs:[{...receipt,...change}]}),/visibility receipt/);
+});

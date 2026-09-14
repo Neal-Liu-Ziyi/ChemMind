@@ -20,7 +20,7 @@ async function runParser(job,source,out,signal){
   const executable=await realpath(settings.python);
   if(path.basename(path.dirname(path.dirname(executable)))!=='autoresearch')throw new Error('Use the shared autoresearch Python runtime');
   await new Promise((resolve,reject)=>{
-    const child=spawn(executable,['-I','-B',path.join(root,'services/document-parser/worker.py'),source,out,'--device',job.profile.device||'cpu',...(job.profile.formula===false?['--defer-formulas']:[])],{cwd:out,
+    const child=spawn(executable,['-I','-B',path.join(root,'services/document-parser/worker.py'),source,out,'--device',job.profile.device||'cpu',...(job.profile.formula===false?['--defer-formulas']:[]),...(job.profile.nativeVisibility?['--native-visibility']:[])],{cwd:out,
       env:{PATH:path.dirname(executable)+':/usr/bin:/bin',HOME:out,TMPDIR:out,HF_HOME:settings.modelCache,HF_HUB_OFFLINE:'1',HF_HUB_DISABLE_TELEMETRY:'1',TRANSFORMERS_OFFLINE:'1',OMP_NUM_THREADS:'4',TOKENIZERS_PARALLELISM:'false'},signal,detached:process.platform!=='win32',stdio:['ignore','pipe','pipe']});
     const killGroup=()=>{try{if(process.platform!=='win32')process.kill(-child.pid,'SIGKILL');else child.kill('SIGKILL');}catch{}};
     signal?.addEventListener('abort',killGroup,{once:true});
@@ -49,6 +49,7 @@ export async function processNextDocumentStructure({parse=runParser,signal}={}){
     controller.signal.throwIfAborted();
     if(payload.sourceHash!==job.source_sha256)throw new Error('Parser source hash mismatch');
     if(payload.producer?.docling!==job.profile.parserVersion||payload.producer?.models!==job.profile.modelsVersion)throw new Error('Parser profile mismatch');
+    if(job.profile.nativeVisibility&&(payload.producer?.nativeVisibility!==job.profile.nativeVisibility||!Array.isArray(payload.nativeVisibilityRepairs)))throw new Error('Parser native visibility profile mismatch');
     let total=0;
     for(const asset of payload.assets||[]){
       if(!/^asset-\d+\.png$/.test(asset.filename))throw new Error('Invalid asset filename');
@@ -58,7 +59,7 @@ export async function processNextDocumentStructure({parse=runParser,signal}={}){
       const {createHash}=await import('node:crypto');if(createHash('sha256').update(bytes).digest('hex')!==asset.sha256)throw new Error('Parser asset hash mismatch');
     }
     if(job.profile.formula===false&&payload.producer?.formulaEnrichment!==false)throw new Error('Parser formula profile mismatch');
-    const normalized=normalizeDocling(payload.document,{extractionId:job.id,documentId:job.document_id,sourceHash:payload.sourceHash,assets:payload.assets,pageGeometry:payload.pageGeometry,formulaEnrichment:job.profile.formula!==false});
+    const normalized=normalizeDocling(payload.document,{extractionId:job.id,documentId:job.document_id,sourceHash:payload.sourceHash,assets:payload.assets,pageGeometry:payload.pageGeometry,formulaEnrichment:job.profile.formula!==false,nativeVisibilityRepairs:payload.nativeVisibilityRepairs||[]});
     // PostgreSQL JSONB cannot contain NUL. The untouched parser output remains on
     // disk; the persisted view removes only this unsupported code point.
     const model=JSON.parse(JSON.stringify(normalized).replaceAll('\\u0000',''));

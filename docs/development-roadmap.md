@@ -4,6 +4,40 @@ This document is the living implementation order for Auto R. Update it in the sa
 
 **Last updated:** 2026-09-14
 
+**Current delivery priority (user instruction, 2026-09-14):** “不一定就直接尽善尽美你先快速把V3实现 我们先看看效果”. Finish the full V3 feature surface and a usable end-to-end local preview first. Fix broken workflows and regressions, but defer expanded accuracy benchmarks, exhaustive reference curation and scientific-quality optimization until after hands-on use. Existing T01–T19 quality criteria remain recorded below as follow-up work; an unchecked quality criterion does not by itself mean the feature has not been implemented. The user owns the real research cycle. Do not claim independent scientific validation or label missing functionality complete.
+
+## V3 first-use delivery check — 2026-09-14
+
+The V3 software feature surface is available for local trial. The table below records implementation/interaction checks, not independent chemistry accuracy. The original detailed criteria remain below for subsequent quality iterations. No actual experimental result or researcher acceptance was created for this delivery.
+
+| Item | Implemented trial surface | Evidence checked |
+| --- | --- | --- |
+| T01 | Retained-input retrieval evaluation, source/quote checks and replay | `paper-retrieval-evaluation.test.mjs`, `paper-retrieval-replay.test.mjs`; partial-reference limits remain explicit |
+| T02 | Intent/source routing, corrections, retries and cancellation | `paper-query-lifecycle`, `paper-document-scope`, chat lifecycle regressions |
+| T03 | Local chunk embeddings and incremental index | Actual project index ready: 1,454/1,454 eligible chunks; excluded chunks counted separately |
+| T04 | Keyword, vector and entity fusion in chat | Hybrid retrieval implementation and channel browser tests |
+| T05 | Bounded evidence context and optional local reranking | `evidence-context` tests and reranking UI regression; evaluated rule default retained |
+| T06 | Knowledge cards, source observations, model role drafts, review and entry associations | `LiteratureKnowledgeCard`/`SemanticRoleReview` mounted in document panel; semantic-role database/browser regression |
+| T07 | Native parsing, OCR, figure/table repairs and molecular-image candidates | Native clipping deployed for both affected papers; NBS 15-row/44-cell repair retained; figure/structure browser regressions |
+| T08 | Bounded multi-round Agentic retrieval with persisted checkpoints | `retrieveWorkspaceAgenticChunks`, chat/lifecycle tests; actual channels and stop reasons shown |
+| T09 | Source/record graphs with quote-bound relations and current-version checks | Graph scope/workspace graph/role-link lifecycle and browser tests; automatic source graph needs reviewed associations |
+| T10 | Shared project memory, context corrections and restart continuity | `chat-context-continuity` and chat/browser regressions |
+| T11 | Progress stages, real task state, elapsed time and separate usage counters | Runtime-stage lifecycle and interface regressions |
+| T12 | Consolidated working documentation | Current primary documents and retained original T01–T19 scope |
+| T13 | Running local service, production frontend build and recovery workflow | Actual local service and current index; retained recovery tests; real research cycle remains user-owned |
+| T14 | Versioned research plan, authoritative source links and stale-plan handling | `ResearchProgressPanel`; source/record lineage and continuity regressions |
+| T15 | Next-action comparison, bounded reading/analysis/computation and continuous cycles | `ResearchActionRuns`/`ResearchCycles`; action/cycle/database regressions |
+| T16 | Evidence/competing-hypothesis review, plan drafts and editable autofill | Proposal/plan components mounted; source-review/autofill/approval regressions |
+| T17 | Results, revisions, descriptive batch analysis and next-cycle planning | Measurement/history and record-driven research regressions; no simulated result promoted to actual research |
+| T18 | Mode-specific constraints and model-proposed strategy/rationale | `research-proposal-policy`, `research-mode-strategy-policy`; mode/strategy approval lifecycle tests |
+| T19 | Research-progress panel and before/after outcome comparison | Panel mounted in primary workspace; outcome/history/interface regressions |
+
+Historical checks: 1,138 default tests passed (111 opt-in skips); 32 database chat/lifecycle tests passed; 62 interface tests passed; 9 shared-Python parser tests passed. Provider/settings and startup checks passed (6 tests), and frontend production build passed. Model destinations must be explicitly configured.
+
+First-use path: open the project chat, review **研究进展**, use the proposed next action or ask for competing explanations, review the resulting hypothesis/experiment draft, then use **录入结果** after an actual experiment. The existing project already has approved experiments, so its waiting-for-results state is expected. Broader source extraction, chemical interpretation and strategy quality will be refined from trial feedback; they are not claimed perfect or independently validated.
+
+**Native clipping repair, 2026-09-14:** `native-clip-visibility-v2` removes wholly clipped fill-only text from disposable in-memory PDFium pages, requiring identical rendered pixels. Original PDFs and old extraction versions remain. Unaffected pages retain the original backend; affected pages keep its renderer/line geometry and use individual word geometry so table columns do not collapse. The 26-document/232-page local audit identifies 10 affected pages in two documents, all passing pixel comparison. The Zr/Ti recovery passage returns once instead of 34 times; the NBS table repair retains 15 rows with 44 image-checked numerical cells. New extraction profiles preserve repair receipts and source-page annotations. Full default tests pass (1,138 plus 111 skips); the 32 database chat/lifecycle tests also pass. Wider parser precision evaluation is deferred to post-preview quality work.
+
 **Matched context retention and stage control, 2026-09-14:** Original bagasse-paper
 pages 3–5 distinguish catalyst-synthesis centrifugation from filtered recovery in
 the reused esterification procedure. It is retained as a stage-specific negative
