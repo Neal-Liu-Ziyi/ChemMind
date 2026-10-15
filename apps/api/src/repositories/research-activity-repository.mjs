@@ -1,15 +1,27 @@
 import {query,withTransaction} from './database.mjs';
 import {scanForSensitiveData} from '@auto-r/agent';
 
+export function normalizeActivityDetails(details) {
+  const normalized={...(details||{})};
+  if(Number.isSafeInteger(normalized.queries)&&normalized.queries>=0){
+    normalized.queryCount=normalized.queries;
+    delete normalized.queries;
+  }else if(Array.isArray(normalized.queries)){
+    normalized.queries=normalized.queries.filter(q=>typeof q==='string');
+  }else delete normalized.queries;
+  return normalized;
+}
+
 export async function appendActivity(client,jobId,attempt,eventType,phase=null,details={}) {
   // Activity stores compact observations and call metadata, never model prompts or responses.
   const safe={};
-  for(const key of ['round','candidates','acquired','pages','mode','inspectedPapers','chunks','sourceTokens','activeBatches','batchConcurrency','completedBatches','totalBatches','queries','callId','model','schema','inputTokens','outputTokens','cachedTokens','durationMs','reasonCode','partial','budgetBefore','budgetAfter']) {
+  for(const key of ['round','candidates','acquired','pages','mode','inspectedPapers','chunks','sourceTokens','activeBatches','batchConcurrency','completedBatches','totalBatches','queries','callId','model','schema','inputTokens','outputTokens','cachedTokens','durationMs','reasonCode','retryAttempt','retryAfterMs','partial','budgetBefore','budgetAfter']) {
     if(details[key]!==undefined)safe[key]=details[key];
   }
   if(Array.isArray(safe.queries))safe.queries=safe.queries.slice(0,3).map(q=>String(q).slice(0,350));
-  if(!scanForSensitiveData(safe).safe)throw new Error('Activity metadata contains credential-like content');
-  await client.query(`INSERT INTO research_chat_activity_events(job_id,attempt,event_type,phase,details) VALUES($1,$2,$3,$4,$5::jsonb)`,[jobId,attempt||0,eventType,phase,JSON.stringify(safe)]);
+  const normalized=normalizeActivityDetails(safe);
+  if(!scanForSensitiveData(normalized).safe)throw new Error('Activity metadata contains credential-like content');
+  await client.query(`INSERT INTO research_chat_activity_events(job_id,attempt,event_type,phase,details) VALUES($1,$2,$3,$4,$5::jsonb)`,[jobId,attempt||0,eventType,phase,JSON.stringify(normalized)]);
 }
 export async function recordChatModelActivity(job,eventType,details) {
   return withTransaction(async client=>{

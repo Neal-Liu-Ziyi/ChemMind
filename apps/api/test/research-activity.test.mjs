@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {activitySummary,activityStopReason,cumulativeExecutionTime} from '../src/services/research-activity-service.mjs';
-import {appendActivity} from '../src/repositories/research-activity-repository.mjs';
+import {appendActivity,normalizeActivityDetails} from '../src/repositories/research-activity-repository.mjs';
 import {executeChatWorkflow} from '../src/services/research-chat-service.mjs';
 
 test('legacy completed research reports expose real totals without inventing execution timestamps',()=>{
@@ -21,6 +21,16 @@ test('activity payloads allow only observations and model metadata',async()=>{
 test('execution timing totals all attempts but excludes budget-decision waiting',()=>{
   const events=[{event_type:'started',created_at:'2026-09-08T10:00:00Z'},{event_type:'phase',phase:'awaiting-budget',created_at:'2026-09-08T10:02:30Z'},{event_type:'requeued',created_at:'2026-09-08T10:05:00Z'},{event_type:'started',created_at:'2026-09-08T10:05:01Z'},{event_type:'completed',created_at:'2026-09-08T10:05:01.040Z'}];
   assert.equal(cumulativeExecutionTime(events,{state:'completed'}),150040);
+});
+test('activity query counts are distinct from query text, including legacy checkpoints',async()=>{
+  const legacy={queries:12,candidates:245};
+  assert.deepEqual(normalizeActivityDetails(legacy),{queryCount:12,candidates:245});
+  assert.equal(legacy.queries,12);
+  assert.deepEqual(normalizeActivityDetails(null),{});
+  assert.deepEqual(normalizeActivityDetails({queries:['catalyst',null,2]}),{queries:['catalyst']});
+  let stored;
+  await appendActivity({query:async(_sql,args)=>{stored=JSON.parse(args[4]);}},'J',1,'checkpoint','writing',legacy);
+  assert.deepEqual(stored,{queryCount:12,candidates:245});
 });
 test('real workflow emits model start/completion and a model failure emits a failure record',async()=>{
   const events=[];

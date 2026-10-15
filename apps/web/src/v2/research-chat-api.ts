@@ -38,7 +38,7 @@ export interface ResearchActivity {
 export interface ActivityList {activities:ResearchActivity[];counts:Record<string,number>;legacyRunCount:number;nextCursor:string|null}
 export interface ActivityDetail {
   activity:ResearchActivity;historyAvailable:boolean;modelHistoryComplete:boolean;warnings:string[];
-  events:Array<{sequence:number;attempt:number;type:string;phase:string|null;createdAt:string;details:{callId?:string;round?:number;candidates?:number;acquired?:number;pages?:number;queries?:string[];model?:string;schema?:string;inputTokens?:number;outputTokens?:number;durationMs?:number;reasonCode?:string}}>;
+  events:Array<{sequence:number;attempt:number;type:string;phase:string|null;createdAt:string;details:{callId?:string;round?:number;candidates?:number;acquired?:number;pages?:number;queries?:string[]|number;queryCount?:number;model?:string;schema?:string;inputTokens?:number;outputTokens?:number;durationMs?:number;reasonCode?:string}}>;
   modelCalls:Array<{callId:string;attempt?:number;model:string|null;schema:string|null;status:string;startedAt:string|null;endedAt:string|null;durationMs:number|null;inputTokens:number|null;cachedTokens?:number|null;outputTokens:number|null;reasonCode?:string|null}>;
   citationGroups:CitationGroup[];citationSummary:{papers:number;pageReferences:number;otherReferences:number;resultReferences?:number;structureReferences?:number};
 }
@@ -67,8 +67,8 @@ export interface ChatJob {
   onlineAllowed: boolean;
   sourceMode?:'imported'|null;
   state: "queued" | "running" | "completed" | "failed" | "cancelled" | "awaiting-budget";
-  budget?:{perCallTokens:number;totalTokens:number;modelCalls:number;accounting?:string};
-  budgetRequest?:{id:string;reason:string;kind?:'context'|'usage'|'calls';rawTokens?:number;uncertainTokens?:number;cachedTokens?:number|null;nextAction?:string|null;limits:{perCallTokens:number;totalTokens:number;modelCalls:number;accounting?:string};usedTokens:number|null;usedCalls:number|null;requiredCallTokens:number;suggested:{perCallTokens:number;totalTokens:number;modelCalls:number;accounting?:string};canIncrease:boolean;resumeAvailable:boolean;canOptimize?:boolean}|null;
+  budget?:{perCallTokens:number;totalTokens:number;modelCalls:number;accounting?:string;continueAutomatically?:boolean};
+  budgetRequest?:{id:string;reason:string;kind?:'context'|'usage'|'calls';rawTokens?:number;uncertainTokens?:number;cachedTokens?:number|null;nextAction?:string|null;limits:{perCallTokens:number;totalTokens:number;modelCalls:number;accounting?:string};usedTokens:number|null;usedCalls:number|null;requiredCallTokens:number;suggested:{perCallTokens:number;totalTokens:number;modelCalls:number;accounting?:string};canIncrease:boolean;canContinue?:boolean;resumeAvailable:boolean;canOptimize?:boolean}|null;
   phase: string;
   cancelRequested: boolean;
   progress: {
@@ -217,6 +217,7 @@ export const researchChatApi = {
       { method: "POST" },
     ),
   increaseBudget:(id:string,jobId:string,payload:{requestId:string;budget:NonNullable<ChatJob['budget']>})=>request<ChatJob>(`${base(id)}/jobs/${encodeURIComponent(jobId)}/budget`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),
+  continueAutomatically:(id:string,jobId:string,requestId:string)=>request<ChatJob>(`${base(id)}/jobs/${encodeURIComponent(jobId)}/budget`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requestId,continueAutomatically:true})}),
   resumeOptimized:(id:string,jobId:string,requestId:string)=>request<ChatJob>(`${base(id)}/jobs/${encodeURIComponent(jobId)}/budget`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requestId,optimize:true})}),
   upload: (id: string, file: File) =>
     request<ChatFile>(

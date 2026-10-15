@@ -13,7 +13,7 @@ import {buildChatContextMemory,loadChatContextMemory} from './chat-context-memor
 import {retrieveProjectEvidenceChunks,withChunkRetrievalTrace} from './chunk-retrieval-service.mjs';
 import {assertCurrentHybridSources} from './hybrid-chunk-service.mjs';
 import {retainedSourceTextTokens} from './evidence-context-policy.mjs';
-import {PAPER_SCOPE_INSTRUCTIONS,paperScopeInventory,paperScopeResolutionSchema,currentPaperDocuments,bindPaperScope,validateSavedPaperScope,emptyPaperScopeResult} from './paper-scope-policy.mjs';
+import {PAPER_SCOPE_INSTRUCTIONS,paperScopeInventory,paperScopeModel,withPaperScopeInventory,resolvePaperScope,currentPaperDocuments,validateSavedPaperScope,emptyPaperScopeResult} from './paper-scope-policy.mjs';
 import {RESEARCH_PROPOSAL_INSTRUCTIONS} from './research-proposal-policy.mjs';
 import {parseStructureQuery} from './structure-query-policy.mjs';
 import {verifyStructureChunkBindings} from './structure-chunk-service.mjs';
@@ -79,12 +79,12 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
       for(let retry=0;retry<3;retry++){
         const attemptId=retry?`${callId}:retry-${retry}`:callId;
         await activity('model-started',{callId:attemptId,schema:schema.name});
-        try{launched=true;result=await generate({projectId:job.projectId,operation:'research-chat',context,outputSchema:schema,maxOutputTokens,maxTotalTokens:estimate,reasoningEffort:'low',signal:requestSignal,retainOverBudgetResult:true,promptCache:{key:`auto-r:${crypto.createHash('sha256').update(job.projectId+schema.name+JSON.stringify(stablePrefix)).digest('hex').slice(0,48)}`},metadata:{chatJobId:job.id,analysisStage:label}});}
+        try{launched=true;result=await paperScopeModel(generate,inventoryDocuments)({projectId:job.projectId,operation:'research-chat',context,outputSchema:schema,maxOutputTokens,maxTotalTokens:estimate,reasoningEffort:'low',signal:requestSignal,onProviderWait:details=>activity('phase',{callId:attemptId,schema:schema.name,...details}),retainOverBudgetResult:true,promptCache:{key:`auto-r:${crypto.createHash('sha256').update(job.projectId+schema.name+JSON.stringify(stablePrefix)).digest('hex').slice(0,48)}`},metadata:{chatJobId:job.id,analysisStage:label}});}
         catch(error){
           if(error.completedResult)result=error.completedResult;
           else{
             await activity('model-failed',{callId:attemptId,schema:schema.name,reasonCode:error.code||'MODEL_CALL_FAILED',durationMs:Date.now()-startedAt});
-            if(error.details?.status===429&&error.details?.modelExecutionStarted===false&&retry<2){
+            if(error.details?.status===429&&error.details?.modelExecutionStarted===false&&!error.details?.retryExhausted&&retry<2){
               concurrency=Math.max(1,Math.floor(concurrency/2));
               const delay=Number.isFinite(error.details.retryAfterMs)?Math.max(0,error.details.retryAfterMs):2000;
               if(delay>60000)throw error;
@@ -113,10 +113,10 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
   };
   await reportProgress('understanding');
   const legacyPlan=Object.values(budget.snapshot.calls||{}).find(c=>c.schema==='research_chat_plan_v2')?.result?.output;
-  const plan=legacyPlan?{dimensions:legacyPlan.researchDimensions?.length?legacyPlan.researchDimensions:['project relevance','supporting and contrary evidence','methods and limitations'],queries:legacyPlan.queries||[],paperScope:legacyPlan.paperScope}:await call('plan',analysisPlanSchema,{task:'Make a small analysis plan, not a report. Return up to six evidence dimensions and short English keyword queries for local chunk retrieval. Do not request new papers. '+PAPER_SCOPE_INSTRUCTIONS+' When the request is about attached papers only, select attachmentDocumentIds; do not choose the entire library.',question:job.message.slice(0,1800),papers:documents.slice(0,100).map(d=>({id:d.id,title:String(d.title).slice(0,160)})),paperScopeInventory:paperScopeInventory(inventoryDocuments,prior,attachedDocumentIds)},1400);
+  const plan=legacyPlan?{dimensions:legacyPlan.researchDimensions?.length?legacyPlan.researchDimensions:['project relevance','supporting and contrary evidence','methods and limitations'],queries:legacyPlan.queries||[],paperScope:legacyPlan.paperScope}:await call('plan',withPaperScopeInventory(analysisPlanSchema,inventoryDocuments),{task:'Make a small analysis plan, not a report. Return up to six evidence dimensions and short English keyword queries for local chunk retrieval. Do not request new papers. '+PAPER_SCOPE_INSTRUCTIONS+' When the request is about attached papers only, select attachmentDocumentIds; do not choose the entire library.',question:job.message.slice(0,1800),papers:documents.slice(0,100).map(d=>({id:d.id,title:String(d.title).slice(0,160)})),paperScopeInventory:paperScopeInventory(inventoryDocuments,prior,attachedDocumentIds)},1400);
   if(!budget.snapshot.paperScope){
-    let scoped=bindPaperScope(job.projectId,job.message,plan.paperScope,inventoryDocuments,{attachmentDocumentIds:selectedIds});
-    if(scoped.unresolved&&!plan.paperScope){const resolved=await call('paper-scope',paperScopeResolutionSchema,{task:PAPER_SCOPE_INSTRUCTIONS,question:job.message,...paperScopeInventory(inventoryDocuments,prior)},1000);scoped=bindPaperScope(job.projectId,job.message,resolved.paperScope,inventoryDocuments,{attachmentDocumentIds:selectedIds});}
+    const scoped=await resolvePaperScope({projectId:job.projectId,message:job.message,selection:plan.paperScope,documents:inventoryDocuments,prior,attachmentDocumentIds:selectedIds,signal,
+      resolve:(stage,schema,context)=>call(stage==='resolve'?'paper-scope':'paper-scope-repair-v1',schema,context,4000)});
     if(scoped.unresolved)return {...emptyPaperScopeResult(job,budget,null),kind:'answer',answer:job.language==='en'?'Please identify the papers by title or reference; the scope has not been expanded.':'请明确要看的论文标题或对应引用；当前未扩大文献范围。',stopReason:'paper-scope-unresolved',scopeClarification:true};
     budget.snapshot.paperScope=scoped;documents=validateSavedPaperScope(scoped,job.projectId,job.message,inventoryDocuments);await saveExecution();
   }
@@ -197,7 +197,10 @@ export async function runImportedLiteratureAnalysis(job,dependencies,signal,budg
   let output;
   if(facts.length){
     let assessment={};
-    try{assessment=await call('quality-answer-v6',evidenceAnswerSchema,{task:'Check evidence coverage and return remaining questions and precise next sections to read. Per-paper facts and quotations are already retained. Never claim entire papers lack evidence. '+RESEARCH_PROPOSAL_INSTRUCTIONS+' '+RESEARCH_DECISION_INSTRUCTIONS,researchProgress:{questions:proposalBinding.questions},question:job.message.slice(0,1800),evidence:compactFacts(),documents:documents.filter(d=>allowed.some(s=>s.documentId===d.id)).map(d=>({id:d.id,title:d.title})),gaps:review.gaps,limitations:limitations.slice(0,8)},3200,0,false,dependencies.summaryTimeoutMs??45000);}
+    // Production uses the adaptive per-request provider deadline after queueing.
+    // An explicit caller/test deadline remains available.
+    const summaryTimeoutMs=dependencies.summaryTimeoutMs??0;
+    try{assessment=await call('quality-answer-v6',evidenceAnswerSchema,{task:'Check evidence coverage and return remaining questions and precise next sections to read. Per-paper facts and quotations are already retained. Never claim entire papers lack evidence. '+RESEARCH_PROPOSAL_INSTRUCTIONS+' '+RESEARCH_DECISION_INSTRUCTIONS,researchProgress:{questions:proposalBinding.questions},question:job.message.slice(0,1800),evidence:compactFacts(),documents:documents.filter(d=>allowed.some(s=>s.documentId===d.id)).map(d=>({id:d.id,title:d.title})),gaps:review.gaps,limitations:limitations.slice(0,8)},3200,0,false,summaryTimeoutMs);}
     catch(error){
       const unavailable=['MODEL_PROVIDER_REQUEST_FAILED','MODEL_REQUEST_ABORTED','MODEL_PROVIDER_CIRCUIT_OPEN','MODEL_PROVIDER_CAPACITY_TIMEOUT','MODEL_PROVIDER_WAIT_CANCELLED'].includes(error.code)||error.name==='AbortError'||error.code==='MODEL_PROVIDER_REJECTED'&&(error.details?.status===429||error.details?.status>=500);
       if(signal?.aborted||!unavailable)throw error;

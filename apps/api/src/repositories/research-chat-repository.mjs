@@ -4,7 +4,7 @@ import { applyChatMemoryUpdates,verifyProgramChatExperiences,verifyProjectMemory
 import {isProtectedProjectMemory} from './research-memory-policy.mjs';
 import { applyProjectIntakeResult,ensureProjectIntake } from './project-intake-repository.mjs';
 import {appendActivity} from './research-activity-repository.mjs';
-import {DEFAULT_CHAT_BUDGET,validateChatBudget} from '../services/chat-budget-policy.mjs';
+import {DEFAULT_CHAT_BUDGET,AUTOMATIC_CHAT_BUDGET,validateChatBudget,renewableChatBudget} from '../services/chat-budget-policy.mjs';
 import {publicResearchSummary} from '../services/project-research-state.mjs';
 import {verifyCurrentProjectResultSources,selectProjectResultSources,projectResultGraphSelection} from '../services/project-result-sources.mjs';
 import {assertCurrentHybridSources} from '../services/hybrid-chunk-service.mjs';
@@ -47,7 +47,7 @@ export function mapChatJob(row) {
     state: legacyChatBudgetRequest(row)?'awaiting-budget':row.state,
     phase: legacyChatBudgetRequest(row)?'awaiting-budget':row.phase,
     budget:row.budget||DEFAULT_CHAT_BUDGET,
-    budgetRequest:row.budget_request?{...row.budget_request,canOptimize:canOptimizeImportedJob(row)}:legacyChatBudgetRequest(row),
+    budgetRequest:row.budget_request?{...row.budget_request,canContinue:!!renewableChatBudget(row.budget,row.budget_request),canOptimize:canOptimizeImportedJob(row)}:legacyChatBudgetRequest(row),
     progress:{...progress,researchSummary:publicResearchSummary(progressState)},
     result:row.result?{...result,researchSummary:publicResearchSummary(resultState),...(analysisNotebook?{analysisSummary:{version:analysisNotebook.version,facts:analysisNotebook.facts?.length||0,gaps:analysisNotebook.gaps||[],unreadPapers:analysisNotebook.unreadPapers?.length||0}}:{})}:row.result,
     error: row.error_message,
@@ -203,7 +203,7 @@ export async function enqueueChatJobWithClient(client,projectId,input,cycleBudge
         sessionId,
         input.purpose || 'auto',
         input.sourceMode||null,
-        JSON.stringify(cycleBudget||{...DEFAULT_CHAT_BUDGET,accounting:'uncached-input-output-v1'}),
+        JSON.stringify(cycleBudget||AUTOMATIC_CHAT_BUDGET),
       ],
     );
     const row =
@@ -358,6 +358,18 @@ export async function checkpointChatExecution(job,snapshot){
 
 export async function pauseChatForBudget(job,request,resumeState) {
   return withTransaction(async client=>{
+    const owned=await client.query(`SELECT budget FROM research_chat_jobs WHERE id=$1 AND lease_token=$2 AND state='running' AND lease_until>NOW() AND NOT cancel_requested FOR UPDATE`,[job.id,job.leaseToken]);
+    if(!owned.rowCount)return false;
+    const current=owned.rows[0].budget;
+    const renewed=current?.continueAutomatically?renewableChatBudget(current,request):null;
+    if(renewed){
+      const saved=await client.query(`UPDATE research_chat_jobs SET state='queued',phase='queued',budget=$3::jsonb,budget_request=NULL,resume_state=$4::jsonb,
+        result=COALESCE($5::jsonb,result),error_message=NULL,lease_token=NULL,lease_until=NULL,attempts=0,execution_started_at=NULL,execution_ended_at=NULL,updated_at=NOW()
+        WHERE id=$1 AND lease_token=$2 RETURNING activity_attempt`,
+        [job.id,job.leaseToken,JSON.stringify(renewed),JSON.stringify(resumeState),resumeState.partialResult?JSON.stringify(resumeState.partialResult):null]);
+      await appendActivity(client,job.id,saved.rows[0].activity_attempt,'requeued','queued',{reasonCode:'budget-renewed-automatically',budgetBefore:current,budgetAfter:renewed});
+      return true;
+    }
     const saved=await client.query(`UPDATE research_chat_jobs SET state='awaiting-budget',phase='awaiting-budget',budget_request=$3::jsonb,resume_state=$4::jsonb,
       result=COALESCE($5::jsonb,result),error_message=NULL,lease_token=NULL,lease_until=NULL,execution_ended_at=NOW(),updated_at=NOW()
       WHERE id=$1 AND lease_token=$2 AND state='running' AND lease_until>NOW() AND NOT cancel_requested RETURNING activity_attempt`,
@@ -382,7 +394,8 @@ export async function increaseChatBudget(projectId,id,payload) {
       await appendActivity(client,id,row.activity_attempt,'requeued','queued',{reasonCode:'analysis-optimized',budgetBefore:row.budget,budgetAfter:row.budget});
       return mapChatJob(updated.rows[0]);
     }
-    const next=validateChatBudget(payload.budget,row.budget||DEFAULT_CHAT_BUDGET);
+    const next=payload.continueAutomatically===true?renewableChatBudget(row.budget,request):validateChatBudget(payload.budget,row.budget||DEFAULT_CHAT_BUDGET);
+    if(!next)throw new Error('This pause requires a context or provider fix, not automatic allowance renewal');
     if(next.perCallTokens<request.requiredCallTokens||next.totalTokens<=(request.usedTokens||0))throw new Error('The selected budget is insufficient for the paused step');
     const updated=await client.query(`UPDATE research_chat_jobs SET budget=$3::jsonb,budget_request=NULL,state='queued',phase='queued',attempts=0,
       error_message=NULL,cancel_requested=FALSE,execution_started_at=NULL,execution_ended_at=NULL,updated_at=NOW() WHERE id=$1 AND project_id=$2 RETURNING *`,[id,projectId,JSON.stringify(next)]);

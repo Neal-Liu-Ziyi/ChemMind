@@ -1,0 +1,11 @@
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {LocaleProvider} from '../src/v2/localization';
+import {ReactionsPage} from '../src/v2/ReactionsPage';
+import type {Project} from '../src/v2/types';
+import '../src/v2/styles.css';
+const language=new URLSearchParams(location.search).get('lang')==='en'?'en':'zh';
+document.documentElement.dataset.textSize='comfortable';
+const project={id:'P',name:'反应表单回归测试',status:'active',mode:'research'} as Project;
+createRoot(document.getElementById('root')!).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><LocaleProvider interfaceLanguage={language} conversationLanguage={language}><ReactionsPage project={project}/></LocaleProvider></QueryClientProvider>);

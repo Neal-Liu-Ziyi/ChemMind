@@ -6,7 +6,8 @@ import {generateWithConversationSupervisorModel} from '../src/services/model-ada
 import {acquireAvailableProviderPermit,providerConcurrencySnapshot} from '../src/services/provider-concurrency-service.mjs';
 
 const input={projectId:'queue-test',context:{task:'Synthetic test'},outputSchema:{type:'object'}};
-function fixture(key,capacity=2){
+function fixture(key,capacity=2,localLimit=4){
+  if(localLimit!=null)process.env.AUTO_R_PROVIDER_CONCURRENCY_LIMITS=JSON.stringify({...JSON.parse(process.env.AUTO_R_PROVIDER_CONCURRENCY_LIMITS||'{}'),[key]:localLimit});
   let state=initialProviderCircuitState(key),peak=0,generated=0,blocked=0;
   const deps={
     executionEnabled:true,
@@ -64,4 +65,34 @@ test('half-open probe contention waits; prolonged busy capacity exits with a ret
   assert.equal(permit.allowed,true);assert.equal(attempts,2);
   let time=0;
   await assert.rejects(acquireAvailableProviderPermit({}, {acquire:async()=>({allowed:false,reasonCode:'PROVIDER_BACKPRESSURE'}),now:()=>time,timeoutMs:5,wait:async ms=>{time+=ms;}}),error=>error.code==='MODEL_PROVIDER_CAPACITY_TIMEOUT'&&error.details.modelExecutionStarted===false);
+});
+
+test('default local scheduling serializes tasks while retaining their results',async()=>{
+ const f=fixture('queue-default-serial',4,null),events=[];
+ await Promise.all(Array.from({length:3},()=>generateWithConversationSupervisorModel({...input,onProviderWait:async e=>events.push(e)},f.deps)));
+ assert.equal(f.stats().peak,1);assert.equal(f.stats().generated,3);assert.equal(f.stats().active,0);
+ assert.ok(events.some(e=>e.reasonCode==='provider-capacity-wait'));
+});
+
+test('planning 429 rejections retry centrally, release permits, report waiting, and extend the request deadline',async()=>{
+ const f=fixture('queue-retry-plan'),waits=[],events=[],outcomes=[];let attempts=0;
+ const complete=f.deps.completeProviderRequest;
+ f.deps.completeProviderRequest=async(...args)=>{outcomes.push(args[2].outcome);return complete(...args);};
+ f.deps.waitForRateLimit=async ms=>{waits.push(ms);assert.equal(f.stats().active,0);};
+ f.deps.adapter.generate=async request=>{
+  assert.ok(request.timeoutMs>120000);
+  if(++attempts<3)throw Object.assign(new Error('busy'),{details:{status:429,modelExecutionStarted:false,retryAfterMs:0}});
+  return {output:{plan:'ready'}};
+ };
+ const result=await generateWithConversationSupervisorModel({...input,onProviderWait:async e=>events.push(e)},f.deps);
+ assert.equal(result.output.plan,'ready');assert.equal(attempts,3);assert.deepEqual(waits,[2000,4000]);
+ assert.deepEqual(outcomes,['neutral','neutral','success']);assert.equal(events.length,2);assert.equal(f.stats().active,0);
+ assert.equal(providerConcurrencySnapshot('queue-retry-plan').active,0);
+});
+
+test('timeouts with unknown remote outcomes are not replayed by the shared request layer',async()=>{
+ const f=fixture('queue-timeout');let attempts=0;
+ f.deps.adapter.generate=async()=>{attempts++;throw Object.assign(new Error('timeout'),{code:'MODEL_PROVIDER_REQUEST_FAILED',details:{modelExecutionStarted:true}});};
+ await assert.rejects(generateWithConversationSupervisorModel(input,f.deps),{code:'MODEL_PROVIDER_REQUEST_FAILED'});
+ assert.equal(attempts,1);assert.equal(f.stats().active,0);
 });

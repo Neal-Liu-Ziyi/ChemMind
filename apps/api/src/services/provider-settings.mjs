@@ -4,6 +4,7 @@ import {fileURLToPath} from 'node:url';
 import {parseEnv} from 'node:util';
 import {createHash,randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
+import {providerProbe,providerDigest} from './configured-provider-profile.mjs';
 
 const root=fileURLToPath(new URL('../../../../',import.meta.url));
 const fingerprint=text=>createHash('sha256').update(text).digest('hex');
@@ -19,21 +20,22 @@ export function normalizeProviderInput(input){
  return {baseUrl,model,apiKey};
 }
 const keychainCredential=(service,account)=>{if(process.platform!=='darwin')return '';try{return execFileSync('security',['find-generic-password','-s',service,'-a',account,'-w'],{encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:3000}).trim();}catch{return '';}};
-export function createProviderSettings({directory=root,environment=process.env,fetcher=fetch,readKeychain=keychainCredential}={}){
+export function createProviderSettings({directory=root,environment=process.env,fetcher=fetch,readKeychain=keychainCredential,recordVerification=async input=>(await import('./provider-settings-verification.mjs')).recordSettingsVerification(input)}={}){
  const filename=path.join(directory,'.env');
  const read=()=>{if(fs.existsSync(filename)&&fs.lstatSync(filename).isSymbolicLink())fail('配置文件为符号链接，无法在设置中修改。');const text=fs.existsSync(filename)?fs.readFileSync(filename,'utf8'):'';return {text,values:parseEnv(text),revision:fingerprint(text)};};
  const saved=record=>({baseUrl:record.values.MODELING_AI_BASE_URL||environment.MODELING_AI_BASE_URL||'',model:record.values.MODELING_AI_MODEL||environment.MODELING_AI_MODEL||''});
- const key=record=>{
-  if(record.values.MODELING_AI_API_KEY)return record.values.MODELING_AI_API_KEY;
-  if(environment.MODELING_AI_API_KEY)return environment.MODELING_AI_API_KEY;
+ const resolveKey=record=>{
+  if(record.values.MODELING_AI_API_KEY)return {value:record.values.MODELING_AI_API_KEY,source:'environment'};
+  if(environment.MODELING_AI_API_KEY)return {value:environment.MODELING_AI_API_KEY,source:'environment'};
   const credential=readKeychain(record.values.MODELING_AI_KEYCHAIN_SERVICE||environment.MODELING_AI_KEYCHAIN_SERVICE||'AutoResearch-Chemistry.ModelProvider',record.values.MODELING_AI_KEYCHAIN_ACCOUNT||environment.MODELING_AI_KEYCHAIN_ACCOUNT||'AutoResearch-Chemistry');
-  if(credential)return credential;
+  if(credential)return {value:credential,source:'macos-keychain'};
   const fallback=path.join(directory,'openai_key.txt');
   if(fs.existsSync(fallback)&&!fs.lstatSync(fallback).isSymbolicLink()){
-   const value=fs.readFileSync(fallback,'utf8').trim();if(value&&!/[\r\n]/.test(value))return value;
+   const value=fs.readFileSync(fallback,'utf8').trim();if(value&&!/[\r\n]/.test(value))return {value,source:'environment'};
   }
-  return '';
+  return {value:'',source:null};
  };
+ const key=record=>resolveKey(record).value;
  const status=()=>{const record=read();return {...saved(record),revision:record.revision,keyConfigured:!!key(record),restartRequired:true};};
  const prepare=input=>{const record=read(),next=normalizeProviderInput(input);
   if(input.revision!==record.revision)fail('配置已变化，请重新打开设置后再保存或检查。');
@@ -52,7 +54,8 @@ export function createProviderSettings({directory=root,environment=process.env,f
   const {record,next}=prepare(input),credential=next.apiKey||key(record);
   if(!credential)fail('请填写 API Key 后再检查。');
   const signal=AbortSignal.timeout(60000);let response;
-  try{response=await fetcher(`${next.baseUrl}/responses`,{method:'POST',headers:{Authorization:`Bearer ${credential}`,'Content-Type':'application/json'},body:JSON.stringify({model:next.model,input:'Reply with OK only.',max_output_tokens:512,store:false,stream:false}),redirect:'error',signal});}catch{fail(signal.aborted?'模型测试超时，请稍后重试。':'连接失败，请检查 API 地址、网络和证书。');}
+  const requestBody=JSON.stringify({model:next.model,input:'Return probeId auto-r-provider-probe-v1 and status ok using the required JSON schema.',text:{format:{type:'json_schema',name:providerProbe.name,strict:true,schema:providerProbe.schema}},reasoning:{effort:'low'},max_output_tokens:512,store:false,stream:false});
+  try{response=await fetcher(`${next.baseUrl}/responses`,{method:'POST',headers:{Authorization:`Bearer ${credential}`,'Content-Type':'application/json'},body:requestBody,redirect:'error',signal});}catch{fail(signal.aborted?'模型测试超时，请稍后重试。':'连接失败，请检查 API 地址、网络和证书。');}
   if(!response.ok){await response.body?.cancel();fail(response.status===401||response.status===403?'认证未通过，请检查该服务的 API Key。':response.status===429?'服务限流或额度不足，请检查账户后重试。':response.status===404?'模型或生成接口不存在，请核对模型名称和 API 地址（含 /v1 路径）。':`模型测试返回 HTTP ${response.status}，请检查模型权限及服务配置。`);}
   let result;
   try{
@@ -64,7 +67,16 @@ export function createProviderSettings({directory=root,environment=process.env,f
   }catch(error){if(error.providerSettingsError)throw error;fail(signal.aborted?'模型测试超时，请稍后重试。':'服务未返回有效的模型生成结果，请核对 API 地址和接口兼容性。');}
   const generated=result?.output?.some(item=>item.type==='message'&&item.role==='assistant'&&item.content?.some(part=>part.type==='output_text'&&typeof part.text==='string'&&part.text.trim()));
   if(result.error||result.status!=='completed'||!generated)fail('模型未完成有效回复，请核对模型可用性后重试。');
-  return {ok:true,verified:'model-generation',model:next.model,message:'连接成功，所选模型已实际回复，可以使用。'};
+  let probe;try{probe=JSON.parse(result.output.filter(i=>i.type==='message'&&i.role==='assistant').flatMap(i=>i.content||[]).filter(p=>p.type==='output_text').map(p=>p.text).join(''));}catch{fail('模型已回复，但未通过聊天所需的结构化输出验证。');}
+  if(!probe||probe.probeId!=='auto-r-provider-probe-v1'||probe.status!=='ok'||Object.keys(probe).sort().join(',')!=='probeId,status')fail('模型未通过聊天所需的结构化输出验证。');
+  if(read().revision!==record.revision)fail('配置在检查期间已变化，请重新检查当前配置。');
+  const keySource=next.apiKey?'environment':resolveKey(record).source;
+  let receipt;try{receipt=await recordVerification({baseUrl:next.baseUrl,model:next.model,keySource,requestHash:providerDigest(requestBody),responseHash:providerDigest(JSON.stringify(result)),inputTokens:result.usage?.input_tokens,outputTokens:result.usage?.output_tokens});}catch{fail('模型验证通过，但验证记录保存失败，请重试检查连接。');}
+  if(read().revision!==record.revision)fail('配置在检查期间已变化，请重新检查当前配置。');
+  const restartRequired=environment.MODELING_AI_BASE_URL!==next.baseUrl||environment.MODELING_AI_MODEL!==next.model||credential!==(environment.MODELING_AI_API_KEY||key({...record,values:{}}));
+  const saveRequired=saved(record).baseUrl!==next.baseUrl||saved(record).model!==next.model||!!next.apiKey&&next.apiKey!==key(record);
+  const chatReady=!restartRequired&&!saveRequired&&environment.AUTO_R_ENABLE_MODEL_ADAPTER==='true';
+  return {ok:true,verified:'chat-adapter',model:next.model,evaluationId:receipt.evaluationId,chatReady,restartRequired,saveRequired,message:chatReady?'验证通过，聊天模型已就绪。':'聊天兼容性验证通过；保存配置并重启服务后生效。'};
  }};
 }
 export const providerSettings=createProviderSettings();

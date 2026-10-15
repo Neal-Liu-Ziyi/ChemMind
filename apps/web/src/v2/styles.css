@@ -248,7 +248,15 @@ html[data-text-size="large"] {
 .reaction-encoding-list .encoding-error { color: var(--danger); }
 .record-status.encoding-invalid { color: #8c352e; background: #f8e5e2; }
 .record-status.encoding-validated { color: #18654f; background: #e1f2eb; }
-.reaction-dialog-v2 { width: min(1080px, 100%); }
+.confirmation-dialog.reaction-dialog-v2 { width: min(1080px, 100%); }
+.reaction-dialog-v2 .dialog-content,
+.reaction-dialog-v2 .dialog-content > *,
+.reaction-dialog-v2 .field-group { min-width: 0; }
+.reaction-dialog-v2 .field-group input,
+.reaction-dialog-v2 .field-group select,
+.reaction-dialog-v2 .field-group textarea { min-width: 0; max-width: 100%; width: 100%; }
+.reaction-dialog-v2 .reaction-component-editor-v2 > header { flex-wrap: wrap; }
+.reaction-dialog-v2 .approval-actions { flex-wrap: wrap; }
 .reaction-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .reaction-condition-grid-v2 { grid-template-columns: repeat(3, 1fr); }
 .reaction-component-editor-v2 { border: 1px solid var(--line); }

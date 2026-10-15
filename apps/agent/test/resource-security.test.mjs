@@ -306,6 +306,7 @@ test("Linux bubblewrap plan exposes only the exact runtime and the current Sandb
   assert.ok(commandArgs.includes("--unshare-all"));
   assert.ok(commandArgs.includes("--unshare-net"));
   assert.ok(commandArgs.includes("--clearenv"));
+  assert.ok(commandArgs.some((v,i)=>v==='--setenv'&&commandArgs[i+1]==='HOME'&&commandArgs[i+2]==='/sandbox/scratch'));
   assert.ok(commandArgs.includes("/sandbox/scratch/task.py"));
   assert.ok(!commandArgs.some((value, index) => value === "/" && commandArgs[index - 1] === "--ro-bind"));
   assert.ok(!commandArgs.some((value) => value.includes("/Users/")));
@@ -333,6 +334,16 @@ test("Linux bubblewrap plan exposes only the exact runtime and the current Sandb
     args: [],
     env: {}
   }), (error) => error.code === "LINUX_RUNTIME_OUTSIDE_ISOLATED_ROOT");
+});
+
+test('Linux shared Python binds only autoresearch, never the home or other environments',()=>{
+  const root=path.join(os.homedir(),'miniforge3/envs/autoresearch');
+  const input={sandboxRoot:'/tmp/auto-r-test',scratch:'/tmp/auto-r-test/scratch',outputs:'/tmp/auto-r-test/outputs',runtimePath:path.join(root,'bin/python3.11'),runtimeType:'python',modulePath:'/tmp/auto-r-test/scratch/task.py',args:[],env:{},runtimeReadOnlyPaths:[path.join(root,'lib/python3.11/site-packages')]};
+  const args=buildLinuxBubblewrapArgs(input);
+  assert.ok(args.some((v,i)=>v==='--ro-bind'&&args[i+1]===root&&args[i+2]===root));
+  assert.ok(!args.includes(os.homedir()));
+  assert.ok(!args.includes(path.dirname(root)));
+  assert.throws(()=>buildLinuxBubblewrapArgs({...input,runtimePath:path.join(os.homedir(),'miniforge3/envs/other/bin/python')}),e=>e.code==='LINUX_RUNTIME_OUTSIDE_ISOLATED_ROOT');
 });
 
 test("Process Sandbox enforces runtime-specific task module types", async (t) => {

@@ -95,8 +95,12 @@ a changed URL requires a newly entered key. Existing environment, Keychain and
 restarting the service; explicit inherited environment overrides still take
 precedence. Connection checking sends one short `/responses` request using the
 selected model and key, with a 512-token output cap and a 60-second timeout.
-It refuses redirects and passes only when a completed response contains assistant
-text; HTTP success or a model list alone is insufficient. This check may incur
+It refuses redirects and passes only when a completed response contains the exact
+structured chat-adapter probe. The successful endpoint/model binding is recorded
+in the same provider evaluation registry used by Conversation Supervisor routing.
+Plain assistant text, HTTP success or a model list alone is insufficient. The UI
+distinguishes chat-ready settings from unsaved or not-yet-restarted settings;
+a failed verification-record write cannot report chat readiness. This check may incur
 small provider usage charges and never sends research content. The settings routes require researcher
 authentication and same-origin JSON writes. They configure this local workspace,
 not separate per-user providers in a shared deployment.

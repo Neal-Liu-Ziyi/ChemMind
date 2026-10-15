@@ -40,18 +40,31 @@ class NoAvxProbe:
         return b"", b""
 
 
+class LibcVersionProbe:
+    """Answer Paddle's exact glibc probe without starting a shell."""
+    returncode = 0
+
+    def communicate(self) -> tuple[bytes, bytes]:
+        value = os.confstr('CS_GNU_LIBC_VERSION')
+        if not value or not value.startswith('glibc '):
+            raise RuntimeError('Unsupported Linux libc runtime')
+        return value.split(' ', 1)[1].encode(), b''
+
+
 @contextlib.contextmanager
 def suppress_paddle_avx_shell_probe():
     original_os_popen = os.popen
     original_subprocess_popen = subprocess.Popen
 
     def safe_os_popen(command: str, *args: Any, **kwargs: Any) -> NoAvxProbe:
-        if command in PADDLE_AVX_PROBES:
+        if isinstance(command, str) and command in PADDLE_AVX_PROBES:
             return NoAvxProbe()
         raise PermissionError("unexpected subprocess probe during Paddle initialization")
 
     def safe_subprocess_popen(command: Any, *args: Any, **kwargs: Any) -> NoAvxProbe:
-        if command in PADDLE_AVX_PROBES and kwargs.get("shell") is True:
+        if sys.platform == 'linux' and command == "ldd --version | awk '/ldd/{print $NF}'" and kwargs.get('shell') is True:
+            return LibcVersionProbe()
+        if isinstance(command, str) and command in PADDLE_AVX_PROBES and kwargs.get("shell") is True:
             return NoAvxProbe()
         raise PermissionError("unexpected subprocess probe during Paddle initialization")
 

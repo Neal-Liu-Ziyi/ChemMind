@@ -139,7 +139,7 @@ test(fixtureManifest ? "real PaddleOCR processes frozen rasterized papers throug
     });
     assert.equal(executed.run.status, "passed");
     assert.equal(executed.run.evaluationOnly, true);
-    assert.equal(executed.run.isolationType, "macos-sandbox-exec");
+    assert.equal(executed.run.isolationType, process.platform === 'linux' ? 'linux-bubblewrap' : 'macos-sandbox-exec');
     assert.equal(executed.verification.status, "passed");
     assert.equal(executed.evaluation.status, "passed");
     assert.ok(executed.run.totalCharacters >= statusBefore.profile.minimumTotalCharacters);

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {executeChatWorkflow} from '../src/services/research-chat-service.mjs';
+import {executeChatWorkflow,compactResearchSources,compactResearchReviewState} from '../src/services/research-chat-service.mjs';
+import {tokenSize} from '../src/services/literature-analysis-policy.mjs';
 import {mergeResearchHistory,createProjectResearchState,sectionWindows,paperKey,researchScope} from '../src/services/project-research-state.mjs';
 import {mapChatJob} from '../src/repositories/research-chat-repository.mjs';
 
@@ -13,6 +14,18 @@ const plan=action=>({intent:'research',intentQuote:job.message,retrievalScope:'o
 const makeDeps=(extra={})=>({loadState:async()=>({project:{name:'Fixture'}}),getChatState:async()=>({jobs:[],files:[],documents:[],legacyMessages:[],intake:{mode:'guided',version:1,fields}}),researchHistory:async()=>({papers:[],queries:[],scopes:{}}),retrieveSharedContext:async()=>({projectMemory:[],relatedHistory:[],relatedFileIds:[],programExperiences:[]}),fileInputs:async()=>({images:[],documents:[]}),progress:async()=>{},capabilityStatus:async()=>({onlineLiterature:{providers:[{id:'crossref',configured:true}]}}),scholarAdapter:{search:async()=>({candidates:[candidate],providerCalls:[{status:'completed',provider:'crossref'}]})},acquisitionAdapter:{acquire:async()=>({bytes:Buffer.from('PDF'),receipt:{}})},ingest:async()=>doc,documentText:async()=>pages,...extra});
 const review=(sources,needsMethods=false)=>({coverage:['direct system','measurement'].map(dimension=>({dimension,status:needsMethods&&dimension==='measurement'?'missing':'supported',note:'Bound to the supplied passage.',sourceIds:sources.filter(s=>s.kind==='full-text'&&(dimension==='direct system'||s.section==='methods')).slice(0,1).map(s=>s.id)})),nextQueries:[],followPaperIds:[],readRequests:needsMethods?[{documentId:'D',sections:['methods','results'],reason:'Verify reported measurements'}]:[],decision:needsMethods?'continue':'sufficient',reason:needsMethods?'Methods still required.':'Dimensions checked.'});
 const finalAnswer=sources=>({answer:`Evidence from the retained passage [${sources.find(s=>s.kind==='full-text')?.id}].`,citationIds:sources.filter(s=>s.kind==='full-text').slice(0,1).map(s=>s.id),nextQueries:[],researchNotes:'',projectMemoryUpdates:[],briefUpdates:[],nextBriefQuestions:[]});
+
+test('coverage context keeps source text and IDs while dropping locator payloads',()=>{
+ const source={id:'S1',key:'D:p1',documentId:'D',title:'Study',kind:'full-text',section:'methods',pages:[1],text:'A verified passage. '.repeat(400),members:Array.from({length:80},(_,i)=>({exactText:`long locator payload ${i} `.repeat(80),locators:[{pageNumber:1,bbox:[0,0,1,1]}]})),evidenceUnits:[{text:'duplicate full source '.repeat(500)}]};
+ const compact=compactResearchSources([source],{maxSources:4,maxTextChars:1800,maxTotalChars:32000});
+ assert.equal(compact.length,1);assert.equal(compact[0].id,'S1');assert.equal(compact[0].section,'methods');assert.ok(compact[0].text.length<=1800);assert.equal('members' in compact[0],false);assert.equal('evidenceUnits' in compact[0],false);assert.ok(tokenSize(compact)<1000);
+});
+
+test('coverage research state is bounded to useful papers and recent notes',()=>{
+ const state={scope:'S',mode:'extend',newCandidates:240,seenCandidates:245,screenedNew:100,screenedReused:20,queries:Array.from({length:80},(_,i)=>({query:`query ${i}`,scope:'S',status:'completed'})),coverage:Array.from({length:12},(_,i)=>({dimension:`d${i}`,status:'missing',note:'n'.repeat(1000),sourceRefs:Array.from({length:20},()=>({key:'k',title:'t',documentId:'D',pageNumber:1,kind:'full-text'}))})),notes:Array.from({length:20},(_,i)=>({round:i,reason:'r'.repeat(2000)})),papers:Array.from({length:245},(_,i)=>({key:`p${i}`,title:`Paper ${i}`,doi:`10.1/${i}`,status:'acquired',readSections:i%2?['abstract']:[],screening:i%3?{selected:true,relevance:'direct',dimensions:['d'],reason:'relevant '.repeat(30)}:null}))};
+ const compact=compactResearchReviewState(state);
+ assert.equal(compact.queries.length,12);assert.equal(compact.notes.length,3);assert.equal(compact.coverage.length,8);assert.ok(compact.papers.length<=48);assert.ok(tokenSize(compact)<12000);
+});
 
 test('imported-paper action reads project-library documents without chat attachments or external retrieval',async()=>{
   let reads=0;

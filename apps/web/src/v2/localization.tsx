@@ -23,6 +23,9 @@ export function localized(language: InterfaceLanguage, english: string, chinese:
 }
 
 const CHINESE_TERMS: Record<string, string> = {
+  reactant: "反应物", product: "产物", reagent: "试剂", catalyst: "催化剂", ligand: "配体",
+  base: "碱", additive: "添加剂", solvent: "溶剂", success: "成功", failure: "失败",
+  validated: "已验证", unvalidated: "未验证", invalid: "无效", "name-only": "仅名称",
   active: "有效", approved: "已批准", archived: "已归档", blocked: "已阻塞", cancelled: "已取消",
   completed: "已完成", configured: "已配置", created: "已创建", current: "当前", deployed: "已部署",
   disabled: "已禁用", draft: "草稿", eligible: "符合条件", enabled: "已启用", failed: "失败",

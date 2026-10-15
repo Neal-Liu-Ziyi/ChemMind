@@ -6,7 +6,8 @@ import path from 'node:path';
 import {parseEnv} from 'node:util';
 import {createProviderSettings,normalizeProviderInput} from '../src/services/provider-settings.mjs';
 import {handleProviderSettings} from '../src/routes/provider-settings-routes.mjs';
-function fixture(t,fetcher){const directory=fs.mkdtempSync(path.join(os.tmpdir(),'auto-r-provider-settings-'));t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));fs.writeFileSync(path.join(directory,'.env'),'# keep\nUNRELATED=value\nMODELING_AI_BASE_URL=https://old.example/v1\nMODELING_AI_MODEL=old-model\nMODELING_AI_API_KEY=old-test-key\n');return {directory,service:createProviderSettings({directory,environment:{},fetcher,readKeychain:()=>''})};}
+const probeResponse=(output={probeId:'auto-r-provider-probe-v1',status:'ok'})=>Response.json({status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text:JSON.stringify(output)}]}]});
+function fixture(t,fetcher,options={}){const directory=fs.mkdtempSync(path.join(os.tmpdir(),'auto-r-provider-settings-'));t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));fs.writeFileSync(path.join(directory,'.env'),'# keep\nUNRELATED=value\nMODELING_AI_BASE_URL=https://old.example/v1\nMODELING_AI_MODEL=old-model\nMODELING_AI_API_KEY=old-test-key\n');return {directory,service:createProviderSettings({directory,environment:{},fetcher,readKeychain:()=>'',recordVerification:async()=>({evaluationId:'test-evaluation'}),...options})};}
 test('settings persist atomically, preserve unrelated configuration, redact secrets and reject stale writes',t=>{
  const {directory,service}=fixture(t),before=service.status();assert.equal(before.keyConfigured,true);assert.ok(!JSON.stringify(before).includes('old-test-key'));
  const saved=service.save({...before,baseUrl:'https://new.example/custom/',model:'model-2',apiKey:'new-test-key'});
@@ -17,12 +18,12 @@ test('settings persist atomically, preserve unrelated configuration, redact secr
  reopened.save({...saved,model:'model-3',apiKey:''});assert.equal(parseEnv(fs.readFileSync(filename,'utf8')).MODELING_AI_API_KEY,'new-test-key');
 });
 test('fallback key is recognized; destination changes cannot reuse it and connection checks reveal no body',async t=>{
- let request;const {directory,service}=fixture(t,async(url,options)=>{request={url,options};return Response.json({status:'completed',output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'secret provider body'}]}]});});
+ let request;const {directory,service}=fixture(t,async(url,options)=>{request={url,options};return probeResponse();});
  fs.writeFileSync(path.join(directory,'.env'),'MODELING_AI_BASE_URL=https://old.example/v1\nMODELING_AI_MODEL=model\n');fs.writeFileSync(path.join(directory,'openai_key.txt'),'fallback-test-key\n');
  const saved=service.status();assert.equal(saved.keyConfigured,true);
  assert.throws(()=>service.save({...saved,baseUrl:'https://other.example'}),/重新填写/);
  await assert.rejects(service.check({...saved,baseUrl:'https://other.example'}),/重新填写/);assert.equal(request,undefined);
- const checked=await service.check(saved);assert.equal(checked.ok,true);assert.equal(checked.verified,'model-generation');assert.equal(request.url,'https://old.example/v1/responses');assert.equal(request.options.method,'POST');assert.deepEqual(JSON.parse(request.options.body),{model:'model',input:'Reply with OK only.',max_output_tokens:512,store:false,stream:false});assert.equal(request.options.headers.Authorization,'Bearer fallback-test-key');assert.equal(request.options.redirect,'error');assert.ok(!JSON.stringify(checked).includes('secret provider body'));
+ const checked=await service.check(saved);assert.equal(checked.ok,true);assert.equal(checked.verified,'chat-adapter');assert.equal(checked.chatReady,false);assert.equal(request.url,'https://old.example/v1/responses');assert.equal(request.options.method,'POST');const body=JSON.parse(request.options.body);assert.equal(body.text.format.type,'json_schema');assert.equal(body.text.format.strict,true);assert.equal(body.store,false);assert.equal(body.max_output_tokens,512);assert.equal(request.options.headers.Authorization,'Bearer fallback-test-key');assert.equal(request.options.redirect,'error');assert.ok(!JSON.stringify(checked).includes('fallback-test-key'));
 });
 test('HTTP success alone is not a generation pass and errors remain actionable without response leakage',async t=>{
  for(const body of [{data:[{id:'model'}]},{status:'completed',output:[]},{status:'incomplete',output:[{type:'message',role:'assistant',content:[{type:'output_text',text:'partial'}]}]},{status:'failed',error:{message:'secret'}},'<html>OK</html>']){
@@ -47,4 +48,21 @@ test('provider settings route rejects foreign origins and returns no credential 
  await handleProviderSettings(req,res,new URL('http://localhost/api/settings/model-provider'),service);assert.equal(code,403);
  await handleProviderSettings({...req,method:'GET'},res,new URL('http://localhost/api/settings/model-provider'),service);assert.equal(code,200);assert.equal(body.apiKey,undefined);
  req.headers.origin='http://localhost:4173';await handleProviderSettings(req,res,new URL('http://localhost/api/settings/model-provider'),service);assert.equal(code,200);assert.equal(body.apiKey,undefined);
+});
+test('chat verification records the selected binding without secrets and distinguishes saved versus running settings',async t=>{
+ const recorded=[];const environment={MODELING_AI_BASE_URL:'https://old.example/v1',MODELING_AI_MODEL:'old-model',MODELING_AI_API_KEY:'old-test-key',AUTO_R_ENABLE_MODEL_ADAPTER:'true'};
+ const {service}=fixture(t,async()=>probeResponse(),{environment,recordVerification:async input=>{recorded.push(input);return {evaluationId:'receipt-1'};}});
+ const result=await service.check(service.status());assert.equal(result.chatReady,true);assert.equal(result.evaluationId,'receipt-1');assert.equal(recorded[0].keySource,'environment');assert.ok(!JSON.stringify(recorded).includes('old-test-key'));assert.match(recorded[0].responseHash,/^sha256:/);
+ const changed=await service.check({...service.status(),baseUrl:'https://new.example',model:'new-model',apiKey:'new-key'});assert.equal(changed.chatReady,false);assert.equal(changed.restartRequired,true);assert.equal(changed.saveRequired,true);assert.equal(recorded[1].baseUrl,'https://new.example');
+});
+test('plain OK, incorrect structured results, storage failures and concurrent edits cannot produce chat-ready success',async t=>{
+ for(const output of ['OK',{probeId:'wrong',status:'ok'},{probeId:'auto-r-provider-probe-v1',status:'ok',extra:true}]){let recorded=false;const {service}=fixture(t,async()=>probeResponse(output),{recordVerification:async()=>{recorded=true;}});await assert.rejects(service.check(service.status()),/结构化/);assert.equal(recorded,false);}
+ const failed=fixture(t,async()=>probeResponse(),{recordVerification:async()=>{throw new Error('secret-database-details');}});await assert.rejects(failed.service.check(failed.service.status()),/验证记录保存失败/);
+ let current;const {service}=fixture(t,async()=>{current.save({...current.status(),model:'changed'});return probeResponse();});current=service;await assert.rejects(service.check(service.status()),/检查期间已变化/);
+});
+test('settings verification writes the exact version required by the configured chat registry',async()=>{
+ const {recordSettingsVerification}=await import('../src/services/provider-settings-verification.mjs');const {configuredProviderProfile}=await import('../src/services/configured-provider-profile.mjs');let profile,evaluation;
+ const input={baseUrl:'https://new.example',model:'model',keySource:'environment',requestHash:'sha256:r',responseHash:'sha256:s'};
+ await recordSettingsVerification(input,{register:async p=>{profile=p;},record:async e=>{evaluation=e;return {evaluation:{id:'test'}};}});
+ assert.deepEqual(profile,configuredProviderProfile({...input,status:'configured',executionEnabled:true},false));assert.equal(evaluation.profileVersion,2);assert.equal(evaluation.profileHash,profile.profileHash);assert.equal(evaluation.status,'passed');assert.equal(configuredProviderProfile({...input,status:'configured',executionEnabled:true},true).version,3);
 });

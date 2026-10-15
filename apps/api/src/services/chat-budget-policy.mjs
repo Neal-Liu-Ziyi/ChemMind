@@ -3,15 +3,31 @@ import crypto from 'node:crypto';
 export const DEFAULT_CHAT_BUDGET={perCallTokens:48000,totalTokens:85000,modelCalls:8};
 export const CHAT_BUDGET_CEILING={perCallTokens:256000,totalTokens:1000000,modelCalls:40};
 export const FRESH_TOKEN_ACCOUNTING='uncached-input-output-v1';
+// Allocate the task allowance up front instead of interrupting research for
+// small incremental increases. Legacy jobs and explicit cycle limits stay intact.
+export const AUTOMATIC_CHAT_BUDGET={perCallTokens:144000,totalTokens:CHAT_BUDGET_CEILING.totalTokens,modelCalls:CHAT_BUDGET_CEILING.modelCalls,accounting:FRESH_TOKEN_ACCOUNTING};
+// Only a workload boundary can be renewed. A larger allowance does not repair
+// an oversized context, truncated output, or an unconfirmed provider request.
+export function renewableChatBudget(current,request) {
+  if(!request||current?.cycleId||!['CHAT_BUDGET_REQUIRED','CHAT_REPORT_RESERVE_REQUIRED','MODEL_TOKEN_BUDGET_EXCEEDED'].includes(request.reason))return null;
+  const limits={...DEFAULT_CHAT_BUDGET,...current};
+  if(request.kind==='context'||request.requiredCallTokens>limits.perCallTokens||request.uncertainTokens>0)return null;
+  const totalTokens=Math.max(limits.totalTokens,request.usedTokens||0)+AUTOMATIC_CHAT_BUDGET.totalTokens;
+  const modelCalls=Math.max(limits.modelCalls,request.usedCalls||0)+AUTOMATIC_CHAT_BUDGET.modelCalls;
+  if(!Number.isSafeInteger(totalTokens)||!Number.isSafeInteger(modelCalls))return null;
+  return {...limits,totalTokens,modelCalls,continueAutomatically:true};
+}
 export function validateChatBudget(value,current=DEFAULT_CHAT_BUDGET) {
   const next={};
   for(const key of Object.keys(DEFAULT_CHAT_BUDGET)){
     const number=value?.[key];
-    if(!Number.isInteger(number)||number<current[key]||number>CHAT_BUDGET_CEILING[key])throw new Error('Invalid research budget increase');
+    const ceiling=current.continueAutomatically&&key!=='perCallTokens'?Math.max(current[key],CHAT_BUDGET_CEILING[key]):CHAT_BUDGET_CEILING[key];
+    if(!Number.isSafeInteger(number)||number<current[key]||number>ceiling)throw new Error('Invalid research budget increase');
     next[key]=number;
   }
   if(next.perCallTokens>next.totalTokens||Object.keys(next).every(key=>next[key]===current[key]))throw new Error('Choose a larger research budget');
   if(current.accounting)next.accounting=current.accounting;
+  if(current.continueAutomatically)next.continueAutomatically=true;
   return next;
 }
 export const isChatBudgetError=error=>['CHAT_BUDGET_REQUIRED','MODEL_CONTEXT_BUDGET_EXCEEDED','MODEL_TOKEN_BUDGET_EXCEEDED','MODEL_OUTPUT_TRUNCATED'].includes(error?.code);
@@ -55,7 +71,7 @@ export function createChatBudgetRuntime(job) {
     const requiredCall=Math.max(1,actual,estimate||Math.min(limits.perCallTokens,8000));
     const reserve=snapshot.nextAction==='report'?0:Number(error?.details?.reserveTokens??12000);
     const nextCall=Math.ceil(requiredCall*1.1/1000)*1000;
-    const proposed={...limits,perCallTokens:Math.min(CHAT_BUDGET_CEILING.perCallTokens,Math.max(limits.perCallTokens,nextCall)),totalTokens:Math.min(CHAT_BUDGET_CEILING.totalTokens,Math.max(limits.totalTokens,charged()+nextCall+reserve)),modelCalls:Math.min(CHAT_BUDGET_CEILING.modelCalls,Math.max(limits.modelCalls,observedCalls+(snapshot.nextAction==='report'?1:2)))};
+    const proposed={...limits,perCallTokens:Math.min(CHAT_BUDGET_CEILING.perCallTokens,Math.max(limits.perCallTokens,nextCall)),totalTokens:Math.max(limits.totalTokens,Math.min(CHAT_BUDGET_CEILING.totalTokens,charged()+nextCall+reserve)),modelCalls:Math.max(limits.modelCalls,Math.min(CHAT_BUDGET_CEILING.modelCalls,observedCalls+(snapshot.nextAction==='report'?1:2)))};
     const kind=requiredCall>limits.perCallTokens?'context':observedCalls>=limits.modelCalls?'calls':'usage';
     const request={id:crypto.randomUUID(),reason:error?.code||'CHAT_BUDGET_REQUIRED',kind,nextAction:snapshot.nextAction||null,limits,usedTokens:charged(),rawTokens:usedTokens,uncertainTokens:uncertainTokens(),cachedTokens:cacheReportedCalls?cachedTokens:null,usedCalls:observedCalls,requiredCallTokens:requiredCall,suggested:proposed,canIncrease:Object.keys(DEFAULT_CHAT_BUDGET).some(key=>proposed[key]>limits[key])&&proposed.perCallTokens>=requiredCall&&proposed.totalTokens>charged()&&proposed.modelCalls>observedCalls};
     return Object.assign(new Error('Research is waiting for a budget decision'),{code:'CHAT_BUDGET_REQUIRED',budgetRequest:request,resumeState:snapshot});

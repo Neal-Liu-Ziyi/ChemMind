@@ -27,6 +27,7 @@ import { appendModelProviderAttemptEvent } from "../repositories/model-provider-
 import { getAgentRun } from "../repositories/agent-runtime-repository.mjs";
 import { verifyRecoveryJobDispatch } from "../repositories/recovery-job-repository.mjs";
 import { assertSecurityScopeActive } from "../repositories/agent-security-repository.mjs";
+import {modelRequestTimeoutMs,withProviderCapacityRetry,isRejectedProviderCapacity} from './model-request-policy.mjs';
 import {
   createModelProviderAdapterEvaluation,
   getModelProviderAdapterEvaluationByIdempotencyKey,
@@ -360,7 +361,7 @@ export async function generateWithModelProviderEvaluationProfile({ profileId, pr
   }
 }
 
-export async function generateWithConversationSupervisorModel({ projectId, threadId = null, routingResearchMode = "reaction-optimization", operation = "conversation-supervision", context, outputSchema, maxOutputTokens = 900, maxTotalTokens = 10000, reasoningEffort = "medium", metadata = {}, images = [], signal = null, retainOverBudgetResult=false, promptCache=null }, dependencies = {}) {
+export async function generateWithConversationSupervisorModel({ projectId, threadId = null, routingResearchMode = "reaction-optimization", operation = "conversation-supervision", context, outputSchema, maxOutputTokens = 900, maxTotalTokens = 10000, reasoningEffort = "medium", metadata = {}, images = [], signal = null, retainOverBudgetResult=false, promptCache=null, onProviderWait=async()=>{} }, dependencies = {}) {
   const executionEnabled = dependencies.executionEnabled == null ? anyModelAdapterFeatureEnabled() : dependencies.executionEnabled === true;
   const routing = await (dependencies.routeProvider || routeAgentModelProvider)({
     runId: null,
@@ -383,8 +384,18 @@ export async function generateWithConversationSupervisorModel({ projectId, threa
   const adapter = dependencies.adapter || configuredAdapterForProfile(profile);
   if (!adapter || typeof adapter.generate !== "function") throw new ModelAdapterError("Conversation Supervisor Profile has no configured Adapter", "CONVERSATION_SUPERVISOR_ADAPTER_UNAVAILABLE", { routingDecisionId: routing.id, modelExecutionStarted: false });
   const binding = providerBinding({ profile });
-  const {acquireProviderSlot,noteProviderRateLimit,acquireAvailableProviderPermit}=await import('./provider-concurrency-service.mjs');
-  const releaseSlot=await acquireProviderSlot(profile.profileId,signal).catch(error=>{
+  const {acquireProviderSlot,noteProviderRateLimit,acquireAvailableProviderPermit,providerConcurrencySnapshot}=await import('./provider-concurrency-service.mjs');
+  // Different model profiles using the configured endpoint share its capacity.
+  let concurrencyKey=profile.profileId;
+  if(!dependencies.adapter){
+    const endpoint=profile.protocol==='anthropic-messages'?process.env.ANTHROPIC_AI_BASE_URL:process.env.MODELING_AI_BASE_URL;
+    try{concurrencyKey=`endpoint:${eventHash(new URL(endpoint).origin)}`;}catch{concurrencyKey=profile.profileId;}
+  }
+  const timeoutMs=modelRequestTimeoutMs({context,outputSchema,maxOutputTokens});
+  return withProviderCapacityRetry(async()=>{
+  const pool=providerConcurrencySnapshot(concurrencyKey);
+  if(pool&&pool.active>=pool.limit)await onProviderWait({reasonCode:'provider-capacity-wait'});
+  const releaseSlot=await acquireProviderSlot(concurrencyKey,signal).catch(error=>{
     if(signal?.aborted)throw new ModelAdapterError('Model request cancelled while waiting for capacity','MODEL_PROVIDER_WAIT_CANCELLED',{modelExecutionStarted:false});
     throw error;
   });
@@ -396,14 +407,15 @@ export async function generateWithConversationSupervisorModel({ projectId, threa
     });
     if (!permit.allowed) throw new ModelAdapterError("Model service is temporarily unavailable; completed work is saved. Retry after recovery.", "MODEL_PROVIDER_CIRCUIT_OPEN", { reasonCode:permit.reasonCode, retryAt: permit.retryAt, routingDecisionId: routing.id, modelExecutionStarted: false });
     if(signal?.aborted)throw new ModelAdapterError('Model request cancelled before execution','MODEL_PROVIDER_WAIT_CANCELLED',{modelExecutionStarted:false});
-    const result = await adapter.generate({ context, outputSchema, tools: [], maxOutputTokens, maxTotalTokens, reasoningEffort, images, signal, retainOverBudgetResult, promptCache, metadata: { ...metadata, operation, providerProfileId: profile.profileId } });
+    const result = await adapter.generate({ context, outputSchema, tools: [], maxOutputTokens, maxTotalTokens, reasoningEffort, images, signal, timeoutMs, retainOverBudgetResult, promptCache, metadata: { ...metadata, operation, providerProfileId: profile.profileId } });
     await (dependencies.completeProviderRequest || completeProviderRequest)(binding, permit, { outcome: "success", reasonCode: "CONVERSATION_SUPERVISOR_REQUEST_SUCCEEDED", statusCode: 200, details: { requestHash: result.requestHash, responseHash: result.responseHash } });
     return { ...result, routingDecisionId: routing.id, providerProfileId: profile.profileId, providerProfileVersion: profile.version, providerProfileHash: profile.profileHash, modelRef: profile.modelRef };
   } catch (error) {
-    if(error.details?.status===429)noteProviderRateLimit(profile.profileId,error.details.retryAfterMs??2000);
-    if (permit?.allowed) await (dependencies.completeProviderRequest || completeProviderRequest)(binding, permit, { outcome: transientProviderFailure(error) ? "transient-failure" : "neutral", reasonCode: "CONVERSATION_SUPERVISOR_REQUEST_FAILED", statusCode: error.details?.status || null, errorCode: error.code || "CONVERSATION_SUPERVISOR_FAILED", details: { requestHash: error.details?.requestHash || null } }).catch(()=>{});
+    if(error.details?.status===429)noteProviderRateLimit(concurrencyKey,error.details.retryAfterMs??2000);
+    if (permit?.allowed) await (dependencies.completeProviderRequest || completeProviderRequest)(binding, permit, { outcome: !isRejectedProviderCapacity(error)&&transientProviderFailure(error) ? "transient-failure" : "neutral", reasonCode: "CONVERSATION_SUPERVISOR_REQUEST_FAILED", statusCode: error.details?.status || null, errorCode: error.code || "CONVERSATION_SUPERVISOR_FAILED", details: { requestHash: error.details?.requestHash || null } }).catch(()=>{});
     throw error;
   }finally{releaseSlot();}
+  },{signal,onWait:onProviderWait,wait:dependencies.waitForRateLimit});
 }
 
 export async function generateWithAgentModel({

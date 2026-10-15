@@ -1,0 +1,15 @@
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {MemoryRouter} from 'react-router-dom';
+import {LocaleProvider} from '../src/v2/localization';
+import {ResearchActivityPage} from '../src/v2/ResearchActivityPage';
+import {ChatBudgetPrompt} from '../src/v2/ChatBudgetPrompt';
+import type {Project} from '../src/v2/types';
+import type {ChatJob} from '../src/v2/research-chat-api';
+import '../src/v2/styles.css';
+import '../src/v2/research-chat.css';
+const project={id:'P',name:'活动回归测试',programId:'PROGRAM',programName:'测试'} as Project;
+const limits={perCallTokens:144000,totalTokens:1000000,modelCalls:40};
+const job={id:'J',projectId:'P',state:'awaiting-budget',budget:limits,budgetRequest:{id:'LIMIT',reason:'CHAT_BUDGET_REQUIRED',kind:'usage',limits,usedTokens:1000000,usedCalls:40,requiredCallTokens:8000,suggested:limits,canIncrease:false,canContinue:true,resumeAvailable:true}} as ChatJob;
+createRoot(document.getElementById('root')!).render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><LocaleProvider interfaceLanguage="zh" conversationLanguage="zh"><ResearchActivityPage project={project}/><ChatBudgetPrompt job={job} editable onChange={async()=>{}}/></LocaleProvider></MemoryRouter></QueryClientProvider>);

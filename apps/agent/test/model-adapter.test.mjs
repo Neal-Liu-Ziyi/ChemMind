@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {setTimeout as delay} from 'node:timers/promises';
 import {
   AnthropicMessagesAdapter,
   DisabledModelAdapter,
@@ -11,6 +12,29 @@ const outputSchema = {
   name: "retrieval-draft-v1",
   schema: { type: "object", properties: { answer: { type: "string" } }, required: ["answer"], additionalProperties: false }
 };
+
+for(const Adapter of [OpenAICompatibleResponsesAdapter,AnthropicMessagesAdapter]){
+ test(`${Adapter.name} uses the per-call deadline instead of the constructor default`,async()=>{
+  const adapter=new Adapter({baseUrl:'https://provider.example/v1',model:'fixture',enabled:true,credentialLoader:async()=>'test-key',timeoutMs:1,
+   fetchImplementation:async(_url,{signal,body})=>{
+    await delay(20,undefined,{signal});
+    const request=JSON.parse(body);
+    return {ok:true,json:async()=>Adapter===OpenAICompatibleResponsesAdapter?{output_text:'{"answer":"ok"}'}:{content:[{type:'tool_use',name:request.tools[0].name,input:{answer:'ok'}}]}};
+   }});
+  const result=await adapter.generate({context:{},outputSchema,timeoutMs:1000});assert.equal(result.output.answer,'ok');
+ });
+ test(`${Adapter.name} classifies cancellation while receiving the body as an uncertain request`,async()=>{
+  const controller=new AbortController();
+  const adapter=new Adapter({baseUrl:'https://provider.example/v1',model:'fixture',enabled:true,credentialLoader:async()=>'test-key',
+   fetchImplementation:async(_url,{signal})=>({ok:true,json:async()=>{controller.abort(new Error('Stopped'));await delay(1000,undefined,{signal});}})});
+  await assert.rejects(adapter.generate({context:{},outputSchema,signal:controller.signal}),e=>e.code==='MODEL_REQUEST_ABORTED'&&e.details.modelExecutionStarted===true);
+ });
+ test(`${Adapter.name} marks explicit 429 rejection as not executed and preserves Retry-After`,async()=>{
+  const adapter=new Adapter({baseUrl:'https://provider.example/v1',model:'fixture',enabled:true,credentialLoader:async()=>'test-key',
+   fetchImplementation:async()=>({ok:false,status:429,headers:new Headers({'retry-after':'12'}),json:async()=>({error:{message:'Concurrency limit exceeded'}})})});
+  await assert.rejects(adapter.generate({context:{},outputSchema}),e=>e.details.status===429&&e.details.modelExecutionStarted===false&&e.details.retryAfterMs===12000);
+ });
+}
 
 test('stable prompt prefix remains identical across batches and cache usage comes from provider',async()=>{
  const requests=[];const adapter=new OpenAICompatibleResponsesAdapter({baseUrl:'https://provider.example/v1',model:'fixture',enabled:true,credentialLoader:async()=>'test-key',fetchImplementation:async(_url,options)=>{requests.push(JSON.parse(options.body));return {ok:true,json:async()=>({output_text:JSON.stringify({answer:'ok'}),usage:{input_tokens:2000,output_tokens:10,input_tokens_details:{cached_tokens:requests.length===1?0:1024}}})};}});

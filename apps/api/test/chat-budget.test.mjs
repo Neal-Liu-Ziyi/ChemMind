@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {executeChatWorkflow} from '../src/services/research-chat-service.mjs';
-import {validateChatBudget,DEFAULT_CHAT_BUDGET,createChatBudgetRuntime,tokenUsage,FRESH_TOKEN_ACCOUNTING} from '../src/services/chat-budget-policy.mjs';
+import {validateChatBudget,DEFAULT_CHAT_BUDGET,AUTOMATIC_CHAT_BUDGET,createChatBudgetRuntime,tokenUsage,FRESH_TOKEN_ACCOUNTING,renewableChatBudget} from '../src/services/chat-budget-policy.mjs';
 import {mapChatJob} from '../src/repositories/research-chat-repository.mjs';
 
 const job={id:'CHAT-BUDGET',projectId:'P',sessionId:'S',sequence:1,purpose:'research',message:'Start literature research',language:'en',onlineAllowed:true,attachmentIds:[]};
@@ -13,12 +13,37 @@ test('budget validation permits explicit increases only within supported bounds'
   for(const totalTokens of [-1,1.5,1000001,NaN])assert.throws(()=>validateChatBudget({...DEFAULT_CHAT_BUDGET,totalTokens}));
   assert.deepEqual(validateChatBudget({perCallTokens:96000,totalTokens:200000,modelCalls:12}),{perCallTokens:96000,totalTokens:200000,modelCalls:12});
 });
+test('automatic research continues past the old incremental allowance but stops at the task ceiling',()=>{
+ const budget=createChatBudgetRuntime({...job,budget:AUTOMATIC_CHAT_BUDGET});
+ for(let i=0;i<12;i++)budget.account({usage:{input_tokens:49000,output_tokens:1000}});
+ assert.doesNotThrow(()=>budget.assertAvailable());
+ assert.equal(budget.remainingTokens,400000);
+ budget.account({usage:{input_tokens:399000,output_tokens:1000}});
+ assert.throws(()=>budget.assertAvailable(),error=>error.code==='CHAT_BUDGET_REQUIRED'&&!error.budgetRequest.canIncrease);
+ const calls=createChatBudgetRuntime({...job,budget:AUTOMATIC_CHAT_BUDGET});
+ for(let i=0;i<40;i++)calls.account({usage:{input_tokens:10,output_tokens:10}});
+ assert.throws(()=>calls.assertAvailable(),error=>error.code==='CHAT_BUDGET_REQUIRED'&&!error.budgetRequest.canIncrease);
+});
 test('reported cache reads do not consume the fresh-token allowance but remain in raw context totals',()=>{
  const budget=createChatBudgetRuntime({...job,budget:{...DEFAULT_CHAT_BUDGET,accounting:FRESH_TOKEN_ACCOUNTING}});
  for(let i=0;i<3;i++)budget.account({usage:{input_tokens:40000,output_tokens:1000,input_tokens_details:{cached_tokens:35000,cache_write_tokens:2000}}});
  assert.equal(budget.usedTokens,123000);assert.equal(budget.chargedTokens,18000);assert.equal(budget.remainingTokens,67000);assert.doesNotThrow(()=>budget.assertAvailable());
  assert.equal(budget.limits.perCallTokens,48000);assert.equal(budget.accounting.cachedTokens,105000);
  const old=createChatBudgetRuntime(job);old.account({usage:{input_tokens:40000,output_tokens:1000,input_tokens_details:{cached_tokens:35000}}});assert.equal(old.chargedTokens,41000);
+});
+test('renewal extends cumulative allowance but cannot retry context, truncated output, uncertain usage or cycle limits',()=>{
+ const request={reason:'CHAT_BUDGET_REQUIRED',kind:'usage',usedTokens:1000000,usedCalls:40,requiredCallTokens:8000};
+ const next=renewableChatBudget(AUTOMATIC_CHAT_BUDGET,request);
+ assert.equal(next.totalTokens,2000000);assert.equal(next.modelCalls,80);assert.equal(next.continueAutomatically,true);assert.equal(next.perCallTokens,144000);
+ assert.equal(renewableChatBudget(next,{...request,usedTokens:2000000}).totalTokens,3000000);
+ for(const reason of ['MODEL_OUTPUT_TRUNCATED','MODEL_CONTEXT_BUDGET_EXCEEDED','MODEL_UNAVAILABLE'])assert.equal(renewableChatBudget(next,{...request,reason}),null);
+ assert.equal(renewableChatBudget(next,{...request,requiredCallTokens:200000}),null);
+ assert.equal(renewableChatBudget(next,{...request,uncertainTokens:100}),null);
+ assert.equal(renewableChatBudget({...next,cycleId:'CYCLE'},request),null);
+ const contextRuntime=createChatBudgetRuntime({...job,budget:next});
+ const contextRequest=contextRuntime.pause({code:'MODEL_CONTEXT_BUDGET_EXCEEDED',details:{estimatedInputTokens:180000,maxOutputTokens:4000}}).budgetRequest;
+ assert.equal(contextRequest.suggested.totalTokens,2000000);assert.equal(contextRequest.suggested.modelCalls,80);
+ assert.equal(validateChatBudget(contextRequest.suggested,next).continueAutomatically,true);
 });
 test('unknown/invalid cache counts never imply a discount; separately reported cache writes count as new input',()=>{
  assert.equal(tokenUsage({input_tokens:1000,output_tokens:100}).fresh,1100);

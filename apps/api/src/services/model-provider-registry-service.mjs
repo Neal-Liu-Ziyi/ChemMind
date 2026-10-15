@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import {configuredProviderProfile} from './configured-provider-profile.mjs';
 import { defineModelProviderProfile, routeModelProvider } from "@auto-r/agent";
 import { getChemistryToolkitInfo } from "@auto-r/chemistry";
 import {
@@ -51,27 +52,7 @@ async function currentProfiles() {
       await modelProviderHasPassingRetrievalEvaluation({ baseUrl: configured.baseUrl, model: configured.model })
       || await hasPassingModelProviderAdapterEvaluation(configuredProfileId, 2)
     );
-    const evaluationStatus = evaluated ? "limited" : "unverified";
-    profiles.push(defineModelProviderProfile({
-      profileId: configuredProfileId,
-      version: evaluated ? 3 : configured.executionEnabled ? 2 : 1,
-      providerKind: "general-llm",
-      protocol: "openai-compatible-responses",
-      modelRef: configured.model,
-      deploymentStatus: configured.status === "configured" && configured.executionEnabled
-        ? "available"
-        : "unavailable",
-      evaluationStatus,
-      capabilities: ["structured-generation", "literature-synthesis"],
-      researchModes: ["reaction-optimization", "reaction-discovery", "mechanism"],
-      dataClasses: ["model-context"],
-      sideEffectLevels: ["draft-only"],
-      dataBoundary: "remote-approved-context",
-      credentialRefType: configured.keySource,
-      endpointHash: digest(configured.baseUrl),
-      fallbackGroup: "general-structured-generation",
-      priority: 100
-    }));
+    profiles.push(configuredProviderProfile(configured,evaluated));
   }
   if (anthropic.baseUrl && anthropic.model) {
     const anthropicProfileId = `anthropic-general-llm-${profileSuffix(`${anthropic.baseUrl}|${anthropic.model}`)}`;

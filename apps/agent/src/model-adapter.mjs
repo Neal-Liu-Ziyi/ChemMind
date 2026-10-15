@@ -1,6 +1,13 @@
 import crypto from "node:crypto";
 import { scanForSensitiveData, validateValueAgainstJsonSchema } from "./tool-proxy.mjs";
 
+function providerRetryAfterMs(response){
+ const value=response.headers?.get?.('retry-after');
+ if(value==null)return 2000;
+ const milliseconds=Number.isFinite(Number(value))?Number(value)*1000:Date.parse(value)-Date.now();
+ return Number.isFinite(milliseconds)?Math.max(0,milliseconds):2000;
+}
+
 function stableValue(value) {
   if (Array.isArray(value)) return value.map(stableValue);
   if (value && typeof value === "object") {
@@ -77,7 +84,7 @@ export class OpenAICompatibleResponsesAdapter {
     };
   }
 
-  async generate({ context, outputSchema, tools = [], maxOutputTokens = 2000, maxTotalTokens = null, reasoningEffort = "low", metadata = {}, signal = null, images = [], retainOverBudgetResult=false, promptCache=null }) {
+  async generate({ context, outputSchema, tools = [], maxOutputTokens = 2000, maxTotalTokens = null, reasoningEffort = "low", metadata = {}, signal = null, images = [], retainOverBudgetResult=false, promptCache=null, timeoutMs=this.timeoutMs }) {
     if (!this.enabled) throw new ModelAdapterError("ModelAdapter is disabled by feature flag", "MODEL_ADAPTER_DISABLED");
     if (signal?.aborted) {
       const reason = signal.reason;
@@ -160,7 +167,7 @@ export class OpenAICompatibleResponsesAdapter {
     } catch (error) {
       throw new ModelAdapterError(error.message, "MODEL_CREDENTIAL_UNAVAILABLE");
     }
-    let response;
+    let response, body;
     try {
       if (signal?.aborted) {
         const reason = signal.reason;
@@ -170,14 +177,15 @@ export class OpenAICompatibleResponsesAdapter {
         });
       }
       const requestSignal = signal
-        ? AbortSignal.any([signal, AbortSignal.timeout(this.timeoutMs)])
-        : AbortSignal.timeout(this.timeoutMs);
+        ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+        : AbortSignal.timeout(timeoutMs);
       response = await this.fetchImplementation(`${this.baseUrl}/responses`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${credential}` },
         body: JSON.stringify(requestBody),
         signal: requestSignal
       });
+      body = await response.json();
     } catch (error) {
       if (error instanceof ModelAdapterError) throw error;
       if (signal?.aborted) {
@@ -189,11 +197,9 @@ export class OpenAICompatibleResponsesAdapter {
       }
       throw new ModelAdapterError(`Model Provider request failed: ${error.message}`, "MODEL_PROVIDER_REQUEST_FAILED", { requestHash, modelExecutionStarted: true });
     }
-    const body = await response.json().catch(() => ({}));
     if (!response.ok) {
       const providerMessage = String(body?.error?.message || body?.error || `HTTP ${response.status}`).slice(0, 500);
-      const retryAfter=response.headers?.get?.('retry-after');
-      const retryAfterMs=retryAfter==null?2000:Number.isFinite(Number(retryAfter))?Math.max(0,Number(retryAfter)*1000):Math.max(0,Date.parse(retryAfter)-Date.now())||2000;
+      const retryAfterMs=providerRetryAfterMs(response);
       throw new ModelAdapterError(`Model Provider rejected the request: ${providerMessage}`, "MODEL_PROVIDER_REJECTED", { requestHash, status: response.status, modelExecutionStarted: response.status!==429,...(response.status===429?{retryAfterMs}:{} ) });
     }
     const outputText = typeof body.output_text === "string"
@@ -290,7 +296,8 @@ export class AnthropicMessagesAdapter {
     metadata = {},
     signal = null,
     images = [],
-    retainOverBudgetResult = false
+    retainOverBudgetResult = false,
+    timeoutMs = this.timeoutMs
   }) {
     if (!this.enabled) throw new ModelAdapterError("Anthropic Adapter is disabled by feature flag", "MODEL_ADAPTER_DISABLED");
     if (signal?.aborted) {
@@ -358,11 +365,11 @@ export class AnthropicMessagesAdapter {
     } catch (error) {
       throw new ModelAdapterError(error.message, "MODEL_CREDENTIAL_UNAVAILABLE");
     }
-    let response;
+    let response, body;
     try {
       const requestSignal = signal
-        ? AbortSignal.any([signal, AbortSignal.timeout(this.timeoutMs)])
-        : AbortSignal.timeout(this.timeoutMs);
+        ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+        : AbortSignal.timeout(timeoutMs);
       response = await this.fetchImplementation(`${this.baseUrl}/messages`, {
         method: "POST",
         headers: {
@@ -373,6 +380,7 @@ export class AnthropicMessagesAdapter {
         body: JSON.stringify(requestBody),
         signal: requestSignal
       });
+      body = await response.json();
     } catch (error) {
       if (signal?.aborted) {
         const reason = signal.reason;
@@ -380,13 +388,13 @@ export class AnthropicMessagesAdapter {
       }
       throw new ModelAdapterError(`Anthropic Provider request failed: ${error.message}`, "MODEL_PROVIDER_REQUEST_FAILED", { requestHash, modelExecutionStarted: true });
     }
-    const body = await response.json().catch(() => ({}));
     if (!response.ok) {
       const providerMessage = String(body?.error?.message || body?.error || `HTTP ${response.status}`).slice(0, 500);
       throw new ModelAdapterError(`Anthropic Provider rejected the request: ${providerMessage}`, "MODEL_PROVIDER_REJECTED", {
         requestHash,
         status: response.status,
-        modelExecutionStarted: true
+        modelExecutionStarted: response.status!==429,
+        ...(response.status===429?{retryAfterMs:providerRetryAfterMs(response)}:{})
       });
     }
     const toolUse = (body.content || []).find((item) => item.type === "tool_use" && item.name === outputToolName);

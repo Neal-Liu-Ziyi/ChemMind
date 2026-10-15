@@ -576,6 +576,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                   </div>
                 </article>
               )}
+              {job.budget?.continueAutomatically&&['running','queued'].includes(job.state)&&<p className="chat-answer-basis">{t('Automatic continuation enabled for this task. Usage is recorded in activity; you can stop at any time.','本任务已开启自动续额度，用量持续记录在活动中；可随时停止。')}</p>}
               {job.state==='awaiting-budget'&&job.budgetRequest&&!job.cycleId&&<ChatBudgetPrompt key={job.budgetRequest.id} job={job} editable={editable} onChange={refresh}/>}
               {job.cycleId&&['failed','cancelled','awaiting-budget'].includes(job.state)&&<p className="chat-answer-basis">{t('This round belongs to continuous research. View its limits and stop reason in Research progress.','本轮属于连续推进任务，请在研究进展中查看总额度和停止原因。')}</p>}
               {job.progress.finishRequested&&['queued','running'].includes(job.state)&&<p role="status" className="chat-answer-basis">{t('Compiling the retained evidence and literature list. No further search is being started.','正在整理已有证据和文献清单，不再扩展搜索。')}</p>}
@@ -588,12 +589,12 @@ export function ResearchChatPage({ project }: { project: Project }) {
                   </span>
                   {!job.cycleId&&(job.purpose==='research'||!!job.progress.candidates)&&<button disabled={!editable||sending||!!active.length} onClick={()=>void researchChatApi.finish(project.id,job.id).then(refresh).catch(e=>setError((e as Error).message))}>{t('Compile retained results','整理已保留结果')}</button>}
                   {!job.cycleId&&<button
-                    title={t("Retry", "重试")}
+                    title={/concurrency|capacity|temporarily unavailable|429/i.test(job.error||'') ? t("Requeue this task when the model service is available", "重新排队，等待模型服务可用后继续") : t("Retry", "重试")}
                     aria-label={t("Retry task", "重试任务")}
                     onClick={() => void control(job, "retry")}
                   >
                     <RefreshCw size={15} />
-                    {t("Retry", "重试")}
+                    {/concurrency|capacity|temporarily unavailable|429/i.test(job.error||'') ? t("Requeue and retry", "重新排队重试") : t("Retry", "重试")}
                   </button>}
                 </div>
               )}

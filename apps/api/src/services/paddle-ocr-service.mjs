@@ -21,7 +21,7 @@ function allowedAssetPath(value) {
   const scopedConda=resolved===condaRoot||resolved.startsWith(`${condaRoot}/`);
   const allowed = process.platform === "darwin"
     ? (scopedConda || resolved === "/Users/Shared/AutoR" || resolved.startsWith("/Users/Shared/AutoR/") || resolved === "/opt/homebrew" || resolved.startsWith("/opt/homebrew/"))
-    : (resolved === "/opt/auto-r" || resolved.startsWith("/opt/auto-r/"));
+    : (scopedConda || resolved === "/opt/auto-r" || resolved.startsWith("/opt/auto-r/"));
   if (!allowed) throw new Error("PaddleOCR runtime assets must use the approved shared local root");
   return resolved;
 }

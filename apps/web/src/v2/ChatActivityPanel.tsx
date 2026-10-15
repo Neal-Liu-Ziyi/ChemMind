@@ -59,13 +59,16 @@ export function ChatActivityPanel({job, programId}: {job: ChatJob; programId: st
   const eventLabel = (event: Event) => ({
     queued: t('Request queued', '请求已排队'),
     started: t('Execution started', '开始处理请求'),
-    phase: phaseLabel(event.phase),
+    phase: event.details.reasonCode==='provider-rate-limit-wait'
+      ? t('Model service is busy; waiting to retry automatically', '模型服务繁忙，正在等待自动重试')
+      : event.details.reasonCode==='provider-capacity-wait'
+      ? t('Waiting for an available model slot', '正在排队等待模型服务') : phaseLabel(event.phase),
     checkpoint: t('Intermediate report saved', '阶段报告已保存'),
     'stop-requested': t('Stop requested', '已请求停止'),
     completed: t('Task completed', '任务已完成'),
     failed: t('Task failed', '任务失败'),
     cancelled: t('Task stopped', '任务已停止'),
-    requeued: t('Returned to queue', '任务重新排队'),
+    requeued: event.details.reasonCode==='budget-renewed-automatically'?t('Allowance renewed; continuing automatically','额度已自动续充，继续研究'):t('Returned to queue', '任务重新排队'),
   })[event.type] || t('Activity recorded', '已记录活动');
   const duration = (ms: number) => ms < 1000 ? t('Less than 1 s', '不足 1 秒') : ms < 60000
     ? t(`${Math.floor(ms / 1000)} s`, `${Math.floor(ms / 1000)} 秒`)
@@ -96,7 +99,8 @@ export function ChatActivityPanel({job, programId}: {job: ChatJob; programId: st
       <div className="chat-activity-counts"><LiteratureNumbers counts={stats} imported={job.sourceMode==='imported'}/>{reused>0&&job.sourceMode!=='imported'&&<span> · {t(`Reused ${reused} project full texts`,`另复用 ${reused} 篇项目全文`)}</span>}</div>}
     {open && <div id={panelId} className="chat-activity-body">
       {!!job.progress.totalBatches&&<p className="chat-answer-basis">{t(`Batches completed ${job.progress.completedBatches??0}/${job.progress.totalBatches} · Active ${job.progress.activeBatches??0} · Concurrency ceiling ${job.progress.batchConcurrency??1}`,`批次完成 ${job.progress.completedBatches??0}/${job.progress.totalBatches} · 正在处理 ${job.progress.activeBatches??0} 批 · 并发上限 ${job.progress.batchConcurrency??1}`)}</p>}
-      {active&&(job.purpose==='research'||!!stats.candidates)&&<p className="chat-answer-basis">{t('Research closes when evidence coverage is sufficient, two rounds add no full-text evidence, or the round limit is reached. Budget limits pause for your decision.','证据覆盖足够、连续两轮无新增全文证据或达到步数上限时会收尾；额度不足时暂停，由你选择继续或整理报告。')}</p>}
+      {active&&(job.purpose==='research'||!!stats.candidates)&&<p className="chat-answer-basis">{t('Research closes when evidence coverage is sufficient, two rounds add no full-text evidence, or the round limit is reached. Automatic allowance renewal requires one confirmation per task.','证据覆盖足够、连续两轮无新增全文证据或达到步数上限时会收尾；自动续额度每个任务只需确认一次。')}</p>}
+      {!!data?.modelCalls.length&&<p className="chat-answer-basis">{t('Recorded input and output usage','已记录输入及输出用量')}：{data.modelCalls.reduce((sum,call)=>sum+(call.inputTokens??0)+(call.outputTokens??0),0).toLocaleString()} tokens{data.modelCalls.some(call=>call.inputTokens==null||call.outputTokens==null)&&t(' · Some requests have no usage report yet',' · 部分请求尚未报告用量')}</p>}
       <ResearchStateSummary summary={job.progress.researchSummary||job.result?.researchSummary}/>
       <div className="chat-activity-scroll" ref={list} tabIndex={0} aria-label={t('Execution steps', '执行步骤')} onScroll={event => {
         const element = event.currentTarget;
@@ -126,7 +130,7 @@ export function ChatActivityPanel({job, programId}: {job: ChatJob; programId: st
                 {(event.details.round || event.attempt > 1 || call?.model || call?.durationMs != null) && <small className="chat-activity-event-meta">
                   {[event.attempt > 1 ? t(`Attempt ${event.attempt}`, `第 ${event.attempt} 次执行`) : '', event.details.round ? t(`Research round ${event.details.round}`, `第 ${event.details.round} 轮研究`) : '', call?.model || '', call?.durationMs != null ? duration(call.durationMs) : ''].filter(Boolean).join(' · ')}
                 </small>}
-                {event.phase === 'searching' && !!event.details.queries?.length && <ul className="chat-activity-queries">{event.details.queries.map((query, index) => <li key={index}>{query}</li>)}</ul>}
+                {event.phase === 'searching' && Array.isArray(event.details.queries) && !!event.details.queries.length && <ul className="chat-activity-queries">{event.details.queries.map((query, index) => <li key={index}>{query}</li>)}</ul>}
                 {(event.details.candidates != null || event.details.acquired != null || event.details.pages != null) && <small className="chat-activity-event-meta"><LiteratureNumbers counts={event.details} imported={job.sourceMode==='imported'}/></small>}
               </div>
             </li>;

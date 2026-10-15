@@ -612,6 +612,9 @@ test(
     await store.finishChatJob(resumeLease,resumedResult);
     assert.equal((await chat.getChatState(stageProject.id,stageSession.id)).intake.mode,'guided');
     const budgetJob=await chat.submitChatMessage(stageProject.id,{message:'Budget decision test',requestKey:'budget-test'});
+    assert.equal(budgetJob.budget.totalTokens,1000000);
+    // Historical jobs retain their original allowance and explicit increase path.
+    await db.query('UPDATE research_chat_jobs SET budget=$2 WHERE id=$1',[budgetJob.id,{perCallTokens:48000,totalTokens:85000,modelCalls:8}]);
     const budgetLease=await store.claimChatJob();assert.equal(budgetLease.id,budgetJob.id);
     await store.updateChatProgress(budgetLease,'writing',{candidates:60,acquired:1,pages:15});
     const budgetRequest={id:'budget-request-1',limits:{perCallTokens:48000,totalTokens:85000,modelCalls:8},requiredCallTokens:51000,usedTokens:53200,usedCalls:3,suggested:{perCallTokens:96000,totalTokens:200000,modelCalls:12},canIncrease:true};
@@ -679,7 +682,7 @@ test(
     assert.equal((await chat.getChatState(stageProject.id)).jobs.find(j=>j.id===optimizeJob.id).budgetRequest.canOptimize,true);
     await assert.rejects(store.increaseChatBudget(c1.id,optimizeJob.id,{requestId:'optimize-request',optimize:true}),/not found/);
     const optimized=await store.increaseChatBudget(stageProject.id,optimizeJob.id,{requestId:'optimize-request',optimize:true});
-    assert.equal(optimized.budget.totalTokens,85000);assert.equal(optimized.state,'queued');
+    assert.equal(optimized.budget.totalTokens,optimizeJob.budget.totalTokens);assert.equal(optimized.state,'queued');
     await assert.rejects(store.increaseChatBudget(stageProject.id,optimizeJob.id,{requestId:'optimize-request',optimize:true}),/no longer/);
     const optimizedLease=await store.claimChatJob();assert.equal(optimizedLease.resumeState.calls[1].result.usage.input_tokens,2000);
     const runningSnapshot={...optimizedLease.resumeState,inFlight:{pending:{reservedTokens:1000}}};
@@ -690,6 +693,37 @@ test(
     await store.controlChatJob(stageProject.id,optimizedLease.id,'retry');
     const checkpointRetry=await store.claimChatJob();assert.equal(checkpointRetry.resumeState.inFlight,undefined);assert.equal(checkpointRetry.resumeState.uncertainReservations.pending,1000);
     await store.finishChatJob(checkpointRetry,{answer:'Fixture completed',kind:'research',citations:[]});
+    await t.test('one confirmation persists automatic renewals, checkpoints and cancellation',async()=>{
+      const auto=await chat.submitChatMessage(stageProject.id,{message:'Automatic continuation fixture',requestKey:'auto-renewal',purpose:'research'});
+      const first=await store.claimChatJob();assert.equal(first.id,auto.id);
+      const request={id:'auto-limit-1',reason:'CHAT_BUDGET_REQUIRED',kind:'usage',usedTokens:1000000,usedCalls:40,requiredCallTokens:8000,canIncrease:false,limits:auto.budget};
+      const snapshot={version:2,calls:{},observations:{retained:{value:'saved observation'}}};
+      await store.pauseChatForBudget(first,request,snapshot);
+      const pending=(await store.listChatJobs(stageProject.id)).find(j=>j.id===auto.id);
+      assert.equal(pending.state,'awaiting-budget');assert.equal(pending.budgetRequest.canContinue,true);
+      assert.equal(await store.claimChatJob(),null);
+      await assert.rejects(store.increaseChatBudget(c1.id,auto.id,{requestId:request.id,continueAutomatically:true}),/not found/);
+      const consent=await store.increaseChatBudget(stageProject.id,auto.id,{requestId:request.id,continueAutomatically:true});
+      assert.equal(consent.budget.continueAutomatically,true);assert.equal(consent.budget.totalTokens,2000000);
+      await assert.rejects(store.increaseChatBudget(stageProject.id,auto.id,{requestId:request.id,continueAutomatically:true}),/no longer/);
+      const next=await store.claimChatJob();assert.deepEqual(next.resumeState,snapshot);
+      assert.equal(await store.pauseChatForBudget({...next,leaseToken:'stale'},request,snapshot),false);
+      await store.pauseChatForBudget(next,{...request,id:'auto-limit-2',usedTokens:2000000,usedCalls:80},snapshot);
+      const renewed=(await store.listChatJobs(stageProject.id)).find(j=>j.id===auto.id);
+      assert.equal(renewed.state,'queued');assert.equal(renewed.budgetRequest,null);assert.equal(renewed.budget.totalTokens,3000000);
+      const contextLease=await store.claimChatJob();assert.deepEqual(contextLease.resumeState,snapshot);
+      const contextRequest={...request,id:'context-limit',reason:'MODEL_CONTEXT_BUDGET_EXCEEDED',kind:'context',requiredCallTokens:200000};
+      await store.pauseChatForBudget(contextLease,contextRequest,snapshot);
+      assert.equal((await store.listChatJobs(stageProject.id)).find(j=>j.id===auto.id).budgetRequest.canContinue,false);
+      await assert.rejects(store.increaseChatBudget(stageProject.id,auto.id,{requestId:contextRequest.id,continueAutomatically:true}),/context or provider fix/);
+      await store.controlChatJob(stageProject.id,auto.id,'cancel');assert.equal(await store.claimChatJob(),null);
+      const stopped=await chat.submitChatMessage(stageProject.id,{message:'Stop before renewal',requestKey:'auto-renewal-stop'});
+      await db.query('UPDATE research_chat_jobs SET budget=$2 WHERE id=$1',[stopped.id,consent.budget]);
+      const stoppedLease=await store.claimChatJob();await store.controlChatJob(stageProject.id,stopped.id,'cancel');
+      assert.equal(await store.pauseChatForBudget(stoppedLease,request,snapshot),false);
+      await store.finishChatJob(stoppedLease,null,'Task stopped');
+      assert.equal((await store.listChatJobs(stageProject.id)).find(j=>j.id===stopped.id).state,'cancelled');
+    });
     const researchStateService=await import('../apps/api/src/services/project-research-state.mjs');
     const notebookJob=await chat.submitChatMessage(stageProject.id,{message:'Research state checkpoint',requestKey:'research-state-checkpoint',purpose:'research'});
     const notebookLease=await store.claimChatJob();

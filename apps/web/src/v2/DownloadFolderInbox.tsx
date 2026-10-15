@@ -40,7 +40,7 @@ async function folderFiles(handle:DirectoryHandle){
 export function DownloadFolderInbox({projectId,editable,tasks,onAttentionChange}:{projectId:string;editable:boolean;tasks:Task[];onAttentionChange?:(count:number)=>void}) {
   const {t}=useTranslation(),{username}=useAuth(),client=useQueryClient();
   const key=`${username}:${projectId}`;
-  const [setting,setSetting]=useState<FolderSetting|null>(null),[items,setItems]=useState<InboxItem[]>([]),[error,setError]=useState(''),[permission,setPermission]=useState(false),[busy,setBusy]=useState(false);
+  const [setting,setSetting]=useState<FolderSetting|null>(null),[items,setItems]=useState<InboxItem[]>([]),[error,setError]=useState(''),[permission,setPermission]=useState(false),[busy,setBusy]=useState(false),[batchBusy,setBatchBusy]=useState(false);
   const settingRef=useRef<FolderSetting|null>(null),itemsRef=useRef<InboxItem[]>([]),observations=useRef(new Map<string,InboxObservation>()),active=useRef(false),mounted=useRef(true),abort=useRef<AbortController|null>(null);
   useEffect(()=>{onAttentionChange?.(items.filter(item=>['needs-match','failed'].includes(item.state)).length+(error?1:0)+(setting&&!permission?1:0));},[items,error,setting,permission,onAttentionChange]);
   const picker=(window as unknown as {showDirectoryPicker?:(options:{mode:'read';id:string;startIn:'downloads'})=>Promise<DirectoryHandle>}).showDirectoryPicker;
@@ -65,6 +65,18 @@ export function DownloadFolderInbox({projectId,editable,tasks,onAttentionChange}
       if(result.state==='imported'&&settingRef.current){await save({...settingRef.current,finished:[...new Set([...settingRef.current.finished,item.signature])].slice(-3000)});await refresh();}
     }catch(cause){if(!mounted.current)return;updateItems(itemsRef.current.map(row=>row.signature===item.signature?{...row,state:'failed',message:(cause as Error).message}:row));}
     finally{abort.current=null;}
+  };
+  const importAllStandalone=async()=>{
+    if(batchBusy||!editable)return;
+    setBatchBusy(true);
+    active.current=true;
+    try{
+      const pending=itemsRef.current.filter(item=>item.state==='needs-match');
+      for(const item of pending){
+        if(!mounted.current)break;
+        await importFile(item,'standalone');
+      }
+    }finally{active.current=false;setBatchBusy(false);}
   };
   const scan=async()=>{
     const current=settingRef.current;if(active.current||!current?.enabled||!permission||!editable||!mounted.current)return;
@@ -113,6 +125,7 @@ export function DownloadFolderInbox({projectId,editable,tasks,onAttentionChange}
     </div>
     {setting&&setting.baseline.length>0&&<button disabled={!editable||busy||active.current} onClick={()=>void save({...setting,baseline:[]}).catch(cause=>setError(cause.message))}>{t(`Also check ${setting.baseline.length} existing PDFs`,`也检查原有的 ${setting.baseline.length} 个 PDF`)}</button>}
     {error&&<p role="alert">{error}</p>}
+    {items.some(item=>item.state==='needs-match')&&<button disabled={!editable||batchBusy} onClick={()=>void importAllStandalone()}>{batchBusy?t('Importing all…','正在批量导入…'):t('Import all as separate papers','全部作为独立文献导入')}</button>}
     {items.length>0&&<div className="download-inbox-items">{items.slice().reverse().map(item=><article key={item.signature}>
       <strong>{item.file.name}</strong><p>{({stabilizing:t('Waiting for download to finish…','等待下载完成…'),importing:t('Checking and importing…','正在核对并导入…'),imported:t('Imported','已导入'),waiting:t('Another import is in progress; checking again shortly','该论文正在处理，稍后自动检查'),failed:t('Import unsuccessful; retry or upload manually','导入未成功，可重试或手动上传'), 'needs-match':t('Choose which paper this file belongs to','请确认这个文件对应哪篇论文')} as Record<string,string>)[item.state]}{item.result?.documentStatus==='ocr-required'&&t(' · OCR required',' · 需要 OCR')}{item.message&&` · ${item.message}`}</p>
       {item.result?.documentId&&<a href={`/api/projects/${encodeURIComponent(projectId)}/literature/${encodeURIComponent(item.result.documentId)}/file`} target="_blank" rel="noreferrer">{t('Open PDF','查看 PDF')}</a>}

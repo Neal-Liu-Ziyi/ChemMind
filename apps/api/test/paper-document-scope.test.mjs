@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {paperScopeInventory,bindPaperScope,validateSavedPaperScope,retainedPaperScopeForContextReset} from '../src/services/paper-scope-policy.mjs';
+import {paperScopeSchema,paperScopeResolutionSchema,paperScopeModel,withPaperScopeInventory,resolvePaperScope,paperScopeInventory,bindPaperScope,validateSavedPaperScope,retainedPaperScopeForContextReset} from '../src/services/paper-scope-policy.mjs';
+import {validateValueAgainstJsonSchema} from '../../agent/src/tool-proxy.mjs';
 import {executeChatWorkflow} from '../src/services/research-chat-service.mjs';
 import {runPaperCatalogQuery} from '../src/services/paper-catalog-query.mjs';
 import {createChatBudgetRuntime} from '../src/services/chat-budget-policy.mjs';
@@ -8,6 +9,59 @@ const docs=[1,2,3].map(i=>({id:`D${i}`,title:`Study ${i}`,sha256:`hash-${i}`,lin
 const prior=[{id:'OLD',sequence:1,state:'completed',message:'Compare the studies.',result:{answer:'Study 2 [S2], then Study 1 [S1].',citations:[{id:'S1',documentId:'D1',title:'Study 1'},{id:'S2',documentId:'D2',title:'Study 2'}]}}];
 const selection=(mode,documentIds=[],excludeDocumentIds=[],scopeQuote='只看前面第二篇')=>({mode,documentIds,excludeDocumentIds,scopeQuote});
 const row=i=>({id:`C${i}`,document_id:`D${i}`,chunk_set_id:`SET${i}`,extraction_id:`E${i}`,title:`Study ${i}`,eligible:true,kind:'paragraph',ordinal:0,rank:4-i,retrieval_text:`Study ${i} used an external calibration curve to quantify concentration.`,source_objects:{locators:[{pageNumber:1}]},members:[],issues:[]});
+test('model scope schemas allow only active project identities and do not mutate global schemas',()=>{
+ const schema=withPaperScopeInventory(paperScopeResolutionSchema,[...docs,{id:'FOREIGN',linkedToProject:false},{id:'ARCHIVED',lifecycleStatus:'archived'}]).schema;
+ validateValueAgainstJsonSchema({paperScope:selection('selected',['P1'])},schema);
+ for(const id of ['D1','FOREIGN','ARCHIVED','P4','D1-spliced'])assert.throws(()=>validateValueAgainstJsonSchema({paperScope:selection('selected',[id])},schema));
+ const empty=withPaperScopeInventory(paperScopeResolutionSchema,[]).schema;
+ validateValueAgainstJsonSchema({paperScope:selection('all')},empty);
+ assert.throws(()=>validateValueAgainstJsonSchema({paperScope:selection('selected',['D1'])},empty));
+ assert.equal(paperScopeSchema.properties.documentIds.items.enum,undefined);
+});
+test('a spliced identity is corrected once from the original inventory, without fuzzy substitution',async()=>{
+ const original=selection('selected',['D1','D2-spliced']);let count=0;
+ const scope=await resolvePaperScope({projectId:'P',message:'只看前面第二篇',selection:original,documents:docs,resolve:async(stage,schema,context)=>{
+  count++;assert.equal(stage,'repair');assert.deepEqual(context.previousSelection,original);
+  assert.deepEqual(schema.schema.properties.paperScope.properties.documentIds.items.enum,['P1','P2','P3']);
+  return {paperScope:selection('selected',['D1','D2'])};
+ }});
+ assert.equal(count,1);assert.deepEqual(scope.documentIds,['D1','D2']);assert.deepEqual(original.documentIds,['D1','D2-spliced']);
+});
+test('short references map deterministically to real IDs for a 100-paper inventory',async()=>{
+ const inventory=Array.from({length:100},(_,i)=>({id:`LIT-${i}-long-stored-identity`,title:`Paper ${i}`}));
+ const view=paperScopeInventory(inventory);
+ assert.equal(view.documents[99].scopeRef,'P100');
+ const output={paperScope:selection('selected',['P1','P100'],['P2'])};
+ const invoke=paperScopeModel(async request=>{
+  validateValueAgainstJsonSchema(output,request.outputSchema.schema);
+  return {output,usage:{input_tokens:100,output_tokens:30}};
+ },inventory);
+ const result=await invoke({outputSchema:paperScopeResolutionSchema});
+ assert.deepEqual(result.output.paperScope.documentIds,[inventory[0].id,inventory[99].id]);
+ assert.deepEqual(result.output.paperScope.excludeDocumentIds,[inventory[1].id]);
+ assert.deepEqual(output.paperScope.documentIds,['P1','P100']);
+ const bound=bindPaperScope('P','只看前面第二篇',result.output.paperScope,inventory);
+ assert.deepEqual(validateSavedPaperScope(bound,'P','只看前面第二篇',[...inventory].reverse()).map(d=>d.id).sort(),bound.documentIds);
+});
+test('over-budget retained model outputs are decoded before their checkpoint is reused',async()=>{
+ const error=Object.assign(new Error('budget'),{completedResult:{output:{paperScope:selection('selected',['P2'])}}});
+ const invoke=paperScopeModel(async()=>{throw error;},docs);
+ await assert.rejects(invoke({outputSchema:paperScopeResolutionSchema}),e=>e.completedResult.output.paperScope.documentIds[0]==='D2');
+});
+test('failed scope repair never widens selection, drops identities or exclusions, or loops',async()=>{
+ const original=selection('selected',['D1','UNKNOWN'],['D3']);
+ for(const repaired of [selection('all'),selection('selected',['D1'],['D3']),selection('selected',['D2','D3'],['D1']),selection('selected',['D1','D2']),selection('selected',['D1','STILL-UNKNOWN'],['D3']),selection('selected',['D1','D2'],['D3'],'invented quote'),selection('unresolved'),null]){
+  let attempts=0;
+  const result=await resolvePaperScope({projectId:'P',message:'只看前面第二篇',selection:original,documents:docs,resolve:async()=>{attempts++;return {paperScope:repaired};}});
+  assert.equal(attempts,1);assert.equal(result.unresolved,true);
+ }
+});
+test('scope recovery respects cancellation and propagates provider and budget errors',async()=>{
+ const options={projectId:'P',message:'只看前面第二篇',selection:selection('selected',['UNKNOWN']),documents:docs};
+ const controller=new AbortController();controller.abort();
+ await assert.rejects(resolvePaperScope({...options,signal:controller.signal,resolve:()=>assert.fail('Cancelled repair')}),{name:'AbortError'});
+ for(const code of ['CHAT_BUDGET_REQUIRED','MODEL_PROVIDER_REJECTED'])await assert.rejects(resolvePaperScope({...options,resolve:()=>{throw Object.assign(new Error('fixture'),{code});}}),{code});
+});
 test('prior-paper ordinals follow actual answer citations, retaining unavailable identities without renumbering',()=>{
  const context=paperScopeInventory(docs,prior);assert.deepEqual(context.previousPaperMentions.map(p=>p.documentId),['D2','D1']);
  const missing=paperScopeInventory(docs.filter(d=>d.id!=='D2'),prior);assert.equal(missing.previousPaperMentions[0].available,false);assert.equal(missing.previousPaperMentions[1].ordinal,2);
@@ -40,6 +94,29 @@ function engine(scope,overrides={}){
 test('deep reading filters adverse adapter output before selection and sends only scoped sources to the model',async()=>{
  const f=engine(selection('selected',['D1']));const result=await executeChatWorkflow(f.job,f.deps);
  assert.ok(f.requests.length);assert.ok(f.requests.every(r=>r.documentIds.every(id=>id==='D1')));assert.deepEqual(result.paperScope.documentIds,['D1']);assert.ok(result.citations.every(c=>c.documentId==='D1'));
+});
+test('deep analysis repairs a retained invalid plan and reuses the repair after interruption',async()=>{
+ const f=engine(selection('selected',['SPLICED']));let checkpoint,repairs=0;
+ const generate=f.deps.generate;
+ f.deps.generate=async input=>{
+  if(input.outputSchema.name==='paper_document_scope_v1'){repairs++;return {output:{paperScope:selection('selected',['P1'])}};}
+  return generate(input);
+ };
+ f.deps.checkpointExecution=async s=>{checkpoint=structuredClone(s);};
+ const legacy={schema:'research_chat_plan_v2',result:{output:{paperScope:selection('selected',['SPLICED']),researchDimensions:['calibration'],queries:['external calibration']}}};
+ const job={...f.job,resumeState:{version:2,calls:{1:legacy},observations:{}}};
+ await assert.rejects(executeChatWorkflow(job,{...f.deps,retrieveChunks:async()=>{throw new Error('fixture interruption');}}),/fixture interruption/);
+ assert.equal(repairs,1);assert.deepEqual(checkpoint.paperScope.documentIds,['D1']);
+ const result=await executeChatWorkflow({...job,resumeState:checkpoint},f.deps);
+ assert.equal(repairs,1);assert.deepEqual(result.paperScope.documentIds,['D1']);
+ assert.ok(f.requests.every(r=>r.documentIds.every(id=>id==='D1')));
+});
+test('invalid correction produces clarification before any document retrieval',async()=>{
+ const f=engine(selection('selected',['SPLICED']));
+ const generate=f.deps.generate;
+ f.deps.generate=async input=>input.outputSchema.name==='paper_document_scope_v1'?{output:{paperScope:selection('all')}}:generate(input);
+ const result=await executeChatWorkflow(f.job,f.deps);
+ assert.equal(result.scopeClarification,true);assert.equal(f.requests.length,0);
 });
 test('unresolved and fully excluded scopes do not retrieve anything',async()=>{
  for(const scope of [selection('unresolved'),selection('all',[],['D1','D2','D3'])]){
@@ -99,6 +176,34 @@ for(const purpose of ['auto','research'])test(`mixed ${purpose} routing retains 
  assert.deepEqual(resumed.paperScope.documentIds,['D1']);assert.equal(f.queries.length,before);
  f.setDocuments(docs.filter(d=>d.id!=='D1'));
  await assert.rejects(executeChatWorkflow({...f.job,resumeState:f.saved},{...f.deps,generate:()=>assert.fail('Stop before model work')}),{code:'PAPER_SOURCE_CHANGED'});
+});
+test('chat planner recovery does not shift later mixed-workflow checkpoints on resume',async()=>{
+ const f=mixedEngine({scope:selection('selected',['SPLICED'])}),generate=f.deps.generate;let repairs=0;
+ f.deps.generate=async input=>{
+  if(input.outputSchema.name==='paper_document_scope_v1'){repairs++;return {output:{paperScope:selection('selected',['P1'],[],f.job.message)},usage:{input_tokens:10,output_tokens:10}};}
+  if(input.outputSchema.name==='research_chat_plan_v2')assert.deepEqual(input.outputSchema.schema.properties.paperScope.properties.documentIds.items.enum,['P1','P2','P3']);
+  return generate(input);
+ };
+ const result=await executeChatWorkflow(f.job,f.deps);
+ assert.equal(repairs,1);assert.deepEqual(result.paperScope.documentIds,['D1']);
+ const saved=f.saved;assert.ok(saved.calls['paper-scope:repair:v1']);
+ assert.deepEqual(saved.calls['paper-scope:repair:v1'].result.output.paperScope.documentIds,['D1']);
+ f.setDocuments([...docs].reverse());
+ const resumed=await executeChatWorkflow({...f.job,resumeState:saved},{...f.deps,generate:()=>assert.fail('Retained model work must be reused')});
+ assert.deepEqual(resumed.paperScope.documentIds,['D1']);
+ assert.equal(resumed.budgetUsage.tokens,result.budgetUsage.tokens);
+});
+test('catalog scope resolution repairs invalid model identities before loading paper cards',async()=>{
+ const job={id:'CAT',projectId:'P',message:'只看前面第二篇',language:'zh',sequence:2},budget=createChatBudgetRuntime(job);let scopes=0,loaded=0;
+ const result=await runPaperCatalogQuery(job,{
+  getChatState:async()=>({documents:docs,jobs:prior}),
+  getKnowledgeCards:async(p,ids)=>{loaded++;assert.deepEqual(ids,['D1']);return {cards:[],pending:[]};},
+  generate:async({outputSchema})=>{
+   assert.equal(outputSchema.name,'paper_document_scope_v1');scopes++;
+   return {output:{paperScope:selection('selected',[scopes===1?'SPLICED':'P1'])}};
+  }
+ },null,budget,'overview');
+ assert.equal(scopes,2);assert.equal(loaded,1);assert.deepEqual(result.paperScope.documentIds,['D1']);
 });
 test('an empty mixed paper scope still analyses the data attachment without retrieving any paper',async()=>{
  const f=mixedEngine({scope:selection('all',[],['D1','D2','D3'])});

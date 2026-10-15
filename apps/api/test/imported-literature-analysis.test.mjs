@@ -129,10 +129,10 @@ test('final assessment timeout returns retained evidence and accounts for uncert
  assert.ok(result.budgetUsage.uncertainTokens>0);assert.ok(Object.keys(snapshots.at(-1).calls).some(k=>k.includes('quality-batch')));
 });
 
-test('final assessment gets a bounded deadline; a user cancellation still stops work',async()=>{
+test('final assessment delegates its deadline to the provider layer and still respects cancellation',async()=>{
  const base=setup();const controller=new AbortController();
  await assert.rejects(executeChatWorkflow(job,setup({generate:async input=>{
-  if(input.outputSchema.name.includes('answer_review')){assert.notEqual(input.signal,controller.signal);controller.abort(new Error('User stopped'));throw Object.assign(new Error('stopped'),{code:'MODEL_REQUEST_ABORTED'});}
+  if(input.outputSchema.name.includes('answer_review')){assert.equal(input.signal,controller.signal);controller.abort(new Error('User stopped'));throw Object.assign(new Error('stopped'),{code:'MODEL_REQUEST_ABORTED'});}
   return base.generate(input);
  }}),controller.signal),/stopped/i);
 });

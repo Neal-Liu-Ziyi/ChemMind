@@ -60,7 +60,7 @@ test('cancellation stops later waves and aborts currently running batch work',as
  try{await assert.rejects(running);assert.ok(f.started.length<=4);}finally{clearTimeout(timer);}
 });
 test('provider slots share a ceiling across tasks and rate limits reduce it',async()=>{
- const key='test-provider-limit';const releases=await Promise.all(Array.from({length:4},()=>acquireProviderSlot(key)));
+ const key='test-provider-limit';process.env.AUTO_R_PROVIDER_CONCURRENCY_LIMITS=JSON.stringify({...JSON.parse(process.env.AUTO_R_PROVIDER_CONCURRENCY_LIMITS||'{}'),[key]:4});const releases=await Promise.all(Array.from({length:4},()=>acquireProviderSlot(key)));
  const abort=new AbortController();const waiting=acquireProviderSlot(key,abort.signal);abort.abort(new Error('stop queued'));
  await assert.rejects(waiting,/stop queued/);noteProviderRateLimit(key,0);assert.equal(providerConcurrencySnapshot(key).limit,2);
  for(const release of releases)release();assert.equal(providerConcurrencySnapshot(key).active,0);

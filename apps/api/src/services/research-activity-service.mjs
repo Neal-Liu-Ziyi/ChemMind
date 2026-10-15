@@ -1,4 +1,4 @@
-import {listResearchActivities,getResearchActivity} from '../repositories/research-activity-repository.mjs';
+import {listResearchActivities,getResearchActivity,normalizeActivityDetails} from '../repositories/research-activity-repository.mjs';
 import {getProjectLiterature} from './literature-service.mjs';
 import {groupChatCitations} from './chat-literature-report.mjs';
 import {scanForSensitiveData} from '@auto-r/agent';
@@ -41,7 +41,8 @@ export async function researchActivityList(projectId,options={}) {
   return {activities:result.rows.map(row=>activitySummary(row)),counts:result.counts,legacyRunCount:result.legacyRunCount,nextCursor:result.nextCursor};
 }
 export async function researchActivityDetail(projectId,jobId) {
-  const [{row,events},library]=await Promise.all([getResearchActivity(projectId,jobId),getProjectLiterature(projectId)]);
+  const [{row,events:storedEvents},library]=await Promise.all([getResearchActivity(projectId,jobId),getProjectLiterature(projectId)]);
+  const events=storedEvents.map(event=>({...event,details:normalizeActivityDetails(event.details)}));
   const calls=events.filter(e=>e.event_type==='model-started').map(start=>{
     const end=events.find(e=>e.attempt===start.attempt&&e.details.callId===start.details.callId&&['model-completed','model-failed'].includes(e.event_type));
     return {attempt:start.attempt,callId:start.details.callId,schema:start.details.schema,model:end?.details.model||null,status:end?.event_type==='model-completed'?'completed':end?'failed':row.state==='running'&&start.attempt===row.activity_attempt?'running':'interrupted',startedAt:iso(start.created_at),endedAt:iso(end?.created_at),durationMs:end?.details.durationMs??null,inputTokens:end?.details.inputTokens??null,cachedTokens:end?.details.cachedTokens??null,outputTokens:end?.details.outputTokens??null,reasonCode:end?.details.reasonCode||null};

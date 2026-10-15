@@ -79,7 +79,8 @@ export async function detectOsSandbox() {
 }
 
 export function buildLinuxBubblewrapArgs({ sandboxRoot, scratch, outputs, runtimePath, runtimeType, modulePath, args, env, runtimeReadOnlyPaths = [] }) {
-  const allowedRuntimeRoot = ["/usr/bin", "/bin", "/opt/auto-r"].find((root) => (
+  const condaRoot=path.join(os.homedir(),'miniforge3','envs','autoresearch');
+  const allowedRuntimeRoot = ["/usr/bin", "/bin", "/opt/auto-r", condaRoot].find((root) => (
     runtimePath === root || runtimePath.startsWith(`${root}/`)
   ));
   if (!allowedRuntimeRoot) {
@@ -97,7 +98,7 @@ export function buildLinuxBubblewrapArgs({ sandboxRoot, scratch, outputs, runtim
   const managedRuntime = runtimePath === "/opt/auto-r" || runtimePath.startsWith("/opt/auto-r/");
   const runtimeBinDirectory = path.dirname(runtimePath);
   const optMountArgs = runtimeReadOnlyPaths.length || managedRuntime ? ["--ro-bind-try", "/opt", "/opt"] : [];
-  const environmentArgs = Object.entries(env)
+  const environmentArgs = Object.entries({...env,HOME:'/sandbox/scratch'})
     .sort(([left], [right]) => left.localeCompare(right))
     .flatMap(([key, value]) => ["--setenv", key, String(value)]);
   return [
@@ -113,6 +114,7 @@ export function buildLinuxBubblewrapArgs({ sandboxRoot, scratch, outputs, runtim
     "--dir", "/sandbox",
     "--ro-bind", "/usr", "/usr",
     ...optMountArgs,
+    ...(allowedRuntimeRoot===condaRoot||runtimeReadOnlyPaths.some(p=>p===condaRoot||p.startsWith(`${condaRoot}/`))?["--ro-bind",condaRoot,condaRoot]:[]),
     "--tmpfs", runtimeBinDirectory,
     "--ro-bind", runtimePath, runtimePath,
     "--ro-bind-try", "/lib", "/lib",
@@ -210,10 +212,10 @@ export class ProcessSandboxProvider {
       if (!path.isAbsolute(configuredPath) || configuredPath.includes("\0")) throw new ResourceSecurityError("Process runtime read-only asset path is invalid", "PROCESS_RUNTIME_READ_PATH_INVALID");
       const resolved = await realpath(configuredPath).catch(() => null);
       const condaRoot=path.join(homeRoot,'miniforge3','envs','autoresearch');
-      const scopedConda=process.platform==='darwin'&&resolved&&(resolved===condaRoot||resolved.startsWith(`${condaRoot}/`));
+      const scopedConda=resolved&&(resolved===condaRoot||resolved.startsWith(`${condaRoot}/`));
       const allowed = resolved && (process.platform === "darwin"
         ? (scopedConda || resolved === "/Users/Shared/AutoR" || resolved.startsWith("/Users/Shared/AutoR/") || resolved === "/opt/homebrew" || resolved.startsWith("/opt/homebrew/"))
-        : (resolved === "/opt/auto-r" || resolved.startsWith("/opt/auto-r/")));
+        : (scopedConda || resolved === "/opt/auto-r" || resolved.startsWith("/opt/auto-r/")));
       if (!allowed || resolved === projectRoot || resolved.startsWith(`${projectRoot}${path.sep}`) || resolved === homeRoot || (!scopedConda&&resolved.startsWith(`${homeRoot}${path.sep}`))) throw new ResourceSecurityError("Process runtime read-only asset path is outside approved roots", "PROCESS_RUNTIME_READ_PATH_FORBIDDEN");
       runtimeReadOnlyPaths.push(resolved);
     }
