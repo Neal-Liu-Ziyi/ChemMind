@@ -24,7 +24,7 @@ export async function handleSubstrateRequest(job,request,{previous=null,document
   const current=await repository.getSubstrateExploration(job.projectId,previous.id);
   return {...base,substrateExplorationId:current.id,answer:normalized.action==='summarize'?substrateReport(current):en?'The exploration card shows current scope, progress and retained findings.':'下方任务卡展示当前范围、分类进度和已保留的成果。'};
  }
- if(normalized.contract.missingEssentials.length)return {...base,kind:'answer',answer:(en?'Before starting, please clarify: ':'开始前需要明确：')+[...new Set(normalized.contract.missingEssentials)].join('；')};
+ if(normalized.contract.missingEssentials.length)return {...base,kind:'answer',scopeClarification:true,answer:(en?'Before starting, please clarify: ':'开始前需要明确：')+[...new Set(normalized.contract.missingEssentials)].join('；')};
  const run=await repository.createSubstrateExploration(job.projectId,{originJobId:job.id,requestKey:job.id,contract:{...normalized.contract,language},affectedCategories:normalized.affectedCategories,parentId:previous?.id||null});
  return {...base,substrateExplorationId:run.id,answer:en?`Category exploration has been scheduled for ${run.contract.variableComponent}. Concrete molecules, structures and evidence will appear in the task card as each category finishes. Results remain provisional.`:`已安排「${run.contract.variableComponent}」的分类探索。各类别完成后，具体分子、结构和依据会陆续出现在下方任务卡中；候选仍需科研人员审阅。`};
 }

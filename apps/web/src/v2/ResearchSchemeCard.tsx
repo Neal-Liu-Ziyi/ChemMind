@@ -3,6 +3,7 @@ import {useQuery} from '@tanstack/react-query';
 import {useTranslation} from './localization';
 import './research-scheme.css';
 import {SchemeFeedbackPanel,type FeedbackDraft,type FeedbackEntry} from './SchemeFeedbackPanel';
+import {downloadResearchSchemeReport} from './research-scheme-api';
 
 type Evidence={quote:string;relation:string;source:{title:string;kind:string;url?:string;available?:boolean;pageNumber?:number}};
 type Parameter={value:string;unit:string;basis:string;rationale:string;evidence:Evidence|null;userQuote?:string};
@@ -21,7 +22,7 @@ export function ResearchSchemeCard({projectId,schemeId,editable,feedbackDraft}:{
  const run=query.data,r=run?.result||{};
  const act=async(action:string)=>{if(!run)return;setBusy(true);setError('');try{await api(url+'/control',{action,expectedVersion:run.version});await query.refetch();}catch(e){setError((e as Error).message);}finally{setBusy(false);}};
  const revise=async(hypothesisRef='',branchAction='none',instruction=focus)=>{if(!run)return;setBusy(true);setError('');try{const next=await api<ResearchScheme>(url+'/revise',{expectedVersion:run.version,requestKey:crypto.randomUUID(),focus:instruction,screeningCount:branchAction==='none'?count:run.request.screeningCount,hypothesisRef,branchAction});setCurrent(next.id);setEditing(false);setFocus('');}catch(e){setError((e as Error).message);}finally{setBusy(false);}};
- const download=async(format:'html'|'markdown')=>{setError('');try{const report=await api<{html:string;markdown:string}>(url+'/report');const link=document.createElement('a'),blob=URL.createObjectURL(new Blob([report[format]],{type:format==='html'?'text/html;charset=utf-8':'text/markdown;charset=utf-8'}));link.href=blob;link.download=`research-scheme-v${run?.version}.${format==='html'?'html':'md'}`;link.click();setTimeout(()=>URL.revokeObjectURL(blob),1000);}catch(e){setError((e as Error).message);}};
+ const download=async(format:'html'|'markdown')=>{if(!run)return;setError('');try{await downloadResearchSchemeReport(projectId,current,run.version,format);}catch(e){setError((e as Error).message);}};
  const status=(s:string)=>({queued:t('Waiting for substrates','等待底物任务'),running:t('Preparing','生成中'),paused:t('Paused','已暂停'),'awaiting-budget':t('Allowance reached','达到额度'),completed:t('Draft ready','草稿已完成'),failed:t('Interrupted','执行中断'),superseded:t('Historical scope','历史范围')} as Record<string,string>)[s]||s;
  const basis=(b:string)=>({reported:t('Reported','文献报道'),researcher:t('Researcher specified','用户指定'),'transfer-proposal':t('Proposed transfer','迁移建议'),unknown:t('Unknown','未知')} as Record<string,string>)[b]||b;
  const decision=(s:string)=>({continue:t('Explore further','继续探索'),'seek-evidence':t('Seek evidence','补充证据'),pause:t('Defer','暂缓'),reassess:t('Reassess','重新评估')} as Record<string,string>)[s]||s;

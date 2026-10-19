@@ -70,6 +70,19 @@ test('research schemes persist staged drafts, fence workers, isolate projects an
  const {handleApiRequest}=await import('../apps/api/src/routes/research-routes.mjs');
  const route=async(path,method='GET',body=null)=>{const req=Readable.from(body?[Buffer.from(JSON.stringify(body))]:[]);req.method=method;req.headers={'content-type':'application/json'};let status,response;const res={writeHead:s=>{status=s;},end:data=>{response=JSON.parse(data);}};await handleApiRequest(req,res,new URL(path,'http://localhost'));return {status,response};};
  const base=`/api/projects/${project.id}/research-schemes/${second.id}`;
+ const outputs=await route(`/api/projects/${project.id}/research-schemes`);
+ assert.equal(outputs.status,200);assert.equal(outputs.response.scheme.id,second.id);assert.equal(outputs.response.scheme.version,2);assert.equal(outputs.response.scheme.scopeCurrent,true);
+ assert.deepEqual((await route(`/api/projects/${other.id}/research-schemes`)).response,{scheme:null},'Outputs remain project-scoped without a chat/session filter');
+ assert.notEqual((await route('/api/projects/nonexistent/research-schemes')).status,200,'Unknown projects are rejected');
+ const summaryJob=await chat.submitChatMessage(other.id,{message:'这是私有中间提问，不应进入导出',requestKey:'summary-only'});
+ await db.query("UPDATE research_chat_jobs SET state='completed',result=$2 WHERE id=$1",[summaryJob.id,{kind:'research',answer:'另一个项目已保存的独立分析',citations:[],warnings:[]}]);
+ const beforeExport=await db.query('SELECT count(*)::int AS count FROM research_chat_jobs');
+ const summaryReport=await route(`/api/projects/${other.id}/research-report`);
+ assert.equal(summaryReport.status,200);assert.equal(summaryReport.response.recordCount,1);assert.match(summaryReport.response.markdown,/另一个项目已保存的独立分析/);
+ assert.ok(!summaryReport.response.markdown.includes('私有中间提问'));assert.ok(!summaryReport.response.markdown.includes(saved.result.hypotheses[0].statement));
+ assert.equal((await db.query('SELECT count(*)::int AS count FROM research_chat_jobs')).rows[0].count,beforeExport.rows[0].count,'Summary export does not create a chat task');
+ assert.equal(await repo.latestResearchScheme(other.id),null,'Export does not create a scheme');
+ assert.notEqual((await route('/api/projects/nonexistent/research-report')).status,200);
  const report=await route(base+'/report');assert.equal(report.status,200);assert.match(report.response.html,/<h1>/);assert.match(report.response.markdown,/假设/);
  const wrong=await route(`/api/projects/${other.id}/research-schemes/${second.id}`);assert.notEqual(wrong.status,200);
  const fromCard=await route(`/api/projects/${project.id}/substrate-explorations/${run.id}/scheme`,'POST',{expectedVersion:1,requestKey:'card-action',candidateId:actualCandidate});
@@ -84,5 +97,6 @@ test('research schemes persist staged drafts, fence workers, isolate projects an
  const next=await substrate.createSubstrateExploration(project.id,{originJobId:job.id,requestKey:'new-target',contract:{...contract,fixedComponents:['new target']},parentId:run.id});
  assert.equal(await repo.heartbeatResearchScheme(retry),false);await assert.rejects(repo.completeResearchScheme(retry,{},{}),e=>e.code==='SCHEME_LEASE_LOST');
  assert.equal(await repo.claimResearchScheme(),null);assert.equal((await repo.getResearchScheme(project.id,third.id)).status,'superseded');assert.equal((await repo.getResearchScheme(project.id,scheme.id)).scopeCurrent,false);
+ assert.equal((await repo.researchSchemeOutput(project.id)).scopeCurrent,false,'Historical scope stays visible and is labelled');
  await substrate.controlSubstrateExploration(project.id,next.id,{action:'pause',expectedVersion:2});
 });

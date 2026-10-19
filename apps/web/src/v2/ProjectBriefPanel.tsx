@@ -6,7 +6,7 @@ import {researchChatApi,type BriefField} from './research-chat-api';
 import {useTranslation} from './localization';
 
 const labels:Record<string,[string,string]>={question:['Research question','研究问题'],objective:['Research goal','研究目标'],objects:['Research objects','研究对象'],conditions:['Existing conditions','已有条件'],background:['Prior work and results','已有基础与结果'],constraints:['Constraints','条件与限制'],successCriteria:['Success criteria','评价标准'],hypotheses:['Hypotheses','研究假设'],researchMode:['Research mode','研究类型']};
-export function ProjectBriefPanel({projectId,editable,onStart,onGuide,taskBusy=false}:{projectId:string;editable:boolean;onStart?:()=>void;onGuide?:()=>void;taskBusy?:boolean}) {
+export function ProjectBriefPanel({projectId,editable,onStart,onGuide,onOpenResults,taskBusy=false}:{projectId:string;editable:boolean;onStart?:()=>void;onGuide?:()=>void;onOpenResults?:()=>void;taskBusy?:boolean}) {
   const {t}=useTranslation(),qc=useQueryClient();
   const key=['project-intake',projectId];
   const data=useQuery({queryKey:key,queryFn:()=>researchChatApi.brief(projectId),refetchInterval:2000});
@@ -21,7 +21,8 @@ export function ProjectBriefPanel({projectId,editable,onStart,onGuide,taskBusy=f
   if(data.isError)return <p role="alert">{(data.error as Error).message}</p>;
   const brief=data.data;
   return <div className="project-brief-panel">
-    <p>{t('Built from your conversations. Missing details can stay unknown; this draft is shared across the project.','根据对话自动整理，本项目所有会话共用。尚未确定的信息可以先留空。')}</p>
+    <p>{t('Project goals and background, organized from conversations and shared across the project. Missing details can stay unknown.','这里记录研究目标与背景，根据对话自动整理，本项目各会话共用。尚未确定的信息可以先留空。')}</p>
+    {onOpenResults&&<div className="brief-output-link"><p>{t('Download a file summarizing the saved research from Outputs.','已有研究内容可在「成果」中整理成文件下载。')}</p><button className="button button-secondary" onClick={onOpenResults}>{t('Open research downloads','前往下载研究汇总')}</button></div>}
     {brief.syncNotice&&<p className="form-boundary">{brief.syncNotice==='active-run'?t('An existing research run uses a fixed brief. Your new draft is preserved here without changing that run.','已有研究任务绑定了固定简报。此处保留新草稿，不改动正在使用的版本。'):t('The formal brief was approved or edited elsewhere. This updated outline is preserved for review.','正式简报已获批准或在其他页面被修改。此处保留更新后的草稿供审阅。')}</p>}
     {error&&<p role="alert">{error}</p>}
     <div className="brief-outline-fields">{Object.entries(labels).map(([field,label])=>{const entry=brief.fields[field];return <section key={field}>

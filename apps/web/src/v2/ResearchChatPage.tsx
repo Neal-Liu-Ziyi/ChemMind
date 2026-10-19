@@ -27,6 +27,7 @@ import {CitationMarkdown} from './CitationMarkdown';
 import {ReactionCandidateCards} from './ReactionCandidateCards';
 import {SubstrateExplorationCard,type SubstrateCandidate} from './SubstrateExplorationCard';
 import {ResearchSchemeCard} from './ResearchSchemeCard';
+import {ResearchSchemeOutputs} from './ResearchSchemeOutputs';
 import {ResearchProposalCard} from './ResearchProposalCard';
 import {CitationEvidencePreview} from './CitationEvidencePreview';
 import {StructureSearchSummary} from './StructureSearchSummary';
@@ -368,7 +369,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
           )}
         </div>
         <div className="chat-header-actions">
-          <button className={pane==='brief'?'is-active':''} title={t('Research brief','研究简报')} aria-label={t('Research brief','研究简报')} onClick={()=>setPane(pane==='brief'?null:'brief')}><FileText size={18}/><span>{t('Brief','简报')}</span></button>
+          <button className={pane==='brief'?'is-active':''} title={t('Project brief','项目简报')} aria-label={t('Project brief','项目简报')} onClick={()=>setPane(pane==='brief'?null:'brief')}><FileText size={18}/><span>{t('Brief','项目简报')}</span></button>
           <button className={pane==='memory'?'is-active':''} title={t('Project memory','项目记忆')} aria-label={t('Project memory','项目记忆')} onClick={()=>setPane(pane==='memory'?null:'memory')}><NotebookPen size={18}/><span>{t('Memory','记忆')}</span></button>
           <button
             className={pane === "files" ? "is-active" : ""}
@@ -801,7 +802,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
         <aside className="chat-side-panel">
           <header>
             <h2>
-              {pane==='progress'?t('Research progress','研究进展'):pane === 'functions'?t('Functions','功能'):pane === "brief" ? t('Research brief','研究简报') : pane === "memory" ? t('Project memory','项目记忆') : pane === "files"
+              {pane==='progress'?t('Research progress','研究进展'):pane === 'functions'?t('Functions','功能'):pane === "brief" ? t('Project brief','项目简报') : pane === "memory" ? t('Project memory','项目记忆') : pane === "files"
                 ? t("Project files", "项目文件")
                 : t("Research outputs", "研究成果")}
             </h2>
@@ -812,7 +813,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
               <X size={18} />
             </button>
           </header>
-          {pane==='progress'?<ResearchProgressPanel key={project.id} projectId={project.id} editable={editable}/>:pane==='functions'?<ResearchFunctionsPanel key={project.id} projectId={project.id} editable={editable} busy={sending||!!active.length} loading={state.isPending} failed={state.isError} documentCount={state.data?.documents.length||0} readableCount={(state.data?.documents||[]).filter(doc=>doc.status==='ready'||doc.status==='ocr-required'&&doc.ocrSearchable).length} hasResults={jobs.some(job=>!!job.result||!!job.progress.candidates)} onAnalyze={analyzeImported} onSearch={()=>void send({message:t('Search for additional literature to fill the project evidence gaps, reusing previous work.','根据项目证据缺口补充搜索文献，复用已有检索和阅读记录。'),purpose:'research',onlineAllowed:true})} onSummarize={()=>void summarizeRetained()} onBrief={()=>setPane('brief')}/>:pane === "brief" ? <ProjectBriefPanel projectId={project.id} editable={editable} taskBusy={sending||!!active.length} onStart={startResearch} onGuide={()=>void setGuidance('guide')}/> : pane === "memory" ? <ProjectMemoryPanel projectId={project.id} editable={editable}/> : pane === "files" ? (
+          {pane==='progress'?<ResearchProgressPanel key={project.id} projectId={project.id} editable={editable}/>:pane==='functions'?<ResearchFunctionsPanel key={project.id} projectId={project.id} editable={editable} busy={sending||!!active.length} loading={state.isPending} failed={state.isError} documentCount={state.data?.documents.length||0} readableCount={(state.data?.documents||[]).filter(doc=>doc.status==='ready'||doc.status==='ocr-required'&&doc.ocrSearchable).length} hasResults={jobs.some(job=>!!job.result||!!job.progress.candidates)} onAnalyze={analyzeImported} onSearch={()=>void send({message:t('Search for additional literature to fill the project evidence gaps, reusing previous work.','根据项目证据缺口补充搜索文献，复用已有检索和阅读记录。'),purpose:'research',onlineAllowed:true})} onSummarize={()=>void summarizeRetained()} onBrief={()=>setPane('brief')}/>:pane === "brief" ? <ProjectBriefPanel projectId={project.id} editable={editable} taskBusy={sending||!!active.length} onOpenResults={()=>setPane('results')} onStart={startResearch} onGuide={()=>void setGuidance('guide')}/> : pane === "memory" ? <ProjectMemoryPanel projectId={project.id} editable={editable}/> : pane === "files" ? (
             <>
               {lastAnswer&&<p className="chat-answer-basis">{t('Citation labels refer to the latest research answer in this conversation.','引用标记对应当前会话最近一份研究回答。')}<Link to={{pathname:'/sources',search:new URLSearchParams({projectId:project.id,programId:project.programId,answerId:lastAnswer.id}).toString()}}>{t('View all acquisition results','查看完整获取情况')}</Link></p>}
               <button
@@ -914,6 +915,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
             </>
           ) : (
             <>
+              <ResearchSchemeOutputs key={project.id} projectId={project.id} editable={editable}/>
               {state.data?.researchNotes && (
                 <details open>
                   <summary>{t("Research notes", "研究笔记")}</summary>

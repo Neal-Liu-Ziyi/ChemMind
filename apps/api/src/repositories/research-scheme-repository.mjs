@@ -16,6 +16,13 @@ async function lockProject(client,projectId){
  if(!active.rowCount)throw new Error('研究计划已停用。');
 }
 export async function latestResearchScheme(projectId){const row=view((await query('SELECT * FROM research_schemes WHERE project_id=$1 ORDER BY version DESC LIMIT 1',[projectId])).rows[0]);if(row)await markSchemeFeedbackAvailability(projectId,row.result);return row;}
+export async function researchSchemeOutput(projectId){
+ await assertChatProject(projectId);
+ const row=(await query(`SELECT s.id,s.version,s.status,s.result->>'summary' AS summary,e.status AS exploration_status
+  FROM research_schemes s LEFT JOIN substrate_explorations e ON e.id=s.exploration_id AND e.project_id=s.project_id
+  WHERE s.project_id=$1 ORDER BY s.version DESC LIMIT 1`,[projectId])).rows[0];
+ return row?{id:row.id,version:row.version,status:row.status,summary:row.summary||'',scopeCurrent:!!row.exploration_status&&row.exploration_status!=='superseded'}:null;
+}
 export async function getResearchScheme(projectId,id){
  await assertChatProject(projectId);
  const row=(await query('SELECT * FROM research_schemes WHERE project_id=$1 AND id=$2',[projectId,id])).rows[0];

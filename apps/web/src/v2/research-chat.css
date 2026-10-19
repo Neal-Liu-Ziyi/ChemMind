@@ -748,11 +748,31 @@
 .memory-versions > section + section { border-top: 1px solid var(--line); padding-top: 10px; }
 .memory-versions small { display: block; margin-top: 5px; color: var(--muted); }
 .chat-turn[id],.chat-legacy article[id] { scroll-margin-top: 12px; }
-.chat-side-panel button {
+:where(.chat-side-panel) button {
   border: 0;
   background: transparent;
   color: #556f5f;
 }
+.chat-side-panel .button:disabled {
+  background: #e9eeeb;
+  border: 1px solid #cdd6d0;
+  color: #65756c;
+  opacity: 1;
+}
+.chat-side-panel .button:focus-visible {
+  outline: 2px solid var(--accent, #087f63);
+  outline-offset: 3px;
+}
+.brief-output-link { padding: 12px; margin: 16px 0; border: 1px solid var(--line, #d4dad6); border-radius: 6px; background: #f0f7f3; }
+.brief-output-link p { margin: 0 0 10px; line-height: 1.65; }
+.scheme-output { padding-bottom: 18px; margin-bottom: 18px; border-bottom: 1px solid var(--line, #d4dad6); }
+.scheme-output h3 { margin: 0 0 10px; font-size: 16px; }
+.scheme-output p { line-height: 1.65; color: var(--muted, #647069); }
+.scheme-output .scheme-output-summary { color: var(--ink, #17211d); overflow-wrap: anywhere; }
+.scheme-output-dialog { width: min(1060px, calc(100vw - 24px)); max-width: calc(100vw - 24px); max-height: calc(100dvh - 32px); padding: 16px; border: 1px solid #bcc6c0; border-radius: 10px; box-sizing: border-box; background: #fff; color: var(--ink, #17211d); }
+.scheme-output-dialog::backdrop { background: #17211d88; }
+.scheme-output-dialog-toolbar { display: flex; justify-content: flex-end; }
+.scheme-output-dialog .scheme-card { margin-bottom: 0; }
 .chat-side-panel header button,
 .chat-file-row > button:not(.chat-file-open) {
   height: 30px;

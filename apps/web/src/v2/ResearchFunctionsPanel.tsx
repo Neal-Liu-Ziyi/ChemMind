@@ -17,7 +17,7 @@ export function ResearchFunctionsPanel(props:ResearchFunctionsProps) {
     {id:'search',title:t('Find more literature','补充搜索文献'),description:t('Search online for evidence missing from the project.','根据项目已有证据的缺口，继续联网查找。'),icon:Search,action:props.onSearch,reason:blocked},
     {id:'summary',title:t('Compile current results','整理当前结果'),description:t('Summarize retained findings, citations and unresolved questions.','汇总已有研究判断、引用和未解决问题。'),icon:FileCheck2,action:props.onSummarize,reason:blocked||(!props.hasResults?t('No research results to compile yet.','暂时没有可整理的研究结果。'):'')},
     {id:'downloads',title:t('Downloads and imports','下载与导入'),description:t('Manage acquisition, the download folder and PDF uploads.','管理全文获取、下载文件夹和 PDF 上传。'),icon:FolderDown,action:()=>setDownloads(true),reason:''},
-    {id:'brief',title:t('Complete the research brief','完善研究简报'),description:t('Review the objective, constraints and evaluation criteria.','查看和补充研究目标、限制与评价标准。'),icon:ClipboardPen,action:props.onBrief,reason:''},
+    {id:'brief',title:t('Complete the project brief','完善项目简报'),description:t('Review the objective, constraints and evaluation criteria.','查看和补充研究目标、限制与评价标准。'),icon:ClipboardPen,action:props.onBrief,reason:''},
   ];
   if(downloads)return <div className="research-functions-panel"><button className="research-functions-back" onClick={()=>setDownloads(false)}><ArrowLeft size={17}/>{t('Back to functions','返回功能')}</button><LiteratureAcquisitionDesk projectId={props.projectId} editable={props.editable}/><DocumentStructurePanel projectId={props.projectId} editable={props.editable}/></div>;
   return <div className="research-functions-panel">

@@ -496,6 +496,16 @@ export async function handleApiRequest(req, res, url) {
     const trashMatch=pathname.match(/^\/api\/(projects|programs)\/([^/]+)\/trash(\/restore)?$/);
     if(trashMatch&&req.method==='POST')return json(res,200,trashMatch[3]?await restoreFromRecycleBin(trashMatch[1]==='projects'?'project':'program',decodeURIComponent(trashMatch[2])):await moveToRecycleBin(trashMatch[1]==='projects'?'project':'program',decodeURIComponent(trashMatch[2]),await readBody(req)));
     const chatMatch = pathname.match(/^\/api\/projects\/([^/]+)\/chat$/);
+    const researchReport=pathname.match(/^\/api\/projects\/([^/]+)\/research-report$/);
+    if(researchReport&&req.method==='GET'){
+      const {getProjectResearchReport}=await import('../services/project-research-report.mjs');
+      return json(res,200,await getProjectResearchReport(decodeURIComponent(researchReport[1]),url.searchParams.get('language'),url.origin));
+    }
+    const schemeOutputs=pathname.match(/^\/api\/projects\/([^/]+)\/research-schemes$/);
+    if(schemeOutputs&&req.method==='GET'){
+      const {researchSchemeOutput}=await import('../repositories/research-scheme-repository.mjs');
+      return json(res,200,{scheme:await researchSchemeOutput(decodeURIComponent(schemeOutputs[1]))});
+    }
     const schemeRoute=pathname.match(/^\/api\/projects\/([^/]+)\/research-schemes\/([^/]+)(?:\/(control|revise|report|feedback|feedback-history|feedback-options|feedback-share|import-feedback))?$/);
     if(schemeRoute){
       const [projectId,schemeId]=schemeRoute.slice(1,3).map(decodeURIComponent),operation=schemeRoute[3];

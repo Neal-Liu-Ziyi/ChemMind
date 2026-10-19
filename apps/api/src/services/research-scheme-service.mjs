@@ -24,8 +24,8 @@ export async function handleSchemeRequest(job,request,{exploration,previous,lang
   const run=await repository.getResearchScheme(job.projectId,previous.id);
   return {...base,researchSchemeId:run.id,answer:normalized.action==='summarize'?schemeReport(run):en?'The card shows the saved scheme and current progress.':'下方方案卡显示已保存的结果和当前进度。'};
  }
- if(normalized.missingEssentials.length)return {...base,kind:'answer',answer:normalized.missingEssentials.join('；')};
- if(!exploration)return {...base,kind:'answer',answer:en?'Please identify the substrate exploration or first explore the reaction partners.':'需要先明确底物探索范围。可以直接说“固定这些组分，探索底物并给出实验方案”。'};
+ if(normalized.missingEssentials.length)return {...base,kind:'answer',scopeClarification:true,answer:normalized.missingEssentials.join('；')};
+ if(!exploration)return {...base,kind:'answer',scopeClarification:true,answer:en?'Please identify the substrate exploration or first explore the reaction partners.':'需要先明确底物探索范围。可以直接说“固定这些组分，探索底物并给出实验方案”。'};
  if(normalized.selectedIds.length){const full=exploration.candidates?exploration:await loadExploration(job.projectId,exploration.id);exploration=full;}
  const run=await repository.createResearchScheme(job.projectId,{explorationId:exploration.id,originJobId:job.id,requestKey:job.id,request:normalized,parentId:previous?.id||null});
  return {...base,researchSchemeId:run.id,answer:en?'A research draft is queued. It will use the selected substrate scope to form testable hypotheses, products, screening conditions and controls. Missing parameters remain visible; laboratory execution requires researcher review.':'已安排研究方案任务：接续本轮底物范围，整理可检验假设、可能产物、初筛条件和机理对照，再形成简报。缺失参数会明确保留，方案需科研人员审阅后再用于实验。'};
