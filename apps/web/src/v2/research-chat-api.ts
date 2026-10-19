@@ -63,6 +63,7 @@ export interface ChatJob {
   purpose?: 'auto'|'question'|'intake'|'research';
   message: string;
   attachmentIds: string[];
+  selectedSubstrateId?:string|null;
   language: string;
   onlineAllowed: boolean;
   sourceMode?:'imported'|null;
@@ -83,6 +84,9 @@ export interface ChatJob {
     literatureAcquisition?:AcquisitionRecord[];
   };
   result?: {
+    substrateExplorationId?:string;
+    researchSchemeId?:string;
+    schemeFeedbackDraft?:import('./SchemeFeedbackPanel').FeedbackDraft|null;
     paperScope?:{mode:string;documentIds:string[];excludeDocumentIds:string[];scopeQuote:string;documents:Array<{id:string;title:string}>}|null;
     researchSummary?:ProjectResearchSummary;
     budgetUsage?:{tokens:number;chargedTokens?:number;usageKnown?:boolean;cachedTokens?:number|null;uncertainTokens?:number;mode?:string;limits:{totalTokens:number};exceeded:boolean};
@@ -198,6 +202,7 @@ export const researchChatApi = {
     payload: {
       message: string;
       attachmentIds: string[];
+      selectedSubstrateId?:string;
       language: string;
       onlineAllowed: boolean;
       sourceMode?:'imported';

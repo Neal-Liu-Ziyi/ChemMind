@@ -25,6 +25,8 @@ import {
 } from "lucide-react";
 import {CitationMarkdown} from './CitationMarkdown';
 import {ReactionCandidateCards} from './ReactionCandidateCards';
+import {SubstrateExplorationCard,type SubstrateCandidate} from './SubstrateExplorationCard';
+import {ResearchSchemeCard} from './ResearchSchemeCard';
 import {ResearchProposalCard} from './ResearchProposalCard';
 import {CitationEvidencePreview} from './CitationEvidencePreview';
 import {StructureSearchSummary} from './StructureSearchSummary';
@@ -77,6 +79,8 @@ export function ResearchChatPage({ project }: { project: Project }) {
       );
   }, [sessionId, state.data?.sessionId, setParams, state.data?.jobs.length]);
   const [message, setMessage] = useState("");
+  const [selectedSubstrate,setSelectedSubstrate]=useState<SubstrateCandidate|null>(null);
+  useEffect(()=>setSelectedSubstrate(null),[project.id,sessionId]);
   const [selected, setSelected] = useState<ChatFile[]>([]);
   const [uploads, setUploads] = useState<
     Array<{ id: string; name: string; file: File; error?: string }>
@@ -241,6 +245,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
         message: content,
         purpose:override?.purpose||'auto',
         attachmentIds: override?[]:selected.slice(0, 8).map((f) => f.id),
+        ...(!override&&selectedSubstrate?{selectedSubstrateId:selectedSubstrate.id}:{}),
         language: conversationLanguage,
         onlineAllowed: override?.onlineAllowed??(scope==='local'?false:scope==='online'?true:online),
         ...(override?.sourceMode?{sourceMode:override.sourceMode}:!override&&literatureRequest&&scope==='local'&&!selected.length?{sourceMode:'imported' as const}:{}),
@@ -253,7 +258,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
           ? previous.jobs.map((job) => job.id === queuedJob.id ? queuedJob : job)
           : [...previous.jobs, queuedJob],
       } : previous);
-      if(!override){setMessage("");setSelected([]);draftKey.current = "";}
+      if(!override){setMessage("");setSelected([]);setSelectedSubstrate(null);draftKey.current = "";}
       await refresh();
       await queryClient.invalidateQueries({
         queryKey: ["chat-sessions", project.id],
@@ -490,7 +495,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                       <span>{t("Current report", "当前阶段报告")}</span>
                     )}
                   </div>
-                  {!job.result.citations.length && (
+                  {!job.result.citations.length && !job.result.substrateExplorationId && !job.result.researchSchemeId && (
                     <small className="chat-answer-basis">
                       {job.result.kind==='intake'?t('Research brief setup','研究简报整理'):job.result.memoryContext?.items || job.result.memoryContext?.history
                         ? t('Using project memory and relevant history', '已参考项目记忆和相关历史')
@@ -542,6 +547,8 @@ export function ResearchChatPage({ project }: { project: Project }) {
                   {!!job.result.memoryWrite?.conflicts && <p className="chat-answer-basis">{t('Some notes changed while this answer was being prepared. The newer memory versions were kept.', '回答期间部分记忆已有更新，已保留较新的记忆版本。')}</p>}
                   {!!job.result.memoryContext?.programExperiences&&<p className="chat-answer-basis">{t(`Considered ${job.result.memoryContext.programExperiences} conditional lessons from other projects; applicability to this project is not established.`,`本轮参考 ${job.result.memoryContext.programExperiences} 条有条件的跨项目经验，尚未证明适用于当前项目。`)}</p>}
                   {!!job.result.reactionCandidates?.length&&<ReactionCandidateCards projectId={project.id} jobId={job.id} cards={job.result.reactionCandidates} citations={job.result.citations} onPreview={citation=>sourcePreview(citation,job.id)}/>}
+                  {job.result.substrateExplorationId&&<SubstrateExplorationCard key={`${project.id}:${job.result.substrateExplorationId}`} projectId={project.id} runId={job.result.substrateExplorationId} editable={editable} showScheme={!job.result.researchSchemeId} onSelect={candidate=>{setSelectedSubstrate(candidate);document.querySelector<HTMLTextAreaElement>('.research-chat-composer textarea')?.focus();}}/>}
+                  {job.result.researchSchemeId&&<ResearchSchemeCard key={`${project.id}:${job.result.researchSchemeId}`} projectId={project.id} schemeId={job.result.researchSchemeId} editable={editable} feedbackDraft={job.result.schemeFeedbackDraft}/>}
                   {job.result.researchProposal&&<ResearchProposalCard proposal={job.result.researchProposal} projectId={project.id} jobId={job.id} citations={job.result.citations} onPreview={citation=>sourcePreview(citation,job.id)}/>}
                   {!!job.result.intakeWrite?.conflict&&<p className="chat-answer-basis">{t('The brief changed while this reply was being prepared. The newer version was kept.','回复期间简报已有更新，已保留较新的版本。')}</p>}
                   <BriefSavedNotice receipt={job.result.intakeWrite}/>
@@ -602,6 +609,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
           ))}
         </div>
         <div className="chat-composer-wrap">
+          {selectedSubstrate&&<div className="substrate-selection"><span>{t('Selected molecule','已选分子')}：{selectedSubstrate.name} · {selectedSubstrate.canonicalSmiles}</span><button type="button" aria-label={t('Clear selected molecule','取消选中分子')} onClick={()=>setSelectedSubstrate(null)}><X size={16}/></button></div>}
           {error && (
             <div className="chat-inline-error" role="alert">
               {error}

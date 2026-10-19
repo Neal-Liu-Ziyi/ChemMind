@@ -45,6 +45,9 @@ tmp/
 # Local research reference materials
 Literacures/
 
+# Local planning documents
+/docs/chemistry-workflow-optimization-plan.local.md
+
 # Editor and operating system files
 .DS_Store
 .vscode/

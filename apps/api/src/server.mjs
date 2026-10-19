@@ -28,6 +28,8 @@ import {startResearchActionLoop} from './services/research-action-service.mjs';
 import {startWorkspaceExperimentDraftLoop} from './repositories/workspace-experiment-repository.mjs';
 import {startExperimentBatchLoop} from './repositories/experiment-batch-repository.mjs';
 import {startResearchCycleLoop} from './repositories/research-cycle-repository.mjs';
+import {startSubstrateExplorationLoop} from './services/substrate-exploration-service.mjs';
+import {startResearchSchemeLoop} from './services/research-scheme-service.mjs';
 import {startMolecularImageLoop} from './services/molecular-image-service.mjs';
 import { getAuthenticatedUser, handleAuthRequest, rejectUnauthenticated } from "./services/auth-service.mjs";
 
@@ -154,10 +156,12 @@ const stopResearchActions=startResearchActionLoop();
 const stopExperimentDrafts=startWorkspaceExperimentDraftLoop();
 const stopExperimentBatches=startExperimentBatchLoop();
 const stopResearchCycles=startResearchCycleLoop();
+const stopSubstrateExploration=startSubstrateExplorationLoop();
+const stopResearchSchemes=startResearchSchemeLoop();
 const stopMolecularImages=startMolecularImageLoop();
 const stopComputationCleanup=startComputationCleanupLoop();
 
-const shutdown=createServerShutdown({server,closeDatabase,stoppers:[stopSemanticRoleGenerations,stopComputationCleanup,stopMolecularImages,stopResearchCycles,stopRecoveryScheduler,stopResearchChat,stopLiteratureAcquisition,stopDocumentStructure,stopResearchProgress,stopChunkIndex,stopChunkMaintenance,stopTableRepair,stopResearchActions,stopExperimentDrafts,stopExperimentBatches,stopLocalReranker]});
+const shutdown=createServerShutdown({server,closeDatabase,stoppers:[stopResearchSchemes,stopSubstrateExploration,stopSemanticRoleGenerations,stopComputationCleanup,stopMolecularImages,stopResearchCycles,stopRecoveryScheduler,stopResearchChat,stopLiteratureAcquisition,stopDocumentStructure,stopResearchProgress,stopChunkIndex,stopChunkMaintenance,stopTableRepair,stopResearchActions,stopExperimentDrafts,stopExperimentBatches,stopLocalReranker]});
 
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);

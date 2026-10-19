@@ -95,6 +95,34 @@ export async function depictMolecule(smiles){
   finally{molecule?.delete();}
 }
 
+// Graph-family grouping, not a reactivity prediction or an exact Murcko scaffold.
+// The heavy-atom 2-core retains rings and connecting paths. Acyclic compounds
+// use their whole labelled graph so they do not collapse into one empty core.
+export async function moleculeScaffoldSignature(smiles){
+ const rdkit=await loadRDKit();let mol;
+ try{
+  mol=rdkit.get_mol(smiles);if(!mol?.is_valid())return null;
+  const json=JSON.parse(mol.get_json()),parts=[];let cyclic=false;
+  for(const m of json.molecules){
+   const atoms=m.atoms.map(a=>({...json.defaults.atom,...a})),bonds=m.bonds.map(b=>({...json.defaults.bond,...b}));
+   const heavy=new Set(atoms.map((a,i)=>a.z>1?i:-1).filter(i=>i>=0)),core=new Set(heavy);
+   let changed=true;while(changed){changed=false;const leaves=[...core].filter(i=>bonds.filter(b=>b.atoms.includes(i)&&b.atoms.every(j=>core.has(j))).length<2);for(const i of leaves){core.delete(i);changed=true;}}
+   const selected=core.size?core:heavy;cyclic ||= !!core.size;
+   const edges=bonds.filter(b=>b.atoms.every(i=>selected.has(i)));
+   let colors=new Map([...selected].map(i=>[i,`${atoms[i].z}:${atoms[i].chg}:${atoms[i].isotope||0}`]));
+   // Canonical color ranks are independent of atom ordering. Include each
+   // iteration's sorted signatures to reduce graph-family collisions.
+   const levels=[];
+   for(let round=0;round<4;round++){
+    const signatures=new Map([...selected].map(i=>[i,JSON.stringify([colors.get(i),edges.filter(b=>b.atoms.includes(i)).map(b=>`${b.bo}:${colors.get(b.atoms.find(j=>j!==i))}`).sort()])]));
+    const palette=[...new Set(signatures.values())].sort();levels.push([...signatures.values()].sort());colors=new Map([...signatures].map(([i,s])=>[i,String(palette.indexOf(s))]));
+   }
+   parts.push(JSON.stringify({atoms:selected.size,bonds:edges.length,levels}));
+  }
+  return {method:'labelled-heavy-graph-2core-wl4-v1',label:cyclic?'环及连接骨架分组':'无环重原子图分组',signature:parts.sort()};
+ }finally{mol?.delete();}
+}
+
 const ELEMENT_SYMBOLS=('H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og').split(' ');
 export async function moleculeElementInventory(smiles){
  const rdkit=await loadRDKit();let mol;

@@ -41,6 +41,7 @@ export function mapChatJob(row) {
     activityAttempt:row.activity_attempt||0,
     message: row.message,
     attachmentIds: row.attachment_ids,
+    selectedSubstrateId:row.selected_substrate_id||null,
     language: row.language,
     onlineAllowed: row.online_allowed,
     sourceMode:row.source_mode||(analysisNotebook||progress.analysisStage?'imported':null),
@@ -187,10 +188,11 @@ export async function enqueueChatJobWithClient(client,projectId,input,cycleBudge
       throw new Error("An attachment is unavailable in this project");
     if (files.rows.filter((f) => f.kind === "image").length > 4)
       throw new Error("Attach up to four images in one message");
+    if(input.selectedSubstrateId&&!(await client.query('SELECT id FROM substrate_candidates WHERE project_id=$1 AND id=$2',[projectId,input.selectedSubstrateId])).rowCount)throw new Error('所选底物不在当前项目中。');
     const inserted = await client.query(
       `INSERT INTO research_chat_jobs
-      (id,project_id,request_key,request_hash,message,attachment_ids,language,online_allowed,session_id,chat_purpose,source_mode,budget)
-      VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11,$12::jsonb) ON CONFLICT(project_id,request_key) DO NOTHING RETURNING *`,
+      (id,project_id,request_key,request_hash,message,attachment_ids,language,online_allowed,session_id,chat_purpose,source_mode,budget,selected_substrate_id)
+      VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11,$12::jsonb,$13) ON CONFLICT(project_id,request_key) DO NOTHING RETURNING *`,
       [
         `CHAT-${crypto.randomUUID()}`,
         projectId,
@@ -204,6 +206,7 @@ export async function enqueueChatJobWithClient(client,projectId,input,cycleBudge
         input.purpose || 'auto',
         input.sourceMode||null,
         JSON.stringify(cycleBudget||AUTOMATIC_CHAT_BUDGET),
+        input.selectedSubstrateId||null,
       ],
     );
     const row =

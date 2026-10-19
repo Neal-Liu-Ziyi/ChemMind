@@ -496,6 +496,67 @@ export async function handleApiRequest(req, res, url) {
     const trashMatch=pathname.match(/^\/api\/(projects|programs)\/([^/]+)\/trash(\/restore)?$/);
     if(trashMatch&&req.method==='POST')return json(res,200,trashMatch[3]?await restoreFromRecycleBin(trashMatch[1]==='projects'?'project':'program',decodeURIComponent(trashMatch[2])):await moveToRecycleBin(trashMatch[1]==='projects'?'project':'program',decodeURIComponent(trashMatch[2]),await readBody(req)));
     const chatMatch = pathname.match(/^\/api\/projects\/([^/]+)\/chat$/);
+    const schemeRoute=pathname.match(/^\/api\/projects\/([^/]+)\/research-schemes\/([^/]+)(?:\/(control|revise|report|feedback|feedback-history|feedback-options|feedback-share|import-feedback))?$/);
+    if(schemeRoute){
+      const [projectId,schemeId]=schemeRoute.slice(1,3).map(decodeURIComponent),operation=schemeRoute[3];
+      const repository=await import('../repositories/research-scheme-repository.mjs');
+      const run=await repository.getResearchScheme(projectId,schemeId);
+      if(req.method==='GET'&&!operation)return json(res,200,run);
+      if(operation?.startsWith('feedback')||operation==='import-feedback'){
+        const feedback=await import('../repositories/scheme-feedback-repository.mjs');
+        if(req.method==='GET'&&operation==='feedback-history')return json(res,200,await feedback.schemeFeedbackHistory(projectId,url.searchParams.get('rootId')));
+        if(req.method==='GET'&&operation==='feedback-options')return json(res,200,{targets:await feedback.feedbackSharingTargets(projectId),lessons:await feedback.availableSharedFeedback(projectId)});
+        if(req.method==='POST'){
+          const payload=await readBody(req);
+          if(operation==='feedback')return json(res,201,await feedback.saveSchemeFeedback(projectId,schemeId,payload));
+          if(operation==='feedback-share')return json(res,200,await feedback.shareSchemeFeedback(projectId,payload.feedbackId,payload));
+          if(operation==='import-feedback')return json(res,201,await feedback.importSharedFeedback(projectId,schemeId,payload));
+        }
+      }
+      if(req.method==='GET'&&operation==='report'){
+        const {schemeReport,schemeReportHtml}=await import('../services/research-scheme-report.mjs');
+        return json(res,200,{markdown:schemeReport(run),html:schemeReportHtml(run)});
+      }
+      if(req.method==='POST'&&operation==='control')return json(res,200,await repository.controlResearchScheme(projectId,schemeId,await readBody(req)));
+      if(req.method==='POST'&&operation==='revise'){
+        const payload=await readBody(req);
+        if(payload.expectedVersion!==run.version||typeof payload.requestKey!=='string'||!payload.requestKey||payload.requestKey.length>120)throw new Error('方案版本或请求编号无效。');
+        const {normalizeSchemeRequest,schemeContext}=await import('../services/research-scheme-policy.mjs');
+        const {getSubstrateExploration}=await import('../repositories/substrate-exploration-repository.mjs');
+        const exploration=await getSubstrateExploration(projectId,run.explorationId);
+        const focus=typeof payload.focus==='string'?payload.focus.trim().slice(0,1000):'';
+        if(!focus)throw new Error('请说明本次修订的目标。');
+        const request=normalizeSchemeRequest({action:'revise',intentQuote:focus,mode:run.request.mode,screeningCount:payload.screeningCount??run.request.screeningCount,candidateRefs:[],hypothesisRef:payload.hypothesisRef||'',branchAction:payload.branchAction||'none',focus,missingEssentials:[]},{message:focus,context:schemeContext(run,exploration),language:run.request.language,userContext:run.request.userContext});
+        request.selectedIds=run.request.selectedIds;request.localOnly=run.request.localOnly;
+        return json(res,201,await repository.createResearchScheme(projectId,{explorationId:run.explorationId,originJobId:run.originJobId,requestKey:`edit:${payload.requestKey}`,request,parentId:run.id}));
+      }
+    }
+    const substrateRoute=pathname.match(/^\/api\/projects\/([^/]+)\/substrate-explorations\/([^/]+)(?:\/(control|revise|report|scheme))?$/);
+    if(substrateRoute){
+      const [projectId,runId]=substrateRoute.slice(1,3).map(decodeURIComponent),operation=substrateRoute[3];
+      const repository=await import('../repositories/substrate-exploration-repository.mjs');
+      const run=await repository.getSubstrateExploration(projectId,runId);
+      if(req.method==='GET'&&!operation)return json(res,200,run);
+      if(req.method==='GET'&&operation==='report'){const {substrateReport}=await import('../services/substrate-exploration-service.mjs');return json(res,200,{markdown:substrateReport(run)});}
+      if(req.method==='POST'&&operation==='control')return json(res,200,await repository.controlSubstrateExploration(projectId,runId,await readBody(req)));
+      if(req.method==='POST'&&operation==='scheme'){
+        const payload=await readBody(req);
+        if(payload.expectedVersion!==run.version||typeof payload.requestKey!=='string'||!payload.requestKey||payload.requestKey.length>120)throw new Error('任务版本或请求编号无效。');
+        const schemes=await import('../repositories/research-scheme-repository.mjs');
+        const {normalizeSchemeRequest,schemeContext}=await import('../services/research-scheme-policy.mjs');
+        const previous=await schemes.latestResearchScheme(projectId);
+        const request=normalizeSchemeRequest({action:'start',intentQuote:'生成研究方案',mode:'full',screeningCount:payload.screeningCount??7,candidateRefs:payload.candidateId?[payload.candidateId]:[],hypothesisRef:'',branchAction:'none',focus:'形成假设、可能产物、初筛条件、对照和完整简报',missingEssentials:[]},{message:'生成研究方案',context:schemeContext(previous,run),selectedId:payload.candidateId,language:run.contract.language||'zh'});
+        return json(res,201,await schemes.createResearchScheme(projectId,{explorationId:run.id,originJobId:run.originJobId,requestKey:`card:${payload.requestKey}`,request,parentId:previous?.id||null}));
+      }
+      if(req.method==='POST'&&operation==='revise'){
+        const payload=await readBody(req);
+        if(payload.expectedVersion!==run.version||!payload.requestKey||typeof payload.requestKey!=='string'||payload.requestKey.length>120)throw new Error('任务版本或请求编号无效，请刷新重试。');
+        const {normalizeExplorationRequest}=await import('../services/substrate-exploration-policy.mjs');
+        const normalized=normalizeExplorationRequest({...run.contract,...payload.contract,action:'refine',intentQuote:'edit',affectedCategories:payload.affectedCategories||[]},{message:'edit',previous:run,onlineAllowed:run.contract.sourceScope==='online',documentIds:run.contract.documentIds});
+        const next=await repository.createSubstrateExploration(projectId,{originJobId:run.originJobId,requestKey:`edit:${payload.requestKey}`,parentId:run.id,contract:{...normalized.contract,language:run.contract.language},affectedCategories:normalized.affectedCategories});
+        return json(res,200,next);
+      }
+    }
     const activityMatch=pathname.match(/^\/api\/projects\/([^/]+)\/activities(?:\/([^/]+))?$/);
     if(activityMatch&&req.method==='GET')return json(res,200,activityMatch[2]?await researchActivityDetail(decodeURIComponent(activityMatch[1]),decodeURIComponent(activityMatch[2])):await researchActivityList(decodeURIComponent(activityMatch[1]),{before:url.searchParams.get('before')}));
     const reportMatch=pathname.match(/^\/api\/projects\/([^/]+)\/chat\/literature-report$/);
