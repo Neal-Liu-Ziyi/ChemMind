@@ -7,21 +7,24 @@ import {feedbackRows,feedbackFact} from './scheme-feedback-policy.mjs';
 const str={type:'string'}, arr=(items,maxItems)=>({type:'array',items,maxItems});
 const obj=properties=>({type:'object',additionalProperties:false,required:Object.keys(properties),properties});
 const choice=values=>({type:'string',enum:values});
+const short=maxLength=>({type:'string',maxLength});
 export const clip=(v,n=1000)=>typeof v==='string'?v.trim().slice(0,n):'';
 const lines=(v,n=8)=>Array.isArray(v)?v.slice(0,n).map(x=>clip(x,600)).filter(Boolean):[];
 const uid=prefix=>`${prefix}-${crypto.randomUUID()}`;
-export const schemeTargetKey=contract=>digest({fixed:contract.fixedComponents,variable:contract.variableComponent,transformation:contract.transformation,goal:contract.goal,constraints:contract.constraints,excludedElements:contract.excludedElements,sourceScope:contract.sourceScope,documentIds:contract.documentIds});
+export const schemeTargetKey=contract=>digest({fixed:contract.fixedComponents,variable:contract.variableComponent,transformation:contract.transformation,goal:contract.goal,constraints:contract.constraints,excludedElements:contract.excludedElements,sourceScope:contract.sourceScope,documentIds:contract.documentIds,...(contract.representativeStructures?{representativeStructures:contract.representativeStructures}:{})});
 export const schemeRequestSchema={anyOf:[{type:'null'},obj({
  action:choice(['start','revise','pause','resume','status','summarize']),intentQuote:str,
  mode:choice(['full','hypotheses','design']),screeningCount:{type:'integer',minimum:1,maximum:14},
  candidateRefs:arr(str,3),hypothesisRef:str,branchAction:choice(['none','pause','reopen']),
- focus:str,missingEssentials:arr(str,2),
+ focus:str,missingEssentials:arr(str,2),inputSource:choice(['conversation','exploration']),outputFormat:choice(['report','xlsx']),tableColumns:arr(str,30),
 })]};
-export const SCHEME_INSTRUCTIONS=`researchScheme is the durable follow-on to substrate exploration: testable hypothesis branches, products, screening conditions, mechanistic controls and a standalone brief. Use it only for an explicit request for this deliverable, not an ordinary condition explanation or 'can this molecule work?'. For a full substrate-to-experiment request set BOTH substrateExploration and researchScheme, and the scheme will wait for that exploration. Otherwise reuse supplied exploration and selected substrate. Do not ask for a separate form. Use C labels from researchSchemeContext.candidates or selectedSubstrate.id only when explicitly selected; leave candidateRefs=[] to choose representatives. Never silently select every molecule. Default screeningCount=7, mode=full. mode=hypotheses only updates hypotheses/lessons; mode=design includes needed hypotheses then design. For revision preserve scope, specify focus from this request and H label for a targeted branch; branchAction=pause/reopen only if explicitly requested. For a report/status use summarize/status, which do not search or generate new chemistry. Copy intentQuote verbatim. Ordinary discussion leaves researchScheme=null. Never represent drafts as approved experiments. Evidence absence is not a failed reaction; a single outcome cannot invalidate an entire category. Do not silently change source scope or fixed components. Unknown numerical conditions remain unknown unless explicitly proposed with rationale. A full draft is reviewable, never an authorization to execute wet-lab work.`;
+export const SCHEME_INSTRUCTIONS=`researchScheme creates a durable experiment plan: testable hypotheses, possible products, screening conditions, controls and a downloadable report/Excel workbook. It accepts either a matching substrate exploration or the chemistry already discussed in this conversation. Use it for an explicit request or a reply continuing a pending plan, not an ordinary condition explanation or 'can this molecule work?'. Do not ask for a separate form or mandatory exploration. Use C labels from researchSchemeContext.candidates or selectedSubstrate.id only when explicitly selected; leave candidateRefs=[] to choose representatives. Never silently select every molecule. Default screeningCount=7, mode=full. mode=hypotheses only updates hypotheses/lessons; mode=design includes needed hypotheses then design. For revision preserve scope and supply the current change as focus; branchAction=pause/reopen only if explicitly requested. For report/status use summarize/status without new chemistry. Set outputFormat=xlsx for Excel, preserve it across clarification. tableColumns lists only fields the user explicitly requests; otherwise [] lets the workbook adapt to actual reactants/products/conditions. Copy intentQuote verbatim from the latest message. Ordinary discussion leaves researchScheme=null. Never represent drafts as approved experiments. Evidence absence is not a failed reaction. Do not silently change source scope or fixed components. Unknown conditions remain unknown unless explicitly proposed with rationale.`;
+
+export const SCHEME_CONTINUATION_INSTRUCTIONS=`An experiment plan may also start directly from conversation; exploration is NOT a prerequisite. Use inputSource=conversation for recommended reactants or component classes supplied in conversation when no matching exploration exists; use exploration only when the request refers to that saved scope. Do not start a category exploration merely to satisfy an internal prerequisite. Only use BOTH tasks when the user actually asks for new substrate exploration as well as a plan. Resolve schemeConversation.pendingRequest together with the latest short supplement and set researchScheme for a continuation, copying intentQuote from the latest reply. Preserve outputFormat=xlsx across clarification. Excel requests require a real downloadable workbook, not a Markdown table. For exporting a saved plan use summarize with outputFormat=xlsx, without new exploration or generation. Do not carry a pending request across unrelated questions or cancellations. Do not repeat a question answered by history, recommendations or the latest message; missingEssentials is only for truly absent information, not missing task records.`;
 
 export function schemeContext(scheme,exploration){
  if(!scheme&&!exploration)return null;
- const candidates=selectSchemeCandidates(exploration?.candidates||[]);
+ const candidates=selectSchemeCandidates(exploration?.candidates||scheme?.result?.candidates||[]);
  return {id:scheme?.id,version:scheme?.version,status:scheme?.status,stage:scheme?.stage,
   options:scheme?.request?{mode:scheme.request.mode,screeningCount:scheme.request.screeningCount,selectedIds:scheme.request.selectedIds}:null,
   candidates:candidates.map((c,i)=>({ref:`C${i+1}`,id:c.id,name:c.name,smiles:c.canonicalSmiles,categoryIds:c.categoryIds})),
@@ -56,7 +59,9 @@ export function normalizeSchemeRequest(request,{message,context,selectedId,langu
   screeningCount:Math.max(1,Math.min(14,Number.isInteger(request.screeningCount)?request.screeningCount:7)),
   selectedIds:[...new Set(selected.length?selected:selectedId?[selectedId]:[])],focus:clip(request.focus),
   hypothesisRef:branch,branchAction,missingEssentials:lines(request.missingEssentials,2),language,
-  userContext:[message,...userContext].map(x=>clip(x,4000)).filter(Boolean).slice(0,8)};
+  outputFormat:request.outputFormat==='xlsx'?'xlsx':'report',inputSource:request.inputSource==='conversation'?'conversation':'exploration',
+  tableColumns:lines(request.tableColumns,30),
+  userContext:[message,...userContext].map(x=>clip(x,4000)).filter(Boolean).slice(0,16)};
 }
 
 const evidenceSchema=arr(obj({sourceId:str,quote:str,relation:choice(['supporting','opposing','context']),interpretation:str}),5);
@@ -127,13 +132,15 @@ export const schemeDesignSchema={name:'research_scheme_design_frame_v1',schema:o
 export const CONDITION_FIELDS=[
  ['amount','用量'],['equivalents','当量'],['catalyst','催化剂'],['additives','添加剂'],['solvent','溶剂'],['concentration','浓度'],
  ['light','光照'],['temperature','温度'],['time','时间'],['atmosphere','气氛'],['workup','后处理'],['measurement','检测方法'],
+ ['catalystEquivalents','催化剂当量'],['ligand','配体'],['ligandEquivalents','配体当量'],['base','碱'],['baseEquivalents','碱当量'],['solventVolume','溶剂体积'],
+ ['substrate1Equivalents','第 1 个反应物当量'],['substrate2Equivalents','第 2 个反应物当量'],['substrate3Equivalents','第 3 个反应物当量'],
 ];
 export const schemeScreeningSchema={name:'research_scheme_screening_v1',schema:obj({
- rows:arr(obj({candidateRef:str,hypothesisRefs:arr(str,4),purpose:str,difference:str,
-  parameters:arr(obj({field:choice(CONDITION_FIELDS.map(f=>f[0])),value:str,unit:str,
-   basis:choice(['reported','researcher','transfer-proposal','unknown']),sourceId:str,quote:str,rationale:str}),12),
-  constraints:arr(obj({constraint:str,status:choice(['satisfied','conflict','unknown']),reason:str}),12),
-  prerequisites:arr(str,8)}),3),
+ rows:arr(obj({candidateRef:str,hypothesisRefs:arr(str,4),purpose:short(180),difference:short(180),
+  parameters:arr(obj({field:short(80),value:short(350),unit:short(60),
+   basis:choice(['reported','researcher','transfer-proposal','unknown']),sourceId:str,quote:short(1200),rationale:short(180)}),30),
+  constraints:arr(obj({constraint:str,status:choice(['satisfied','conflict','unknown']),reason:short(180)}),12),
+  prerequisites:arr(short(180),8)}),3),
 })};
 export function checkSchemeConstraint(constraint,parameters,modelCheck){
  const limit=/(?:温度|temperature)[\s\S]{0,25}?(?:不超过|不得超过|最高|至多|<=|≤|at most|not (?:above|exceed)|maximum)\s*(-?\d+(?:\.\d+)?)\s*(?:°\s*C|℃|C\b)/i.exec(constraint);
@@ -157,13 +164,18 @@ export async function prepareSchemeDesign(output,{candidates,hypotheses,sources,
   const [structure]=await prepareReactionCandidates([{...p,basis:'hypothesis',evidence:[],validationPlan:[],missingInformation:[]}],[]);
   const matches=await Promise.all(structure.reactants.map(m=>compareMoleculeIdentity(m.canonicalSmiles||m.smiles,c.canonicalSmiles).catch(()=>({exact:false}))));
   const warnings=[...structure.warnings];
+  const expected=c.reactants?.map(m=>m.canonicalSmiles).sort();
+  const actual=structure.reactants.map(m=>m.canonicalSmiles).sort();
+  const componentsMatch=!expected||JSON.stringify(expected)===JSON.stringify(actual);
+  if(!componentsMatch)warnings.push('反应物组合与对话中选择的代表性底物不一致，产物方案不可用。');
+  if(expected&&componentsMatch)structure.reactants=c.reactants.map(m=>structure.reactants.find(r=>r.canonicalSmiles===m.canonicalSmiles));
   if(!matches.some(m=>m.exact))warnings.push('反应物未包含选中的具体底物，不能作为该底物的可用产物方案。');
   // Fixed components are often names/images. Never declare model-transcribed
   // reactants verified merely because their proposed SMILES can be parsed.
   const fixedIdentity='requires-researcher-review';
   products.push({...structure,id:uid('SPROD'),candidateId:c.id,idempotentKey:digest([c.id,p.product,p.reactionSites]),
    evidence,reactionSites:lines(p.reactionSites),competingPathway:clip(p.competingPathway),warnings,
-   fixedIdentity,usable:matches.some(m=>m.exact)&&structure.structureStatus==='validated'&&structure.sourceAudit?.status!=='missing-element-source',
+   fixedIdentity,usable:componentsMatch&&matches.some(m=>m.exact)&&structure.structureStatus==='validated'&&structure.sourceAudit?.status!=='missing-element-source',
    basis:evidence.length?'source-linked-hypothesis':'hypothesis',authority:'predicted-product; not-observed'});
  }
  const controls=(output.controls||[]).slice(0,5).flatMap(d=>{
@@ -178,8 +190,11 @@ export function prepareScreeningRows(output,{sources,candidates,hypotheses,model
   const c=/^C\d+$/.test(row.candidateRef)?candidates[Number(row.candidateRef.slice(1))-1]:null;
   const hypothesisIds=[...new Set((row.hypothesisRefs||[]).map(ref=>/^H\d+$/.test(ref)?hypotheses[Number(ref.slice(1))-1]:null).filter(h=>h&&h.state!=='paused'&&h.candidateIds.includes(c?.id)).map(h=>h.id))];
   if(!c||!modelReactions.some(m=>m.candidateId===c.id)||!hypothesisIds.length||!clip(row.purpose)||!clip(row.difference))return [];
-  const warnings=[],parameters={};
-  for(const [field,label] of CONDITION_FIELDS){
+  const warnings=[],parameters=Object.create(null);
+  const core=['amount','equivalents','solvent','temperature','time','workup','measurement'];
+  const requested=[...new Set((row.parameters||[]).map(p=>clip(p.field,80)).filter(f=>f&&!['__proto__','constructor','prototype'].includes(f)))].slice(0,30);
+  const fields=[...new Set([...core,...requested])].map(f=>[f,CONDITION_FIELDS.find(([key])=>key===f)?.[1]||f]);
+  for(const [field,label] of fields){
    const p=(row.parameters||[]).find(p=>p.field===field)||{},value=clip(p.value,350),unit=clip(p.unit,60);
    let basis=['reported','researcher','transfer-proposal','unknown'].includes(p.basis)?p.basis:'unknown';
    const evidence=bindSchemeEvidence([{...p,relation:'context'}],sources)[0]||null;
@@ -189,8 +204,10 @@ export function prepareScreeningRows(output,{sources,candidates,hypotheses,model
    parameters[field]={value:basis==='unknown'?'':value,unit:basis==='unknown'?'':unit,basis,
     rationale:clip(p.rationale),evidence:basis==='reported'||basis==='transfer-proposal'?evidence:null,userQuote:basis==='researcher'?clip(p.quote):null};
   }
+  const arity=c.reactants?.length||contract.componentCount||(contract.fixedComponents?.length||0)+1;
+  if(parameters.equivalents.basis==='unknown'&&arity>0&&Array.from({length:arity},(_,i)=>parameters[`substrate${i+1}Equivalents`]).every(p=>p&&p.basis!=='unknown'))delete parameters.equivalents;
   const checks=contract.constraints.map(constraint=>checkSchemeConstraint(constraint,parameters,(row.constraints||[]).find(c=>c.constraint===constraint)));
-  const unknown=CONDITION_FIELDS.filter(([key])=>parameters[key].basis==='unknown').map(([,label])=>label);
+  const unknown=fields.filter(([key])=>parameters[key]?.basis==='unknown').map(([,label])=>label);
   const prerequisites=[...lines(row.prerequisites),...unknown.map(label=>`明确${label}`),...checks.filter(c=>c.status!=='satisfied').map(c=>`${c.status==='conflict'?'解决冲突':'核对约束'}：${c.constraint}`)];
   return [{id:uid('SCREEN'),label:`R${offset+i+1}`,candidateId:c.id,hypothesisIds,purpose:clip(row.purpose),difference:clip(row.difference),parameters,constraintChecks:checks,prerequisites:[...new Set(prerequisites)],warnings,
    status:prerequisites.length?'awaiting-input':'draft',executionAuthority:'researcher-only',approved:false}];

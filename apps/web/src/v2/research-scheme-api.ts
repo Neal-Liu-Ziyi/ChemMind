@@ -19,7 +19,16 @@ export function getResearchSchemeOutput(projectId: string) {
   return read<{scheme: ResearchSchemeOutput | null}>(base(projectId));
 }
 
-export async function downloadResearchSchemeReport(projectId: string, schemeId: string, version: number, format: 'html' | 'markdown') {
+export async function downloadResearchSchemeReport(projectId: string, schemeId: string, version: number, format: 'html' | 'markdown' | 'xlsx') {
+  if (format === 'xlsx') {
+    const response = await fetch(`${base(projectId)}/${encodeURIComponent(schemeId)}/workbook`);
+    if (!response.ok) { const result = await response.json(); throw new Error(result.error || 'Excel download failed'); }
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement('a');
+    link.href = url; link.download = `experiment-plan-v${version}.xlsx`; link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return;
+  }
   const report = await read<{html: string; markdown: string}>(`${base(projectId)}/${encodeURIComponent(schemeId)}/report`);
   const blob = URL.createObjectURL(new Blob([report[format]], {type: format === 'html' ? 'text/html;charset=utf-8' : 'text/markdown;charset=utf-8'}));
   const link = document.createElement('a');

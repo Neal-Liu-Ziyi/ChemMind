@@ -33,7 +33,7 @@ for(const message of ['开始查一下相关文献，看看哪些催化方案适
       scholarAdapter:{search:async request=>{searches++;assert.match(request.query,/benzoic acid ethanol/);return {candidates:[],providerCalls:[{provider:'crossref',status:'completed'}]};}},
       generate:async({context,outputSchema})=>{
         calls++;
-        assert.deepEqual(context.projectBrief,fields);
+        assert.deepEqual(Object.fromEntries(Object.entries(context.projectBrief).map(([key,{truncated,...field}])=>{assert.notEqual(truncated,true,'Research brief must remain complete');return [key,field];})),fields);
         if(calls===1){assert.match(context.intentInstructions,/Classify/);assert.equal(context.executionFacts.onlineAttempts,0);assert.ok(outputSchema.schema.properties.intent.enum.includes('intake'));return {output:output({intent:'research',intentQuote:message,retrievalScope:'online',queries:['benzoic acid ethanol solid acid isolated yield']})};}
         assert.equal(context.responseMode,'research');assert.equal(context.executionFacts.onlineCompleted,1);
         return {output:output({answer:'本轮已检索相关文献，但未返回候选条目。'})};

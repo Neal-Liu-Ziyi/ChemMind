@@ -28,6 +28,7 @@ import {ReactionCandidateCards} from './ReactionCandidateCards';
 import {SubstrateExplorationCard,type SubstrateCandidate} from './SubstrateExplorationCard';
 import {ResearchSchemeCard} from './ResearchSchemeCard';
 import {ResearchSchemeOutputs} from './ResearchSchemeOutputs';
+import {ResearchDirectionSuggestions} from './ResearchDirectionSuggestions';
 import {ResearchProposalCard} from './ResearchProposalCard';
 import {CitationEvidencePreview} from './CitationEvidencePreview';
 import {StructureSearchSummary} from './StructureSearchSummary';
@@ -608,6 +609,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
               )}
             </div>
           ))}
+          <ResearchDirectionSuggestions key={project.id} projectId={project.id} editable={editable}/>
         </div>
         <div className="chat-composer-wrap">
           {selectedSubstrate&&<div className="substrate-selection"><span>{t('Selected molecule','已选分子')}：{selectedSubstrate.name} · {selectedSubstrate.canonicalSmiles}</span><button type="button" aria-label={t('Clear selected molecule','取消选中分子')} onClick={()=>setSelectedSubstrate(null)}><X size={16}/></button></div>}

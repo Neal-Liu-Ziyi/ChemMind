@@ -20,7 +20,7 @@ export function ResearchSchemeOutputs({projectId, editable}: {
     return () => element?.close();
   }, [opened]);
   const scheme = query.data?.scheme;
-  const download = async (format: 'html' | 'markdown') => {
+  const download = async (format: 'html' | 'markdown' | 'xlsx') => {
     if (!scheme) return;
     setDownloading(true); setError('');
     try { await downloadResearchSchemeReport(projectId, scheme.id, scheme.version, format); }
@@ -57,6 +57,7 @@ export function ResearchSchemeOutputs({projectId, editable}: {
       {scheme.summary && <p className="scheme-output-summary">{scheme.summary}</p>}
       <div className="brief-panel-actions">
         <button className="button button-primary" onClick={() => setOpened(scheme.id)}>{t('View scheme', '查看研究方案')}</button>
+        <button className="button button-secondary" disabled={downloading} onClick={() => void download('xlsx')}>{t('Download experiment plan (Excel)', '下载实验方案 Excel')}</button>
         <button className="button button-secondary" disabled={downloading} onClick={() => void download('html')}>{t('Export illustrated brief', '导出图文简报')}</button>
         <button className="button button-secondary" disabled={downloading} onClick={() => void download('markdown')}>{t('Export Markdown', '导出 Markdown')}</button>
       </div>

@@ -28,6 +28,9 @@ test('scheme card shows hypotheses, products, provenance, controls, export and r
   });
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/v2/test-fixtures/research-scheme.html`);
   await page.getByText('研究方案与简报 · v1',{exact:true}).waitFor();
+  const overview=page.getByRole('region',{name:'实验条件总览'});
+  assert.equal(await overview.isVisible(),true);
+  assert.equal(await overview.getByText(/60 °C/).count(),7,'Numerical conditions must be visible before opening provenance details');
   assert.equal(await page.getByRole('img',{name:'预测产物：乙酸乙酯候选'}).count(),1);
   await page.getByText('参数与来源',{exact:true}).first().click();
   await page.getByText('机理对照（独立于初筛） · 1',{exact:true}).click();

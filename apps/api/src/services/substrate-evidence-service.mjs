@@ -2,6 +2,7 @@ import {query} from '../repositories/database.mjs';
 import {currentProjectChunks} from '../repositories/chunk-dense-repository.mjs';
 import {assertCurrentHybridSources} from './hybrid-chunk-service.mjs';
 import {digest} from './substrate-exploration-policy.mjs';
+import {conditionEvidenceScore} from './scheme-generation-context.mjs';
 
 // The document restriction enters SQL before ranking; a global top-k followed by
 // filtering would silently lose relevant evidence from a small selected subset.
@@ -20,14 +21,24 @@ async function currentPages(projectId,documentIds,{terms=null,pageNumbers=null}=
   FROM eligible WHERE $3::text IS NULL OR to_tsvector('english',body) @@ websearch_to_tsquery('english',$3)
   ORDER BY rank DESC,document_id,page_number LIMIT CASE WHEN $3::text IS NULL THEN 2000 ELSE 30 END`,[projectId,documentIds,terms,pageNumbers])).rows;
 }
-export async function retrieveSubstratePageFallback(projectId,documentIds,queries){
+export async function retrieveSubstratePageFallback(projectId,documentIds,queries,{purpose,nearby=[]}={}){
  const terms=[...new Set(queries.join(' ').toLowerCase().match(/[a-z][a-z0-9-]{3,}/g)||[])].filter(w=>!['with','from','that','this','reaction','substrate','evidence','potential','partner','scope'].includes(w));
  if(!terms.length)return [];
- const ranked=await currentPages(projectId,documentIds,{terms:terms.join(' OR ')});
+ let ranked=await currentPages(projectId,documentIds,{terms:terms.join(' OR ')});
+ if(purpose==='experimental-conditions'){
+  // Expand only pages adjacent to scoped retrieved passages, not every PDF.
+  const allowed=nearby.filter(s=>!documentIds||documentIds.includes(s.documentId));
+  const neighbors=allowed.length?await currentPages(projectId,[...new Set(allowed.map(s=>s.documentId))],{pageNumbers:[...new Set(allowed.flatMap(s=>s.pages.flatMap(p=>[p-1,p,p+1])).filter(p=>p>0))]}):[];
+  const methods=await currentPages(projectId,documentIds,{terms:terms.slice(0,8).flatMap(term=>[`${term} procedure`,`${term} experimental`,`${term} mmol`]).join(' OR ')});
+  ranked=[...new Map([...methods,...neighbors.filter(r=>allowed.some(s=>s.documentId===r.document_id&&s.pages.some(p=>Math.abs(p-r.page_number)<=1))),...ranked].map(r=>[`${r.document_id}:${r.page_number}`,r])).values()];
+  ranked.sort((a,b)=>conditionEvidenceScore(b.body)-conditionEvidenceScore(a.body)||(b.rank||0)-(a.rank||0));
+ }
  const picked=[],counts=new Map();
  for(const row of ranked){if(picked.length>=6)break;if((counts.get(row.document_id)||0)>=2)continue;picked.push(row);counts.set(row.document_id,(counts.get(row.document_id)||0)+1);}
  return picked.map(row=>{
-  const offsets=terms.map(term=>row.body.toLowerCase().indexOf(term)).filter(n=>n>=0),start=Math.max(0,Math.min(...offsets)-500);
+  const offsets=terms.map(term=>row.body.toLowerCase().indexOf(term)).filter(n=>n>=0);
+  const procedure=purpose==='experimental-conditions'?row.body.search(/general procedure|experimental procedure|reaction conditions|\b(?:stirr?ed|irradiated|dissolved|added|heated)\b/i):-1;
+  const start=Math.max(0,(procedure>=0?procedure:offsets.length?Math.min(...offsets):0)-500);
   return {key:`page:${row.document_id}:${row.page_number}`,documentId:row.document_id,title:row.title,doi:row.doi,kind:'full-text',pageNumber:row.page_number,pages:[row.page_number],text:row.body.slice(start,start+3500),pageHash:digest(row.body),fileHash:row.sha256,retrievalChannel:'scoped-page-keywords',url:`/api/projects/${encodeURIComponent(projectId)}/literature/${encodeURIComponent(row.document_id)}/file#page=${row.page_number}`};
  });
 }

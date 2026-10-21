@@ -32,6 +32,27 @@ export async function ensureProjectIntake(client,projectId) {
   const row=await load(client,projectId);
   await client.query(`INSERT INTO research_project_intakes(project_id,version,mode,fields,questions,brief_version) VALUES($1,$2,$3,$4::jsonb,$5::jsonb,$6) ON CONFLICT(project_id) DO NOTHING`,[projectId,row.version,row.mode,JSON.stringify(row.fields),JSON.stringify(row.questions),row.brief_version]);
 }
+// A selected research direction starts a distinct project with a proposed brief.
+// Reuse known context, but never relabel the parent's observations as child data.
+export async function initializeBranchIntake(client,projectId,{parent,fields={},contract,memories=[],formalBrief,branch,runId,language='zh'}){
+ const t=(en,zh)=>language==='en'?en:zh;
+ const row=await load(client,projectId),ref={kind:'research-direction',id:runId,quote:branch.hypothesis};
+ const entry=(value,basis='suggested')=>({value,basis:value?basis:'unknown',sourceRefs:[ref],updatedAt:new Date().toISOString()});
+ for(const key of ['objects','conditions','constraints'])if(fields[key])row.fields[key]={...fields[key],sourceRefs:[...(fields[key].sourceRefs||[]),ref]};
+ row.fields.question=entry(branch.hypothesis);
+ row.fields.objective=entry(branch.hypothesis);
+ row.fields.hypotheses=entry(`${branch.hypothesis}\n${t('Test: ','待验证：')}${branch.verification}\n${t('Alternative outcome: ','竞争结果：')}${branch.alternativeOutcome}`);
+ row.fields.background=entry(`${t('Parent project: ','来源项目：')}${parent.name}\n${t('Parent background only; these are not measurements in this project.','以下内容为原项目背景，不是本项目的实测结果。')}\n${fields.background?.value||''}\n${t('Why now: ','提出原因：')}${branch.whyNow}\n${t('Compared with the parent route: ','与原路线比较：')}${branch.comparison}`);
+ row.fields.objects=entry([fields.objects?.value,contract?.fixedComponents?.length?`${t('Fixed partners: ','固定组分：')}${contract.fixedComponents.join('；')}`:'',branch.thirdComponentRole?`${t('Proposed third partner role: ','拟探索第三组分角色：')}${branch.thirdComponentRole}`:''].filter(Boolean).join('\n'));
+ const inheritedConstraints=[fields.constraints?.value,...parent.constraints||[],...parent.safety_constraints||[],...parent.stop_conditions||[],...contract?.constraints||[],...formalBrief?.exclusions||[],...formalBrief?.safety_boundaries||[],...memories.filter(m=>m.category==='constraint').map(m=>m.content),contract?.excludedElements?.length?`${t('Excluded elements: ','排除元素：')}${contract.excludedElements.join(', ')}`:''];
+ row.fields.constraints=entry([...new Set(inheritedConstraints.filter(Boolean))].join('\n'),fields.constraints?.basis||'user-stated');
+ row.fields.conditions||=entry('');
+ row.fields.successCriteria=entry(`${t('Discriminating test: ','验证标准：')}${branch.verification}\n${t('Alternative outcome: ','另一种观察及解释：')}${branch.alternativeOutcome}`);
+ row.fields.researchMode=entry(branch.kind==='mechanism'?'mechanism':branch.kind==='conditions'?'reaction-optimization':'reaction-discovery');
+ row.version=1;row.mode='started';row.questions=[];
+ await syncCanonical(client,row,{resourceLimits:formalBrief?.resource_limits,budgetNotes:formalBrief?.budget_notes||parent.budget_notes,safetyBoundaries:[...new Set([...parent.safety_constraints||[],...formalBrief?.safety_boundaries||[]])]});
+ await persist(client,row,`Initialized from research direction ${runId}`);
+}
 export async function getProjectIntakeHistory(projectId) {
   await context({query},projectId);
   return {versions:(await query('SELECT version,mode,fields,reason,created_at FROM research_project_intake_versions WHERE project_id=$1 ORDER BY version DESC LIMIT 100',[projectId])).rows};
@@ -41,18 +62,19 @@ async function persist(client,row,reason,jobId=null) {
     VALUES($1,$2,$3,$4::jsonb,$5::jsonb,$6,$7,$8) ON CONFLICT(project_id) DO UPDATE SET version=EXCLUDED.version,mode=EXCLUDED.mode,fields=EXCLUDED.fields,questions=EXCLUDED.questions,brief_version=EXCLUDED.brief_version,sync_notice=EXCLUDED.sync_notice,last_job_sequence=EXCLUDED.last_job_sequence,updated_at=NOW()`,[row.project_id,row.version,row.mode,JSON.stringify(row.fields),JSON.stringify(row.questions),row.brief_version,row.sync_notice||null,row.last_job_sequence]);
   await client.query(`INSERT INTO research_project_intake_versions(project_id,version,mode,fields,questions,brief_version,reason,source_job_id) VALUES($1,$2,$3,$4::jsonb,$5::jsonb,$6,$7,$8)`,[row.project_id,row.version,row.mode,JSON.stringify(row.fields),JSON.stringify(row.questions),row.brief_version,reason,jobId]);
 }
-async function syncCanonical(client,row) {
+async function syncCanonical(client,row,inherited={}) {
   const value=f=>row.fields[f]?.basis==='unknown'?'':row.fields[f]?.value||'';
   // The partial outline is retained before a mode/objective can form a canonical draft.
   if(!(value('question')||value('objective'))||!value('researchMode'))return;
   const pending=(await client.query(`SELECT EXISTS(SELECT 1 FROM agent_runs WHERE project_id=$1 AND status NOT IN ('completed','failed','cancelled')) AS active`,[row.project_id])).rows[0].active;
   if(pending){row.sync_notice='active-run';return;}
+  const existing=(await client.query('SELECT resource_limits,budget_notes,safety_boundaries FROM research_briefs WHERE project_id=$1',[row.project_id])).rows[0];
   const scope=['question','objects','conditions','background','hypotheses'].flatMap(key=>value(key)?[`${key}${row.fields[key].basis==='suggested'?' (suggested)':''}: ${value(key)}`]:[]);
   const saved=await saveResearchBriefInTransaction(client,row.project_id,{
     title:row.project.name,researchMode:value('researchMode'),objective:value('objective')||value('question'),scope,
     exclusions:value('constraints')?[value('constraints')]:[],successCriteria:value('successCriteria')?[value('successCriteria')]:[],
-    resourceLimits:{maxLiteratureSources:30,maxAgentSteps:8,maxToolCalls:120,maxRuntimeMinutes:20},budgetNotes:'System draft defaults; unspecified laboratory resources remain unknown.',
-    safetyBoundaries:[],approvedSources:[],requestedOutputs:['literature-review'],informationCutoff:new Date().toISOString(),approvalPolicy:'researcher-gated',status:'draft',researcherConfirmed:false,changeReason:'Updated from the shared chat research brief',
+    resourceLimits:inherited.resourceLimits||existing?.resource_limits||{maxLiteratureSources:30,maxAgentSteps:8,maxToolCalls:120,maxRuntimeMinutes:20},budgetNotes:inherited.budgetNotes||existing?.budget_notes||'System draft defaults; unspecified laboratory resources remain unknown.',
+    safetyBoundaries:inherited.safetyBoundaries||existing?.safety_boundaries||[],approvedSources:[],requestedOutputs:['literature-review'],informationCutoff:new Date().toISOString(),approvalPolicy:'researcher-gated',status:'draft',researcherConfirmed:false,changeReason:'Updated from the shared chat research brief',
   },{actor:'harness',expectedVersion:row.brief_version||0,draftOnly:true});
   row.sync_notice=saved?null:'formal-brief-changed';
   if(saved){

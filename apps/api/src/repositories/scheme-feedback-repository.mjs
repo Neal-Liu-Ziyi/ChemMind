@@ -27,9 +27,9 @@ async function currentScheme(client,projectId,id,version){
  return r;
 }
 async function derive(client,row,result,requestKey){
- return (await client.query(`INSERT INTO research_schemes(id,project_id,exploration_id,origin_job_id,request_key,version,parent_id,target_key,request,status,stage,result)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'completed','feedback-complete',$10) RETURNING id,version`,
- [uid('SCHEME'),row.project_id,row.exploration_id,row.origin_job_id,requestKey,row.version+1,row.id,row.target_key,row.request,result])).rows[0];
+ return (await client.query(`INSERT INTO research_schemes(id,project_id,exploration_id,origin_job_id,request_key,version,parent_id,target_key,request,status,stage,result,conversation_input)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'completed','feedback-complete',$10,$11) RETURNING id,version`,
+ [uid('SCHEME'),row.project_id,row.exploration_id,row.origin_job_id,requestKey,row.version+1,row.id,row.target_key,row.request,result,row.conversation_input])).rows[0];
 }
 async function originalFilesCurrent(projectId,files){
  for(const f of files||[]){try{if((await readExperimentRawFile(projectId,f.fileId)).sha256!==f.sha256)return false;}catch(e){if(e.code&&!['ENOENT','EACCES','ENOTDIR'].includes(e.code))throw e;return false;}}

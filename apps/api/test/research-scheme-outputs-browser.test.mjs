@@ -8,12 +8,14 @@ import {harness} from './fixtures/research-scheme-fixtures.mjs';
 import {executeResearchScheme} from '../src/services/research-scheme-service.mjs';
 import {schemeReport, schemeReportHtml} from '../src/services/research-scheme-report.mjs';
 import {formatProjectResearchReport} from '../src/services/project-research-report.mjs';
+import {researchSchemeWorkbook} from '../src/services/research-scheme-workbook.mjs';
 
 test('project outputs expose saved schemes outside the originating chat, exports, empty/error states and readable brief actions',
   {skip: process.env.RUN_STRUCTURE_BROWSER_TESTS !== '1', timeout: 60000}, async () => {
   const h = harness(), result = await executeResearchScheme(h.task, h.deps);
   const run = {...h.task, projectId: 'fixture', result, status: 'completed', stage: 'complete', scopeCurrent: true, sourceWarnings: [],
     history: [{id: h.task.id, version: 1, status: 'completed'}], budget: {calls: 6, tokens: 1200, maxCalls: 16, maxTokens: 160000}};
+  const workbook=await researchSchemeWorkbook(run);
   let summary = {id: run.id, version: 1, status: 'completed', scopeCurrent: true, summary: result.summary};
   let fail = false, canStart = true;
   const server = await createServer({root: fileURLToPath(new URL('../../web', import.meta.url)), configFile: false, base: '/v2/', server: {host: '127.0.0.1', port: 0}});
@@ -33,6 +35,7 @@ test('project outputs expose saved schemes outside the originating chat, exports
       assert.equal(route.request().method(), 'GET', 'Viewing and exporting must not start model work');
       if (path.endsWith('/research-schemes')) return route.fulfill({status: fail ? 503 : 200, json: fail ? {error: 'unavailable'} : {scheme: summary}});
       if (path.endsWith('/report')) return route.fulfill({json: {html: schemeReportHtml(run), markdown: schemeReport(run)}});
+      if (path.endsWith('/workbook')) return route.fulfill({body:workbook,contentType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
       if (path.endsWith('/feedback-options')) return route.fulfill({json: {targets: [], lessons: []}});
       return route.fulfill({json: run});
     });
@@ -69,6 +72,11 @@ test('project outputs expose saved schemes outside the originating chat, exports
       assert.equal(file.suggestedFilename(), `research-scheme-v1.${extension}`);
       assert.match(await readFile(await file.path(), 'utf8'), pattern);
     }
+    const excelDownload=page.waitForEvent('download');
+    await page.getByRole('button',{name:'下载实验方案 Excel',exact:true}).click();
+    const excel=await excelDownload;
+    assert.equal(excel.suggestedFilename(),'experiment-plan-v1.xlsx');
+    assert.deepEqual(await readFile(await excel.path()),workbook);
     summary = null; canStart = false;
     await load();
     await page.getByRole('button', {name: '项目简报', exact: true}).click();

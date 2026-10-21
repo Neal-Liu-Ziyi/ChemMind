@@ -86,6 +86,10 @@ test('substrate exploration persists versions, independent candidates, budgets a
  assert.equal(pages.length,1);assert.equal(pages[0].documentId,'SUBDOC');
  await evidence.validateSubstrateSources(project.id,pages);
  assert.deepEqual(await evidence.retrieveSubstratePageFallback(project.id,[],['carboxylic acid']),[]);
+ const expanded=await evidence.retrieveSubstratePageFallback(project.id,['SUBDOC'],['carboxylic acid'],{purpose:'experimental-conditions',nearby:[{documentId:'SUBDOC',pages:[1]},{documentId:'FOREIGNDOC',pages:[1]}]});
+ assert.equal(expanded.length,1);assert.equal(expanded[0].documentId,'SUBDOC');
+ await evidence.validateSubstrateSources(project.id,expanded);
+ assert.deepEqual(await evidence.retrieveSubstratePageFallback(project.id,[],['carboxylic acid'],{purpose:'experimental-conditions',nearby:[{documentId:'SUBDOC',pages:[1]}]}),[],'Page expansion cannot escape an explicitly empty scope');
  await db.query("UPDATE literature_documents SET lifecycle_status='archived' WHERE id='SUBDOC'");
  await assert.rejects(evidence.validateSubstrateSources(project.id,pages),e=>e.code==='PAPER_SOURCE_CHANGED');
  const stale=await evidence.markSubstrateEvidenceAvailability(project.id,[{evidence:[{source:pages[0],quote:'Carboxylic acids',verification:'quote-matched'}]}]);

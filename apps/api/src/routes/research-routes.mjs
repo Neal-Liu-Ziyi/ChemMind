@@ -65,6 +65,7 @@ import {prepareLiteratureChunks,getLiteratureChunks,getChunkSource} from '../rep
 import {listLiteratureAcquisitions,recoverLiteratureAcquisitions,controlLiteratureAcquisition,importLiteratureAcquisition,exportLiteratureAcquisitions,importDownloadedLiterature} from '../services/literature-acquisition-service.mjs';
 import {researchActivityList,researchActivityDetail} from '../services/research-activity-service.mjs';
 import { archiveChatFile, controlChatJob, createChatSession, listChatSessions, increaseChatBudget,requestChatResearchFinish } from '../repositories/research-chat-repository.mjs';
+import {directionStatus,decideDirection} from '../repositories/research-direction-repository.mjs';
 import {getChatCitationEvidence} from '../services/chat-citation-service.mjs';
 import { CHAT_FILE_MAX_BYTES, readChatFile, uploadChatFile } from '../services/research-chat-files-service.mjs';
 import { ContractValidationError } from "../../../../packages/contracts/src/research-contracts.mjs";
@@ -506,7 +507,7 @@ export async function handleApiRequest(req, res, url) {
       const {researchSchemeOutput}=await import('../repositories/research-scheme-repository.mjs');
       return json(res,200,{scheme:await researchSchemeOutput(decodeURIComponent(schemeOutputs[1]))});
     }
-    const schemeRoute=pathname.match(/^\/api\/projects\/([^/]+)\/research-schemes\/([^/]+)(?:\/(control|revise|report|feedback|feedback-history|feedback-options|feedback-share|import-feedback))?$/);
+    const schemeRoute=pathname.match(/^\/api\/projects\/([^/]+)\/research-schemes\/([^/]+)(?:\/(control|revise|report|workbook|feedback|feedback-history|feedback-options|feedback-share|import-feedback))?$/);
     if(schemeRoute){
       const [projectId,schemeId]=schemeRoute.slice(1,3).map(decodeURIComponent),operation=schemeRoute[3];
       const repository=await import('../repositories/research-scheme-repository.mjs');
@@ -527,17 +528,23 @@ export async function handleApiRequest(req, res, url) {
         const {schemeReport,schemeReportHtml}=await import('../services/research-scheme-report.mjs');
         return json(res,200,{markdown:schemeReport(run),html:schemeReportHtml(run)});
       }
+      if(req.method==='GET'&&operation==='workbook'){
+        const {researchSchemeWorkbook}=await import('../services/research-scheme-workbook.mjs');
+        const bytes=await researchSchemeWorkbook(run);
+        res.writeHead(200,{'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Disposition':`attachment; filename="experiment-plan-v${run.version}.xlsx"`,'Content-Length':bytes.length,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
+        res.end(bytes);return true;
+      }
       if(req.method==='POST'&&operation==='control')return json(res,200,await repository.controlResearchScheme(projectId,schemeId,await readBody(req)));
       if(req.method==='POST'&&operation==='revise'){
         const payload=await readBody(req);
         if(payload.expectedVersion!==run.version||typeof payload.requestKey!=='string'||!payload.requestKey||payload.requestKey.length>120)throw new Error('方案版本或请求编号无效。');
         const {normalizeSchemeRequest,schemeContext}=await import('../services/research-scheme-policy.mjs');
         const {getSubstrateExploration}=await import('../repositories/substrate-exploration-repository.mjs');
-        const exploration=await getSubstrateExploration(projectId,run.explorationId);
+        const exploration=run.explorationId?await getSubstrateExploration(projectId,run.explorationId):null;
         const focus=typeof payload.focus==='string'?payload.focus.trim().slice(0,1000):'';
         if(!focus)throw new Error('请说明本次修订的目标。');
         const request=normalizeSchemeRequest({action:'revise',intentQuote:focus,mode:run.request.mode,screeningCount:payload.screeningCount??run.request.screeningCount,candidateRefs:[],hypothesisRef:payload.hypothesisRef||'',branchAction:payload.branchAction||'none',focus,missingEssentials:[]},{message:focus,context:schemeContext(run,exploration),language:run.request.language,userContext:run.request.userContext});
-        request.selectedIds=run.request.selectedIds;request.localOnly=run.request.localOnly;
+        request.selectedIds=run.request.selectedIds;request.localOnly=run.request.localOnly;request.outputFormat=run.request.outputFormat;request.tableColumns=run.request.tableColumns||[];
         return json(res,201,await repository.createResearchScheme(projectId,{explorationId:run.explorationId,originJobId:run.originJobId,requestKey:`edit:${payload.requestKey}`,request,parentId:run.id}));
       }
     }
@@ -579,6 +586,10 @@ export async function handleApiRequest(req, res, url) {
     if(memoryMatch?.[2]&&req.method==='POST')return json(res,200,await reviseProjectMemory(decodeURIComponent(memoryMatch[1]),decodeURIComponent(memoryMatch[2]),await readBody(req)));
     if (chatMatch && req.method === 'GET') return json(res,200,await getChatState(decodeURIComponent(chatMatch[1]),url.searchParams.get('sessionId'),url.searchParams.get('jobId')));
     if (chatMatch && req.method === 'POST') return json(res,202,await submitChatMessage(decodeURIComponent(chatMatch[1]),await readBody(req)));
+    const directions=pathname.match(/^\/api\/projects\/([^/]+)\/research-directions$/);
+    if(directions&&req.method==='GET')return json(res,200,await directionStatus(decodeURIComponent(directions[1])));
+    const directionDecision=pathname.match(/^\/api\/projects\/([^/]+)\/research-directions\/([^/]+)\/decision$/);
+    if(directionDecision&&req.method==='POST')return json(res,200,await decideDirection(decodeURIComponent(directionDecision[1]),decodeURIComponent(directionDecision[2]),await readBody(req)));
     const chatSessions=pathname.match(/^\/api\/projects\/([^/]+)\/chat\/sessions$/);
     if(chatSessions&&req.method==='GET')return json(res,200,{sessions:await listChatSessions(decodeURIComponent(chatSessions[1]))});
     if(chatSessions&&req.method==='POST')return json(res,201,await createChatSession(decodeURIComponent(chatSessions[1])));

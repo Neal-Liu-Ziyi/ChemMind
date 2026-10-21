@@ -1,5 +1,6 @@
 import {CONDITION_FIELDS} from './research-scheme-policy.mjs';
 import {feedbackFact} from './scheme-feedback-policy.mjs';
+import {schemePresentation} from './scheme-generation-context.mjs';
 
 const label={reported:'文献报道',researcher:'用户指定','transfer-proposal':'迁移建议',unknown:'未知',continue:'继续探索','seek-evidence':'补充证据',pause:'暂缓',reassess:'重新评估',supporting:'支持解释',opposing:'反对解释',context:'背景/类比'};
 const flat=value=>String(value||'').replace(/\r?\n/g,' ').replace(/\|/g,'\\|');
@@ -7,7 +8,7 @@ const escape=value=>String(value||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&
 const safeUrl=url=>/^(https?:\/\/|\/api\/)/.test(url||'')?url:'';
 const sourceLine=e=>`${e.source.available===false?'历史来源已失效；':''}${e.source.title||'来源'}${e.source.pageNumber?`，p.${e.source.pageNumber}`:''}（${e.source.kind==='full-text'?'原文片段':e.source.kind==='abstract'?'仅摘要':'元数据'}；${label[e.relation]||e.relation}，适用性待审阅）：“${e.quote}” ${safeUrl(e.source.url)}`;
 export function schemeReport(run){
- const r=run.result||{},contract=r.contract||{},candidates=r.allCandidates||r.candidates||[];
+ const r=schemePresentation(run.result||{},run.request),contract=r.contract||{},candidates=r.allCandidates||r.candidates||[];
  const name=id=>candidates.find(c=>c.id===id)?.name||id;
  const lines=[`# ${contract.goal||'研究方案与阶段简报'}`,
   `方案版本：${run.version}；底物范围版本：${run.explorationVersion||r.explorationVersion||'待读取'}；方案状态：${run.status}；阶段：${run.stage}`,
@@ -45,7 +46,7 @@ export function schemeReport(run){
  lines.push('','## 初筛条件',`目标 ${run.request?.screeningCount||7} 组；已保存 ${r.screenings?.length||0} 组。缺项保持未知，所有方案均需科研人员审阅。`);
  for(const s of r.screenings||[]){
   lines.push(`### ${s.label} · ${name(s.candidateId)}`,`目的：${s.purpose}`,`与其他组差异：${s.difference}`,'','| 参数 | 数值/内容 | 来源类型 | 依据与限制 |','| --- | --- | --- | --- |');
-  for(const [key,title] of CONDITION_FIELDS){const p=s.parameters[key];lines.push(`| ${title} | ${flat(p.value?`${p.value} ${p.unit}`:'待明确')} | ${label[p.basis]} | ${flat(p.evidence?sourceLine(p.evidence):p.userQuote||p.rationale)} |`);}
+  for(const [key,p] of Object.entries(s.parameters)){const title=CONDITION_FIELDS.find(([field])=>field===key)?.[1]||key;lines.push(`| ${title} | ${flat(p.value?`${p.value} ${p.unit}`:'待明确')} | ${label[p.basis]} | ${flat(p.evidence?sourceLine(p.evidence):p.userQuote||p.rationale)} |`);}
   lines.push(...s.constraintChecks.map(c=>`- 约束检查（${c.status}，待审阅）：${c.constraint}；${c.reason}`),...s.prerequisites.map(x=>`- 执行前待明确：${x}`),...s.warnings.map(w=>`- ${w}`),'');
  }
  lines.push('## 机理对照（独立于初筛）');

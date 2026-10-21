@@ -31,6 +31,7 @@ import {startResearchCycleLoop} from './repositories/research-cycle-repository.m
 import {startSubstrateExplorationLoop} from './services/substrate-exploration-service.mjs';
 import {startResearchSchemeLoop} from './services/research-scheme-service.mjs';
 import {startMolecularImageLoop} from './services/molecular-image-service.mjs';
+import {startResearchDirectionLoop} from './services/research-direction-service.mjs';
 import { getAuthenticatedUser, handleAuthRequest, rejectUnauthenticated } from "./services/auth-service.mjs";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -158,10 +159,11 @@ const stopExperimentBatches=startExperimentBatchLoop();
 const stopResearchCycles=startResearchCycleLoop();
 const stopSubstrateExploration=startSubstrateExplorationLoop();
 const stopResearchSchemes=startResearchSchemeLoop();
+const stopResearchDirections=startResearchDirectionLoop();
 const stopMolecularImages=startMolecularImageLoop();
 const stopComputationCleanup=startComputationCleanupLoop();
 
-const shutdown=createServerShutdown({server,closeDatabase,stoppers:[stopResearchSchemes,stopSubstrateExploration,stopSemanticRoleGenerations,stopComputationCleanup,stopMolecularImages,stopResearchCycles,stopRecoveryScheduler,stopResearchChat,stopLiteratureAcquisition,stopDocumentStructure,stopResearchProgress,stopChunkIndex,stopChunkMaintenance,stopTableRepair,stopResearchActions,stopExperimentDrafts,stopExperimentBatches,stopLocalReranker]});
+const shutdown=createServerShutdown({server,closeDatabase,stoppers:[stopResearchDirections,stopResearchSchemes,stopSubstrateExploration,stopSemanticRoleGenerations,stopComputationCleanup,stopMolecularImages,stopResearchCycles,stopRecoveryScheduler,stopResearchChat,stopLiteratureAcquisition,stopDocumentStructure,stopResearchProgress,stopChunkIndex,stopChunkMaintenance,stopTableRepair,stopResearchActions,stopExperimentDrafts,stopExperimentBatches,stopLocalReranker]});
 
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);

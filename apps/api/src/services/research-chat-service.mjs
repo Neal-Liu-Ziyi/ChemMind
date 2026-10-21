@@ -57,7 +57,8 @@ import {getWorkspaceRecordGraph} from '../repositories/workspace-record-graph-re
 import {SUBSTRATE_CATEGORIES,SUBSTRATE_INSTRUCTIONS,explorationRequestSchema,explorationContext} from './substrate-exploration-policy.mjs';
 import {latestSubstrateExploration,selectedSubstrateContext} from '../repositories/substrate-exploration-repository.mjs';
 import {handleSubstrateRequest} from './substrate-exploration-service.mjs';
-import {SCHEME_INSTRUCTIONS,schemeRequestSchema,schemeContext} from './research-scheme-policy.mjs';
+import {SCHEME_INSTRUCTIONS,SCHEME_CONTINUATION_INSTRUCTIONS,schemeRequestSchema,schemeContext} from './research-scheme-policy.mjs';
+import {schemeConversationContext,schemeConversationInputSchema,SCHEME_CONVERSATION_INPUT_INSTRUCTIONS,prepareConversationSchemeInput,isWorkbookDownload} from './scheme-conversation-context.mjs';
 import {latestResearchScheme} from '../repositories/research-scheme-repository.mjs';
 import {handleSchemeRequest} from './research-scheme-service.mjs';
 import {schemeFeedbackSchema,FEEDBACK_INSTRUCTIONS,feedbackDraft} from './scheme-feedback-policy.mjs';
@@ -414,7 +415,8 @@ export function lightPlanningContext(context){
   const protectedMemory=(context.projectMemory||[]).filter(isProtectedProjectMemory),otherMemory=(context.projectMemory||[]).filter(m=>!isProtectedProjectMemory(m)).slice(0,Math.max(0,8-protectedMemory.length));
   const bounded={
     substrateInstructions:SUBSTRATE_INSTRUCTIONS,
-    researchSchemeInstructions:SCHEME_INSTRUCTIONS,
+    researchSchemeInstructions:SCHEME_INSTRUCTIONS+'\n'+SCHEME_CONTINUATION_INSTRUCTIONS,
+    schemeConversation:context.schemeConversation,
     researchSchemeContext:context.researchSchemeContext,
     schemeFeedbackInstructions:FEEDBACK_INSTRUCTIONS,
     substrateCategories:SUBSTRATE_CATEGORIES.map(({smarts,...c})=>c),
@@ -588,7 +590,12 @@ export async function executeChatWorkflow(job,dependencies={},signal=null) {
     if(budget.snapshot.paperScope)validateSavedPaperScope(budget.snapshot.paperScope,job.projectId,job.message,liveChat.documents);
     const mixedAttachments=(liveChat?.files||[]).some(f=>(job.attachmentIds?.includes(f.id)||!selectedPaperWorkflow&&!f.archived)&&(f.kind!=='literature'||!f.documentId));
     const substrateRequest=!!job.selectedSubstrateId||/底物|组分|骨架|羧酸|含硫|分类探索|实验方案|初筛|机理对照|假设分支|研究简报|实验反馈|实验结果|实测|测量|分析收率|分离收率|转化率|substrate|reaction.partner|scaffold|research.scheme|screening.conditions|experimental.(?:results|feedback)|measured|analytical.yield|isolated.yield|\b[RK]\d+\b/i.test(job.message);
-    const paperMode=paperQuestionMode(job.message),direct=allowDirectPaperWorkflow(job,selectedPaperWorkflow)&&!substrateRequest&&!mixedAttachments&&!budget.snapshot.mixedPaperScope;
+    const paperMode=paperQuestionMode(job.message);
+    let direct=allowDirectPaperWorkflow(job,selectedPaperWorkflow)&&!substrateRequest&&!mixedAttachments&&!budget.snapshot.mixedPaperScope&&!/excel|xlsx|电子表格/i.test(job.message);
+    if(direct){
+      liveChat=liveChat||await(dependencies.getChatState||getChatState)(job.projectId,job.sessionId);
+      if(schemeConversationContext(liveChat.jobs.filter(j=>j.sequence<job.sequence)).pendingRequest)direct=false;
+    }
     if(direct&&(job.sourceMode==='imported'||job.onlineAllowed===false)&&paperMode!=='deep'&&!/\b(?:SMILES|SMARTS)\s*[:=：]/i.test(job.message)&&!job.attachmentIds?.length&&!budget.snapshot.workflow?.startsWith('imported-chunks')){const result=await runPaperCatalogQuery(job,{...dependencies,getChatState:dependencies.getChatState||getChatState},signal,budget,paperMode);return withChunkRetrievalTrace(result,[result.knowledgeCards?.retrievalDiagnostics?.dense]);}
     let result=direct&&(job.sourceMode==='imported'||budget.snapshot.analysisRoute||budget.snapshot.workflow?.startsWith('imported-chunks'))?await runImportedLiteratureAnalysis(job,{...dependencies,getChatState:dependencies.getChatState||getChatState,verify:verifyChatAnswer},signal,budget):await runChatWorkflow(job,dependencies,signal,budget);
     await verifyRetainedRecordGraph(job,result.projectRecordGraph,dependencies,signal);
@@ -627,6 +634,7 @@ async function runChatWorkflow(
     memo('initial-chat',()=>(dependencies.getChatState || getChatState)(job.projectId, job.sessionId)),
   ]);
   const prior = chat.jobs.filter((j) => j.sequence < job.sequence);
+  const schemeConversation=schemeConversationContext(prior);
   const substrateState=await memo('substrate-context-v1',async()=>({
     exploration:dependencies.substrateContext?await dependencies.substrateContext(job.projectId):job.leaseToken?await latestSubstrateExploration(job.projectId):null,
     selected:dependencies.selectedSubstrate?await dependencies.selectedSubstrate(job.projectId,job.selectedSubstrateId):job.selectedSubstrateId?await selectedSubstrateContext(job.projectId,job.selectedSubstrateId):null,
@@ -636,6 +644,8 @@ async function runChatWorkflow(
     const scheme=dependencies.researchSchemeContext?await dependencies.researchSchemeContext(job.projectId):job.leaseToken?await latestResearchScheme(job.projectId):null;
     return scheme;
   });
+  if(schemeState&&isWorkbookDownload(job.message))return (dependencies.handleSchemeRequest||handleSchemeRequest)(job,{action:'summarize',intentQuote:job.message,mode:'full',screeningCount:7,candidateRefs:[],focus:'',hypothesisRef:'',branchAction:'none',missingEssentials:[],outputFormat:'xlsx'},
+    {previous:schemeState,language:job.language||'zh'});
   if(job.leaseToken&&substrateState.exploration)substrateState.exploration=await memo('substrate-detail-v1',()=>getSubstrateExploration(job.projectId,substrateState.exploration.id));
   const computationBindings=savedResearchPlan?.completedComputations||[];
   if(!Array.isArray(computationBindings)||computationBindings.length>2)throw Object.assign(new Error('计算上下文无效，请重新读取。'),{code:'PROJECT_COMPUTATION_CHANGED'});
@@ -797,7 +807,8 @@ async function runChatWorkflow(
   if(resultCoverage.previousReferences?.references.some(r=>r.changed&&!r.excluded))warnings.push(lang==='en'?'A previously cited result has changed. This turn supplies its current version and labels the earlier citation version separately; old measurement values are not supplied by that version label.':'先前引用的结果已有变化。本轮提供当前版本，并单独标明先前引用版本；版本提示本身不包含旧测量值。');
   const base = {
     substrateExploration:explorationContext(substrateState.exploration),
-    researchSchemeInstructions:SCHEME_INSTRUCTIONS,
+    researchSchemeInstructions:SCHEME_INSTRUCTIONS+'\n'+SCHEME_CONTINUATION_INSTRUCTIONS,
+    schemeConversation,
     researchSchemeContext:schemeContext(schemeState,substrateState.exploration),
     schemeFeedbackInstructions:FEEDBACK_INSTRUCTIONS,
     selectedSubstrate:substrateState.selected,
@@ -971,9 +982,28 @@ async function runChatWorkflow(
   if(plan.researchScheme&&['start','revise','resume'].includes(plan.researchScheme.action)&&!intentPolicy.allowSearch&&!intentPolicy.allowProjectRetrieval){
     return {kind:'answer',answer:lang==='en'?'No research scheme has been started; this turn is limited to discussion.':'本轮只讨论，未启动新的研究方案任务。',citations:[],warnings:[],researchNotes:'',modelCalls:calls};
   }
-  const startScheme=async(exploration,waitForExploration=false)=>(dependencies.handleSchemeRequest||handleSchemeRequest)(job,plan.researchScheme,{exploration,previous:schemeState,language:lang,waitForExploration,
-    localOnly:!base.internetSearchAllowed||plan.retrievalScope==='project'||job.sourceMode==='imported',
-    userContext:Object.values(intake.fields||{}).map(field=>typeof field==='string'?field:field.value).filter(v=>typeof v==='string')});
+  const startScheme=async(exploration,waitForExploration=false)=>{
+    const localOnly=!base.internetSearchAllowed||plan.retrievalScope==='project'||job.sourceMode==='imported';
+    return (dependencies.handleSchemeRequest||handleSchemeRequest)(job,plan.researchScheme,{exploration,previous:schemeState,language:lang,waitForExploration,localOnly,conversationContext:schemeConversation,
+      userContext:[...new Set([schemeConversation.pendingRequest?.message,...schemeConversation.pendingRequest?.supplements||[],...prior.slice(-5).map(j=>j.message),...Object.values(intake.fields||{}).map(field=>typeof field==='string'?field:field.value)].filter(v=>typeof v==='string'))],
+      resolveConversationInput:async()=>{
+        const carried=schemeConversation.pendingRequest?.sourceScope;
+        const explicitScope=plan.paperScope?.mode==='selected'||plan.paperScope?.excludeDocumentIds?.length||!!plan.paperScope?.scopeQuote&&job.message.includes(plan.paperScope.scopeQuote)||explicitFiles.some(f=>f.documentId);
+        let selected;
+        if(carried&&!explicitScope){
+          validateSavedPaperScope(carried.paperScope,job.projectId,carried.message,chat.documents);
+          selected=carried.paperScope;
+        }else selected=await resolvePaperScope({projectId:job.projectId,message:job.message,selection:plan.paperScope,documents:chat.documents,prior,attachmentDocumentIds:explicitFiles.map(f=>f.documentId).filter(Boolean),signal,
+          resolve:(stage,schema,context)=>call(context,schema,[],3000,`scheme-conversation-scope:${stage}:v1`)});
+        if(selected.unresolved)return {missingEssentials:[lang==='en'?'Which papers should this plan use?':'这份方案需要依据哪些文献？当前未扩大文献范围。']};
+        const scopedLocal=localOnly||!!carried?.localOnly||selected.mode==='selected'||!!selected.excludeDocumentIds?.length;
+        schemeConversation.resolvedSourceScope={message:carried&&!explicitScope?carried.message:job.message,paperScope:selected,localOnly:scopedLocal};
+        const input=await call({instructions:SCHEME_CONVERSATION_INPUT_INSTRUCTIONS,researcherMessage:job.message,schemeConversation,projectBrief:base.projectBrief,
+          projectMemory:(base.projectMemory||[]).filter(isProtectedProjectMemory),conversationMemory:base.conversationMemory,
+          schemeRequest:plan.researchScheme,responseLanguage:lang},schemeConversationInputSchema,[],3200);
+        return prepareConversationSchemeInput(input,{job,context:schemeConversation,documentIds:scopedLocal?selected.documentIds:null,localOnly:scopedLocal,language:lang});
+      }});
+  };
   if(plan.substrateExploration&&['start','refine','resume'].includes(plan.substrateExploration.action)&&!intentPolicy.allowSearch&&!intentPolicy.allowProjectRetrieval){
     return {kind:'answer',answer:lang==='en'?'No new exploration has been started. The current instruction limits this turn to discussion or scope clarification.':'本轮只讨论或明确范围，未启动新的底物探索。',citations:[],warnings:[],researchNotes:'',modelCalls:calls};
   }
@@ -1000,14 +1030,15 @@ async function runChatWorkflow(
     return {...result,modelCalls:calls};
   }
   if(plan.researchScheme){
+    const conversationInput=plan.researchScheme.inputSource==='conversation'||!substrateState.exploration||plan.researchScheme.action==='revise'&&schemeState&&!schemeState.explorationId;
     const explicitScope=plan.paperScope?.mode==='selected'||plan.paperScope?.excludeDocumentIds?.length;
-    if(explicitScope){
+    if(explicitScope&&!conversationInput){
       const selected=await resolvePaperScope({projectId:job.projectId,message:job.message,selection:plan.paperScope,documents:chat.documents,prior,attachmentDocumentIds:[],signal,
         resolve:(stage,schema,context)=>call(context,schema,[],3000,`scheme-scope:${stage}:v1`)});
       const old=substrateState.exploration?.contract.documentIds;
       if(selected.unresolved||(selected.documentIds===null)!==(old===null)||JSON.stringify([...(selected.documentIds||[])].sort())!==JSON.stringify([...(old||[])].sort()))return {kind:'answer',answer:lang==='en'?'The requested paper scope differs from the saved exploration. Please update the exploration scope first.':'这次指定的文献范围与底物探索不同。请明确要求“按这些文献重新探索并生成方案”，避免混入此前范围的依据。',citations:[],warnings:[],researchNotes:'',modelCalls:calls};
     }
-    return {...await startScheme(substrateState.exploration),modelCalls:calls};
+    return {...await startScheme(conversationInput?null:substrateState.exploration),modelCalls:calls};
   }
   if((job.sourceMode==='imported'||!intentPolicy.allowSearch&&intentPolicy.allowProjectRetrieval)&&plan.retrievalScope==='online')plan.retrievalScope='project';
   const resolvedIntent=applySemanticChatIntent(intentPolicy,plan,job.message);

@@ -36,6 +36,14 @@ template columns, with a 20-second limit and no provider credentials. Original
 files remain hash-bound in managed storage. Test this reader and the isolated
 database recording flow with `npm run test:measurement-workbook`.
 
+Experiment-plan Excel downloads use the same shared runtime and `openpyxl` via
+`services/document-parser/experiment_workbook.py`. Columns are derived from the
+saved reaction inputs, products and applicable conditions, not a fixed uploaded
+template. The API passes bounded JSON over stdin and receives XLSX bytes over
+stdout; exporting does not run a model or write scientific records. Generated
+text is stored as literal strings, not Excel formulas. Deployments must provide
+the existing `openpyxl` dependency in `AUTO_R_PYTHON_EXECUTABLE`'s environment.
+
 Parser runtime settings are read from the pure
 `apps/api/src/services/document-parser-settings.mjs` module, so importing the
 Excel reader does not initialize a database connection. Enabled database test
