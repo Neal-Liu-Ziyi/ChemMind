@@ -11,6 +11,7 @@ import {LiteratureAcquisitionDesk} from './LiteratureAcquisitionDesk';
 import {DocumentStructurePanel} from './DocumentStructurePanel';
 import {ProjectPaperDialog} from './ProjectPaperDialog';
 import {AnswerLiteratureDialog} from './AnswerLiteratureDialog';
+import {LiteratureNetworkPanel} from './LiteratureNetworkPanel';
 
 export function SourcesPage({project}:{project:Project;brief?:ResearchBrief|null}){
   const {t}=useTranslation(),client=useQueryClient();
@@ -28,7 +29,8 @@ export function SourcesPage({project}:{project:Project;brief?:ResearchBrief|null
   return <div className="route-page sources-page">
     <header className="route-heading"><div><h1>{t('Literature & Sources','文献与来源')}</h1><p>{project.name}</p></div></header>
     {literature.isError&&<p role="alert">{literature.error.message}</p>}
-    <DocumentStructurePanel key={project.id} projectId={project.id} editable={editable}
+    {editable&&<LiteratureNetworkPanel key={`network-${project.id}`} projectId={project.id}/>}
+    <DocumentStructurePanel key={`documents-${project.id}`} projectId={project.id} editable={editable}
       tools={<LiteratureAcquisitionDesk compact projectId={project.id} editable={editable} leadingActions={<>
         <button disabled={!editable} onClick={()=>setDialog('upload')}>{t('Upload PDF','上传 PDF')}</button>
         <details className="paper-more-menu"><summary>{t('More tools','更多工具')}</summary><div className="acquisition-actions"><button onClick={()=>setDialog('library')}>{t('Program and archived papers','研究计划与已归档文献')}</button><button onClick={()=>setDialog('settings')}>{t('Advanced settings','高级设置')}</button></div></details>

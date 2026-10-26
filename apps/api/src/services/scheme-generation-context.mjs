@@ -51,5 +51,6 @@ export function schemePresentation(result,request={}){
  const unavailable=/(?:无法|不能|不支持|没有|未提供|不可).{0,25}(?:生成|导出|创建|提供|下载).{0,25}(?:xlsx|excel)|(?:没有|未提供).{0,20}文件(?:生成|下载)工具|(?:xlsx|excel).{0,25}(?:无法|不能|不支持|不可).{0,10}(?:生成|导出|创建|下载)|(?:cannot|unable|no tool).{0,30}(?:generate|export|create|download).{0,30}(?:xlsx|excel)/i;
  const gaps=(result.gaps||[]).flatMap(g=>unavailable.test(g)?String(g).split(/[；;。\n]+/).map(s=>s.trim()).filter(s=>s&&!unavailable.test(s)):[g]);
  const summary=rows.length?(en?`Saved ${rows.length}${request.screeningCount?`/${request.screeningCount}`:''} screening rows. The saved plan can be downloaded as Excel. Proposed conditions and unresolved parameters are labelled separately.`:`已保存 ${rows.length}${request.screeningCount?`/${request.screeningCount}`:''} 组初筛条件，可下载已有方案的 Excel。建议条件与待确认参数已分别标注。`):result.summary;
+ if(result.selectionProgress){const p=result.selectionProgress;return {...result,gaps,summary:en?`Processed ${p.processed}/${p.total} selected substrates; ${p.generated} have generated condition drafts. Unresolved entries are retained for review. Scores and charts follow when processing completes.`:`已处理 ${p.processed}/${p.total} 个所选底物，${p.generated} 项已生成条件草稿。其余条目保留并说明待确认原因；处理完成后自动评估并展示评分图。`};}
  return {...result,summary,gaps};
 }

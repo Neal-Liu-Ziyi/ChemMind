@@ -22,7 +22,7 @@ const pools=new Map();
 const limit=value=>Math.max(1,Math.min(16,Number.isInteger(Number(value))?Number(value):4));
 // Conservative defaults; deployments with more provider capacity can opt in.
 export const literatureBatchConcurrency=()=>limit(process.env.AUTO_R_LITERATURE_BATCH_CONCURRENCY||1);
-function configuredLimit(key){let overrides={};try{overrides=JSON.parse(process.env.AUTO_R_PROVIDER_CONCURRENCY_LIMITS||'{}');}catch{throw new Error('Invalid provider concurrency configuration');}return limit(overrides[key]??process.env.AUTO_R_CHAT_PROVIDER_CONCURRENCY??1);}
+function configuredLimit(key){let overrides={};try{overrides=JSON.parse(process.env.AUTO_R_PROVIDER_CONCURRENCY_LIMITS||'{}');}catch{throw new Error('Invalid provider concurrency configuration');}return limit(overrides[key]??process.env.AUTO_R_CHAT_PROVIDER_CONCURRENCY??4);}
 function drain(pool){
   clearTimeout(pool.timer);
   if(!pool.queue.length)return;

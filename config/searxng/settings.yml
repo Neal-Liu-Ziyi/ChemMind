@@ -5,6 +5,8 @@ use_default_settings:
       - crossref
       - openalex
       - pubmed
+      - bing
+      - duckduckgo
 
 general:
   debug: false
@@ -27,4 +29,8 @@ engines:
   - name: crossref
     disabled: false
   - name: openalex
+    disabled: false
+  - name: bing
+    disabled: false
+  - name: duckduckgo
     disabled: false

@@ -1,5 +1,6 @@
 import {prepareReactionCandidates,recentReactionCandidateContext} from './reaction-candidate-service.mjs';
 import {digest} from './substrate-exploration-policy.mjs';
+import {resolveScoringTargets} from './reaction-candidate-collection.mjs';
 
 const clip=(v,n=4000)=>typeof v==='string'?v.trim().slice(0,n):'';
 export const wantsWorkbook=message=>/excel|xlsx|电子表格/i.test(message||'');
@@ -34,7 +35,7 @@ const str={type:'string'},arr=(items,maxItems)=>({type:'array',items,maxItems});
 const obj=properties=>({type:'object',additionalProperties:false,required:Object.keys(properties),properties});
 export const schemeConversationInputSchema={name:'research_scheme_conversation_input_v1',schema:obj({
  goal:str,components:arr(str,4),transformation:str,constraints:arr(str,12),excludedElements:arr(str,12),
- representatives:arr(obj({title:str,reactants:arr(obj({name:str,smiles:str}),4),selectionReason:str,
+ representatives:arr(obj({title:str,reactants:arr(obj({name:str,smiles:str}),4),variableReactantIndices:{type:'array',items:{type:'integer',minimum:0,maximum:3},maxItems:4,description:'Indices of components varied for substrate comparison, excluding fixed reactants. Use [] if undetermined.'},selectionReason:str,
   basis:{type:'string',enum:['previous-recommendation','user-specified','proposed-example']}}),3),
  missingEssentials:arr(str,2),
 })};
@@ -50,18 +51,25 @@ export async function prepareConversationSchemeInput(raw,{job,context,documentId
  const candidates=[],conversationReactions=[];
  for(const [index,reaction] of reactions.entries()){
   if(reaction.reactants.length!==components.length||reaction.reactants.some(m=>m.status!=='validated'))continue;
-  const anchor=reaction.reactants[0],draft=drafts[index],id=`CONV-${digest(reaction.reactants.map(m=>m.canonicalSmiles)).slice(0,24)}`;
+  const draft=drafts[index],id=`CONV-${digest(reaction.reactants.map(m=>m.canonicalSmiles)).slice(0,24)}`;
   if(candidates.some(c=>c.id===id))continue;
   // Matching previous structures establishes continuity, not scientific validity.
-  const reused=context?.recommendedReactions?.candidates?.some(c=>c.reactants.length===reaction.reactants.length&&c.reactants.every((m,i)=>m.smiles===reaction.reactants[i].canonicalSmiles||m.smiles===reaction.reactants[i].smiles));
+  const identities=reaction.reactants.map(m=>m.canonicalSmiles).sort();
+  const previous=context?.recommendedReactions?.candidates?.filter(c=>c.reactants.length===reaction.reactants.length&&c.reactants.map(m=>m.canonicalSmiles||m.smiles).sort().every((s,i)=>s===identities[i]))||[];
+  const reused=previous.length>0;
+  if(!reaction.variableReactantIndices.length){
+   const inherited=[...new Set(previous.flatMap(c=>(c.variableReactantIndices||[]).map(i=>c.reactants[i]?.canonicalSmiles||c.reactants[i]?.smiles)).filter(Boolean))];
+   if(inherited.length===1)reaction.variableReactantIndices=reaction.reactants.flatMap((m,i)=>m.canonicalSmiles===inherited[0]?[i]:[]);
+  }
   const basis=reused?'previous-recommendation':'proposed-example';
   const uncertainty=basis==='proposed-example'?'代表性分子为方案建议，具体选择需核对；不是用户已确认底物。':'沿用此前推荐；推荐本身不是实验验证。';
-  candidates.push({id,name:anchor.name,canonicalSmiles:anchor.canonicalSmiles,reactants:reaction.reactants.map(({name,canonicalSmiles})=>({name,canonicalSmiles})),categoryIds:['conversation'],categoryId:'conversation',verification:{structure:'parsed',experiment:'not-tested'},disposition:'candidate',evidence:[],rationale:clip(draft.selectionReason),uncertainty:[uncertainty]});
-  conversationReactions.push({candidateId:id,title:reaction.title,reactants:reaction.reactants.map(({name,canonicalSmiles})=>({name,smiles:canonicalSmiles})),selectionReason:clip(draft.selectionReason),basis,uncertainty});
+  candidates.push({id,name:reaction.reactants.map(m=>m.name).join(' + '),canonicalSmiles:null,variableReactantIndices:reaction.variableReactantIndices,reactants:reaction.reactants.map(({name,canonicalSmiles})=>({name,canonicalSmiles})),categoryIds:['conversation'],categoryId:'conversation',verification:{structure:'parsed',experiment:'not-tested'},disposition:'candidate',evidence:[],rationale:clip(draft.selectionReason),uncertainty:[uncertainty]});
+  conversationReactions.push({candidateId:id,title:reaction.title,variableReactantIndices:reaction.variableReactantIndices,reactants:reaction.reactants.map(({name,canonicalSmiles})=>({name,smiles:canonicalSmiles})),selectionReason:clip(draft.selectionReason),basis,uncertainty});
  }
  if(!candidates.length)return {missingEssentials:[language==='en'?'The component classes are recorded, but concrete structures could not be resolved. Please provide one representative combination (names or SMILES).':'组分类别已记住，但这次未能得到可解析的具体结构。请补充一组代表性底物的具体名称或 SMILES，我会继续原来的 Excel 方案。']};
  const contract={goal:clip(raw.goal),fixedComponents:components,variableComponent:'代表性底物组合与条件初筛',components,transformation:clip(raw.transformation),componentCount:components.length,categories:[],
   constraints:(raw.constraints||[]).map(v=>clip(v,600)).filter(Boolean).slice(0,12),excludedElements:(raw.excludedElements||[]).map(v=>clip(v,40)).filter(Boolean).slice(0,12),
   sourceScope:localOnly?'project':'online',documentIds,language,representativeStructures:conversationReactions.map(r=>r.reactants.map(m=>m.smiles)),inputKind:'conversation'};
+ contract.comparisonTargets=resolveScoringTargets(candidates).map(c=>({candidateId:(c.sourceCandidateIds||[c.id])[0],name:c.name,variableReactantIndices:c.variableReactantIndices,scoringTarget:c.scoringTarget}));
  return {contract,candidates,allCandidates:candidates,conversationReactions,coverage:[],sourceJobIds:[...new Set([job.id,context?.pendingRequest?.originJobId,context?.recommendedReactions?.jobId].filter(Boolean))]};
 }

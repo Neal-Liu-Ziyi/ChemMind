@@ -167,15 +167,18 @@ export async function prepareSchemeDesign(output,{candidates,hypotheses,sources,
   const expected=c.reactants?.map(m=>m.canonicalSmiles).sort();
   const actual=structure.reactants.map(m=>m.canonicalSmiles).sort();
   const componentsMatch=!expected||JSON.stringify(expected)===JSON.stringify(actual);
+  // Conversation schemes identify a complete reactant combination, not an
+  // arbitrary first-reactant anchor. Exploration schemes still match the chosen molecule.
+  const selectedPresent=expected?.length?componentsMatch&&expected.every(Boolean):matches.some(m=>m.exact);
   if(!componentsMatch)warnings.push('反应物组合与对话中选择的代表性底物不一致，产物方案不可用。');
   if(expected&&componentsMatch)structure.reactants=c.reactants.map(m=>structure.reactants.find(r=>r.canonicalSmiles===m.canonicalSmiles));
-  if(!matches.some(m=>m.exact))warnings.push('反应物未包含选中的具体底物，不能作为该底物的可用产物方案。');
+  if(!selectedPresent)warnings.push('反应物未包含选中的具体底物，不能作为该底物的可用产物方案。');
   // Fixed components are often names/images. Never declare model-transcribed
   // reactants verified merely because their proposed SMILES can be parsed.
   const fixedIdentity='requires-researcher-review';
   products.push({...structure,id:uid('SPROD'),candidateId:c.id,idempotentKey:digest([c.id,p.product,p.reactionSites]),
    evidence,reactionSites:lines(p.reactionSites),competingPathway:clip(p.competingPathway),warnings,
-   fixedIdentity,usable:componentsMatch&&matches.some(m=>m.exact)&&structure.structureStatus==='validated'&&structure.sourceAudit?.status!=='missing-element-source',
+   fixedIdentity,usable:componentsMatch&&selectedPresent&&structure.structureStatus==='validated'&&structure.sourceAudit?.status!=='missing-element-source',
    basis:evidence.length?'source-linked-hypothesis':'hypothesis',authority:'predicted-product; not-observed'});
  }
  const controls=(output.controls||[]).slice(0,5).flatMap(d=>{

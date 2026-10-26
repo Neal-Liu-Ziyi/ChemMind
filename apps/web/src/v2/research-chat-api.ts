@@ -99,6 +99,7 @@ export interface ChatJob {
     kind: string;
     citations: ChatCitation[];
     reactionCandidates?:import('./ReactionCandidateCards').ReactionCandidate[];
+    candidateCollection?:{anchorId:string;total:number;occurrenceCount:number;scope?:'project'|'conversation';purpose?:'scheme-selection';requestMessage?:string};
     researchProposal?:import('./ResearchProposalCard').ResearchProposal;
     researchDecision?:import('./ResearchDecisionCard').ResearchDecision;
     projectResultCoverage?:import('./ProjectResultCoverage').ResultCoverage;

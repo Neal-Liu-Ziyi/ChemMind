@@ -5,6 +5,9 @@ import {
   scanForSensitiveData,
 } from "@auto-r/agent";
 import * as store from "../repositories/research-chat-repository.mjs";
+import {loadReactionRecommendationJobs} from '../repositories/reaction-collection-repository.mjs';
+import {collectReactionCandidates,collectionSummary,isCompleteCollectionRequest} from './reaction-candidate-collection.mjs';
+import {isRecommendationPlanRequest,recommendationSelectionResult,RECOMMENDATION_ASSEMBLY_INSTRUCTIONS} from './recommendation-assembly.mjs';
 import { getProjectConversation } from "../repositories/conversation-repository.mjs";
 import { loadState } from "../repositories/research-state-repository.mjs";
 import {
@@ -41,7 +44,7 @@ import {getResearchProgress,verifyCurrentComputationSources} from '../repositori
 import {researchProgressPlanningContext} from './research-progress-policy.mjs';
 import {runImportedLiteratureAnalysis} from './imported-literature-analysis.mjs';
 import {conciseBrief,tokenSize,chunkSource} from './literature-analysis-policy.mjs';
-import {reactionCandidatesSchema,REACTION_CANDIDATE_INSTRUCTIONS,prepareReactionCandidates,recentReactionCandidateContext} from './reaction-candidate-service.mjs';
+import {reactionCandidatesSchema,REACTION_CANDIDATE_INSTRUCTIONS,REACTION_COMPARISON_INSTRUCTIONS,prepareReactionCandidates,recentReactionCandidateContext} from './reaction-candidate-service.mjs';
 import {modelEvidenceSource,retainedSourceTextTokens} from './evidence-context-policy.mjs';
 import {paperScopeSchema,paperScopeModel,withPaperScopeInventory,resolvePaperScope,PAPER_SCOPE_INSTRUCTIONS,paperScopeInventory,requiresPaperScope,validateSavedPaperScope,currentPaperDocuments} from './paper-scope-policy.mjs';
 import {researchProposalSchema,RESEARCH_PROPOSAL_INSTRUCTIONS,prepareResearchProposal,proposalSourceIds} from './research-proposal-policy.mjs';
@@ -63,6 +66,7 @@ import {latestResearchScheme} from '../repositories/research-scheme-repository.m
 import {handleSchemeRequest} from './research-scheme-service.mjs';
 import {schemeFeedbackSchema,FEEDBACK_INSTRUCTIONS,feedbackDraft} from './scheme-feedback-policy.mjs';
 import {getSubstrateExploration} from '../repositories/substrate-exploration-repository.mjs';
+import {recommendationRequestSchema,RECOMMENDATION_CHAT_INSTRUCTIONS,handleRecommendationChat} from './recommendation-chat.mjs';
 
 async function verifyRetainedRecordGraph(job,graph,dependencies,signal){
  if(graph?.version!=='current-record-graph-v2')return;
@@ -90,6 +94,8 @@ const string = { type: "string" };
 const strings = (maxItems) => ({ type: "array", items: string, maxItems });
 
 export const chatPlanSchema = objectSchema("research_chat_plan_v2", {
+  candidateCollectionRequest:{anyOf:[{type:'null'},{type:'object',additionalProperties:false,required:['action','intentQuote'],properties:{action:{type:'string',enum:['summarize-all','select-for-scheme']},intentQuote:{type:'string'}}}],description:'summarize-all inventories the saved recommendations from this project, across its conversations, never another project. select-for-scheme shows a selection checklist when asked to list/compile experiment conditions, reactants and products from previous recommendations (including contextual requests such as put these into Excel). The user can select all or specific substrates; do not pick 1-3 representatives or regenerate recommendations. Use the checklist also for named subsets. Not for new proposals, new substrate exploration, revisions, status or downloading an already saved scheme. Other workflow fields must be null.'},
+  recommendationRequest:recommendationRequestSchema,
   substrateExploration:explorationRequestSchema,
   researchScheme:schemeRequestSchema,
   schemeFeedback:schemeFeedbackSchema,
@@ -145,7 +151,7 @@ const researchReviewSchema=objectSchema('research_chat_coverage_v1',{
   reason:string,
 });
 
-const CHAT_INSTRUCTIONS = `${RESEARCH_DECISION_INSTRUCTIONS}\n${REACTION_CANDIDATE_INSTRUCTIONS}\n${RESEARCH_PROPOSAL_INSTRUCTIONS}\nYou are Auto R, a helpful chemistry research collaborator. Answer the researcher's actual question first.
+const CHAT_INSTRUCTIONS = `${RESEARCH_DECISION_INSTRUCTIONS}\n${REACTION_CANDIDATE_INSTRUCTIONS}\n${REACTION_COMPARISON_INSTRUCTIONS}\n${RESEARCH_PROPOSAL_INSTRUCTIONS}\nYou are Auto R, a helpful chemistry research collaborator. Answer the researcher's actual question first.
 Discuss plausible mechanisms, competing hypotheses, feasibility and experimental design with clearly stated assumptions. Missing details are not a reason to withhold all useful analysis. Ask at most two focused questions only when they change the next decision; do not require a project form or a complete experiment to answer a question.
 Check atom accounting and ring identity when discussing cyclizations. Do not claim a reaction is impossible merely because it is not a named reaction you recognize. Separate established general principles from speculative substrate-specific pathways. For an underspecified feasibility question, discuss conceptual controls rather than inventing numerical experimental conditions.
 Distinguish reported literature, your hypotheses, user observations and simulated data. Never invent citations, measurements, experimental execution or precise structures hidden in an unclear image. An uncertain image feature should be stated locally while the rest of the image is discussed.
@@ -415,7 +421,7 @@ export function lightPlanningContext(context){
   const protectedMemory=(context.projectMemory||[]).filter(isProtectedProjectMemory),otherMemory=(context.projectMemory||[]).filter(m=>!isProtectedProjectMemory(m)).slice(0,Math.max(0,8-protectedMemory.length));
   const bounded={
     substrateInstructions:SUBSTRATE_INSTRUCTIONS,
-    researchSchemeInstructions:SCHEME_INSTRUCTIONS+'\n'+SCHEME_CONTINUATION_INSTRUCTIONS,
+    researchSchemeInstructions:SCHEME_INSTRUCTIONS+'\n'+SCHEME_CONTINUATION_INSTRUCTIONS+'\n'+RECOMMENDATION_CHAT_INSTRUCTIONS+'\n'+RECOMMENDATION_ASSEMBLY_INSTRUCTIONS,
     schemeConversation:context.schemeConversation,
     researchSchemeContext:context.researchSchemeContext,
     schemeFeedbackInstructions:FEEDBACK_INSTRUCTIONS,
@@ -581,7 +587,15 @@ async function readChatSources(
 }
 
 export async function executeChatWorkflow(job,dependencies={},signal=null) {
+  signal?.throwIfAborted();
   if(job.progress?.finishRequested)return finishRetainedResearch(job,{...dependencies,verify:verifyChatAnswer},signal);
+  const selectionRequest=isRecommendationPlanRequest(job.message)&&!isWorkbookDownload(job.message);
+  if(!job.cycleId&&!job.attachmentIds?.length&&(selectionRequest||isCompleteCollectionRequest(job.message))){
+    const jobs=dependencies.recommendationJobs?await dependencies.recommendationJobs(job):job.leaseToken?await loadReactionRecommendationJobs(job.projectId,job.sessionId,job.sequence,{scope:'project'}):(await(dependencies.getChatState||getChatState)(job.projectId,job.sessionId)).jobs.filter(j=>j.sequence<job.sequence);
+    const collection=collectReactionCandidates(jobs);
+    collection.scope='project';
+    if(collection.total)return selectionRequest?recommendationSelectionResult(job,collection):{kind:'answer',answer:collectionSummary(collection,job.language),candidateCollection:{anchorId:job.id,total:collection.total,occurrenceCount:collection.occurrenceCount,scope:'project'},citations:[],warnings:[],researchNotes:'',modelCalls:[]};
+  }
   const budget=createChatBudgetRuntime(job);
   try {
     const selectedPaperWorkflow=!!budget.snapshot.analysisRoute||/^(?:imported-chunks|paper-catalog)-/.test(budget.snapshot.workflow||'');
@@ -634,7 +648,9 @@ async function runChatWorkflow(
     memo('initial-chat',()=>(dependencies.getChatState || getChatState)(job.projectId, job.sessionId)),
   ]);
   const prior = chat.jobs.filter((j) => j.sequence < job.sequence);
-  const schemeConversation=schemeConversationContext(prior);
+  const recommendationJobs=await memo('recommendation-ledger-v1',()=>dependencies.recommendationJobs?dependencies.recommendationJobs(job):job.leaseToken?loadReactionRecommendationJobs(job.projectId,job.sessionId,job.sequence):Promise.resolve(prior));
+  const completePrior=[...new Map([...recommendationJobs,...prior].map(j=>[j.id,j])).values()].sort((a,b)=>a.sequence-b.sequence);
+  const schemeConversation=schemeConversationContext(completePrior);
   const substrateState=await memo('substrate-context-v1',async()=>({
     exploration:dependencies.substrateContext?await dependencies.substrateContext(job.projectId):job.leaseToken?await latestSubstrateExploration(job.projectId):null,
     selected:dependencies.selectedSubstrate?await dependencies.selectedSubstrate(job.projectId,job.selectedSubstrateId):job.selectedSubstrateId?await selectedSubstrateContext(job.projectId,job.selectedSubstrateId):null,
@@ -807,7 +823,7 @@ async function runChatWorkflow(
   if(resultCoverage.previousReferences?.references.some(r=>r.changed&&!r.excluded))warnings.push(lang==='en'?'A previously cited result has changed. This turn supplies its current version and labels the earlier citation version separately; old measurement values are not supplied by that version label.':'先前引用的结果已有变化。本轮提供当前版本，并单独标明先前引用版本；版本提示本身不包含旧测量值。');
   const base = {
     substrateExploration:explorationContext(substrateState.exploration),
-    researchSchemeInstructions:SCHEME_INSTRUCTIONS+'\n'+SCHEME_CONTINUATION_INSTRUCTIONS,
+    researchSchemeInstructions:SCHEME_INSTRUCTIONS+'\n'+SCHEME_CONTINUATION_INSTRUCTIONS+'\n'+RECOMMENDATION_CHAT_INSTRUCTIONS+'\n'+RECOMMENDATION_ASSEMBLY_INSTRUCTIONS,
     schemeConversation,
     researchSchemeContext:schemeContext(schemeState,substrateState.exploration),
     schemeFeedbackInstructions:FEEDBACK_INSTRUCTIONS,
@@ -829,7 +845,7 @@ async function runChatWorkflow(
     structureInstructions:PROJECT_STRUCTURE_INSTRUCTIONS,
     imageStructureLeads,
     imageLeadInstructions:'These are tentative image-derived leads, not verified structures or original paper quotations. Similarity compares an unverified candidate string. They have no S citation IDs and must not be used as evidence in researchProposal or researchDecision. You may point the researcher to the image for checking; do not claim same-experiment pairing, confirmed product formation, image identity or stereochemistry.',
-    recentReactionCandidates:recentReactionCandidateContext(prior),
+    recentReactionCandidates:recentReactionCandidateContext(recommendationJobs),
     queryInstructions:LITERATURE_QUERY_INSTRUCTIONS,
     intakeGuidance:getIntakeGuidance(intake.fields),
     responseLanguage: lang,
@@ -973,6 +989,20 @@ async function runChatWorkflow(
     fileInputs.images,
     4000,
   );
+  if(plan.candidateCollectionRequest&&!job.cycleId){
+    const request=plan.candidateCollectionRequest;
+    if(!['summarize-all','select-for-scheme'].includes(request.action)||!request.intentQuote?.trim()||!job.message.includes(request.intentQuote))throw new Error('推荐汇总未能对应本轮原话，请重试。');
+    const projectJobs=dependencies.recommendationJobs?await dependencies.recommendationJobs(job):job.leaseToken?await loadReactionRecommendationJobs(job.projectId,job.sessionId,job.sequence,{scope:'project'}):recommendationJobs;
+    const collection=collectReactionCandidates(projectJobs);collection.scope='project';
+    if(collection.total&&request.action==='select-for-scheme')return {...recommendationSelectionResult(job,collection),modelCalls:calls};
+    return {kind:'answer',answer:collection.total?collectionSummary(collection,lang):(lang==='en'?'No saved structured recommendations in this project yet.':'本项目还没有已保存的结构化底物—产物推荐。'),candidateCollection:collection.total?{anchorId:job.id,total:collection.total,occurrenceCount:collection.occurrenceCount,scope:'project'}:undefined,citations:[],warnings:[],researchNotes:'',modelCalls:calls};
+  }
+  if(plan.recommendationRequest&&!job.cycleId&&!(intentPolicy.locked&&responseMode==='intake')){
+    if(plan.recommendationRequest.action==='assess'&&!intentPolicy.allowSearch&&!intentPolicy.allowProjectRetrieval)return {kind:'answer',answer:lang==='en'?'This turn is discussion only; no scoring job was started.':'本轮只讨论，未启动新的评分任务。',citations:[],warnings:[],modelCalls:calls};
+    const collection=collectReactionCandidates(recommendationJobs);
+    collection.anchorId=recommendationJobs.filter(j=>j.result?.reactionCandidates?.length).at(-1)?.id;
+    return {...await (dependencies.handleRecommendationChat||handleRecommendationChat)(job,plan.recommendationRequest,{exploration:substrateState.exploration,scheme:schemeState,collection,language:lang,localOnly:!base.internetSearchAllowed||job.sourceMode==='imported'}),modelCalls:calls};
+  }
   if(plan.substrateExploration&&(job.cycleId||intentPolicy.locked&&responseMode==='intake'))plan.substrateExploration=null;
   if(plan.schemeFeedback&&!job.cycleId){
     const draft=feedbackDraft(plan.schemeFeedback,schemeState,job.message);
@@ -998,7 +1028,7 @@ async function runChatWorkflow(
         if(selected.unresolved)return {missingEssentials:[lang==='en'?'Which papers should this plan use?':'这份方案需要依据哪些文献？当前未扩大文献范围。']};
         const scopedLocal=localOnly||!!carried?.localOnly||selected.mode==='selected'||!!selected.excludeDocumentIds?.length;
         schemeConversation.resolvedSourceScope={message:carried&&!explicitScope?carried.message:job.message,paperScope:selected,localOnly:scopedLocal};
-        const input=await call({instructions:SCHEME_CONVERSATION_INPUT_INSTRUCTIONS,researcherMessage:job.message,schemeConversation,projectBrief:base.projectBrief,
+        const input=await call({instructions:SCHEME_CONVERSATION_INPUT_INSTRUCTIONS+'\n'+REACTION_COMPARISON_INSTRUCTIONS,researcherMessage:job.message,schemeConversation,projectBrief:base.projectBrief,
           projectMemory:(base.projectMemory||[]).filter(isProtectedProjectMemory),conversationMemory:base.conversationMemory,
           schemeRequest:plan.researchScheme,responseLanguage:lang},schemeConversationInputSchema,[],3200);
         return prepareConversationSchemeInput(input,{job,context:schemeConversation,documentIds:scopedLocal?selected.documentIds:null,localOnly:scopedLocal,language:lang});

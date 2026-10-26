@@ -6,6 +6,18 @@ import {schemeTargetKey,selectSchemeCandidates,clip} from '../services/research-
 import {markSubstrateEvidenceAvailability} from '../services/substrate-evidence-service.mjs';
 import {markSchemeFeedbackAvailability,verifySchemeFeedbackInput} from './scheme-feedback-repository.mjs';
 import {schemePresentation} from '../services/scheme-generation-context.mjs';
+import {partitionSchemeRecommendationRecords,recommendationRecordKind,isResearchBranch} from '../services/recommendation-record-context.mjs';
+
+async function restoreOriginSessions(projectId,candidates=[]){
+ const ids=[...new Set(candidates.flatMap(c=>(c.origins||[]).filter(o=>!o.sessionId).map(o=>o.jobId)).filter(Boolean))];
+ if(!ids.length)return candidates;
+ const rows=(await query("SELECT id,session_id,sequence,result->'reactionCandidates' AS cards FROM research_chat_jobs WHERE project_id=$1 AND id=ANY($2)",[projectId,ids])).rows;
+ return candidates.map(c=>{
+  const titles=[...new Set((c.origins||[]).flatMap(o=>rows.find(r=>r.id===o.jobId)?.cards?.filter(card=>card.id===o.candidateId).map(card=>card.title)||[]).filter(Boolean))];
+  const kind=recommendationRecordKind({...c,title:c.title||c.name,product:c.products?.[0]},(c.origins||[]).map(o=>o.message).join(' '));
+  return {...c,...(!c.title&&isResearchBranch({recordKind:kind})&&titles.length===1?{title:titles[0]}:{}),origins:(c.origins||[]).map(o=>{const job=rows.find(r=>r.id===o.jobId);return job?{...o,sessionId:job.session_id,sequence:Number(job.sequence)}:o;})};
+ });
+}
 
 const view=r=>r?{id:r.id,projectId:r.project_id,explorationId:r.exploration_id,originJobId:r.origin_job_id,version:r.version,parentId:r.parent_id,targetKey:r.target_key,request:r.request,status:r.status,stage:r.stage,result:schemePresentation(r.result||{},r.request),error:r.error,budget:{calls:r.used_calls,tokens:r.used_tokens,maxCalls:r.max_calls,maxTokens:r.max_tokens},createdAt:r.created_at,updatedAt:r.updated_at}:null;
 const lost=()=>Object.assign(new Error('方案已暂停、范围已更新或执行租约已失效。'),{code:'SCHEME_LEASE_LOST'});
@@ -28,7 +40,12 @@ export async function getResearchScheme(projectId,id){
  await assertChatProject(projectId);
  const row=(await query('SELECT * FROM research_schemes WHERE project_id=$1 AND id=$2',[projectId,id])).rows[0];
  if(!row)throw new Error('当前项目中没有此研究方案。');
- const run=view(row),evidenceItems=[...(run.result.hypotheses||[]),...(run.result.lessons||[]),...(run.result.products||[]),...(run.result.controls||[]),...(run.result.candidates||[]),...(run.result.allCandidates||[])];
+ const run=view(row);
+ if(run.request.selectionMode==='all-selected'){
+  const candidates=await restoreOriginSessions(projectId,run.result.allCandidates||run.result.candidates||[]);
+  run.result=schemePresentation(await partitionSchemeRecommendationRecords({...run.result,candidates,allCandidates:candidates}),run.request);
+ }
+ const evidenceItems=[...(run.result.hypotheses||[]),...(run.result.lessons||[]),...(run.result.products||[]),...(run.result.controls||[]),...(run.result.candidates||[]),...(run.result.allCandidates||[])];
  for(const screen of run.result.screenings||[])for(const p of Object.values(screen.parameters))if(p.evidence)evidenceItems.push({evidence:[p.evidence]});
  await markSubstrateEvidenceAvailability(projectId,evidenceItems);
  const exploration=(await query('SELECT version,status FROM substrate_explorations WHERE id=$1',[run.explorationId])).rows[0];
@@ -64,6 +81,11 @@ export async function createResearchScheme(projectId,{explorationId=null,convers
   if(latest)await client.query("UPDATE research_schemes SET status='superseded',lease_token=NULL,lease_until=NULL,updated_at=NOW() WHERE id=$1 AND status IN ('queued','running','paused','awaiting-budget','failed')",[latest.id]);
   const row=(await client.query(`INSERT INTO research_schemes(id,project_id,exploration_id,origin_job_id,request_key,version,parent_id,target_key,request,status,conversation_input,stage)
    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'queued',$10,$11) RETURNING *`,[`SCHEME-${crypto.randomUUID()}`,projectId,explorationId,originJobId,requestKey,(latest?.version||0)+1,parentId,schemeTargetKey(exploration?.contract||conversationInput.contract),request,explorationId?null:conversationInput,explorationId?'waiting-substrates':'queued'])).rows[0];
+  if(request.selectionMode==='all-selected'){
+   const calls=Math.max(16,request.selectedIds.length*5+2);
+   await client.query('UPDATE research_schemes SET max_calls=$2,max_tokens=$3 WHERE id=$1',[row.id,calls,calls*18000]);
+   row.max_calls=calls;row.max_tokens=calls*18000;
+  }
   return view(row);
  });
 }
@@ -92,6 +114,7 @@ export async function claimResearchScheme(){
   await client.query("UPDATE research_schemes SET status='failed',error='任务多次中断，请重试以继续已保存的阶段。',lease_token=NULL WHERE status='running' AND lease_until<NOW() AND attempts>=3");
   const row=(await client.query(`SELECT s.* FROM research_schemes s LEFT JOIN substrate_explorations e ON e.id=s.exploration_id JOIN projects p ON p.id=s.project_id JOIN research_programs g ON g.id=p.program_id
    WHERE (s.status='queued' OR s.status='running' AND s.lease_until<NOW()) AND (e.status='completed' OR s.exploration_id IS NULL) AND p.status='active' AND g.status='active' AND p.mode<>'public-sandbox'
+   AND (jsonb_array_length(COALESCE(s.request->'selectedIds','[]'))>0 OR NOT EXISTS(SELECT 1 FROM recommendation_runs pr WHERE pr.project_id=s.project_id AND pr.origin_kind='exploration' AND pr.origin_id=s.exploration_id AND pr.status IN ('queued','running')))
    ORDER BY s.updated_at FOR UPDATE OF s SKIP LOCKED LIMIT 1`)).rows[0];
   if(!row)return null;
   const claimed=(await client.query("UPDATE research_schemes SET status='running',attempts=attempts+1,lease_token=$2,lease_until=NOW()+INTERVAL '2 minutes',updated_at=NOW() WHERE id=$1 RETURNING *",[row.id,crypto.randomUUID()])).rows[0];
@@ -108,13 +131,26 @@ export async function heartbeatResearchScheme(task){
   WHERE s.id=$1 AND s.lease_token=$2 AND s.status='running' AND s.lease_until>NOW() AND (s.exploration_id IS NULL OR EXISTS(SELECT 1 FROM substrate_explorations e WHERE e.id=s.exploration_id AND e.status='completed')) AND p.id=s.project_id AND p.status='active' AND g.id=p.program_id AND g.status='active' RETURNING s.id`,[task.id,task.leaseToken]);return !!result.rowCount;
 }
 export async function loadSchemeInput(task){
- if(task.input)return task.input;
+ if(task.input)return task.request.selectionMode==='all-selected'?{...task.input,candidates:await restoreOriginSessions(task.projectId,task.input.candidates)}:task.input;
  const direct=task.explorationId?null:task.conversationInput||(await query('SELECT conversation_input FROM research_schemes WHERE project_id=$1 AND id=$2',[task.projectId,task.id])).rows[0]?.conversation_input;
  const run=task.explorationId?await getSubstrateExploration(task.projectId,task.explorationId):{...direct,tasks:[],version:null};
- const candidates=selectSchemeCandidates(run.candidates,task.request.selectedIds);
+ let candidates=task.request.selectionMode==='all-selected'?task.request.selectedIds.map(id=>{const candidate=run.candidates.find(c=>c.id===id);if(!candidate)throw new Error('所选底物记录不完整，请重新选择。');return candidate;}):selectSchemeCandidates(run.candidates,task.request.selectedIds),priority=null;
+ if(task.explorationId&&!task.request.selectedIds.length){
+  const row=(await query("SELECT id FROM recommendation_runs WHERE project_id=$1 AND origin_kind='exploration' AND origin_id=$2 AND status='completed' ORDER BY created_at DESC LIMIT 1",[task.projectId,task.explorationId])).rows[0];
+  if(row){const {getRecommendation}=await import('./recommendation-repository.mjs');const recommendation=await getRecommendation(task.projectId,row.id);
+   if(!recommendation.current)throw new Error('推荐依据或采购条件已有变化，请先重新评分，再生成方案。');
+   if(recommendation.current){
+    const ids=recommendation.result.portfolio.selectedIds;
+    if(!ids.length)throw new Error('当前预算／硬性约束下没有可入选候选，请在推荐卡补充费用或调整预算后重新评分。');
+    candidates=selectSchemeCandidates(run.candidates,ids).slice(0,12);
+    priority={runId:row.id,rule:recommendation.result.version,selectedIds:ids,decisions:recommendation.result.portfolio.decisions};
+   }
+  }
+ }
  const parent=task.parentId?await getResearchScheme(task.projectId,task.parentId):null;
+ if(task.request.selectionMode==='all-selected')candidates=await restoreOriginSessions(task.projectId,candidates);
  const same=parent?.targetKey===task.targetKey;
- return {contract:{...run.contract,...(task.request.localOnly?{sourceScope:'project'}:{})},explorationVersion:run.version,candidates,conversationReactions:direct?.conversationReactions||[],
+ return {contract:{...run.contract,...(task.request.localOnly?{sourceScope:'project'}:{})},selectionSeed:direct?.selectionSeed,explorationVersion:run.version,candidates,priority,conversationReactions:direct?.conversationReactions||[],
   coverage:run.tasks.map(t=>({category:t.category,state:t.state,result:t.result,error:t.error})),
   previous:same?parent.result.hypotheses||[]:[],lessons:same?parent.result.lessons||[]:[],
   feedback:same?(parent.result.feedback||[]).filter(f=>f.sourceState?.available!==false):[],

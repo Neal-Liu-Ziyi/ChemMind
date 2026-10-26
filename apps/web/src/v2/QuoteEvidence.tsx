@@ -1,0 +1,13 @@
+import {useTranslation} from './localization';
+import type {Quote} from './recommendation-api';
+
+export interface QuoteComparison {groups:Array<{id:string;cas:string;form:string;purity:string;concentration:string;currency:string;unit:string;count:number;limited:boolean;median:number;min:number;max:number;selected:Array<{index:number;unitPrice:number}>}>;excluded:Array<{index:number;reason:string}>}
+const publicUrl=(value?:string)=>{try{const u=new URL(value||'');return u.protocol==='https:'&&!u.username&&!u.password?u.href:undefined;}catch{return undefined;}};
+export function QuoteEvidence({rows,comparison}:{rows:Quote[];comparison?:QuoteComparison}){
+ const {t}=useTranslation(),format=(n:number)=>n.toLocaleString(undefined,{maximumFractionDigits:4});
+ const evidence=(q:Quote,i:number)=>{const url=publicUrl(q.url),observed=q.source?.observedAt,excerpt=q.source?.excerpt;return <div key={i} className="quote-source-card"><strong>{q.supplier||q.name||t('Supplier not identified','供应商待核对')} · {q.sku||q.cas}</strong><p>{q.form||t('Form unverified','形态待核对')} · {q.purity||t('Purity unverified','纯度待核对')} {q.concentration} · {q.amount||'—'} {q.unit} · {q.price??'—'} {q.currency}</p>{url?<><a href={url} target="_blank" rel="noopener noreferrer">{t('Open original quotation page','查看报价原网页')}</a><div className="quote-source-url">{url}</div></>:<p>{t('No webpage supplied; see the uploaded source record.','未提供网页链接，可查看上传的原始记录。')}</p>}<p>{t('Quote / checked date','报价／核对日期')}：{q.date||'—'}{typeof observed==='string'&&<> · {t('Fetched','网页读取时间')}：{new Date(observed).toLocaleString()}</>}</p>{typeof excerpt==='string'&&<details><summary>{t('Quoted webpage evidence','网页提取依据')}</summary><blockquote>{excerpt}</blockquote></details>}</div>;};
+ return <section className="quote-evidence"><h4>{t('Price comparison and source pages','报价比较与原网页')}</h4>
+ {comparison?.groups.map(g=><div key={g.id}><strong>{g.cas} · {g.form} · {g.purity} {g.concentration}</strong><p>{t('Reference median','参考中位价')}：{format(g.median)} {g.currency}/{g.unit} · {t('Range','范围')}：{format(g.min)}–{format(g.max)} · {g.count} {t('suppliers','家供应商')}</p>{g.limited&&<p>{t('Fewer than three comparable suppliers; limited evidence.','可比供应商不足三家，当前参考依据有限。')}</p>}<p>{t('Same specifications; one package per supplier. Reference prices exclude delivery and purchasing verification.','仅比较同规格，每家供应商取一个包装；参考价不代表已确认配送或最终采购费用。')}</p>{g.selected.map(s=>rows[s.index]?evidence(rows[s.index],s.index):null)}</div>)}
+ <details open={!comparison?.groups.length}><summary>{t('All extracted offers and missing information','全部报价与待核对项')} · {rows.length}</summary>{rows.map((q,i)=><div key={i}>{evidence(q,i)}<p>{comparison?.excluded.find(e=>e.index===i)?.reason||q.issue}</p></div>)}</details>
+ </section>;
+}

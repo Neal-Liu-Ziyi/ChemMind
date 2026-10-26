@@ -147,6 +147,13 @@ export async function executeSubstrateTask(task,deps={},signal=null){
  const result={summary:String(output.summary||'').slice(0,1000),coverage,stopReason:repair?'repairing':!hasGap?'coverage-met':errors.length?'tool-failure':task.round>=end?'repair-limit':'no-new-information',queries,execution,experienceRefs:lessons.map(l=>({schemeId:l.sourceSchemeId,version:l.sourceVersion,lessonId:l.id,nextAction:l.nextAction,feedbackSource:l.feedbackSource,shareId:l.shareId}))};
  await verifyLessons();
  await repository.completeSubstrateRound(task,candidates,result,repair?{history,extensionEnd:checkpoint.extensionEnd}:{...checkpoint,history},{repair});
+ if(!deps.repository){
+  const run=await store.getSubstrateExploration(task.run.projectId,task.run_id);
+  if(run.status==='completed'&&run.candidates.length){
+   const {enqueueRecommendation}=await import('../repositories/recommendation-repository.mjs');
+   await enqueueRecommendation(task.run.projectId,'exploration',run.id,{requestKey:`auto:${run.id}:${digest(run.candidates.map(c=>[c.id,c.rationale,c.evidence]))}`}).catch(e=>console.error('Recommendation scheduling:',e.code||e.message));
+  }
+ }
  return result;
 }
 

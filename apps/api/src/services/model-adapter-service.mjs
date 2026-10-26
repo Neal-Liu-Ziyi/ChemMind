@@ -361,7 +361,7 @@ export async function generateWithModelProviderEvaluationProfile({ profileId, pr
   }
 }
 
-export async function generateWithConversationSupervisorModel({ projectId, threadId = null, routingResearchMode = "reaction-optimization", operation = "conversation-supervision", context, outputSchema, maxOutputTokens = 900, maxTotalTokens = 10000, reasoningEffort = "medium", metadata = {}, images = [], signal = null, retainOverBudgetResult=false, promptCache=null, onProviderWait=async()=>{} }, dependencies = {}) {
+export async function generateWithConversationSupervisorModel({ projectId, threadId = null, routingResearchMode = "reaction-optimization", operation = "conversation-supervision", context, outputSchema, maxOutputTokens = 900, maxTotalTokens = 10000, reasoningEffort = "medium", metadata = {}, images = [], signal = null, retainOverBudgetResult=false, promptCache=null, onProviderWait=async()=>{}, onProviderStart=async()=>{} }, dependencies = {}) {
   const executionEnabled = dependencies.executionEnabled == null ? anyModelAdapterFeatureEnabled() : dependencies.executionEnabled === true;
   const routing = await (dependencies.routeProvider || routeAgentModelProvider)({
     runId: null,
@@ -407,6 +407,7 @@ export async function generateWithConversationSupervisorModel({ projectId, threa
     });
     if (!permit.allowed) throw new ModelAdapterError("Model service is temporarily unavailable; completed work is saved. Retry after recovery.", "MODEL_PROVIDER_CIRCUIT_OPEN", { reasonCode:permit.reasonCode, retryAt: permit.retryAt, routingDecisionId: routing.id, modelExecutionStarted: false });
     if(signal?.aborted)throw new ModelAdapterError('Model request cancelled before execution','MODEL_PROVIDER_WAIT_CANCELLED',{modelExecutionStarted:false});
+    await onProviderStart();
     const result = await adapter.generate({ context, outputSchema, tools: [], maxOutputTokens, maxTotalTokens, reasoningEffort, images, signal, timeoutMs, retainOverBudgetResult, promptCache, metadata: { ...metadata, operation, providerProfileId: profile.profileId } });
     await (dependencies.completeProviderRequest || completeProviderRequest)(binding, permit, { outcome: "success", reasonCode: "CONVERSATION_SUPERVISOR_REQUEST_SUCCEEDED", statusCode: 200, details: { requestHash: result.requestHash, responseHash: result.responseHash } });
     return { ...result, routingDecisionId: routing.id, providerProfileId: profile.profileId, providerProfileVersion: profile.version, providerProfileHash: profile.profileHash, modelRef: profile.modelRef };

@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import {CitationMarkdown} from './CitationMarkdown';
 import {ReactionCandidateCards} from './ReactionCandidateCards';
+import {RecommendationCollectionPanel} from './RecommendationCollectionPanel';
 import {SubstrateExplorationCard,type SubstrateCandidate} from './SubstrateExplorationCard';
 import {ResearchSchemeCard} from './ResearchSchemeCard';
 import {ResearchSchemeOutputs} from './ResearchSchemeOutputs';
@@ -35,7 +36,7 @@ import {StructureSearchSummary} from './StructureSearchSummary';
 import {ImageStructureLeads} from './ImageStructureLeads';
 import {AgenticRetrievalTrace} from './AgenticRetrievalTrace';
 import {ResearchDecisionCard} from './ResearchDecisionCard';
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   researchChatApi,
   type ChatCitation,
@@ -54,13 +55,14 @@ import {ResearchFunctionsPanel} from './ResearchFunctionsPanel';
 import {IntakeGuidanceCard,BriefSavedNotice} from './IntakeGuidanceCard';
 import type { Project } from "./types";
 import { useLocale, useTranslation } from "./localization";
+import {useScrollMemory,useViewState} from './view-memory';
 
 const Markdown = CitationMarkdown;
 export function ResearchChatPage({ project }: { project: Project }) {
   const { t } = useTranslation();
   const { conversationLanguage } = useLocale();
   const queryClient = useQueryClient();
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams(),navigate=useNavigate();
   const sessionId = params.get("sessionId") || undefined;
   const anchorJobId=window.location.hash.startsWith('#chat-CHAT-')?window.location.hash.slice(6):undefined;
   const key = ["research-chat", project.id, sessionId, anchorJobId];
@@ -70,16 +72,11 @@ export function ResearchChatPage({ project }: { project: Project }) {
     refetchInterval: 2000,
   });
   useEffect(() => {
-    if (!sessionId && state.data?.sessionId && state.data.jobs.length === 0)
-      setParams(
-        (previous) => {
-          const next = new URLSearchParams(previous);
-          next.set("sessionId", state.data.sessionId!);
-          return next;
-        },
-        { replace: true },
-      );
-  }, [sessionId, state.data?.sessionId, setParams, state.data?.jobs.length]);
+    if (!sessionId && state.data?.sessionId){
+      const next=new URLSearchParams(params);next.set('sessionId',state.data.sessionId);
+      navigate({search:next.toString(),hash:window.location.hash},{replace:true});
+    }
+  }, [sessionId,state.data?.sessionId,navigate,params]);
   const [message, setMessage] = useState("");
   const [selectedSubstrate,setSelectedSubstrate]=useState<SubstrateCandidate|null>(null);
   useEffect(()=>setSelectedSubstrate(null),[project.id,sessionId]);
@@ -100,7 +97,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
   const [stopping, setStopping] = useState(false);
   const [guidanceBusy,setGuidanceBusy]=useState(false);
   const [error, setError] = useState("");
-  const [pane, setPane] = useState<"functions" | "files" | "results" | "memory" | "brief" | "progress" | null>(null);
+  const [pane, setPane] = useViewState<"functions" | "files" | "results" | "memory" | "brief" | "progress" | null>(`chat-pane:${project.id}:${sessionId||'latest'}`,null);
   const [preview, setPreview] = useState<{
     url: string;
     title: string;
@@ -113,7 +110,8 @@ export function ResearchChatPage({ project }: { project: Project }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const messageInput = useRef<HTMLTextAreaElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
-  const nearBottom = useRef(true);
+  const viewMemory=useScrollMemory(scroll,`chat:${project.id}:${sessionId||state.data?.sessionId||'latest'}:${anchorJobId||''}`,state.isSuccess);
+  const nearBottom = useRef(!viewMemory.hasSavedPosition);
   const resizeComposer = useCallback(() => {
     const input = messageInput.current;
     if (!input) return;
@@ -124,7 +122,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
       document.activeElement === input && input.selectionStart === input.value.length
         ? input.scrollHeight
         : previousScrollTop;
-    if (nearBottom.current && scroll.current)
+    if (nearBottom.current && !viewMemory.restoring.current && scroll.current)
       scroll.current.scrollTop = scroll.current.scrollHeight;
   }, []);
   useLayoutEffect(resizeComposer, [message, resizeComposer]);
@@ -161,6 +159,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
     await queryClient.invalidateQueries({ queryKey: key });
   };
   useEffect(() => {
+    if(viewMemory.restoring.current)return;
     const anchor=window.location.hash.slice(1);
     if(anchor.startsWith('chat-')&&document.getElementById(anchor)) {
       document.getElementById(anchor)?.scrollIntoView({block:'start'});
@@ -399,6 +398,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
           className="chat-timeline"
           ref={scroll}
           onScroll={(event) => {
+            if(viewMemory.restoring.current)return;
             const el = event.currentTarget;
             nearBottom.current =
               el.scrollHeight - el.scrollTop - el.clientHeight < 100;
@@ -549,6 +549,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                   {!!job.result.memoryWrite?.conflicts && <p className="chat-answer-basis">{t('Some notes changed while this answer was being prepared. The newer memory versions were kept.', '回答期间部分记忆已有更新，已保留较新的记忆版本。')}</p>}
                   {!!job.result.memoryContext?.programExperiences&&<p className="chat-answer-basis">{t(`Considered ${job.result.memoryContext.programExperiences} conditional lessons from other projects; applicability to this project is not established.`,`本轮参考 ${job.result.memoryContext.programExperiences} 条有条件的跨项目经验，尚未证明适用于当前项目。`)}</p>}
                   {!!job.result.reactionCandidates?.length&&<ReactionCandidateCards projectId={project.id} jobId={job.id} cards={job.result.reactionCandidates} citations={job.result.citations} onPreview={citation=>sourcePreview(citation,job.id)}/>}
+                  {job.result.candidateCollection&&<RecommendationCollectionPanel projectId={project.id} anchorId={job.result.candidateCollection.anchorId} initialScope={job.result.candidateCollection.scope} purpose={job.result.candidateCollection.purpose} editable={editable}/>}
                   {job.result.substrateExplorationId&&<SubstrateExplorationCard key={`${project.id}:${job.result.substrateExplorationId}`} projectId={project.id} runId={job.result.substrateExplorationId} editable={editable} showScheme={!job.result.researchSchemeId} onSelect={candidate=>{setSelectedSubstrate(candidate);document.querySelector<HTMLTextAreaElement>('.research-chat-composer textarea')?.focus();}}/>}
                   {job.result.researchSchemeId&&<ResearchSchemeCard key={`${project.id}:${job.result.researchSchemeId}`} projectId={project.id} schemeId={job.result.researchSchemeId} editable={editable} feedbackDraft={job.result.schemeFeedbackDraft}/>}
                   {job.result.researchProposal&&<ResearchProposalCard proposal={job.result.researchProposal} projectId={project.id} jobId={job.id} citations={job.result.citations} onPreview={citation=>sourcePreview(citation,job.id)}/>}

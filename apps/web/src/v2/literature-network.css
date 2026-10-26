@@ -1,0 +1,69 @@
+.literature-network-panel {margin: 12px 0 20px; padding: 16px; border: 1px solid var(--border, #d8dee5); border-radius: 12px; background: var(--surface, transparent);}
+.literature-network-panel > summary {cursor: pointer; font-weight: 600;}
+.literature-network-panel p {font-size: 13px; line-height: 1.6;}
+.literature-network-controls {display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 14px 0;}
+.literature-network-controls label {display: grid; gap: 6px; font-size: 12px;}
+.literature-network-panel select {padding: 8px; max-width: 100%; border-radius: 6px; color: inherit; background: var(--surface, transparent); border: 1px solid var(--border, #cbd5e1);}
+.literature-network-preview {display: block; width: 100%; max-height: 850px; object-fit: contain; background: white; border-radius: 8px;}
+.literature-network-warning {border-left: 3px solid #dca34c; padding-left: 10px;}
+.literature-network-panel li {margin: 12px 0; overflow-wrap: anywhere;}
+.literature-network-canvas {position: relative; display: block; width: 100%; height: clamp(360px, 65vh, 640px); flex: none; background: white; border: 1px solid #e7ebee; border-radius: 10px 10px 0 0; overflow: hidden; touch-action: none; user-select: none;}
+.literature-network-canvas:focus-visible {outline: 2px solid #5c9db7; outline-offset: 2px;}
+.literature-network-fixed-legend {padding: 12px 16px; background: white; color: #455763; border: 1px solid #e7ebee; border-top: 0; border-radius: 0 0 10px 10px; font-size: 13px;}
+.literature-network-fixed-legend > div {display: flex; flex-wrap: wrap; gap: 10px 22px; margin: 8px 0;}
+.literature-network-fixed-legend span {display: inline-flex; align-items: center; gap: 7px;}
+.literature-network-fixed-legend i {display: inline-block; width: 9px; height: 9px; border-radius: 50%;}
+.literature-network-fixed-legend p {margin: 0; font-size: 12px;}
+.literature-network-fixed-legend small {font-size: 12px;}
+.literature-network-controls .network-spacing {display: flex; align-items: center; gap: 7px; min-height: 36px; max-width: 100%; font-variant-numeric: tabular-nums; white-space: nowrap;}
+.network-fullscreen .network-spacing input {width: 100px; min-width: 40px; height: 18px; padding: 0; margin: 0; border: 0; accent-color: #147e72;}
+.network-spacing small {font-size: 10px; color: #536b75; text-align: center;}
+.literature-network-controls .network-palette {display: flex; align-items: center; gap: 7px; min-height: 36px;}
+.network-palette select {font-size: 12px;}
+.network-overview {padding: 12px 16px; background: #f3f8f8; color: #253c41; border-radius: 10px;}
+.network-fullscreen {position: fixed; inset: 0; box-sizing: border-box; width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 16px 22px; border: 0; background: #f8fafb; color: #25343c; font: 14px/1.5 Arial, sans-serif; overflow: hidden;}
+.network-fullscreen[open] {display: flex; flex-direction: column; gap: 10px;}
+.network-fullscreen::backdrop {background: #172a39a6;}
+.network-fullscreen-header {display: flex; align-items: center; justify-content: space-between; gap: 20px; flex: none;}
+.network-fullscreen h2 {font-size: 20px; margin: 0;}
+.network-fullscreen p {font-size: 13px; margin: 6px 0;}
+.network-fullscreen button {width: auto; cursor: pointer; color: inherit; background: white; border: 1px solid #cad5dc; border-radius: 6px; padding: 7px 10px; font: inherit;}
+.network-fullscreen button:disabled {cursor: wait; opacity: .5;}
+.network-fullscreen button.button-primary {background: #117e69; color: white; border-color: #117e69;}
+.network-fullscreen select,.network-fullscreen input {box-sizing: border-box; color: #25343c; background: white; padding: 7px; border: 1px solid #cad5dc; border-radius: 6px; max-width: 100%; font: inherit;}
+.network-fullscreen-options {flex: none; max-height: 28vh; overflow: auto;}
+.network-fullscreen-options .literature-network-controls {margin: 0 0 7px; gap: 10px;}
+.network-fullscreen summary {cursor: pointer;}
+.network-fullscreen-body {display: grid; grid-template-columns: minmax(0,1fr) 340px; gap: 16px; flex: 1; min-height: 0;}
+.network-fullscreen .interactive-literature-network {display: flex; flex-direction: column; min-width: 0; min-height: 0;}
+.network-fullscreen .interactive-literature-network > .literature-network-controls {flex: none; margin: 0 0 4px;}
+.network-fullscreen .interactive-literature-network > p {flex: none; margin: 4px 0 8px;}
+.network-fullscreen .literature-network-canvas {height: auto; min-height: 100px; flex: 1;}
+.network-fullscreen .literature-network-fixed-legend {flex: none; max-height: 100px; overflow: auto; padding: 8px 12px;}
+.network-insights {overflow: auto; overscroll-behavior: contain; min-height: 0; padding: 16px; border: 1px solid #dfe7eb; border-radius: 10px; background: white;}
+.network-insights h3 {font-size: 16px; margin: 0 0 10px;}
+.network-insights h4 {font-size: 14px; margin: 16px 0 8px;}
+.network-insights label {display: grid; gap: 6px; margin: 14px 0;}
+.network-insights ol,.network-insights ul {padding-left: 20px;}
+.network-insights li {margin: 10px 0; overflow-wrap: anywhere; font-size: 13px;}
+.network-insights blockquote {margin: 10px 0; border-left: 3px solid #b2d5cf; padding: 5px 10px; background: #f4f8f8;}
+.network-insights blockquote small {font-size: 11px; color: #4e6873;}
+.network-insights a {color: #087d77;}
+.network-term-matches {display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0;}
+.network-term-matches button {font-size: 12px; text-align: left;}
+.network-community {padding: 12px 0; border-bottom: 1px solid #e1e8ed;}
+.network-community summary span {display: block; margin-top: 5px; font-size: 12px; color: #506d77;}
+.network-evidence {margin: 16px 0;}
+.network-evidence > h3 {margin-top: 15px;}
+@media(max-width: 760px) {
+  .network-fullscreen {padding: 10px;}
+  .network-fullscreen-header {gap: 8px;}
+  .network-fullscreen-header h2 {font-size: 16px;}
+  .network-fullscreen-header p {font-size: 11px;}
+  .network-fullscreen-header button {flex: none; font-size: 12px;}
+  .network-fullscreen-body {grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(180px,1fr) minmax(80px,25%); gap: 8px;}
+  .network-fullscreen .interactive-literature-network > p {display: none;}
+  .network-fullscreen .literature-network-fixed-legend {max-height: 65px; font-size: 12px;}
+  .network-fullscreen .literature-network-controls {gap: 6px;}
+  .network-fullscreen .literature-network-controls button {padding: 5px 8px; font-size: 12px;}
+}

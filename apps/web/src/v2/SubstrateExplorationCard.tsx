@@ -3,6 +3,7 @@ import {useQuery} from '@tanstack/react-query';
 import {useTranslation} from './localization';
 import './substrate-exploration.css';
 import {ResearchSchemeCard,type ResearchScheme} from './ResearchSchemeCard';
+import {RecommendationPanel} from './RecommendationPanel';
 
 interface Category {id:string;name:string;english:string}
 interface Contract {goal:string;fixedComponents:string[];variableComponent:string;transformation:string;componentCount:number;categories:Category[];excludedCategories:string[];excludedElements:string[];constraints:string[];sourceScope:string;documentIds:string[]|null;targetPerCategory:number;repairRounds:number;output:string;missingEssentials:string[]}
@@ -54,6 +55,7 @@ export function SubstrateExplorationCard({projectId,runId,editable,onSelect,show
    <p>{t('Saving creates a new version and starts affected categories; unchanged findings are retained.','保存会创建新版本并执行受影响类别，保留未变化的成果。')}</p>
    <div className="substrate-actions"><button disabled={busy} type="submit">{t('Save and explore','保存并探索')}</button><button type="button" onClick={()=>setEdit(null)}>{t('Cancel','取消')}</button></div>
   </form>}
+  {run.status==='completed'&&<RecommendationPanel key={`recommendation:${run.id}`} projectId={projectId} originId={run.id} kind="exploration" editable={editable}/>}
   <div className="substrate-categories">
    {run.tasks.map(task=><div key={task.id}><button className={filter===task.category.id?'selected':''} onClick={()=>{setFilter(filter===task.category.id?'':task.category.id);setExpanded(false);}}>{task.category.name} · {label(task.state)}</button><span>{task.result?.coverage?.uniqueMolecules||0} {t('molecules','个分子')} / {task.result?.coverage?.scaffoldGroups||0} {t('structure groups','组骨架')}</span>
     {task.error&&<p role="alert">{task.error}</p>}

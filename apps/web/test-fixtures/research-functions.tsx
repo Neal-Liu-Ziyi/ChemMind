@@ -1,6 +1,6 @@
 import React from 'react';
 import {createRoot} from 'react-dom/client';
-import {MemoryRouter} from 'react-router-dom';
+import {BrowserRouter,MemoryRouter} from 'react-router-dom';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import {LocaleProvider} from '../src/v2/localization';
 import {ResearchChatPage} from '../src/v2/ResearchChatPage';
@@ -9,8 +9,12 @@ import {checkExperimentalDesign} from '../../../packages/contracts/src/experimen
 import {auditResearchModeStrategy} from '../../api/src/services/research-mode-strategy-policy.mjs';
 import {ExperimentsPage} from '../src/v2/ExperimentsPage';
 import {validateMeasurementResult,assessMeasurementResult} from '@auto-r/contracts/measurement';
+const DEFAULT_LAB={country:'',city:'',postalCode:'',currency:'USD',preferredSuppliers:[],allowImport:false,maxLeadDays:null,budget:null,selectionCount:8,onlineQuotes:false,fx:[]};
 const empty=new URLSearchParams(location.search).has('empty');
 const data={sessionId:'fixture-session',sessions:[{id:'fixture-session'}],jobs:[] as any[],files:[],documents:empty?[]:[{id:'D',title:'Imported catalyst study',doi:'10.1234/study',status:'ready',pageCount:3}],legacyMessages:[],intake:{mode:'started',version:1,fields:{}},researchNotes:''};
+const scrollFixture=sessionStorage.getItem('chat-scroll-fixture');
+const FixtureRouter=scrollFixture?BrowserRouter:MemoryRouter;
+if(scrollFixture)data.jobs.push(...JSON.parse(scrollFixture));
 const reactionCards=sessionStorage.getItem('reaction-card-fixture');
 const hybridTrace=sessionStorage.getItem('hybrid-trace-fixture');
 const paperScope=sessionStorage.getItem('paper-scope-fixture');
@@ -27,6 +31,10 @@ let progress=JSON.parse(sessionStorage.getItem('progress-state')||'null')||{vers
 const nativeFetch=window.fetch.bind(window);
 window.fetch=async(input,options)=>{
   const url=String(input);
+  if(scrollFixture&&url.includes('/chat?'))await new Promise(resolve=>setTimeout(resolve,350));
+  if(url.includes('/recommendations?'))return new Response(JSON.stringify({runs:[]}));
+  if(url.endsWith('/procurement'))return new Response(JSON.stringify({quotes:[]}));
+  if(url.endsWith('/procurement-settings'))return new Response(JSON.stringify({settings:DEFAULT_LAB,projectRevision:0,labRevision:0,inherited:true}));
   if(url.includes('/research-schemes')||url.includes('/research-report')||url.endsWith('/chat/brief'))return nativeFetch(input,options);
   if(url==='/api/research-computation/runtime')return new Response(JSON.stringify({ready:true}));
   if(url.endsWith('/computation-drafts')){if(options?.method!=='POST')return new Response(sessionStorage.getItem('computation-saved-draft')||JSON.stringify({draft:null}));const body=JSON.parse(String(options?.body));sessionStorage.setItem('computation-draft-request',JSON.stringify(body));const fixture=JSON.parse(sessionStorage.getItem('computation-draft-fixture')||'{}');if(fixture.delayMs)await new Promise(resolve=>setTimeout(resolve,fixture.delayMs));return new Response(JSON.stringify(fixture.response||{state:'needs-input',suggestion:{definition:null,missingInputs:['Fixture needs input']}}));}
@@ -178,4 +186,4 @@ window.fetch=async(input,options)=>{
   return new Response(JSON.stringify(url.endsWith('/activities')?{activities:[],counts:{}}:url.includes('/activities/')?{activity:{state:'queued',elapsedMs:0},events:[],modelCalls:[],warnings:[]}:url.includes('literature-acquisitions')?{tasks:[]}:url.endsWith('/chat/sessions')?{sessions:data.sessions}:data),{headers:{'Content-Type':'application/json'}});
 };
 const project={id:'fixture',name:'苯甲酸乙酯合成条件优化',programId:'program',status:'active',mode:'research'} as any;
-createRoot(document.getElementById('root')!).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><LocaleProvider interfaceLanguage="zh" conversationLanguage="zh"><MemoryRouter>{new URLSearchParams(location.search).has('experiments')?<ExperimentsPage project={project}/>:<ResearchChatPage project={project}/>}</MemoryRouter></LocaleProvider></QueryClientProvider>);
+createRoot(document.getElementById('root')!).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><LocaleProvider interfaceLanguage="zh" conversationLanguage="zh"><FixtureRouter>{new URLSearchParams(location.search).has('experiments')?<ExperimentsPage project={project}/>:<ResearchChatPage project={project}/>}</FixtureRouter></LocaleProvider></QueryClientProvider>);

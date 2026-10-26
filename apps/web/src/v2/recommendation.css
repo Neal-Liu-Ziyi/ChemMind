@@ -1,0 +1,33 @@
+.recommendation-panel,.procurement-settings{--priority-grid:#cbd5df;--priority-background:var(--surface,#fff);color:var(--text-primary,inherit)}
+.recommendation-panel{border:1px solid var(--line,#d5dce2);border-radius:12px;padding:18px;margin:16px 0;font-size:15px;line-height:1.6;background:var(--surface,#fff);min-width:0;overflow-wrap:anywhere}
+.recommendation-panel .scheme-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
+.recommendation-panel button,.procurement-settings button,.recommendation-panel .scheme-actions>a{font:inherit;padding:7px 12px;border:1px solid var(--line-strong,#bcc6c0);border-radius:7px;background:var(--surface,#fff);color:var(--accent,#087f63);text-decoration:none;white-space:normal;cursor:pointer}
+.recommendation-panel button:disabled,.procurement-settings button:disabled{opacity:.55;cursor:default}
+.priority-charts>div{min-width:0;overflow-x:auto}
+.recommendation-panel header{display:flex;justify-content:space-between;gap:16px;align-items:center}.recommendation-panel h4{margin:8px 0}
+.priority-charts{display:grid;grid-template-columns:minmax(0,1fr);max-width:850px;margin:auto;gap:12px;align-items:start}.priority-charts svg{width:100%;height:auto}.priority-charts text{fill:currentColor}
+.priority-chart-selector{border:1px solid var(--priority-grid);border-radius:8px;padding:12px!important;margin:12px 0}
+.priority-chart-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;max-height:280px;overflow:auto}.priority-chart-options label{display:flex;align-items:center;gap:6px}.priority-swatch{display:inline-block;width:12px;height:12px;border-radius:50%;flex-shrink:0}
+.priority-form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:12px 0}.priority-form-grid label{display:flex;flex-direction:column;gap:5px}
+.recommendation-panel input,.recommendation-panel select,.procurement-settings input,.procurement-settings select{font:inherit;max-width:100%;border:1px solid var(--border,#b5c1ca);border-radius:6px;padding:6px;background:var(--surface,#fff);color:inherit;min-width:0}
+.recommendation-panel input[type=checkbox],.procurement-settings input[type=checkbox]{width:auto;display:inline-block;margin-right:7px}.recommendation-panel details{padding:8px 0}.recommendation-panel summary{cursor:pointer;font-weight:600}
+.priority-fx{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.priority-fx input{width:150px}.priority-procurement table input{width:150px}.priority-molecule{display:block;max-width:140px;background:#fff;border-radius:5px;margin-top:8px}
+.recommendation-panel .scheme-table{overflow:auto}.recommendation-panel table{width:100%;border-collapse:collapse}.recommendation-panel th,.recommendation-panel td{vertical-align:top;padding:9px;border-bottom:1px solid var(--border,#d5dce2);text-align:left}.recommendation-panel blockquote{border-left:3px solid #9eafbc;padding-left:10px;margin:10px 0}
+.recommendation-panel [role=alert]{color:var(--danger,#ac3547)}.priority-procurement{margin:15px 0}.procurement-settings>label{display:block;margin:10px 0}
+.recommendation-collection-table table{min-width:850px;table-layout:fixed}.recommendation-collection-table th:first-child{width:52px}.recommendation-collection-table th:nth-child(2){width:175px}.recommendation-collection-table th:nth-child(3){width:205px}.recommendation-collection-table td code{word-break:break-all}
+@media(max-width:800px){.priority-charts{grid-template-columns:1fr}.recommendation-panel{padding:12px}.priority-form-grid{grid-template-columns:1fr 1fr}}
+@media(max-width:500px){.priority-charts svg{min-width:520px}.priority-form-grid{grid-template-columns:1fr}}
+.quote-source-card { border: 1px solid var(--border-color, #cbd5d1); border-radius: 8px; padding: 12px; margin: 10px 0; }
+.quote-source-card p { margin: 6px 0; }
+.quote-source-url { overflow-wrap: anywhere; font-size: .9em; margin-top: 4px; opacity: .85; }
+.quote-source-card blockquote { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Nested recommendation tables must not inherit the scheme's three-column widths. */
+.recommendation-panel .scheme-table table th:nth-child(n){width:auto;min-width:0}
+.recommendation-panel .priority-assessment-table table{table-layout:fixed;min-width:760px}
+.recommendation-panel .priority-assessment-table .priority-molecule{width:140px;height:100px;max-width:100%;object-fit:contain}
+.recommendation-panel .priority-assessment-table .priority-details-row>td{padding:14px 18px;background:var(--surface,#fff)}
+.priority-score-details{max-height:600px;max-height:min(65vh,600px);overflow:auto;overflow-wrap:anywhere}
+.priority-score-details h5{font-size:inherit;margin:0 0 12px}
+.priority-score-details>div{padding:12px 0;border-top:1px solid var(--priority-grid)}
+.priority-score-details p,.priority-score-details li,.priority-score-details blockquote{max-width:100%}
+.selected-plan-preview table{table-layout:fixed;min-width:680px}.selected-plan-preview th:first-child{width:26%}.selected-plan-preview th:nth-child(2){width:44%}.selected-plan-preview th:nth-child(3){width:30%}.selected-plan-preview th,.selected-plan-preview td{overflow-wrap:anywhere;white-space:normal}

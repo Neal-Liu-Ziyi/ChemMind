@@ -1,3 +1,4 @@
+import {handleRecommendationRoutes} from './recommendation-routes.mjs';
 import {
   addProjectEvidence,
   addResearchProjectRelation,
@@ -338,6 +339,15 @@ export async function handleApiRequest(req, res, url) {
   const pathname = url.pathname;
   const selectedProjectId = () => url.searchParams.get("projectId") || undefined;
   try {
+    const literatureNetwork=pathname.match(/^\/api\/projects\/([^/]+)\/literature-network$/);
+    if(literatureNetwork&&req.method==='POST'){
+      const {generateLiteratureNetwork}=await import('../services/literature-network-service.mjs');
+      const input=JSON.parse((await readBinaryBody(req,4096)).toString('utf8')||'{}');
+      return json(res,200,await generateLiteratureNetwork(decodeURIComponent(literatureNetwork[1]),input));
+    }
+    if (/^\/api\/(?:procurement-settings$|projects\/[^/]+\/(?:procurement-settings|procurement|recommendations|recommendation-collections|recommendation-assemblies)(?:\/|$))/.test(url.pathname)) {
+      return await handleRecommendationRoutes(req,res,url,{json,readBody,readBinaryBody});
+    }
     if(req.method==='GET'&&pathname==='/api/research-computation/runtime'){const {computationContainerStatus}=await import('../services/research-computation-container.mjs');return json(res,200,await computationContainerStatus());}
     const computationDraft=pathname.match(/^\/api\/projects\/([^/]+)\/computation-drafts(?:\/([^/]+)\/use)?$/);
     if(req.method==='GET'&&computationDraft&&!computationDraft[2]){const {getLatestComputationDraft}=await import('../services/research-computation-draft-service.mjs');return json(res,200,await getLatestComputationDraft(decodeURIComponent(computationDraft[1])));}
@@ -530,7 +540,9 @@ export async function handleApiRequest(req, res, url) {
       }
       if(req.method==='GET'&&operation==='workbook'){
         const {researchSchemeWorkbook}=await import('../services/research-scheme-workbook.mjs');
-        const bytes=await researchSchemeWorkbook(run);
+        const {schemeWorkbookProcurement}=await import('../repositories/recommendation-repository.mjs');
+        const procurement=await schemeWorkbookProcurement(projectId,schemeId);
+        const bytes=await researchSchemeWorkbook(run,{procurement});
         res.writeHead(200,{'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Content-Disposition':`attachment; filename="experiment-plan-v${run.version}.xlsx"`,'Content-Length':bytes.length,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});
         res.end(bytes);return true;
       }
@@ -544,6 +556,7 @@ export async function handleApiRequest(req, res, url) {
         const focus=typeof payload.focus==='string'?payload.focus.trim().slice(0,1000):'';
         if(!focus)throw new Error('请说明本次修订的目标。');
         const request=normalizeSchemeRequest({action:'revise',intentQuote:focus,mode:run.request.mode,screeningCount:payload.screeningCount??run.request.screeningCount,candidateRefs:[],hypothesisRef:payload.hypothesisRef||'',branchAction:payload.branchAction||'none',focus,missingEssentials:[]},{message:focus,context:schemeContext(run,exploration),language:run.request.language,userContext:run.request.userContext});
+        if(run.request.selectionMode==='all-selected')Object.assign(request,{selectionMode:'all-selected',recommendationAssemblyId:run.request.recommendationAssemblyId,selectedIds:run.request.selectedIds,screeningCount:run.request.selectedIds.length,outputFormat:'xlsx'});
         request.selectedIds=run.request.selectedIds;request.localOnly=run.request.localOnly;request.outputFormat=run.request.outputFormat;request.tableColumns=run.request.tableColumns||[];
         return json(res,201,await repository.createResearchScheme(projectId,{explorationId:run.explorationId,originJobId:run.originJobId,requestKey:`edit:${payload.requestKey}`,request,parentId:run.id}));
       }

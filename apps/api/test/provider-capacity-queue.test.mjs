@@ -67,11 +67,17 @@ test('half-open probe contention waits; prolonged busy capacity exits with a ret
   await assert.rejects(acquireAvailableProviderPermit({}, {acquire:async()=>({allowed:false,reasonCode:'PROVIDER_BACKPRESSURE'}),now:()=>time,timeoutMs:5,wait:async ms=>{time+=ms;}}),error=>error.code==='MODEL_PROVIDER_CAPACITY_TIMEOUT'&&error.details.modelExecutionStarted===false);
 });
 
-test('default local scheduling serializes tasks while retaining their results',async()=>{
+test('default local scheduling allows four requests while retaining queued results',async()=>{
  const f=fixture('queue-default-serial',4,null),events=[];
- await Promise.all(Array.from({length:3},()=>generateWithConversationSupervisorModel({...input,onProviderWait:async e=>events.push(e)},f.deps)));
- assert.equal(f.stats().peak,1);assert.equal(f.stats().generated,3);assert.equal(f.stats().active,0);
+ await Promise.all(Array.from({length:5},()=>generateWithConversationSupervisorModel({...input,onProviderWait:async e=>events.push(e)},f.deps)));
+ assert.equal(f.stats().peak,4);assert.equal(f.stats().generated,5);assert.equal(f.stats().active,0);
  assert.ok(events.some(e=>e.reasonCode==='provider-capacity-wait'));
+});
+
+test('provider start follows capacity waits so progress can leave the waiting stage',async()=>{
+ const f=fixture('queue-stage-events',1,1),events=[];
+ await Promise.all(Array.from({length:2},(_,i)=>generateWithConversationSupervisorModel({...input,onProviderWait:async()=>events.push(`wait-${i}`),onProviderStart:async()=>events.push(`start-${i}`)},f.deps)));
+ assert.deepEqual(events.filter(e=>e.startsWith('start')),['start-0','start-1']);assert.ok(events.indexOf('wait-1')<events.indexOf('start-1'));
 });
 
 test('planning 429 rejections retry centrally, release permits, report waiting, and extend the request deadline',async()=>{

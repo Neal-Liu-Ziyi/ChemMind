@@ -51,6 +51,13 @@ suites verify a generated test database name and reject a pool captured before
 test setup. The XLSX integration fixture also checks `current_database()` before
 initializing any records; creating a database alone is not proof of isolation.
 
+Procurement-table import reuses this same interpreter, `openpyxl`, and the
+existing `pypdf` package. `procurement_table.py` reads CSV/TSV/XLSX and simple
+aligned text tables from PDF, without executing formulas or guessing scanned
+tables. No packages or additional Python environments were installed for this
+feature. File hashes, original uploads, extracted rows and researcher-reviewed
+specifications are stored separately from the runtime.
+
 ## Optional local literature reranker
 
 The reranker uses the same Python 3.11 environment with its existing PyTorch

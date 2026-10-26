@@ -1,4 +1,4 @@
-import { FormEvent, ReactNode, useEffect, useMemo, useState } from "react";
+import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -60,6 +60,7 @@ import { SettingsDialog, type TextSizePreference } from "./SettingsDialog";
 import autoRMarkUrl from "./assets/auto-r-mark.svg";
 import { LocaleProvider, localized, useLocale, useTranslation, type ConversationLanguage, type InterfaceLanguage } from "./localization";
 import { useAuth } from "./AuthGate";
+import {useScrollMemory} from './view-memory';
 
 const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
 const TEXT_SIZE_KEY = "auto-r-text-size";
@@ -634,6 +635,8 @@ export function App() {
     navigate({pathname:'/workspace',search:new URLSearchParams({projectId:requestedProjectId,programId:requestedProgramId,sessionId:session.id}).toString()});
   }});
   const isResearchWorkspace = ["/", "/workspace", "/conversation"].includes(location.pathname);
+  const mainRef=useRef<HTMLElement>(null);
+  useScrollMemory(mainRef,location.pathname+location.search+location.hash,!isResearchWorkspace&&projectsQuery.isSuccess&&programsQuery.isSuccess,true);
   const t = (english: string, chinese: string) => localized(interfaceLanguage, english, chinese);
 
   useEffect(() => {
@@ -735,7 +738,7 @@ export function App() {
         {advancedOpen&&<nav>{navigation.map(({ path, label, icon: Icon, end, nested }) => <NavLink key={path} to={routeTo(path==='/'?'/dashboard':path)} end={end} title={label} className={({ isActive }) => `${isActive ? "active" : ""}${nested ? " is-subnav" : ""}`.trim()}><Icon size={18} /><span>{label}</span></NavLink>)}</nav>}
       </aside>
 
-      <main className="main-content">
+      <main className="main-content" ref={mainRef}>
         <Routes>
           <Route index element={project?<ResearchChatPage key={`${project.id}:${requestedSessionId}`} project={project}/>:<div className="chat-empty"><h1>Auto R</h1><button className="button button-primary" onClick={()=>setNewProjectOpen(true)}>{t('New project','新建项目')}</button></div>} />
           <Route path="dashboard" element={<CommandCenterPage project={project} brief={brief} providerModel={statusQuery.data?.modelProvider.model} providerConfigured={statusQuery.data?.modelProvider.status === "configured"} storageLabel={statusQuery.data?.storage.label} agentLabel={statusQuery.data?.agent.label || "Harness foundation ready"} runCount={commandRuns.length} pendingApprovalCount={pendingApprovalCount} latestRunStatus={commandRuns[0]?.status} />} />

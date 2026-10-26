@@ -1,6 +1,7 @@
 import {CONDITION_FIELDS} from './research-scheme-policy.mjs';
 import {feedbackFact} from './scheme-feedback-policy.mjs';
 import {schemePresentation} from './scheme-generation-context.mjs';
+import {savedResearchBranches} from './recommendation-record-context.mjs';
 
 const label={reported:'文献报道',researcher:'用户指定','transfer-proposal':'迁移建议',unknown:'未知',continue:'继续探索','seek-evidence':'补充证据',pause:'暂缓',reassess:'重新评估',supporting:'支持解释',opposing:'反对解释',context:'背景/类比'};
 const flat=value=>String(value||'').replace(/\r?\n/g,' ').replace(/\|/g,'\\|');
@@ -43,7 +44,13 @@ export function schemeReport(run){
   `依据：${p.rationale}`,`竞争路径：${p.competingPathway}`,`不确定性：${p.uncertainties.join('；')}`,
   ...p.warnings.map(w=>`- 检查：${w}`),...p.evidence.map(e=>`- ${sourceLine(e)}`));
  if(!r.products?.length)lines.push('尚无产物方案；不补造结构。');
- lines.push('','## 初筛条件',`目标 ${run.request?.screeningCount||7} 组；已保存 ${r.screenings?.length||0} 组。缺项保持未知，所有方案均需科研人员审阅。`);
+ const branches=savedResearchBranches(r);
+ if(branches.length){
+  lines.push('','## 关联的历史机理与对照设想','以下为保留的研究假设，不作为独立底物评分，也不是已验证结论。');
+  for(const b of branches)lines.push(`### ${b.title||b.recordId}`,`类型：${b.kind==='control'?'对照设想':'机理分支'}`,`反应背景：${b.contextLink?.label||'待关联具体反应'}`,`预测产物：${b.proposedProduct?.name||'待明确'}`,`推理：${b.rationale||'见历史记录'}`,`不确定性：${(b.uncertainties||[]).join('；')||'需实验验证'}`,`来源：${(b.origins||[]).map(o=>`${o.jobId}/${o.candidateId||''}`).join('；')}`);
+ }
+ for(const s of r.branchPlanArchive?.screenings||[])lines.push(`### 历史分支条件归档：${s.label||s.candidateId}`,'保留旧方案记录，不计入底物初筛或独立评分。',...Object.entries(s.parameters||{}).map(([key,p])=>`- ${CONDITION_FIELDS.find(([field])=>field===key)?.[1]||key}：${p.value||'待明确'} ${p.unit||''}（${label[p.basis]||'未知'}）`));
+ lines.push('','## 初筛条件',`目标 ${r.selectionProgress?.total??run.request?.screeningCount??7} 组；已保存 ${r.screenings?.length||0} 组。缺项保持未知，所有方案均需科研人员审阅。`);
  for(const s of r.screenings||[]){
   lines.push(`### ${s.label} · ${name(s.candidateId)}`,`目的：${s.purpose}`,`与其他组差异：${s.difference}`,'','| 参数 | 数值/内容 | 来源类型 | 依据与限制 |','| --- | --- | --- | --- |');
   for(const [key,p] of Object.entries(s.parameters)){const title=CONDITION_FIELDS.find(([field])=>field===key)?.[1]||key;lines.push(`| ${title} | ${flat(p.value?`${p.value} ${p.unit}`:'待明确')} | ${label[p.basis]} | ${flat(p.evidence?sourceLine(p.evidence):p.userQuote||p.rationale)} |`);}
