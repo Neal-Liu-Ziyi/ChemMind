@@ -1,10 +1,14 @@
 # Public test deployment
 
-This deployment keeps Auto R, PostgreSQL, pgvector and Ollama on loopback. BaoTa
+This deployment keeps ChemMind, PostgreSQL, pgvector and Ollama on loopback. BaoTa
 Nginx is the only public boundary and proxies your chosen HTTPS hostname
 to `127.0.0.1:4173`.
 
-Run as the Auto R service user:
+Configure the [first administrator](../../docs/local-setup.md#first-administrator)
+and verify local startup first. Set `CHEMMIND_PUBLIC_URL` in `.env` to the
+HTTPS origin used for email links. From the repository root, run as the
+ChemMind service user. Replace both documentation examples below; the script
+checks that the hostname resolves to exactly the specified IPv4 address.
 
 ```bash
 export AUTO_R_PUBLIC_DOMAIN=chem.example.org

@@ -197,7 +197,7 @@ export async function createRunExperimentProposal(runId, payload, dependencies =
     verification,
     approvalType: "experiment-proposal",
     requestedAction: "approve-experiment-proposal",
-    rationale: "Confirm what experiment should be performed and why. Approval does not grant Auto R execution authority.",
+    rationale: "Confirm what experiment should be performed and why. Approval does not grant ChemMind execution authority.",
     riskLevel: "researcher-execution-only"
   });
 }

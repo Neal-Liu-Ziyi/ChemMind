@@ -42,7 +42,7 @@ test('scheme card shows hypotheses, products, provenance, controls, export and r
   const downloaded=page.waitForEvent('download');await page.getByRole('button',{name:'导出图文简报',exact:true}).click();
   const file=await downloaded,html=await readFile(await file.path(),'utf8');assert.match(html,/<table>/);assert.match(html,/data:image\/svg\+xml/);assert.ok(!html.includes('<script'));
   const preview=await browser.newPage({viewport:{width:1280,height:1100}});await preview.setContent(html);assert.equal(await preview.locator('h1').count(),1);assert.equal(await preview.locator('table').count(),7);await preview.screenshot({path:'/tmp/autoresearch-scheme-report.png'});await preview.locator('table').first().scrollIntoViewIfNeeded();await preview.screenshot({path:'/tmp/autoresearch-scheme-conditions.png'});await preview.close();
-  await page.getByRole('button',{name:'调整方案',exact:true}).click();await page.getByLabel('希望调整什么？').fill('只比较前三组条件');await page.getByLabel('初筛组数目标（1–14）').fill('3');
+  await page.getByRole('button',{name:'调整方案',exact:true}).click();await page.getByLabel('希望调整什么？').fill('只比较前三组条件');await page.getByLabel('初筛组数上限（1–24）').fill('3');
   await page.getByRole('button',{name:'保存修订并生成',exact:true}).click();await page.getByText('研究方案与简报 · v2',{exact:true}).waitFor();
   assert.equal(writes.at(-1).body.expectedVersion,1);assert.equal(writes.at(-1).body.screeningCount,3);
   await page.getByRole('button',{name:'暂停方案',exact:true}).click();await page.getByRole('button',{name:'继续方案',exact:true}).waitFor();

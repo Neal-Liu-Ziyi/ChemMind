@@ -111,7 +111,7 @@ if [[ "$node_major" -lt 20 ]]; then
   exit 1
 fi
 
-echo "Auto R setup plan"
+echo "ChemMind setup plan"
 echo "  Project: $PROJECT_ROOT"
 echo "  Python environment mode: $PYTHON_ENV_MODE"
 if [[ "$PYTHON_ENV_MODE" == "conda" ]]; then echo "  Conda: $CONDA_BIN"; fi
@@ -185,7 +185,7 @@ ensure_env_value "AUTO_R_ENABLE_OLLAMA_EMBEDDINGS" "true"
 ensure_env_value "AUTO_R_ENABLE_DENSE_MANIFEST_SELECTION" "true"
 ensure_env_value "AUTO_R_ENABLE_PYTHON_WORKERS" "true"
 
-echo "Auto R setup completed."
+echo "ChemMind setup completed."
 echo "  Local secrets were not created or changed."
 echo "  Installed production capabilities are enabled; exact evaluation, deployment, permission and researcher gates still apply."
 echo "  Start the application with: ./start-auto-r.sh"

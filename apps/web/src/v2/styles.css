@@ -6516,3 +6516,7 @@ a {
 .experiment-autofill table { width: 100%; }
 .experiment-autofill th, .experiment-autofill td { padding: 8px; text-align: left; vertical-align: top; }
 .experiment-autofill button { max-width: 100%; white-space: normal; }
+
+/* ChemMind mark retains its geometry in compact navigation. */
+.brand-mark, .login-brand-mark { flex-shrink: 0; }
+.brand-mark img, .login-brand-mark img { object-fit: contain; }

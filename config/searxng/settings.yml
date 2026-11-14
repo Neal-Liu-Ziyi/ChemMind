@@ -10,7 +10,7 @@ use_default_settings:
 
 general:
   debug: false
-  instance_name: "Auto R Controlled Web Research"
+  instance_name: "ChemMind Controlled Web Research"
 
 search:
   safe_search: 1

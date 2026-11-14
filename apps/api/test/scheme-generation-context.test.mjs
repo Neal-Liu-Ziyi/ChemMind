@@ -32,6 +32,17 @@ test('progress and file capability come from saved rows, while scientific gaps r
  assert.deepEqual(schemePresentation({gaps:['产物结构未知；当前无法生成 Excel','无法确认 Excel 中的温度']}).gaps,['产物结构未知','无法确认 Excel 中的温度']);
 });
 
+test('fixed reactant screening is identified as condition comparison, including saved legacy presentation',()=>{
+ const input={contract:{inputKind:'confirmed-fixed-reaction'},selectionProgress:{processed:1,total:1},screenings:[{},{},{}]};
+ const shown=schemePresentation(input);
+ assert.equal(shown.comparisonMode,'conditions');
+ assert.match(shown.summary,/1\/1 套固定底物组合/);
+ assert.match(shown.summary,/3 组条件/);
+ assert.match(shown.summary,/0 组必需参数齐全/);
+ assert.equal(schemePresentation({...input,contract:{}}).comparisonMode,'substrates');
+ assert.equal(input.comparisonMode,undefined);
+});
+
 test('caption-only retrieval triggers scoped page expansion and prioritizes actual conditions',async()=>{
  const procedure='General procedure: sulfonyl azide (0.1 mmol) was dissolved in acetonitrile (2 mL). The mixture was stirred at 25 °C for 16 h under irradiation.';
  const rows=[{id:'chunk-1',document_id:'DOC-A',title:'Azide chemistry',chunk_set_id:'SET',ordinal:1,retrieval_text:'Scheme 1.',source_objects:{locators:[{pageNumber:3}]}}];

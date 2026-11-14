@@ -25,7 +25,7 @@ if [[ -z "$NODE_BIN" ]]; then
 fi
 
 if [[ -z "$NODE_BIN" ]]; then
-  echo "Node.js is required to run Auto R. Install Node.js 20+ and try again."
+  echo "Node.js is required to run ChemMind. Install Node.js 20+ and try again."
   exit 1
 fi
 
@@ -100,7 +100,7 @@ load_local_credential_fallbacks() {
   elif load_local_credential_file "$PROJECT_ROOT/openai_key.txt" "OpenAI-compatible Provider key"; then
     export MODELING_AI_API_KEY="$LOCAL_CREDENTIAL_VALUE"
     model_available=true
-    echo "Using the ignored openai_key.txt fallback for this Auto R process."
+    echo "Using the ignored openai_key.txt fallback for this ChemMind process."
   fi
   if [[ "$model_available" == "true" ]]; then
     if [[ -z "$(config_value MODELING_AI_BASE_URL)" ]]; then
@@ -130,7 +130,7 @@ load_local_credential_fallbacks() {
     if [[ -n "$scholar_file" ]] && load_local_credential_file "$scholar_file" "Google Scholar SerpApi key"; then
       export SCHOLARLY_GOOGLE_SCHOLAR_API_KEY="$LOCAL_CREDENTIAL_VALUE"
       export SCHOLARLY_GOOGLE_SCHOLAR_CREDENTIAL_REF="vault://serpapi/google-scholar"
-      echo "Using the ignored $(basename "$scholar_file") fallback for this Auto R process."
+      echo "Using the ignored $(basename "$scholar_file") fallback for this ChemMind process."
     fi
   fi
   LOCAL_CREDENTIAL_VALUE=""
@@ -173,7 +173,7 @@ stop_process() {
     exit 1
   fi
 
-  echo "Stopping the previous Auto R service (PID ${process_id})..."
+  echo "Stopping the previous ChemMind service (PID ${process_id})..."
   kill "$process_id"
 
   for _ in {1..400}; do
@@ -183,7 +183,7 @@ stop_process() {
     sleep 0.1
   done
 
-  echo "The previous service did not exit in time. Forcing the confirmed Auto R process to stop..."
+  echo "The previous service did not exit in time. Forcing the confirmed ChemMind process to stop..."
   kill -9 "$process_id"
 }
 
@@ -193,7 +193,7 @@ if [[ -f "$PID_FILE" ]]; then
     if is_auto_r_process "$previous_pid"; then
       stop_process "$previous_pid"
     else
-      echo "Ignoring a stale Auto R PID record (${previous_pid}); that process was not stopped."
+      echo "Ignoring a stale ChemMind PID record (${previous_pid}); that process was not stopped."
     fi
   fi
   rm -f "$PID_FILE"
@@ -204,7 +204,7 @@ if [[ -n "$port_pid" ]]; then
   stop_process "$port_pid"
 fi
 
-echo "Starting Auto R..."
+echo "Starting ChemMind..."
 cd "$PROJECT_ROOT"
 docker compose up -d postgres >/dev/null
 
@@ -231,7 +231,7 @@ echo "$new_pid" > "$PID_FILE"
 
 for _ in {1..120}; do
   if ! kill -0 "$new_pid" 2>/dev/null; then
-    echo "Auto R failed to start. Check the log: $LOG_FILE"
+    echo "ChemMind failed to start. Check the log: $LOG_FILE"
     rm -f "$PID_FILE"
     exit 1
   fi
@@ -239,7 +239,7 @@ for _ in {1..120}; do
   listener_pid="$(lsof -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null | head -n 1 || true)"
   if [[ "$listener_pid" == "$new_pid" ]] \
     && curl -fsS "http://127.0.0.1:$PORT/api/auth/session" >/dev/null 2>&1; then
-    echo "Auto R started successfully."
+    echo "ChemMind started successfully."
     echo "Open Command Center: http://localhost:$PORT/v2/"
     echo "Research Workspace: http://localhost:$PORT/v2/workspace"
     echo "Database: PostgreSQL on 127.0.0.1:54329"

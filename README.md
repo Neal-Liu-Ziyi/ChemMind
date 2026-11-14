@@ -1,4 +1,4 @@
-# Auto R V3 — Chemistry Research Workspace
+# ChemMind V3 — Chemistry Research Workspace
 
 **Current product release: V3.0.** Chat-first research, attachments and shared project memory.
 
@@ -18,7 +18,7 @@ See [V3 chat workspace](docs/chat-workspace.md) for behavior, limits, and deploy
 [Development roadmap](docs/development-roadmap.md) for delivery status, and
 [Agent architecture](docs/agent架构.md) for the V3 design and retained V2 kernel.
 
-Auto R is an evidence-driven closed-loop prototype for chemical reaction research. The current version uses clearly labeled simulated public sandbox data to validate this workflow:
+ChemMind is an evidence-driven closed-loop prototype for chemical reaction research. The current version uses clearly labeled simulated public sandbox data to validate this workflow:
 
 1. Aggregate literature, successful experiments, failed experiments, and unknowns.
 2. Maintain competing reaction hypotheses.
@@ -53,7 +53,7 @@ Start or restart the complete local workbench from the repository root:
 ./start-auto-r.sh
 ```
 
-The script starts PostgreSQL 16 through Docker Compose, safely restarts only a previously confirmed Auto R process, runs database migrations, and starts the API and web workbench on the same local server.
+The script starts PostgreSQL 16 through Docker Compose, safely restarts only a previously confirmed ChemMind process, runs database migrations, and starts the API and web workbench on the same local server.
 
 After startup, open `http://localhost:4173/`. The server redirects to the complete
 React V3 research workspace, served under the compatible `/v2/` URL prefix. The retired static V1 surface remains available only at
@@ -66,7 +66,7 @@ Stop the complete local workbench with:
 ./stop-auto-r.sh
 ```
 
-This stops every confirmed Auto R web/API process from this workspace and the PostgreSQL container without deleting the PostgreSQL data volume or uploaded research files. The next `./start-auto-r.sh` resumes the same local data.
+This stops every confirmed ChemMind web/API process from this workspace and the PostgreSQL container without deleting the PostgreSQL data volume or uploaded research files. The next `./start-auto-r.sh` resumes the same local data.
 
 ### Local credential-file fallback
 
@@ -83,7 +83,7 @@ Each file must be a regular non-symlink file with exactly one non-empty line. Th
 startup script changes its permissions to `600`, loads the value only into the
 server process, and never prints the value. Do not put keys in source
 code, screenshots, chat, or Git. If the Provider URL or model is otherwise unset,
-this fallback uses the shared Auto R defaults `https://model-provider.invalid` and
+this fallback uses the shared ChemMind defaults `https://model-provider.invalid` and
 `gpt-5.6-terra`; each researcher supplies only their own key.
 
 The frontend Settings dialog also provides **Model API**: enter the exact HTTPS
@@ -115,7 +115,7 @@ open -e openai_key.txt
 open -e google_scholar_key.txt
 ```
 
-Google Scholar access in Auto R is supplied by the third-party SerpApi
+Google Scholar access in ChemMind is supplied by the third-party SerpApi
 `google_scholar` engine, not by an official Google Scholar API. After first startup,
 Research Workspace still requires the one-time evaluated Provider and enhanced
 scholarly-search activation before ordinary research use.
@@ -147,7 +147,7 @@ Online literature discovery is enabled after first-time setup. It queries ChemRx
 OpenAlex for DOI-bound scholarly metadata and can resolve legal open-access
 locations through Unpaywall when an email reference is configured in the local
 Keychain Vault. ChemRxiv records are explicitly labelled as preprints that have
-not undergone peer review. Auto R records their item licence and uses an exact
+not undergone peer review. ChemMind records their item licence and uses an exact
 official PDF asset only when the provider exposes one.
 The researcher confirms the public-query boundary once for each new Research
 Plan. After that necessary privacy gate, the Project Autopilot Policy can run
@@ -182,7 +182,7 @@ does not grant journal subscription or publisher full-text rights.
 
 ## Backend Worker Boundary
 
-Auto R uses a Node.js control plane and isolated Python computation Workers.
+ChemMind uses a Node.js control plane and isolated Python computation Workers.
 React calls only the Node REST API. Run state, permissions, Capability Tokens,
 Context, Memory, verification, approval and PostgreSQL writes remain in Node.
 Python Workers receive bounded `worker-protocol-v1` envelopes and return
@@ -222,7 +222,7 @@ Context Playbook adaptation is held-out and reversible. Run-end Reflector lesson
 
 Program Experience applies the same standard across Projects. Programs requires a de-identification/generalization audit and passing evaluation on at least two non-source Projects before activation. Later negative transfer can deprecate and roll back the Item without rewriting past Context or scientific records. Program Experience stores reusable process guidance only; chemistry facts remain in Evidence, Reactions, Knowledge Returns and Landscape.
 
-Entropy governance runs at Workflow approval and Completion boundaries. Auto R
+Entropy governance runs at Workflow approval and Completion boundaries. ChemMind
 rebuilds current residue from Capability/Skill, Sandbox, Token, Team branch,
 Recovery Job and Security Event ledgers, while preserving unresolved manual
 findings. Agent Team shows the exact Audit and requires researcher confirmation
@@ -233,7 +233,7 @@ review. Avoidable Human Intervention gaps create evaluated candidate Context
 Deltas only and never change the Playbook or scientific records automatically.
 
 Completed Runs can be exported from Agent Team as thirteen deterministic
-Episode JSON/JSONL files. Auto R rebuilds them from immutable ledgers, excludes
+Episode JSON/JSONL files. ChemMind rebuilds them from immutable ledgers, excludes
 Prompt, credentials, raw Tool/Model/Worker payloads, Memory/Context bodies and
 hidden reasoning, enforces a 50 MB limit, and verifies every file hash again on
 download. Export receipts are append-only; browser responses never expose the
@@ -259,7 +259,7 @@ prediction only. It accepts canonical reactants/reagents at a credential-free
 literal `127.0.0.1` endpoint, revalidates every predicted product with RDKit,
 and remains draft-only. Two distinct held-out Cases with zero invalid products
 must pass before ordinary predictions are available. Explicit reaction SMARTS
-can match both reaction sides, but Auto R performs no atom mapping or inferred
+can match both reaction sides, but ChemMind performs no atom mapping or inferred
 reaction-center/causal claim.
 
 The mode-aware Workflow controller advances at most one safe step per confirmed
@@ -280,10 +280,10 @@ mode-specific discrimination, explicit unknowns and `researcher-only`
 execution. Independent Verification rejects source drift, missing controls,
 structure inference or authority claims. A passing output becomes the existing
 `experiment-proposal` Candidate and still requires researcher approval. After a
-researcher records the real experiment result, Auto R may immediately create a
+researcher records the real experiment result, ChemMind may immediately create a
 deterministic Result Analysis Candidate and pauses for its review.
 
-Before authorized Memory enters model Context, Auto R now creates a replayable
+Before authorized Memory enters model Context, ChemMind now creates a replayable
 Memory Manifest. A soft Memory budget estimates additional model API input
 tokens. Overflow is not silently truncated: the researcher can accept the
 bounded selection, increase the soft budget within the hard Context limit,
@@ -379,13 +379,13 @@ Brief approval also freezes `research-query-plan-v2` and `project-autopilot-poli
 
 Autopilot stops only at a policy-defined risk boundary: public-query release, ambiguous privacy or licence, credential/provider deployment, budget expansion, formal Evidence/Hypothesis/Reaction promotion, Experiment Proposal approval, laboratory execution, real Result entry, unsafe recovery, explicit researcher stop or terminal completion. Experiment Design may be generated and independently verified automatically, but execution authority stays `researcher-only`. Every automatic or blocked action is written to the append-only decision ledger and appears in Research Progress; low-level retrieval switches and deployment controls are available only under Advanced controls.
 
-Research Workspace shows a live operation indicator immediately after Auto Research starts, including the current provider-search or RAG/verification phase. A zero-candidate scholarly search does not expose an impossible source-acceptance action: the empty review is closed with append-only lineage, the Run returns to its approved planned state, and Harness automatically retries once with compact chemistry keywords from the same approved query. Only if the retry is also empty can the researcher revise the public-safe query for one bounded retry.
+Research Workspace shows a live operation indicator immediately after ChemMindesearch starts, including the current provider-search or RAG/verification phase. A zero-candidate scholarly search does not expose an impossible source-acceptance action: the empty review is closed with append-only lineage, the Run returns to its approved planned state, and Harness automatically retries once with compact chemistry keywords from the same approved query. Only if the retry is also empty can the researcher revise the public-safe query for one bounded retry.
 
-`compose.web-research.yaml` provides an optional literal-loopback SearXNG instance for `controlled-web-research-adapter-v1`. Put `SEARXNG_SECRET_KEY` only in ignored `.env`, then use `npm run web-search:start`. The committed settings enable JSON search and bind Docker only to `127.0.0.1:8888`. Auto R returns metadata-only URL/title/snippet candidates, marks Prompt Injection patterns as tainted, performs no login/cookie/paywall operation, and requires two passing distinct-query held-out Runs plus exact researcher deployment before ordinary Conversation discovery can use the channel.
+`compose.web-research.yaml` provides an optional literal-loopback SearXNG instance for `controlled-web-research-adapter-v1`. Put `SEARXNG_SECRET_KEY` only in ignored `.env`, then use `npm run web-search:start`. The committed settings enable JSON search and bind Docker only to `127.0.0.1:8888`. ChemMind returns metadata-only URL/title/snippet candidates, marks Prompt Injection patterns as tainted, performs no login/cookie/paywall operation, and requires two passing distinct-query held-out Runs plus exact researcher deployment before ordinary Conversation discovery can use the channel.
 
 Google Scholar is available through the optional third-party SerpApi `google_scholar` engine in `discover-online-literature-v3`. Store the SerpApi key in macOS Keychain under the Tool Vault service and set only an opaque `SCHOLARLY_GOOGLE_SCHOLAR_CREDENTIAL_REF=vault://namespace/account` reference in ignored `.env`; the literal key must never enter `.env`, Context, logs or browser state. v3 has its own Tool/Skill evaluation and deployment and returns metadata candidates only. Scholar links, snippets, citation counts and apparent PDF resources do not establish open licence or Evidence authority.
 
-Programs also exposes governed Graph RAG landscape summaries. The researcher selects the private Projects and information cutoff; Auto R freezes only eligible source-grounded Graph Nodes/Edges, preserves explicit conflicts and unknowns, independently verifies the deterministic inventory, and then requests an exact-hash approval or rejection. Approved summaries do not create or edit Landscape Claims or Opportunities.
+Programs also exposes governed Graph RAG landscape summaries. The researcher selects the private Projects and information cutoff; ChemMind freezes only eligible source-grounded Graph Nodes/Edges, preserves explicit conflicts and unknowns, independently verifies the deterministic inventory, and then requests an exact-hash approval or rejection. Approved summaries do not create or edit Landscape Claims or Opportunities.
 
 Research Brief versions record scope, exclusions, success criteria, resource limits, safety boundaries, approved sources, requested outputs, an information cutoff, status, and change reason. Approval requires explicit researcher confirmation. The configured Model Provider is reported separately from the Agent Harness: a provider may be ready while Agent execution remains unavailable.
 
@@ -506,7 +506,7 @@ After a researcher approves a candidate, `Experiment Decisions` exposes `Record 
 
 One PostgreSQL transaction creates the Evidence record, structured RDKit-encoded Reaction, immutable result receipt, hypothesis update, and Research Replay event. Submission keys make retries idempotent, and a completed experiment rejects a conflicting second result. The receipt preserves the candidate, approved experiment, target hypothesis, decision information cutoff, and any applicable frozen snapshot or model-run provenance.
 
-Approval and feedback do not control laboratory equipment. The researcher performs or coordinates the experiment outside Auto R and confirms the observation. Dataset snapshots and Baseline ML retraining remain separate explicit actions; new results never rewrite or automatically retrain an existing model.
+Approval and feedback do not control laboratory equipment. The researcher performs or coordinates the experiment outside ChemMind and confirms the observation. Dataset snapshots and Baseline ML retraining remain separate explicit actions; new results never rewrite or automatically retrain an existing model.
 
 ## Modeling Dataset V1
 

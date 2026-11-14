@@ -48,7 +48,7 @@ export async function readPublicPriceUrl(value,{signal,limit=2_000_000}={}){
  const auth=await resolveAndAuthorizeNetworkEgress({url:url.href,method:'GET',dataClass:'public'},[{policyId:'public-procurement',baseUrl:url.origin,pathPrefix:'/',methods:['GET'],dataClasses:['public']}]);
  const address=auth.resolvedAddresses[0];
  return new Promise((resolve,reject)=>{
-  const req=https.get(url,{signal:signal?AbortSignal.any([signal,AbortSignal.timeout(12000)]):AbortSignal.timeout(12000),headers:{'user-agent':'AutoResearch/3 public-price-reader','accept':'application/json,text/html,text/plain'},lookup:(_host,options,cb)=>options.all?cb(null,[{address,family:isIP(address)}]):cb(null,address,isIP(address))},res=>{
+  const req=https.get(url,{signal:signal?AbortSignal.any([signal,AbortSignal.timeout(12000)]):AbortSignal.timeout(12000),headers:{'user-agent':'ChemMind/3 public-price-reader','accept':'application/json,text/html,text/plain'},lookup:(_host,options,cb)=>options.all?cb(null,[{address,family:isIP(address)}]):cb(null,address,isIP(address))},res=>{
    const chunks=[];let size=0;res.on('data',b=>{size+=b.length;if(size>limit)req.destroy(new Error('商品页超过大小限制'));else chunks.push(b);});res.on('error',reject);res.on('end',()=>resolve({status:res.statusCode,location:res.headers.location||null,text:Buffer.concat(chunks).toString('utf8')}));
   });req.on('error',reject);
  });
@@ -75,7 +75,7 @@ export function robotsAllows(text,pathname){
  }
  groups.push(group);
  // Conservative: overlapping Allow exceptions are not used to bypass a restriction.
- return !groups.filter(g=>g.agents.some(a=>a==='*'||'autoresearch'.startsWith(a))).some(g=>g.disallows.some(rule=>{const exact=rule.endsWith('$'),pattern=rule.replace(/\$$/,'').split('*').map(part=>part.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('.*');return new RegExp('^'+pattern+(exact?'$':'')).test(pathname);}));
+ return !groups.filter(g=>g.agents.some(a=>a==='*'||'chemmind'.startsWith(a)||'autoresearch'.startsWith(a))).some(g=>g.disallows.some(rule=>{const exact=rule.endsWith('$'),pattern=rule.replace(/\$$/,'').split('*').map(part=>part.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('.*');return new RegExp('^'+pattern+(exact?'$':'')).test(pathname);}));
 }
 export async function fetchProductOffers(url,{signal,read=readPublicPriceUrl,onPage,extract,onModelResult,redirects=0}={}){
  const parsed=new URL(url),robots=await read(new URL('/robots.txt',parsed).href,{signal,limit:100000});

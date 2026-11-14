@@ -50,7 +50,8 @@ export function schemeReport(run){
   for(const b of branches)lines.push(`### ${b.title||b.recordId}`,`类型：${b.kind==='control'?'对照设想':'机理分支'}`,`反应背景：${b.contextLink?.label||'待关联具体反应'}`,`预测产物：${b.proposedProduct?.name||'待明确'}`,`推理：${b.rationale||'见历史记录'}`,`不确定性：${(b.uncertainties||[]).join('；')||'需实验验证'}`,`来源：${(b.origins||[]).map(o=>`${o.jobId}/${o.candidateId||''}`).join('；')}`);
  }
  for(const s of r.branchPlanArchive?.screenings||[])lines.push(`### 历史分支条件归档：${s.label||s.candidateId}`,'保留旧方案记录，不计入底物初筛或独立评分。',...Object.entries(s.parameters||{}).map(([key,p])=>`- ${CONDITION_FIELDS.find(([field])=>field===key)?.[1]||key}：${p.value||'待明确'} ${p.unit||''}（${label[p.basis]||'未知'}）`));
- lines.push('','## 初筛条件',`目标 ${r.selectionProgress?.total??run.request?.screeningCount??7} 组；已保存 ${r.screenings?.length||0} 组。缺项保持未知，所有方案均需科研人员审阅。`);
+ lines.push('','## 初筛条件',`已保存 ${r.screenings?.length||0} 组；${r.conditionCoverage?.specified||0} 组参数已列明。缺项保持未知，所有方案均需科研人员审阅。`);
+ for(const m of r.conditionMatrices||[])lines.push(`### 条件矩阵：${name(m.candidateId)}`,m.rationale,`${m.axes.map(a=>`${a.levels.length} 种${a.name}`).join(' × ')||'基线'}；计划 ${m.plannedCount} 组，生成 ${m.generatedCount} 组。`,...m.excluded.map(e=>`- 排除 ${e.levels.join(' × ')}：${e.reason}`),...(m.unreviewed.length?[`- ${m.unreviewed.length} 个组合尚未完成兼容性判断。`]:[]));
  for(const s of r.screenings||[]){
   lines.push(`### ${s.label} · ${name(s.candidateId)}`,`目的：${s.purpose}`,`与其他组差异：${s.difference}`,'','| 参数 | 数值/内容 | 来源类型 | 依据与限制 |','| --- | --- | --- | --- |');
   for(const [key,p] of Object.entries(s.parameters)){const title=CONDITION_FIELDS.find(([field])=>field===key)?.[1]||key;lines.push(`| ${title} | ${flat(p.value?`${p.value} ${p.unit}`:'待明确')} | ${label[p.basis]} | ${flat(p.evidence?sourceLine(p.evidence):p.userQuote||p.rationale)} |`);}

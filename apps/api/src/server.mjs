@@ -4,6 +4,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { handleApiRequest } from "./routes/research-routes.mjs";
 import {handleProviderSettings} from './routes/provider-settings-routes.mjs';
+import {handleMcpRoutes} from './routes/mcp-routes.mjs';
+import {handleMcpProtocol} from './services/mcp-server.mjs';
+import {startMcpLoop} from './services/mcp-service.mjs';
 import {createServerShutdown} from './services/server-shutdown.mjs';
 import {startComputationCleanupLoop} from './services/research-computation-container.mjs';
 import {stopSemanticRoleGenerations} from './services/semantic-role-service.mjs';
@@ -48,6 +51,8 @@ const mimeTypes = {
   ".mjs": "text/javascript; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
   ".woff2": "font/woff2"
 };
 
@@ -118,16 +123,19 @@ try {
     );
   }
 } catch (error) {
-  console.error(`Auto R could not initialize PostgreSQL: ${error.message}`);
+  console.error(`ChemMind could not initialize PostgreSQL: ${error.message}`);
   process.exit(1);
 }
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   try {
+    if (url.pathname === '/mcp') return await handleMcpProtocol(req,res);
     if (url.pathname.startsWith("/api/auth/")) return await handleAuthRequest(req, res, url);
     if (url.pathname.startsWith("/api/")) {
-      if (!await getAuthenticatedUser(req,Date.now(),res)) return rejectUnauthenticated(res);
+      const user=await getAuthenticatedUser(req,Date.now(),res);
+      if (!user) return rejectUnauthenticated(res);
+      if(await handleMcpRoutes(req,res,url,user))return;
       if(await handleProviderSettings(req,res,url))return;
       return handleApiRequest(req, res, url);
     }
@@ -144,7 +152,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(port, "127.0.0.1", () => {
-  console.log(`Auto R Research Workbench is running at http://localhost:${port}`);
+  console.log(`ChemMind Research Workbench is running at http://localhost:${port}`);
 });
 const stopRecoveryScheduler = startRecoverySchedulerLoop();
 const stopResearchChat = startResearchChatLoop();
@@ -161,11 +169,12 @@ const stopResearchCycles=startResearchCycleLoop();
 const stopSubstrateExploration=startSubstrateExplorationLoop();
 const stopResearchSchemes=startResearchSchemeLoop();
 const stopRecommendations=startRecommendationLoop();
+const stopMcp=startMcpLoop();
 const stopResearchDirections=startResearchDirectionLoop();
 const stopMolecularImages=startMolecularImageLoop();
 const stopComputationCleanup=startComputationCleanupLoop();
 
-const shutdown=createServerShutdown({server,closeDatabase,stoppers:[stopRecommendations,stopResearchDirections,stopResearchSchemes,stopSubstrateExploration,stopSemanticRoleGenerations,stopComputationCleanup,stopMolecularImages,stopResearchCycles,stopRecoveryScheduler,stopResearchChat,stopLiteratureAcquisition,stopDocumentStructure,stopResearchProgress,stopChunkIndex,stopChunkMaintenance,stopTableRepair,stopResearchActions,stopExperimentDrafts,stopExperimentBatches,stopLocalReranker]});
+const shutdown=createServerShutdown({server,closeDatabase,stoppers:[stopMcp,stopRecommendations,stopResearchDirections,stopResearchSchemes,stopSubstrateExploration,stopSemanticRoleGenerations,stopComputationCleanup,stopMolecularImages,stopResearchCycles,stopRecoveryScheduler,stopResearchChat,stopLiteratureAcquisition,stopDocumentStructure,stopResearchProgress,stopChunkIndex,stopChunkMaintenance,stopTableRepair,stopResearchActions,stopExperimentDrafts,stopExperimentBatches,stopLocalReranker]});
 
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);

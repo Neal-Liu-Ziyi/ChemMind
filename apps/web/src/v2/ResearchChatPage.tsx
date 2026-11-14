@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {ProjectResultCoverage} from './ProjectResultCoverage';
+import {McpTaskCard} from './McpPanel';
 import {WorkspaceRecordGraph} from './WorkspaceRecordGraph';
 import {
   Archive,
@@ -78,6 +79,13 @@ export function ResearchChatPage({ project }: { project: Project }) {
     }
   }, [sessionId,state.data?.sessionId,navigate,params]);
   const [message, setMessage] = useState("");
+  const experimentalDraftKey=useRef('');
+  useEffect(()=>{
+    const dataset=params.get('experimentDataset'),group=params.get('experimentGroup');
+    if(!dataset||!group||experimentalDraftKey.current===`${project.id}:${dataset}:${group}`)return;
+    experimentalDraftKey.current=`${project.id}:${dataset}:${group}`;
+    setMessage(`[experiment-feedback:${dataset}:${group}]\n请根据这组实验数据分析结果，保持原有底物不变，建议下一轮值得开展的条件比较。区分已测结果与新建议，说明需要补齐的条件，不把已有实验解释为平台事先推荐命中。`);
+  },[project.id,params]);
   const [selectedSubstrate,setSelectedSubstrate]=useState<SubstrateCandidate|null>(null);
   useEffect(()=>setSelectedSubstrate(null),[project.id,sessionId]);
   const [selected, setSelected] = useState<ChatFile[]>([]);
@@ -227,8 +235,9 @@ export function ResearchChatPage({ project }: { project: Project }) {
       uploads.some((u) => !u.error)
     )
       return;
-    const literatureRequest=/论文|文献|检索|研究资料|papers?|literature|studies|articles?/i.test(content);
-    const forbidOnline=/(?:不要|禁止|不允许|不需要|无需).{0,8}(?:联网|在线|网上)|do not.*(?:web|online)/i.test(content);
+    const noLiteratureSearch=/(?:不|不要|无需|不需要|禁止)(?:再|重新)?\s*(?:搜索|检索|查找|查阅)\s*(?:文献|论文)|(?:do not|don't|without)\s+(?:search(?:ing)?|look(?:ing)? up)\s+(?:the\s+)?(?:literature|papers)/i.test(content);
+    const literatureRequest=!noLiteratureSearch&&/论文|文献|检索|研究资料|papers?|literature|studies|articles?/i.test(content);
+    const forbidOnline=noLiteratureSearch||/(?:不要|禁止|不允许|不需要|无需).{0,8}(?:联网|在线|网上)|do not.*(?:web|online)/i.test(content);
     const explicitOnline=!forbidOnline&&/联网|在线搜索|网上|新论文|online|web search|new papers/i.test(content);
     const explicitLocal=forbidOnline||!explicitOnline&&/本地|已导入|已有文献|已有论文|项目文献|已上传|imported|existing.*papers|local.*papers/i.test(content);
     const scopeKey=`auto-r-paper-scope:${project.id}:${state.data?.sessionId||'new'}`;
@@ -492,7 +501,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                 <article className="chat-message from-assistant">
                   <div className="chat-assistant-name">
                     <Bot size={18} />
-                    Auto R
+                    ChemMind
                     {job.result.partial && (
                       <span>{t("Current report", "当前阶段报告")}</span>
                     )}
@@ -549,6 +558,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
                   {!!job.result.memoryWrite?.conflicts && <p className="chat-answer-basis">{t('Some notes changed while this answer was being prepared. The newer memory versions were kept.', '回答期间部分记忆已有更新，已保留较新的记忆版本。')}</p>}
                   {!!job.result.memoryContext?.programExperiences&&<p className="chat-answer-basis">{t(`Considered ${job.result.memoryContext.programExperiences} conditional lessons from other projects; applicability to this project is not established.`,`本轮参考 ${job.result.memoryContext.programExperiences} 条有条件的跨项目经验，尚未证明适用于当前项目。`)}</p>}
                   {!!job.result.reactionCandidates?.length&&<ReactionCandidateCards projectId={project.id} jobId={job.id} cards={job.result.reactionCandidates} citations={job.result.citations} onPreview={citation=>sourcePreview(citation,job.id)}/>}
+                  {job.result.mcpTaskId&&<McpTaskCard projectId={project.id} taskId={job.result.mcpTaskId}/>}
                   {job.result.candidateCollection&&<RecommendationCollectionPanel projectId={project.id} anchorId={job.result.candidateCollection.anchorId} initialScope={job.result.candidateCollection.scope} purpose={job.result.candidateCollection.purpose} editable={editable}/>}
                   {job.result.substrateExplorationId&&<SubstrateExplorationCard key={`${project.id}:${job.result.substrateExplorationId}`} projectId={project.id} runId={job.result.substrateExplorationId} editable={editable} showScheme={!job.result.researchSchemeId} onSelect={candidate=>{setSelectedSubstrate(candidate);document.querySelector<HTMLTextAreaElement>('.research-chat-composer textarea')?.focus();}}/>}
                   {job.result.researchSchemeId&&<ResearchSchemeCard key={`${project.id}:${job.result.researchSchemeId}`} projectId={project.id} schemeId={job.result.researchSchemeId} editable={editable} feedbackDraft={job.result.schemeFeedbackDraft}/>}
@@ -699,7 +709,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
             <textarea
               ref={messageInput}
               aria-label={t("Research message", "研究消息")}
-              placeholder={t("Ask Auto R", "向 Auto R 提问")}
+              placeholder={t("Ask ChemMind", "向 ChemMind 提问")}
               value={message}
               disabled={!editable}
               rows={1}

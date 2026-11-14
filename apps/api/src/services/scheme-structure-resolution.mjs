@@ -49,5 +49,27 @@ export async function resolveSchemeReactants(candidates,{encode=encodeMolecule}=
   }
   repaired.push(candidate);
  }
+ // A later standalone substrate can reuse one unambiguous earlier fixed
+ // background in the SAME conversation. Later or other-session examples must
+ // never silently define its reaction. Keep the inference and donor IDs visible.
+ for(const candidate of repaired){
+  if(candidate.reactants?.length!==1||candidate.scoringTarget?.basis!=='sole-proposed-substrate')continue;
+  const backgrounds=new Map();
+  for(const donor of repaired){
+   const fixed=donor.scoringTarget?.fixedReactants||[];
+   if(donor.reactants?.length<2||!fixed.length||fixed.some(m=>!m.canonicalSmiles)||donor.backgroundResolution)continue;
+   const earlier=(candidate.origins||[]).some(o=>o.sessionId&&Number.isFinite(Number(o.sequence))&&(donor.origins||[]).some(d=>d.sessionId===o.sessionId&&Number.isFinite(Number(d.sequence))&&Number(d.sequence)<Number(o.sequence)));
+   if(!earlier)continue;
+   const key=JSON.stringify(fixed.map(m=>m.canonicalSmiles).sort());
+   const match=backgrounds.get(key)||{fixed,donorIds:[]};match.donorIds.push(donor.id);backgrounds.set(key,match);
+  }
+  if(backgrounds.size!==1){candidate.backgroundMissing=true;continue;}
+  const [key,{fixed,donorIds}]=[...backgrounds][0];
+  if(fixed.some(m=>m.canonicalSmiles===candidate.reactants[0].canonicalSmiles)){candidate.backgroundMissing=true;continue;}
+  candidate.backgroundResolution={method:'unique-earlier-fixed-background',donorIds,originalReactants:structuredClone(candidate.reactants),authority:'inherited model background, not a confirmed experimental identity'};
+  candidate.reactants=[...structuredClone(fixed),...candidate.reactants];
+  candidate.variableReactantIndices=[fixed.length];
+  candidate.scoringTarget={...candidate.scoringTarget,reactantIndex:fixed.length,fixedReactants:structuredClone(fixed),backgroundVerified:true,contextKey:createHash('sha256').update(key).digest('hex').slice(0,24),originalContextKey:candidate.scoringTarget.contextKey};
+ }
  return repaired;
 }

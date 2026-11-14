@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "REST API for Auto R",
+  "description": "REST API for ChemMind",
   "scripts": {
     "start": "node src/server.mjs"
   },
@@ -12,11 +12,14 @@
     "@auto-r/chemistry": "*",
     "@auto-r/contracts": "*",
     "@auto-r/modeling": "*",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "ajv": "8.20.0",
     "js-tiktoken": "1.0.21",
     "mdast-util-from-markdown": "2.0.3",
     "pdfjs-dist": "^6.2.108",
     "pg": "^8.23.0",
     "playwright": "1.63.0",
-    "sharp": "^0.35.4"
+    "sharp": "^0.35.4",
+    "zod": "4.6.7"
   }
 }

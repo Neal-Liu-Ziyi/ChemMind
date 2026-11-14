@@ -13,7 +13,8 @@ test('functions panel exposes large actions, explicit disabled reasons and impor
     const url=`http://127.0.0.1:${server.httpServer.address().port}/v2/test-fixtures/research-functions.html`;
     await page.goto(url);await page.getByRole('button',{name:'项目功能',exact:true}).click();
     const analyze=page.getByRole('button',{name:/分析已导入文献/});await analyze.waitFor();
-    assert.equal(await page.locator('.research-function-card').count(),5);
+    assert.equal(await page.locator('.research-function-card').count(),6);
+    assert.equal(await page.getByRole('link',{name:/实验结果/}).getAttribute('href'),'/v2/mcp?projectId=fixture&view=experiments');
     const box=await analyze.boundingBox();assert.ok(box.height>=88&&box.width>=250);
     await page.screenshot({path:'/tmp/auto-r-functions-panel.png'});
     await analyze.click();
@@ -27,7 +28,7 @@ test('functions panel exposes large actions, explicit disabled reasons and impor
     // The previously open functions panel is now restored across reloads.
     if(!(await page.getByRole('button',{name:'项目功能',exact:true}).getAttribute('class')).includes('is-active'))await page.getByRole('button',{name:'项目功能',exact:true}).click();
     await page.getByText('尚无可读全文，请先导入 PDF 或完成 OCR。',{exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:/分析已导入文献/}).isDisabled(),true);
-    assert.equal(await page.locator('.research-function-card').count(),5);
+    assert.equal(await page.locator('.research-function-card').count(),6);
     await page.setViewportSize({width:480,height:850});assert.equal(await page.locator('.chat-functions-tab span').isVisible(),true);
   }finally{await browser?.close();await server.close();}
 });

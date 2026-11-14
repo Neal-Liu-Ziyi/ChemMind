@@ -106,7 +106,7 @@ test("Research Workspace exposes bounded Query Plan and deployment-gated Dense/A
   assert.doesNotMatch(conversation, /Dense Literature RAG/);
   assert.doesNotMatch(conversation, /retrieval-channel-options/);
   assert.match(conversation, /retrievalMode: "agentic", allowedChannels, maxRounds: 3/);
-  assert.match(conversation, /Continue Auto Research/);
+  assert.match(conversation, /Continue ChemMind/);
   assert.match(conversation, /advanced-retrieval-controls/);
   assert.match(conversation, /resumeConversationAutopilot/);
   assert.match(conversation, /literatureQuery/);
@@ -130,7 +130,7 @@ test("Research Workspace exposes bounded Query Plan and deployment-gated Dense/A
   assert.match(conversation, /conversationBodyRef/);
   assert.match(conversation, /conversationBodyRef\.current\?\.parentElement/);
   assert.match(conversation, /scroll\.scrollTo\(\{ top: scroll\.scrollHeight/);
-  assert.match(conversation, /Starting Auto Research/);
+  assert.match(conversation, /Starting ChemMind/);
   assert.match(conversation, /No Source Candidates Found/);
   assert.match(conversation, /Retry Online Discovery/);
   assert.match(conversation, /pendingNonDiscoveryGate/);
@@ -178,7 +178,7 @@ test("Review Queue approvals continue the current Project Autopilot instead of l
   assert.match(agentRuntime, /api\.projectConversation\(project\.id\)/);
   assert.match(agentRuntime, /conversation\.runDetail\?\.run\.id === next\.run\.id/);
   assert.match(agentRuntime, /api\.resumeConversationAutopilot\(conversation\.latestIntake\.id/);
-  assert.match(agentRuntime, /Auto Research continued to the next necessary human gate/);
+  assert.match(agentRuntime, /ChemMind continued to the next necessary human gate/);
 });
 
 test("custom researcher confirmation controls remain keyboard and browser-checkable", () => {

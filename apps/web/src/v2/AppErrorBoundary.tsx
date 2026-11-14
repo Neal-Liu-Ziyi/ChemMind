@@ -17,7 +17,7 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error("Auto R V2 failed to render", error, info.componentStack);
+    console.error("ChemMind V2 failed to render", error, info.componentStack);
   }
 
   render() {

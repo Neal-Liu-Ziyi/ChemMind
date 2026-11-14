@@ -55,6 +55,21 @@ export async function withTransaction(work) {
   }
 }
 
+// Bound the work on PostgreSQL itself: a caller-side Promise.race does not
+// cancel a running SQL statement and otherwise leaves retrieval consuming CPU.
+export async function boundedReadQuery(text, values = [], {timeoutMs=12000,signal}={}) {
+  signal?.throwIfAborted();
+  if(!Number.isInteger(timeoutMs)||timeoutMs<1||timeoutMs>60000)throw new Error('Invalid read timeout');
+  return withTransaction(async client=>{
+    await client.query('SET TRANSACTION READ ONLY');
+    await client.query("SELECT set_config('statement_timeout',$1,true)",[String(timeoutMs)]);
+    signal?.throwIfAborted();
+    const result=await client.query(text,values);
+    signal?.throwIfAborted();
+    return result;
+  });
+}
+
 export async function initializeDatabase() {
   await query(`
     CREATE TABLE IF NOT EXISTS schema_migrations (

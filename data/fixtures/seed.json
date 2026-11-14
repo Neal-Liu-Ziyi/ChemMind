@@ -79,7 +79,7 @@
       "type": "unknown",
       "title": "Critical unknown: coordination effect or substrate effect",
       "summary": "The current experiment changes two factors simultaneously, so the result cannot distinguish solvent coordination from substrate electronics.",
-      "source": "Auto R conflict detection",
+      "source": "ChemMind conflict detection",
       "confidence": 0.94,
       "immutable": true,
       "observedAt": "2026-08-19T08:31:00+10:00",

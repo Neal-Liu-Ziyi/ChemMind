@@ -26,11 +26,11 @@ stop_app_process() {
   fi
 
   if ! is_auto_r_process "$process_id"; then
-    echo "PID ${process_id} does not belong to this Auto R workspace, so it was not stopped."
+    echo "PID ${process_id} does not belong to this ChemMind workspace, so it was not stopped."
     return 1
   fi
 
-  echo "Stopping Auto R (PID ${process_id})..."
+  echo "Stopping ChemMind (PID ${process_id})..."
   kill "$process_id"
 
   for _ in {1..400}; do
@@ -40,7 +40,7 @@ stop_app_process() {
     sleep 0.1
   done
 
-  echo "Auto R did not exit in time. Forcing the confirmed project process to stop..."
+  echo "ChemMind did not exit in time. Forcing the confirmed project process to stop..."
   kill -9 "$process_id"
 }
 
@@ -65,17 +65,17 @@ for listener_pid in $listener_pids; do
 done
 
 if [[ "$app_stopped" == "true" ]]; then
-  echo "Auto R web and API service stopped."
+  echo "ChemMind web and API service stopped."
 else
-  echo "Auto R web and API service was not running."
+  echo "ChemMind web and API service was not running."
 fi
 
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
   cd "$PROJECT_ROOT"
   docker compose stop postgres >/dev/null
-  echo "Auto R PostgreSQL stopped. Stored research data was preserved."
+  echo "ChemMind PostgreSQL stopped. Stored research data was preserved."
 else
   echo "Docker Desktop is not running; the PostgreSQL container is already unavailable."
 fi
 
-echo "Auto R is stopped. Run ./start-auto-r.sh to start it again."
+echo "ChemMind is stopped. Run ./start-auto-r.sh to start it again."

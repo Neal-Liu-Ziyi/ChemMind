@@ -97,7 +97,7 @@ export function MemoryGovernancePanel({ detail, project, onRefresh, onNotice }: 
   });
 
   const forgetPreference = useMutation({
-    mutationFn: (memory: AgentMemoryItem) => api.forgetUserPreference(memory.id, { reason: "The researcher explicitly requested that Auto R forget this preference.", idempotencyKey: `user-preference:forget:${memory.id}` }),
+    mutationFn: (memory: AgentMemoryItem) => api.forgetUserPreference(memory.id, { reason: "The researcher explicitly requested that ChemMind forget this preference.", idempotencyKey: `user-preference:forget:${memory.id}` }),
     onSuccess: async () => { await refresh(); setPreferenceConfirmed(false); onNotice("User Preference removed from future Context; audit history remains."); },
     onError: (error) => onNotice(error instanceof ApiError || error instanceof Error ? error.message : "User Preference could not be forgotten.")
   });

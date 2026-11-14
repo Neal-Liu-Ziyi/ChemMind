@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Governed model orchestration and Harness Runtime for Auto R",
+  "description": "Governed model orchestration and Harness Runtime for ChemMind",
   "exports": {
     ".": "./src/index.mjs"
   },

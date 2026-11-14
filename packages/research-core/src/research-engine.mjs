@@ -281,7 +281,7 @@ export function registerApprovedProposalExperiment(state, {
   appendEvent(next, {
     type: "human-approval",
     title: structured?'Approved project experiment group entered the result queue':"Approved V2 Proposal entered the result queue",
-    detail: `${proposal.objective} is awaiting a researcher-recorded result. Auto R execution authority remains disabled.`
+    detail: `${proposal.objective} is awaiting a researcher-recorded result. ChemMind execution authority remains disabled.`
   });
   return next;
 }

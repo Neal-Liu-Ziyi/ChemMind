@@ -11,6 +11,7 @@ import {decorateScoringTargets,alignScoringRows} from '../services/reaction-cand
 import {recommendationRecordKind,isResearchBranch,branchContext,savedResearchBranches} from '../services/recommendation-record-context.mjs';
 import {procurementTargets} from '../services/procurement-identity.mjs';
 import {resolveSchemeReactants} from '../services/scheme-structure-resolution.mjs';
+import {isFixedConditionScreen} from '../services/scheme-generation-context.mjs';
 import {CONTINUOUS_VERSION,EQUAL_WEIGHTS} from '../services/recommendation-continuous.mjs';
 const id=prefix=>`${prefix}-${randomUUID()}`;
 async function assertWritable(projectId,client={query}){
@@ -70,6 +71,7 @@ export async function loadOrigin(projectId,kind,originId){
 }
 export async function enqueueRecommendation(projectId,kind,originId,payload={}){
  await assertWritable(projectId);const source=await loadOrigin(projectId,kind,originId);
+ if(isFixedConditionScreen(source.contract))throw Object.assign(new Error('本方案固定全部底物、比较反应条件，不适用可变底物评分。请查看条件矩阵与实验条件总览；逐条件量化评分尚未提供。'),{statusCode:409,code:'CONDITION_SCREEN_NOT_SUBSTRATE_RANKING'});
  if(source.status!=='completed')throw new Error('请先等待候选或方案生成完成。');
  if(!source.candidates.length)throw new Error('当前范围还没有可评分的候选。');
  const preferences=await procurementSettings(projectId),settings=normalizeLab({...preferences.settings,...payload.settings});

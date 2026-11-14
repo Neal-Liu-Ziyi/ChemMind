@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Bounded PaddleOCR document Worker for Auto R.
+"""Bounded PaddleOCR document Worker for ChemMind.
 
 The Node Harness copies one approved PDF into Sandbox inputs and sends one JSON
 task on stdin. This process has no network, database, credential, approval, or

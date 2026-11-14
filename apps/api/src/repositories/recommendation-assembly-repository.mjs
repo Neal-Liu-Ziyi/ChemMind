@@ -6,6 +6,8 @@ import {assembleRecommendations} from '../services/recommendation-assembly.mjs';
 import {priorityHash} from '../services/recommendation-policy.mjs';
 import {markSubstrateEvidenceAvailability} from '../services/substrate-evidence-service.mjs';
 import {createResearchScheme,latestResearchScheme} from './research-scheme-repository.mjs';
+import {resolveSchemeReactants} from '../services/scheme-structure-resolution.mjs';
+import {createSelectionLock,assertSelectionConfirmation} from '../services/recommendation-selection-lock.mjs';
 
 const brief=row=>({id:row.id,createdAt:row.created_at,schemeId:row.scheme_id||null,...row.snapshot.result.assembly});
 const withScheme=`SELECT a.*,s.id AS scheme_id FROM recommendation_assemblies a LEFT JOIN research_schemes s ON s.project_id=a.project_id AND s.request_key='assembly-plan:'||a.id`;
@@ -25,6 +27,12 @@ export async function createRecommendationAssembly(projectId,anchorId,payload){
   WHERE s.project_id=$1 AND s.status='completed' AND s.updated_at<=$2 AND j.sequence<=(SELECT sequence FROM research_chat_jobs WHERE id=$3 AND project_id=$1)
   ORDER BY s.version DESC`,[projectId,collection.cutoff,anchorId])).rows;
  const result=assembleRecommendations(collection,payload.selectedIds,schemes);
+ // Resolve historical background before the researcher reviews the snapshot,
+ // never silently add it after confirmation during condition generation.
+ result.candidates=await resolveSchemeReactants(result.candidates);
+ result.allCandidates=result.candidates;
+ result.screenings=result.screenings.map(s=>({...s,reactants:structuredClone(result.candidates.find(c=>c.id===s.candidateId).reactants)}));
+ result.selectionLock=createSelectionLock(result.candidates);
  const id=`ASSEMBLY-${randomUUID()}`,snapshot={id,projectId,version:1,status:'completed',stage:'complete',scopeCurrent:true,sourceWarnings:[],request:{screeningCount:result.screenings.length,tableColumns:[],language:collection.contract.language,assemblyOnly:true},result};
  return withTransaction(async client=>{
   await assertChatProject(projectId,client,true);
@@ -46,9 +54,10 @@ export async function getRecommendationAssembly(projectId,id){
  return run;
 }
 
-export async function generateRecommendationAssembly(projectId,id){
+export async function generateRecommendationAssembly(projectId,id,payload={}){
  await assertChatProject(projectId,undefined,true);
  const saved=await getRecommendationAssembly(projectId,id);
+ assertSelectionConfirmation(saved.result.selectionLock,saved.result.candidates,payload.confirmationHash);
  const row=(await query('SELECT anchor_id FROM recommendation_assemblies WHERE project_id=$1 AND id=$2',[projectId,id])).rows[0];
  const anchor=(await query('SELECT message,online_allowed,source_mode FROM research_chat_jobs WHERE project_id=$1 AND id=$2',[projectId,row.anchor_id])).rows[0];
  const localOnly=!anchor.online_allowed||anchor.source_mode==='imported';
@@ -61,6 +70,7 @@ export async function generateRecommendationAssembly(projectId,id){
  const contract={...saved.result.contract,goal:'为所选历史推荐底物形成实验方案、条件、候选产物及验证对照',sourceScope:localOnly?'project':'online',documentIds,inputKind:'selected-recommendations',excludedElements:[],fixedComponents:[],components:[],transformation:'围绕各条历史推荐的反应物和候选产物进行实验设计'};
  const conversationInput={contract,candidates,selectionSeed:saved.result,sourceJobIds:[...new Set([row.anchor_id,...candidates.flatMap(c=>(c.origins||[]).map(o=>o.jobId))])],conversationReactions:candidates.map(c=>({candidateId:c.id,reactants:c.reactants.map(m=>({name:m.name,smiles:m.canonicalSmiles||m.smiles||''})),selectionReason:'用户明确勾选的历史推荐，必须保留',basis:'previous-recommendation',uncertainty:'候选产物与反应尚未实验验证。'}))};
  const request={action:'start',mode:'full',selectionMode:'all-selected',recommendationAssemblyId:id,selectedIds:candidates.map(c=>c.id),screeningCount:candidates.length,focus:anchor.message,hypothesisRef:'',branchAction:'none',userContext:[anchor.message],language:contract.language||'zh',outputFormat:'xlsx',tableColumns:[],localOnly};
+ Object.assign(request,{conditionDesign:'matrix-v1',conditionsPerSubstrate:6});
  const parent=await latestResearchScheme(projectId);
  const scheme=await createResearchScheme(projectId,{originJobId:row.anchor_id,requestKey:`assembly-plan:${id}`,conversationInput,request,parentId:parent?.id||null});
  return {schemeId:scheme.id,status:scheme.status};

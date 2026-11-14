@@ -68,6 +68,8 @@ def build(data):
     if len(data["columns"]) > 1000 or len(data["rows"]) > 10000:
         raise ValueError("Workbook exceeds the planning export limit")
     book = Workbook()
+    book.properties.creator = "ChemMind"
+    book.properties.lastModifiedBy = "ChemMind"
     book.properties.title = str(data["title"])[:200]
     book.properties.subject = f"Research planning draft v{data['version']}"
     for offset in range(0, len(data["rows"]), 500):
@@ -78,7 +80,7 @@ def build(data):
         for row_index, row in enumerate(batch, 2):
             for col_index, note in enumerate(row["comments"], 1):
                 if note:
-                    sheet.cell(row_index, col_index).comment = Comment(note[:12000], "AutoResearch")
+                    sheet.cell(row_index, col_index).comment = Comment(note[:12000], "ChemMind")
             price_index = next((i for i, c in enumerate(data["columns"], 1) if c["id"] == "procurement"), None)
             if price_index:
                 cell = sheet.cell(row_index, price_index)

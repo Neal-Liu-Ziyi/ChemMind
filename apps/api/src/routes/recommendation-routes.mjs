@@ -21,7 +21,7 @@ export async function handleRecommendationRoutes(req,res,url,{json,readBody,read
  const assemblyRoute=pathname.match(/^\/api\/projects\/([^/]+)\/recommendation-assemblies\/([^/]+)(?:\/(export|generate))?$/);
  if(assemblyRoute?.[3]==='generate'){
   if(req.method!=='POST')throw new Error('生成方案需要明确提交。');
-  return json(res,202,await generateRecommendationAssembly(decodeURIComponent(assemblyRoute[1]),decodeURIComponent(assemblyRoute[2])));
+  return json(res,202,await generateRecommendationAssembly(decodeURIComponent(assemblyRoute[1]),decodeURIComponent(assemblyRoute[2]),await readBody(req)));
  }
  if(assemblyRoute&&req.method==='GET'){
   const run=await getRecommendationAssembly(decodeURIComponent(assemblyRoute[1]),decodeURIComponent(assemblyRoute[2]));

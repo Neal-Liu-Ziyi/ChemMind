@@ -556,7 +556,7 @@ export async function handleApiRequest(req, res, url) {
         const focus=typeof payload.focus==='string'?payload.focus.trim().slice(0,1000):'';
         if(!focus)throw new Error('请说明本次修订的目标。');
         const request=normalizeSchemeRequest({action:'revise',intentQuote:focus,mode:run.request.mode,screeningCount:payload.screeningCount??run.request.screeningCount,candidateRefs:[],hypothesisRef:payload.hypothesisRef||'',branchAction:payload.branchAction||'none',focus,missingEssentials:[]},{message:focus,context:schemeContext(run,exploration),language:run.request.language,userContext:run.request.userContext});
-        if(run.request.selectionMode==='all-selected')Object.assign(request,{selectionMode:'all-selected',recommendationAssemblyId:run.request.recommendationAssemblyId,selectedIds:run.request.selectedIds,screeningCount:run.request.selectedIds.length,outputFormat:'xlsx'});
+        if(run.request.selectionMode==='all-selected')Object.assign(request,{selectionMode:'all-selected',recommendationAssemblyId:run.request.recommendationAssemblyId,selectedIds:run.request.selectedIds,screeningCount:run.request.selectedIds.length,conditionsPerSubstrate:Math.max(1,Math.min(24,Number.isInteger(payload.conditionsPerSubstrate)?payload.conditionsPerSubstrate:run.request.conditionsPerSubstrate||6)),outputFormat:'xlsx'});
         request.selectedIds=run.request.selectedIds;request.localOnly=run.request.localOnly;request.outputFormat=run.request.outputFormat;request.tableColumns=run.request.tableColumns||[];
         return json(res,201,await repository.createResearchScheme(projectId,{explorationId:run.explorationId,originJobId:run.originJobId,requestKey:`edit:${payload.requestKey}`,request,parentId:run.id}));
       }
@@ -575,7 +575,7 @@ export async function handleApiRequest(req, res, url) {
         const schemes=await import('../repositories/research-scheme-repository.mjs');
         const {normalizeSchemeRequest,schemeContext}=await import('../services/research-scheme-policy.mjs');
         const previous=await schemes.latestResearchScheme(projectId);
-        const request=normalizeSchemeRequest({action:'start',intentQuote:'生成研究方案',mode:'full',screeningCount:payload.screeningCount??7,candidateRefs:payload.candidateId?[payload.candidateId]:[],hypothesisRef:'',branchAction:'none',focus:'形成假设、可能产物、初筛条件、对照和完整简报',missingEssentials:[]},{message:'生成研究方案',context:schemeContext(previous,run),selectedId:payload.candidateId,language:run.contract.language||'zh'});
+        const request=normalizeSchemeRequest({action:'start',intentQuote:'生成研究方案',mode:'full',screeningCount:payload.screeningCount??12,candidateRefs:payload.candidateId?[payload.candidateId]:[],hypothesisRef:'',branchAction:'none',focus:'形成假设、可能产物、多因素初筛条件矩阵、对照和完整简报',missingEssentials:[]},{message:'生成研究方案',context:schemeContext(previous,run),selectedId:payload.candidateId,language:run.contract.language||'zh'});
         return json(res,201,await schemes.createResearchScheme(projectId,{explorationId:run.id,originJobId:run.originJobId,requestKey:`card:${payload.requestKey}`,request,parentId:previous?.id||null}));
       }
       if(req.method==='POST'&&operation==='revise'){

@@ -6,12 +6,13 @@ import {fileURLToPath} from 'node:url';
 import {readFile} from 'node:fs/promises';
 import {prepareReactionCandidates} from '../src/services/reaction-candidate-service.mjs';
 test('chat displays candidate structures and exports labelled reaction SVG',{skip:process.env.RUN_STRUCTURE_BROWSER_TESTS!=='1',timeout:45000},async()=>{
- const cards=await prepareReactionCandidates([{title:'合成测试候选',reactants:[{name:'乙酸',smiles:'CC(=O)O'},{name:'乙醇',smiles:'CCO'}],product:{name:'乙酸乙酯',smiles:'CCOC(C)=O'},basis:'hypothesis',rationale:'软件测试样例，不是实验结果。',evidence:[],uncertainties:['反应可行性未验证'],validationPlan:['核对结构'],missingInformation:[]}]);
+ const cards=await prepareReactionCandidates([{variableReactantIndices:[0],recordKind:'substrate',title:'合成测试候选',reactants:[{name:'乙酸',smiles:'CC(=O)O'},{name:'乙醇',smiles:'CCO'}],product:{name:'乙酸乙酯',smiles:'CCOC(C)=O'},basis:'hypothesis',rationale:'软件测试样例，不是实验结果。',evidence:[],uncertainties:['反应可行性未验证'],validationPlan:['核对结构'],missingInformation:[]}]);
  const server=await createServer({root:fileURLToPath(new URL('../../web',import.meta.url)),configFile:false,base:'/v2/',server:{host:'127.0.0.1',port:0}});await server.listen();let browser;
  try{browser=await chromium.launch({headless:true,...(process.platform==='darwin'?{channel:'chrome'}:{})});const page=await browser.newPage({viewport:{width:1200,height:900}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.addInitScript(value=>sessionStorage.setItem('reaction-card-fixture',value),JSON.stringify(cards));
  await page.addInitScript(()=>sessionStorage.setItem('reaction-review-fixture',JSON.stringify({candidateHash:'candidate-v1',contextHash:'current-context',canReview:true,reason:null,hypotheses:[],receipt:null,review:{title:'测试反应目标',reactants:[{name:'乙酸',smiles:'CC(=O)O'},{name:'乙醇',smiles:'CCO'}],product:{name:'乙酸乙酯',smiles:'CCOC(C)=O'},rationale:'仅为待验证目标。',reason:'',hypothesisIds:[]}})));
  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/v2/test-fixtures/research-functions.html`);
+ await page.getByRole('heading',{name:'推荐底物分类'}).waitFor();assert.match(await page.getByRole('region',{name:'推荐底物分类'}).innerText(),/羧酸.*乙酸/);
  await page.getByRole('heading',{name:'合成测试候选'}).waitFor();assert.equal(await page.locator('.reaction-candidate img').count(),3);
  await page.getByRole('heading',{name:'产物元素来源',exact:true}).waitFor();await page.getByText('产物的非氢元素均可在已列反应物中找到。',{exact:true}).waitFor();
  await page.waitForFunction(()=>[...document.querySelectorAll('.reaction-candidate img')].every(img=>img.complete&&img.naturalWidth>0));

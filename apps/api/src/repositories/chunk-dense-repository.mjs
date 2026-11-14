@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
-import {query,withTransaction} from './database.mjs';
-export async function currentProjectChunks(projectId,{documentIds=null,excludeIds=[]}={},client={query}){
+import {query,withTransaction,boundedReadQuery} from './database.mjs';
+export async function currentProjectChunks(projectId,{documentIds=null,excludeIds=[]}={},client={query:boundedReadQuery}){
  const p=(await client.query('SELECT p.status,p.mode,g.status AS program_status FROM projects p JOIN research_programs g ON g.id=p.program_id WHERE p.id=$1',[projectId])).rows[0];
  if(!p)throw new Error('Project not found');
  if(p.status!=='active'||p.program_status!=='active'||p.mode==='public-sandbox')return [];
@@ -12,7 +12,7 @@ export async function currentProjectChunks(projectId,{documentIds=null,excludeId
 }
 export async function currentChunkVectors(rows,profileHash){
  if(!rows.length)return [];
- return (await query('SELECT chunk_id,input_hash,vector FROM literature_chunk_vectors WHERE chunk_id=ANY($1::text[]) AND profile_hash=$2',[rows.map(r=>r.id),profileHash])).rows;
+ return (await boundedReadQuery('SELECT chunk_id,input_hash,vector FROM literature_chunk_vectors WHERE chunk_id=ANY($1::text[]) AND profile_hash=$2',[rows.map(r=>r.id),profileHash])).rows;
 }
 export async function claimChunkIndex(projectId=null){return withTransaction(async client=>{
  await client.query("INSERT INTO literature_chunk_index_state(project_id) SELECT p.id FROM projects p JOIN research_programs g ON g.id=p.program_id WHERE p.status='active' AND g.status='active' AND p.mode<>'public-sandbox' ON CONFLICT DO NOTHING");

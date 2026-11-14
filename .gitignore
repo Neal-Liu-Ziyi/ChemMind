@@ -16,6 +16,8 @@ runtime/outputs/*
 !runtime/outputs/.gitkeep
 runtime/episode-exports/
 runtime/evaluations/
+runtime/condition-matrix-validation/
+runtime/mcp-acceptance/
 runtime/fixtures/
 runtime/models/
 runtime/benchmarks/
@@ -47,6 +49,7 @@ Literacures/
 
 # Local planning documents
 /docs/chemistry-workflow-optimization-plan.local.md
+/docs/bidirectional-mcp-plan.local.md
 
 # Editor and operating system files
 .DS_Store

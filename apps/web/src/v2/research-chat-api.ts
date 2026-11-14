@@ -86,6 +86,7 @@ export interface ChatJob {
   result?: {
     substrateExplorationId?:string;
     researchSchemeId?:string;
+    mcpTaskId?:string;
     schemeFeedbackDraft?:import('./SchemeFeedbackPanel').FeedbackDraft|null;
     paperScope?:{mode:string;documentIds:string[];excludeDocumentIds:string[];scopeQuote:string;documents:Array<{id:string;title:string}>}|null;
     researchSummary?:ProjectResearchSummary;

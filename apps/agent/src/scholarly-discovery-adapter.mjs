@@ -423,7 +423,7 @@ export class ScholarlyDiscoveryAdapter {
       for (let attempt = 1; attempt <= this.maxProviderAttempts; attempt += 1) {
         const response = await this.fetchImplementation(url, {
           method: "GET",
-          headers: { accept: "application/json", "user-agent": "AutoResearch-Chemistry/2 scholarly-discovery-v2", ...headers },
+          headers: { accept: "application/json", "user-agent": "ChemMind/2 scholarly-discovery-v2", ...headers },
           signal: controller.signal
         });
         if (response.ok) {

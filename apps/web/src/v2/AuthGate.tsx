@@ -2,7 +2,7 @@ import { createContext, FormEvent, ReactNode, useContext, useEffect, useState } 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Eye, EyeOff, FlaskConical, Languages, LogIn, ShieldCheck } from "lucide-react";
 import { api, ApiError } from "./api";
-import autoRMarkUrl from "./assets/auto-r-mark.svg";
+import chemMindMarkUrl from "./assets/chemmind-mark-dark.svg";
 import { localized, type InterfaceLanguage } from "./localization";
 
 export const AUTH_REQUIRED_EVENT = "auto-r:auth-required";
@@ -59,7 +59,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   return <main className="login-page">
     <section className="login-shell" aria-labelledby="login-title">
       <header className="login-brand">
-        <div className="login-brand-identity"><span className="login-brand-mark"><img src={autoRMarkUrl} alt="" /></span><div><strong>AUTO R</strong><span>{t("Autonomous Chemistry Research", "自主化学研究")}</span></div></div>
+        <div className="login-brand-identity"><span className="login-brand-mark"><img src={chemMindMarkUrl} alt="" /></span><div><strong>ChemMind</strong><span>{t("AI Chemistry Research", "AI 化学研究")}</span></div></div>
         <div className="login-language-switch" role="group" aria-label={t("Language", "语言")}><Languages size={15} aria-hidden="true" /><button type="button" className={language === "en" ? "is-active" : ""} aria-pressed={language === "en"} onClick={() => setLanguage("en")}>EN</button><button type="button" className={language === "zh" ? "is-active" : ""} aria-pressed={language === "zh"} onClick={() => setLanguage("zh")}>中文</button></div>
       </header>
       <form className="login-form" onSubmit={(event: FormEvent) => { event.preventDefault(); login.mutate(); }}>

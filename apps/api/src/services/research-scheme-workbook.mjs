@@ -6,6 +6,7 @@ import {documentParserSettings} from './document-parser-settings.mjs';
 import {CONDITION_FIELDS} from './research-scheme-policy.mjs';
 import {savedResearchBranches} from './recommendation-record-context.mjs';
 import {schemeWorkbookPricing} from './scheme-workbook-pricing.mjs';
+import {conditionReadiness} from './condition-matrix.mjs';
 
 const exec=promisify(execFile);
 const script=fileURLToPath(new URL('../../../../services/document-parser/experiment_workbook.py',import.meta.url));
@@ -30,10 +31,11 @@ export async function schemeWorkbookData(run,{procurement={}}={}){
   return {screen:s,products,valid,displayProducts:r.assembly?products:valid,reactants,proposed,candidate};
  });
  const columns=[{id:'label',title:'实验编号',width:14},{id:'purpose',title:'实验目的 / 本组变化',width:38}];
+ if(screens.some(s=>s.matrix))columns.push({id:'matrix',title:'条件矩阵组合',width:38});
  const pricing=await schemeWorkbookPricing(experiments,procurement);
  for(let i=0;i<Math.max(...experiments.map(e=>e.reactants.length));i++){
   columns.push({id:`reactant${i}`,title:`底物 ${i+1}`,width:24});
-  columns.push({id:`smiles${i}`,title:`底物 ${i+1} SMILES`,width:30});
+  columns.push({id:`smiles${i}`,title:`底物 ${i+1} 结构表示（SMILES，非分子式）`,width:32});
  }
  const essential=['amount','equivalents','solvent','temperature','time','workup','measurement'];
  const fields=[...new Set(screens.flatMap(s=>Object.keys(s.parameters||{})))].filter(field=>essential.includes(field)||
@@ -68,7 +70,7 @@ export async function schemeWorkbookData(run,{procurement={}}={}){
  const massCache=new Map();
  const mass=async smiles=>{if(!smiles)return null;if(!massCache.has(smiles)){const encoded=await encodeMolecule(smiles);massCache.set(smiles,encoded.status==='validated'?encoded.descriptors.exactMolecularWeight:null);}return massCache.get(smiles);};
  for(const [experimentIndex,e] of experiments.entries()){
-  const {screen:s,reactants,valid,products,displayProducts}=e,cells={label:s.label,purpose:[s.purpose,s.difference].filter(Boolean).join('\n')};
+  const {screen:s,reactants,valid,products,displayProducts}=e,cells={label:s.label,purpose:[s.purpose,s.difference].filter(Boolean).join('\n'),matrix:s.matrix?.levels.map(l=>`${l.axis}：${l.label}`).join(' × ')||''};
   for(const [i,m] of reactants.entries()){cells[`reactant${i}`]=m.name||'名称待确认';cells[`smiles${i}`]=chemical(m)||'结构待确认';if(wantMass)cells[`mass${i}`]=await mass(chemical(m))??'待确认';if(wantCas)cells[`cas${i}`]='待核对';}
   for(const [i,p] of displayProducts.entries()){cells[`product${i}`]=p.product?.name||p.title;cells[`productSmiles${i}`]=chemical(p.product)||'结构待确认';}
   if(!displayProducts.length){cells.product0='产物结构待确认';cells.productSmiles0='待确认';}
@@ -82,7 +84,9 @@ export async function schemeWorkbookData(run,{procurement={}}={}){
    if(p)provenance.push([s.label,labels[column.field]||column.field,p.value||'未知',p.unit||'',p.evidence?.source?.available===false?'历史依据已变化':basisLabels[p.basis]||p.basis,
     [p.evidence?.source?.title,p.evidence?.source?.url,p.evidence?.source?.documentId,p.evidence?.source?.pages?.join(', ')].filter(Boolean).join('\n'),p.userQuote||p.evidence?.quote||'',p.rationale||'']);
   }
-  const invalid=products.filter(p=>!p.usable).flatMap(p=>p.warnings||[]),gaps=[...(s.prerequisites||[]),...invalid,...(run.sourceWarnings||[]),...(run.scopeCurrent===false?['这是历史研究范围，请核对当前范围']:[]),...(!valid.length?['产物尚未明确']:[]),...(e.proposed?[e.proposed.uncertainty]:[])];
+  const readiness=conditionReadiness({...s,reactants});
+  const invalid=products.filter(p=>!p.usable).flatMap(p=>p.warnings||[]),gaps=[...(s.prerequisites||[]),...readiness.missingLabels.map(l=>`明确${l}`),...invalid,...(run.sourceWarnings||[]),...(run.scopeCurrent===false?['这是历史研究范围，请核对当前范围']:[]),...(!valid.length?['产物尚未明确']:[]),...(e.proposed?[e.proposed.uncertainty]:[])];
+  if(s.matrix)provenance.push([s.label,'条件矩阵',cells.matrix,'','未验证筛选建议',s.matrix.id,'',s.matrix.compatibilityReason]);
   cells.status=run.scopeCurrent===false?'历史草稿，需重新核对':gaps.length?'研究草稿，存在待确认项':'研究草稿，待实验人员审阅';
   cells.gaps=[...new Set(gaps)].join('；');
   cells.procurement=pricing.summaries[experimentIndex].text;
@@ -95,7 +99,7 @@ export async function schemeWorkbookData(run,{procurement={}}={}){
   researchBranches:savedResearchBranches(r).map(b=>[b.recordId,b.kind==='control'?'对照设想':'机理分支',b.title||'',b.contextLink?.label||'具体反应背景待关联',b.proposedProduct?.name||'产物待明确',b.rationale||'',(b.uncertainties||[]).join('；'),(b.origins||[]).map(o=>`${o.jobId}/${o.candidateId||''}`).join('；'),'待验证假设；不作为独立底物评分，也不代表已完成实验']),
   archivedBranchConditions:(r.branchPlanArchive?.screenings||[]).map(s=>[s.candidateId,s.label||'',s.purpose||'',Object.entries(s.parameters||{}).map(([key,p])=>`${labels[key]||key}：${p.value||'待确认'} ${p.unit||''}（${basisLabels[p.basis]||'待确认'}）`).join('\n'),(s.prerequisites||[]).join('；'),'旧方案原有分支条件，单独归档；不计入底物筛选或评分']),
   selectionCoverage:r.assembly?{headers:['所选底物','固定组分','历史推荐编号','整理行数','历史条件来源','待确认项'],rows:r.assembly.items.map(item=>[item.name,candidates.find(c=>c.id===item.candidateId)?.scoringTarget?.fixedReactants?.map(m=>m.name).join(' + ')||'待明确',item.recordIds.join(' / '),item.rowCount,item.conditionSource||'无已保存条件',item.missing.join('；')])}:null,
-  notes:[pricing.note,'根据本方案实际底物数量、产物和条件动态生成列；未指定不表示无需该条件，未知不等于 0。','预测产物和建议条件未经过实验验证；条件来源见“依据与待确认”。','SMILES 仅表示结构，不等于反应可行性验证。',...(wantMass?['精确质量由 RDKit 根据 SMILES 计算（Da，非平均摩尔质量），不能直接用来换算称量质量。']:[]),...(wantCas?['CAS 不根据名称或 SMILES 猜测，当前没有已核验注册号时保留待核对。']:[]),...(run.sourceWarnings||[])]};
+  notes:[pricing.note,'根据本方案实际底物数量、产物和条件动态生成列；未指定不表示无需该条件，未知不等于 0。','预测产物和建议条件未经过实验验证；条件来源见“依据与待确认”。','SMILES 是原子连接表示，不是分子式：甲醇为 CO（分子式 CH₄O），一氧化碳为 [C-]#[O+]。SMILES 可解析不等于反应可行性验证。',...(wantMass?['精确质量由 RDKit 根据 SMILES 计算（Da，非平均摩尔质量），不能直接用来换算称量质量。']:[]),...(wantCas?['CAS 不根据名称或 SMILES 猜测，当前没有已核验注册号时保留待核对。']:[]),...(run.sourceWarnings||[])]};
 }
 
 export async function researchSchemeWorkbook(run,options={}){

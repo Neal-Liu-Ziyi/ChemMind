@@ -1,6 +1,6 @@
 # Chemistry Worker
 
-This is the first Python Worker behind the Auto R Node Harness. It implements
+This is the first Python Worker behind the ChemMind Node Harness. It implements
 `worker-protocol-v1` over one JSON request on stdin and one JSON response on
 stdout.
 

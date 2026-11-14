@@ -5,6 +5,8 @@ import {assembleRecommendations} from '../src/services/recommendation-assembly.m
 import {schemeWorkbookData} from '../src/services/research-scheme-workbook.mjs';
 import {harness,frameOutput,reasoningOutput,screeningRow} from './fixtures/research-scheme-fixtures.mjs';
 import {setTimeout as delay} from 'node:timers/promises';
+import {createSelectionLock} from '../src/services/recommendation-selection-lock.mjs';
+import {matrixFixture} from './fixtures/condition-matrix-fixtures.mjs';
 
 function selectedHarness(n=15){
  const h=harness(),reactants=frameOutput.products[0].reactants.map(m=>({...m,canonicalSmiles:m.smiles,status:'validated'}));
@@ -22,6 +24,17 @@ function selectedHarness(n=15){
  };
  return h;
 }
+test('selected substrates each retain a full matrix through aggregation, export and resume',async()=>{
+ const h=selectedHarness(3),generate=h.deps.generate;
+ Object.assign(h.task.request,{conditionDesign:'matrix-v1',conditionsPerSubstrate:6});
+ h.deps.generate=async args=>args.outputSchema.name.includes('condition_matrix')?{output:matrixFixture(),usage:{input_tokens:10,output_tokens:10},model:'fixture'}:generate(args);
+ const r=await executeResearchScheme(h.task,h.deps);
+ assert.equal(r.screenings.length,18);assert.equal(r.conditionMatrices.length,3);assert.equal(new Set(r.conditionMatrices.map(m=>m.id)).size,3);
+ assert.ok(r.candidates.every(c=>r.screenings.filter(s=>s.candidateId===c.id).length===6));
+ assert.equal(r.conditionCoverage.specified,18);
+ assert.equal((await schemeWorkbookData({...h.task,result:r})).rows.length,18);
+ const calls=h.state.calls;const resumed=await executeResearchScheme(h.task,h.deps);assert.equal(h.state.calls,calls);assert.equal(resumed.screenings.length,18);
+});
 test('legacy selection retains mechanism records as notes, without extra model calls or scoring slots',async()=>{
  const h=selectedHarness(2);
  const branch={id:'LEGACY-BRANCH',name:'竞争机理路径',reactants:[{name:'未指定羧酸'},{name:'未指定醇'}],products:[{name:'推定的竞争产物'}],rationale:'机理设想',origins:[]};
@@ -49,8 +62,23 @@ test('interruption retains completed candidates and resumes without regenerating
  h.deps.generate=async args=>{if(fail&&args.context.candidates[0].name==='软件测试候选1'&&args.outputSchema.name.includes('frame')){fail=false;throw new Error('temporary provider interruption');}return generate(args);};
  await assert.rejects(executeResearchScheme(h.task,h.deps),/provider interruption/);
  assert.ok(h.task.checkpoint.selected['CAND-0'].done);assert.equal(h.task.checkpoint.selected['CAND-1'].done,undefined);
+ assert.ok(h.task.checkpoint.selected['CAND-2'].done,'Later candidates continue despite the earlier provider error');
  const before=h.state.calls,r=await executeResearchScheme(h.task,h.deps);
- assert.equal(h.state.calls-before,5);assert.equal(r.selectionProgress.processed,3);assert.equal(r.screenings.length,3);
+ assert.equal(h.state.calls-before,2);assert.equal(r.selectionProgress.processed,3);assert.equal(r.screenings.length,3);
+});
+test('one provider failure does not abort other in-flight selected candidates',async()=>{
+ const h=selectedHarness(3),generate=h.deps.generate;
+ h.deps.generate=async args=>{
+  if(args.outputSchema.name.includes('frame')){
+   if(args.context.candidates[0].name==='软件测试候选0'){await delay(5);throw new Error('Upstream request failed');}
+   await delay(30);args.signal.throwIfAborted();
+  }
+  return generate(args);
+ };
+ await assert.rejects(executeResearchScheme(h.task,h.deps),/Upstream request failed/);
+ assert.equal(h.task.checkpoint.selected['CAND-0'].done,undefined);
+ assert.match(h.task.checkpoint.selected['CAND-0'].error,/Upstream/);
+ assert.ok(h.task.checkpoint.selected['CAND-1'].done);assert.ok(h.task.checkpoint.selected['CAND-2'].done);
 });
 test('unresolved structures and paused hypotheses are retained and never claimed as generated conditions',async()=>{
  const h=selectedHarness(2);h.input.candidates[0].reactants=[{name:'unknown',canonicalSmiles:null}];
@@ -108,3 +136,18 @@ test('omitted grouped target is searched individually instead of silently droppi
  };
  const result=await executeResearchScheme(h.task,h.deps);assert.equal(result.selectionProgress.generated,2);assert.equal(h.state.calls,8);
 });
+
+ test('confirmed six-substrate snapshot survives conditions, resume and Excel without a new selection',async()=>{
+  const h=selectedHarness(6);h.input.selectionSeed.selectionLock=createSelectionLock(h.input.candidates);
+  const before=structuredClone(h.input.candidates),r=await executeResearchScheme(h.task,h.deps);
+  assert.deepEqual(r.candidates.map(c=>({id:c.id,reactants:c.reactants})),before.map(c=>({id:c.id,reactants:c.reactants})));
+  assert.equal(r.selectionLock.hash,h.input.selectionSeed.selectionLock.hash);
+  assert.equal((await schemeWorkbookData({...h.task,result:r})).selectionCoverage.rows.length,6);
+  const calls=h.state.calls;await executeResearchScheme(h.task,h.deps);assert.equal(h.state.calls,calls);
+ });
+ test('confirmed selection rejects changed molecule or missing candidate before model calls',async()=>{
+  for(const mutation of [h=>{h.input.candidates[0].reactants[0].canonicalSmiles='[C-]#[O+]';},h=>{h.input.candidates.pop();}]){
+   const h=selectedHarness(2);h.input.selectionSeed.selectionLock=createSelectionLock(h.input.candidates);mutation(h);
+   await assert.rejects(executeResearchScheme(h.task,h.deps),/已确认的底物/);assert.equal(h.state.calls,0);
+  }
+ });

@@ -57,10 +57,11 @@ import { ModelingPage } from "./ModelingPage";
 import { ExperimentsPage } from "./ExperimentsPage";
 import { ReplayPage } from "./ReplayPage";
 import { SettingsDialog, type TextSizePreference } from "./SettingsDialog";
-import autoRMarkUrl from "./assets/auto-r-mark.svg";
+import chemMindMarkUrl from "./assets/chemmind-mark-dark.svg";
 import { LocaleProvider, localized, useLocale, useTranslation, type ConversationLanguage, type InterfaceLanguage } from "./localization";
 import { useAuth } from "./AuthGate";
 import {useScrollMemory} from './view-memory';
+import {McpPanel} from './McpPanel';
 
 const PUBLIC_PROJECT_ID = "PRJ-PUBLIC-001";
 const TEXT_SIZE_KEY = "auto-r-text-size";
@@ -715,13 +716,13 @@ export function App() {
     { path: "/replay", label: t("Research Replay", "研究回放"), icon: History }
   ];
 
-  if (programsQuery.isLoading || projectsQuery.isLoading) return <main className="initial-loading"><span className="spinner" /> {t("Loading Auto R", "正在加载 Auto R")}</main>;
+  if (programsQuery.isLoading || projectsQuery.isLoading) return <main className="initial-loading"><span className="spinner" /> {t("Loading ChemMind", "正在加载 ChemMind")}</main>;
 
   return (
     <LocaleProvider interfaceLanguage={interfaceLanguage} conversationLanguage={conversationLanguage}>
     <div className={`app-shell chat-first-shell ${isResearchWorkspace ? "is-chat-route" : ""}`}>
       <header className="topbar">
-        <Link className="brand" to={routeTo("/")} aria-label={t("Auto R home", "Auto R 首页")}><span className="brand-mark"><img src={autoRMarkUrl} alt="" /></span><span><strong>AUTO R</strong><small>{t("Autonomous Chemistry Research", "自主化学研究")}</small></span></Link>
+        <Link className="brand" to={routeTo("/")} aria-label={t("ChemMind home", "ChemMind 首页")}><span className="brand-mark"><img src={chemMindMarkUrl} alt="" /></span><span><strong>ChemMind</strong><small>{t("AI Chemistry Research", "AI 化学研究")}</small></span></Link>
         <div className="context-controls">
           <label><span>{t("Program", "研究计划")}</span><select aria-label={t("Current program", "当前研究计划")} title={program?.name} value={requestedProgramId} onChange={(event) => changeProgram(event.target.value)}>{programs.map((item) => <option key={item.id} value={item.id}>{item.name}{item.status === "archived" ? ` · ${t("Archived", "已归档")}` : ""}</option>)}</select></label>
           <ChevronRight size={16} aria-hidden="true" />
@@ -740,7 +741,8 @@ export function App() {
 
       <main className="main-content" ref={mainRef}>
         <Routes>
-          <Route index element={project?<ResearchChatPage key={`${project.id}:${requestedSessionId}`} project={project}/>:<div className="chat-empty"><h1>Auto R</h1><button className="button button-primary" onClick={()=>setNewProjectOpen(true)}>{t('New project','新建项目')}</button></div>} />
+          <Route path="mcp" element={<McpPanel key={requestedProjectId} initialProjectId={requestedProjectId||project?.id}/>}/>
+          <Route index element={project?<ResearchChatPage key={`${project.id}:${requestedSessionId}`} project={project}/>:<div className="chat-empty"><h1>ChemMind</h1><button className="button button-primary" onClick={()=>setNewProjectOpen(true)}>{t('New project','新建项目')}</button></div>} />
           <Route path="dashboard" element={<CommandCenterPage project={project} brief={brief} providerModel={statusQuery.data?.modelProvider.model} providerConfigured={statusQuery.data?.modelProvider.status === "configured"} storageLabel={statusQuery.data?.storage.label} agentLabel={statusQuery.data?.agent.label || "Harness foundation ready"} runCount={commandRuns.length} pendingApprovalCount={pendingApprovalCount} latestRunStatus={commandRuns[0]?.status} />} />
           <Route path="overview" element={<Navigate to={routeTo("/")} replace />} />
           <Route path="programs" element={<ManagementPage mode="programs" programs={programs} projects={projects} activeProgramId={requestedProgramId} activeProjectId={requestedProjectId} onSelect={selectContext} />} />

@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {BookOpen,Search,FileCheck2,FolderDown,ClipboardPen,ArrowLeft,ArrowUpRight} from 'lucide-react';
+import {BookOpen,Search,FileCheck2,FolderDown,ClipboardPen,ArrowLeft,ArrowUpRight,FlaskConical} from 'lucide-react';
 import {useTranslation} from './localization';
 import {LiteratureAcquisitionDesk} from './LiteratureAcquisitionDesk';
 import {DocumentStructurePanel} from './DocumentStructurePanel';
@@ -28,6 +28,6 @@ export function ResearchFunctionsPanel(props:ResearchFunctionsProps) {
         <item.icon size={23}/><span><strong>{item.title}</strong><small>{item.description}</small></span><ArrowUpRight size={17}/>
       </button>
       {item.reason&&<p className="research-function-reason" id={`function-${item.id}-reason`}>{item.reason}</p>}
-    </div>)}</div>
+    </div>)}<a className="research-function-card" style={{textDecoration:'none'}} href={`/v2/mcp?projectId=${encodeURIComponent(props.projectId)}&view=experiments`}><FlaskConical size={23}/><span><strong>{t('Experimental results','实验结果')}</strong><small>{t('Review recorded yields, compare conditions and plan the next round.','查看真实产率、比较反应条件，并将结果用于下一轮研究。')}</small></span><ArrowUpRight size={17}/></a></div>
   </div>;
 }

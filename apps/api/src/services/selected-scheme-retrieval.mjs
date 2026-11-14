@@ -25,7 +25,7 @@ export function selectedSchemeRetrieval({task,input,checkpoint,serialize,save,de
   batch.forEach(c=>membership.set(c.id,{key,batch}));
  }
  const read=async(contract,searches)=>{
-  const key=digest([{projectId:task.projectId,sourceScope:contract.sourceScope,documentIds:contract.documentIds,localOnly:task.request.localOnly},searches]);
+  const key=digest(['condition-evidence-v2',{projectId:task.projectId,sourceScope:contract.sourceScope,documentIds:contract.documentIds,localOnly:task.request.localOnly},searches]);
   if(shared.retrievals[key])return structuredClone(shared.retrievals[key]);
   if(!pendingReads.has(key))pendingReads.set(key,(async()=>{
    const result=await(deps.retrieveSources||retrieveSubstrateSources)({run:{projectId:task.projectId,contract},purpose:'experimental-conditions'},searches,signal,deps);
@@ -54,6 +54,6 @@ export function selectedSchemeRetrieval({task,input,checkpoint,serialize,save,de
   }
   const common=queries(plan.queries).length?await read(contract,queries(plan.queries)):{sources:[],errors:[],execution:{status:'no-shared-query'}};
   const target=await read(contract,targetQueries);
-  return {sources:[...target.sources,...common.sources],errors:[...new Set([...target.errors||[],...common.errors||[]])],execution:{sharedBackground:common.execution,target:target.execution,sharedPlanKey:key}};
+  return {sources:[...target.sources,...common.sources],errors:[...new Set([...target.errors||[],...common.errors||[]])],execution:{qualityPolicy:'condition-evidence-v2',sharedBackground:common.execution,target:target.execution,sharedPlanKey:key}};
  };
 }

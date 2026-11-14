@@ -92,7 +92,7 @@ export class OpenAccessPdfAcquisitionAdapter {
       seen.add(current.toString());
       const policy=[{policyId:`public-literature:${hash(current.origin).slice(-16)}`,baseUrl:current.origin,pathPrefix:current.pathname,methods:['GET'],dataClasses:['public-open-pdf']}];
       await this.egressAuthorizer({url:current.toString(),method:'GET',dataClass:'public-open-pdf'},policy,this.resolver);
-      const response=await this.fetchImplementation(current,{method:'GET',headers:{accept,'user-agent':'AutoResearch-Chemistry/3 public-literature-reading'},redirect:'manual',credentials:'omit',signal:requestSignal});
+      const response=await this.fetchImplementation(current,{method:'GET',headers:{accept,'user-agent':'ChemMind/3 public-literature-reading'},redirect:'manual',credentials:'omit',signal:requestSignal});
       if(response.status>=300&&response.status<400){
         await response.body?.cancel();
         if(!this.allowPublicReading||redirects>=5)throw new OpenAccessAcquisitionError('Public PDF redirect not followed','OPEN_ACCESS_REDIRECT_BLOCKED',{status:response.status});
@@ -150,7 +150,7 @@ export class OpenAccessPdfAcquisitionAdapter {
     const metadataUrl = new URL(`/engage/coe/public-api/v1/items/doi/${doi}`, CAMBRIDGE_ORIGIN);
     const metadataPolicy = [{ policyId: `chemrxiv-public-item:${hash(doi).slice(-16)}`, baseUrl: CAMBRIDGE_ORIGIN, pathPrefix: metadataUrl.pathname, methods: ["GET"], dataClasses: ["public-open-metadata"] }];
     await this.egressAuthorizer({ url: metadataUrl.toString(), method: "GET", dataClass: "public-open-metadata" }, metadataPolicy, this.resolver);
-    const response = await this.fetchImplementation(metadataUrl, { method: "GET", headers: { accept: "application/json", "user-agent": "AutoResearch-Chemistry/2 chemrxiv-resolution-v1" }, redirect: "manual", signal });
+    const response = await this.fetchImplementation(metadataUrl, { method: "GET", headers: { accept: "application/json", "user-agent": "ChemMind/2 chemrxiv-resolution-v1" }, redirect: "manual", signal });
     if (response.status >= 300 && response.status < 400) throw new OpenAccessAcquisitionError("ChemRxiv metadata redirected outside the exact approved URL", "CHEMRXIV_METADATA_REDIRECT_BLOCKED", { status: response.status });
     if (!response.ok) throw new OpenAccessAcquisitionError("ChemRxiv metadata provider rejected the request", "CHEMRXIV_METADATA_REJECTED", { status: response.status });
     const declaredLength = Number(response.headers.get("content-length") || 0);

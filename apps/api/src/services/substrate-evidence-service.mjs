@@ -1,8 +1,9 @@
-import {query} from '../repositories/database.mjs';
+import {boundedReadQuery as query} from '../repositories/database.mjs';
 import {currentProjectChunks} from '../repositories/chunk-dense-repository.mjs';
 import {assertCurrentHybridSources} from './hybrid-chunk-service.mjs';
 import {digest} from './substrate-exploration-policy.mjs';
 import {conditionEvidenceScore} from './scheme-generation-context.mjs';
+import {rankConditionSources} from './condition-evidence-policy.mjs';
 
 // The document restriction enters SQL before ranking; a global top-k followed by
 // filtering would silently lose relevant evidence from a small selected subset.
@@ -17,7 +18,7 @@ async function currentPages(projectId,documentIds,{terms=null,pageNumbers=null}=
   WHERE project.id=$1 AND project.status='active' AND program.status='active' AND project.mode<>'public-sandbox'
   AND d.lifecycle_status='active' AND ($2::text[] IS NULL OR d.id=ANY($2)) AND ($4::int[] IS NULL OR p.page_number=ANY($4))
   AND ((d.status='ready' AND NULLIF(p.text_content,'') IS NOT NULL) OR (d.status='ocr-required' AND ocr.id IS NOT NULL)))
-  SELECT *,CASE WHEN $3::text IS NULL THEN 0 ELSE ts_rank_cd(to_tsvector('english',body),websearch_to_tsquery('english',$3)) END AS rank
+  SELECT *,CASE WHEN $3::text IS NULL THEN 0 ELSE ts_rank(to_tsvector('english',body),websearch_to_tsquery('english',$3)) END AS rank
   FROM eligible WHERE $3::text IS NULL OR to_tsvector('english',body) @@ websearch_to_tsquery('english',$3)
   ORDER BY rank DESC,document_id,page_number LIMIT CASE WHEN $3::text IS NULL THEN 2000 ELSE 30 END`,[projectId,documentIds,terms,pageNumbers])).rows;
 }
@@ -31,7 +32,7 @@ export async function retrieveSubstratePageFallback(projectId,documentIds,querie
   const neighbors=allowed.length?await currentPages(projectId,[...new Set(allowed.map(s=>s.documentId))],{pageNumbers:[...new Set(allowed.flatMap(s=>s.pages.flatMap(p=>[p-1,p,p+1])).filter(p=>p>0))]}):[];
   const methods=await currentPages(projectId,documentIds,{terms:terms.slice(0,8).flatMap(term=>[`${term} procedure`,`${term} experimental`,`${term} mmol`]).join(' OR ')});
   ranked=[...new Map([...methods,...neighbors.filter(r=>allowed.some(s=>s.documentId===r.document_id&&s.pages.some(p=>Math.abs(p-r.page_number)<=1))),...ranked].map(r=>[`${r.document_id}:${r.page_number}`,r])).values()];
-  ranked.sort((a,b)=>conditionEvidenceScore(b.body)-conditionEvidenceScore(a.body)||(b.rank||0)-(a.rank||0));
+  ranked=rankConditionSources(ranked,queries);
  }
  const picked=[],counts=new Map();
  for(const row of ranked){if(picked.length>=6)break;if((counts.get(row.document_id)||0)>=2)continue;picked.push(row);counts.set(row.document_id,(counts.get(row.document_id)||0)+1);}

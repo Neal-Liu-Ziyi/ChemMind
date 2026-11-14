@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Minimal Auto R chemistry Worker protocol implementation.
+"""Minimal ChemMind chemistry Worker protocol implementation.
 
 This process reads exactly one JSON Task Envelope from stdin and writes exactly
 one JSON result to stdout. It has no database, credential, network, or formal

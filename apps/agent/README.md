@@ -1,4 +1,4 @@
-# Agent Kernel and Adapters — Auto R V3
+# Agent Kernel and Adapters — ChemMind V3
 
 This package owns versioned Agent Role Contracts, Prompt governance, Workflow
 Protocols, provider-neutral Model/Tool/Worker adapters, governed Context/Memory

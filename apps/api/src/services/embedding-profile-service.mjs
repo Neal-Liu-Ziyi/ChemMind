@@ -5,7 +5,7 @@ import {
 } from "@auto-r/contracts/agent";
 import { createAgentEmbeddingProfile } from "../repositories/agent-embedding-repository.mjs";
 
-const PROFILE_PROBE_TEXT = "Auto R local embedding profile verification probe.";
+const PROFILE_PROBE_TEXT = "ChemMind local embedding profile verification probe.";
 
 function configuredSettings() {
   const baseUrl = String(process.env.OLLAMA_EMBEDDING_BASE_URL || "http://127.0.0.1:11434").replace(/\/+$/, "");

@@ -1,25 +1,27 @@
-import {query,withTransaction} from './database.mjs';
+import {query,withTransaction,boundedReadQuery} from './database.mjs';
 import {authorizeStructure,getDocumentStructure} from './literature-structure-repository.mjs';
 import {buildLiteratureChunks,CHUNK_PROFILE} from '../services/literature-chunk-policy.mjs';
 import {structureHash} from '../services/literature-structure-policy.mjs';
 import {localQueryTerms,classifyResearchChunk,prioritizeResearchChunks} from '../services/literature-retrieval-policy.mjs';
 import {buildKnowledgeCard} from '../services/paper-query-policy.mjs';
 
-export async function retrieveProjectChunks(projectId,{queries=[],documentIds=[],excludeIds=[],includeDiagnostics=false,preferSections=false,perDocumentLimit=6}={}){
+export async function retrieveProjectChunks(projectId,{queries=[],documentIds=[],excludeIds=[],includeDiagnostics=false,preferSections=false,perDocumentLimit=6,signal}={}){
   if(!Array.isArray(documentIds)||documentIds.length>200||documentIds.some(id=>typeof id!=='string'))throw new Error('Invalid document selection');
   if(!Number.isInteger(perDocumentLimit)||perDocumentLimit<1||perDocumentLimit>128)throw new Error('Invalid per-document candidate limit');
   const terms=localQueryTerms(queries);
   if(!terms.length)throw Object.assign(new Error('Local literature retrieval requires meaningful keywords'),{code:'LOCAL_QUERY_REQUIRED'});
   const search=terms.map(term=>'"'+term+'"').join(' OR ');
-  const result=await query(`SELECT d.id AS document_id,d.title,d.doi,e.id AS extraction_id,s.id AS chunk_set_id,c.* FROM literature_documents d
+  // These are alternative search terms, not a proximity query. Cover-density
+  // ranking can take minutes for broad OR queries over repetitive chemistry text.
+  const result=await boundedReadQuery(`SELECT d.id AS document_id,d.title,d.doi,e.id AS extraction_id,s.id AS chunk_set_id,c.* FROM literature_documents d
     JOIN project_literature_links l ON l.document_id=d.id AND l.project_id=$1
     JOIN projects p ON p.id=l.project_id AND p.program_id=d.program_id
     LEFT JOIN LATERAL (SELECT id FROM literature_extractions WHERE document_id=d.id AND state='completed' AND source_sha256=d.sha256 ORDER BY created_at DESC LIMIT 1) e ON TRUE
     LEFT JOIN LATERAL (SELECT id FROM literature_chunk_sets WHERE extraction_id=e.id ORDER BY created_at DESC LIMIT 1) s ON TRUE
-    LEFT JOIN LATERAL (SELECT c.*,ts_rank_cd(to_tsvector('english',c.retrieval_text),websearch_to_tsquery('english',$2)) AS rank
+    LEFT JOIN LATERAL (SELECT c.*,ts_rank(to_tsvector('english',c.retrieval_text),websearch_to_tsquery('english',$2)) AS rank
       FROM literature_chunks c WHERE c.set_id=s.id AND c.eligible AND NOT(c.id=ANY($4::text[]))
       ORDER BY rank DESC,CHAR_LENGTH(c.retrieval_text) DESC,c.ordinal LIMIT 128) c ON TRUE
-    WHERE d.lifecycle_status='active' AND d.id=ANY($3::text[]) ORDER BY c.rank DESC,d.id,c.ordinal`,[projectId,search,documentIds,excludeIds]);
+    WHERE d.lifecycle_status='active' AND d.id=ANY($3::text[]) ORDER BY c.rank DESC,d.id,c.ordinal`,[projectId,search,documentIds,excludeIds],{signal});
   const groups=new Map();for(const row of result.rows){if(!groups.has(row.document_id))groups.set(row.document_id,[]);groups.get(row.document_id).push(row);}
   const rows=[],documents=[];
   for(const [documentId,group] of groups){const candidates=group.filter(r=>r.id),ranked=prioritizeResearchChunks(candidates,{preferSections}),first=group[0];

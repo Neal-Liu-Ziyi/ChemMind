@@ -85,7 +85,7 @@ export function buildLinuxBubblewrapArgs({ sandboxRoot, scratch, outputs, runtim
   ));
   if (!allowedRuntimeRoot) {
     throw new ResourceSecurityError(
-      "Linux Sandbox runtime must be supplied by the isolated system or managed Auto R runtime",
+      "Linux Sandbox runtime must be supplied by the isolated system or managed ChemMind runtime",
       "LINUX_RUNTIME_OUTSIDE_ISOLATED_ROOT"
     );
   }
