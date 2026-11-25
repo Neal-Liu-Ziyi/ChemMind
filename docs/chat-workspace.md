@@ -1,6 +1,6 @@
-# V3 Chat Workspace
+# Research Chat Workspace
 
-**Product release:** V3.0 · **Updated:** 2026-09-08. The existing `/v2/` URL prefix remains compatible; product and internal protocol versions are independent. See [Agent architecture](agent架构.md) and [Development roadmap](development-roadmap.md) for the execution boundaries and current delivery status.
+See [Agent architecture](agent架构.md) and [Development roadmap](development-roadmap.md) for execution boundaries and delivery status. Existing URL prefixes and internal protocol identifiers remain compatible.
 
 The default workspace is now a research conversation. Create a project with a
 name, then describe the research question in chat. No research brief is required
@@ -127,7 +127,7 @@ exclude recycled items. Original files, model-call ledgers, memory versions and
 scientific references are retained, so daily deletion does not invoke append-only
 cascade triggers or remove evidence used elsewhere. This is recoverable deletion,
 not disk erasure; no automatic recycle-bin purge is enabled. Legacy permanent DELETE
-API contracts remain separate and are no longer used by the V3 Delete buttons.
+API contracts remain separate and are no longer used by the workspace Delete buttons.
 
 The composer accepts PDF, PNG, JPEG, WebP, TXT, Markdown, CSV and TSV files through
 the attachment button, drag and drop, or pasted images. Originals are retained;
@@ -163,7 +163,7 @@ The Web checkbox controls search for the message. It does not disable the
 configured language-model provider. Files selected for analysis are sent to that
 provider as bounded text or images.
 
-V3 full-text acquisition preserves alternative PDF/landing locations when merging
+Full-text acquisition preserves alternative PDF/landing locations when merging
 providers and query rounds, keeping each location's licence and version together.
 Selected papers get an exact DOI lookup for repository copies; failed links can
 trigger a bounded title lookup. Public PDFs indexed by scholarly services may be
@@ -177,7 +177,7 @@ file paths have a bounded canonical-path fallback without guessing reuse rights 
 version. Failed retrievals keep explicit reasons and located full-text links; old
 answers retain their original acquisition history. Abstract popups explicitly label
 the evidence level and can open a matching full text subsequently added to the project.
-The V3 public-reading path uses the system curl client (required on the API host),
+The public-reading path uses the system curl client (required on the API host),
 with curlrc disabled, no automatic redirects and bounded transfers. HTTP 429 enters
 a per-host cooldown for the current task; other hosts can still be tried.
 
@@ -1187,7 +1187,7 @@ from a version number. The original answer's citation still opens its exact
 historical values. These literal reference forms are bounded navigation support,
 not a claim of unrestricted natural-language coreference or historical comparison.
 
-V3 Program chat lessons now retain current source checks before being offered
+Program chat lessons now retain current source checks before being offered
 to another project. Literature references preserve document/page and available
 chunk/OCR identities; newly written reusable literature notes also bind the
 verified source fingerprint. Legacy page references can be rechecked against
@@ -1208,7 +1208,7 @@ before publishing. A retracted memory, archived source or missing original
 invalidates a pending answer; retry refreshes the shared context and retains
 previous model usage. Legacy task experiences without current source bindings
 also require refresh. These checks do not replace independent evaluation of
-cross-project scientific generalization or the governed V2 Playbook gates.
+cross-project scientific generalization or the governed Playbook gates.
 
 Program lesson recall includes a finite bilingual topic dictionary for common
 metals, solvents and measurement concepts. This addresses Chinese queries

@@ -1,6 +1,6 @@
-# Auto R V3 Architecture
+# ChemMind Architecture
 
-**Product release:** V3.0 · **Updated:** 2026-09-08. V3 introduces chat-first research and versioned shared project memory. The existing governed V2 kernel remains a separate execution path. `/v2/` URLs and existing protocol/package versions are retained for compatibility.
+ChemMind combines research chat with versioned shared project memory. The governed research kernel remains a separate execution path. Existing URLs and protocol/package identifiers are retained for compatibility.
 
 Auto R is organized as a single repository with independently owned applications and shared packages. Directory boundaries are established now; process and deployment boundaries can remain simple until real usage requires them.
 
@@ -8,7 +8,7 @@ Auto R is organized as a single repository with independently owned applications
 
 ```mermaid
 flowchart TD
-    Web["React V3 chat / Program / Project"] --> Routes["API routes"]
+    Web["React research chat / Program / Project"] --> Routes["API routes"]
     Routes --> Queue["Durable research_chat_jobs"]
     Queue --> Context["Shared project notes + session context + relevant history/files"]
     Context --> Chat["research-chat-service: plan, read, synthesize"]
@@ -23,14 +23,14 @@ flowchart TD
     Formal --> DB
 ```
 
-The React + TypeScript V3 product is served under the existing `/v2/` prefix. `/` redirects there; `/v2/` and `/v2/workspace` show the primary chat. `/v2/workflow` and `/v2/conversation` redirect to that chat. The dashboard and formal research controls are under Advanced. The retired V1 surface remains at `/v1/` for explicit rollback inspection and has no independent data authority.
+The React + TypeScript application is served under the existing `/v2/` prefix. `/` redirects there; `/v2/` and `/v2/workspace` show the primary chat. `/v2/workflow` and `/v2/conversation` redirect to that chat. The dashboard and formal research controls are under Advanced. The retired static interface remains at `/v1/` for explicit rollback inspection and has no independent data authority.
 
 Chat orchestration is a server-side coordinator, not a new set of registered Agent Roles. A normal message does not create a Research Brief, Run, Step or Context Manifest. The two concurrent chat workers are queue consumers; model calls may perform planning/reading selection/synthesis without creating two collaborating Agent instances. Formal workflow handoff and full reuse of the older four-channel Agentic/Memory Manifest/Playbook path are not complete in chat.
 
-## V3 Context And Shared Memory
+## Context And Shared Memory
 
 The planned multimodal literature source model is specified in
-[Literature storage and citation model v0.1](literature-document-model.md).
+[Literature storage and citation model](literature-document-model.md).
 It separates immutable files and extraction snapshots, typed content blocks,
 derived annotations, document links, retrieval chunks and version-bound citations.
 This is a design baseline for the next RAG integration milestone, not a description
@@ -53,17 +53,17 @@ messages do not search online; explicit research requests use the existing chat 
 - **Selection limits:** up to 35 project notes / 14,000 serialized characters; up to 8 relevant historical turns; up to 4 related Program experiences. Recent session history is limited to 24 rounds / 18,000 content characters, rolling notes to 8,000 characters. Retraction markers keep selected inactive notes from being silently recreated.
 - **File and literature context:** file selection uses names, new data files' first 24,000 characters and conversation attachment references. Literature uses keyword retrieval plus eligible Dense Literature, at most 20 pages per round; model source excerpts have 3,000-character per-source and 38,000-character aggregate caps. The chat path does not invoke the older Graph/structure executor or dense Memory Manifest selection.
 - **Publication:** `finishChatJob` checks the live lease and cancellation state, locks the Project memory stream and commits the answer and memory updates together. `expectedVersion` and source-job ordering prevent stale/older jobs from replacing newer corrections. Manual edits create a successor version; deactivation preserves history.
-- **Program experience:** eligible literature-backed or researcher-confirmed experimental lessons carry generalized summary, applicability, non-applicability and counterexamples. Other projects receive summaries and literature references, not source-project raw chats/files. Superseded/retracted origins no longer contribute. These records do not activate or inherit evaluation from the governed V2 Program Playbook.
+- **Program experience:** eligible literature-backed or researcher-confirmed experimental lessons carry generalized summary, applicability, non-applicability and counterexamples. Other projects receive summaries and literature references, not source-project raw chats/files. Superseded/retracted origins no longer contribute. These records do not activate or inherit evaluation from the governed Program Playbook.
 
-Memory is context, not formal scientific Evidence. Matching a quote establishes source binding, not semantic entailment of the generated note. Current history matching uses PostgreSQL text search, literal words and Chinese bigrams; it does not use a new vector index. Context budgets still rely on character/token estimates, not validated semantic compression. Old conversations are retrieved on demand rather than bulk promoted at upgrade. See [V3 chat workspace](chat-workspace.md) for APIs and operational limits, and [Agent architecture](agent架构.md) for the Chinese architecture specification.
+Memory is context, not formal scientific Evidence. Matching a quote establishes source binding, not semantic entailment of the generated note. Current history matching uses PostgreSQL text search, literal words and Chinese bigrams; it does not use a new vector index. Context budgets still rely on character/token estimates, not validated semantic compression. Old conversations are retrieved on demand rather than bulk promoted at upgrade. See [Research chat workspace](chat-workspace.md) for APIs and operational limits, and [Agent architecture](agent架构.md) for the Chinese architecture specification.
 
 ## Ownership Boundaries
 
 - `apps/web` owns browser rendering and user interaction. It does not read persistence directly.
 - `apps/api/src/routes` owns HTTP parsing and response status codes.
-- `apps/api/src/services` coordinates use cases and domain operations, including the V3 chat queue coordinator, file interpretation, memory proposal validation and existing adapter calls.
+- `apps/api/src/services` coordinates use cases and domain operations, including the research chat queue coordinator, file interpretation, memory proposal validation and existing adapter calls.
 - `apps/api/src/repositories` owns PostgreSQL access, migrations, and transaction boundaries.
-- `apps/agent` owns the governed kernel's Role Contracts, Prompt linting, Workflow Protocols, Context/Memory assembly, retrieval orchestration and verification, plus shared provider-neutral Model/Tool/Worker adapters. The V3 chat coordinator reuses specific adapters; it does not implicitly execute every kernel Role or Manifest pipeline.
+- `apps/agent` owns the governed kernel's Role Contracts, Prompt linting, Workflow Protocols, Context/Memory assembly, retrieval orchestration and verification, plus shared provider-neutral Model/Tool/Worker adapters. The research chat coordinator reuses specific adapters; it does not implicitly execute every kernel Role or Manifest pipeline.
 - `packages/research-core` owns deterministic research-domain behavior, including Opportunity transitions, Project-origin snapshot construction, and Project relationship normalization, and has no HTTP or storage dependency.
 - `packages/chemistry` owns deterministic RDKit parsing, canonical structure encoding, molecular descriptors, and Morgan fingerprints. Chemistry safety checks remain planned.
 - `packages/modeling` owns immutable dataset construction, deterministic baseline feature reconstruction, readiness gates, transparent algorithms, metrics, and uncertainty calculations. It has no HTTP or storage dependency.
@@ -136,7 +136,7 @@ Memory is context, not formal scientific Evidence. Matching a quote establishes 
 
 ## Shared Provider And Governed Kernel Boundaries
 
-The React application reads typed REST responses only. It does not contain provider credentials, database queries or Workflow transition authority. The V3 chat path uses `generateWithConversationSupervisorModel` for evaluated provider selection, Circuit handling and bounded generation, with `operation=research-chat`; that name does not mean it applies the legacy five-intent Conversation Supervisor or its Run Context Manifest contract.
+The React application reads typed REST responses only. It does not contain provider credentials, database queries or Workflow transition authority. The research chat path uses `generateWithConversationSupervisorModel` for evaluated provider selection, Circuit handling and bounded generation, with `operation=research-chat`; that name does not mean it applies the legacy five-intent Conversation Supervisor or its Run Context Manifest contract.
 
 `MODELING_AI_BASE_URL`, `MODELING_AI_MODEL`, `MODELING_AI_KEYCHAIN_SERVICE`, and `MODELING_AI_KEYCHAIN_ACCOUNT` define the initial OpenAI-compatible Model Provider configuration on macOS. The secret is stored in the login Keychain; `MODELING_AI_API_KEY` is an optional process-environment fallback for other deployments. System status may report provider name, model, protocol and credential source type, but never the credential, Keychain identifiers or filesystem paths.
 
@@ -170,7 +170,7 @@ The receipt preserves a submission key so network retries cannot duplicate a res
 
 ## Program Insight Boundary
 
-Research Landscape and Opportunity Backlog V1 adds a deterministic, researcher-controlled Program synthesis flow:
+Research Landscape and Opportunity Backlog adds a deterministic, researcher-controlled Program synthesis flow:
 
 ```text
 Private Project Evidence
@@ -186,7 +186,7 @@ The API transaction verifies that Evidence belongs to the Program, excludes publ
 
 ## Cross-project Continuity Boundary
 
-Project Connections V1 keeps Project ledgers separate while adding an explicit provenance layer:
+Project Connections keeps Project ledgers separate while adding an explicit provenance layer:
 
 ```text
 Related private Projects in one Program
@@ -238,7 +238,7 @@ The installed PaddleOCR Worker has no network, database, repository, Home, forma
 
 ## Reaction Data Boundary
 
-Reaction Dataset V1 converts a researcher-confirmed result or literature example into a structured source row. Chemistry Encoding V1 then derives a deterministic machine-readable representation while retaining the original record:
+Reaction Dataset converts a researcher-confirmed result or literature example into a structured source row. Chemistry Encoding then derives a deterministic machine-readable representation while retaining the original record:
 
 ```text
 Literature or experiment -> Evidence Ledger record -> immutable Reaction + raw components
@@ -250,7 +250,7 @@ New reactions are encoded automatically; older unvalidated reactions use the sam
 
 ## Modeling Data Boundary
 
-Modeling Dataset V1 turns validated Project Reactions into a frozen, reviewable training-data contract. Baseline ML V1 trains only from that immutable contract:
+Modeling Dataset turns validated Project Reactions into a frozen, reviewable training-data contract. Baseline ML trains only from that immutable contract:
 
 ```text
 Project Reaction revision + source Evidence + RDKit encoding
