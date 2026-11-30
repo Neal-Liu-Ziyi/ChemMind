@@ -13,7 +13,9 @@ ChemMind brings conversations, papers, molecular structures and experimental dat
 
 ## First-time Setup
 
-Requires Node.js 20.19+ with npm, a running Docker installation with Compose, and curl. macOS also requires Miniforge or Conda; Linux requires Python 3, `python3-venv` and Bubblewrap.
+To use ChemMind's research workflows in an existing assistant without running the platform, use the [ChemMind Research skill and optional local tools](skills/chemmind-research/references/installation.md). The skill lives in `skills/chemmind-research`; it includes literature provenance, substrate exploration, experiment planning, local records and research exports. Host-specific plugin manifests and a shareable archive builder are included.
+
+Running the web platform requires Node.js 20.19+ with npm, a running Docker installation with Compose, and curl. macOS also requires Miniforge or Conda; Linux requires Python 3, `python3-venv` and Bubblewrap.
 
 1. From the repository root, install dependencies and start ChemMind:
 

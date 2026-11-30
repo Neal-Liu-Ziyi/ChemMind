@@ -1,0 +1,4 @@
+interface:
+  display_name: "ChemMind Research"
+  short_description: "Traceable chemistry research, planning and analysis"
+  default_prompt: "Use $chemmind-research to examine my sources, compare chemistry research options, and deliver a traceable experimental plan and research report."

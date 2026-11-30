@@ -1,0 +1,26 @@
+{
+  "name": "@chemmind/standalone-tools",
+  "version": "1.0.0",
+  "description": "Local ChemMind data analysis and RDKit chemistry tools, independent of the platform",
+  "type": "module",
+  "bin": {
+    "chemmind-tools": "./cli.mjs",
+    "chemmind-mcp": "./server.mjs"
+  },
+  "exports": {
+    ".": "./lib/analysis.mjs",
+    "./server": "./server.mjs"
+  },
+  "files": ["cli.mjs", "server.mjs", "lib/", "dist/", "vendor/", "scripts/build.mjs", "README.md"],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "prepare": "node scripts/build.mjs",
+    "prepack": "node scripts/build.mjs"
+  },
+  "engines": {"node": ">=20.19"},
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@rdkit/rdkit": "2025.3.4-1.0.0",
+    "ajv": "8.20.0"
+  }
+}

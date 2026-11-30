@@ -1,17 +1,55 @@
-// Reference MCP service. Uses stdio by default; optional loopback HTTP for integration.
+#!/usr/bin/env node
 import http from 'node:http';
+import path from 'node:path';
+import {existsSync, realpathSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
 import {Server} from '@modelcontextprotocol/sdk/server/index.js';
 import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js';
 import {StreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import {ListToolsRequestSchema,CallToolRequestSchema} from '@modelcontextprotocol/sdk/types.js';
-import {analyzeRows} from '../../apps/api/src/services/mcp-analysis.mjs';
-import {validateRows,validateSchema,digest} from '../../apps/api/src/services/mcp-policy.mjs';
-export function checkData(rows){
- validateRows(rows);
- const columns=[...new Set(rows.flatMap(Object.keys))];
- return {totalRows:rows.length,columns,missingCells:rows.reduce((count,row)=>count+columns.filter(key=>!Object.hasOwn(row,key)||row[key]===null||typeof row[key]==='string'&&!row[key].trim()).length,0),duplicateRows:rows.length-new Set(rows.map(digest)).size};
+import {ListToolsRequestSchema, CallToolRequestSchema} from '@modelcontextprotocol/sdk/types.js';
+import {listTools, executeTool, toolResponse} from './lib/tools.mjs';
+export {checkData} from './lib/analysis.mjs';
+export {analysisTools} from './lib/tools.mjs';
+
+export function analysisServer(options = {}) {
+  const server = new Server({name: 'chemmind-example-analysis', version: '1.1.0'}, {capabilities: {tools: {}}});
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({tools: listTools(options)}));
+  server.setRequestHandler(CallToolRequestSchema, async ({params}) => {
+    try {
+      const output = await executeTool(params.name, params.arguments, options);
+      return toolResponse(output, params.arguments?.includeArtifacts || params.arguments?.includeDepiction);
+    } catch (error) {
+      return {isError: true, content: [{type: 'text', text: error.message}]};
+    }
+  });
+  return server;
 }
-export const analysisTools=[{name:'analyze_yields',description:'Describe experimental values grouped by a selected column. No causal claims or significance testing.',inputSchema:{type:'object',properties:{rows:{type:'array',minItems:1,maxItems:20000,items:{type:'object'}},groupColumn:{type:'string'},valueColumn:{type:'string'},unit:{type:'string',enum:['percent','fraction','numeric']}},required:['rows','groupColumn','valueColumn','unit'],additionalProperties:false}},{name:'check_data',description:'Count data rows, missing cells and duplicate rows without dropping data.',inputSchema:{type:'object',properties:{rows:{type:'array',minItems:1,maxItems:20000,items:{type:'object'}}},required:['rows'],additionalProperties:false}}];
-export function analysisServer(){const s=new Server({name:'chemmind-example-analysis',version:'1.0.0'},{capabilities:{tools:{}}});s.setRequestHandler(ListToolsRequestSchema,async()=>({tools:analysisTools}));s.setRequestHandler(CallToolRequestSchema,async({params})=>{try{const tool=analysisTools.find(t=>t.name===params.name);if(!tool)throw new Error('Unknown tool');validateSchema(tool.inputSchema,params.arguments);const {rows}=params.arguments;validateRows(rows);const output=tool.name==='analyze_yields'?analyzeRows(rows,params.arguments):checkData(rows);return {content:[{type:'text',text:JSON.stringify(output)}],structuredContent:output};}catch(e){return {isError:true,content:[{type:'text',text:e.message}]};}});return s;}
-if(process.argv.includes('--http')){const port=Number(process.env.MCP_EXAMPLE_PORT||4181);http.createServer(async(req,res)=>{if(req.url!=='/mcp'){res.writeHead(404);return res.end();}const s=analysisServer(),t=new StreamableHTTPServerTransport({sessionIdGenerator:undefined,enableJsonResponse:true});res.on('close',()=>void s.close());await s.connect(t);await t.handleRequest(req,res);}).listen(port,'127.0.0.1',()=>console.error(`Example MCP listening on 127.0.0.1:${port}`));}
-else if(process.argv[1]&&new URL(import.meta.url).pathname===process.argv[1])await analysisServer().connect(new StdioServerTransport());
+
+if (process.argv[1] && existsSync(process.argv[1]) && fileURLToPath(import.meta.url) === realpathSync(path.resolve(process.argv[1]))) {
+  const flags = process.argv.slice(2);
+  if (flags.some(flag => !['--http', '--chemistry', '--modeling', '--priority', '--help'].includes(flag))) throw new Error('Supported options: --http, --chemistry, --modeling, --priority, --help');
+  if (flags.includes('--help')) {
+    console.log('chemmind-mcp [--chemistry] [--modeling] [--priority] [--http]\nDefault: stdio. --http listens on 127.0.0.1:MCP_EXAMPLE_PORT (default 4181), /mcp.');
+  } else {
+    const options = {chemistry: flags.includes('--chemistry'), modeling: flags.includes('--modeling'), priority: flags.includes('--priority')};
+    if (flags.includes('--http')) {
+      const port = Number(process.env.MCP_EXAMPLE_PORT || 4181);
+      if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('MCP_EXAMPLE_PORT must be an integer between 1 and 65535.');
+      http.createServer(async (request, response) => {
+        if (request.url !== '/mcp') { response.writeHead(404); response.end(); return; }
+        const server = analysisServer(options);
+        const transport = new StreamableHTTPServerTransport({sessionIdGenerator: undefined, enableJsonResponse: true});
+        response.on('close', () => void server.close());
+        try {
+          await server.connect(transport);
+          await transport.handleRequest(request, response);
+        } catch (error) {
+          console.error(error.message);
+          if (!response.headersSent) response.writeHead(500);
+          response.end();
+          await server.close();
+        }
+      }).listen(port, '127.0.0.1', () => console.error(`ChemMind MCP listening on 127.0.0.1:${port}`));
+    } else await analysisServer(options).connect(new StdioServerTransport());
+  }
+}

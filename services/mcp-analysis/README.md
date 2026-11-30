@@ -1,35 +1,90 @@
-# 实验室 MCP 分析服务模板
+# ChemMind standalone tools
 
-`server.mjs` 是独立服务进程，默认 stdio，也支持本机 Streamable HTTP：
+This package provides the platform's descriptive analysis, RDKit chemistry, continuous research-priority scoring and baseline-model calculations to any local CLI or MCP-compatible assistant. It does not require the ChemMind web application, account, database, server or model API key. Dependency installation needs npm access; these tools run locally without contacting external services afterward. Literature retrieval and scientific reasoning are performed by the host assistant using the accompanying `skills/chemmind-research` instructions and the user's available connectors.
+
+## Install or package
+
+Use Node.js 20.19 or later. From a repository checkout:
 
 ```sh
-node services/mcp-analysis/server.mjs
-MCP_EXAMPLE_PORT=4181 node services/mcp-analysis/server.mjs --http
+npm --prefix services/mcp-analysis install
+node services/mcp-analysis/cli.mjs list
+node services/mcp-analysis/server.mjs --chemistry --modeling --priority
+npm --prefix services/mcp-analysis pack
 ```
 
-平台已注册保留的 `local-analysis` 启动配置，可在项目页一键启用 `check_data` 和 `analyze_yields` 及对话调用；`example-analysis` 保留用于兼容和独立演示。环境配置不能覆盖 `local-analysis`。示例 HTTP 只监听回环地址，没有认证，不应直接暴露公网。
+Installation/build and `npm pack` copy the authoritative chemistry, modeling and priority modules into the package. Generated copies and their SHA-256 manifest are included in the npm archive, so an extracted/installed archive needs no parent repository. Do not maintain or edit the generated copies. Copying just this source folder **before building** is insufficient; use the built folder or npm archive. No package is assumed to be published on npm. An archive can be installed into a separate directory with `npm install /absolute/path/to/chemmind-standalone-tools-1.0.0.tgz`.
 
-接入自己的方法无需修改平台核心代码：
+## Command line
 
-1. 创建独立 MCP 服务，用官方 SDK 声明工具名、描述和 JSON Schema。
-2. 输入优先采用明确参数和 `rows` 数组。平台在授权后注入项目数据；外部服务不能直接读取平台数据库或任意文件路径。
-3. Python/R 方法可在你自己的服务中调用固定脚本；本项目 Python 使用 `/Users/example/miniforge3/envs/autoresearch/bin/python`。不要通过用户参数执行 shell 命令。
-4. 返回 `structuredContent`，同时提供文本 `content`。声明 `outputSchema` 时必须符合它。结果建议包含方法／软件版本、单位、行数、排除原因、参数和限制。
-5. 文件通过 MCP 嵌入资源传回，例如 `{type:'resource',resource:{uri:'memory://summary.csv',mimeType:'text/csv',text:'group,mean\nacid,65'}}`。二进制用 `blob` base64。平台会保存可下载副本及哈希。
-6. 将远程来源添加到 `AUTO_R_MCP_ALLOWED_ORIGINS`，或注册新 stdio preset，然后在平台保存连接、发现并授权工具。
+```sh
+node services/mcp-analysis/cli.mjs check --input experiments.csv
+node services/mcp-analysis/cli.mjs describe --tool chemistry_encode_molecule
+node services/mcp-analysis/cli.mjs analyze --input experiments.csv --group substrate_class --value yield --unit percent --language en --out-dir results/run-001
+node services/mcp-analysis/cli.mjs call --tool chemistry_encode_molecule --input molecule.json --out-dir results/molecule-001
+```
 
-stdio 配置示例（部署管理员设置，重启生效）：
+The installed command names are `chemmind-tools` and `chemmind-mcp`. Use `describe --tool NAME` to inspect one tool's description and complete JSON input schema before preparing arguments. It supports every tool, including optional chemistry, modeling and priority tools. `list` prints all descriptions and schemas when a full inventory is needed. `call --tool NAME --input arguments.json` accepts a JSON object matching the selected tool's schema. For example, `molecule.json` can contain `{"smiles":"CCO","includeDepiction":true}`.
+
+`check` and `analyze` accept a JSON array of flat row objects or UTF-8 CSV with unique headers. CSV preserves quoted commas/newlines, escaped quotes and zero values, and rejects malformed rows. `--format csv|json` overrides the filename extension. Files are limited to 8 MB, tables to 20,000 rows and 100 columns. Empty cells remain missing; duplicates are flagged and retained. `analyze` requires explicit group/value columns and unit (`percent`, `fraction` or unrestricted `numeric`). Fraction values are converted to percentage points; explicit `%` strings remain percentage points. Invalid values are excluded with 1-based row numbers and reasons. Sample standard deviation is null for single observations.
+
+Results are JSON on stdout; errors use stderr and a nonzero exit code. `--out-dir` writes JSON/CSV/SVG artifacts where applicable and never overwrites existing files. Generated CSV escapes spreadsheet formula prefixes; SVG escapes labels. The CLI defaults to English. `--language zh` localizes statistical labels/messages and priority text; raw source text and chemistry/modeling technical outputs are preserved rather than translated.
+
+## MCP
+
+Example host configuration (replace the absolute path):
 
 ```json
 {
-  "lab-analysis": {
-    "command": "/absolute/path/to/node",
-    "args": ["/absolute/path/to/lab-mcp/server.mjs"],
-    "env": {"LAB_MODEL_DIR": "/absolute/path/to/models"}
+  "mcpServers": {
+    "chemmind": {
+      "command": "node",
+      "args": ["/absolute/path/to/services/mcp-analysis/server.mjs", "--chemistry", "--modeling", "--priority"]
+    }
   }
 }
 ```
 
-长期后台计算建议提供原生 MCP Tasks，并在服务端持久化任务 ID 和结果。平台重连后按 ID 查询，不能替你恢复已经丢失的服务端状态。普通同步服务同样可用，但中断后不会自动重放计算。
+Default stdio discovery returns only `analyze_yields` and `check_data`, preserving platform compatibility. The optional switches add the tools below. Each tool accepts `language: "en" | "zh"`; the MCP default remains Chinese for existing platform clients, so an English skill should pass `language: "en"` explicitly. Analysis/modeling/priority tools can request `includeArtifacts:true`; molecular SVGs use `includeDepiction:true`. Embedded `memory://` resources carry artifact text, while `structuredContent` retains the main result. The server does not read arbitrary filesystem paths through MCP.
 
-完整配置、权限及兼容边界见 [双向 MCP 文档](../../docs/mcp.md)。
+| Tools | Inputs and outputs |
+| --- | --- |
+| `check_data` | `rows`; row count, missing-cell count and exact duplicate count |
+| `analyze_yields` | `rows`, `groupColumn`, `valueColumn`, `unit`; descriptive statistics, exclusions, input hash; JSON/CSV/SVG |
+| `chemistry_encode_molecule` | `smiles`, optional `includeDepiction`; validation/canonical SMILES, descriptors, Morgan fingerprint, optional SVG |
+| `chemistry_compare_identity` | `referenceSmiles`, `predictedSmiles`; exact identity versus connectivity/stereochemistry |
+| `chemistry_similarity` | `leftSmiles`, `rightSmiles`; Morgan radius-2, 2048-bit Tanimoto similarity |
+| `chemistry_match_smarts` | `smiles`, `smarts`; matched atom and bond indices |
+| `chemistry_encode_reaction` | `components` with roles/names/SMILES; supplied component encodings and reaction SMILES |
+| `chemistry_match_reaction_pattern` | `reactionSmiles`, `reactionSmarts`; reactant/product pattern matches without atom mapping |
+| `chemistry_audit_reaction_elements` | `reactants` SMILES array, `product` SMILES; heavy-element-source and isotope-source screen |
+| `modeling_preview` | structured `source`, dataset `configuration`; temporal grouped preview and optional reviewed local snapshot |
+| `modeling_check` | reviewed `snapshot`; hash verification and platform readiness checks |
+| `modeling_train` | reviewed `snapshot`, training `configuration`; ridge/logistic results, metrics, comparator, bootstrap metric intervals, model artifact and prediction CSV |
+| `priority_rubric` | optional language; current six-dimensional continuous rubric |
+| `priority_assess` | `candidate`, criterion-level `assessment`, optional `sources` and frozen comparable `cost` data; exact platform v5 calculation and missing-contribution bounds |
+
+`--http` retains optional Streamable HTTP at `http://127.0.0.1:4181/mcp`; change the port with `MCP_EXAMPLE_PORT`. It has no authentication and is intended only for loopback use. Platform presets `local-analysis` and `example-analysis` remain compatible; platform-specific integration is documented in `docs/mcp.md` in the source repository.
+
+## Reviewed local modeling snapshots
+
+Modeling accepts provenance-rich records, not a raw CSV promoted to `immutable:true`. `source` contains five arrays:
+
+- `reactions`: unique `id`, `sourceEvidenceId`, `availableToSystemAt`, `revisionNumber`, optional `observedAt`, `title`, `yieldPercent`, `outcome`, `temperatureC`, `durationHours`, `supersedesReactionId`.
+- `evidence`: unique `id`, `availableToSystemAt`, `evidenceBasis` (`observed`, `reported`, `inferred`, `unknown`), explicit `sourceAvailable`, and `sourceFingerprint`.
+- `components`: unique `id`, `reactionId`, `position`, `role`, optional `name`, `smiles`, amounts/equivalents.
+- `reactionEncodings`: unique `id`, `reactionId`, `createdAt`, `status`, `canonicalReactionSmiles`, `toolkit`, `toolkitVersion`, `encodingProfile`.
+- `componentEncodings`: unique `id`, `componentId`, `createdAt`, `status`, `canonicalSmiles`, `descriptors`, `morganFingerprint` (2048 bits for validated structures).
+
+Use ISO instants including timezone. Dataset `configuration` is `{"target":"yield-percent","informationCutoff":"2025-02-01T00:00:00Z","testFraction":0.2}`; `target:"outcome"` selects classification. The split strategy is temporal-grouped and the test fraction must be 0.1–0.5. The supplied source is limited to 2,000 reactions, 10,000 records per other array and 8 MB. Evidence absent, after cutoff, superseded, unavailable, inferred or unknown is excluded according to the platform implementation. Encoding/target exclusions and all split assignments remain visible in the preview.
+
+1. Call `modeling_preview` with source/configuration and inspect all inclusion, exclusion and split records.
+2. After researcher review, call again with the same input plus `freeze:true`, `reviewConfirmed:true` and `expectedPreviewHash` copied from the reviewed preview. The returned `snapshot` and `modeling-snapshot.json` contain source/configuration and hashes.
+3. Pass that exact snapshot to `modeling_check`. At least eight training and three held-out rows, valid features, target variation/class coverage and an appropriate grouped split are required by the existing baseline.
+4. Call `modeling_train` with `{"snapshot":{...},"configuration":{"algorithm":"ridge-regression","regularization":1,"randomSeed":42}}` or `multinomial-logistic-regression` for an outcome target. Regularization is 0.0001–100 and seed is an integer from 1 through 2147483646.
+
+Every check/train recomputes the preview and source hash. Local files are editable: this is content verification, not database-enforced immutability, and it does not authenticate external evidence or verify that a remote source still exists. Training outputs distinguish actual held-out metrics, simple comparators, diagnostic warnings and bootstrap metric intervals. They do not establish calibrated reaction-success probabilities or prospective validation. Bayesian algorithms are not included.
+
+## Scientific limits
+
+Descriptive group means do not establish causal effects, significance or experimental independence. Valid SMILES and structure similarity do not establish synthetic feasibility. Element-source screening is not stoichiometric mass balance; it does not infer coefficients, omitted reagents, byproducts or atom mapping. Priority bounds represent unknown contributions, not statistical confidence intervals; priority is not yield or a success probability. Preserve these boundaries when the host assistant writes reports.

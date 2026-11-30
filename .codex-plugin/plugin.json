@@ -1,0 +1,8 @@
+{
+  "name": "chemmind",
+  "version": "1.0.0",
+  "description": "Evidence-grounded chemistry research workflows with portable local records and optional chemistry, analysis and modeling tools.",
+  "skills": "./skills/",
+  "repository": "https://github.com/Neal-Liu-Ziyi/AutoResearch-Chemistry",
+  "keywords": ["chemistry", "research", "literature", "experiment-design", "mcp"]
+}
