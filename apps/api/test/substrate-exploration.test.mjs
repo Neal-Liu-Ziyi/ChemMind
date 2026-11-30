@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {SUBSTRATE_CATEGORIES,normalizeExplorationRequest,prepareSubstrateCandidates,assessCoverage,categoryInputHash} from '../src/services/substrate-exploration-policy.mjs';
-import {executeSubstrateTask,handleSubstrateRequest,retrieveSubstrateSources} from '../src/services/substrate-exploration-service.mjs';
+import {SUBSTRATE_CATEGORIES,normalizeExplorationRequest,prepareSubstrateCandidates,assessCoverage,categoryInputHash,substrateDiagnosticText,digest} from '../src/services/substrate-exploration-policy.mjs';
+import {executeSubstrateTask,handleSubstrateRequest,retrieveSubstrateSources,substrateReport} from '../src/services/substrate-exploration-service.mjs';
 import {executeChatWorkflow} from '../src/services/research-chat-service.mjs';
 import {moleculeScaffoldSignature} from '@auto-r/chemistry';
 
@@ -101,4 +101,86 @@ test('an explicit no-search instruction cannot be overridden by a proposed subst
  const message='先不要查找底物，只讨论原理';
  const result=await executeChatWorkflow({...chatJob,message},chatDeps({generate:async()=>({output:{intent:'research',intentQuote:message,retrievalScope:'project',substrateExploration:{...request,intentQuote:message}}}),handleSubstrateRequest:async()=>assert.fail('Do not enqueue denied research')}));
  assert.equal(result.substrateExplorationId,undefined);assert.match(result.answer,/未启动/);
+});
+
+const englishMessage='Using sulfonyl azides and alkenes as the two fixed reaction components, review related reported reactions and identify suitable third-component substrates for potentially new three-component transformations. Provide representative reactants, proposed major product structures, proposed reaction conditions, the chemical rationale and differences from existing literature. Use all imported documents in this project as the literature scope and retrieve relevant evidence without restricting the analysis to one paper. Respond entirely in English.';
+const englishRequest={...request,intentQuote:englishMessage,goal:'Identify third components for sulfonyl azide–alkene transformations',fixedComponents:['sulfonyl azides','alkenes'],variableComponent:'third component',transformation:'three-component addition',categories:[],output:''};
+
+test('the original English research request persists English categories before task creation and preserves legacy category hashes',async()=>{
+ let saved;
+ const response=await handleSubstrateRequest({id:'J-en',projectId:'P-en',message:englishMessage,language:'en'},englishRequest,{documentIds:['D1'],repository:{
+  createSubstrateExploration:async(projectId,input)=>{assert.equal(projectId,'P-en');saved=input;return {id:'R-en',contract:input.contract};},
+ }});
+ assert.equal(response.substrateExplorationId,'R-en');
+ assert.equal(saved.contract.language,'en');
+ assert.deepEqual(saved.contract.categories.map(c=>c.id),SUBSTRATE_CATEGORIES.slice(0,7).map(c=>c.id));
+ assert.deepEqual(saved.contract.fixedComponents,['sulfonyl azides','alkenes']);
+ assert.deepEqual(saved.contract.documentIds,['D1']);
+ assert.equal(saved.contract.categories.find(c=>c.id==='alcohols').name,'Alcohols and phenols');
+ assert.equal(saved.contract.categories.find(c=>c.id==='acids').name,'Carboxylic acids');
+ assert.doesNotMatch(JSON.stringify(saved.contract),/\p{Script=Han}/u);
+ const {categories,excludedCategories,missingEssentials,output,targetPerCategory,repairRounds,...scope}=saved.contract;
+ const englishAcids=saved.contract.categories.find(c=>c.id==='acids');
+ assert.equal(categoryInputHash(saved.contract,englishAcids),digest({scope,category:acids}),'Changing a known display label preserves the old stored hash');
+ assert.notEqual(categoryInputHash(saved.contract,englishAcids),categoryInputHash({...saved.contract,fixedComponents:['other precursor','alkenes']},englishAcids));
+ const zh=normalizeExplorationRequest(request,{message:request.intentQuote,language:'zh'}).contract;
+ assert.equal(zh.categories[0].name,'羧酸');
+ const revised=normalizeExplorationRequest({...englishRequest,action:'refine',categories:[acids]},{message:englishMessage,previous:{id:'R-en',contract:saved.contract}});
+ assert.equal(revised.contract.language,'en','The scope-edit route inherits the saved contract language');
+ assert.equal(revised.contract.categories[0].name,'Carboxylic acids');
+});
+
+test('English category workers retain uncertain candidates with English diagnostics and export an English report',async()=>{
+ const h=taskHarness();
+ const englishContract=normalizeExplorationRequest({...englishRequest,categories:[acids]},{message:englishMessage,language:'en'}).contract;
+ // Saved English tasks from before the fix can still carry the Chinese category label.
+ h.task.run.contract={...englishContract,categories:[acids]};
+ h.task.category=acids;
+ await executeSubstrateTask(h.task,{repository:h.repository,verifySources:async()=>{},retrieveSources:async()=>({sources:[source],errors:[],execution:{local:'completed',online:'not-requested'}}),generate:async({context,outputSchema})=>{
+  assert.equal(context.contract.language,'en');
+  assert.equal(context.category.name,'Carboxylic acids');
+  assert.equal(context.contract.categories[0].name,'Carboxylic acids');
+  return {output:outputSchema.name.includes('queries')?{queries:['sulfonyl azide alkene carboxylic acid trapping'],focus:'carboxylic acids'}:{summary:'One molecule retained for review; applicability remains unresolved.',candidates:[draft('Acetic acid','CC(=O)O',{scopeFit:'uncertain'})],gaps:[]}};
+ }});
+ const {records,result}=h.state.completed[0];
+ assert.equal(records.length,1);
+ assert.equal(records[0].verification.structure,'parsed');
+ assert.equal(records[0].disposition,'excluded');
+ assert.match(records[0].exclusionReasons[0],/Applicability/);
+ assert.equal(result.coverage.uniqueMolecules,0,'Language changes must not relax eligibility rules');
+ assert.doesNotMatch(JSON.stringify({result,record:records[0]}),/\p{Script=Han}/u);
+ const report=substrateReport({version:1,status:'completed',contract:englishContract,tasks:[{id:'T',category:acids,state:'insufficient',result}],candidates:records.map(c=>({...c,id:'M',taskId:'T'}))});
+ assert.match(report,/## Carboxylic acids/);
+ assert.match(report,/eligible unique candidates: 0/);
+ assert.match(report,/Acetic acid.*Excluded/);
+ assert.match(report,/Exclusion reasons: Applicability/);
+ assert.match(report,/Evidence \(analogous, applicability unreviewed\)/);
+ assert.doesNotMatch(report,/\p{Script=Han}/u);
+});
+
+test('English clarifications and retrieval failures do not fall back to Chinese',async()=>{
+ const response=await handleSubstrateRequest({id:'J-en',projectId:'P-en',message:englishMessage,language:'en'},{...englishRequest,fixedComponents:[]},{repository:{createSubstrateExploration:async()=>assert.fail('Missing components must not enqueue work')}});
+ assert.equal(response.scopeClarification,true);assert.match(response.answer,/identify the fixed components/);assert.doesNotMatch(response.answer,/\p{Script=Han}/u);
+ assert.throws(()=>normalizeExplorationRequest(englishRequest,{message:'Different message',language:'en'}),/latest message/);
+ const h=taskHarness();h.task.run.contract={...contract,language:'en',sourceScope:'online'};
+ const retrieval=await retrieveSubstrateSources(h.task,['carboxylic acids'],null,{retrieve:async()=>({rows:[],retrievalTrace:{completed:false}}),capabilityStatus:async()=>({onlineLiterature:{providers:[]}})});
+ assert.equal(retrieval.execution.local,'failed');assert.equal(retrieval.execution.online,'failed');
+ assert.deepEqual(retrieval.errors,['Project full-text retrieval failed','Online literature retrieval failed']);
+ const coverage=assessCoverage([],h.task.run.contract,{toolErrors:retrieval.errors});
+ assert.equal(coverage.status,'tool-failure');assert.doesNotMatch(JSON.stringify(coverage),/\p{Script=Han}/u);
+ await assert.rejects(executeSubstrateTask(h.task,{repository:{...h.repository,reserveSubstrateCall:async()=>false},generate:async()=>assert.fail('Budget prevents model calls')}),e=>e.code==='SUBSTRATE_BUDGET'&&/Progress is saved/.test(e.message));
+});
+
+test('reporting older English runs translates system diagnostics without modifying records or source quotations',()=>{
+ const run={version:1,status:'completed',contract:normalizeExplorationRequest(englishRequest,{message:englishMessage,language:'en'}).contract,
+  tasks:[{id:'T',category:acids,state:'insufficient',result:{summary:'Applicability remains unresolved.',coverage:{uniqueMolecules:0,scaffoldGroups:0,gaps:['具体有效候选 0/5；数量目标不是凑数配额','已隔离偏离范围或结构类别不符的候选','工具未完成：项目原文检索失败']}}}],
+  candidates:[{id:'M',taskId:'T',name:'Acetic acid',canonicalSmiles:'CC(=O)O',disposition:'excluded',rationale:'An untested possibility.',exclusionReasons:['与固定组分或目标的适用关系待核实'],evidence:[{relation:'analogous',quote:'原文引文不得翻译',source:{title:'Source passage'}}]}]};
+ const before=structuredClone(run),report=substrateReport(run);
+ assert.match(report,/Eligible concrete candidates: 0\/5/);
+ assert.match(report,/Exclusion reasons: Applicability/);
+ assert.match(report,/Tool did not complete: Project full-text retrieval failed/);
+ assert.ok(report.includes('“原文引文不得翻译”'));
+ assert.doesNotMatch(report.replace('原文引文不得翻译',''),/\p{Script=Han}/u);
+ assert.deepEqual(run,before);
+ assert.equal(substrateDiagnosticText('研究者自定义解释','en'),'研究者自定义解释');
 });
