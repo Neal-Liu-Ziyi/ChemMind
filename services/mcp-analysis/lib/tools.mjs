@@ -3,6 +3,7 @@ import {validateSchema, digest} from './validation.mjs';
 import {chemistryTools, callChemistry} from './chemistry.mjs';
 import {modelingTools, callModeling} from './modeling.mjs';
 import {priorityTools, callPriority} from './priority.mjs';
+import {optimizationTools, callOptimization} from './optimization.mjs';
 
 const rows = {type: 'array', minItems: 1, maxItems: 20000, items: {type: 'object'}};
 const language = {type: 'string', enum: ['en', 'zh']};
@@ -11,8 +12,8 @@ export const analysisTools = [
   {name: 'check_data', description: 'Count data rows, missing cells and duplicate rows without dropping data.', inputSchema: {type: 'object', properties: {rows, language}, required: ['rows'], additionalProperties: false}},
 ];
 
-export function listTools({chemistry = false, modeling = false, priority = false} = {}) {
-  return [...analysisTools, ...(chemistry ? chemistryTools : []), ...(modeling ? modelingTools : []), ...(priority ? priorityTools : [])];
+export function listTools({chemistry = false, modeling = false, priority = false, optimization = false} = {}) {
+  return [...analysisTools, ...(chemistry ? chemistryTools : []), ...(modeling ? modelingTools : []), ...(priority ? priorityTools : []), ...(optimization ? optimizationTools : [])];
 }
 
 export async function executeTool(name, args, options = {}) {
@@ -23,6 +24,7 @@ export async function executeTool(name, args, options = {}) {
   if (name.startsWith('chemistry_')) return callChemistry(name, args);
   if (name.startsWith('modeling_')) return callModeling(name, args);
   if (name.startsWith('priority_')) return callPriority(name, args);
+  if (name.startsWith('optimization_')) return callOptimization(name, args);
   if (name === 'analyze_yields') {
     const result = analyzeRows(args.rows, args);
     return {result, files: analysisFiles(result, {language})};

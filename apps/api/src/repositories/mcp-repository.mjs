@@ -43,7 +43,12 @@ export async function addDataset(principal,projectId,{name,rows,provenance={}}){
 export async function datasets(principal,projectId){await projectAccess(principal,projectId);return (await query('SELECT id,name,sha256,provenance,created_at,jsonb_array_length(data) AS rows,data->0 AS sample FROM mcp_datasets WHERE project_id=$1 ORDER BY created_at DESC LIMIT 200',[projectId])).rows;}
 export async function addExperimentalDataset(principal,projectId,input){
  await projectAccess(principal,projectId,true);validateRows(input.rows);
- return withTransaction(async client=>{
+ return withTransaction(client=>addExperimentalDatasetInTransaction(client,principal,projectId,input));
+}
+export async function addExperimentalDatasetInTransaction(client,principal,projectId,input){
+  authorize(principal,projectId,true);validateRows(input.rows);
+  const active=await client.query("SELECT p.id FROM projects p JOIN research_programs g ON g.id=p.program_id WHERE p.id=$1 AND p.status='active' AND g.status='active' AND p.mode<>'public-sandbox'",[projectId]);
+  if(!active.rowCount)throw mcpError('项目不可用。',404);
   await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[`experimental:${projectId}:${input.provenance.fileHash}`]);
   const existing=(await client.query("SELECT id,name,sha256,jsonb_array_length(data) AS rows FROM mcp_datasets WHERE project_id=$1 AND provenance->>'kind'='experimental-results' AND provenance->>'fileHash'=$2 AND provenance->>'schemaVersion'=$3 LIMIT 1",[projectId,input.provenance.fileHash,input.provenance.schemaVersion])).rows[0];
   if(existing)return existing;
@@ -51,7 +56,6 @@ export async function addExperimentalDataset(principal,projectId,input){
   await client.query('INSERT INTO mcp_datasets(id,project_id,name,data,sha256,provenance) VALUES($1,$2,$3,$4,$5,$6)',[id,projectId,String(input.name).slice(0,200),JSON.stringify(input.rows),hash,input.provenance]);
   await client.query('INSERT INTO mcp_audit(principal,project_id,action,detail) VALUES($1,$2,$3,$4)',[principal.id,projectId,'experimental.imported',{id,rows:input.rows.length,sha256:hash}]);
   return {id,name:input.name,sha256:hash,rows:input.rows.length};
- });
 }
 export async function dataset(principal,projectId,id){await projectAccess(principal,projectId);const d=(await query('SELECT * FROM mcp_datasets WHERE id=$1 AND project_id=$2',[id,projectId])).rows[0];if(!d)throw mcpError('数据不属于此项目。',404);return d;}
 export async function enqueue(principal,projectId,input,requestKey){
@@ -70,9 +74,22 @@ function resultSummary(result){
  if(r.groups){r.omittedGroups=Math.max(0,r.groups.length-100);r.groups=r.groups.slice(0,100);}
  if(r.excluded){r.excludedCount=r.excluded.length;r.excluded=r.excluded.slice(0,100);}
  if(Array.isArray(r.duplicateRows)){r.duplicateCount=r.duplicateRows.length;r.duplicateRows=r.duplicateRows.slice(0,100);}
+ if(r.method==='gp-ei-v1'){
+  if(r.replay){const {traces,...replay}=r.replay;r.replay={...replay,traceCount:Array.isArray(traces)?traces.length:replay.traceCount||0};}
+  r.sourceRecordCount=r.sourceRecordIds?.length??r.sourceRecordCount??0;
+  delete r.sourceRows;delete r.sourceRecordIds;
+  r.fullOutputArtifact='bayesian-optimization.json';
+ }
  return r;
 }
-const publicTask=({lease_token,lease_until,principal,...t})=>({...t,result:resultSummary(t.result)});
+export function publicTask({lease_token,lease_until,principal,...t}){
+ let input=t.input;
+ if(input?.kind==='optimization'){
+  const {candidates,...parameters}=input.parameters||{};
+  input={...input,parameters:{...parameters,candidateCount:Array.isArray(candidates)?candidates.length:parameters.candidateCount||0},optimizationBinding:{bindingHash:input.optimizationBinding?.bindingHash}};
+ }
+ return {...t,input,result:resultSummary(t.result)};
+}
 export async function task(principal,projectId,id){await projectAccess(principal,projectId);const t=(await query('SELECT * FROM mcp_tasks WHERE project_id=$1 AND id=$2',[projectId,id])).rows[0];if(!t||!principal.admin&&t.principal!==principal.id)throw mcpError('无权访问该任务。',404);return publicTask(t);}
 export async function tasks(principal,projectId){await projectAccess(principal,projectId);return (await query('SELECT * FROM mcp_tasks WHERE project_id=$1 AND ($2::boolean OR principal=$3) ORDER BY created_at DESC LIMIT 100',[projectId,!!principal.admin,principal.id])).rows.map(publicTask);}
 export async function cancel(principal,projectId,id){await projectAccess(principal,projectId,true);await task(principal,projectId,id);await query("UPDATE mcp_tasks SET cancel_requested=TRUE,status=CASE WHEN status='queued' THEN 'cancelled' ELSE 'cancelling' END,stage='cancellation-requested',updated_at=NOW() WHERE id=$1 AND status IN ('queued','running','waiting')",[id]);await audit(principal,projectId,'task.cancel',{id});return task(principal,projectId,id);}

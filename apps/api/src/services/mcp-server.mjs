@@ -3,10 +3,13 @@ import {StreamableHTTPServerTransport} from '@modelcontextprotocol/sdk/server/st
 import {ListToolsRequestSchema,CallToolRequestSchema,ListResourcesRequestSchema,ReadResourceRequestSchema,ListPromptsRequestSchema,GetPromptRequestSchema} from '@modelcontextprotocol/sdk/types.js';
 import * as repo from '../repositories/mcp-repository.mjs';
 import {query} from '../repositories/database.mjs';
-import {submitAnalysis,availableTools} from './mcp-service.mjs';
+import {submitAnalysis,availableTools,recordOptimizationFeedback} from './mcp-service.mjs';
 import {mcpError,validateSchema,safeError} from './mcp-policy.mjs';
+import {optimizationCatalogue} from './bayesian-optimization.mjs';
 
 const text={type:'string',minLength:1,maxLength:200},project={projectId:text},object=(properties,required=Object.keys(properties))=>({type:'object',properties,required,additionalProperties:false});
+const candidate=object({id:text,values:{type:'object',minProperties:1,maxProperties:16,additionalProperties:{type:['string','number']}}});
+const optimizationParameters=object({groupId:text,mode:{type:'string',enum:['recommend','replay']},factors:{type:'array',minItems:1,maxItems:16,uniqueItems:true,items:text},candidates:{type:'array',maxItems:1024,items:candidate},batchSize:{type:'integer',minimum:1,maximum:8},initialSize:{type:'integer',minimum:1,maximum:64},repeats:{type:'integer',minimum:1,maximum:100},seed:{type:'integer',minimum:0,maximum:4294957196},budget:{type:'integer',minimum:1,maximum:64},noise:{type:'number',exclusiveMinimum:0,maximum:1},lengthScale:{type:'number',exclusiveMinimum:0,maximum:1000},exploration:{type:'number',minimum:0,maximum:100}},['groupId','mode']);
 export const platformTools=[
  {name:'list_projects',description:'List projects accessible to this credential.',inputSchema:object({})},
  {name:'get_project_context',description:'Read the current project objective and constraints.',inputSchema:object(project)},
@@ -15,7 +18,9 @@ export const platformTools=[
  {name:'list_datasets',description:'List project data tables and column previews; rows are not sent to the model.',inputSchema:object(project)},
  {name:'import_dataset',description:'Save explicitly provided tabular data in the authorized project.',write:true,inputSchema:object({...project,name:text,rows:{type:'array',minItems:1,maxItems:20000,items:{type:'object'}}})},
  {name:'list_analysis_tools',description:'List approved project analysis tools. External tools are not recursively exported.',inputSchema:object(project)},
- {name:'submit_analysis',description:'Submit a persistent analysis task; returns immediately. Poll get_task_status. Builtin descriptive statistics need datasetId and parameters. Experimental analysis needs a previously imported experimental-results datasetId. External tools require an approved connectionId and tool.',write:true,inputSchema:object({...project,requestKey:text,kind:{type:'string',enum:['builtin','external','experimental']},datasetId:text,parameters:object({groupColumn:text,valueColumn:text,unit:{type:'string',enum:['percent','fraction','numeric']}}),connectionId:text,tool:text,arguments:{type:'object'}},['projectId','requestKey','kind'])},
+ {name:'list_optimization_groups',description:'Inspect fixed-substrate experimental cohorts, recorded factors, source rows and exclusions before Bayesian optimization.',inputSchema:object({...project,datasetId:text})},
+ {name:'record_optimization_feedback',description:'Record measured yields for selected recommendations as a new immutable experimental dataset. Requires explicit confirmation of conditions and measurement method; does not edit the source dataset.',write:true,inputSchema:object({...project,datasetId:text,taskId:text,confirmedConditions:{const:true},requestKey:text,measurements:{type:'array',minItems:1,maxItems:8,items:object({candidateId:text,experimentId:text,yieldPercent:{type:'number',minimum:0,maximum:100},yieldMethod:{type:'string',enum:['NMR','GC','HPLC','isolated','source-unspecified']}},['candidateId','experimentId','yieldPercent'])}},['projectId','datasetId','taskId','confirmedConditions','measurements'])},
+ {name:'submit_analysis',description:'Submit a persistent analysis task; returns immediately. Poll get_task_status. Builtin statistics require column parameters. Experimental analysis uses an imported experimental-results dataset. Optimization requires groupId and explicit recommend or retrospective replay mode; recommend uses an explicit candidate pool. External tools require an approved connection.',write:true,inputSchema:object({...project,requestKey:text,kind:{type:'string',enum:['builtin','external','experimental','optimization']},datasetId:text,parameters:{oneOf:[object({groupColumn:text,valueColumn:text,unit:{type:'string',enum:['percent','fraction','numeric']}}),optimizationParameters]},connectionId:text,tool:text,arguments:{type:'object'}},['projectId','requestKey','kind'])},
  {name:'get_task_status',description:'Read own task status and result. A completed transport response is not scientific validation.',inputSchema:object({...project,taskId:text})},
  {name:'cancel_task',description:'Cancel own task. Remote execution may not support confirmed cancellation.',write:true,inputSchema:object({...project,taskId:text})},
  {name:'list_artifacts',description:'List accessible analysis artifacts with hashes.',inputSchema:object(project)},
@@ -33,6 +38,8 @@ export async function invokePlatformTool(principal,name,args){
   case 'import_dataset':return repo.addDataset(principal,args.projectId,{...args,provenance:{source:'mcp-client',principal:principal.id}});
   case 'list_analysis_tools':return {tools:await availableTools(principal,args.projectId)};
   case 'submit_analysis':return submitAnalysis(principal,args.projectId,args);
+  case 'list_optimization_groups':return optimizationCatalogue(await repo.dataset(principal,args.projectId,args.datasetId));
+  case 'record_optimization_feedback':return recordOptimizationFeedback(principal,args.projectId,args.datasetId,args);
   case 'get_task_status':return repo.task(principal,args.projectId,args.taskId);
   case 'cancel_task':return repo.cancel(principal,args.projectId,args.taskId);
   case 'list_artifacts':return {artifacts:await repo.artifacts(principal,args.projectId)};

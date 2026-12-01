@@ -27,11 +27,11 @@ export function analysisServer(options = {}) {
 
 if (process.argv[1] && existsSync(process.argv[1]) && fileURLToPath(import.meta.url) === realpathSync(path.resolve(process.argv[1]))) {
   const flags = process.argv.slice(2);
-  if (flags.some(flag => !['--http', '--chemistry', '--modeling', '--priority', '--help'].includes(flag))) throw new Error('Supported options: --http, --chemistry, --modeling, --priority, --help');
+  if (flags.some(flag => !['--http', '--chemistry', '--modeling', '--priority', '--optimization', '--help'].includes(flag))) throw new Error('Supported options: --http, --chemistry, --modeling, --priority, --optimization, --help');
   if (flags.includes('--help')) {
-    console.log('chemmind-mcp [--chemistry] [--modeling] [--priority] [--http]\nDefault: stdio. --http listens on 127.0.0.1:MCP_EXAMPLE_PORT (default 4181), /mcp.');
+    console.log('chemmind-mcp [--chemistry] [--modeling] [--priority] [--optimization] [--http]\nDefault: stdio. --http listens on 127.0.0.1:MCP_EXAMPLE_PORT (default 4181), /mcp.');
   } else {
-    const options = {chemistry: flags.includes('--chemistry'), modeling: flags.includes('--modeling'), priority: flags.includes('--priority')};
+    const options = {chemistry: flags.includes('--chemistry'), modeling: flags.includes('--modeling'), priority: flags.includes('--priority'), optimization: flags.includes('--optimization')};
     if (flags.includes('--http')) {
       const port = Number(process.env.MCP_EXAMPLE_PORT || 4181);
       if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('MCP_EXAMPLE_PORT must be an integer between 1 and 65535.');

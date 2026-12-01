@@ -98,3 +98,5 @@ python scripts/build-chemmind-release.py --output dist/chemmind-release
 ```
 
 The destination must be new. The builder creates `chemmind/` with the skill, both manifests, installation instructions and an independent npm archive, plus `chemmind-1.0.0.zip` and SHA-256 checksums. It excludes local research outputs, credentials, dependencies, paper files and platform runtime state. It does not publish or upload the release.
+
+For Bayesian condition optimization, also enable `--optimization` and configure `AUTO_R_PYTHON_EXECUTABLE` to an existing Python runtime with NumPy and SciPy. See [bayesian-optimization.md](bayesian-optimization.md). Other tool groups are unaffected.

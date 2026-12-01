@@ -28,6 +28,6 @@ export function ResearchFunctionsPanel(props:ResearchFunctionsProps) {
         <item.icon size={23}/><span><strong>{item.title}</strong><small>{item.description}</small></span><ArrowUpRight size={17}/>
       </button>
       {item.reason&&<p className="research-function-reason" id={`function-${item.id}-reason`}>{item.reason}</p>}
-    </div>)}<a className="research-function-card" style={{textDecoration:'none'}} href={`/v2/mcp?projectId=${encodeURIComponent(props.projectId)}&view=experiments`}><FlaskConical size={23}/><span><strong>{t('Experimental results','实验结果')}</strong><small>{t('Review recorded yields, compare conditions and plan the next round.','查看真实产率、比较反应条件，并将结果用于下一轮研究。')}</small></span><ArrowUpRight size={17}/></a></div>
+    </div>)}<a className="research-function-card" style={{textDecoration:'none'}} href={`/v2/mcp?projectId=${encodeURIComponent(props.projectId)}&view=experiments`}><FlaskConical size={23}/><span><strong>{t('Experimental results','实验结果')}</strong><small>{t('Review recorded yields, compare conditions and plan the next round.','查看真实产率、比较反应条件，并将结果用于下一轮研究。')}</small></span><ArrowUpRight size={17}/></a><a className="research-function-card" style={{textDecoration:'none'}} href={`/v2/mcp?projectId=${encodeURIComponent(props.projectId)}&view=optimization`}><FlaskConical size={23}/><span><strong>{t('Bayesian optimization','贝叶斯优化')}</strong><small>{t('Select untested conditions or replay historical experimental data.','选择未测条件，或使用历史实验数据评估选点策略。')}</small></span><ArrowUpRight size={17}/></a></div>
   </div>;
 }

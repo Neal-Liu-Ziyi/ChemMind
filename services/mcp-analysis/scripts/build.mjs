@@ -8,6 +8,8 @@ const sources = [
   ['packages/modeling/src/index.mjs', 'dist/modeling/index.mjs'],
   ['packages/modeling/src/modeling-dataset.mjs', 'dist/modeling/modeling-dataset.mjs'],
   ['packages/modeling/src/baseline-ml.mjs', 'dist/modeling/baseline-ml.mjs'],
+  ['packages/modeling/src/bayesian-optimization.mjs', 'dist/modeling/bayesian-optimization.mjs'],
+  ['packages/modeling/src/bayesian_optimization.py', 'dist/modeling/bayesian_optimization.py'],
   ['apps/api/src/services/recommendation-policy.mjs', 'vendor/priority/recommendation-policy.mjs'],
   ['apps/api/src/services/recommendation-continuous.mjs', 'vendor/priority/recommendation-continuous.mjs'],
 ];

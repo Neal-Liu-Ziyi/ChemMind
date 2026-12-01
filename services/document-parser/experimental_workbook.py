@@ -5,6 +5,7 @@ No spectroscopy interpretation, product prediction, formula execution or remote 
 import base64
 import hashlib
 import io
+import importlib.util
 import json
 import re
 import sys
@@ -42,6 +43,21 @@ def parse(payload):
     formula_book = load_workbook(io.BytesIO(raw), read_only=True, data_only=False)
     records, ignored = [], []
     file_hash = hashlib.sha256(raw).hexdigest()
+    for sheet in book:
+        if (sheet.max_row or 0) > 20000 or (sheet.max_column or 0) > 100:
+            raise ValueError('工作表超过 20000 行或 100 列。')
+    # Resolve a sibling by its trusted absolute path: the API launches Python
+    # with -I, so its script directory is intentionally absent from sys.path.
+    grouped_spec = importlib.util.spec_from_file_location(
+        'grouped_experimental_workbook', Path(__file__).with_name('grouped_experimental_workbook.py'))
+    grouped = importlib.util.module_from_spec(grouped_spec)
+    grouped_spec.loader.exec_module(grouped)
+    if grouped.recognizes(book):
+        try:
+            return grouped.parse_grouped(book, formula_book, payload, file_hash, PROFILES, structure)
+        finally:
+            book.close()
+            formula_book.close()
     for sheet in book:
         if (sheet.max_row or 0) > 20000 or (sheet.max_column or 0) > 100:
             raise ValueError('工作表超过 20000 行或 100 列。')

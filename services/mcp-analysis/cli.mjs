@@ -23,12 +23,12 @@ export async function main(argv = process.argv.slice(2)) {
   const [command, ...flags] = argv;
   if (command === 'list') {
     if (flags.length) throw new Error('list does not accept additional arguments.');
-    process.stdout.write(JSON.stringify(listTools({chemistry: true, modeling: true, priority: true}), null, 2) + '\n');
+    process.stdout.write(JSON.stringify(listTools({chemistry: true, modeling: true, priority: true, optimization: true}), null, 2) + '\n');
     return;
   }
   if (command === 'describe') {
     if (flags.length !== 2 || flags[0] !== '--tool' || !flags[1] || flags[1].startsWith('--')) throw new Error('describe requires exactly --tool TOOL_NAME.');
-    const tool = listTools({chemistry: true, modeling: true, priority: true}).find(item => item.name === flags[1]);
+    const tool = listTools({chemistry: true, modeling: true, priority: true, optimization: true}).find(item => item.name === flags[1]);
     if (!tool) throw new Error(`Unknown tool: ${flags[1]}`);
     process.stdout.write(JSON.stringify(tool, null, 2) + '\n');
     return;
@@ -61,7 +61,7 @@ export async function main(argv = process.argv.slice(2)) {
       Object.assign(args, {groupColumn: options.group, valueColumn: options.value, unit: options.unit});
     }
   }
-  const output = await executeTool(name, args, {chemistry: true, modeling: true, priority: true});
+  const output = await executeTool(name, args, {chemistry: true, modeling: true, priority: true, optimization: true});
   if (options['out-dir']) await writeArtifacts(options['out-dir'], output.files);
   process.stdout.write(JSON.stringify(output.result, null, 2) + '\n');
 }

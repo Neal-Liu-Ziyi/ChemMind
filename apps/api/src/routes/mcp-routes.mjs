@@ -1,6 +1,6 @@
 import * as repo from '../repositories/mcp-repository.mjs';
 import {adminPrincipal,mcpError,safeError,digest} from '../services/mcp-policy.mjs';
-import {testConnection,submitAnalysis,availableTools} from '../services/mcp-service.mjs';
+import {testConnection,submitAnalysis,availableTools,recordOptimizationFeedback} from '../services/mcp-service.mjs';
 import {parseMcpDataset} from '../services/mcp-dataset.mjs';
 import {stdioPresets} from '../services/mcp-client.mjs';
 import {checkMcpOrigin,platformTools} from '../services/mcp-server.mjs';
@@ -8,6 +8,7 @@ import {query} from '../repositories/database.mjs';
 import {finishOAuth} from '../services/mcp-oauth.mjs';
 import {enableLocalAnalysis} from '../services/mcp-setup.mjs';
 import {analyzeExperiments,depictExperiment,heatmapSvg,scopeSvg,experimentsCsv} from '../services/experimental-results.mjs';
+import {optimizationCatalogue} from '../services/bayesian-optimization.mjs';
 const json=(res,status,value)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(value));};
 async function body(req){let size=0;const parts=[];for await(const b of req){size+=b.length;if(size>15_000_000)throw mcpError('请求过大。',413);parts.push(b);}try{return JSON.parse(Buffer.concat(parts).toString()||'{}');}catch{throw mcpError('JSON 格式无效。');}}
 export async function handleMcpRoutes(req,res,url,user){
@@ -31,7 +32,9 @@ export async function handleMcpRoutes(req,res,url,user){
    const projectId=parts[1];await repo.projectAccess(principal,projectId,req.method==='POST');
    if(parts[2]==='enable-local-analysis'&&req.method==='POST')result=await enableLocalAnalysis(principal,projectId);
    else if(parts[2]==='experiments'){
-    if(req.method==='POST'&&['preview','import'].includes(parts[3])){
+    if(req.method==='POST'&&parts[3]&&parts[4]==='optimization'&&parts[5]==='feedback'){
+     result=await recordOptimizationFeedback(principal,projectId,parts[3],input);
+    }else if(req.method==='POST'&&['preview','import'].includes(parts[3])){
      const parsed=await parseMcpDataset(input,{experimental:true}),report=analyzeExperiments(parsed.rows);
      if(parts[3]==='preview')result={report,provenance:parsed.provenance};
      else{
@@ -42,6 +45,8 @@ export async function handleMcpRoutes(req,res,url,user){
     }else if(req.method==='GET'&&parts[3]){
      const d=await repo.dataset(principal,projectId,parts[3]);
      if(d.provenance?.kind!=='experimental-results')throw mcpError('请选择实验汇总数据。');
+     if(parts[4]==='optimization')result=optimizationCatalogue(d);
+     else{
      const report=analyzeExperiments(d.data),plate=url.searchParams.get('plate'),rows=plate?d.data.filter(r=>r.plate===plate):d.data;
      if(parts[4]==='export'){
       const format=url.searchParams.get('format');let contents,type,name;
@@ -54,6 +59,7 @@ export async function handleMcpRoutes(req,res,url,user){
       const page=Math.max(0,Number(url.searchParams.get('page'))||0),start=Math.floor(page)*12;
       result={total:rows.length,records:await Promise.all(rows.slice(start,start+12).map(depictExperiment))};
      }else result={dataset:{id:d.id,name:d.name,provenance:d.provenance},report,heatmaps:Object.fromEntries(report.comparisons.map(g=>[g.id,heatmapSvg(g)]))};
+     }
     }else throw mcpError('未知实验结果操作。',404);
    }else if(parts[2]==='datasets'){
     if(req.method==='GET')result={datasets:await repo.datasets(principal,projectId)};

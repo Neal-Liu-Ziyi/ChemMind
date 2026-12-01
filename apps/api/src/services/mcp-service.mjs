@@ -1,10 +1,11 @@
 import * as repo from '../repositories/mcp-repository.mjs';
-import {query} from '../repositories/database.mjs';
+import {query,withTransaction} from '../repositories/database.mjs';
 import {mcpError,digest,validateSchema,safeError} from './mcp-policy.mjs';
 import {discoverTools,callExternal,cancelRemoteTask} from './mcp-client.mjs';
 import {analyzeRows,analysisFiles} from './mcp-analysis.mjs';
 import {externalArtifacts} from './mcp-artifacts.mjs';
 import {analyzeExperiments,experimentFiles} from './experimental-results.mjs';
+import {prepareOptimization,runPlatformOptimization,optimizationFiles,prepareOptimizationFeedback} from './bayesian-optimization.mjs';
 
 export async function testConnection(principal,id){
  if(!principal.admin)throw mcpError('仅管理员可检查连接。',403);const c=await repo.connection(id);
@@ -19,6 +20,9 @@ export async function submitAnalysis(principal,projectId,input){
  if(kind==='experimental'){
   if(!d||d.provenance?.kind!=='experimental-results')throw mcpError('请先导入实验汇总。');
   analyzeExperiments(d.data);
+ }else if(kind==='optimization'){
+  const prepared=prepareOptimization(d,input.parameters);
+  bound={...bound,parameters:structuredClone(input.parameters),optimizationBinding:{bindingHash:prepared.bindingHash,coreInput:prepared.coreInput,metadata:prepared.metadata}};
  }else if(kind==='builtin'){
   if(!d)throw mcpError('请先选择分析数据。');
   const parameters={groupColumn:input.parameters?.groupColumn,valueColumn:input.parameters?.valueColumn,unit:input.parameters?.unit||'percent'};
@@ -34,6 +38,31 @@ export async function submitAnalysis(principal,projectId,input){
  }else throw mcpError('未知分析类型。');
  return repo.enqueue(principal,projectId,bound,input.requestKey);
 }
+export async function recordOptimizationFeedback(principal,projectId,datasetId,input){
+ await repo.projectAccess(principal,projectId,true);
+ if(typeof input?.taskId!=='string'||!input.taskId||input.taskId.length>200)throw mcpError('Select a completed recommendation run.');
+ if(input.requestKey!==undefined&&(typeof input.requestKey!=='string'||!input.requestKey||input.requestKey.length>150))throw mcpError('The feedback request key must be a nonempty string of at most 150 characters.');
+ const dataset=await repo.dataset(principal,projectId,datasetId),task=await repo.task(principal,projectId,input.taskId),submission=prepareOptimizationFeedback(dataset,task,input);
+ // The same transaction serializes partial submissions, creates the cumulative
+ // immutable version and binds every request key even when an existing version is reused.
+ return withTransaction(async client=>{
+  await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[`optimization-feedback:${projectId}:${task.id}`]);
+  if(input.requestKey){
+   const event=(await client.query("SELECT detail FROM mcp_audit WHERE project_id=$1 AND action='optimization.feedback-recorded' AND detail->>'taskId'=$2 AND detail->>'requestKey'=$3 ORDER BY id LIMIT 1",[projectId,task.id,input.requestKey])).rows[0];
+   if(event){
+    if(event.detail.submissionHash!==submission.submissionHash)throw mcpError('This feedback request key was already used with different measurements.',409);
+    const existing=(await client.query('SELECT id,name,sha256,jsonb_array_length(data) AS rows FROM mcp_datasets WHERE project_id=$1 AND id=$2',[projectId,event.detail.datasetId])).rows[0];
+    if(!existing)throw mcpError('The saved feedback version is unavailable.',409);
+    return {dataset:existing,taskId:task.id,addedCount:event.detail.addedCount};
+   }
+  }
+  const previous=(await client.query("SELECT * FROM mcp_datasets WHERE project_id=$1 AND provenance->>'sourceType'='optimization-feedback' AND provenance->>'recommendationTaskId'=$2 ORDER BY created_at,id",[projectId,task.id])).rows;
+  const prepared=prepareOptimizationFeedback(dataset,task,input,previous);
+  const next=await repo.addExperimentalDatasetInTransaction(client,principal,projectId,prepared);
+  await client.query('INSERT INTO mcp_audit(principal,project_id,action,detail) VALUES($1,$2,$3,$4)',[principal.id,projectId,'optimization.feedback-recorded',{taskId:task.id,parentDatasetId:dataset.id,datasetId:next.id,addedCount:prepared.addedCount,feedbackHash:prepared.provenance.feedbackHash,submissionHash:prepared.submissionHash,requestKey:input.requestKey||null}]);
+  return {dataset:next,taskId:task.id,addedCount:prepared.addedCount};
+ });
+}
 async function taskPrincipal(t){
  if(t.principal.startsWith('admin:'))return {id:t.principal,admin:true};
  const p=(await query('SELECT id,project_ids,scopes FROM mcp_tokens WHERE id=$1 AND NOT revoked AND expires_at>NOW()',[t.principal])).rows[0];if(!p)throw mcpError('调用令牌已撤销或过期。',403);return p;
@@ -48,6 +77,8 @@ export async function executeMcpTask(t,{signal:parentSignal}={}){
   let result,files;
   if(t.input.kind==='experimental'){
    stage='computing';result=analyzeExperiments(d.data);files=experimentFiles(d.data,result);
+  }else if(t.input.kind==='optimization'){
+   stage='computing';result=await runPlatformOptimization(d,t.input.parameters,t.input.optimizationBinding,{signal});files=optimizationFiles(result);
   }else if(t.input.kind==='builtin'){
    stage='computing';result=analyzeRows(d.data,t.input.parameters);files=analysisFiles(result);
   }else{

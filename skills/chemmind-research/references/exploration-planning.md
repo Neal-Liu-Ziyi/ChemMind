@@ -1,6 +1,6 @@
 # Substrate exploration, prioritization, and research planning
 
-Use this reference for candidate exploration, research schemes, experiment design, experimental feedback, and choosing a next research action. Keep outputs in the requested language. Bayesian optimization is outside this skill's current scope.
+Use this reference for candidate exploration, research schemes, experiment design, experimental feedback, and choosing a next research action. Keep outputs in the requested language. For measured-data condition selection and historical replay, read [bayesian-optimization.md](bayesian-optimization.md).
 
 ## Preserve the research contract
 

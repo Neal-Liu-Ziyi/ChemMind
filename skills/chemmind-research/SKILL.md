@@ -45,6 +45,6 @@ Skip stages already completed with current, applicable evidence. Resume from sav
 - Keep measurement bases separate: isolated yield, NMR yield, conversion and selectivity are not interchangeable. Do not infer a missing yield from the paper's qualitative description.
 - Preserve existing records through revisions and explicit reasons. Reuse cross-project experience only when it is supplied/authorized and its applicability is assessed.
 - Export from saved records without inventing missing conclusions or new experiments. Verify references, values, units, statuses, requested language and file existence before claiming completion.
-- Record the computation and version actually used. Missing optional integrations narrow the result; do not simulate tool calls. Bayesian optimization is outside the requested package scope.
+- Record the computation and version actually used. Missing optional integrations narrow the result; do not simulate tool calls. For Bayesian condition selection or retrospective replay, use the shared numerical tools described in [bayesian-optimization.md](references/bayesian-optimization.md).
 
 Use the host's existing authorization for local research work. A scientific review status records what has been confirmed; it is not an extra permission gate for drafting or analysis. Purchasing, sending results to other people, publishing and laboratory execution require the user's applicable authorization.
