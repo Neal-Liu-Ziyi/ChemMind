@@ -13,8 +13,8 @@ Your account must have access to the repository and permission to use Docker.
 ## Install and Start
 
 ```bash
-git clone https://github.com/Neal-Liu-Ziyi/AutoResearch-Chemistry.git
-cd AutoResearch-Chemistry
+git clone https://github.com/Neal-Liu-Ziyi/ChemMind.git
+cd ChemMind
 ./setup-auto-r.sh
 ./start-auto-r.sh
 ```
