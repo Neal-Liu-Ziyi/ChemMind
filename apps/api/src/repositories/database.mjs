@@ -10,8 +10,11 @@ const defaultDatabaseUrl = "postgresql://auto_r:auto_r_local@127.0.0.1:54329/aut
 const poolConnectionString=process.env.DATABASE_URL || defaultDatabaseUrl;
 
 function createPool() {
+  const schema=process.env.AUTO_R_WORKSPACE_SCHEMA||'public';
+  if(!/^(public|workspace_[a-f0-9]{32})$/.test(schema))throw new Error('Invalid workspace schema');
   return new Pool({
     connectionString: poolConnectionString,
+    options: `-c search_path=${schema}`,
     max: Number(process.env.DATABASE_POOL_SIZE || 10),
     ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: false } : false
   });

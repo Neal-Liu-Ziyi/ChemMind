@@ -18,6 +18,8 @@ runtime/episode-exports/
 runtime/evaluations/
 runtime/condition-matrix-validation/
 runtime/mcp-acceptance/
+runtime/accounts/
+runtime/account-checks/
 runtime/fixtures/
 runtime/models/
 runtime/benchmarks/

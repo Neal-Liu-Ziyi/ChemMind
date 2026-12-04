@@ -1,3 +1,5 @@
+import {AccountDialog} from './AccountDialog';
+import {UserRound} from 'lucide-react';
 import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -619,6 +621,7 @@ export function App() {
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [textSize, setTextSize] = useState<TextSizePreference>(initialTextSize);
   const [interfaceLanguage, setInterfaceLanguage] = useState<InterfaceLanguage>(initialInterfaceLanguage);
   const [conversationLanguage, setConversationLanguage] = useState<ConversationLanguage>(initialConversationLanguage);
@@ -728,7 +731,7 @@ export function App() {
           <ChevronRight size={16} aria-hidden="true" />
           <label><span>{t("Project", "项目")}</span><select aria-label={t("Current project", "当前项目")} title={project?.name} value={requestedProjectId} disabled={!availableProjects.length} onChange={(event) => selectContext(requestedProgramId, event.target.value)}>{!availableProjects.length && <option value="">{t("No Projects", "无项目")}</option>}{availableProjects.map((item) => <option key={item.id} value={item.id}>{item.name}{item.status === "archived" ? ` · ${t("Archived", "已归档")}` : ""}</option>)}</select></label>
         </div>
-        <div className="topbar-actions"><button className="topbar-icon-button chat-mobile-menu" title={t('Projects','项目')} aria-label={t('Projects','项目')} onClick={()=>setMobileMenuOpen(!mobileMenuOpen)}><ListChecks size={18}/></button><button className="topbar-icon-button" title={t('New project','新建项目')} aria-label={t('New project','新建项目')} onClick={()=>setNewProjectOpen(true)}><FolderKanban size={18}/></button><button className="topbar-icon-button" type="button" aria-label={t("Open Settings", "打开设置")} title={t("Settings", "设置")} onClick={() => setSettingsOpen(true)}><SettingsIcon size={19} /></button><button className="topbar-icon-button" type="button" aria-label={t("Sign out", "退出登录")} title={t(`Sign out ${auth.username}`, `退出 ${auth.username}`)} onClick={() => void auth.logout()}><LogOut size={18} /></button></div>
+        <div className="topbar-actions"><button className="topbar-icon-button chat-mobile-menu" title={t('Projects','项目')} aria-label={t('Projects','项目')} onClick={()=>setMobileMenuOpen(!mobileMenuOpen)}><ListChecks size={18}/></button><button className="topbar-icon-button" title={t('New project','新建项目')} aria-label={t('New project','新建项目')} onClick={()=>setNewProjectOpen(true)}><FolderKanban size={18}/></button><button className="topbar-icon-button" type="button" aria-label={t("Open Settings", "打开设置")} title={t("Settings", "设置")} onClick={() => setSettingsOpen(true)}><SettingsIcon size={19} /></button><button className="topbar-icon-button" type="button" aria-label={t("Your account", "我的账号")} title={t("Your account", "我的账号")} onClick={()=>setAccountOpen(true)}><UserRound size={18}/></button><button className="topbar-icon-button" type="button" aria-label={t("Sign out", "退出登录")} title={t(`Sign out ${auth.username}`, `退出 ${auth.username}`)} onClick={() => void auth.logout()}><LogOut size={18} /></button></div>
       </header>
 
       <aside className={`sidebar ${mobileMenuOpen?'mobile-open':''}`} aria-label={t("V2 navigation", "V2 导航")}>
@@ -766,6 +769,7 @@ export function App() {
           <Route path="*" element={<Navigate to={routeTo("/")} replace />} />
         </Routes>
       </main>
+      {accountOpen && <AccountDialog language={interfaceLanguage} onClose={()=>setAccountOpen(false)}/>}
       {settingsOpen && <SettingsDialog status={statusQuery.data} textSize={textSize} onTextSize={setTextSize} interfaceLanguage={interfaceLanguage} onInterfaceLanguage={setInterfaceLanguage} conversationLanguage={conversationLanguage} onConversationLanguage={setConversationLanguage} onClose={() => setSettingsOpen(false)} />}
       {newProjectOpen&&<div className="dialog-backdrop"><section className="confirmation-dialog" role="dialog" aria-modal="true" aria-label={t('New project','新建项目')}><form className="dialog-content" onSubmit={event=>{event.preventDefault();quickCreate.mutate();}}><h2>{t('New project','新建项目')}</h2><label className="field-group"><span>{t('Project name','项目名称')}</span><input autoFocus maxLength={120} value={newProjectName} onChange={event=>setNewProjectName(event.target.value)} required/></label>{quickCreate.isError&&<p role="alert">{(quickCreate.error as Error).message}</p>}<div className="approval-actions"><button type="button" className="button button-secondary" onClick={()=>setNewProjectOpen(false)}>{t('Cancel','取消')}</button><button className="button button-primary" disabled={!newProjectName.trim()||quickCreate.isPending}>{t('Create','创建')}</button></div></form></section></div>}
     </div>

@@ -827,7 +827,7 @@ async function ensurePublicSandbox() {
 
 export async function initializeResearchRepository() {
   await initializeDatabase();
-  await ensurePublicSandbox();
+  if(!process.env.AUTO_R_WORKSPACE_SCHEMA||process.env.AUTO_R_WORKSPACE_SCHEMA==='public')await ensurePublicSandbox();
 }
 
 export const ensureRuntimeState = initializeResearchRepository;

@@ -32,7 +32,7 @@ ALTER TABLE projects
 DO $$
 BEGIN
   IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint WHERE conname = 'projects_program_id_fkey'
+    SELECT 1 FROM pg_constraint WHERE conname = 'projects_program_id_fkey' AND conrelid = 'projects'::regclass
   ) THEN
     ALTER TABLE projects
       ADD CONSTRAINT projects_program_id_fkey

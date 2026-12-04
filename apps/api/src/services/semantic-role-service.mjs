@@ -10,6 +10,7 @@ import {scanForSensitiveData} from '@auto-r/agent';
 import {sourcePages} from './evidence-context-policy.mjs';
 import {classifyResearchChunk} from './literature-retrieval-policy.mjs';
 const active=new Map();let stopping=false;
+export function startSemanticRoleGenerations(){stopping=false;}
 export async function stopSemanticRoleGenerations(){stopping=true;const tasks=[...active.values()];for(const task of tasks)task.controller.abort();await Promise.allSettled(tasks.map(task=>task.done));}
 async function lockSource(client,projectId,documentId){if(!(await client.query("SELECT d.id FROM projects p JOIN research_programs g ON g.id=p.program_id JOIN project_literature_links l ON l.project_id=p.id JOIN literature_documents d ON d.id=l.document_id AND d.program_id=p.program_id WHERE p.id=$1 AND d.id=$2 AND p.status='active' AND g.status='active' AND p.mode<>'public-sandbox' AND d.lifecycle_status='active' FOR SHARE OF p,g,l,d",[projectId,documentId])).rowCount)throw new Error('当前项目或文献不可编辑。');}
 async function expire(projectId){await query("UPDATE literature_role_drafts SET state=CASE WHEN cancel_requested THEN 'cancelled' ELSE 'failed' END,error_message='生成中断或超时，用量可能未返回；请核对后重试。',finished_at=NOW() WHERE project_id=$1 AND state='running' AND created_at<NOW()-INTERVAL '3 minutes'",[projectId]);}

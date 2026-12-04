@@ -99,7 +99,7 @@ export async function verifyResearchRecovery(projectId,payload){
  validateRequest(payload);const requestHash=experimentHash(payload),old=(await query('SELECT * FROM research_recovery_verifications WHERE project_id=$1 AND request_id=$2',[projectId,payload.requestId])).rows[0];
  if(old){if(old.request_hash!==requestHash)throw new Error('同一核验请求不能改变内容。');return getResearchAcceptance(projectId);}
  const before=await readResearchAcceptanceSnapshot(projectId);active(before);if(before.snapshotHash!==payload.snapshotHash)throw new Error('验收依据已变化，请刷新后核验。');
- const challenge=crypto.randomUUID(),environment=Object.fromEntries(['PATH','HOME','TMPDIR','DATABASE_URL','DATABASE_SSL','AUTO_R_UPLOADS_ROOT'].filter(k=>process.env[k]!==undefined).map(k=>[k,process.env[k]]));
+ const challenge=crypto.randomUUID(),environment=Object.fromEntries(['PATH','HOME','TMPDIR','DATABASE_URL','DATABASE_SSL','AUTO_R_WORKSPACE_SCHEMA','AUTO_R_UPLOADS_ROOT'].filter(k=>process.env[k]!==undefined).map(k=>[k,process.env[k]]));
  const child=await runFile(process.execPath,[verifierScript,projectId,challenge],{env:environment,timeout:60000,maxBuffer:1024*1024});
  const verification=JSON.parse(child.stdout.trim());
  if(verification.version!=='research-persistence-verifier-v1'||verification.challenge!==challenge||verification.projectId!==projectId||verification.snapshotHash!==before.snapshotHash||!Number.isInteger(verification.processId)||verification.processId===process.pid)throw new Error('新进程读取结果与当前验收快照不一致，请重试。');

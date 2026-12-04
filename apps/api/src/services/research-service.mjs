@@ -100,7 +100,7 @@ import { getAgentModelAdapterStatus } from "./model-adapter-service.mjs";
 
 const runFile = promisify(execFile);
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
-const runtimeRoot = path.join(projectRoot, "runtime");
+const runtimeRoot = process.env.AUTO_R_RUNTIME_ROOT || path.join(projectRoot, "runtime");
 const literatureStorageRoot = getLiteratureStorageRoot();
 const logPath = path.join(runtimeRoot, "auto-r.log");
 const databaseVolumeName = "auto-research-chemistry_postgres-data";

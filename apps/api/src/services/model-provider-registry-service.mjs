@@ -1,3 +1,4 @@
+import {hasSharedProviderReadiness} from '../repositories/shared-provider-readiness.mjs';
 import crypto from "node:crypto";
 import {configuredProviderProfile} from './configured-provider-profile.mjs';
 import { defineModelProviderProfile, routeModelProvider } from "@auto-r/agent";
@@ -51,6 +52,7 @@ async function currentProfiles() {
     const evaluated = configured.status === "configured" && configured.executionEnabled && (
       await modelProviderHasPassingRetrievalEvaluation({ baseUrl: configured.baseUrl, model: configured.model })
       || await hasPassingModelProviderAdapterEvaluation(configuredProfileId, 2)
+      || await hasSharedProviderReadiness({profileId:configuredProfileId,baseUrl:configured.baseUrl,model:configured.model})
     );
     profiles.push(configuredProviderProfile(configured,evaluated));
   }
@@ -61,6 +63,7 @@ async function currentProfiles() {
         baseUrl: anthropic.baseUrl,
         model: anthropic.model
       }) || await hasPassingModelProviderAdapterEvaluation(anthropicProfileId, 2)
+      || await hasSharedProviderReadiness({profileId:anthropicProfileId,baseUrl:anthropic.baseUrl,model:anthropic.model})
     );
     const evaluationStatus = evaluated ? "limited" : "unverified";
     profiles.push(defineModelProviderProfile({
@@ -87,7 +90,7 @@ async function currentProfiles() {
   if (chemistryModel.baseUrl && chemistryModel.model) {
     const chemistryProfileId = `molecular-transformer-${profileSuffix(`${chemistryModel.baseUrl}|${chemistryModel.model}`)}`;
     const evaluated = chemistryModel.executionEnabled
-      && await hasPassingChemistryModelEvaluation(chemistryProfileId, 2);
+      && (await hasPassingChemistryModelEvaluation(chemistryProfileId, 2)||await hasSharedProviderReadiness({profileId:chemistryProfileId,kind:'chemistry'}));
     profiles.push(defineModelProviderProfile({
       profileId: chemistryProfileId,
       version: evaluated ? 3 : chemistryModel.executionEnabled ? 2 : 1,

@@ -45,7 +45,7 @@ export function allowedUrl(value,env=process.env){
 let keyPromise;
 async function secretKey(){
  if(process.env.AUTO_R_MCP_SECRET_KEY){const key=Buffer.from(process.env.AUTO_R_MCP_SECRET_KEY,'hex');if(key.length!==32)throw mcpError('MCP 密钥配置无效。',503);return key;}
- if(!keyPromise)keyPromise=(async()=>{const file=path.resolve('runtime/state/mcp-secret.key');await mkdir(path.dirname(file),{recursive:true,mode:0o700});try{await writeFile(file,crypto.randomBytes(32),{flag:'wx',mode:0o600});}catch(e){if(e.code!=='EEXIST')throw e;}const key=await readFile(file);if(key.length!==32)throw mcpError('MCP 本地密钥无效。',503);return key;})().catch(e=>{keyPromise=null;throw e;});
+ if(!keyPromise)keyPromise=(async()=>{const file=path.resolve(process.env.AUTO_R_RUNTIME_ROOT||'runtime','state/mcp-secret.key');await mkdir(path.dirname(file),{recursive:true,mode:0o700});try{await writeFile(file,crypto.randomBytes(32),{flag:'wx',mode:0o600});}catch(e){if(e.code!=='EEXIST')throw e;}const key=await readFile(file);if(key.length!==32)throw mcpError('MCP 本地密钥无效。',503);return key;})().catch(e=>{keyPromise=null;throw e;});
  return keyPromise;
 }
 export async function seal(value){if(!value)return null;const iv=crypto.randomBytes(12),cipher=crypto.createCipheriv('aes-256-gcm',await secretKey(),iv),bytes=Buffer.concat([cipher.update(value,'utf8'),cipher.final()]);return [iv,cipher.getAuthTag(),bytes].map(b=>b.toString('base64')).join('.');}

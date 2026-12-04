@@ -1,3 +1,7 @@
+import {initializeAccounts,accountStore} from './repositories/account-repository.mjs';
+import {createAuthService,authJson} from './services/auth-service.mjs';
+import {checkAccountAccess} from './services/account-access-policy.mjs';
+import {ensureWorkspaceProcess,proxyWorkspaceRequest,stopWorkspaceProcess,stopWorkspaceProcesses} from './services/workspace-process-service.mjs';
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -9,14 +13,14 @@ import {handleMcpProtocol} from './services/mcp-server.mjs';
 import {startMcpLoop} from './services/mcp-service.mjs';
 import {createServerShutdown} from './services/server-shutdown.mjs';
 import {startComputationCleanupLoop} from './services/research-computation-container.mjs';
-import {stopSemanticRoleGenerations} from './services/semantic-role-service.mjs';
+import {stopSemanticRoleGenerations,startSemanticRoleGenerations} from './services/semantic-role-service.mjs';
 import { initializeResearchRepository } from "./repositories/research-state-repository.mjs";
 import { initializeAgentRuntimeRepository } from "./repositories/agent-runtime-repository.mjs";
 import { initializeAgentSecurityRepository } from "./repositories/agent-security-repository.mjs";
 import { initializeAgentToolRepository } from "./repositories/agent-tool-repository.mjs";
 import { initializeAgentMemoryRepository } from "./repositories/agent-memory-repository.mjs";
 import { initializeCandidateGeneratorRegistry } from "./repositories/candidate-generator-repository.mjs";
-import { closeDatabase } from "./repositories/database.mjs";
+import { closeDatabase, query } from "./repositories/database.mjs";
 import { reconcileLiteratureStorage } from "./services/literature-service.mjs";
 import { startRecoverySchedulerLoop } from "./services/recovery-scheduler-service.mjs";
 import { startResearchChatLoop } from './services/research-chat-service.mjs';
@@ -36,13 +40,19 @@ import {startResearchSchemeLoop} from './services/research-scheme-service.mjs';
 import {startRecommendationLoop} from './services/recommendation-service.mjs';
 import {startMolecularImageLoop} from './services/molecular-image-service.mjs';
 import {startResearchDirectionLoop} from './services/research-direction-service.mjs';
-import { getAuthenticatedUser, handleAuthRequest, rejectUnauthenticated } from "./services/auth-service.mjs";
+import { rejectUnauthenticated } from "./services/auth-service.mjs";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 const webPublicDir = path.join(projectRoot, "apps", "web", "public");
 const webSourceDir = path.join(projectRoot, "apps", "web", "src");
 const webV2DistDir = path.join(projectRoot, "apps", "web", "dist");
 const port = Number(process.env.PORT || 4173);
+const workspaceChild=process.env.AUTO_R_WORKSPACE_CHILD==='1';
+const auth=createAuthService({onAccountChange:async user=>{
+  if(user.workspaceSchema==='public')await syncOriginalWorkspaceWorkers();
+  else if(user.status==='disabled')await stopWorkspaceProcess(user.workspaceSchema);
+  else await ensureWorkspaceProcess(user);
+}});
 
 const mimeTypes = {
   ".html": "text/html; charset=utf-8",
@@ -105,6 +115,7 @@ async function serveWeb(res, pathname) {
 
 try {
   await initializeResearchRepository();
+  if(!workspaceChild)await initializeAccounts();
   await initializeAgentRuntimeRepository();
   await initializeAgentSecurityRepository();
   await initializeAgentToolRepository();
@@ -130,16 +141,45 @@ try {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   try {
-    if (url.pathname === '/mcp') return await handleMcpProtocol(req,res);
-    if (url.pathname.startsWith("/api/auth/")) return await handleAuthRequest(req, res, url);
-    if (url.pathname.startsWith("/api/")) {
-      const user=await getAuthenticatedUser(req,Date.now(),res);
-      if (!user) return rejectUnauthenticated(res);
+    let internalUser=null;
+    if(workspaceChild){
+      if(!process.env.AUTO_R_WORKSPACE_KEY||req.headers['x-chemmind-workspace-key']!==process.env.AUTO_R_WORKSPACE_KEY)return authJson(res,403,{code:'WORKSPACE_ACCESS_DENIED'});
+      try{internalUser=JSON.parse(Buffer.from(req.headers['x-chemmind-user']||'','base64url').toString());}catch{return authJson(res,403,{code:'WORKSPACE_ACCESS_DENIED'});}
+      if(internalUser.id!==process.env.AUTO_R_WORKSPACE_ACCOUNT_ID)return authJson(res,403,{code:'WORKSPACE_ACCESS_DENIED'});
+      if(!url.pathname.startsWith('/api/')&&url.pathname!=='/mcp'||url.pathname.startsWith('/api/auth/'))return authJson(res,404,{code:'ENDPOINT_NOT_FOUND'});
+    }
+    const externalMcp=url.pathname.match(/^\/mcp\/workspaces\/([a-f0-9-]{36})$/i);
+    if(externalMcp&&!workspaceChild){
+      const owner=await accountStore.byId(externalMcp[1]);
+      if(!owner||owner.status!=='active'||owner.mustChangePassword)return rejectUnauthenticated(res);
+      // The destination verifies the bearer token against this workspace's token table.
+      if(!/^Bearer armcp_[\w-]{43}$/.test(req.headers.authorization||''))return rejectUnauthenticated(res);
+      if(owner.workspaceSchema==='public')return await handleMcpProtocol(req,res);
+      return await proxyWorkspaceRequest(req,res,owner,{pathname:'/mcp'});
+    }
+    if(url.pathname==='/mcp'){
+      if(!workspaceChild){const owner=(await accountStore.list()).find(u=>u.workspaceSchema==='public');if(!owner||owner.status!=='active'||owner.mustChangePassword)return rejectUnauthenticated(res);}
+      return await handleMcpProtocol(req,res);
+    }
+    if(url.pathname.startsWith('/api/auth/'))return await auth.handleAuthRequest(req,res,url);
+    if(url.pathname.startsWith('/api/')){
+      const user=internalUser||await auth.getAuthenticatedUser(req,Date.now(),res);
+      if(!user)return rejectUnauthenticated(res);
+      checkAccountAccess(req,url,user);
+      // Shared provider settings and their connectivity checks belong to the host.
+      if(!workspaceChild&&await handleProviderSettings(req,res,url))return;
+      if(!workspaceChild&&user.workspaceSchema!=='public')return await proxyWorkspaceRequest(req,res,user);
+      const resource=url.pathname.match(/^\/api\/(projects|programs)\/([^/]+)/);
+      if(resource){
+        const table=resource[1]==='projects'?'projects':'research_programs';
+        if(!(await query(`SELECT 1 FROM ${table} WHERE id=$1`,[decodeURIComponent(resource[2])])).rowCount)return authJson(res,404,{error:'Research resource not found.',code:'RESOURCE_NOT_FOUND'});
+      }
       if(await handleMcpRoutes(req,res,url,user))return;
       if(await handleProviderSettings(req,res,url))return;
-      return handleApiRequest(req, res, url);
+      return await handleApiRequest(req,res,url);
     }
   }catch(error){
+    if(error.status)return authJson(res,error.status,{error:error.code,code:error.code});
     console.error('Authentication service unavailable:',error.code||error.name);
     res.writeHead(503,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
     return res.end(JSON.stringify({error:'服务暂时无法连接，请稍后重试。登录信息仍保留。',code:'AUTHENTICATION_UNAVAILABLE'}));
@@ -152,29 +192,37 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(port, "127.0.0.1", () => {
-  console.log(`ChemMind Research Workbench is running at http://localhost:${port}`);
+  if(workspaceChild)process.send?.({type:'workspace-ready',port:server.address().port});
+  else console.log(`ChemMind Research Workbench is running at http://localhost:${server.address().port}`);
 });
-const stopRecoveryScheduler = startRecoverySchedulerLoop();
-const stopResearchChat = startResearchChatLoop();
-const stopLiteratureAcquisition = startLiteratureAcquisitionLoop();
-const stopDocumentStructure=startDocumentStructureLoop();
-const stopResearchProgress=startResearchProgressLoop();
-const stopChunkIndex=startChunkIndexLoop();
-const stopChunkMaintenance=startChunkMaintenanceLoop();
-const stopTableRepair=startTableRepairLoop();
-const stopResearchActions=startResearchActionLoop();
-const stopExperimentDrafts=startWorkspaceExperimentDraftLoop();
-const stopExperimentBatches=startExperimentBatchLoop();
-const stopResearchCycles=startResearchCycleLoop();
-const stopSubstrateExploration=startSubstrateExplorationLoop();
-const stopResearchSchemes=startResearchSchemeLoop();
-const stopRecommendations=startRecommendationLoop();
-const stopMcp=startMcpLoop();
-const stopResearchDirections=startResearchDirectionLoop();
-const stopMolecularImages=startMolecularImageLoop();
-const stopComputationCleanup=startComputationCleanupLoop();
-
-const shutdown=createServerShutdown({server,closeDatabase,stoppers:[stopMcp,stopRecommendations,stopResearchDirections,stopResearchSchemes,stopSubstrateExploration,stopSemanticRoleGenerations,stopComputationCleanup,stopMolecularImages,stopResearchCycles,stopRecoveryScheduler,stopResearchChat,stopLiteratureAcquisition,stopDocumentStructure,stopResearchProgress,stopChunkIndex,stopChunkMaintenance,stopTableRepair,stopResearchActions,stopExperimentDrafts,stopExperimentBatches,stopLocalReranker]});
+const backgroundFactories=[startRecoverySchedulerLoop,startResearchChatLoop,
+  startLiteratureAcquisitionLoop,startDocumentStructureLoop,startResearchProgressLoop,startChunkIndexLoop,
+  startChunkMaintenanceLoop,startTableRepairLoop,startResearchActionLoop,startWorkspaceExperimentDraftLoop,
+  startExperimentBatchLoop,startResearchCycleLoop,startSubstrateExplorationLoop,startResearchSchemeLoop,
+  startRecommendationLoop,startMcpLoop,startResearchDirectionLoop,startMolecularImageLoop,startComputationCleanupLoop];
+let backgroundStoppers=[],originalLifecycle=Promise.resolve();
+function startBackgroundWorkers(){
+  startSemanticRoleGenerations();
+  if(!backgroundStoppers.length)backgroundStoppers=[...backgroundFactories.map(start=>start()),stopSemanticRoleGenerations,stopLocalReranker];
+}
+async function stopBackgroundWorkers(){
+  const stops=backgroundStoppers;backgroundStoppers=[];
+  await Promise.all(stops.map(stop=>Promise.resolve().then(stop)));
+}
+function syncOriginalWorkspaceWorkers(){
+  originalLifecycle=originalLifecycle.catch(()=>{}).then(async()=>{
+    const owner=(await accountStore.list()).find(user=>user.workspaceSchema==='public');
+    if(owner?.status==='active')startBackgroundWorkers();else await stopBackgroundWorkers();
+  });
+  return originalLifecycle;
+}
+if(workspaceChild)startBackgroundWorkers();else await syncOriginalWorkspaceWorkers();
+const shutdown=createServerShutdown({server,closeDatabase,stoppers:[stopWorkspaceProcesses,async()=>{await originalLifecycle;await stopBackgroundWorkers();}]});
 
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
+
+if(workspaceChild)process.on('disconnect',shutdown);
+else for(const account of await accountStore.list()){
+  if(account.status==='active'&&account.workspaceSchema!=='public')ensureWorkspaceProcess(account).catch(()=>console.error('A research workspace could not start; it will retry on access.'));
+}

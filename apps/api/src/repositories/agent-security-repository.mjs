@@ -346,11 +346,14 @@ export async function assertSecurityScopeActive({ scopeType, scopeId }) {
      ORDER BY sequence DESC LIMIT 1`,
     [scopeType, scopeKey]
   );
-  if (result.rowCount) {
+  // Host-level provider revocations also constrain private workspaces.
+  const shared=scopeType==='provider'&&process.env.AUTO_R_WORKSPACE_SCHEMA&&process.env.AUTO_R_WORKSPACE_SCHEMA!=='public'
+    ?await query("SELECT id FROM public.agent_security_scope_revocations WHERE scope_type=$1 AND scope_key=$2 AND status='active' ORDER BY sequence DESC LIMIT 1",[scopeType,scopeKey]):{rowCount:0,rows:[]};
+  if (result.rowCount||shared.rowCount) {
     throw new ResourceSecurityError(
       "Execution authority is revoked by the active security scope",
       "SECURITY_SCOPE_REVOKED",
-      { revocationId: result.rows[0].id, scopeType }
+      { revocationId: (result.rows[0]||shared.rows[0]).id, scopeType }
     );
   }
   return { active: true, scopeType, scopeKey };

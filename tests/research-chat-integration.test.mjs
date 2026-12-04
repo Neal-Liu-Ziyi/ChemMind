@@ -39,13 +39,14 @@ test(
       process.env.AUTO_R_LOGIN_USERNAME=username;
       process.env.AUTO_R_LOGIN_PASSWORD_HASH=crypto.scryptSync(password,'auto-r-local-login-v1',32).toString('hex');
       try {
+        await(await import('../apps/api/src/repositories/account-repository.mjs')).initializeAccounts();
         const {createAuthService}=await import('../apps/api/src/services/auth-service.mjs');
         const service=createAuthService();let headers;
         const req={method:'POST',headers:{},socket:{},async *[Symbol.asyncIterator](){yield Buffer.from(JSON.stringify({username,password}));}};
         await service.handleAuthRequest(req,{writeHead:(status,next)=>{assert.equal(status,200);headers=next;},end:()=>{}},new URL('http://localhost/api/auth/login'));
         const cookie=headers['Set-Cookie'].split(';')[0];
         const checkInNewProcess=()=>new Promise((resolve,reject)=>{
-          const script=`import {getAuthenticatedUser} from './apps/api/src/services/auth-service.mjs';import {closeDatabase} from './apps/api/src/repositories/database.mjs';let input='';for await(const part of process.stdin)input+=part;try{console.log(JSON.stringify(await getAuthenticatedUser({headers:{cookie:JSON.parse(input).cookie},socket:{}})));}finally{await closeDatabase();}`;
+          const script=`import {getAuthenticatedUser} from './apps/api/src/services/auth-service.mjs';import {closeDatabase} from './apps/api/src/repositories/database.mjs';let input='';for await(const part of process.stdin)input+=part;try{const user=await getAuthenticatedUser({headers:{cookie:JSON.parse(input).cookie},socket:{}});console.log(JSON.stringify(user?{username:user.username}:null));}finally{await closeDatabase();}`;
           const child=spawn(process.execPath,['--input-type=module','-e',script],{stdio:['pipe','pipe','pipe'],env:process.env});
           let output='',error='';const timeout=setTimeout(()=>{child.kill();reject(new Error('Authentication process timed out'));},10000);
           child.stdout.on('data',data=>output+=data);child.stderr.on('data',data=>error+=data);

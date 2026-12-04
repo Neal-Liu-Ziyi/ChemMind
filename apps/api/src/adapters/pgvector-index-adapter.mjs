@@ -9,6 +9,9 @@ export const PGVECTOR_INDEX_SCHEMA_VERSION = "pgvector-derived-index-v1";
 const stableHash = (value) => `sha256:${crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex")}`;
 
 export function parsePgvectorIndexSettings({ enabled = process.env.AUTO_R_ENABLE_PGVECTOR_INDEX, databaseUrl = process.env.PGVECTOR_INDEX_DATABASE_URL } = {}) {
+  // The optional external index predates account workspaces. Private workspaces use
+  // their own PostgreSQL exact-vector retrieval until that derivative is namespaced.
+  if(process.env.AUTO_R_WORKSPACE_SCHEMA && process.env.AUTO_R_WORKSPACE_SCHEMA!=="public")return {enabled:false,configured:false,endpointHash:null,databaseUrl:null};
   const active = String(enabled || "").toLowerCase() === "true";
   if (!databaseUrl) return { enabled: active, configured: false, endpointHash: null, databaseUrl: null };
   const parsed = new URL(databaseUrl);
