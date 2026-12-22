@@ -1,13 +1,19 @@
 import crypto from 'node:crypto';
 import {promisify} from 'node:util';
 const scrypt=promisify(crypto.scrypt);
-const DEFAULT_PASSWORD_HASH='REDACTED-LEGACY-LOGIN';
 export const accountError=(code,status=400)=>Object.assign(new Error(code),{code,status});
 export const digest=value=>crypto.createHash('sha256').update(value).digest('hex');
-export function legacyCredential(){
- const hash=String(process.env.AUTO_R_LOGIN_PASSWORD_HASH||'').trim().toLowerCase();
- const passwordHash=/^[a-f0-9]{64}$/.test(hash)?hash:DEFAULT_PASSWORD_HASH;
- return {username:String(process.env.AUTO_R_LOGIN_USERNAME||'researcher1').trim(),passwordHash,defaultPassword:passwordHash===DEFAULT_PASSWORD_HASH};
+export function legacyCredential(env=process.env,existing=null){
+ if(existing&&!existing.legacy_credential)return null;
+ const passwordHash=String(env.AUTO_R_LOGIN_PASSWORD_HASH||'').trim().toLowerCase();
+ if(existing&&!existing.must_change_password&&!passwordHash)return null;
+ const username=String(env.AUTO_R_LOGIN_USERNAME||'').trim()||existing?.username;
+ if(!username||!/^[a-f0-9]{64}$/.test(passwordHash)||
+    (existing?.must_change_password&&existing.password_hash===passwordHash)){
+  throw new Error('Configure AUTO_R_LOGIN_USERNAME and a new AUTO_R_LOGIN_PASSWORD_HASH before starting ChemMind. See docs/local-setup.md#first-administrator');
+ }
+ if(username!==existing?.username)normalizeUsername(username);
+ return {username,passwordHash};
 }
 export function normalizeUsername(value){
  const name=String(value||'').trim().toLowerCase();

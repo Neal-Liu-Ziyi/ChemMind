@@ -85,7 +85,6 @@ load_local_credential_fallbacks() {
   local model_key
   local model_service
   local model_account
-  local model_available=false
   local scholar_key
   local scholar_service
   local scholar_reference
@@ -95,20 +94,14 @@ load_local_credential_fallbacks() {
   model_key="$(config_value MODELING_AI_API_KEY)"
   model_service="$(config_value MODELING_AI_KEYCHAIN_SERVICE 'AutoResearch-Chemistry.ModelProvider')"
   model_account="$(config_value MODELING_AI_KEYCHAIN_ACCOUNT 'AutoResearch-Chemistry')"
-  if [[ -n "$model_key" ]] || has_keychain_credential "$model_service" "$model_account"; then
-    model_available=true
-  elif load_local_credential_file "$PROJECT_ROOT/openai_key.txt" "OpenAI-compatible Provider key"; then
-    export MODELING_AI_API_KEY="$LOCAL_CREDENTIAL_VALUE"
-    model_available=true
-    echo "Using the ignored openai_key.txt fallback for this ChemMind process."
-  fi
-  if [[ "$model_available" == "true" ]]; then
-    if [[ -z "$(config_value MODELING_AI_BASE_URL)" ]]; then
-      export MODELING_AI_BASE_URL="https://model-provider.invalid"
+  if [[ -n "$(config_value MODELING_AI_BASE_URL)" && -n "$(config_value MODELING_AI_MODEL)" ]]; then
+    if [[ -z "$model_key" ]] && ! has_keychain_credential "$model_service" "$model_account" &&
+       load_local_credential_file "$PROJECT_ROOT/openai_key.txt" "OpenAI-compatible Provider key"; then
+      export MODELING_AI_API_KEY="$LOCAL_CREDENTIAL_VALUE"
+      echo "Using the ignored openai_key.txt fallback for this ChemMind process."
     fi
-    if [[ -z "$(config_value MODELING_AI_MODEL)" ]]; then
-      export MODELING_AI_MODEL="gpt-5.6-terra"
-    fi
+  else
+    echo "Model calls require a provider URL and model name. Configure Settings > Model API."
   fi
 
   scholar_key="$(config_value SCHOLARLY_GOOGLE_SCHOLAR_API_KEY)"

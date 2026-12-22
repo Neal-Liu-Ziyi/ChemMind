@@ -8,7 +8,8 @@ import {COMPUTATION_VERSION,computationHash} from '../apps/api/src/services/rese
 import {closeDatabase} from '../apps/api/src/repositories/database.mjs';
 import {evaluateComputationProgram,computationProgramCases} from '../apps/api/src/services/computation-program-evaluation.mjs';
 const projectId=process.argv[2];if(!projectId)throw new Error('Supply a project ID for configured provider routing only');
-const destination=()=>{if(process.env.MODELING_AI_BASE_URL!=='https://model-provider.invalid')throw new Error('Evaluation destination changed');};destination();
+import {evaluationDestination} from './evaluation-endpoint.mjs';
+const destination=evaluationDestination();destination();
 const directory=await mkdtemp('runtime/evaluations/computation-draft-provider-'),reports=[];
 await writeFile(`${directory}/program-cases.json`,JSON.stringify(computationProgramCases(),null,2));
 try{

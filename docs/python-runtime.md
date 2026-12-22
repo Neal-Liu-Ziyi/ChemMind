@@ -1,6 +1,6 @@
 # AutoResearch 统一 Python 环境
 
-本项目统一使用现有环境：`/Users/example/miniforge3/envs/autoresearch`，Python 3.11。该环境由原来的 `/Users/Shared/AutoR/conda/envs/paddleocr` 改名，再按用户要求迁移到 Miniforge 的标准 envs 目录；不是新增的并存环境。
+本项目使用共享 Python 3.11 环境 `autoresearch`。运行以下命令前请将 `AUTO_R_PYTHON_EXECUTABLE` 指向该环境的 Python 解释器。
 
 - Python 开发、文档解析评测和 OCR 都以此环境为准；不再为 Docling、MinerU 等单独创建 Conda/venv，也不改用个人 `agent_dev` 环境继续本项目评测。
 - 2026-09-14 为 MolScribe 开发对照新增 `rdkit==2025.3.6`。预检确认现有 NumPy 2.3.5、Pillow 12.3.0 已满足要求，安装采用 `--no-deps`，没有降级既有包；随后真实 PaddleOCR 流程和 7 项 Worker 契约/传输测试通过。附加依赖见 `services/document-parser/requirements-molscribe-compat.txt`。该开发后端没有替换生产 MolParser。
@@ -70,7 +70,7 @@ and the official yes/no logit scoring format from the
 Prepare the public model separately from inference:
 
 ```sh
-/Users/example/miniforge3/envs/autoresearch/bin/python scripts/prepare-local-reranker.py
+"$AUTO_R_PYTHON_EXECUTABLE" scripts/prepare-local-reranker.py
 ```
 
 The download is pinned to revision `e61197ed45024b0ed8a2d74b80b4d909f1255473`
@@ -140,7 +140,7 @@ existing NumPy, OpenCV, Torch, OCR and Worker dependencies were not changed.
 The shared Python Worker/database regression and Paddle/PaddleOCR imports passed.
 
 ```sh
-/Users/example/miniforge3/envs/autoresearch/bin/python scripts/prepare-local-ocsr.py
+"$AUTO_R_PYTHON_EXECUTABLE" scripts/prepare-local-ocsr.py
 node scripts/evaluate-local-ocsr.mjs
 ```
 

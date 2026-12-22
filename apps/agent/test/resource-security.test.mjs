@@ -391,10 +391,12 @@ test("Process Sandbox runs only inside the OS boundary when available", { skip: 
     await rm(rootDir, { recursive: true, force: true });
   });
   const taskModule = path.join(sandbox.root, "scratch", "task.mjs");
+  const hostFixture = path.join(rootDir, "outside-workspace.txt");
+  await writeFile(hostFixture, "host-only fixture");
   await writeFile(taskModule, `import fs from "node:fs";
 const outputPath = new URL("../outputs/result.json", import.meta.url);
 let hostRead = "blocked";
-try { fs.readFileSync("/Users/example/git_repositories/AutoResearch-Chemistry/.env", "utf8"); hostRead = "allowed"; } catch {}
+try { fs.readFileSync(${JSON.stringify(hostFixture)}, "utf8"); hostRead = "allowed"; } catch {}
 fs.writeFileSync(outputPath, JSON.stringify({ sandbox: process.env.AUTO_R_SANDBOX_ID, cwd: process.cwd(), hostRead }));
 console.log(JSON.stringify({ sandbox: process.env.AUTO_R_SANDBOX_ID, cwd: process.cwd(), hostRead }));\n`);
   const provider = new ProcessSandboxProvider({ sandboxProvider: local });

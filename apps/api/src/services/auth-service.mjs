@@ -3,7 +3,10 @@ import {accountEmailStore} from '../repositories/account-email-repository.mjs';
 import {createAccountMailer} from './account-mailer.mjs';
 import {loginSessionStore} from '../repositories/login-session-repository.mjs';
 import {accountStore} from '../repositories/account-repository.mjs';
-import {accountError,checkRequestOrigin,credentialFingerprint,digest,normalizeEmail,normalizeUsername,passwordHash,profileInput,publicAccount,verifyPassword,legacyCredential} from './account-security.mjs';
+import {accountError,checkRequestOrigin,credentialFingerprint,digest,normalizeEmail,normalizeUsername,passwordHash,profileInput,publicAccount,verifyPassword} from './account-security.mjs';
+
+// Keep the same verification cost for an unknown user without a login credential.
+const missingUserHash=crypto.randomBytes(32).toString('hex');
 
 const SESSION_COOKIE='auto_r_session';
 export const SESSION_TTL_MS=365*24*60*60*1000;
@@ -77,7 +80,7 @@ export function createAuthService({store=loginSessionStore,accounts=accountStore
    if(req.method==='POST'&&route==='/api/auth/login'){
     const input=await readJson(req),username=String(input.username||'').trim();await limit(req,'login',username);
     const user=username.length<=120?await accounts.byUsername(username):null;
-    const verified=await verifyPassword(input.password,user?.passwordHash||legacyCredential().passwordHash);
+    const verified=await verifyPassword(input.password,user?.passwordHash||missingUserHash);
     if(!verified||!user||user.status!=='active')throw accountError('INVALID_CREDENTIALS',401);
     return signIn(req,res,user);
    }

@@ -1,3 +1,4 @@
+import {DEFAULT_PYTHON_EXECUTABLE} from '@auto-r/agent';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -6,7 +7,7 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import pg from 'pg';
 
-const python = process.env.AUTO_R_PYTHON_EXECUTABLE || '/Users/example/miniforge3/envs/autoresearch/bin/python';
+const python = process.env.AUTO_R_PYTHON_EXECUTABLE || DEFAULT_PYTHON_EXECUTABLE;
 
 // A generated workbook exercises the same import path as an uploaded grouped
 // table, but contains only fictional solvents and simple fixture structures.

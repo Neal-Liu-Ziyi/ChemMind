@@ -21,7 +21,6 @@ test("public deployment is syntax-valid and preserves the HTTPS loopback boundar
   assert.match(deploymentScript, /umask 022[\s\S]+--issue --server letsencrypt/);
   assert.match(deploymentScript, /sudoers\.d\/auto-r-nginx-reload/);
   assert.match(ignoreFile, /^runtime\/tls\/$/m);
-  assert.doesNotMatch(deploymentScript, /REDACTED-LEGACY-TEST/);
   assert.doesNotMatch(deploymentScript, /^AUTO_R_LOGIN_PASSWORD_HASH=['"][^$]/m);
   for (const template of [bootstrap, https]) {
     assert.match(template, /proxy_pass http:\/\/127\.0\.0\.1:4173/);
@@ -38,6 +37,19 @@ test("public deployment is syntax-valid and preserves the HTTPS loopback boundar
   assert.match(https, /Strict-Transport-Security/);
   assert.match(https, /X-Robots-Tag "noindex, nofollow, noarchive"/);
   assert.match(https, /proxy_set_header X-Forwarded-Proto https/);
+});
+
+test("missing or malformed deployment targets fail before any host changes", () => {
+  for (const [domain,ip,reason] of [
+    ["","","DOMAIN"], ["chem.example.org","","IPV4"],
+    ["bad/path","192.0.2.1","DOMAIN"], ["chem.example.org","999.0.0.1","IPV4"]
+  ]) {
+    const result=spawnSync("bash",[deploymentScriptUrl.pathname],{
+      env:{PATH:process.env.PATH,AUTO_R_PUBLIC_DOMAIN:domain,AUTO_R_PUBLIC_IPV4:ip},encoding:"utf8"
+    });
+    assert.notEqual(result.status,0);
+    assert.match(result.stderr,new RegExp(`AUTO_R_PUBLIC_${reason}`));
+  }
 });
 
 test("public deployment password helper accepts strong input and rejects weak input", () => {

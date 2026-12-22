@@ -1,3 +1,4 @@
+import {evaluationDestination} from './evaluation-endpoint.mjs';
 import {mkdir,mkdtemp,readFile,writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -13,7 +14,7 @@ try{
   const result=scoreProgramApplication(frozen.cases,saved.output);console.log(JSON.stringify({passed:result.passed,cases:result.cases.map(c=>({id:c.id,passed:c.passed,failures:c.failures}))}));if(!result.passed)process.exitCode=1;
  }else{
   if(!projectId)throw new Error('Supply the routing project; only synthetic inputs will be sent.');
-  const checkDestination=()=>{if(String(process.env.MODELING_AI_BASE_URL||'').replace(/\/+$/,'')!=='https://model-provider.invalid')throw new Error('Endpoint differs from the destination authorized for synthetic evaluation');};checkDestination();
+  const checkDestination=evaluationDestination();checkDestination();
   const cases=programApplicationCases(),context=programApplicationContext(cases),inputHash=hash(context);await mkdir('runtime/evaluations',{recursive:true});const directory=await mkdtemp('runtime/evaluations/program-experience-provider-');await writeFile(`${directory}/input.json`,JSON.stringify({inputHash,casesHash:hash(cases),cases,context,schema:programApplicationSchema},null,2));console.log(JSON.stringify({directory,inputHash,state:'input-frozen',cases:cases.length}));
   try{
    const generated=await generateWithConversationSupervisorModel({projectId,operation:'research-chat',context,outputSchema:programApplicationSchema,maxOutputTokens:4000,maxTotalTokens:22000,reasoningEffort:'low',signal:AbortSignal.timeout(120000),metadata:{evaluation:'synthetic-program-experience-application',inputHash}},{routeProvider:async request=>{checkDestination();const route=await routeAgentModelProvider(request);if(route.status==='selected'&&route.selectedProfile?.protocol!=='openai-compatible-responses')throw new Error('Route differs from the authorized Responses service');return route;}});

@@ -2,13 +2,13 @@
 set -euo pipefail
 umask 077
 
-DOMAIN="${AUTO_R_PUBLIC_DOMAIN:-chem.example.org}"
+DOMAIN="${AUTO_R_PUBLIC_DOMAIN:?Set AUTO_R_PUBLIC_DOMAIN to the public hostname}"
+EXPECTED_IPV4="${AUTO_R_PUBLIC_IPV4:?Set AUTO_R_PUBLIC_IPV4 to the public IPv4 address}"
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ENV_FILE="$PROJECT_ROOT/.env"
 DEPLOY_ROOT="$PROJECT_ROOT/deploy/public"
 ACME_WEBROOT="/www/wwwroot/$DOMAIN"
 TLS_DIR="$PROJECT_ROOT/runtime/tls/$DOMAIN"
-ACME_HOME="${AUTO_R_ACME_HOME:-$HOME/.acme.sh}"
 NGINX_BIN="/www/server/nginx/sbin/nginx"
 NGINX_MAIN_CONF="/www/server/nginx/conf/nginx.conf"
 NGINX_VHOST="/www/server/panel/vhost/nginx/$DOMAIN.conf"
@@ -20,7 +20,13 @@ fail() {
   exit 1
 }
 
-[[ "$(id -u)" -ne 0 ]] || fail "Run this as the Auto R service user, not root. The script requests sudo only for Nginx-owned files."
+[[ ${#DOMAIN} -le 253 && "$DOMAIN" =~ ^([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$ ]] || fail "Invalid AUTO_R_PUBLIC_DOMAIN"
+[[ "$EXPECTED_IPV4" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || fail "Invalid AUTO_R_PUBLIC_IPV4"
+for octet in ${EXPECTED_IPV4//./ }; do
+  ((10#$octet <= 255)) || fail "Invalid AUTO_R_PUBLIC_IPV4"
+done
+ACME_HOME="${AUTO_R_ACME_HOME:-$HOME/.acme.sh}"
+[[ "$(id -u)" -ne 0 ]] || fail "Run this as the ChemMind service user, not root. The script requests sudo only for Nginx-owned files."
 [[ -f "$ENV_FILE" ]] || fail "$ENV_FILE does not exist"
 [[ -x "$NODE_BIN" ]] || NODE_BIN="$(command -v node || true)"
 [[ -x "$NODE_BIN" ]] || fail "Node.js is not available"
@@ -28,8 +34,9 @@ fail() {
 command -v git >/dev/null || fail "git is required to install the official acme.sh client"
 command -v curl >/dev/null || fail "curl is required for deployment checks"
 
-resolved="$(getent ahostsv4 "$DOMAIN" | awk 'NR == 1 { print $1 }')"
-[[ "$resolved" == "192.0.2.1" ]] || fail "$DOMAIN resolves to ${resolved:-nothing}, not 192.0.2.1"
+resolved="$(getent ahostsv4 "$DOMAIN" | awk '{print $1}' | sort -u)" || fail "Cannot resolve AUTO_R_PUBLIC_DOMAIN"
+[[ "$resolved" == "$EXPECTED_IPV4" ]] || fail "DNS does not match AUTO_R_PUBLIC_IPV4"
+grep -Eq '^AUTO_R_LOGIN_USERNAME=[A-Za-z0-9][A-Za-z0-9_.-]{2,47}$' "$ENV_FILE" || fail "Set AUTO_R_LOGIN_USERNAME in .env first"
 
 if ! grep -Eq '^AUTO_R_LOGIN_PASSWORD_HASH=[a-f0-9]{64}$' "$ENV_FILE"; then
   printf 'Set a new public-testing password. Input is hidden and plaintext is never written.\n'

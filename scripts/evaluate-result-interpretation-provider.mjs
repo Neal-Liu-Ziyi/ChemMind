@@ -1,3 +1,4 @@
+import {evaluationDestination} from './evaluation-endpoint.mjs';
 import {mkdir,mkdtemp,writeFile,readFile} from 'node:fs/promises';
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -15,8 +16,7 @@ try{
   const scored=scoreResultInterpretation(frozen.cases,report.output);await writeFile(path.join(path.dirname(path.resolve(replayFile)),'rescored.json'),JSON.stringify({...scored,inputHash:frozen.inputHash,originalReportVersion:report.version,originalPassed:report.passed,outputHash:hash(report.output)},null,2));console.log(JSON.stringify({passed:scored.passed,originalPassed:report.passed,numericTolerance:scored.numericTolerance,cases:scored.cases.map(c=>({id:c.id,passed:c.passed,failures:c.failures}))}));if(!scored.passed)process.exitCode=1;
  }else{
   if(!projectId)throw new Error('Supply the project ID for configured model routing. Only synthetic cases are sent.');
-  const authorizedEndpoint='https://model-provider.invalid';
-  const assertDestination=()=>{if(String(process.env.MODELING_AI_BASE_URL||'').replace(/\/+$/,'')!==authorizedEndpoint)throw new Error('Configured endpoint differs from the destination authorized for this evaluation');};
+  const assertDestination=evaluationDestination();
   assertDestination();
   const cases=resultInterpretationCases(),context=resultInterpretationContext(cases),inputHash=hash(context);
   await mkdir('runtime/evaluations',{recursive:true});const directory=await mkdtemp('runtime/evaluations/result-interpretation-provider-');

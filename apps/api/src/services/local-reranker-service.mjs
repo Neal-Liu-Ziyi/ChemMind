@@ -1,3 +1,4 @@
+import {DEFAULT_PYTHON_EXECUTABLE} from '@auto-r/agent';
 import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
@@ -10,7 +11,7 @@ const failure=code=>Object.assign(new Error(code),{code});
 export function localRerankerSettings(env=process.env){
  const mode=env.AUTO_R_LOCAL_RERANKER_MODE||'disabled',candidateLimit=Number(env.AUTO_R_RERANK_CANDIDATES||24),timeoutMs=Number(env.AUTO_R_RERANK_TIMEOUT_MS||45000),device=env.AUTO_R_RERANK_DEVICE||'auto';
  if(!['disabled','shadow','enabled'].includes(mode)||!Number.isInteger(candidateLimit)||candidateLimit<4||candidateLimit>100||!Number.isInteger(timeoutMs)||timeoutMs<1000||timeoutMs>180000||!['auto','cpu','mps'].includes(device))throw failure('RERANK_CONFIG_INVALID');
- return {mode,candidateLimit,timeoutMs,device,python:env.AUTO_R_PYTHON_EXECUTABLE||'/Users/example/miniforge3/envs/autoresearch/bin/python',modelPath:path.resolve(env.AUTO_R_RERANK_MODEL_PATH||path.join(root,'runtime/models/qwen3-reranker-0.6b'))};
+ return {mode,candidateLimit,timeoutMs,device,python:env.AUTO_R_PYTHON_EXECUTABLE||DEFAULT_PYTHON_EXECUTABLE,modelPath:path.resolve(env.AUTO_R_RERANK_MODEL_PATH||path.join(root,'runtime/models/qwen3-reranker-0.6b'))};
 }
 export class LocalReranker {
  constructor(settings){this.settings=settings;this.child=null;this.pending=null;this.ready=null;this.buffer='';this.idle=null;}

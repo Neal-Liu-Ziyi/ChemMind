@@ -1,3 +1,4 @@
+import {DEFAULT_PYTHON_EXECUTABLE} from '@auto-r/agent';
 import {mkdir,mkdtemp,writeFile} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
@@ -5,7 +6,7 @@ import path from 'node:path';
 import {compareMoleculeIdentity} from '@auto-r/chemistry';
 import {validateMolecularEvaluationSuite,MOLECULAR_EVALUATION_VERSION} from '../apps/api/src/services/molecular-image-evaluation.mjs';
 
-const root=process.cwd(),python='/Users/example/miniforge3/envs/autoresearch/bin/python';
+const root=process.cwd(),python=process.env.AUTO_R_PYTHON_EXECUTABLE||DEFAULT_PYTHON_EXECUTABLE;
 const run=(mode,input)=>new Promise((resolve,reject)=>{
  const child=spawn(python,['-I','-B',path.join(root,'scripts/public-ocsr-data.py'),mode],{stdio:['pipe','pipe','pipe']});let out='',err='';
  child.stdout.on('data',b=>{out+=b;if(out.length>64*1024*1024)child.kill();});child.stderr.on('data',b=>err=(err+b).slice(-4000));child.on('error',reject);child.on('close',code=>{if(code!==0)return reject(new Error(err||`Dataset preparation exited ${code}`));try{resolve(JSON.parse(out));}catch(e){reject(e);}});child.stdin.end(input?JSON.stringify(input):'');

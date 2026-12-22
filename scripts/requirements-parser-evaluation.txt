@@ -1,4 +1,4 @@
-# Use /Users/example/miniforge3/envs/autoresearch (Python 3.11); do not create parser venvs.
+# Use the shared autoresearch environment (Python 3.11); do not create parser venvs.
 docling==2.126.0
 docling-ibm-models==4.0.2
 mineru[pipeline]==3.4.5

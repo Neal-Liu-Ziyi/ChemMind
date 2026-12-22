@@ -44,7 +44,7 @@ See the [local setup guide](docs/local-setup.md) for optional literature service
 
 ## Research data
 
-Experimental workbooks are not distributed with the software.
+The experimental workbooks and retrospective selection traces are not distributed with the software. See the [data guide](data/research/README.md) for synthetic examples and the [replay method](docs/bayesian-optimization.md) for the evaluation procedure. New accounts start without research data.
 
 ## Citation
 

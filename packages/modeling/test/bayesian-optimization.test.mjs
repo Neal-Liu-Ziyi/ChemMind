@@ -1,9 +1,10 @@
+import {DEFAULT_PYTHON_EXECUTABLE} from '@auto-r/agent';
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { runBayesianOptimization, validateBayesianInput } from "../src/bayesian-optimization.mjs";
 
-const python = process.env.AUTO_R_PYTHON_EXECUTABLE || "/Users/example/miniforge3/envs/autoresearch/bin/python";
+const python = process.env.AUTO_R_PYTHON_EXECUTABLE || DEFAULT_PYTHON_EXECUTABLE;
 const run = (input, options = {}) => runBayesianOptimization(input, { python, ...options });
 const factors = [{ name: "solvent", type: "categorical" }, { name: "catalyst", type: "categorical" }, { name: "temperature", type: "numeric" }];
 const pool = [

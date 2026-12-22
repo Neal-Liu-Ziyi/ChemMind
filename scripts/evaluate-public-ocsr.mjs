@@ -1,3 +1,4 @@
+import {DEFAULT_PYTHON_EXECUTABLE} from '@auto-r/agent';
 import {readFile,writeFile} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
@@ -16,7 +17,7 @@ if(replay){const previous=JSON.parse(await readFile(path.join(directory,'backend
 const report=await evaluateMolecularImages(suite,{backend,orientationCheck:true,verifyImage:async(file,digest)=>{if(hash(await readFile(file))!==digest)throw new Error('Frozen image changed');},checkpoint:async state=>{await writeFile(path.join(directory,'checkpoint.json'),JSON.stringify(state,null,2));console.log(JSON.stringify({phase:'scored',completed:state.completed,total:suite.cases.length}));},predict:async batch=>{
  const rawFile=path.join(directory,`predictions-${batch[0].id}.json`);
  const raw=replay?JSON.parse(await readFile(rawFile,'utf8')):await new Promise((resolve,reject)=>{
-  const child=spawn('/Users/example/miniforge3/envs/autoresearch/bin/python',['-I','-B',path.join(root,'services/document-parser/molecular_region.py')],{cwd:directory,env:{PATH:process.env.PATH,HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1',TOKENIZERS_PARALLELISM:'false'},stdio:['pipe','pipe','pipe']});let out='',err='';
+  const child=spawn(process.env.AUTO_R_PYTHON_EXECUTABLE||DEFAULT_PYTHON_EXECUTABLE,['-I','-B',path.join(root,'services/document-parser/molecular_region.py')],{cwd:directory,env:{PATH:process.env.PATH,HF_HUB_OFFLINE:'1',TRANSFORMERS_OFFLINE:'1',TOKENIZERS_PARALLELISM:'false'},stdio:['pipe','pipe','pipe']});let out='',err='';
   const timer=setTimeout(()=>child.kill('SIGTERM'),300000);child.stdout.on('data',b=>{out+=b;if(out.length>2000000)child.kill('SIGTERM');});child.stderr.on('data',b=>err=(err+b).slice(-4000));child.on('error',reject);child.on('close',code=>{clearTimeout(timer);if(code!==0)return reject(new Error(err||'Local recognition failed'));try{resolve(JSON.parse(out.trim().split('\n').at(-1)));}catch(e){reject(e);}});
   child.stdin.end(JSON.stringify({images:batch.map(c=>c.imagePath),consistency:true}));
  });

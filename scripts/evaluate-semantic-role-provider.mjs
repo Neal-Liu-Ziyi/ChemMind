@@ -1,3 +1,4 @@
+import {evaluationDestination} from './evaluation-endpoint.mjs';
 import {readFile,writeFile,mkdir,mkdtemp} from 'node:fs/promises';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
@@ -19,7 +20,7 @@ try{
   if(hash(frozen)!==report.inputHash||hash(report.output)!==report.outputHash)throw new Error('Frozen semantic evaluation binding changed');
   const rescored=score(frozen,report.output),directory=await mkdtemp('runtime/evaluations/semantic-role-replay-');await writeFile(path.join(directory,'report.json'),JSON.stringify({...rescored,originalReport:replayFile,originalInputHash:report.inputHash,externalModelCalls:0},null,2));console.log(JSON.stringify({directory,passed:rescored.passed,cases:rescored.cases,rejected:rescored.rejected}));if(!rescored.passed)process.exitCode=1;
  }else{
-  const checkDestination=()=>{if(String(process.env.MODELING_AI_BASE_URL||'').replace(/\/+$/,'')!=='https://model-provider.invalid')throw new Error('Configured destination differs from the authorized evaluation provider');};checkDestination();
+  const checkDestination=evaluationDestination();checkDestination();
   const fixturePath=replayFile||'tests/fixtures/semantic-role-cases.json',fixture=JSON.parse(await readFile(fixturePath,'utf8'));
   if(replayFile&&fixture.sourceKind!=='synthetic')throw new Error('Additional evaluation fixtures must explicitly contain synthetic text only');
   if(!Array.isArray(fixture.cases)||fixture.cases.some(c=>!Array.isArray(c.expected)||c.expected.some(v=>!Array.isArray(v)||v.length!==5||v.some(x=>typeof x!=='string'))))throw new Error('Invalid role reference tuples');

@@ -54,6 +54,9 @@ tmp/
 
 # Local research reference materials
 Literacures/
+/data/research/*
+!/data/research/README.md
+/round2-source-manifest.json
 
 # Local planning documents
 /docs/chemistry-workflow-optimization-plan.local.md

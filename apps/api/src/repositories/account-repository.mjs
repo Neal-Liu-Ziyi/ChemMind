@@ -4,18 +4,19 @@ import {accountError,legacyCredential,credentialFingerprint} from '../services/a
 export const mapAccount=row=>row?{id:row.id,username:row.username,displayName:row.display_name,email:row.email,emailVerified:!!row.verified_email,emailVerifiedAt:row.email_verified_at,passwordHash:row.password_hash,role:row.role,status:row.status,workspaceSchema:row.workspace_schema,sessionVersion:row.session_version,legacyCredential:row.legacy_credential,mustChangePassword:row.must_change_password,createdAt:row.created_at,lastLoginAt:row.last_login_at}:null;
 const audit=(client,actor,target,action)=>client.query('INSERT INTO public.account_events(actor_id,target_id,action) VALUES($1,$2,$3)',[actor,target,action]);
 export async function initializeAccounts(){
- const credential=legacyCredential();
  await withTransaction(async client=>{
   await client.query("SELECT pg_advisory_xact_lock(hashtext('chemmind-account-bootstrap'))");
   let row=(await client.query("SELECT * FROM public.user_accounts WHERE workspace_schema='public' FOR UPDATE")).rows[0];
+  const credential=legacyCredential(process.env,row);
+  if(!credential)return;
   if(!row){
    row=(await client.query(`INSERT INTO public.user_accounts(id,username,display_name,password_hash,role,workspace_schema,legacy_credential,must_change_password)
-    VALUES($1,$2,$2,$3,'admin','public',TRUE,$4) RETURNING *`,[crypto.randomUUID(),credential.username,credential.passwordHash,credential.defaultPassword])).rows[0];
+    VALUES($1,$2,$2,$3,'admin','public',TRUE,FALSE) RETURNING *`,[crypto.randomUUID(),credential.username,credential.passwordHash])).rows[0];
    // Retain already signed-in browsers belonging to the original account.
    await client.query('UPDATE public.login_sessions SET user_id=$1 WHERE user_id IS NULL AND username=$2 AND credential_fingerprint=$3',[row.id,row.username,credentialFingerprint(mapAccount(row))]);
    await audit(client,row.id,row.id,'legacy-account-migrated');
-  }else if(row.legacy_credential&&(row.password_hash!==credential.passwordHash||row.username!==credential.username)){
-   await client.query('UPDATE public.user_accounts SET username=$2,password_hash=$3,must_change_password=$4,session_version=session_version+1,updated_at=NOW() WHERE id=$1',[row.id,credential.username,credential.passwordHash,credential.defaultPassword]);
+  }else if(row.password_hash!==credential.passwordHash||row.username!==credential.username){
+   await client.query('UPDATE public.user_accounts SET username=$2,password_hash=$3,must_change_password=FALSE,session_version=session_version+1,updated_at=NOW() WHERE id=$1',[row.id,credential.username,credential.passwordHash]);
    await client.query('DELETE FROM public.login_sessions WHERE user_id=$1',[row.id]);
   }
  });

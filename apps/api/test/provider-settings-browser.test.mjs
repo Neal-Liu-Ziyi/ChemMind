@@ -10,6 +10,7 @@ test('provider settings edit, check and save without storing or displaying secre
   browser=await chromium.launch({headless:true,...(process.platform==='darwin'?{channel:'chrome'}:{})});const page=await browser.newPage({viewport:{width:390,height:850}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
   let saved={baseUrl:'https://old.example/v1',model:'model',keyConfigured:true,revision:'1'},checked;
   let ready=false;
+  await page.route('**/api/auth/session',route=>route.fulfill({json:{authenticated:true,user:{id:'test-admin',username:'test-admin',role:'admin',status:'active'}}}));
   await page.route('**/api/settings/model-provider**',async route=>{const req=route.request();if(req.method()==='POST'){const body=req.postDataJSON();if(req.url().endsWith('/check')){checked=body;return route.fulfill({json:{ok:true,verified:'chat-adapter',chatReady:ready,saveRequired:!ready,restartRequired:!ready}});}saved={baseUrl:body.baseUrl,model:body.model,keyConfigured:true,revision:'2'};}return route.fulfill({json:saved});});
   await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/v2/test-fixtures/provider-settings.html`);
   const panel=page.locator('.provider-settings-form');await panel.getByLabel('API 地址',{exact:true}).fill('https://new.example/custom');await panel.getByLabel('模型名称',{exact:true}).fill('new-model');

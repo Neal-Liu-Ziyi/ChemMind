@@ -1,3 +1,4 @@
+import {DEFAULT_PYTHON_EXECUTABLE} from '@auto-r/agent';
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { access, mkdtemp, readFile, rm } from "node:fs/promises";
@@ -42,7 +43,7 @@ test(fixtureManifest ? "real PaddleOCR processes frozen rasterized papers throug
   }
   assert.notEqual(fixtures[0].path, fixtures[1].path);
   await Promise.all(fixtures.map(f => access(f.path)));
-  const python = process.env.AUTO_R_PADDLE_OCR_PYTHON || "/Users/example/miniforge3/envs/autoresearch/bin/python";
+  const python = process.env.AUTO_R_PADDLE_OCR_PYTHON || DEFAULT_PYTHON_EXECUTABLE;
   const runtime = JSON.parse((await run(python, ['-c', 'import json,sys,sysconfig;print(json.dumps({"python":sys.version.split()[0],"sitePackages":sysconfig.get_paths()["purelib"]}))'])).stdout);
   assert.match(runtime.python, /^3\.11\./, 'Use the existing shared Python 3.11 environment');
 

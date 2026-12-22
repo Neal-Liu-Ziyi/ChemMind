@@ -1,9 +1,10 @@
+import {DEFAULT_PYTHON_EXECUTABLE} from '@auto-r/agent';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
-const python=process.env.AUTO_R_PYTHON_EXECUTABLE||'/Users/example/miniforge3/envs/autoresearch/bin/python';
+const python=process.env.AUTO_R_PYTHON_EXECUTABLE||DEFAULT_PYTHON_EXECUTABLE;
 test('packaged optimization tools use the shared worker over actual MCP stdio',async()=>{
  execFileSync(process.execPath,['services/mcp-analysis/scripts/build.mjs']);
  const client=new Client({name:'optimization-test',version:'1.0.0'});

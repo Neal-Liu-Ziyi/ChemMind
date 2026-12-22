@@ -9,7 +9,8 @@ import {measurementResultFixture} from '../tests/helpers/measurement-result-fixt
 import {closeDatabase} from '../apps/api/src/repositories/database.mjs';
 const routingProjectId=process.argv[2];if(!routingProjectId)throw new Error('Supply the project ID for configured routing; all research inputs are synthetic.');
 const replayDirectory=routingProjectId==='--replay'?process.argv[3]:null,selectedCase=replayDirectory?null:process.argv[3];
-const checkDestination=()=>{if(String(process.env.MODELING_AI_BASE_URL||'').replace(/\/+$/,'')!=='https://model-provider.invalid')throw new Error('Destination differs from the authorized evaluation endpoint');};
+import {evaluationDestination} from './evaluation-endpoint.mjs';
+const checkDestination=evaluationDestination();
 const hash=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const projectId='EVAL-P',protocol={designRun:{id:'R1',settings:[]},replicateIndex:1,proposalCandidateVersionId:'fixture-plan',metrics:[{name:'转化率',basis:'conversion',unit:'%'}],hypothesisBindings:[{id:'fixture-hypothesis',version:1,statement:'Synthetic unproven explanation'}]};
 function record(index,{status='measured',value=0,version=1}={}){
