@@ -41,7 +41,7 @@ valid; recycle-bin deletion does not erase original files or immutable model rec
 
 The default `Chemistry Research` Program is protected. A Program with active Projects cannot be archived, and a Program with any Project, Program-owned literature document, Landscape claim, or Opportunity cannot be permanently deleted. A Project inside an archived Program cannot be restored until its Program is restored.
 
-The public simulation sandbox cannot be archived or deleted. A private project must be archived before permanent deletion, and archived projects reject evidence and research-loop mutations.
+New installations and new accounts start with an empty project list. The default Chemistry Research program is a container, not a project. Legacy simulation sandboxes are preserved and cannot be archived or deleted. A private project must be archived before permanent deletion, and archived projects reject evidence and research-loop mutations.
 
 Projects belong to one research Program. Program documents are visible across its Projects, but Evidence is never copied: each Project must link the source and create its own confirmed Evidence record.
 
@@ -890,6 +890,6 @@ The server still requires `reason` and validates every full planning revision.
 - `POST /api/candidates/:candidateId/approve?projectId=...`
 - `POST /api/candidates/:candidateId/reject?projectId=...`
 - `POST /api/experiments/:experimentId/result?projectId=...`
-- `POST /api/reset?projectId=PRJ-PUBLIC-001`
+- `POST /api/reset?projectId=PRJ-PUBLIC-001`: reset an existing legacy sandbox only. This cannot create a project in an empty workspace.
 
 The current candidate generator is deterministic and requires at least two non-retired competing hypotheses. Result submission requires a unique `submissionKey`, `hypothesisOutcome` (`supported`, `contradicted`, or `inconclusive`), a summary, Evidence confidence, `researcherConfirmed: true`, and a nested Reaction payload containing title, reaction outcome, observed and system-availability times, optional conditions and targets, plus at least one structural reactant and product. One transaction creates the Evidence, RDKit-encoded Reaction, immutable result receipt, hypothesis update, and Research Replay event. Repeating the same submission key is idempotent; attempting a different result for a completed experiment returns `409`. No dataset snapshot or model run is created automatically.

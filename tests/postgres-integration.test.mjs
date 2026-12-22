@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import crypto from "node:crypto";
-import { access, mkdtemp, mkdir, rm, unlink, writeFile } from "node:fs/promises";
+import { access, mkdtemp, mkdir, readdir, rm, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
@@ -414,7 +414,15 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   );
   const defaultPrograms = await repository.listPrograms();
   assert.equal(defaultPrograms[0].domain, "chemistry");
-  assert.equal(defaultPrograms[0].projectCount, 1);
+  assert.equal(defaultPrograms[0].projectCount, 0);
+  assert.deepEqual(await repository.listProjects(), []);
+  // Model an upgraded installation for the legacy sandbox protections below.
+  await database.query(
+    `INSERT INTO projects (id, program_id, name, mode, privacy, objective)
+     VALUES ($1, $2, 'Public Reaction Sandbox', 'public-sandbox', 'public', 'Simulation')`,
+    [repository.PUBLIC_PROJECT_ID, defaultPrograms[0].id]
+  );
+  await repository.resetState(repository.PUBLIC_PROJECT_ID);
   assert.equal(defaultPrograms[0].protected, true);
   await assert.rejects(
     repository.archiveProgram(defaultPrograms[0].id),
@@ -1673,7 +1681,7 @@ test("project, evidence, hypotheses, and reaction data survive a fresh API proce
   assert.equal(agentRunCreatedRoute.body.run.componentVersions.roleDefinitions["research-supervisor"], 2);
   assert.equal(
     agentRunCreatedRoute.body.run.componentVersions.databaseMigration,
-    "172_role_entry_associations.sql"
+    (await readdir(new URL("./migrations/", databaseUrl))).filter(name => name.endsWith(".sql")).sort().at(-1)
   );
   const retrievalInfrastructureTables = await database.query("SELECT to_regclass('agent_literature_page_embeddings') AS embeddings, to_regclass('agent_literature_dense_sets') AS dense_sets, to_regclass('agent_literature_index_parities') AS parities, to_regclass('agent_web_research_profiles') AS web_profiles, to_regclass('agent_web_research_searches') AS web_searches");
   assert.ok(Object.values(retrievalInfrastructureTables.rows[0]).every(Boolean));

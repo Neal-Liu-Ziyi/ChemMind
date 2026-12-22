@@ -63,7 +63,7 @@
           Settings
         </button>
 
-        <button id="resetButton" class="ghost-button sidebar-reset" type="button">
+        <button id="resetButton" class="ghost-button sidebar-reset" type="button" hidden>
           Reset Public Sandbox
         </button>
       </aside>
@@ -306,11 +306,11 @@
             </div>
           </div>
 
-          <div class="sandbox-warning" aria-label="Sandbox data notice">
+          <div class="sandbox-warning" aria-label="Project data notice">
             <span class="warning-icon">!</span>
             <div>
-              <strong id="projectNoticeTitle">Public Simulation Sandbox</strong>
-              <p id="sandboxWarning">This data validates the research loop and does not represent a real chemical finding.</p>
+              <strong id="projectNoticeTitle"></strong>
+              <p id="sandboxWarning"></p>
             </div>
             <span class="immutable-label">Traceable evidence | Never overwritten</span>
           </div>
@@ -322,7 +322,7 @@
                   <span class="panel-kicker">ACTIVE OBJECTIVE</span>
                   <h3>Research Goal</h3>
                 </div>
-                <span id="projectRecordId" class="record-id">PRJ-PUBLIC-001</span>
+                <span id="projectRecordId" class="record-id"></span>
               </div>
               <p id="projectObjective" class="objective-copy"></p>
               <div class="constraint-list" id="projectConstraints"></div>

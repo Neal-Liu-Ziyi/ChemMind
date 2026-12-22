@@ -819,15 +819,8 @@ async function insertSeed(client, seed) {
   for (const item of seed.events) await insertAuditEvent(client, seed.project.id, item);
 }
 
-async function ensurePublicSandbox() {
-  const existing = await query("SELECT 1 FROM projects WHERE id = $1", [PUBLIC_PROJECT_ID]);
-  if (existing.rowCount) return;
-  await withTransaction(async (client) => insertSeed(client, await loadSeed()));
-}
-
 export async function initializeResearchRepository() {
   await initializeDatabase();
-  if(!process.env.AUTO_R_WORKSPACE_SCHEMA||process.env.AUTO_R_WORKSPACE_SCHEMA==='public')await ensurePublicSandbox();
 }
 
 export const ensureRuntimeState = initializeResearchRepository;
@@ -2318,7 +2311,8 @@ export async function createProgramKnowledgeReturn(projectId, returnInput) {
   return getProjectConnections(projectId);
 }
 
-export async function loadState(projectId = PUBLIC_PROJECT_ID) {
+export async function loadState(projectId) {
+  if (!projectId) throw new Error("Select a research project first");
   const projectResult = await query(
     `SELECT p.*, program.name AS program_name
      FROM projects p
@@ -4534,13 +4528,17 @@ export async function deleteProject(projectId, confirmationName) {
   });
 }
 
-export async function resetState(projectId = PUBLIC_PROJECT_ID) {
+export async function resetState(projectId) {
   if (projectId !== PUBLIC_PROJECT_ID) {
     throw new Error("Only the public simulation sandbox can be reset");
   }
   await withTransaction(async (client) => {
     await client.query("SELECT set_config('auto_r.allow_ledger_reset', 'on', TRUE)");
-    await client.query("DELETE FROM projects WHERE id = $1", [PUBLIC_PROJECT_ID]);
+    const removed = await client.query(
+      "DELETE FROM projects WHERE id = $1 AND mode = 'public-sandbox' AND deleted_at IS NULL",
+      [PUBLIC_PROJECT_ID]
+    );
+    if (!removed.rowCount) throw new Error("No existing simulation sandbox to reset");
     await insertSeed(client, await loadSeed());
   });
   return loadState(PUBLIC_PROJECT_ID);

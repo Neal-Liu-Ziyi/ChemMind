@@ -1,4 +1,9 @@
-# ChemMind
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/chemmind-dark.png">
+    <img src="docs/assets/chemmind-light.png" width="300" alt="ChemMind — AI Chemistry Research">
+  </picture>
+</h1>
 
 A chemistry research workspace for literature exploration, reaction planning and experimental follow-up.
 
@@ -37,7 +42,7 @@ See the [local setup guide](docs/local-setup.md) for download instructions, opti
 | Stop, keeping local data | `./stop-auto-r.sh` |
 | Check setup prerequisites | `./setup-auto-r.sh --check` |
 
-Create a project, describe your research question and attach relevant files. Project notes and files are shared across its conversations. Review cited sources and proposed experiments before recording scientific conclusions.
+New installations and newly registered accounts start with an empty Chemistry Research program and no projects. Select **New project**, describe your research question and attach relevant files. Project notes and files are shared across its conversations. Review cited sources and proposed experiments before recording scientific conclusions.
 
 ## Documentation
 
@@ -59,4 +64,4 @@ See [test documentation](tests/README.md) for integration checks and their servi
 
 ## Research Data
 
-The public sandbox contains simulated examples. Use private projects for unpublished work. Model suggestions and reports require researcher review; they are not experimental observations. ChemMind does not control laboratory equipment. Credentials, uploaded files, logs and generated runtime data remain outside Git.
+The research workbook is not imported into user workspaces automatically. Model suggestions and reports require researcher review; they are not experimental observations. ChemMind does not control laboratory equipment. Credentials, uploaded files, logs and generated runtime data remain outside Git.

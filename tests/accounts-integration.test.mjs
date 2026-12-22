@@ -29,7 +29,12 @@ test('accounts isolate complete workspaces, durable sessions, files, workers and
  t.after(async()=>{await browser?.close();await stop();await db.closeDatabase();await admin.query(`DROP DATABASE ${dbname} WITH (FORCE)`);await admin.end();await rm(folder,{recursive:true,force:true});});
  const {legacyCredential,digest,verifyPassword}=await import('../apps/api/src/services/account-security.mjs');
  // Seed a pre-upgrade login and existing research records before the gateway starts.
- await(await import('../apps/api/src/repositories/research-state-repository.mjs')).initializeResearchRepository();
+ const research=await import('../apps/api/src/repositories/research-state-repository.mjs');
+ await research.initializeResearchRepository();
+ assert.deepEqual(await research.listProjects(),[]);
+ assert.equal((await research.listPrograms())[0].projectCount,0);
+ await assert.rejects(research.resetState(research.PUBLIC_PROJECT_ID),/No existing simulation sandbox/);
+ assert.deepEqual(await research.listProjects(),[]);
  const originalProject=(await(await import('../apps/api/src/services/research-service.mjs')).createResearchProject({name:'Original research retained'})).project;
  const credential=legacyCredential(),legacyToken=crypto.randomBytes(32).toString('base64url');
  await db.query('INSERT INTO login_sessions(token_hash,username,credential_fingerprint,expires_at,renew_after) VALUES($1,$2,$3,NOW()+INTERVAL \'10 days\',NOW()+INTERVAL \'1 day\')',[digest(legacyToken),credential.username,digest(`${credential.username}:${credential.passwordHash}`)]);
@@ -48,7 +53,7 @@ test('accounts isolate complete workspaces, durable sessions, files, workers and
  };
  let adminCookie=`auto_r_session=${legacyToken}`;
  const session=await call('/api/auth/session',{cookie:adminCookie});assert.equal(session.data.user.role,'admin');const adminId=session.data.user.id;
- assert.ok((await call('/api/projects',{cookie:adminCookie})).data.projects.some(p=>p.id===originalProject.id));
+ assert.deepEqual((await call('/api/projects',{cookie:adminCookie})).data.projects.map(p=>p.id),[originalProject.id]);
  const password='private test passphrase 2026';
  // Seed accounts directly for workspace-isolation tests; email onboarding is
  // exercised end to end by account-email-integration.test.mjs.
@@ -65,6 +70,10 @@ test('accounts isolate complete workspaces, durable sessions, files, workers and
  const [aProjects,bProjects]=await Promise.all([call('/api/projects',{cookie:aliceCookie}),call('/api/projects',{cookie:bobCookie})]);
  assert.equal(aProjects.status,200,JSON.stringify(aProjects.data));assert.equal(bProjects.status,200,JSON.stringify(bProjects.data));
  assert.deepEqual(aProjects.data.projects,[]);assert.deepEqual(bProjects.data.projects,[]);
+ for(const route of ['/api/reset',`/api/reset?projectId=${research.PUBLIC_PROJECT_ID}`]){
+  assert.equal((await call(route,{cookie:aliceCookie,method:'POST'})).status,400);
+ }
+ assert.deepEqual((await call('/api/projects',{cookie:aliceCookie})).data.projects,[]);
  const modelProfiles=await call('/api/agent/model-providers',{cookie:aliceCookie});
  const sharedProvider=modelProfiles.data.profiles.find(p=>p.modelRef==='fixture-model'&&p.currentDeployment);
  assert.equal(sharedProvider.evaluationStatus,'limited');assert.equal(sharedProvider.deploymentStatus,'available');
@@ -132,7 +141,7 @@ test('accounts isolate complete workspaces, durable sessions, files, workers and
  await stop();await start();
  assert.equal((await call('/api/auth/session',{cookie:aliceCookie})).data.user.displayName,'Alice updated');
  assert.equal((await call('/api/projects',{cookie:aliceCookie})).data.projects[0].id,aId);
- assert.ok((await call('/api/projects',{cookie:adminCookie})).data.projects.some(p=>p.id===originalProject.id));
+ assert.deepEqual((await call('/api/projects',{cookie:adminCookie})).data.projects.map(p=>p.id),[originalProject.id]);
  // The original workspace also pauses when its account is disabled by another administrator.
  assert.equal((await call(`/api/auth/accounts/${bob.data.user.id}`,{cookie:adminCookie,method:'PATCH',body:{role:'admin'}})).status,200);
  bobCookie=(await call('/api/auth/login',{method:'POST',body:{username:'bob',password}})).cookie;
@@ -157,12 +166,36 @@ test('accounts isolate complete workspaces, durable sessions, files, workers and
   await page.getByLabel('Username',{exact:true}).fill('browser_researcher');await page.getByLabel('Password',{exact:true}).fill(password);
   await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.getByRole('button',{name:'Your account',exact:true}).waitFor({timeout:60000});
   assert.equal(await page.getByText('Alice private project',{exact:true}).count(),0);
+  const empty=page.getByRole('heading',{name:'No projects yet',exact:true});
+  await empty.waitFor();
+  const shots=process.env.ACCOUNT_TEST_SCREENSHOTS || path.join(root,'runtime/account-checks');
+  await mkdir(shots,{recursive:true});
+  await page.screenshot({path:path.join(shots,'empty-workspace.png')});
+  await page.setViewportSize({width:390,height:844});
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await page.screenshot({path:path.join(shots,'empty-workspace-mobile.png')});
+  await page.setViewportSize({width:1440,height:1050});
+  assert.equal(await page.getByLabel('Current project',{exact:true}).isDisabled(),true);
+  assert.equal(await page.getByText(/public.*sandbox/i).count(),0);
+  const staleRequests=[];
+  page.on('request',req=>{if(new URL(req.url()).pathname.includes(`/api/projects/${originalProject.id}`))staleRequests.push(req.method());});
+  await page.goto(`${base}/v2/workspace?programId=${originalProject.programId}&projectId=${originalProject.id}&sessionId=stale`);
+  await empty.waitFor();
+  await page.waitForURL(url=>!url.searchParams.has('projectId')&&!url.searchParams.has('sessionId'));
+  assert.deepEqual(staleRequests,[]);
+  await page.getByRole('main').getByRole('button',{name:'New project'}).click();
+  await page.getByLabel('Project name',{exact:true}).fill('My first project');
+  await page.getByRole('button',{name:'Create',exact:true}).click();
+  await page.waitForURL(url=>url.pathname.endsWith('/workspace')&&url.searchParams.has('projectId'));
+  await page.reload();
+  await page.locator('select[aria-label="Current project"] option:checked').filter({hasText:'My first project'}).waitFor({state:'attached'});
+  assert.equal(await page.locator('select[aria-label="Current project"] option').count(),1);
   await page.getByRole('button',{name:'Your account',exact:true}).click();await page.getByRole('dialog').waitFor();assert.equal(await page.getByRole('button',{name:'Manage accounts',exact:true}).count(),0);
   await page.getByLabel('Display name',{exact:true}).fill('Browser profile updated');await page.getByRole('button',{name:'Save profile',exact:true}).click();await page.getByText('Profile saved.',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Close account settings'}).click();await page.getByRole('button',{name:'Sign out',exact:true}).click();
   await page.getByLabel('Username',{exact:true}).fill(credential.username);await page.getByLabel('Password',{exact:true}).fill(administratorPassword);await page.getByRole('button',{name:'Sign in',exact:true}).click();
   await page.getByRole('button',{name:'Your account',exact:true}).click();await page.getByRole('button',{name:'Manage accounts',exact:true}).click();await page.getByText('Browser profile updated',{exact:true}).waitFor();
-  const shots=path.join(root,'runtime/account-checks');await mkdir(shots,{recursive:true});await page.screenshot({path:path.join(shots,'account-management.png'),fullPage:true});
+  await page.screenshot({path:path.join(shots,'account-management.png'),fullPage:true});
   await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await page.screenshot({path:path.join(shots,'account-mobile.png'),fullPage:true});
   await page.setViewportSize({width:1440,height:1050});
   const browserRow=page.locator('.account-row').filter({hasText:'browser_researcher'});

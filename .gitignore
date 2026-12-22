@@ -7,28 +7,20 @@ node_modules/
 auto-r.log
 *.log
 
-# Mutable research data
-runtime/state/*
-!runtime/state/.gitkeep
-runtime/uploads/*
-!runtime/uploads/.gitkeep
-runtime/outputs/*
-!runtime/outputs/.gitkeep
-runtime/episode-exports/
-runtime/evaluations/
-runtime/condition-matrix-validation/
-runtime/mcp-acceptance/
-runtime/accounts/
-runtime/account-checks/
-runtime/fixtures/
-runtime/models/
-runtime/benchmarks/
-runtime/vendor/
-runtime/tls/
-apps/runtime/
+# Local data, test runs and exports. Track only the empty runtime directories.
 output/
+outputs/
+apps/runtime/
+/runtime/**
+!/runtime/state/
+!/runtime/state/.gitkeep
+!/runtime/uploads/
+!/runtime/uploads/.gitkeep
+!/runtime/outputs/
+!/runtime/outputs/.gitkeep
 
 # Environment files and local secrets
+runtime/tls/
 .env
 .env.*
 !.env.example
@@ -44,6 +36,20 @@ dist/
 __pycache__/
 *.pyc
 coverage/
+.nyc_output/
+.coverage
+.coverage.*
+htmlcov/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+test-output/
+test-outputs/
+test-results/
+test-artifacts/
+playwright-report/
+blob-report/
+playwright/.cache/
 tmp/
 
 # Local research reference materials

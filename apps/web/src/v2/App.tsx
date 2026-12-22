@@ -633,7 +633,9 @@ export function App() {
   const requestedProgramId = searchParams.get("programId") || "";
   const requestedProjectId = searchParams.get("projectId") || "";
   const requestedSessionId = searchParams.get('sessionId')||'';
-  const chatSessions=useQuery({queryKey:['chat-sessions',requestedProjectId],queryFn:()=>researchChatApi.sessions(requestedProjectId),enabled:Boolean(requestedProjectId),refetchInterval:5000});
+  const requestedWorkflowId=searchParams.get('workflowId')||'';
+  const project = projects.find((item) => item.id === requestedProjectId);
+  const chatSessions=useQuery({queryKey:['chat-sessions',requestedProjectId],queryFn:()=>researchChatApi.sessions(requestedProjectId),enabled:Boolean(project && project.mode !== 'public-sandbox'),refetchInterval:5000});
   const newConversation=useMutation({mutationFn:()=>researchChatApi.createSession(requestedProjectId),onSuccess:async(session)=>{
     await queryClient.invalidateQueries({queryKey:['chat-sessions',requestedProjectId]});setMobileMenuOpen(false);
     navigate({pathname:'/workspace',search:new URLSearchParams({projectId:requestedProjectId,programId:requestedProgramId,sessionId:session.id}).toString()});
@@ -662,7 +664,7 @@ export function App() {
     const currentProgram = programs.find((program) => program.id === requestedProgramId);
     if (currentProgram) {
       const currentProject = projects.find((project) => project.id === requestedProjectId && project.programId === currentProgram.id);
-      if (currentProject || (!requestedProjectId && !projects.some((project) => project.programId === currentProgram.id))) return;
+      if (currentProject || (!requestedProjectId && !requestedSessionId && !requestedWorkflowId && !projects.some((project) => project.programId === currentProgram.id))) return;
       const nextProject = projects.find((project) => project.programId === currentProgram.id && project.status === "active" && project.id !== PUBLIC_PROJECT_ID)
         || projects.find((project) => project.programId === currentProgram.id && project.status === "active")
         || projects.find((project) => project.programId === currentProgram.id);
@@ -675,11 +677,10 @@ export function App() {
       || projects[0];
     const programId = preferred?.programId || programs.find((program) => program.status === "active")?.id || programs[0].id;
     setSearchParams({ programId, ...(preferred ? { projectId: preferred.id } : {}) }, { replace: true });
-  }, [projects, programs, projectsQuery.isSuccess, programsQuery.isSuccess, requestedProjectId, requestedProgramId, setSearchParams]);
+  }, [projects, programs, projectsQuery.isSuccess, programsQuery.isSuccess, requestedProjectId, requestedProgramId, requestedSessionId, requestedWorkflowId, setSearchParams]);
 
   const availableProjects = useMemo(() => projects.filter((project) => project.programId === requestedProgramId), [projects, requestedProgramId]);
   const program = programs.find((item) => item.id === requestedProgramId);
-  const project = projects.find((item) => item.id === requestedProjectId);
   const overviewBriefQuery = useQuery({ queryKey: ["research-brief", project?.id], queryFn: () => api.researchBrief(project!.id), enabled: Boolean(project) });
   const brief = overviewBriefQuery.data?.brief;
   const commandRunsQuery = useQuery({ queryKey: ["agent-runs", project?.id], queryFn: () => api.agentRuns(project!.id), enabled: Boolean(project) });
@@ -696,7 +697,7 @@ export function App() {
   const contextSearch = searchParams.toString();
   const routeTo = (pathname: string) => ({ pathname, search: contextSearch });
   const quickCreate = useMutation({mutationFn:()=>api.createProject({name:newProjectName.trim(),programId:requestedProgramId,objective:'',constraints:[],successCriteria:[],budgetNotes:'',safetyConstraints:[],stopConditions:[]}),onSuccess:async(next)=>{
-    await queryClient.invalidateQueries({queryKey:['projects']});
+    await Promise.all(['projects','programs'].map(key=>queryClient.invalidateQueries({queryKey:[key]})));
     setNewProjectName('');setNewProjectOpen(false);
     navigate({pathname:'/workspace',search:new URLSearchParams({programId:next.project.programId,projectId:next.project.id}).toString()});
   }});
@@ -720,6 +721,15 @@ export function App() {
   ];
 
   if (programsQuery.isLoading || projectsQuery.isLoading) return <main className="initial-loading"><span className="spinner" /> {t("Loading ChemMind", "正在加载 ChemMind")}</main>;
+
+  const workspace = project
+    ? <ResearchChatPage key={`${project.id}:${requestedSessionId}`} project={project} />
+    : <section className="chat-empty empty-project-workspace">
+        <h2>{t("No projects yet", "暂无项目")}</h2>
+        <button type="button" className="button button-primary" onClick={() => setNewProjectOpen(true)}>
+          <FolderKanban size={17} aria-hidden="true" />{t("New project", "新建项目")}
+        </button>
+      </section>;
 
   return (
     <LocaleProvider interfaceLanguage={interfaceLanguage} conversationLanguage={conversationLanguage}>
@@ -745,13 +755,13 @@ export function App() {
       <main className="main-content" ref={mainRef}>
         <Routes>
           <Route path="mcp" element={<McpPanel key={requestedProjectId} initialProjectId={requestedProjectId||project?.id}/>}/>
-          <Route index element={project?<ResearchChatPage key={`${project.id}:${requestedSessionId}`} project={project}/>:<div className="chat-empty"><h1>ChemMind</h1><button className="button button-primary" onClick={()=>setNewProjectOpen(true)}>{t('New project','新建项目')}</button></div>} />
+          <Route index element={workspace} />
           <Route path="dashboard" element={<CommandCenterPage project={project} brief={brief} providerModel={statusQuery.data?.modelProvider.model} providerConfigured={statusQuery.data?.modelProvider.status === "configured"} storageLabel={statusQuery.data?.storage.label} agentLabel={statusQuery.data?.agent.label || "Harness foundation ready"} runCount={commandRuns.length} pendingApprovalCount={pendingApprovalCount} latestRunStatus={commandRuns[0]?.status} />} />
           <Route path="overview" element={<Navigate to={routeTo("/")} replace />} />
           <Route path="programs" element={<ManagementPage mode="programs" programs={programs} projects={projects} activeProgramId={requestedProgramId} activeProjectId={requestedProjectId} onSelect={selectContext} />} />
           <Route path="projects" element={<ManagementPage mode="projects" programs={programs} projects={projects} activeProgramId={requestedProgramId} activeProjectId={requestedProjectId} onSelect={selectContext} />} />
           <Route path="landscape" element={program ? <LandscapePage program={program} /> : <Navigate to={routeTo("/programs")} replace />} />
-          <Route path="workspace" element={<ProjectRequired project={project}>{project ? <ResearchChatPage key={`${project.id}:${requestedSessionId}`} project={project} /> : null}</ProjectRequired>} />
+          <Route path="workspace" element={workspace} />
           <Route path="workflow" element={<Navigate to={routeTo("/workspace")} replace />} />
           <Route path="conversation" element={<Navigate to={routeTo("/workspace")} replace />} />
           <Route path="brief" element={<ProjectRequired project={project}><div className="route-page"><RouteHeading kicker={t("Research contract", "研究契约")} title={t("Research Brief", "研究简报")} subtitle={project?.name || ""} /><ResearchBriefEditor project={project!} /></div></ProjectRequired>} />
