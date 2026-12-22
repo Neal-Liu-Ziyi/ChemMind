@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+message: "Please cite the ChemMind manuscript and report the software commit you used."
+title: ChemMind
+type: software
+authors:
+  - name: ChemMind contributors
+repository-code: "https://github.com/Neal-Liu-Ziyi/ChemMind"
+preferred-citation:
+  type: unpublished
+  title: "ChemMind: Multi-Agent Research Orchestration with Persistent Memory for Chemical Reaction Discovery"
+  authors:
+    - given-names: Ge
+      family-names: Gao
+    - given-names: Ziyi
+      family-names: Liu
+    - given-names: Qianghua
+      family-names: Lin
+    - given-names: Zhuoya
+      family-names: Ma
+    - given-names: Yaxian
+      family-names: Kong
+    - given-names: Chonghuan
+      family-names: Zhang
+    - given-names: Kuangbiao
+      family-names: Liao
+  year: 2026
+  notes: "Manuscript. Ge Gao and Ziyi Liu contributed equally."

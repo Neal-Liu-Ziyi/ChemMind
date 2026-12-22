@@ -19,10 +19,15 @@ def build(output):
     package = json.loads((repository / "services/mcp-analysis/package.json").read_text())
     if manifest["version"] != package["version"]:
         raise ValueError("Plugin and tool package versions must agree before distribution.")
+    license_file = repository / "LICENSE"
+    for component in ("skills/chemmind-research", "services/mcp-analysis"):
+        if (repository / component / "LICENSE").read_bytes() != license_file.read_bytes():
+            raise ValueError(f"{component}/LICENSE must match the repository license.")
     with tempfile.TemporaryDirectory(prefix="chemmind-release-") as temporary:
         staging = Path(temporary)
         plugin = staging / "chemmind"
         plugin.mkdir()
+        shutil.copyfile(license_file, plugin / "LICENSE")
         for name in (".codex-plugin", ".claude-plugin"):
             shutil.copytree(repository / name, plugin / name)
         shutil.copytree(repository / "skills/chemmind-research", plugin / "skills/chemmind-research",

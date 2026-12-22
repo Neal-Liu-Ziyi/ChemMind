@@ -16,16 +16,33 @@ Your account must have access to the repository and permission to use Docker.
 git clone https://github.com/Neal-Liu-Ziyi/ChemMind.git
 cd ChemMind
 ./setup-auto-r.sh
-./start-auto-r.sh
 ```
 
 Setup installs the Node dependencies, prepares the managed PaddleOCR environment and models, starts PostgreSQL, and writes local runtime paths to the ignored `.env`. It can be rerun. Let setup create the local configuration; `.env.example` is a reference, not a portable configuration to copy unchanged.
 
-Open [localhost:4173](http://localhost:4173/). The startup script builds the web app, applies database migrations and starts the local server. PostgreSQL uses `127.0.0.1:54329`.
+## First administrator
+
+For a **new installation**, choose an administrator username and password before starting the API. There are no built-in credentials. Use 3–48 letters, digits, dots, underscores or hyphens, starting with a letter or digit. A missing or invalid initial credential stops startup before the server listens.
+
+**Upgrading:** if the original administrator still uses the former default password, change it in the running application before upgrading or configure a fresh hash as described below. Preserve the existing username. An account whose password was changed in the application is not reset by these settings.
+
+From the repository root, run the following command. It prompts for a password without echoing it and prints a hash. Use at least 16 characters, including uppercase and lowercase letters, a number and a symbol.
+
+```bash
+bash -c 'IFS= read -rs -p "Administrator password: " pw && printf "%s" "$pw" | node deploy/public/hash-login-password.mjs'
+```
+
+In the local `.env` file, set `AUTO_R_LOGIN_USERNAME` to your chosen username and `AUTO_R_LOGIN_PASSWORD_HASH` to the 64-character hash. Do not store the plaintext password or commit `.env`.
+
+```bash
+./start-auto-r.sh
+```
+
+Open [localhost:4173](http://localhost:4173/) and sign in with your username and original password. The startup script builds the web app, applies database migrations and starts the local server. PostgreSQL uses `127.0.0.1:54329`. For self-registration and password recovery, configure [email delivery](account-email.md).
 
 ## Connect a Model Provider
 
-Open **Settings → Model API** and enter:
+As an administrator, open **Settings → Model API** and enter:
 
 - The exact HTTPS base URL required by your provider.
 - A model name supported by that provider.

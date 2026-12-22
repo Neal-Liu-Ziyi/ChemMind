@@ -2,6 +2,7 @@
   "name": "auto-r-research-workbench",
   "version": "0.1.0",
   "private": true,
+  "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "description": "Evidence-driven reaction discovery workbench prototype",
   "workspaces": [

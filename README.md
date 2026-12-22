@@ -5,36 +5,36 @@
   </picture>
 </h1>
 
-A chemistry research workspace for literature exploration, reaction planning and experimental follow-up.
+ChemMind helps chemists decide which reaction to test next. It keeps literature evidence, proposed conditions and measured outcomes in the same project, so researchers can revisit why a substrate was selected and what changed after an experiment.
 
-ChemMind brings conversations, papers, molecular structures and experimental data into a shared project. Researchers can inspect source passages, compare candidate experiments, record results and carry relevant findings into the next research question.
+[Web platform](#quick-start) · [Standalone skill](skills/chemmind-research/references/installation.md) · [Research data](#research-data) · [Cite ChemMind](#citation)
 
-## What You Can Do
+## Research workflow
 
-- Ask chemistry questions using project papers, images and data, with citations linked to source pages.
-- Explore literature topics and reaction precedents, then review candidate substrates and experimental plans.
-- Maintain project notes, hypotheses, reaction records and experimental feedback across conversations.
-- Inspect research progress, model requests and the sources behind generated reports.
+1. **Find precedents.** Search project papers, inspect cited passages and explore a [network of terms that occur together](docs/literature-topic-network.md).
+2. **Compare substrates.** Keep the reaction partners fixed and rank the variable substrates by evidence, feasibility, information value, novelty, safety and cost efficiency.
+3. **Plan a screen.** Select substrates, compare proposed conditions against reported precedents and export the experimental plan to Excel.
+4. **Review results.** Import [measured yields](docs/experimental-results.md), check uncertain records and use [Bayesian optimization](docs/bayesian-optimization.md) to suggest untested conditions or replay a completed screen.
 
-## First-time Setup
+Project memory preserves notes, files and decisions across conversations. In the [formal multi-agent workflow](docs/architecture.md), a supervisor coordinates literature and chemistry agents, and a verifier checks evidence and constraints. Researchers decide what to test and how to interpret the results. ChemMind does not operate laboratory equipment.
 
-To use ChemMind's research workflows in an existing assistant without running the platform, use the [ChemMind Research skill and optional local tools](skills/chemmind-research/references/installation.md). The skill lives in `skills/chemmind-research`; it includes literature provenance, substrate exploration, experiment planning, local records and research exports. Host-specific plugin manifests and a shareable archive builder are included.
+## Quick start
 
-Running the web platform requires Node.js 20.19+ with npm, a running Docker installation with Compose, and curl. macOS also requires Miniforge or Conda; Linux requires Python 3, `python3-venv` and Bubblewrap.
+**Using an existing AI assistant?** Install the [ChemMind Research skill](skills/chemmind-research/references/installation.md) and, optionally, the [local analysis tools](services/mcp-analysis/README.md). This route does not require a ChemMind account, web server or project database. The host assistant provides reasoning and search.
 
-1. From the repository root, install dependencies and start ChemMind:
+**Running the web platform?** You need Git, Node.js 20.19+ with npm, curl and a running Docker installation with Compose. On macOS, also install Miniforge or Conda. On Linux, install Python 3, `python3-venv` and Bubblewrap.
 
-   ```bash
-   ./setup-auto-r.sh
-   ./start-auto-r.sh
-   ```
+```bash
+git clone https://github.com/Neal-Liu-Ziyi/ChemMind.git
+cd ChemMind
+./setup-auto-r.sh
+```
 
-2. Open [localhost:4173](http://localhost:4173/).
-3. In **Settings → Model API**, enter your provider's HTTPS URL, model name and API key. Select **Check connection**, then **Save settings**. Run `./start-auto-r.sh` again and recheck the connection in Settings.
+1. [Configure the first administrator](docs/local-setup.md#first-administrator), run `./start-auto-r.sh` and sign in at [localhost:4173](http://localhost:4173/). Self-registration and password recovery require [email delivery](docs/account-email.md).
+2. As an administrator, open **Settings → Model API**. Enter the provider's HTTPS base URL, model name and API key. Select **Check connection**, then **Save settings**. Restart with `./start-auto-r.sh` and check the connection again.
+3. Select **New project** and attach a paper. New accounts start without projects. Try asking: *Which reaction conditions does this paper report? Cite the supporting pages and flag any missing details.*
 
-See the [local setup guide](docs/local-setup.md) for download instructions, optional literature services and troubleshooting.
-
-## Daily Use
+See the [local setup guide](docs/local-setup.md) for optional literature services and troubleshooting. Review what you share with external providers before sending unpublished material.
 
 | Action | Command |
 | --- | --- |
@@ -42,13 +42,37 @@ See the [local setup guide](docs/local-setup.md) for download instructions, opti
 | Stop, keeping local data | `./stop-auto-r.sh` |
 | Check setup prerequisites | `./setup-auto-r.sh --check` |
 
-New installations and newly registered accounts start with an empty Chemistry Research program and no projects. Select **New project**, describe your research question and attach relevant files. Project notes and files are shared across its conversations. Review cited sources and proposed experiments before recording scientific conclusions.
+## Research data
+
+Experimental workbooks are not distributed with the software.
+
+## Citation
+
+If you use ChemMind in your research, please cite the following manuscript and report the software commit you used.
+
+Ge Gao, Ziyi Liu, Qianghua Lin, Zhuoya Ma, Yaxian Kong, Chonghuan Zhang and Kuangbiao Liao. **ChemMind: Multi-Agent Research Orchestration with Persistent Memory for Chemical Reaction Discovery.** Manuscript (2026).
+
+Ge Gao and Ziyi Liu contributed equally.
+
+```bibtex
+@unpublished{gao2026chemmind,
+  author = {Gao, Ge and Liu, Ziyi and Lin, Qianghua and Ma, Zhuoya and
+            Kong, Yaxian and Zhang, Chonghuan and Liao, Kuangbiao},
+  title  = {{ChemMind}: Multi-Agent Research Orchestration with Persistent Memory for Chemical Reaction Discovery},
+  year   = {2026},
+  note   = {Manuscript}
+}
+```
+
+Machine-readable citation: [CITATION.cff](CITATION.cff).
 
 ## Documentation
 
 - [Research chat and project memory](docs/chat-workspace.md)
 - [Literature acquisition](docs/literature-acquisition.md) and [topic networks](docs/literature-topic-network.md)
+- [Substrate scoring](docs/recommendation-priority.md) and [condition screening](docs/condition-matrix.md) (in Chinese)
 - [Experimental results](docs/experimental-results.md) and [source review](docs/experiment-source-review.md)
+- [Model Context Protocol (MCP) integrations](docs/mcp.md) (in Chinese): connect approved tools or expose project services to authorized clients.
 - [Architecture](docs/architecture.md) and [API reference](docs/api.md)
 - [Server deployment](deploy/public/README.md)
 
@@ -62,6 +86,8 @@ npm test
 
 See [test documentation](tests/README.md) for integration checks and their service requirements.
 
-## Research Data
+## License
 
-The research workbook is not imported into user workspaces automatically. Model suggestions and reports require researcher review; they are not experimental observations. ChemMind does not control laboratory equipment. Credentials, uploaded files, logs and generated runtime data remain outside Git.
+ChemMind is distributed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Section 2 excludes Anthropic and the other parties defined there. The license permits commercial use by eligible users and lets independent users choose their own tools for their own non-Anthropic purposes. Redistributors must preserve the required notices and exclusions.
+
+Third-party software, models and data remain subject to their respective terms.
