@@ -4,7 +4,7 @@ import fs from "node:fs";
 import test from "node:test";
 import {evaluationDestination} from "../scripts/evaluation-endpoint.mjs";
 
-const startScript = fs.readFileSync(new URL("../start-auto-r.sh", import.meta.url), "utf8");
+const startScript = fs.readFileSync(new URL("../start.sh", import.meta.url), "utf8");
 const ignoreFile = fs.readFileSync(new URL("../.gitignore", import.meta.url), "utf8");
 
 test("a key does not select a provider; live evaluations require an independently pinned URL",()=>{
@@ -25,7 +25,7 @@ test("a key does not select a provider; live evaluations require an independentl
 });
 
 test("startup credential fallback is syntax-valid, local-only, and ignored by Git", () => {
-  const syntax = spawnSync("bash", ["-n", new URL("../start-auto-r.sh", import.meta.url).pathname], { encoding: "utf8" });
+  const syntax = spawnSync("bash", ["-n", new URL("../start.sh", import.meta.url).pathname], { encoding: "utf8" });
   assert.equal(syntax.status, 0, syntax.stderr);
   assert.match(startScript, /has_keychain_credential/);
   assert.match(startScript, /MODEL(?:ING)?_AI_API_KEY/);

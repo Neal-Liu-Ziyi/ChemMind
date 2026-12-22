@@ -10,7 +10,7 @@ export function legacyCredential(env=process.env,existing=null){
  const username=String(env.AUTO_R_LOGIN_USERNAME||'').trim()||existing?.username;
  if(!username||!/^[a-f0-9]{64}$/.test(passwordHash)||
     (existing?.must_change_password&&existing.password_hash===passwordHash)){
-  throw new Error('Configure AUTO_R_LOGIN_USERNAME and a new AUTO_R_LOGIN_PASSWORD_HASH before starting ChemMind. See docs/local-setup.md#first-administrator');
+  throw new Error('Run ./setup.sh or configure AUTO_R_LOGIN_USERNAME and a new AUTO_R_LOGIN_PASSWORD_HASH before starting ChemMind. See docs/local-setup.md#first-administrator');
  }
  if(username!==existing?.username)normalizeUsername(username);
  return {username,passwordHash};

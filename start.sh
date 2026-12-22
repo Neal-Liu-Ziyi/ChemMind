@@ -25,7 +25,7 @@ if [[ -z "$NODE_BIN" ]]; then
 fi
 
 if [[ -z "$NODE_BIN" ]]; then
-  echo "Node.js is required to run ChemMind. Install Node.js 20+ and try again."
+  echo "Node.js is required to run ChemMind. Install Node.js 20.19+ and try again."
   exit 1
 fi
 
@@ -137,7 +137,7 @@ if ! command -v docker >/dev/null 2>&1; then
 fi
 
 if ! docker info >/dev/null 2>&1; then
-  echo "Docker Desktop is not running. Start Docker Desktop, wait until it is ready, then run ./start-auto-r.sh again."
+  echo "Docker Desktop is not running. Start Docker Desktop, wait until it is ready, then run ./start.sh again."
   exit 1
 fi
 
@@ -218,7 +218,11 @@ fi
 export DATABASE_URL PORT
 echo "Building the V2 React workspace..."
 npm run build:web:clean >/dev/null
-nohup "$NODE_BIN" --env-file-if-exists="$PROJECT_ROOT/.env" "$SERVER_FILE" >> "$LOG_FILE" 2>&1 &
+node_args=("$SERVER_FILE")
+if [[ -f "$PROJECT_ROOT/.env" ]]; then
+  node_args=(--env-file="$PROJECT_ROOT/.env" "$SERVER_FILE")
+fi
+nohup "$NODE_BIN" "${node_args[@]}" >> "$LOG_FILE" 2>&1 &
 new_pid="$!"
 echo "$new_pid" > "$PID_FILE"
 
@@ -237,7 +241,7 @@ for _ in {1..120}; do
     echo "Research Workspace: http://localhost:$PORT/v2/workspace"
     echo "Database: PostgreSQL on 127.0.0.1:54329"
     echo "Log: $LOG_FILE"
-    echo "Stop: ./stop-auto-r.sh"
+    echo "Stop: ./stop.sh"
     exit 0
   fi
 

@@ -24,7 +24,7 @@ ENV_FILE="$PROJECT_ROOT/.env"
 CHECK_ONLY=false
 
 usage() {
-  echo "Usage: ./setup-auto-r.sh [--check]"
+  echo "Usage: ./setup.sh [--check]"
   echo "  --check  Validate prerequisites and show managed paths without changing the host."
 }
 
@@ -92,10 +92,11 @@ elif [[ "$PYTHON_ENV_MODE" != "venv" ]]; then
   echo "AUTO_R_PYTHON_ENV_MODE must be conda or venv."
   exit 1
 fi
-require_command node "Node.js 20+ is required."
+require_command node "Node.js 20.19+ is required."
 require_command npm "npm is required."
 require_command docker "Docker Engine or Docker Desktop is required."
 require_command curl "curl is required."
+require_command lsof "lsof is required to check which process owns the ChemMind port."
 if [[ "$(uname -s)" == "Linux" ]]; then
   require_command bwrap "Bubblewrap is required for isolated Python Workers on Linux. Install the bubblewrap package and run setup again."
   require_command python3 "System Python 3 is required for isolated Python Workers on Linux."
@@ -105,9 +106,8 @@ if [[ "$(uname -s)" == "Linux" ]]; then
   fi
 fi
 
-node_major="$(node -p 'Number(process.versions.node.split(".")[0])')"
-if [[ "$node_major" -lt 20 ]]; then
-  echo "Node.js 20+ is required; found $(node --version)."
+if ! node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 20 || (major === 20 && minor >= 19) ? 0 : 1)'; then
+  echo "Node.js 20.19+ is required; found $(node --version)."
   exit 1
 fi
 
@@ -119,6 +119,8 @@ echo "  Shared AutoResearch Python environment: $PADDLE_ENV_PREFIX"
 echo "  PaddleOCR models: $PADDLE_ASSET_ROOT/models"
 echo "  PostgreSQL: Docker service auto-research-chemistry/postgres"
 echo "  Node dependencies: $PROJECT_ROOT/node_modules"
+echo "  First administrator: configure only when needed"
+echo "  Python Worker isolation: npm run verify:worker"
 
 if [[ "$CHECK_ONLY" == "true" ]]; then
   echo "Setup prerequisites are available. No files or environments were changed."
@@ -127,6 +129,10 @@ fi
 
 if ! docker info >/dev/null 2>&1; then
   echo "Docker Engine or Docker Desktop is not available to this user. Start Docker or grant the current user Docker access, then run setup again."
+  exit 1
+fi
+if [[ -L "$ENV_FILE" || ( -e "$ENV_FILE" && ! -f "$ENV_FILE" ) ]]; then
+  echo "ChemMind setup requires a regular, non-symlink .env file."
   exit 1
 fi
 
@@ -155,7 +161,7 @@ else
 fi
 
 paddle_python="$PADDLE_ENV_PREFIX/bin/python"
-paddle_site_packages="$($paddle_python -I -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
+paddle_site_packages="$("$paddle_python" -I -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
 AUTO_R_PADDLE_OCR_PYTHON="$paddle_python" \
 AUTO_R_PADDLE_OCR_SITE_PACKAGES="$paddle_site_packages" \
 AUTO_R_PADDLE_OCR_INSTALL_ROOT="$PADDLE_ASSET_ROOT" \
@@ -164,17 +170,12 @@ AUTO_R_PADDLE_OCR_INSTALL_MODE=environment \
 
 cd "$PROJECT_ROOT"
 npm ci
-docker compose up -d postgres
+docker compose up -d --wait --wait-timeout 45 postgres
 
 set_env_value "AUTO_R_PADDLE_OCR_PYTHON" "$paddle_python"
 set_env_value "AUTO_R_PADDLE_OCR_SITE_PACKAGES" "$paddle_site_packages"
 set_env_value "AUTO_R_PADDLE_OCR_MODEL_ROOT" "$PADDLE_ASSET_ROOT/models"
 set_env_value "AUTO_R_PYTHON_EXECUTABLE" "$paddle_python"
-if [[ "$(uname -s)" == "Linux" ]]; then
-  worker_python="$paddle_python"
-  set_env_value "AUTO_R_PYTHON_EXECUTABLE" "$worker_python"
-  AUTO_R_PYTHON_EXECUTABLE="$worker_python" node "$PROJECT_ROOT/scripts/verify-python-worker-sandbox.mjs"
-fi
 ensure_env_value "AUTO_R_ENABLE_PADDLE_OCR" "true"
 ensure_env_value "AUTO_R_ENABLE_MODEL_ADAPTER" "true"
 ensure_env_value "AUTO_R_ENABLE_ONLINE_LITERATURE" "true"
@@ -185,7 +186,10 @@ ensure_env_value "AUTO_R_ENABLE_OLLAMA_EMBEDDINGS" "true"
 ensure_env_value "AUTO_R_ENABLE_DENSE_MANIFEST_SELECTION" "true"
 ensure_env_value "AUTO_R_ENABLE_PYTHON_WORKERS" "true"
 
+# Match start.sh: the exported database URL or the API's local Compose default.
+DATABASE_URL="${DATABASE_URL:-}" node --env-file=.env scripts/setup-admin.mjs
+npm run verify:worker
+
 echo "ChemMind setup completed."
-echo "  Local secrets were not created or changed."
 echo "  Installed production capabilities are enabled; exact evaluation, deployment, permission and researcher gates still apply."
-echo "  Start the application with: ./start-auto-r.sh"
+echo "  Start the application with: ./start.sh"

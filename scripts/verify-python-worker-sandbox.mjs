@@ -17,7 +17,6 @@ const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 const attestationPath = path.join(projectRoot, "runtime", "state", "python-worker-isolation-attestation.json");
 const processSandboxSourcePath = path.join(projectRoot, "apps", "agent", "src", "process-sandbox.mjs");
 const workerSourcePath = path.join(projectRoot, "services", "chemistry-worker", "worker.py");
-const pythonCandidate = process.env.AUTO_R_PYTHON_EXECUTABLE || DEFAULT_PYTHON_EXECUTABLE;
 
 async function firstExisting(paths) {
   for (const candidate of paths) {
@@ -53,7 +52,14 @@ function requireCheck(value, name, details) {
 }
 
 async function main() {
+  await mkdir(path.dirname(attestationPath), { recursive: true, mode: 0o700 });
   await rm(attestationPath, { force: true });
+  try {
+    process.loadEnvFile(path.join(projectRoot, ".env"));
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  const pythonCandidate = process.env.AUTO_R_PYTHON_EXECUTABLE || DEFAULT_PYTHON_EXECUTABLE;
   const isolation = await detectOsSandbox();
   if (!isolation.available || !["macos-sandbox-exec", "linux-bubblewrap"].includes(isolation.type)) {
     throw new Error(`A supported OS sandbox is required; detected ${isolation.type}`);
@@ -195,7 +201,6 @@ print(json.dumps({
       workerSourceHash: await fileSha256(workerSourcePath),
       passedChecks
     });
-    await mkdir(path.dirname(attestationPath), { recursive: true, mode: 0o700 });
     await writeFile(attestationPath, `${JSON.stringify(attestation, null, 2)}\n`, { mode: 0o600, flag: "w" });
     process.stdout.write(`Python Worker isolation verified.\nAttestation: ${attestationPath}\nValid until: ${attestation.expiresAt}\n`);
   } finally {

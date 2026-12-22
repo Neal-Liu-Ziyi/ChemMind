@@ -1,4 +1,4 @@
-# Auto R Worker Protocol
+# ChemMind Worker Protocol
 
 `worker-protocol-v1` connects the Node Harness control plane to isolated Python
 computation Workers. It is not a direct browser-to-Python API.
@@ -70,18 +70,17 @@ timeout/cancellation, and records non-secret request/response hashes, status,
 version, isolation, counts and duration. Step authorization uses a separate
 `allowedWorkerCapabilities` list; existing Steps default to no Worker access.
 
-Runtime execution is disabled by default. `ready` also requires a valid
-`runtime/state/python-worker-isolation-attestation.json` produced by running
-`./verify-python-worker-sandbox.sh` outside nested Agent/Codex sandboxes. The
+`./setup.sh` defaults `AUTO_R_ENABLE_PYTHON_WORKERS` to `true` and runs
+`npm run verify:worker` on macOS and Linux. Run the same command in a terminal
+on the target host to renew verification. The command reads the local `.env`;
+an exported `AUTO_R_PYTHON_EXECUTABLE` takes precedence. `ready` requires both
+the enable flag and a valid `runtime/state/python-worker-isolation-attestation.json`.
+Failed verification invalidates the previous attestation. The
 attestation is bound to platform, architecture, Node version, Python runtime
 identity, ProcessSandbox source hash, Worker source hash, all required security
 checks and a 30-day lifetime. Editing the runtime or source invalidates it.
-On the current macOS Command Line Tools runtime the default executable is the
-final Python.app interpreter under `Python3.framework/Versions/3.9/Resources`.
-Neither `/usr/bin/python3` nor `CommandLineTools/usr/bin/python3` is used inside
-the Sandbox: the first is an Apple developer-tool shim and the second launches
-Python.app through `posix_spawn`, which would require an unnecessarily broad
-subprocess permission.
+On macOS the default is the shared Python 3.11 interpreter at
+`$HOME/miniforge3/envs/autoresearch/bin/python`. See [Python runtime](python-runtime.md).
 Python RDKit, MolTransformer, dense RAG and Graph RAG are later Worker
 capabilities, not claims of this slice.
 

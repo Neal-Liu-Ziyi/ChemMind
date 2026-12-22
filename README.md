@@ -22,25 +22,26 @@ Project memory preserves notes, files and decisions across conversations. In the
 
 **Using an existing AI assistant?** Install the [ChemMind Research skill](skills/chemmind-research/references/installation.md) and, optionally, the [local analysis tools](services/mcp-analysis/README.md). This route does not require a ChemMind account, web server or project database. The host assistant provides reasoning and search.
 
-**Running the web platform?** You need Git, Node.js 20.19+ with npm, curl and a running Docker installation with Compose. On macOS, also install Miniforge or Conda. On Linux, install Python 3, `python3-venv` and Bubblewrap.
+**Running the web platform?** You need Git, Node.js 20.19+ with npm, curl, lsof and Docker with Compose supporting `up --wait --wait-timeout`. On macOS, also install Miniforge or Conda. On Linux, install Python 3, `python3-venv` and Bubblewrap.
 
 ```bash
 git clone https://github.com/Neal-Liu-Ziyi/ChemMind.git
 cd ChemMind
-./setup-auto-r.sh
+./setup.sh
 ```
 
-1. [Configure the first administrator](docs/local-setup.md#first-administrator), run `./start-auto-r.sh` and sign in at [localhost:4173](http://localhost:4173/). Self-registration and password recovery require [email delivery](docs/account-email.md).
-2. As an administrator, open **Settings → Model API**. Enter the provider's HTTPS base URL, model name and API key. Select **Check connection**, then **Save settings**. Restart with `./start-auto-r.sh` and check the connection again.
+1. Follow the [first administrator prompts](docs/local-setup.md#first-administrator) during setup. After setup verifies Python Worker isolation, run `./start.sh` and sign in at [localhost:4173](http://localhost:4173/). Self-registration and password recovery require [email delivery](docs/account-email.md).
+2. As an administrator, open **Settings → Model API**. Enter the provider's HTTPS base URL, model name and API key. Select **Check connection**, then **Save settings**. Restart with `./start.sh` and check the connection again.
 3. Select **New project** and attach a paper. New accounts start without projects. Try asking: *Which reaction conditions does this paper report? Cite the supporting pages and flag any missing details.*
 
 See the [local setup guide](docs/local-setup.md) for optional literature services and troubleshooting. Review what you share with external providers before sending unpublished material.
 
 | Action | Command |
 | --- | --- |
-| Start or restart | `./start-auto-r.sh` |
-| Stop, keeping local data | `./stop-auto-r.sh` |
-| Check setup prerequisites | `./setup-auto-r.sh --check` |
+| Start or restart | `./start.sh` |
+| Stop, keeping local data | `./stop.sh` |
+| Check setup prerequisites | `./setup.sh --check` |
+| Recheck Python Worker isolation | `npm run verify:worker` |
 
 ## Research data
 

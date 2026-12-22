@@ -25,7 +25,7 @@ let pool = createPool();
 function databaseError(error) {
   if (["ECONNREFUSED", "ENOTFOUND"].includes(error?.code)) {
     return new Error(
-      "PostgreSQL is unavailable. Start Docker Desktop, then run ./start-auto-r.sh again."
+      "PostgreSQL is unavailable. Start Docker Desktop, then run ./start.sh again."
     );
   }
   return error;

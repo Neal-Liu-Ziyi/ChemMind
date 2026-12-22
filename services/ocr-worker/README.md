@@ -14,7 +14,7 @@ or another formal scientific record.
 Install the complete managed first-use environment only after host authorization:
 
 ```sh
-./setup-auto-r.sh
+./setup.sh
 ```
 
 On macOS this reuses the shared `autoresearch` Conda environment

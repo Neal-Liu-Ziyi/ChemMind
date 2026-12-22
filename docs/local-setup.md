@@ -4,7 +4,7 @@
 
 | Platform | Requirements |
 | --- | --- |
-| All | Git, Node.js 20.19+ with npm, curl, and a running Docker installation with Compose |
+| All | Git, Node.js 20.19+ with npm, curl, lsof and Docker with Compose supporting `up --wait --wait-timeout` |
 | macOS | Miniforge or Conda |
 | Linux | Python 3, `python3-venv` and Bubblewrap |
 
@@ -15,27 +15,29 @@ Your account must have access to the repository and permission to use Docker.
 ```bash
 git clone https://github.com/Neal-Liu-Ziyi/ChemMind.git
 cd ChemMind
-./setup-auto-r.sh
+./setup.sh
 ```
 
-Setup installs the Node dependencies, prepares the managed PaddleOCR environment and models, starts PostgreSQL, and writes local runtime paths to the ignored `.env`. It can be rerun. Let setup create the local configuration; `.env.example` is a reference, not a portable configuration to copy unchanged.
+Setup installs the Node dependencies, prepares PaddleOCR, waits for PostgreSQL, configures the administrator if needed and verifies Python Worker isolation on macOS and Linux. It writes local runtime paths to the ignored `.env`. Let setup create the local configuration; `.env.example` is a reference, not a portable configuration to copy unchanged.
 
 ## First administrator
 
-For a **new installation**, choose an administrator username and password before starting the API. There are no built-in credentials. Use 3–48 letters, digits, dots, underscores or hyphens, starting with a letter or digit. A missing or invalid initial credential stops startup before the server listens.
+On a **new installation**, `./setup.sh` asks for a username and a password twice (hidden input). Use 3–48 letters, digits, dots, underscores or hyphens for the username, starting with a letter or digit. The password must contain 16–256 characters, including uppercase and lowercase letters, a number and a symbol. Setup saves the username and a password hash in `.env` (owner-only access). There are no built-in credentials.
 
-**Upgrading:** if the original administrator still uses the former default password, change it in the running application before upgrading or configure a fresh hash as described below. Preserve the existing username. An account whose password was changed in the application is not reset by these settings.
+**Upgrading:** setup checks the original workspace account without modifying the database. It skips credentials managed in the application and reuses valid settings. If the legacy account still requires a password change, retain its username and choose a new password. Correct any invalid or stale hash before continuing. The API applies initial credentials on startup.
 
-From the repository root, run the following command. It prompts for a password without echoing it and prints a hash. Use at least 16 characters, including uppercase and lowercase letters, a number and a symbol.
+**Unattended installation only:** provide `AUTO_R_LOGIN_USERNAME` and `AUTO_R_LOGIN_PASSWORD_HASH` in a protected `.env` or export them for both setup and startup. To generate the 64-character hash from a terminal, run:
 
 ```bash
 bash -c 'IFS= read -rs -p "Administrator password: " pw && printf "%s" "$pw" | node deploy/public/hash-login-password.mjs'
 ```
 
-In the local `.env` file, set `AUTO_R_LOGIN_USERNAME` to your chosen username and `AUTO_R_LOGIN_PASSWORD_HASH` to the 64-character hash. Do not store the plaintext password or commit `.env`.
+Never store the plaintext password or commit `.env`. Without a terminal, missing initial credentials stop setup.
+
+## Start the platform
 
 ```bash
-./start-auto-r.sh
+./start.sh
 ```
 
 Open [localhost:4173](http://localhost:4173/) and sign in with your username and original password. The startup script builds the web app, applies database migrations and starts the local server. PostgreSQL uses `127.0.0.1:54329`. For self-registration and password recovery, configure [email delivery](account-email.md).
@@ -48,7 +50,7 @@ As an administrator, open **Settings → Model API** and enter:
 - A model name supported by that provider.
 - Your API key.
 
-Select **Check connection**, then **Save settings**. Run `./start-auto-r.sh` again, reopen **Settings → Model API**, and select **Check connection** to confirm that the chat model is ready. A successful check of unsaved settings does not make them active. The check sends a short probe and may incur provider charges.
+Select **Check connection**, then **Save settings**. Run `./start.sh` again, reopen **Settings → Model API**, and select **Check connection** to confirm that the chat model is ready. A successful check of unsaved settings does not make them active. The check sends a short probe and may incur provider charges.
 
 Settings are saved locally with restricted file permissions. A blank key field retains the existing credential; changing the provider URL requires a new key. Explicit environment overrides take precedence over saved settings. Provider settings apply to the local workspace, rather than separately to each user of a shared server.
 
@@ -73,10 +75,11 @@ Local embeddings and OCR have additional model/runtime requirements. See [Python
 
 | Issue | Action |
 | --- | --- |
-| Missing prerequisite or unexpected managed path | Run `./setup-auto-r.sh --check`; this checks commands and paths without changing the host. |
+| Missing prerequisite or unexpected managed path | Run `./setup.sh --check`; this checks commands and paths without changing the host. |
 | Database cannot start | Confirm Docker is running and your account can use it. The setup check does not verify Docker daemon availability. |
-| Model settings are saved but inactive | Restart with `./start-auto-r.sh` and check for environment overrides. |
+| Python Worker check fails or expires | Fix the reported issue and run `npm run verify:worker` in a terminal on the target host. [Isolation checks](worker-protocol.md#current-slice) expire after 30 days or when the verified runtime or source changes. |
+| Model settings are saved but inactive | Restart with `./start.sh` and check for environment overrides. |
 | Provider check fails | Confirm the exact base URL, model name and key, then retry **Check connection**. |
-| Need to stop the workspace | Run `./stop-auto-r.sh`; uploaded files and the database volume are retained. |
+| Need to stop the workspace | Run `./stop.sh`; uploaded files and the database volume are retained. |
 
 For automated checks, see [test documentation](../tests/README.md). Database and optional-adapter tests require their corresponding services.

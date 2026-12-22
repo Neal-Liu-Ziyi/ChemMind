@@ -78,4 +78,4 @@ else
   echo "Docker Desktop is not running; the PostgreSQL container is already unavailable."
 fi
 
-echo "ChemMind is stopped. Run ./start-auto-r.sh to start it again."
+echo "ChemMind is stopped. Run ./start.sh to start it again."

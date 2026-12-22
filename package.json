@@ -26,6 +26,7 @@
     "test": "node --test",
     "test:browser": "RUN_STRUCTURE_BROWSER_TESTS=1 RUN_CHUNK_BROWSER_TESTS=1 RUN_FUNCTIONS_BROWSER_TESTS=1 RUN_DOWNLOAD_INBOX_BROWSER_TESTS=1 node --test --test-concurrency=1 apps/api/test/*browser.test.mjs",
     "test:python-worker": "node --test apps/agent/test/python-worker-adapter.test.mjs packages/contracts/test/worker-contracts.test.mjs",
+    "verify:worker": "node scripts/verify-python-worker-sandbox.mjs",
     "test:runtime-recovery": "RUN_SERVER_SHUTDOWN_TESTS=1 RUN_COMPUTATION_CONTAINER_TESTS=1 RUN_CHAT_DATABASE_TESTS=1 node --test --test-concurrency=1 apps/api/test/server-shutdown.test.mjs apps/api/test/computation-cleanup.test.mjs tests/research-computation-lifecycle.test.mjs",
     "test:computation-integration": "RUN_COMPUTATION_CONTAINER_TESTS=1 RUN_CHAT_DATABASE_TESTS=1 node --test --test-concurrency=1 apps/api/test/research-computation.test.mjs apps/api/test/research-computation-draft.test.mjs apps/api/test/computation-program-evaluation.test.mjs tests/research-computation-lifecycle.test.mjs tests/research-computation-drafts.test.mjs",
     "test:core": "node --test packages/research-core/test/*.test.mjs",
