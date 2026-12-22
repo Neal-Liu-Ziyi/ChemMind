@@ -14,6 +14,11 @@ export function normalizeUsername(value){
  if(!/^[a-z0-9][a-z0-9_.-]{2,47}$/.test(name))throw accountError('INVALID_USERNAME');
  return name;
 }
+export function normalizeEmail(value){
+ const email=String(value||'').trim().toLowerCase();
+ if(email.length>254||/[<>(),;:\"\\]/.test(email)||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw accountError('INVALID_EMAIL');
+ return email;
+}
 export function profileInput(input){
  const displayName=String(input.displayName||'').trim(),email=String(input.email||'').trim();
  if(!displayName||displayName.length>100)throw accountError('INVALID_DISPLAY_NAME');
@@ -38,8 +43,8 @@ export const credentialFingerprint=account=>account.legacyCredential&&account.se
  ?digest(`${account.username}:${account.passwordHash}`):digest(`${account.id}:${account.passwordHash}:${account.sessionVersion}`);
 export function publicAccount(account){
  if(!account)return null;
- const {id,username,displayName,email,role,status,createdAt,lastLoginAt,mustChangePassword}=account;
- return {id,username,displayName,email,role,status,createdAt,lastLoginAt,mustChangePassword,passwordChangeReason:mustChangePassword?(account.legacyCredential?'initial-password':'administrator-reset'):null};
+ const {id,username,displayName,email,role,status,createdAt,lastLoginAt,mustChangePassword,emailVerified,emailVerifiedAt}=account;
+ return {id,username,displayName,email,role,status,createdAt,lastLoginAt,mustChangePassword,emailVerified:!!emailVerified,emailVerifiedAt:emailVerifiedAt||null,passwordChangeReason:mustChangePassword?(account.legacyCredential?'initial-password':'administrator-reset'):null};
 }
 export function checkRequestOrigin(req){
  if(['GET','HEAD','OPTIONS'].includes(req.method))return;

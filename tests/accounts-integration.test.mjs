@@ -50,7 +50,14 @@ test('accounts isolate complete workspaces, durable sessions, files, workers and
  const session=await call('/api/auth/session',{cookie:adminCookie});assert.equal(session.data.user.role,'admin');const adminId=session.data.user.id;
  assert.ok((await call('/api/projects',{cookie:adminCookie})).data.projects.some(p=>p.id===originalProject.id));
  const password='private test passphrase 2026';
- const register=name=>call('/api/auth/register',{method:'POST',body:{username:name,displayName:`Researcher ${name}`,email:'',password,role:'admin',workspaceSchema:'public'}});
+ // Seed accounts directly for workspace-isolation tests; email onboarding is
+ // exercised end to end by account-email-integration.test.mjs.
+ const register=async name=>{
+  try{const {accountStore}=await import('../apps/api/src/repositories/account-repository.mjs');const {passwordHash,normalizeUsername}=await import('../apps/api/src/services/account-security.mjs');
+   await accountStore.create({username:normalizeUsername(name),displayName:`Researcher ${name}`,email:'',passwordHash:await passwordHash(password)});
+   const result=await call('/api/auth/login',{method:'POST',body:{username:name,password}});return {...result,status:result.status===200?201:result.status};
+  }catch(e){if(e.status)return {status:e.status,data:{code:e.code}};throw e;}
+ };
  const [alice,bob]=await Promise.all([register('alice'),register('bob')]);assert.equal(alice.status,201);assert.equal(bob.status,201);
  assert.equal(alice.data.user.role,'researcher');assert.equal('passwordHash'in alice.data.user,false);
  let aliceCookie=alice.cookie,bobCookie=bob.cookie;
@@ -105,7 +112,7 @@ test('accounts isolate complete workspaces, durable sessions, files, workers and
   const artifactId=artifacts.data.artifacts[0].id;
   assert.equal((await call(`/api/mcp/projects/${item.id}/artifacts/${artifactId}`,{cookie:otherCookie})).status,404);
  }
- const profile=await call('/api/auth/profile',{cookie:aliceCookie,method:'PATCH',body:{displayName:'Alice updated',email:'alice@example.test'}});assert.equal(profile.data.user.displayName,'Alice updated');
+ const profile=await call('/api/auth/profile',{cookie:aliceCookie,method:'PATCH',body:{displayName:'Alice updated'}});assert.equal(profile.data.user.displayName,'Alice updated');
  // Administrator recovery invalidates old browser sessions and requires changing the temporary password.
  const temp='temporary test phrase 2026';
  assert.equal((await call(`/api/auth/accounts/${alice.data.user.id}/password`,{cookie:adminCookie,method:'POST',body:{newPassword:temp}})).status,200);
@@ -146,9 +153,9 @@ test('accounts isolate complete workspaces, durable sessions, files, workers and
  if(process.env.RUN_ACCOUNT_BROWSER_TESTS==='1'){
   const {chromium}=await import('playwright');browser=await chromium.launch({headless:true,channel:'chrome'});
   const context=await browser.newContext({viewport:{width:1440,height:1050}}),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));t.after(async()=>{if(!page.isClosed()&&errors.length)console.error('Browser errors:',errors);});
-  await page.goto(`${base}/v2/`);await page.getByRole('button',{name:'Create account',exact:true}).click();
-  await page.getByLabel('Display name',{exact:true}).fill('Browser researcher');await page.getByLabel('Username',{exact:true}).fill('browser_researcher');await page.getByLabel('Password',{exact:true}).fill(password);await page.getByLabel('Confirm password',{exact:true}).fill(password);
-  await page.getByRole('button',{name:'Create account',exact:true}).click();await page.getByRole('button',{name:'Your account',exact:true}).waitFor({timeout:60000});
+  await register('browser_researcher');await page.goto(`${base}/v2/`);
+  await page.getByLabel('Username',{exact:true}).fill('browser_researcher');await page.getByLabel('Password',{exact:true}).fill(password);
+  await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.getByRole('button',{name:'Your account',exact:true}).waitFor({timeout:60000});
   assert.equal(await page.getByText('Alice private project',{exact:true}).count(),0);
   await page.getByRole('button',{name:'Your account',exact:true}).click();await page.getByRole('dialog').waitFor();assert.equal(await page.getByRole('button',{name:'Manage accounts',exact:true}).count(),0);
   await page.getByLabel('Display name',{exact:true}).fill('Browser profile updated');await page.getByRole('button',{name:'Save profile',exact:true}).click();await page.getByText('Profile saved.',{exact:true}).waitFor();

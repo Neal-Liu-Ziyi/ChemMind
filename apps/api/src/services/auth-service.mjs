@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
+import {accountEmailStore} from '../repositories/account-email-repository.mjs';
+import {createAccountMailer} from './account-mailer.mjs';
 import {loginSessionStore} from '../repositories/login-session-repository.mjs';
 import {accountStore} from '../repositories/account-repository.mjs';
-import {accountError,checkRequestOrigin,credentialFingerprint,digest,normalizeUsername,passwordHash,profileInput,publicAccount,verifyPassword,legacyCredential} from './account-security.mjs';
+import {accountError,checkRequestOrigin,credentialFingerprint,digest,normalizeEmail,normalizeUsername,passwordHash,profileInput,publicAccount,verifyPassword,legacyCredential} from './account-security.mjs';
 
 const SESSION_COOKIE='auto_r_session';
 export const SESSION_TTL_MS=365*24*60*60*1000;
@@ -21,7 +23,7 @@ function sessionCookie(token,req){
  const secure=Boolean(req.socket?.encrypted)||String(req.headers['x-forwarded-proto']||'').toLowerCase()==='https';
  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${token?Math.floor(SESSION_TTL_MS/1000):0}${secure?'; Secure':''}`;
 }
-export function createAuthService({store=loginSessionStore,accounts=accountStore,clock=()=>Date.now(),onAccountChange=async()=>{}}={}){
+export function createAuthService({store=loginSessionStore,accounts=accountStore,emailStore=accountEmailStore,mailer=createAccountMailer(),clock=()=>Date.now(),onAccountChange=async()=>{}}={}){
  async function authenticate(req,now,renew=false){
   const token=parseCookies(req.headers.cookie)[SESSION_COOKIE];
   if(!/^[A-Za-z0-9_-]{43}$/.test(token||''))return null;
@@ -49,14 +51,21 @@ export function createAuthService({store=loginSessionStore,accounts=accountStore
  }
  async function limit(req,action,username=''){
   const ip=req.socket?.remoteAddress||'local';
-  const max=action==='register'?8:40,window=action==='register'?3600000:900000;
+  const mailing=['register','forgot','bind'].includes(action);
+  const max=mailing?8:40,window=mailing?3600000:900000;
   if(!await accounts.consumeLimit(digest(`${action}:ip:${ip}`),max,window,clock())||
-    username&&!await accounts.consumeLimit(digest(`${action}:name:${username.toLowerCase()}`),15,900000,clock()))throw Object.assign(accountError('RATE_LIMITED',429),{retryAfter:Math.ceil(window/1000)});
+    username&&!await accounts.consumeLimit(digest(`${action}:name:${username.toLowerCase()}`),mailing?4:15,mailing?3600000:900000,clock()))throw Object.assign(accountError('RATE_LIMITED',429),{retryAfter:Math.ceil(window/1000)});
+ }
+ async function sendLink({purpose,email,user,payload}){
+  const token=crypto.randomBytes(32).toString('base64url'),tokenHash=digest(token);
+  await emailStore.issue({tokenHash,purpose,email,user,payload,expiresAt:clock()+(purpose==='reset'?15:30)*60000});
+  try{await mailer.send({purpose,email,token});}catch(e){await emailStore.revoke(tokenHash);throw e;}
  }
  async function handleAuthRequest(req,res,url){
   try{
    checkRequestOrigin(req);
    const route=url.pathname;
+   if(req.method==='GET'&&route==='/api/auth/capabilities')return authJson(res,200,{emailEnabled:mailer.ready()});
    if(req.method==='GET'&&route==='/api/auth/session'){
     const result=await authenticate(req,clock(),true);
     return authJson(res,200,{authenticated:!!result,user:publicAccount(result?.user)},result?.cookie?{'Set-Cookie':result.cookie}:{});
@@ -73,14 +82,44 @@ export function createAuthService({store=loginSessionStore,accounts=accountStore
     return signIn(req,res,user);
    }
    if(req.method==='POST'&&route==='/api/auth/register'){
-    await limit(req,'register');const input=await readJson(req);
-    const username=normalizeUsername(input.username),profile=profileInput(input),hash=await passwordHash(input.password);
-    const user=await accounts.create({username,...profile,passwordHash:hash});
-    return signIn(req,res,user,201);
+    const input=await readJson(req),email=normalizeEmail(input.email);await limit(req,'register',email);mailer.assertReady();
+    const username=normalizeUsername(input.username),{displayName}=profileInput(input);
+    if(await accounts.byUsername(username))throw accountError('USERNAME_TAKEN',409);
+    if(!await emailStore.byEmail(email)){
+     await sendLink({purpose:'register',email,payload:{username,displayName}});
+    }
+    return authJson(res,202,{accepted:true});
+   }
+   if(req.method==='POST'&&route==='/api/auth/forgot-password'){
+    const input=await readJson(req),email=normalizeEmail(input.email);await limit(req,'forgot',email);mailer.assertReady();
+    const account=await emailStore.byEmail(email);
+    if(account?.status==='active')await sendLink({purpose:'reset',email,user:account});
+    return authJson(res,202,{accepted:true});
+   }
+   if(req.method==='POST'&&['/api/auth/verify-email','/api/auth/reset-password'].includes(route)){
+    await limit(req,'email-complete');const input=await readJson(req);
+    const purpose=route.endsWith('reset-password')?'reset':input.purpose;
+    if(!['register','bind','reset'].includes(purpose)||route.endsWith('verify-email')&&purpose==='reset'||! /^[A-Za-z0-9_-]{43}$/.test(input.token||''))throw accountError('EMAIL_LINK_INVALID');
+    const hash=purpose==='bind'?undefined:await passwordHash(input.newPassword);
+    await emailStore.complete({tokenHash:digest(input.token),purpose,passwordHash:hash,now:clock()});
+    // Completing an email link never signs in an existing account automatically.
+    return authJson(res,200,{completed:true},{'Set-Cookie':sessionCookie('',req)});
    }
    const user=await getAuthenticatedUser(req,clock(),res);if(!user)return rejectUnauthenticated(res);
    if(req.method==='PATCH'&&route==='/api/auth/profile'){
-    const next=await accounts.profile(user.id,profileInput(await readJson(req)));return authJson(res,200,{user:publicAccount(next)});
+    const input=await readJson(req);
+    if('email'in input&&String(input.email||'').trim()!==user.email)throw accountError('EMAIL_VERIFICATION_REQUIRED');
+    const next=await accounts.profile(user.id,profileInput(input));return authJson(res,200,{user:publicAccount(next)});
+   }
+   if(req.method==='POST'&&route==='/api/auth/email'){
+    const input=await readJson(req),email=normalizeEmail(input.email);await limit(req,'bind',email);mailer.assertReady();
+    if(!await verifyPassword(input.currentPassword,user.passwordHash))throw accountError('CURRENT_PASSWORD_INCORRECT',400);
+    if(user.mustChangePassword)throw accountError('PASSWORD_CHANGE_REQUIRED',403);
+    const owner=await emailStore.byEmail(email);
+    if(owner&&owner.id!==user.id)throw accountError('EMAIL_TAKEN',409);
+    if(owner?.id===user.id)throw accountError('EMAIL_ALREADY_VERIFIED');
+    await sendLink({purpose:'bind',email,user});
+    return authJson(res,202,{accepted:true});
    }
    if(req.method==='POST'&&route==='/api/auth/password'){
     await limit(req,'password',user.username);const input=await readJson(req);
