@@ -57,6 +57,8 @@ Literacures/
 /data/research/*
 !/data/research/README.md
 /round2-source-manifest.json
+/docs/assets/chemmind-figure-*
+/docs/paper-materials-round2.md
 
 # Local planning documents
 /docs/chemistry-workflow-optimization-plan.local.md
