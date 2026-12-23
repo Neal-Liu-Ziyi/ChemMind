@@ -89,6 +89,6 @@ See [test documentation](tests/README.md) for integration checks and their servi
 
 ## License
 
-ChemMind is distributed under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE). Section 2 excludes Anthropic and the other parties defined there. The license permits commercial use by eligible users and lets independent users choose their own tools for their own non-Anthropic purposes. Redistributors must preserve the required notices and exclusions.
+ChemMind is distributed under the [MIT License](LICENSE).
 
 Third-party software, models and data remain subject to their respective terms.

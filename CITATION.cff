@@ -5,6 +5,7 @@ type: software
 authors:
   - name: ChemMind contributors
 repository-code: "https://github.com/Neal-Liu-Ziyi/ChemMind"
+license: MIT
 preferred-citation:
   type: unpublished
   title: "ChemMind: Multi-Agent Research Orchestration with Persistent Memory for Chemical Reaction Discovery"
