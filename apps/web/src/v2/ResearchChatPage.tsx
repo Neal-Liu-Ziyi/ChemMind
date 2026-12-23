@@ -1,3 +1,4 @@
+import {ResearchAutomationPanel,type ResearchAutomationHandle} from './ResearchAutomationPanel';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {ProjectResultCoverage} from './ProjectResultCoverage';
@@ -63,8 +64,10 @@ export function ResearchChatPage({ project }: { project: Project }) {
   const { t } = useTranslation();
   const { conversationLanguage } = useLocale();
   const queryClient = useQueryClient();
+  const automationRef=useRef<ResearchAutomationHandle>(null);
   const [params] = useSearchParams(),navigate=useNavigate();
   const sessionId = params.get("sessionId") || undefined;
+  const workflowId=params.get("workflowId")||undefined;
   const anchorJobId=window.location.hash.startsWith('#chat-CHAT-')?window.location.hash.slice(6):undefined;
   const key = ["research-chat", project.id, sessionId, anchorJobId];
   const state = useQuery({
@@ -73,11 +76,11 @@ export function ResearchChatPage({ project }: { project: Project }) {
     refetchInterval: 2000,
   });
   useEffect(() => {
-    if (!sessionId && state.data?.sessionId){
+    if (!workflowId && !sessionId && state.data?.sessionId){
       const next=new URLSearchParams(params);next.set('sessionId',state.data.sessionId);
       navigate({search:next.toString(),hash:window.location.hash},{replace:true});
     }
-  }, [sessionId,state.data?.sessionId,navigate,params]);
+  }, [workflowId,sessionId,state.data?.sessionId,navigate,params]);
   const [message, setMessage] = useState("");
   const experimentalDraftKey=useRef('');
   useEffect(()=>{
@@ -118,7 +121,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const messageInput = useRef<HTMLTextAreaElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
-  const viewMemory=useScrollMemory(scroll,`chat:${project.id}:${sessionId||state.data?.sessionId||'latest'}:${anchorJobId||''}`,state.isSuccess);
+  const viewMemory=useScrollMemory(scroll,`chat:${project.id}:${workflowId||sessionId||state.data?.sessionId||'latest'}:${anchorJobId||''}`,state.isSuccess);
   const nearBottom = useRef(!viewMemory.hasSavedPosition);
   const resizeComposer = useCallback(() => {
     const input = messageInput.current;
@@ -427,8 +430,9 @@ export function ResearchChatPage({ project }: { project: Project }) {
               </button>
             </div>
           )}
+          {editable&&<ResearchAutomationPanel ref={automationRef} key={`automation:${project.id}`} projectId={project.id} workflowId={workflowId} onSelectWorkflow={id=>{const next=new URLSearchParams(params);next.delete('sessionId');if(id)next.set('workflowId',id);else next.delete('workflowId');navigate({search:next.toString()});}} intake={intake} editable={editable} onBrief={()=>setPane('brief')} onFiles={()=>setPane('files')} onResults={()=>setPane('functions')}/>}
           {editable&&guided&&<IntakeGuidanceCard intake={intake} busy={guidanceBusy||sending||!!active.length} onContinue={()=>void continueGuidance()} onDefer={()=>void setGuidance('defer-stage')} onResearch={startResearch} onView={()=>setPane('brief')} onSkip={()=>void setGuidance('skip')}/>}
-          {!state.isPending &&
+          {!workflowId && !state.isPending &&
             !jobs.length &&
             !state.data?.legacyMessages.length && (
               <div className={`chat-empty ${guided?'is-guided-empty':''}`}>
@@ -620,7 +624,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
               )}
             </div>
           ))}
-          <ResearchDirectionSuggestions key={project.id} projectId={project.id} editable={editable}/>
+          <ResearchDirectionSuggestions key={`directions:${project.id}`} projectId={project.id} editable={editable}/>
         </div>
         <div className="chat-composer-wrap">
           {selectedSubstrate&&<div className="substrate-selection"><span>{t('Selected molecule','已选分子')}：{selectedSubstrate.name} · {selectedSubstrate.canonicalSmiles}</span><button type="button" aria-label={t('Clear selected molecule','取消选中分子')} onClick={()=>setSelectedSubstrate(null)}><X size={16}/></button></div>}
@@ -826,7 +830,7 @@ export function ResearchChatPage({ project }: { project: Project }) {
               <X size={18} />
             </button>
           </header>
-          {pane==='progress'?<ResearchProgressPanel key={project.id} projectId={project.id} editable={editable}/>:pane==='functions'?<ResearchFunctionsPanel key={project.id} projectId={project.id} editable={editable} busy={sending||!!active.length} loading={state.isPending} failed={state.isError} documentCount={state.data?.documents.length||0} readableCount={(state.data?.documents||[]).filter(doc=>doc.status==='ready'||doc.status==='ocr-required'&&doc.ocrSearchable).length} hasResults={jobs.some(job=>!!job.result||!!job.progress.candidates)} onAnalyze={analyzeImported} onSearch={()=>void send({message:t('Search for additional literature to fill the project evidence gaps, reusing previous work.','根据项目证据缺口补充搜索文献，复用已有检索和阅读记录。'),purpose:'research',onlineAllowed:true})} onSummarize={()=>void summarizeRetained()} onBrief={()=>setPane('brief')}/>:pane === "brief" ? <ProjectBriefPanel projectId={project.id} editable={editable} taskBusy={sending||!!active.length} onOpenResults={()=>setPane('results')} onStart={startResearch} onGuide={()=>void setGuidance('guide')}/> : pane === "memory" ? <ProjectMemoryPanel projectId={project.id} editable={editable}/> : pane === "files" ? (
+          {pane==='progress'?<ResearchProgressPanel key={project.id} projectId={project.id} editable={editable}/>:pane==='functions'?<ResearchFunctionsPanel key={project.id} projectId={project.id} editable={editable} busy={sending||!!active.length} loading={state.isPending} failed={state.isError} documentCount={state.data?.documents.length||0} readableCount={(state.data?.documents||[]).filter(doc=>doc.status==='ready'||doc.status==='ocr-required'&&doc.ocrSearchable).length} hasResults={jobs.some(job=>!!job.result||!!job.progress.candidates)} onAnalyze={analyzeImported} onSearch={()=>void send({message:t('Search for additional literature to fill the project evidence gaps, reusing previous work.','根据项目证据缺口补充搜索文献，复用已有检索和阅读记录。'),purpose:'research',onlineAllowed:true})} onSummarize={()=>void summarizeRetained()} onBrief={()=>setPane('brief')}/>:pane === "brief" ? <ProjectBriefPanel projectId={project.id} editable={editable} taskBusy={sending||!!active.length} onOpenResults={()=>setPane('results')} onStart={startResearch} onAutomate={()=>{setPane(null);automationRef.current?.start();document.getElementById(`research-automation-${project.id}`)?.scrollIntoView({behavior:'smooth',block:'start'});}} onGuide={()=>void setGuidance('guide')}/> : pane === "memory" ? <ProjectMemoryPanel projectId={project.id} editable={editable}/> : pane === "files" ? (
             <>
               {lastAnswer&&<p className="chat-answer-basis">{t('Citation labels refer to the latest research answer in this conversation.','引用标记对应当前会话最近一份研究回答。')}<Link to={{pathname:'/sources',search:new URLSearchParams({projectId:project.id,programId:project.programId,answerId:lastAnswer.id}).toString()}}>{t('View all acquisition results','查看完整获取情况')}</Link></p>}
               <button

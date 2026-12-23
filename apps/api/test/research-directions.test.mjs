@@ -47,3 +47,12 @@ test('foreign document snippets cannot support a branch',async()=>{
  const h=harness();h.deps.retrieve=async()=>({sources:[{...source,documentId:'FOREIGN'}],errors:[],execution:{local:'completed'}});
  const result=await executeDirectionReview(h.task,h.deps);assert.equal(result.visible,false);assert.equal(result.branches[0].evidence.length,0);
 });
+
+test('continuous review uses authorized online sources without uploaded documents and fits the adapter budget',async()=>{
+ const h=harness();h.snapshot.input.language='en';h.snapshot.input.documentIds=[];
+ h.snapshot.input.automation={settings:{onlineAllowed:true},summaries:{substrates:{summary:'A long planning context. '.repeat(1600)}},sources:[]};
+ h.deps.retrieve=async task=>{assert.equal(task.run.contract.sourceScope,'online');assert.equal(task.run.contract.acquisitionMode,'links-only');return {sources:[{...source,documentId:undefined,key:'https://example.org/paper',url:'https://example.org/paper',kind:'abstract'}],errors:[],execution:{local:'no-documents',online:'completed'}};};
+ const {estimateModelInputTokens}=await import('@auto-r/agent');
+ h.deps.generate=async args=>{assert.ok(estimateModelInputTokens({context:args.context,outputSchema:args.outputSchema,providerInputOverheadTokens:1500})+args.maxOutputTokens<=args.maxTotalTokens);return h.generate(args);};
+ const result=await executeDirectionReview(h.task,h.deps);assert.equal(result.visible,true);
+});

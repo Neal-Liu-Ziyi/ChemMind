@@ -1,4 +1,5 @@
 limit_req_zone $binary_remote_addr zone=auto_r_login:10m rate=5r/m;
+limit_req_zone $binary_remote_addr zone=auto_r_mail:10m rate=4r/m;
 
 map $http_upgrade $auto_r_connection_upgrade {
     default upgrade;
@@ -45,6 +46,46 @@ server {
     add_header X-Robots-Tag "noindex, nofollow, noarchive" always;
 
     location = /api/auth/login {
+        limit_req zone=auto_r_login burst=5 nodelay;
+        limit_req_status 429;
+        proxy_pass http://127.0.0.1:4173;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+
+    location = /api/auth/register {
+        limit_req zone=auto_r_mail burst=4 nodelay;
+        limit_req_status 429;
+        proxy_pass http://127.0.0.1:4173;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+
+    location = /api/auth/forgot-password {
+        limit_req zone=auto_r_mail burst=4 nodelay;
+        limit_req_status 429;
+        proxy_pass http://127.0.0.1:4173;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+
+    location = /api/auth/verify-email {
+        limit_req zone=auto_r_login burst=5 nodelay;
+        limit_req_status 429;
+        proxy_pass http://127.0.0.1:4173;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+
+    location = /api/auth/reset-password {
         limit_req zone=auto_r_login burst=5 nodelay;
         limit_req_status 429;
         proxy_pass http://127.0.0.1:4173;

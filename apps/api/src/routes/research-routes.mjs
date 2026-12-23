@@ -1,3 +1,4 @@
+import {handleResearchAutomationRoutes} from './research-automation-routes.mjs';
 import {handleRecommendationRoutes} from './recommendation-routes.mjs';
 import {
   addProjectEvidence,
@@ -66,7 +67,7 @@ import {prepareLiteratureChunks,getLiteratureChunks,getChunkSource} from '../rep
 import {listLiteratureAcquisitions,recoverLiteratureAcquisitions,controlLiteratureAcquisition,importLiteratureAcquisition,exportLiteratureAcquisitions,importDownloadedLiterature} from '../services/literature-acquisition-service.mjs';
 import {researchActivityList,researchActivityDetail} from '../services/research-activity-service.mjs';
 import { archiveChatFile, controlChatJob, createChatSession, listChatSessions, increaseChatBudget,requestChatResearchFinish } from '../repositories/research-chat-repository.mjs';
-import {directionStatus,decideDirection} from '../repositories/research-direction-repository.mjs';
+import {requestDirectionReview,directionStatus,decideDirection} from '../repositories/research-direction-repository.mjs';
 import {getChatCitationEvidence} from '../services/chat-citation-service.mjs';
 import { CHAT_FILE_MAX_BYTES, readChatFile, uploadChatFile } from '../services/research-chat-files-service.mjs';
 import { ContractValidationError } from "../../../../packages/contracts/src/research-contracts.mjs";
@@ -336,6 +337,7 @@ async function readBinaryBody(req, maxBytes) {
 }
 
 export async function handleApiRequest(req, res, url) {
+  if(await handleResearchAutomationRoutes(req,res,url,{json,readBinaryBody}))return;
   const pathname = url.pathname;
   const selectedProjectId = () => url.searchParams.get("projectId") || undefined;
   try {
@@ -601,6 +603,7 @@ export async function handleApiRequest(req, res, url) {
     if (chatMatch && req.method === 'POST') return json(res,202,await submitChatMessage(decodeURIComponent(chatMatch[1]),await readBody(req)));
     const directions=pathname.match(/^\/api\/projects\/([^/]+)\/research-directions$/);
     if(directions&&req.method==='GET')return json(res,200,await directionStatus(decodeURIComponent(directions[1])));
+    if(directions&&req.method==='POST'){await readBody(req);return json(res,202,await requestDirectionReview(decodeURIComponent(directions[1])));}
     const directionDecision=pathname.match(/^\/api\/projects\/([^/]+)\/research-directions\/([^/]+)\/decision$/);
     if(directionDecision&&req.method==='POST')return json(res,200,await decideDirection(decodeURIComponent(directionDecision[1]),decodeURIComponent(directionDecision[2]),await readBody(req)));
     const chatSessions=pathname.match(/^\/api\/projects\/([^/]+)\/chat\/sessions$/);

@@ -80,7 +80,7 @@ export async function retrieveSubstrateSources(task,queries,signal,deps={}){
   }
   execution.local='completed';
  };
- try{await read(contract.documentIds);}catch(e){if(signal?.aborted)throw e;execution.local='failed';errors.push(en?'Project full-text retrieval failed':'项目原文检索失败');}
+ try{if(Array.isArray(contract.documentIds)&&!contract.documentIds.length)execution.local='no-documents';else await read(contract.documentIds);}catch(e){if(signal?.aborted)throw e;execution.local='failed';errors.push(en?'Project full-text retrieval failed':'项目原文检索失败');}
  if(contract.sourceScope==='online'){
   try{
    const status=await(deps.capabilityStatus||getCapabilityEvaluationStatus)();
@@ -95,7 +95,7 @@ export async function retrieveSubstrateSources(task,queries,signal,deps={}){
    // Bounded full-text acquisition reuses the existing access policy and parser.
    // Its failure is recorded independently from a successful abstract search.
    const acquisition=deps.acquisitionAdapter||new OpenAccessPdfAcquisitionAdapter({enabled:true,allowPublicReading:true,fetchImplementation:fetchPublicLiterature});
-   for(const candidate of candidates.filter(c=>c.access?.status==='open'||c.access?.pdfUrl).slice(0,2)){
+   for(const candidate of (contract.acquisitionMode==='links-only'?[]:candidates.filter(c=>c.access?.status==='open'||c.access?.pdfUrl).slice(0,2))){
     signal?.throwIfAborted();
     try{
      const resolved=adapter.resolveFullText?await adapter.resolveFullText(candidate,{signal}):candidate;

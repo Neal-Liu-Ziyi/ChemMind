@@ -88,4 +88,36 @@ test('automatic directions migrate, recover leases, create initialized child pro
  await assert.rejects(repo.saveDirectionCheckpoint(retryRun,{},{reserve:true}),e=>e.code==='DIRECTION_BUDGET');
  await repo.finishDirectionReview(retryRun,await repo.loadDirectionSnapshot(p.id),null,Object.assign(new Error('budget'),{code:'DIRECTION_BUDGET'}));
  assert.equal((await db.query('SELECT pending FROM research_direction_queue WHERE project_id=$1',[p.id])).rows[0].pending,false,'No endless retry after budget exhaustion');
+ // Continuous research uses retained external source evidence and starts a child workflow.
+ const auto=(await research.createResearchProject({name:'English continuous parent'})).project;
+ const {automationSettings}=await import('../apps/api/src/services/research-automation-policy.mjs');
+ const {branch:fixtureBranch}=await import('../apps/api/test/fixtures/research-direction-fixtures.mjs');
+ const external={...source,documentId:undefined,key:'doi:10.test/branch',url:'https://example.org/branch',kind:'abstract'};
+ await db.query("UPDATE projects SET objective='Study two-component nitrogen transfer' WHERE id=$1",[auto.id]);
+ await db.query("INSERT INTO research_automation_runs(id,project_id,request_key,input_hash,brief,settings,status,steps) VALUES('AUTO-TEST',$1,'test','hash','{}',$2,'queued',$3)",[auto.id,automationSettings({language:'en',onlineAllowed:true}),{'reaction-types':{fixedComponents:['CS(=O)(=O)N=[N+]=[N-]'],sources:[external],summary:'A computational proposal, not an observation.'}}]);
+ await db.query("UPDATE research_automation_runs SET status='completed' WHERE id='AUTO-TEST'");
+ const autoSnapshot=await repo.loadDirectionSnapshot(auto.id);
+ assert.equal(autoSnapshot.ready,true);assert.equal(autoSnapshot.input.language,'en');assert.deepEqual(autoSnapshot.input.documentIds,[]);
+ await db.query('UPDATE research_direction_queue SET pending=FALSE');
+ await db.query("UPDATE research_direction_queue SET pending=TRUE,due_at=NOW() WHERE project_id=$1",[auto.id]);
+ await db.query("UPDATE research_automation_runs SET status='running' WHERE id='AUTO-TEST'");
+ assert.equal(await repo.claimDirectionReview(),null,'Do not review branches during active continuous research');
+ await db.query("UPDATE research_automation_runs SET status='completed' WHERE id='AUTO-TEST'");
+ await db.query("UPDATE research_direction_queue SET due_at=NOW() WHERE project_id=$1",[auto.id]);
+ const autoClaim=await repo.claimDirectionReview();assert.equal(autoClaim.projectId,auto.id);
+ const autoTask=await repo.openDirectionRun(autoClaim,autoSnapshot);
+ const {prepareDirections}=await import('../apps/api/src/services/research-direction-policy.mjs');
+ const prepared=prepareDirections({summary:'Test branch',branches:[{...fixtureBranch,title:'Three-component extension',proposedScope:{componentCount:3,fixedComponents:['CS(=O)(=O)N=[N+]=[N-]','C=Cc1ccccc1'],variableComponent:'A concrete nucleophile'}}]},[external]);
+ await repo.finishDirectionReview(autoTask,autoSnapshot,prepared);
+ const autoDecisions=await Promise.all([repo.decideDirection(auto.id,autoTask.id,{branchId:'D1',action:'continued'}),repo.decideDirection(auto.id,autoTask.id,{branchId:'D1',action:'continued'})]);
+ assert.deepEqual(autoDecisions[0],autoDecisions[1]);
+ const autoChild=autoDecisions[0].projectId;
+ const childRuns=(await db.query('SELECT * FROM research_automation_runs WHERE project_id=$1',[autoChild])).rows;
+ assert.equal(childRuns.length,1);assert.equal(childRuns[0].status,'queued');assert.equal(childRuns[0].settings.language,'en');
+ assert.match(childRuns[0].brief.fields.objects.value,/3 components/);
+ assert.match(childRuns[0].brief.fields.constraints.value,/replaces only the parent component-count scope/);
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM research_chat_jobs WHERE project_id=$1',[autoChild])).rows[0].n,0);
+ assert.equal((await db.query('SELECT count(*)::int AS n FROM experiment_result_records WHERE project_id=$1',[autoChild])).rows[0].n,0);
+ assert.equal((await repo.directionStatus(autoChild)).origin.projectId,auto.id);
+
 });

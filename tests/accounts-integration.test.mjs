@@ -39,7 +39,7 @@ test('accounts isolate complete workspaces, durable sessions, files, workers and
  const credential=legacyCredential(),legacyToken=crypto.randomBytes(32).toString('base64url');
  await db.query('INSERT INTO login_sessions(token_hash,username,credential_fingerprint,expires_at,renew_after) VALUES($1,$2,$3,NOW()+INTERVAL \'10 days\',NOW()+INTERVAL \'1 day\')',[digest(legacyToken),credential.username,digest(`${credential.username}:${credential.passwordHash}`)]);
  const start=async()=>{
-  let output='';server=fork(path.join(root,'apps/api/src/server.mjs'),[],{cwd:root,execArgv:[],env:{...process.env,PORT:'0',AUTO_R_ACCOUNTS_ROOT:path.join(folder,'accounts'),AUTO_R_UPLOADS_ROOT:path.join(folder,'original-uploads'),AUTO_R_ENABLE_DOCUMENT_STRUCTURE:'false',AUTO_R_ENABLE_OLLAMA_EMBEDDINGS:'false'},stdio:['ignore','pipe','pipe','ipc']});
+  let output='';server=fork(path.join(root,'apps/api/src/server.mjs'),[],{cwd:root,execArgv:[],env:{...process.env,PORT:'0',AUTO_R_PUBLIC_SETTINGS_DIR:path.join(folder,'public-settings'),AUTO_R_ACCOUNTS_ROOT:path.join(folder,'accounts'),AUTO_R_UPLOADS_ROOT:path.join(folder,'original-uploads'),AUTO_R_ENABLE_DOCUMENT_STRUCTURE:'false',AUTO_R_ENABLE_OLLAMA_EMBEDDINGS:'false'},stdio:['ignore','pipe','pipe','ipc']});
   base=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Gateway startup timed out')),60000);server.stderr.on('data',b=>{output+=b.toString();});server.stdout.on('data',b=>{const match=b.toString().match(/http:\/\/localhost:(\d+)/);if(match){clearTimeout(timer);resolve(`http://127.0.0.1:${match[1]}`);}});server.once('exit',()=>{clearTimeout(timer);reject(Error(`Gateway exited during startup: ${output.slice(-1500)}`));});});
  };
  // A synthetic host connectivity receipt is shared as readiness, never as research evidence.
@@ -74,13 +74,37 @@ test('accounts isolate complete workspaces, durable sessions, files, workers and
   assert.equal((await call(route,{cookie:aliceCookie,method:'POST'})).status,400);
  }
  assert.deepEqual((await call('/api/projects',{cookie:aliceCookie})).data.projects,[]);
+ const adminProfiles=await call('/api/agent/model-providers',{cookie:adminCookie});
+ const adminProvider=adminProfiles.data.profiles.find(p=>p.modelRef==='fixture-model'&&p.currentDeployment);
+ assert.equal(adminProvider.evaluationStatus,'limited');assert.equal(adminProvider.deploymentStatus,'available');
+ // Complete per-user API isolation: Alice and Bob never inherit the administrator's Model or Scholarly API keys.
  const modelProfiles=await call('/api/agent/model-providers',{cookie:aliceCookie});
- const sharedProvider=modelProfiles.data.profiles.find(p=>p.modelRef==='fixture-model'&&p.currentDeployment);
- assert.equal(sharedProvider.evaluationStatus,'limited');assert.equal(sharedProvider.deploymentStatus,'available');
+ assert.equal(modelProfiles.data.profiles.some(p=>p.modelRef==='fixture-model'),false);
  assert.deepEqual((await call('/api/agent/model-provider-evaluations',{cookie:aliceCookie})).data.evaluations,[]);
  assert.equal((await call('/api/auth/accounts',{cookie:aliceCookie})).status,403);
- assert.equal((await call('/api/settings/model-provider',{cookie:aliceCookie})).status,403);
+ assert.equal((await call('/api/auth/accounts',{cookie:aliceCookie,method:'POST',headers:{Origin:base},body:{username:'blocked_create',displayName:'Blocked',temporaryPassword:'temporary-blocked-123'}})).status,403);
+ assert.equal((await call('/api/settings/email-delivery',{cookie:aliceCookie})).status,403);
+ assert.equal((await call('/api/settings/email-delivery',{cookie:adminCookie})).status,200);
+ const adminCreated=await call('/api/auth/accounts',{cookie:adminCookie,method:'POST',headers:{Origin:base},body:{username:'direct_onboard',displayName:'Direct Researcher',temporaryPassword:'temporary-onboard-2026'}});
+ assert.equal(adminCreated.status,201);assert.equal(adminCreated.data.user.mustChangePassword,true);
+ const directLogin=await call('/api/auth/login',{method:'POST',body:{username:'direct_onboard',password:'temporary-onboard-2026'}});
+ assert.equal(directLogin.status,200);assert.equal(directLogin.data.user.mustChangePassword,true);
+ assert.equal((await call('/api/projects',{cookie:directLogin.cookie})).data.code,'PASSWORD_CHANGE_REQUIRED');
  assert.equal((await call('/api/system/storage/open',{cookie:aliceCookie,method:'POST'})).status,403);
+ const aliceInitialModel=await call('/api/settings/model-provider',{cookie:aliceCookie});
+ assert.equal(aliceInitialModel.status,200);assert.equal(aliceInitialModel.data.keyConfigured,false);assert.equal(aliceInitialModel.data.baseUrl,'');
+ const aliceSavedModel=await call('/api/settings/model-provider',{cookie:aliceCookie,method:'POST',headers:{Origin:base},body:{revision:aliceInitialModel.data.revision,baseUrl:'https://alice-own.invalid/v1',model:'alice-model',apiKey:'alice-secret-key'}});
+ assert.equal(aliceSavedModel.status,200);assert.equal(aliceSavedModel.data.keyConfigured,true);assert.equal(aliceSavedModel.data.baseUrl,'https://alice-own.invalid/v1');
+ const aliceInitialScholar=await call('/api/settings/scholarly-apis',{cookie:aliceCookie});
+ assert.equal(aliceInitialScholar.status,200);assert.equal(aliceInitialScholar.data.googleScholar.configured,false);
+ const aliceSavedScholar=await call('/api/settings/scholarly-apis',{cookie:aliceCookie,method:'POST',headers:{Origin:base},body:{revision:aliceInitialScholar.data.revision,googleScholarApiKey:'alice-serp-key',openAlexApiKey:'alice-oa-key',unpaywallEmail:'alice@lab.invalid'}});
+ assert.equal(aliceSavedScholar.status,200);assert.equal(aliceSavedScholar.data.googleScholar.configured,true);assert.equal(aliceSavedScholar.data.openAlex.configured,true);assert.equal(aliceSavedScholar.data.unpaywall.configured,true);
+ const bobModel=await call('/api/settings/model-provider',{cookie:bobCookie});
+ assert.equal(bobModel.status,200);assert.equal(bobModel.data.keyConfigured,false);assert.equal(bobModel.data.baseUrl,'');
+ const bobScholar=await call('/api/settings/scholarly-apis',{cookie:bobCookie});
+ assert.equal(bobScholar.status,200);assert.equal(bobScholar.data.googleScholar.configured,false);assert.equal(bobScholar.data.openAlex.configured,false);assert.equal(bobScholar.data.unpaywall.configured,false);
+ const adminModelAfterAlice=await call('/api/settings/model-provider',{cookie:adminCookie});
+ assert.equal(adminModelAfterAlice.data.baseUrl,'https://account-test.invalid/v1');
  const a=await call('/api/projects',{cookie:aliceCookie,method:'POST',body:{name:'Alice private project'}});
  assert.equal(a.status,201,JSON.stringify(a.data));const aId=a.data.project.id;
  const b=await call('/api/projects',{cookie:bobCookie,method:'POST',body:{name:'Bob private project'}});assert.equal(b.status,201);const bId=b.data.project.id;
@@ -140,6 +164,9 @@ test('accounts isolate complete workspaces, durable sessions, files, workers and
  assert.equal((await call('/api/auth/profile',{cookie:aliceCookie,method:'PATCH',headers:{Origin:'https://elsewhere.test'},body:{displayName:'attacker'}})).status,403);
  await stop();await start();
  assert.equal((await call('/api/auth/session',{cookie:aliceCookie})).data.user.displayName,'Alice updated');
+ assert.equal((await call('/api/settings/model-provider',{cookie:aliceCookie})).data.baseUrl,'https://alice-own.invalid/v1');
+ assert.equal((await call('/api/settings/scholarly-apis',{cookie:aliceCookie})).data.googleScholar.configured,true);
+ assert.equal((await call('/api/settings/model-provider',{cookie:bobCookie})).data.keyConfigured,false);
  assert.equal((await call('/api/projects',{cookie:aliceCookie})).data.projects[0].id,aId);
  assert.deepEqual((await call('/api/projects',{cookie:adminCookie})).data.projects.map(p=>p.id),[originalProject.id]);
  // The original workspace also pauses when its account is disabled by another administrator.
@@ -156,8 +183,8 @@ test('accounts isolate complete workspaces, durable sessions, files, workers and
  assert.deepEqual(demotions.map(r=>r.status).sort(),[200,409]);
  if(demotions[0].status===200){await call(`/api/auth/accounts/${adminId}`,{cookie:bobCookie,method:'PATCH',body:{role:'admin'}});adminCookie=(await call('/api/auth/login',{method:'POST',body:{username:credential.username,password:administratorPassword}})).cookie;}
  assert.equal((await call('/api/projects',{headers:{'x-chemmind-workspace-key':'forged','x-chemmind-user':Buffer.from(JSON.stringify({id:adminId,role:'admin'})).toString('base64url')}})).status,401);
- await(await import('../apps/api/src/repositories/agent-security-repository.mjs')).revokeSecurityScope({scopeType:'provider',scopeId:sharedProvider.profileId,reason:'Synthetic host restriction',researcherConfirmed:true,idempotencyKey:'account-provider-revocation-test'});
- const securityCheck=await promisify(execFile)(process.execPath,['--input-type=module','-e',`import {assertSecurityScopeActive} from './apps/api/src/repositories/agent-security-repository.mjs';import {closeDatabase} from './apps/api/src/repositories/database.mjs';try{await assertSecurityScopeActive({scopeType:'provider',scopeId:process.env.TEST_PROFILE});console.log('allowed');}catch(e){console.log(e.code);}finally{await closeDatabase();}`],{cwd:root,env:{...process.env,AUTO_R_WORKSPACE_SCHEMA:aSchema,TEST_PROFILE:sharedProvider.profileId}});
+ await(await import('../apps/api/src/repositories/agent-security-repository.mjs')).revokeSecurityScope({scopeType:'provider',scopeId:adminProvider.profileId,reason:'Synthetic host restriction',researcherConfirmed:true,idempotencyKey:'account-provider-revocation-test'});
+ const securityCheck=await promisify(execFile)(process.execPath,['--input-type=module','-e',`import {assertSecurityScopeActive} from './apps/api/src/repositories/agent-security-repository.mjs';import {closeDatabase} from './apps/api/src/repositories/database.mjs';try{await assertSecurityScopeActive({scopeType:'provider',scopeId:process.env.TEST_PROFILE});console.log('allowed');}catch(e){console.log(e.code);}finally{await closeDatabase();}`],{cwd:root,env:{...process.env,AUTO_R_WORKSPACE_SCHEMA:aSchema,TEST_PROFILE:adminProvider.profileId}});
  assert.equal(securityCheck.stdout.trim(),'SECURITY_SCOPE_REVOKED');
  if(process.env.RUN_ACCOUNT_BROWSER_TESTS==='1'){
   const {chromium}=await import('playwright');browser=await chromium.launch({headless:true,channel:'chrome'});

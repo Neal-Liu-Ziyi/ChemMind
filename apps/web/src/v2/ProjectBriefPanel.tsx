@@ -6,7 +6,7 @@ import {researchChatApi,type BriefField} from './research-chat-api';
 import {useTranslation} from './localization';
 
 const labels:Record<string,[string,string]>={question:['Research question','研究问题'],objective:['Research goal','研究目标'],objects:['Research objects','研究对象'],conditions:['Existing conditions','已有条件'],background:['Prior work and results','已有基础与结果'],constraints:['Constraints','条件与限制'],successCriteria:['Success criteria','评价标准'],hypotheses:['Hypotheses','研究假设'],researchMode:['Research mode','研究类型']};
-export function ProjectBriefPanel({projectId,editable,onStart,onGuide,onOpenResults,taskBusy=false}:{projectId:string;editable:boolean;onStart?:()=>void;onGuide?:()=>void;onOpenResults?:()=>void;taskBusy?:boolean}) {
+export function ProjectBriefPanel({projectId,editable,onStart,onGuide,onOpenResults,onAutomate,taskBusy=false}:{projectId:string;editable:boolean;onStart?:()=>void;onGuide?:()=>void;onOpenResults?:()=>void;onAutomate?:()=>void;taskBusy?:boolean}) {
   const {t}=useTranslation(),qc=useQueryClient();
   const key=['project-intake',projectId];
   const data=useQuery({queryKey:key,queryFn:()=>researchChatApi.brief(projectId),refetchInterval:2000});
@@ -32,6 +32,7 @@ export function ProjectBriefPanel({projectId,editable,onStart,onGuide,onOpenResu
       {!!entry?.sourceRefs.length&&<details><summary>{t('Source','填写依据')}</summary>{entry.sourceRefs.map((s,i)=><blockquote key={i}>{s.quote}{s.url&&s.url.startsWith('/v2/')&&<a href={s.url} target="_blank" rel="noreferrer">{t('Open message','查看消息')}</a>}</blockquote>)}</details>}
     </section>;})}</div>
     <div className="brief-panel-actions">
+      {onAutomate&&<button className="button button-primary" disabled={!editable||!brief.canStart||!brief.fields.background||!brief.fields.constraints||busy||!!edit} onClick={onAutomate}><Play size={15}/>{t('Submit brief and start continuous research','提交简报并开始连续研究')}</button>}
       {onStart&&<button className="button button-primary" disabled={!editable||!brief.canStart||busy||taskBusy||!!edit} onClick={onStart}><Play size={15}/>{t('Start literature research','开始文献调研')}</button>}
       {onGuide?<button className="button button-secondary" disabled={!editable||busy} onClick={onGuide}><MessageSquareText size={15}/>{t('Continue setup in chat','在聊天中继续完善')}</button>:<Link to={`/workspace?projectId=${encodeURIComponent(projectId)}`}>{t('Continue in chat','返回聊天继续完善')}</Link>}
       <button className="button button-secondary" onClick={()=>setHistoryOpen(!historyOpen)}><History size={15}/>{t('Brief history','简报历史')}</button>

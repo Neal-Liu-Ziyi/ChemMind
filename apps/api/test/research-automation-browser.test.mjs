@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+import {createServer} from 'vite';
+import {depictMolecule} from '@auto-r/chemistry';
+import {fileURLToPath} from 'node:url';
+
+test('continuous research UI starts, pauses, reloads, accepts conditions, shows all candidates and exports in English and Chinese',{skip:process.env.RUN_STRUCTURE_BROWSER_TESTS!=='1',timeout:60000},async()=>{
+  const server=await createServer({root:fileURLToPath(new URL('../../web',import.meta.url)),configFile:false,base:'/v2/',server:{host:'127.0.0.1',port:0}});await server.listen();let browser;
+  try{
+    browser=await chromium.launch({headless:true,...(process.platform==='darwin'?{channel:'chrome'}:{})});const page=await browser.newPage({viewport:{width:1100,height:950}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+    let current=null,language,controls=[];const structures=await Promise.all(Array.from({length:12},(_,i)=>depictMolecule('C'.repeat(i+1)+'O')));
+    await page.route('**/api/projects/fixture/research-automation**',async route=>{
+      const req=route.request();
+      if(req.url().includes('history=1'))return route.fulfill({contentType:'application/json',body:JSON.stringify(current?[{id:current.id,status:current.status,stage:current.stage,created_at:'2026-12-02T09:00:00Z'},{id:'AUTO-earlier',status:'completed',stage:'substrates',created_at:'2026-12-02T08:00:00Z'}]:[])});
+      if(req.url().endsWith('/AUTO-earlier'))return route.fulfill({contentType:'application/json',body:JSON.stringify({...current,id:'AUTO-earlier',history:[{id:'old',event:'stage-saved',created_at:'2026-12-02T08:30:00Z',detail:{stage:'substrates',status:'completed',result:{summary:'Earlier independent proposal retained.'}}}],feedback:[],steps:{substrates:{summary:'Earlier independent proposal retained.',candidates:[]}}})});
+      if(req.url().includes('/export'))return route.fulfill({status:200,contentType:'text/csv',headers:{'Content-Disposition':'attachment; filename="fixture.csv"'},body:'name,structure\nCandidate 1,CCO'});
+      if(req.method()==='POST'){
+        const input=req.postDataJSON();
+        if(!req.url().includes('/control')){language=input.language;assert.equal(input.requiredCandidates.length,1);assert.equal(input.requiredCandidates[0].source,'Researcher reference');current={id:'AUTO-fixture',revision:1,stage:'reaction-types',status:'queued',brief:{version:1,fields:{objective:{value:'Fixture research goal'},background:{value:'None'}}},history:[{id:'1',event:'started',created_at:'2026-12-02T09:00:00Z',detail:{}}],settings:{maxCalls:12,language},calls:0,steps:{}};}
+        else {controls.push(input.action);assert.equal(input.expectedRevision,current.revision);current.revision++;
+          if(input.action==='pause')current.status='paused';
+          if(input.action==='resume'){current.status='awaiting-results';current.stage='conditions';current.gate={kind:'results',questions:['Upload results or confirm a known condition.']};current.steps['reaction-types']={summary:'A proposed coupling direction.'};current.steps.conditions={summary:'Initial screening needs measured results.'};}
+          if(input.action==='feedback'){assert.equal(input.adoptCondition,'Ethanol, 25 °C, researcher confirmed');current.stage='substrates';current.status='completed';current.gate=null;current.steps.conditions.adoptedCondition={basis:'researcher-confirmed',description:input.adoptCondition};current.feedback=[{id:'feedback-1',stage:'conditions',text:'Use the supplied condition and assess the candidates.',adoptCondition:input.adoptCondition,createdAt:'2026-12-02T09:02:00Z'}];current.history.push({id:'2',event:'stage-saved',created_at:'2026-12-02T09:01:00Z',detail:{stage:'conditions',status:'awaiting-results',result:{summary:'Waiting for a measured condition.'}}},{id:'3',event:'feedback',created_at:'2026-12-02T09:02:00Z',detail:{feedback:current.feedback[0]}});current.steps.substrates={summary:'Candidate hypotheses for experimental testing',eligibleCount:10,candidates:Array.from({length:12},(_,i)=>({id:`C${i}`,svg:structures[i],name:`Candidate ${i+1}`,canonicalSmiles:'C'.repeat(i+1)+'O',disposition:i===10?'duplicate':i===11?'excluded':'candidate',rationale:'Untested structural proposal',scopeReason:'Potential partner',evidence:[],exclusionReasons:i===11?['Outside scope']:[],uncertainty:['Needs laboratory validation'],matches:[],transfer:[]}))};}
+        }
+      }
+      await route.fulfill({contentType:'application/json',body:JSON.stringify(current)});
+    });
+    const url=`http://127.0.0.1:${server.httpServer.address().port}/v2/test-fixtures/research-automation.html`;
+    await page.goto(url);await page.getByLabel('Reference candidates to include (JSON file)',{exact:true}).setInputFiles({name:'references.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify([{id:'R1',name:'Ethanol',smiles:'CCO',source:'Researcher reference'}]))});await page.getByRole('button',{name:'Submit brief and start',exact:true}).click();await page.getByRole('button',{name:'Pause',exact:true}).waitFor();assert.equal(language,'en');
+    await page.getByRole('button',{name:'Pause',exact:true}).click();await page.getByRole('button',{name:'Resume',exact:true}).waitFor();await page.reload();await page.getByRole('button',{name:'Resume',exact:true}).click();await page.getByText('Waiting for experimental results',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'Import experimental results',exact:true}).click();assert.equal(await page.title(),'results');
+    await page.getByLabel('Known condition to adopt',{exact:true}).fill('Ethanol, 25 °C, researcher confirmed');await page.getByRole('button',{name:'Adopt condition and continue',exact:true}).click();await page.getByText('Report ready',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'Research history',exact:true}).click();await page.getByText('Fixture research goal',{exact:true}).first().waitFor();await page.getByText('Paused pending experimental results or confirmation of a condition.',{exact:true}).waitFor();assert.equal(await page.locator('.workflow-timeline').getByText('Use the supplied condition and assess the candidates.',{exact:true}).count(),1);
+    await page.getByLabel('Saved workflows',{exact:true}).selectOption('AUTO-earlier');await page.locator('.workflow-timeline').getByText('Earlier independent proposal retained.',{exact:true}).waitFor();assert.equal(await page.locator('.workflow-timeline').getByText('Use the supplied condition and assess the candidates.',{exact:true}).count(),0);await page.getByLabel('Saved workflows',{exact:true}).selectOption('');await page.locator('.workflow-timeline').getByText('Use the supplied condition and assess the candidates.',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'Current results',exact:true}).click();await page.getByRole('button',{name:'Show all 12 records',exact:true}).click();assert.equal(await page.locator('.automation-candidates article').count(),12);await page.waitForFunction(()=>[...document.querySelectorAll('.automation-candidates img')].every(i=>i.complete&&i.naturalWidth>0));await page.getByText('Candidate 12',{exact:true}).waitFor();
+    assert.ok(!/\p{Script=Han}/u.test(await page.locator('.research-automation').innerText()));
+    const download=page.waitForEvent('download');await page.getByRole('link',{name:'All candidates (CSV)',exact:true}).click();assert.equal((await download).suggestedFilename(),'AUTO-fixture.csv');
+    await page.screenshot({path:'/tmp/chemmind-research-automation-desktop.png',fullPage:true});
+    await page.setViewportSize({width:390,height:850});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));assert.equal(await page.locator('.research-automation').count(),1);await page.screenshot({path:'/tmp/chemmind-research-automation-mobile.png'});await page.getByText('Candidate 12',{exact:true}).scrollIntoViewIfNeeded();await page.screenshot({path:'/tmp/chemmind-research-automation-mobile-bottom.png'});
+    current=null;await page.goto(url+'?lang=zh');await page.getByLabel('必须纳入的参考底物（JSON 文件）',{exact:true}).setInputFiles({name:'references.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify([{id:'R1',name:'Ethanol',smiles:'CCO',source:'Researcher reference'}]))});await page.getByRole('button',{name:'提交简报并开始',exact:true}).click();await page.getByRole('button',{name:'暂停',exact:true}).waitFor();assert.equal(language,'zh');assert.deepEqual(controls,['pause','resume','feedback']);assert.deepEqual(errors,[]);
+  }finally{await browser?.close();await server.close();}
+});

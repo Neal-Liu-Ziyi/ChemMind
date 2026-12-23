@@ -58,9 +58,15 @@ export function platformMcpServer(principal){
  server.setRequestHandler(GetPromptRequestSchema,async({params})=>{if(params.name!=='analyze_experiments')throw mcpError('未知模板。',404);await repo.projectAccess(principal,params.arguments?.projectId);return {messages:[{role:'user',content:{type:'text',text:`Analyze authorized project ${params.arguments.projectId}. List datasets, select unambiguous columns and units, submit_analysis, poll get_task_status, and retrieve artifacts. Do not invent missing values or make causal claims from descriptive statistics.`}}]};});
  return server;
 }
-export function checkMcpOrigin(req){
+export function checkMcpOrigin(req,env=process.env){
  const origin=req.headers.origin;if(!origin)return;
- const allowed=(process.env.AUTO_R_MCP_BROWSER_ORIGINS||'http://localhost:4173,http://127.0.0.1:4173').split(',').map(s=>s.trim());if(!allowed.includes(origin))throw mcpError('不允许的浏览器来源。',403);
+ let parsed;try{parsed=new URL(origin);}catch{throw mcpError('不允许的浏览器来源。',403);}
+ const allowed=new Set((env.AUTO_R_MCP_BROWSER_ORIGINS||'http://localhost:4173,http://127.0.0.1:4173').split(',').map(s=>s.trim()).filter(Boolean));
+ for(const key of ['CHEMMIND_PUBLIC_URL','AUTO_R_MCP_PUBLIC_URL']){if(env[key]){try{allowed.add(new URL(env[key]).origin);}catch{}}}
+ const forwardedProto=String(req.headers['x-forwarded-proto']||'').split(',')[0].trim().toLowerCase();
+ const requestProto=forwardedProto==='https'||req.socket?.encrypted?'https:':'http:';
+ const sameHostOrigin=Boolean(req.headers.host&&parsed.protocol===requestProto&&parsed.host===req.headers.host&&(requestProto==='https:'||['localhost','127.0.0.1','[::1]'].includes(parsed.hostname)));
+ if(!allowed.has(parsed.origin)&&!sameHostOrigin)throw mcpError('不允许的浏览器来源。',403);
 }
 export async function handleMcpProtocol(req,res){
  try{

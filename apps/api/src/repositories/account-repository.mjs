@@ -25,13 +25,14 @@ export const accountStore={
  async byUsername(name){return mapAccount((await query('SELECT * FROM public.user_accounts WHERE lower(username)=lower($1)',[name])).rows[0]);},
  async byId(id){if(!/^[a-f0-9-]{36}$/i.test(id||''))return null;return mapAccount((await query('SELECT * FROM public.user_accounts WHERE id=$1',[id])).rows[0]);},
  async list(){return (await query('SELECT * FROM public.user_accounts ORDER BY created_at,id')).rows.map(mapAccount);},
- async create({username,displayName,email,passwordHash}){
+ async create({username,displayName,email='',passwordHash,role='researcher',mustChangePassword=false,actorId=null}){
+  if(!['admin','researcher'].includes(role))throw accountError('INVALID_ACCOUNT_STATUS');
   const id=crypto.randomUUID(),schema=`workspace_${id.replaceAll('-','')}`;
   try{return await withTransaction(async client=>{
-   const row=(await client.query('INSERT INTO public.user_accounts(id,username,display_name,email,password_hash,workspace_schema) VALUES($1,$2,$3,$4,$5,$6) RETURNING *',[id,username,displayName,email,passwordHash,schema])).rows[0];
+   const row=(await client.query('INSERT INTO public.user_accounts(id,username,display_name,email,password_hash,role,workspace_schema,must_change_password) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *',[id,username,displayName,email,passwordHash,role,schema,Boolean(mustChangePassword)])).rows[0];
    // Schema identifiers originate exclusively from random UUIDs, never request input.
    await client.query(`CREATE SCHEMA "${schema}"`);
-   await audit(client,id,id,'registered');return mapAccount(row);
+   await audit(client,actorId||id,id,actorId?'admin-created-account':'registered');return mapAccount(row);
   });}catch(e){if(e.code==='23505')throw accountError('USERNAME_TAKEN',409);throw e;}
  },
  async loggedIn(id){await query('UPDATE public.user_accounts SET last_login_at=NOW() WHERE id=$1',[id]);},

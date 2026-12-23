@@ -20,17 +20,17 @@ test("online literature Tool and Skill controls expose pressed state and the sha
 });
 
 test("login is a server-backed gate with accessible password and session controls", () => {
-  assert.match(authGate, /api\.authSession/);
-  assert.match(authGate, /api\.login\(username, password\)/);
+  assert.match(authGate, /accountRequest<AccountSession>\(['"]session['"]\)/);
+  assert.match(authGate, /accountRequest<AccountSession>\(['"]login['"],\s*['"]POST['"],\s*\{username,\s*password\}\)/);
   assert.match(authGate, /autoComplete="username"/);
   assert.match(authGate, /autoComplete="current-password"/);
   assert.match(authGate, /显示密码/);
   assert.match(authGate, /initialLoginLanguage/);
-  assert.match(authGate, /localStorage\.getItem\(INTERFACE_LANGUAGE_KEY\) === "zh" \? "zh" : "en"/);
-  assert.match(authGate, /aria-pressed=\{language === "en"\}/);
-  assert.match(authGate, /aria-pressed=\{language === "zh"\}/);
-  assert.match(authGate, /setLanguage\("en"\)/);
-  assert.match(authGate, /setLanguage\("zh"\)/);
+  assert.match(authGate, /localStorage\.getItem\(INTERFACE_LANGUAGE_KEY\)\s*===\s*['"]zh['"]\s*\?\s*['"]zh['"]\s*:\s*['"]en['"]/);
+  assert.match(authGate, /aria-pressed=\{language\s*===\s*['"]en['"]\}/);
+  assert.match(authGate, /aria-pressed=\{language\s*===\s*['"]zh['"]\}/);
+  assert.match(authGate, /setLanguage\(['"]en['"]\)/);
+  assert.match(authGate, /setLanguage\(['"]zh['"]\)/);
   assert.match(app, /auth\.logout\(\)/);
   assert.match(styles, /\.login-shell/);
   assert.match(styles, /\.login-language-switch/);

@@ -594,7 +594,7 @@ export async function executeChatWorkflow(job,dependencies={},signal=null) {
   if(job.progress?.finishRequested)return finishRetainedResearch(job,{...dependencies,verify:verifyChatAnswer},signal);
   const selectionRequest=isRecommendationPlanRequest(job.message)&&!isWorkbookDownload(job.message);
   if(!job.cycleId&&!job.attachmentIds?.length&&(selectionRequest||isCompleteCollectionRequest(job.message))){
-    const jobs=dependencies.recommendationJobs?await dependencies.recommendationJobs(job):job.leaseToken?await loadReactionRecommendationJobs(job.projectId,job.sessionId,job.sequence,{scope:'project'}):(await(dependencies.getChatState||getChatState)(job.projectId,job.sessionId)).jobs.filter(j=>j.sequence<job.sequence);
+    const jobs=dependencies.recommendationJobs?await dependencies.recommendationJobs(job):job.leaseToken?await loadReactionRecommendationJobs(job.projectId,job.sessionId,job.sequence,{scope:'project'}):((await(dependencies.getChatState||getChatState)(job.projectId,job.sessionId))?.jobs||[]).filter(j=>j.sequence<job.sequence);
     const collection=collectReactionCandidates(jobs);
     collection.scope='project';
     if(collection.total)return selectionRequest?recommendationSelectionResult(job,collection):{kind:'answer',answer:collectionSummary(collection,job.language),candidateCollection:{anchorId:job.id,total:collection.total,occurrenceCount:collection.occurrenceCount,scope:'project'},citations:[],warnings:[],researchNotes:'',modelCalls:[]};
@@ -611,7 +611,7 @@ export async function executeChatWorkflow(job,dependencies={},signal=null) {
     let direct=allowDirectPaperWorkflow(job,selectedPaperWorkflow)&&!substrateRequest&&!mixedAttachments&&!budget.snapshot.mixedPaperScope&&!mcpAnalysisIntent(job.message)&&!/excel|xlsx|电子表格/i.test(job.message);
     if(direct){
       liveChat=liveChat||await(dependencies.getChatState||getChatState)(job.projectId,job.sessionId);
-      if(schemeConversationContext(liveChat.jobs.filter(j=>j.sequence<job.sequence)).pendingRequest)direct=false;
+      if(schemeConversationContext((liveChat?.jobs||[]).filter(j=>j.sequence<job.sequence)).pendingRequest)direct=false;
     }
     if(direct&&(job.sourceMode==='imported'||job.onlineAllowed===false)&&paperMode!=='deep'&&!/\b(?:SMILES|SMARTS)\s*[:=：]/i.test(job.message)&&!job.attachmentIds?.length&&!budget.snapshot.workflow?.startsWith('imported-chunks')){const result=await runPaperCatalogQuery(job,{...dependencies,getChatState:dependencies.getChatState||getChatState},signal,budget,paperMode);return withChunkRetrievalTrace(result,[result.knowledgeCards?.retrievalDiagnostics?.dense]);}
     let result=direct&&(job.sourceMode==='imported'||budget.snapshot.analysisRoute||budget.snapshot.workflow?.startsWith('imported-chunks'))?await runImportedLiteratureAnalysis(job,{...dependencies,getChatState:dependencies.getChatState||getChatState,verify:verifyChatAnswer},signal,budget):await runChatWorkflow(job,dependencies,signal,budget);

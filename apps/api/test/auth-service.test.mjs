@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import crypto from 'node:crypto';
 import {legacyCredential,passwordHash,verifyPassword} from '../src/services/account-security.mjs';
-import { createAuthService, rejectUnauthenticated,SESSION_TTL_MS } from "../src/services/auth-service.mjs";
+import { createAuthService, clientAddress, rejectUnauthenticated,SESSION_TTL_MS } from "../src/services/auth-service.mjs";
 
 const testPassword=crypto.randomBytes(24).toString('hex');
 const testEnv={AUTO_R_LOGIN_USERNAME:'researcher1',AUTO_R_LOGIN_PASSWORD_HASH:crypto.scryptSync(testPassword,'auto-r-local-login-v1',32).toString('hex')};
@@ -166,4 +166,38 @@ test('temporary-password change cannot be bypassed by submitting the same passwo
  const login=await call('POST','/api/auth/login',{username:'researcher1',password:testPassword});
  const result=await call('POST','/api/auth/password',{currentPassword:testPassword,newPassword:testPassword},login.headers['Set-Cookie'].split(';')[0]);
  assert.equal(result.statusCode,400);assert.equal(result.body.code,'PASSWORD_UNCHANGED');
+});
+
+test('loopback reverse proxy extracts validated X-Real-IP while direct connections ignore spoofed headers',()=>{
+ assert.equal(clientAddress({socket:{remoteAddress:'127.0.0.1'},headers:{'x-real-ip':'198.51.100.24'}}),'198.51.100.24');
+ assert.equal(clientAddress({socket:{remoteAddress:'::ffff:127.0.0.1'},headers:{'x-real-ip':'2001:db8::9'}}),'2001:db8::9');
+ assert.equal(clientAddress({socket:{remoteAddress:'127.0.0.1'},headers:{'x-real-ip':'not-an-ip'}}),'127.0.0.1');
+ assert.equal(clientAddress({socket:{remoteAddress:'203.0.113.50'},headers:{'x-real-ip':'198.51.100.24'}}),'203.0.113.50');
+});
+
+test('administrators can create isolated accounts directly with temporary passwords while non-admins are rejected',async()=>{
+ const createdRecords=[];
+ let notifiedUser=null;
+ accounts.create=async input=>{
+  const user={id:crypto.randomUUID(),username:input.username,displayName:input.displayName,email:input.email||'',passwordHash:input.passwordHash,role:input.role,status:'active',workspaceSchema:`workspace_${crypto.randomUUID().replaceAll('-','')}`,sessionVersion:1,legacyCredential:false,mustChangePassword:input.mustChangePassword,createdAt:new Date(time).toISOString(),lastLoginAt:null};
+  createdRecords.push(user);
+  return user;
+ };
+ service=createAuthService({store,accounts,clock:()=>time,onAccountChange:async u=>{notifiedUser=u;}});
+ const login=await call('POST','/api/auth/login',{username:'researcher1',password:testPassword});
+ const adminCookie=login.headers['Set-Cookie'].split(';')[0];
+
+ const created=await call('POST','/api/auth/accounts',{username:'Neal',displayName:'Neal',role:'researcher',temporaryPassword:'temporary-neal-pass-123'},adminCookie);
+ assert.equal(created.statusCode,201);
+ assert.equal(created.body.user.username,'neal');
+ assert.equal(created.body.user.role,'researcher');
+ assert.equal(created.body.user.mustChangePassword,true);
+ assert.equal('passwordHash' in created.body.user,false);
+ assert.equal(notifiedUser?.username,'neal');
+ assert.equal(await verifyPassword('temporary-neal-pass-123',createdRecords[0].passwordHash),true);
+
+ accounts.account.role='researcher';
+ const denied=await call('POST','/api/auth/accounts',{username:'other',displayName:'Other',temporaryPassword:'temporary-other-pass-123'},adminCookie);
+ assert.equal(denied.statusCode,403);
+ assert.equal(denied.body.code,'ADMIN_REQUIRED');
 });

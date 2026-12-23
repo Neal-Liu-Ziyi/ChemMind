@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import {isIP} from 'node:net';
 import {accountEmailStore} from '../repositories/account-email-repository.mjs';
 import {createAccountMailer} from './account-mailer.mjs';
 import {loginSessionStore} from '../repositories/login-session-repository.mjs';
@@ -8,6 +9,15 @@ import {accountError,checkRequestOrigin,credentialFingerprint,digest,normalizeEm
 // Keep the same verification cost for an unknown user without a login credential.
 const missingUserHash=crypto.randomBytes(32).toString('hex');
 
+const LOOPBACK_PROXIES=new Set(['127.0.0.1','::1','::ffff:127.0.0.1']);
+export function clientAddress(req){
+ const remote=String(req.socket?.remoteAddress||'').trim();
+ if(LOOPBACK_PROXIES.has(remote)){
+  const realIp=String(req.headers?.['x-real-ip']||'').trim();
+  if(realIp&&isIP(realIp))return realIp;
+ }
+ return remote||'local';
+}
 const SESSION_COOKIE='auto_r_session';
 export const SESSION_TTL_MS=365*24*60*60*1000;
 const SESSION_RENEW_MS=24*60*60*1000;
@@ -53,16 +63,16 @@ export function createAuthService({store=loginSessionStore,accounts=accountStore
   return authJson(res,status,{authenticated:true,user:publicAccount(user)},{'Set-Cookie':sessionCookie(token,req)});
  }
  async function limit(req,action,username=''){
-  const ip=req.socket?.remoteAddress||'local';
+  const ip=clientAddress(req);
   const mailing=['register','forgot','bind'].includes(action);
   const max=mailing?8:40,window=mailing?3600000:900000;
   if(!await accounts.consumeLimit(digest(`${action}:ip:${ip}`),max,window,clock())||
     username&&!await accounts.consumeLimit(digest(`${action}:name:${username.toLowerCase()}`),mailing?4:15,mailing?3600000:900000,clock()))throw Object.assign(accountError('RATE_LIMITED',429),{retryAfter:Math.ceil(window/1000)});
  }
- async function sendLink({purpose,email,user,payload}){
+ async function sendLink({purpose,email,user,payload,language}){
   const token=crypto.randomBytes(32).toString('base64url'),tokenHash=digest(token);
   await emailStore.issue({tokenHash,purpose,email,user,payload,expiresAt:clock()+(purpose==='reset'?15:30)*60000});
-  try{await mailer.send({purpose,email,token});}catch(e){await emailStore.revoke(tokenHash);throw e;}
+  try{await mailer.send({purpose,email,token,language,username:payload?.username||user?.username||''});}catch(e){await emailStore.revoke(tokenHash);throw e;}
  }
  async function handleAuthRequest(req,res,url){
   try{
@@ -89,14 +99,14 @@ export function createAuthService({store=loginSessionStore,accounts=accountStore
     const username=normalizeUsername(input.username),{displayName}=profileInput(input);
     if(await accounts.byUsername(username))throw accountError('USERNAME_TAKEN',409);
     if(!await emailStore.byEmail(email)){
-     await sendLink({purpose:'register',email,payload:{username,displayName}});
+     await sendLink({purpose:'register',email,payload:{username,displayName},language:input.language});
     }
     return authJson(res,202,{accepted:true});
    }
    if(req.method==='POST'&&route==='/api/auth/forgot-password'){
     const input=await readJson(req),email=normalizeEmail(input.email);await limit(req,'forgot',email);mailer.assertReady();
     const account=await emailStore.byEmail(email);
-    if(account?.status==='active')await sendLink({purpose:'reset',email,user:account});
+    if(account?.status==='active')await sendLink({purpose:'reset',email,user:account,language:input.language});
     return authJson(res,202,{accepted:true});
    }
    if(req.method==='POST'&&['/api/auth/verify-email','/api/auth/reset-password'].includes(route)){
@@ -121,7 +131,7 @@ export function createAuthService({store=loginSessionStore,accounts=accountStore
     const owner=await emailStore.byEmail(email);
     if(owner&&owner.id!==user.id)throw accountError('EMAIL_TAKEN',409);
     if(owner?.id===user.id)throw accountError('EMAIL_ALREADY_VERIFIED');
-    await sendLink({purpose:'bind',email,user});
+    await sendLink({purpose:'bind',email,user,language:input.language});
     return authJson(res,202,{accepted:true});
    }
    if(req.method==='POST'&&route==='/api/auth/password'){
@@ -136,6 +146,18 @@ export function createAuthService({store=loginSessionStore,accounts=accountStore
     if(user.role!=='admin')throw accountError('ADMIN_REQUIRED',403);
     if(user.mustChangePassword)throw accountError('PASSWORD_CHANGE_REQUIRED',403);
     if(route==='/api/auth/accounts'&&req.method==='GET')return authJson(res,200,{accounts:(await accounts.list()).map(publicAccount)});
+    if(route==='/api/auth/accounts'&&req.method==='POST'){
+     await limit(req,'admin-create',user.username);
+     const input=await readJson(req);
+     const username=normalizeUsername(input.username);
+     const {displayName,email}=profileInput(input);
+     const role=input.role===undefined?'researcher':input.role;
+     if(!['admin','researcher'].includes(role))throw accountError('INVALID_ACCOUNT_STATUS');
+     const hash=await passwordHash(input.temporaryPassword);
+     const created=await accounts.create({username,displayName,email,passwordHash:hash,role,mustChangePassword:true,actorId:user.id});
+     await onAccountChange(created);
+     return authJson(res,201,{user:publicAccount(created)});
+    }
     const match=route.match(/^\/api\/auth\/accounts\/([a-f0-9-]{36})(\/password)?$/i);
     if(match&&((!match[2]&&req.method==='PATCH')||(match[2]&&req.method==='POST'))){
      const input=await readJson(req);let changes;

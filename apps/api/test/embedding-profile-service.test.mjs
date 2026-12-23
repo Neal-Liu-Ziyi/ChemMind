@@ -31,7 +31,7 @@ test("configured Ollama Profile registration pins metadata and probe hashes", as
         assert.equal(url, "http://127.0.0.1:11434/api/embed");
         const body = JSON.parse(init.body);
         assert.equal(body.truncate, false);
-        assert.equal(body.input[0], "Auto R local embedding profile verification probe.");
+        assert.equal(body.input[0], "ChemMind local embedding profile verification probe.");
         return new Response(JSON.stringify({ model: payload.expectedModel, embeddings: [[1, ...Array(1023).fill(0)]], prompt_eval_count: 10 }), { status: 200, headers: { "Content-Type": "application/json" } });
       },
       createProfileImplementation: async (input) => {

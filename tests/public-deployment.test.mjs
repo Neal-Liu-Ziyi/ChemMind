@@ -14,6 +14,9 @@ test("public deployment is syntax-valid and preserves the HTTPS loopback boundar
   const syntax = spawnSync("bash", ["-n", deploymentScriptUrl.pathname], { encoding: "utf8" });
   assert.equal(syntax.status, 0, syntax.stderr);
   assert.match(deploymentScript, /AUTO_R_LOGIN_PASSWORD_HASH=\[a-f0-9\]\{64\}/);
+  assert.match(deploymentScript, /has_managed_db_admin/);
+  assert.match(deploymentScript, /CHEMMIND_PUBLIC_URL=/);
+  assert.match(deploymentScript, /AUTO_R_MCP_BROWSER_ORIGINS=/);
   assert.match(deploymentScript, /systemctl --user restart auto-r\.service/);
   assert.match(deploymentScript, /--issue --server letsencrypt/);
   assert.match(deploymentScript, /cd "\$acme_source\/acme\.sh"[\s\S]+\.\/acme\.sh --install/);
@@ -25,6 +28,9 @@ test("public deployment is syntax-valid and preserves the HTTPS loopback boundar
   for (const template of [bootstrap, https]) {
     assert.match(template, /proxy_pass http:\/\/127\.0\.0\.1:4173/);
     assert.match(template, /limit_req zone=auto_r_login burst=5 nodelay/);
+    assert.match(template, /limit_req zone=auto_r_mail burst=4 nodelay/);
+    assert.match(template, /location = \/api\/auth\/register/);
+    assert.match(template, /location = \/api\/auth\/forgot-password/);
     assert.match(template, /client_max_body_size 30m/);
     assert.match(template, /proxy_read_timeout 900s/);
     assert.doesNotMatch(template, /listen[^;]*4173/);

@@ -19,17 +19,32 @@ function credentialAccounts(reference) {
     : [account];
 }
 
+const ALLOWED_ENV_REFERENCES = new Set([
+  "vault://serpapi/google-scholar",
+  "vault://openalex/api-key",
+  "vault://unpaywall/contact-email"
+]);
+
+function defaultEnvironmentCredentials() {
+  return {
+    "vault://serpapi/google-scholar": process.env.SCHOLARLY_GOOGLE_SCHOLAR_API_KEY,
+    "vault://openalex/api-key": process.env.SCHOLARLY_OPENALEX_API_KEY,
+    "vault://unpaywall/contact-email": process.env.SCHOLARLY_UNPAYWALL_EMAIL
+  };
+}
+
 export function createToolCredentialResolver(dependencies = {}) {
   const execute = dependencies.runFile || runFile;
   const platform = dependencies.platform || process.platform;
-  const environmentCredentials = dependencies.environmentCredentials || {
-    "vault://serpapi/google-scholar": process.env.SCHOLARLY_GOOGLE_SCHOLAR_API_KEY
-  };
-  const service = String(
-    dependencies.keychainService
-      || process.env.AUTO_R_TOOL_VAULT_KEYCHAIN_SERVICE
-      || "AutoResearch-Chemistry Tool Vault"
-  ).trim();
+  const environmentCredentials = dependencies.environmentCredentials || defaultEnvironmentCredentials();
+  const isolatedChild = process.env.AUTO_R_WORKSPACE_CHILD === "1" && !Object.hasOwn(dependencies, "keychainService");
+  const service = isolatedChild
+    ? ""
+    : String(
+      dependencies.keychainService
+        || process.env.AUTO_R_TOOL_VAULT_KEYCHAIN_SERVICE
+        || "AutoResearch-Chemistry Tool Vault"
+    ).trim();
   return new CredentialReferenceResolver({
     resolve: async (reference, binding) => {
       await (dependencies.assertScopeActive || assertSecurityScopeActive)({
@@ -37,7 +52,7 @@ export function createToolCredentialResolver(dependencies = {}) {
         scopeId: reference,
         binding
       });
-      const environmentCredential = reference === "vault://serpapi/google-scholar"
+      const environmentCredential = ALLOWED_ENV_REFERENCES.has(reference)
         ? String(environmentCredentials[reference] || "").trim()
         : "";
       if (environmentCredential) return environmentCredential;
@@ -73,10 +88,10 @@ export function createToolCredentialResolver(dependencies = {}) {
 
 export function getToolCredentialVaultStatus(dependencies = {}) {
   const platform = dependencies.platform || process.platform;
-  const environmentCredential = String((dependencies.environmentCredentials || {
-    "vault://serpapi/google-scholar": process.env.SCHOLARLY_GOOGLE_SCHOLAR_API_KEY
-  })["vault://serpapi/google-scholar"] || "").trim();
-  const serviceConfigured = Boolean(String(
+  const envMap = dependencies.environmentCredentials || defaultEnvironmentCredentials();
+  const environmentCredential = [...ALLOWED_ENV_REFERENCES].some((ref) => Boolean(String(envMap[ref] || "").trim()));
+  const isolatedChild = process.env.AUTO_R_WORKSPACE_CHILD === "1" && !Object.hasOwn(dependencies, "keychainService");
+  const serviceConfigured = !isolatedChild && Boolean(String(
     dependencies.keychainService
       || process.env.AUTO_R_TOOL_VAULT_KEYCHAIN_SERVICE
       || "AutoResearch-Chemistry Tool Vault"

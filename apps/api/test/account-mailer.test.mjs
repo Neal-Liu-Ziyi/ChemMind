@@ -7,11 +7,23 @@ test('email normalization keeps aliases distinct and rejects address-list inject
  assert.equal(normalizeEmail(' User+lab@Example.com '),'user+lab@example.com');
  for(const email of ['','x','a@b.com\r\nBcc:x@y.com','A <a@b.com>','a@b.com,c@d.com'])assert.throws(()=>normalizeEmail(email),{code:'INVALID_EMAIL'});
 });
-test('mailer uses configured origin, fragment token and encrypted SMTP',async()=>{
+test('mailer uses configured origin, fragment token, single-language HTML/text templates and encrypted SMTP',async()=>{
  let options,message;const mailer=createAccountMailer(config,o=>{options=o;return {sendMail:async m=>{message=m;return {accepted:['person@example.test'],rejected:[]};}};});
- assert.equal(mailer.ready(),true);await mailer.send({email:'person@example.test',purpose:'reset',token:'test-token'});
+ assert.equal(mailer.ready(),true);await mailer.send({email:'person@example.test',purpose:'reset',token:'test-token',language:'en',username:'Neal'});
  assert.equal(options.requireTLS,true);assert.equal(options.port,587);assert.equal(options.auth.pass,'fixture-only');assert.equal(options.disableFileAccess,true);
- const url=new URL(message.text.match(/https:\/\/\S+/)[0]);assert.equal(url.origin,config.CHEMMIND_PUBLIC_URL);assert.equal(url.search,'');assert.match(url.hash,/token=test-token/);assert.match(message.text,/15 minutes/);assert.deepEqual(message.to,{address:'person@example.test'});
+ const url=new URL(message.text.match(/https:\/\/\S+/)[0]);assert.equal(url.origin,config.CHEMMIND_PUBLIC_URL);assert.equal(url.search,'');assert.match(url.hash,/token=test-token/);assert.match(message.text,/15 minutes/);
+ assert.equal(message.subject,'ChemMind · Reset your password');
+ assert.match(message.html,/Reset your ChemMind password/);
+ assert.match(message.html,/\(Neal\)/);
+ assert.doesNotMatch(message.html,/重置您的/);
+ assert.deepEqual(message.to,{address:'person@example.test'});
+
+ await mailer.send({email:'person@example.test',purpose:'register',token:'zh-token',language:'zh',username:'Neal<script>'});
+ assert.equal(message.subject,'ChemMind · 完成账号注册');
+ assert.match(message.html,/欢迎注册 ChemMind 独立研究空间/);
+ assert.match(message.html,/用户名：Neal&lt;script&gt;/);
+ assert.doesNotMatch(message.html,/<script>/);
+ assert.doesNotMatch(message.html,/Welcome to your ChemMind/);
 });
 test('missing or unsafe configuration is explicit and delivery errors contain no SMTP credentials',async()=>{
  for(const env of [{},{...config,CHEMMIND_PUBLIC_URL:'http://public.example.test'},{...config,CHEMMIND_PUBLIC_URL:'https://u:secret@example.test'},{...config,CHEMMIND_MAIL_FROM:'a@x.com\nBcc:x@y.com'}]){

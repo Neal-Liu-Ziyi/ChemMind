@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import {encodeMolecule} from '@auto-r/chemistry';
 import {query,withTransaction} from './database.mjs';
 import {enqueueChatJobWithClient} from './research-chat-repository.mjs';
 import {digest} from '../services/substrate-exploration-policy.mjs';
@@ -6,6 +7,7 @@ import {DIRECTION_VERSION,directionContinuation} from '../services/research-dire
 import {initializeBranchIntake} from './project-intake-repository.mjs';
 import {currentRecordSources} from './current-record-sources.mjs';
 import {markSchemeFeedbackAvailability} from './scheme-feedback-repository.mjs';
+import {automationHash,automationSettings,briefValues} from '../services/research-automation-policy.mjs';
 import {markSubstrateEvidenceAvailability} from '../services/substrate-evidence-service.mjs';
 
 const lost=()=>Object.assign(new Error('项目资料已更新，本轮研究方向不再适用。'),{code:'DIRECTION_SOURCE_CHANGED'});
@@ -18,6 +20,7 @@ async function project(client,projectId){
 export async function loadDirectionSnapshot(projectId,client={query}){
  const p=await project(client,projectId);
  const reads=[
+  ()=>client.query("SELECT id,revision,steps,settings FROM research_automation_runs WHERE project_id=$1 AND status='completed' ORDER BY created_at DESC LIMIT 1",[projectId]),
   ()=>client.query('SELECT version,fields FROM research_project_intakes WHERE project_id=$1',[projectId]),
   ()=>client.query('SELECT objective,scope,exclusions,safety_boundaries,resource_limits,budget_notes,current_version FROM research_briefs WHERE project_id=$1',[projectId]),
   ()=>client.query('SELECT memory_id,version,status,category,evidence_type,content FROM (SELECT DISTINCT ON(memory_id) * FROM research_project_memory_versions WHERE project_id=$1 ORDER BY memory_id,version DESC) m ORDER BY memory_id',[projectId]),
@@ -36,8 +39,9 @@ export async function loadDirectionSnapshot(projectId,client={query}){
  const rows=[];
  if(client.query===query)rows.push(...await Promise.all(reads.map(read=>read())));
  else for(const read of reads)rows.push(await read());
- const [intake,brief,memories,documents,results,hypotheses,exploration,scheme,chat]=rows;
- const fields=intake.rows[0]?.fields||{},formal=brief.rows[0],contract=exploration.rows[0]?.contract||null;
+ const [automations,intake,brief,memories,documents,results,hypotheses,exploration,scheme,chat]=rows;
+ const automation=automations.rows[0]||null;
+ const fields=intake.rows[0]?.fields||{},formal=brief.rows[0],contract=exploration.rows[0]?.contract||(automation?{goal:fields.objective?.value,fixedComponents:automation.steps['reaction-types']?.fixedComponents||[],variableComponent:automation.steps['reaction-types']?.variableComponent,excludedElements:(automation.steps['reaction-types']?.excludedElements||[]).filter(v=>/^([A-Z][a-z]?)$/.test(v)),language:automation.settings.language}:null);
  const paperScope=chat.rows.find(j=>j.paper_scope)?.paper_scope;
  let docs=documents.rows;
  if(Array.isArray(contract?.documentIds))docs=docs.filter(d=>contract.documentIds.includes(d.id));
@@ -47,7 +51,7 @@ export async function loadDirectionSnapshot(projectId,client={query}){
  const plan=scheme.rows[0],goal=bounded(fields.question?.value||formal?.objective||contract?.goal||p.objective,1800);
  const lineage=await currentRecordSources(client,projectId,results.rows.map(r=>r.evidence_id).filter(Boolean));
  if(plan)await markSchemeFeedbackAvailability(projectId,plan.result);
- const input={version:DIRECTION_VERSION,project:{id:p.id,name:p.name},goal,
+ const input={automation:automation?{id:automation.id,revision:automation.revision,settings:automation.settings,summaries:Object.fromEntries(Object.entries(automation.steps).map(([k,v])=>[k,{summary:v.summary,adoptedCondition:v.adoptedCondition,candidates:(v.candidates||[]).map(c=>({id:c.id,name:c.name,smiles:c.canonicalSmiles,disposition:c.disposition,rationale:c.rationale})).slice(0,30)}])),sources:[...new Map(Object.values(automation.steps).flatMap(s=>s.sources||[]).map(s=>[s.key||s.url||s.title,s])).values()].slice(0,30)}:null,version:DIRECTION_VERSION,project:{id:p.id,name:p.name},goal,
   brief:fields,formalBrief:formal||null,
   constraints:memories.rows.filter(m=>m.status==='active'&&['constraint','goal','decision'].includes(m.category)),
   projectConstraints:{constraints:p.constraints,safety:p.safety_constraints,stop:p.stop_conditions,budget:p.budget_notes},
@@ -56,10 +60,10 @@ export async function loadDirectionSnapshot(projectId,client={query}){
   hypotheses:hypotheses.rows,
   scheme:plan?{id:plan.id,version:plan.version,summary:bounded(plan.result.summary),hypotheses:(plan.result.hypotheses||[]).slice(0,6).map(h=>({statement:h.statement,decision:h.decision,reason:h.reason})),feedback:(plan.result.feedback||[]).filter(f=>f.sourceState?.available).slice(-6).map(f=>({id:f.id,revision:f.revision,input:f.input,assessment:f.assessment}))}:null,
   research:chat.rows.map(j=>({id:j.id,summary:bounded(j.answer,1800)})),
-  sourceScope:'project',documentIds:docs.map(d=>d.id),language:chat.rows[0]?.language==='en'?'en':'zh',sessionId:chat.rows[0]?.session_id||null,
+  sourceScope:'project',documentIds:docs.map(d=>d.id),language:automation?.settings?.language||(chat.rows[0]?.language==='en'?'en':'zh'),sessionId:chat.rows[0]?.session_id||null,
  };
  const active=p.status==='active'&&p.program_status==='active'&&p.mode!=='public-sandbox';
- return {input,hash:digest(input),active,ready:active&&!!goal&&(docs.some(d=>['ready','ocr-required'].includes(d.status)&&(d.set_id||d.has_text))||input.results.length>0)};
+ return {input,hash:digest(input),active,ready:active&&!!goal&&(docs.some(d=>['ready','ocr-required'].includes(d.status)&&(d.set_id||d.has_text))||input.results.length>0||input.automation?.sources.length>0)};
 }
 
 export async function claimDirectionReview(){
@@ -69,6 +73,7 @@ export async function claimDirectionReview(){
    AND NOT EXISTS(SELECT 1 FROM research_chat_jobs j WHERE j.project_id=p.id AND j.state IN ('queued','running'))
    AND NOT EXISTS(SELECT 1 FROM research_schemes s WHERE s.project_id=p.id AND s.status IN ('queued','running'))
    AND NOT EXISTS(SELECT 1 FROM research_cycles c WHERE c.project_id=p.id AND c.state IN ('active','stopping'))
+   AND NOT EXISTS(SELECT 1 FROM research_automation_runs a WHERE a.project_id=p.id AND a.status IN ('queued','running','awaiting-input','awaiting-results','paused'))
    AND NOT EXISTS(SELECT 1 FROM substrate_explorations e WHERE e.project_id=p.id AND e.status='active')
    ORDER BY q.due_at FOR UPDATE OF q SKIP LOCKED LIMIT 1`)).rows[0];
   if(!row)return null;
@@ -117,6 +122,14 @@ export async function finishDirectionReview(task,snapshot,result=null,error=null
   return !changed;
  });
 }
+export async function requestDirectionReview(projectId){
+ const p=await project({query},projectId);
+ if(p.status!=='active'||p.program_status!=='active'||p.mode==='public-sandbox')throw new Error('This project is not available for research direction review.');
+ await query(`INSERT INTO research_direction_queue(project_id,pending,reason,due_at)
+ VALUES($1,TRUE,'researcher-requested',NOW()) ON CONFLICT(project_id) DO UPDATE
+ SET pending=TRUE,revision=research_direction_queue.revision+1,reason=EXCLUDED.reason,due_at=NOW(),updated_at=NOW()`,[projectId]);
+ return {pending:true};
+}
 export async function directionStatus(projectId){
  await project({query},projectId);
  const q=(await query('SELECT pending,error FROM research_direction_queue WHERE project_id=$1',[projectId])).rows[0];
@@ -150,10 +163,15 @@ export async function decideDirection(projectId,runId,{branchId,action}={}){
    if(branch.recommendation==='defer'||!branch.evidence.length)throw new Error('此分支尚不具备继续依据。');
    await markSubstrateEvidenceAvailability(projectId,[branch]);
    if(branch.evidence.some(e=>e.source.available===false))throw lost();
+   if(row.input.automation){
+    const scope=branch.proposedScope;
+    if(!scope||!scope.variableComponent||!scope.fixedComponents?.length||scope.fixedComponents.length>=scope.componentCount)throw new Error('The proposed branch needs a valid component count and fixed molecular structures before continuing.');
+    for(const smiles of scope.fixedComponents){const encoded=await encodeMolecule(smiles);if(encoded.status!=='validated'||/[*>|]/.test(smiles))throw new Error('A fixed molecular structure in this branch is unresolved. Review the proposed scope before continuing.');}
+   }
    const parent=(await client.query('SELECT * FROM projects WHERE id=$1 FOR SHARE',[projectId])).rows[0];
    childProjectId=`PRJ-${crypto.randomUUID()}`;
    await client.query(`INSERT INTO projects(id,program_id,name,subtitle,mode,privacy,objective,constraints,safety_constraints,stop_conditions,budget_notes)
-    VALUES($1,$2,$3,$4,'private-research',$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,$10)`,[childProjectId,parent.program_id,`${parent.name} · ${branch.title}`.slice(0,200),`源自 ${parent.name} 的研究分支`,parent.privacy,branch.hypothesis,JSON.stringify(parent.constraints),JSON.stringify(parent.safety_constraints),JSON.stringify(parent.stop_conditions),parent.budget_notes]);
+    VALUES($1,$2,$3,$4,'private-research',$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,$10)`,[childProjectId,parent.program_id,`${parent.name} · ${branch.title}`.slice(0,200),row.input.language==='en'?`Research branch from ${parent.name}`:`源自 ${parent.name} 的研究分支`,parent.privacy,branch.hypothesis,JSON.stringify(parent.constraints),JSON.stringify(parent.safety_constraints),JSON.stringify(parent.stop_conditions),parent.budget_notes]);
    await client.query("INSERT INTO research_workspaces(project_id,meta) VALUES($1,$2)",[childProjectId,{schemaVersion:'0.5.0',fixture:false,originProjectId:projectId}]);
    await client.query("INSERT INTO project_relations(id,program_id,left_project_id,right_project_id,relation_kind) VALUES($1,$2,$3,$4,'parent-child')",[`REL-${crypto.randomUUID()}`,parent.program_id,projectId,childProjectId]);
    await client.query('INSERT INTO research_direction_origins(project_id,parent_project_id,run_id,branch_id,proposal) VALUES($1,$2,$3,$4,$5)',[childProjectId,projectId,runId,branchId,branch]);
@@ -163,10 +181,19 @@ export async function decideDirection(projectId,runId,{branchId,action}={}){
     SELECT program_id,$2,document_id,'research-direction',FALSE FROM project_literature_links WHERE project_id=$1 AND document_id=ANY($3::text[])`,[projectId,childProjectId,row.input.documentIds]);
    await initializeBranchIntake(client,childProjectId,{parent,fields:row.input.brief,contract:row.input.contract,memories:row.input.constraints,formalBrief:row.input.formalBrief,branch,runId,language:row.input.language});
    await client.query("INSERT INTO audit_events(id,project_id,type,title,detail,entity_type,entity_id,payload) VALUES($1,$2,'research-direction-adopted',$3,$4,'project',$2,$5)",[`AUD-${crypto.randomUUID()}`,childProjectId,branch.title,`Research branch from ${projectId}`,{parentProjectId:projectId,runId,branchId}]);
-   const message=directionContinuation(branch,row.input.language);
-   const input={message,requestKey:`direction:${runId}:${branchId}`,attachmentIds:[],language:row.input.language,onlineAllowed:false,purpose:'research',sourceMode:'imported',sessionId:null,selectedSubstrateId:null};
-   input.requestHash=digest(input);
-   job=await enqueueChatJobWithClient(client,childProjectId,input);
+   if(row.input.automation){
+    const saved=(await client.query('SELECT version,fields FROM research_project_intakes WHERE project_id=$1',[childProjectId])).rows[0];
+    const brief={projectId:childProjectId,version:saved.version,fields:saved.fields,canStart:true};
+    const settings=automationSettings({...row.input.automation.settings,language:row.input.language,targetYield:null,requiredCandidates:[]});
+    const automationId=`AUTO-${crypto.randomUUID()}`;
+    await client.query('INSERT INTO research_automation_runs(id,project_id,request_key,input_hash,brief,settings) VALUES($1,$2,$3,$4,$5,$6)',[automationId,childProjectId,`direction:${runId}:${branchId}`,automationHash({brief:briefValues(brief),settings}),brief,settings]);
+    await client.query("INSERT INTO research_automation_events(run_id,event,detail) VALUES($1,'started-from-direction',$2)",[automationId,{parentProjectId:projectId,parentAutomationId:row.input.automation.id,directionRunId:runId,branchId}]);
+   }else{
+    const message=directionContinuation(branch,row.input.language);
+    const input={message,requestKey:`direction:${runId}:${branchId}`,attachmentIds:[],language:row.input.language,onlineAllowed:false,purpose:'research',sourceMode:'imported',sessionId:null,selectedSubstrateId:null};
+    input.requestHash=digest(input);
+    job=await enqueueChatJobWithClient(client,childProjectId,input);
+   }
   }
   const decision={action,at:new Date().toISOString(),projectId:childProjectId,jobId:job?.id||null,sessionId:job?.sessionId||null};
   await client.query('UPDATE research_direction_runs SET decisions=jsonb_set(decisions,ARRAY[$2]::text[],$3::jsonb),updated_at=NOW() WHERE id=$1',[runId,branchId,JSON.stringify(decision)]);

@@ -116,6 +116,7 @@ export async function getSystemStatus() {
     getModelProviderStatus(),
     getAgentModelAdapterStatus()
   ]);
+  const isolatedWorkspace = process.env.AUTO_R_WORKSPACE_CHILD === "1";
   return {
     api: { status: "online", label: "Connected", transport: "REST" },
     engine: { status: "online", label: "Local rule engine", agentic: false },
@@ -127,18 +128,20 @@ export async function getSystemStatus() {
       locations: {
         database: {
           kind: "docker-volume",
-          name: databaseVolumeName,
-          label: "Docker-managed PostgreSQL volume"
+          name: isolatedWorkspace ? "isolated-account-schema" : databaseVolumeName,
+          label: isolatedWorkspace ? "Isolated PostgreSQL account workspace" : "Docker-managed PostgreSQL volume"
         },
         literature: {
           kind: "folder",
-          path: literatureStorageRoot,
-          label: "Original literature PDFs"
+          path: isolatedWorkspace ? null : literatureStorageRoot,
+          redacted: isolatedWorkspace,
+          label: isolatedWorkspace ? "Isolated account literature storage" : "Original literature PDFs"
         },
         logs: {
           kind: "file",
-          path: logPath,
-          label: "Local service log"
+          path: isolatedWorkspace ? null : logPath,
+          redacted: isolatedWorkspace,
+          label: isolatedWorkspace ? "Isolated account workspace log" : "Local service log"
         }
       },
       maintenance: getLatestLiteratureStorageMaintenance()

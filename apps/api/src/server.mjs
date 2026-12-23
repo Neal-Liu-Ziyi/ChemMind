@@ -1,7 +1,8 @@
 import {initializeAccounts,accountStore} from './repositories/account-repository.mjs';
 import {createAuthService,authJson} from './services/auth-service.mjs';
 import {checkAccountAccess} from './services/account-access-policy.mjs';
-import {ensureWorkspaceProcess,proxyWorkspaceRequest,stopWorkspaceProcess,stopWorkspaceProcesses} from './services/workspace-process-service.mjs';
+import {ensureWorkspaceProcess,hasActiveWorkspaceWork,proxyWorkspaceRequest,stopWorkspaceProcess,stopWorkspaceProcesses} from './services/workspace-process-service.mjs';
+import {startResearchAutomationLoop} from './services/research-automation-service.mjs';
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -166,8 +167,8 @@ const server = http.createServer(async (req, res) => {
       const user=internalUser||await auth.getAuthenticatedUser(req,Date.now(),res);
       if(!user)return rejectUnauthenticated(res);
       checkAccountAccess(req,url,user);
-      // Shared provider settings and their connectivity checks belong to the host.
-      if(!workspaceChild&&await handleProviderSettings(req,res,url))return;
+      // Platform-wide SMTP email delivery lives on the authentication gateway.
+      if(!workspaceChild&&url.pathname.startsWith('/api/settings/email-delivery')&&await handleProviderSettings(req,res,url))return;
       if(!workspaceChild&&user.workspaceSchema!=='public')return await proxyWorkspaceRequest(req,res,user);
       const resource=url.pathname.match(/^\/api\/(projects|programs)\/([^/]+)/);
       if(resource){
@@ -195,7 +196,7 @@ server.listen(port, "127.0.0.1", () => {
   if(workspaceChild)process.send?.({type:'workspace-ready',port:server.address().port});
   else console.log(`ChemMind Research Workbench is running at http://localhost:${server.address().port}`);
 });
-const backgroundFactories=[startRecoverySchedulerLoop,startResearchChatLoop,
+const backgroundFactories=[startRecoverySchedulerLoop,startResearchChatLoop,startResearchAutomationLoop,
   startLiteratureAcquisitionLoop,startDocumentStructureLoop,startResearchProgressLoop,startChunkIndexLoop,
   startChunkMaintenanceLoop,startTableRepairLoop,startResearchActionLoop,startWorkspaceExperimentDraftLoop,
   startExperimentBatchLoop,startResearchCycleLoop,startSubstrateExplorationLoop,startResearchSchemeLoop,
@@ -224,5 +225,7 @@ process.on("SIGTERM", shutdown);
 
 if(workspaceChild)process.on('disconnect',shutdown);
 else for(const account of await accountStore.list()){
-  if(account.status==='active'&&account.workspaceSchema!=='public')ensureWorkspaceProcess(account).catch(()=>console.error('A research workspace could not start; it will retry on access.'));
+  if(account.status==='active'&&account.workspaceSchema!=='public'&&await hasActiveWorkspaceWork(account.workspaceSchema,query).catch(()=>false)){
+    ensureWorkspaceProcess(account).catch(()=>console.error('A research workspace could not start; it will retry on access.'));
+  }
 }

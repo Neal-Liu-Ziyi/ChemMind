@@ -36,39 +36,106 @@ command -v curl >/dev/null || fail "curl is required for deployment checks"
 
 resolved="$(getent ahostsv4 "$DOMAIN" | awk '{print $1}' | sort -u)" || fail "Cannot resolve AUTO_R_PUBLIC_DOMAIN"
 [[ "$resolved" == "$EXPECTED_IPV4" ]] || fail "DNS does not match AUTO_R_PUBLIC_IPV4"
-grep -Eq '^AUTO_R_LOGIN_USERNAME=[A-Za-z0-9][A-Za-z0-9_.-]{2,47}$' "$ENV_FILE" || fail "Set AUTO_R_LOGIN_USERNAME in .env first"
 
-if ! grep -Eq '^AUTO_R_LOGIN_PASSWORD_HASH=[a-f0-9]{64}$' "$ENV_FILE"; then
-  printf 'Set a new public-testing password. Input is hidden and plaintext is never written.\n'
-  while true; do
-    IFS= read -r -s -p "New Auto R password: " first_password
-    printf '\n'
-    IFS= read -r -s -p "Repeat password: " second_password
-    printf '\n'
-    [[ "$first_password" == "$second_password" ]] || { printf 'Passwords do not match.\n' >&2; continue; }
-    if password_hash="$(printf '%s' "$first_password" | "$NODE_BIN" "$DEPLOY_ROOT/hash-login-password.mjs" 2>/dev/null)"; then
-      break
-    fi
-    printf 'Use at least 16 characters with upper/lower case, a number and a symbol.\n' >&2
-  done
-  unset first_password second_password
-  cp -p "$ENV_FILE" "$ENV_FILE.before-public-deployment"
-  env_temp="$(mktemp "$PROJECT_ROOT/.env.public.XXXXXX")"
-  awk -v password_hash="$password_hash" '
-    BEGIN { replaced = 0 }
-    /^AUTO_R_LOGIN_PASSWORD_HASH=/ {
-      if (!replaced) print "AUTO_R_LOGIN_PASSWORD_HASH=" password_hash
-      replaced = 1
-      next
-    }
-    { print }
-    END { if (!replaced) print "AUTO_R_LOGIN_PASSWORD_HASH=" password_hash }
-  ' "$ENV_FILE" > "$env_temp"
-  chmod 600 "$env_temp"
-  mv "$env_temp" "$ENV_FILE"
-  unset password_hash
-  systemctl --user restart auto-r.service
-  systemctl --user is-active --quiet auto-r.service || fail "Auto R did not restart after credential rotation"
+has_managed_db_admin() {
+  (
+    cd "$PROJECT_ROOT" && "$NODE_BIN" --input-type=module -e '
+      import fs from "node:fs";
+      import { parseEnv } from "node:util";
+      try {
+        for (const [k, v] of Object.entries(parseEnv(fs.readFileSync(".env", "utf8")))) {
+          if (!(k in process.env)) process.env[k] = v;
+        }
+      } catch {}
+      const { query, closeDatabase } = await import("./apps/api/src/repositories/database.mjs");
+      try {
+        const res = await query(
+          "SELECT 1 FROM public.user_accounts WHERE role = \x27admin\x27 AND status = \x27active\x27 AND NOT legacy_credential AND NOT must_change_password LIMIT 1"
+        );
+        await closeDatabase();
+        process.exit(res.rowCount > 0 ? 0 : 1);
+      } catch {
+        await closeDatabase().catch(() => {});
+        process.exit(1);
+      }
+    '
+  ) >/dev/null 2>&1
+}
+
+if ! has_managed_db_admin; then
+  grep -Eq '^AUTO_R_LOGIN_USERNAME=[A-Za-z0-9][A-Za-z0-9_.-]{2,47}$' "$ENV_FILE" || fail "Set AUTO_R_LOGIN_USERNAME in .env first (or create an active admin in public.user_accounts)"
+
+  if ! grep -Eq '^AUTO_R_LOGIN_PASSWORD_HASH=[a-f0-9]{64}$' "$ENV_FILE"; then
+    printf 'Set a new public-testing password. Input is hidden and plaintext is never written.\n'
+    while true; do
+      IFS= read -r -s -p "New Auto R password: " first_password
+      printf '\n'
+      IFS= read -r -s -p "Repeat password: " second_password
+      printf '\n'
+      [[ "$first_password" == "$second_password" ]] || { printf 'Passwords do not match.\n' >&2; continue; }
+      if password_hash="$(printf '%s' "$first_password" | "$NODE_BIN" "$DEPLOY_ROOT/hash-login-password.mjs" 2>/dev/null)"; then
+        break
+      fi
+      printf 'Use at least 16 characters with upper/lower case, a number and a symbol.\n' >&2
+    done
+    unset first_password second_password
+    cp -p "$ENV_FILE" "$ENV_FILE.before-public-deployment"
+    env_temp="$(mktemp "$PROJECT_ROOT/.env.public.XXXXXX")"
+    awk -v password_hash="$password_hash" '
+      BEGIN { replaced = 0 }
+      /^AUTO_R_LOGIN_PASSWORD_HASH=/ {
+        if (!replaced) print "AUTO_R_LOGIN_PASSWORD_HASH=" password_hash
+        replaced = 1
+        next
+      }
+      { print }
+      END { if (!replaced) print "AUTO_R_LOGIN_PASSWORD_HASH=" password_hash }
+    ' "$ENV_FILE" > "$env_temp"
+    chmod 600 "$env_temp"
+    mv "$env_temp" "$ENV_FILE"
+    unset password_hash
+    systemctl --user restart auto-r.service
+    systemctl --user is-active --quiet auto-r.service || fail "Auto R did not restart after credential rotation"
+  fi
+fi
+
+PUBLIC_ORIGIN="https://$DOMAIN"
+env_public_temp="$(mktemp "$PROJECT_ROOT/.env.origin.XXXXXX")"
+awk -v origin="$PUBLIC_ORIGIN" '
+  function is_local_or_empty(val) {
+    return val == "" || val ~ /^https?:\/\/(localhost|127\.0\.0\.1)(:[0-9]+)?(\/|$)/
+  }
+  /^CHEMMIND_PUBLIC_URL=/ {
+    saw_chemmind = 1
+    val = substr($0, index($0, "=") + 1)
+    if (is_local_or_empty(val)) { print "CHEMMIND_PUBLIC_URL=" origin; next }
+  }
+  /^AUTO_R_MCP_PUBLIC_URL=/ {
+    saw_mcp_url = 1
+    val = substr($0, index($0, "=") + 1)
+    if (is_local_or_empty(val)) { print "AUTO_R_MCP_PUBLIC_URL=" origin; next }
+  }
+  /^AUTO_R_MCP_BROWSER_ORIGINS=/ {
+    saw_mcp_origins = 1
+    val = substr($0, index($0, "=") + 1)
+    if (is_local_or_empty(val)) { print "AUTO_R_MCP_BROWSER_ORIGINS=" origin; next }
+  }
+  { print }
+  END {
+    if (!saw_chemmind) print "CHEMMIND_PUBLIC_URL=" origin
+    if (!saw_mcp_url) print "AUTO_R_MCP_PUBLIC_URL=" origin
+    if (!saw_mcp_origins) print "AUTO_R_MCP_BROWSER_ORIGINS=" origin
+  }
+' "$ENV_FILE" > "$env_public_temp"
+chmod 600 "$env_public_temp"
+if ! cmp -s "$ENV_FILE" "$env_public_temp"; then
+  mv "$env_public_temp" "$ENV_FILE"
+  if systemctl --user is-active --quiet auto-r.service 2>/dev/null; then
+    systemctl --user restart auto-r.service
+    systemctl --user is-active --quiet auto-r.service || fail "Auto R did not restart after public URL sync"
+  fi
+else
+  rm -f "$env_public_temp"
 fi
 
 mkdir -p "$TLS_DIR"

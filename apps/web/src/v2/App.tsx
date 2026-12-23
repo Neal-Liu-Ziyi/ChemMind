@@ -1,5 +1,6 @@
 import {AccountDialog} from './AccountDialog';
 import {UserRound} from 'lucide-react';
+import {ResearchWorkflowHistory} from './ResearchWorkflowHistory';
 import { FormEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useSearchParams } from "react-router-dom";
@@ -747,7 +748,7 @@ export function App() {
       <aside className={`sidebar ${mobileMenuOpen?'mobile-open':''}`} aria-label={t("V2 navigation", "V2 导航")}>
         <button className="chat-new-project" type="button" disabled={!project||project.status!=='active'||project.mode==='public-sandbox'||newConversation.isPending} onClick={()=>newConversation.mutate()}><MessageSquareText size={18}/><span>{t('New conversation','新对话')}</span></button>
         {newConversation.isError&&<p role="alert">{(newConversation.error as Error).message}</p>}
-        <div className="chat-project-list">{(chatSessions.data?.sessions||[]).map((session,index)=><Link key={session.id} title={session.title||t('Conversation','对话')} onClick={()=>setMobileMenuOpen(false)} className={session.id===(requestedSessionId||chatSessions.data?.sessions[0]?.id)?'active':''} to={{pathname:'/workspace',search:new URLSearchParams({programId:requestedProgramId,projectId:requestedProjectId,sessionId:session.id}).toString()}}><MessageSquareText size={16}/><span>{session.title||(session.includesLegacy?t('Previous conversation','历史对话'):t(`New conversation ${index+1}`,`新对话 ${index+1}`))}</span></Link>)}</div>
+        <div className="chat-project-list">{project?.status==='active'&&project.mode!=='public-sandbox'&&<ResearchWorkflowHistory projectId={requestedProjectId} programId={requestedProgramId} selectedId={requestedWorkflowId} onSelect={()=>setMobileMenuOpen(false)}/>} {!!chatSessions.data?.sessions.length&&<h3 className="sidebar-history-heading">{t('Conversations','对话')}</h3>}{(chatSessions.data?.sessions||[]).map((session,index)=><Link key={session.id} title={session.title||t('Conversation','对话')} onClick={()=>setMobileMenuOpen(false)} className={!requestedWorkflowId&&session.id===(requestedSessionId||chatSessions.data?.sessions[0]?.id)?'active':''} to={{pathname:'/workspace',search:new URLSearchParams({programId:requestedProgramId,projectId:requestedProjectId,sessionId:session.id}).toString()}}><MessageSquareText size={16}/><span>{session.title||(session.includesLegacy?t('Previous conversation','历史对话'):t(`New conversation ${index+1}`,`新对话 ${index+1}`))}</span></Link>)}</div>
         <button className="chat-advanced-toggle" type="button" aria-expanded={advancedOpen} onClick={()=>setAdvancedOpen(!advancedOpen)}><SettingsIcon size={16}/><span>{t('Advanced','高级设置')}</span></button>
         {advancedOpen&&<nav>{navigation.map(({ path, label, icon: Icon, end, nested }) => <NavLink key={path} to={routeTo(path==='/'?'/dashboard':path)} end={end} title={label} className={({ isActive }) => `${isActive ? "active" : ""}${nested ? " is-subnav" : ""}`.trim()}><Icon size={18} /><span>{label}</span></NavLink>)}</nav>}
       </aside>

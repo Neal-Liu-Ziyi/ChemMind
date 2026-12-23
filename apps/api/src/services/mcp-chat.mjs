@@ -7,13 +7,13 @@ import {experimentalSummary,analyzeExperiments} from './experimental-results.mjs
 export const mcpResultQuestion=text=>/(?:刚才|已有结果|上次|上述|这些结果|previous|earlier|those results)/i.test(text)&&/(?:产率|收率|均值|平均|标准差|缺失|重复|统计|结果|yield|mean|average|result)/i.test(text);
 export const mcpAnalysisIntent=text=>mcpResultQuestion(text)||/\bMCP\b|数据分析|分析.{0,20}(数据|产率|收率|结果)|统计|绘图|回归|analy[sz]e.{0,30}(data|yield|results)|data analysis|plot|regression/i.test(text);
 export async function mcpConversationContext(projectId){
- const tasks=await repo.tasks(adminPrincipal(process.env.AUTO_R_LOGIN_USERNAME||'researcher1'),projectId);
+ const tasks=await repo.tasks(adminPrincipal(process.env.AUTO_R_WORKSPACE_USERNAME||process.env.AUTO_R_LOGIN_USERNAME||'researcher1'),projectId);
  return tasks.slice(0,5).map(t=>{const r=t.result?.analysis||t.result;return {id:t.id,status:t.status,datasetId:t.input.datasetId,datasetHash:t.input.datasetHash,method:r?.method||t.input.tool||'grouped-descriptive-statistics',parameters:t.input.parameters||Object.fromEntries(Object.entries(t.input.arguments||{}).filter(([,v])=>v===null||['string','number','boolean'].includes(typeof v)).slice(0,20).map(([k,v])=>[k,typeof v==='string'?v.slice(0,1000):v])),summary:t.input.kind==='optimization'&&r?{mode:r.mode,group:r.groupLabel,settings:r.settings,recommendations:r.recommendations?.slice(0,8),replaySummary:r.replay?.summary,sourceRecordCount:r.sourceRecordCount,limits:r.limitations}:t.input.kind==='experimental'&&r?.comparisons?experimentalSummary(r):r?.groups?{totalRows:r.totalRows,includedRows:r.includedRows,groups:r.groups.slice(0,30),omittedGroups:(r.omittedGroups||0)+Math.max(0,r.groups.length-30),limits:r.limitations}:null,verification:t.result?.verification,artifacts:t.result?.artifacts,error:t.error};});
 }
 const string={type:'string'},object=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
 export async function tryMcpChat(job,{call,chat}){
  if(!mcpAnalysisIntent(job.message))return null;
- const principal=adminPrincipal(process.env.AUTO_R_LOGIN_USERNAME||'researcher1');
+ const principal=adminPrincipal(process.env.AUTO_R_WORKSPACE_USERNAME||process.env.AUTO_R_LOGIN_USERNAME||'researcher1');
  const result=answer=>({kind:'answer',answer,citations:[],warnings:[],researchNotes:''});
  const experimentReference=job.message.match(/\[experiment-feedback:(DATA-[\w-]+):([a-f0-9]{16})\]/);
  if(experimentReference){

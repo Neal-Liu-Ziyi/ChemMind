@@ -6,6 +6,8 @@
 .account-form{display:grid;gap:18px;max-width:510px;margin:0 auto}
 .account-form .button{justify-self:start}
 .account-intro h3{margin:6px 0 8px}.account-intro p,.account-help{font-size:13px;color:var(--text-secondary,#64748b);line-height:1.6;margin:0 0 12px}
+.account-intro-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.account-intro-header .button{flex:none;margin-top:4px}
 .account-identity{display:flex;align-items:center;gap:14px;margin-bottom:8px}.account-identity>span{display:grid;place-items:center;background:#eaf3f0;color:#23665a;border-radius:16px;width:54px;height:54px}.account-identity strong{font-size:18px}.account-identity p{font-size:13px;color:var(--text-secondary,#64748b);margin:5px 0}
 .account-search{width:100%;padding:11px 13px;border:1px solid var(--border,#e2e8f0);border-radius:8px;font:inherit;margin:4px 0 16px}
 .account-row{display:flex;justify-content:space-between;gap:16px;padding:19px 0;border-bottom:1px solid var(--border,#e2e8f0)}.account-row p{margin:5px 0 10px;font-size:12px;color:var(--text-secondary,#64748b);overflow-wrap:anywhere}.account-row small{font-size:11px;color:var(--text-secondary,#64748b)}

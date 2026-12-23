@@ -66,3 +66,44 @@ test('settings verification writes the exact version required by the configured 
  await recordSettingsVerification(input,{register:async p=>{profile=p;},record:async e=>{evaluation=e;return {evaluation:{id:'test'}};}});
  assert.deepEqual(profile,configuredProviderProfile({...input,status:'configured',executionEnabled:true},false));assert.equal(evaluation.profileVersion,2);assert.equal(evaluation.profileHash,profile.profileHash);assert.equal(evaluation.status,'passed');assert.equal(configuredProviderProfile({...input,status:'configured',executionEnabled:true},true).version,3);
 });
+test('isolated user workspace ignores host environment/fallbacks and applies saved Model API live without restart',t=>{
+ const directory=fs.mkdtempSync(path.join(os.tmpdir(),'auto-r-isolated-provider-'));
+ t.after(()=>fs.rmSync(directory,{recursive:true,force:true}));
+ fs.writeFileSync(path.join(directory,'openai_key.txt'),'host-fallback-should-not-leak\n');
+ const environment={AUTO_R_WORKSPACE_CHILD:'1',AUTO_R_USER_SETTINGS_DIR:directory};
+ const service=createProviderSettings({directory,environment,allowHostFallbacks:false,applyLive:true});
+ const initial=service.status();
+ assert.equal(initial.keyConfigured,false);
+ assert.equal(initial.baseUrl,'');
+ assert.equal(initial.restartRequired,false);
+ const saved=service.save({revision:initial.revision,baseUrl:'https://user-own.example/v1',model:'user-gpt',apiKey:'user-own-key'});
+ assert.equal(saved.keyConfigured,true);
+ assert.equal(saved.restartRequired,false);
+ assert.equal(environment.MODELING_AI_BASE_URL,'https://user-own.example/v1');
+ assert.equal(environment.MODELING_AI_MODEL,'user-gpt');
+ assert.equal(environment.MODELING_AI_API_KEY,'user-own-key');
+ const cleared=service.save({revision:saved.revision,clear:true});
+ assert.equal(cleared.keyConfigured,false);
+ assert.equal(cleared.baseUrl,'');
+ assert.equal(environment.MODELING_AI_API_KEY,undefined);
+});
+test('SSRF guard blocks loopback, private, cloud metadata (169.254.169.254 & 100.100.100.200) and DNS rebinding',async t=>{
+ for(const blocked of [
+  'https://127.0.0.1/v1',
+  'https://localhost:8443/v1',
+  'https://10.0.0.5/v1',
+  'https://192.168.1.10/v1',
+  'https://169.254.169.254/latest/meta-data',
+  'https://100.100.100.200/latest/meta-data',
+  'https://[::1]/v1',
+  'https://service.local/v1'
+ ]){
+  assert.throws(()=>normalizeProviderInput({baseUrl:blocked,model:'gpt-4o'}),/内网|保留|HTTPS/);
+ }
+ let fetched=false;
+ const {service}=fixture(t,async()=>{fetched=true;return probeResponse();},{
+  egressAuthorizer:async()=>{throw Object.assign(new Error('DNS resolved to 100.100.100.200'),{code:'EGRESS_RESOLVED_ADDRESS_FORBIDDEN'});}
+ });
+ await assert.rejects(service.check(service.status()),/内网|云元数据/);
+ assert.equal(fetched,false);
+});

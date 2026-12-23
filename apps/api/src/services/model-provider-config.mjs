@@ -43,7 +43,7 @@ export function chemistryModelAdapterFeatureEnabled() {
 }
 
 async function hasKeychainCredential({ keychainService, keychainAccount }) {
-  if (process.platform !== "darwin" || !keychainService || !keychainAccount) return false;
+  if (process.env.AUTO_R_WORKSPACE_CHILD === "1" || process.platform !== "darwin" || !keychainService || !keychainAccount) return false;
   try {
     await runFile("security", [
       "find-generic-password",
@@ -126,7 +126,7 @@ export async function getChemistryModelProviderStatus() {
 export async function loadModelProviderCredential() {
   const settings = providerSettings();
   if (settings.environmentKey) return settings.environmentKey;
-  if (process.platform !== "darwin" || !settings.keychainService || !settings.keychainAccount) {
+  if (process.env.AUTO_R_WORKSPACE_CHILD === "1" || process.platform !== "darwin" || !settings.keychainService || !settings.keychainAccount) {
     throw new Error("Model Provider credential is not configured");
   }
   try {
@@ -150,7 +150,7 @@ export async function loadModelProviderCredential() {
 export async function loadAnthropicProviderCredential() {
   const settings = anthropicSettings();
   if (settings.environmentKey) return settings.environmentKey;
-  if (process.platform !== "darwin" || !settings.keychainService || !settings.keychainAccount) {
+  if (process.env.AUTO_R_WORKSPACE_CHILD === "1" || process.platform !== "darwin" || !settings.keychainService || !settings.keychainAccount) {
     throw new Error("Anthropic Provider credential is not configured");
   }
   try {

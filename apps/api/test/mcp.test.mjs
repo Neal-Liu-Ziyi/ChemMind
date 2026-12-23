@@ -76,3 +76,11 @@ print(base64.b64encode(output.getvalue()).decode())`;
  const result=await parseMcpDataset({filename:'many-sheets.xlsx',base64,sheet:'Sheet40'});
  assert.equal(result.sheets.length,42);assert.equal(result.sheets.filter(s=>s.previewed).length,1);assert.equal(result.sheets.at(-1).rows[0].yield,65);assert.equal(result.sheets[0].count,null);
 });
+test('checkMcpOrigin permits configured public HTTPS domain and verified same-host HTTPS while rejecting foreign origins',async()=>{
+ const {checkMcpOrigin}=await import('../src/services/mcp-server.mjs');
+ const env={CHEMMIND_PUBLIC_URL:'https://chem.example.org',AUTO_R_MCP_BROWSER_ORIGINS:'http://localhost:4173'};
+ assert.doesNotThrow(()=>checkMcpOrigin({headers:{origin:'https://chem.example.org',host:'127.0.0.1:4173'}},env));
+ assert.doesNotThrow(()=>checkMcpOrigin({headers:{origin:'https://portal.example.org',host:'portal.example.org','x-forwarded-proto':'https'}},{}));
+ assert.throws(()=>checkMcpOrigin({headers:{origin:'https://evil.example.org',host:'chem.example.org','x-forwarded-proto':'https'}},env),/不允许的浏览器来源/);
+ assert.throws(()=>checkMcpOrigin({headers:{origin:'http://portal.example.org',host:'portal.example.org','x-forwarded-proto':'https'}},{}),/不允许的浏览器来源/);
+});
