@@ -11,7 +11,7 @@ function Sources({item}:{item:ProjectMemoryItem}) {
   return <details><summary>{t('Sources','来源')}</summary>{item.sourceRefs.map((source,i)=><div className="memory-source" key={i}>
     <span>{source.title || (source.kind==='assistant'?t('Model answer','模型回答'):source.kind==='researcher-correction'?t('Researcher correction','人工修正'):t('Original material','原始材料'))}{source.pageNumber?` · ${t('Page','页')} ${source.pageNumber}`:''}</span>
     <blockquote>{source.quote}</blockquote>
-    {source.url&&/^(\/v2\/|\/api\/|https:\/\/)/.test(source.url)&&<a href={source.url} target="_blank" rel="noreferrer">{t('Open source','查看原文')}</a>}
+    {source.url&&/^(\/(?!\/)|https:\/\/)/.test(source.url)&&<a href={source.url} target="_blank" rel="noreferrer">{t('Open source','查看原文')}</a>}
   </div>)}</details>;
 }
 export function ProjectMemoryPanel({projectId,editable}:{projectId:string;editable:boolean}) {

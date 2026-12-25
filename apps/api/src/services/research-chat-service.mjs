@@ -738,8 +738,8 @@ async function runChatWorkflow(
     budget.account(saved.result);calls.push(saved.metadata);
   }
   const memorySources = [
-    {id:'current-user',sourceId:`${job.id}:user`,kind:'user',text:job.message,url:`/v2/workspace?projectId=${encodeURIComponent(job.projectId)}&sessionId=${encodeURIComponent(job.sessionId||'')}#chat-${encodeURIComponent(job.id)}`},
-    ...prior.slice(-24).map(j=>({id:`${j.id}:user`,kind:'user',text:j.message,url:`/v2/workspace?projectId=${encodeURIComponent(job.projectId)}&sessionId=${encodeURIComponent(j.sessionId||'')}#chat-${encodeURIComponent(j.id)}`})),
+    {id:'current-user',sourceId:`${job.id}:user`,kind:'user',text:job.message,url:`/workspace?projectId=${encodeURIComponent(job.projectId)}&sessionId=${encodeURIComponent(job.sessionId||'')}#chat-${encodeURIComponent(job.id)}`},
+    ...prior.slice(-24).map(j=>({id:`${j.id}:user`,kind:'user',text:j.message,url:`/workspace?projectId=${encodeURIComponent(job.projectId)}&sessionId=${encodeURIComponent(j.sessionId||'')}#chat-${encodeURIComponent(j.id)}`})),
     ...shared.relatedHistory.flatMap(h=>[{id:`${h.id}:user`,kind:'user',text:h.message,url:h.url},{id:`${h.id}:assistant`,kind:'assistant',text:h.answer,url:h.url}]),
     ...fileInputs.documents.map(d=>({id:d.id,kind:'file',text:d.text,title:d.filename,url:`/api/projects/${encodeURIComponent(job.projectId)}/chat/files/${encodeURIComponent(d.id)}/content`})),
   ];

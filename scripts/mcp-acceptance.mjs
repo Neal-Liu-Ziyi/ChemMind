@@ -31,6 +31,6 @@ if(process.env.MCP_ACCEPTANCE_FIXTURE==='1'){
 }
 await db.closeDatabase();
 const child=spawn(process.execPath,['apps/api/src/server.mjs'],{stdio:'inherit',env:{...process.env,PORT:process.env.MCP_ACCEPTANCE_PORT||'4186',AUTO_R_LOGIN_USERNAME:'mcp-test',AUTO_R_LOGIN_PASSWORD_HASH:crypto.scryptSync(testPassword,'auto-r-local-login-v1',32).toString('hex'),AUTO_R_MCP_SECRET_KEY:crypto.randomBytes(32).toString('hex'),AUTO_R_MCP_ALLOWED_ORIGINS:'http://127.0.0.1:4187',AUTO_R_MCP_BROWSER_ORIGINS:'http://127.0.0.1:4186,http://localhost:4186'}});
-console.log(JSON.stringify({url:`http://localhost:${process.env.MCP_ACCEPTANCE_PORT||'4186'}/v2/mcp?projectId=${project.id}`,projectId:project.id,database:dbName}));
+console.log(JSON.stringify({url:`http://localhost:${process.env.MCP_ACCEPTANCE_PORT||'4186'}/mcp?projectId=${project.id}`,projectId:project.id,database:dbName}));
 let stopping=false;async function cleanup(){if(stopping)return;stopping=true;child.kill('SIGTERM');await new Promise(resolve=>{if(child.exitCode!==null)return resolve();child.once('exit',resolve);});await admin.query(`DROP DATABASE ${dbName}`);await admin.end();await rm(uploads,{recursive:true,force:true});}
 process.on('SIGINT',()=>void cleanup());process.on('SIGTERM',()=>void cleanup());child.on('exit',()=>void cleanup());

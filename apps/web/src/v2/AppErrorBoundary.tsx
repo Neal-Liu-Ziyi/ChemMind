@@ -34,7 +34,7 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
             <button className="button button-primary" type="button" onClick={() => window.location.reload()}>
               <RotateCcw size={16} /> Reload Page
             </button>
-            <a className="button button-secondary" href={`/v2/${window.location.search}`}>Command Center</a>
+            <a className="button button-secondary" href={`/${window.location.search}`}>Command Center</a>
           </div>
         </div>
       </main>

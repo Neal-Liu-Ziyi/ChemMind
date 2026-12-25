@@ -183,7 +183,7 @@ window.fetch=async(input,options)=>{
     const job={...payload,id:'CHAT-fixture',projectId:'fixture',state:'queued',phase:'queued',sequence:1,progress:{},createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};data.jobs.push(job);
     return new Response(JSON.stringify(job));
   }
-  return new Response(JSON.stringify(url.endsWith('/activities')?{activities:[],counts:{}}:url.includes('/activities/')?{activity:{state:'queued',elapsedMs:0},events:[],modelCalls:[],warnings:[]}:url.includes('literature-acquisitions')?{tasks:[]}:url.endsWith('/chat/sessions')?{sessions:data.sessions}:data),{headers:{'Content-Type':'application/json'}});
+  return new Response(JSON.stringify(url.endsWith('/research-automation/history')?{runs:[]}:url.includes('/research-automation')?null:url.includes('/research-directions')?{origin:null,runs:[]}:url.endsWith('/activities')?{activities:[],counts:{}}:url.includes('/activities/')?{activity:{state:'queued',elapsedMs:0},events:[],modelCalls:[],warnings:[]}:url.includes('literature-acquisitions')?{tasks:[]}:url.endsWith('/chat/sessions')?{sessions:data.sessions}:data),{headers:{'Content-Type':'application/json'}});
 };
 const project={id:'fixture',name:'苯甲酸乙酯合成条件优化',programId:'program',status:'active',mode:'research'} as any;
 createRoot(document.getElementById('root')!).render(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}><LocaleProvider interfaceLanguage="zh" conversationLanguage="zh"><FixtureRouter>{new URLSearchParams(location.search).has('experiments')?<ExperimentsPage project={project}/>:<ResearchChatPage project={project}/>}</FixtureRouter></LocaleProvider></QueryClientProvider>);

@@ -11,7 +11,7 @@ test('mailer uses configured origin, fragment token, single-language HTML/text t
  let options,message;const mailer=createAccountMailer(config,o=>{options=o;return {sendMail:async m=>{message=m;return {accepted:['person@example.test'],rejected:[]};}};});
  assert.equal(mailer.ready(),true);await mailer.send({email:'person@example.test',purpose:'reset',token:'test-token',language:'en',username:'Neal'});
  assert.equal(options.requireTLS,true);assert.equal(options.port,587);assert.equal(options.auth.pass,'fixture-only');assert.equal(options.disableFileAccess,true);
- const url=new URL(message.text.match(/https:\/\/\S+/)[0]);assert.equal(url.origin,config.CHEMMIND_PUBLIC_URL);assert.equal(url.search,'');assert.match(url.hash,/token=test-token/);assert.match(message.text,/15 minutes/);
+ const url=new URL(message.text.match(/https:\/\/\S+/)[0]);assert.equal(url.origin,config.CHEMMIND_PUBLIC_URL);assert.equal(url.pathname,'/');assert.equal(url.search,'');assert.match(url.hash,/token=test-token/);assert.match(message.text,/15 minutes/);
  assert.equal(message.subject,'ChemMind · Reset your password');
  assert.match(message.html,/Reset your ChemMind password/);
  assert.match(message.html,/\(Neal\)/);

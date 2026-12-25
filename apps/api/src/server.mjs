@@ -68,30 +68,49 @@ const mimeTypes = {
 };
 
 function resolveWebFile(pathname) {
-  if (pathname === "/v2" || pathname === "/v2/" || pathname === "/v2/index.html") {
+  let decoded;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    return null;
+  }
+  if (decoded.includes("\0") || decoded.split("/").includes("..")) {
+    return null;
+  }
+  if (decoded === "/" || decoded === "/index.html") {
     return path.join(webV2DistDir, "index.html");
   }
-  if (pathname.startsWith("/v2/assets/")) {
-    const resolved = path.resolve(webV2DistDir, pathname.slice("/v2/".length));
-    return resolved.startsWith(`${webV2DistDir}${path.sep}`) ? resolved : null;
-  }
-  if (pathname.startsWith("/v2/")) {
-    return path.join(webV2DistDir, "index.html");
-  }
-  if (pathname === "/v1" || pathname === "/v1/" || pathname === "/v1/index.html") {
+  if (decoded === "/v1" || decoded === "/v1/" || decoded === "/v1/index.html") {
     return path.join(webPublicDir, "index.html");
   }
-  if (pathname === "/assets/app.js") return path.join(webSourceDir, "app.js");
-  if (pathname === "/assets/styles.css") return path.join(webSourceDir, "styles.css");
-  if (pathname === "/vendor/pdfjs/pdf.mjs") {
+  if (decoded === "/assets/app.js") return path.join(webSourceDir, "app.js");
+  if (decoded === "/assets/styles.css") return path.join(webSourceDir, "styles.css");
+  if (decoded === "/vendor/pdfjs/pdf.mjs") {
     return path.join(projectRoot, "node_modules", "pdfjs-dist", "build", "pdf.mjs");
   }
-  if (pathname === "/vendor/pdfjs/pdf.worker.mjs") {
+  if (decoded === "/vendor/pdfjs/pdf.worker.mjs") {
     return path.join(projectRoot, "node_modules", "pdfjs-dist", "build", "pdf.worker.mjs");
   }
-
-  const resolved = path.resolve(webPublicDir, pathname.replace(/^\/+/, ""));
-  return resolved.startsWith(`${webPublicDir}${path.sep}`) ? resolved : null;
+  if (decoded.startsWith("/v2/assets/")) {
+    const assetsRoot = path.join(webV2DistDir, "assets");
+    const resolved = path.resolve(assetsRoot, decoded.slice("/v2/assets/".length));
+    return resolved.startsWith(`${assetsRoot}${path.sep}`) ? resolved : null;
+  }
+  if (decoded.startsWith("/assets/")) {
+    const assetsRoot = path.join(webV2DistDir, "assets");
+    const resolved = path.resolve(assetsRoot, decoded.slice("/assets/".length));
+    return resolved.startsWith(`${assetsRoot}${path.sep}`) ? resolved : null;
+  }
+  if (decoded.startsWith("/brand/")) {
+    const brandRoot = path.join(webPublicDir, "brand");
+    const resolved = path.resolve(brandRoot, decoded.slice("/brand/".length));
+    return resolved.startsWith(`${brandRoot}${path.sep}`) ? resolved : null;
+  }
+  if (path.extname(decoded)) {
+    const resolved = path.resolve(webV2DistDir, decoded.replace(/^\/+/, ""));
+    return resolved.startsWith(`${webV2DistDir}${path.sep}`) ? resolved : null;
+  }
+  return path.join(webV2DistDir, "index.html");
 }
 
 async function serveWeb(res, pathname) {
@@ -158,7 +177,7 @@ const server = http.createServer(async (req, res) => {
       if(owner.workspaceSchema==='public')return await handleMcpProtocol(req,res);
       return await proxyWorkspaceRequest(req,res,owner,{pathname:'/mcp'});
     }
-    if(url.pathname==='/mcp'){
+    if(url.pathname==='/mcp'&&(workspaceChild||req.method!=='GET'&&req.method!=='HEAD'||Boolean(req.headers.authorization))){
       if(!workspaceChild){const owner=(await accountStore.list()).find(u=>u.workspaceSchema==='public');if(!owner||owner.status!=='active'||owner.mustChangePassword)return rejectUnauthenticated(res);}
       return await handleMcpProtocol(req,res);
     }
@@ -185,8 +204,13 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(503,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
     return res.end(JSON.stringify({error:'服务暂时无法连接，请稍后重试。登录信息仍保留。',code:'AUTHENTICATION_UNAVAILABLE'}));
   }
-  if (url.pathname === "/" || url.pathname === "/index.html") {
-    res.writeHead(302, { Location: `/v2/${url.search}` });
+  if (url.pathname === "/v2" || url.pathname === "/v2/" || url.pathname === "/v2/index.html") {
+    res.writeHead(302, { Location: `/${url.search}` });
+    return res.end();
+  }
+  if (url.pathname.startsWith("/v2/") && !url.pathname.startsWith("/v2/assets/")) {
+    const subPath = url.pathname.slice("/v2".length).replace(/^\/+/, "");
+    res.writeHead(302, { Location: `/${subPath}${url.search}` });
     return res.end();
   }
   return serveWeb(res, url.pathname);

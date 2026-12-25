@@ -183,13 +183,25 @@ test('accounts isolate complete workspaces, durable sessions, files, workers and
  assert.deepEqual(demotions.map(r=>r.status).sort(),[200,409]);
  if(demotions[0].status===200){await call(`/api/auth/accounts/${adminId}`,{cookie:bobCookie,method:'PATCH',body:{role:'admin'}});adminCookie=(await call('/api/auth/login',{method:'POST',body:{username:credential.username,password:administratorPassword}})).cookie;}
  assert.equal((await call('/api/projects',{headers:{'x-chemmind-workspace-key':'forged','x-chemmind-user':Buffer.from(JSON.stringify({id:adminId,role:'admin'})).toString('base64url')}})).status,401);
+ const rootHtml=await fetch(`${base}/`,{redirect:'manual'});
+ assert.equal(rootHtml.status,200);
+ assert.match(rootHtml.headers.get('content-type')||'',/text\/html/);
+ const legacyRootRedirect=await fetch(`${base}/v2/?programId=PRG-1`,{redirect:'manual'});
+ assert.equal(legacyRootRedirect.status,302);
+ assert.equal(legacyRootRedirect.headers.get('location'),'/?programId=PRG-1');
+ const legacyRouteRedirect=await fetch(`${base}/v2/workspace?projectId=PRJ-1`,{redirect:'manual'});
+ assert.equal(legacyRouteRedirect.status,302);
+ assert.equal(legacyRouteRedirect.headers.get('location'),'/workspace?projectId=PRJ-1');
+ const mcpUiHtml=await fetch(`${base}/mcp?projectId=PRJ-1&view=experiments`,{redirect:'manual'});
+ assert.equal(mcpUiHtml.status,200);
+ assert.match(mcpUiHtml.headers.get('content-type')||'',/text\/html/);
  await(await import('../apps/api/src/repositories/agent-security-repository.mjs')).revokeSecurityScope({scopeType:'provider',scopeId:adminProvider.profileId,reason:'Synthetic host restriction',researcherConfirmed:true,idempotencyKey:'account-provider-revocation-test'});
  const securityCheck=await promisify(execFile)(process.execPath,['--input-type=module','-e',`import {assertSecurityScopeActive} from './apps/api/src/repositories/agent-security-repository.mjs';import {closeDatabase} from './apps/api/src/repositories/database.mjs';try{await assertSecurityScopeActive({scopeType:'provider',scopeId:process.env.TEST_PROFILE});console.log('allowed');}catch(e){console.log(e.code);}finally{await closeDatabase();}`],{cwd:root,env:{...process.env,AUTO_R_WORKSPACE_SCHEMA:aSchema,TEST_PROFILE:adminProvider.profileId}});
  assert.equal(securityCheck.stdout.trim(),'SECURITY_SCOPE_REVOKED');
  if(process.env.RUN_ACCOUNT_BROWSER_TESTS==='1'){
   const {chromium}=await import('playwright');browser=await chromium.launch({headless:true,channel:'chrome'});
   const context=await browser.newContext({viewport:{width:1440,height:1050}}),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));t.after(async()=>{if(!page.isClosed()&&errors.length)console.error('Browser errors:',errors);});
-  await register('browser_researcher');await page.goto(`${base}/v2/`);
+  await register('browser_researcher');await page.goto(`${base}/`);
   await page.getByLabel('Username',{exact:true}).fill('browser_researcher');await page.getByLabel('Password',{exact:true}).fill(password);
   await page.getByRole('button',{name:'Sign in',exact:true}).click();await page.getByRole('button',{name:'Your account',exact:true}).waitFor({timeout:60000});
   assert.equal(await page.getByText('Alice private project',{exact:true}).count(),0);
@@ -206,7 +218,7 @@ test('accounts isolate complete workspaces, durable sessions, files, workers and
   assert.equal(await page.getByText(/public.*sandbox/i).count(),0);
   const staleRequests=[];
   page.on('request',req=>{if(new URL(req.url()).pathname.includes(`/api/projects/${originalProject.id}`))staleRequests.push(req.method());});
-  await page.goto(`${base}/v2/workspace?programId=${originalProject.programId}&projectId=${originalProject.id}&sessionId=stale`);
+  await page.goto(`${base}/workspace?programId=${originalProject.programId}&projectId=${originalProject.id}&sessionId=stale`);
   await empty.waitFor();
   await page.waitForURL(url=>!url.searchParams.has('projectId')&&!url.searchParams.has('sessionId'));
   assert.deepEqual(staleRequests,[]);
@@ -230,7 +242,7 @@ test('accounts isolate complete workspaces, durable sessions, files, workers and
   await page.getByRole('button',{name:'Close account settings'}).click();await page.getByRole('button',{name:'Sign out',exact:true}).click();
   await page.getByLabel('Username',{exact:true}).fill('browser_researcher');await page.getByLabel('Password',{exact:true}).fill(temp);await page.getByRole('button',{name:'Sign in',exact:true}).click();
   await page.getByRole('heading',{name:'Choose your own password',exact:true}).waitFor();await page.getByLabel('Current password',{exact:true}).fill(temp);await page.getByLabel('New password',{exact:true}).fill(password);await page.getByLabel('Confirm new password',{exact:true}).fill(password);await page.getByRole('button',{name:'Update password',exact:true}).click();await page.getByRole('button',{name:'Your account',exact:true}).waitFor();
-  const otherTab=await page.context().newPage();await otherTab.goto(`${base}/v2/`);await otherTab.getByRole('button',{name:'Your account',exact:true}).waitFor();
+  const otherTab=await page.context().newPage();await otherTab.goto(`${base}/`);await otherTab.getByRole('button',{name:'Your account',exact:true}).waitFor();
   await page.getByRole('button',{name:'Sign out',exact:true}).click();await otherTab.getByRole('heading',{name:'Sign in',exact:true}).waitFor();await otherTab.close();
   await page.setViewportSize({width:390,height:844});await page.getByRole('heading',{name:'Sign in',exact:true}).waitFor();await page.getByRole('button',{name:'中文',exact:true}).click();await page.getByRole('button',{name:'注册账号',exact:true}).click();await page.getByRole('heading',{name:'注册账号',exact:true}).waitFor();await page.screenshot({path:path.join(shots,'registration-zh.png'),fullPage:true});
   assert.deepEqual(errors,[]);

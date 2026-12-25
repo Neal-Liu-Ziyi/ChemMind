@@ -61,7 +61,7 @@ CHEMMIND_MAIL_FROM=ChemMind <noreply@mail.yourdomain.com>
 本地开发在未部署公网域名和阿里云之前，可直接使用个人 Gmail 零成本测试完整注册与找回密码链路：
 
 1. 确保 Google 账号已开启 **两步验证（2-Step Verification）**，前往 Google 账号安全设置 → **应用专用密码（App passwords）** 生成一个 16 位专用密码。
-2. 登录本地管理员账号（`http://localhost:4173/v2/`）→ **Settings → 平台邮件推送（SMTP）** → 点击 **“填入 Gmail 测试预设”**（或在 `.env` 中填入）：
+2. 登录本地管理员账号（`http://localhost:4173/`）→ **Settings → 平台邮件推送（SMTP）** → 点击 **“填入 Gmail 测试预设”**（或在 `.env` 中填入）：
 
 ```dotenv
 CHEMMIND_PUBLIC_URL=http://localhost:4173

@@ -237,8 +237,8 @@ for _ in {1..120}; do
   if [[ "$listener_pid" == "$new_pid" ]] \
     && curl -fsS "http://127.0.0.1:$PORT/api/auth/session" >/dev/null 2>&1; then
     echo "ChemMind started successfully."
-    echo "Open Command Center: http://localhost:$PORT/v2/"
-    echo "Research Workspace: http://localhost:$PORT/v2/workspace"
+    echo "Open Command Center: http://localhost:$PORT/"
+    echo "Research Workspace: http://localhost:$PORT/workspace"
     echo "Database: PostgreSQL on 127.0.0.1:54329"
     echo "Log: $LOG_FILE"
     echo "Stop: ./stop.sh"

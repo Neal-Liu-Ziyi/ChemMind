@@ -135,7 +135,7 @@ export async function retrieveSharedChatContext(job,excludeJobIds=[]) {
   ]);
   const relatedHistory=[...history.rows,...legacy.rows.map(r=>({...r,message:r.role==='researcher'?r.content:'',result:{answer:r.role==='harness'?r.content:''},attachment_ids:[]}))]
     .sort((a,b)=>Number(b.score)-Number(a.score)).slice(0,8)
-    .map(r=>({id:r.id,sessionId:r.session_id,message:excerpt(r.message,terms,1200),answer:excerpt(r.result?.answer,terms,1800),attachmentIds:r.attachment_ids,createdAt:r.created_at.toISOString(),url:`/v2/workspace?projectId=${encodeURIComponent(job.projectId)}&programId=${encodeURIComponent(board.programId)}&sessionId=${encodeURIComponent(r.session_id)}#chat-${encodeURIComponent(r.id)}`}));
+    .map(r=>({id:r.id,sessionId:r.session_id,message:excerpt(r.message,terms,1200),answer:excerpt(r.result?.answer,terms,1800),attachmentIds:r.attachment_ids,createdAt:r.created_at.toISOString(),url:`/workspace?projectId=${encodeURIComponent(job.projectId)}&programId=${encodeURIComponent(board.programId)}&sessionId=${encodeURIComponent(r.session_id)}#chat-${encodeURIComponent(r.id)}`}));
   return {
     projectMemory:selectProjectMemories(board.items,job.message),
     projectConstraintBinding:protectedProjectMemoryBinding(board.items),

@@ -53,7 +53,7 @@ export function formatProjectResearchReport({project,brief,jobs,scheme=null},lan
   if(r.citations?.length){
    lines.push('','#### '+t('Sources for this section','本节引用来源'));
    for(const c of r.citations){
-    const rawUrl=/^(https?:\/\/|\/api\/|\/v2\/)/i.test(c.url||'')?c.url:'';
+    const rawUrl=/^(https?:\/\/|\/(?!\/))/i.test(c.url||'')?c.url:'';
     const url=rawUrl?encodeURI(rawUrl.startsWith('/')&&/^https?:\/\//i.test(origin)?new URL(rawUrl,origin).href:rawUrl).replace(/[()]/g,x=>`%${x.charCodeAt(0).toString(16)}`):'';
     const source=`[${label(c.id)}] ${label(c.title)}${c.pageNumber?` · p. ${c.pageNumber}`:''}${c.kind?` · ${label(c.kind)}`:''}`;
     lines.push(`- ${source}${url?` — [${t('Open source','查看来源')}](${url})`:''}`);

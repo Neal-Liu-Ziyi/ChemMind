@@ -50,7 +50,7 @@ export function retainedResearchReport(job,evidence) {
     const title=plain(paper.title).replace(/[\[\]]/g,'');
     return `- ${url?`[${title}](${url})`:title} — ${paper.documentId?t('file retained; see reading excerpts above','文件已保留；阅读情况见上方摘录'):t('candidate / abstract; full text not confirmed','候选或摘要；未确认取得全文')}`;
   }));
-  lines.push(`[${t('View all selection and acquisition records','查看完整筛选与文献获取记录')}](/v2/sources?projectId=${encodeURIComponent(job.projectId)}&answerId=${encodeURIComponent(job.id)})`);
+  lines.push(`[${t('View all selection and acquisition records','查看完整筛选与文献获取记录')}](/sources?projectId=${encodeURIComponent(job.projectId)}&answerId=${encodeURIComponent(job.id)})`);
   return lines.join('\n\n');
 }
 

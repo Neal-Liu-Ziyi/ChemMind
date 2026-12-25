@@ -21,7 +21,7 @@ export async function handleMcpRoutes(req,res,url,user){
   if(req.method==='POST')checkMcpOrigin(req);
   const input=req.method==='POST'?await body(req):{},parts=url.pathname.slice('/api/mcp/'.length).split('/').map(decodeURIComponent);
   let result;
-  if(parts[0]==='oauth'&&parts[1]==='callback'&&req.method==='GET'){await finishOAuth(url.searchParams.get('state'),url.searchParams.get('code'));res.writeHead(303,{Location:'/v2/mcp','Cache-Control':'no-store','Referrer-Policy':'no-referrer'});res.end();return true;}
+  if(parts[0]==='oauth'&&parts[1]==='callback'&&req.method==='GET'){await finishOAuth(url.searchParams.get('state'),url.searchParams.get('code'));res.writeHead(303,{Location:'/mcp','Cache-Control':'no-store','Referrer-Policy':'no-referrer'});res.end();return true;}
   else if(parts[0]==='overview'&&req.method==='GET')result={projects:await repo.projects(principal),connections:await repo.connections(),tokens:await repo.tokens(),presets:Object.keys(stdioPresets()),endpoint:process.env.AUTO_R_WORKSPACE_ENDPOINT||'/mcp',tools:platformTools.map(t=>({name:t.name,description:t.description,write:!!t.write})),allowedOrigins:(process.env.AUTO_R_MCP_ALLOWED_ORIGINS||'').split(',').filter(Boolean),mode:'private-workspace-owner'};
   else if(parts[0]==='connections'&&req.method==='POST'){
    if(!parts[1])result=await repo.saveConnection(principal,input);

@@ -153,7 +153,7 @@ export function createAccountMailer(env=process.env,transportFactory=nodemailer.
    const {host,from,url,port}=configuration();
    const lang=normalizeMailLanguage(language);
    // Use a trusted configured origin; tokens stay in the fragment, out of HTTP logs.
-   url.pathname='/v2/';url.hash=new URLSearchParams({'account-action':purpose,token}).toString();
+   url.pathname='/';url.hash=new URLSearchParams({'account-action':purpose,token}).toString();
    const minutes=purpose==='reset'?15:30;
    const {subject,text,html}=buildPurposeContent({purpose,lang,minutes,actionUrl:url.href,username});
    const activeTransport=getTransport(host,port);
